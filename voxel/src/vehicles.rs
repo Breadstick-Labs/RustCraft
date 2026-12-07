@@ -9,6 +9,31 @@ const CARDINAL: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 fn rail(b: Block) -> bool {
     matches!(b.launch_id(), 27 | 28 | 66)
 }
+/// On a level T, the isolated branch curves toward the south/east by
+/// default and north/west under power. A cart entering the loose branch
+/// continues toward the connected side.
+fn junction_exit(
+    w: &mut World,
+    machines: &Machines,
+    [x, y, z]: Cell,
+    travel: [f32; 2],
+) -> Option<[i32; 2]> {
+    let arms = CARDINAL.map(|[dx, dz]| rail(w.get(x + dx, y, z + dz)));
+    if arms.iter().filter(|v| **v).count() != 3 {
+        return None;
+    }
+    let split = if arms[0] && arms[1] { 0 } else { 2 };
+    let stem = (0..4).find(|&i| i / 2 != split / 2 && arms[i])?;
+    let side = split + usize::from(machines.adjacent(w, [x, y, z]) > 0);
+    let entry = [-(travel[0] as i32), -(travel[1] as i32)];
+    if entry == CARDINAL[side] {
+        Some(CARDINAL[stem])
+    } else if entry == CARDINAL[stem] {
+        Some(CARDINAL[side])
+    } else {
+        None
+    }
+}
 fn cell(p: Point) -> Cell {
     p.map(|n| n.floor() as i32)
 }
@@ -256,9 +281,17 @@ impl Fleet {
                     Block::PoweredRail => v.speed *= 0.5,
                     _ => v.speed *= if v.rider.is_some() { 0.997 } else { 0.995 },
                 }
+                let junction = if track.launch_id() == 66 {
+                    junction_exit(w, m, [p[0], y, p[2]], v.dir)
+                } else {
+                    None
+                };
                 let candidate = CARDINAL
                     .iter()
                     .filter_map(|&[dx, dz]| {
+                        if junction.is_some_and(|exit| exit != [dx, dz]) {
+                            return None;
+                        }
                         let dy = [0, 1, -1]
                             .into_iter()
                             .find(|&dy| rail(w.get(p[0] + dx, y + dy, p[2] + dz)))?;

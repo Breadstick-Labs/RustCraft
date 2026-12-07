@@ -209,9 +209,10 @@ pub fn entities(vertices: &mut Vec<Vertex>, entities: &[rustcraft_survival::life
                     );
                 }
             }
-            Body::Creature(_) | Body::Young(_) | Body::SaddledPig => {
+            Body::Creature(_) | Body::Young(_) | Body::SaddledPig | Body::ChargedCreeper => {
                 let kind = match e.body {
                     Body::Creature(k) | Body::Young(k) => k,
+                    Body::ChargedCreeper => Creature::Creeper,
                     _ => Creature::Pig,
                 };
                 if matches!(e.body, Body::SaddledPig) {
@@ -333,6 +334,12 @@ fn draw_wild(
             }
         }
         Creeper => {
+            if matches!(e.body, Body::ChargedCreeper) {
+                for x in [-0.25, 0.25] {
+                    part([x, 0.85, 0.], [0.028, 0.58, 0.2], [0.36, 0.76, 1.]);
+                }
+                part([0., 1.58, 0.], [0.27, 0.032, 0.25], [0.68, 0.88, 1.]);
+            }
             part([0., 0.75, 0.], [0.21, 0.42, 0.15], [0.26, 0.55, 0.18]);
             part([0., 1.35, 0.], [0.23; 3], [0.36, 0.61, 0.24]);
             for z in [-0.16, 0.16] {

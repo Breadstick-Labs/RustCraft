@@ -1,0 +1,140 @@
+use super::{Cell, Machines, offset, read};
+use crate::{Block, World};
+use std::collections::BTreeMap;
+
+/// Terrain present at the moment of the burst. A wall demolished in this tick
+/// still shelters the entities on its far side from this particular burst.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Blast {
+    pub at: Cell,
+    pub power: u8,
+    pub broken: BTreeMap<Cell, Block>,
+}
+
+/// Read from yy.k[id].a((ia)null) in the verified Java 1.0 client.
+fn resistance(block: Block) -> f32 {
+    match block.launch_id() {
+        1 | 4 | 41 | 42 | 43 | 44 | 45 | 48 | 57 | 67 | 84 | 98 | 101 | 108 | 109 | 112 | 113
+        | 114 => 6.0,
+        2 | 13 | 19 | 60 | 82 | 110 => 0.6,
+        3 | 12 | 29 | 33 | 34 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 => 0.5,
+        5 | 14 | 15 | 16 | 21 | 22 | 53 | 56 | 64 | 73 | 74 | 85 | 96 | 107 => 3.0,
+        7 | 119 | 120 => 3600000.0,
+        8 | 9 | 11 => 100.0,
+        17 | 118 => 2.0,
+        18 | 26 | 80 | 99 | 100 | 106 => 0.2,
+        20 | 89 | 102 => 0.3,
+        23 | 61 | 62 => 3.5,
+        24 | 25 | 35 => 0.8,
+        27 | 28 | 66 => 0.7,
+        30 => 4.0,
+        47 => 1.5,
+        49 | 116 => 1200.0,
+        52 | 71 => 5.0,
+        54 | 58 => 2.5,
+        63 | 68 | 86 | 91 | 103 => 1.0,
+        65 | 81 | 87 => 0.4,
+        78 => 0.1,
+        97 => 0.75,
+        121 | 122 => 9.0,
+        _ => 0.,
+    }
+}
+
+impl Blast {
+    pub fn damage(&self, world: &mut World, feet: [f32; 3]) -> u8 {
+        let center = self.at.map(|c| c as f32 + 0.5);
+        let radius = f32::from(self.power) * 2.;
+        let distance = (0..3)
+            .map(|i| (feet[i] - center[i]).powi(2))
+            .sum::<f32>()
+            .sqrt();
+        if distance >= radius {
+            return 0;
+        }
+        let mut exposed = 0;
+        for x in [-0.28, 0., 0.28] {
+            for y in [0.1, 0.9, 1.7] {
+                for z in [-0.28, 0., 0.28] {
+                    let point = [feet[0] + x, feet[1] + y, feet[2] + z];
+                    let steps = (0..3)
+                        .map(|i| (point[i] - center[i]).abs())
+                        .fold(0., f32::max)
+                        .mul_add(4., 1.) as usize;
+                    let visible = (1..steps).all(|s| {
+                        let ratio = s as f32 / steps as f32;
+                        let cell = std::array::from_fn(|i| {
+                            (center[i] + (point[i] - center[i]) * ratio).floor() as i32
+                        });
+                        !self
+                            .broken
+                            .get(&cell)
+                            .copied()
+                            .unwrap_or_else(|| read(world, cell))
+                            .is_solid()
+                    });
+                    exposed += u16::from(visible);
+                }
+            }
+        }
+        if exposed == 0 {
+            return 0;
+        }
+        let impact = (1. - distance / radius) * f32::from(exposed) / 27.;
+        ((impact * impact + impact) * 0.5 * 8. * radius + 1.) as u8
+    }
+}
+
+impl Machines {
+    /// Sample the surface of the launch simulation's 16³ direction cube.
+    /// All rays see the original terrain before any affected block is changed.
+    pub fn detonate(&mut self, w: &mut World, p: Cell, power: u8, time: u64) -> Blast {
+        let mut broken = BTreeMap::new();
+        let mut rng =
+            w.seed() ^ time ^ (p[0] as u64).rotate_left(17) ^ (p[2] as u64).rotate_left(41);
+        for x in 0..16 {
+            for y in 0..16 {
+                for z in 0..16 {
+                    if [x, y, z].iter().all(|n| (1..15).contains(n)) {
+                        continue;
+                    }
+                    let direction =
+                        glam::Vec3::new(x as f32, y as f32, z as f32) / 7.5 - glam::Vec3::ONE;
+                    let step = direction.normalize() * 0.3;
+                    let mut pos = glam::Vec3::from_array(p.map(|n| n as f32 + 0.5));
+                    rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    let mut energy =
+                        f32::from(power) * (0.7 + (rng >> 40) as f32 / 16777216. * 0.6);
+                    while energy > 0. {
+                        let cell = pos.floor().as_ivec3().to_array();
+                        let block = read(w, cell);
+                        if block != Block::Air {
+                            energy -= (resistance(block) + 0.3) * 0.3;
+                            if energy > 0. && !block.is_fluid() {
+                                broken.insert(cell, block);
+                            }
+                        }
+                        energy -= 0.225;
+                        pos += step;
+                    }
+                }
+            }
+        }
+        for (&cell, &block) in &broken {
+            self.write(w, cell, Block::Air);
+            self.edit(w, cell, [0., 0., 1.], [0, -1, 0]);
+            if block == Block::Tnt {
+                let delay = 10
+                    + (rng ^ u64::from(cell[0].abs_diff(p[0])) ^ u64::from(cell[2].abs_diff(p[2])))
+                        % 20;
+                self.fuses.entry(time + delay).or_default().push(cell);
+            }
+            self.neighbor_change(offset(cell, [0, 1, 0], 1));
+        }
+        Blast {
+            at: p,
+            power,
+            broken,
+        }
+    }
+}
