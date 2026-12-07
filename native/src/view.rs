@@ -67,7 +67,7 @@ impl Camera {
     fn position(&self, x: f32, y: f32) -> Pos2 {
         self.panel.min + vec2(x - self.left as f32, y - self.top as f32) * self.cell
     }
-    fn rect(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
+    pub fn rect(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
         Rect::from_min_size(self.position(x, y), vec2(w, h) * self.cell)
     }
 }

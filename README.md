@@ -6,6 +6,26 @@ Choose **New game**, enter a world seed, then **Generate world**. Walk with A/D 
 
 **Load world** lists your saved islands. The game saves every five seconds, on pause, and when you quit. Each slot is a portable `.faultglass` file in the operating system’s per-user application data directory. Choose **Copy world file path** from the pause menu to locate and share a save. To import a browser export, choose **Load world**, then drop the file into the window or paste its path. Imports create new slots. Opening the same active slot in a second window creates a separate copy.
 
+## Play together
+
+Choose **Host game**, name your island, and select **Start hosting**. The host window joins the same authoritative Rust server as its guests. Keep that window open while friends play. **Find LAN games** discovers public IPv4 hosts on the local broadcast network. **Direct connect** accepts an IP and UDP port. Game traffic goes directly to that endpoint over QUIC. For internet hosting, forward the selected UDP port to the hosting computer and allow it through its firewall. Networks that block incoming UDP need a reachable dedicated host.
+
+In **Server settings**, enable **Register with directory**, enter a directory URL and the reachable game IP and UDP port. Players enter that URL under **Join game → Browse directory**. To keep a game private, set a join code of 8 to 64 visible ASCII characters without spaces and share it with your friends. They can use **Join by code** or enter the code before a direct connection. Private games stay out of the public and LAN lists. A directory can run on another computer. Established games keep playing through an outage. [Self-host the discovery service](discovery/README.md)
+
+The server owns the 30 Hz terrain and player simulation. Each signed-in player receives a starting snapshot followed by ordered changes to terrain, heat, vitals, inventory and connected player positions. Your local character key restores your inventory and position when you reconnect to the same host. Set `RUSTCRAFT_DATA_DIR` to use a separate profile for a second local player or portable installation. Back up its network folder along with your saves. Direct connections trust and remember the first certificate presented by each address. Directory admissions pin the certificate supplied by the directory.
+
+### Run a dedicated server
+
+Extract the native package and run the included game server in a terminal. On Windows add `.exe` to the executable name. This example hosts an island from a persistent directory.
+
+```sh
+./faultglass-server --world ./quarry --seed "Winter quarry" --name "Quarry" --bind 0.0.0.0:45210 --capacity 8
+```
+
+To list it with a directory, add `--directory https://directory.example.com --advertise 203.0.113.10:45210` using your reachable address. For a private game, set `FAULTGLASS_JOIN_CODE` in the server environment. Run `--help` for the full list of options. From source, run `cargo run --locked --profile desktop -p faultglass-net --bin faultglass-server -- --help`.
+
+The server saves the island and player records together every five seconds. Type `stop` or press Ctrl+C for a final save. Restart with the same world directory to resume the checkpoint and reuse the host certificate. A new directory can import a portable solo world using `--import path/to/world.faultglass`. On a dedicated import, the first authenticated player receives its explorer and pack. A private code lets the operator invite that player first. A listen host reserves the imported explorer for its local profile. Every other player starts with a fresh pack.
+
 ## Run the native client from source
 
 Install Rust and the C/C++ platform linker. The Windows WinGet commands are below. On macOS install the Xcode Command Line Tools. On Debian or Ubuntu install `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev`. Run the following in the workspace.

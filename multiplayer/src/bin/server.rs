@@ -1,0 +1,81 @@
+use anyhow::Result;
+use clap::Parser;
+use faultglass_net::host::{Config, RunningHost};
+use std::{io::BufRead, net::SocketAddr, path::PathBuf};
+use tokio::sync::oneshot;
+
+#[derive(Parser)]
+#[command(version, about = "Host a persistent multiplayer island over QUIC")]
+struct Options {
+    #[arg(long, default_value = "0.0.0.0:45210")]
+    bind: SocketAddr,
+    #[arg(long)]
+    advertise: Option<SocketAddr>,
+    #[arg(long, env = "FAULTGLASS_DIRECTORY")]
+    directory: Option<String>,
+    #[arg(long, default_value = "My island")]
+    name: String,
+    #[arg(long, default_value = "Expedition")]
+    seed: String,
+    #[arg(long, default_value = "world")]
+    world: PathBuf,
+    #[arg(long)]
+    import: Option<PathBuf>,
+    #[arg(long, default_value_t = 8)]
+    capacity: u32,
+    #[arg(long, env = "FAULTGLASS_JOIN_CODE", default_value = "")]
+    code: String,
+    #[arg(long)]
+    no_lan: bool,
+}
+async fn quit() {
+    let (tx, rx) = oneshot::channel::<()>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            if line.trim().eq_ignore_ascii_case("stop") {
+                let _ = tx.send(());
+                break;
+            }
+        }
+    });
+    let console = async {
+        if rx.await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        let mut sig = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("install SIGTERM handler");
+        sig.recv().await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {_=console=>{},_=tokio::signal::ctrl_c()=>{},_=terminate=>{}}
+}
+#[tokio::main(worker_threads = 2)]
+async fn main() -> Result<()> {
+    let o = Options::parse();
+    let host = RunningHost::start(Config {
+        bind: o.bind,
+        advertised: o.advertise,
+        directory: o.directory,
+        name: o.name,
+        seed: o.seed,
+        folder: o.world,
+        import: o.import,
+        reserved_owner: None,
+        capacity: o.capacity,
+        code: o.code,
+        lan: !o.no_lan,
+    })
+    .await?;
+    println!(
+        "Game listening on {} · certificate {}",
+        host.address,
+        hex::encode(host.fingerprint)
+    );
+    println!("Type stop to save and shut down.");
+    quit().await;
+    host.shutdown().await
+}

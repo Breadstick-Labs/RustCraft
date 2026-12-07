@@ -12,6 +12,9 @@ use tempfile::NamedTempFile;
 use uuid::Uuid;
 
 pub fn directory() -> io::Result<PathBuf> {
+    if let Some(root) = std::env::var_os("RUSTCRAFT_DATA_DIR").filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(root).join("worlds"));
+    }
     let project = ProjectDirs::from("org", "Breadstick Labs", "Faultglass")
         .ok_or_else(|| io::Error::other("Could not find your application data folder."))?;
     Ok(project.data_local_dir().join("worlds"))

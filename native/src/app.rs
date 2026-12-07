@@ -28,6 +28,7 @@ struct Active {
 }
 
 pub struct Desktop {
+    online: crate::online::Online,
     folder: PathBuf,
     active: Option<Active>,
     page: Page,
@@ -46,6 +47,7 @@ impl Desktop {
     pub fn new(folder: PathBuf, smoke: bool) -> Self {
         let now = Instant::now();
         Self {
+            online: crate::online::Online::new(&folder),
             folder,
             active: None,
             page: Page::Title,
@@ -153,6 +155,12 @@ impl Desktop {
                         }
                         if menu_button(ui, "Load world") {
                             self.browse();
+                        }
+                        if menu_button(ui, "Host game") {
+                            self.online.show(crate::online::Mode::Host);
+                        }
+                        if menu_button(ui, "Join game") {
+                            self.online.show(crate::online::Mode::Join);
                         }
                         if menu_button(ui, "Quit") {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -423,7 +431,9 @@ impl eframe::App for Desktop {
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_frame);
         self.last_frame = now;
-        if self.active.is_some() {
+        if self.online.open {
+            self.online.panels(ctx);
+        } else if self.active.is_some() {
             self.play(ctx, elapsed);
         } else {
             self.menus(ctx);

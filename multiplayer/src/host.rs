@@ -1,0 +1,292 @@
+use crate::{
+    identity::{self, HostKey},
+    island::Island,
+    lan,
+    wire::{self, Hello, Input, PROTOCOL, Welcome},
+};
+use anyhow::{Context, Result, ensure};
+use ed25519_dalek::{Signature, VerifyingKey};
+use faultglass_discovery::{Tickets, pb};
+use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
+use sha2::{Digest, Sha256};
+use std::{
+    net::SocketAddr,
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{
+    sync::{Mutex, watch},
+    task::{JoinHandle, JoinSet},
+    time::{self, MissedTickBehavior},
+};
+
+#[derive(Clone)]
+pub struct Config {
+    pub bind: SocketAddr,
+    pub advertised: Option<SocketAddr>,
+    pub directory: Option<String>,
+    pub name: String,
+    pub seed: String,
+    pub folder: PathBuf,
+    pub import: Option<PathBuf>,
+    pub reserved_owner: Option<[u8; 32]>,
+    pub capacity: u32,
+    pub code: String,
+    pub lan: bool,
+}
+struct GameHost {
+    island: Island,
+    tickets: Tickets,
+    failures: std::collections::HashMap<std::net::IpAddr, (std::time::Instant, u8)>,
+}
+pub struct RunningHost {
+    pub address: SocketAddr,
+    pub fingerprint: [u8; 32],
+    stop: watch::Sender<bool>,
+    task: Option<JoinHandle<Result<()>>>,
+}
+impl RunningHost {
+    pub async fn start(cfg: Config) -> Result<Self> {
+        ensure!(
+            (1..=32).contains(&cfg.capacity),
+            "Capacity must be 1 through 32"
+        );
+        ensure!(
+            !cfg.name.trim().is_empty()
+                && cfg.name.len() <= 64
+                && !cfg.name.chars().any(char::is_control),
+            "Give the host a name of 1 to 64 bytes"
+        );
+        ensure!(
+            cfg.code.is_empty()
+                || ((8..=64).contains(&cfg.code.len())
+                    && cfg.code.bytes().all(|b| b.is_ascii_graphic())),
+            "Use 8 to 64 visible ASCII characters without spaces for a private code"
+        );
+        ensure!(
+            cfg.directory.is_none() || cfg.advertised.is_some(),
+            "An advertised game address is required for directory registration"
+        );
+        if let Some(addr) = cfg.advertised {
+            ensure!(
+                addr.port() != 0 && !addr.ip().is_unspecified() && !addr.ip().is_multicast(),
+                "Enter a reachable IP and UDP port for directory registration"
+            );
+        }
+        let island = Island::open(
+            &cfg.folder,
+            &cfg.seed,
+            cfg.import.as_deref(),
+            cfg.reserved_owner,
+        )?;
+        let keys = Arc::new(HostKey::open(&cfg.folder)?);
+        let fingerprint = Sha256::digest(&keys.cert).into();
+        let mut server = quinn::ServerConfig::with_single_cert(
+            vec![CertificateDer::from(keys.cert.clone())],
+            PrivatePkcs8KeyDer::from(keys.key.clone()).into(),
+        )?;
+        let mut transport = quinn::TransportConfig::default();
+        transport
+            .max_concurrent_bidi_streams(1u8.into())
+            .max_concurrent_uni_streams(0u8.into())
+            .max_idle_timeout(Some(Duration::from_secs(12).try_into()?));
+        server.transport_config(Arc::new(transport));
+        let endpoint = quinn::Endpoint::server(server, cfg.bind)?;
+        let address = endpoint.local_addr()?;
+        let (stop, mut stopping) = watch::channel(false);
+        let task = tokio::spawn(async move {
+            let state = Arc::new(Mutex::new(GameHost {
+                island,
+                tickets: Tickets::default(),
+                failures: Default::default(),
+            }));
+            let occupancy = Arc::new(AtomicU32::new(0));
+            let mut tasks = JoinSet::new();
+            if cfg.lan && cfg.code.is_empty() {
+                let occ = occupancy.clone();
+                let config = cfg.clone();
+                tasks.spawn(async move {
+                    if let Err(e) = lan::advertise(config, address.port(), fingerprint, occ).await {
+                        eprintln!("LAN announcement unavailable: {e}");
+                    }
+                });
+            }
+            if cfg.directory.is_some() {
+                let cfg = cfg.clone();
+                let keys = keys.clone();
+                let occ = occupancy.clone();
+                tasks.spawn(async move {
+                    register(cfg, keys, occ).await;
+                });
+            }
+            let cfg = Arc::new(cfg);
+            let (tick, _) = watch::channel(0u64);
+            let mut timer = time::interval(Duration::from_nanos(1_000_000_000 / 30));
+            timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
+            let mut ticks = 0u64;
+            loop {
+                tokio::select! {
+                    _=stopping.changed()=>break,
+                    _=timer.tick()=>{
+                        let mut state=state.lock().await;state.island.step();ticks+=1;
+                        if ticks.is_multiple_of(150) && let Err(e) = state.island.save() {eprintln!("Autosave failed; will retry in five seconds: {e}");}
+                        tick.send_replace(ticks);
+                    }
+                    Some(incoming)=endpoint.accept()=>{
+                        if tasks.len()>cfg.capacity as usize+20 {incoming.refuse();continue;}
+                        let state=state.clone();let keys=keys.clone();let cfg=cfg.clone();let occ=occupancy.clone();let tick=tick.subscribe();
+                        tasks.spawn(async move{
+                            if let Ok(Ok(conn))=time::timeout(Duration::from_secs(6),incoming).await
+                              && let Err(error)=serve(conn,state,keys,cfg,occ,tick).await {eprintln!("Connection ended: {error}");}
+                        });
+                    }
+                    Some(_)=tasks.join_next(),if !tasks.is_empty()=>{}
+                }
+            }
+            endpoint.close(0u8.into(), b"Server closed");
+            tasks.shutdown().await;
+            state.lock().await.island.save()?;
+            Ok(())
+        });
+        Ok(Self {
+            address,
+            fingerprint,
+            stop,
+            task: Some(task),
+        })
+    }
+    pub async fn shutdown(mut self) -> Result<()> {
+        self.stop.send_replace(true);
+        if let Some(task) = self.task.take() {
+            task.await??;
+        }
+        Ok(())
+    }
+}
+impl Drop for RunningHost {
+    fn drop(&mut self) {
+        self.stop.send_replace(true);
+    }
+}
+
+async fn register(cfg: Config, keys: Arc<HostKey>, occupancy: Arc<AtomicU32>) {
+    let Some(url) = cfg.directory.as_ref() else {
+        return;
+    };
+    let Some(addr) = cfg.advertised else {
+        return;
+    };
+    loop {
+        let operation = async {
+            let mut directory = faultglass_discovery::connect(url)
+                .await
+                .map_err(anyhow::Error::from_boxed)?;
+            directory
+                .register(pb::Registration {
+                    secret: keys.secret.to_vec(),
+                    name: cfg.name.clone(),
+                    endpoint: addr.to_string(),
+                    certificate: keys.cert.clone(),
+                    players: occupancy.load(Ordering::Relaxed),
+                    capacity: cfg.capacity,
+                    protocol: PROTOCOL,
+                    join_code: cfg.code.clone(),
+                })
+                .await?;
+            anyhow::Ok(())
+        };
+        match time::timeout(Duration::from_secs(5), operation).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => eprintln!("Directory registration will retry: {e}"),
+            Err(_) => eprintln!("Directory registration timed out; retrying"),
+        }
+        time::sleep(Duration::from_secs(10)).await;
+    }
+}
+
+async fn serve(
+    conn: quinn::Connection,
+    state: Arc<Mutex<GameHost>>,
+    keys: Arc<HostKey>,
+    cfg: Arc<Config>,
+    occ: Arc<AtomicU32>,
+    mut tick: watch::Receiver<u64>,
+) -> Result<()> {
+    let (mut tx, mut rx) = time::timeout(Duration::from_secs(5), conn.accept_bi()).await??;
+    let h: Hello = time::timeout(Duration::from_secs(5), wire::receive(&mut rx, 2048)).await??;
+    let mut state_lock = state.lock().await;
+    let admit = (|| -> Result<_> {
+        ensure!(h.protocol == PROTOCOL, "Incompatible game protocol");
+        ensure!(
+            !h.name.trim().is_empty()
+                && h.name.len() <= 48
+                && !h.name.chars().any(char::is_control),
+            "Invalid player name"
+        );
+        let player = VerifyingKey::from_bytes(&h.key)?;
+        player.verify_strict(
+            &identity::binding(&conn)?,
+            &Signature::from_slice(&h.signature)?,
+        )?;
+        if !h.ticket.is_empty() {
+            state_lock
+                .tickets
+                .consume(&keys.secret, &h.key, &h.ticket)
+                .map_err(anyhow::Error::msg)?;
+        } else {
+            let addr = conn.remote_address().ip();
+            let now = std::time::Instant::now();
+            state_lock
+                .failures
+                .retain(|_, (start, _)| now.duration_since(*start) < Duration::from_secs(60));
+            ensure!(
+                state_lock.failures.get(&addr).is_none_or(|(_, n)| *n < 6),
+                "Too many unsuccessful joins. Try again in one minute."
+            );
+            if h.code != cfg.code {
+                ensure!(
+                    state_lock.failures.len() < 4096,
+                    "Too many unsuccessful joins"
+                );
+                state_lock.failures.entry(addr).or_insert((now, 0)).1 += 1;
+                anyhow::bail!("A valid join code is required");
+            }
+        }
+        state_lock.island.join(h.key, h.name, cfg.capacity)
+    })();
+    occ.store(state_lock.island.count(), Ordering::Relaxed);
+    drop(state_lock);
+    let (snapshot, mut baseline) = match admit {
+        Ok(v) => v,
+        Err(e) => {
+            wire::send(&mut tx, &Welcome::Rejected(e.to_string())).await?;
+            tx.finish()?;
+            let _ = time::timeout(Duration::from_secs(2), tx.stopped()).await;
+            return Ok(());
+        }
+    };
+    let result = async {
+        wire::send(&mut tx, &Welcome::Ready(snapshot)).await?;
+        loop {
+            let input: Input =
+                time::timeout(Duration::from_secs(10), wire::receive(&mut rx, 128)).await??;
+            {
+                let mut state = state.lock().await;
+                tick.borrow_and_update();
+                state.island.input(&h.key, input)?;
+            }
+            tick.changed().await.context("World stopped")?;
+            let frame = state.lock().await.island.frame(&h.key, &mut baseline)?;
+            time::timeout(Duration::from_secs(6), wire::send(&mut tx, &frame)).await??;
+        }
+    }
+    .await;
+    let mut state = state.lock().await;
+    state.island.leave(&h.key);
+    occ.store(state.island.count(), Ordering::Relaxed);
+    result
+}

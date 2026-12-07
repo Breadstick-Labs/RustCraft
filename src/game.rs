@@ -5,7 +5,7 @@ use crate::world::{CELL_COUNT, World};
 pub(crate) struct Game {
     pub(crate) world: World,
     pub(crate) player: Player,
-    touched: Vec<bool>,
+    pub(crate) touched: Vec<bool>,
 }
 impl Game {
     pub(crate) fn new(world: World) -> Self {

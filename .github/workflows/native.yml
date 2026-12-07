@@ -34,10 +34,10 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev xvfb xauth
       - run: cargo fmt --all --check
-      - run: cargo clippy --locked -p faultglass-native --profile desktop --all-targets -- -D warnings
-      - run: cargo test --locked --profile desktop -p faultglass-native
-      - run: cargo build --locked --profile desktop -p faultglass-native
-      - name: Package native client
+      - run: cargo clippy --locked -p faultglass-native -p faultglass-net -p faultglass-discovery --profile desktop --all-targets -- -D warnings
+      - run: cargo build --locked --profile desktop -p faultglass-native -p faultglass-net -p faultglass-discovery
+      - run: cargo test --locked --profile desktop -p faultglass-native -p faultglass-net -p faultglass-discovery
+      - name: Package client, game server and directory
         shell: pwsh
         run: ./native/package.ps1 -Platform ${{ matrix.platform }}
       - name: Run packaged Windows executable
@@ -46,7 +46,7 @@ jobs:
         run: |
           Expand-Archive dist/Faultglass-windows-x64.zip -DestinationPath unpacked
           $p = Start-Process ./unpacked/Faultglass.exe -ArgumentList '--smoke-test' -Wait -PassThru
-          exit $p.ExitCode
+          if ($p.ExitCode) { exit $p.ExitCode }
       - name: Run packaged macOS executable
         if: runner.os == 'macOS'
         run: |
@@ -58,6 +58,11 @@ jobs:
           tar -xzf dist/Faultglass-linux-x64.tar.gz
           ./faultglass --smoke-test
           LIBGL_ALWAYS_SOFTWARE=1 timeout 45s xvfb-run -a ./faultglass --window-smoke
+      - name: Start packaged services and save a world
+        shell: pwsh
+        run: |
+          $folder = if ($IsWindows) { 'unpacked' } else { '.' }
+          ./native/check-services.ps1 -Directory $folder
       - uses: actions/upload-artifact@v4
         with:
           name: Faultglass-${{ matrix.platform }}

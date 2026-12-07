@@ -5,6 +5,10 @@ edition = "2024"
 publish = false
 
 [dependencies]
+anyhow = "1"
+faultglass-net = {path = "../multiplayer"}
+faultglass-discovery = {path = "../discovery"}
+tokio = {version = "1", features = ["rt-multi-thread", "sync", "time"]}
 faultglass = { path = ".." }
 bevy_app = { version = "0.16.1", default-features = false, features = ["std"] }
 bevy_ecs = { version = "0.16.1", default-features = false, features = ["std"] }
