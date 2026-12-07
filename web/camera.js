@@ -1,81 +1,125 @@
 /* exported createCamera */
-function createCamera(sim, el, onChange) {
-  const canvas = el("view"),
-    stage = el("stage");
+// The canvas and explorer share one transform. Pointer hits use its exact inverse.
+function createCamera(sim, el) {
+  const stage = el("stage"),
+    canvas = el("view"),
+    avatar = el("avatar"),
+    cursor = el("cursor");
   const width = sim.width(),
     height = sim.height();
-  const camera = { x: 0, y: 0, scale: 1, fit: false };
-  const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
-  const minimumScale = () =>
-    Math.min(stage.clientWidth / width, stage.clientHeight / height);
-  function updateCamera() {
-    if (camera.fit) {
-      camera.scale = minimumScale();
-      camera.x = width / 2;
-      camera.y = height / 2;
-    }
-    const { scale, x, y } = camera;
-    canvas.style.width = width * scale + "px";
-    canvas.style.height = height * scale + "px";
-    canvas.style.left = stage.clientWidth / 2 - x * scale + "px";
-    canvas.style.top = stage.clientHeight / 2 - y * scale + "px";
-    onChange();
-  }
-  function home() {
-    camera.fit = false;
-    camera.x = sim.spawn_x() + 34;
-    camera.y = sim.spawn_y() + 17;
-    const narrow = stage.clientWidth < 490;
-    camera.scale = Math.min(
-      stage.clientWidth / (narrow ? 132 : 282),
-      stage.clientHeight / 155,
-    );
-    updateCamera();
-  }
-  function zoom(factor) {
-    camera.fit = false;
-    camera.scale = clamp(
-      camera.scale * factor,
-      minimumScale(),
-      Math.max(12, minimumScale() * 6),
-    );
-    updateCamera();
-  }
-  el("fit").onclick = () => {
-    camera.fit = true;
-    updateCamera();
+  const ctx = avatar.getContext("2d");
+  const colors = {
+    o: "#26323b",
+    h: "#df8b38",
+    g: "#ffca60",
+    l: "#fff3be",
+    s: "#eeb38a",
+    b: "#834e46",
+    j: "#338487",
+    a: "#87d1bc",
+    p: "#374759",
+    k: "#614637",
+    c: "#c3d7d2",
   };
-  el("basin").onclick = home;
-  el("zoomIn").onclick = () => zoom(1.5);
-  el("zoomOut").onclick = () => zoom(1 / 1.5);
-  new ResizeObserver(updateCamera).observe(stage);
-  function position(e) {
-    const r = canvas.getBoundingClientRect();
-    const x = Math.floor(((e.clientX - r.left) / r.width) * width),
-      y = Math.floor(((e.clientY - r.top) / r.height) * height);
-    return x >= 0 && x < width && y >= 0 && y < height ? { x, y } : null;
+  const sprite = [
+    "    oooo    ",
+    "   ohgggo   ",
+    "  ohhgllgo  ",
+    "  ogggggggo ",
+    "   obssoso  ",
+    "   ossssso  ",
+    "   oobboo   ",
+    "  okjaajoo c",
+    "  okjajjsoc ",
+    "  okjjjjsoc ",
+    "  oojjjoo o ",
+    "   obppoo   ",
+    "   opppoo   ",
+    "   opoopo   ",
+    "   oko oko  ",
+    "   ooo ooo  ",
+  ];
+  let lastPose = "",
+    scale = 1,
+    left = 0,
+    top = 0;
+  function drawSprite(moving) {
+    const stride = moving && Math.floor(sim.tick() / 4) % 2;
+    const pose = String(!!stride) + sim.facing();
+    if (pose === lastPose) return;
+    lastPose = pose;
+    ctx.clearRect(0, 0, 12, 16);
+    ctx.save();
+    if (sim.facing() < 0) {
+      ctx.translate(12, 0);
+      ctx.scale(-1, 1);
+    }
+    sprite.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) {
+        if (colors[row[x]]) {
+          ctx.fillStyle = colors[row[x]];
+          const shift = stride && y >= 13 ? (x < 6 ? -1 : 1) : 0;
+          ctx.fillRect(x + shift, y, 1, 1);
+        }
+      }
+    });
+    ctx.restore();
   }
-  function panByPixels(dx, dy) {
-    if (camera.fit) return;
-    const halfX = Math.min(width / 2, stage.clientWidth / (2 * camera.scale));
-    const halfY = Math.min(height / 2, stage.clientHeight / (2 * camera.scale));
-    camera.x = clamp(camera.x + dx / camera.scale, halfX, width - halfX);
-    camera.y = clamp(camera.y + dy / camera.scale, halfY, height - halfY);
-    updateCamera();
+  function position(node, x, y, w, h) {
+    node.style.transform =
+      "translate(" +
+      Math.round((x - left) * scale) +
+      "px," +
+      Math.round((y - top) * scale) +
+      "px)";
+    node.style.width = w * scale + "px";
+    node.style.height = h * scale + "px";
   }
-  function nudge(dx, dy) {
-    camera.fit = false;
-    camera.x = clamp(camera.x + dx * 8, 0, width);
-    camera.y = clamp(camera.y + dy * 8, 0, height);
-    updateCamera();
+  function follow(moving) {
+    const w = stage.clientWidth,
+      h = stage.clientHeight;
+    scale = Math.max(5, Math.min(10, Math.round(w / (w < 650 ? 52 : 132))));
+    const px = sim.player_x(),
+      py = sim.player_y(),
+      vw = w / scale,
+      vh = h / scale;
+    left = Math.max(0, Math.min(width - vw, px + 1.5 - vw / 2));
+    top = Math.max(
+      Math.min(0, py - 6),
+      Math.min(height - vh, py + 3 - vh * 0.47),
+    );
+    position(canvas, 0, 0, width, height);
+    position(avatar, px - 0.95, py - 0.4, 4.9, 6.4);
+    drawSprite(moving);
+    const rope = el("rope");
+    rope.hidden = !sim.rescue_rope();
+    if (!rope.hidden) position(rope, sim.spawn_x() - 3, -8, 7, 0.5);
+    return {
+      left: Math.max(0, Math.floor(left) - 1),
+      top: Math.max(0, Math.floor(top) - 1),
+      right: Math.min(width, Math.ceil(left + vw) + 1),
+      bottom: Math.min(height, Math.ceil(top + vh) + 1),
+    };
   }
-  function placeCursor(cursor, point, radius) {
-    const { scale, x, y } = camera;
-    cursor.style.left =
-      stage.clientWidth / 2 + (point.x + 0.5 - x) * scale + "px";
-    cursor.style.top =
-      stage.clientHeight / 2 + (point.y + 0.5 - y) * scale + "px";
-    cursor.style.width = cursor.style.height = (radius * 2 + 1) * scale + "px";
+  function target(point, placing) {
+    cursor.hidden = !point;
+    if (!point) return;
+    const size = placing ? 1 : 3;
+    position(
+      cursor,
+      point.x - (size - 1) / 2,
+      point.y - (size - 1) / 2,
+      size,
+      size,
+    );
+    cursor.classList.toggle("distant", !sim.in_reach(point.x, point.y));
   }
-  return { home, position, panByPixels, nudge, placeCursor };
+  function hit(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: Math.floor((clientX - rect.left) / scale),
+      y: Math.floor((clientY - rect.top) / scale),
+    };
+  }
+  return { follow, target, hit };
 }

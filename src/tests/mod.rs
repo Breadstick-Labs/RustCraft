@@ -5,6 +5,7 @@ use crate::world::{H, Stroke, W, World};
 
 mod island;
 mod physics;
+mod survival;
 
 #[test]
 fn contact_makes_basalt_and_steam() {

@@ -85,7 +85,7 @@ function createRenderer(sim, canvas) {
   const frame = ctx.createImageData(width, height),
     pixels = new Uint32Array(frame.data.buffer);
   // Sky gradients and terrain lighting vary with time, but are shared by
-  // every pixel in each row. Terrain and star positions stay fixed on rewind.
+  // every pixel in each row. Terrain and star positions stay fixed throughout the day.
   const skyRows = Array.from({ length: 4 }, () => new Uint32Array(height));
   const red = new Uint32Array(256),
     green = new Uint32Array(256),
@@ -158,132 +158,142 @@ function createRenderer(sim, canvas) {
     (1 << MATERIAL.CLAY) |
     (1 << MATERIAL.ICE) |
     (1 << MATERIAL.GLASS);
-  return function render() {
+  return function render({ left, top: firstRow, right, bottom }) {
     const sky = skyLighting(sim.day_phase());
     const ptr = sim.cells(),
       cells = new Uint8Array(sim.memory.buffer, ptr, cellCount),
       t = sim.tick();
     const bonds = new Uint8Array(sim.memory.buffer, sim.bonds(), cellCount);
     const heat = new Uint8Array(sim.memory.buffer, sim.heat(), cellCount);
-    for (let i = 0; i < cellCount; i++) {
-      const material = cells[i],
-        noiseValue = grain[i],
-        top = i < width || cells[i - width] !== material;
-      switch (material) {
-        case MATERIAL.EMPTY: {
-          const layer = backdrop[i],
-            y = Math.floor(i / width);
+    for (let row = firstRow; row < bottom; row++) {
+      for (let i = row * width + left; i < row * width + right; i++) {
+        const material = cells[i],
+          noiseValue = grain[i],
+          top = i < width || cells[i - width] !== material;
+        switch (material) {
+          case MATERIAL.EMPTY: {
+            const layer = backdrop[i],
+              y = Math.floor(i / width);
+            pixels[i] =
+              layer === 1
+                ? skyPixel(i % width, y, noiseValue, sky)
+                : layer === 0
+                  ? background[i]
+                  : skyRows[layer][y];
+            break;
+          }
+          case MATERIAL.ROCK:
+            pixels[i] = rock[i];
+            break;
+          case MATERIAL.WATER: {
+            const shimmer = Math.sin(flow[i] + t * 0.07) * 3 + noiseValue * 5;
+            pixels[i] = top
+              ? pack(158, 222, 202)
+              : pack(48 + shimmer, 139 + shimmer, 149 + shimmer);
+            break;
+          }
+          case MATERIAL.SAND:
+            pixels[i] = pack(
+              192 + noiseValue * 39,
+              151 + noiseValue * 33,
+              91 + noiseValue * 24,
+            );
+            break;
+          case MATERIAL.LAVA: {
+            const f =
+              0.5 +
+              0.5 * Math.sin(flow[i] + Math.floor(i / width) * 0.45 + t * 0.09);
+            pixels[i] = top
+              ? pack(255, 201, 91)
+              : pack(220 + 34 * f, 67 + 87 * f, 36 + 20 * f);
+            break;
+          }
+          case MATERIAL.STEAM:
+            pixels[i] = pack(
+              187 + noiseValue * 35,
+              195 + noiseValue * 35,
+              189 + noiseValue * 35,
+            );
+            break;
+          case MATERIAL.GRAVEL:
+            pixels[i] = pack(
+              123 + noiseValue * 60,
+              116 + noiseValue * 57,
+              106 + noiseValue * 47,
+            );
+            break;
+          case MATERIAL.CLAY:
+            pixels[i] = pack(
+              166 + flow[i] * 3 + noiseValue * 9,
+              92 + flow[i] * 2,
+              73 + flow[i] * 2,
+            );
+            break;
+          case MATERIAL.ICE: {
+            const glint =
+              ((i % width) + 2 * Math.floor(i / width)) % 17 < 2 ? 20 : 0;
+            const warmth = heat[i] / 65;
+            pixels[i] = top
+              ? pack(223, 243, 243)
+              : pack(
+                  146 + glint + noiseValue * 11 - 35 * warmth,
+                  196 + glint - 15 * warmth,
+                  215 + glint,
+                );
+            break;
+          }
+          case MATERIAL.GLASS: {
+            const line = ((i % width) + Math.floor(i / width)) % 11 < 2;
+            pixels[i] =
+              top || line
+                ? pack(175, 217, 192)
+                : pack(93 + noiseValue * 8, 151, 141);
+            break;
+          }
+          case MATERIAL.BASALT:
+            pixels[i] = top
+              ? pack(95, 86, 82)
+              : pack(
+                  47 + noiseValue * 13,
+                  47 + noiseValue * 12,
+                  54 + noiseValue * 12,
+                );
+            break;
+        }
+        if (
+          material !== MATERIAL.LAVA &&
+          (material !== MATERIAL.EMPTY || backdrop[i] === 0)
+        ) {
+          const c = pixels[i];
           pixels[i] =
-            layer === 1
-              ? skyPixel(i % width, y, noiseValue, sky)
-              : layer === 0
-                ? background[i]
-                : skyRows[layer][y];
-          break;
+            0xff000000 |
+            red[c & 255] |
+            green[(c >>> 8) & 255] |
+            blue[(c >>> 16) & 255];
         }
-        case MATERIAL.ROCK:
-          pixels[i] = rock[i];
-          break;
-        case MATERIAL.WATER: {
-          const shimmer = Math.sin(flow[i] + t * 0.07) * 3 + noiseValue * 5;
-          pixels[i] = top
-            ? pack(158, 222, 202)
-            : pack(48 + shimmer, 139 + shimmer, 149 + shimmer);
-          break;
+        // Darken one edge of fresh fractures that are still pressed together.
+        if (
+          structuralMask & (1 << material) &&
+          ((i % width &&
+            !(bonds[i] & 1) &&
+            structuralMask & (1 << cells[i - 1])) ||
+            (i >= width &&
+              !(bonds[i] & 4) &&
+              structuralMask & (1 << cells[i - width])))
+        ) {
+          const color = pixels[i];
+          pixels[i] = 0xff000000 | ((color >>> 1) & 0x007f7f7f);
         }
-        case MATERIAL.SAND:
-          pixels[i] = pack(
-            192 + noiseValue * 39,
-            151 + noiseValue * 33,
-            91 + noiseValue * 24,
-          );
-          break;
-        case MATERIAL.LAVA: {
-          const f =
-            0.5 +
-            0.5 * Math.sin(flow[i] + Math.floor(i / width) * 0.45 + t * 0.09);
-          pixels[i] = top
-            ? pack(255, 201, 91)
-            : pack(220 + 34 * f, 67 + 87 * f, 36 + 20 * f);
-          break;
-        }
-        case MATERIAL.STEAM:
-          pixels[i] = pack(
-            187 + noiseValue * 35,
-            195 + noiseValue * 35,
-            189 + noiseValue * 35,
-          );
-          break;
-        case MATERIAL.GRAVEL:
-          pixels[i] = pack(
-            123 + noiseValue * 60,
-            116 + noiseValue * 57,
-            106 + noiseValue * 47,
-          );
-          break;
-        case MATERIAL.CLAY:
-          pixels[i] = pack(
-            166 + flow[i] * 3 + noiseValue * 9,
-            92 + flow[i] * 2,
-            73 + flow[i] * 2,
-          );
-          break;
-        case MATERIAL.ICE: {
-          const glint =
-            ((i % width) + 2 * Math.floor(i / width)) % 17 < 2 ? 20 : 0;
-          const warmth = heat[i] / 65;
-          pixels[i] = top
-            ? pack(223, 243, 243)
-            : pack(
-                146 + glint + noiseValue * 11 - 35 * warmth,
-                196 + glint - 15 * warmth,
-                215 + glint,
-              );
-          break;
-        }
-        case MATERIAL.GLASS: {
-          const line = ((i % width) + Math.floor(i / width)) % 11 < 2;
-          pixels[i] =
-            top || line
-              ? pack(175, 217, 192)
-              : pack(93 + noiseValue * 8, 151, 141);
-          break;
-        }
-        case MATERIAL.BASALT:
-          pixels[i] = top
-            ? pack(95, 86, 82)
-            : pack(
-                47 + noiseValue * 13,
-                47 + noiseValue * 12,
-                54 + noiseValue * 12,
-              );
-          break;
-      }
-      if (
-        material !== MATERIAL.LAVA &&
-        (material !== MATERIAL.EMPTY || backdrop[i] === 0)
-      ) {
-        const c = pixels[i];
-        pixels[i] =
-          0xff000000 |
-          red[c & 255] |
-          green[(c >>> 8) & 255] |
-          blue[(c >>> 16) & 255];
-      }
-      // Darken one edge of fresh fractures that are still pressed together.
-      if (
-        structuralMask & (1 << material) &&
-        ((i % width &&
-          !(bonds[i] & 1) &&
-          structuralMask & (1 << cells[i - 1])) ||
-          (i >= width &&
-            !(bonds[i] & 4) &&
-            structuralMask & (1 << cells[i - width])))
-      ) {
-        const color = pixels[i];
-        pixels[i] = 0xff000000 | ((color >>> 1) & 0x007f7f7f);
       }
     }
-    ctx.putImageData(frame, 0, 0);
+    ctx.putImageData(
+      frame,
+      0,
+      0,
+      left,
+      firstRow,
+      right - left,
+      bottom - firstRow,
+    );
   };
 }

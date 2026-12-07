@@ -18,6 +18,7 @@ pub(crate) struct World {
     pub(crate) terrain: Rc<Terrain>,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy)]
 pub(crate) struct Stroke {
     pub(crate) x: i32,
@@ -36,6 +37,7 @@ impl World {
         x
     }
 
+    #[cfg(test)]
     pub(crate) fn paint(&mut self, stroke: Stroke) {
         let r = stroke.radius;
         for y in (stroke.y - r).max(0)..=(stroke.y + r).min(H as i32 - 1) {
