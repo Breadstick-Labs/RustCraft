@@ -1013,6 +1013,43 @@ mod dimension_tests {
 mod legacy_checkpoint {
     use super::*;
     use rustcraft_survival::{Pack, Vitals};
+    // Written with the v2 positional Postcard layout and the original first-night crate.
+    #[test]
+    fn v2_checkpoint_preserves_creatures_drops_and_inventory() {
+        use rustcraft_survival::{
+            Stack,
+            life::{Body, Creature},
+        };
+        let cp =
+            Checkpoint::decode(include_bytes!("../tests/fixtures/inhabited-v2.rcnet")).unwrap();
+        assert_eq!(cp.life.time, 23000);
+        assert_eq!(
+            cp.explorers[&[4; 32]].pack.items.belt[0],
+            Some(Stack {
+                id: 5,
+                meta: 0,
+                count: 3
+            })
+        );
+        let [sheep, logs] = cp.life.entities.as_slice() else {
+            panic!("Expected both v2 entities");
+        };
+        assert!(matches!(sheep.body, Body::Creature(Creature::Sheep)));
+        assert_eq!(
+            (sheep.id, sheep.at, sheep.health, sheep.fleece),
+            (207, [12.5, 62., -8.5], 7, 0)
+        );
+        assert!(matches!(
+            logs.body,
+            Body::Drop(Stack {
+                id: 17,
+                meta: 1,
+                count: 4
+            })
+        ));
+        assert_eq!(logs.id, 208);
+    }
+
     #[test]
     fn loads_the_previous_postcard_player_and_clock_from_disk_format() {
         let id: Id = [4; 32];
