@@ -93,7 +93,7 @@ pub fn device(mesh: &mut Vec<Vertex>, p: [f32; 3], b: Block, rails: [bool; 4]) {
             } else {
                 [0.55, 0.35, 0.19]
             };
-            if matches!(b, Block::OpenWoodDoor | Block::OpenIronDoor) {
+            if b.is_open_door() {
                 part([0.09, 0.5, 0.5], [0.09, 0.5, 0.48], color);
             } else {
                 part([0.5, 0.5, 0.09], [0.48, 0.5, 0.09], color);

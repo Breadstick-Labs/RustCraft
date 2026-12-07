@@ -68,6 +68,51 @@ impl Node {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Instrument {
+    Harp,
+    Bass,
+    Drum,
+    Snare,
+    Hat,
+}
+impl Instrument {
+    pub fn above(block: Block) -> Self {
+        match block.launch_id() {
+            5 | 17 | 25 | 47 | 53 | 54 | 58 | 63..=65 | 68 | 72 | 84..=86 | 96 | 107 => Self::Bass,
+            12 | 13 | 88 => Self::Snare,
+            20 | 89 | 102 => Self::Hat,
+            1
+            | 4
+            | 7
+            | 14..=16
+            | 21..=24
+            | 43..=45
+            | 48
+            | 49
+            | 56
+            | 61
+            | 62
+            | 67
+            | 73
+            | 74
+            | 87
+            | 98
+            | 108
+            | 109
+            | 112
+            | 121 => Self::Drum,
+            _ => Self::Harp,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Note {
+    pub tick: u64,
+    pub at: Cell,
+    pub pitch: u8,
+    pub instrument: Instrument,
+}
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
     Dispense {
@@ -130,6 +175,12 @@ impl Machines {
     pub fn edit(&mut self, w: &mut World, p: Cell, look: [f32; 3], support: Cell) {
         let b = read(w, p);
         if let Some(old) = self.nodes.remove(&p) {
+            if matches!(old.id, 64 | 71) {
+                let top = offset(p, [0, 1, 0], 1);
+                if read(w, top).is_upper_door() {
+                    self.write(w, top, Block::Air);
+                }
+            }
             if matches!(old.id, 29 | 33) && old.signal != 0 {
                 let head = offset(p, old.facing, 1);
                 if read(w, head) == Block::PistonHead {
@@ -157,6 +208,18 @@ impl Machines {
                 node.attachment = support
             }
             self.nodes.insert(p, node);
+            let top = offset(p, [0, 1, 0], 1);
+            if matches!(b, Block::WoodDoor | Block::IronDoor) && read(w, top) == Block::Air {
+                self.write(
+                    w,
+                    top,
+                    if b == Block::WoodDoor {
+                        Block::UpperWoodDoor
+                    } else {
+                        Block::UpperIronDoor
+                    },
+                );
+            }
         }
         self.wake(p);
     }
@@ -178,6 +241,11 @@ impl Machines {
         }
     }
     pub fn interact(&mut self, w: &mut World, p: Cell, time: u64) -> bool {
+        let p = if read(w, p).is_upper_door() {
+            offset(p, [0, -1, 0], 1)
+        } else {
+            p
+        };
         let id = tag(read(w, p));
         if !matches!(id, 25 | 64 | 69 | 77 | 93 | 96) {
             return false;
@@ -335,7 +403,7 @@ impl Machines {
             && due <= time
         {
             for p in self.fuses.remove(&due).unwrap() {
-                self.explode(w, p);
+                self.explode(w, p, time);
             }
         }
         while let Some((&due, _)) = self.due.first_key_value()
@@ -367,6 +435,13 @@ impl Machines {
             }
             let desired = match id {
                 55 => self.dust(w, p),
+                64 | 71 => {
+                    if self.adjacent(w, p) > 0 || self.adjacent(w, offset(p, [0, 1, 0], 1)) > 0 {
+                        15
+                    } else {
+                        0
+                    }
+                }
                 27 if self.adjacent(w, p) == 0 => {
                     // Powered rails pass traction power up to eight connected rails.
                     let mut level = 0;

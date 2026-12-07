@@ -47,6 +47,11 @@ impl Player {
         player.feet = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
         player
     }
+    pub fn relocate(&mut self, feet: [f32; 3]) {
+        self.feet = feet;
+        self.velocity = 0.;
+        self.grounded = false;
+    }
     pub fn valid(&self) -> bool {
         self.feet
             .iter()

@@ -86,8 +86,9 @@ fn cart_consumes_item_obeys_one_rider_and_triggers_detector_across_chunk_border(
     life.act(&mut w, &mut player, look, false, Some(Command::Use));
     assert!(player.pack.items.belt[0].is_none());
     life.act(&mut w, &mut player, look, false, Some(Command::Use));
-    let rider = player.mount.expect("use boards the cart");
-    assert!(!life.fleet.board(rider, life.time));
+    player.mount.expect("use boards the cart");
+    let cart = life.fleet.views().next().unwrap().id;
+    assert!(life.fleet.board(cart, life.time).is_none());
     let mut detected = false;
     for _ in 0..38 {
         life.tick(&mut w, &[look.feet]);
@@ -113,7 +114,7 @@ fn boat_cargo_and_filled_map_survive_save() {
         .fleet
         .launch(&mut w, VehicleKind::Boat, [8, Y, 0], [1., 0., 0.])
         .unwrap();
-    assert!(life.fleet.board(boat, 0));
+    let ticket = life.fleet.board(boat, 0).unwrap();
     w.set(9, Y, 2, Block::Rail);
     let cargo = life
         .fleet
@@ -123,7 +124,7 @@ fn boat_cargo_and_filled_map_survive_save() {
     let feet = [10., Y as f32 + 1., 0.5];
     let mut pos = feet;
     for t in 1..=60 {
-        pos = life.fleet.steer(boat, [1., 0., 0.], true, t).unwrap();
+        pos = life.fleet.steer(ticket, [1., 0., 0.], true, t).unwrap();
         life.fleet.tick(&mut w, &mut life.machines, &[pos], t);
     }
     assert!(pos[0] > 16.);

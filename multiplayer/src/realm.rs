@@ -245,7 +245,7 @@ impl Realm {
     }
     pub fn step(&mut self) {
         self.tick = self.tick.wrapping_add(1);
-        for p in self.online.values_mut() {
+        for (&id, p) in &mut self.online {
             let i = &mut p.input;
             let alive = self.tick.saturating_sub(p.input_at) <= 5;
             p.player.yaw = i.yaw.rem_euclid(std::f32::consts::TAU);
@@ -257,6 +257,9 @@ impl Realm {
                 Vec2::ZERO
             };
             // Three identical collision substeps per authoritative 20 Hz tick.
+            if self.explorers.get(&id).is_some_and(|a| a.mount.is_some()) {
+                continue;
+            }
             for _ in 0..3 {
                 p.player
                     .step(&mut self.world, motion, alive && i.jump, 1. / 60.);
@@ -307,10 +310,10 @@ impl Realm {
                     .insert(ChunkPos::at(pos[0], pos[2]), self.revision);
             }
             if let Some(feet) = outcome.teleport {
-                if actor.mount.is_none() {
+                if matches!(cmd, Some(Command::Respawn)) {
                     p.player = Player::in_world(&self.world);
                 }
-                p.player.feet = feet;
+                p.player.relocate(feet);
             }
         }
         for [x, _, z] in self.life.take_changes() {
@@ -380,7 +383,7 @@ impl Realm {
         };
         Ok(Frame {
             clock: self.life.time,
-            note: self.life.last_note,
+            notes: self.life.notes.clone(),
             chest: if let Station::Chest(p) = explorer.station {
                 self.life.chest_view(p)
             } else {

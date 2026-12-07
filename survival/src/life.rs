@@ -102,7 +102,7 @@ pub struct Life {
     #[serde(default)]
     atlas: rustcraft_voxel::maps::Atlas,
     #[serde(skip)]
-    pub last_note: Option<(u64, Cell, u8)>,
+    pub notes: Vec<rustcraft_voxel::machines::Note>,
     #[serde(skip)]
     last_blast: Option<(u64, Cell)>,
 }
@@ -473,13 +473,17 @@ impl Life {
         }
         let feet_on = at(w, [p[0], (feet[1] - 0.06).floor() as i32, p[2]]).is_solid();
         let height = a.last_height.unwrap_or(feet[1]).max(feet[1]);
-        if feet_on {
+        if feet_on && a.mount.is_none() {
             let fall = (height - feet[1] - 3.).ceil().max(0.) as u8;
             if fall > 0 {
                 a.vitals.hit(fall)
             }
         }
-        a.last_height = Some(if feet_on || wet { feet[1] } else { height });
+        a.last_height = Some(if feet_on || wet || a.mount.is_some() {
+            feet[1]
+        } else {
+            height
+        });
         for e in &mut self.entities {
             if matches!(e.body, Body::Creature(Creature::Wolf))
                 && self.environment.owner.get(&e.id) == Some(&a.owner)
@@ -753,6 +757,9 @@ impl Life {
                         && aim.can_place
                         && at(w, p) == Block::Air
                         && (b != Block::Chest || Self::can_pair(w, p))
+                        && (!matches!(block, 64 | 71)
+                            || (p[1] + 1 < HEIGHT as i32
+                                && at(w, [p[0], p[1] + 1, p[2]]) == Block::Air))
                         && self.change(w, p, b)
                     {
                         consume(&mut a.pack.items.belt[aim.slot]);
@@ -790,6 +797,11 @@ impl Life {
             && matches!(a.station, Station::Closed)
             && let Some((p, _)) = aim.hit
         {
+            let p = if at(w, p).is_upper_door() {
+                [p[0], p[1] - 1, p[2]]
+            } else {
+                p
+            };
             let block = at(w, p).launch_id();
             if let Some(h) = harvest(block, id, false, true) {
                 let n = a

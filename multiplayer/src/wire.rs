@@ -71,7 +71,7 @@ pub struct Frame {
     pub explorer: rustcraft_survival::life::Explorer,
     pub entities: Vec<rustcraft_survival::life::Entity>,
     pub clock: u64,
-    pub note: Option<(u64, [i32; 3], u8)>,
+    pub notes: Vec<rustcraft_voxel::machines::Note>,
     pub light: Option<[i32; 3]>,
     pub furnace: Option<rustcraft_survival::Furnace>,
     pub chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
