@@ -11,10 +11,10 @@ try {
     $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
     $bin = Join-Path $metadata.target_directory 'desktop'
     $out = [IO.Directory]::CreateDirectory((Join-Path (Get-Location) $OutputDirectory)).FullName
-    $staging = [IO.Directory]::CreateTempSubdirectory('faultglass-package-').FullName
-    $name = "Faultglass-$Platform"
+    $staging = [IO.Directory]::CreateTempSubdirectory('rustcraft-package-').FullName
+    $name = "RustCraft-$Platform"
     $extension = if ($Platform -eq 'windows-x64') { '.exe' } else { '' }
-    foreach ($tool in 'faultglass-server','faultglass-directory') {
+    foreach ($tool in 'rustcraft-server','rustcraft-directory') {
         $filename = $tool + $extension
         $copy = Join-Path $staging $filename
         Copy-Item -LiteralPath (Join-Path $bin $filename) -Destination $copy
@@ -25,21 +25,23 @@ try {
     Copy-Item -LiteralPath discovery/README.md -Destination (Join-Path $staging 'Directory.md')
     switch -Wildcard ($Platform) {
         'windows-*' {
-            Copy-Item -LiteralPath (Join-Path $bin 'faultglass-native.exe') -Destination (Join-Path $staging 'Faultglass.exe')
+            Copy-Item -LiteralPath (Join-Path $bin 'rustcraft-native.exe') -Destination (Join-Path $staging 'RustCraft.exe')
             $files = (Get-ChildItem -LiteralPath $staging -File).FullName
             Compress-Archive -LiteralPath $files -DestinationPath (Join-Path $out "$name.zip") -Force
         }
         'macos-*' {
-            $contents = Join-Path $staging 'Faultglass.app/Contents'
+            $contents = Join-Path $staging 'RustCraft.app/Contents'
             [IO.Directory]::CreateDirectory((Join-Path $contents 'MacOS')) | Out-Null
-            Copy-Item -LiteralPath (Join-Path $bin 'faultglass-native') -Destination (Join-Path $contents 'MacOS/Faultglass')
+            Copy-Item -LiteralPath (Join-Path $bin 'rustcraft-native') -Destination (Join-Path $contents 'MacOS/RustCraft')
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Info.plist') -Destination $contents
-            chmod +x (Join-Path $contents 'MacOS/Faultglass')
-            codesign --force --sign - (Join-Path $staging 'Faultglass.app')
+            $resources = [IO.Directory]::CreateDirectory((Join-Path $contents 'Resources')).FullName
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets/icon.icns') -Destination (Join-Path $resources 'RustCraft.icns')
+            chmod +x (Join-Path $contents 'MacOS/RustCraft')
+            codesign --force --sign - (Join-Path $staging 'RustCraft.app')
         }
         'linux-*' {
-            $client = Join-Path $staging 'faultglass'
-            Copy-Item -LiteralPath (Join-Path $bin 'faultglass-native') -Destination $client
+            $client = Join-Path $staging 'rustcraft'
+            Copy-Item -LiteralPath (Join-Path $bin 'rustcraft-native') -Destination $client
             chmod +x $client
         }
     }

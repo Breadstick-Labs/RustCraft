@@ -13,12 +13,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build the self-hosted service
-        run: docker build --file discovery/Dockerfile --tag faultglass-directory .
+        run: docker build --file discovery/Dockerfile --tag rustcraft-directory .
       - name: Probe gRPC health inside the running container
         run: |
-          docker run --detach --name directory faultglass-directory
+          docker run --detach --name directory rustcraft-directory
           for attempt in {1..10}; do
-            if docker exec directory faultglass-directory --check http://127.0.0.1:50051; then exit 0; fi
+            if docker exec directory rustcraft-directory --check http://127.0.0.1:50051; then exit 0; fi
             sleep 1
           done
           docker logs directory

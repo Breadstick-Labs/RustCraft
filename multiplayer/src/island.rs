@@ -3,7 +3,7 @@ use crate::{
     wire::{Edit, Frame, Input, Peer},
 };
 use anyhow::{Context, Result, ensure};
-use faultglass::{
+use rustcraft::{
     crew::Member,
     expedition::{Expedition, Movement},
 };
@@ -84,7 +84,7 @@ impl Island {
             let world = if let Some(file) = import {
                 let mut bytes = Vec::new();
                 fs::File::open(file)?
-                    .take((faultglass::expedition::MAX_SAVE_BYTES + 1) as u64)
+                    .take((rustcraft::expedition::MAX_SAVE_BYTES + 1) as u64)
                     .read_to_end(&mut bytes)?;
                 Expedition::restore(&bytes).map_err(anyhow::Error::msg)?
             } else {

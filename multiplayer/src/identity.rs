@@ -69,7 +69,7 @@ impl HostKey {
 
 pub(crate) fn binding(conn: &Connection) -> Result<[u8; 32]> {
     let mut bytes = [0; 32];
-    conn.export_keying_material(&mut bytes, b"faultglass-player-login-v1", b"")
+    conn.export_keying_material(&mut bytes, b"rustcraft-player-login-v1", b"")
         .map_err(|_| anyhow::anyhow!("Could not bind the player proof to this connection"))?;
     Ok(bytes)
 }

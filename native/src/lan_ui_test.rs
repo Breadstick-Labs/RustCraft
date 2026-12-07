@@ -121,13 +121,13 @@ fn host_and_join_from_native_menus_over_lan() {
     let mut host = Window::new(&temp.path().join("host"));
     let mut guest = Window::new(&temp.path().join("guest"));
     let name = format!("Test {}", uuid::Uuid::new_v4().simple());
-    host.click("Host game");
+    host.click("Host Game");
     host.replace("My island", &name);
     host.click("Server settings");
     host.replace("0.0.0.0:45210", "0.0.0.0:0");
     host.click("Start hosting");
     host.wait_for("1 online");
-    guest.click("Join game");
+    guest.click("Join Game");
     guest.click("Find LAN games");
     let listing = guest.wait_for(&name);
     guest.click(&listing);

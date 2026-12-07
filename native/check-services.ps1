@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $package = (Resolve-Path -LiteralPath $Directory).Path
 $extension = if ($IsWindows) { '.exe' } else { '' }
-$world = [IO.Directory]::CreateTempSubdirectory('faultglass-server-test-').FullName
+$world = [IO.Directory]::CreateTempSubdirectory('rustcraft-server-test-').FullName
 
 function Start-ServiceProcess([string]$Name, [string[]]$Arguments) {
     $info = [Diagnostics.ProcessStartInfo]::new()
@@ -23,13 +23,13 @@ function Read-StartupLine([Diagnostics.Process]$Process) {
     $read.Result
 }
 
-$directoryProcess = Start-ServiceProcess 'faultglass-directory' @('--bind', '127.0.0.1:0')
+$directoryProcess = Start-ServiceProcess 'rustcraft-directory' @('--bind', '127.0.0.1:0')
 try {
     $line = Read-StartupLine $directoryProcess
     if ($line -notmatch '^Directory listening on (127\.0\.0\.1:\d+)$') { throw "Directory startup failed. $line" }
     $url = "http://" + $Matches[1]
-    & (Join-Path $package ('faultglass-directory' + $extension)) --check $url
-    $game = Start-ServiceProcess 'faultglass-server' @('--bind','127.0.0.1:0','--world',$world,'--seed','Cinder shelf','--no-lan')
+    & (Join-Path $package ('rustcraft-directory' + $extension)) --check $url
+    $game = Start-ServiceProcess 'rustcraft-server' @('--bind','127.0.0.1:0','--world',$world,'--seed','Cinder shelf','--no-lan')
     try {
         $line = Read-StartupLine $game
         if ($line -notmatch '^Game listening on 127\.0\.0\.1:\d+') { throw "Game server startup failed. $line" }

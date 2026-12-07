@@ -1,11 +1,8 @@
 [package]
-name = "faultglass"
+name = "rustcraft"
 version = "0.1.0"
 edition = "2024"
 publish = false
-
-[lib]
-crate-type = ["cdylib", "rlib"]
 
 [profile.release]
 opt-level = 3
@@ -25,5 +22,5 @@ debug = false
 incremental = false
 strip = true
 
-[profile.desktop.package.faultglass]
+[profile.desktop.package.rustcraft]
 opt-level = 3

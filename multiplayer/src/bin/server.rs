@@ -1,6 +1,6 @@
 use anyhow::Result;
 use clap::Parser;
-use faultglass_net::host::{Config, RunningHost};
+use rustcraft_net::host::{Config, RunningHost};
 use std::{io::BufRead, net::SocketAddr, path::PathBuf};
 use tokio::sync::oneshot;
 
@@ -11,7 +11,7 @@ struct Options {
     bind: SocketAddr,
     #[arg(long)]
     advertise: Option<SocketAddr>,
-    #[arg(long, env = "FAULTGLASS_DIRECTORY")]
+    #[arg(long, env = "RUSTCRAFT_DIRECTORY")]
     directory: Option<String>,
     #[arg(long, default_value = "My island")]
     name: String,
@@ -23,7 +23,7 @@ struct Options {
     import: Option<PathBuf>,
     #[arg(long, default_value_t = 8)]
     capacity: u32,
-    #[arg(long, env = "FAULTGLASS_JOIN_CODE", default_value = "")]
+    #[arg(long, env = "RUSTCRAFT_JOIN_CODE", default_value = "")]
     code: String,
     #[arg(long)]
     no_lan: bool,

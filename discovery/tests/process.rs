@@ -1,5 +1,5 @@
 //! Exercise the same service executable and generated RPC client available to operators.
-use faultglass_discovery::{Tickets, connect, pb};
+use rustcraft_discovery::{Tickets, connect, pb};
 use std::{
     io::{BufRead, BufReader},
     process::{Child, Command, Stdio},
@@ -16,7 +16,7 @@ impl Drop for Process {
 
 #[tokio::test]
 async fn published_directory_serves_health_listing_and_a_host_verifiable_handshake() {
-    let binary = env!("CARGO_BIN_EXE_faultglass-directory");
+    let binary = env!("CARGO_BIN_EXE_rustcraft-directory");
     let child = Command::new(binary)
         .args(["--bind", "127.0.0.1:0"])
         .env_remove("RUSTCRAFT_TLS_CERT")

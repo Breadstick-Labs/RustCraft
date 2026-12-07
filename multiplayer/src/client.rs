@@ -92,7 +92,7 @@ impl ServerCertVerifier for Verifier {
 }
 
 pub async fn directory_join(url: &str, id: String, code: String, dir: &Path) -> Result<Target> {
-    use faultglass_discovery::{connect, pb};
+    use rustcraft_discovery::{connect, pb};
     let key = identity::player_key(dir)?;
     let mut directory = connect(url).await.map_err(anyhow::Error::from_boxed)?;
     let a = directory

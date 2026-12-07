@@ -1,6 +1,6 @@
 use anyhow::{Result, ensure};
-use faultglass::expedition::Expedition;
-use faultglass_net::{
+use rustcraft::expedition::Expedition;
+use rustcraft_net::{
     Input,
     client::{Client, Target},
     host::{Config, RunningHost},

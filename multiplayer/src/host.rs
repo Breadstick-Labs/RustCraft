@@ -6,7 +6,7 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use ed25519_dalek::{Signature, VerifyingKey};
-use faultglass_discovery::{Tickets, pb};
+use rustcraft_discovery::{Tickets, pb};
 use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
 use sha2::{Digest, Sha256};
 use std::{
@@ -182,7 +182,7 @@ async fn register(cfg: Config, keys: Arc<HostKey>, occupancy: Arc<AtomicU32>) {
     };
     loop {
         let operation = async {
-            let mut directory = faultglass_discovery::connect(url)
+            let mut directory = rustcraft_discovery::connect(url)
                 .await
                 .map_err(anyhow::Error::from_boxed)?;
             directory

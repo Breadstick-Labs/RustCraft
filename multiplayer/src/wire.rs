@@ -3,7 +3,7 @@ use quinn::{RecvStream, SendStream};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 pub const MAX_FRAME: usize = 2_000_000;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

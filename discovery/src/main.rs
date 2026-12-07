@@ -1,4 +1,4 @@
-use faultglass_discovery::{Error, Registry, pb::directory_server::DirectoryServer};
+use rustcraft_discovery::{Error, Registry, pb::directory_server::DirectoryServer};
 use std::{env, fs, net::SocketAddr};
 use tonic::transport::{Identity, Server, ServerTlsConfig};
 
@@ -28,14 +28,14 @@ async fn main() -> Result<(), Error> {
             if args.next().is_some() {
                 return Err("Unexpected extra arguments".into());
             }
-            faultglass_discovery::check_health(&url).await?;
+            rustcraft_discovery::check_health(&url).await?;
             println!("Directory is serving");
             return Ok(());
         }
         Some("--bind") => address = args.next().ok_or("Expected IP:port after --bind")?,
         Some("--help" | "-h") => {
             println!(
-                "Usage: faultglass-directory [--bind IP:PORT | --check URL]\nSet RUSTCRAFT_TLS_CERT and RUSTCRAFT_TLS_KEY to PEM file paths to enable TLS."
+                "Usage: rustcraft-directory [--bind IP:PORT | --check URL]\nSet RUSTCRAFT_TLS_CERT and RUSTCRAFT_TLS_KEY to PEM file paths to enable TLS."
             );
             return Ok(());
         }

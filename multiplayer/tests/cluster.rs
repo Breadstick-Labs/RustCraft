@@ -1,10 +1,10 @@
 //! Drive a directory, a dedicated host and two independently authenticated client processes.
 use anyhow::{Context, Result, ensure};
-use faultglass::{
+use rustcraft::{
     crew::Member,
     expedition::{Expedition, WIDTH},
 };
-use faultglass_net::{
+use rustcraft_net::{
     Edit, Input, PROTOCOL,
     client::{Client, Target, directory_join},
 };
@@ -43,7 +43,7 @@ fn observe(g: &Expedition, peers: usize, x: i32, y: i32) -> Observation {
 /// This test is the child process entry point and is launched twice by the cluster test.
 #[test]
 fn client_process() -> Result<()> {
-    let Ok(player) = env::var("FG_TEST_PLAYER") else {
+    let Ok(player) = env::var("RC_TEST_PLAYER") else {
         return Ok(());
     };
     tokio::runtime::Builder::new_multi_thread()
@@ -51,11 +51,11 @@ fn client_process() -> Result<()> {
         .enable_all()
         .build()?
         .block_on(async {
-            let dir = PathBuf::from(env::var("FG_TEST_ROOT")?).join(&player);
-            let target = if let Ok(id) = env::var("FG_TEST_LISTING") {
-                directory_join(&env::var("FG_TEST_DIRECTORY")?, id, String::new(), &dir).await?
+            let dir = PathBuf::from(env::var("RC_TEST_ROOT")?).join(&player);
+            let target = if let Ok(id) = env::var("RC_TEST_LISTING") {
+                directory_join(&env::var("RC_TEST_DIRECTORY")?, id, String::new(), &dir).await?
             } else {
-                Target::direct(env::var("FG_TEST_ADDRESS")?.parse()?, String::new())
+                Target::direct(env::var("RC_TEST_ADDRESS")?.parse()?, String::new())
             };
             let (mut client, snapshot) = Client::connect(target, &player, &dir).await?;
             let mut world = Expedition::restore(&snapshot).map_err(anyhow::Error::msg)?;
@@ -184,13 +184,13 @@ fn client(
     let mut command = Command::new(env::current_exe()?);
     command
         .args(["--exact", "client_process", "--nocapture"])
-        .env("FG_TEST_PLAYER", name)
-        .env("FG_TEST_ADDRESS", addr.to_string())
-        .env("FG_TEST_ROOT", dir);
+        .env("RC_TEST_PLAYER", name)
+        .env("RC_TEST_ADDRESS", addr.to_string())
+        .env("RC_TEST_ROOT", dir);
     if let Some((id, url)) = listing {
         command
-            .env("FG_TEST_LISTING", id)
-            .env("FG_TEST_DIRECTORY", url);
+            .env("RC_TEST_LISTING", id)
+            .env("RC_TEST_DIRECTORY", url);
     }
     let p = Process::start(command)?;
     let initial = p.obs()?;
@@ -204,7 +204,7 @@ fn directory(path: &Path, addr: &str) -> Result<(Process, String)> {
     Ok((p, actual))
 }
 fn server(dir: &Path, addr: SocketAddr, url: &str) -> Result<Process> {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_faultglass-server"));
+    let mut c = Command::new(env!("CARGO_BIN_EXE_rustcraft-server"));
     c.args([
         "--bind",
         &addr.to_string(),
@@ -224,11 +224,11 @@ fn listing(rt: &tokio::runtime::Runtime, url: &str) -> Result<String> {
     rt.block_on(async {
         let until = Instant::now() + Duration::from_secs(20);
         while Instant::now() < until {
-            let mut c = faultglass_discovery::connect(url)
+            let mut c = rustcraft_discovery::connect(url)
                 .await
                 .map_err(anyhow::Error::from_boxed)?;
             if let Some(game) = c
-                .list(faultglass_discovery::pb::ListRequest { protocol: PROTOCOL })
+                .list(rustcraft_discovery::pb::ListRequest { protocol: PROTOCOL })
                 .await?
                 .into_inner()
                 .hosts
@@ -249,10 +249,10 @@ fn two_players_continue_through_directory_outage_and_host_restart() -> Result<()
         .worker_threads(2)
         .enable_all()
         .build()?;
-    let profile = Path::new(env!("CARGO_BIN_EXE_faultglass-server"))
+    let profile = Path::new(env!("CARGO_BIN_EXE_rustcraft-server"))
         .parent()
         .unwrap();
-    let bin = profile.join(format!("faultglass-directory{}", env::consts::EXE_SUFFIX));
+    let bin = profile.join(format!("rustcraft-directory{}", env::consts::EXE_SUFFIX));
     if !bin.is_file() {
         let profile_name = profile.file_name().unwrap().to_string_lossy();
         ensure!(
@@ -261,7 +261,7 @@ fn two_players_continue_through_directory_outage_and_host_restart() -> Result<()
                     "build",
                     "--locked",
                     "-p",
-                    "faultglass-discovery",
+                    "rustcraft-discovery",
                     "--profile",
                     if profile_name == "debug" {
                         "dev"
