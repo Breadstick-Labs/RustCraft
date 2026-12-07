@@ -76,6 +76,7 @@ pub fn harvest(block: u16, held: u16, underwater: bool, grounded: bool) -> Optio
         86 => (10, Tool::Axe, 0, 86),
         103 => (10, Tool::Axe, 0, 360),
         110 => (6, Tool::Shovel, 0, 3),
+        97 => (8, Tool::Pick, 0, 0),
         98 => (15, Tool::Pick, 1, 98),
         47 => (15, Tool::Axe, 0, 340),
         48 => (20, Tool::Pick, 1, 48),

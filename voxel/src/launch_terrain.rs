@@ -173,6 +173,9 @@ fn forest(seed: u64, column: &mut Column, x0: i64, z0: i64) {
 }
 
 pub fn launch_column(seed: u64, pos: ChunkPos) -> Column {
+    column(seed, pos, true)
+}
+pub(crate) fn column(seed: u64, pos: ChunkPos, structures: bool) -> Column {
     let (x0, z0) = (i64::from(pos.x) * 16, i64::from(pos.z) * 16);
     let mut column = Column::empty();
     for lz in 0..WIDTH {
@@ -181,7 +184,9 @@ pub fn launch_column(seed: u64, pos: ChunkPos) -> Column {
         }
     }
     forest(seed, &mut column, x0, z0);
-    sites::place(seed, pos, &mut column);
+    if structures {
+        sites::place(seed, pos, &mut column);
+    }
     column.compact();
     column
 }

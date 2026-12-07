@@ -3,6 +3,8 @@ use rustcraft_voxel::{Block, HEIGHT, World};
 use serde::{Deserialize, Serialize};
 
 mod farming;
+mod storage;
+mod wildlife;
 pub type Cell = [i32; 3];
 pub type Point = [f32; 3];
 pub const DAY: u64 = 24_000;
@@ -27,6 +29,10 @@ pub enum Command {
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
+    #[serde(default)]
+    pub owner: u64,
+    #[serde(default)]
+    pub poison: u16,
     pub pack: Pack,
     pub vitals: Vitals,
     pub station: Station,
@@ -47,12 +53,22 @@ pub enum Creature {
     Mooshroom,
     Spider,
     Creeper,
+    Wolf,
+    Squid,
+    Villager,
+    SnowGolem,
+    Skeleton,
+    CaveSpider,
+    Silverfish,
+    Slime,
+    Enderman,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Body {
     Drop(Stack),
     Creature(Creature),
     Young(Creature),
+    Missile { velocity: Point, arrow: bool },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
@@ -122,6 +138,26 @@ fn consume(slot: &mut Option<Stack>) {
     crate::inventory::take_one(slot);
 }
 #[derive(Deserialize)]
+pub struct LegacyExplorer {
+    pack: Pack,
+    vitals: Vitals,
+    station: Station,
+    bed: Option<Cell>,
+    progress: f32,
+}
+impl From<LegacyExplorer> for Explorer {
+    fn from(v: LegacyExplorer) -> Self {
+        Self {
+            pack: v.pack,
+            vitals: v.vitals,
+            station: v.station,
+            bed: v.bed,
+            progress: v.progress,
+            ..Default::default()
+        }
+    }
+}
+#[derive(Deserialize)]
 pub struct LegacyLife {
     time: u64,
     entities: Vec<Entity>,
@@ -146,6 +182,10 @@ impl Life {
         self.environment.wake(self.time, p)
     }
     pub fn change(&mut self, w: &mut World, p: Cell, b: Block) -> bool {
+        let old = at(w, p);
+        if old == Block::Chest && b != old {
+            self.spill_storage(w, p);
+        }
         self.environment.set(w, self.time, p, b)
     }
     pub fn take_changes(&mut self) -> Vec<Cell> {
@@ -240,51 +280,15 @@ impl Life {
             let h = w.seed().wrapping_add(n.wrapping_mul(6364136223846793005));
             let x = p[0] + if h & 1 == 0 { 9 } else { -9 } + ((h >> 12) % 7) as i32;
             let z = p[2] + if h & 2 == 0 { 8 } else { -8 } + ((h >> 16) % 6) as i32;
-            if let Some(y) = ground(w, x, z) {
-                let pos = [x, y, z];
-                let biome = rustcraft_voxel::climate::surface(w.seed(), x.into(), z.into()).biome;
-                let mushroom = matches!(
-                    biome,
-                    rustcraft_voxel::climate::Biome::MushroomIsland
-                        | rustcraft_voxel::climate::Biome::MushroomShore
-                );
-                let kind = if mushroom {
-                    Creature::Mooshroom
-                } else if self.night() {
-                    [Creature::Zombie, Creature::Creeper, Creature::Spider][(h % 3) as usize]
-                } else {
-                    [
-                        Creature::Sheep,
-                        Creature::Cow,
-                        Creature::Pig,
-                        Creature::Chicken,
-                    ][(n % 4) as usize]
-                };
-                let nearby = self
-                    .entities
-                    .iter()
-                    .filter(|e| {
-                        matches!(e.body,Body::Creature(k) if k==kind)
-                            && dist(e.at, center(pos)) < 32. * 32.
-                    })
-                    .count();
-                if nearby < 3
-                    && self.entities.len() < 256
-                    && (!self.night() || !self.illuminated(pos))
-                {
-                    self.entity(
-                        center(pos),
-                        Body::Creature(kind),
-                        if kind == Creature::Zombie { 20 } else { 8 },
-                    );
-                }
-            }
+            self.spawn_local(w, players[(n as usize) % players.len()], x, z, h, n);
         }
+        self.wildlife_step(w, players);
         let night = self.night();
         let mut eggs = vec![];
         let mut blasts = vec![];
         for e in &mut self.entities {
             if let Body::Young(kind) = e.body
+                && kind != Creature::Slime
                 && e.age >= 24_000
             {
                 e.body = Body::Creature(kind);
@@ -296,13 +300,18 @@ impl Life {
             if nearest.is_none_or(|p| dist(*p, e.at) > 64. * 64.) {
                 continue;
             }
+            if matches!(e.body, Body::Missile { .. }) {
+                continue;
+            }
             let mut c = cell(e.at);
-            if !at(w, [c[0], c[1] - 1, c[2]]).is_solid() {
+            if !at(w, [c[0], c[1] - 1, c[2]]).is_solid()
+                && !(matches!(e.body, Body::Creature(Creature::Squid)) && at(w, c).is_fluid())
+            {
                 e.at[1] -= 0.24;
             }
             if let Body::Creature(kind) = e.body {
                 let target = nearest.unwrap();
-                if kind == Creature::Zombie
+                if matches!(kind, Creature::Zombie | Creature::Skeleton)
                     && !night
                     && self.time.is_multiple_of(20)
                     && (c[1] + 2..HEIGHT as i32).all(|y| !at(w, [c[0], y, c[2]]).is_solid())
@@ -320,7 +329,23 @@ impl Life {
                     blasts.push(cell(e.at));
                 }
                 {
-                    let aggressive = matches!(kind, Creature::Zombie | Creature::Creeper)
+                    if matches!(kind, Creature::Wolf) && self.environment.owner.contains_key(&e.id)
+                    {
+                        continue;
+                    }
+                    let aggressive = matches!(
+                        kind,
+                        Creature::Zombie
+                            | Creature::Creeper
+                            | Creature::CaveSpider
+                            | Creature::Silverfish
+                            | Creature::Slime
+                    ) || (kind == Creature::Enderman
+                        && self
+                            .environment
+                            .angry
+                            .get(&e.id)
+                            .is_some_and(|&t| t > self.time))
                         || (kind == Creature::Spider && night);
                     let phase = crate::environment::mix(e.id ^ (self.time / 100));
                     let dx = if aggressive {
@@ -375,6 +400,12 @@ impl Life {
         if a.vitals.health == 0 {
             return;
         }
+        if a.poison > 0 {
+            a.poison -= 1;
+            if a.poison.is_multiple_of(25) && a.vitals.health > 1 {
+                a.vitals.hit(1);
+            }
+        }
         let p = cell(feet);
         let eye = cell([feet[0], feet[1] + 1.62, feet[2]]);
         let wet = at(w, p).launch_id() == 9 || at(w, p).launch_id() == 8;
@@ -400,6 +431,32 @@ impl Life {
         }
         a.last_height = Some(if feet_on || wet { feet[1] } else { height });
         for e in &mut self.entities {
+            if matches!(e.body, Body::Creature(Creature::Wolf))
+                && self.environment.owner.get(&e.id) == Some(&a.owner)
+                && !self.environment.sitting.contains(&e.id)
+            {
+                let d = dist(e.at, feet);
+                if d > 12. && d < 400. {
+                    for axis in [0, 2] {
+                        let mut next = e.at;
+                        next[axis] += (feet[axis] - e.at[axis]) / d.sqrt() * 0.13;
+                        if !at(w, cell(next)).is_solid() {
+                            e.at = next
+                        }
+                    }
+                } else if d >= 400.
+                    && let Some(y) = ground(w, p[0] + 1, p[2])
+                {
+                    e.at = center([p[0] + 1, y, p[2]]);
+                }
+            }
+            if matches!(e.body, Body::Missile { arrow: true, .. })
+                && dist([feet[0], feet[1] + 1., feet[2]], e.at) < 1.0
+                && e.health > 0
+            {
+                a.vitals.hit(4);
+                e.health = 0;
+            }
             if dist(feet, e.at) > 2.3 {
                 continue;
             }
@@ -408,11 +465,17 @@ impl Life {
                     Some(left) => e.body = Body::Drop(left),
                     None => e.health = 0,
                 },
-                Body::Creature(Creature::Zombie | Creature::Spider | Creature::Creeper)
-                    if self.time.is_multiple_of(20) =>
-                {
-                    a.vitals.hit(3)
+                Body::Creature(Creature::CaveSpider) if self.time.is_multiple_of(20) => {
+                    a.vitals.hit(2);
+                    a.poison = 140;
                 }
+                Body::Creature(
+                    Creature::Zombie
+                    | Creature::Spider
+                    | Creature::Silverfish
+                    | Creature::Slime
+                    | Creature::Creeper,
+                ) if self.time.is_multiple_of(20) => a.vitals.hit(3),
                 _ => {}
             }
         }
@@ -434,7 +497,7 @@ impl Life {
             .iter()
             .enumerate()
             .filter_map(|(i, e)| {
-                if !matches!(e.body, Body::Creature(_)) {
+                if !matches!(e.body, Body::Creature(_) | Body::Young(Creature::Slime)) {
                     return None;
                 }
                 let d = [e.at[0] - eye[0], e.at[1] + 0.65 - eye[1], e.at[2] - eye[2]];
@@ -454,12 +517,22 @@ impl Life {
             _ => 1,
         };
         let e = &mut self.entities[i];
+        if matches!(e.body, Body::Creature(Creature::Enderman)) {
+            self.environment.angry.insert(e.id, self.time + 800);
+        }
         e.health = e.health.saturating_sub(damage);
         if e.health == 0 {
             let e = self.entities.swap_remove(i);
             let id = match e.body {
                 Body::Creature(Creature::Sheep) => 35,
                 Body::Creature(Creature::Cow | Creature::Mooshroom) => 363,
+                Body::Creature(Creature::Enderman) => 368,
+                Body::Creature(Creature::Squid) => 351,
+                Body::Creature(Creature::Skeleton) => 352,
+                Body::Creature(Creature::CaveSpider) => 375,
+                Body::Creature(Creature::Slime) | Body::Young(Creature::Slime) => 341,
+                Body::Creature(Creature::SnowGolem) => 332,
+                Body::Creature(Creature::Wolf | Creature::Villager | Creature::Silverfish) => 0,
                 Body::Creature(Creature::Pig) => 319,
                 Body::Creature(Creature::Chicken) => 365,
                 Body::Creature(Creature::Spider) => 287,
@@ -469,7 +542,15 @@ impl Life {
             if matches!(e.body, Body::Creature(Creature::Cow | Creature::Mooshroom)) {
                 self.drop_stack(e.at, Stack::one(334));
             }
-            if !self.environment.shorn.remove(&e.id) || id != 35 {
+            if matches!(e.body, Body::Creature(Creature::Slime)) {
+                for d in [-0.4, 0.4] {
+                    self.entity(
+                        [e.at[0] + d, e.at[1], e.at[2]],
+                        Body::Young(Creature::Slime),
+                        2,
+                    );
+                }
+            } else if id != 0 && (!self.environment.shorn.remove(&e.id) || id != 35) {
                 self.drop_stack(e.at, Stack::one(id));
             }
         }
@@ -516,6 +597,20 @@ impl Life {
             }
             return out;
         }
+        let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
+        for e in &self.entities {
+            if matches!(e.body, Body::Creature(Creature::Enderman)) {
+                let d = [e.at[0] - eye[0], e.at[1] + 2.5 - eye[1], e.at[2] - eye[2]];
+                let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+                if len < 24.
+                    && len > 0.
+                    && d.iter().zip(aim.direction).map(|(v, a)| v * a).sum::<f32>() / len > 0.998
+                    && aim.hit.is_none()
+                {
+                    self.environment.angry.insert(e.id, self.time + 800);
+                }
+            }
+        }
         match cmd {
             Some(Command::Inventory) => {
                 self.close(a, aim.feet);
@@ -528,13 +623,7 @@ impl Life {
                     if dist(aim.feet, center(p)) <= 36. && at(w, p) == Block::Chest =>
                 {
                     if let Slot::Chest(i) = slot {
-                        if let Some(dest) = self
-                            .environment
-                            .chests
-                            .entry(p)
-                            .or_default()
-                            .get_mut(i as usize)
-                        {
+                        if let Some(dest) = self.storage_slot(p, i) {
                             Pack::transfer(&mut a.pack.cursor, dest, right);
                         }
                     } else if matches!(slot, Slot::Belt(_) | Slot::Bag(_)) {
@@ -561,13 +650,14 @@ impl Life {
                     return out;
                 }
                 if let Some((h, p)) = aim.hit {
-                    if self.farm_use(w, a, aim, h, p, id, &mut out) {
+                    if self.farm_use(w, a, aim, (h, p), id, &mut out) {
                         return out;
                     }
                     match at(w, h).launch_id() {
                         54 => {
-                            self.environment.chests.entry(h).or_default();
-                            a.station = Station::Chest(h);
+                            if self.open_storage(w, h) {
+                                a.station = Station::Chest(h);
+                            }
                             return out;
                         }
                         58 => {
@@ -602,9 +692,13 @@ impl Life {
                         && let Some(b) = Block::from_launch_id(block)
                         && aim.can_place
                         && at(w, p) == Block::Air
+                        && (b != Block::Chest || Self::can_pair(w, p))
                         && self.change(w, p, b)
                     {
                         consume(&mut a.pack.items.belt[aim.slot]);
+                        if block == 86 {
+                            self.construct_golem(w, p);
+                        }
                         if block == 50 {
                             self.torches.insert(p);
                         }
@@ -643,10 +737,8 @@ impl Life {
                 }
                 let mature = self.environment.mature(p);
                 if self.change(w, p, Block::Air) {
-                    if let Some(store) = self.environment.chests.remove(&p) {
-                        for s in store.into_iter().flatten() {
-                            self.drop_stack(center(p), s)
-                        }
+                    if block == 97 {
+                        self.entity(center(p), Body::Creature(Creature::Silverfish), 8);
                     }
                     if block == 59 && mature {
                         self.drop_stack(center(p), Stack::one(296));

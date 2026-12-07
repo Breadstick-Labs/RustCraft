@@ -73,7 +73,7 @@ pub struct Frame {
     pub clock: u64,
     pub light: Option<[i32; 3]>,
     pub furnace: Option<rustcraft_survival::Furnace>,
-    pub chest: Option<rustcraft_survival::environment::Chest>,
+    pub chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
     pub weather: rustcraft_survival::environment::Weather,
 }
 pub async fn send<T: Serialize>(s: &mut SendStream, v: &T) -> Result<()> {

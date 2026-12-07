@@ -7,8 +7,7 @@ impl Life {
         w: &mut World,
         a: &mut Explorer,
         aim: Aim,
-        h: Cell,
-        p: Cell,
+        (h, p): (Cell, Cell),
         id: u16,
         out: &mut Outcome,
     ) -> bool {
@@ -95,6 +94,25 @@ impl Life {
         let id = e.id;
         let at = e.at;
         match (kind, held) {
+            (Creature::Wolf, 352) => {
+                if self.environment.owner.contains_key(&id) {
+                    return false;
+                }
+                consume(&mut a.pack.items.belt[aim.slot]);
+                if mix(self.time ^ id).is_multiple_of(3) {
+                    if a.owner == 0 {
+                        a.owner = mix(self.time ^ id ^ 49311).max(1)
+                    }
+                    self.environment.owner.insert(id, a.owner);
+                }
+                true
+            }
+            (Creature::Wolf, 0) if self.environment.owner.get(&id) == Some(&a.owner) => {
+                if !self.environment.sitting.insert(id) {
+                    self.environment.sitting.remove(&id);
+                }
+                true
+            }
             (Creature::Cow | Creature::Mooshroom, 325) => {
                 a.pack.items.belt[aim.slot] = Some(Stack::one(335));
                 true

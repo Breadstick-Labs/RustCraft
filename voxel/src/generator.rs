@@ -5,6 +5,7 @@ use crate::{ChunkPos, Column, climate, generation, launch_column};
 pub enum Generator {
     Preview = 1,
     Launch = 2,
+    LaunchWilderness = 5,
 }
 
 impl Generator {
@@ -12,6 +13,7 @@ impl Generator {
         match v {
             1 => Some(Self::Preview),
             2 => Some(Self::Launch),
+            5 => Some(Self::LaunchWilderness),
             _ => None,
         }
     }
@@ -19,12 +21,15 @@ impl Generator {
         match self {
             Self::Preview => Column::preview(seed, pos),
             Self::Launch => launch_column(seed, pos),
+            Self::LaunchWilderness => crate::launch_terrain::column(seed, pos, false),
         }
     }
     pub fn spawn(self, seed: u64) -> [i32; 3] {
         match self {
             Self::Preview => generation::preview_spawn(seed),
-            Self::Launch => [0, climate::surface(seed, 0, 0).height + 1, 0],
+            Self::Launch | Self::LaunchWilderness => {
+                [0, climate::surface(seed, 0, 0).height + 1, 0]
+            }
         }
     }
 }

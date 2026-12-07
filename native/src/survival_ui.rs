@@ -35,7 +35,7 @@ pub fn hud(
     actor: &Explorer,
     active: usize,
     furnace: Option<&Furnace>,
-    chest: Option<&rustcraft_survival::environment::Chest>,
+    chest: Option<&[Option<Stack>]>,
 ) -> Option<Command> {
     let mut cmd = None;
     egui::Area::new("survival_belt".into())
@@ -85,6 +85,7 @@ pub fn hud(
         return None;
     }
     let title = match actor.station {
+        Station::Chest(_) if chest.is_some_and(|slots| slots.len() > 27) => "Large chest",
         Station::Chest(_) => "Chest",
         Station::Pack => "Inventory",
         Station::Table(_) => "Crafting table",
@@ -97,7 +98,7 @@ pub fn hud(
         .collapsible(false)
         .show(ctx, |ui| {
             if let Some(chest) = chest {
-                for (row, slots) in chest.chunks_exact(9).enumerate() {
+                for (row, slots) in chest.as_chunks::<9>().0.iter().enumerate() {
                     ui.horizontal(|ui| {
                         for (col, slot) in slots.iter().enumerate() {
                             grid_button(

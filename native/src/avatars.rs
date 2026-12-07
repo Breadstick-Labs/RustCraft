@@ -66,6 +66,20 @@ pub fn entities(vertices: &mut Vec<Vertex>, entities: &[rustcraft_survival::life
     use rustcraft_survival::life::{Body, Creature};
     for e in entities.iter().take(256) {
         match e.body {
+            Body::Missile { arrow, .. } => {
+                cuboid(
+                    vertices,
+                    e.at,
+                    0.,
+                    [0.; 3],
+                    if arrow { [0.03, 0.03, 0.22] } else { [0.09; 3] },
+                    if arrow {
+                        [0.45, 0.28, 0.14]
+                    } else {
+                        [0.9, 0.93, 1.]
+                    },
+                );
+            }
             Body::Drop(s) => {
                 let col = match s.id {
                     4 | 1 => [0.49, 0.5, 0.5],
@@ -104,6 +118,9 @@ pub fn entities(vertices: &mut Vec<Vertex>, entities: &[rustcraft_survival::life
                 }
             }
             Body::Creature(kind) | Body::Young(kind) => {
+                if draw_wild(vertices, e, kind) {
+                    continue;
+                }
                 let start = vertices.len();
                 let col = match kind {
                     Creature::Sheep => [0.86, 0.84, 0.77],
@@ -138,4 +155,85 @@ pub fn entities(vertices: &mut Vec<Vertex>, entities: &[rustcraft_survival::life
             }
         }
     }
+}
+
+fn draw_wild(
+    vertices: &mut Vec<Vertex>,
+    e: &rustcraft_survival::life::Entity,
+    kind: rustcraft_survival::life::Creature,
+) -> bool {
+    use rustcraft_survival::life::Creature::*;
+    let mut part = |pos, half, colour| cuboid(vertices, e.at, 0., pos, half, colour);
+    match kind {
+        Enderman | Skeleton | Villager | SnowGolem => {
+            let (height, col) = match kind {
+                Enderman => (2.8, [0.06, 0.05, 0.08]),
+                Skeleton => (1.85, [0.77, 0.76, 0.68]),
+                SnowGolem => (1.8, [0.94, 0.97, 0.98]),
+                _ => (1.9, [0.48, 0.31, 0.21]),
+            };
+            part([0., height * 0.61, 0.], [0.24, height * 0.18, 0.15], col);
+            part(
+                [0., height * 0.87, 0.],
+                [0.21; 3],
+                if kind == SnowGolem {
+                    [0.91, 0.47, 0.10]
+                } else {
+                    col
+                },
+            );
+            for x in [-0.14, 0.14] {
+                part([x, height * 0.22, 0.], [0.07, height * 0.22, 0.08], col);
+            }
+            if kind == Enderman {
+                for x in [-0.10, 0.10] {
+                    part(
+                        [x, height * 0.90, -0.213],
+                        [0.055, 0.018, 0.01],
+                        [0.79, 0.25, 0.87],
+                    );
+                }
+            }
+            if kind == Villager {
+                part(
+                    [0., height * 0.84, -0.23],
+                    [0.07, 0.10, 0.06],
+                    [0.73, 0.51, 0.39],
+                );
+            }
+        }
+        Slime => {
+            part([0., 0.46, 0.], [0.45; 3], [0.44, 0.70, 0.25]);
+        }
+        Squid => {
+            part([0., 0.55, 0.], [0.27, 0.33, 0.27], [0.17, 0.24, 0.37]);
+            for x in [-0.20, 0.20] {
+                for z in [-0.20, 0.20] {
+                    part([x, 0.12, z], [0.05, 0.20, 0.05], [0.19, 0.29, 0.42]);
+                }
+            }
+        }
+        Spider | CaveSpider | Silverfish => {
+            let col = if kind == CaveSpider {
+                [0.12, 0.29, 0.25]
+            } else if kind == Silverfish {
+                [0.48, 0.47, 0.44]
+            } else {
+                [0.20, 0.15, 0.15]
+            };
+            part([0., 0.27, 0.], [0.30, 0.19, 0.42], col);
+            for z in [-0.27, -0.09, 0.09, 0.27] {
+                part([0., 0.13, z], [0.52, 0.045, 0.045], col);
+            }
+        }
+        Creeper => {
+            part([0., 0.75, 0.], [0.21, 0.42, 0.15], [0.26, 0.55, 0.18]);
+            part([0., 1.35, 0.], [0.23; 3], [0.36, 0.61, 0.24]);
+            for z in [-0.16, 0.16] {
+                part([0., 0.17, z], [0.24, 0.17, 0.14], [0.19, 0.38, 0.11]);
+            }
+        }
+        _ => return false,
+    }
+    true
 }
