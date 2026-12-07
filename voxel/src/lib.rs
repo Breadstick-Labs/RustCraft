@@ -3,6 +3,8 @@
 mod block;
 pub mod climate;
 mod launch_terrain;
+pub mod portals;
+pub mod realms;
 mod sites;
 pub use launch_terrain::launch_column;
 pub use sites::strongholds;

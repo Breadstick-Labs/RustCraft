@@ -1,0 +1,172 @@
+//! Deterministic terrain for the two destination dimensions.
+use crate::climate::{field, hash};
+use crate::{Block, ChunkPos, Column, HEIGHT, WIDTH};
+
+pub const END_ARRIVAL: [i32; 3] = [100, 50, 0];
+pub const EXIT: [i32; 3] = [0, 65, 0];
+
+pub fn pillars(seed: u64) -> [[i32; 4]; 10] {
+    const CENTERS: [(i32, i32); 10] = [
+        (40, 0),
+        (32, 24),
+        (13, 38),
+        (-13, 38),
+        (-32, 24),
+        (-40, 0),
+        (-32, -24),
+        (-13, -38),
+        (13, -38),
+        (32, -24),
+    ];
+    std::array::from_fn(|i| {
+        let (x, z) = CENTERS[i];
+        let h = hash(seed ^ 620, x.into(), 3, z.into());
+        [
+            x + (h % 5) as i32 - 2,
+            78 + (h % 27) as i32,
+            z + ((h >> 8) % 5) as i32 - 2,
+            2 + ((h >> 16) % 3) as i32,
+        ]
+    })
+}
+
+pub fn end_column(seed: u64, pos: ChunkPos) -> Column {
+    let mut c = Column::empty();
+    let x0 = i64::from(pos.x) * 16;
+    let z0 = i64::from(pos.z) * 16;
+    let towers = pillars(seed);
+    for z in 0..WIDTH {
+        for x in 0..WIDTH {
+            let wx = x0 + x as i64;
+            let wz = z0 + z as i64;
+            if wx.abs().max(wz.abs()) <= 100 {
+                let distance = wx * wx + wz * wz;
+                let score = 5200 - distance + field(seed ^ 71, wx, wz, 24) as i64;
+                if score > 0 {
+                    let top = 61
+                        + (score / 1700) as usize
+                        + (field(seed ^ 72, wx, wz, 11) + 1024) as usize / 320;
+                    let bottom = top - (score / 260).clamp(1, 21) as usize;
+                    for y in bottom..=top {
+                        c.set(x, y, z, Block::EndStone);
+                    }
+                }
+                for &[cx, top, cz, r] in &towers {
+                    let dx = wx - i64::from(cx);
+                    let dz = wz - i64::from(cz);
+                    if dx * dx + dz * dz <= i64::from(r * r) {
+                        for y in 55..=top as usize {
+                            c.set(x, y, z, Block::Obsidian);
+                        }
+                        if dx == 0 && dz == 0 {
+                            c.set(x, top as usize, z, Block::Bedrock);
+                        }
+                    }
+                }
+            }
+            if (wx - 100).abs() <= 2 && wz.abs() <= 2 {
+                c.set(x, 49, z, Block::Obsidian);
+                for y in 50..54 {
+                    c.set(x, y, z, Block::Air);
+                }
+            }
+        }
+    }
+    c.compact();
+    c
+}
+
+fn fortress(c: &mut Column, x: usize, z: usize, wx: i64, wz: i64, seed: u64) {
+    let (gx, gz) = (wx.div_euclid(240), wz.div_euclid(240));
+    let h = hash(seed ^ 890, gx, 0, gz);
+    let dx = wx.rem_euclid(240) - 80 - (h % 61) as i64;
+    let dz = wz.rem_euclid(240) - 80 - ((h >> 8) % 61) as i64;
+    let bridge = (dx.abs() < 4 && dz.abs() <= 43) || (dz.abs() < 4 && dx.abs() <= 43);
+    let room = dx.abs() <= 8 && dz.abs() <= 8;
+    let cage = (dx - 39).abs() <= 5 && dz.abs() <= 5;
+    if !bridge && !room && !cage {
+        return;
+    }
+    let floor = 62;
+    for y in floor..floor + 7 {
+        c.set(x, y, z, Block::Air);
+    }
+    c.set(x, floor - 1, z, Block::NetherBricks);
+    c.set(x, floor, z, Block::NetherBricks);
+    if wx.rem_euclid(10) < 3 && wz.rem_euclid(10) < 3 {
+        for y in 15..floor {
+            c.set(x, y, z, Block::NetherBricks);
+        }
+    }
+    if room {
+        c.set(x, floor + 6, z, Block::NetherBricks);
+        if (dx.abs() == 8 && dz.abs() > 2) || (dz.abs() == 8 && dx.abs() > 2) {
+            for y in floor + 1..floor + 6 {
+                c.set(x, y, z, Block::NetherBricks);
+            }
+        } else if dx.abs() == 4 && dz.abs() < 6 {
+            c.set(x, floor, z, Block::SoulSand);
+            c.set(x, floor + 1, z, Block::NetherWart);
+        }
+    } else if cage && dx == 39 && dz == 0 {
+        c.set(x, floor + 1, z, Block::Spawner);
+    } else if (dx.abs() == 3 || dz.abs() == 3) && (dx.abs() > 8 || dz.abs() > 8) {
+        c.set(x, floor + 1, z, Block::NetherFence);
+    }
+}
+
+pub fn nether_column(seed: u64, pos: ChunkPos) -> Column {
+    let mut c = Column::empty();
+    let x0 = i64::from(pos.x) * 16;
+    let z0 = i64::from(pos.z) * 16;
+    for z in 0..WIDTH {
+        for x in 0..WIDTH {
+            let wx = x0 + x as i64;
+            let wz = z0 + z as i64;
+            let floor =
+                37 + field(seed ^ 162, wx, wz, 57) / 38 + field(seed ^ 165, wx, wz, 14) / 200;
+            let ceiling = 95 + field(seed ^ 164, wx, wz, 65) / 74;
+            let column = field(seed ^ 249, wx, wz, 32) > 712;
+            let mat = if field(seed ^ 154, wx, wz, 23) > 372 {
+                Block::SoulSand
+            } else {
+                Block::Netherrack
+            };
+            let ore = hash(seed, wx, 70, wz);
+            for y in 0..HEIGHT {
+                let b = match y as i32 {
+                    0 | 127 => Block::Bedrock,
+                    v if v == floor => mat,
+                    v if v <= floor || v >= ceiling || column => Block::Netherrack,
+                    v if v < 32 => Block::Lava,
+                    v if ore % 29 < 3 && v >= ceiling - 2 => Block::Glowstone,
+                    _ => continue,
+                };
+                c.set(x, y, z, b);
+            }
+            fortress(&mut c, x, z, wx, wz, seed);
+        }
+    }
+    c.compact();
+    c
+}
+
+#[test]
+fn arrival_platform_towers_and_void() {
+    use std::collections::HashMap;
+    let mut map = HashMap::new();
+    let mut get = |x: i32, y: i32, z: i32| {
+        let p = ChunkPos::at(x, z);
+        map.entry(p).or_insert_with(|| end_column(25, p)).get(
+            x.rem_euclid(16) as usize,
+            y as usize,
+            z.rem_euclid(16) as usize,
+        )
+    };
+    assert_eq!(get(100, 49, 0), Block::Obsidian);
+    assert_eq!(get(100, 50, 0), Block::Air);
+    assert_eq!(get(240, 51, 300), Block::Air);
+    for [x, y, z, _] in pillars(25) {
+        assert_eq!(get(x, y, z), Block::Bedrock);
+    }
+}
