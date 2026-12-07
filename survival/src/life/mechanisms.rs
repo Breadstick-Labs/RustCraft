@@ -347,7 +347,7 @@ impl Life {
             ));
         }
         for (id, item, start, dest, blocked, boss_hit, arrow_damage, last_clear) in impacts {
-            let mut trophy = None;
+            let mut fallen = None;
             let hit = boss_hit
                 || !blocked
                     && self.entities.iter_mut().any(|e| {
@@ -379,9 +379,7 @@ impl Life {
                             && let Body::Creature(kind) = e.body
                         {
                             self.encounter.creature_reward(kind, e.at, self.time);
-                            if item == 51 && kind == Creature::Ghast {
-                                trophy = Some(e.at);
-                            }
+                            fallen = Some(e.clone());
                         }
                         if damage > 0
                             && e.health == 0
@@ -400,8 +398,8 @@ impl Life {
                         }
                         true
                     });
-            if let Some(pos) = trophy {
-                self.drop_stack(pos, Stack::one(370));
+            if let Some(entity) = fallen {
+                self.creature_loot(&entity, 0);
             }
             if hit || blocked {
                 let owner = self.throwers.remove(&id);

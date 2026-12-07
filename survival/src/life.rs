@@ -6,6 +6,7 @@ pub mod combat;
 pub mod equipment;
 mod farming;
 mod fieldcraft;
+mod loot;
 mod mechanisms;
 mod splash;
 mod storage;
@@ -1037,61 +1038,7 @@ impl Life {
                 actor.journal.award(crate::progress::Goal::Enemy);
             }
             let e = self.entities.swap_remove(i);
-            let id = match e.body {
-                Body::Creature(Creature::Blaze) => 369,
-                Body::Creature(Creature::Ghast) => 370,
-                Body::Creature(Creature::Pigman) => 371,
-                Body::Creature(Creature::MagmaCube) => 378,
-                Body::Creature(Creature::Sheep) => 35,
-                Body::Creature(Creature::Cow | Creature::Mooshroom) => 363,
-                Body::Creature(Creature::Enderman) => 368,
-                Body::Creature(Creature::Squid) => 351,
-                Body::Creature(Creature::Skeleton) => 352,
-                Body::Creature(Creature::CaveSpider) => 375,
-                Body::Creature(Creature::Slime) | Body::Young(Creature::Slime) => 341,
-                Body::Creature(Creature::SnowGolem) => 332,
-                Body::Creature(Creature::Wolf | Creature::Villager | Creature::Silverfish) => 0,
-                Body::Creature(Creature::Pig) => 319,
-                Body::Creature(Creature::Chicken) => 365,
-                Body::Creature(Creature::Spider) => 287,
-                Body::Creature(Creature::Creeper) => 289,
-                _ => 367,
-            };
-            if matches!(e.body, Body::Creature(Creature::Cow | Creature::Mooshroom)) {
-                self.drop_stack(e.at, Stack::one(334));
-            }
-            if matches!(
-                e.body,
-                Body::Creature(Creature::Slime | Creature::MagmaCube)
-            ) {
-                for d in [-0.4, 0.4] {
-                    self.entity(
-                        [e.at[0] + d, e.at[1], e.at[2]],
-                        Body::Young(if matches!(e.body, Body::Creature(Creature::MagmaCube)) {
-                            Creature::MagmaCube
-                        } else {
-                            Creature::Slime
-                        }),
-                        2,
-                    );
-                }
-            } else if id != 0 && (!self.environment.shorn.remove(&e.id) || id != 35) {
-                self.drop_stack(
-                    e.at,
-                    Stack {
-                        id,
-                        count: 1
-                            + (crate::environment::mix(self.time)
-                                % (1 + u64::from(spells.level(21))))
-                                as u8,
-                        meta: if id == 35 {
-                            u64::from(e.fleece & 15)
-                        } else {
-                            0
-                        },
-                    },
-                );
-            }
+            self.creature_loot(&e, spells.level(21));
         }
         true
     }
@@ -1453,6 +1400,19 @@ impl Life {
                         && let Some(s) = &mut harvest
                     {
                         s.count = 2;
+                    }
+                    if block == 13 && spells.level(33) == 0 {
+                        let chance = 10 - 3 * u64::from(spells.level(35).min(3));
+                        let roll = crate::environment::mix(
+                            w.seed()
+                                ^ self.time
+                                ^ (p[0] as u64).rotate_left(21)
+                                ^ (p[1] as u64).rotate_left(42)
+                                ^ p[2] as u64,
+                        );
+                        if roll.is_multiple_of(chance) {
+                            harvest = Some(Stack::one(318));
+                        }
                     }
                     if block == 115 && mature {
                         harvest = Some(Stack {
