@@ -1,0 +1,28 @@
+mod crafting;
+mod furnace;
+mod interaction;
+mod inventory;
+mod vitals;
+pub use interaction::{Pack, Slot};
+pub use vitals::{Difficulty, Vitals};
+
+pub use crafting::{CraftGrid, Recipe};
+pub use furnace::Furnace;
+pub use inventory::{Inventory, Stack};
+
+pub struct ItemDef {
+    pub id: u16,
+    pub name: &'static str,
+    pub limit: u8,
+    pub wear: u16,
+    pub fuel: u16,
+}
+
+include!(concat!(env!("OUT_DIR"), "/launch.rs"));
+
+pub fn item(id: u16) -> Option<&'static ItemDef> {
+    ITEMS
+        .binary_search_by_key(&id, |i| i.id)
+        .ok()
+        .map(|i| &ITEMS[i])
+}

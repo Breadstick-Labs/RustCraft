@@ -3204,6 +3204,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustcraft-survival"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "rustcraft-voxel"
 version = "0.1.0"
 dependencies = [

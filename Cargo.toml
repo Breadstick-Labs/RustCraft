@@ -11,7 +11,7 @@ panic = "abort"
 strip = true
 
 [workspace]
-members = ["native", "multiplayer", "discovery", "voxel"]
+members = ["native", "multiplayer", "discovery", "voxel", "survival"]
 default-members = ["."]
 resolver = "3"
 

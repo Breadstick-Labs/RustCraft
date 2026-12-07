@@ -1,0 +1,53 @@
+use crate::{SMELTING, Stack, inventory::take_one, item};
+use serde::{Deserialize, Serialize};
+
+#[derive(Default, Clone, Debug, Serialize, Deserialize)]
+pub struct Furnace {
+    pub input: Option<Stack>,
+    pub fuel: Option<Stack>,
+    pub output: Option<Stack>,
+    pub burn_left: u16,
+    pub cook_ticks: u16,
+}
+
+impl Furnace {
+    fn product(&self) -> Option<Stack> {
+        let id = self.input?.id;
+        let i = SMELTING.binary_search_by_key(&id, |r| r.0).ok()?;
+        let product = SMELTING[i].1;
+        if let Some(held) = self.output
+            && (!held.matches(product)
+                || u16::from(held.count) + u16::from(product.count)
+                    > u16::from(item(product.id)?.limit))
+        {
+            return None;
+        }
+        Some(product)
+    }
+
+    pub fn tick(&mut self) {
+        self.burn_left = self.burn_left.saturating_sub(1);
+        let Some(product) = self.product() else {
+            self.cook_ticks = 0;
+            return;
+        };
+        if self.burn_left == 0 {
+            let duration = self.fuel.and_then(|f| item(f.id)).map_or(0, |i| i.fuel);
+            if duration == 0 {
+                self.cook_ticks = 0;
+                return;
+            }
+            take_one(&mut self.fuel);
+            self.burn_left = duration;
+        }
+        self.cook_ticks += 1;
+        if self.cook_ticks == 200 {
+            take_one(&mut self.input);
+            match &mut self.output {
+                Some(s) => s.count += product.count,
+                slot => *slot = Some(product),
+            }
+            self.cook_ticks = 0;
+        }
+    }
+}
