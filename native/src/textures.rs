@@ -198,7 +198,24 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [47, 42, 62]
             }
         }
-        54 | 58 | 84 => {
+        84 => {
+            if face == 1 && (3..13).contains(&x) && (7..9).contains(&y) {
+                [27, 23, 21]
+            } else if x == 0 || y == 0 || x == 15 || y == 15 {
+                [87, 54, 34]
+            } else if face == 0 && (3..13).contains(&x) && (3..13).contains(&y) {
+                if (x + y).is_multiple_of(2) {
+                    [68, 48, 40]
+                } else {
+                    [125, 86, 55]
+                }
+            } else if y == 2 || y == 13 {
+                [167, 118, 61]
+            } else {
+                [142, 84, 48]
+            }
+        }
+        54 | 58 => {
             if y.is_multiple_of(8) || x.is_multiple_of(8) {
                 [85, 60, 37]
             } else if id == 54 && face == 0 && x / 3 == 2 && y / 4 == 2 {
