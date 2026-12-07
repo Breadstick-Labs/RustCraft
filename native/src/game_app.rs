@@ -3,6 +3,7 @@ mod journal;
 mod living;
 mod network;
 pub(crate) use journal::mode_select;
+mod weapon;
 mod weather;
 use crate::{
     controller::Player,
@@ -621,6 +622,11 @@ impl Desktop {
             for d in [egui::vec2(4., 0.), egui::vec2(0., 4.)] {
                 paint.line_segment([c - d, c + d], (2., Color32::from_white_alpha(230)));
             }
+            if matches!(self.explorer.station, Station::Closed)
+                && let Some(held) = self.explorer.pack.items.belt[self.player.slot]
+            {
+                weapon::paint(&paint, area, held.id, self.explorer.weapon_pose);
+            }
             if let Some(charge) = self.explorer.weapon_pose {
                 let left = c + egui::vec2(-10., 11.);
                 let right = left + egui::vec2(20., 0.);
@@ -868,6 +874,12 @@ impl eframe::App for Desktop {
         {
             self.seed = "Native smoke".into();
             self.create(ctx);
+            if std::env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("archery") {
+                self.explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(261));
+                self.explorer.pack.items.belt[1] = Some(rustcraft_survival::Stack::one(262));
+                self.player.slot = 0;
+                self.command = Some(Command::Use);
+            }
             if std::env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("fieldcraft") {
                 crate::preview::fieldcraft(
                     &mut self.world,
