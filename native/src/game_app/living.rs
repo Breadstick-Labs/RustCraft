@@ -9,6 +9,7 @@ impl Desktop {
                 || !matches!(a.station, Station::Closed)
         };
         let before = locked(&self.explorer);
+        let was_alive = self.explorer.vitals.health > 0;
         self.life.tick(&mut self.world, &[p]);
         self.life
             .tick_actor(&mut self.world, &mut self.explorer, p, moving);
@@ -76,7 +77,7 @@ impl Desktop {
         }
         if self.explorer.mode == rustcraft_survival::progress::Mode::Hardcore
             && self.explorer.vitals.health == 0
-            && !before
+            && was_alive
         {
             self.finish_save();
             if let Some(slot) = &self.slot
@@ -103,7 +104,7 @@ impl Desktop {
             .update_peers(
                 &self.renderer.device,
                 &self.renderer.queue,
-                &[],
+                &self.self_avatar().into_iter().collect::<Vec<_>>(),
                 &self.life.visible(p),
                 &self.encounter,
                 self.world.seed(),

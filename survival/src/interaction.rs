@@ -24,6 +24,21 @@ pub struct Pack {
 }
 
 impl Pack {
+    pub(crate) fn craft_click(
+        &mut self,
+        slot: Slot,
+        right: bool,
+        table: bool,
+        journal: &mut crate::progress::Progress,
+    ) {
+        if matches!(slot, Slot::CraftResult) {
+            if let Some(output) = self.grid.collect(table, &mut self.items) {
+                journal.crafted(output.id, output.count);
+            }
+        } else {
+            self.click(slot, right, table, None);
+        }
+    }
     pub fn click(
         &mut self,
         slot: Slot,

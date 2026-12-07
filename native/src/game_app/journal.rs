@@ -16,6 +16,13 @@ pub(crate) fn mode_select(ui: &mut egui::Ui, mode: &mut Mode, structures: &mut b
     ui.checkbox(structures, "Generate structures");
 }
 impl Desktop {
+    pub(super) fn self_avatar(&self) -> Option<rustcraft_net::Peer> {
+        (self.view_mode != 0).then(|| rustcraft_net::Peer {
+            name: String::new(),
+            feet: self.player.feet,
+            yaw: self.player.yaw,
+        })
+    }
     pub(super) fn special_keys(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.key_pressed(Key::F2)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(

@@ -366,7 +366,7 @@ impl Realm {
                 if self.explorers[&id].mount.is_some() {
                     continue;
                 }
-                let actor = &mut self.explorers.get_mut(&id).expect("connected explorer");
+                let actor = self.explorers.get_mut(&id).expect("connected explorer");
                 if !alive || actor.vitals.health == 0 || !matches!(actor.station, Station::Closed) {
                     continue;
                 }

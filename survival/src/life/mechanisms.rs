@@ -22,6 +22,9 @@ impl Life {
         self.entity(at, Body::Thrown { velocity, item }, 1);
         if let Some(owner) = owner {
             self.throwers.insert(self.next_id, owner);
+            if item == 262 {
+                self.arrow_starts.insert(self.next_id, at);
+            }
         }
         self.next_id
     }
@@ -130,6 +133,8 @@ impl Life {
 
     fn dispenser_flight(&mut self, w: &mut World, players: &[Point]) {
         self.impacts.clear();
+        self.arrow_starts
+            .retain(|id, _| self.throwers.contains_key(id));
         self.throwers
             .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
         if !self.saddles.is_empty() {
@@ -206,20 +211,48 @@ impl Life {
             impacts.push((projectile.id, item, start, dest, blocked, boss_hit));
         }
         for (id, item, start, dest, blocked, boss_hit) in impacts {
-            let hit = boss_hit
-                || !blocked
-                    && self.entities.iter_mut().any(|e| {
-                        if !matches!(e.body, Body::Creature(_) | Body::Young(_)) || e.health == 0 {
-                            return false;
+            let hit = boss_hit || !blocked
+                && self.entities.iter_mut().any(|e| {
+                    if !matches!(e.body, Body::Creature(_) | Body::Young(_)) || e.health == 0 {
+                        return false;
+                    }
+                    if dist([e.at[0], e.at[1] + 0.6, e.at[2]], dest) > 0.95 {
+                        return false;
+                    }
+                    let damage = match item {
+                        262 => 4,
+                        51 if matches!(e.body, Body::Creature(Creature::Ghast))
+                            && self.throwers.contains_key(&id) =>
+                        {
+                            100
                         }
-                        if dist([e.at[0], e.at[1] + 0.6, e.at[2]], dest) > 0.95 {
-                            return false;
-                        }
-                        if item == 262 {
-                            e.health = e.health.saturating_sub(4);
-                        }
-                        true
-                    });
+                        _ => 0,
+                    };
+                    e.health = e.health.saturating_sub(damage);
+                    if damage > 0
+                        && e.health == 0
+                        && let Some(owner) = self.throwers.get(&id)
+                        && let Body::Creature(kind) = e.body
+                        && (kind.hostile()
+                            || matches!(
+                                kind,
+                                Creature::Ghast
+                                    | Creature::Blaze
+                                    | Creature::Pigman
+                                    | Creature::MagmaCube
+                            ))
+                    {
+                        let entry = self.ranged_kills.entry(*owner).or_default();
+                        entry.0 += 1;
+                        entry.1 |= kind == Creature::Skeleton
+                            && self
+                                .arrow_starts
+                                .get(&id)
+                                .is_some_and(|p| (p[0] - e.at[0]).hypot(p[2] - e.at[2]) >= 50.);
+                        entry.2 |= kind == Creature::Ghast && item == 51;
+                    }
+                    true
+                });
             if hit || blocked {
                 let owner = self.throwers.remove(&id);
                 self.impacts.push(Impact {
@@ -301,6 +334,25 @@ impl Life {
         let reach = aim
             .hit
             .map_or(5., |(p, _)| (dist(eye, center(p)).sqrt() + 0.4).min(5.));
+        if matches!(cmd, Some(Command::Attack)) {
+            for e in &mut self.entities {
+                if let Body::Thrown { velocity, item: 51 } = &mut e.body {
+                    let delta: Point = std::array::from_fn(|i| e.at[i] - eye[i]);
+                    let t: f32 = delta.iter().zip(aim.direction).map(|(d, v)| d * v).sum();
+                    if (0.0..reach).contains(&t)
+                        && (0..3)
+                            .map(|i| (delta[i] - t * aim.direction[i]).powi(2))
+                            .sum::<f32>()
+                            < 0.85
+                    {
+                        *velocity = aim.direction.map(|d| d * 1.1);
+                        e.at = std::array::from_fn(|i| e.at[i] + aim.direction[i] * 0.6);
+                        self.throwers.insert(e.id, a.owner);
+                        return true;
+                    }
+                }
+            }
+        }
         let hand = &mut a.pack.items.belt[aim.slot];
         if let Some(v) = self.fleet.target(eye, aim.direction, reach) {
             if matches!(cmd, Some(Command::Attack)) {

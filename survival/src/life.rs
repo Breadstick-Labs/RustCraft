@@ -48,6 +48,10 @@ pub struct Explorer {
     pub flying: bool,
     #[serde(skip)]
     last_position: Option<Point>,
+    #[serde(default)]
+    rail_origin: Option<Point>,
+    #[serde(default)]
+    pig_peak: Option<f32>,
 
     #[serde(default)]
     pub owner: u64,
@@ -119,6 +123,10 @@ pub struct Entity {
 pub struct Life {
     #[serde(default)]
     pub encounter: crate::encounter::Encounter,
+    #[serde(default)]
+    arrow_starts: std::collections::BTreeMap<u64, Point>,
+    #[serde(default)]
+    ranged_kills: std::collections::BTreeMap<u64, (u32, bool, bool)>,
     pub time: u64,
     pub entities: Vec<Entity>,
     furnaces: Vec<(Cell, Furnace)>,
@@ -564,6 +572,36 @@ impl Life {
     }
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
         a.moving = moving;
+        if let Some((kills, snipe, deflected)) = self.ranged_kills.remove(&a.owner) {
+            a.journal.kills = a.journal.kills.saturating_add(kills);
+            a.journal.award(crate::progress::Goal::Enemy);
+            if snipe {
+                a.journal.award(crate::progress::Goal::Snipe);
+            }
+            if deflected {
+                a.journal.award(crate::progress::Goal::ReturnFire);
+            }
+        }
+        if let Some(Ride::Craft(ticket)) = a.mount
+            && self.fleet.rider_kind(ticket) == Some(rustcraft_voxel::vehicles::VehicleKind::Cart)
+        {
+            let origin = *a.rail_origin.get_or_insert(feet);
+            if (origin[0] - feet[0]).hypot(origin[2] - feet[2]) >= 1000. {
+                a.journal.award(crate::progress::Goal::Rail);
+            }
+        } else {
+            a.rail_origin = None;
+        }
+        if matches!(a.mount, Some(Ride::Pig(_))) {
+            let peak = a.pig_peak.get_or_insert(feet[1]);
+            *peak = peak.max(feet[1]);
+            if *peak - feet[1] > 5. {
+                a.journal.award(crate::progress::Goal::Pig);
+                *peak = feet[1];
+            }
+        } else {
+            a.pig_peak = None;
+        }
         a.journal.ticks = a.journal.ticks.saturating_add(1);
         if let Some(old) = a.last_position.replace(feet) {
             let meters = dist(old, feet).sqrt();
@@ -700,7 +738,12 @@ impl Life {
             }
             match e.body {
                 Body::Drop(s) if e.age >= 10 => match a.pack.items.insert(s) {
-                    Some(left) => e.body = Body::Drop(left),
+                    Some(left) => {
+                        if left.count < s.count {
+                            a.journal.picked_up(s.id);
+                        }
+                        e.body = Body::Drop(left);
+                    }
                     None => {
                         a.journal.picked_up(s.id);
                         e.health = 0;
@@ -1057,17 +1100,24 @@ impl Life {
                     }
                 }
                 Station::Pack => {
-                    a.pack.click(slot, right, false, None);
+                    a.pack.craft_click(slot, right, false, &mut a.journal);
                 }
                 Station::Table(p)
                     if dist(aim.feet, center(p)) <= 36. && at(w, p).launch_id() == 58 =>
                 {
-                    a.pack.click(slot, right, true, None);
+                    a.pack.craft_click(slot, right, true, &mut a.journal);
                 }
                 Station::Furnace(p)
                     if dist(aim.feet, center(p)) <= 36. && at(w, p).launch_id() == 61 =>
                 {
-                    a.pack.click(slot, right, false, Some(self.forge(p)));
+                    let f = self.forge(p);
+                    let previous = f.output;
+                    if a.pack.click(slot, right, false, Some(f))
+                        && matches!(slot, Slot::SmeltResult)
+                        && let Some(output) = previous
+                    {
+                        a.journal.smelted(output.id);
+                    }
                 }
                 _ => self.close(a, aim.feet),
             },

@@ -311,7 +311,16 @@ impl Life {
                         3 => &mut b.ingredient,
                         _ => return true,
                     };
-                    Pack::transfer(&mut a.pack.cursor, target, right);
+                    let before = *target;
+                    if Pack::transfer(&mut a.pack.cursor, target, right)
+                        && index < 3
+                        && before.is_some_and(|s| {
+                            s.id == 373 && crate::alchemy::dose(s.meta as u16).is_some()
+                        })
+                        && a.pack.cursor.is_some_and(|s| Some(s) == before)
+                    {
+                        a.journal.award(crate::progress::Goal::Potion);
+                    }
                 } else if matches!(s, Slot::Bag(_) | Slot::Belt(_)) {
                     a.pack.click(s, right, false, None);
                 }
