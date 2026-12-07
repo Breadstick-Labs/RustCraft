@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+rustcraft-survival = {path = "../survival"}
 memory-stats = "1.2"
 rustcraft-net = { path = "../multiplayer" }
 rustcraft-discovery = { path = "../discovery" }

@@ -9,6 +9,7 @@ name = "rustcraft-server"
 path = "src/bin/server.rs"
 
 [dependencies]
+rustcraft-survival = {path = "../survival"}
 rustcraft-voxel = {path = "../voxel"}
 glam = "0.29"
 fs2 = "0.4"

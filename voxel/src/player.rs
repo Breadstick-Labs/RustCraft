@@ -47,7 +47,7 @@ impl Player {
             .all(|v| v.is_finite() && v.abs() < 16_000_000.)
             && self.yaw.is_finite()
             && self.pitch.is_finite()
-            && self.slot < BUILD.len()
+            && self.slot < 9
     }
     pub fn eye(&self) -> Vec3 {
         Vec3::from(self.feet) + Vec3::Y * 1.62
@@ -136,7 +136,10 @@ impl Player {
             let previous = cell;
             cell[axis] += step[axis];
             edge[axis] += delta[axis];
-            if world.get(cell.x, cell.y, cell.z).is_solid() {
+            if {
+                let b = world.get(cell.x, cell.y, cell.z);
+                b != Block::Air && !b.is_fluid()
+            } {
                 return Some(Hit { cell, previous });
             }
         }

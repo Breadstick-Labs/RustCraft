@@ -2,6 +2,7 @@ mod crafting;
 mod furnace;
 mod interaction;
 mod inventory;
+pub mod life;
 mod mining;
 pub use mining::{Harvest, harvest, wear_tool};
 mod vitals;

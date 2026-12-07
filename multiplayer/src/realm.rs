@@ -5,11 +5,8 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use fs2::FileExt;
 use glam::Vec2;
-use rustcraft_voxel::{
-    Block, ChunkPos, World,
-    player::{BUILD, Player},
-    seed_from_text,
-};
+use rustcraft_survival::life::{Aim, Command, Explorer, Life, Station};
+use rustcraft_voxel::{ChunkPos, World, player::Player, seed_from_text};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -28,14 +25,45 @@ struct Connected {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Checkpoint {
+struct OldCheckpoint {
     version: u8,
     generation: bool,
     tick: u64,
     players: BTreeMap<Id, Player>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct Checkpoint {
+    version: u8,
+    generation: bool,
+    tick: u64,
+    players: BTreeMap<Id, Player>,
+    explorers: BTreeMap<Id, Explorer>,
+    life: Life,
+}
+impl Checkpoint {
+    fn decode(bytes: &[u8]) -> Result<Self> {
+        if bytes.first() == Some(&1) {
+            let old: OldCheckpoint = postcard::from_bytes(bytes)?;
+            return Ok(Self {
+                version: 2,
+                generation: old.generation,
+                tick: old.tick,
+                players: old.players,
+                explorers: Default::default(),
+                life: {
+                    let mut life = Life::default();
+                    life.time = old.tick;
+                    life
+                },
+            });
+        }
+        Ok(postcard::from_bytes(bytes)?)
+    }
+}
 pub(crate) struct Realm {
+    life: Life,
+    explorers: BTreeMap<Id, Explorer>,
     world: World,
     tick: u64,
     generation: bool,
@@ -73,9 +101,9 @@ impl Realm {
             .context("Another server is using this world")?;
         let index = folder.join("level.rcnet");
         let (world, state) = if index.try_exists()? {
-            let state: Checkpoint = postcard::from_bytes(&fs::read(index)?)?;
+            let state: Checkpoint = Checkpoint::decode(&fs::read(index)?)?;
             ensure!(
-                state.version == 1 && state.players.values().all(Player::valid),
+                state.version == 2 && state.players.values().all(Player::valid),
                 "Invalid 3D checkpoint"
             );
             (World::load(&world_file(folder, state.generation))?, state)
@@ -87,7 +115,9 @@ impl Realm {
             (
                 world,
                 Checkpoint {
-                    version: 1,
+                    version: 2,
+                    explorers: Default::default(),
+                    life: Default::default(),
                     tick: 0,
                     generation: false,
                     players: BTreeMap::new(),
@@ -103,6 +133,8 @@ impl Realm {
             _lock: lock,
             online: Default::default(),
             offline: state.players,
+            life: state.life,
+            explorers: state.explorers,
             revisions,
             revision: 1,
         })
@@ -113,7 +145,9 @@ impl Realm {
         Save {
             world: self.world.snapshot(),
             state: Checkpoint {
-                version: 1,
+                version: 2,
+                life: self.life.clone(),
+                explorers: self.explorers.clone(),
                 tick: self.tick,
                 generation: !self.generation,
                 players,
@@ -138,6 +172,7 @@ impl Realm {
             .offline
             .remove(&id)
             .unwrap_or_else(|| Player::new(self.world.seed()));
+        self.explorers.entry(id).or_default();
         self.online.insert(
             id,
             Connected {
@@ -164,14 +199,14 @@ impl Realm {
     }
     pub fn leave(&mut self, id: &Id) {
         if let Some(p) = self.online.remove(id) {
+            self.life
+                .close(self.explorers.entry(*id).or_default(), p.player.feet);
             self.offline.insert(*id, p.player);
         }
     }
     pub fn input(&mut self, id: &Id, input: Input) -> Result<()> {
         ensure!(
-            input.yaw.is_finite()
-                && input.pitch.is_finite()
-                && usize::from(input.slot) < BUILD.len(),
+            input.yaw.is_finite() && input.pitch.is_finite() && input.slot < 9,
             "Invalid player input"
         );
         let p = self.online.get_mut(id).context("Unknown player")?;
@@ -198,38 +233,47 @@ impl Realm {
                     .step(&mut self.world, motion, alive && i.jump, 1. / 60.);
             }
         }
-        let mut requests = Vec::new();
-        for p in self.online.values_mut() {
-            if let Some(edit) = p.input.edit.take() {
-                requests.push((p.player, edit));
-            }
-        }
-        for (p, edit) in requests {
-            let Some(hit) = p.target(&mut self.world) else {
-                continue;
+        let positions: Vec<_> = self.online.values().map(|p| p.player.feet).collect();
+        self.life.tick(&mut self.world, &positions);
+        for (&id, p) in &mut self.online {
+            let actor = self.explorers.entry(id).or_default();
+            self.life.tick_actor(
+                &mut self.world,
+                actor,
+                p.player.feet,
+                p.input.movement != [0, 0],
+            );
+            let hit = p
+                .player
+                .target(&mut self.world)
+                .map(|h| (h.cell.to_array(), h.previous.to_array()));
+            let edit = p.input.edit.take();
+            let mine = matches!((edit,hit),(Some(Edit::Mine(req)),Some((cell,_))) if req==cell);
+            let place = matches!((edit,hit),(Some(Edit::Place(req)),Some((_,cell))) if req==cell);
+            let can_place = hit.is_some_and(|(_, cell)| {
+                positions.iter().all(|feet| {
+                    let mut other = p.player;
+                    other.feet = *feet;
+                    !other.overlaps(cell.into())
+                })
+            });
+            let aim = Aim {
+                feet: p.player.feet,
+                direction: p.player.forward().to_array(),
+                slot: p.player.slot,
+                hit,
+                can_place,
             };
-            let (pos, block) = match edit {
-                Edit::Mine(expected)
-                    if expected == hit.cell.to_array()
-                        && self.world.get(hit.cell.x, hit.cell.y, hit.cell.z) != Block::Bedrock =>
-                {
-                    (hit.cell, Block::Air)
-                }
-                Edit::Place(expected)
-                    if expected == hit.previous.to_array()
-                        && !self
-                            .online
-                            .values()
-                            .any(|p| p.player.overlaps(hit.previous)) =>
-                {
-                    (hit.previous, BUILD[p.slot])
-                }
-                _ => continue,
-            };
-            if self.world.set(pos.x, pos.y, pos.z, block) {
+            let cmd = p.input.command.take().or(place.then_some(Command::Use));
+            let outcome = self.life.act(&mut self.world, actor, aim, mine, cmd);
+            if let Some(pos) = outcome.changed {
                 self.revision += 1;
                 self.revisions
-                    .insert(ChunkPos::at(pos.x, pos.z), self.revision);
+                    .insert(ChunkPos::at(pos[0], pos[2]), self.revision);
+            }
+            if let Some(feet) = outcome.teleport {
+                p.player = Player::new(self.world.seed());
+                p.player.feet = feet;
             }
         }
         if self.tick.is_multiple_of(20) {
@@ -283,7 +327,21 @@ impl Realm {
                 yaw: v.player.yaw,
             })
             .collect();
+        let explorer = self
+            .explorers
+            .get(id)
+            .context("Unknown survival player")?
+            .clone();
+        let furnace = if let Station::Furnace(pos) = explorer.station {
+            self.life.furnace_at(pos).cloned()
+        } else {
+            None
+        };
         Ok(Frame {
+            clock: self.life.time,
+            entities: self.life.visible(p.player.feet),
+            explorer,
+            furnace,
             tick: self.tick,
             player: p.player,
             peers,
