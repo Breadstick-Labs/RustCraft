@@ -1,7 +1,7 @@
 pub mod client;
 pub mod host;
 pub mod identity;
-mod island;
 pub mod lan;
+mod realm;
 mod wire;
-pub use wire::{Edit, Frame, Input, PROTOCOL, Peer};
+pub use wire::{Arrival, Dimension, Edit, Frame, Input, PROTOCOL, Patch, Peer};

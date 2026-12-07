@@ -5,7 +5,7 @@ use std::{io::BufRead, net::SocketAddr, path::PathBuf};
 use tokio::sync::oneshot;
 
 #[derive(Parser)]
-#[command(version, about = "Host a persistent multiplayer island over QUIC")]
+#[command(version, about = "Host a persistent 3D multiplayer world over QUIC")]
 struct Options {
     #[arg(long, default_value = "0.0.0.0:45210")]
     bind: SocketAddr,
@@ -13,7 +13,7 @@ struct Options {
     advertise: Option<SocketAddr>,
     #[arg(long, env = "RUSTCRAFT_DIRECTORY")]
     directory: Option<String>,
-    #[arg(long, default_value = "My island")]
+    #[arg(long, default_value = "My world")]
     name: String,
     #[arg(long, default_value = "Expedition")]
     seed: String,
@@ -64,7 +64,7 @@ async fn main() -> Result<()> {
         seed: o.seed,
         folder: o.world,
         import: o.import,
-        reserved_owner: None,
+
         capacity: o.capacity,
         code: o.code,
         lan: !o.no_lan,

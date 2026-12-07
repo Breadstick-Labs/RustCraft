@@ -9,7 +9,9 @@ name = "rustcraft-server"
 path = "src/bin/server.rs"
 
 [dependencies]
-rustcraft = {path = ".."}
+rustcraft-voxel = {path = "../voxel"}
+glam = "0.29"
+fs2 = "0.4"
 rustcraft-discovery = {path = "../discovery"}
 anyhow = "1"
 clap = {version = "4", features = ["derive","env"]}

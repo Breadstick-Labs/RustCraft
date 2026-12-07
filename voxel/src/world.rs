@@ -106,3 +106,5 @@ impl World {
 fn local(coord: i32) -> usize {
     coord.rem_euclid(WIDTH as i32) as usize
 }
+#[path = "overlay.rs"]
+mod overlay;

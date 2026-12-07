@@ -1,25 +1,20 @@
 use anyhow::{Result, ensure};
-use rustcraft::expedition::Expedition;
 use rustcraft_net::{
     Input,
     client::{Client, Target},
     host::{Config, RunningHost},
-    identity,
 };
+use rustcraft_voxel::{Block, World};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn imported_explorer_is_reserved_and_private_direct_access_is_throttled() -> Result<()> {
+async fn imported_voxels_are_shared_and_private_direct_access_is_throttled() -> Result<()> {
     let folder = tempfile::tempdir()?;
     let owner = folder.path().join("owner");
     let guest = folder.path().join("guest");
-    let owner_key = identity::player_key(&owner)?.verifying_key().to_bytes();
-    let original = include_bytes!("../../tests/fixtures/edited-v2.faultglass");
-    let imported = Expedition::restore(original)
-        .map_err(anyhow::Error::msg)?
-        .explorer();
-    ensure!(imported.inventory.iter().sum::<u32>() > 0);
-    let file = folder.path().join("import.faultglass");
-    std::fs::write(&file, original)?;
+    let file = folder.path().join("import.rcvox");
+    let mut world = World::new(91);
+    world.set(1, 100, 1, Block::Log);
+    world.save(&file)?;
     let code = "canyon-4928";
     let host = RunningHost::start(Config {
         bind: "127.0.0.1:0".parse()?,
@@ -29,7 +24,7 @@ async fn imported_explorer_is_reserved_and_private_direct_access_is_throttled() 
         seed: "Unused".into(),
         folder: folder.path().join("host"),
         import: Some(file),
-        reserved_owner: Some(owner_key),
+
         capacity: 2,
         code: code.into(),
         lan: true,
@@ -37,20 +32,15 @@ async fn imported_explorer_is_reserved_and_private_direct_access_is_throttled() 
     .await?;
     let direct = || Target::direct(host.address, code.into());
     let (_guest, guest_save) = Client::connect(direct(), "Guest", &guest).await?;
-    ensure!(
-        Expedition::restore(&guest_save)
-            .map_err(anyhow::Error::msg)?
-            .explorer()
-            .inventory
-            == [0; 7]
-    );
+    ensure!(guest_save.seed == 91);
     let (mut owner_client, owner_save) = Client::connect(direct(), "Owner", &owner).await?;
+    ensure!(owner_save.seed == 91);
+    let frame = owner_client.exchange(Input::default()).await?;
     ensure!(
-        Expedition::restore(&owner_save)
-            .map_err(anyhow::Error::msg)?
-            .explorer()
-            .inventory
-            == imported.inventory
+        frame
+            .patches
+            .iter()
+            .any(|c| c.x == 0 && c.z == 0 && c.cells.contains(&(100 * 256 + 17, Block::Log as u8)))
     );
     let other = folder.path().join("other");
     let reject = Client::connect(direct(), "Other", &other)

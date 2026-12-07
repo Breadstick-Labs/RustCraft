@@ -131,7 +131,7 @@ impl Client {
         target: Target,
         name: &str,
         identity_dir: &Path,
-    ) -> Result<(Self, Vec<u8>)> {
+    ) -> Result<(Self, wire::Arrival)> {
         let addr = target.address;
         let tls = rustls::ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS13])
             .dangerous()
