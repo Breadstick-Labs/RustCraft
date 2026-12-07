@@ -56,6 +56,23 @@ pub enum Weather {
     Thunder,
 }
 
+impl Weather {
+    pub fn daylight(self, time: u64) -> f32 {
+        let t = time % crate::life::DAY;
+        let base = match t {
+            0..=11999 => 1.,
+            12000..=13999 => 1. - (t - 12000) as f32 / 2000. * 0.84,
+            14000..=21999 => 0.16,
+            _ => 0.16 + (t - 22000) as f32 / 2000. * 0.84,
+        };
+        base * match self {
+            Self::Clear => 1.0,
+            Self::Rain => 0.78,
+            Self::Thunder => 0.53,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lightning {
     pub at: Cell,
@@ -215,7 +232,12 @@ impl Environment {
                 let x = x + (random % 25) as i32 - 12;
                 let z = z + ((random >> 16) % 25) as i32 - 12;
                 let surface = climate::surface(w.seed(), x.into(), z.into());
-                self.surface_weather(w, t, hour, [x, surface.height.max(62), z], surface.biome);
+                if let Some(y) = (0..HEIGHT as i32).rev().find(|&y| {
+                    let b = w.get(x, y, z);
+                    b.is_solid() || b.is_fluid()
+                }) {
+                    self.surface_weather(w, t, hour, [x, y, z], surface.biome);
+                }
             }
         }
         if t.is_multiple_of(240) {
@@ -234,9 +256,12 @@ impl Environment {
                     *stage = stage.saturating_add(1).min(7);
                     continue;
                 }
-                let exposed =
-                    (p[1] + 1..HEIGHT as i32).all(|y| !get(w, [p[0], y, p[2]]).is_solid());
-                if !exposed || hour > 12500 {
+                let sky = if overworld {
+                    (self.weather.daylight(hour) * 15.).round() as u8
+                } else {
+                    0
+                };
+                if w.light_at(add(p, [0, 1, 0]), sky) < 9 {
                     continue;
                 }
                 if *stage < 7 {
@@ -529,6 +554,37 @@ mod tests {
         assert_eq!(sheltered.vitals.health, 20);
     }
 
+    #[test]
+    fn a_lit_underground_farm_grows_while_its_sealed_neighbor_stays_dormant() {
+        let mut w = World::new(27);
+        let mut env = Environment::default();
+        let fields = [[0, 85, 0], [20, 85, 0]];
+        for [x, y, z] in fields {
+            for dx in -2_i32..=2 {
+                for dz in -2_i32..=2 {
+                    for dy in -1..=3 {
+                        let shell = dx.abs_diff(0i32) == 2
+                            || dz.abs_diff(0i32) == 2
+                            || !((0..3).contains(&dy));
+                        w.set(
+                            x + dx,
+                            y + dy,
+                            z + dz,
+                            if shell { Block::Stone } else { Block::Air },
+                        );
+                    }
+                }
+            }
+            w.set(x, y - 1, z, Block::Farmland);
+            assert!(env.plant(&mut w, 0, [x, y, z], Block::Wheat));
+        }
+        w.set(1, 86, 0, Block::Glowstone);
+        for n in 1..=120 {
+            env.tick(&mut w, n * 240, &[[0.5, 85., 0.5]]);
+        }
+        assert!(env.mature(fields[0]));
+        assert_eq!(env.crops[&fields[1]], 0);
+    }
     #[test]
     fn flint_and_steel_ignites_wood_through_player_use() {
         use crate::life::{Aim, Command, Explorer, Life};

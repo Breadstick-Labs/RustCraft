@@ -310,6 +310,42 @@ mod tests {
         assert!((p.feet[1] - 119.).abs() < 0.06);
     }
     #[test]
+    fn low_ceiling_blocks_step_up_and_flowing_water_supports_swimming() {
+        let mut w = World::new(11);
+        for x in -1..=4 {
+            for z in -1..=1 {
+                for y in 115..125 {
+                    w.set(
+                        x,
+                        y,
+                        z,
+                        if y == 115 || y == 118 {
+                            Block::Stone
+                        } else {
+                            Block::Air
+                        },
+                    );
+                }
+            }
+        }
+        w.set(1, 116, 0, Block::Slab);
+        let mut p = Player::new(w.seed());
+        p.feet = [0.5, 116., 0.5];
+        p.yaw = std::f32::consts::FRAC_PI_2;
+        for _ in 0..50 {
+            p.step(&mut w, Vec2::Y, false, 1. / 60.);
+        }
+        assert!(p.feet[0] < 0.72 && (p.feet[1] - 116.).abs() < 0.01);
+        for y in 116..121 {
+            w.set(0, y, 0, Block::FlowingWater);
+        }
+        p.feet = [0.5, 116., 0.5];
+        for _ in 0..40 {
+            p.step(&mut w, Vec2::ZERO, true, 1. / 60.);
+        }
+        assert!(p.feet[1] > 117.8);
+    }
+    #[test]
     fn ray_hits_negative_chunk_face_and_floor_holds() {
         let mut world = World::new(42);
         let mut p = Player::new(42);

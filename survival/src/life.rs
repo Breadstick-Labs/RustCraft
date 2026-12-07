@@ -323,18 +323,7 @@ impl Life {
         (12500..23500).contains(&(self.world_time() % DAY))
     }
     pub fn daylight(&self) -> f32 {
-        let t = self.world_time() % DAY;
-        let base = match t {
-            0..=11999 => 1.,
-            12000..=13999 => 1. - (t - 12000) as f32 / 2000. * 0.84,
-            14000..=21999 => 0.16,
-            _ => 0.16 + (t - 22000) as f32 / 2000. * 0.84,
-        };
-        base * match self.environment.weather {
-            crate::environment::Weather::Clear => 1.0,
-            crate::environment::Weather::Rain => 0.78,
-            crate::environment::Weather::Thunder => 0.53,
-        }
+        self.environment.weather.daylight(self.world_time())
     }
     pub fn entity(&mut self, at: Point, body: Body, health: u8) {
         self.next_id = self.next_id.wrapping_add(1);
