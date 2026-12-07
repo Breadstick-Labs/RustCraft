@@ -2,6 +2,10 @@
 
 RustCraft is a native, side-view survival game built in Rust. Mine a passage under a lake, cut a rock arch, or load a raft with gravel and watch the island respond. Each text seed generates a reproducible 640 × 256 island with highlands, caverns, aquifers, and lava chambers. A two-minute day drives surface thaw and overnight freezing.
 
+## RustCraft v1 target
+
+The [Minecraft 1.0 launch study and RustCraft parity roadmap](docs/v1/README.md) document the November 2011 reference, measured recipe and content tables, and playable milestones beyond the current side-view preview.
+
 ## Play
 
 Extract the package for your platform. Open **RustCraft.exe** on Windows, **RustCraft.app** on macOS, or run **./rustcraft** on Linux. Each package contains the client, a dedicated game server, and the discovery service. The Windows and Linux builds target x86-64. Choose the Intel or Apple Silicon build on macOS. The Mac bundle uses a local ad-hoc signature. The native client uses OpenGL. Linux audio uses ALSA, provided by `libasound2t64` on Ubuntu 24.04. [RustCraft downloads](https://github.com/Breadstick-Labs/RustCraft/releases)

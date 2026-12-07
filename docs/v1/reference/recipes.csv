@@ -1,0 +1,190 @@
+reference_row,type,width,height,output_id_meta_count,output_name,input_id_meta_count,input_names
+C001,shaped,3,3,270:0:1,Wooden Pickaxe,5:-1:1 | 5:-1:1 | 5:-1:1 / - | 280:0:1 | - / - | 280:0:1 | -,Wooden Planks | Wooden Planks | Wooden Planks / _ | Stick | _ / _ | Stick | _
+C002,shaped,3,3,274:0:1,Stone Pickaxe,4:-1:1 | 4:-1:1 | 4:-1:1 / - | 280:0:1 | - / - | 280:0:1 | -,Cobblestone | Cobblestone | Cobblestone / _ | Stick | _ / _ | Stick | _
+C003,shaped,3,3,257:0:1,Iron Pickaxe,265:0:1 | 265:0:1 | 265:0:1 / - | 280:0:1 | - / - | 280:0:1 | -,Iron Ingot | Iron Ingot | Iron Ingot / _ | Stick | _ / _ | Stick | _
+C004,shaped,3,3,278:0:1,Diamond Pickaxe,264:0:1 | 264:0:1 | 264:0:1 / - | 280:0:1 | - / - | 280:0:1 | -,Diamond | Diamond | Diamond / _ | Stick | _ / _ | Stick | _
+C005,shaped,3,3,285:0:1,Golden Pickaxe,266:0:1 | 266:0:1 | 266:0:1 / - | 280:0:1 | - / - | 280:0:1 | -,Gold Ingot | Gold Ingot | Gold Ingot / _ | Stick | _ / _ | Stick | _
+C006,shaped,3,3,261:0:1,Bow,- | 280:0:1 | 287:0:1 / 280:0:1 | - | 287:0:1 / - | 280:0:1 | 287:0:1,_ | Stick | String / Stick | _ | String / _ | Stick | String
+C007,shaped,3,3,41:0:1,Block of Gold,266:0:9 | 266:0:9 | 266:0:9 / 266:0:9 | 266:0:9 | 266:0:9 / 266:0:9 | 266:0:9 | 266:0:9,Gold Ingot | Gold Ingot | Gold Ingot / Gold Ingot | Gold Ingot | Gold Ingot / Gold Ingot | Gold Ingot | Gold Ingot
+C008,shaped,3,3,42:0:1,Block of Iron,265:0:9 | 265:0:9 | 265:0:9 / 265:0:9 | 265:0:9 | 265:0:9 / 265:0:9 | 265:0:9 | 265:0:9,Iron Ingot | Iron Ingot | Iron Ingot / Iron Ingot | Iron Ingot | Iron Ingot / Iron Ingot | Iron Ingot | Iron Ingot
+C009,shaped,3,3,57:0:1,Block of Diamond,264:0:9 | 264:0:9 | 264:0:9 / 264:0:9 | 264:0:9 | 264:0:9 / 264:0:9 | 264:0:9 | 264:0:9,Diamond | Diamond | Diamond / Diamond | Diamond | Diamond / Diamond | Diamond | Diamond
+C010,shaped,3,3,22:0:1,Lapis Lazuli Block,351:4:9 | 351:4:9 | 351:4:9 / 351:4:9 | 351:4:9 | 351:4:9 / 351:4:9 | 351:4:9 | 351:4:9,Lapis lazuli | Lapis lazuli | Lapis lazuli / Lapis lazuli | Lapis lazuli | Lapis lazuli / Lapis lazuli | Lapis lazuli | Lapis lazuli
+C011,shaped,3,3,266:0:1,Gold Ingot,371:0:1 | 371:0:1 | 371:0:1 / 371:0:1 | 371:0:1 | 371:0:1 / 371:0:1 | 371:0:1 | 371:0:1,Gold Nugget | Gold Nugget | Gold Nugget / Gold Nugget | Gold Nugget | Gold Nugget / Gold Nugget | Gold Nugget | Gold Nugget
+C012,shaped,3,3,103:0:1,Melon,360:0:1 | 360:0:1 | 360:0:1 / 360:0:1 | 360:0:1 | 360:0:1 / 360:0:1 | 360:0:1 | 360:0:1,Melon | Melon | Melon / Melon | Melon | Melon / Melon | Melon | Melon
+C013,shaped,3,3,54:0:1,Chest,5:-1:1 | 5:-1:1 | 5:-1:1 / 5:-1:1 | - | 5:-1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Wooden Planks | Wooden Planks | Wooden Planks / Wooden Planks | _ | Wooden Planks / Wooden Planks | Wooden Planks | Wooden Planks
+C014,shaped,3,3,61:0:1,Furnace (unlit),4:-1:1 | 4:-1:1 | 4:-1:1 / 4:-1:1 | - | 4:-1:1 / 4:-1:1 | 4:-1:1 | 4:-1:1,Cobblestone | Cobblestone | Cobblestone / Cobblestone | _ | Cobblestone / Cobblestone | Cobblestone | Cobblestone
+C015,shaped,3,3,299:0:1,Leather Tunic,334:0:1 | - | 334:0:1 / 334:0:1 | 334:0:1 | 334:0:1 / 334:0:1 | 334:0:1 | 334:0:1,Leather | _ | Leather / Leather | Leather | Leather / Leather | Leather | Leather
+C016,shaped,3,3,300:0:1,Leather Pants,334:0:1 | 334:0:1 | 334:0:1 / 334:0:1 | - | 334:0:1 / 334:0:1 | - | 334:0:1,Leather | Leather | Leather / Leather | _ | Leather / Leather | _ | Leather
+C017,shaped,3,3,303:0:1,Chain Chestplate,51:-1:1 | - | 51:-1:1 / 51:-1:1 | 51:-1:1 | 51:-1:1 / 51:-1:1 | 51:-1:1 | 51:-1:1,Fire | _ | Fire / Fire | Fire | Fire / Fire | Fire | Fire
+C018,shaped,3,3,304:0:1,Chain Leggings,51:-1:1 | 51:-1:1 | 51:-1:1 / 51:-1:1 | - | 51:-1:1 / 51:-1:1 | - | 51:-1:1,Fire | Fire | Fire / Fire | _ | Fire / Fire | _ | Fire
+C019,shaped,3,3,307:0:1,Iron Chestplate,265:0:1 | - | 265:0:1 / 265:0:1 | 265:0:1 | 265:0:1 / 265:0:1 | 265:0:1 | 265:0:1,Iron Ingot | _ | Iron Ingot / Iron Ingot | Iron Ingot | Iron Ingot / Iron Ingot | Iron Ingot | Iron Ingot
+C020,shaped,3,3,308:0:1,Iron Leggings,265:0:1 | 265:0:1 | 265:0:1 / 265:0:1 | - | 265:0:1 / 265:0:1 | - | 265:0:1,Iron Ingot | Iron Ingot | Iron Ingot / Iron Ingot | _ | Iron Ingot / Iron Ingot | _ | Iron Ingot
+C021,shaped,3,3,311:0:1,Diamond Chestplate,264:0:1 | - | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1 / 264:0:1 | 264:0:1 | 264:0:1,Diamond | _ | Diamond / Diamond | Diamond | Diamond / Diamond | Diamond | Diamond
+C022,shaped,3,3,312:0:1,Diamond Leggings,264:0:1 | 264:0:1 | 264:0:1 / 264:0:1 | - | 264:0:1 / 264:0:1 | - | 264:0:1,Diamond | Diamond | Diamond / Diamond | _ | Diamond / Diamond | _ | Diamond
+C023,shaped,3,3,315:0:1,Golden Chestplate,266:0:1 | - | 266:0:1 / 266:0:1 | 266:0:1 | 266:0:1 / 266:0:1 | 266:0:1 | 266:0:1,Gold Ingot | _ | Gold Ingot / Gold Ingot | Gold Ingot | Gold Ingot / Gold Ingot | Gold Ingot | Gold Ingot
+C024,shaped,3,3,316:0:1,Golden Leggings,266:0:1 | 266:0:1 | 266:0:1 / 266:0:1 | - | 266:0:1 / 266:0:1 | - | 266:0:1,Gold Ingot | Gold Ingot | Gold Ingot / Gold Ingot | _ | Gold Ingot / Gold Ingot | _ | Gold Ingot
+C025,shaped,3,3,84:0:1,Jukebox,5:-1:1 | 5:-1:1 | 5:-1:1 / 5:-1:1 | 264:0:1 | 5:-1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Wooden Planks | Wooden Planks | Wooden Planks / Wooden Planks | Diamond | Wooden Planks / Wooden Planks | Wooden Planks | Wooden Planks
+C026,shaped,3,3,25:0:1,Note Block,5:-1:1 | 5:-1:1 | 5:-1:1 / 5:-1:1 | 331:0:1 | 5:-1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Wooden Planks | Wooden Planks | Wooden Planks / Wooden Planks | Redstone | Wooden Planks / Wooden Planks | Wooden Planks | Wooden Planks
+C027,shaped,3,3,47:0:1,Bookshelf,5:-1:1 | 5:-1:1 | 5:-1:1 / 340:0:1 | 340:0:1 | 340:0:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Wooden Planks | Wooden Planks | Wooden Planks / Book | Book | Book / Wooden Planks | Wooden Planks | Wooden Planks
+C028,shaped,3,3,46:0:1,TNT,289:0:1 | 12:-1:1 | 289:0:1 / 12:-1:1 | 289:0:1 | 12:-1:1 / 289:0:1 | 12:-1:1 | 289:0:1,Gunpowder | Sand | Gunpowder / Sand | Gunpowder | Sand / Gunpowder | Sand | Gunpowder
+C029,shaped,3,3,65:0:2,Ladder,280:0:1 | - | 280:0:1 / 280:0:1 | 280:0:1 | 280:0:1 / 280:0:1 | - | 280:0:1,Stick | _ | Stick / Stick | Stick | Stick / Stick | _ | Stick
+C030,shaped,3,3,323:0:1,Sign,5:-1:1 | 5:-1:1 | 5:-1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1 / - | 280:0:1 | -,Wooden Planks | Wooden Planks | Wooden Planks / Wooden Planks | Wooden Planks | Wooden Planks / _ | Stick | _
+C031,shaped,3,3,354:0:1,Cake,335:0:1 | 335:0:1 | 335:0:1 / 353:0:1 | 344:0:1 | 353:0:1 / 296:0:1 | 296:0:1 | 296:0:1,Milk | Milk | Milk / Sugar | Egg | Sugar / Wheat | Wheat | Wheat
+C032,shaped,3,3,66:0:16,Rail,265:0:1 | - | 265:0:1 / 265:0:1 | 280:0:1 | 265:0:1 / 265:0:1 | - | 265:0:1,Iron Ingot | _ | Iron Ingot / Iron Ingot | Stick | Iron Ingot / Iron Ingot | _ | Iron Ingot
+C033,shaped,3,3,27:0:6,Powered Rail,266:0:1 | - | 266:0:1 / 266:0:1 | 280:0:1 | 266:0:1 / 266:0:1 | 331:0:1 | 266:0:1,Gold Ingot | _ | Gold Ingot / Gold Ingot | Stick | Gold Ingot / Gold Ingot | Redstone | Gold Ingot
+C034,shaped,3,3,28:0:6,Detector Rail,265:0:1 | - | 265:0:1 / 265:0:1 | 70:-1:1 | 265:0:1 / 265:0:1 | 331:0:1 | 265:0:1,Iron Ingot | _ | Iron Ingot / Iron Ingot | Stone pressure plate | Iron Ingot / Iron Ingot | Redstone | Iron Ingot
+C035,shaped,3,3,380:0:1,Cauldron,265:0:1 | - | 265:0:1 / 265:0:1 | - | 265:0:1 / 265:0:1 | 265:0:1 | 265:0:1,Iron Ingot | _ | Iron Ingot / Iron Ingot | _ | Iron Ingot / Iron Ingot | Iron Ingot | Iron Ingot
+C036,shaped,3,3,53:0:4,Wooden Stairs,5:-1:1 | - | - / 5:-1:1 | 5:-1:1 | - / 5:-1:1 | 5:-1:1 | 5:-1:1,Wooden Planks | _ | _ / Wooden Planks | Wooden Planks | _ / Wooden Planks | Wooden Planks | Wooden Planks
+C037,shaped,3,3,346:0:1,Fishing Rod,- | - | 280:0:1 / - | 280:0:1 | 287:0:1 / 280:0:1 | - | 287:0:1,_ | _ | Stick / _ | Stick | String / Stick | _ | String
+C038,shaped,3,3,67:0:4,Stone Stairs,4:-1:1 | - | - / 4:-1:1 | 4:-1:1 | - / 4:-1:1 | 4:-1:1 | 4:-1:1,Cobblestone | _ | _ / Cobblestone | Cobblestone | _ / Cobblestone | Cobblestone | Cobblestone
+C039,shaped,3,3,108:0:4,Brick Stairs,45:-1:1 | - | - / 45:-1:1 | 45:-1:1 | - / 45:-1:1 | 45:-1:1 | 45:-1:1,Bricks | _ | _ / Bricks | Bricks | _ / Bricks | Bricks | Bricks
+C040,shaped,3,3,109:0:4,Stone Brick Stairs,98:-1:1 | - | - / 98:-1:1 | 98:-1:1 | - / 98:-1:1 | 98:-1:1 | 98:-1:1,Stone Bricks | _ | _ / Stone Bricks | Stone Bricks | _ / Stone Bricks | Stone Bricks | Stone Bricks
+C041,shaped,3,3,114:0:4,Nether Brick Stairs,112:-1:1 | - | - / 112:-1:1 | 112:-1:1 | - / 112:-1:1 | 112:-1:1 | 112:-1:1,Nether Brick | _ | _ / Nether Brick | Nether Brick | _ / Nether Brick | Nether Brick | Nether Brick
+C042,shaped,3,3,321:0:1,Painting,280:0:1 | 280:0:1 | 280:0:1 / 280:0:1 | 35:-1:1 | 280:0:1 / 280:0:1 | 280:0:1 | 280:0:1,Stick | Stick | Stick / Stick | Wool | Stick / Stick | Stick | Stick
+C043,shaped,3,3,322:0:1,Golden Apple,41:-1:1 | 41:-1:1 | 41:-1:1 / 41:-1:1 | 260:0:1 | 41:-1:1 / 41:-1:1 | 41:-1:1 | 41:-1:1,Block of Gold | Block of Gold | Block of Gold / Block of Gold | Apple | Block of Gold / Block of Gold | Block of Gold | Block of Gold
+C044,shaped,3,3,347:0:1,Clock,- | 266:0:1 | - / 266:0:1 | 331:0:1 | 266:0:1 / - | 266:0:1 | -,_ | Gold Ingot | _ / Gold Ingot | Redstone | Gold Ingot / _ | Gold Ingot | _
+C045,shaped,3,3,345:0:1,Compass,- | 265:0:1 | - / 265:0:1 | 331:0:1 | 265:0:1 / - | 265:0:1 | -,_ | Iron Ingot | _ / Iron Ingot | Redstone | Iron Ingot / _ | Iron Ingot | _
+C046,shaped,3,3,358:0:1,Map,339:0:1 | 339:0:1 | 339:0:1 / 339:0:1 | 345:0:1 | 339:0:1 / 339:0:1 | 339:0:1 | 339:0:1,Paper | Paper | Paper / Paper | Compass | Paper / Paper | Paper | Paper
+C047,shaped,3,3,23:0:1,Dispenser,4:-1:1 | 4:-1:1 | 4:-1:1 / 4:-1:1 | 261:0:1 | 4:-1:1 / 4:-1:1 | 331:0:1 | 4:-1:1,Cobblestone | Cobblestone | Cobblestone / Cobblestone | Bow | Cobblestone / Cobblestone | Redstone | Cobblestone
+C048,shaped,3,3,33:0:1,Piston,5:-1:1 | 5:-1:1 | 5:-1:1 / 4:-1:1 | 265:0:1 | 4:-1:1 / 4:-1:1 | 331:0:1 | 4:-1:1,Wooden Planks | Wooden Planks | Wooden Planks / Cobblestone | Iron Ingot | Cobblestone / Cobblestone | Redstone | Cobblestone
+C049,shaped,3,3,116:0:1,Enchantment Table,- | 340:0:1 | - / 264:0:1 | 49:-1:1 | 264:0:1 / 49:-1:1 | 49:-1:1 | 49:-1:1,_ | Book | _ / Diamond | Obsidian | Diamond / Obsidian | Obsidian | Obsidian
+C050,shaped,2,3,271:0:1,Wooden Axe,5:-1:1 | 5:-1:1 / 5:-1:1 | 280:0:1 / - | 280:0:1,Wooden Planks | Wooden Planks / Wooden Planks | Stick / _ | Stick
+C051,shaped,2,3,290:0:1,Wooden Hoe,5:-1:1 | 5:-1:1 / - | 280:0:1 / - | 280:0:1,Wooden Planks | Wooden Planks / _ | Stick / _ | Stick
+C052,shaped,2,3,275:0:1,Stone Axe,4:-1:1 | 4:-1:1 / 4:-1:1 | 280:0:1 / - | 280:0:1,Cobblestone | Cobblestone / Cobblestone | Stick / _ | Stick
+C053,shaped,2,3,291:0:1,Stone Hoe,4:-1:1 | 4:-1:1 / - | 280:0:1 / - | 280:0:1,Cobblestone | Cobblestone / _ | Stick / _ | Stick
+C054,shaped,2,3,258:0:1,Iron Axe,265:0:1 | 265:0:1 / 265:0:1 | 280:0:1 / - | 280:0:1,Iron Ingot | Iron Ingot / Iron Ingot | Stick / _ | Stick
+C055,shaped,2,3,292:0:1,Iron Hoe,265:0:1 | 265:0:1 / - | 280:0:1 / - | 280:0:1,Iron Ingot | Iron Ingot / _ | Stick / _ | Stick
+C056,shaped,2,3,279:0:1,Diamond Axe,264:0:1 | 264:0:1 / 264:0:1 | 280:0:1 / - | 280:0:1,Diamond | Diamond / Diamond | Stick / _ | Stick
+C057,shaped,2,3,293:0:1,Diamond Hoe,264:0:1 | 264:0:1 / - | 280:0:1 / - | 280:0:1,Diamond | Diamond / _ | Stick / _ | Stick
+C058,shaped,2,3,286:0:1,Golden Axe,266:0:1 | 266:0:1 / 266:0:1 | 280:0:1 / - | 280:0:1,Gold Ingot | Gold Ingot / Gold Ingot | Stick / _ | Stick
+C059,shaped,2,3,294:0:1,Golden Hoe,266:0:1 | 266:0:1 / - | 280:0:1 / - | 280:0:1,Gold Ingot | Gold Ingot / _ | Stick / _ | Stick
+C060,shaped,3,2,101:0:16,Iron Bars,265:0:1 | 265:0:1 | 265:0:1 / 265:0:1 | 265:0:1 | 265:0:1,Iron Ingot | Iron Ingot | Iron Ingot / Iron Ingot | Iron Ingot | Iron Ingot
+C061,shaped,3,2,102:0:16,Glass Pane,20:-1:1 | 20:-1:1 | 20:-1:1 / 20:-1:1 | 20:-1:1 | 20:-1:1,Glass | Glass | Glass / Glass | Glass | Glass
+C062,shaped,3,2,298:0:1,Leather Cap,334:0:1 | 334:0:1 | 334:0:1 / 334:0:1 | - | 334:0:1,Leather | Leather | Leather / Leather | _ | Leather
+C063,shaped,3,2,301:0:1,Leather Boots,334:0:1 | - | 334:0:1 / 334:0:1 | - | 334:0:1,Leather | _ | Leather / Leather | _ | Leather
+C064,shaped,3,2,302:0:1,Chain Helmet,51:-1:1 | 51:-1:1 | 51:-1:1 / 51:-1:1 | - | 51:-1:1,Fire | Fire | Fire / Fire | _ | Fire
+C065,shaped,3,2,305:0:1,Chain Boots,51:-1:1 | - | 51:-1:1 / 51:-1:1 | - | 51:-1:1,Fire | _ | Fire / Fire | _ | Fire
+C066,shaped,3,2,306:0:1,Iron Helmet,265:0:1 | 265:0:1 | 265:0:1 / 265:0:1 | - | 265:0:1,Iron Ingot | Iron Ingot | Iron Ingot / Iron Ingot | _ | Iron Ingot
+C067,shaped,3,2,309:0:1,Iron Boots,265:0:1 | - | 265:0:1 / 265:0:1 | - | 265:0:1,Iron Ingot | _ | Iron Ingot / Iron Ingot | _ | Iron Ingot
+C068,shaped,3,2,310:0:1,Diamond Helmet,264:0:1 | 264:0:1 | 264:0:1 / 264:0:1 | - | 264:0:1,Diamond | Diamond | Diamond / Diamond | _ | Diamond
+C069,shaped,3,2,313:0:1,Diamond Boots,264:0:1 | - | 264:0:1 / 264:0:1 | - | 264:0:1,Diamond | _ | Diamond / Diamond | _ | Diamond
+C070,shaped,3,2,314:0:1,Golden Helmet,266:0:1 | 266:0:1 | 266:0:1 / 266:0:1 | - | 266:0:1,Gold Ingot | Gold Ingot | Gold Ingot / Gold Ingot | _ | Gold Ingot
+C071,shaped,3,2,317:0:1,Golden boots,266:0:1 | - | 266:0:1 / 266:0:1 | - | 266:0:1,Gold Ingot | _ | Gold Ingot / Gold Ingot | _ | Gold Ingot
+C072,shaped,3,2,85:0:2,Fence,280:0:1 | 280:0:1 | 280:0:1 / 280:0:1 | 280:0:1 | 280:0:1,Stick | Stick | Stick / Stick | Stick | Stick
+C073,shaped,3,2,113:0:6,Nether Brick Fence,112:-1:1 | 112:-1:1 | 112:-1:1 / 112:-1:1 | 112:-1:1 | 112:-1:1,Nether Brick | Nether Brick | Nether Brick / Nether Brick | Nether Brick | Nether Brick
+C074,shaped,3,2,107:0:1,Fence Gate,280:0:1 | 5:-1:1 | 280:0:1 / 280:0:1 | 5:-1:1 | 280:0:1,Stick | Wooden Planks | Stick / Stick | Wooden Planks | Stick
+C075,shaped,2,3,324:0:1,Wooden Door,5:-1:1 | 5:-1:1 / 5:-1:1 | 5:-1:1 / 5:-1:1 | 5:-1:1,Wooden Planks | Wooden Planks / Wooden Planks | Wooden Planks / Wooden Planks | Wooden Planks
+C076,shaped,3,2,96:0:2,Trapdoor,5:-1:1 | 5:-1:1 | 5:-1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Wooden Planks | Wooden Planks | Wooden Planks / Wooden Planks | Wooden Planks | Wooden Planks
+C077,shaped,2,3,330:0:1,Iron Door,265:0:1 | 265:0:1 / 265:0:1 | 265:0:1 / 265:0:1 | 265:0:1,Iron Ingot | Iron Ingot / Iron Ingot | Iron Ingot / Iron Ingot | Iron Ingot
+C078,shaped,3,2,281:0:4,Bowl,5:-1:1 | - | 5:-1:1 / - | 5:-1:1 | -,Wooden Planks | _ | Wooden Planks / _ | Wooden Planks | _
+C079,shaped,3,2,374:0:3,Glass Bottle,20:-1:1 | - | 20:-1:1 / - | 20:-1:1 | -,Glass | _ | Glass / _ | Glass | _
+C080,shaped,3,2,328:0:1,Minecart,265:0:1 | - | 265:0:1 / 265:0:1 | 265:0:1 | 265:0:1,Iron Ingot | _ | Iron Ingot / Iron Ingot | Iron Ingot | Iron Ingot
+C081,shaped,3,2,379:0:1,Brewing Stand,- | 369:0:1 | - / 4:-1:1 | 4:-1:1 | 4:-1:1,_ | Blaze Rod | _ / Cobblestone | Cobblestone | Cobblestone
+C082,shaped,3,2,333:0:1,Boat,5:-1:1 | - | 5:-1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Wooden Planks | _ | Wooden Planks / Wooden Planks | Wooden Planks | Wooden Planks
+C083,shaped,3,2,325:0:1,Bucket,265:0:1 | - | 265:0:1 / - | 265:0:1 | -,Iron Ingot | _ | Iron Ingot / _ | Iron Ingot | _
+C084,shaped,3,2,356:0:1,Redstone Repeater,76:-1:1 | 331:0:1 | 76:-1:1 / 1:-1:1 | 1:-1:1 | 1:-1:1,Redstone torch (on) | Redstone | Redstone torch (on) / Stone | Stone | Stone
+C085,shaped,3,2,355:0:1,Bed,35:-1:1 | 35:-1:1 | 35:-1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Wool | Wool | Wool / Wooden Planks | Wooden Planks | Wooden Planks
+C086,shaped,2,2,359:0:1,Shears,- | 265:0:1 / 265:0:1 | -,_ | Iron Ingot / Iron Ingot | _
+C087,shaped,2,2,58:0:1,Crafting Table,5:-1:1 | 5:-1:1 / 5:-1:1 | 5:-1:1,Wooden Planks | Wooden Planks / Wooden Planks | Wooden Planks
+C088,shaped,2,2,24:0:1,Sandstone,12:-1:1 | 12:-1:1 / 12:-1:1 | 12:-1:1,Sand | Sand / Sand | Sand
+C089,shaped,2,2,98:0:4,Stone Bricks,1:-1:1 | 1:-1:1 / 1:-1:1 | 1:-1:1,Stone | Stone / Stone | Stone
+C090,shaped,2,2,80:0:1,Snow block,332:0:1 | 332:0:1 / 332:0:1 | 332:0:1,Snowball | Snowball / Snowball | Snowball
+C091,shaped,2,2,82:0:1,Clay,337:0:1 | 337:0:1 / 337:0:1 | 337:0:1,Clay | Clay / Clay | Clay
+C092,shaped,2,2,45:0:1,Bricks,336:0:1 | 336:0:1 / 336:0:1 | 336:0:1,Brick | Brick / Brick | Brick
+C093,shaped,2,2,89:0:1,Glowstone,348:0:1 | 348:0:1 / 348:0:1 | 348:0:1,Glowstone Dust | Glowstone Dust / Glowstone Dust | Glowstone Dust
+C094,shaped,2,2,35:0:1,White wool,287:0:1 | 287:0:1 / 287:0:1 | 287:0:1,String | String / String | String
+C095,shaped,2,2,259:0:1,Flint and Steel,265:0:1 | - / - | 318:0:1,Iron Ingot | _ / _ | Flint
+C096,shaped,1,3,269:0:1,Wooden Shovel,5:-1:1 / 280:0:1 / 280:0:1,Wooden Planks / Stick / Stick
+C097,shaped,1,3,273:0:1,Stone Shovel,4:-1:1 / 280:0:1 / 280:0:1,Cobblestone / Stick / Stick
+C098,shaped,1,3,256:0:1,Iron Shovel,265:0:1 / 280:0:1 / 280:0:1,Iron Ingot / Stick / Stick
+C099,shaped,1,3,277:0:1,Diamond Shovel,264:0:1 / 280:0:1 / 280:0:1,Diamond / Stick / Stick
+C100,shaped,1,3,284:0:1,Golden Shovel,266:0:1 / 280:0:1 / 280:0:1,Gold Ingot / Stick / Stick
+C101,shaped,1,3,268:0:1,Wooden Sword,5:-1:1 / 5:-1:1 / 280:0:1,Wooden Planks / Wooden Planks / Stick
+C102,shaped,1,3,272:0:1,Stone Sword,4:-1:1 / 4:-1:1 / 280:0:1,Cobblestone / Cobblestone / Stick
+C103,shaped,1,3,267:0:1,Iron Sword,265:0:1 / 265:0:1 / 280:0:1,Iron Ingot / Iron Ingot / Stick
+C104,shaped,1,3,276:0:1,Diamond Sword,264:0:1 / 264:0:1 / 280:0:1,Diamond / Diamond / Stick
+C105,shaped,1,3,283:0:1,Golden Sword,266:0:1 / 266:0:1 / 280:0:1,Gold Ingot / Gold Ingot / Stick
+C106,shaped,1,3,262:0:4,Arrow,318:0:1 / 280:0:1 / 288:0:1,Flint / Stick / Feather
+C107,shaped,3,1,357:0:8,Cookie,296:0:1 | 351:3:1 | 296:0:1,Wheat | Cocoa beans | Wheat
+C108,shaped,3,1,339:0:3,Paper,338:0:1 | 338:0:1 | 338:0:1,Sugar Canes | Sugar Canes | Sugar Canes
+C109,shaped,1,3,340:0:1,Book,339:0:1 / 339:0:1 / 339:0:1,Paper / Paper / Paper
+C110,shaped,3,1,44:3:3,Cobblestone slab,4:-1:1 | 4:-1:1 | 4:-1:1,Cobblestone | Cobblestone | Cobblestone
+C111,shaped,3,1,44:0:3,Stone slab,1:-1:1 | 1:-1:1 | 1:-1:1,Stone | Stone | Stone
+C112,shaped,3,1,44:1:3,Sandstone slab,24:-1:1 | 24:-1:1 | 24:-1:1,Sandstone | Sandstone | Sandstone
+C113,shaped,3,1,44:2:3,Wood slab,5:-1:1 | 5:-1:1 | 5:-1:1,Wooden Planks | Wooden Planks | Wooden Planks
+C114,shaped,3,1,44:4:3,Brick slab,45:-1:1 | 45:-1:1 | 45:-1:1,Bricks | Bricks | Bricks
+C115,shaped,3,1,44:5:3,Stone brick slab,98:-1:1 | 98:-1:1 | 98:-1:1,Stone Bricks | Stone Bricks | Stone Bricks
+C116,shaped,3,1,297:0:1,Bread,296:0:1 | 296:0:1 | 296:0:1,Wheat | Wheat | Wheat
+C117,shaped,1,2,280:0:4,Stick,5:-1:1 / 5:-1:1,Wooden Planks / Wooden Planks
+C118,shaped,1,2,50:0:4,Torch,263:0:1 / 280:0:1,Coal / Stick
+C119,shaped,1,2,50:0:4,Torch,263:1:1 / 280:0:1,Charcoal / Stick
+C120,shaped,1,2,91:0:1,Jack 'o' Lantern,86:-1:1 / 50:-1:1,Pumpkin / Torch
+C121,shaped,1,2,342:0:1,Minecart with Chest,54:-1:1 / 328:0:1,Chest / Minecart
+C122,shaped,1,2,343:0:1,Minecart with Furnace,61:-1:1 / 328:0:1,Furnace (unlit) / Minecart
+C123,shaped,1,2,69:0:1,Lever,280:0:1 / 4:-1:1,Stick / Cobblestone
+C124,shaped,1,2,76:0:1,Redstone torch (on),331:0:1 / 280:0:1,Redstone / Stick
+C125,shaped,1,2,77:0:1,Stone button,1:-1:1 / 1:-1:1,Stone / Stone
+C126,shaped,2,1,70:0:1,Stone pressure plate,1:-1:1 | 1:-1:1,Stone | Stone
+C127,shaped,2,1,72:0:1,Wooden pressure plate,5:-1:1 | 5:-1:1,Wooden Planks | Wooden Planks
+C128,shaped,1,2,29:0:1,Sticky Piston,341:0:1 / 33:-1:1,Slimeball / Piston
+C129,shaped,1,1,266:0:9,Gold Ingot,41:-1:1,Block of Gold
+C130,shaped,1,1,265:0:9,Iron Ingot,42:-1:1,Block of Iron
+C131,shaped,1,1,264:0:9,Diamond,57:-1:1,Block of Diamond
+C132,shaped,1,1,351:4:9,Lapis lazuli,22:-1:1,Lapis Lazuli Block
+C133,shaped,1,1,371:0:9,Gold Nugget,266:0:1,Gold Ingot
+C134,shaped,1,1,362:0:1,Melon Seeds,360:0:1,Melon
+C135,shaped,1,1,361:0:4,Pumpkin Seeds,86:-1:1,Pumpkin
+C136,shaped,1,1,353:0:1,Sugar,338:0:1,Sugar Canes
+C137,shaped,1,1,5:0:4,Wooden Planks,17:-1:1,Log
+C138,shapeless,,,351:13:4,Magenta dye,351:4:1 + 351:1:1 + 351:1:1 + 351:15:1,Lapis lazuli + Rose red + Rose red + Bone meal
+C139,shapeless,,,282:0:1,Mushroom Stew,39:0:1 + 40:0:1 + 281:0:1,Brown mushroom + Red mushroom + Bowl
+C140,shapeless,,,376:0:1,Fermented Spider Eye,375:0:1 + 39:0:1 + 353:0:1,Spider Eye + Brown mushroom + Sugar
+C141,shapeless,,,351:7:3,Light gray dye,351:0:1 + 351:15:1 + 351:15:1,Ink sac + Bone meal + Bone meal
+C142,shapeless,,,351:13:3,Magenta dye,351:4:1 + 351:1:1 + 351:9:1,Lapis lazuli + Rose red + Pink dye
+C143,shapeless,,,382:0:1,Glistering Melon,360:0:1 + 371:0:1,Melon + Gold Nugget
+C144,shapeless,,,378:0:1,Magma Cream,377:0:1 + 341:0:1,Blaze Powder + Slimeball
+C145,shapeless,,,35:15:1,Black wool,351:0:1 + 35:0:1,Ink sac + White wool
+C146,shapeless,,,35:14:1,Red wool,351:1:1 + 35:0:1,Rose red + White wool
+C147,shapeless,,,35:13:1,Green wool,351:2:1 + 35:0:1,Cactus green + White wool
+C148,shapeless,,,35:12:1,Brown wool,351:3:1 + 35:0:1,Cocoa beans + White wool
+C149,shapeless,,,35:11:1,Blue wool,351:4:1 + 35:0:1,Lapis lazuli + White wool
+C150,shapeless,,,35:10:1,Purple wool,351:5:1 + 35:0:1,Purple dye + White wool
+C151,shapeless,,,35:9:1,Cyan wool,351:6:1 + 35:0:1,Cyan dye + White wool
+C152,shapeless,,,35:8:1,Light-gray wool,351:7:1 + 35:0:1,Light gray dye + White wool
+C153,shapeless,,,35:7:1,Gray wool,351:8:1 + 35:0:1,Gray dye + White wool
+C154,shapeless,,,35:6:1,Pink wool,351:9:1 + 35:0:1,Pink dye + White wool
+C155,shapeless,,,35:5:1,Lime wool,351:10:1 + 35:0:1,Lime dye + White wool
+C156,shapeless,,,35:4:1,Yellow wool,351:11:1 + 35:0:1,Dandelion yellow + White wool
+C157,shapeless,,,35:3:1,Light-blue wool,351:12:1 + 35:0:1,Light blue dye + White wool
+C158,shapeless,,,35:2:1,Magenta wool,351:13:1 + 35:0:1,Magenta dye + White wool
+C159,shapeless,,,35:1:1,Orange wool,351:14:1 + 35:0:1,Orange dye + White wool
+C160,shapeless,,,35:0:1,White wool,351:15:1 + 35:0:1,Bone meal + White wool
+C161,shapeless,,,351:9:2,Pink dye,351:1:1 + 351:15:1,Rose red + Bone meal
+C162,shapeless,,,351:14:2,Orange dye,351:1:1 + 351:11:1,Rose red + Dandelion yellow
+C163,shapeless,,,351:10:2,Lime dye,351:2:1 + 351:15:1,Cactus green + Bone meal
+C164,shapeless,,,351:8:2,Gray dye,351:0:1 + 351:15:1,Ink sac + Bone meal
+C165,shapeless,,,351:7:2,Light gray dye,351:8:1 + 351:15:1,Gray dye + Bone meal
+C166,shapeless,,,351:12:2,Light blue dye,351:4:1 + 351:15:1,Lapis lazuli + Bone meal
+C167,shapeless,,,351:6:2,Cyan dye,351:4:1 + 351:2:1,Lapis lazuli + Cactus green
+C168,shapeless,,,351:5:2,Purple dye,351:4:1 + 351:1:1,Lapis lazuli + Rose red
+C169,shapeless,,,351:13:2,Magenta dye,351:5:1 + 351:9:1,Purple dye + Pink dye
+C170,shapeless,,,381:0:1,Eye of Ender,368:0:1 + 377:0:1,Ender Pearl + Blaze Powder
+C171,shapeless,,,377:0:2,Blaze Powder,369:0:1,Blaze Rod
+C172,shapeless,,,351:11:2,Dandelion yellow,37:0:1,Yellow flower
+C173,shapeless,,,351:1:2,Rose red,38:0:1,Rose
+C174,shapeless,,,351:15:3,Bone meal,352:0:1,Bone
+F01,furnace,,,1:0:1,Stone,4:-1:1,Cobblestone
+F02,furnace,,,20:0:1,Glass,12:-1:1,Sand
+F03,furnace,,,266:0:1,Gold Ingot,14:-1:1,Gold Ore
+F04,furnace,,,265:0:1,Iron Ingot,15:-1:1,Iron Ore
+F05,furnace,,,263:0:1,Coal,16:-1:1,Coal Ore
+F06,furnace,,,263:1:1,Charcoal,17:-1:1,Log
+F07,furnace,,,351:4:1,Lapis lazuli,21:-1:1,Lapis Lazuli Ore
+F08,furnace,,,264:0:1,Diamond,56:-1:1,Diamond Ore
+F09,furnace,,,331:0:1,Redstone,73:-1:1,Redstone Ore
+F10,furnace,,,351:2:1,Cactus green,81:-1:1,Cactus
+F11,furnace,,,320:0:1,Cooked Porkchop,319:-1:1,Raw Porkchop
+F12,furnace,,,336:0:1,Brick,337:-1:1,Clay
+F13,furnace,,,350:0:1,Cooked Fish,349:-1:1,Raw Fish
+F14,furnace,,,364:0:1,Steak,363:-1:1,Raw Beef
+F15,furnace,,,366:0:1,Cooked Chicken,365:-1:1,Raw Chicken
