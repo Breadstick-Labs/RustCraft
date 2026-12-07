@@ -90,6 +90,7 @@ pub fn surface(seed: u64, x: i64, z: i64) -> Surface {
     } else {
         Plains
     };
+    height = height.clamp(4, 118);
     // Preserve safe feet and a gradual transition at the initial clearing.
     let distance = x.abs().max(z.abs());
     if distance < 16 {
@@ -101,10 +102,7 @@ pub fn surface(seed: u64, x: i64, z: i64) -> Surface {
             };
         }
     }
-    Surface {
-        biome,
-        height: height.clamp(4, 118),
-    }
+    Surface { biome, height }
 }
 
 #[test]
