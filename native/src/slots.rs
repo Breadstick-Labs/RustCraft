@@ -83,12 +83,32 @@ impl Slot {
         })?;
         Ok(file)
     }
+    #[cfg(test)]
     pub fn create(root: &Path, name: String, seed: u64) -> io::Result<(Self, World)> {
+        Self::create_with_rules(root, name, seed, Default::default(), true)
+    }
+    pub fn create_with_rules(
+        root: &Path,
+        name: String,
+        seed: u64,
+        mode: rustcraft_survival::progress::Mode,
+        structures: bool,
+    ) -> io::Result<(Self, World)> {
         let path = root
             .join("voxel-worlds")
             .join(uuid::Uuid::new_v4().to_string());
         fs::create_dir_all(&path)?;
         let _lock = Self::lock(&path)?;
+        let world = World::with_generator(
+            seed,
+            if structures {
+                rustcraft_voxel::Generator::Launch
+            } else {
+                rustcraft_voxel::Generator::LaunchWilderness
+            },
+        );
+        let mut explorer = rustcraft_survival::life::Explorer::default();
+        explorer.mode = mode;
         let slot = Self {
             parked: Default::default(),
             path,
@@ -97,19 +117,52 @@ impl Slot {
                 checkpoint: None,
                 other_life: Default::default(),
                 life: Default::default(),
-                explorer: Default::default(),
+                explorer,
                 name,
-                player: Player::new(seed),
+                player: Player::in_world(&world),
             },
         };
-        let world = World::new(seed);
         slot.save(&world)?;
         Ok((slot, world))
     }
+    pub fn mark_fallen(&self) -> io::Result<()> {
+        if self.info.explorer.mode != rustcraft_survival::progress::Mode::Hardcore {
+            return Err(io::Error::other("Not a Hardcore world"));
+        }
+        let file = File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.path.join("fallen"))?;
+        file.sync_all()
+    }
+    pub fn delete_fallen(&self, root: &Path) -> io::Result<()> {
+        let worlds = root.join("voxel-worlds").canonicalize()?;
+        let path = self.path.canonicalize()?;
+        let valid_id = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok());
+        if path.parent() != Some(worlds.as_path())
+            || !valid_id
+            || !path.join("fallen").is_file()
+            || self.info.explorer.mode != rustcraft_survival::progress::Mode::Hardcore
+        {
+            return Err(io::Error::other(
+                "Only a fallen Hardcore world can be deleted",
+            ));
+        }
+        std::fs::remove_dir_all(path)
+    }
     pub fn open(path: PathBuf) -> io::Result<(Self, World)> {
         let _lock = Self::lock(&path)?;
-        let info: Info = serde_json::from_reader(File::open(path.join("player.json"))?)
+        let mut info: Info = serde_json::from_reader(File::open(path.join("player.json"))?)
             .map_err(io::Error::other)?;
+        if info.explorer.mode == rustcraft_survival::progress::Mode::Hardcore
+            && path.join("fallen").try_exists()?
+        {
+            info.explorer.vitals.health = 0;
+        }
         if !info.player.valid() {
             return Err(io::Error::other("Invalid saved player"));
         }

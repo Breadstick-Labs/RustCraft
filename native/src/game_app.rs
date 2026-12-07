@@ -1,5 +1,7 @@
+mod journal;
 mod living;
 mod network;
+pub(crate) use journal::mode_select;
 mod weather;
 use crate::{
     controller::Player,
@@ -27,6 +29,7 @@ enum Menu {
     Load,
     Play,
     Paused,
+    Fallen,
 }
 pub struct Desktop {
     life: Life,
@@ -44,6 +47,17 @@ pub struct Desktop {
     root: PathBuf,
     prefs: crate::preferences::Preferences,
     settings_open: bool,
+    mode: rustcraft_survival::progress::Mode,
+    structures: bool,
+    hide_hud: bool,
+    view_mode: u8,
+    descend: bool,
+    last_jump: Option<Instant>,
+    journal_open: bool,
+    stats_page: bool,
+    seen_goals: u32,
+    confirm_delete: bool,
+    feedback: Option<(Instant, String)>,
     audio: crate::audio::Audio,
     renderer: RenderState,
     scene: Scene,
@@ -112,6 +126,17 @@ impl Desktop {
         Self {
             prefs,
             settings_open: false,
+            mode: Default::default(),
+            structures: true,
+            hide_hud: false,
+            view_mode: 0,
+            descend: false,
+            last_jump: None,
+            journal_open: false,
+            stats_page: false,
+            seen_goals: 0,
+            confirm_delete: false,
+            feedback: None,
             audio: Default::default(),
             life: Default::default(),
             chime: Default::default(),
@@ -171,6 +196,8 @@ impl Desktop {
                 self.life = slot.info.life.clone();
                 self.explorer = slot.info.explorer.clone();
                 self.encounter = self.life.encounter.view(self.player.feet);
+                self.seen_goals = self.explorer.journal.bits();
+                self.confirm_delete = false;
                 self.command = None;
                 self.slot = Some(slot);
                 self.world = world;
@@ -204,7 +231,16 @@ impl Desktop {
         } else {
             self.name.trim()
         };
-        self.enter(ctx, Slot::create(&self.root, name.to_owned(), seed));
+        self.enter(
+            ctx,
+            Slot::create_with_rules(
+                &self.root,
+                name.to_owned(),
+                seed,
+                self.mode,
+                self.structures,
+            ),
+        );
     }
     fn save(&mut self) -> bool {
         if self.save_worker.is_some() {
@@ -255,6 +291,7 @@ impl Desktop {
         }
     }
     fn play(&mut self, ctx: &egui::Context, dt: f32) {
+        self.descend = ctx.input(|i| i.modifiers.shift);
         let inventory_open = !matches!(self.explorer.station, Station::Closed);
         let reading =
             self.explorer.journey.ending == rustcraft_survival::encounter::Ending::Reading;
@@ -322,6 +359,22 @@ impl Desktop {
         } else {
             (walk, jump, look, slot, edit)
         };
+        if !input_locked && ctx.input(|i| i.key_pressed(self.prefs.key(4))) {
+            if !self.online.playing {
+                self.explorer.journal.jumps += 1;
+            }
+            let current = Instant::now();
+            if self.explorer.mode == rustcraft_survival::progress::Mode::Creative
+                && self
+                    .last_jump
+                    .is_some_and(|p| current.duration_since(p).as_millis() < 320)
+            {
+                self.command = Some(Command::ToggleFlight);
+                self.last_jump = None;
+            } else {
+                self.last_jump = Some(current);
+            }
+        }
         if !input_locked && ctx.input(|i| i.pointer.primary_pressed()) {
             self.command = Some(Command::Attack);
         }
@@ -345,7 +398,16 @@ impl Desktop {
         let previous = self.player.feet;
         self.elapsed += dt.min(0.1);
         while self.elapsed >= 1. / 60. {
-            if self.explorer.mount.is_none() {
+            if self.explorer.flying
+                && self.explorer.mode == rustcraft_survival::progress::Mode::Creative
+            {
+                self.player.fly(
+                    &mut self.world,
+                    walk,
+                    f32::from(jump) - f32::from(self.descend && !input_locked),
+                    1. / 60.,
+                );
+            } else if self.explorer.mount.is_none() {
                 self.player.step_with_speed(
                     &mut self.world,
                     walk,
@@ -367,7 +429,7 @@ impl Desktop {
     }
     fn backdrop(&mut self, ctx: &egui::Context) {
         let area = ctx.screen_rect();
-        let eye = self.player.eye();
+        let (eye, look) = self.camera_pose();
         let center = ChunkPos {
             x: (eye.x.floor() as i32).div_euclid(WIDTH as i32),
             z: (eye.z.floor() as i32).div_euclid(WIDTH as i32),
@@ -395,16 +457,22 @@ impl Desktop {
             } else {
                 self.life.nearest_light(self.player.feet)
             },
-            view: self.player.camera_fov(
-                area.width() / area.height().max(1.),
-                self.prefs.field_of_view,
-            ),
+            view: glam::Mat4::perspective_rh(
+                self.prefs.field_of_view.to_radians(),
+                (area.width() / area.height().max(1.)).max(0.1),
+                0.05,
+                260.,
+            ) * glam::Mat4::look_to_rh(eye, look, glam::Vec3::Y),
             target,
         };
         ctx.layer_painter(egui::LayerId::background())
             .add(Callback::new_paint_callback(area, cb));
     }
     fn controls(&mut self, ctx: &egui::Context) {
+        if self.journal_open {
+            self.journal_window(ctx);
+            return;
+        }
         if self.settings_open {
             if self.prefs.panel(ctx, &self.root) {
                 self.settings_open = false;
@@ -445,6 +513,12 @@ impl Desktop {
                 return;
             }
             crate::ending::boss_bar(ctx, self.encounter.dragon.as_ref());
+            if self.hide_hud
+                && matches!(self.explorer.station, Station::Closed)
+                && self.explorer.vitals.health > 0
+            {
+                return;
+            }
             let area = ctx.screen_rect();
             let paint = ctx.layer_painter(egui::LayerId::new(
                 egui::Order::Foreground,
@@ -507,6 +581,7 @@ impl Desktop {
                     Menu::New=>{
                         ui.heading("Create world");ui.label("World name");ui.text_edit_singleline(&mut self.name);
                         ui.label("Seed");ui.add(egui::TextEdit::singleline(&mut self.seed).hint_text("Leave empty for a random world"));
+                        mode_select(ui,&mut self.mode,&mut self.structures,true);
                         if action(ui,"Generate world"){self.create(ctx);}
                         if action(ui,"Back"){self.menu=Menu::Title;}
                     }
@@ -518,7 +593,25 @@ impl Desktop {
                         if let Some(path)=selected{self.enter(ctx,Slot::open(path));}
                         if action(ui,"Back"){self.menu=Menu::Title;}
                     }
+                    Menu::Fallen=>{
+                        ui.heading("This Hardcore world has ended");
+                        if self.confirm_delete {
+                            ui.label("Permanently delete this world and its saved dimensions?");
+                            if action(ui,"Delete permanently") && let Some(slot)=&self.slot {
+                                match slot.delete_fallen(&self.root) {
+                                    Ok(())=>{self.slot=None;self.menu=Menu::Title;self.confirm_delete=false;self.dirty=false;},
+                                    Err(e)=>self.error=e.to_string()
+                                }
+                            }
+                            if action(ui,"Cancel"){self.confirm_delete=false;}
+                        } else {
+                            if action(ui,"Achievements and statistics"){self.journal_open=true;}
+                            if action(ui,"Return to title"){self.slot=None;self.dirty=false;self.menu=Menu::Title;}
+                            if action(ui,"Delete world…"){self.confirm_delete=true;}
+                        }
+                    }
                     Menu::Paused=>{
+                        if action(ui,"Achievements and statistics"){self.journal_open=true;}
                         ui.heading(if self.online.playing {"Multiplayer menu"} else {"Game paused"});
                         if action(ui,"Settings"){self.settings_open=true;}
                         if !self.leave_after_save && action(ui,"Resume"){self.menu=Menu::Play;self.capture(ctx,true);}
@@ -545,6 +638,7 @@ fn action(ui: &mut egui::Ui, label: &str) -> bool {
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.special_keys(ctx);
         if self
             .peer_probe
             .as_ref()

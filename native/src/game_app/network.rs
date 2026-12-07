@@ -27,6 +27,7 @@ impl Desktop {
         self.online.input(Input {
             movement: [walk.x as i8, walk.y as i8],
             jump,
+            descend: self.descend,
             yaw: self.player.yaw,
             pitch: self.player.pitch,
             slot: self.player.slot as u8,

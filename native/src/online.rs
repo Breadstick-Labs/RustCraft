@@ -28,7 +28,7 @@ enum Route {
         id: String,
         code: String,
     },
-    Host(Config),
+    Host(Config, rustcraft_survival::progress::Mode, bool),
 }
 pub enum Update {
     Welcome(Arrival),
@@ -56,9 +56,9 @@ impl Connection {
                     Route::Directory { url, id, code } => {
                         directory_join(&url, id, code, &identity).await?
                     }
-                    Route::Host(cfg) => {
+                    Route::Host(cfg, mode, structures) => {
                         let code = cfg.code.clone();
-                        let server = RunningHost::start(cfg).await?;
+                        let server = RunningHost::start_with_rules(cfg, mode, structures).await?;
                         let mut address = server.address;
                         if address.ip().is_unspecified() {
                             address.set_ip(if address.is_ipv6() {
@@ -142,6 +142,8 @@ pub struct Online {
     pub open: bool,
     name: String,
     world_name: String,
+    game_mode: rustcraft_survival::progress::Mode,
+    structures: bool,
     seed: String,
     addr: String,
     bind: String,
@@ -173,6 +175,8 @@ impl Online {
             open: false,
             name: "Explorer".into(),
             world_name: "My world".into(),
+            game_mode: Default::default(),
+            structures: true,
             seed: "Expedition".into(),
             addr: "127.0.0.1:45210".into(),
             bind: "0.0.0.0:45210".into(),
@@ -365,6 +369,12 @@ impl Online {
             if self.connection.is_none() {
                 field(ui, "Player name", &mut self.name);
                 if self.mode == Mode::Host {
+                    crate::game_app::mode_select(
+                        ui,
+                        &mut self.game_mode,
+                        &mut self.structures,
+                        false,
+                    );
                     field(ui, "World name", &mut self.world_name);
                     field(ui, "World folder", &mut self.folder);
                     field(ui, "Seed for a new world", &mut self.seed);
@@ -385,7 +395,7 @@ impl Online {
                     });
                     if ui.button("Start hosting").clicked() {
                         match self.host() {
-                            Ok(c) => self.start(Route::Host(c)),
+                            Ok(c) => self.start(Route::Host(c, self.game_mode, self.structures)),
                             Err(e) => self.notice = format!("{e:#}"),
                         };
                     }

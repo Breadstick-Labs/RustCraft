@@ -1,4 +1,12 @@
 //! Selectable stacks in the public 1.0 Creative inventory, in display order.
+pub fn stack(index: usize) -> Option<crate::Stack> {
+    let &(id, meta) = PALETTE.get(index)?;
+    Some(crate::Stack {
+        id,
+        meta: u64::from(meta),
+        count: crate::item(id)?.limit,
+    })
+}
 pub const PALETTE: &[(u16, u16)] = &[
     (4, 0),
     (1, 0),
