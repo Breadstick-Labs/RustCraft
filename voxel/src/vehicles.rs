@@ -9,6 +9,56 @@ const CARDINAL: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 fn rail(b: Block) -> bool {
     matches!(b.launch_id(), 27 | 28 | 66)
 }
+/// A quarter circle between an ordinary rail's two perpendicular neighbors.
+#[derive(Clone, Copy)]
+pub struct RailBend {
+    x: f32,
+    z: f32,
+}
+
+impl RailBend {
+    pub fn from_neighbors([east, west, south, north]: [bool; 4]) -> Option<Self> {
+        (east != west && south != north).then_some(Self {
+            x: if east { 1. } else { -1. },
+            z: if south { 1. } else { -1. },
+        })
+    }
+    pub fn point(self, angle: f32, radius: f32) -> [f32; 2] {
+        [
+            0.5 + self.x * (0.5 - radius * angle.cos()),
+            0.5 + self.z * (0.5 - radius * angle.sin()),
+        ]
+    }
+    fn advance(self, v: &mut Vehicle, [x, y, z]: Cell) {
+        use std::f32::consts::FRAC_PI_2;
+        let dx = 0.5 - self.x * (v.view.at[0] - x as f32 - 0.5);
+        let dz = 0.5 - self.z * (v.view.at[2] - z as f32 - 0.5);
+        let angle = dz.atan2(dx).clamp(0., FRAC_PI_2);
+        let tangent = [self.x * angle.sin(), -self.z * angle.cos()];
+        let sign = if tangent[0] * v.dir[0] + tangent[1] * v.dir[1] >= 0. {
+            1.
+        } else {
+            -1.
+        };
+        let next = angle + sign * v.speed * 2.;
+        let end = next.clamp(0., FRAC_PI_2);
+        let [px, pz] = self.point(end, 0.5);
+        v.dir = if next >= FRAC_PI_2 {
+            [self.x, 0.]
+        } else if next <= 0. {
+            [0., self.z]
+        } else {
+            [sign * self.x * end.sin(), -sign * self.z * end.cos()]
+        };
+        let extra = (next - end).abs() * 0.5;
+        v.view.at = [
+            x as f32 + px + extra * v.dir[0],
+            y as f32 + 0.14,
+            z as f32 + pz + extra * v.dir[1],
+        ];
+        v.view.yaw = v.dir[0].atan2(v.dir[1]);
+    }
+}
 /// On a level T, the isolated branch curves toward the south/east by
 /// default and north/west under power. A cart entering the loose branch
 /// continues toward the connected side.
@@ -32,6 +82,40 @@ fn junction_exit(
         Some(CARDINAL[side])
     } else {
         None
+    }
+}
+#[test]
+fn carts_follow_all_four_bends_in_either_direction() {
+    for sx in [-1, 1] {
+        for sz in [-1, 1] {
+            for reverse in [false, true] {
+                let mut w = World::new(7);
+                let (mut from, mut to) = ([sx, 115, 0], [0, 115, sz]);
+                if reverse {
+                    std::mem::swap(&mut from, &mut to);
+                }
+                for cell in [from, [0, 115, 0], to] {
+                    w.set(cell[0], cell[1], cell[2], Block::Rail);
+                }
+                let mut fleet = Fleet::default();
+                let mut machines = Machines::default();
+                let look = [-from[0] as f32, 0., -from[2] as f32];
+                let cart = fleet
+                    .launch(&mut w, VehicleKind::FurnaceCart, from, look)
+                    .unwrap();
+                fleet.fuel(cart, look);
+                for t in 0..24 {
+                    fleet.tick(&mut w, &mut machines, &[], t);
+                }
+                assert_eq!(cell(fleet.views().next().unwrap().at), to);
+                assert!(RailBend::from_neighbors([sx == 1, sx == -1, sz == 1, sz == -1]).is_some());
+                w.set(to[0], to[1], to[2], Block::Air);
+                assert!(
+                    RailBend::from_neighbors(CARDINAL.map(|[x, z]| rail(w.get(x, 115, z))))
+                        .is_none()
+                );
+            }
+        }
     }
 }
 fn cell(p: Point) -> Cell {
@@ -280,6 +364,14 @@ impl Fleet {
                     Block::ActiveRail => v.speed = (v.speed + 0.06).min(0.4),
                     Block::PoweredRail => v.speed *= 0.5,
                     _ => v.speed *= if v.rider.is_some() { 0.997 } else { 0.995 },
+                }
+                if track.launch_id() == 66
+                    && let Some(bend) = RailBend::from_neighbors(
+                        CARDINAL.map(|[dx, dz]| rail(w.get(p[0] + dx, y, p[2] + dz))),
+                    )
+                {
+                    bend.advance(v, [p[0], y, p[2]]);
+                    continue;
                 }
                 let junction = if track.launch_id() == 66 {
                     junction_exit(w, m, [p[0], y, p[2]], v.dir)
