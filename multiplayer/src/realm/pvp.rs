@@ -32,9 +32,12 @@ pub(super) fn melee(
         .collect();
     for (owner, damage) in layer.life.hit_arrows(&mut layer.world, &active) {
         if let Some(id) = members.iter().find(|id| actors[*id].owner == owner) {
-            layer
-                .life
-                .hit_player(actors.get_mut(id).unwrap(), online[id].player.feet, damage);
+            layer.life.hit_player(
+                actors.get_mut(id).unwrap(),
+                online[id].player.feet,
+                damage,
+                true,
+            );
         }
     }
     for &source in members {
@@ -102,7 +105,7 @@ pub(super) fn melee(
         }
         let defender = actors.get_mut(&target).unwrap();
         let health = defender.vitals.health;
-        layer.life.hit_player(defender, feet, damage);
+        layer.life.hit_player(defender, feet, damage, false);
         if defender.vitals.health < health {
             let knock = 0.4 + f32::from(held.map_or(0, |s| s.spells().level(19)));
             online
@@ -186,7 +189,7 @@ mod tests {
         let owner = realm.explorers[&a].owner;
         realm.explorers.get_mut(&b).unwrap().vitals = Default::default();
         realm.layers.get_mut(&overworld).unwrap().life.throw_item(
-            [2.9, 111., 0.5],
+            [3.5, 111., 0.5],
             [1., 0., 0.],
             262,
             Some(owner),
@@ -199,6 +202,7 @@ mod tests {
         realm.checkpoint().write()?;
         drop(realm);
         let reopened = Realm::open(dir.path(), "Other", None)?;
+        assert_eq!(reopened.explorers[&b].vitals.health, 18);
         assert_eq!(reopened.layers[&overworld].life.world_time(), 13_000);
         assert_eq!(
             reopened.layers[&overworld].life.rules.difficulty,

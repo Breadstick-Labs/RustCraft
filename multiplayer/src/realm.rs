@@ -451,7 +451,7 @@ impl Realm {
                         motion,
                         alive && i.jump,
                         1. / 60.,
-                        actor.gear.speed() * if sprint { 1.3 } else { 1. },
+                        actor.movement_speed(sprint),
                     );
                 }
                 if sprint {

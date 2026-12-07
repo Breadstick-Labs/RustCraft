@@ -85,6 +85,17 @@ impl Vitals {
         fire: bool,
         lava: bool,
     ) {
+        self.tick_with_heat(difficulty, submerged, wet, fire, lava, |damage, _| damage);
+    }
+    pub(crate) fn tick_with_heat(
+        &mut self,
+        difficulty: Difficulty,
+        submerged: bool,
+        wet: bool,
+        fire: bool,
+        lava: bool,
+        mut reduce: impl FnMut(u8, bool) -> u8,
+    ) {
         if self.health == 0 {
             return;
         }
@@ -98,20 +109,24 @@ impl Vitals {
         } else {
             self.air = 300
         }
-        if lava {
+        let heat = if lava {
             self.fire_ticks = 300;
-            self.hit(4)
+            4
         } else if fire {
             self.fire_ticks = 160;
-            self.hit(1)
+            1
         } else if wet {
-            self.fire_ticks = 0
+            self.fire_ticks = 0;
+            0
         } else if self.fire_ticks > 0 {
-            if self.fire_ticks.is_multiple_of(20) {
-                self.hit(1)
-            }
+            let burning = self.fire_ticks.is_multiple_of(20);
             self.fire_ticks -= 1;
-        }
+            u8::from(burning)
+        } else {
+            0
+        };
+        let accepted = self.accept_hit(heat);
+        self.health = self.health.saturating_sub(reduce(accepted, fire || lava));
         if self.exhaustion > 4.0 {
             self.exhaustion -= 4.0;
             if self.saturation > 0.0 {

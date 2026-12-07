@@ -88,6 +88,9 @@ pub struct Explorer {
     weapon: Option<combat::WeaponUse>,
     #[serde(skip)]
     falling: bool,
+    /// Zero denotes a raised sword. Bow progress runs from one to twenty-one.
+    #[serde(default)]
+    pub weapon_pose: Option<u8>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Creature {
@@ -420,6 +423,8 @@ impl Life {
         self.close(actor, feet);
     }
     pub fn close(&mut self, actor: &mut Explorer, feet: Point) {
+        actor.weapon = None;
+        actor.weapon_pose = None;
         for s in actor.pack.close() {
             self.drop_stack(feet, s)
         }
@@ -628,6 +633,13 @@ impl Life {
             }
         }
         a.moving = moving;
+        a.weapon_pose = a.weapon.map(|held| {
+            if held.item == 261 {
+                1 + self.time.saturating_sub(held.since).min(20) as u8
+            } else {
+                0
+            }
+        });
         if let Some((kills, snipe, deflected)) = self.ranged_kills.remove(&a.owner) {
             a.journal.kills = a.journal.kills.saturating_add(kills);
             a.journal.award(crate::progress::Goal::Enemy);
@@ -694,7 +706,7 @@ impl Life {
             .lightning
             .is_some_and(|s| s.tick == self.time && s.hits(w, feet))
         {
-            a.vitals.hit(a.gear.mitigate(5, 0, true));
+            a.hurt(5, 0, true);
             a.vitals.fire_ticks = a.vitals.fire_ticks.max(60);
         }
         if a.poison > 0 {
@@ -708,7 +720,6 @@ impl Life {
         let wet = at(w, p).launch_id() == 9 || at(w, p).launch_id() == 8;
         let submerged = matches!(at(w, eye).launch_id(), 8 | 9);
         let lava = matches!(at(w, p).launch_id(), 10 | 11);
-        let before_health = a.vitals.health;
         let before_air = a.vitals.air;
         if a.gear
             .active(crate::alchemy::Effect::FireResistance)
@@ -716,7 +727,7 @@ impl Life {
         {
             a.vitals.fire_ticks = 0;
         }
-        a.vitals.tick(
+        a.vitals.tick_with_heat(
             if a.mode == crate::progress::Mode::Hardcore {
                 Difficulty::Hard
             } else {
@@ -732,11 +743,8 @@ impl Life {
                 .gear
                 .active(crate::alchemy::Effect::FireResistance)
                 .is_none(),
+            |accepted, contact| a.gear.reduce_damage(accepted, 1, contact),
         );
-        let hurt = before_health.saturating_sub(a.vitals.health);
-        if hurt > 0 && (lava || a.vitals.fire_ticks > 0) {
-            a.vitals.health = before_health - a.gear.mitigate(hurt, 1, false);
-        }
         let breath = a.gear.armor_enchantment(5);
         if submerged
             && breath > 0
@@ -842,11 +850,11 @@ impl Life {
             self.drop_on_death(a, feet);
         }
     }
-    pub fn hit_player(&mut self, a: &mut Explorer, feet: Point, damage: u8) {
+    pub fn hit_player(&mut self, a: &mut Explorer, feet: Point, damage: u8, projectile: bool) {
         if a.mode == crate::progress::Mode::Creative || a.vitals.health == 0 {
             return;
         }
-        a.hurt(damage, 0, true);
+        a.hurt(damage, if projectile { 4 } else { 0 }, true);
         if a.vitals.health == 0 {
             self.drop_on_death(a, feet);
         }
@@ -957,7 +965,9 @@ impl Life {
         }
         e.health = e.health.saturating_sub(damage);
         if e.health == 0 {
-            actor.gear.gain(5);
+            if let Body::Creature(kind) = e.body {
+                self.encounter.creature_reward(kind, e.at, self.time);
+            }
             actor.journal.kills = actor.journal.kills.saturating_add(1);
             if matches!(
                 e.body,

@@ -20,6 +20,8 @@ pub enum Ending {
 pub struct Reward {
     pub at: Point,
     pub xp: u32,
+    #[serde(default)]
+    expires: Option<u64>,
 }
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
@@ -46,6 +48,21 @@ fn distance(a: Point, b: Point) -> f32 {
 }
 
 impl Encounter {
+    pub(crate) fn creature_reward(&mut self, kind: Creature, at: Point, time: u64) {
+        let xp = match kind {
+            Creature::Villager | Creature::SnowGolem => 0,
+            Creature::Blaze => 10,
+            k if k.monster() => 5,
+            _ => 1 + (crate::environment::mix(time) % 3) as u32,
+        };
+        if xp > 0 {
+            self.rewards.push(Reward {
+                at,
+                xp,
+                expires: Some(time.saturating_add(6000)),
+            });
+        }
+    }
     pub fn view(&self, feet: Point) -> View {
         let close = |p: Point| distance(p, feet) < 96.0_f32.powi(2);
         View {
@@ -128,10 +145,28 @@ impl Life {
                     self.encounter.rewards.push(Reward {
                         at: [at[0] + angle.cos() * 4., at[1], at[2] + angle.sin() * 4.],
                         xp: xp / 20,
+                        expires: None,
                     });
                 }
             }
         }
+        self.encounter.rewards.retain_mut(|orb| {
+            if orb.expires.is_some_and(|t| self.time >= t) {
+                return false;
+            }
+            if let Some(target) = players
+                .iter()
+                .min_by(|a, b| distance(**a, orb.at).total_cmp(&distance(**b, orb.at)))
+            {
+                let d = distance(*target, orb.at).sqrt();
+                if (0.1..8.).contains(&d) {
+                    for (coordinate, goal) in orb.at.iter_mut().zip(target) {
+                        *coordinate += (goal - *coordinate) * (1. - d / 8.) * 0.2 / d;
+                    }
+                }
+            }
+            true
+        });
         let mut drops = Vec::new();
         self.encounter.eyes.retain_mut(|e| {
             if !e.tick() {
@@ -150,9 +185,7 @@ impl Life {
         for &blast in &self.encounter.blasts {
             let d = distance(blast, feet).sqrt();
             if d < 6. {
-                actor
-                    .vitals
-                    .hit(actor.gear.mitigate(((6. - d) * 4.) as u8, 3, false));
+                actor.hurt(((6. - d) * 4.) as u8, 3, true);
             }
         }
         if let Some(dragon) = &self.encounter.dragon

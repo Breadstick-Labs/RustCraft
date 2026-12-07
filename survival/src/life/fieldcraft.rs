@@ -9,6 +9,7 @@ impl Explorer {
             && !sneak
             && self.mount.is_none()
             && !self.flying
+            && self.weapon.is_none()
             && self.vitals.sprint_allowed()
             && matches!(self.station, Station::Closed)
     }

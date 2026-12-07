@@ -13,6 +13,17 @@ pub fn holdable(item: u16) -> bool {
 }
 
 impl Explorer {
+    pub fn movement_speed(&self, sprint: bool) -> f32 {
+        self.gear.speed()
+            * if self.weapon.is_some() {
+                0.2
+            } else if sprint {
+                1.3
+            } else {
+                1.
+            }
+    }
+
     pub fn blocking(&self) -> bool {
         self.weapon.is_some_and(|held| held.item != 261)
     }

@@ -1,0 +1,205 @@
+use rustcraft_survival::{
+    Stack,
+    life::{Aim, Body, Command, Creature, Explorer, Life},
+    progress::{Goal, Mode},
+};
+use rustcraft_voxel::{Block, World};
+
+const FEET: [f32; 3] = [0.5, 112., 0.5];
+
+fn aim(slot: usize) -> Aim {
+    Aim {
+        feet: FEET,
+        direction: [1., 0., 0.],
+        slot,
+        hit: None,
+        can_place: false,
+    }
+}
+
+fn command(
+    life: &mut Life,
+    world: &mut World,
+    player: &mut Explorer,
+    slot: usize,
+    command: Command,
+) {
+    life.act(world, player, aim(slot), false, Some(command));
+}
+
+fn arrows(life: &Life) -> Vec<f32> {
+    life.entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Thrown {
+                item: 262,
+                velocity,
+            } => Some(velocity[0]),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn bow_consumes_on_release_only_and_preserves_flying_arrows_through_reload() {
+    let mut life = Life::default();
+    let mut world = World::new(771);
+    let mut archer = Explorer::default();
+    archer.pack.items.belt[0] = Some(Stack::one(261));
+    archer.pack.items.bag[3] = Some(Stack {
+        count: 3,
+        ..Stack::one(262)
+    });
+    for ticks in [1, 10, 20] {
+        command(&mut life, &mut world, &mut archer, 0, Command::Use);
+        for _ in 0..ticks {
+            life.tick(&mut world, &[FEET]);
+        }
+        command(
+            &mut life,
+            &mut world,
+            &mut archer,
+            0,
+            Command::ReleaseWeapon,
+        );
+        command(
+            &mut life,
+            &mut world,
+            &mut archer,
+            0,
+            Command::ReleaseWeapon,
+        );
+        if ticks == 1 {
+            assert!(arrows(&life).is_empty());
+        }
+        if ticks == 10 {
+            assert_eq!(arrows(&life), vec![1.25]);
+        }
+    }
+    assert!(arrows(&life).contains(&3.));
+    assert_eq!(archer.pack.items.belt[0].unwrap().damage(), 2);
+    assert_eq!(archer.pack.items.bag[3].unwrap().count, 1);
+    command(&mut life, &mut world, &mut archer, 0, Command::Use);
+    for _ in 0..20 {
+        life.tick(&mut world, &[FEET]);
+    }
+    let mut restored: Explorer =
+        serde_json::from_slice(&serde_json::to_vec(&archer).unwrap()).unwrap();
+    command(
+        &mut life,
+        &mut world,
+        &mut restored,
+        0,
+        Command::ReleaseWeapon,
+    );
+    assert_eq!(restored.pack.items.bag[3].unwrap().count, 1);
+    life.act(&mut world, &mut archer, aim(1), false, None);
+    command(
+        &mut life,
+        &mut world,
+        &mut archer,
+        0,
+        Command::ReleaseWeapon,
+    );
+    assert_eq!(archer.pack.items.bag[3].unwrap().count, 1);
+    let restored: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert_eq!(arrows(&restored), arrows(&life));
+}
+
+#[test]
+fn physical_arrows_can_be_recovered_and_creative_arrows_cannot_duplicate_stacks() {
+    for mode in [Mode::Survival, Mode::Creative] {
+        let mut life = Life::default();
+        let mut world = World::new(77);
+        for y in 110..=116 {
+            world.set(4, y, 0, Block::Stone);
+        }
+        let mut archer = Explorer::default();
+        archer.mode = mode;
+        archer.pack.items.belt[0] = Some(Stack::one(261));
+        archer.pack.items.belt[2] = Some(Stack::one(262));
+        command(&mut life, &mut world, &mut archer, 0, Command::Use);
+        for _ in 0..20 {
+            life.tick(&mut world, &[FEET]);
+        }
+        command(
+            &mut life,
+            &mut world,
+            &mut archer,
+            0,
+            Command::ReleaseWeapon,
+        );
+        for _ in 0..14 {
+            life.tick(&mut world, &[FEET]);
+        }
+        let drops: Vec<_> = life
+            .entities
+            .iter()
+            .filter(|e| matches!(e.body,Body::Drop(s) if s.id==262))
+            .collect();
+        if mode == Mode::Survival {
+            assert_eq!(drops.len(), 1);
+            let pickup = drops[0].at;
+            life.tick_actor(&mut world, &mut archer, pickup, false);
+            assert!(archer.pack.items.belt.iter().flatten().any(|s| s.id == 262));
+        } else {
+            assert!(drops.is_empty());
+            assert_eq!(archer.pack.items.belt[2].unwrap().count, 1);
+            assert_eq!(archer.pack.items.belt[0].unwrap().damage(), 0);
+        }
+    }
+}
+
+#[test]
+fn sword_guards_until_released_and_monsters_recover_between_accepted_hits() {
+    let mut actor = Explorer::default();
+    let mut life = Life::default();
+    let mut world = World::new(123);
+    actor.pack.items.belt[0] = Some(Stack::one(267));
+    command(&mut life, &mut world, &mut actor, 0, Command::Use);
+    actor.hurt(6, 0, true);
+    assert_eq!(actor.vitals.health, 17);
+    command(&mut life, &mut world, &mut actor, 0, Command::ReleaseWeapon);
+    assert!(!actor.blocking());
+    let target = [2.5, 113., 0.5];
+    life.entity(target, Body::Creature(Creature::Cow), 20);
+    command(&mut life, &mut world, &mut actor, 0, Command::Attack);
+    command(&mut life, &mut world, &mut actor, 0, Command::Attack);
+    assert_eq!(life.entities[0].health, 14);
+    assert!(life.entities[0].at[0] > target[0]);
+    life.tick_actor(&mut world, &mut actor, [0.5, 113., 0.5], false);
+    life.tick_actor(&mut world, &mut actor, FEET, false);
+    assert!(actor.melee_damage(6) > 6);
+}
+
+#[test]
+fn returning_a_fireball_kills_its_ghast_and_leaves_a_collectible_reward() {
+    let mut actor = Explorer::default();
+    let mut life = Life::default();
+    let mut world = World::new(22);
+    let mut path = vec![];
+    let mut goal = Some(Goal::Nether);
+    while let Some(g) = goal {
+        path.push(g);
+        goal = g.parent();
+    }
+    for g in path.into_iter().rev() {
+        actor.journal.award(g);
+    }
+    life.entity([3.8, 113., 0.5], Body::Creature(Creature::Ghast), 10);
+    life.throw_item([2., 113.62, 0.5], [-1., 0., 0.], 51, None);
+    command(&mut life, &mut world, &mut actor, 0, Command::Attack);
+    life.tick(&mut world, &[FEET]);
+    life.tick_actor(&mut world, &mut actor, FEET, false);
+    assert!(actor.journal.has(Goal::ReturnFire));
+    let orbs = life.encounter.view(FEET).rewards;
+    assert_eq!(orbs.len(), 1);
+    assert!(
+        life.entities
+            .iter()
+            .any(|e| matches!(e.body,Body::Drop(s) if s.id==370))
+    );
+    life.tick_actor(&mut world, &mut actor, orbs[0], false);
+    assert_eq!(actor.gear.progress, 5);
+    assert!(life.encounter.view(FEET).rewards.is_empty());
+}
