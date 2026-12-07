@@ -4,6 +4,7 @@ The reference is the public desktop release of **Minecraft Java Edition 1.0.0**,
 
 | Read next | What it answers |
 | --- | --- |
+| [Native preview playtest record](native-candidate.md) | What can I play in RustCraft 1.0.0-preview.1, what does seed 64 demonstrate, and where does launch fidelity remain open? |
 | [Launch catalog](launch-catalog.md) | Which modes, materials, world rules, creatures, machines, interfaces and multiplayer behaviors could a player encounter? |
 | [Content and recipe census](reference/README.md) | Which numeric records, ingredient grids, stack limits, fuel times, achievement prerequisites, furnace conversions, biomes and enchantment levels did this exact client register? |
 | [RustCraft gap analysis and release gates](roadmap.md) | Which parts of the native preview can carry forward? What would demonstrate parity on Windows, macOS and Linux? |

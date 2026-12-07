@@ -1,28 +1,36 @@
 # RustCraft
 
-RustCraft is a native, first-person voxel game written in Rust. This preview supports seeded 128-block-high worlds, exploration, mining, construction and persistent player positions. Terrain streams in 16×16 columns as you travel. The renderer meshes visible faces and draws them with wgpu.
-
-Start with an empty pack. Hold the primary mouse button on a log until it breaks, then walk over the drop. Open inventory with **E**, place the log in the crafting grid and collect planks. Use a crafting table for larger patterns. Right-click a placed table or furnace to open it, or a bed at night to sleep. Left-click a creature to attack. The Overworld clock runs on a 20-minute cycle, and torches help keep the first-night shelter lit.
-
-Press **F3** in a world for frame and terrain statistics. [Run the native 3D performance benchmark](docs/v1/performance.md).
+**1.0.0-preview.1** is a native first-person voxel game written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. The preview targets the November 2011 Minecraft Java 1.0 feature set. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
 
 ## Play
 
-Open the native client and choose **New game**. Give the world a name and enter a seed, or leave the seed empty for a random world. Choose Survival, Creative, or single-player Hardcore and set whether the generator places structures. Choose **Generate world** to enter. Existing worlds are available from **Load world**.
+Download and extract the archive for your computer. Each archive includes the native player, the dedicated game server and the optional discovery service. [Get the preview](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v1.0.0-preview.1)
 
-| Control | Action |
+| Computer | Archive | Start the game |
+| --- | --- | --- |
+| Windows x64 | `RustCraft-windows-x64.zip` | Open `RustCraft.exe` |
+| Mac with Apple silicon | `RustCraft-macos-arm64.tar.gz` | Open `RustCraft.app` |
+| Mac with Intel processor | `RustCraft-macos-x64.tar.gz` | Open `RustCraft.app` |
+| Linux x64 | `RustCraft-linux-x64.tar.gz` | Run `./rustcraft` from the extracted folder |
+
+Choose **New game**, give your world a name, and enter seed `64` to try the verified first-night route. Choose **Survival**, keep structure generation on for the campaign, and select **Generate world**. The same seed and settings reproduce the initial terrain. Leave the seed empty for a random world. Return to a saved session from **Load world**.
+
+Hold the primary mouse button on a log until it breaks and walk over the drop. Open inventory with **E**, turn the log into planks, and use four planks to make a crafting table. Place and use the table to craft a pickaxe. Mine cobblestone, build a furnace, smelt charcoal and make torches for your shelter. Day and night span 20 minutes. [First-night walkthrough and seed landmarks](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md#try-the-first-night)
+
+| Default control | Action |
 | --- | --- |
-| W, A, S, D | Move |
-| Mouse | Look around |
+| W, A, S, D and mouse | Move and look around |
 | Space | Jump or swim upward |
-| Left click | Remove the targeted block |
-| Right click | Place on the targeted face |
-| 1–9 | Select a hotbar slot |
-| E | Open inventory or the Creative palette |
-| Double-tap jump | Toggle Creative flight. Hold jump to ascend or Shift to descend |
-| F1, F2, F3, F5 | Hide the HUD, save a screenshot, show diagnostics, or switch camera |
+| Shift | Crouch at a ledge or descend during Creative flight |
+| Ctrl + forward, or double-tap forward | Sprint while sufficiently fed |
+| Primary mouse button | Hold to mine a block or click to attack |
+| Secondary mouse button | Use a held item, place a block or open a station. Hold to draw a bow or guard with a sword |
+| 1–9 / E / Q | Select a hotbar slot / open inventory or Creative palette / drop one item |
+| Double-tap jump / middle click | Toggle Creative flight / select a targeted block in Creative |
+| T or / | Open multiplayer chat or enter a command |
+| F1 / F2 / F3 / F5 | Toggle the HUD / take a screenshot / show frame and terrain statistics / change camera |
+| Esc | Open the pause menu, release the mouse or save and return to the title |
 
-| Esc | Pause, release the mouse, or save and return to the title |
 
 Open **Achievements and statistics** from the pause menu to see a player’s progress. **Settings** includes key bindings, field of view, sound and texture packs. To edit block faces, export the original atlas, save an edited PNG under a new name in the profile’s `texturepacks` directory, and choose **Refresh packs**. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
 
