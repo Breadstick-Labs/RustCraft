@@ -6,6 +6,7 @@ use rustcraft_voxel::{Block, ChunkPos, Column, HEIGHT, WIDTH};
 pub struct Vertex {
     pub pos: [f32; 3],
     pub color: [f32; 3],
+    pub tile: u32,
 }
 
 fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
@@ -168,7 +169,16 @@ pub fn mesh_column(pos: ChunkPos, column: &Column, neighbors: [Option<&Column>; 
                             p[v] = (row + corners[index][1]) as f32;
                             p[0] += pos.x as f32 * WIDTH as f32;
                             p[2] += pos.z as f32 * WIDTH as f32;
-                            mesh.push(Vertex { pos: p, color });
+                            let face = if axis == 1 {
+                                if positive { 1 } else { 2 }
+                            } else {
+                                0
+                            };
+                            mesh.push(Vertex {
+                                pos: p,
+                                color,
+                                tile: u32::from(block.launch_id()) * 3 + face,
+                            });
                         }
                     }
                 }

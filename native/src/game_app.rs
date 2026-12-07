@@ -80,11 +80,18 @@ impl Desktop {
             .as_ref()
             .expect("wgpu renderer")
             .clone();
+        let mut prefs = crate::preferences::Preferences::load(&root);
+        let mut pack_error = String::new();
+        let pixels = crate::textures::load(&root, &prefs.texture_pack).unwrap_or_else(|err| {
+            pack_error = err.to_string();
+            prefs.texture_pack.clear();
+            crate::textures::original()
+        });
         renderer
             .renderer
             .write()
             .callback_resources
-            .insert(TerrainGpu::new(&renderer));
+            .insert(TerrainGpu::new(&renderer, &pixels));
         let benchmark = benchmark
             .map(|path| crate::benchmark::Benchmark::new(path, &renderer.adapter.get_info()));
         let seed = if benchmark.is_some() {
@@ -101,7 +108,6 @@ impl Desktop {
         style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(48, 63, 52);
         style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(75, 96, 69);
         cc.egui_ctx.set_style(style);
-        let prefs = crate::preferences::Preferences::load(&root);
         cc.egui_ctx.set_zoom_factor(prefs.gui_scale);
         Self {
             prefs,
@@ -138,7 +144,7 @@ impl Desktop {
             name: "New world".into(),
             seed: String::new(),
             available: vec![],
-            error: String::new(),
+            error: pack_error,
             smoke: smoke.then(WindowSmoke::new),
             tick: 0,
             elapsed: 0.,
@@ -400,9 +406,24 @@ impl Desktop {
     }
     fn controls(&mut self, ctx: &egui::Context) {
         if self.settings_open {
-            if self.prefs.panel(ctx) {
+            if self.prefs.panel(ctx, &self.root) {
                 self.settings_open = false;
                 ctx.set_zoom_factor(self.prefs.gui_scale);
+                let pixels = crate::textures::load(&self.root, &self.prefs.texture_pack)
+                    .unwrap_or_else(|err| {
+                        self.error = err.to_string();
+                        self.prefs.texture_pack.clear();
+                        crate::textures::original()
+                    });
+                if let Some(gpu) = self
+                    .renderer
+                    .renderer
+                    .read()
+                    .callback_resources
+                    .get::<TerrainGpu>()
+                {
+                    crate::textures::upload(&self.renderer.queue, &gpu.atlas, &pixels);
+                }
                 if let Err(e) = self.prefs.save(&self.root) {
                     self.error = e.to_string();
                 }
