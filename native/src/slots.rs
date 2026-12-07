@@ -12,6 +12,8 @@ use tempfile::NamedTempFile;
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Info {
     #[serde(default)]
+    checkpoint: Option<bool>,
+    #[serde(default)]
     pub life: rustcraft_survival::life::Life,
     #[serde(default)]
     pub explorer: rustcraft_survival::life::Explorer,
@@ -86,6 +88,7 @@ impl Slot {
             path,
             _lock,
             info: Info {
+                checkpoint: None,
                 life: Default::default(),
                 explorer: Default::default(),
                 name,
@@ -103,7 +106,7 @@ impl Slot {
         if !info.player.valid() {
             return Err(io::Error::other("Invalid saved player"));
         }
-        let world = World::load(&path.join("terrain.rcv"))?;
+        let world = World::load(&path.join(terrain_file(info.checkpoint)))?;
         Ok((Self { path, _lock, info }, world))
     }
     pub fn save(&self, world: &World) -> io::Result<()> {
@@ -117,6 +120,19 @@ impl Slot {
         }
     }
 }
+fn terrain_file(slot: Option<bool>) -> &'static str {
+    match slot {
+        None => "terrain.rcv",
+        Some(false) => "terrain-a.rcv",
+        Some(true) => "terrain-b.rcv",
+    }
+}
+
+#[derive(Deserialize)]
+struct Pointer {
+    #[serde(default)]
+    checkpoint: Option<bool>,
+}
 pub struct Save {
     path: PathBuf,
     info: Info,
@@ -124,9 +140,22 @@ pub struct Save {
 }
 impl Save {
     pub fn write(&self) -> io::Result<()> {
-        self.terrain.save(&self.path.join("terrain.rcv"))?;
+        let index = self.path.join("player.json");
+        let old = match File::open(&index) {
+            Ok(f) => {
+                serde_json::from_reader::<_, Pointer>(f)
+                    .map_err(io::Error::other)?
+                    .checkpoint
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        let mut info = self.info.clone();
+        info.checkpoint = Some(!old.unwrap_or(true));
+        self.terrain
+            .save(&self.path.join(terrain_file(info.checkpoint)))?;
         let mut f = NamedTempFile::new_in(&self.path)?;
-        serde_json::to_writer(&mut f, &self.info).map_err(io::Error::other)?;
+        serde_json::to_writer(&mut f, &info).map_err(io::Error::other)?;
         f.flush()?;
         f.as_file().sync_all()?;
         f.persist(self.path.join("player.json"))?;

@@ -2,6 +2,8 @@
 
 RustCraft is a native, first-person voxel game written in Rust. This preview supports seeded 128-block-high worlds, exploration, mining, construction and persistent player positions. Terrain streams in 16×16 columns as you travel. The renderer meshes visible faces and draws them with wgpu.
 
+Start with an empty pack. Hold the primary mouse button on a log until it breaks, then walk over the drop. Open inventory with **E**, place the log in the crafting grid and collect planks. Use a crafting table for larger patterns. Right-click a placed table or furnace to open it, or a bed at night to sleep. Left-click a creature to attack. The Overworld clock runs on a 20-minute cycle, and torches help keep the first-night shelter lit.
+
 Press **F3** in a world for frame and terrain statistics. [Run the native 3D performance benchmark](docs/v1/performance.md).
 
 ## Play

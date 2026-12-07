@@ -143,7 +143,7 @@ pub fn hud(
                 });
             }
             ui.separator();
-            for (row, slots) in actor.pack.items.bag.chunks_exact(9).enumerate() {
+            for (row, slots) in actor.pack.items.bag.as_chunks::<9>().0.iter().enumerate() {
                 ui.horizontal(|ui| {
                     for (col, s) in slots.iter().enumerate() {
                         grid_button(ui, *s, Slot::Bag((row * 9 + col) as u8), false, &mut cmd);

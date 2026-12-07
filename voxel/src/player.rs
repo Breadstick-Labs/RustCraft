@@ -136,10 +136,8 @@ impl Player {
             let previous = cell;
             cell[axis] += step[axis];
             edge[axis] += delta[axis];
-            if {
-                let b = world.get(cell.x, cell.y, cell.z);
-                b != Block::Air && !b.is_fluid()
-            } {
+            let b = world.get(cell.x, cell.y, cell.z);
+            if b != Block::Air && !b.is_fluid() {
                 return Some(Hit { cell, previous });
             }
         }
