@@ -165,7 +165,7 @@ impl TerrainStream {
             world.unload(p);
         }
     }
-    pub fn prepare(
+    pub fn advance(
         &mut self,
         world: &mut World,
         center: ChunkPos,
@@ -284,7 +284,7 @@ mod tests {
         let settle = |stream: &mut TerrainStream, w: &mut World, p, targets: &[ChunkPos]| {
             let mut missing: HashSet<_> = targets.iter().copied().collect();
             while !missing.is_empty() {
-                stream.prepare(w, p, |update| {
+                stream.advance(w, p, |update| {
                     if let MeshUpdate::Upload(q, v) = update {
                         assert!(!v.is_empty());
                         missing.remove(&q);
@@ -324,7 +324,7 @@ mod performance_gate {
         for x in [0, 8, 16, 24, 32, 24, 16, 8, 0] {
             let start = Instant::now();
             loop {
-                stream.prepare(&mut world, ChunkPos { x, z: 0 }, |_| {});
+                stream.advance(&mut world, ChunkPos { x, z: 0 }, |_| {});
                 let m = stream.metrics;
                 assert!(m.jobs <= 8 && m.columns <= 361 && m.meshes <= 289);
                 if stream.settled {

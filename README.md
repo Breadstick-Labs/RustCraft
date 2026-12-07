@@ -2,6 +2,8 @@
 
 RustCraft is a native, first-person voxel game written in Rust. This preview supports seeded 128-block-high worlds, exploration, mining, construction and persistent player positions. Terrain streams in 16×16 columns as you travel. The renderer meshes visible faces and draws them with wgpu.
 
+Press **F3** in a world for frame and terrain statistics. [Run the native 3D performance benchmark](docs/v1/performance.md).
+
 ## Play
 
 Open the native client and choose **New game**. Give the world a name and enter a seed, or leave the seed empty for a random world. Choose **Generate world** to enter. Existing worlds are available from **Load world**.

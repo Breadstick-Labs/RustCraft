@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+memory-stats = "1.2"
 rustcraft-voxel = { path = "../voxel" }
 image = { version = "0.25.1", default-features = false, features = ["png"] }
 anyhow = "1"

@@ -41,9 +41,20 @@ pub struct Desktop {
     last: Instant,
     saved: Instant,
     dirty: bool,
+    benchmark: Option<crate::benchmark::Benchmark>,
+    benchmark_done: Option<std::sync::mpsc::Sender<std::io::Result<()>>>,
+    save_worker: Option<std::thread::JoinHandle<std::io::Result<()>>>,
+    leave_after_save: bool,
+    debug_overlay: bool,
 }
 impl Desktop {
-    pub fn new(cc: &eframe::CreationContext<'_>, root: PathBuf, smoke: bool) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        root: PathBuf,
+        smoke: bool,
+        benchmark: Option<PathBuf>,
+        benchmark_done: Option<std::sync::mpsc::Sender<std::io::Result<()>>>,
+    ) -> Self {
         let renderer = cc
             .wgpu_render_state
             .as_ref()
@@ -54,7 +65,13 @@ impl Desktop {
             .write()
             .callback_resources
             .insert(TerrainGpu::new(&renderer));
-        let seed = seed_from_text("RustCraft Highlands");
+        let benchmark = benchmark
+            .map(|path| crate::benchmark::Benchmark::new(path, &renderer.adapter.get_info()));
+        let seed = if benchmark.is_some() {
+            crate::benchmark::SEED
+        } else {
+            seed_from_text("RustCraft Highlands")
+        };
         let mut player = Player::new(seed);
         player.feet[1] += 8.;
         player.pitch = -0.22;
@@ -71,7 +88,16 @@ impl Desktop {
             world: World::new(seed),
             player,
             slot: None,
-            menu: Menu::Title,
+            menu: if benchmark.is_some() {
+                Menu::Play
+            } else {
+                Menu::Title
+            },
+            benchmark,
+            benchmark_done,
+            save_worker: None,
+            leave_after_save: false,
+            debug_overlay: false,
             name: "New world".into(),
             seed: String::new(),
             available: vec![],
@@ -134,16 +160,50 @@ impl Desktop {
         self.enter(ctx, Slot::create(&self.root, name.to_owned(), seed));
     }
     fn save(&mut self) -> bool {
+        if self.save_worker.is_some() {
+            return false;
+        }
         if let Some(slot) = self.slot.as_mut() {
             slot.info.player = self.player;
-            if let Err(e) = slot.save(&self.world) {
-                self.error = format!("Could not save: {e}");
-                return false;
-            }
+            let save = slot.snapshot(&self.world);
+            self.save_worker = Some(std::thread::spawn(move || save.write()));
         }
         self.saved = Instant::now();
         self.dirty = false;
         true
+    }
+    fn finish_save(&mut self) -> bool {
+        let Some(worker) = self.save_worker.take() else {
+            return true;
+        };
+        match worker
+            .join()
+            .unwrap_or_else(|_| Err(std::io::Error::other("Save worker stopped")))
+        {
+            Ok(()) => true,
+            Err(e) => {
+                self.error = format!("Could not save: {e}");
+                self.dirty = true;
+                self.leave_after_save = false;
+                false
+            }
+        }
+    }
+    fn poll_save(&mut self, ctx: &egui::Context) {
+        if self.save_worker.as_ref().is_some_and(|j| j.is_finished()) && !self.finish_save() {
+            self.menu = Menu::Paused;
+            self.capture(ctx, false);
+            return;
+        }
+        if self.leave_after_save && self.save_worker.is_none() {
+            if self.dirty {
+                self.save();
+            } else {
+                self.leave_after_save = false;
+                self.slot = None;
+                self.menu = Menu::Title;
+            }
+        }
     }
     fn play(&mut self, ctx: &egui::Context, dt: f32) {
         if ctx.input(|i| i.key_pressed(Key::Escape) || !i.focused) && self.smoke.is_none() {
@@ -219,9 +279,8 @@ impl Desktop {
                 self.dirty = true;
             }
         }
-        if self.dirty && self.saved.elapsed() > Duration::from_secs(5) && !self.save() {
-            self.menu = Menu::Paused;
-            self.capture(ctx, false);
+        if self.dirty && self.saved.elapsed() > Duration::from_secs(5) {
+            self.save();
         }
     }
     fn backdrop(&mut self, ctx: &egui::Context) {
@@ -309,9 +368,10 @@ impl Desktop {
                     }
                     Menu::Paused=>{
                         ui.heading("Game paused");
-                        ui.label("WASD move · Space jump or swim\nMouse look · Left break · Right place\n1–7 select material · Esc pause");
-                        if action(ui,"Resume"){self.menu=Menu::Play;self.capture(ctx,true);}
-                        if action(ui,"Save and return to title") && self.save(){self.slot=None;self.menu=Menu::Title;}
+                        ui.label("WASD move ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Space jump or swim\nMouse look ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Left break ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Right place\n1ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã¢â‚¬Å“7 select material ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· Esc pause");
+                        if !self.leave_after_save && action(ui,"Resume"){self.menu=Menu::Play;self.capture(ctx,true);}
+                        if !self.leave_after_save && action(ui,"Save and return to title") {self.leave_after_save=true;self.save();}
+                        if self.leave_after_save{ui.label("Saving worldÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦");}
                     }
                     Menu::Play=>{}
                 }
@@ -335,11 +395,80 @@ impl eframe::App for Desktop {
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32();
         self.last = now;
-        if matches!(self.menu, Menu::Play) {
+        self.poll_save(ctx);
+        if let Some(benchmark) = &mut self.benchmark {
+            let start = Instant::now();
+            self.elapsed += dt.min(0.1);
+            let mut steps = 0;
+            while self.elapsed >= 1. / 60. {
+                self.player
+                    .step(&mut self.world, Vec2::ZERO, false, 1. / 60.);
+                self.elapsed -= 1. / 60.;
+                steps += 1;
+            }
+            let sim = if steps > 0 {
+                start.elapsed() / steps
+            } else {
+                Duration::ZERO
+            };
+            let actual = ctx.screen_rect().size() * ctx.pixels_per_point();
+            let size = [actual.x.round() as u32, actual.y.round() as u32];
+            if size != [1920, 1080] {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
+                    egui::vec2(1920., 1080.) / ctx.pixels_per_point(),
+                ));
+            }
+            match benchmark.step(size, self.scene.metrics, sim) {
+                Ok(Some(pose)) => {
+                    self.player.feet = [pose.x, 80., 8.];
+                    self.player.yaw = pose.yaw;
+                    self.player.pitch = -0.27;
+                    if let Some(place) = pose.edit {
+                        self.world
+                            .set(15, 81, 8, if place { Block::Stone } else { Block::Air });
+                        self.scene.invalidate(15, 8);
+                    }
+                }
+                Ok(None) => {
+                    if let Some(done) = self.benchmark_done.take() {
+                        let _ = done.send(Ok(()));
+                    }
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+                Err(e) => {
+                    if let Some(done) = self.benchmark_done.take() {
+                        let _ = done.send(Err(e));
+                    }
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    return;
+                }
+            }
+        } else if matches!(self.menu, Menu::Play) {
             self.play(ctx, dt);
         }
         self.backdrop(ctx);
         self.controls(ctx);
+        if ctx.input(|i| i.key_pressed(Key::F3)) {
+            self.debug_overlay = !self.debug_overlay;
+        }
+        if self.debug_overlay && matches!(self.menu, Menu::Play) {
+            egui::Area::new("frame-times".into())
+                .anchor(egui::Align2::LEFT_TOP, [12., 10.])
+                .show(ctx, |ui| {
+                    let m = self.scene.metrics;
+                    panel().show(ui, |ui| {
+                        ui.monospace(format!(
+                            "{:.1} ms ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {} jobs\n{} columns ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {} meshes ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Â ÃƒÂ¢Ã¢â€šÂ¬Ã¢â€žÂ¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â· {:.1} MiB",
+                            dt * 1000.,
+                            m.jobs,
+                            m.columns,
+                            m.meshes,
+                            m.mesh_bytes as f32 / 1048576.
+                        ))
+                    });
+                });
+        }
         if let Some(smoke) = &mut self.smoke
             && smoke.frame(ctx, self.slot.as_ref().map(|_| self.tick))
         {
@@ -349,7 +478,9 @@ impl eframe::App for Desktop {
         ctx.request_repaint();
     }
     fn on_exit(&mut self) {
-        if !self.save() {
+        self.finish_save();
+        self.save();
+        if !self.finish_save() {
             eprintln!("{}", self.error);
         }
     }
