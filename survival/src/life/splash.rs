@@ -7,7 +7,7 @@ pub(super) struct Alchemy {
     pub(super) bottles: BTreeMap<u64, u16>,
     affected: BTreeMap<u64, Vec<Dose>>,
     #[serde(skip)]
-    burst: Vec<(Point, Dose)>,
+    burst: Vec<(Point, Dose, Option<u64>)>,
 }
 fn incoming(mut dose: Dose, center: Point, feet: Point) -> Option<Dose> {
     let scale = 1. - dist(center, feet).sqrt() / 4.;
@@ -42,8 +42,17 @@ impl Alchemy {
             })
         })
     }
-    pub(super) fn actor(&self, actor: &mut Explorer, feet: Point) {
-        for (pos, dose) in &self.burst {
+    pub(super) fn actor(&self, actor: &mut Explorer, feet: Point, pvp: bool) {
+        for (pos, dose, owner) in &self.burst {
+            if !pvp
+                && owner.is_some_and(|id| id != actor.owner)
+                && matches!(
+                    dose.effect,
+                    Effect::Weakness | Effect::Slowness | Effect::Harming | Effect::Poison
+                )
+            {
+                continue;
+            }
             if let Some(d) = incoming(*dose, *pos, feet) {
                 actor.apply(d);
             }
@@ -55,7 +64,7 @@ impl Alchemy {
             if let Some(meta) = self.bottles.remove(&hit.projectile)
                 && let Some(d) = dose(meta)
             {
-                self.burst.push((hit.at, d));
+                self.burst.push((hit.at, d, hit.owner));
             }
         }
         for e in entities {
@@ -66,7 +75,7 @@ impl Alchemy {
                 kind,
                 Creature::Zombie | Creature::Skeleton | Creature::Pigman
             );
-            for (pos, dose) in &self.burst {
+            for (pos, dose, _) in &self.burst {
                 let Some(d) = incoming(*dose, *pos, e.at) else {
                     continue;
                 };

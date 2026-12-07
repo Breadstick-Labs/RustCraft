@@ -28,6 +28,75 @@ impl Life {
         }
         self.next_id
     }
+    /// Remove a player-fired arrow on its first intersected live player this tick.
+    /// Ray tests use the same dimensions as the physical avatar; a wall stops the ray.
+    pub fn hit_arrows(&mut self, world: &mut World, people: &[(u64, Point)]) -> Vec<u64> {
+        if !self.rules.pvp {
+            return Vec::new();
+        }
+        let mut hits = Vec::new();
+        for e in &mut self.entities {
+            let Body::Thrown {
+                item: 262,
+                velocity,
+            } = e.body
+            else {
+                continue;
+            };
+            if e.health == 0 {
+                continue;
+            }
+            let Some(owner) = self.throwers.get(&e.id).copied() else {
+                continue;
+            };
+            let mut nearest: Option<(f32, u64)> = None;
+            for &(who, feet) in people {
+                if who == owner {
+                    continue;
+                }
+                let mut enter = 0f32;
+                let mut leave = 1f32;
+                for i in 0..3 {
+                    let low = feet[i] - if i == 1 { 0. } else { 0.3 };
+                    let high = feet[i] + if i == 1 { 1.8 } else { 0.3 };
+                    if velocity[i].abs() < 0.00001 {
+                        if !(low..=high).contains(&e.at[i]) {
+                            leave = -1.;
+                            break;
+                        }
+                    } else {
+                        let a = (low - e.at[i]) / velocity[i];
+                        let b = (high - e.at[i]) / velocity[i];
+                        enter = enter.max(a.min(b));
+                        leave = leave.min(a.max(b));
+                    }
+                }
+                if enter <= leave && nearest.is_none_or(|(best, _)| enter < best) {
+                    nearest = Some((enter, who));
+                }
+            }
+            if let Some((along, who)) = nearest {
+                let steps = (velocity.iter().map(|v| v.abs()).fold(0f32, f32::max) * along * 16.)
+                    .ceil()
+                    .max(1.) as usize;
+                let blocked = (0..=steps).any(|step| {
+                    let t = along * step as f32 / steps as f32;
+                    at(
+                        world,
+                        cell(std::array::from_fn(|i| e.at[i] + velocity[i] * t)),
+                    )
+                    .is_solid()
+                });
+                if !blocked {
+                    e.health = 0;
+                    self.throwers.remove(&e.id);
+                    hits.push(who);
+                }
+            }
+        }
+        self.entities.retain(|e| e.health > 0);
+        hits
+    }
     pub(super) fn release_ride(&mut self, ride: Ride, owner: u64) {
         match ride {
             Ride::Craft(ticket) => self.fleet.dismount(ticket),

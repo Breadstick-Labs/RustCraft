@@ -25,6 +25,18 @@ pub(super) fn melee(
     members: &BTreeSet<Id>,
     layer: &mut Layer,
 ) {
+    let active: Vec<_> = members
+        .iter()
+        .filter(|id| actors[*id].vitals.health > 0)
+        .map(|id| (actors[id].owner, online[id].player.feet))
+        .collect();
+    for owner in layer.life.hit_arrows(&mut layer.world, &active) {
+        if let Some(id) = members.iter().find(|id| actors[*id].owner == owner) {
+            layer
+                .life
+                .hit_player(actors.get_mut(id).unwrap(), online[id].player.feet, 4);
+        }
+    }
     for &source in members {
         let player = &online[&source];
         let actor = &actors[&source];
@@ -162,6 +174,16 @@ mod tests {
         realm.input(&a, swing)?;
         realm.step();
         assert_eq!(realm.explorers[&b].vitals.health, 19);
+        let owner = realm.explorers[&a].owner;
+        realm.explorers.get_mut(&b).unwrap().vitals = Default::default();
+        realm.layers.get_mut(&overworld).unwrap().life.throw_item(
+            [2.9, 111., 0.5],
+            [1., 0., 0.],
+            262,
+            Some(owner),
+        );
+        realm.step();
+        assert_eq!(realm.explorers[&b].vitals.health, 16);
         let tick = realm.layers[&overworld].life.time;
         realm.set_time(13_000);
         assert_eq!(realm.layers[&overworld].life.time, tick);
