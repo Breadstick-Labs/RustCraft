@@ -5,7 +5,7 @@ COPY src ./src
 COPY native ./native
 COPY multiplayer ./multiplayer
 COPY discovery ./discovery
-RUN cargo build --locked --profile desktop --bin faultglass-directory
+RUN cargo build --locked --profile desktop -p faultglass-discovery --bin faultglass-directory
 
 FROM debian:bookworm-slim
 COPY --from=build /src/target/desktop/faultglass-directory /usr/local/bin/faultglass-directory
