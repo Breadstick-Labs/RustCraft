@@ -190,6 +190,13 @@ impl Life {
     }
     pub(super) fn wildlife_step(&mut self, w: &mut World, players: &[Point]) {
         let mut shoots = Vec::new();
+        let creepers: Vec<_> = self
+            .entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Creature(Creature::Creeper)) && e.health > 0)
+            .map(|e| (e.id, e.at))
+            .collect();
+        let mut arrow_hits = vec![];
         let mut hits = Vec::new();
         let mut snows = Vec::new();
         let now = self.time;
@@ -239,6 +246,15 @@ impl Life {
                     }
                     velocity[1] -= 0.008;
                     e.body = Body::Missile { velocity, arrow };
+                    if arrow
+                        && !at(w, cell(e.at)).is_solid()
+                        && let Some((id, _)) = creepers
+                            .iter()
+                            .find(|(_, p)| dist([p[0], p[1] + 0.85, p[2]], e.at) < 0.55)
+                    {
+                        arrow_hits.push(*id);
+                        e.health = 0;
+                    }
                     if !arrow
                         && let Some((id, _)) = enemies.iter().find(|(_, p)| dist(*p, e.at) < 1.6)
                     {
@@ -290,6 +306,20 @@ impl Life {
         }
         for (pos, velocity, arrow) in shoots {
             self.entity(pos, Body::Missile { velocity, arrow }, 1);
+        }
+        for id in arrow_hits {
+            if let Some(creeper) = self
+                .entities
+                .iter_mut()
+                .find(|e| e.id == id && e.health > 0)
+            {
+                creeper.health = creeper.health.saturating_sub(4);
+                if creeper.health == 0 {
+                    let p = creeper.at;
+                    let disc = 2256 + (mix(w.seed() ^ now ^ id) % 11) as u16;
+                    self.drop_stack(p, Stack::one(disc));
+                }
+            }
         }
         for id in hits {
             if let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {

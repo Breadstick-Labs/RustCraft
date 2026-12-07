@@ -6,6 +6,7 @@ mod benchmark;
 mod chime;
 mod controller;
 mod ending;
+mod field_art;
 mod game_app;
 mod machine_art;
 mod navigation;

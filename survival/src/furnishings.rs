@@ -11,6 +11,9 @@ pub struct Furnishings {
     pub paintings: BTreeMap<Cell, Picture>,
     #[serde(with = "crate::environment::entries")]
     pub records: BTreeMap<Cell, Record>,
+    /// Supporting block for each player-placed sign.
+    #[serde(default, with = "crate::environment::entries")]
+    pub attachments: BTreeMap<Cell, Cell>,
     pub lines: BTreeMap<u64, FishingLine>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -25,6 +28,7 @@ pub struct Record {
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct FishingLine {
+    pub hand: Point,
     pub float: Point,
     pub cast: u64,
     pub nibble: u64,
@@ -50,7 +54,32 @@ fn delay(seed: u64, t: u64, owner: u64, wet: bool) -> u64 {
     let mixed = crate::environment::mix(seed ^ t.rotate_left(23) ^ owner.rotate_left(13));
     40 + mixed % if wet { 230 } else { 480 }
 }
+fn nearby<T: Clone>(map: &BTreeMap<Cell, T>, feet: Point) -> BTreeMap<Cell, T> {
+    let [x, y, z] = feet.map(|v| v.floor() as i32);
+    let lo = [x - 32, i32::MIN, i32::MIN];
+    let hi = [x + 32, i32::MAX, i32::MAX];
+    map.range(lo..=hi)
+        .filter(|(p, _)| p[1].abs_diff(y) <= 32 && p[2].abs_diff(z) <= 32)
+        .take(256)
+        .map(|(p, v)| (*p, v.clone()))
+        .collect()
+}
 impl Furnishings {
+    pub fn view(&self, feet: Point) -> Self {
+        Self {
+            signs: nearby(&self.signs, feet),
+            paintings: nearby(&self.paintings, feet),
+            attachments: nearby(&self.attachments, feet),
+            records: nearby(&self.records, feet),
+            lines: self
+                .lines
+                .iter()
+                .filter(|(_, l)| l.float.iter().zip(feet).all(|(a, b)| (*a - b).abs() <= 32.))
+                .take(32)
+                .map(|(id, line)| (*id, *line))
+                .collect(),
+        }
+    }
     pub fn cast(
         &mut self,
         w: &mut World,
@@ -70,6 +99,7 @@ impl Furnishings {
                 self.lines.insert(
                     owner,
                     FishingLine {
+                        hand: eye,
                         float,
                         cast: t,
                         nibble: t + delay(w.seed(), t, owner, rain),

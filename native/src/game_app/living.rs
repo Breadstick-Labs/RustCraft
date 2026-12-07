@@ -95,6 +95,7 @@ impl Desktop {
             self.capture(ctx, !locked(&self.explorer));
         }
         self.encounter = self.life.encounter.view(self.player.feet);
+        self.furnishings = self.life.furnishings.view(p);
         self.renderer
             .renderer
             .write()
@@ -106,7 +107,7 @@ impl Desktop {
                 &self.renderer.queue,
                 &self.self_avatar().into_iter().collect::<Vec<_>>(),
                 &self.life.visible(p),
-                &self.encounter,
+                (&self.encounter, &self.furnishings, self.life.time),
                 self.world.seed(),
             );
         self.dirty = true;

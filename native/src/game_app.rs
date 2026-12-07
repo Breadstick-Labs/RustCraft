@@ -44,6 +44,8 @@ pub struct Desktop {
     remote_light: Option<[i32; 3]>,
     encounter: rustcraft_survival::encounter::View,
     chat: chat::Chat,
+    furnishings: rustcraft_survival::furnishings::Furnishings,
+    inscription: crate::field_art::Inscription,
     online: crate::online::Online,
     peer_probe: Option<std::path::PathBuf>,
     root: PathBuf,
@@ -54,6 +56,9 @@ pub struct Desktop {
     hide_hud: bool,
     view_mode: u8,
     descend: bool,
+    sprint: bool,
+    forward_tap: Option<Instant>,
+    double_running: bool,
     last_jump: Option<Instant>,
     journal_open: bool,
     stats_page: bool,
@@ -133,6 +138,9 @@ impl Desktop {
             hide_hud: false,
             view_mode: 0,
             descend: false,
+            sprint: false,
+            forward_tap: None,
+            double_running: false,
             last_jump: None,
             journal_open: false,
             stats_page: false,
@@ -151,6 +159,8 @@ impl Desktop {
             remote_light: None,
             encounter: Default::default(),
             chat: Default::default(),
+            furnishings: Default::default(),
+            inscription: Default::default(),
             peer_probe: None,
             online: crate::online::Online::new(&root),
             root,
@@ -299,12 +309,25 @@ impl Desktop {
             self.send_network_input(Vec2::ZERO, false, None);
             return;
         }
+        if ctx.input(|i| i.key_pressed(self.prefs.key(0))) {
+            let now = Instant::now();
+            self.double_running = self
+                .forward_tap
+                .is_some_and(|prev| now.duration_since(prev).as_millis() < 300);
+            self.forward_tap = Some(now);
+        }
+        if !ctx.input(|i| i.key_down(self.prefs.key(0))) {
+            self.double_running = false;
+        }
+        self.sprint = self.double_running || ctx.input(|i| i.modifiers.ctrl);
+        self.player.sneaking = self.descend && !self.explorer.flying;
         let inventory_open = !matches!(self.explorer.station, Station::Closed);
         let reading =
             self.explorer.journey.ending == rustcraft_survival::encounter::Ending::Reading;
         let input_locked = reading || inventory_open || self.explorer.vitals.health == 0;
         if ctx.input(|i| {
-            i.key_pressed(self.prefs.key(5)) || (inventory_open && i.key_pressed(Key::Escape))
+            (i.key_pressed(self.prefs.key(5)) && !matches!(self.explorer.station, Station::Sign(_)))
+                || (inventory_open && i.key_pressed(Key::Escape))
         }) {
             self.command = Some(if inventory_open {
                 Command::Close
@@ -382,6 +405,12 @@ impl Desktop {
                 self.last_jump = Some(current);
             }
         }
+        if !input_locked && ctx.input(|i| i.key_pressed(Key::Q)) {
+            self.command = Some(Command::Toss);
+        }
+        if !input_locked && ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Middle)) {
+            self.command = Some(Command::PickBlock);
+        }
         if !input_locked && ctx.input(|i| i.pointer.primary_pressed()) {
             self.command = Some(Command::Attack);
         }
@@ -415,12 +444,16 @@ impl Desktop {
                     1. / 60.,
                 );
             } else if self.explorer.mount.is_none() {
+                let sprint = self.explorer.running(self.sprint, walk.y, self.descend);
+                if sprint && self.tick.is_multiple_of(3) {
+                    self.explorer.vitals.exhaust(0.01);
+                }
                 self.player.step_with_speed(
                     &mut self.world,
                     walk,
                     jump,
                     1. / 60.,
-                    self.explorer.gear.speed(),
+                    self.explorer.gear.speed() * if sprint { 1.3 } else { 1. },
                 );
             }
             self.elapsed -= 1. / 60.;
@@ -529,6 +562,19 @@ impl Desktop {
                 && self.explorer.vitals.health > 0
             {
                 return;
+            }
+            if let Station::Sign(p) = self.explorer.station {
+                if let Some(cmd) = self.inscription.panel(ctx, p, &self.furnishings) {
+                    self.command = Some(cmd);
+                }
+                return;
+            }
+            self.inscription.reset();
+            if let Some(hit) = self.player.target(&mut self.world)
+                && let Some(lines) = self.furnishings.signs.get(&hit.cell.to_array())
+                && lines.iter().any(|s| !s.is_empty())
+            {
+                crate::field_art::read_sign(ctx, lines);
             }
             let area = ctx.screen_rect();
             let paint = ctx.layer_painter(egui::LayerId::new(

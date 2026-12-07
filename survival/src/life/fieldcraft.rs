@@ -1,0 +1,265 @@
+use super::*;
+use crate::furnishings::{Picture, Record};
+use rustcraft_voxel::machines::{Instrument, Note};
+
+impl Explorer {
+    pub fn running(&self, requested: bool, forward: f32, sneak: bool) -> bool {
+        requested
+            && forward > 0.
+            && !sneak
+            && self.mount.is_none()
+            && !self.flying
+            && self.vitals.sprint_allowed()
+            && matches!(self.station, Station::Closed)
+    }
+}
+impl Life {
+    pub(super) fn field_action(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        aim: Aim,
+        cmd: Command,
+    ) -> Option<Outcome> {
+        let mut out = Outcome::default();
+        if a.vitals.health == 0 || a.journey.ending == crate::encounter::Ending::Reading {
+            return None;
+        }
+        let held = a.pack.items.belt.get(aim.slot).copied()?;
+        let id = held.map_or(0, |s| s.id);
+        if let Command::WriteSign(row, text) = cmd {
+            if let Station::Sign(p) = a.station
+                && dist(aim.feet, center(p)) <= 36.
+                && aim.hit.is_some_and(|(h, _)| h == p)
+            {
+                let line: String = text.into_iter().take_while(|c| *c != '\0').collect();
+                self.furnishings.set_sign(w, p, row, line.as_bytes());
+            }
+            return Some(out);
+        }
+        if !matches!(a.station, Station::Closed) {
+            return None;
+        }
+        let free = a.mode == crate::progress::Mode::Creative;
+        match cmd {
+            Command::Toss => {
+                if let Some(mut s) = held {
+                    if !free {
+                        consume(&mut a.pack.items.belt[aim.slot]);
+                    }
+                    s.count = 1;
+                    let mut dest = aim.feet;
+                    dest[1] += 1.;
+                    for i in 0..3 {
+                        dest[i] += aim.direction[i] * 1.35;
+                    }
+                    self.drop_stack(dest, s);
+                }
+            }
+            Command::PickBlock if free => {
+                if let Some((p, _)) = aim.hit
+                    && dist(center(p), aim.feet) < 36.
+                {
+                    let block = at(w, p).launch_id();
+                    let item = match block {
+                        63 | 68 => 323,
+                        26 => 355,
+                        64 => 324,
+                        71 => 330,
+                        93 | 94 => 356,
+                        b => b,
+                    };
+                    if crate::item(item).is_some() {
+                        a.pack.items.belt[aim.slot] = Some(Stack::one(item));
+                    }
+                }
+            }
+            Command::Use if id == 346 => {
+                if let Some(line) = self.furnishings.lines.remove(&a.owner) {
+                    if line.biting(self.time)
+                        && line.in_water(w)
+                        && dist(line.float, aim.feet) < 32. * 32.
+                    {
+                        self.drop_stack(aim.feet, Stack::one(349));
+                        if !free {
+                            wear_tool(&mut a.pack.items.belt[aim.slot], 1);
+                        }
+                    }
+                } else {
+                    let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
+                    self.furnishings.cast(
+                        w,
+                        a.owner,
+                        eye,
+                        aim.direction,
+                        self.time,
+                        self.environment.weather != crate::environment::Weather::Clear,
+                    );
+                }
+            }
+            Command::Use | Command::Attack => {
+                let (h, p) = aim.hit?;
+                if dist(aim.feet, center(h)) > 36. {
+                    return None;
+                }
+                let delta = std::array::from_fn::<_, 3, _>(|i| p[i] - h[i]);
+                if delta.iter().map(|v| v.abs()).sum::<i32>() != 1 {
+                    return None;
+                }
+                if matches!(cmd, Command::Attack) {
+                    if let Some(picture) = self.furnishings.paintings.get(&p)
+                        && picture.normal == [delta[0] as i8, delta[2] as i8]
+                    {
+                        self.furnishings.paintings.remove(&p);
+                        if !free {
+                            self.drop_stack(center(p), Stack::one(321));
+                        }
+                    } else {
+                        return None;
+                    }
+                } else if matches!(at(w, h), Block::StandingSign | Block::WallSign) {
+                    a.station = Station::Sign(h);
+                } else if at(w, h) == Block::Jukebox {
+                    if let Some(record) = self.furnishings.records.remove(&h) {
+                        self.drop_stack(center(h), Stack::one(record.disc));
+                    } else if (2256..=2266).contains(&id) {
+                        self.furnishings.records.insert(
+                            h,
+                            Record {
+                                disc: id,
+                                started: self.time,
+                            },
+                        );
+                        if !free {
+                            consume(&mut a.pack.items.belt[aim.slot]);
+                        }
+                    }
+                } else if id == 321
+                    && delta[1] == 0
+                    && at(w, h).is_solid()
+                    && at(w, p) == Block::Air
+                {
+                    if self
+                        .furnishings
+                        .picture(p, [delta[0] as i8, delta[2] as i8], w.seed())
+                        && !free
+                    {
+                        consume(&mut a.pack.items.belt[aim.slot]);
+                    }
+                } else if id == 323
+                    && delta[1] >= 0
+                    && aim.can_place
+                    && at(w, h).is_solid()
+                    && at(w, p) == Block::Air
+                {
+                    let block = if delta[1] == 1 {
+                        Block::StandingSign
+                    } else {
+                        Block::WallSign
+                    };
+                    if self.change(w, p, block) {
+                        self.furnishings.signs.insert(p, Default::default());
+                        self.furnishings.attachments.insert(p, h);
+                        a.station = Station::Sign(p);
+                        if !free {
+                            consume(&mut a.pack.items.belt[aim.slot]);
+                        }
+                        out.changed = Some(p);
+                    }
+                } else {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+        Some(out)
+    }
+    pub(super) fn tick_furnishings(&mut self, w: &mut World, players: &[Point]) {
+        self.furnishings.tick(
+            w,
+            self.time,
+            self.environment.weather != crate::environment::Weather::Clear,
+        );
+        if players.is_empty() {
+            return;
+        }
+        let mut signs = Vec::new();
+        let mut pictures = Vec::new();
+        let mut records = Vec::new();
+        for &feet in players {
+            let local = self.furnishings.view(feet);
+            if self.time.is_multiple_of(20) {
+                for (p, support) in local.attachments {
+                    if !matches!(at(w, p), Block::StandingSign | Block::WallSign)
+                        || !at(w, support).is_solid()
+                    {
+                        signs.push(p);
+                    }
+                }
+                for (p, Picture { normal, .. }) in local.paintings {
+                    if at(w, p) != Block::Air
+                        || !at(
+                            w,
+                            [
+                                p[0] - i32::from(normal[0]),
+                                p[1],
+                                p[2] - i32::from(normal[1]),
+                            ],
+                        )
+                        .is_solid()
+                    {
+                        pictures.push(p);
+                    }
+                }
+            }
+            for (p, rec) in local.records {
+                if at(w, p) != Block::Jukebox {
+                    records.push(p);
+                    continue;
+                }
+                let age = self.time.saturating_sub(rec.started);
+                let disc = rec.disc.saturating_sub(2256);
+                let period = 5 + u64::from(disc % 4);
+                if age > 0 && age < 2400 + u64::from(disc) * 140 && age.is_multiple_of(period) {
+                    let notes = [0, 7, 12, 4, 9, 2, 5, 11, 3, 10, 5, 7];
+                    let step = (age / period) as usize;
+                    let note = Note {
+                        at: p,
+                        tick: self.time,
+                        pitch: (notes[(step + usize::from(disc) * 3) % notes.len()]
+                            + (disc % 7) as u8)
+                            .min(24),
+                        instrument: match (step + usize::from(disc)) % 8 {
+                            0 | 4 => Instrument::Bass,
+                            2 | 6 => Instrument::Drum,
+                            7 => Instrument::Hat,
+                            _ => Instrument::Harp,
+                        },
+                    };
+                    if !self.notes.contains(&note) {
+                        self.notes.push(note);
+                    }
+                }
+            }
+        }
+        for p in signs {
+            if self.furnishings.signs.remove(&p).is_some() {
+                self.furnishings.attachments.remove(&p);
+                if matches!(at(w, p), Block::StandingSign | Block::WallSign) {
+                    self.change(w, p, Block::Air);
+                    self.drop_stack(center(p), Stack::one(323));
+                }
+            }
+        }
+        for p in pictures {
+            if self.furnishings.paintings.remove(&p).is_some() {
+                self.drop_stack(center(p), Stack::one(321));
+            }
+        }
+        for p in records {
+            if let Some(rec) = self.furnishings.records.remove(&p) {
+                self.drop_stack(center(p), Stack::one(rec.disc));
+            }
+        }
+    }
+}

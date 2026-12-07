@@ -28,6 +28,7 @@ impl Desktop {
             movement: [walk.x as i8, walk.y as i8],
             jump,
             descend: self.descend,
+            sprint: self.sprint,
             yaw: self.player.yaw,
             pitch: self.player.pitch,
             slot: self.player.slot as u8,
@@ -119,6 +120,7 @@ impl Desktop {
                         self.capture(ctx, !locked(&f.explorer));
                     }
                     self.encounter = f.encounter;
+                    self.furnishings = f.furnishings;
                     self.explorer = f.explorer;
                     self.life.time = f.simulation_clock;
                     self.life.set_world_time(f.clock);
@@ -167,7 +169,7 @@ impl Desktop {
                                 .chain(self.self_avatar())
                                 .collect::<Vec<_>>(),
                             &f.entities,
-                            &self.encounter,
+                            (&self.encounter, &self.furnishings, self.life.time),
                             self.world.seed(),
                         );
                 }

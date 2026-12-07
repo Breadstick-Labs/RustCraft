@@ -16,7 +16,7 @@ fn triangle(v: &mut Vec<Vertex>, pts: [Vec3; 3], color: [f32; 3]) {
     }
 }
 
-fn spar(v: &mut Vec<Vertex>, from: Vec3, to: Vec3, width: f32, color: [f32; 3]) {
+pub(crate) fn spar(v: &mut Vec<Vertex>, from: Vec3, to: Vec3, width: f32, color: [f32; 3]) {
     let axis = (to - from).normalize_or_zero();
     let right = axis.cross(Vec3::Y).normalize_or_zero() * width;
     let up = axis.cross(right);

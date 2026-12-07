@@ -425,6 +425,8 @@ impl Realm {
                     actor.journal.jumps += 1;
                 }
                 actor.jump_held = i.jump;
+                p.player.sneaking = i.descend && !actor.flying;
+                let sprint = actor.running(i.sprint, motion.y, i.descend);
                 for _ in 0..3 {
                     if actor.mode == rustcraft_survival::progress::Mode::Creative && actor.flying {
                         p.player.fly(
@@ -440,8 +442,11 @@ impl Realm {
                         motion,
                         alive && i.jump,
                         1. / 60.,
-                        actor.gear.speed(),
+                        actor.gear.speed() * if sprint { 1.3 } else { 1. },
                     );
+                }
+                if sprint {
+                    actor.vitals.exhaust(0.01);
                 }
             }
             if layer.life.rules.pvp {
@@ -633,6 +638,7 @@ impl Realm {
             weather: layer.life.environment.weather,
             lightning: layer.life.environment.lightning,
             light: layer.life.nearest_light(p.player.feet),
+            furnishings: layer.life.furnishings.view(p.player.feet),
             encounter: layer.life.encounter.view(p.player.feet),
             entities: layer.life.visible(p.player.feet),
             explorer,
