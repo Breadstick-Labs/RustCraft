@@ -27,3 +27,15 @@ strip = true
 
 [profile.desktop.package.rustcraft]
 opt-level = 3
+
+[profile.desktop.package.rustcraft-native]
+opt-level = 3
+
+[profile.desktop.package.rustcraft-voxel]
+opt-level = 3
+
+[profile.desktop.package.rustcraft-survival]
+opt-level = 3
+
+[profile.desktop.package.rustcraft-net]
+opt-level = 3
