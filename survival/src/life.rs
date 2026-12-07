@@ -244,6 +244,29 @@ fn ground(w: &mut World, x: i32, z: i32) -> Option<i32> {
             && at(w, [x, y + 1, z]) == Block::Air
     })
 }
+fn collision_parts(w: &mut World, [x, y, z]: Cell) -> rustcraft_voxel::shape::Shape {
+    let b = at(w, [x, y, z]);
+    let neighbors = if rustcraft_voxel::shape::connected(b) {
+        [[-1, 0], [1, 0], [0, -1], [0, 1]].map(|[dx, dz]| at(w, [x + dx, y, z + dz]))
+    } else {
+        [Block::Air; 4]
+    };
+    rustcraft_voxel::shape::at(b, neighbors, true)
+}
+fn creature_can_move(w: &mut World, feet: Point) -> bool {
+    let [x, y, z] = cell(feet);
+    let [lx, _, lz] = feet.map(|p| (p - p.floor()) * 16.);
+    (y - 1..=(feet[1] + 1.).floor() as i32).all(|level| {
+        collision_parts(w, [x, level, z]).parts().iter().all(|b| {
+            lx < f32::from(b.min[0])
+                || lx >= f32::from(b.max[0])
+                || lz < f32::from(b.min[2])
+                || lz >= f32::from(b.max[2])
+                || feet[1] >= level as f32 + f32::from(b.max[1]) / 16.
+                || feet[1] + 1. <= level as f32 + f32::from(b.min[1]) / 16.
+        })
+    })
+}
 // Follow the collision surface under a grounded creature, including half slabs.
 fn settle_feet(w: &mut World, feet: Point) -> f32 {
     let [x, y, z] = cell(feet);
@@ -251,16 +274,7 @@ fn settle_feet(w: &mut World, feet: Point) -> f32 {
     let lz = (feet[2] - z as f32) * 16.;
     let mut next = feet[1] - 0.24;
     for level in y - 2..=y {
-        let b = at(w, [x, level, z]);
-        if b == Block::Air {
-            continue;
-        }
-        let neighbors = if rustcraft_voxel::shape::connected(b) {
-            [[-1, 0], [1, 0], [0, -1], [0, 1]].map(|[dx, dz]| at(w, [x + dx, level, z + dz]))
-        } else {
-            [Block::Air; 4]
-        };
-        for part in rustcraft_voxel::shape::at(b, neighbors, true).parts() {
+        for part in collision_parts(w, [x, level, z]).parts() {
             let top = level as f32 + f32::from(part.max[1]) / 16.;
             if top <= feet[1] + 0.001
                 && lx >= f32::from(part.min[0])
@@ -285,6 +299,9 @@ fn land_creatures_settle_on_full_and_partial_surfaces() {
             feet[1] = settle_feet(&mut w, feet);
         }
         assert_eq!(feet[1], height);
+        assert!(creature_can_move(&mut w, feet));
+        feet[1] -= 0.1;
+        assert!(!creature_can_move(&mut w, feet));
     }
 }
 impl Explorer {
@@ -617,7 +634,7 @@ impl Life {
             if matches!(e.body, Body::Missile { .. } | Body::Thrown { .. }) {
                 continue;
             }
-            let mut c = cell(e.at);
+            let c = cell(e.at);
             if matches!(e.body, Body::Creature(Creature::Ghast | Creature::Blaze)) {
                 let dy = (nearest.unwrap()[1] + 3. - e.at[1]).clamp(-0.08, 0.08);
                 if !at(w, cell([e.at[0], e.at[1] + dy + 1., e.at[2]])).is_solid() {
@@ -712,8 +729,7 @@ impl Life {
                         next[axis] +=
                             self.alchemy.speed(e.id) * if aggressive { 0.075 } else { 0.025 } * d
                                 / len;
-                        c = cell(next);
-                        if !at(w, c).is_solid() && !at(w, [c[0], c[1] + 1, c[2]]).is_solid() {
+                        if creature_can_move(w, next) {
                             e.at = next;
                         }
                     }
