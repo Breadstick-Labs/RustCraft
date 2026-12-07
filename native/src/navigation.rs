@@ -2,7 +2,13 @@ use eframe::egui::{self, Align2, Color32, Pos2, Stroke};
 use rustcraft_survival::life::Explorer;
 use rustcraft_voxel::{maps::WINDOW, player::Player};
 
-pub fn hud(ctx: &egui::Context, actor: &Explorer, player: &Player, time: u64, spawn: [i32; 3]) {
+pub fn hud(
+    ctx: &egui::Context,
+    actor: &Explorer,
+    player: &Player,
+    time: u64,
+    world: &rustcraft_voxel::World,
+) {
     let held = actor
         .pack
         .items
@@ -63,6 +69,16 @@ pub fn hud(ctx: &egui::Context, actor: &Explorer, player: &Player, time: u64, sp
                         ui.painter()
                             .circle_filled(c, 29., Color32::from_rgb(54, 60, 60));
                         let (dx, dy) = if compass {
+                            let key = egui::Id::new((
+                                "compass-spawn",
+                                world.seed(),
+                                world.generator() as u16,
+                            ));
+                            let spawn = ctx.data_mut(|data| {
+                                *data.get_temp_mut_or_insert_with(key, || {
+                                    world.generator().spawn(world.seed())
+                                })
+                            });
                             let f = player.forward();
                             let x = spawn[0] as f32 - player.feet[0];
                             let z = spawn[2] as f32 - player.feet[2];

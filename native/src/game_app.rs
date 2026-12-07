@@ -406,7 +406,7 @@ impl Desktop {
                 &self.explorer,
                 &self.player,
                 self.life.time,
-                self.world.generator().spawn(self.world.seed()),
+                &self.world,
             );
             if let Some(cmd) = crate::survival_ui::hud(
                 ctx,
