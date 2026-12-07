@@ -112,11 +112,7 @@ impl TerrainGpu {
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: wgpu::TextureFormat::Depth24Plus,
                     depth_write_enabled: !sky,
-                    depth_compare: if sky {
-                        wgpu::CompareFunction::Always
-                    } else {
-                        wgpu::CompareFunction::LessEqual
-                    },
+                    depth_compare: wgpu::CompareFunction::LessEqual,
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
@@ -283,8 +279,6 @@ impl CallbackTrait for Landscape {
     ) {
         let gpu = resources.get::<TerrainGpu>().expect("GPU initialized");
         pass.set_bind_group(0, &gpu.group, &[]);
-        pass.set_pipeline(&gpu.sky);
-        pass.draw(0..3, 0..1);
         pass.set_pipeline(&gpu.terrain);
         if let Some((buf, count)) = &gpu.avatars {
             pass.set_vertex_buffer(0, buf.slice(..));
@@ -297,6 +291,9 @@ impl CallbackTrait for Landscape {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..*count, 0..1);
         }
+        // Shade sky only where opaque geometry left the far plane untouched.
+        pass.set_pipeline(&gpu.sky);
+        pass.draw(0..3, 0..1);
         if let Some(drawn) = &self.benchmark_drawn {
             drawn.store(true, std::sync::atomic::Ordering::Relaxed);
         }

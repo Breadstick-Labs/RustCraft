@@ -50,7 +50,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let mut connect = None;
     let benchmark_path = match args.as_slice() {
-        [arg, path] if arg == "--benchmark" => Some(PathBuf::from(path)),
+        [arg, path] if arg == "--benchmark" || arg == "--benchmark-flight" => {
+            Some((PathBuf::from(path), arg == "--benchmark-flight"))
+        }
         _ => None,
     };
     let window = match args.as_slice() {
@@ -75,7 +77,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [arg] if arg == "--window-smoke" => true,
         _ => {
             return Err(
-                "Use --join IP:PORT, --smoke-test, --window-smoke, or launch without options."
+                "Use --join IP:PORT, --smoke-test, --window-smoke, --benchmark FILE, --benchmark-flight FILE, or launch without options."
                     .into(),
             );
         }

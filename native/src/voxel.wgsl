@@ -76,7 +76,7 @@ fn hash(p: vec3<f32>) -> f32 {
 struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
 @vertex fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {
     let xy = vec2(f32((index<<1u)&2u),f32(index&2u))*2.-1.;
-    return Sky(vec4(xy,0.99999,1.),xy);
+    return Sky(vec4(xy,1.,1.),xy);
 }
 @fragment fn sky(s: Sky) -> @location(0) vec4<f32> {
     let far = camera.inverse_view_proj*vec4(s.coord,0.8,1.);
