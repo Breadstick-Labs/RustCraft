@@ -41,6 +41,12 @@ impl Player {
             grounded: false,
         }
     }
+    pub fn in_world(w: &World) -> Self {
+        let mut player = Self::new(w.seed());
+        let [x, y, z] = w.generator().spawn(w.seed());
+        player.feet = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+        player
+    }
     pub fn valid(&self) -> bool {
         self.feet
             .iter()
@@ -111,6 +117,9 @@ impl Player {
         cell.cmpge(a).all() && cell.cmple(b).all()
     }
     pub fn target(&self, world: &mut World) -> Option<Hit> {
+        self.target_with_bucket(world, false)
+    }
+    pub fn target_with_bucket(&self, world: &mut World, bucket: bool) -> Option<Hit> {
         let origin = self.eye();
         let direction = self.forward();
         let mut cell = origin.floor().as_ivec3();
@@ -137,7 +146,9 @@ impl Player {
             cell[axis] += step[axis];
             edge[axis] += delta[axis];
             let b = world.get(cell.x, cell.y, cell.z);
-            if b != Block::Air && !b.is_fluid() {
+            if b != Block::Air
+                && (!b.is_fluid() || (bucket && matches!(b, Block::Water | Block::Lava)))
+            {
                 return Some(Hit { cell, previous });
             }
         }

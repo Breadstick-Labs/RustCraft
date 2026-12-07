@@ -1,6 +1,6 @@
 use crate::{ChunkPos, Column, climate, generation, launch_column};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[repr(u16)]
 pub enum Generator {
     Preview = 1,

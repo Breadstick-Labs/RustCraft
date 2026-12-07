@@ -1,0 +1,188 @@
+use super::*;
+use crate::environment::mix;
+
+impl Life {
+    pub(super) fn farm_use(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        aim: Aim,
+        h: Cell,
+        p: Cell,
+        id: u16,
+        out: &mut Outcome,
+    ) -> bool {
+        let soil = at(w, h);
+        if (290..=294).contains(&id)
+            && matches!(soil, Block::Grass | Block::Dirt)
+            && at(w, [h[0], h[1] + 1, h[2]]) == Block::Air
+        {
+            self.change(w, h, Block::Farmland);
+            wear_tool(&mut a.pack.items.belt[aim.slot], 1);
+            out.changed = Some(h);
+            return true;
+        }
+        if matches!(id, 295 | 361 | 362)
+            && soil == Block::Farmland
+            && p == [h[0], h[1] + 1, h[2]]
+            && at(w, p) == Block::Air
+        {
+            let crop = match id {
+                295 => Block::Wheat,
+                361 => Block::PumpkinStem,
+                _ => Block::MelonStem,
+            };
+            if self.environment.plant(w, self.time, p, crop) {
+                consume(&mut a.pack.items.belt[aim.slot]);
+                out.changed = Some(p);
+            }
+            return true;
+        }
+        if id == 351
+            && a.pack.items.belt[aim.slot].is_some_and(|s| s.meta == 15)
+            && self.environment.fertilize(h)
+        {
+            consume(&mut a.pack.items.belt[aim.slot]);
+            return true;
+        }
+        if id == 325 && matches!(soil, Block::Water | Block::Lava) {
+            self.change(w, h, Block::Air);
+            a.pack.items.belt[aim.slot] =
+                Some(Stack::one(if soil == Block::Water { 326 } else { 327 }));
+            out.changed = Some(h);
+            return true;
+        }
+        if matches!(id, 326 | 327) && (at(w, p) == Block::Air || at(w, p).is_fluid()) {
+            self.change(w, p, if id == 326 { Block::Water } else { Block::Lava });
+            a.pack.items.belt[aim.slot] = Some(Stack::one(325));
+            out.changed = Some(p);
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn pet_use(&mut self, a: &mut Explorer, aim: Aim, held: u16) -> bool {
+        let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
+        let Some(i) = self
+            .entities
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| {
+                if !matches!(e.body, Body::Creature(_)) {
+                    return None;
+                }
+                let d = [e.at[0] - eye[0], e.at[1] + 0.7 - eye[1], e.at[2] - eye[2]];
+                let along = (0..3).map(|i| d[i] * aim.direction[i]).sum::<f32>();
+                let radius = (0..3)
+                    .map(|i| (d[i] - along * aim.direction[i]).powi(2))
+                    .sum::<f32>();
+                ((0.0..4.).contains(&along)
+                    && radius < 0.75
+                    && aim
+                        .hit
+                        .is_none_or(|(p, _)| along < dist(eye, center(p)).sqrt()))
+                .then_some((i, along))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|v| v.0)
+        else {
+            return false;
+        };
+        let e = &self.entities[i];
+        let Body::Creature(kind) = e.body else {
+            return false;
+        };
+        let id = e.id;
+        let at = e.at;
+        match (kind, held) {
+            (Creature::Cow | Creature::Mooshroom, 325) => {
+                a.pack.items.belt[aim.slot] = Some(Stack::one(335));
+                true
+            }
+            (Creature::Mooshroom, 281) => {
+                consume(&mut a.pack.items.belt[aim.slot]);
+                if let Some(s) = a.pack.items.insert(Stack::one(282)) {
+                    self.drop_stack(at, s);
+                }
+                true
+            }
+            (Creature::Sheep | Creature::Mooshroom, 359) => {
+                if kind == Creature::Sheep && !self.environment.shorn.insert(id) {
+                    return false;
+                }
+                if kind == Creature::Mooshroom {
+                    self.entities[i].body = Body::Creature(Creature::Cow);
+                }
+                self.drop_stack(
+                    at,
+                    Stack {
+                        id: if kind == Creature::Sheep { 35 } else { 40 },
+                        meta: 0,
+                        count: if kind == Creature::Sheep {
+                            1 + (mix(id ^ self.time) % 3) as u8
+                        } else {
+                            5
+                        },
+                    },
+                );
+                wear_tool(&mut a.pack.items.belt[aim.slot], 1);
+                true
+            }
+            (
+                Creature::Sheep
+                | Creature::Cow
+                | Creature::Mooshroom
+                | Creature::Chicken
+                | Creature::Pig,
+                296,
+            ) => {
+                if self
+                    .environment
+                    .cooldown
+                    .get(&id)
+                    .is_some_and(|&until| until > self.time)
+                {
+                    return false;
+                }
+                if self
+                    .environment
+                    .love
+                    .get(&id)
+                    .is_some_and(|&until| until > self.time)
+                {
+                    return false;
+                }
+                consume(&mut a.pack.items.belt[aim.slot]);
+                let mate = self
+                    .entities
+                    .iter()
+                    .find(|e| {
+                        e.id != id
+                            && matches!(e.body,Body::Creature(k) if k==kind)
+                            && dist(at, e.at) <= 64.
+                            && self
+                                .environment
+                                .love
+                                .get(&e.id)
+                                .is_some_and(|&until| until > self.time)
+                    })
+                    .map(|e| (e.id, e.at));
+                if let Some((other, pos)) = mate {
+                    self.environment.love.remove(&other);
+                    for k in [id, other] {
+                        self.environment.cooldown.insert(k, self.time + 6000);
+                    }
+                    self.entity(
+                        std::array::from_fn(|d| (at[d] + pos[d]) * 0.5),
+                        Body::Young(kind),
+                        8,
+                    );
+                } else {
+                    self.environment.love.insert(id, self.time + 600);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+}

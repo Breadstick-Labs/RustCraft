@@ -1,4 +1,5 @@
 mod crafting;
+pub mod environment;
 mod furnace;
 mod interaction;
 mod inventory;

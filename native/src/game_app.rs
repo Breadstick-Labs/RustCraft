@@ -31,6 +31,7 @@ pub struct Desktop {
     life: Life,
     explorer: Explorer,
     remote_furnace: Option<rustcraft_survival::Furnace>,
+    remote_chest: Option<rustcraft_survival::environment::Chest>,
     command: Option<Command>,
     mine_held: bool,
     use_pressed: bool,
@@ -98,6 +99,7 @@ impl Desktop {
             life: Default::default(),
             explorer: Default::default(),
             remote_furnace: None,
+            remote_chest: None,
             command: None,
             mine_held: false,
             use_pressed: false,
@@ -384,8 +386,15 @@ impl Desktop {
             } else {
                 None
             };
+            let chest = if self.online.playing {
+                self.remote_chest.as_ref()
+            } else if let Station::Chest(p) = self.explorer.station {
+                self.life.chest(p)
+            } else {
+                None
+            };
             if let Some(cmd) =
-                crate::survival_ui::hud(ctx, &self.explorer, self.player.slot, furnace)
+                crate::survival_ui::hud(ctx, &self.explorer, self.player.slot, furnace, chest)
             {
                 self.command = Some(cmd);
             }
