@@ -80,6 +80,7 @@ fn gameplay_starts_music_and_respects_independent_gains() {
 
 #[derive(Default)]
 pub struct Audio {
+    pub pending_edit: Option<(rustcraft_net::Edit, Instant)>,
     tx: Option<SyncSender<Tone>>,
     previous: Option<([f32; 3], u8)>,
     stride: f32,

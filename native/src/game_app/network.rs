@@ -26,7 +26,7 @@ impl Desktop {
             .or_else(|| self.weapon_edges.pop_front())
             .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use));
         if let Some(edit) = edit {
-            self.pending_edit_sound = Some((edit, Instant::now()));
+            self.audio.pending_edit = Some((edit, Instant::now()));
         }
         self.online.input(Input {
             movement: [walk.x as i8, walk.y as i8],
@@ -41,7 +41,7 @@ impl Desktop {
         });
     }
     pub(super) fn leave_network(&mut self, ctx: &egui::Context) {
-        self.pending_edit_sound = None;
+        self.audio.pending_edit = None;
         self.chat = Default::default();
         self.online.leave();
         self.renderer
@@ -153,7 +153,7 @@ impl Desktop {
                             .iter()
                             .map(|&(i, b)| Some((i, *Block::ALL.get(b as usize)?)))
                             .collect();
-                        let sound = self.pending_edit_sound.and_then(|(edit, sent)| {
+                        let sound = self.audio.pending_edit.and_then(|(edit, sent)| {
                             let (p, place) = match edit {
                                 Edit::Place(p) => (p, true),
                                 Edit::Mine(p) => (p, false),
@@ -172,7 +172,7 @@ impl Desktop {
                                 let after = self.world.get(x, y, z);
                                 if before != after && (after != Block::Air) == place {
                                     self.audio.edit(place, self.prefs.sound);
-                                    self.pending_edit_sound = None;
+                                    self.audio.pending_edit = None;
                                 }
                             }
                             // Refresh this column and mesh faces touching its four neighbours.
