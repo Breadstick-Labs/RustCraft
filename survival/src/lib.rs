@@ -1,7 +1,7 @@
 mod crafting;
+pub mod creative;
 pub mod dragon;
 pub mod encounter;
-pub mod creative;
 pub mod environment;
 pub mod eyes;
 mod furnace;

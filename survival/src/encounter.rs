@@ -247,9 +247,12 @@ impl Life {
                     .iter_mut()
                     .chain(&mut actor.pack.items.bag)
                     .find(|s| s.is_some_and(|s| s.id == 262));
-                if let Some(arrows) = arrows {
-                    crate::inventory::take_one(arrows);
-                    crate::wear_tool(&mut actor.pack.items.belt[aim.slot], 1);
+                let creative = actor.mode == crate::progress::Mode::Creative;
+                if creative || arrows.is_some() {
+                    if !creative && let Some(arrows) = arrows {
+                        crate::inventory::take_one(arrows);
+                        crate::wear_tool(&mut actor.pack.items.belt[aim.slot], 1);
+                    }
                     self.launch_projectile(
                         origin,
                         aim.direction.map(|n| n * 3.),

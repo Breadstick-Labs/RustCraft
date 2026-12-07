@@ -230,6 +230,56 @@ fn terrain_file(slot: Option<bool>) -> &'static str {
     }
 }
 
+#[cfg(test)]
+mod modes {
+    use super::*;
+    use rustcraft_survival::progress::{Goal, Mode};
+    #[test]
+    fn fallen_hardcore_world_remains_locked_after_restart_and_only_it_can_be_deleted()
+    -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (mut slot, world) =
+            Slot::create_with_rules(dir.path(), "Hardcore".into(), 19, Mode::Hardcore, false)?;
+        assert_eq!(
+            world.generator(),
+            rustcraft_voxel::Generator::LaunchWilderness
+        );
+        slot.info.explorer.journal.award(Goal::Pack);
+        slot.save(&world)?;
+        slot.mark_fallen()?;
+        let path = slot.path.clone();
+        drop(slot);
+        let (slot, _) = Slot::open(path.clone())?;
+        assert_eq!(slot.info.explorer.vitals.health, 0);
+        assert!(slot.info.explorer.journal.has(Goal::Pack));
+        let (other, _) = Slot::create(dir.path(), "Survival".into(), 12)?;
+        assert!(other.mark_fallen().is_err());
+        assert!(other.delete_fallen(dir.path()).is_err());
+        slot.delete_fallen(dir.path())?;
+        assert!(!path.exists());
+        assert!(other.path.exists());
+        Ok(())
+    }
+    #[test]
+    fn previous_named_fields_load_as_survival() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (slot, _) = Slot::create(dir.path(), "Legacy".into(), 8)?;
+        let path = slot.path.clone();
+        drop(slot);
+        let file = path.join("player.json");
+        let mut json: serde_json::Value = serde_json::from_reader(File::open(&file)?)?;
+        let actor = json["explorer"].as_object_mut().unwrap();
+        for name in ["mode", "journal", "flying", "rail_origin", "pig_peak"] {
+            actor.remove(name);
+        }
+        serde_json::to_writer(File::create(&file)?, &json)?;
+        let (slot, _) = Slot::open(path)?;
+        assert_eq!(slot.info.explorer.mode, Mode::Survival);
+        assert!(slot.delete_fallen(dir.path()).is_err());
+        Ok(())
+    }
+}
+
 #[derive(Deserialize)]
 struct Pointer {
     #[serde(default)]

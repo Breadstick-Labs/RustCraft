@@ -104,7 +104,9 @@ impl Life {
             Dimension::End => {
                 a.journal.award(crate::progress::Goal::End);
             }
-            Dimension::Overworld if t.return_home && a.journey.dimension == Dimension::End => {
+            Dimension::Overworld
+                if t.return_home && a.journey.ending == crate::encounter::Ending::Reading =>
+            {
                 a.journal.award(crate::progress::Goal::Dragon);
             }
             _ => {}
