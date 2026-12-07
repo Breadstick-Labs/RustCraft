@@ -18,6 +18,7 @@ mod renderer;
 mod scene;
 mod slots;
 mod streaming;
+mod survival_check;
 mod survival_ui;
 mod terrain;
 mod textures;
@@ -62,7 +63,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             ));
             false
         }
-        [arg] if arg == "--smoke-test" => return smoke().map_err(Into::into),
+        [arg] if arg == "--smoke-test" => {
+            return smoke()
+                .and_then(|_| survival_check::run())
+                .map_err(Into::into);
+        }
         [arg] if arg == "--window-smoke" => true,
         _ => {
             return Err(
