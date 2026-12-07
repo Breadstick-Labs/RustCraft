@@ -71,7 +71,10 @@ impl Player {
         )
     }
     pub fn camera(&self, aspect: f32) -> Mat4 {
-        Mat4::perspective_rh(70f32.to_radians(), aspect.max(0.1), 0.05, 260.)
+        self.camera_fov(aspect, 70.)
+    }
+    pub fn camera_fov(&self, aspect: f32, field_of_view: f32) -> Mat4 {
+        Mat4::perspective_rh(field_of_view.to_radians(), aspect.max(0.1), 0.05, 260.)
             * Mat4::look_to_rh(self.eye(), self.forward(), Vec3::Y)
     }
     pub fn step(&mut self, world: &mut World, input: Vec2, jump: bool, dt: f32) {

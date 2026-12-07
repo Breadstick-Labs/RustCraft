@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod audio;
 mod avatars;
 mod benchmark;
 mod chime;
@@ -9,6 +10,7 @@ mod game_app;
 mod machine_art;
 mod navigation;
 mod online;
+mod preferences;
 mod preview;
 mod renderer;
 mod scene;

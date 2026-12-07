@@ -42,6 +42,9 @@ pub struct Desktop {
     online: crate::online::Online,
     peer_probe: Option<std::path::PathBuf>,
     root: PathBuf,
+    prefs: crate::preferences::Preferences,
+    settings_open: bool,
+    audio: crate::audio::Audio,
     renderer: RenderState,
     scene: Scene,
     world: World,
@@ -98,7 +101,12 @@ impl Desktop {
         style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(48, 63, 52);
         style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(75, 96, 69);
         cc.egui_ctx.set_style(style);
+        let prefs = crate::preferences::Preferences::load(&root);
+        cc.egui_ctx.set_zoom_factor(prefs.gui_scale);
         Self {
+            prefs,
+            settings_open: false,
+            audio: Default::default(),
             life: Default::default(),
             chime: Default::default(),
             explorer: Default::default(),
@@ -245,7 +253,9 @@ impl Desktop {
         let reading =
             self.explorer.journey.ending == rustcraft_survival::encounter::Ending::Reading;
         let input_locked = reading || inventory_open || self.explorer.vitals.health == 0;
-        if ctx.input(|i| i.key_pressed(Key::E) || (inventory_open && i.key_pressed(Key::Escape))) {
+        if ctx.input(|i| {
+            i.key_pressed(self.prefs.key(5)) || (inventory_open && i.key_pressed(Key::Escape))
+        }) {
             self.command = Some(if inventory_open {
                 Command::Close
             } else {
@@ -268,8 +278,8 @@ impl Desktop {
         let (walk, jump, look, slot, edit) = ctx.input(|i| {
             let key = |k| i32::from(i.key_down(k));
             let dir = Vec2::new(
-                (key(Key::D) - key(Key::A)) as f32,
-                (key(Key::W) - key(Key::S)) as f32,
+                (key(self.prefs.key(3)) - key(self.prefs.key(2))) as f32,
+                (key(self.prefs.key(0)) - key(self.prefs.key(1))) as f32,
             );
             let look = i
                 .events
@@ -299,7 +309,7 @@ impl Desktop {
             } else {
                 None
             };
-            (dir, i.key_down(Key::Space), look, slot, edit)
+            (dir, i.key_down(self.prefs.key(4)), look, slot, edit)
         });
         let (walk, jump, look, slot, edit) = if input_locked {
             (Vec2::ZERO, false, egui::Vec2::ZERO, None, None)
@@ -311,8 +321,14 @@ impl Desktop {
         }
         self.mine_held = edit == Some(false);
         self.use_pressed |= edit == Some(true);
-        self.player.yaw = (self.player.yaw + look.x * 0.0021).rem_euclid(std::f32::consts::TAU);
-        self.player.pitch = (self.player.pitch - look.y * 0.0021).clamp(-1.54, 1.54);
+        self.player.yaw = (self.player.yaw + look.x * 0.0021 * self.prefs.sensitivity)
+            .rem_euclid(std::f32::consts::TAU);
+        self.player.pitch = (self.player.pitch
+            - look.y
+                * 0.0021
+                * self.prefs.sensitivity
+                * if self.prefs.invert_y { -1. } else { 1. })
+        .clamp(-1.54, 1.54);
         if let Some(slot) = slot {
             self.player.slot = slot;
         }
@@ -373,13 +389,26 @@ impl Desktop {
             } else {
                 self.life.nearest_light(self.player.feet)
             },
-            view: self.player.camera(area.width() / area.height().max(1.)),
+            view: self.player.camera_fov(
+                area.width() / area.height().max(1.),
+                self.prefs.field_of_view,
+            ),
             target,
         };
         ctx.layer_painter(egui::LayerId::background())
             .add(Callback::new_paint_callback(area, cb));
     }
     fn controls(&mut self, ctx: &egui::Context) {
+        if self.settings_open {
+            if self.prefs.panel(ctx) {
+                self.settings_open = false;
+                ctx.set_zoom_factor(self.prefs.gui_scale);
+                if let Err(e) = self.prefs.save(&self.root) {
+                    self.error = e.to_string();
+                }
+            }
+            return;
+        }
         if matches!(self.menu, Menu::Multiplayer) {
             self.online.panels(ctx);
             if !self.online.open {
@@ -449,6 +478,7 @@ impl Desktop {
                         if action(ui,"New game"){self.menu=Menu::New;self.error.clear();}
                         if action(ui,"Load world"){match slots::list(&self.root){Ok(v)=>{self.available=v;self.menu=Menu::Load;self.error.clear();},Err(e)=>self.error=e.to_string()}}
                         if action(ui,"Host game"){self.online.show(crate::online::Mode::Host);self.menu=Menu::Multiplayer;}
+                        if action(ui,"Settings"){self.settings_open=true;}
                         if action(ui,"Join game"){self.online.show(crate::online::Mode::Join);self.menu=Menu::Multiplayer;}
                         if action(ui,"Quit"){ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
                         for dir in slots::islands(&self.root){ui.separator();ui.label(format!("2D island saves\n{}",dir.display()));ui.hyperlink_to("Open archived island player","https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1");}
@@ -469,7 +499,7 @@ impl Desktop {
                     }
                     Menu::Paused=>{
                         ui.heading(if self.online.playing {"Multiplayer menu"} else {"Game paused"});
-                        ui.label("WASD move · Space jump or swim\nMouse look · Left break · Right place\n1–7 select material · Esc pause");
+                        if action(ui,"Settings"){self.settings_open=true;}
                         if !self.leave_after_save && action(ui,"Resume"){self.menu=Menu::Play;self.capture(ctx,true);}
                         if self.online.playing {
                             if action(ui,"Leave game"){self.leave_network(ctx);self.online.open=false;self.menu=Menu::Title;}
@@ -583,6 +613,17 @@ impl eframe::App for Desktop {
             self.play(ctx, dt);
         }
         self.backdrop(ctx);
+        if matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none() {
+            self.audio.update(
+                self.player.feet,
+                self.explorer.vitals.health,
+                self.explorer.vitals.air < 300,
+                self.prefs.sound,
+                self.prefs.music,
+            );
+        } else {
+            self.audio.pause();
+        }
         self.controls(ctx);
         if ctx.input(|i| i.key_pressed(Key::F3)) {
             self.debug_overlay = !self.debug_overlay;
