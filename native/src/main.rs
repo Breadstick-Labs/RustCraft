@@ -1,13 +1,16 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod benchmark;
 mod controller;
 mod game_app;
 mod preview;
 mod renderer;
 mod scene;
 mod slots;
+mod streaming;
 mod terrain;
 mod wordmark;
+mod workers;
 
 use rustcraft_voxel::Block;
 use std::{error::Error, path::PathBuf};
@@ -31,30 +34,63 @@ fn smoke() -> anyhow::Result<()> {
 }
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let benchmark_path = match args.as_slice() {
+        [arg, path] if arg == "--benchmark" => Some(PathBuf::from(path)),
+        _ => None,
+    };
     let window = match args.as_slice() {
         [] => false,
+        _ if benchmark_path.is_some() => false,
         [arg] if arg == "--smoke-test" => return smoke().map_err(Into::into),
         [arg] if arg == "--window-smoke" => true,
         _ => return Err("Use --smoke-test, --window-smoke, or launch without options.".into()),
     };
-    let tmp = window.then(tempfile::tempdir).transpose()?;
+    let tmp = (window || benchmark_path.is_some())
+        .then(tempfile::tempdir)
+        .transpose()?;
     let root: PathBuf = match &tmp {
         Some(t) => t.path().to_path_buf(),
         None => slots::root()?,
     };
+    let bench = benchmark_path.is_some();
+    let size = if bench { [1920., 1080.] } else { [1280., 720.] };
     let options = eframe::NativeOptions {
+        persist_window: !bench,
+        vsync: !bench,
+        wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
+            present_mode: if bench {
+                wgpu::PresentMode::AutoNoVsync
+            } else {
+                wgpu::PresentMode::AutoVsync
+            },
+            ..Default::default()
+        },
         renderer: eframe::Renderer::Wgpu,
         depth_buffer: 24,
         viewport: eframe::egui::ViewportBuilder::default()
             .with_icon(preview::app_icon())
-            .with_inner_size([1280., 720.])
+            .with_inner_size(size)
             .with_min_inner_size([480., 340.]),
         ..Default::default()
     };
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
     eframe::run_native(
         "RustCraft",
         options,
-        Box::new(move |cc| Ok(Box::new(game_app::Desktop::new(cc, root, window)))),
+        Box::new(move |cc| {
+            Ok(Box::new(game_app::Desktop::new(
+                cc,
+                root,
+                window,
+                benchmark_path,
+                bench.then_some(done_tx),
+            )))
+        }),
     )?;
+    if bench {
+        done_rx.try_recv().map_err(|_| {
+            std::io::Error::other("Benchmark window closed before the route finished")
+        })??;
+    }
     Ok(())
 }

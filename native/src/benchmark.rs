@@ -148,9 +148,11 @@ impl Benchmark {
         let frame = now.duration_since(self.last);
         self.last = now;
         self.samples.frames.push(frame.as_secs_f32() * 1000.);
-        self.samples
-            .simulation
-            .push(simulation.as_secs_f32() * 1000.);
+        if !simulation.is_zero() {
+            self.samples
+                .simulation
+                .push(simulation.as_secs_f32() * 1000.);
+        }
         self.samples.max_jobs = self.samples.max_jobs.max(metrics.jobs);
         self.samples.max_columns = self.samples.max_columns.max(metrics.columns);
         self.samples.max_mesh_bytes = self.samples.max_mesh_bytes.max(metrics.mesh_bytes);

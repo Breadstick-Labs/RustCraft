@@ -101,7 +101,24 @@ impl Slot {
         Ok((Self { path, _lock, info }, world))
     }
     pub fn save(&self, world: &World) -> io::Result<()> {
-        world.save(&self.path.join("terrain.rcv"))?;
+        self.snapshot(world).write()
+    }
+    pub fn snapshot(&self, world: &World) -> Save {
+        Save {
+            path: self.path.clone(),
+            info: self.info.clone(),
+            terrain: world.snapshot(),
+        }
+    }
+}
+pub struct Save {
+    path: PathBuf,
+    info: Info,
+    terrain: rustcraft_voxel::Snapshot,
+}
+impl Save {
+    pub fn write(&self) -> io::Result<()> {
+        self.terrain.save(&self.path.join("terrain.rcv"))?;
         let mut f = NamedTempFile::new_in(&self.path)?;
         serde_json::to_writer(&mut f, &self.info).map_err(io::Error::other)?;
         f.flush()?;
