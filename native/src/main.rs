@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod app;
+mod online;
 mod saves;
 mod session;
 mod view;
@@ -116,3 +117,6 @@ mod tests {
         assert_eq!(saves::read(&path).unwrap().snapshot(), game.snapshot());
     }
 }
+
+#[cfg(test)]
+mod lan_ui_test;

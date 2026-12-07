@@ -1,0 +1,41 @@
+syntax = "proto3";
+package faultglass.discovery.v1;
+
+// Hosts renew by repeating Register. Directory calls never carry world state.
+service Directory {
+  rpc Register(Registration) returns (Lease);
+  rpc List(ListRequest) returns (Listings);
+  rpc Join(JoinRequest) returns (Admission);
+}
+message Registration {
+  bytes secret = 1;
+  string name = 2;
+  string endpoint = 3;
+  bytes certificate = 4;
+  uint32 players = 5;
+  uint32 capacity = 6;
+  uint32 protocol = 7;
+  string join_code = 8;
+}
+message Lease { string host_id = 1; uint32 lifetime_seconds = 2; }
+message ListRequest { uint32 protocol = 1; }
+message Listing {
+  string id = 1;
+  string name = 2;
+  uint32 players = 3;
+  uint32 capacity = 4;
+  uint32 protocol = 5;
+}
+message Listings { repeated Listing hosts = 1; }
+message JoinRequest {
+  string host_id = 1;
+  string join_code = 2;
+  bytes identity = 3;
+  uint32 protocol = 4;
+}
+message Admission {
+  string endpoint = 1;
+  bytes certificate = 2;
+  bytes fingerprint = 3;
+  bytes ticket = 4;
+}

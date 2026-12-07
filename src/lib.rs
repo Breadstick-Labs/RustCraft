@@ -15,4 +15,6 @@ mod worldgen;
 pub use abi::*;
 
 #[cfg(not(target_arch = "wasm32"))]
+pub mod crew;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod expedition;

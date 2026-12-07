@@ -49,6 +49,11 @@ pub(crate) fn geology_snapshot(w: &World) -> Vec<u8> {
 
 pub(crate) fn encode(w: &World, p: &Player) -> Vec<u8> {
     let mut bytes = payload(w, VERSION);
+    write_player(&mut bytes, p);
+    sign(bytes)
+}
+
+pub(crate) fn write_player(bytes: &mut Vec<u8>, p: &Player) {
     for v in [p.x, p.y, p.vx, p.vy, p.facing] {
         bytes.extend(v.to_le_bytes());
     }
@@ -64,10 +69,9 @@ pub(crate) fn encode(w: &World, p: &Player) -> Vec<u8> {
     for count in p.inventory {
         bytes.extend(count.to_le_bytes());
     }
-    sign(bytes)
 }
 
-fn read_player(input: &mut &[u8]) -> Option<Player> {
+pub(crate) fn read_player(input: &mut &[u8]) -> Option<Player> {
     let x = word(input)? as i32;
     let y = word(input)? as i32;
     let vx = word(input)? as i32;

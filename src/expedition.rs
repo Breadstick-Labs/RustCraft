@@ -31,7 +31,7 @@ pub struct Explorer {
     pub rescue: bool,
 }
 
-pub struct Expedition(Game);
+pub struct Expedition(pub(crate) Game);
 
 impl Expedition {
     pub fn seeded(seed: &str) -> Result<Self, &'static str> {

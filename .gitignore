@@ -8,3 +8,7 @@
 *.faultglass
 !tests/fixtures/*.faultglass
 /dist/
+/world/
+*.fgmp
+host.key
+player.key
