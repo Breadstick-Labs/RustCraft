@@ -14,6 +14,7 @@ pub struct TerrainGpu {
     group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
     pub atlas: wgpu::Texture,
+    creature_health: HashMap<u64, (u8, u64)>,
     light_fields: HashMap<ChunkPos, Box<[u8]>>,
     avatars: Option<(wgpu::Buffer, u32)>,
     meshes: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
@@ -131,6 +132,7 @@ impl TerrainGpu {
             group,
             uniform,
             atlas,
+            creature_health: HashMap::new(),
             light_fields: Default::default(),
             avatars: None,
             meshes: HashMap::new(),
@@ -193,10 +195,31 @@ impl TerrainGpu {
             crate::avatars::append_peer(&mut vertices, peer);
             self.illuminate(&mut vertices[start..], peer.feet);
         }
+        let mut previous = std::mem::take(&mut self.creature_health);
         for entity in entities.iter().take(256) {
             let start = vertices.len();
             crate::avatars::entities(&mut vertices, std::slice::from_ref(entity));
             self.illuminate(&mut vertices[start..], entity.at);
+            use rustcraft_survival::life::Body;
+            if matches!(
+                entity.body,
+                Body::Creature(_) | Body::Young(_) | Body::SaddledPig | Body::ChargedCreeper
+            ) {
+                let (health, until) = previous.remove(&entity.id).unwrap_or((entity.health, 0));
+                let until = if entity.health < health {
+                    scenery.2 + 4
+                } else {
+                    until
+                };
+                self.creature_health
+                    .insert(entity.id, (entity.health, until));
+                for v in &mut vertices[start..] {
+                    v.tile = (v.tile & !511) | 510;
+                    if entity.health == 0 || scenery.2 < until {
+                        v.color = [0.93, v.color[1] * 0.33, v.color[2] * 0.33];
+                    }
+                }
+            }
         }
         crate::ending::mesh(&mut vertices, scenery.0, seed);
         crate::field_art::mesh(&mut vertices, scenery.1, scenery.2, |out, p| {
@@ -230,6 +253,7 @@ impl TerrainGpu {
     }
     pub fn clear(&mut self) {
         self.avatars = None;
+        self.creature_health.clear();
         self.meshes.clear();
         self.light_fields.clear();
     }
@@ -243,6 +267,7 @@ pub struct Landscape {
     pub light: Option<[i32; 3]>,
     pub view: Mat4,
     pub eye: Vec3,
+    pub damage: f32,
     pub target: Option<[i32; 3]>,
 }
 
@@ -257,6 +282,7 @@ impl CallbackTrait for Landscape {
     ) -> Vec<wgpu::CommandBuffer> {
         let gpu = resources.get::<TerrainGpu>().expect("GPU initialized");
         let mut data = [0.; 48];
+        data[47] = self.damage;
         data[44] = self.dimension as u8 as f32;
         data[45] = (self.clock % 24_000) as f32 / 24_000.;
         data[46] = ((self.clock / 24_000) % 8) as f32;

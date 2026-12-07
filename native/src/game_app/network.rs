@@ -124,6 +124,7 @@ impl Desktop {
                     self.encounter = f.encounter;
                     self.furnishings = f.furnishings;
                     self.explorer = f.explorer;
+                    self.remote_mining_cell = f.mining_cell;
                     self.life.time = f.simulation_clock;
                     self.life.set_world_time(f.clock);
                     self.life.notes = f.notes;
