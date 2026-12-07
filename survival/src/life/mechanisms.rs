@@ -211,48 +211,49 @@ impl Life {
             impacts.push((projectile.id, item, start, dest, blocked, boss_hit));
         }
         for (id, item, start, dest, blocked, boss_hit) in impacts {
-            let hit = boss_hit || !blocked
-                && self.entities.iter_mut().any(|e| {
-                    if !matches!(e.body, Body::Creature(_) | Body::Young(_)) || e.health == 0 {
-                        return false;
-                    }
-                    if dist([e.at[0], e.at[1] + 0.6, e.at[2]], dest) > 0.95 {
-                        return false;
-                    }
-                    let damage = match item {
-                        262 => 4,
-                        51 if matches!(e.body, Body::Creature(Creature::Ghast))
-                            && self.throwers.contains_key(&id) =>
-                        {
-                            100
+            let hit = boss_hit
+                || !blocked
+                    && self.entities.iter_mut().any(|e| {
+                        if !matches!(e.body, Body::Creature(_) | Body::Young(_)) || e.health == 0 {
+                            return false;
                         }
-                        _ => 0,
-                    };
-                    e.health = e.health.saturating_sub(damage);
-                    if damage > 0
-                        && e.health == 0
-                        && let Some(owner) = self.throwers.get(&id)
-                        && let Body::Creature(kind) = e.body
-                        && (kind.hostile()
-                            || matches!(
-                                kind,
-                                Creature::Ghast
-                                    | Creature::Blaze
-                                    | Creature::Pigman
-                                    | Creature::MagmaCube
-                            ))
-                    {
-                        let entry = self.ranged_kills.entry(*owner).or_default();
-                        entry.0 += 1;
-                        entry.1 |= kind == Creature::Skeleton
-                            && self
-                                .arrow_starts
-                                .get(&id)
-                                .is_some_and(|p| (p[0] - e.at[0]).hypot(p[2] - e.at[2]) >= 50.);
-                        entry.2 |= kind == Creature::Ghast && item == 51;
-                    }
-                    true
-                });
+                        if dist([e.at[0], e.at[1] + 0.6, e.at[2]], dest) > 0.95 {
+                            return false;
+                        }
+                        let damage = match item {
+                            262 => 4,
+                            51 if matches!(e.body, Body::Creature(Creature::Ghast))
+                                && self.throwers.contains_key(&id) =>
+                            {
+                                100
+                            }
+                            _ => 0,
+                        };
+                        e.health = e.health.saturating_sub(damage);
+                        if damage > 0
+                            && e.health == 0
+                            && let Some(owner) = self.throwers.get(&id)
+                            && let Body::Creature(kind) = e.body
+                            && (kind.hostile()
+                                || matches!(
+                                    kind,
+                                    Creature::Ghast
+                                        | Creature::Blaze
+                                        | Creature::Pigman
+                                        | Creature::MagmaCube
+                                ))
+                        {
+                            let entry = self.ranged_kills.entry(*owner).or_default();
+                            entry.0 += 1;
+                            entry.1 |= kind == Creature::Skeleton
+                                && self
+                                    .arrow_starts
+                                    .get(&id)
+                                    .is_some_and(|p| (p[0] - e.at[0]).hypot(p[2] - e.at[2]) >= 50.);
+                            entry.2 |= kind == Creature::Ghast && item == 51;
+                        }
+                        true
+                    });
             if hit || blocked {
                 let owner = self.throwers.remove(&id);
                 self.impacts.push(Impact {

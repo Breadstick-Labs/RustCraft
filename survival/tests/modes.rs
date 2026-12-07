@@ -1,0 +1,123 @@
+use rustcraft_survival::{
+    Stack, creative,
+    life::{Aim, Command, Explorer, Life},
+    progress::{Goal, Mode},
+};
+use rustcraft_voxel::{Block, World};
+
+fn aim() -> Aim {
+    Aim {
+        feet: [0.5, 91., 0.5],
+        direction: [0., 0., 1.],
+        slot: 0,
+        hit: Some(([0, 91, 2], [0, 91, 1])),
+        can_place: true,
+    }
+}
+#[test]
+fn only_creative_can_choose_unlimited_stacks_or_fly() {
+    let mut world = World::new(9);
+    let mut life = Life::default();
+    let mut explorer = Explorer::default();
+    life.act(
+        &mut world,
+        &mut explorer,
+        aim(),
+        false,
+        Some(Command::Inventory),
+    );
+    let index = creative::PALETTE.iter().position(|v| *v == (1, 0)).unwrap() as u16;
+    life.act(
+        &mut world,
+        &mut explorer,
+        aim(),
+        false,
+        Some(Command::CreativeSlot(index)),
+    );
+    assert_eq!(explorer.pack.items.belt[0], None);
+    explorer.mode = Mode::Creative;
+    life.act(
+        &mut world,
+        &mut explorer,
+        aim(),
+        false,
+        Some(Command::CreativeSlot(index)),
+    );
+    assert_eq!(explorer.pack.items.belt[0].unwrap().count, 64);
+    life.act(
+        &mut world,
+        &mut explorer,
+        aim(),
+        false,
+        Some(Command::Close),
+    );
+    world.set(0, 91, 2, Block::Stone);
+    world.set(0, 91, 1, Block::Air);
+    life.act(&mut world, &mut explorer, aim(), false, Some(Command::Use));
+    assert_eq!(world.get(0, 91, 1), Block::Stone);
+    assert_eq!(explorer.pack.items.belt[0].unwrap().count, 64);
+    life.act(&mut world, &mut explorer, aim(), true, None);
+    assert_eq!(world.get(0, 91, 2), Block::Air);
+    assert!(life.entities.is_empty());
+    life.act(
+        &mut world,
+        &mut explorer,
+        aim(),
+        false,
+        Some(Command::ToggleFlight),
+    );
+    assert!(explorer.flying);
+    explorer.vitals.health = 4;
+    world.set(0, 91, 0, Block::Lava);
+    life.tick_actor(&mut world, &mut explorer, aim().feet, false);
+    assert_eq!(explorer.vitals.health, 20);
+    // Invalid palette indices cannot create arbitrary item IDs.
+    assert!(creative::stack(creative::PALETTE.len()).is_none());
+    assert_eq!(creative::PALETTE.len(), 265);
+}
+#[test]
+fn obtaining_a_recipe_credits_only_the_actual_collector() {
+    let mut world = World::new(123);
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    life.act(&mut world, &mut a, aim(), false, Some(Command::Inventory));
+    assert!(a.journal.has(Goal::Pack));
+    a.journal.picked_up(17);
+    for n in [0, 1, 3, 4] {
+        a.pack.grid.slots[n] = Some(Stack::one(5));
+    }
+    life.act(
+        &mut world,
+        &mut a,
+        aim(),
+        false,
+        Some(Command::Click(rustcraft_survival::Slot::CraftResult, false)),
+    );
+    assert!(a.journal.has(Goal::Bench));
+    assert_eq!(a.journal.made.get(&58), Some(&1));
+    life.act(
+        &mut world,
+        &mut a,
+        aim(),
+        false,
+        Some(Command::Click(rustcraft_survival::Slot::CraftResult, false)),
+    );
+    assert_eq!(a.journal.made.get(&58), Some(&1));
+}
+#[test]
+fn hardcore_does_not_accept_a_respawn_request() {
+    let mut w = World::new(0);
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    a.mode = Mode::Hardcore;
+    a.vitals.health = 0;
+    let result = l.act(&mut w, &mut a, aim(), false, Some(Command::Respawn));
+    assert!(result.teleport.is_none() && result.travel.is_none());
+    assert_eq!(a.vitals.health, 0);
+    a.mode = Mode::Survival;
+    assert!(
+        l.act(&mut w, &mut a, aim(), false, Some(Command::Respawn))
+            .teleport
+            .is_some()
+    );
+}

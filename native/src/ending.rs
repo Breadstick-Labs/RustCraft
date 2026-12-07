@@ -9,6 +9,7 @@ use rustcraft_survival::{
 fn triangle(v: &mut Vec<Vertex>, pts: [Vec3; 3], color: [f32; 3]) {
     for p in pts {
         v.push(Vertex {
+            tile: u32::MAX,
             pos: p.to_array(),
             color,
         });

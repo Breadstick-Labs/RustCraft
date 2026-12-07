@@ -8,7 +8,7 @@ Press **F3** in a world for frame and terrain statistics. [Run the native 3D per
 
 ## Play
 
-Open the native client and choose **New game**. Give the world a name and enter a seed, or leave the seed empty for a random world. Choose **Generate world** to enter. Existing worlds are available from **Load world**.
+Open the native client and choose **New game**. Give the world a name and enter a seed, or leave the seed empty for a random world. Choose Survival, Creative, or single-player Hardcore and set whether the generator places structures. Choose **Generate world** to enter. Existing worlds are available from **Load world**.
 
 | Control | Action |
 | --- | --- |
@@ -17,8 +17,16 @@ Open the native client and choose **New game**. Give the world a name and enter 
 | Space | Jump or swim upward |
 | Left click | Remove the targeted block |
 | Right click | Place on the targeted face |
-| 1–7 | Select a building material |
+| 1–9 | Select a hotbar slot |
+| E | Open inventory or the Creative palette |
+| Double-tap jump | Toggle Creative flight. Hold jump to ascend or Shift to descend |
+| F1, F2, F3, F5 | Hide the HUD, save a screenshot, show diagnostics, or switch camera |
+
 | Esc | Pause, release the mouse, or save and return to the title |
+
+Open **Achievements and statistics** from the pause menu to see a player’s progress. **Settings** includes key bindings, field of view, sound and texture packs. To edit block faces, export the original atlas, save an edited PNG under a new name in the profile’s `texturepacks` directory, and choose **Refresh packs**. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
+
+Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
 
 New worlds live in the profile’s `voxel-worlds` directory. The client saves edits and player position during play, on pause and on exit. Set `RUSTCRAFT_DATA_DIR` for a portable profile. Two running clients cannot write the same world.
 
