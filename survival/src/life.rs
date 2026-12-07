@@ -125,6 +125,7 @@ pub enum Body {
     Vehicle(rustcraft_voxel::vehicles::VehicleKind, f32),
     Thrown { velocity: Point, item: u16 },
     SaddledPig,
+    ChargedCreeper,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
@@ -176,7 +177,11 @@ pub struct Life {
     #[serde(skip)]
     pub impacts: Vec<Impact>,
     #[serde(skip)]
-    last_blast: Option<(u64, Cell)>,
+    blasts: Vec<rustcraft_voxel::machines::Blast>,
+    #[serde(default)]
+    charged_creepers: std::collections::BTreeSet<u64>,
+    #[serde(default)]
+    creeper_fuses: std::collections::BTreeMap<u64, u8>,
     #[serde(default)]
     pub gates: Vec<Cell>,
     #[serde(default)]
@@ -379,6 +384,8 @@ impl Life {
                     && self.saddles.contains_key(&e.id)
                 {
                     e.body = Body::SaddledPig;
+                } else if self.charged_creepers.contains(&e.id) {
+                    e.body = Body::ChargedCreeper;
                 }
                 e
             })
@@ -443,6 +450,7 @@ impl Life {
     }
     pub fn tick(&mut self, w: &mut World, players: &[Point]) {
         self.time = self.time.wrapping_add(1);
+        self.blasts.clear();
         self.encounter_tick(w, players);
         self.environment
             .tick_phase(w, self.time, self.world_time() % DAY, players);
@@ -452,6 +460,11 @@ impl Life {
                     Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) => {
                         entity.body = Body::Creature(Creature::Pigman);
                         entity.health = 20;
+                    }
+                    Body::Creature(Creature::Creeper) => {
+                        self.charged_creepers.insert(entity.id);
+                        entity.health = entity.health.saturating_sub(5);
+                        self.burning.insert(entity.id, self.time + 60);
                     }
                     Body::Creature(_) | Body::Young(_) => {
                         entity.health = entity.health.saturating_sub(5);
@@ -534,6 +547,9 @@ impl Life {
                 e.at[1] -= 0.24;
             }
             if let Body::Creature(kind) = e.body {
+                if e.health == 0 {
+                    continue;
+                }
                 let target = nearest.unwrap();
                 if matches!(kind, Creature::Zombie | Creature::Skeleton)
                     && !night
@@ -545,12 +561,31 @@ impl Life {
                 if kind == Creature::Chicken && e.age.is_multiple_of(7200) {
                     eggs.push(e.at);
                 }
-                if kind == Creature::Creeper
-                    && dist(e.at, *target) < 6.0
-                    && e.age.is_multiple_of(30)
-                {
-                    e.health = 0;
-                    blasts.push(cell(e.at));
+                if kind == Creature::Creeper {
+                    let distance = dist(e.at, *target);
+                    let fuse = self.creeper_fuses.entry(e.id).or_default();
+                    let visible = distance < 49.
+                        && (1..8).all(|i| {
+                            let t = i as f32 / 8.;
+                            let point = std::array::from_fn(|d| {
+                                e.at[d] + (target[d] - e.at[d]) * t + if d == 1 { 1. } else { 0. }
+                            });
+                            !at(w, cell(point)).is_solid()
+                        });
+                    if visible && (distance < 9. || *fuse > 0) {
+                        *fuse += 1;
+                        if *fuse == 30 {
+                            e.health = 0;
+                            let power = if self.charged_creepers.contains(&e.id) {
+                                6
+                            } else {
+                                3
+                            };
+                            blasts.push((cell(e.at), power));
+                        }
+                        continue;
+                    }
+                    *fuse = fuse.saturating_sub(1);
                 }
                 {
                     if matches!(kind, Creature::Wolf) && self.environment.owner.contains_key(&e.id)
@@ -599,31 +634,19 @@ impl Life {
                 }
             }
         }
-        for p in blasts {
-            for dx in -2..=2 {
-                for dy in -2..=2 {
-                    for dz in -2..=2 {
-                        if dx * dx + dy * dy + dz * dz <= 5 {
-                            let q = [p[0] + dx, p[1] + dy, p[2] + dz];
-                            if !matches!(
-                                at(w, q),
-                                Block::Bedrock
-                                    | Block::Obsidian
-                                    | Block::Chest
-                                    | Block::EndPortalFrame
-                            ) {
-                                self.change(w, q, Block::Air);
-                            }
-                        }
-                    }
-                }
-            }
+        for (p, power) in blasts {
+            let blast = self.machines.detonate(w, p, power, self.time);
+            self.apply_blast(w, blast);
         }
         for p in eggs {
             self.drop_stack(p, Stack::one(344));
         }
         self.entities
             .retain(|e| e.health > 0 && !matches!(e.body,Body::Drop(_) if e.age>=6000));
+        self.charged_creepers
+            .retain(|id| self.entities.iter().any(|e| e.id == *id));
+        self.creeper_fuses
+            .retain(|id, fuse| *fuse > 0 && self.entities.iter().any(|e| e.id == *id));
     }
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
         if let Some(line) = self.furnishings.lines.get_mut(&a.owner) {
@@ -686,13 +709,10 @@ impl Life {
             a.poison = 0;
             return;
         }
-        if let Some((t, p)) = self.last_blast
-            && t == self.time
+        if let Some(damage) = self.blasts.iter().map(|burst| burst.damage(w, feet)).max()
+            && damage > 0
         {
-            let d = dist(center(p), feet).sqrt();
-            if d < 5. {
-                a.hurt(((5. - d) * 5.) as u8, 3, true);
-            }
+            a.hurt(damage, 3, true);
         }
         if a.vitals.health == 0 {
             return;

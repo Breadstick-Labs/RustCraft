@@ -86,7 +86,7 @@ fn chest_dispenser_note_and_tnt_respond_once_to_a_pulse() {
     assert_eq!(m.signal([0, 121, 0]), 0);
     assert!(m.take_effects().is_empty());
     m.tick(&mut w, 80);
-    assert!(matches!(m.take_effects()[..], [Effect::Blast { .. }]));
+    assert!(matches!(m.take_effects()[..], [Effect::Blast(_)]));
 }
 
 #[test]
@@ -134,18 +134,18 @@ fn blast_primes_nearby_tnt_and_leaves_hard_boundary_intact() {
     let (mut w, mut m) = (World::new(3), Machines::default());
     place(&mut w, &mut m, [15, 119, 0], Block::Tnt);
     place(&mut w, &mut m, [17, 119, 0], Block::Tnt);
-    w.set(16, 119, 0, Block::Obsidian);
+    w.set(16, 119, 1, Block::Obsidian);
     assert!(m.prime(&mut w, [15, 119, 0], 0));
     m.tick(&mut w, 80);
     assert_eq!(w.get(17, 119, 0), Block::Air);
-    assert_eq!(w.get(16, 119, 0), Block::Obsidian);
+    assert_eq!(w.get(16, 119, 1), Block::Obsidian);
     assert!(matches!(
         m.take_effects()[..],
-        [Effect::Blast { at: [15, 119, 0] }]
+        [Effect::Blast(b)] if b.at==[15,119,0]
     ));
     m.tick(&mut w, 120);
     assert!(matches!(
         m.take_effects()[..],
-        [Effect::Blast { at: [17, 119, 0] }]
+        [Effect::Blast(b)] if b.at==[17,119,0]
     ));
 }

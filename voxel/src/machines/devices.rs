@@ -171,39 +171,4 @@ impl Machines {
         self.wake(p);
         true
     }
-    pub(super) fn explode(&mut self, w: &mut World, p: Cell, time: u64) {
-        for x in -3..=3 {
-            for y in -3..=3 {
-                for z in -3..=3 {
-                    if x * x + y * y + z * z > 10 {
-                        continue;
-                    }
-                    let q = offset(p, [x, y, z], 1);
-                    let b = read(w, q);
-                    if b == Block::Tnt {
-                        self.write(w, q, Block::Air);
-                        self.nodes.remove(&q);
-                        self.wake(q);
-                        let delay = 10 + ((x * x + y * y + z * z) as u64 % 20);
-                        self.fuses.entry(time + delay).or_default().push(q);
-                        continue;
-                    }
-                    if !matches!(
-                        b,
-                        Block::Air
-                            | Block::Obsidian
-                            | Block::Bedrock
-                            | Block::EndPortalFrame
-                            | Block::EndPortal
-                    ) && !b.is_fluid()
-                    {
-                        self.write(w, q, Block::Air);
-                        self.nodes.remove(&q);
-                        self.wake(q);
-                    }
-                }
-            }
-        }
-        self.effects.push(Effect::Blast { at: p });
-    }
 }

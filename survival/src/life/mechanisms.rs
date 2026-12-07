@@ -190,18 +190,32 @@ impl Life {
                         });
                     }
                 }
-                Effect::Blast { at } => {
-                    for e in &mut self.entities {
-                        let distance = dist(center(at), e.at).sqrt();
-                        if distance < 5. {
-                            e.health = e.health.saturating_sub(((5. - distance) * 5.) as u8);
-                        }
-                    }
-                    self.last_blast = Some((self.time, at));
-                }
+                Effect::Blast(blast) => self.apply_blast(w, blast),
             }
         }
         self.dispenser_flight(w, players);
+    }
+
+    pub(super) fn apply_blast(&mut self, w: &mut World, blast: rustcraft_voxel::machines::Blast) {
+        for entity in &mut self.entities {
+            entity.health = entity.health.saturating_sub(blast.damage(w, entity.at));
+        }
+        for (&p, &block) in &blast.broken {
+            if block == Block::Chest {
+                self.spill_storage(w, p);
+            }
+            if matches!(block, Block::StandingSign | Block::WallSign) {
+                self.furnishings.signs.remove(&p);
+                self.furnishings.attachments.remove(&p);
+            }
+            if block == Block::Jukebox
+                && let Some(record) = self.furnishings.records.remove(&p)
+            {
+                self.drop_stack(center(p), Stack::one(record.disc));
+            }
+            self.wake(p);
+        }
+        self.blasts.push(blast);
     }
 
     fn dispenser_flight(&mut self, w: &mut World, players: &[Point]) {

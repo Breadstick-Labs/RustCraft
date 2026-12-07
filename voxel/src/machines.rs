@@ -2,6 +2,8 @@
 use crate::{Block, HEIGHT, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+mod blast;
+pub use blast::Blast;
 mod devices;
 pub type Cell = [i32; 3];
 const NEIGHBORS: [Cell; 6] = [
@@ -52,6 +54,8 @@ struct Node {
     /// Scheduled change of output. The timestamp is in simulation ticks.
     pending: Option<(u64, u8)>,
     magazine: Vec<(u16, u64, u8)>,
+    #[serde(default)]
+    torch_switches: Vec<u64>,
 }
 impl Node {
     fn new(b: Block) -> Self {
@@ -64,6 +68,7 @@ impl Node {
             manual: false,
             pending: None,
             magazine: Vec::new(),
+            torch_switches: Vec::new(),
         }
     }
 }
@@ -125,9 +130,7 @@ pub enum Effect {
         at: Cell,
         pitch: u8,
     },
-    Blast {
-        at: Cell,
-    },
+    Blast(Blast),
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Machines {
@@ -234,7 +237,20 @@ impl Machines {
             }
             for e in NEIGHBORS {
                 let r = offset(q, e, 1);
-                if self.nodes.contains_key(&r) {
+                if let Some(node) = self.nodes.get(&r) {
+                    // A piston checks quasi-power only after a neighbouring update.
+                    // Attached switches also notify the neighbours of their support.
+                    if matches!(node.id, 29 | 33)
+                        && r != p
+                        && !self.nodes.get(&p).is_some_and(|source| match source.id {
+                            69 | 70 | 72 | 77 | 28 => offset(p, source.attachment, 1) == q,
+                            76 => offset(p, [0, 1, 0], 1) == q,
+                            93 => offset(p, source.facing, 1) == q,
+                            _ => false,
+                        })
+                    {
+                        continue;
+                    }
                     self.dirty.insert(r);
                 }
             }
@@ -360,7 +376,7 @@ impl Machines {
         }
         best
     }
-    fn adjacent(&self, w: &mut World, p: Cell) -> u8 {
+    pub(crate) fn adjacent(&self, w: &mut World, p: Cell) -> u8 {
         NEIGHBORS
             .into_iter()
             .map(|d| self.power(w, offset(p, d, 1), p))
@@ -403,7 +419,8 @@ impl Machines {
             && due <= time
         {
             for p in self.fuses.remove(&due).unwrap() {
-                self.explode(w, p, time);
+                let blast = self.detonate(w, p, 4, time);
+                self.effects.push(Effect::Blast(blast));
             }
         }
         while let Some((&due, _)) = self.due.first_key_value()
@@ -442,6 +459,17 @@ impl Machines {
                         0
                     }
                 }
+                29 | 33 => {
+                    let directly_powered = NEIGHBORS
+                        .into_iter()
+                        .any(|d| d != facing && self.power(w, offset(p, d, 1), p) != 0);
+                    // Launch pistons also sample the neighbours of the air space above.
+                    let above = offset(p, [0, 1, 0], 1);
+                    let quasi = NEIGHBORS
+                        .into_iter()
+                        .any(|d| d != [0, -1, 0] && self.power(w, offset(above, d, 1), above) != 0);
+                    if directly_powered || quasi { 15 } else { 0 }
+                }
                 27 if self.adjacent(w, p) == 0 => {
                     // Powered rails pass traction power up to eight connected rails.
                     let mut level = 0;
@@ -467,7 +495,12 @@ impl Machines {
                     }
                 }
                 76 => {
-                    if self.power(w, offset(p, attachment, 1), p) == 0 {
+                    let node = self.nodes.get_mut(&p).unwrap();
+                    node.torch_switches
+                        .retain(|&off| time.saturating_sub(off) <= 100);
+                    if node.torch_switches.len() < 8
+                        && self.power(w, offset(p, attachment, 1), p) == 0
+                    {
                         15
                     } else {
                         0
@@ -494,7 +527,7 @@ impl Machines {
                     if due > time {
                         continue;
                     }
-                    next = level;
+                    next = if id == 76 { desired } else { level };
                     self.nodes.get_mut(&p).unwrap().pending = None;
                     self.dirty.insert(p);
                 } else if desired != prev {
@@ -515,7 +548,17 @@ impl Machines {
                 next = 0;
             }
             if next != prev {
-                self.nodes.get_mut(&p).unwrap().signal = next;
+                let node = self.nodes.get_mut(&p).unwrap();
+                node.signal = next;
+                if id == 76 && next == 0 {
+                    node.torch_switches.push(time);
+                    if node.torch_switches.len() == 8 {
+                        self.due
+                            .entry(node.torch_switches[0] + 101)
+                            .or_default()
+                            .insert(p);
+                    }
+                }
                 self.wake(p);
                 self.transition(w, p, id, next > 0, time);
             }
