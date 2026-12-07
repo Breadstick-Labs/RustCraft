@@ -1,0 +1,301 @@
+//! Server-ticked boats, rideable carts, cargo carts and coal-fired push carts.
+use crate::{
+    Block, World,
+    machines::{Cell, Machines},
+};
+use serde::{Deserialize, Serialize};
+type Point = [f32; 3];
+const CARDINAL: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+fn rail(b: Block) -> bool {
+    matches!(b.launch_id(), 27 | 28 | 66)
+}
+fn cell(p: Point) -> Cell {
+    p.map(|n| n.floor() as i32)
+}
+fn d2(p: Point, q: Point) -> f32 {
+    (0..3).map(|a| (p[a] - q[a]).powi(2)).sum()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VehicleKind {
+    Boat,
+    Cart,
+    ChestCart,
+    FurnaceCart,
+}
+impl VehicleKind {
+    pub fn from_item(id: u16) -> Option<Self> {
+        match id {
+            333 => Some(Self::Boat),
+            328 => Some(Self::Cart),
+            342 => Some(Self::ChestCart),
+            343 => Some(Self::FurnaceCart),
+            _ => None,
+        }
+    }
+    pub fn item(self) -> u16 {
+        match self {
+            Self::Boat => 333,
+            Self::Cart => 328,
+            Self::ChestCart => 342,
+            Self::FurnaceCart => 343,
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct VehicleView {
+    pub id: u64,
+    pub kind: VehicleKind,
+    pub at: Point,
+    pub yaw: f32,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Vehicle {
+    view: VehicleView,
+    dir: [f32; 2],
+    speed: f32,
+    fuel: u16,
+    cargo: Vec<(u16, u16, u8)>,
+    riding: bool,
+    last_ridden: u64,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Fleet {
+    next: u64,
+    crafts: Vec<Vehicle>,
+}
+
+impl Fleet {
+    pub fn views(&self) -> impl Iterator<Item = VehicleView> + '_ {
+        self.crafts.iter().map(|v| v.view)
+    }
+    pub fn launch(
+        &mut self,
+        w: &mut World,
+        kind: VehicleKind,
+        p: Cell,
+        look: Point,
+    ) -> Option<u64> {
+        let b = w.get(p[0], p[1], p[2]);
+        let y = match kind {
+            VehicleKind::Boat if matches!(b.launch_id(), 8 | 9) => 0.85,
+            VehicleKind::Boat => return None,
+            _ if rail(b) => 0.14,
+            _ => return None,
+        };
+        let at = [p[0] as f32 + 0.5, p[1] as f32 + y, p[2] as f32 + 0.5];
+        if self.crafts.len() >= 1024 || self.views().any(|v| d2(v.at, at) < 0.65) {
+            return None;
+        }
+        self.next = self.next.checked_add(1)?;
+        let dir = if look[0].abs() > look[2].abs() {
+            [look[0].signum(), 0.]
+        } else {
+            [0., look[2].signum()]
+        };
+        self.crafts.push(Vehicle {
+            view: VehicleView {
+                id: self.next,
+                kind,
+                at,
+                yaw: dir[0].atan2(dir[1]),
+            },
+            dir,
+            speed: 0.,
+            fuel: 0,
+            cargo: vec![],
+            riding: false,
+            last_ridden: 0,
+        });
+        Some(self.next)
+    }
+    /// Pick the closest unobstructed craft in the aimed ray.
+    pub fn target(&self, eye: Point, look: Point, reach: f32) -> Option<VehicleView> {
+        self.views()
+            .filter_map(|v| {
+                let d = [v.at[0] - eye[0], v.at[1] + 0.32 - eye[1], v.at[2] - eye[2]];
+                let depth = d.iter().zip(look).map(|(a, b)| a * b).sum::<f32>();
+                let ofs = (0..3)
+                    .map(|i| (d[i] - depth * look[i]).powi(2))
+                    .sum::<f32>();
+                ((0.0..=reach).contains(&depth) && ofs < 0.65).then_some((depth, v))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|x| x.1)
+    }
+    pub fn board(&mut self, id: u64, time: u64) -> bool {
+        let Some(v) = self.crafts.iter_mut().find(|v| v.view.id == id) else {
+            return false;
+        };
+        if v.riding || !matches!(v.view.kind, VehicleKind::Boat | VehicleKind::Cart) {
+            return false;
+        }
+        v.riding = true;
+        v.last_ridden = time;
+        v.speed = v.speed.max(0.065);
+        true
+    }
+    pub fn dismount(&mut self, id: u64) {
+        if let Some(v) = self.crafts.iter_mut().find(|v| v.view.id == id) {
+            v.riding = false;
+        }
+    }
+    pub fn steer(&mut self, id: u64, look: Point, forward: bool, time: u64) -> Option<Point> {
+        let v = self
+            .crafts
+            .iter_mut()
+            .find(|v| v.view.id == id && v.riding)?;
+        v.last_ridden = time;
+        if v.view.kind == VehicleKind::Boat && forward {
+            let len = look[0].hypot(look[2]).max(0.001);
+            v.dir = [look[0] / len, look[2] / len];
+            v.speed = (v.speed + 0.018).min(0.34);
+        }
+        Some([v.view.at[0], v.view.at[1] + 0.45, v.view.at[2]])
+    }
+    pub fn fuel(&mut self, id: u64, look: Point) -> bool {
+        let Some(v) = self
+            .crafts
+            .iter_mut()
+            .find(|v| v.view.id == id && v.view.kind == VehicleKind::FurnaceCart)
+        else {
+            return false;
+        };
+        v.fuel = v.fuel.saturating_add(3600);
+        v.dir = if look[0].abs() > look[2].abs() {
+            [look[0].signum(), 0.]
+        } else {
+            [0., look[2].signum()]
+        };
+        true
+    }
+    pub fn store(&mut self, id: u64, item: u16, meta: u16, limit: u8) -> bool {
+        let Some(v) = self
+            .crafts
+            .iter_mut()
+            .find(|v| v.view.id == id && v.view.kind == VehicleKind::ChestCart)
+        else {
+            return false;
+        };
+        if let Some(slot) = v
+            .cargo
+            .iter_mut()
+            .find(|s| s.0 == item && s.1 == meta && s.2 < limit)
+        {
+            slot.2 += 1;
+            return true;
+        }
+        if v.cargo.len() == 27 {
+            return false;
+        }
+        v.cargo.push((item, meta, 1));
+        true
+    }
+    pub fn unload(&mut self, id: u64) -> Option<(u16, u16, u8)> {
+        self.crafts
+            .iter_mut()
+            .find(|v| v.view.id == id && v.view.kind == VehicleKind::ChestCart)?
+            .cargo
+            .pop()
+    }
+    pub fn break_vehicle(&mut self, id: u64) -> Vec<(u16, u16, u8)> {
+        let Some(i) = self.crafts.iter().position(|v| v.view.id == id) else {
+            return vec![];
+        };
+        let mut v = self.crafts.swap_remove(i);
+        v.cargo.push((v.view.kind.item(), 0, 1));
+        v.cargo
+    }
+    pub fn tick(&mut self, w: &mut World, m: &mut Machines, players: &[Point], time: u64) {
+        // Only occupied chunks are simulated. Coordinates and motion persist on eviction.
+        let mut pushers = vec![];
+        for v in &mut self.crafts {
+            if !players.iter().any(|&p| d2(p, v.view.at) < 128. * 128.) {
+                continue;
+            }
+            if time.saturating_sub(v.last_ridden) > 5 {
+                v.riding = false
+            }
+            let p = cell(v.view.at);
+            if v.view.kind == VehicleKind::Boat {
+                let dest = [
+                    v.view.at[0] + v.dir[0] * v.speed,
+                    v.view.at[1],
+                    v.view.at[2] + v.dir[1] * v.speed,
+                ];
+                let q = cell(dest);
+                let surface = (p[1] - 1..=p[1] + 1)
+                    .rev()
+                    .find(|&y| matches!(w.get(q[0], y, q[2]).launch_id(), 8 | 9));
+                if let Some(y) = surface {
+                    if !w.get(q[0], y + 1, q[2]).is_solid() {
+                        v.view.at = [dest[0], y as f32 + 0.85, dest[2]];
+                    }
+                    v.speed *= 0.975;
+                } else {
+                    v.speed = 0.;
+                }
+            } else {
+                let level = (p[1] - 1..=p[1] + 1).find(|&y| rail(w.get(p[0], y, p[2])));
+                let Some(y) = level else {
+                    v.speed = 0.;
+                    continue;
+                };
+                let track = w.get(p[0], y, p[2]);
+                m.contact(w, [p[0], y, p[2]], true, false, time);
+                if v.fuel > 0 {
+                    v.fuel -= 1;
+                    v.speed = (v.speed + 0.02).min(0.23);
+                    pushers.push((v.view.id, v.view.at, v.dir));
+                }
+                match track {
+                    Block::ActiveRail => v.speed = (v.speed + 0.06).min(0.4),
+                    Block::PoweredRail => v.speed *= 0.5,
+                    _ => v.speed *= if v.riding { 0.997 } else { 0.995 },
+                }
+                let candidate = CARDINAL
+                    .iter()
+                    .filter_map(|&[dx, dz]| {
+                        let dy = [0, 1, -1]
+                            .into_iter()
+                            .find(|&dy| rail(w.get(p[0] + dx, y + dy, p[2] + dz)))?;
+                        let dot = dx as f32 * v.dir[0] + dz as f32 * v.dir[1];
+                        (dot >= 0.).then_some((dot, [dx, dz], dy))
+                    })
+                    .max_by(|a, b| a.0.total_cmp(&b.0));
+                let Some((_, [dx, dz], dy)) = candidate else {
+                    v.speed = 0.;
+                    continue;
+                };
+                if dy < 0 {
+                    v.speed = (v.speed + 0.012).min(0.4)
+                } else if dy > 0 {
+                    v.speed = (v.speed - 0.006).max(0.);
+                }
+                v.dir = [dx as f32, dz as f32];
+                if dx == 0 {
+                    v.view.at[0] = p[0] as f32 + 0.5;
+                } else {
+                    v.view.at[2] = p[2] as f32 + 0.5;
+                }
+                v.view.at[0] += v.dir[0] * v.speed;
+                v.view.at[2] += v.dir[1] * v.speed;
+                let progress = if dx != 0 {
+                    (v.view.at[0] - (p[0] as f32 + 0.5)) * dx as f32
+                } else {
+                    (v.view.at[2] - (p[2] as f32 + 0.5)) * dz as f32
+                };
+                v.view.at[1] = y as f32 + 0.14 + progress.max(0.) * dy as f32;
+            }
+            v.view.yaw = v.dir[0].atan2(v.dir[1]);
+        }
+        for (id, p, d) in pushers {
+            for v in &mut self.crafts {
+                if v.view.id != id && v.view.kind != VehicleKind::Boat && d2(v.view.at, p) < 2.2 {
+                    v.speed = v.speed.max(0.23);
+                    v.dir = d;
+                }
+            }
+        }
+    }
+}
