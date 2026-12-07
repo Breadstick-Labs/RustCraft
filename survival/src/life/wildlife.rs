@@ -125,7 +125,7 @@ impl Life {
             } else {
                 self.rules.spawn_animals
             };
-            if enabled && close < 3 && (!kind.hostile() || !self.illuminated(w,p)) {
+            if enabled && close < 3 && (!kind.hostile() || !self.illuminated(w, p)) {
                 self.entity(center(p), Body::Creature(kind), kind.max_hp());
             }
         }

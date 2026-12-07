@@ -434,6 +434,14 @@ impl Desktop {
             self.save();
         }
     }
+    fn view_matrix(&self, eye: glam::Vec3, look: glam::Vec3, aspect: f32) -> glam::Mat4 {
+        glam::Mat4::perspective_rh(
+            self.prefs.field_of_view.to_radians(),
+            aspect.max(0.1),
+            0.05,
+            260.,
+        ) * glam::Mat4::look_to_rh(eye, look, glam::Vec3::Y)
+    }
     fn backdrop(&mut self, ctx: &egui::Context) {
         let area = ctx.screen_rect();
         let (eye, look) = self.camera_pose();
@@ -465,12 +473,7 @@ impl Desktop {
             } else {
                 self.life.nearest_light(self.player.feet)
             },
-            view: glam::Mat4::perspective_rh(
-                self.prefs.field_of_view.to_radians(),
-                (area.width() / area.height().max(1.)).max(0.1),
-                0.05,
-                260.,
-            ) * glam::Mat4::look_to_rh(eye, look, glam::Vec3::Y),
+            view: self.view_matrix(eye, look, area.aspect_ratio()),
             target,
         };
         ctx.layer_painter(egui::LayerId::background())

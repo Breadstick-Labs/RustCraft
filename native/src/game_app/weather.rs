@@ -26,7 +26,8 @@ impl Desktop {
                     0.,
                     Color32::from_white_alpha(if age < 3 { 62 } else { 29 }),
                 );
-                let camera = self.player.camera(viewport.aspect_ratio());
+                let (eye, look) = self.camera_pose();
+                let camera = self.view_matrix(eye, look, viewport.aspect_ratio());
                 let [x, y, z] = strike.at.map(|v| v as f32 + 0.5);
                 let mut previous = None;
                 for segment in 0..12 {

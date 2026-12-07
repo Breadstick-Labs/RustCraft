@@ -3,24 +3,20 @@ use glam::Vec3;
 use rustcraft_net::Peer;
 
 /// Emit six yaw-aligned cuboids per explorer into a shared depth-tested draw call.
-pub fn mesh(peers: &[Peer]) -> Vec<Vertex> {
-    let mut vertices = Vec::with_capacity(peers.len() * 216);
-    for p in peers.iter().take(32) {
-        let skin = [0.73, 0.49, 0.32];
-        let shirt = [0.18, 0.48, 0.45];
-        let trousers = [0.17, 0.23, 0.36];
-        for (offset, half, color) in [
-            ([0., 1.55, 0.], [0.22, 0.22, 0.22], skin),
-            ([0., 1.01, 0.], [0.24, 0.32, 0.13], shirt),
-            ([-0.32, 1., 0.], [0.08, 0.32, 0.1], shirt),
-            ([0.32, 1., 0.], [0.08, 0.32, 0.1], shirt),
-            ([-0.125, 0.34, 0.], [0.11, 0.34, 0.12], trousers),
-            ([0.125, 0.34, 0.], [0.11, 0.34, 0.12], trousers),
-        ] {
-            cuboid(&mut vertices, p.feet, p.yaw, offset, half, color);
-        }
+pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer) {
+    let skin = [0.73, 0.49, 0.32];
+    let shirt = [0.18, 0.48, 0.45];
+    let trousers = [0.17, 0.23, 0.36];
+    for (offset, half, color) in [
+        ([0., 1.55, 0.], [0.22, 0.22, 0.22], skin),
+        ([0., 1.01, 0.], [0.24, 0.32, 0.13], shirt),
+        ([-0.32, 1., 0.], [0.08, 0.32, 0.1], shirt),
+        ([0.32, 1., 0.], [0.08, 0.32, 0.1], shirt),
+        ([-0.125, 0.34, 0.], [0.11, 0.34, 0.12], trousers),
+        ([0.125, 0.34, 0.], [0.11, 0.34, 0.12], trousers),
+    ] {
+        cuboid(vertices, p.feet, p.yaw, offset, half, color);
     }
-    vertices
 }
 
 pub(crate) fn cuboid(

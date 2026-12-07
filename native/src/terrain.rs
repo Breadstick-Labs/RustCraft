@@ -9,6 +9,14 @@ pub struct Vertex {
     pub tile: u32,
 }
 
+// Atlas tile 511 selects procedural actor colors. Its remaining bits carry
+// sky and emitted light without increasing the vertex buffer stride.
+impl Vertex {
+    pub fn light(&mut self, packed: u8) {
+        self.tile = (self.tile & 511) | (u32::from(packed) << 9);
+    }
+}
+
 fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let rgb = match block {
         Block::Grass if axis == 1 && positive => [0.43, 0.61, 0.26],
@@ -82,6 +90,7 @@ fn model(
     for bounds in rustcraft_voxel::shape::at(block, neighbors, false).parts() {
         let a = glam::Vec3::from_array(bounds.min.map(|n| f32::from(n) / 16.));
         let b = glam::Vec3::from_array(bounds.max.map(|n| f32::from(n) / 16.));
+        let start = mesh.len();
         crate::avatars::cuboid(
             mesh,
             [(pos.x * 16 + x) as f32, y as f32, (pos.z * 16 + z) as f32],
@@ -90,9 +99,24 @@ fn model(
             ((b - a) * 0.5).to_array(),
             color(block, 1, true),
         );
+        for (i, face) in mesh[start..].chunks_exact_mut(6).enumerate() {
+            let tile = u32::from(block.launch_id()) * 3
+                + match i {
+                    2 => 2,
+                    3 => 1,
+                    _ => 0,
+                };
+            for vertex in face {
+                vertex.tile = tile;
+            }
+        }
     }
 }
-pub fn mesh_column(pos: ChunkPos, column: &Column, neighbors: [Option<&Column>; 8]) -> Vec<Vertex> {
+pub fn mesh_column(
+    pos: ChunkPos,
+    column: &Column,
+    neighbors: [Option<&Column>; 8],
+) -> (Vec<Vertex>, Box<[u8]>) {
     let size = [WIDTH, HEIGHT, WIDTH];
     let read = |p: [i32; 3]| {
         let [x, y, z] = p;
@@ -160,7 +184,7 @@ pub fn mesh_column(pos: ChunkPos, column: &Column, neighbors: [Option<&Column>; 
                                     );
                                 }
                                 for vertex in &mut mesh[start..] {
-                                    vertex.tile = (vertex.tile & 511) | (u32::from(field.sample(p)) << 9);
+                                    vertex.light(field.sample(p));
                                 }
                             }
                             mask[row * size[u] + col] = (Block::Air, 0);
@@ -229,7 +253,8 @@ pub fn mesh_column(pos: ChunkPos, column: &Column, neighbors: [Option<&Column>; 
                             mesh.push(Vertex {
                                 pos: p,
                                 color,
-                                tile: (u32::from(light)<<9) | (u32::from(block.launch_id())*3+face),
+                                tile: (u32::from(light) << 9)
+                                    | (u32::from(block.launch_id()) * 3 + face),
                             });
                         }
                     }
@@ -237,5 +262,5 @@ pub fn mesh_column(pos: ChunkPos, column: &Column, neighbors: [Option<&Column>; 
             }
         }
     }
-    mesh
+    (mesh, field.center())
 }
