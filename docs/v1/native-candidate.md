@@ -48,6 +48,8 @@ The Windows lighting build at `19a28d7` ran the native 45.3-second route at 1920
 | Stream fresh terrain | 0.367 ms | 0.680 ms |
 | Edit a chunk boundary | 0.390 ms | 0.685 ms |
 
+The distributed desktop profile compiles the voxel generator, mesher, simulation and direct multiplayer code at optimization level 3. With the same seed, radius, resolution and graphics adapter, two prepublication runs of the candidate reached full cold residency in 5.004 seconds with the former desktop profile and 0.268 seconds with these settings. On the optimized run the fresh-terrain frame interval was 0.597 ms at p95 and 0.747 ms at p99. The release includes a separate JSON report produced by its packaged Windows executable.
+
 ## Where launch fidelity remains open
 
 - **Creatures and combat.** Broad historical comparisons of pathfinding, rare drop and spawn frequencies, knockback distances and exposure by creature shape remain open. The bow and guard tests verify charge, ammunition, tool wear and accepted hits. [Combat tests](../../survival/tests/weapon_use.rs)
