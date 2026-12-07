@@ -25,6 +25,9 @@ impl Desktop {
             .take()
             .or_else(|| self.weapon_edges.pop_front())
             .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use));
+        if let Some(edit) = edit {
+            self.audio.pending_edit = Some((edit, Instant::now()));
+        }
         self.online.input(Input {
             movement: [walk.x as i8, walk.y as i8],
             jump,
@@ -38,6 +41,7 @@ impl Desktop {
         });
     }
     pub(super) fn leave_network(&mut self, ctx: &egui::Context) {
+        self.audio.pending_edit = None;
         self.chat = Default::default();
         self.online.leave();
         self.renderer
@@ -150,9 +154,28 @@ impl Desktop {
                             .iter()
                             .map(|&(i, b)| Some((i, *Block::ALL.get(b as usize)?)))
                             .collect();
+                        let sound = self.audio.pending_edit.and_then(|(edit, sent)| {
+                            let (p, place) = match edit {
+                                Edit::Place(p) => (p, true),
+                                Edit::Mine(p) => (p, false),
+                            };
+                            if sent.elapsed() > std::time::Duration::from_secs(2)
+                                || ChunkPos::at(p[0], p[2]) != pos
+                            {
+                                return None;
+                            }
+                            Some((p, place, self.world.get(p[0], p[1], p[2])))
+                        });
                         if let Some(cells) = cells
                             && self.world.apply_edits(pos, &cells)
                         {
+                            if let Some(([x, y, z], place, before)) = sound {
+                                let after = self.world.get(x, y, z);
+                                if before != after && (after != Block::Air) == place {
+                                    self.audio.edit(place, self.prefs.sound);
+                                    self.audio.pending_edit = None;
+                                }
+                            }
                             // Refresh this column and mesh faces touching its four neighbours.
                             self.scene.invalidate(pos.x * 16, pos.z * 16);
                             self.scene.invalidate(pos.x * 16 + 15, pos.z * 16 + 15);
