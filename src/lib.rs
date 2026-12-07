@@ -1,4 +1,8 @@
 mod physics;
+mod save;
+mod worldgen;
+
+use worldgen::Terrain;
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -21,6 +25,7 @@ const DAY_TICKS: u32 = 3600;
 const WINDOW: u32 = 300; // Ten seconds at 30 ticks per second.
 const INTERVAL: u32 = 10;
 
+#[cfg(test)]
 fn surface(x: usize) -> usize {
     const POINTS: &[(usize, usize)] = &[
         (0, 72),
@@ -74,10 +79,12 @@ struct World {
     bonds: Vec<u8>,
     heat: Vec<u8>,
     tick: u32,
-    seed: u32,
+    rng: u32,
+    terrain: std::rc::Rc<Terrain>,
 }
 
 impl World {
+    #[cfg(test)]
     fn island() -> Self {
         let mut cells = vec![EMPTY; W * H];
         for x in 0..W {
@@ -122,18 +129,19 @@ impl World {
             cells,
             erosion: vec![0; W * H],
             tick: 0,
-            seed: 0x37b4_816f,
+            rng: 0x37b4_816f,
+            terrain: Terrain::new("caldera fixture").into(),
         };
         world.initialize_physics();
         world
     }
 
     fn random(&mut self) -> u32 {
-        let mut x = self.seed;
+        let mut x = self.rng;
         x ^= x << 13;
         x ^= x >> 17;
         x ^= x << 5;
-        self.seed = x;
+        self.rng = x;
         x
     }
 
@@ -151,12 +159,6 @@ impl World {
 
     fn advance(&mut self, touched: &mut [bool]) {
         touched.fill(false);
-        if self.tick.is_multiple_of(5) {
-            let x = 130 + self.random() as usize % 53;
-            if self.cells[x] == EMPTY {
-                self.cells[x] = WATER;
-            }
-        }
         for y in (0..H).rev() {
             let reverse = self.random() & 1 == 1;
             for col in 0..W {
@@ -266,14 +268,14 @@ struct Lab {
 }
 
 impl Lab {
-    fn new() -> Self {
-        let world = World::island();
+    fn from_world(world: World) -> Self {
+        let latest = world.tick;
         Self {
             frames: VecDeque::from([world.clone()]),
             world,
             edits: VecDeque::new(),
             touched: vec![false; W * H],
-            latest: 0,
+            latest,
         }
     }
 
@@ -296,6 +298,9 @@ impl Lab {
     }
 
     fn step(&mut self) {
+        if self.world.tick == u32::MAX {
+            return;
+        }
         self.world.advance(&mut self.touched);
         if self.world.tick <= self.latest {
             self.replay_edits();
@@ -328,7 +333,7 @@ impl Lab {
     }
 }
 
-thread_local! { static LAB: RefCell<Lab> = RefCell::new(Lab::new()); }
+thread_local! { static LAB: RefCell<Lab> = RefCell::new(Lab::from_world(World::generate("Faultglass"))); }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn advance() {
@@ -340,7 +345,7 @@ pub extern "C" fn seek(tick: u32) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn reset() {
-    LAB.with_borrow_mut(|lab| *lab = Lab::new());
+    LAB.with_borrow_mut(|lab| *lab = Lab::from_world(World::generate(&lab.world.terrain.seed)));
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn tick() -> u32 {
@@ -380,7 +385,15 @@ pub extern "C" fn height() -> usize {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn ground(x: usize) -> usize {
-    surface(x.min(W - 1))
+    LAB.with_borrow(|lab| lab.world.terrain.ground[x.min(W - 1)] as usize)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn spawn_x() -> usize {
+    LAB.with_borrow(|lab| lab.world.terrain.spawn)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn spawn_y() -> usize {
+    ground(spawn_x()) - 1
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn paint(x: i32, y: i32, radius: i32, kind: u8) {
@@ -417,7 +430,7 @@ mod tests {
 
     #[test]
     fn breach_rewind_and_branch() {
-        let mut lab = Lab::new();
+        let mut lab = Lab::from_world(World::island());
         for _ in 0..17 {
             lab.step();
         }
@@ -504,7 +517,7 @@ mod tests {
 
     #[test]
     fn clay_records_only_flowing_water_and_replays_erosion() {
-        let mut lab = Lab::new();
+        let mut lab = Lab::from_world(World::island());
         let p = W * 20 + 22;
         lab.world = chamber();
         lab.world.tick = 0;
@@ -553,7 +566,7 @@ mod tests {
 
     #[test]
     fn history_expires_and_clamps_after_a_branch() {
-        let mut lab = Lab::new();
+        let mut lab = Lab::from_world(World::island());
         for _ in 0..325 {
             lab.step();
         }

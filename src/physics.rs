@@ -58,13 +58,13 @@ fn material(kind: u8) -> Material {
         shear,
     }
 }
-fn solid(k: u8) -> bool {
+pub(super) fn solid(k: u8) -> bool {
     matches!(k, ROCK | BASALT | CLAY | ICE | GLASS)
 }
 fn grain(k: u8) -> bool {
     matches!(k, SAND | GRAVEL)
 }
-fn neighbors(i: usize) -> [(Option<usize>, u8, u8); 4] {
+pub(super) fn neighbors(i: usize) -> [(Option<usize>, u8, u8); 4] {
     [
         ((!i.is_multiple_of(W)).then(|| i - 1), LEFT, RIGHT),
         ((i % W + 1 < W).then_some(i + 1), RIGHT, LEFT),
@@ -159,7 +159,7 @@ impl World {
                 let down = old[if y + 1 < H { i + W } else { i }] as u16;
                 next[i] = ((center * 4 + left + right + up + down + 2) / 8) as u8;
                 if exposed {
-                    // The high eastern shelf stays cooler than the basin floor.
+                    // Higher elevations stay cooler than the basin floor.
                     let target = (air - (72 - y as i32).max(0) / 2).max(0);
                     let temperature = i32::from(next[i]);
                     next[i] = (temperature + (target - temperature) / 5) as u8;
@@ -857,7 +857,7 @@ mod tests {
         for y in 150..160 {
             w.heat[y * W + 210] = HOT;
         }
-        let mut lab = Lab::new();
+        let mut lab = Lab::from_world(World::island());
         lab.world = w.clone();
         lab.frames = VecDeque::from([w]);
         lab.step();
@@ -929,7 +929,7 @@ mod tests {
 
     #[test]
     fn rewind_across_a_predawn_freeze_repeats_the_thermal_state() {
-        let mut lab = Lab::new();
+        let mut lab = Lab::from_world(World::island());
         lab.world = blank();
         rect(&mut lab.world, 100, H - 4, 24, 4, WATER);
         rect(&mut lab.world, 99, H - 5, 1, 5, ROCK);

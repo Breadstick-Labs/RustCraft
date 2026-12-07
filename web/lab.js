@@ -2,7 +2,7 @@
 const el = id => document.getElementById(id);
 
 const tools = [
-  ["Excavate", 0, "repeating-linear-gradient(135deg,#808d7b 0 1px,#303b33 1px 5px)", "Excavate a channel through the thin rock beneath the pool."],
+  ["Excavate", 0, "repeating-linear-gradient(135deg,#808d7b 0 1px,#303b33 1px 5px)", "Cut a channel through a pool floor and follow the water into the rock."],
   ["Stone", 1, "#8f837d", "Build a pillar beneath a ledge. Cut through its foot to drop the unsupported rock."],
   ["Water", 2, "#66c6c4", "Pour water onto lava to form a crust of basalt and release steam."],
   ["Sand", 3, "#e4bf78", "Build a slope and watch loose grains sink through water."],
@@ -49,8 +49,7 @@ function landscape(sim, W, H) {
       // Only the open-sky layer shows celestial bodies. Both distant ridges
       // share the sky palette but occlude the sun and moon.
       backdrop[i]=depth>=0 ? 0 : y>=near ? 3 : y>=far ? 2 : 1;
-      const heat=Math.max(0,1-Math.abs(x-164)/85)*Math.max(0,1-Math.abs(y-134)/28);
-      bg[i]=rgb(mix([42,40,47],[99,56,45],heat*heat),fine*.4);
+      bg[i]=rgb(mix([49,48,54],[34,31,39],Math.max(0,depth)/150),fine*.4);
       // Folded sediment beds cross the excavated face independently of the skyline.
       const fold=y+7*Math.sin(x*.028)+3*Math.sin(x*.046+y*.039)+.11*(x-160)+2*Math.sin(x*.12+y*.07);
       const bed=Math.floor(fold/5.4), seam=fold/5.4-bed;
@@ -176,10 +175,10 @@ async function start(){
   const sim=instance.exports;
   const W=sim.width(), H=sim.height();
   el("view").width=W; el("view").height=H;
-  const render=landscape(sim,W,H);
-  let selected=0,radius=4,paused=false,rewinding=false,drag=null,point={x:155,y:95};
+  let render=()=>{}, active=false, beforeMenu=true;
+  let selected=0,radius=4,paused=true,rewinding=false,drag=null,point={x:0,y:0};
   const canvas=el("view"), cursor=el("cursor");
-  const stage=el("stage"), camera={x:158,y:85,scale:1,fit:false};
+  const stage=el("stage"), camera={x:0,y:0,scale:1,fit:false};
   const clamp=(n,lo,hi)=>Math.min(hi,Math.max(lo,n));
   let mode="draw", lastTouch=null;
   const minimumScale=()=>Math.min(stage.clientWidth/W,stage.clientHeight/H);
@@ -192,7 +191,7 @@ async function start(){
     pointer();
   }
   function home(){
-    camera.fit=false;camera.x=158;camera.y=85;
+    camera.fit=false;camera.x=sim.spawn_x()+34;camera.y=sim.spawn_y()+17;
     const narrow=stage.clientWidth<490;
     camera.scale=Math.min(stage.clientWidth/(narrow?132:282),stage.clientHeight/155);
     updateCamera();
@@ -262,6 +261,7 @@ async function start(){
     return x>=0 && x<W && y>=0 && y<H ? {x,y} : null;
   }
   function apply(a,b){
+    sessions.changed();
     const dx=b.x-a.x, dy=b.y-a.y, steps=Math.max(1,Math.ceil(Math.hypot(dx,dy)/radius));
     for(let i=1;i<=steps;i++) sim.paint(Math.round(a.x+dx*i/steps),Math.round(a.y+dy*i/steps),radius,tools[selected][1]);
     sync();
@@ -304,12 +304,13 @@ async function start(){
   el("rew").onpointerdown=e=>{el("rew").setPointerCapture(e.pointerId);rewind();};
   el("rew").onlostpointercapture=stopRewind;
   el("rew").onclick=e=>{if(e.detail===0){rewind();stopRewind();}};
-  el("reset").onclick=()=>{sim.reset();paused=false;rewinding=false;home();sync();};
+  el("reset").onclick=()=>{sim.reset();sessions.changed();paused=false;rewinding=false;home();sync();};
   el("guideButton").onclick=()=>{paused=true;sync();el("guide").showModal();};
   el("close").onclick=()=>el("guide").close();
   window.addEventListener("blur",stopRewind);
   document.addEventListener("keydown",e=>{
-    if(el("guide").open||e.ctrlKey||e.metaKey||e.altKey)return;
+    if(!active || el("guide").open || el("pauseMenu").open || e.ctrlKey || e.metaKey || e.altKey)return;
+    if(e.key==="Escape"){e.preventDefault();sessions.openMenu();return;}
     if(e.code==="Space" && e.target.tagName!=="BUTTON"){e.preventDefault();if(!e.repeat)el("play").click();}
     else if(e.key==="."){e.preventDefault();el("step").click();}
     else if(e.key.toLowerCase()==="r"&&!e.repeat)rewind();
@@ -322,6 +323,17 @@ async function start(){
     }
   });
   document.addEventListener("keyup",e=>{if(e.key.toLowerCase()==="r")stopRewind();});
+  const sessions=manageSessions(sim,{
+    enter(fromSave){
+      active=true;paused=fromSave;rewinding=false;
+      point={x:sim.spawn_x(),y:sim.spawn_y()};cursor.style.display="none";
+      select(0);setRadius(4);home();render=landscape(sim,W,H);sync();
+      last=performance.now();acc=0;
+    },
+    leave(){active=false;paused=true;rewinding=false;},
+    pause(){beforeMenu=paused;paused=true;rewinding=false;sync();},
+    resume(){paused=beforeMenu;last=performance.now();acc=0;sync();}
+  });
   let last=performance.now(),acc=0;
   function frame(now){
     acc+=Math.min(100,now-last);last=now;
@@ -335,6 +347,7 @@ async function start(){
     }
     requestAnimationFrame(frame);
   }
-  home();select(0);setRadius(4);sync();requestAnimationFrame(frame);
+  requestAnimationFrame(frame);
 }
-start().catch(err=>{el("state").textContent="Load failed";el("note").textContent=err.message;console.error(err);});
+drawTitle();
+start().catch(err=>{el("titleError").textContent="Could not start the simulation. "+err.message;console.error(err);});

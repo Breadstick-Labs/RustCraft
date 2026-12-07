@@ -3,32 +3,44 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101615">
-<title>Faultglass · Caldera island</title>
+<title>Faultglass</title>
 <style>
 __STYLE__
 </style>
-<header><div class="bar"><div class="wordmark"><i class="mark" aria-hidden="true"></i>Faultglass</div><span class="mast">Geology lab</span><button id="guideButton" class="quiet">Field guide <span aria-hidden="true">↗</span></button></div></header>
-<main>
-<section class="intro"><div><h1>Caldera island<span>.</span></h1><p>Cut through the basin floor to bring water and lava together.</p></div><div class="conditions"><span id="phase" title="Time of day">Dawn</span><div class="status"><i></i><span id="state">Loading</span></div></div></section>
+<section id="titleScreen" aria-labelledby="gameTitle">
+<canvas id="panorama" aria-hidden="true"></canvas>
+<div class="titleContent">
+<h1 id="gameTitle"><span class="srOnly">Faultglass</span><canvas id="titleLogo" aria-hidden="true"></canvas></h1>
+<div class="menuCard">
+<div id="titleActions"><button class="block primary" id="newGame" disabled>New Game</button><button class="block" id="loadGame" disabled>Load Game</button></div>
+<form id="createScreen" hidden><h2>New Game</h2><label for="seedInput">World seed</label><input id="seedInput" autocomplete="off" placeholder="Leave blank for a random seed"><button class="block primary" type="submit">Create World</button><button type="button" class="block backToTitle">Back</button></form>
+<div id="loadScreen" hidden><h2>Load Game</h2><div id="slots" aria-label="Saved worlds"></div><button id="importButton" class="block primary">Import Save</button><input id="saveFile" type="file" accept=".faultglass,application/octet-stream" hidden><button class="block backToTitle">Back</button></div>
+<p id="titleError" role="alert"></p></div></div></section>
+<header id="gameHeader" hidden><div class="bar"><div class="wordmark"><i class="mark" aria-hidden="true"></i>Faultglass</div><span class="mast">Geology lab</span><button class="quiet" id="menuButton">Game menu</button><button id="guideButton" class="quiet">Field guide <span aria-hidden="true">↗</span></button></div></header>
+<main id="game" hidden>
+<section class="intro"><div><h1>World cross-section<span>.</span></h1><p class="seedLine">Seed <bdi id="worldSeed"></bdi></p></div><div class="conditions"><span id="phase" title="Time of day">Dawn</span><div class="status"><i></i><span id="state">Loading</span></div></div></section>
 <div class="workspace">
 <section class="panel viewer" aria-label="Simulation">
 <div class="viewbar">
 <div class="switch" role="group" aria-label="Interaction mode"><button id="draw" aria-pressed="true">Draw</button><button id="pan" aria-pressed="false">Pan</button></div>
-<div class="camera-tools" role="group" aria-label="Camera"><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="fit" aria-label="Fit island">Fit island</button><button id="basin" aria-label="Return to basin">Basin</button></div></div>
+<div class="camera-tools" role="group" aria-label="Camera"><button id="zoomOut" aria-label="Zoom out">−</button><button id="zoomIn" aria-label="Zoom in">+</button><button id="fit" aria-label="Fit island">Fit island</button><button id="basin" aria-label="Return to spawn">Spawn</button></div></div>
 <div id="stage"><canvas id="view" tabindex="0" aria-label="Interactive geological cross-section. Drag to paint. Arrow keys position the brush and Enter applies it."></canvas><div id="cursor"></div></div>
 <div class="transport"><button id="play" title="Pause or resume (Space)" aria-label="Pause"><span>Ⅱ</span></button><button id="step" title="Advance one tick (.)" aria-label="Advance one tick">▸│</button><button id="rew" title="Hold to rewind (R)" aria-label="Hold to rewind">◂◂</button><div class="track"><label for="time">Timeline</label><input id="time" type="range" min="0" max="0" value="0" step="1"></div><output id="clock">0.0 s</output></div>
 </section>
 <aside class="panel"><div class="panelhead"><span class="section-label">Workbench</span></div>
 <div class="controls"><h2>Material brush</h2><button id="picker" aria-expanded="false" aria-controls="materials"><i class="sample" id="swatch"></i><span id="brushName">Excavate</span><span class="arrow" aria-hidden="true">⌄</span></button><div id="materials" role="group" aria-label="Brush material"></div>
 <div class="brush-size"><div class="sizehead"><label for="size">Brush radius</label><output id="radius">4 cells</output></div><input id="size" type="range" min="1" max="16" value="4"></div>
-<div class="note"><strong>Field note</strong><p id="note">Excavate a channel through the thin rock beneath the pool.</p></div>
-<button id="reset" class="reset"><span aria-hidden="true">↺</span> Reset island</button></div></aside>
+<div class="note"><strong>Field note</strong><p id="note">Cut a channel through a pool floor and follow the water into the rock.</p></div>
+<button id="reset" class="reset"><span aria-hidden="true">↺</span> Reset world</button></div></aside>
 </div>
-<div class="keyline"><span><kbd>Drag</kbd> Apply brush</span><span><kbd>Scroll</kbd> Resize</span><span><kbd>Space</kbd> Pause</span><span><kbd>R</kbd> Rewind</span></div>
+<div class="keyline"><span id="saveStatus" role="status"></span><span><kbd>Drag</kbd> Apply brush</span><span><kbd>Scroll</kbd> Resize</span><span><kbd>Space</kbd> Pause</span><span><kbd>R</kbd> Rewind</span></div>
 </main>
-<dialog id="guide"><div class="panelhead"><span class="section-label">Field guide</span><button id="close" aria-label="Close field guide">×</button></div><article><h2>Your first breach</h2><p>With Excavate selected, drag from the bottom of the blue pool into the dark chamber below. Watch for pale steam and a black basalt crust where water meets lava.</p><h3>Watch the basin freeze</h3><p>Each day lasts two minutes of simulation time. Afternoon sun thaws exposed ice on the eastern shelf. Before dawn, cold pools grow a crust; water beside hot rock can stay open. Excavate the roof above a sheltered pool to expose it to the weather. Pause or rewind to inspect the transition.</p><h3>Load an ice raft</h3><p>Draw a strip of ice above the pool, clear of both banks. Drop gravel on one end. Watch the raft settle and the overloaded edge crack. Warm a fresh piece beside lava to melt it gradually.</p><h3>Undercut a roof</h3><p>Carve around a block of stone, leaving a narrow foot beneath it. Cut the foot and the block drops as a chunk. A thin overhang can break under its own weight.</p><h3>Run the experiment again</h3><p>Hold R or scrub the timeline to revisit the last ten seconds. Release R to pause. Paint at any earlier moment to start a different outcome.</p><h3>Controls</h3><p>Choose Pan to explore east of the basin. Beyond the clay reservoir, a gravel slope rises to an ice shelf. Choose Draw to use the brush. Fit island shows the whole cross-section. Basin returns to the pool. Keys 1–9 select brushes. Scroll over the island to resize. Space pauses, and the period key advances one tick. Focus the island and use the arrow keys and Enter to paint with the keyboard.</p></article></dialog>
+<dialog id="pauseMenu" aria-labelledby="pauseTitle"><article><h2 id="pauseTitle">Game paused</h2><p class="seedLine">Seed <bdi id="pauseSeed"></bdi></p><button class="block primary" id="resumeGame">Resume</button><button class="block" id="exportSave">Export Save</button><button class="block" id="saveQuit">Save &amp; Quit</button><button class="block" id="quitExported" hidden>I saved the export · Quit</button><p id="pauseStatus" role="status"></p></article></dialog>
+<dialog id="guide"><div class="panelhead"><span class="section-label">Field guide</span><button id="close" aria-label="Close field guide">×</button></div><article><h2>Your first breach</h2><p>Dig from a pool into a chamber, or pour water onto a lava pocket with the material brush. Watch for pale steam and a black basalt crust where water meets lava.</p><h3>Watch the basin freeze</h3><p>Each day lasts two minutes of simulation time. Afternoon sun thaws exposed ice. Before dawn, cold pools grow a crust; water beside hot rock can stay open. Excavate the roof above a sheltered pool to expose it to the weather. Pause or rewind to inspect the transition.</p><h3>Load an ice raft</h3><p>Draw a strip of ice above the pool, clear of both banks. Drop gravel on one end. Watch the raft settle and the overloaded edge crack. Warm a fresh piece beside lava to melt it gradually.</p><h3>Undercut a roof</h3><p>Carve around a block of stone, leaving a narrow foot beneath it. Cut the foot and the block drops as a chunk. A thin overhang can break under its own weight.</p><h3>Run the experiment again</h3><p>Hold R or scrub the timeline to revisit the last ten seconds. Release R to pause. Paint at any earlier moment to start a different outcome.</p><h3>Controls</h3><p>Choose Pan to explore the ridges, pools, and deep magma pockets. Choose Draw to use the brush. Fit island shows the whole cross-section. Spawn returns to your starting terrace. Keys 1–9 select brushes. Scroll over the island to resize. Space pauses, and the period key advances one tick. Focus the island and use the arrow keys and Enter to paint with the keyboard.</p></article></dialog>
 <script id="wasm" type="application/octet-stream">__WASM__</script>
 <script>
+__TITLE__
+__SESSIONS__
 __SCRIPT__
 </script>
 </html>

@@ -78,3 +78,46 @@ button, input { touch-action: manipulation; }
   .intro { display:flex; position:absolute; right:calc(2% + 118px); top:0; height:46px; }
   .intro>div:first-child { display:none; }
 }
+[hidden] { display:none !important; }
+.srOnly { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+#titleScreen { min-height:100dvh; display:grid; place-items:center; position:relative; isolation:isolate; overflow:hidden; background:#576574; }
+#panorama { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; z-index:-2; pointer-events:none; }
+#titleScreen::before { content:""; position:absolute; inset:0; pointer-events:none; background:linear-gradient(0deg,#18222b66,transparent 37%,transparent 68%,#25314528); z-index:-1; }
+.titleContent { display:flex;flex-direction:column;align-items:center;width:min(86vw,850px); padding:clamp(32px,7dvh,78px) 0; gap:clamp(24px,5dvh,54px); }
+#gameTitle { width:100%; margin:0; }
+#titleLogo { width:100%; height:auto; cursor:default; }
+.menuCard, #pauseMenu { color:#fff1d9; font:600 16px/1.45 Consolas,"Courier New",monospace; }
+.menuCard { width:min(100%,350px); }
+#titleActions, #createScreen, #loadScreen { display:grid;gap:10px; }
+#loadScreen, #createScreen, #pauseMenu { background:#263035f5; border:3px solid #172128; box-shadow:inset 2px 2px #738083,inset -2px -2px #3a464b,4px 5px #1d222994; border-radius:0; padding:18px; }
+.menuCard h2, #pauseTitle { font-size:21px;margin:0 0 3px; }
+.menuCard label { font-size:14px; }
+#seedInput { padding:11px 9px;min-width:0;width:100%;font:14px Consolas,monospace; background:#182326;color:#fff1d9;border:2px solid #526769; }
+.block { width:100%; min-height:48px; padding:9px 10px; background:#4c5659; border:3px solid #222b30; color:#fff0d6; border-radius:0; box-shadow:inset 2px 2px #818987,inset -2px -2px #343f44,0 3px #253039; text-shadow:1px 2px #2c373c; }
+.block.primary {background:#526b57;box-shadow:inset 2px 2px #91a186,inset -2px -2px #344b42,0 3px #26362f;}
+.block:hover,.block:focus-visible {background:#626e70;color:white;border-color:#e9d3a3;}
+.block.primary:hover,.block.primary:focus-visible {background:#637d66;}
+.block:active { transform:translateY(2px); }
+#titleActions .block { font-size:19px; min-height:54px; }
+#titleError { background:#2a2d32; color:#ffda9e; padding:8px; margin:8px 0 0; font:14px/1.4 Consolas,monospace; }
+#titleError:empty {display:none;}
+#slots {display:grid;gap:4px;max-height:32dvh;overflow:auto;color:#b9c6be;font-size:14px;}
+.slot {display:grid; gap:2px; padding:7px 9px; border-radius:0; text-align:left;}
+.slot strong {color:#f4dfbf;white-space:pre-wrap;overflow-wrap:anywhere;}
+.slot small {color:#b6c3bb;font-size:11px;}
+#pauseMenu { width:min(350px,92vw);padding:0; }
+#pauseMenu article {display:grid;gap:10px;}
+#pauseMenu .seedLine,#pauseStatus {margin:0;}
+#pauseStatus {font-size:12px;}
+.seedLine {overflow-wrap:anywhere;}
+.seedLine bdi {font-family:Consolas,monospace;white-space:pre-wrap;}
+.intro>div:first-child {min-width:0;}
+.intro .seedLine {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-height:1.5em;}
+#menuButton {margin-left:auto;}
+#guideButton {margin-left:0;}
+@media (max-width:600px){.titleContent{width:92vw;} .bar{gap:8px;} .quiet{padding-inline:8px;} .intro h1{font-size:26px;}}
+@media (max-height:560px) and (orientation:landscape){
+  .titleContent{gap:12px;padding:12px 0;}#gameTitle{width:min(450px,78vw);}
+  #loadScreen,#createScreen{padding:10px;gap:5px;}#slots{max-height:22dvh;}
+  .intro {right:calc(2% + 218px);}
+}
