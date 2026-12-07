@@ -26,7 +26,7 @@ impl TerrainGpu {
         });
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Camera"),
-            size: 176,
+            size: 192,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -161,6 +161,7 @@ impl TerrainGpu {
 
 pub struct Landscape {
     pub benchmark_drawn: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    pub dimension: rustcraft_survival::travel::Dimension,
     pub daylight: f32,
     pub light: Option<[i32; 3]>,
     pub view: Mat4,
@@ -178,7 +179,8 @@ impl CallbackTrait for Landscape {
         resources: &mut CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
         let gpu = resources.get::<TerrainGpu>().expect("GPU initialized");
-        let mut data = [0.; 44];
+        let mut data = [0.; 48];
+        data[44] = self.dimension as u8 as f32;
         data[35] = self.daylight;
         if let Some(p) = self.light {
             data[40..43].copy_from_slice(&p.map(|n| n as f32 + 0.5));

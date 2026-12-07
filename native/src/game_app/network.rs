@@ -76,6 +76,17 @@ impl Desktop {
                     self.capture(ctx, true);
                 }
                 Update::Frame(f) => {
+                    if self.world.generator() != f.generator {
+                        self.world = World::with_generator(self.world.seed(), f.generator);
+                        self.scene = Scene::default();
+                        self.renderer
+                            .renderer
+                            .write()
+                            .callback_resources
+                            .get_mut::<TerrainGpu>()
+                            .unwrap()
+                            .clear();
+                    }
                     if !f.player.valid()
                         || f.peers.len() > 31
                         || f.peers

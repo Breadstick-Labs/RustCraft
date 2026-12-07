@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Stack {
     pub id: u16,
-    pub meta: u16,
+    pub meta: u64,
     pub count: u8,
 }
 
@@ -15,6 +15,16 @@ impl Stack {
             meta: 0,
             count: 1,
         }
+    }
+
+    pub fn spells(self) -> crate::enchant::Enchantments {
+        crate::enchant::Enchantments(self.meta >> 13)
+    }
+    pub fn damage(self) -> u16 {
+        (self.meta & 8191) as u16
+    }
+    pub fn enchant(&mut self, spells: crate::enchant::Enchantments) {
+        self.meta = u64::from(self.damage()) | (spells.0 << 13);
     }
 
     pub(crate) fn matches(self, other: Self) -> bool {

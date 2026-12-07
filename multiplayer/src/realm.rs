@@ -15,7 +15,11 @@ use std::{
 };
 
 type Id = [u8; 32];
-pub(crate) type Baseline = HashMap<ChunkPos, u64>;
+#[derive(Default)]
+pub(crate) struct Baseline {
+    dim: Dimension,
+    chunks: HashMap<ChunkPos, u64>,
+}
 
 struct Connected {
     name: String,
@@ -51,6 +55,8 @@ struct Checkpoint {
     #[serde(with = "rustcraft_survival::environment::entries")]
     explorers: BTreeMap<Id, Explorer>,
     life: Life,
+    #[serde(default)]
+    other_life: BTreeMap<Dimension, Life>,
 }
 impl Checkpoint {
     fn decode(bytes: &[u8]) -> Result<Self> {
@@ -62,6 +68,7 @@ impl Checkpoint {
                 tick: old.tick,
                 players: old.players,
                 explorers: Default::default(),
+                other_life: Default::default(),
                 life: {
                     let mut life = Life::default();
                     life.time = old.tick;
@@ -80,27 +87,42 @@ impl Checkpoint {
                 explorers: old
                     .explorers
                     .into_iter()
-                    .map(|(id, a)| (id, a.into()))
+                    .map(|(id, actor)| (id, actor.into()))
                     .collect(),
                 life: old.life.into(),
+                other_life: Default::default(),
             });
         }
         ensure!(bytes.first() == Some(&3), "Unsupported game checkpoint");
         Ok(serde_json::from_slice(&bytes[1..])?)
     }
 }
-pub(crate) struct Realm {
-    life: Life,
-    explorers: BTreeMap<Id, Explorer>,
+struct Layer {
     world: World,
+    life: Life,
+    revisions: BTreeMap<ChunkPos, u64>,
+    revision: u64,
+}
+impl Layer {
+    fn new(world: World, life: Life) -> Self {
+        let revisions = world.edited_positions().map(|p| (p, 1)).collect();
+        Self {
+            world,
+            life,
+            revisions,
+            revision: 1,
+        }
+    }
+}
+pub(crate) struct Realm {
+    layers: BTreeMap<Dimension, Layer>,
+    explorers: BTreeMap<Id, Explorer>,
     tick: u64,
     generation: bool,
     folder: PathBuf,
     _lock: File,
     online: BTreeMap<Id, Connected>,
     offline: BTreeMap<Id, Player>,
-    revisions: BTreeMap<ChunkPos, u64>,
-    revision: u64,
 }
 const VIEW: i32 = 8;
 fn center(p: &Player) -> ChunkPos {
@@ -116,6 +138,13 @@ fn world_file(folder: &Path, generation: bool) -> PathBuf {
         "level-b.rcvox"
     })
 }
+fn extra_file(folder: &Path, generation: bool, dim: Dimension) -> PathBuf {
+    folder.join(format!(
+        "{}-{}.rcvox",
+        dim.file_prefix(),
+        if generation { "b" } else { "a" }
+    ))
+}
 impl Realm {
     pub fn open(folder: &Path, seed: &str, import: Option<&Path>) -> Result<Self> {
         fs::create_dir_all(folder)?;
@@ -128,7 +157,7 @@ impl Realm {
         lock.try_lock_exclusive()
             .context("Another server is using this world")?;
         let index = folder.join("level.rcnet");
-        let (world, state) = if index.try_exists()? {
+        let (world, mut state) = if index.try_exists()? {
             let state: Checkpoint = Checkpoint::decode(&fs::read(index)?)?;
             ensure!(
                 state.version == 3 && state.players.values().all(Player::valid),
@@ -146,35 +175,60 @@ impl Realm {
                     version: 3,
                     explorers: Default::default(),
                     life: Default::default(),
+                    other_life: Default::default(),
                     tick: 0,
                     generation: false,
                     players: BTreeMap::new(),
                 },
             )
         };
-        let revisions = world.edited_positions().map(|p| (p, 1)).collect();
+        let seed = world.seed();
+        let mut layers = BTreeMap::new();
+        layers.insert(Dimension::Overworld, Layer::new(world, state.life));
+        for dim in [Dimension::Nether, Dimension::End] {
+            let (world, life) = if let Some(life) = state.other_life.remove(&dim) {
+                (
+                    World::load(&extra_file(folder, state.generation, dim))?,
+                    life,
+                )
+            } else {
+                (
+                    World::with_generator(seed, dim.generator()),
+                    Life::default(),
+                )
+            };
+            layers.insert(dim, Layer::new(world, life));
+        }
         Ok(Self {
-            world,
+            layers,
             tick: state.tick,
             generation: state.generation,
             folder: folder.into(),
             _lock: lock,
             online: Default::default(),
             offline: state.players,
-            life: state.life,
+
             explorers: state.explorers,
-            revisions,
-            revision: 1,
         })
     }
     pub fn checkpoint(&self) -> Save {
         let mut players = self.offline.clone();
         players.extend(self.online.iter().map(|(k, p)| (*k, p.player)));
         Save {
-            world: self.world.snapshot(),
+            worlds: self
+                .layers
+                .iter()
+                .map(|(d, l)| (*d, l.world.snapshot()))
+                .collect(),
             state: Checkpoint {
                 version: 3,
-                life: self.life.clone(),
+                life: self.layers[&Dimension::Overworld].life.clone(),
+                other_life: self
+                    .layers
+                    .iter()
+                    .filter(|(d, _)| **d != Dimension::Overworld)
+                    .map(|(d, l)| (*d, l.life.clone()))
+                    .collect(),
                 explorers: self.explorers.clone(),
                 tick: self.tick,
                 generation: !self.generation,
@@ -196,11 +250,13 @@ impl Realm {
             self.offline.contains_key(&id) || self.offline.len() + self.online.len() < 65536,
             "Saved player limit reached"
         );
+        let dim = self.explorers.entry(id).or_default().journey.dimension;
+        let layer = &self.layers[&dim];
         let player = self
             .offline
             .remove(&id)
-            .unwrap_or_else(|| Player::in_world(&self.world));
-        self.explorers.entry(id).or_default();
+            .unwrap_or_else(|| Player::in_world(&layer.world));
+
         self.online.insert(
             id,
             Connected {
@@ -217,19 +273,23 @@ impl Realm {
         );
         Ok((
             Arrival {
-                seed: self.world.seed(),
-                generator: self.world.generator(),
+                seed: layer.world.seed(),
+                generator: layer.world.generator(),
                 player,
                 tick: self.tick,
-                dimension: Dimension::Overworld,
+                dimension: dim,
             },
-            HashMap::new(),
+            Baseline::default(),
         ))
     }
     pub fn leave(&mut self, id: &Id) {
         if let Some(p) = self.online.remove(id) {
-            self.life
-                .close(self.explorers.entry(*id).or_default(), p.player.feet);
+            let actor = self.explorers.entry(*id).or_default();
+            self.layers
+                .get_mut(&actor.journey.dimension)
+                .unwrap()
+                .life
+                .close(actor, p.player.feet);
             self.offline.insert(*id, p.player);
         }
     }
@@ -245,102 +305,173 @@ impl Realm {
     }
     pub fn step(&mut self) {
         self.tick = self.tick.wrapping_add(1);
-        for (&id, p) in &mut self.online {
-            let i = &mut p.input;
-            let alive = self.tick.saturating_sub(p.input_at) <= 5;
-            p.player.yaw = i.yaw.rem_euclid(std::f32::consts::TAU);
-            p.player.pitch = i.pitch.clamp(-1.54, 1.54);
-            p.player.slot = usize::from(i.slot);
-            let motion = if alive {
-                Vec2::new(i.movement[0] as f32, i.movement[1] as f32)
-            } else {
-                Vec2::ZERO
-            };
-            // Three identical collision substeps per authoritative 20 Hz tick.
-            if self.explorers.get(&id).is_some_and(|a| a.mount.is_some()) {
+        let mut transfers = Vec::new();
+        let mut members = BTreeMap::<Dimension, std::collections::BTreeSet<Id>>::new();
+        for id in self.online.keys() {
+            members
+                .entry(self.explorers[id].journey.dimension)
+                .or_default()
+                .insert(*id);
+        }
+        for (&dim, layer) in &mut self.layers {
+            let ids: std::collections::BTreeSet<Id> =
+                members.get(&dim).cloned().unwrap_or_default();
+            if ids.is_empty() {
                 continue;
             }
-            for _ in 0..3 {
-                p.player
-                    .step(&mut self.world, motion, alive && i.jump, 1. / 60.);
-            }
-        }
-        let positions: Vec<_> = self.online.values().map(|p| p.player.feet).collect();
-        self.life.tick(&mut self.world, &positions);
-        for (&id, p) in &mut self.online {
-            let actor = self.explorers.entry(id).or_default();
-            self.life.tick_actor(
-                &mut self.world,
-                actor,
-                p.player.feet,
-                p.input.movement != [0, 0],
-            );
-            let hit = p
-                .player
-                .target_with_bucket(
-                    &mut self.world,
-                    actor.pack.items.belt[p.player.slot].is_some_and(|s| s.id == 325),
-                )
-                .map(|h| (h.cell.to_array(), h.previous.to_array()));
-            let edit = match p.input.edit {
-                Some(Edit::Mine(_)) if self.tick.saturating_sub(p.input_at) <= 5 => p.input.edit,
-                _ => p.input.edit.take(),
-            };
-            let mine = matches!((edit,hit),(Some(Edit::Mine(req)),Some((cell,_))) if req==cell);
-            let place = matches!((edit,hit),(Some(Edit::Place(req)),Some((_,cell))) if req==cell);
-            let can_place = hit.is_some_and(|(_, cell)| {
-                positions.iter().all(|feet| {
-                    let mut other = p.player;
-                    other.feet = *feet;
-                    !other.overlaps(cell.into())
-                })
-            });
-            let aim = Aim {
-                feet: p.player.feet,
-                direction: p.player.forward().to_array(),
-                slot: p.player.slot,
-                hit,
-                can_place,
-            };
-            let cmd = p.input.command.take().or(place.then_some(Command::Use));
-            let outcome = self.life.act(&mut self.world, actor, aim, mine, cmd);
-            if let Some(pos) = outcome.changed {
-                self.revision += 1;
-                self.revisions
-                    .insert(ChunkPos::at(pos[0], pos[2]), self.revision);
-            }
-            if let Some(feet) = outcome.teleport {
-                if matches!(cmd, Some(Command::Respawn)) {
-                    p.player = Player::in_world(&self.world);
+            for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
+                let i = &mut p.input;
+                let alive = self.tick.saturating_sub(p.input_at) <= 5;
+                p.player.yaw = i.yaw.rem_euclid(std::f32::consts::TAU);
+                p.player.pitch = i.pitch.clamp(-1.54, 1.54);
+                p.player.slot = usize::from(i.slot);
+                let motion = if alive {
+                    Vec2::new(i.movement[0] as f32, i.movement[1] as f32)
+                } else {
+                    Vec2::ZERO
+                };
+                // Three identical collision substeps per authoritative 20 Hz tick.
+                if self.explorers[&id].mount.is_some() {
+                    continue;
                 }
-                p.player.relocate(feet);
+                for _ in 0..3 {
+                    p.player.step_with_speed(
+                        &mut layer.world,
+                        motion,
+                        alive && i.jump,
+                        1. / 60.,
+                        self.explorers[&id].gear.speed(),
+                    );
+                }
             }
-        }
-        for [x, _, z] in self.life.take_changes() {
-            self.revision += 1;
-            self.revisions.insert(ChunkPos::at(x, z), self.revision);
-        }
-        if self.tick.is_multiple_of(20) {
-            let centers: Vec<_> = self.online.values().map(|p| center(&p.player)).collect();
-            let stale: Vec<_> = self
-                .world
-                .loaded_positions()
-                .filter(|p| !centers.iter().any(|&c| nearby(*p, c)))
+            let positions: Vec<_> = self
+                .online
+                .iter()
+                .filter(|(id, _)| ids.contains(*id))
+                .map(|(_, p)| p.player.feet)
                 .collect();
-            for p in stale {
-                self.world.unload(p);
+            layer.life.tick(&mut layer.world, &positions);
+            for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
+                let actor = self.explorers.entry(id).or_default();
+                layer.life.tick_actor(
+                    &mut layer.world,
+                    actor,
+                    p.player.feet,
+                    p.input.movement != [0, 0],
+                );
+                let hit = p
+                    .player
+                    .target_with_bucket(
+                        &mut layer.world,
+                        actor.pack.items.belt[p.player.slot]
+                            .is_some_and(|s| matches!(s.id, 325 | 374)),
+                    )
+                    .map(|h| (h.cell.to_array(), h.previous.to_array()));
+                let edit = match p.input.edit {
+                    Some(Edit::Mine(_)) if self.tick.saturating_sub(p.input_at) <= 5 => {
+                        p.input.edit
+                    }
+                    _ => p.input.edit.take(),
+                };
+                let mine = matches!((edit,hit),(Some(Edit::Mine(req)),Some((cell,_))) if req==cell);
+                let place =
+                    matches!((edit,hit),(Some(Edit::Place(req)),Some((_,cell))) if req==cell);
+                let can_place = hit.is_some_and(|(_, cell)| {
+                    positions.iter().all(|feet| {
+                        let mut other = p.player;
+                        other.feet = *feet;
+                        !other.overlaps(cell.into())
+                    })
+                });
+                let aim = Aim {
+                    feet: p.player.feet,
+                    direction: p.player.forward().to_array(),
+                    slot: p.player.slot,
+                    hit,
+                    can_place,
+                };
+                let cmd = p.input.command.take().or(place.then_some(Command::Use));
+                let outcome = layer.life.act(&mut layer.world, actor, aim, mine, cmd);
+                if let Some(pos) = outcome.changed {
+                    layer.revision += 1;
+                    layer
+                        .revisions
+                        .insert(ChunkPos::at(pos[0], pos[2]), layer.revision);
+                }
+                if let Some(feet) = outcome.teleport {
+                    if matches!(cmd, Some(Command::Respawn)) {
+                        p.player = Player::in_world(&layer.world);
+                    }
+                    p.player.relocate(feet);
+                }
+                if actor.vitals.health > 0
+                    && let Some(travel) = outcome
+                        .travel
+                        .or_else(|| actor.journey.contact(&mut layer.world, p.player.feet))
+                {
+                    layer.life.close(actor, p.player.feet);
+                    transfers.push((id, travel));
+                }
             }
+            for [x, _, z] in layer.life.take_changes() {
+                layer.revision += 1;
+                layer.revisions.insert(ChunkPos::at(x, z), layer.revision);
+            }
+            if self.tick.is_multiple_of(20) {
+                let centers: Vec<_> = self
+                    .online
+                    .iter()
+                    .filter(|(id, _)| ids.contains(*id))
+                    .map(|(_, p)| center(&p.player))
+                    .collect();
+                let stale: Vec<_> = layer
+                    .world
+                    .loaded_positions()
+                    .filter(|p| !centers.iter().any(|&c| nearby(*p, c)))
+                    .collect();
+                for p in stale {
+                    layer.world.unload(p);
+                }
+            }
+        }
+        for (id, travel) in transfers {
+            let layer = self.layers.get_mut(&travel.dest).unwrap();
+            let p = self.online.get_mut(&id).unwrap();
+            let actor = self.explorers.get_mut(&id).unwrap();
+            p.player = Player::in_world(&layer.world);
+            p.player.feet = layer.life.arrive(&mut layer.world, actor, travel);
+            let center = center(&p.player);
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    layer.revision += 1;
+                    layer.revisions.insert(
+                        ChunkPos {
+                            x: center.x + dx,
+                            z: center.z + dz,
+                        },
+                        layer.revision,
+                    );
+                }
+            }
+            p.input = Default::default();
         }
     }
     pub fn frame(&self, id: &Id, baseline: &mut Baseline) -> Result<Frame> {
         let p = self.online.get(id).context("Unknown player")?;
+        let dim = self.explorers[id].journey.dimension;
+        let layer = &self.layers[&dim];
+        if baseline.dim != dim {
+            baseline.dim = dim;
+            baseline.chunks.clear();
+        }
+        let baseline = &mut baseline.chunks;
         let c = center(&p.player);
         baseline.retain(|pos, _| nearby(*pos, c));
         let mut dirty = Vec::new();
         for z in c.z - VIEW..=c.z + VIEW {
             for x in c.x - VIEW..=c.x + VIEW {
                 let pos = ChunkPos { x, z };
-                if let Some(&rev) = self.revisions.get(&pos)
+                if let Some(&rev) = layer.revisions.get(&pos)
                     && baseline.get(&pos) != Some(&rev)
                 {
                     dirty.push((pos, rev));
@@ -353,7 +484,7 @@ impl Realm {
             patches.push(Patch {
                 x: pos.x,
                 z: pos.z,
-                cells: self
+                cells: layer
                     .world
                     .column_edits(pos)
                     .map(|(i, b)| (i, b as u8))
@@ -364,7 +495,11 @@ impl Realm {
         let peers = self
             .online
             .iter()
-            .filter(|(k, v)| *k != id && nearby(center(&v.player), c))
+            .filter(|(k, v)| {
+                *k != id
+                    && self.explorers[*k].journey.dimension == dim
+                    && nearby(center(&v.player), c)
+            })
             .map(|(_, v)| Peer {
                 name: v.name.clone(),
                 feet: v.player.feet,
@@ -377,21 +512,22 @@ impl Realm {
             .context("Unknown survival player")?
             .clone();
         let furnace = if let Station::Furnace(pos) = explorer.station {
-            self.life.furnace_at(pos).cloned()
+            layer.life.furnace_at(pos).cloned()
         } else {
             None
         };
         Ok(Frame {
-            clock: self.life.time,
-            notes: self.life.notes.clone(),
+            generator: layer.world.generator(),
+            clock: layer.life.time,
+            notes: layer.life.notes.clone(),
             chest: if let Station::Chest(p) = explorer.station {
-                self.life.chest_view(p)
+                layer.life.chest_view(p)
             } else {
                 None
             },
-            weather: self.life.environment.weather,
-            light: self.life.nearest_light(p.player.feet),
-            entities: self.life.visible(p.player.feet),
+            weather: layer.life.environment.weather,
+            light: layer.life.nearest_light(p.player.feet),
+            entities: layer.life.visible(p.player.feet),
             explorer,
             furnace,
             tick: self.tick,
@@ -403,17 +539,108 @@ impl Realm {
 }
 
 pub(crate) struct Save {
-    world: rustcraft_voxel::Snapshot,
+    worlds: Vec<(Dimension, rustcraft_voxel::Snapshot)>,
     state: Checkpoint,
     folder: PathBuf,
 }
 impl Save {
     pub fn write(self) -> Result<()> {
-        self.world
-            .save(&world_file(&self.folder, self.state.generation))?;
+        for (dim, snapshot) in self.worlds {
+            let path = if dim == Dimension::Overworld {
+                world_file(&self.folder, self.state.generation)
+            } else {
+                extra_file(&self.folder, self.state.generation, dim)
+            };
+            snapshot.save(&path)?;
+        }
         let mut bytes = vec![3];
         serde_json::to_writer(&mut bytes, &self.state)?;
         atomic(&self.folder.join("level.rcnet"), &bytes, true)
+    }
+}
+
+#[cfg(test)]
+mod dimension_tests {
+    use super::*;
+    use rustcraft_voxel::{Block, Generator, portals};
+    #[test]
+    fn two_players_cross_seam_gate_independently_and_restart() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut realm = Realm::open(dir.path(), "paired", None)?;
+        let first = [1; 32];
+        let second = [2; 32];
+        let (_, mut cursor) = realm.join(first, "Traveler".into(), 2)?;
+        let (_, mut other) = realm.join(second, "Builder".into(), 2)?;
+        let src = [-16, 99, 15];
+        let feet = [-15.5, 99., 15.5];
+        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+        layer
+            .life
+            .gates
+            .push(portals::build_gate(&mut layer.world, src));
+        layer.world.set(-18, 99, 15, Block::DiamondOre);
+        realm.online.get_mut(&first).unwrap().player.feet = feet;
+        realm.online.get_mut(&second).unwrap().player.feet = [-15.5, 99., 14.5];
+        assert_eq!(realm.frame(&first, &mut cursor)?.peers.len(), 1);
+        for _ in 0..80 {
+            realm.step();
+        }
+        let frame = realm.frame(&first, &mut cursor)?;
+        assert_eq!(frame.generator, Generator::Nether);
+        assert!(frame.peers.is_empty());
+        assert!(realm.frame(&second, &mut other)?.peers.is_empty());
+        let nether_feet = frame.player.feet;
+        let layer = realm.layers.get_mut(&Dimension::Nether).unwrap();
+        assert_eq!(
+            layer.world.get(-2, nether_feet[1] as i32, 1),
+            Block::NetherPortal
+        );
+        layer.world.set(1, 100, -1, Block::Bookshelf);
+        realm.checkpoint().write()?;
+        drop(realm);
+        let mut realm = Realm::open(dir.path(), "another seed", None)?;
+        let (resumed, mut cursor) = realm.join(first, "Traveler".into(), 2)?;
+        assert_eq!(resumed.dimension, Dimension::Nether);
+        assert_eq!(resumed.player.feet, nether_feet);
+        assert_eq!(
+            realm
+                .layers
+                .get_mut(&Dimension::Nether)
+                .unwrap()
+                .world
+                .get(1, 100, -1),
+            Block::Bookshelf
+        );
+        let (_, mut other) = realm.join(second, "Builder".into(), 2)?;
+        for _ in 0..4 {
+            realm.step();
+        }
+        assert_eq!(
+            realm.frame(&first, &mut cursor)?.generator,
+            Generator::Nether
+        );
+        realm.explorers.get_mut(&first).unwrap().vitals.health = 0;
+        realm.input(
+            &first,
+            Input {
+                command: Some(Command::Respawn),
+                ..Default::default()
+            },
+        )?;
+        realm.step();
+        let frame = realm.frame(&first, &mut cursor)?;
+        assert_eq!(frame.explorer.journey.dimension, Dimension::Overworld);
+        assert_eq!(frame.generator, realm.frame(&second, &mut other)?.generator);
+        assert_eq!(
+            realm
+                .layers
+                .get_mut(&Dimension::Overworld)
+                .unwrap()
+                .world
+                .get(-18, 99, 15),
+            Block::DiamondOre
+        );
+        Ok(())
     }
 }
 

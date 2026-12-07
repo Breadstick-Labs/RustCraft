@@ -1,7 +1,9 @@
 use crate::controller::Player;
 use directories::ProjectDirs;
+use rustcraft_survival::travel::{Dimension, Travel};
 use rustcraft_voxel::World;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::{
     fs::{self, File},
     io::{self, Write},
@@ -17,6 +19,8 @@ pub struct Info {
     pub life: rustcraft_survival::life::Life,
     #[serde(default)]
     pub explorer: rustcraft_survival::life::Explorer,
+    #[serde(default)]
+    pub other_life: BTreeMap<Dimension, rustcraft_survival::life::Life>,
     pub name: String,
     pub player: Player,
 }
@@ -24,6 +28,7 @@ pub struct Slot {
     path: PathBuf,
     _lock: File,
     pub info: Info,
+    parked: BTreeMap<Dimension, World>,
 }
 pub fn root() -> io::Result<PathBuf> {
     std::env::var_os("RUSTCRAFT_DATA_DIR")
@@ -85,10 +90,12 @@ impl Slot {
         fs::create_dir_all(&path)?;
         let _lock = Self::lock(&path)?;
         let slot = Self {
+            parked: Default::default(),
             path,
             _lock,
             info: Info {
                 checkpoint: None,
+                other_life: Default::default(),
                 life: Default::default(),
                 explorer: Default::default(),
                 name,
@@ -107,7 +114,45 @@ impl Slot {
             return Err(io::Error::other("Invalid saved player"));
         }
         let world = World::load(&path.join(terrain_file(info.checkpoint)))?;
-        Ok((Self { path, _lock, info }, world))
+        let mut parked = BTreeMap::new();
+        for dim in info.other_life.keys() {
+            parked.insert(
+                *dim,
+                World::load(&path.join(extra_file(info.checkpoint, *dim)))?,
+            );
+        }
+        Ok((
+            Self {
+                path,
+                _lock,
+                info,
+                parked,
+            },
+            world,
+        ))
+    }
+    pub fn travel(
+        &mut self,
+        world: &mut World,
+        life: &mut rustcraft_survival::life::Life,
+        actor: &mut rustcraft_survival::life::Explorer,
+        travel: Travel,
+    ) -> [f32; 3] {
+        let old = Dimension::of(world);
+        let next = self
+            .parked
+            .remove(&travel.dest)
+            .unwrap_or_else(|| World::with_generator(world.seed(), travel.dest.generator()));
+        self.parked.insert(old, std::mem::replace(world, next));
+        let next_life = self
+            .info
+            .other_life
+            .remove(&travel.dest)
+            .unwrap_or_default();
+        self.info
+            .other_life
+            .insert(old, std::mem::replace(life, next_life));
+        life.arrive(world, actor, travel)
     }
     pub fn save(&self, world: &World) -> io::Result<()> {
         self.snapshot(world).write()
@@ -117,6 +162,11 @@ impl Slot {
             path: self.path.clone(),
             info: self.info.clone(),
             terrain: world.snapshot(),
+            others: self
+                .parked
+                .iter()
+                .map(|(dim, w)| (*dim, w.snapshot()))
+                .collect(),
         }
     }
 }
@@ -137,6 +187,7 @@ pub struct Save {
     path: PathBuf,
     info: Info,
     terrain: rustcraft_voxel::Snapshot,
+    others: Vec<(Dimension, rustcraft_voxel::Snapshot)>,
 }
 impl Save {
     pub fn write(&self) -> io::Result<()> {
@@ -154,11 +205,65 @@ impl Save {
         info.checkpoint = Some(!old.unwrap_or(true));
         self.terrain
             .save(&self.path.join(terrain_file(info.checkpoint)))?;
+        for (dim, terrain) in &self.others {
+            terrain.save(&self.path.join(extra_file(info.checkpoint, *dim)))?;
+        }
         let mut f = NamedTempFile::new_in(&self.path)?;
         serde_json::to_writer(&mut f, &info).map_err(io::Error::other)?;
         f.flush()?;
         f.as_file().sync_all()?;
         f.persist(self.path.join("player.json"))?;
+        Ok(())
+    }
+}
+
+fn extra_file(checkpoint: Option<bool>, dim: Dimension) -> String {
+    format!("{}-{}", dim.file_prefix(), terrain_file(checkpoint))
+}
+
+#[cfg(test)]
+mod dimension_tests {
+    use super::*;
+    use rustcraft_voxel::{Block, Generator};
+    #[test]
+    fn checkpoint_keeps_both_worlds_when_saving_inside_the_nether() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (mut slot, mut world) = Slot::create(dir.path(), "Gates".into(), 10)?;
+        let path = slot.path.clone();
+        let mut life = Default::default();
+        let mut actor = rustcraft_survival::life::Explorer::default();
+        world.set(-17, 90, 11, Block::DiamondOre);
+        actor.journey.dimension = Dimension::Nether;
+        slot.info.player.feet = slot.travel(
+            &mut world,
+            &mut life,
+            &mut actor,
+            Travel {
+                dest: Dimension::Nether,
+                from: [-17, 90, 11],
+                return_home: false,
+            },
+        );
+        world.set(1, 90, 1, Block::Bookshelf);
+        slot.info.explorer = actor.clone();
+        slot.info.life = life;
+        slot.save(&world)?;
+        drop(slot);
+        let (mut slot, mut world) = Slot::open(path)?;
+        assert_eq!(world.generator(), Generator::Nether);
+        assert_eq!(world.get(1, 90, 1), Block::Bookshelf);
+        let mut life = slot.info.life.clone();
+        slot.travel(
+            &mut world,
+            &mut life,
+            &mut actor,
+            Travel {
+                dest: Dimension::Overworld,
+                from: [0, 0, 0],
+                return_home: true,
+            },
+        );
+        assert_eq!(world.get(-17, 90, 11), Block::DiamondOre);
         Ok(())
     }
 }

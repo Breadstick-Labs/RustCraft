@@ -67,7 +67,7 @@ impl BrewingStand {
         let products = self.bottles.map(|stack| {
             stack
                 .filter(|s| s.id == 373 && s.count == 1)
-                .and_then(|s| mix(s.meta, reagent?))
+                .and_then(|s| mix(s.meta as u16, reagent?))
         });
         if products.iter().all(Option::is_none)
             || (self.remaining > 0 && self.active_ingredient != reagent)
@@ -85,7 +85,7 @@ impl BrewingStand {
         if self.remaining == 0 {
             for (b, result) in self.bottles.iter_mut().zip(products) {
                 if let (Some(stack), Some(meta)) = (b, result) {
-                    stack.meta = meta
+                    stack.meta = u64::from(meta)
                 }
             }
             crate::inventory::take_one(&mut self.ingredient);
@@ -112,7 +112,7 @@ mod tests {
         }
         let a = b.bottles[0].unwrap().meta;
         assert_eq!(b.bottles[1].unwrap().meta, a);
-        let actual = dose(a).unwrap();
+        let actual = dose(a as u16).unwrap();
         assert_eq!(actual.effect, Effect::Healing);
         assert!(actual.splash);
     }

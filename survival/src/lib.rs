@@ -30,3 +30,7 @@ pub fn item(id: u16) -> Option<&'static ItemDef> {
         .ok()
         .map(|i| &ITEMS[i])
 }
+
+pub mod alchemy;
+pub mod enchant;
+pub mod travel;

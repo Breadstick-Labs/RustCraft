@@ -318,7 +318,13 @@ impl Desktop {
         self.elapsed += dt.min(0.1);
         while self.elapsed >= 1. / 60. {
             if self.explorer.mount.is_none() {
-                self.player.step(&mut self.world, walk, jump, 1. / 60.);
+                self.player.step_with_speed(
+                    &mut self.world,
+                    walk,
+                    jump,
+                    1. / 60.,
+                    self.explorer.gear.speed(),
+                );
             }
             self.elapsed -= 1. / 60.;
             self.tick = self.tick.wrapping_add(1);
@@ -354,6 +360,7 @@ impl Desktop {
         let cb = Landscape {
             benchmark_drawn: self.benchmark.as_ref().map(|b| b.drawn.clone()),
             eye,
+            dimension: rustcraft_survival::travel::Dimension::of(&self.world),
             daylight: self.life.daylight(),
             light: if self.online.playing {
                 self.remote_light

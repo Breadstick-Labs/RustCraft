@@ -4,13 +4,9 @@ use rustcraft_voxel::player::Player;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 6;
+pub const PROTOCOL: u32 = 8;
 pub const MAX_FRAME: usize = 2_000_000;
-#[derive(Default, Clone, Copy, Debug, Serialize, Deserialize)]
-pub enum Dimension {
-    #[default]
-    Overworld,
-}
+pub use rustcraft_survival::travel::Dimension;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Edit {
     Mine([i32; 3]),
@@ -64,6 +60,7 @@ pub struct Patch {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Frame {
+    pub generator: rustcraft_voxel::Generator,
     pub tick: u64,
     pub player: Player,
     pub peers: Vec<Peer>,

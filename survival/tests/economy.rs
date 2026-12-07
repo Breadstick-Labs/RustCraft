@@ -1,7 +1,11 @@
 use rustcraft_survival::{CraftGrid, Furnace, Inventory, RECIPES, SMELTING, Stack, item};
 
 fn stack(id: u16, meta: u16, count: u8) -> Stack {
-    Stack { id, meta, count }
+    Stack {
+        id,
+        meta: meta.into(),
+        count,
+    }
 }
 
 #[test]

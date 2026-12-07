@@ -6,9 +6,32 @@ use rustcraft_survival::{
 
 fn name(stack: Option<Stack>) -> String {
     stack.map_or_else(String::new, |s| {
-        let label = item(s.id).map_or("?", |it| it.name);
+        let base = item(s.id).map_or("?", |it| it.name);
+        let label = if s.id == 373 {
+            rustcraft_survival::alchemy::dose(s.meta as u16).map_or_else(
+                || {
+                    if s.meta == 0 {
+                        "Water bottle".into()
+                    } else {
+                        "Base potion".into()
+                    }
+                },
+                |d| {
+                    format!(
+                        "{:?} {}{}",
+                        d.effect,
+                        d.amplifier + 1,
+                        if d.splash { " splash" } else { "" }
+                    )
+                },
+            )
+        } else if s.spells().0 != 0 {
+            format!("✦ {base}")
+        } else {
+            base.to_owned()
+        };
         if s.count == 1 {
-            label.into()
+            label
         } else {
             format!("{label} ×{}", s.count)
         }
@@ -51,6 +74,12 @@ pub fn hud(
                             format!("Health {}/20", actor.vitals.health),
                         );
                         ui.label(format!("Food {}/20", actor.vitals.food));
+                        ui.label(format!("Level {}", actor.gear.levels));
+                        if actor.journey.dimension
+                            != rustcraft_survival::travel::Dimension::Overworld
+                        {
+                            ui.label(format!("{:?}", actor.journey.dimension));
+                        }
                         if actor.vitals.air < 300 {
                             ui.label(format!("Air {}%", actor.vitals.air.max(0) / 3));
                         }
@@ -86,6 +115,8 @@ pub fn hud(
     }
     let title = match actor.station {
         Station::Chest(_) if chest.is_some_and(|slots| slots.len() > 27) => "Large chest",
+        Station::Brew(_) => "Brewing stand",
+        Station::Enchant(_) => "Enchanting table",
         Station::Chest(_) => "Chest",
         Station::Pack => "Inventory",
         Station::Table(_) => "Crafting table",
@@ -97,7 +128,63 @@ pub fn hud(
         .resizable(false)
         .collapsible(false)
         .show(ctx, |ui| {
-            if let Some(chest) = chest {
+            if matches!(actor.station, Station::Pack) {
+                ui.horizontal(|ui| {
+                    for (i, label) in ["Helmet", "Chestplate", "Leggings", "Boots"]
+                        .iter()
+                        .enumerate()
+                    {
+                        ui.vertical(|ui| {
+                            ui.label(*label);
+                            grid_button(
+                                ui,
+                                actor.gear.armor[i],
+                                Slot::Armor(i as u8),
+                                false,
+                                &mut cmd,
+                            );
+                        });
+                    }
+                });
+            }
+            if matches!(actor.station, Station::Brew(_)) {
+                if let Some(b) = &actor.gear.stand {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label("Ingredient");
+                            grid_button(ui, b.ingredient, Slot::Brew(3), false, &mut cmd);
+                        });
+                        for i in 0..3 {
+                            ui.vertical(|ui| {
+                                ui.label("Bottle");
+                                grid_button(ui, b.bottles[i], Slot::Brew(i as u8), false, &mut cmd);
+                            });
+                        }
+                    });
+                    if b.remaining > 0 {
+                        ui.add(
+                            egui::ProgressBar::new(1. - f32::from(b.remaining) / 400.)
+                                .text("Brewing"),
+                        );
+                    }
+                }
+            } else if matches!(actor.station, Station::Enchant(_)) {
+                ui.label("Pick up equipment, then choose an enchantment cost.");
+                ui.horizontal(|ui| {
+                    for (i, cost) in actor.gear.offers.iter().enumerate() {
+                        if ui
+                            .add_enabled(
+                                actor.pack.cursor.is_some()
+                                    && actor.gear.levels >= u32::from(*cost),
+                                egui::Button::new(format!("{cost} levels")),
+                            )
+                            .clicked()
+                        {
+                            cmd = Some(Command::Enchant(i as u8));
+                        }
+                    }
+                });
+            } else if let Some(chest) = chest {
                 for (row, slots) in chest.as_chunks::<9>().0.iter().enumerate() {
                     ui.horizontal(|ui| {
                         for (col, slot) in slots.iter().enumerate() {

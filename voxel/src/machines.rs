@@ -51,7 +51,7 @@ struct Node {
     manual: bool,
     /// Scheduled change of output. The timestamp is in simulation ticks.
     pending: Option<(u64, u8)>,
-    magazine: Vec<(u16, u16, u8)>,
+    magazine: Vec<(u16, u64, u8)>,
 }
 impl Node {
     fn new(b: Block) -> Self {
@@ -118,7 +118,7 @@ pub enum Effect {
     Dispense {
         at: Cell,
         item: u16,
-        meta: u16,
+        meta: u64,
         direction: Cell,
     },
     Note {
@@ -279,7 +279,7 @@ impl Machines {
         w: &mut World,
         p: Cell,
         id: u16,
-        meta: u16,
+        meta: u64,
         limit: u8,
     ) -> bool {
         if read(w, p) != Block::Dispenser || limit == 0 {

@@ -113,14 +113,81 @@ pub fn entities(vertices: &mut Vec<Vertex>, entities: &[rustcraft_survival::life
                 };
                 cuboid(vertices, e.at, 0.6, [0., 0.18, 0.], [0.14; 3], col);
             }
-            Body::Creature(Creature::Zombie) => {
+            Body::Creature(Creature::Ghast) => {
+                cuboid(
+                    vertices,
+                    e.at,
+                    0.,
+                    [0., 0.9, 0.],
+                    [0.95; 3],
+                    [0.84, 0.83, 0.8],
+                );
+                for x in [-0.55, 0., 0.55] {
+                    for z in [-0.48, 0.48] {
+                        cuboid(
+                            vertices,
+                            e.at,
+                            0.,
+                            [x, -0.34, z],
+                            [0.12, 0.38, 0.12],
+                            [0.7, 0.67, 0.64],
+                        );
+                    }
+                }
+            }
+            Body::Creature(Creature::MagmaCube) => {
+                for i in 0..4 {
+                    cuboid(
+                        vertices,
+                        e.at,
+                        0.,
+                        [0., 0.12 + i as f32 * 0.25, 0.],
+                        [0.47, 0.11, 0.47],
+                        if i % 2 == 0 {
+                            [0.3, 0.05, 0.02]
+                        } else {
+                            [0.89, 0.28, 0.02]
+                        },
+                    );
+                }
+            }
+            Body::Creature(Creature::Blaze) => {
+                cuboid(
+                    vertices,
+                    e.at,
+                    0.,
+                    [0., 1.26, 0.],
+                    [0.24; 3],
+                    [0.92, 0.68, 0.12],
+                );
+                for i in 0..6 {
+                    let angle = i as f32 * 1.047;
+                    cuboid(
+                        vertices,
+                        e.at,
+                        angle,
+                        [
+                            angle.cos() * 0.4,
+                            0.65 + 0.12 * (i % 2) as f32,
+                            angle.sin() * 0.4,
+                        ],
+                        [0.075, 0.38, 0.075],
+                        [1., 0.48, 0.04],
+                    );
+                }
+            }
+            Body::Creature(Creature::Pigman | Creature::Zombie) => {
                 cuboid(
                     vertices,
                     e.at,
                     0.,
                     [0., 1.4, 0.],
                     [0.23, 0.23, 0.23],
-                    [0.31, 0.46, 0.22],
+                    if matches!(e.body, Body::Creature(Creature::Pigman)) {
+                        [0.78, 0.48, 0.39]
+                    } else {
+                        [0.31, 0.46, 0.22]
+                    },
                 );
                 cuboid(
                     vertices,

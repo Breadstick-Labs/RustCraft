@@ -103,6 +103,10 @@ pub fn harvest(block: u16, held: u16, underwater: bool, grounded: bool) -> Optio
         82 => (6, Tool::Shovel, 0, 337),
         87 => (4, Tool::Pick, 1, 87),
         88 => (5, Tool::Shovel, 0, 88),
+        112..=114 => (20, Tool::Pick, 1, block),
+        115 => (0, Tool::Hand, 0, 372),
+        116 => (50, Tool::Pick, 1, 116),
+        117 => (5, Tool::Pick, 1, 379),
         _ => return None,
     };
     let (class, level, speed) = tool(held);
@@ -133,8 +137,8 @@ pub fn wear_tool(slot: &mut Option<Stack>, amount: u16) {
         && def.wear > 0
         && def.limit == 1
     {
-        s.meta = s.meta.saturating_add(amount);
-        if s.meta > def.wear {
+        s.meta = s.meta.saturating_add(u64::from(amount));
+        if s.damage() > def.wear {
             *slot = None;
         }
     }

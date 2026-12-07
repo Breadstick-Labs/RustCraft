@@ -12,6 +12,8 @@ pub enum Slot {
     SmeltInput,
     SmeltResult,
     Chest(u8),
+    Brew(u8),
+    Armor(u8),
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
