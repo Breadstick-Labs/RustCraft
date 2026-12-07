@@ -1,0 +1,152 @@
+use rustcraft_voxel::{Block, World, portals, strongholds};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+type Pos = [i32; 3];
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PortalEyes {
+    inserted: BTreeSet<Pos>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InsertResult {
+    Invalid,
+    Duplicate,
+    Added,
+    Opened(Pos),
+}
+
+impl PortalEyes {
+    pub fn generated(seed: u64) -> Self {
+        let mut eyes = Self::default();
+        let mut entropy = seed ^ 0x3283093bd;
+        for [x, z] in strongholds(seed) {
+            for side in [-2, 2] {
+                for offset in -1..=1 {
+                    for p in [[x + side, 25, z + offset], [x + offset, 25, z + side]] {
+                        entropy = entropy
+                            .wrapping_mul(6364136223846793005)
+                            .wrapping_add(1442695040888963407);
+                        if (entropy >> 32).is_multiple_of(10) {
+                            eyes.inserted.insert(p);
+                        }
+                    }
+                }
+            }
+        }
+        eyes
+    }
+    pub fn filled(&self, pos: Pos) -> bool {
+        self.inserted.contains(&pos)
+    }
+    pub fn insert(&mut self, w: &mut World, p: Pos) -> InsertResult {
+        if w.get(p[0], p[1], p[2]) != Block::EndPortalFrame {
+            return InsertResult::Invalid;
+        }
+        if !self.inserted.insert(p) {
+            return InsertResult::Duplicate;
+        }
+        if let Some((center, frames)) = portals::end_frame(w, p)
+            && frames.iter().all(|cell| self.inserted.contains(cell))
+        {
+            portals::open_end(w, center);
+            return InsertResult::Opened(center);
+        }
+        InsertResult::Added
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FlyingEye {
+    pub position: [f32; 3],
+    destination: [f32; 3],
+    spawn: [f32; 3],
+    age: u8,
+    pub recoverable: bool,
+}
+impl FlyingEye {
+    pub fn throw(seed: u64, origin: [f32; 3], sequence: u64) -> Self {
+        let nearest = strongholds(seed)
+            .into_iter()
+            .min_by(|a, b| {
+                let d = |p: [i32; 2]| {
+                    (p[0] as f64 - f64::from(origin[0])).powi(2)
+                        + (p[1] as f64 - f64::from(origin[2])).powi(2)
+                };
+                d(*a).total_cmp(&d(*b))
+            })
+            .unwrap();
+        let dx = nearest[0] as f32 - origin[0];
+        let dz = nearest[1] as f32 - origin[2];
+        let far = dx.hypot(dz);
+        let destination = if far > 12. {
+            [
+                origin[0] + 12. * dx / far,
+                origin[1] + 8.,
+                origin[2] + 12. * dz / far,
+            ]
+        } else {
+            [nearest[0] as f32 + 0.5, 25., nearest[1] as f32 + 0.5]
+        };
+        let mut r = sequence ^ seed;
+        r ^= r >> 30;
+        r = r.wrapping_mul(0xbf58476d1ce4e5b9);
+        r ^= r >> 27;
+        Self {
+            position: origin,
+            destination,
+            spawn: origin,
+            age: 0,
+            recoverable: !r.is_multiple_of(5),
+        }
+    }
+    /// True when the flight is finished and the caller should remove the entity.
+    pub fn tick(&mut self) -> bool {
+        self.age = self.age.saturating_add(1);
+        let t = (f32::from(self.age) / 65.).min(1.);
+        let smooth = t * t * (3. - 2. * t);
+        for i in 0..3 {
+            self.position[i] = self.spawn[i] + (self.destination[i] - self.spawn[i]) * smooth;
+        }
+        self.age >= 80
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn twelve_distinct_frames_open_three_by_three_surface() {
+        let seed = 239;
+        let [x, z] = strongholds(seed)[0];
+        let mut w = World::new(seed);
+        let (_, frames) = portals::end_frame(&mut w, [x + 2, 25, z]).unwrap();
+        let mut eyes = PortalEyes::default();
+        assert_eq!(eyes.insert(&mut w, frames[0]), InsertResult::Added);
+        assert_eq!(eyes.insert(&mut w, frames[0]), InsertResult::Duplicate);
+        for p in &frames[1..11] {
+            assert_eq!(eyes.insert(&mut w, *p), InsertResult::Added);
+        }
+        assert_eq!(w.get(x, 25, z), Block::Air);
+        assert_eq!(
+            eyes.insert(&mut w, frames[11]),
+            InsertResult::Opened([x, 25, z])
+        );
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                assert_eq!(w.get(x + dx, 25, z + dz), Block::EndPortal);
+            }
+        }
+    }
+    #[test]
+    fn throw_points_toward_nearest_stronghold_and_can_be_recovered() {
+        let mut eye = FlyingEye::throw(32, [0., 65., 0.], 20);
+        for _ in 0..79 {
+            assert!(!eye.tick());
+        }
+        assert!(eye.tick());
+        assert!((eye.position[0].hypot(eye.position[2]) - 12.).abs() < 0.01);
+        assert!((eye.position[1] - 73.).abs() < 0.01);
+    }
+}
