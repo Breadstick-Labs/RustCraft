@@ -635,6 +635,7 @@ impl Realm {
             None
         };
         Ok(Frame {
+            mining_cell: explorer.mining_cell(),
             chat: vec![],
             generator: layer.world.generator(),
             clock: layer.life.world_time(),

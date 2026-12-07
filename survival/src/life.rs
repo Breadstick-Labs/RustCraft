@@ -158,6 +158,8 @@ pub struct Life {
     #[serde(default)]
     pub rules: crate::rules::ServerRules,
     pub entities: Vec<Entity>,
+    #[serde(skip)]
+    defeated: Vec<(u64, Entity)>,
     furnaces: Vec<(Cell, Furnace)>,
     torches: std::collections::BTreeSet<Cell>,
     next_id: u64,
@@ -242,6 +244,55 @@ fn ground(w: &mut World, x: i32, z: i32) -> Option<i32> {
             && at(w, [x, y + 1, z]) == Block::Air
     })
 }
+// Follow the collision surface under a grounded creature, including half slabs.
+fn settle_feet(w: &mut World, feet: Point) -> f32 {
+    let [x, y, z] = cell(feet);
+    let lx = (feet[0] - x as f32) * 16.;
+    let lz = (feet[2] - z as f32) * 16.;
+    let mut next = feet[1] - 0.24;
+    for level in y - 2..=y {
+        let b = at(w, [x, level, z]);
+        if b == Block::Air {
+            continue;
+        }
+        let neighbors = if rustcraft_voxel::shape::connected(b) {
+            [[-1, 0], [1, 0], [0, -1], [0, 1]].map(|[dx, dz]| at(w, [x + dx, level, z + dz]))
+        } else {
+            [Block::Air; 4]
+        };
+        for part in rustcraft_voxel::shape::at(b, neighbors, true).parts() {
+            let top = level as f32 + f32::from(part.max[1]) / 16.;
+            if top <= feet[1] + 0.001
+                && lx >= f32::from(part.min[0])
+                && lx < f32::from(part.max[0])
+                && lz >= f32::from(part.min[2])
+                && lz < f32::from(part.max[2])
+            {
+                next = next.max(top);
+            }
+        }
+    }
+    next
+}
+
+#[test]
+fn land_creatures_settle_on_full_and_partial_surfaces() {
+    let mut w = World::new(7);
+    for (block, height) in [(Block::Stone, 117.), (Block::Slab, 116.5)] {
+        w.set(0, 116, 0, block);
+        let mut feet = [0.5, 118.3, 0.5];
+        for _ in 0..16 {
+            feet[1] = settle_feet(&mut w, feet);
+        }
+        assert_eq!(feet[1], height);
+    }
+}
+impl Explorer {
+    pub fn mining_cell(&self) -> Option<[i32; 3]> {
+        self.mining.map(|(p, _, _)| p)
+    }
+}
+
 fn burnable_food(id: u16) -> Option<(u8, f32)> {
     match id {
         260 => Some((4, 0.3)),
@@ -405,6 +456,7 @@ impl Life {
     pub fn visible(&self, feet: Point) -> Vec<Entity> {
         self.entities
             .iter()
+            .chain(self.defeated.iter().map(|(_, e)| e))
             .filter(|e| dist(e.at, feet) < 96. * 96.)
             .cloned()
             .map(|mut e| {
@@ -480,6 +532,7 @@ impl Life {
     pub fn tick(&mut self, w: &mut World, players: &[Point]) {
         self.time = self.time.wrapping_add(1);
         self.blasts.clear();
+        self.defeated.retain(|(until, _)| *until > self.time);
         self.encounter_tick(w, players);
         self.environment
             .tick_phase(w, self.time, self.world_time() % DAY, players);
@@ -570,6 +623,10 @@ impl Life {
                 if !at(w, cell([e.at[0], e.at[1] + dy + 1., e.at[2]])).is_solid() {
                     e.at[1] += dy;
                 }
+            } else if matches!(e.body, Body::Creature(_) | Body::Young(_))
+                && !matches!(e.body, Body::Creature(Creature::Squid))
+            {
+                e.at[1] = settle_feet(w, e.at);
             } else if !at(w, [c[0], c[1] - 1, c[2]]).is_solid()
                 && !(matches!(e.body, Body::Creature(Creature::Squid)) && at(w, c).is_fluid())
             {
@@ -1039,6 +1096,7 @@ impl Life {
             }
             let e = self.entities.swap_remove(i);
             self.creature_loot(&e, spells.level(21));
+            self.defeated.push((self.time + 4, e));
         }
         true
     }
