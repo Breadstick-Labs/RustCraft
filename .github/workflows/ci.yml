@@ -1,36 +1,124 @@
-name: CI
+name: Windows
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUSTCRAFT_BUILD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
   verify:
-    name: Verify Faultglass
+    name: Verify Windows x64
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+
+      - name: Identify build targets
+        id: layout
+        shell: pwsh
+        run: |
+          $web = Test-Path -LiteralPath build.ps1
+          $native = Test-Path -LiteralPath native/package.ps1
+          if (!$web -and !$native) { throw 'No supported build target found.' }
+          "web=$web" >> $env:GITHUB_OUTPUT
+          "native=$native" >> $env:GITHUB_OUTPUT
+
+      - name: Cache Rust dependencies
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target/desktop
+          key: native-windows-x64-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: native-windows-x64-
+
+      - run: cargo fmt --all --check
+
+      - uses: actions/setup-node@v7
+        if: steps.layout.outputs.web == 'True'
         with:
           node-version: '24'
-      - name: Check Rust formatting and lints
+          cache: npm
+      - name: Lint browser code
+        if: steps.layout.outputs.web == 'True'
         shell: pwsh
         run: |
-          cargo fmt --check
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo clippy --locked --all-targets --target wasm32-unknown-unknown -- -D warnings
-      - name: Test the native engine
-        run: cargo test --release --locked
-      - name: Rebuild the offline game
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci
+          npm run --if-present format:check
+          npm run --if-present lint
+      - name: Lint the WebAssembly engine
+        if: steps.layout.outputs.web == 'True'
+        run: cargo clippy --locked --all-targets --target wasm32-unknown-unknown -- -D warnings
+      - name: Test the web engine
+        if: steps.layout.outputs.web == 'True' && steps.layout.outputs.native != 'True'
+        run: cargo test --locked --release
+      - name: Rebuild and test the offline game
+        if: steps.layout.outputs.web == 'True'
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           ./build.ps1
           git diff --exit-code -- Faultglass.html
-      - run: npm ci
-      - run: npx --no-install playwright install chromium
-      - run: npm run test:browser
+          npx --no-install playwright install chromium
+          npm run test:browser
+
+      - name: Lint the native workspace
+        if: steps.layout.outputs.native == 'True'
+        run: cargo clippy --locked --profile desktop --workspace --all-targets -- -D warnings
+      - name: Test the native workspace
+        if: steps.layout.outputs.native == 'True'
+        run: cargo test --locked --profile desktop --workspace
+      - name: Build the native workspace
+        if: steps.layout.outputs.native == 'True'
+        run: cargo build --locked --profile desktop --workspace
+      - name: Package Windows x64 and smoke-test the player
+        id: package
+        if: steps.layout.outputs.native == 'True'
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          ./native/package.ps1 -Platform windows-x64
+          $archives = @(Get-ChildItem -Path dist/*-windows-x64.zip -File)
+          if ($archives.Count -ne 1) { throw 'Expected one Windows x64 package.' }
+          $archive = $archives[0]
+          Expand-Archive -LiteralPath $archive.FullName -DestinationPath unpacked
+          $player = $archive.BaseName -replace '-windows-x64$', '.exe'
+          $process = Start-Process (Join-Path unpacked $player) -ArgumentList '--smoke-test' -PassThru
+          if (!$process.WaitForExit(120000)) {
+            $process.Kill()
+            throw 'Packaged player smoke test timed out.'
+          }
+          if ($process.ExitCode -ne 0) { exit $process.ExitCode }
+          "name=$($archive.BaseName)" >> $env:GITHUB_OUTPUT
+
+      - name: Check packaged services and world checkpoint
+        if: hashFiles('native/check-services.ps1') != ''
+        timeout-minutes: 3
+        run: ./native/check-services.ps1 -Directory unpacked
+      - name: Connect two packaged clients
+        if: hashFiles('native/check-peers.ps1') != ''
+        timeout-minutes: 3
+        env:
+          WGPU_BACKEND: dx12
+        run: ./native/check-peers.ps1 -Directory unpacked
+
+      - name: Upload Windows x64 package
+        if: steps.layout.outputs.native == 'True'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: dist/*-windows-x64.zip
+          compression-level: 0
+          if-no-files-found: error
