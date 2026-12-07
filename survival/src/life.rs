@@ -1427,7 +1427,10 @@ impl Life {
                             1 | 2 | 16 | 18 | 20 | 21 | 47 | 56 | 73 | 79 | 89 | 110
                         )
                     {
-                        harvest = Some(Stack::one(block));
+                        harvest = Some(Stack {
+                            meta: u64::from(mined_block.variant()),
+                            ..Stack::one(block)
+                        });
                     }
                     if let Some(s) = harvest.as_mut()
                         && spells.level(35) > 0
