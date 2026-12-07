@@ -1,8 +1,9 @@
 use crate::{
     identity::{self, HostKey},
     lan,
+    operators::{Action, Id, Operators},
     realm::Realm,
-    wire::{self, Hello, Input, PROTOCOL, Welcome},
+    wire::{self, Hello, PROTOCOL, Welcome},
 };
 use anyhow::{Context, Result, ensure};
 use ed25519_dalek::{Signature, VerifyingKey};
@@ -41,9 +42,33 @@ pub struct Config {
 struct GameHost {
     realm: Realm,
     tickets: Tickets,
+    operators: Operators,
+    connections: std::collections::BTreeMap<Id, quinn::Connection>,
+    save_requested: bool,
+    stop_requested: bool,
     failures: std::collections::HashMap<std::net::IpAddr, (std::time::Instant, u8)>,
 }
+impl GameHost {
+    fn command(&mut self, id: Option<Id>, text: &str, tick: u64) -> Result<String> {
+        let (action, response) = self.operators.run(id, text, tick)?;
+        match action {
+            Action::None => {}
+            Action::Give(target, item, count) => return self.realm.give(target, item, count),
+            Action::Teleport(from, to) => self.realm.teleport_to(from, to)?,
+            Action::Time(t) => self.realm.set_time(t),
+            Action::Kick(target) => {
+                if let Some(conn) = self.connections.get(&target) {
+                    conn.close(1u8.into(), b"Disconnected by operator");
+                }
+            }
+            Action::Save => self.save_requested = true,
+            Action::Stop => self.stop_requested = true,
+        }
+        Ok(response)
+    }
+}
 pub struct RunningHost {
+    state: Arc<Mutex<GameHost>>,
     pub address: SocketAddr,
     pub fingerprint: [u8; 32],
     stop: watch::Sender<bool>,
@@ -110,12 +135,18 @@ impl RunningHost {
         let endpoint = quinn::Endpoint::server(server, cfg.bind)?;
         let address = endpoint.local_addr()?;
         let (stop, mut stopping) = watch::channel(false);
+        let state = Arc::new(Mutex::new(GameHost {
+            operators: Operators::open(&cfg.folder)?,
+            connections: Default::default(),
+            save_requested: false,
+            stop_requested: false,
+            realm,
+            tickets: Tickets::default(),
+            failures: Default::default(),
+        }));
+        let shared = state.clone();
         let task = tokio::spawn(async move {
-            let state = Arc::new(Mutex::new(GameHost {
-                realm,
-                tickets: Tickets::default(),
-                failures: Default::default(),
-            }));
+            let state = shared;
             let occupancy = Arc::new(AtomicU32::new(0));
             let mut tasks = JoinSet::new();
             if cfg.lan && cfg.code.is_empty() {
@@ -145,11 +176,14 @@ impl RunningHost {
                 tokio::select! {
                     _=stopping.changed()=>break,
                     _=timer.tick()=>{
-                        let mut state=state.lock().await;state.realm.step();ticks+=1;
+                        let mut state=state.lock().await;
+                        if state.stop_requested { break; }
+                        state.realm.step();ticks+=1;
                         if saving.as_ref().is_some_and(|job|job.is_finished()) && let Some(job)=saving.take(){
                             match job.await? {Ok(())=>state.realm.committed(), Err(e)=>eprintln!("Autosave failed: {e}")}
                         }
-                        if ticks.is_multiple_of(100) && saving.is_none() {
+                        if (ticks.is_multiple_of(100) || state.save_requested) && saving.is_none() {
+                            state.save_requested = false;
                             let checkpoint=state.realm.checkpoint();
                             saving=Some(tokio::task::spawn_blocking(move||checkpoint.write()));
                         }
@@ -181,8 +215,15 @@ impl RunningHost {
             address,
             fingerprint,
             stop,
+            state,
             task: Some(task),
         })
+    }
+    pub async fn console(&self, command: &str) -> Result<String> {
+        self.state.lock().await.command(None, command, 0)
+    }
+    pub fn finished(&self) -> bool {
+        self.task.as_ref().is_none_or(JoinHandle::is_finished)
     }
     pub async fn shutdown(mut self) -> Result<()> {
         self.stop.send_replace(true);
@@ -281,7 +322,11 @@ async fn serve(
                 anyhow::bail!("A valid join code is required");
             }
         }
-        state_lock.realm.join(h.key, h.name, cfg.capacity)
+        state_lock.operators.admit(&h.key)?;
+        let joined = state_lock.realm.join(h.key, h.name.clone(), cfg.capacity)?;
+        state_lock.operators.joined(h.key, h.name);
+        state_lock.connections.insert(h.key, conn.clone());
+        Ok(joined)
     })();
     occ.store(state_lock.realm.count(), Ordering::Relaxed);
     drop(state_lock);
@@ -297,20 +342,35 @@ async fn serve(
     let result = async {
         wire::send(&mut tx, &Welcome::Ready(snapshot)).await?;
         loop {
-            let input: Input =
-                time::timeout(Duration::from_secs(10), wire::receive(&mut rx, 128)).await??;
+            let packet: wire::Request =
+                time::timeout(Duration::from_secs(10), wire::receive(&mut rx, 1024)).await??;
             {
                 let mut state = state.lock().await;
-                tick.borrow_and_update();
-                state.realm.input(&h.key, input)?;
+                let now = *tick.borrow_and_update();
+                if let Some(chat) = packet.chat {
+                    let response = state
+                        .command(Some(h.key), &chat, now)
+                        .unwrap_or_else(|e| e.to_string());
+                    if !response.is_empty() {
+                        state.operators.reply(&h.key, &response);
+                    }
+                }
+                state.realm.input(&h.key, packet.input)?;
             }
             tick.changed().await.context("World stopped")?;
-            let frame = state.lock().await.realm.frame(&h.key, &mut baseline)?;
+            let frame = {
+                let mut state = state.lock().await;
+                let mut frame = state.realm.frame(&h.key, &mut baseline)?;
+                frame.chat = state.operators.drained(&h.key);
+                frame
+            };
             time::timeout(Duration::from_secs(6), wire::send(&mut tx, &frame)).await??;
         }
     }
     .await;
     let mut state = state.lock().await;
+    state.connections.remove(&h.key);
+    state.operators.left(&h.key);
     state.realm.leave(&h.key);
     occ.store(state.realm.count(), Ordering::Relaxed);
     result

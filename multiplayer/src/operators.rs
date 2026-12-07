@@ -1,0 +1,257 @@
+use crate::identity::atomic;
+use anyhow::{Context, Result, bail, ensure};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub(crate) type Id = [u8; 32];
+const HISTORY: usize = 64;
+pub const MAX_CHAT_BYTES: usize = 256;
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Permissions {
+    operators: BTreeSet<Id>,
+    banned: BTreeSet<Id>,
+    allowed: BTreeSet<Id>,
+    invite_only: bool,
+}
+
+pub(crate) enum Action {
+    None,
+    Save,
+    Stop,
+    Kick(Id),
+    Give(Id, u16, u8),
+    Teleport(Id, Id),
+    Time(u64),
+}
+
+struct Session {
+    name: String,
+    messages: VecDeque<String>,
+    last_sent: VecDeque<u64>,
+}
+
+pub(crate) struct Operators {
+    path: PathBuf,
+    permissions: Permissions,
+    sessions: BTreeMap<Id, Session>,
+}
+
+impl Operators {
+    pub fn open(folder: &Path) -> Result<Self> {
+        let path = folder.join("operators.rcnet");
+        let permissions = if path.try_exists()? {
+            postcard::from_bytes(&fs::read(&path)?).context("Invalid server permissions file")?
+        } else {
+            Permissions::default()
+        };
+        Ok(Self {
+            path,
+            permissions,
+            sessions: BTreeMap::new(),
+        })
+    }
+    pub fn admit(&self, id: &Id) -> Result<()> {
+        ensure!(
+            !self.permissions.banned.contains(id),
+            "This identity is banned"
+        );
+        ensure!(
+            !self.permissions.invite_only
+                || self.permissions.allowed.contains(id)
+                || self.permissions.operators.contains(id),
+            "This server requires an invitation"
+        );
+        Ok(())
+    }
+    pub fn joined(&mut self, id: Id, name: String) {
+        self.sessions.insert(
+            id,
+            Session {
+                name: name.clone(),
+                messages: VecDeque::new(),
+                last_sent: VecDeque::new(),
+            },
+        );
+        self.broadcast(&format!("{name} joined"));
+    }
+    pub fn left(&mut self, id: &Id) {
+        if let Some(s) = self.sessions.remove(id) {
+            self.broadcast(&format!("{} left", s.name));
+        }
+    }
+    fn update(&mut self, change: impl FnOnce(&mut Permissions)) -> Result<()> {
+        let mut next = self.permissions.clone();
+        change(&mut next);
+        atomic(&self.path, &postcard::to_allocvec(&next)?, true)?;
+        self.permissions = next;
+        Ok(())
+    }
+    pub fn drained(&mut self, id: &Id) -> Vec<String> {
+        self.sessions
+            .get_mut(id)
+            .map(|s| s.messages.drain(..).collect())
+            .unwrap_or_default()
+    }
+    fn enqueue(session: &mut Session, message: &str) {
+        if session.messages.len() == HISTORY {
+            session.messages.pop_front();
+        }
+        session.messages.push_back(message.to_owned());
+    }
+    pub fn reply(&mut self, id: &Id, message: &str) {
+        if let Some(s) = self.sessions.get_mut(id) {
+            Self::enqueue(s, message);
+        }
+    }
+    fn broadcast(&mut self, text: &str) {
+        for session in self.sessions.values_mut() {
+            Self::enqueue(session, text);
+        }
+    }
+    fn target(&self, query: &str) -> Result<Id> {
+        if let Ok(bytes) = hex::decode(query)
+            && let Ok(key) = <Id>::try_from(bytes.as_slice())
+        {
+            return Ok(key);
+        }
+        let mut found = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.name.eq_ignore_ascii_case(query));
+        let (id, _) = found
+            .next()
+            .context("Unknown player. Use an online name or full identity key")?;
+        ensure!(
+            found.next().is_none(),
+            "Multiple players share that name. Use the full identity key from /list"
+        );
+        Ok(*id)
+    }
+    pub fn run(&mut self, source: Option<Id>, text: &str, tick: u64) -> Result<(Action, String)> {
+        ensure!(
+            text.len() <= MAX_CHAT_BYTES && !text.chars().any(char::is_control),
+            "Chat must fit in 256 bytes on one line"
+        );
+        let text = text.trim();
+        ensure!(!text.is_empty(), "Enter a message");
+        let name = if let Some(id) = source {
+            let session = self.sessions.get_mut(&id).context("Player is offline")?;
+            session
+                .last_sent
+                .retain(|sent| tick.saturating_sub(*sent) < 40);
+            ensure!(session.last_sent.len() < 6, "Chat is moving too quickly");
+            session.last_sent.push_back(tick);
+            session.name.clone()
+        } else {
+            "Server".to_owned()
+        };
+        let command = if source.is_none() {
+            text.trim_start_matches('/')
+        } else if let Some(cmd) = text.strip_prefix('/') {
+            cmd
+        } else {
+            self.broadcast(&format!("<{name}> {text}"));
+            return Ok((Action::None, String::new()));
+        };
+        let (verb, rest) = command.split_once(' ').unwrap_or((command, ""));
+        let rest = rest.trim();
+        let admin = source.is_none_or(|id| self.permissions.operators.contains(&id));
+        let line = |s: String| Ok((Action::None, s));
+        match verb.to_ascii_lowercase().as_str() {
+            "help" | "?" => line(if admin { "help, list, tell, me, say, op, deop, ban, pardon, whitelist, give, tp, kick, time, save-all, stop" } else { "help, list, tell, me" }.into()),
+            "list" => line(self.sessions.iter().map(|(id,s)| format!("{} [{}]", s.name, hex::encode(id))).collect::<Vec<_>>().join(" · ")),
+            "tell" | "w" | "msg" => {
+                let (query, message) = rest.split_once(' ').context("Use /tell <player> <message>")?;
+                let id = self.target(query)?;
+                let to = &self.sessions.get(&id).context("Player is offline")?.name;
+                let echo = format!("To {to}: {message}");
+                self.reply(&id, &format!("From {name}: {message}"));
+                line(echo)
+            }
+            "me" if !rest.is_empty() => { self.broadcast(&format!("* {name} {rest}")); line(String::new()) }
+            _ if !admin => bail!("Operator permission required"),
+            "say" if !rest.is_empty() => { self.broadcast(&format!("[{name}] {rest}")); line(String::new()) }
+            "stop" => Ok((Action::Stop, "Stopping and saving world".into())),
+            "save-all" => Ok((Action::Save, "World save requested".into())),
+            "time" => {
+                let time = rest.strip_prefix("set ").unwrap_or(rest);
+                let time = match time { "day" => 1000, "night" => 13000, _ => time.parse::<u64>().context("Use /time set <day|night|ticks>")? };
+                Ok((Action::Time(time), format!("Set world time to {time}")))
+            }
+            "give" => {
+                let mut args = rest.split_whitespace();
+                let target = self.target(args.next().context("Use /give <player> <item id> [count]")?)?;
+                let item = args.next().context("Missing item ID")?.parse::<u16>()?;
+                ensure!(rustcraft_survival::item(item).is_some(), "Unknown item ID");
+                let count = args.next().unwrap_or("1").parse::<u8>()?;
+                ensure!((1..=64).contains(&count) && args.next().is_none(), "Use a count from 1 to 64");
+                Ok((Action::Give(target,item,count), String::new()))
+            }
+            "tp" => {
+                let (from,to) = rest.split_once(' ').context("Use /tp <player> <destination player>")?;
+                Ok((Action::Teleport(self.target(from)?, self.target(to)?), "Teleported player".into()))
+            }
+            "op" | "deop" | "ban" | "pardon" | "kick" => {
+                let id = self.target(rest)?;
+                let verb = verb.to_ascii_lowercase();
+                if verb != "kick" {
+                    self.update(|p| { match verb.as_str() {
+                        "op" => p.operators.insert(id), "deop" => p.operators.remove(&id),
+                        "ban" => p.banned.insert(id), _ => p.banned.remove(&id),
+                    }; })?;
+                }
+                Ok((if verb == "ban" || verb == "kick" { Action::Kick(id) } else {Action::None}, format!("{verb} {}",hex::encode(id))))
+            }
+            "whitelist" | "allowlist" => {
+                let (op, query) = rest.split_once(' ').unwrap_or((rest,""));
+                match op {
+                    "on" | "off" => self.update(|p| p.invite_only = op == "on")?,
+                    "add" | "remove" => {
+                        let id = self.target(query)?;
+                        self.update(|p| {if op == "add" { p.allowed.insert(id); } else { p.allowed.remove(&id); }})?;
+                    }
+                    "list" => return line(self.permissions.allowed.iter().map(hex::encode).collect::<Vec<_>>().join(" ")),
+                    _ => bail!("Use /whitelist on, off, list, add or remove"),
+                }
+                line("Updated server allowlist".into())
+            }
+            _ => bail!("Unknown command. Use /help"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn signed_roles_persist_and_private_chat_stays_private() {
+        let root = tempfile::tempdir().unwrap();
+        let mut ops = Operators::open(root.path()).unwrap();
+        let (a, b, c) = ([1; 32], [2; 32], [3; 32]);
+        for (id, name) in [(a, "Miner"), (b, "Scout"), (c, "Guide")] {
+            ops.joined(id, name.into());
+        }
+        for id in [a, b, c] {
+            ops.drained(&id);
+        }
+        assert!(ops.run(Some(a), "/stop", 0).is_err());
+        ops.run(Some(a), "/tell Scout hello", 1).unwrap();
+        assert_eq!(ops.drained(&b), ["From Miner: hello"]);
+        assert!(ops.drained(&c).is_empty());
+        ops.run(None, "op Miner", 2).unwrap();
+        ops.run(Some(a), "/ban Scout", 3).unwrap();
+        ops.run(None, "whitelist on", 4).unwrap();
+        ops = Operators::open(root.path()).unwrap();
+        assert!(ops.admit(&a).is_ok());
+        assert!(ops.admit(&b).is_err());
+        assert!(ops.admit(&c).is_err());
+        ops.run(None, &format!("whitelist add {}", hex::encode(c)), 5)
+            .unwrap();
+        assert!(ops.admit(&c).is_ok());
+    }
+}

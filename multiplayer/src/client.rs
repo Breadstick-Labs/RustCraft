@@ -192,7 +192,10 @@ impl Client {
         }
     }
     pub async fn exchange(&mut self, input: Input) -> Result<Frame> {
-        wire::send(&mut self.send, &input).await?;
+        self.exchange_chat(input, None).await
+    }
+    pub async fn exchange_chat(&mut self, input: Input, chat: Option<String>) -> Result<Frame> {
+        wire::send(&mut self.send, &wire::Request { input, chat }).await?;
         tokio::time::timeout(
             Duration::from_secs(8),
             wire::receive(&mut self.recv, wire::MAX_FRAME),

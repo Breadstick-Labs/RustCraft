@@ -4,7 +4,7 @@ use rustcraft_voxel::player::Player;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 10;
+pub const PROTOCOL: u32 = 11;
 pub const MAX_FRAME: usize = 2_000_000;
 pub use rustcraft_survival::travel::Dimension;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -23,6 +23,12 @@ pub struct Input {
     pub edit: Option<Edit>,
     pub command: Option<rustcraft_survival::life::Command>,
 }
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Request {
+    pub input: Input,
+    pub chat: Option<String>,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Arrival {
     pub seed: u64,
@@ -63,6 +69,7 @@ pub struct Patch {
 pub struct Frame {
     pub encounter: rustcraft_survival::encounter::View,
     pub generator: rustcraft_voxel::Generator,
+    pub chat: Vec<String>,
     pub tick: u64,
     pub player: Player,
     pub peers: Vec<Peer>,

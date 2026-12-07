@@ -1,4 +1,5 @@
 mod journal;
+mod chat;
 mod living;
 mod network;
 pub(crate) use journal::mode_select;
@@ -42,6 +43,7 @@ pub struct Desktop {
     use_pressed: bool,
     remote_light: Option<[i32; 3]>,
     encounter: rustcraft_survival::encounter::View,
+    chat: chat::Chat,
     online: crate::online::Online,
     peer_probe: Option<std::path::PathBuf>,
     root: PathBuf,
@@ -148,6 +150,7 @@ impl Desktop {
             use_pressed: false,
             remote_light: None,
             encounter: Default::default(),
+            chat: Default::default(),
             peer_probe: None,
             online: crate::online::Online::new(&root),
             root,
@@ -292,6 +295,10 @@ impl Desktop {
     }
     fn play(&mut self, ctx: &egui::Context, dt: f32) {
         self.descend = ctx.input(|i| i.modifiers.shift);
+        if self.online.playing && self.chat_controls(ctx) {
+            self.send_network_input(Vec2::ZERO, false, None);
+            return;
+        }
         let inventory_open = !matches!(self.explorer.station, Station::Closed);
         let reading =
             self.explorer.journey.ending == rustcraft_survival::encounter::Ending::Reading;
