@@ -10,17 +10,26 @@ pub(crate) type Edits = BTreeMap<ChunkPos, Arc<BTreeMap<u16, Block>>>;
 
 pub struct World {
     pub(crate) seed: u64,
+    pub(crate) generator: crate::Generator,
     pub(crate) edits: Arc<Edits>,
     columns: HashMap<ChunkPos, Column>,
 }
 
 impl World {
     pub fn new(seed: u64) -> Self {
+        Self::with_generator(seed, crate::Generator::Launch)
+    }
+    pub fn with_generator(seed: u64, generator: crate::Generator) -> Self {
         Self {
             seed,
+            generator,
             edits: Arc::default(),
             columns: HashMap::new(),
         }
+    }
+
+    pub fn generator(&self) -> crate::Generator {
+        self.generator
     }
 
     pub fn seed(&self) -> u64 {
@@ -54,7 +63,7 @@ impl World {
 
     pub fn column(&mut self, pos: ChunkPos) -> &Column {
         if !self.columns.contains_key(&pos) {
-            self.install(pos, Column::generate(self.seed, pos));
+            self.install(pos, self.generator.column(self.seed, pos));
         }
         &self.columns[&pos]
     }
@@ -93,7 +102,7 @@ impl World {
 
     /// Cheap immutable save input for a serialized background writer.
     pub fn snapshot(&self) -> Snapshot {
-        Snapshot::new(self.seed, self.edits.clone())
+        Snapshot::new(self.seed, self.generator, self.edits.clone())
     }
     pub fn save(&self, path: &Path) -> io::Result<()> {
         self.snapshot().save(path)
