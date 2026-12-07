@@ -8,7 +8,7 @@ Choose **New game**, enter a world seed, then **Generate world**. Walk with A/D 
 
 ## Run the native client from source
 
-Install Rust and the C/C++ platform linker. The Windows WinGet commands are below. On macOS install the Xcode Command Line Tools. On Debian or Ubuntu install `build-essential pkg-config libxkbcommon-dev libwayland-dev libgl1-mesa-dev`. Run the following in the workspace.
+Install Rust and the C/C++ platform linker. The Windows WinGet commands are below. On macOS install the Xcode Command Line Tools. On Debian or Ubuntu install `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev`. Run the following in the workspace.
 
 ```sh
 cargo run --locked --profile desktop -p faultglass-native
