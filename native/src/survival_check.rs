@@ -237,11 +237,14 @@ pub fn run() -> Result<()> {
         "Shelter must enclose lit interior"
     );
     let start = route.life.time;
+    let sky_start = route.life.world_time();
     for _ in 0..24_000 {
         route.tick();
     }
     ensure!(
-        route.actor.vitals.health > 0 && route.life.time - start == 24_000,
+        route.actor.vitals.health > 0
+            && route.life.time - start == 24_000
+            && route.life.world_time() - sky_start == 24_000,
         "Failed to survive one full day and night"
     );
 
@@ -320,6 +323,14 @@ mod tests {
         for &(x, id, meta) in &samples {
             let b = route.get([x, 110, 0]);
             assert_eq!((b.launch_id(), u16::from(b.variant())), (id, meta));
+            route.waypoint([x, 110, 1]);
+            route.hit = Some(([x, 110, 0], [x, 110, 1]));
+            route.act(Some(Command::PickBlock), false);
+            let picked = route.actor.pack.items.belt[route.selected].unwrap();
+            assert_eq!(
+                (picked.id, picked.meta),
+                (if id == 43 { 44 } else { id }, u64::from(meta))
+            );
         }
         let &(x, _, _) = samples
             .iter()

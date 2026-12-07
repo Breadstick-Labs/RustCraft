@@ -13,11 +13,7 @@ impl Life {
                     e.at,
                     Stack {
                         id,
-                        meta: if id == 35 {
-                            u64::from(e.fleece & 15)
-                        } else {
-                            0
-                        },
+                        meta: 0,
                         count: n,
                     },
                 );
