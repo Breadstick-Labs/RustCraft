@@ -99,7 +99,7 @@ fn model(
             ((b - a) * 0.5).to_array(),
             color(block, 1, true),
         );
-        for (i, face) in mesh[start..].chunks_exact_mut(6).enumerate() {
+        for (i, face) in mesh[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
             let tile = u32::from(block.launch_id()) * 3
                 + match i {
                     2 => 2,
