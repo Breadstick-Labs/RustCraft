@@ -1,4 +1,4 @@
-use eframe::egui::{self, Align2, Color32, RichText};
+use eframe::egui::{self, Align2, Color32};
 use rustcraft_survival::{
     Furnace, Slot, Stack, item,
     life::{Command, Explorer, Station},
@@ -45,19 +45,94 @@ fn grid_button(
     cmd: &mut Option<Command>,
 ) {
     let label = name(value);
-    let text = RichText::new(if label.is_empty() { "·" } else { &label }).size(11.);
-    let response = ui
-        .add_sized([56., 35.], egui::Button::new(text).selected(selected))
-        .on_hover_ui(|ui| {
-            ui.label(label);
-            if let Some(s) = value
-                && s.id != 373
-            {
-                for (name, level) in s.spells().names() {
-                    ui.label(format!("{name} {level}"));
-                }
+    let side = ((ui.ctx().screen_rect().width() - 52.) / 9. - 2.).clamp(23., 35.);
+    let (rect, button) = ui.allocate_exact_size(egui::Vec2::splat(side), egui::Sense::click());
+    let painter = ui.painter();
+    painter.rect_filled(
+        rect,
+        2.,
+        if button.hovered() {
+            Color32::from_rgb(78, 87, 77)
+        } else {
+            Color32::from_rgb(43, 49, 45)
+        },
+    );
+    painter.rect_stroke(
+        rect,
+        2.,
+        egui::Stroke::new(
+            if selected { 2. } else { 1_f32 },
+            if selected {
+                Color32::from_rgb(232, 224, 183)
+            } else {
+                Color32::from_rgb(94, 104, 92)
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+    if let Some(s) = value {
+        crate::item_art::icon(painter, rect.shrink(4.), s);
+        if s.count > 1 {
+            let anchor = rect.right_bottom() - egui::vec2(3., 2.);
+            let n = s.count.to_string();
+            painter.text(
+                anchor + egui::vec2(1., 1.),
+                Align2::RIGHT_BOTTOM,
+                &n,
+                egui::FontId::monospace(12.),
+                Color32::BLACK,
+            );
+            painter.text(
+                anchor,
+                Align2::RIGHT_BOTTOM,
+                n,
+                egui::FontId::monospace(12.),
+                Color32::WHITE,
+            );
+        }
+        if let Some(def) = item(s.id)
+            && def.wear > 0
+            && s.damage() > 0
+        {
+            let remaining = (1. - f32::from(s.damage()) / f32::from(def.wear)).clamp(0., 1.);
+            let base = rect.left_bottom() + egui::vec2(3., -4.);
+            painter.rect_filled(
+                egui::Rect::from_min_size(base, egui::vec2(side - 6., 2.)),
+                0.,
+                Color32::BLACK,
+            );
+            painter.rect_filled(
+                egui::Rect::from_min_size(base, egui::vec2((side - 6.) * remaining, 2.)),
+                0.,
+                Color32::from_rgb(
+                    (210. * (1. - remaining)) as u8,
+                    (100. + 120. * remaining) as u8,
+                    69,
+                ),
+            );
+        }
+    }
+    button.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::Button,
+            true,
+            if label.is_empty() {
+                "Empty slot"
+            } else {
+                &label
+            },
+        )
+    });
+    let response = button.on_hover_ui(|ui| {
+        ui.label(label);
+        if let Some(s) = value
+            && s.id != 373
+        {
+            for (name, level) in s.spells().names() {
+                ui.label(format!("{name} {level}"));
             }
-        });
+        }
+    });
     if response.clicked() || response.secondary_clicked() {
         *cmd = Some(Command::Click(index, response.secondary_clicked()));
     }
@@ -77,20 +152,13 @@ pub fn hud(
                 .fill(Color32::from_black_alpha(205))
                 .inner_margin(6)
                 .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.;
+                    crate::vital_hud::draw(ui, actor);
                     ui.horizontal(|ui| {
-                        ui.colored_label(
-                            Color32::LIGHT_RED,
-                            format!("Health {}/20", actor.vitals.health),
-                        );
-                        ui.label(format!("Food {}/20", actor.vitals.food));
-                        ui.label(format!("Level {}", actor.gear.levels));
                         if actor.journey.dimension
                             != rustcraft_survival::travel::Dimension::Overworld
                         {
                             ui.label(format!("{:?}", actor.journey.dimension));
-                        }
-                        if actor.vitals.air < 300 {
-                            ui.label(format!("Air {}%", actor.vitals.air.max(0) / 3));
                         }
                         if actor.progress > 0. {
                             ui.add(
