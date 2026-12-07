@@ -666,7 +666,7 @@ impl Life {
         {
             let d = dist(center(p), feet).sqrt();
             if d < 5. {
-                a.vitals.hit(((5. - d) * 5.) as u8);
+                a.hurt(((5. - d) * 5.) as u8, 3, true);
             }
         }
         if a.vitals.health == 0 {
@@ -748,7 +748,7 @@ impl Life {
         if feet_on && a.mount.is_none() {
             let fall = (height - feet[1] - 3.).ceil().max(0.) as u8;
             if fall > 0 {
-                a.vitals.hit(a.gear.mitigate(fall, 2, false))
+                a.hurt(fall, 2, false)
             }
         }
         a.last_height = Some(if feet_on || wet || a.mount.is_some() {
@@ -782,7 +782,7 @@ impl Life {
             ) && dist([feet[0], feet[1] + 1., feet[2]], e.at) < 1.0
                 && e.health > 0
             {
-                a.vitals.hit(4);
+                a.hurt(4, 4, true);
                 e.health = 0;
             }
             if dist(feet, e.at) > 2.3 {
@@ -802,7 +802,7 @@ impl Life {
                     }
                 },
                 Body::Creature(Creature::CaveSpider) if self.time.is_multiple_of(20) => {
-                    a.vitals.hit(2);
+                    a.hurt(2, 0, true);
                     a.poison = 140;
                 }
                 Body::Creature(kind)
@@ -810,8 +810,7 @@ impl Life {
                         && (matches!(kind, Creature::MagmaCube | Creature::Blaze)
                             || (kind == Creature::Pigman && self.pigman_anger > self.time)) =>
                 {
-                    a.vitals
-                        .hit(a.gear.mitigate(self.alchemy.attack(e.id, 3), 0, true))
+                    a.hurt(self.alchemy.attack(e.id, 3), 0, true)
                 }
                 Body::Creature(
                     Creature::Zombie
@@ -819,7 +818,7 @@ impl Life {
                     | Creature::Silverfish
                     | Creature::Slime
                     | Creature::Creeper,
-                ) if self.time.is_multiple_of(20) => a.vitals.hit(3),
+                ) if self.time.is_multiple_of(20) => a.hurt(3, 0, true),
                 _ => {}
             }
         }

@@ -56,6 +56,13 @@ impl Vitals {
         true
     }
     pub fn hit(&mut self, damage: u8) {
+        let applied = self.accept_hit(damage);
+        self.health = self.health.saturating_sub(applied);
+    }
+    pub(crate) fn accept_hit(&mut self, damage: u8) -> u8 {
+        if damage == 0 || self.health == 0 {
+            return 0;
+        }
         let applied = if self.hurt_ticks > 10 {
             damage.saturating_sub(self.last_hit)
         } else {
@@ -64,9 +71,9 @@ impl Vitals {
         };
         if applied > 0 {
             self.last_hit = damage;
-            self.health = self.health.saturating_sub(applied);
             self.exhaust(0.3);
         }
+        applied
     }
 
     /// One 20 Hz survival tick. The caller supplies actual contact with water, fire and lava.

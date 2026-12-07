@@ -9,6 +9,7 @@ use rustcraft_voxel::{Generator, portals};
 #[serde(default)]
 pub struct Gear {
     pub levels: u32,
+    armor_remainder: u8,
     pub progress: u32,
     pub nonce: u64,
     pub offers: [u8; 3],
@@ -37,7 +38,7 @@ impl Gear {
             .map(|s| s.spells().level(id))
             .sum()
     }
-    pub fn mitigate(&self, damage: u8, special: u8, physical: bool) -> u8 {
+    pub fn armor_points(&self) -> u8 {
         const POINTS: [[u8; 4]; 5] = [
             [1, 3, 2, 1],
             [2, 5, 4, 1],
@@ -45,16 +46,16 @@ impl Gear {
             [3, 8, 6, 3],
             [2, 5, 3, 1],
         ];
-        let armor: u8 = if physical {
-            self.armor
-                .iter()
-                .flatten()
-                .filter(|s| (298..318).contains(&s.id))
-                .map(|s| POINTS[usize::from((s.id - 298) / 4)][usize::from((s.id - 298) % 4)])
-                .sum()
-        } else {
-            0
-        };
+        self.armor
+            .iter()
+            .flatten()
+            .filter(|s| (298..318).contains(&s.id))
+            .map(|s| POINTS[usize::from((s.id - 298) / 4)][usize::from((s.id - 298) % 4)])
+            .sum::<u8>()
+            .min(20)
+    }
+    pub fn mitigate(&self, damage: u8, special: u8, physical: bool) -> u8 {
+        let armor = if physical { self.armor_points() } else { 0 };
         let magic = (self.armor_enchantment(0)
             + if special == 0 {
                 0
@@ -78,6 +79,31 @@ impl Gear {
     }
 }
 impl Explorer {
+    /// A repeated contact during hurt recovery can only apply damage in excess
+    /// of the previous hit. Durability is taken from each equipped piece once.
+    pub fn hurt(&mut self, damage: u8, protection: u8, physical: bool) {
+        if self.mode == crate::progress::Mode::Creative {
+            return;
+        }
+        let accepted = self.vitals.accept_hit(damage);
+        if accepted == 0 {
+            return;
+        }
+        let armored = if physical {
+            let points = self.gear.armor_points();
+            let numerator =
+                u16::from(accepted) * u16::from(25 - points) + u16::from(self.gear.armor_remainder);
+            self.gear.armor_remainder = (numerator % 25) as u8;
+            for equipped in &mut self.gear.armor {
+                wear_tool(equipped, u16::from((accepted / 4).max(1)));
+            }
+            (numerator / 25) as u8
+        } else {
+            accepted
+        };
+        let damage = self.gear.mitigate(armored, protection, false);
+        self.vitals.health = self.vitals.health.saturating_sub(damage);
+    }
     pub fn reset_fall(&mut self) {
         self.last_height = None;
         self.progress = 0.;
@@ -210,11 +236,11 @@ impl Life {
                     continue;
                 };
                 if dist(hit.at, [feet[0], feet[1] + 0.8, feet[2]]) < radius * radius {
-                    a.vitals.hit(a.gear.mitigate(
+                    a.hurt(
                         if hit.item == 51 { 6 } else { 4 },
                         if hit.item == 51 { 3 } else { 4 },
                         true,
-                    ));
+                    );
                     a.vitals.fire_ticks = 80;
                 }
             }

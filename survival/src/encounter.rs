@@ -160,7 +160,7 @@ impl Life {
             && self.time.is_multiple_of(10)
             && distance(feet, dragon.position) < 4.5 * 4.5
         {
-            actor.vitals.hit(actor.gear.mitigate(10, 0, true));
+            actor.hurt(10, 0, true);
         }
         self.encounter.rewards.retain(|reward| {
             if distance(feet, reward.at) < 9. {
