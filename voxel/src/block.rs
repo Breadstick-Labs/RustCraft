@@ -1,18 +1,18 @@
 //! Material IDs in the on-disk voxel format are append-only. Launch IDs are also
 //! carried here so item stacks, crafting recipes and drops share one vocabulary.
 macro_rules! materials {
-    ($($name:ident = $launch:literal),+ $(,)?) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    (Air = 0, $($name:ident = $launch:literal),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
         #[repr(u8)]
-        pub enum Block { $($name),+ }
+        pub enum Block { #[default] Air, $($name),+ }
 
         impl Block {
-            pub const ALL: &'static [Self] = &[$(Self::$name),+];
+            pub const ALL: &'static [Self] = &[Self::Air, $(Self::$name),+];
             pub const fn launch_id(self) -> u16 {
-                match self { $(Self::$name => $launch),+ }
+                match self { Self::Air => 0, $(Self::$name => $launch),+ }
             }
             pub const fn from_launch_id(id: u16) -> Option<Self> {
-                match id { $($launch => Some(Self::$name),)+ _ => None }
+                match id { 0 => Some(Self::Air), $($launch => Some(Self::$name),)+ _ => None }
             }
         }
     };
@@ -142,12 +142,6 @@ materials! {
     EndPortalFrame = 120,
     EndStone = 121,
     DragonEgg = 122,
-}
-
-impl Default for Block {
-    fn default() -> Self {
-        Self::Air
-    }
 }
 
 impl Block {
