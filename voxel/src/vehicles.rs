@@ -135,6 +135,12 @@ impl Fleet {
         v.speed = v.speed.max(0.065);
         v.rider
     }
+    pub fn rider_kind(&self, ticket: u64) -> Option<VehicleKind> {
+        self.crafts
+            .iter()
+            .find(|v| v.rider == Some(ticket))
+            .map(|v| v.view.kind)
+    }
     pub fn dismount(&mut self, ticket: u64) {
         if let Some(v) = self.crafts.iter_mut().find(|v| v.rider == Some(ticket)) {
             v.rider = None;

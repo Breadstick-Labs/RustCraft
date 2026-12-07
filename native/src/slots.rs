@@ -83,7 +83,6 @@ impl Slot {
         })?;
         Ok(file)
     }
-    #[cfg(test)]
     pub fn create(root: &Path, name: String, seed: u64) -> io::Result<(Self, World)> {
         Self::create_with_rules(root, name, seed, Default::default(), true)
     }

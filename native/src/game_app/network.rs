@@ -158,7 +158,10 @@ impl Desktop {
                         .update_peers(
                             &self.renderer.device,
                             &self.renderer.queue,
-                            &f.peers,
+                            &f.peers
+                                .into_iter()
+                                .chain(self.self_avatar())
+                                .collect::<Vec<_>>(),
                             &f.entities,
                             &self.encounter,
                             self.world.seed(),

@@ -97,6 +97,18 @@ impl Journey {
 }
 impl Life {
     pub fn arrive(&mut self, world: &mut World, a: &mut Explorer, t: Travel) -> Point {
+        match t.dest {
+            Dimension::Nether => {
+                a.journal.award(crate::progress::Goal::Nether);
+            }
+            Dimension::End => {
+                a.journal.award(crate::progress::Goal::End);
+            }
+            Dimension::Overworld if t.return_home && a.journey.dimension == Dimension::End => {
+                a.journal.award(crate::progress::Goal::Dragon);
+            }
+            _ => {}
+        }
         let goal = match t.dest {
             Dimension::End => rustcraft_voxel::realms::END_ARRIVAL,
             Dimension::Overworld if t.return_home => a
