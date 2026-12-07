@@ -697,7 +697,7 @@ impl Life {
         {
             a.vitals.air = before_air;
         }
-        self.alchemy.actor(a, feet);
+        self.alchemy.actor(a, feet, self.rules.pvp);
         self.tick_effects(a, feet);
         if w.generator() == rustcraft_voxel::Generator::End
             && feet[1] <= -64.
