@@ -8,6 +8,7 @@ mod controller;
 mod ending;
 mod field_art;
 mod game_app;
+mod item_art;
 mod machine_art;
 mod navigation;
 mod online;
@@ -20,6 +21,7 @@ mod streaming;
 mod survival_ui;
 mod terrain;
 mod textures;
+mod vital_hud;
 mod wordmark;
 mod workers;
 
