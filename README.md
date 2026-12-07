@@ -40,6 +40,16 @@ Start a dedicated world from the extracted package with `rustcraft-server --worl
 
 For directory discovery, run `rustcraft-directory --bind 0.0.0.0:50051` and supply the service URL with `--directory` and the publicly reachable IP and UDP port with `--advertise` on the game server. Directory lookup and admission use gRPC. Gameplay continues over a direct QUIC connection to the game host. For an internet host behind a router, forward the advertised UDP port.
 
+### Chat and server operators
+
+Press **T** to chat in multiplayer or **/** to enter a command. Use `/tell <player> <message>` for a private message, `/list` for names and identity keys, and `/help` to see available commands. The player who starts a listen server receives operator privileges on that world.
+
+On the dedicated server, type commands into its terminal. Use `op <player>`, `deop`, `kick`, `ban`, `pardon`, and `whitelist on|off|add|remove|list` to manage access. Commands accept a connected player's name or a full public identity key. Use the key if names overlap or the player is offline. Permissions survive restarts. Operators can use `give <player> <item ID> [count]`, `tp <player> <destination player>`, `time set day|night|<ticks>`, `say`, `save-all` and `stop`. The final checkpoint completes before exit.
+
+For a status dashboard, add `--query` to serve GameSpy4 status over UDP on `127.0.0.1:25565`. Pass `--query <address:port>` for another interface. The challenge and both status formats report the game name, player count and gameplay address. Full status also lists connected names.
+
+To enable an RCON console, put the password in the server process environment variable `RUSTCRAFT_RCON_PASSWORD` and start with `--rcon`. A Source-compatible RCON client can run the console commands over TCP on `127.0.0.1:25575`. The password travels as plaintext in this protocol. For remote administration, keep the loopback listener and connect through an SSH tunnel. The optional `--rcon <address:port>` argument changes the bind address. Both administrative listeners default to off.
+
 ## Development
 
 The [v1 launch study and roadmap](docs/v1/README.md) documents the historical reference, crafting and content tables, and remaining feature milestones.

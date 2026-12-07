@@ -287,16 +287,28 @@ impl Realm {
             .context("Destination player is offline")?
             .player
             .feet;
-        let player = &mut self
-            .online
-            .get_mut(&id)
-            .context("Player is offline")?
-            .player;
-        player.relocate(destination);
+        let dest_dim = self.explorers[&target].journey.dimension;
+        let session = self.online.get_mut(&id).context("Player is offline")?;
+        let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
+        self.layers
+            .get_mut(&actor.journey.dimension)
+            .expect("loaded dimension")
+            .life
+            .depart(actor, session.player.feet);
+        actor.journey.teleported(dest_dim);
+        session.player.relocate(destination);
+        session.input = Input {
+            yaw: session.player.yaw,
+            pitch: session.player.pitch,
+            slot: session.player.slot as u8,
+            ..Default::default()
+        };
         Ok(())
     }
     pub fn set_time(&mut self, time: u64) {
-        self.life.time = time;
+        for layer in self.layers.values_mut() {
+            layer.life.time = time;
+        }
     }
     pub fn count(&self) -> u32 {
         self.online.len() as u32

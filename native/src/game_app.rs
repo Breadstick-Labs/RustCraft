@@ -1,5 +1,5 @@
-mod journal;
 mod chat;
+mod journal;
 mod living;
 mod network;
 pub(crate) use journal::mode_select;
