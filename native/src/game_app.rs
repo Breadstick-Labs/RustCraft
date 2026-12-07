@@ -678,9 +678,10 @@ impl Desktop {
             0.,
             Color32::from_black_alpha(82),
         );
-        egui::Area::new("menu".into()).anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui|{
+        egui::Area::new(egui::Id::new(("menu",std::mem::discriminant(&self.menu)))).anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui|{
             panel().stroke(egui::Stroke::new(1_f32,Color32::from_rgb(127,111,77))).show(ui,|ui|{
                 ui.set_width((screen.width()-48.).clamp(180.,360.));
+                ui.set_max_height((screen.height()-48.).max(100.));
                 egui::ScrollArea::vertical().id_salt("menu-body").max_height((screen.height()-48.).max(100.)).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y=6.;
                 match self.menu{
