@@ -3,6 +3,13 @@ use crate::environment::mix;
 use rustcraft_voxel::climate::{self, Biome};
 
 impl Creature {
+    pub fn monster(self) -> bool {
+        self.hostile()
+            || matches!(
+                self,
+                Self::Blaze | Self::Ghast | Self::Pigman | Self::MagmaCube
+            )
+    }
     pub fn hostile(self) -> bool {
         matches!(
             self,
@@ -113,12 +120,17 @@ impl Life {
                     matches!(e.body,Body::Creature(k) if k==kind) && dist(e.at, center(p)) < 1024.
                 })
                 .count();
-            if close < 3 && (!kind.hostile() || !self.illuminated(p)) {
+            let enabled = if kind.monster() {
+                self.rules.allows_monsters()
+            } else {
+                self.rules.spawn_animals
+            };
+            if enabled && close < 3 && (!kind.hostile() || !self.illuminated(p)) {
                 self.entity(center(p), Body::Creature(kind), kind.max_hp());
             }
         }
         // Only reachable spawners around an active explorer are simulated.
-        if n.is_multiple_of(3) && in_cave {
+        if self.rules.allows_monsters() && n.is_multiple_of(3) && in_cave {
             let [px, py, pz] = cell(feet);
             for sx in px - 12..=px + 12 {
                 for sz in pz - 12..=pz + 12 {

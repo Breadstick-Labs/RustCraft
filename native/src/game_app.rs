@@ -556,7 +556,7 @@ impl Desktop {
                 ctx,
                 &self.explorer,
                 &self.player,
-                self.life.time,
+                self.life.world_time(),
                 &self.world,
             );
             if let Some(cmd) = crate::survival_ui::hud(

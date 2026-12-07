@@ -76,6 +76,29 @@ impl HostConsole {
         self.0.lock().await.command(None, command, 0)
     }
 }
+#[derive(Clone, Copy, Default)]
+pub struct RuleOptions {
+    pub difficulty: Option<rustcraft_survival::Difficulty>,
+    pub spawn_animals: Option<bool>,
+    pub spawn_monsters: Option<bool>,
+    pub pvp: Option<bool>,
+}
+impl RuleOptions {
+    pub(crate) fn apply(self, rules: &mut rustcraft_survival::rules::ServerRules) {
+        if let Some(v) = self.difficulty {
+            rules.difficulty = v;
+        }
+        if let Some(v) = self.spawn_animals {
+            rules.spawn_animals = v;
+        }
+        if let Some(v) = self.spawn_monsters {
+            rules.spawn_monsters = v;
+        }
+        if let Some(v) = self.pvp {
+            rules.pvp = v;
+        }
+    }
+}
 pub struct RunningHost {
     state: Arc<Mutex<GameHost>>,
     pub address: SocketAddr,
@@ -91,6 +114,14 @@ impl RunningHost {
         cfg: Config,
         mode: rustcraft_survival::progress::Mode,
         structures: bool,
+    ) -> Result<Self> {
+        Self::start_configured(cfg, mode, structures, Default::default()).await
+    }
+    pub async fn start_configured(
+        cfg: Config,
+        mode: rustcraft_survival::progress::Mode,
+        structures: bool,
+        rules: RuleOptions,
     ) -> Result<Self> {
         ensure!(
             mode != rustcraft_survival::progress::Mode::Hardcore,
@@ -122,13 +153,14 @@ impl RunningHost {
                 "Enter a reachable IP and UDP port for directory registration"
             );
         }
-        let realm = Realm::open_with_rules(
+        let mut realm = Realm::open_with_rules(
             &cfg.folder,
             &cfg.seed,
             cfg.import.as_deref(),
             mode,
             structures,
         )?;
+        realm.configure(rules);
         let keys = Arc::new(HostKey::open(&cfg.folder)?);
         let fingerprint = Sha256::digest(&keys.cert).into();
         let mut server = quinn::ServerConfig::with_single_cert(

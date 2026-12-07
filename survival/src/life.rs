@@ -128,6 +128,10 @@ pub struct Life {
     #[serde(default)]
     ranged_kills: std::collections::BTreeMap<u64, (u32, bool, bool)>,
     pub time: u64,
+    #[serde(default)]
+    day_offset: u64,
+    #[serde(default)]
+    pub rules: crate::rules::ServerRules,
     pub entities: Vec<Entity>,
     furnaces: Vec<(Cell, Furnace)>,
     torches: std::collections::BTreeSet<Cell>,
@@ -309,11 +313,17 @@ impl Life {
     pub fn chest(&self, p: Cell) -> Option<&crate::environment::Chest> {
         self.environment.chests.get(&p)
     }
+    pub fn world_time(&self) -> u64 {
+        self.time.wrapping_add(self.day_offset)
+    }
+    pub fn set_world_time(&mut self, time: u64) {
+        self.day_offset = time.wrapping_sub(self.time);
+    }
     pub fn night(&self) -> bool {
-        (12500..23500).contains(&(self.time % DAY))
+        (12500..23500).contains(&(self.world_time() % DAY))
     }
     pub fn daylight(&self) -> f32 {
-        let t = self.time % DAY;
+        let t = self.world_time() % DAY;
         let base = match t {
             0..=11999 => 1.,
             12000..=13999 => 1. - (t - 12000) as f32 / 2000. * 0.84,
@@ -412,7 +422,8 @@ impl Life {
     pub fn tick(&mut self, w: &mut World, players: &[Point]) {
         self.time = self.time.wrapping_add(1);
         self.encounter_tick(w, players);
-        self.environment.tick(w, self.time, players);
+        self.environment
+            .tick_phase(w, self.time, self.world_time() % DAY, players);
         for p in std::mem::take(&mut self.environment.egg_drops) {
             self.drop_stack(center(p), Stack::one(122));
         }
@@ -420,7 +431,13 @@ impl Life {
         for (_, stand) in &mut self.brewing {
             stand.tick();
         }
-        self.nether_spawn(w, players);
+        if self.rules.allows_monsters() {
+            self.nether_spawn(w, players);
+        }
+        if self.rules.difficulty == Difficulty::Peaceful {
+            self.entities
+                .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster()));
+        }
         self.alchemy.tick(&self.impacts, &mut self.entities);
         self.nether_fire(w, players);
         if self.time.is_multiple_of(20) {
@@ -655,7 +672,7 @@ impl Life {
             if a.mode == crate::progress::Mode::Hardcore {
                 Difficulty::Hard
             } else {
-                Difficulty::Normal
+                self.rules.difficulty
             },
             submerged,
             wet,
@@ -773,16 +790,28 @@ impl Life {
         }
         self.entities.retain(|e| e.health > 0);
         if a.vitals.health == 0 {
-            a.journal.deaths = a.journal.deaths.saturating_add(1);
-            for s in a.pack.death_drops() {
-                self.drop_stack(feet, s)
-            }
-            for s in a.gear.armor.iter_mut().filter_map(Option::take) {
-                self.drop_stack(feet, s);
-            }
-            a.gear = Default::default();
-            a.station = Station::Closed;
+            self.drop_on_death(a, feet);
         }
+    }
+    pub fn hit_player(&mut self, a: &mut Explorer, feet: Point, damage: u8) {
+        if a.mode == crate::progress::Mode::Creative || a.vitals.health == 0 {
+            return;
+        }
+        a.vitals.hit(a.gear.mitigate(damage, 0, true));
+        if a.vitals.health == 0 {
+            self.drop_on_death(a, feet);
+        }
+    }
+    fn drop_on_death(&mut self, a: &mut Explorer, feet: Point) {
+        a.journal.deaths = a.journal.deaths.saturating_add(1);
+        for s in a.pack.death_drops() {
+            self.drop_stack(feet, s)
+        }
+        for s in a.gear.armor.iter_mut().filter_map(Option::take) {
+            self.drop_stack(feet, s);
+        }
+        a.gear = Default::default();
+        a.station = Station::Closed;
     }
     fn attack(&mut self, w: &mut World, aim: Aim, held: u16, actor: &mut Explorer) -> bool {
         let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
@@ -1153,7 +1182,11 @@ impl Life {
                                 })
                             {
                                 a.bed = Some(h);
-                                self.time = (self.time / DAY + 1) * DAY;
+                                self.set_world_time(
+                                    self.world_time()
+                                        .saturating_sub(self.world_time() % DAY)
+                                        .saturating_add(DAY),
+                                );
                             }
                             return out;
                         }
