@@ -36,7 +36,7 @@ try {
         $game.StandardInput.WriteLine('stop')
         $game.StandardInput.Flush()
         if (!$game.WaitForExit(15000) -or $game.ExitCode -ne 0) { throw 'Game server failed to save and stop.' }
-        if (!(Get-ChildItem -LiteralPath $world -Filter '*.fgmp' -File)) { throw 'World checkpoint missing after shutdown.' }
+        if (!(Get-ChildItem -LiteralPath $world -Filter 'level.rcnet' -File)) { throw 'World checkpoint missing after shutdown.' }
     } finally {
         if (!$game.HasExited) { $game.Kill() }
         $game.Dispose()

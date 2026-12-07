@@ -1,13 +1,10 @@
 //! Drive a directory, a dedicated host and two independently authenticated client processes.
 use anyhow::{Context, Result, ensure};
-use rustcraft::{
-    crew::Member,
-    expedition::{Expedition, WIDTH},
-};
 use rustcraft_net::{
     Edit, Input, PROTOCOL,
     client::{Client, Target, directory_join},
 };
+use rustcraft_voxel::{Block, ChunkPos, World};
 use serde::{Deserialize, Serialize};
 use std::{
     env,
@@ -21,25 +18,12 @@ use std::{
 
 #[derive(Serialize, Deserialize, Debug)]
 struct Observation {
-    tick: u32,
+    tick: u64,
     x: i32,
     y: i32,
-    total: u32,
     cell: u8,
     peers: usize,
 }
-fn observe(g: &Expedition, peers: usize, x: i32, y: i32) -> Observation {
-    let p = g.explorer();
-    Observation {
-        tick: g.tick(),
-        x: (p.x * 16.) as i32,
-        y: (p.y * 16.) as i32,
-        total: p.inventory.iter().sum(),
-        cell: g.materials()[y as usize * WIDTH + x as usize],
-        peers,
-    }
-}
-
 /// This test is the child process entry point and is launched twice by the cluster test.
 #[test]
 fn client_process() -> Result<()> {
@@ -57,42 +41,67 @@ fn client_process() -> Result<()> {
             } else {
                 Target::direct(env::var("RC_TEST_ADDRESS")?.parse()?, String::new())
             };
-            let (mut client, snapshot) = Client::connect(target, &player, &dir).await?;
-            let mut world = Expedition::restore(&snapshot).map_err(anyhow::Error::msg)?;
-            report(&observe(&world, 0, 0, 0))?;
+            let (mut client, arrival) = Client::connect(target, &player, &dir).await?;
+            let mut world = World::new(arrival.seed);
+            let mut p = arrival.player;
+            report(&Observation {
+                tick: arrival.tick,
+                x: (p.feet[0] * 100.) as i32,
+                y: (p.feet[1] * 100.) as i32,
+                cell: 0,
+                peers: 0,
+            })?;
             for line in std::io::stdin().lock().lines() {
                 let line = line?;
                 if line == "quit" {
                     break;
                 }
-                let args: Vec<_> = line.split_ascii_whitespace().collect();
+                let args: Vec<_> = line.split_whitespace().collect();
                 let x = args[1].parse::<i32>()?;
                 let y = args[2].parse::<i32>()?;
-                let mut input = Input::default();
+                let aim = glam::Vec3::new(
+                    x as f32 + 0.5,
+                    y as f32 + if args[0] == "place" { -0.5 } else { 0.5 },
+                    0.5,
+                ) - p.eye();
+                let mut i = Input {
+                    yaw: aim.x.atan2(-aim.z),
+                    pitch: aim.y.atan2(aim.x.hypot(aim.z)),
+                    ..Default::default()
+                };
                 match args[0] {
-                    "mine" => input.edit = Some(Edit::Mine(x, y)),
-                    "place" => {
-                        input.select = world
-                            .explorer()
-                            .inventory
-                            .iter()
-                            .position(|&n| n > 0)
-                            .map(|i| i as u8);
-                        input.edit = Some(Edit::Place(x, y));
+                    "place" => i.edit = Some(Edit::Place([x, y, 0])),
+                    "mine" => i.edit = Some(Edit::Mine([x, y, 0])),
+                    "walk" => {
+                        i.yaw = std::f32::consts::FRAC_PI_2;
+                        i.movement = [0, 1]
                     }
-                    "walk" => input.walk = 1,
                     "idle" => {}
                     _ => anyhow::bail!("Unknown probe command"),
                 }
-                let f = client.exchange(input).await?;
-                world
-                    .apply_frame(
-                        f.tick,
-                        Member::restore(&f.record).context("Invalid player")?,
-                        &f.changes,
-                    )
-                    .map_err(anyhow::Error::msg)?;
-                report(&observe(&world, f.peers.len(), x, y))?;
+                let frame = client.exchange(i).await?;
+                p = frame.player;
+                for patch in &frame.patches {
+                    let cells: Vec<_> = patch
+                        .cells
+                        .iter()
+                        .map(|&(idx, b)| (idx, Block::ALL[b as usize]))
+                        .collect();
+                    world.apply_edits(
+                        ChunkPos {
+                            x: patch.x,
+                            z: patch.z,
+                        },
+                        &cells,
+                    );
+                }
+                report(&Observation {
+                    tick: frame.tick,
+                    x: (p.feet[0] * 100.) as i32,
+                    y: (p.feet[1] * 100.) as i32,
+                    cell: world.get(x, y, 0) as u8,
+                    peers: frame.peers.len(),
+                })?;
             }
             Ok(())
         })
@@ -215,7 +224,8 @@ fn server(dir: &Path, addr: SocketAddr, url: &str) -> Result<Process> {
         "--world",
     ])
     .arg(dir.join("world"))
-    .args(["--seed", "Multiplayer island", "--no-lan"]);
+    .args(["--no-lan", "--import"])
+    .arg(dir.join("course.rcvox"));
     let p = Process::start(c)?;
     p.line("Game listening on ")?;
     Ok(p)
@@ -285,54 +295,38 @@ fn two_players_continue_through_directory_outage_and_host_restart() -> Result<()
     let (directory_process, dir_addr) = directory(&bin, "127.0.0.1:0")?;
     let url = format!("http://{dir_addr}");
     let addr = UdpSocket::bind("127.0.0.1:0")?.local_addr()?;
+    let seed = 200;
+    let mut fixture = World::new(seed);
+    let y = rustcraft_voxel::spawn(seed)[1];
+    for x in -2..25 {
+        for z in -1..=1 {
+            fixture.set(x, y - 1, z, Block::Grass);
+            for h in y..y + 4 {
+                fixture.set(x, h, z, Block::Air);
+            }
+        }
+    }
+    fixture.save(&dir.join("course.rcvox"))?;
     let mut host = server(dir, addr, &url)?;
     let id = listing(&rt, &url)?;
     let (mut a, initial) = client("Ada", dir, addr, Some((&id, &url)))?;
     let (mut b, _) = client("Bram", dir, addr, None)?;
     drop(directory_process);
-    let x = initial.x / 16 + 5;
-    let y = initial.y / 16 + 6;
-    let before = a.send("idle", x, y)?;
-    ensure!(
-        before.peers == 1 && before.cell != 0,
-        "Both clients see shared terrain"
-    );
+    let x = 2;
+    ensure!(a.send("idle", x, y)?.peers == 1);
+    ensure!(a.send("place", x, y)?.cell == Block::Stone as u8);
+    ensure!(b.send("idle", x, y)?.cell == Block::Stone as u8);
     a.command(&format!("mine {x} {y}"))?;
     b.command(&format!("mine {x} {y}"))?;
-    let ao = a.obs()?;
-    let bo = b.obs()?;
-    ensure!(
-        (1..=9).contains(&(ao.total + bo.total)) && (ao.total == 0 || bo.total == 0),
-        "Both miners received the same cells: {ao:?} {bo:?}"
-    );
-    let (builder, other, had) = if ao.total > 0 {
-        (&mut a, &mut b, ao.total)
-    } else {
-        (&mut b, &mut a, bo.total)
-    };
-    let air = y - 5;
-    for _ in 0..5 {
-        builder.send("idle", x, air)?;
-    }
-    let built = builder.send("place", x, air)?;
-    ensure!(
-        built.total + 1 == had && built.cell != 0,
-        "Authoritative placement failed: {built:?}"
-    );
-    for _ in 0..15 {
-        other.send("idle", x, air)?;
-    }
-    let settled = builder.send("idle", x, air)?;
-    ensure!(
-        settled.cell == 0 && other.send("idle", x, air)?.cell == 0,
-        "Unsupported block did not fall for both clients"
-    );
-    for _ in 0..12 {
+    ensure!(a.obs()?.cell == 0 && b.obs()?.cell == 0);
+    ensure!(a.send("place", x, y)?.cell == Block::Stone as u8);
+    // Walk on an adjacent row past the column seam.
+    a.send("mine", x, y)?;
+    for _ in 0..82 {
         a.send("walk", x, y)?;
     }
-    for _ in 0..12 {
-        a.send("idle", x, y)?;
-    }
+    ensure!(a.send("idle", x, y)?.x >= 1600);
+    ensure!(b.send("place", x, y)?.cell == Block::Stone as u8);
     let last_a = a.send("idle", x, y)?;
     ensure!(
         last_a.x != initial.x,
@@ -350,9 +344,13 @@ fn two_players_continue_through_directory_outage_and_host_restart() -> Result<()
     let mut restored = server(dir, addr, &url)?;
     let (mut a, ra) = client("Ada", dir, addr, None)?;
     let (mut b, rb) = client("Bram", dir, addr, None)?;
-    ensure!((ra.x, ra.y, ra.total) == (last_a.x, last_a.y, last_a.total));
-    ensure!((rb.x, rb.y, rb.total) == (last_b.x, last_b.y, last_b.total));
-    ensure!(ra.tick >= last_a.tick && rb.tick >= last_b.tick && a.send("idle", x, air)?.cell == 0);
+    ensure!((ra.x, ra.y) == (last_a.x, last_a.y));
+    ensure!((rb.x, rb.y) == (last_b.x, last_b.y));
+    ensure!(
+        ra.tick >= last_a.tick
+            && rb.tick >= last_b.tick
+            && a.send("idle", x, y)?.cell == Block::Stone as u8
+    );
     a.stop("quit")?;
     b.stop("quit")?;
     restored.stop("stop")?;

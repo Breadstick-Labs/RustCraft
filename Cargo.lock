@@ -3184,13 +3184,15 @@ dependencies = [
  "anyhow",
  "clap",
  "ed25519-dalek",
+ "fs2",
+ "glam",
  "hex",
  "postcard",
  "quinn",
  "rand 0.8.8",
  "rcgen",
- "rustcraft",
  "rustcraft-discovery",
+ "rustcraft-voxel",
  "rustls",
  "serde",
  "sha2",
@@ -3202,6 +3204,8 @@ dependencies = [
 name = "rustcraft-voxel"
 version = "0.1.0"
 dependencies = [
+ "glam",
+ "serde",
  "sha2",
  "tempfile",
 ]

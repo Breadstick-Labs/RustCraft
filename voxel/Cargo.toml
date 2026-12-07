@@ -7,3 +7,5 @@ publish = false
 [dependencies]
 tempfile = "3"
 sha2 = "0.10"
+glam = "0.29"
+serde = { version = "1", features = ["derive"] }

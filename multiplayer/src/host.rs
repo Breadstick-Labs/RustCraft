@@ -1,7 +1,7 @@
 use crate::{
     identity::{self, HostKey},
-    island::Island,
     lan,
+    realm::Realm,
     wire::{self, Hello, Input, PROTOCOL, Welcome},
 };
 use anyhow::{Context, Result, ensure};
@@ -33,13 +33,13 @@ pub struct Config {
     pub seed: String,
     pub folder: PathBuf,
     pub import: Option<PathBuf>,
-    pub reserved_owner: Option<[u8; 32]>,
+
     pub capacity: u32,
     pub code: String,
     pub lan: bool,
 }
 struct GameHost {
-    island: Island,
+    realm: Realm,
     tickets: Tickets,
     failures: std::collections::HashMap<std::net::IpAddr, (std::time::Instant, u8)>,
 }
@@ -77,12 +77,7 @@ impl RunningHost {
                 "Enter a reachable IP and UDP port for directory registration"
             );
         }
-        let island = Island::open(
-            &cfg.folder,
-            &cfg.seed,
-            cfg.import.as_deref(),
-            cfg.reserved_owner,
-        )?;
+        let realm = Realm::open(&cfg.folder, &cfg.seed, cfg.import.as_deref())?;
         let keys = Arc::new(HostKey::open(&cfg.folder)?);
         let fingerprint = Sha256::digest(&keys.cert).into();
         let mut server = quinn::ServerConfig::with_single_cert(
@@ -100,7 +95,7 @@ impl RunningHost {
         let (stop, mut stopping) = watch::channel(false);
         let task = tokio::spawn(async move {
             let state = Arc::new(Mutex::new(GameHost {
-                island,
+                realm,
                 tickets: Tickets::default(),
                 failures: Default::default(),
             }));
@@ -125,15 +120,22 @@ impl RunningHost {
             }
             let cfg = Arc::new(cfg);
             let (tick, _) = watch::channel(0u64);
-            let mut timer = time::interval(Duration::from_nanos(1_000_000_000 / 30));
+            let mut timer = time::interval(Duration::from_nanos(1_000_000_000 / 20));
             timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
             let mut ticks = 0u64;
+            let mut saving: Option<JoinHandle<Result<()>>> = None;
             loop {
                 tokio::select! {
                     _=stopping.changed()=>break,
                     _=timer.tick()=>{
-                        let mut state=state.lock().await;state.island.step();ticks+=1;
-                        if ticks.is_multiple_of(150) && let Err(e) = state.island.save() {eprintln!("Autosave failed; will retry in five seconds: {e}");}
+                        let mut state=state.lock().await;state.realm.step();ticks+=1;
+                        if saving.as_ref().is_some_and(|job|job.is_finished()) && let Some(job)=saving.take(){
+                            match job.await? {Ok(())=>state.realm.committed(), Err(e)=>eprintln!("Autosave failed: {e}")}
+                        }
+                        if ticks.is_multiple_of(100) && saving.is_none() {
+                            let checkpoint=state.realm.checkpoint();
+                            saving=Some(tokio::task::spawn_blocking(move||checkpoint.write()));
+                        }
                         tick.send_replace(ticks);
                     }
                     Some(incoming)=endpoint.accept()=>{
@@ -149,7 +151,13 @@ impl RunningHost {
             }
             endpoint.close(0u8.into(), b"Server closed");
             tasks.shutdown().await;
-            state.lock().await.island.save()?;
+            if let Some(job) = saving
+                && job.await?.is_ok()
+            {
+                state.lock().await.realm.committed();
+            }
+            let checkpoint = state.lock().await.realm.checkpoint();
+            tokio::task::spawn_blocking(move || checkpoint.write()).await??;
             Ok(())
         });
         Ok(Self {
@@ -256,9 +264,9 @@ async fn serve(
                 anyhow::bail!("A valid join code is required");
             }
         }
-        state_lock.island.join(h.key, h.name, cfg.capacity)
+        state_lock.realm.join(h.key, h.name, cfg.capacity)
     })();
-    occ.store(state_lock.island.count(), Ordering::Relaxed);
+    occ.store(state_lock.realm.count(), Ordering::Relaxed);
     drop(state_lock);
     let (snapshot, mut baseline) = match admit {
         Ok(v) => v,
@@ -277,16 +285,16 @@ async fn serve(
             {
                 let mut state = state.lock().await;
                 tick.borrow_and_update();
-                state.island.input(&h.key, input)?;
+                state.realm.input(&h.key, input)?;
             }
             tick.changed().await.context("World stopped")?;
-            let frame = state.lock().await.island.frame(&h.key, &mut baseline)?;
+            let frame = state.lock().await.realm.frame(&h.key, &mut baseline)?;
             time::timeout(Duration::from_secs(6), wire::send(&mut tx, &frame)).await??;
         }
     }
     .await;
     let mut state = state.lock().await;
-    state.island.leave(&h.key);
-    occ.store(state.island.count(), Ordering::Relaxed);
+    state.realm.leave(&h.key);
+    occ.store(state.realm.count(), Ordering::Relaxed);
     result
 }

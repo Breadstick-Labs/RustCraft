@@ -1,26 +1,37 @@
 use anyhow::{Result, ensure};
 use quinn::{RecvStream, SendStream};
+use rustcraft_voxel::player::Player;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 pub const MAX_FRAME: usize = 2_000_000;
-
+#[derive(Default, Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum Dimension {
+    #[default]
+    Overworld,
+}
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Edit {
-    Mine(i32, i32),
-    Place(i32, i32),
+    Mine([i32; 3]),
+    Place([i32; 3]),
 }
-
 #[derive(Default, Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct Input {
-    pub walk: i8,
-    pub swim: i8,
+    pub movement: [i8; 2],
     pub jump: bool,
-    pub select: Option<u8>,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub slot: u8,
     pub edit: Option<Edit>,
 }
-
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Arrival {
+    pub seed: u64,
+    pub dimension: Dimension,
+    pub tick: u64,
+    pub player: Player,
+}
 #[derive(Serialize, Deserialize)]
 pub struct Hello {
     pub protocol: u32,
@@ -33,25 +44,29 @@ pub struct Hello {
 
 #[derive(Serialize, Deserialize)]
 pub enum Welcome {
-    Ready(Vec<u8>),
+    Ready(Arrival),
     Rejected(String),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Peer {
     pub name: String,
-    pub x: f32,
-    pub y: f32,
+    pub feet: [f32; 3],
+    pub yaw: f32,
 }
-
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Patch {
+    pub x: i32,
+    pub z: i32,
+    pub cells: Vec<(u16, u8)>,
+}
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Frame {
-    pub tick: u32,
-    pub record: Vec<u8>,
+    pub tick: u64,
+    pub player: Player,
     pub peers: Vec<Peer>,
-    pub changes: Vec<(u32, u8, u8)>,
+    pub patches: Vec<Patch>,
 }
-
 pub async fn send<T: Serialize>(s: &mut SendStream, v: &T) -> Result<()> {
     let data = postcard::to_allocvec(v)?;
     ensure!(data.len() <= MAX_FRAME, "Frame too large");
