@@ -118,7 +118,7 @@ fn trees(seed: u64, x0: i64, z0: i64, column: &mut Column) {
 }
 
 impl Column {
-    pub fn generate(seed: u64, pos: ChunkPos) -> Self {
+    pub(crate) fn preview(seed: u64, pos: ChunkPos) -> Self {
         let (x0, z0) = (
             i64::from(pos.x) * WIDTH as i64,
             i64::from(pos.z) * WIDTH as i64,
@@ -135,7 +135,7 @@ impl Column {
     }
 }
 
-/// Standing cell at the seed’s dry, unobstructed starting point.
-pub fn spawn(seed: u64) -> [i32; 3] {
+/// Standing cell at the seedÃ¢â‚¬â„¢s dry, unobstructed starting point.
+pub(crate) fn preview_spawn(seed: u64) -> [i32; 3] {
     [0, elevation(seed, 0, 0) as i32 + 1, 0]
 }

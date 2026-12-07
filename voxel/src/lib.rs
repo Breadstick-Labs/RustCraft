@@ -1,6 +1,11 @@
 //! Headless launch-world storage. Horizontal coordinates use Euclidean division,
 //! including west and north of the origin. Positive Y points up.
 mod block;
+pub mod climate;
+mod launch_terrain;
+mod sites;
+pub use launch_terrain::launch_column;
+pub use sites::strongholds;
 mod column;
 mod generation;
 mod save;
@@ -8,7 +13,9 @@ mod world;
 
 pub use block::Block;
 pub use column::{ChunkPos, Column, HEIGHT, WIDTH};
-pub use generation::{seed_from_text, spawn};
+pub use generation::seed_from_text;
+mod generator;
+pub use generator::{Generator, spawn};
 pub use save::Snapshot;
 pub use world::World;
 pub mod player;

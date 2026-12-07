@@ -9,7 +9,7 @@ use std::{
 
 const MAGIC: &[u8; 8] = b"RCVOXEL\0";
 const FORMAT: u16 = 1;
-const GENERATOR: u16 = 1;
+
 const HEADER: u64 = 28;
 const RECORD: u64 = 11;
 const CHECKSUM: u64 = 32;
@@ -17,12 +17,17 @@ const CHECKSUM: u64 = 32;
 #[derive(Clone)]
 pub struct Snapshot {
     seed: u64,
+    generator: crate::Generator,
     edits: Arc<Edits>,
 }
 
 impl Snapshot {
-    pub(crate) fn new(seed: u64, edits: Arc<Edits>) -> Self {
-        Self { seed, edits }
+    pub(crate) fn new(seed: u64, generator: crate::Generator, edits: Arc<Edits>) -> Self {
+        Self {
+            seed,
+            generator,
+            edits,
+        }
     }
 
     /// Atomically replace a world file. The directory is supplied by the caller.
@@ -41,7 +46,7 @@ impl Snapshot {
             };
             write(MAGIC)?;
             write(&FORMAT.to_le_bytes())?;
-            write(&GENERATOR.to_le_bytes())?;
+            write(&(self.generator as u16).to_le_bytes())?;
             write(&self.seed.to_le_bytes())?;
             let count: u64 = self.edits.values().map(|v| v.len() as u64).sum();
             write(&count.to_le_bytes())?;
@@ -74,10 +79,7 @@ pub(crate) fn load(path: &Path) -> io::Result<World> {
     let mut reader = BufReader::new(file);
     let mut header = [0u8; HEADER as usize];
     reader.read_exact(&mut header)?;
-    if &header[0..8] != MAGIC
-        || header[8..10] != FORMAT.to_le_bytes()
-        || header[10..12] != GENERATOR.to_le_bytes()
-    {
+    if &header[0..8] != MAGIC || header[8..10] != FORMAT.to_le_bytes() {
         return Err(invalid("unknown voxel world format or generator"));
     }
     let seed = u64::from_le_bytes(header[12..20].try_into().unwrap());
@@ -89,7 +91,10 @@ pub(crate) fn load(path: &Path) -> io::Result<World> {
     {
         return Err(invalid("invalid voxel world size"));
     }
-    let mut world = World::new(seed);
+    let generator =
+        crate::Generator::from_version(u16::from_le_bytes(header[10..12].try_into().unwrap()))
+            .ok_or_else(|| invalid("unsupported generator"))?;
+    let mut world = World::with_generator(seed, generator);
     let edits = Arc::make_mut(&mut world.edits);
     let mut digest = Sha256::new();
     digest.update(header);
