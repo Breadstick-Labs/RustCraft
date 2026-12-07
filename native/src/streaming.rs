@@ -19,7 +19,7 @@ fn near(p: ChunkPos, center: ChunkPos, radius: i32) -> bool {
 }
 
 enum Job {
-    Generate(u64, ChunkPos),
+    Generate(rustcraft_voxel::Generator, u64, ChunkPos),
     Mesh {
         ticket: u64,
         pos: ChunkPos,
@@ -33,7 +33,7 @@ enum Finished {
 }
 fn run(job: Job) -> Finished {
     match job {
-        Job::Generate(seed, p) => Finished::Generated(p, Column::generate(seed, p)),
+        Job::Generate(generator, seed, p) => Finished::Generated(p, generator.column(seed, p)),
         Job::Mesh {
             ticket,
             pos,
@@ -208,7 +208,8 @@ impl TerrainStream {
             }
             let Some(column) = world.loaded(p) else {
                 if self.pending_generation.insert(p) {
-                    self.pool.submit(Job::Generate(world.seed(), p));
+                    self.pool
+                        .submit(Job::Generate(world.generator(), world.seed(), p));
                 }
                 continue;
             };

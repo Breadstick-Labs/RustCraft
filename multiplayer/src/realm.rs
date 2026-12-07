@@ -38,7 +38,7 @@ struct PreviousCheckpoint {
     generation: bool,
     tick: u64,
     players: BTreeMap<Id, Player>,
-    explorers: BTreeMap<Id, Explorer>,
+    explorers: BTreeMap<Id, rustcraft_survival::life::LegacyExplorer>,
     life: rustcraft_survival::life::LegacyLife,
 }
 #[derive(Serialize, Deserialize)]
@@ -77,7 +77,11 @@ impl Checkpoint {
                 generation: old.generation,
                 tick: old.tick,
                 players: old.players,
-                explorers: old.explorers,
+                explorers: old
+                    .explorers
+                    .into_iter()
+                    .map(|(id, a)| (id, a.into()))
+                    .collect(),
                 life: old.life.into(),
             });
         }
@@ -375,7 +379,7 @@ impl Realm {
         Ok(Frame {
             clock: self.life.time,
             chest: if let Station::Chest(p) = explorer.station {
-                self.life.chest(p).copied()
+                self.life.chest_view(p)
             } else {
                 None
             },
@@ -404,5 +408,44 @@ impl Save {
         let mut bytes = vec![3];
         serde_json::to_writer(&mut bytes, &self.state)?;
         atomic(&self.folder.join("level.rcnet"), &bytes, true)
+    }
+}
+
+#[cfg(test)]
+mod legacy_checkpoint {
+    use super::*;
+    use rustcraft_survival::{Pack, Vitals};
+    #[test]
+    fn loads_the_previous_postcard_player_and_clock_from_disk_format() {
+        let id: Id = [4; 32];
+        let v2_explorer = (
+            Pack::default(),
+            Vitals::default(),
+            Station::Closed,
+            None::<[i32; 3]>,
+            0_f32,
+        );
+        let explorers = BTreeMap::from([(id, v2_explorer)]);
+        let v2_life = (
+            23000_u64,
+            Vec::<()>::new(),
+            Vec::<()>::new(),
+            Vec::<()>::new(),
+            0_u64,
+        );
+        let old = (
+            2_u8,
+            true,
+            88_u64,
+            BTreeMap::from([(id, Player::new(9))]),
+            explorers,
+            v2_life,
+        );
+        let bytes = postcard::to_allocvec(&old).unwrap();
+        let cp = Checkpoint::decode(&bytes).unwrap();
+        assert!(cp.players.contains_key(&id));
+        assert_eq!(cp.explorers[&id].vitals.health, 20);
+        assert_eq!(cp.life.time, 23000);
+        assert_eq!(cp.version, 3);
     }
 }

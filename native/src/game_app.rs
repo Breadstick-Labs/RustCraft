@@ -1,5 +1,6 @@
 mod living;
 mod network;
+mod weather;
 use crate::{
     controller::Player,
     preview::WindowSmoke,
@@ -31,7 +32,7 @@ pub struct Desktop {
     life: Life,
     explorer: Explorer,
     remote_furnace: Option<rustcraft_survival::Furnace>,
-    remote_chest: Option<rustcraft_survival::environment::Chest>,
+    remote_chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
     command: Option<Command>,
     mine_held: bool,
     use_pressed: bool,
@@ -375,6 +376,7 @@ impl Desktop {
                 egui::Order::Foreground,
                 egui::Id::new("aim"),
             ));
+            self.paint_weather(&paint, area);
             let c = area.center();
             for d in [egui::vec2(4., 0.), egui::vec2(0., 4.)] {
                 paint.line_segment([c - d, c + d], (2., Color32::from_white_alpha(230)));
@@ -387,15 +389,19 @@ impl Desktop {
                 None
             };
             let chest = if self.online.playing {
-                self.remote_chest.as_ref()
+                self.remote_chest.clone()
             } else if let Station::Chest(p) = self.explorer.station {
-                self.life.chest(p)
+                self.life.chest_view(p)
             } else {
                 None
             };
-            if let Some(cmd) =
-                crate::survival_ui::hud(ctx, &self.explorer, self.player.slot, furnace, chest)
-            {
+            if let Some(cmd) = crate::survival_ui::hud(
+                ctx,
+                &self.explorer,
+                self.player.slot,
+                furnace,
+                chest.as_deref(),
+            ) {
                 self.command = Some(cmd);
             }
             return;

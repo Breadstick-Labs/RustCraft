@@ -61,6 +61,9 @@ pub struct Environment {
     pub(crate) love: BTreeMap<u64, u64>,
     pub(crate) cooldown: BTreeMap<u64, u64>,
     pub(crate) shorn: BTreeSet<u64>,
+    pub(crate) owner: BTreeMap<u64, u64>,
+    pub(crate) sitting: BTreeSet<u64>,
+    pub(crate) angry: BTreeMap<u64, u64>,
     pending: BTreeSet<(u64, Cell)>,
     #[serde(with = "entries")]
     flow: BTreeMap<Cell, u8>,
@@ -168,17 +171,7 @@ impl Environment {
                 let x = x + (random % 25) as i32 - 12;
                 let z = z + ((random >> 16) % 25) as i32 - 12;
                 let surface = climate::surface(w.seed(), x.into(), z.into());
-                let y = surface.height.max(62);
-                let p = [x, y, z];
-                if self.weather != Weather::Clear
-                    && matches!(surface.biome, Biome::IcePlains | Biome::FrozenRiver)
-                {
-                    if get(w, p) == Block::Water && get(w, [x, y + 1, z]) == Block::Air {
-                        self.set(w, t, p, Block::Ice);
-                    } else if get(w, p).is_solid() && get(w, [x, y + 1, z]) == Block::Air {
-                        self.set(w, t, [x, y + 1, z], Block::SnowLayer);
-                    }
-                }
+                self.surface_weather(w, t, [x, surface.height.max(62), z], surface.biome);
             }
         }
         if t.is_multiple_of(240) {
@@ -190,7 +183,7 @@ impl Environment {
                 {
                     continue;
                 }
-                if mix(t ^ (p[0] as u64) ^ (p[2] as u64).rotate_left(17)) % 4 != 0 {
+                if !mix(t ^ (p[0] as u64) ^ (p[2] as u64).rotate_left(17)).is_multiple_of(4) {
                     continue;
                 }
                 let exposed =
@@ -215,6 +208,33 @@ impl Environment {
             for (p, b) in fruits {
                 self.set(w, t, p, b);
             }
+        }
+    }
+
+    fn surface_weather(&mut self, w: &mut World, t: u64, p: Cell, biome: Biome) {
+        let above = add(p, [0, 1, 0]);
+        let cover = get(w, above);
+        let base = get(w, p);
+        let cold = matches!(biome, Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga);
+        let hour = t % 24_000;
+        if cover != Block::Air {
+            return;
+        }
+        let (target, replacement) =
+            if cold && (17_000..=20_000).contains(&hour) && base == Block::Water {
+                (p, Block::Ice)
+            } else if self.weather == Weather::Clear
+                && (5000..=7500).contains(&hour)
+                && base == Block::Ice
+            {
+                (p, Block::Water)
+            } else if cold && self.weather != Weather::Clear && base.is_solid() {
+                (above, Block::SnowLayer)
+            } else {
+                return;
+            };
+        if (above[1] + 1..HEIGHT as i32).all(|y| !w.get(p[0], y, p[2]).is_solid()) {
+            self.set(w, t, target, replacement);
         }
     }
 
@@ -349,4 +369,24 @@ pub(crate) fn mix(mut x: u64) -> u64 {
     x ^= x >> 27;
     x = x.wrapping_mul(0x94d049bb133111eb);
     x ^ (x >> 31)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_frozen_river_freezes_at_night_and_thaws_under_the_midday_sky() {
+        let mut w = World::new(7);
+        let mut env = Environment::default();
+        let p = [3, 116, 15];
+        w.set(3, 116, 15, Block::Water);
+        w.set(3, 120, 15, Block::Stone);
+        env.surface_weather(&mut w, 18_000, p, Biome::FrozenRiver);
+        assert_eq!(get(&mut w, p), Block::Water);
+        w.set(3, 120, 15, Block::Air);
+        env.surface_weather(&mut w, 18_000, p, Biome::FrozenRiver);
+        assert_eq!(get(&mut w, p), Block::Ice);
+        env.surface_weather(&mut w, 30_000, p, Biome::FrozenRiver);
+        assert_eq!(get(&mut w, p), Block::Water);
+    }
 }
