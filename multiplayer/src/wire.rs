@@ -4,7 +4,7 @@ use rustcraft_voxel::player::Player;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 11;
+pub const PROTOCOL: u32 = 12;
 pub const MAX_FRAME: usize = 2_000_000;
 pub use rustcraft_survival::travel::Dimension;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -82,6 +82,7 @@ pub struct Frame {
     pub furnace: Option<rustcraft_survival::Furnace>,
     pub chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
     pub weather: rustcraft_survival::environment::Weather,
+    pub lightning: Option<rustcraft_survival::environment::Lightning>,
 }
 pub async fn send<T: Serialize>(s: &mut SendStream, v: &T) -> Result<()> {
     let data = postcard::to_allocvec(v)?;

@@ -369,8 +369,11 @@ impl Life {
                 return true;
             }
             match (held.map(|s| s.id), block) {
-                (Some(259), Block::Obsidian) if w.generator() != Generator::End => {
-                    if let Some(origin) = portals::ignite(w, p) {
+                (Some(259), _) => {
+                    if block == Block::Obsidian
+                        && w.generator() != Generator::End
+                        && let Some(origin) = portals::ignite(w, p)
+                    {
                         if !self.gates.contains(&origin) {
                             self.gates.push(origin);
                         }
@@ -382,6 +385,12 @@ impl Life {
                         }
                         wear_tool(&mut a.pack.items.belt[slot], 1);
                         out.changed = Some(origin);
+                    } else if aim.can_place
+                        && at(w, p) == Block::Air
+                        && self.change(w, p, Block::Fire)
+                    {
+                        wear_tool(&mut a.pack.items.belt[slot], 1);
+                        out.changed = Some(p);
                     }
                     return true;
                 }

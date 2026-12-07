@@ -90,15 +90,17 @@ impl World {
         let pos = ChunkPos::at(x, z);
         self.column(pos);
         let (x, y, z) = (local(x), y as usize, local(z));
-        if !self
-            .columns
-            .get_mut(&pos)
-            .expect("column loaded")
-            .set(x, y, z, block)
-        {
+        let column = self.columns.get_mut(&pos).expect("column loaded");
+        let old = column.get(x, y, z);
+        if !column.set(x, y, z, block) {
             return false;
         }
-        self.invalidate_lighting(pos);
+        if !self.light_cache.is_empty()
+            && (old.emission() != block.emission()
+                || crate::lighting::opacity(old) != crate::lighting::opacity(block))
+        {
+            self.invalidate_lighting(pos);
+        }
         let edits = Arc::make_mut(&mut self.edits).entry(pos).or_default();
         Arc::make_mut(edits).insert(((y * WIDTH + z) * WIDTH + x) as u16, block);
         true

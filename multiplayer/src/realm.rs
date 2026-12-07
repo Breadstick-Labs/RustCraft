@@ -630,6 +630,7 @@ impl Realm {
                 None
             },
             weather: layer.life.environment.weather,
+            lightning: layer.life.environment.lightning,
             light: layer.life.nearest_light(p.player.feet),
             encounter: layer.life.encounter.view(p.player.feet),
             entities: layer.life.visible(p.player.feet),
