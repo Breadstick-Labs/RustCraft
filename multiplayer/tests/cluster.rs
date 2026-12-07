@@ -222,23 +222,31 @@ fn server(dir: &Path, addr: SocketAddr, url: &str) -> Result<Process> {
 }
 fn listing(rt: &tokio::runtime::Runtime, url: &str) -> Result<String> {
     rt.block_on(async {
-        let until = Instant::now() + Duration::from_secs(20);
-        while Instant::now() < until {
-            let mut c = rustcraft_discovery::connect(url)
-                .await
-                .map_err(anyhow::Error::from_boxed)?;
-            if let Some(game) = c
-                .list(rustcraft_discovery::pb::ListRequest { protocol: PROTOCOL })
-                .await?
-                .into_inner()
-                .hosts
-                .first()
-            {
-                return Ok(game.id.clone());
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        let mut last = String::from("directory has no matching host");
+        // The new process can bind its socket before the service or its first lease is ready.
+        // Retry discovery transport only. Game actions below are always single attempts.
+        loop {
+            let poll = async {
+                let mut directory = rustcraft_discovery::connect(url).await?;
+                let reply = directory
+                    .list(rustcraft_discovery::pb::ListRequest { protocol: PROTOCOL })
+                    .await?;
+                Ok::<_, rustcraft_discovery::Error>(reply.into_inner().hosts.into_iter().next())
+            };
+            match tokio::time::timeout_at(deadline, poll).await {
+                Ok(Ok(Some(host))) => return Ok(host.id),
+                Ok(Ok(None)) => last = "directory has no matching host".into(),
+                Ok(Err(error)) => last = error.to_string(),
+                Err(_) => anyhow::bail!(
+                    "Directory listing deadline reached for {url}. Last response: {last}"
+                ),
             }
-            tokio::time::sleep(Duration::from_millis(150)).await;
+            if tokio::time::Instant::now() >= deadline {
+                anyhow::bail!("Host did not register with {url}: {last}");
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        anyhow::bail!("Host did not register")
     })
 }
 #[test]
