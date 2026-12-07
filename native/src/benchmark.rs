@@ -107,6 +107,7 @@ pub struct RoutePose {
 }
 
 pub struct Benchmark {
+    pub drawn: std::sync::Arc<std::sync::atomic::AtomicBool>,
     path: PathBuf,
     hardware: serde_json::Value,
     started: Instant,
@@ -119,10 +120,14 @@ pub struct Benchmark {
     last_edit: Option<u32>,
 }
 impl Benchmark {
+    pub fn render_stalled(&self) -> bool {
+        self.last.elapsed() > Duration::from_secs(30)
+    }
     pub fn new(path: PathBuf, adapter: &wgpu::AdapterInfo) -> Self {
         let now = Instant::now();
         Self {
             path,
+            drawn: Default::default(),
             hardware: serde_json::json!({"adapter":adapter.name,"device_type":format!("{:?}",adapter.device_type),
             "driver":adapter.driver,"driver_info":adapter.driver_info,"backend":format!("{:?}",adapter.backend),
             "os":std::env::consts::OS,"arch":std::env::consts::ARCH,
@@ -178,7 +183,7 @@ impl Benchmark {
             self.finished
                 .push(std::mem::take(&mut self.samples).finish(self.phase));
             let Some(next) = self.phase.next() else {
-                let report = serde_json::json!({"hardware":self.hardware,"seed":SEED,"view_chunks":VIEW_DISTANCE,
+                let report = serde_json::json!({"hardware":self.hardware,"timing":"interval after GPU-completed scene draw","seed":SEED,"view_chunks":VIEW_DISTANCE,
                     "framebuffer_pixels":size,"total_seconds":(now-self.started).as_secs_f32(),"stages":self.finished});
                 std::fs::write(&self.path, serde_json::to_vec_pretty(&report)?)?;
                 return Ok(None);

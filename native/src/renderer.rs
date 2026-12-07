@@ -130,6 +130,7 @@ impl TerrainGpu {
 }
 
 pub struct Landscape {
+    pub benchmark_drawn: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub view: Mat4,
     pub eye: Vec3,
     pub target: Option<[i32; 3]>,
@@ -173,6 +174,9 @@ impl CallbackTrait for Landscape {
             }
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..*count, 0..1);
+        }
+        if let Some(drawn) = &self.benchmark_drawn {
+            drawn.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     }
 }
