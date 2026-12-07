@@ -727,6 +727,52 @@ mod dimension_tests {
         Ok(())
     }
     #[test]
+    fn host_swims_out_onto_a_bank() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut realm = Realm::open(dir.path(), "shore", None)?;
+        let id = [8; 32];
+        let (_, mut cursor) = realm.join(id, "Swimmer".into(), 1)?;
+        let w = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+        for x in -1..=4 {
+            for y in 115..125 {
+                w.set(
+                    x,
+                    y,
+                    0,
+                    if y == 115 || (x >= 1 && y <= 119) {
+                        Block::Stone
+                    } else if x < 1 && y <= 118 {
+                        Block::Water
+                    } else {
+                        Block::Air
+                    },
+                );
+            }
+        }
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([0.65, 117., 0.5]);
+        for _ in 0..24 {
+            realm.input(
+                &id,
+                Input {
+                    jump: true,
+                    movement: [0, 1],
+                    yaw: std::f32::consts::FRAC_PI_2,
+                    ..Default::default()
+                },
+            )?;
+            realm.step();
+        }
+        let feet = realm.frame(&id, &mut cursor)?.player.feet;
+        assert!(feet[0] > 1. && feet[1] >= 119.9, "{feet:?}");
+        Ok(())
+    }
+
+    #[test]
     fn placed_wall_sign_is_scoped_to_nearby_peers_and_survives_host_restart() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let mut realm = Realm::open(dir.path(), "fieldcraft", None)?;
