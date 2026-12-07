@@ -1,6 +1,7 @@
 mod crafting;
 pub mod dragon;
 pub mod encounter;
+pub mod creative;
 pub mod environment;
 pub mod eyes;
 mod furnace;
@@ -8,6 +9,7 @@ mod interaction;
 mod inventory;
 pub mod life;
 mod mining;
+pub mod progress;
 pub use mining::{Harvest, harvest, wear_tool};
 mod vitals;
 pub use interaction::{Pack, Slot};
