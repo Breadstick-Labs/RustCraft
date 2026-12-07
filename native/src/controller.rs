@@ -1,1 +1,1 @@
-pub use rustcraft_voxel::player::{BUILD, NAMES, Player};
+pub use rustcraft_voxel::player::Player;

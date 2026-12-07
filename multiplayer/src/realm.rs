@@ -247,7 +247,10 @@ impl Realm {
                 .player
                 .target(&mut self.world)
                 .map(|h| (h.cell.to_array(), h.previous.to_array()));
-            let edit = p.input.edit.take();
+            let edit = match p.input.edit {
+                Some(Edit::Mine(_)) if self.tick.saturating_sub(p.input_at) <= 5 => p.input.edit,
+                _ => p.input.edit.take(),
+            };
             let mine = matches!((edit,hit),(Some(Edit::Mine(req)),Some((cell,_))) if req==cell);
             let place = matches!((edit,hit),(Some(Edit::Place(req)),Some((_,cell))) if req==cell);
             let can_place = hit.is_some_and(|(_, cell)| {

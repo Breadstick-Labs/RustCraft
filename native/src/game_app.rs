@@ -8,7 +8,7 @@ use crate::{
     slots::{self, Slot},
 };
 use eframe::{
-    egui::{self, Color32, Key, RichText},
+    egui::{self, Color32, Key},
     egui_wgpu::{Callback, RenderState},
 };
 use glam::Vec2;

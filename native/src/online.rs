@@ -32,7 +32,7 @@ enum Route {
 }
 pub enum Update {
     Welcome(Arrival),
-    Frame(Frame),
+    Frame(Box<Frame>),
     Info(String),
     Closed(String),
 }
@@ -98,7 +98,7 @@ impl Connection {
                         sample
                     };
                     events
-                        .send(Update::Frame(client.exchange(input).await?))
+                        .send(Update::Frame(Box::new(client.exchange(input).await?)))
                         .await?;
                 }
                 #[allow(unreachable_code)]
@@ -370,7 +370,7 @@ impl Online {
                     field(ui, "Seed for a new world", &mut self.seed);
                     ui.collapsing("Server settings", |ui| {
                         field(ui, "Bind IP and UDP port", &mut self.bind);
-                        field(ui, "Import 3D terrain file (terrain.rcv)", &mut self.import);
+                        field(ui, "Import 3D terrain checkpoint (.rcv)", &mut self.import);
                         ui.add(egui::Slider::new(&mut self.capacity, 1..=32).text("Player limit"));
                         field(
                             ui,

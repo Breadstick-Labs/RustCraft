@@ -23,6 +23,7 @@ struct Observation {
     y: i32,
     cell: u8,
     peers: usize,
+    dirt: u8,
 }
 /// This test is the child process entry point and is launched twice by the cluster test.
 #[test]
@@ -50,6 +51,7 @@ fn client_process() -> Result<()> {
                 y: (p.feet[1] * 100.) as i32,
                 cell: 0,
                 peers: 0,
+                dirt: 0,
             })?;
             for line in std::io::stdin().lock().lines() {
                 let line = line?;
@@ -74,6 +76,7 @@ fn client_process() -> Result<()> {
                     "mine" => i.edit = Some(Edit::Mine([x, y, 0])),
                     "walk" => {
                         i.yaw = std::f32::consts::FRAC_PI_2;
+                        i.jump = p.feet[0] < 2.7;
                         i.movement = [0, 1]
                     }
                     "idle" => {}
@@ -101,6 +104,16 @@ fn client_process() -> Result<()> {
                     y: (p.feet[1] * 100.) as i32,
                     cell: world.get(x, y, 0) as u8,
                     peers: frame.peers.len(),
+                    dirt: frame
+                        .explorer
+                        .pack
+                        .items
+                        .belt
+                        .iter()
+                        .flatten()
+                        .filter(|s| s.id == 3)
+                        .map(|s| s.count)
+                        .sum(),
                 })?;
             }
             Ok(())
@@ -306,27 +319,49 @@ fn two_players_continue_through_directory_outage_and_host_restart() -> Result<()
             }
         }
     }
+    fixture.set(1, y, 0, Block::Dirt);
     fixture.save(&dir.join("course.rcvox"))?;
     let mut host = server(dir, addr, &url)?;
     let id = listing(&rt, &url)?;
     let (mut a, initial) = client("Ada", dir, addr, Some((&id, &url)))?;
     let (mut b, _) = client("Bram", dir, addr, None)?;
     drop(directory_process);
-    let x = 2;
+    let x = 1;
     ensure!(a.send("idle", x, y)?.peers == 1);
-    ensure!(a.send("place", x, y)?.cell == Block::Stone as u8);
-    ensure!(b.send("idle", x, y)?.cell == Block::Stone as u8);
-    a.command(&format!("mine {x} {y}"))?;
-    b.command(&format!("mine {x} {y}"))?;
-    ensure!(a.obs()?.cell == 0 && b.obs()?.cell == 0);
-    ensure!(a.send("place", x, y)?.cell == Block::Stone as u8);
-    // Walk on an adjacent row past the column seam.
-    a.send("mine", x, y)?;
-    for _ in 0..82 {
+    ensure!(
+        b.send("place", 2, y)?.cell == Block::Air as u8,
+        "empty inventory placed a block"
+    );
+    for _ in 0..30 {
+        a.command(&format!("mine {x} {y}"))?;
+        b.command(&format!("mine {x} {y}"))?;
+        let first = a.obs()?;
+        let second = b.obs()?;
+        if first.cell == 0 && second.cell == 0 {
+            break;
+        }
+    }
+    let mut first = 0;
+    let mut second = 0;
+    for _ in 0..25 {
+        first = a.send("idle", x, y)?.dirt;
+        second = b.send("idle", x, y)?.dirt;
+        if first + second > 0 {
+            break;
+        }
+    }
+    ensure!(
+        first + second == 1,
+        "a contested drop must reach exactly one pack"
+    );
+    let winner = if first > 0 { &mut a } else { &mut b };
+    ensure!(winner.send("place", x, y)?.cell == Block::Dirt as u8);
+    a.send("walk", x, y)?;
+    // Jump the single obstruction and cross the chunk seam.
+    for _ in 0..98 {
         a.send("walk", x, y)?;
     }
     ensure!(a.send("idle", x, y)?.x >= 1600);
-    ensure!(b.send("place", x, y)?.cell == Block::Stone as u8);
     let last_a = a.send("idle", x, y)?;
     ensure!(
         last_a.x != initial.x,
@@ -349,7 +384,7 @@ fn two_players_continue_through_directory_outage_and_host_restart() -> Result<()
     ensure!(
         ra.tick >= last_a.tick
             && rb.tick >= last_b.tick
-            && a.send("idle", x, y)?.cell == Block::Stone as u8
+            && a.send("idle", x, y)?.cell == Block::Dirt as u8
     );
     a.stop("quit")?;
     b.stop("quit")?;
