@@ -105,7 +105,7 @@ fn carts_follow_all_four_bends_in_either_direction() {
                     .unwrap();
                 fleet.fuel(cart, look);
                 for t in 0..24 {
-                    fleet.tick(&mut w, &mut machines, &[], t);
+                    fleet.tick(&mut w, &mut machines, &[[0., 115., 0.]], t);
                 }
                 assert_eq!(cell(fleet.views().next().unwrap().at), to);
                 assert!(RailBend::from_neighbors([sx == 1, sx == -1, sz == 1, sz == -1]).is_some());
