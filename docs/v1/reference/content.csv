@@ -1,0 +1,261 @@
+id,reference_name,block_key,item_key_at_metadata_zero,max_stack,max_damage_value,fuel_ticks
+1,Stone,tile.stone,tile.stone,64,0,0
+2,Grass Block,tile.grass,tile.grass,64,0,0
+3,Dirt,tile.dirt,tile.dirt,64,0,0
+4,Cobblestone,tile.stonebrick,tile.stonebrick,64,0,0
+5,Wooden Planks,tile.wood,tile.wood,64,0,300
+6,Sapling,tile.sapling,tile.sapling,64,0,100
+7,Bedrock,tile.bedrock,tile.bedrock,64,0,0
+8,Flowing water,tile.water,tile.water,64,0,0
+9,Still water,tile.water,tile.water,64,0,0
+10,Flowing lava,tile.lava,tile.lava,64,0,0
+11,Still lava,tile.lava,tile.lava,64,0,0
+12,Sand,tile.sand,tile.sand,64,0,0
+13,Gravel,tile.gravel,tile.gravel,64,0,0
+14,Gold Ore,tile.oreGold,tile.oreGold,64,0,0
+15,Iron Ore,tile.oreIron,tile.oreIron,64,0,0
+16,Coal Ore,tile.oreCoal,tile.oreCoal,64,0,0
+17,Log,tile.log,tile.log,64,0,300
+18,Leaves,tile.leaves,tile.leaves,64,0,0
+19,Sponge,tile.sponge,tile.sponge,64,0,0
+20,Glass,tile.glass,tile.glass,64,0,0
+21,Lapis Lazuli Ore,tile.oreLapis,tile.oreLapis,64,0,0
+22,Lapis Lazuli Block,tile.blockLapis,tile.blockLapis,64,0,0
+23,Dispenser,tile.dispenser,tile.dispenser,64,0,0
+24,Sandstone,tile.sandStone,tile.sandStone,64,0,0
+25,Note Block,tile.musicBlock,tile.musicBlock,64,0,300
+26,Bed (placed),tile.bed,tile.bed,64,0,0
+27,Powered Rail,tile.goldenRail,tile.goldenRail,64,0,0
+28,Detector Rail,tile.detectorRail,tile.detectorRail,64,0,0
+29,Sticky Piston,tile.pistonStickyBase,tile.pistonStickyBase,64,0,0
+30,Cobweb,tile.web,tile.web,64,0,0
+31,Tall grass,tile.tallgrass,tile.tallgrass.shrub,64,0,0
+32,Dead Bush,tile.deadbush,tile.deadbush,64,0,0
+33,Piston,tile.pistonBase,tile.pistonBase,64,0,0
+34,Piston head,null,null,64,0,0
+35,Wool,tile.cloth,tile.cloth.white,64,0,0
+36,Moving piston,null,null,64,0,0
+37,Yellow flower,tile.flower,tile.flower,64,0,0
+38,Rose,tile.rose,tile.rose,64,0,0
+39,Brown mushroom,tile.mushroom,tile.mushroom,64,0,0
+40,Red mushroom,tile.mushroom,tile.mushroom,64,0,0
+41,Block of Gold,tile.blockGold,tile.blockGold,64,0,0
+42,Block of Iron,tile.blockIron,tile.blockIron,64,0,0
+43,Double slab,tile.stoneSlab,tile.stoneSlab,64,0,0
+44,Slab,tile.stoneSlab,tile.stoneSlab.stone,64,0,0
+45,Bricks,tile.brick,tile.brick,64,0,0
+46,TNT,tile.tnt,tile.tnt,64,0,0
+47,Bookshelf,tile.bookshelf,tile.bookshelf,64,0,300
+48,Moss Stone,tile.stoneMoss,tile.stoneMoss,64,0,0
+49,Obsidian,tile.obsidian,tile.obsidian,64,0,0
+50,Torch,tile.torch,tile.torch,64,0,0
+51,Fire,tile.fire,tile.fire,64,0,0
+52,Monster Spawner,tile.mobSpawner,tile.mobSpawner,64,0,0
+53,Wooden Stairs,tile.stairsWood,tile.stairsWood,64,0,300
+54,Chest,tile.chest,tile.chest,64,0,300
+55,Redstone wire,tile.redstoneDust,tile.redstoneDust,64,0,0
+56,Diamond Ore,tile.oreDiamond,tile.oreDiamond,64,0,0
+57,Block of Diamond,tile.blockDiamond,tile.blockDiamond,64,0,0
+58,Crafting Table,tile.workbench,tile.workbench,64,0,300
+59,Wheat crop,tile.crops,tile.crops,64,0,0
+60,Farmland,tile.farmland,tile.farmland,64,0,0
+61,Furnace (unlit),tile.furnace,tile.furnace,64,0,0
+62,Furnace (lit),tile.furnace,tile.furnace,64,0,0
+63,Standing sign,tile.sign,tile.sign,64,0,300
+64,Wooden Door,tile.doorWood,tile.doorWood,64,0,300
+65,Ladder,tile.ladder,tile.ladder,64,0,0
+66,Rail,tile.rail,tile.rail,64,0,0
+67,Stone Stairs,tile.stairsStone,tile.stairsStone,64,0,0
+68,Wall sign,tile.sign,tile.sign,64,0,300
+69,Lever,tile.lever,tile.lever,64,0,0
+70,Stone pressure plate,tile.pressurePlate,tile.pressurePlate,64,0,0
+71,Iron Door,tile.doorIron,tile.doorIron,64,0,0
+72,Wooden pressure plate,tile.pressurePlate,tile.pressurePlate,64,0,300
+73,Redstone Ore,tile.oreRedstone,tile.oreRedstone,64,0,0
+74,Glowing redstone ore,tile.oreRedstone,tile.oreRedstone,64,0,0
+75,Redstone torch (off),tile.notGate,tile.notGate,64,0,0
+76,Redstone torch (on),tile.notGate,tile.notGate,64,0,0
+77,Stone button,tile.button,tile.button,64,0,0
+78,Snow layer,tile.snow,tile.snow,64,0,0
+79,Ice,tile.ice,tile.ice,64,0,0
+80,Snow block,tile.snow,tile.snow,64,0,0
+81,Cactus,tile.cactus,tile.cactus,64,0,0
+82,Clay,tile.clay,tile.clay,64,0,0
+83,Sugar cane,tile.reeds,tile.reeds,64,0,0
+84,Jukebox,tile.jukebox,tile.jukebox,64,0,300
+85,Fence,tile.fence,tile.fence,64,0,300
+86,Pumpkin,tile.pumpkin,tile.pumpkin,64,0,0
+87,Netherrack,tile.hellrock,tile.hellrock,64,0,0
+88,Soul Sand,tile.hellsand,tile.hellsand,64,0,0
+89,Glowstone,tile.lightgem,tile.lightgem,64,0,0
+90,Nether portal,tile.portal,tile.portal,64,0,0
+91,Jack 'o' Lantern,tile.litpumpkin,tile.litpumpkin,64,0,0
+92,Cake,tile.cake,tile.cake,64,0,0
+93,Repeater (off),tile.diode,tile.diode,64,0,0
+94,Repeater (on),tile.diode,tile.diode,64,0,0
+95,Locked chest,tile.lockedchest,tile.lockedchest,64,0,300
+96,Trapdoor,tile.trapdoor,tile.trapdoor,64,0,300
+97,Infested stone,null,null,64,0,0
+98,Stone Bricks,tile.stonebricksmooth,tile.stonebricksmooth,64,0,0
+99,Huge brown mushroom block,tile.mushroom,tile.mushroom,64,0,300
+100,Huge red mushroom block,tile.mushroom,tile.mushroom,64,0,300
+101,Iron Bars,tile.fenceIron,tile.fenceIron,64,0,0
+102,Glass Pane,tile.thinGlass,tile.thinGlass,64,0,0
+103,Melon,tile.melon,tile.melon,64,0,0
+104,Pumpkin stem,tile.pumpkinStem,tile.pumpkinStem,64,0,0
+105,Melon stem,tile.pumpkinStem,tile.pumpkinStem,64,0,0
+106,Vines,tile.vine,tile.vine,64,0,0
+107,Fence Gate,tile.fenceGate,tile.fenceGate,64,0,300
+108,Brick Stairs,tile.stairsBrick,tile.stairsBrick,64,0,0
+109,Stone Brick Stairs,tile.stairsStoneBrickSmooth,tile.stairsStoneBrickSmooth,64,0,0
+110,Mycelium,tile.mycel,tile.mycel,64,0,0
+111,Lily Pad,tile.waterlily,tile.waterlily,64,0,0
+112,Nether Brick,tile.netherBrick,tile.netherBrick,64,0,0
+113,Nether Brick Fence,tile.netherFence,tile.netherFence,64,0,0
+114,Nether Brick Stairs,tile.stairsNetherBrick,tile.stairsNetherBrick,64,0,0
+115,Nether Wart,tile.netherStalk,tile.netherStalk,64,0,0
+116,Enchantment Table,tile.enchantmentTable,tile.enchantmentTable,64,0,0
+117,Brewing stand (placed),tile.brewingStand,tile.brewingStand,64,0,0
+118,Cauldron (placed),tile.cauldron,tile.cauldron,64,0,0
+119,End portal,null,null,64,0,0
+120,End portal frame,tile.endPortalFrame,tile.endPortalFrame,64,0,0
+121,End Stone,tile.whiteStone,tile.whiteStone,64,0,0
+122,Dragon Egg,tile.dragonEgg,tile.dragonEgg,64,0,0
+256,Iron Shovel,,item.shovelIron,1,250,0
+257,Iron Pickaxe,,item.pickaxeIron,1,250,0
+258,Iron Axe,,item.hatchetIron,1,250,0
+259,Flint and Steel,,item.flintAndSteel,1,64,0
+260,Apple,,item.apple,64,0,0
+261,Bow,,item.bow,1,384,0
+262,Arrow,,item.arrow,64,0,0
+263,Coal,,item.coal,64,0,1600
+264,Diamond,,item.emerald,64,0,0
+265,Iron Ingot,,item.ingotIron,64,0,0
+266,Gold Ingot,,item.ingotGold,64,0,0
+267,Iron Sword,,item.swordIron,1,250,0
+268,Wooden Sword,,item.swordWood,1,59,0
+269,Wooden Shovel,,item.shovelWood,1,59,0
+270,Wooden Pickaxe,,item.pickaxeWood,1,59,0
+271,Wooden Axe,,item.hatchetWood,1,59,0
+272,Stone Sword,,item.swordStone,1,131,0
+273,Stone Shovel,,item.shovelStone,1,131,0
+274,Stone Pickaxe,,item.pickaxeStone,1,131,0
+275,Stone Axe,,item.hatchetStone,1,131,0
+276,Diamond Sword,,item.swordDiamond,1,1561,0
+277,Diamond Shovel,,item.shovelDiamond,1,1561,0
+278,Diamond Pickaxe,,item.pickaxeDiamond,1,1561,0
+279,Diamond Axe,,item.hatchetDiamond,1,1561,0
+280,Stick,,item.stick,64,0,100
+281,Bowl,,item.bowl,64,0,0
+282,Mushroom Stew,,item.mushroomStew,1,0,0
+283,Golden Sword,,item.swordGold,1,32,0
+284,Golden Shovel,,item.shovelGold,1,32,0
+285,Golden Pickaxe,,item.pickaxeGold,1,32,0
+286,Golden Axe,,item.hatchetGold,1,32,0
+287,String,,item.string,64,0,0
+288,Feather,,item.feather,64,0,0
+289,Gunpowder,,item.sulphur,64,0,0
+290,Wooden Hoe,,item.hoeWood,1,59,0
+291,Stone Hoe,,item.hoeStone,1,131,0
+292,Iron Hoe,,item.hoeIron,1,250,0
+293,Diamond Hoe,,item.hoeDiamond,1,1561,0
+294,Golden Hoe,,item.hoeGold,1,32,0
+295,Seeds,,item.seeds,64,0,0
+296,Wheat,,item.wheat,64,0,0
+297,Bread,,item.bread,64,0,0
+298,Leather Cap,,item.helmetCloth,1,55,0
+299,Leather Tunic,,item.chestplateCloth,1,80,0
+300,Leather Pants,,item.leggingsCloth,1,75,0
+301,Leather Boots,,item.bootsCloth,1,65,0
+302,Chain Helmet,,item.helmetChain,1,165,0
+303,Chain Chestplate,,item.chestplateChain,1,240,0
+304,Chain Leggings,,item.leggingsChain,1,225,0
+305,Chain Boots,,item.bootsChain,1,195,0
+306,Iron Helmet,,item.helmetIron,1,165,0
+307,Iron Chestplate,,item.chestplateIron,1,240,0
+308,Iron Leggings,,item.leggingsIron,1,225,0
+309,Iron Boots,,item.bootsIron,1,195,0
+310,Diamond Helmet,,item.helmetDiamond,1,363,0
+311,Diamond Chestplate,,item.chestplateDiamond,1,528,0
+312,Diamond Leggings,,item.leggingsDiamond,1,495,0
+313,Diamond Boots,,item.bootsDiamond,1,429,0
+314,Golden Helmet,,item.helmetGold,1,77,0
+315,Golden Chestplate,,item.chestplateGold,1,112,0
+316,Golden Leggings,,item.leggingsGold,1,105,0
+317,Golden boots,,item.bootsGold,1,91,0
+318,Flint,,item.flint,64,0,0
+319,Raw Porkchop,,item.porkchopRaw,64,0,0
+320,Cooked Porkchop,,item.porkchopCooked,64,0,0
+321,Painting,,item.painting,64,0,0
+322,Golden Apple,,item.appleGold,64,0,0
+323,Sign,,item.sign,1,0,0
+324,Wooden Door,,item.doorWood,1,0,0
+325,Bucket,,item.bucket,1,0,0
+326,Water Bucket,,item.bucketWater,1,0,0
+327,Lava bucket,,item.bucketLava,1,0,20000
+328,Minecart,,item.minecart,1,0,0
+329,Saddle,,item.saddle,1,0,0
+330,Iron Door,,item.doorIron,1,0,0
+331,Redstone,,item.redstone,64,0,0
+332,Snowball,,item.snowball,16,0,0
+333,Boat,,item.boat,1,0,0
+334,Leather,,item.leather,64,0,0
+335,Milk,,item.milk,1,0,0
+336,Brick,,item.brick,64,0,0
+337,Clay,,item.clay,64,0,0
+338,Sugar Canes,,item.reeds,64,0,0
+339,Paper,,item.paper,64,0,0
+340,Book,,item.book,64,0,0
+341,Slimeball,,item.slimeball,64,0,0
+342,Minecart with Chest,,item.minecartChest,1,0,0
+343,Minecart with Furnace,,item.minecartFurnace,1,0,0
+344,Egg,,item.egg,16,0,0
+345,Compass,,item.compass,64,0,0
+346,Fishing Rod,,item.fishingRod,1,64,0
+347,Clock,,item.clock,64,0,0
+348,Glowstone Dust,,item.yellowDust,64,0,0
+349,Raw Fish,,item.fishRaw,64,0,0
+350,Cooked Fish,,item.fishCooked,64,0,0
+351,Dye,,item.dyePowder.black,64,0,0
+352,Bone,,item.bone,64,0,0
+353,Sugar,,item.sugar,64,0,0
+354,Cake,,item.cake,1,0,0
+355,Bed,,item.bed,1,0,0
+356,Redstone Repeater,,item.diode,64,0,0
+357,Cookie,,item.cookie,64,0,0
+358,Map,,item.map,1,0,0
+359,Shears,,item.shears,1,238,0
+360,Melon,,item.melon,64,0,0
+361,Pumpkin Seeds,,item.seeds_pumpkin,64,0,0
+362,Melon Seeds,,item.seeds_melon,64,0,0
+363,Raw Beef,,item.beefRaw,64,0,0
+364,Steak,,item.beefCooked,64,0,0
+365,Raw Chicken,,item.chickenRaw,64,0,0
+366,Cooked Chicken,,item.chickenCooked,64,0,0
+367,Rotten Flesh,,item.rottenFlesh,64,0,0
+368,Ender Pearl,,item.enderPearl,16,0,0
+369,Blaze Rod,,item.blazeRod,64,0,2400
+370,Ghast Tear,,item.ghastTear,64,0,0
+371,Gold Nugget,,item.goldNugget,64,0,0
+372,Nether Wart,,item.netherStalkSeeds,64,0,0
+373,Potion,,item.potion,1,0,0
+374,Glass Bottle,,item.glassBottle,64,0,0
+375,Spider Eye,,item.spiderEye,64,0,0
+376,Fermented Spider Eye,,item.fermentedSpiderEye,64,0,0
+377,Blaze Powder,,item.blazePowder,64,0,0
+378,Magma Cream,,item.magmaCream,64,0,0
+379,Brewing Stand,,item.brewingStand,64,0,0
+380,Cauldron,,item.cauldron,64,0,0
+381,Eye of Ender,,item.eyeOfEnder,64,0,0
+382,Glistering Melon,,item.speckledMelon,64,0,0
+2256,Music disc 13,,item.record,1,0,0
+2257,Music disc cat,,item.record,1,0,0
+2258,Music disc blocks,,item.record,1,0,0
+2259,Music disc chirp,,item.record,1,0,0
+2260,Music disc far,,item.record,1,0,0
+2261,Music disc mall,,item.record,1,0,0
+2262,Music disc mellohi,,item.record,1,0,0
+2263,Music disc stal,,item.record,1,0,0
+2264,Music disc strad,,item.record,1,0,0
+2265,Music disc ward,,item.record,1,0,0
+2266,Music disc 11,,item.record,1,0,0
