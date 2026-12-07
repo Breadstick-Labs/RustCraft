@@ -25,7 +25,7 @@ impl WindowSmoke {
     pub fn frame(&mut self, ctx: &egui::Context, tick: Option<u32>) -> bool {
         self.frame += 1;
         if let Some(dir) = &self.directory {
-            if self.frame == 24 {
+            if self.frame == 110 {
                 std::fs::create_dir_all(dir).expect("create preview folder");
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
                     "title",
