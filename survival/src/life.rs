@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 pub mod equipment;
 mod farming;
 mod mechanisms;
+mod splash;
 mod storage;
 mod wildlife;
-mod splash;
 pub type Cell = [i32; 3];
 pub type Point = [f32; 3];
 pub const DAY: u64 = 24_000;
@@ -329,11 +329,6 @@ impl Life {
                 e
             })
             .chain(
-                self.alchemy
-                    .visible()
-                    .filter(|e| dist(e.at, feet) < 96. * 96.),
-            )
-            .chain(
                 self.fleet
                     .views()
                     .filter(|v| dist(v.at, feet) < 96. * 96.)
@@ -367,7 +362,7 @@ impl Life {
     }
     pub fn depart(&mut self, actor: &mut Explorer, feet: Point) {
         if let Some(id) = actor.mount.take() {
-            self.fleet.dismount(id);
+            self.release_ride(id, actor.owner);
         }
         self.close(actor, feet);
     }
@@ -398,7 +393,8 @@ impl Life {
             stand.tick();
         }
         self.nether_spawn(w, players);
-        self.alchemy.tick(w, players, &mut self.entities);
+        self.alchemy.tick(&self.impacts, &mut self.entities);
+        self.nether_fire(w, players);
         if self.time.is_multiple_of(20) {
             self.alchemy.purge(&self.entities);
         }
@@ -604,7 +600,13 @@ impl Life {
             a.vitals.air = before_air;
         }
         self.alchemy.actor(a, feet);
-        self.tick_effects(w, a, feet);
+        self.tick_effects(a, feet);
+        if w.generator() == rustcraft_voxel::Generator::End
+            && feet[1] <= -64.
+            && self.time.is_multiple_of(10)
+        {
+            a.vitals.hit(4);
+        }
         if moving {
             a.vitals.exhaust(0.002);
         }
@@ -733,7 +735,7 @@ impl Life {
             damage = damage.saturating_sub(2);
         }
         match self.entities[i].body {
-            Body::Creature(Creature::Zombie | Creature::Pigman) => {
+            Body::Creature(Creature::Zombie | Creature::Pigman | Creature::Skeleton) => {
                 damage = damage.saturating_add(2 * spells.level(17))
             }
             Body::Creature(Creature::Spider) => {

@@ -250,7 +250,11 @@ impl Realm {
             self.offline.contains_key(&id) || self.offline.len() + self.online.len() < 65536,
             "Saved player limit reached"
         );
-        let dim = self.explorers.entry(id).or_default().journey.dimension;
+        let actor = self.explorers.entry(id).or_default();
+        if actor.owner == 0 {
+            actor.owner = u64::from_le_bytes(id[..8].try_into().unwrap()).max(1);
+        }
+        let dim = actor.journey.dimension;
         let layer = &self.layers[&dim];
         let player = self
             .offline

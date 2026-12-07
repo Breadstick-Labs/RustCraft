@@ -78,6 +78,16 @@ impl Life {
                 } if direction != [0, 0, 0] => {
                     self.throw_item(center(at), direction.map(|d| d as f32), item, None);
                 }
+                Effect::Dispense {
+                    at,
+                    item: 373,
+                    meta,
+                    direction,
+                } if direction != [0, 0, 0]
+                    && crate::alchemy::dose(meta as u16).is_some_and(|d| d.splash) =>
+                {
+                    self.throw_bottle(center(at), direction.map(|n| n as f32), meta as u16, None);
+                }
                 Effect::Dispense { at, item, meta, .. } => self.drop_stack(
                     center(at),
                     Stack {
@@ -136,12 +146,19 @@ impl Life {
             }
             let start = projectile.at;
             let dest = std::array::from_fn(|i| start[i] + velocity[i]);
-            let blocked = at(w, cell(dest)).is_solid();
+            let player_hit = matches!(item, 51 | 377 | 373)
+                && projectile.age > 2
+                && players
+                    .iter()
+                    .any(|p| dist(dest, [p[0], p[1] + 0.9, p[2]]) < 1.1);
+            let blocked = at(w, cell(dest)).is_solid() || player_hit;
             if blocked || projectile.age >= 120 {
                 projectile.health = 0;
             } else {
                 projectile.at = dest;
-                velocity[1] -= 0.025;
+                if !matches!(item, 51 | 377) {
+                    velocity[1] -= 0.025;
+                }
                 projectile.body = Body::Thrown { velocity, item };
             }
             impacts.push((projectile.id, item, start, dest, blocked));
