@@ -199,7 +199,9 @@ impl TerrainGpu {
             self.illuminate(&mut vertices[start..], entity.at);
         }
         crate::ending::mesh(&mut vertices, scenery.0, seed);
-        crate::field_art::mesh(&mut vertices, scenery.1, scenery.2);
+        crate::field_art::mesh(&mut vertices, scenery.1, scenery.2, |out, p| {
+            self.illuminate(out, p)
+        });
         if vertices.is_empty() {
             self.avatars = None;
             return;

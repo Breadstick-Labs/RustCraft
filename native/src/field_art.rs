@@ -157,8 +157,14 @@ fn lettering(v: &mut Vec<Vertex>, text: &str, origin: Vec3, normal: Vec3) {
         }
     }
 }
-pub fn mesh(vertices: &mut Vec<Vertex>, view: &Furnishings, tick: u64) {
+pub fn mesh(
+    vertices: &mut Vec<Vertex>,
+    view: &Furnishings,
+    tick: u64,
+    illuminate: impl Fn(&mut [Vertex], [f32; 3]),
+) {
     for (p, lines) in &view.signs {
+        let start = vertices.len();
         let placed = view
             .attachments
             .get(p)
@@ -192,8 +198,10 @@ pub fn mesh(vertices: &mut Vec<Vertex>, view: &Furnishings, tick: u64) {
             let at = base + side * 0.047 + Vec3::Y * (0.82 - i as f32 * 0.094);
             lettering(vertices, line, at, side);
         }
+        illuminate(&mut vertices[start..], p.map(|v| v as f32 + 0.5));
     }
     for (p, painting) in &view.paintings {
+        let start = vertices.len();
         let normal = Vec3::new(
             f32::from(painting.normal[0]),
             0.,
@@ -243,8 +251,10 @@ pub fn mesh(vertices: &mut Vec<Vertex>, view: &Furnishings, tick: u64) {
             [0.07, 0.07, 0.002],
             [0.96, 0.76, 0.41],
         );
+        illuminate(&mut vertices[start..], p.map(|v| v as f32 + 0.5));
     }
     for line in view.lines.values() {
+        let vertex_start = vertices.len();
         let pos = line.position(tick);
         cuboid(
             vertices,
@@ -274,5 +284,6 @@ pub fn mesh(vertices: &mut Vec<Vertex>, view: &Furnishings, tick: u64) {
                 prior = next;
             }
         }
+        illuminate(&mut vertices[vertex_start..], pos);
     }
 }
