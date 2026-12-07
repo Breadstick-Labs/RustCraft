@@ -31,7 +31,10 @@ impl WindowSmoke {
                     "title",
                 )));
             }
-            let capture_tick = if env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("end") {
+            let capture_tick = if matches!(
+                env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref(),
+                Ok("end" | "archery")
+            ) {
                 75
             } else {
                 30
