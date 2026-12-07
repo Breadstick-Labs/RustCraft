@@ -76,7 +76,41 @@ winget install --exact --id Rustlang.Rustup --source winget
 
 Accept Rustup's Windows MSVC toolchain and open a fresh PowerShell window. Run `rustc --version` and `cargo --version` inside the checkout to select the pinned toolchain. If the linker cannot find the Windows SDK or MSVC libraries, use the Developer PowerShell for the Visual Studio installation with the C++ workload.
 
-On macOS install Rustup and the Xcode Command Line Tools. On Debian or Ubuntu install Rustup and `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev`.
+### Install Rust on macOS
+
+In Terminal, run `xcrun --find clang` to check for an Apple compiler. If it fails, install the Xcode Command Line Tools with `xcode-select --install` and wait for the installer to finish.
+
+Install Rust with Rustup, then load Cargo into the current shell. [Rust installation guide](https://rust-lang.org/install)
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
+```
+
+If you use Homebrew, you can install Rustup with these commands instead. [Homebrew formula](https://formulae.brew.sh/formula/rustup)
+
+```sh
+brew install rustup
+export PATH="$(brew --prefix rustup)/bin:$PATH"
+```
+
+Add the `export` line to `~/.zshrc` to make Rustup available in new Terminal sessions.
+
+From the repository root, install the Rust toolchain and components listed in `rust-toolchain.toml`.
+
+```sh
+rustup toolchain install
+rustc --version
+cargo --version
+```
+
+### Install Rust on Linux
+
+On Debian or Ubuntu install Rustup and `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev`.
+
+### Build and test
+
+Run these commands from the repository root.
 
 ```sh
 cargo run --locked --profile desktop -p rustcraft-native
