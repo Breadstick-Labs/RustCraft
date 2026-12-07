@@ -7,7 +7,7 @@ The directory registers hosts, lists public worlds, and issues short-lived admis
 From the workspace, start the directory in its own terminal.
 
 ```sh
-cargo run --locked --profile desktop --bin faultglass-directory -- --bind 127.0.0.1:50051
+cargo run --locked --profile desktop -p faultglass-discovery --bin faultglass-directory -- --bind 127.0.0.1:50051
 ```
 
 Use `http://127.0.0.1:50051` in the native host and join screens on this computer. The server also implements the standard gRPC health protocol. Run the bundled probe with `faultglass-directory --check http://127.0.0.1:50051`. With grpc-health-probe installed, run `grpc-health-probe -addr=127.0.0.1:50051`. The service-specific check takes `-service=faultglass.discovery.v1.Directory`.
