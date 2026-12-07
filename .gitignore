@@ -7,3 +7,4 @@
 *.faultglass-save
 *.faultglass
 !tests/fixtures/*.faultglass
+/dist/

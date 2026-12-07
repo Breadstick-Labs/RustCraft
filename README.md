@@ -1,6 +1,25 @@
 # Faultglass
 
-Double-click **Faultglass.html** to play a side-view survival game in Edge, Chrome, or Firefox. Everything runs offline. Choose **New Game**, enter a seed, then select **Create World**. Leave the seed blank for a random island. Your explorer starts in an amber helmet on a dry terrace.
+Download the package for your machine from the **Native** workflow on the pull request. Open `Faultglass.exe` on Windows, `Faultglass.app` on macOS, or `./faultglass` on Linux after extracting the archive. The packages use your platform’s OpenGL driver and have no web or JavaScript runtime. The macOS bundle is ad-hoc signed for local execution and has no Apple notarization.
+
+Choose **New game**, enter a world seed, then **Generate world**. Walk with A/D or the arrows. Jump with Space. Swim with W/S. Left-click to mine and right-click to place the material selected with 1–7 or the inventory bar. Hold a mouse button to keep working. Escape pauses and resumes the expedition.
+
+**Load world** lists your saved islands. The game saves every five seconds, on pause, and when you quit. Each slot is a portable `.faultglass` file in the operating system’s per-user application data directory. Choose **Copy world file path** from the pause menu to locate and share a save. To import a browser export, choose **Load world**, then drop the file into the window or paste its path. Imports create new slots. Opening the same active slot in a second window creates a separate copy.
+
+## Run the native client from source
+
+Install Rust and the C/C++ platform linker. The Windows WinGet commands are below. On macOS install the Xcode Command Line Tools. On Debian or Ubuntu install `build-essential pkg-config libxkbcommon-dev libwayland-dev libgl1-mesa-dev`. Run the following in the workspace.
+
+```sh
+cargo run --locked --profile desktop -p faultglass-native
+```
+
+The shared Rust engine advances both players and geology on a 30 Hz clock. The desktop client runs those ticks in a Bevy App and draws the camera and controls in egui. Run `cargo test --locked --profile desktop -p faultglass-native` to check native import compatibility and slot handling. Pass `-- --smoke-test` to the run command for a headless save/mining check or `-- --window-smoke` to open a temporary test world, render it, and close the window automatically.
+
+## Legacy browser edition
+
+The original standalone browser build is available for existing worlds. Open it in the browser that holds your save, choose **Game menu → Export Save**, and import the file in the desktop client. The sections below describe the original edition and its controls. [Download the legacy browser build](https://github.com/Breadstick-Labs/faultglass/releases/tag/legacy-web-v2)
+
 
 ## Your first expedition
 
@@ -71,7 +90,7 @@ cargo test
 .\Faultglass.html
 ```
 
-The build script compiles the Rust 2024 crate and embeds its WebAssembly output in the standalone HTML. Cargo needs zero third-party crates. The browser draws the Rust cell buffer at 640 × 256 cells. Both the terrain and player advance on a fixed 30 Hz clock.
+The build script compiles the Rust 2024 crate and embeds its WebAssembly output in the standalone HTML. The browser engine has no third-party Rust dependencies. The browser draws the Rust cell buffer at 640 × 256 cells. Both the terrain and player advance on a fixed 30 Hz clock.
 
 ## Check changes
 

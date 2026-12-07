@@ -13,3 +13,6 @@ mod thermal;
 mod world;
 mod worldgen;
 pub use abi::*;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod expedition;

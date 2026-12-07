@@ -1,6 +1,9 @@
 //! Simulation state and deterministic tick order.
 use crate::worldgen::Terrain;
-use std::rc::Rc;
+#[cfg(target_arch = "wasm32")]
+use std::rc::Rc as Shared;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Arc as Shared;
 
 pub(crate) const W: usize = 640;
 pub(crate) const H: usize = 256;
@@ -15,7 +18,7 @@ pub(crate) struct World {
     pub(crate) heat: Vec<u8>,
     pub(crate) tick: u32,
     pub(crate) rng: u32,
-    pub(crate) terrain: Rc<Terrain>,
+    pub(crate) terrain: Shared<Terrain>,
 }
 
 #[cfg(test)]
