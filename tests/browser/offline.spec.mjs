@@ -181,3 +181,25 @@ test("local quota failure preserves the active world through a confirmed export"
   await page.locator("#quitExported").click();
   await expect(page.locator("#newGame")).toBeVisible();
 });
+
+test("imports the edited PR 1 save and continues with the original checksum", async ({
+  page,
+}) => {
+  const fixture = resolve("tests/fixtures/edited-v1.faultglass");
+  const original = await readFile(fixture);
+  await page.locator("#loadGame").click();
+  await page.locator("#saveFile").setInputFiles(fixture);
+  await expect(page.locator("#worldSeed")).toHaveText(
+    "Orchestrator / review #1",
+  );
+  await expect(page.locator("#state")).toHaveText("Paused");
+  await expect(page.locator("#time")).toHaveValue("47");
+  await menu(page);
+  expect((await download(page)).equals(original)).toBe(true);
+  await page.locator("#resumeGame").click();
+  await page.locator("#step").click();
+  await expect(page.locator("#time")).toHaveValue("48");
+  await menu(page);
+  const next = await download(page);
+  expect(next.readUInt32LE(next.length - 4)).toBe(877497113);
+});

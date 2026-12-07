@@ -6,3 +6,4 @@
 /playwright-report/
 *.faultglass-save
 *.faultglass
+!tests/fixtures/*.faultglass

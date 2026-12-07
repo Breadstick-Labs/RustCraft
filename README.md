@@ -80,3 +80,21 @@ cargo test
 ```
 
 The build script compiles the Rust 2024 crate and embeds its WebAssembly output in the standalone HTML. Cargo needs zero third-party crates. The browser draws the Rust cell buffer at 640 × 256 cells. The simulation advances 30 ticks per second and restores earlier states using snapshots, a deterministic random generator, and recorded edits.
+
+## Check changes
+
+Use the Rust toolchain pinned in `rust-toolchain.toml` and Node.js 24 for the browser checks. Run `npm run format` to format the browser source and tests.
+
+```powershell
+cargo fmt --check
+cargo clippy --locked --all-targets --target wasm32-unknown-unknown -- -D warnings
+cargo test --release --locked
+npm ci
+npm run lint
+npm run format:check
+.\build.ps1
+npx --no-install playwright install chromium
+npm run test:browser
+```
+
+The offline browser suite opens the rebuilt HTML directly from disk. Rust and Chromium both check the original seed fingerprints and an edited v1 save from commit `7acdb2c`.

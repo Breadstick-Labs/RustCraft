@@ -1,5 +1,6 @@
+/* exported drawTitle */
 // Original low-resolution title panorama, drawn once directly into the offline page.
-function drawTitle() {
+function drawTitle(el) {
   const canvas = el("panorama"),
     ctx = canvas.getContext("2d");
   const w = 480,
