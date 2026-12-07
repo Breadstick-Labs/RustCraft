@@ -307,7 +307,9 @@ impl Realm {
                     .insert(ChunkPos::at(pos[0], pos[2]), self.revision);
             }
             if let Some(feet) = outcome.teleport {
-                p.player = Player::in_world(&self.world);
+                if actor.mount.is_none() {
+                    p.player = Player::in_world(&self.world);
+                }
                 p.player.feet = feet;
             }
         }
@@ -378,6 +380,7 @@ impl Realm {
         };
         Ok(Frame {
             clock: self.life.time,
+            note: self.life.last_note,
             chest: if let Station::Chest(p) = explorer.station {
                 self.life.chest_view(p)
             } else {

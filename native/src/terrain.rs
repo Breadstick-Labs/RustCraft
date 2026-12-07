@@ -92,9 +92,33 @@ pub fn mesh_column(pos: ChunkPos, column: &Column, neighbors: [Option<&Column>; 
                         p[u] = col as i32;
                         p[v] = row as i32;
                         let block = read(p);
+                        if crate::machine_art::special(block) {
+                            if axis == 0 && positive {
+                                crate::machine_art::device(
+                                    &mut mesh,
+                                    [
+                                        (pos.x * WIDTH as i32 + p[0]) as f32,
+                                        p[1] as f32,
+                                        (pos.z * WIDTH as i32 + p[2]) as f32,
+                                    ],
+                                    block,
+                                    [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[x, z]| {
+                                        [-1, 0, 1].into_iter().any(|y| {
+                                            matches!(
+                                                read([p[0] + x, p[1] + y, p[2] + z]).launch_id(),
+                                                27 | 28 | 66
+                                            )
+                                        })
+                                    }),
+                                );
+                            }
+                            mask[row * size[u] + col] = Block::Air;
+                            continue;
+                        }
                         p[axis] += if positive { 1 } else { -1 };
                         let outside = read(p);
                         mask[row * size[u] + col] = if outside == Block::Air
+                            || crate::machine_art::special(outside)
                             || (outside == Block::Water && block != Block::Water)
                         {
                             block

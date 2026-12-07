@@ -104,6 +104,7 @@ impl Desktop {
                     }
                     self.explorer = f.explorer;
                     self.life.time = f.clock;
+                    self.life.last_note = f.note;
                     self.remote_furnace = f.furnace;
                     self.remote_chest = f.chest;
                     self.life.environment.weather = f.weather;

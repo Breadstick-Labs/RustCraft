@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 mod farming;
 mod storage;
 mod wildlife;
+mod mechanisms;
 pub type Cell = [i32; 3];
 pub type Point = [f32; 3];
 pub const DAY: u64 = 24_000;
@@ -36,6 +37,12 @@ pub struct Explorer {
     pub pack: Pack,
     pub vitals: Vitals,
     pub station: Station,
+    #[serde(default)]
+    pub mount: Option<u64>,
+    #[serde(default)]
+    pub chart: Vec<u8>,
+    #[serde(skip)]
+    moving: bool,
     pub bed: Option<Cell>,
     #[serde(skip)]
     mining: Option<(Cell, u16, u16)>,
@@ -69,6 +76,7 @@ pub enum Body {
     Creature(Creature),
     Young(Creature),
     Missile { velocity: Point, arrow: bool },
+    Vehicle(rustcraft_voxel::vehicles::VehicleKind, f32),
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
@@ -87,6 +95,16 @@ pub struct Life {
     next_id: u64,
     #[serde(default)]
     pub environment: crate::environment::Environment,
+    #[serde(default)]
+    pub machines: rustcraft_voxel::machines::Machines,
+    #[serde(default)]
+    pub fleet: rustcraft_voxel::vehicles::Fleet,
+    #[serde(default)]
+    atlas: rustcraft_voxel::maps::Atlas,
+    #[serde(skip)]
+    pub last_note: Option<(u64, Cell, u8)>,
+    #[serde(skip)]
+    last_blast: Option<(u64, Cell)>,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Aim {
@@ -189,7 +207,17 @@ impl Life {
         self.environment.set(w, self.time, p, b)
     }
     pub fn take_changes(&mut self) -> Vec<Cell> {
-        self.environment.take_changes()
+        let mut changed = self.environment.take_changes();
+        for &p in &changed {
+            self.machines.neighbor_change(p);
+        }
+        for p in self.machines.take_changes() {
+            self.environment.wake(self.time, p);
+            changed.push(p);
+        }
+        changed.sort_unstable();
+        changed.dedup();
+        changed
     }
     pub fn chest(&self, p: Cell) -> Option<&crate::environment::Chest> {
         self.environment.chests.get(&p)
@@ -228,8 +256,20 @@ impl Life {
         self.entities
             .iter()
             .filter(|e| dist(e.at, feet) < 96. * 96.)
-            .take(256)
             .cloned()
+            .chain(
+                self.fleet
+                    .views()
+                    .filter(|v| dist(v.at, feet) < 96. * 96.)
+                    .map(|v| Entity {
+                        id: v.id,
+                        at: v.at,
+                        body: Body::Vehicle(v.kind, v.yaw),
+                        health: 1,
+                        age: 0,
+                    }),
+            )
+            .take(512)
             .collect()
     }
     pub fn furnace_at(&self, p: Cell) -> Option<&Furnace> {
@@ -271,6 +311,7 @@ impl Life {
     pub fn tick(&mut self, w: &mut World, players: &[Point]) {
         self.time = self.time.wrapping_add(1);
         self.environment.tick(w, self.time, players);
+        self.step_machines(w, players);
         for (_, f) in &mut self.furnaces {
             f.tick()
         }
@@ -397,6 +438,15 @@ impl Life {
             .retain(|e| e.health > 0 && !matches!(e.body,Body::Drop(_) if e.age>=6000));
     }
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
+        a.moving = moving;
+        if let Some((t, p)) = self.last_blast
+            && t == self.time
+        {
+            let d = dist(center(p), feet).sqrt();
+            if d < 5. {
+                a.vitals.hit(((5. - d) * 5.) as u8);
+            }
+        }
         if a.vitals.health == 0 {
             return;
         }
@@ -571,6 +621,9 @@ impl Life {
         };
         let id = held.map_or(0, |s| s.id);
         if a.vitals.health == 0 {
+            if let Some(id) = a.mount.take() {
+                self.fleet.dismount(id);
+            }
             if matches!(cmd, Some(Command::Respawn)) {
                 let start = a
                     .bed
@@ -610,6 +663,9 @@ impl Life {
                     self.environment.angry.insert(e.id, self.time + 800);
                 }
             }
+        }
+        if matches!(a.station, Station::Closed) && self.travel(w, a, aim, cmd, &mut out) {
+            return out;
         }
         match cmd {
             Some(Command::Inventory) => {
@@ -685,6 +741,10 @@ impl Life {
                     }
                     let block = match id {
                         355 => 26,
+                        331 => 55,
+                        356 => 93,
+                        324 => 64,
+                        330 => 71,
                         1..=122 => id,
                         _ => 0,
                     };
@@ -699,6 +759,12 @@ impl Life {
                         if block == 86 {
                             self.construct_golem(w, p);
                         }
+                        self.machines.edit(
+                            w,
+                            p,
+                            aim.direction,
+                            std::array::from_fn(|i| h[i] - p[i]),
+                        );
                         if block == 50 {
                             self.torches.insert(p);
                         }
@@ -744,6 +810,7 @@ impl Life {
                         self.drop_stack(center(p), Stack::one(296));
                     }
                     out.changed = Some(p);
+                    self.machines.edit(w, p, aim.direction, [0, -1, 0]);
                     self.torches.remove(&p);
                     if let Some(s) = h.drop {
                         self.drop_stack(center(p), s)

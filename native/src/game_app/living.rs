@@ -39,7 +39,9 @@ impl Desktop {
             self.scene.invalidate(q[0], q[2]);
         }
         if let Some(q) = result.teleport {
-            self.player = Player::in_world(&self.world);
+            if self.explorer.mount.is_none() {
+                self.player = Player::in_world(&self.world);
+            }
             self.player.feet = q;
         }
         if before != locked(&self.explorer) {

@@ -23,7 +23,7 @@ pub fn mesh(peers: &[Peer]) -> Vec<Vertex> {
     vertices
 }
 
-fn cuboid(
+pub(crate) fn cuboid(
     vertices: &mut Vec<Vertex>,
     feet: [f32; 3],
     yaw: f32,
@@ -80,6 +80,7 @@ pub fn entities(vertices: &mut Vec<Vertex>, entities: &[rustcraft_survival::life
                     },
                 );
             }
+            Body::Vehicle(kind, yaw) => crate::machine_art::vehicle(vertices, e.at, yaw, kind),
             Body::Drop(s) => {
                 let col = match s.id {
                     4 | 1 => [0.49, 0.5, 0.5],
