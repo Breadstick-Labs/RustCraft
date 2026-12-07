@@ -41,6 +41,10 @@ impl Desktop {
             self.scene.invalidate(x, z);
         }
         if let Some(q) = result.changed {
+            self.audio.edit(
+                self.world.get(q[0], q[1], q[2]) != rustcraft_voxel::Block::Air,
+                self.prefs.sound,
+            );
             self.scene.invalidate(q[0], q[2]);
         }
         if let Some(q) = result.teleport {
