@@ -1,0 +1,224 @@
+//! Material IDs in the on-disk voxel format are append-only. Launch IDs are also
+//! carried here so item stacks, crafting recipes and drops share one vocabulary.
+macro_rules! materials {
+    ($($name:ident = $launch:literal),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[repr(u8)]
+        pub enum Block { $($name),+ }
+
+        impl Block {
+            pub const ALL: &'static [Self] = &[$(Self::$name),+];
+            pub const fn launch_id(self) -> u16 {
+                match self { $(Self::$name => $launch),+ }
+            }
+            pub const fn from_launch_id(id: u16) -> Option<Self> {
+                match id { $($launch => Some(Self::$name),)+ _ => None }
+            }
+        }
+    };
+}
+
+materials! {
+    Air = 0,
+    Stone = 1,
+    Dirt = 3,
+    Grass = 2,
+    Sand = 12,
+    Water = 9,
+    Bedrock = 7,
+    Log = 17,
+    Leaves = 18,
+    Gravel = 13,
+    CoalOre = 16,
+    Cobblestone = 4,
+    Planks = 5,
+    Sapling = 6,
+    FlowingWater = 8,
+    FlowingLava = 10,
+    Lava = 11,
+    GoldOre = 14,
+    IronOre = 15,
+    Sponge = 19,
+    Glass = 20,
+    LapisOre = 21,
+    LapisBlock = 22,
+    Dispenser = 23,
+    Sandstone = 24,
+    NoteBlock = 25,
+    Bed = 26,
+    PoweredRail = 27,
+    DetectorRail = 28,
+    StickyPiston = 29,
+    Cobweb = 30,
+    TallGrass = 31,
+    DeadBush = 32,
+    Piston = 33,
+    PistonHead = 34,
+    Wool = 35,
+    MovingPiston = 36,
+    Flower = 37,
+    Rose = 38,
+    BrownMushroom = 39,
+    RedMushroom = 40,
+    GoldBlock = 41,
+    IronBlock = 42,
+    DoubleSlab = 43,
+    Slab = 44,
+    Bricks = 45,
+    Tnt = 46,
+    Bookshelf = 47,
+    MossyCobblestone = 48,
+    Obsidian = 49,
+    Torch = 50,
+    Fire = 51,
+    Spawner = 52,
+    WoodStairs = 53,
+    Chest = 54,
+    RedstoneWire = 55,
+    DiamondOre = 56,
+    DiamondBlock = 57,
+    CraftingTable = 58,
+    Wheat = 59,
+    Farmland = 60,
+    Furnace = 61,
+    LitFurnace = 62,
+    StandingSign = 63,
+    WoodDoor = 64,
+    Ladder = 65,
+    Rail = 66,
+    CobbleStairs = 67,
+    WallSign = 68,
+    Lever = 69,
+    StonePlate = 70,
+    IronDoor = 71,
+    WoodPlate = 72,
+    RedstoneOre = 73,
+    GlowingOre = 74,
+    UnlitRedstoneTorch = 75,
+    RedstoneTorch = 76,
+    StoneButton = 77,
+    SnowLayer = 78,
+    Ice = 79,
+    Snow = 80,
+    Cactus = 81,
+    Clay = 82,
+    SugarCane = 83,
+    Jukebox = 84,
+    Fence = 85,
+    Pumpkin = 86,
+    Netherrack = 87,
+    SoulSand = 88,
+    Glowstone = 89,
+    NetherPortal = 90,
+    JackOLantern = 91,
+    Cake = 92,
+    Repeater = 93,
+    PoweredRepeater = 94,
+    LockedChest = 95,
+    Trapdoor = 96,
+    InfestedStone = 97,
+    StoneBricks = 98,
+    BrownMushroomBlock = 99,
+    RedMushroomBlock = 100,
+    IronBars = 101,
+    GlassPane = 102,
+    Melon = 103,
+    PumpkinStem = 104,
+    MelonStem = 105,
+    Vines = 106,
+    FenceGate = 107,
+    BrickStairs = 108,
+    StoneBrickStairs = 109,
+    Mycelium = 110,
+    LilyPad = 111,
+    NetherBricks = 112,
+    NetherFence = 113,
+    NetherStairs = 114,
+    NetherWart = 115,
+    EnchantingTable = 116,
+    BrewingStand = 117,
+    Cauldron = 118,
+    EndPortal = 119,
+    EndPortalFrame = 120,
+    EndStone = 121,
+    DragonEgg = 122,
+}
+
+impl Default for Block {
+    fn default() -> Self {
+        Self::Air
+    }
+}
+
+impl Block {
+    pub fn is_fluid(self) -> bool {
+        matches!(
+            self,
+            Self::Water | Self::FlowingWater | Self::Lava | Self::FlowingLava
+        )
+    }
+    pub fn is_solid(self) -> bool {
+        !self.is_fluid()
+            && !matches!(
+                self,
+                Self::Air
+                    | Self::Torch
+                    | Self::Fire
+                    | Self::Sapling
+                    | Self::TallGrass
+                    | Self::DeadBush
+                    | Self::Flower
+                    | Self::Rose
+                    | Self::BrownMushroom
+                    | Self::RedMushroom
+                    | Self::RedstoneWire
+                    | Self::Wheat
+                    | Self::Rail
+                    | Self::PoweredRail
+                    | Self::DetectorRail
+                    | Self::NetherPortal
+                    | Self::EndPortal
+                    | Self::Vines
+                    | Self::SnowLayer
+                    | Self::PumpkinStem
+                    | Self::MelonStem
+                    | Self::NetherWart
+                    | Self::StandingSign
+                    | Self::WallSign
+                    | Self::Lever
+                    | Self::StoneButton
+                    | Self::SugarCane
+                    | Self::Cobweb
+                    | Self::Ladder
+                    | Self::RedstoneTorch
+                    | Self::UnlitRedstoneTorch
+            )
+    }
+    pub fn emission(self) -> u8 {
+        match self {
+            Self::Fire
+            | Self::Lava
+            | Self::FlowingLava
+            | Self::Glowstone
+            | Self::JackOLantern
+            | Self::EndPortal => 15,
+            Self::Torch => 14,
+            Self::LitFurnace => 13,
+            Self::NetherPortal => 11,
+            Self::GlowingOre | Self::PoweredRepeater => 9,
+            Self::RedstoneTorch => 7,
+            Self::BrownMushroom | Self::BrewingStand | Self::EndPortalFrame | Self::DragonEgg => 1,
+            _ => 0,
+        }
+    }
+}
+
+#[test]
+fn launch_registry_roundtrips_and_preserves_voxel_save_ids() {
+    assert_eq!(Block::ALL.len(), 123);
+    for i in 0..=122 {
+        assert_eq!(Block::from_launch_id(i).unwrap().launch_id(), i);
+    }
+    assert_eq!(Block::CoalOre as u8, 10);
+    assert_eq!(Block::ALL[5], Block::Water);
+}
