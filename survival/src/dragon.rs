@@ -21,6 +21,8 @@ pub struct Dragon {
     rng: u64,
     hurt: u8,
     healing: Option<u8>,
+    #[serde(default)]
+    shattered: u16,
 }
 
 #[derive(Debug, Default)]
@@ -49,6 +51,7 @@ impl Dragon {
             rng: seed ^ 0x6935ad13,
             hurt: 0,
             healing: None,
+            shattered: 0,
         }
     }
     pub fn crystal_positions(seed: u64) -> [[f32; 3]; 10] {
@@ -107,11 +110,15 @@ impl Dragon {
         }
         true
     }
+    pub fn take_shattered(&mut self) -> u16 {
+        std::mem::take(&mut self.shattered)
+    }
     pub fn shatter(&mut self, index: usize) -> bool {
         if index >= 10 || self.crystals & (1 << index) == 0 || self.phase == Phase::Finished {
             return false;
         }
         self.crystals &= !(1 << index);
+        self.shattered |= 1 << index;
         if self.healing == Some(index as u8) {
             self.healing = None;
             self.hurt = 0;

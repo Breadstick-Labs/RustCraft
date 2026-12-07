@@ -392,6 +392,9 @@ impl Life {
         self.time = self.time.wrapping_add(1);
         self.encounter_tick(w, players);
         self.environment.tick(w, self.time, players);
+        for p in std::mem::take(&mut self.environment.egg_drops) {
+            self.drop_stack(center(p), Stack::one(122));
+        }
         self.step_machines(w, players);
         for (_, stand) in &mut self.brewing {
             stand.tick();

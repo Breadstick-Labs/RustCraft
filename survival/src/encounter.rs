@@ -3,7 +3,7 @@ use crate::{
     Stack,
     dragon::{Dragon, Phase},
     eyes::{FlyingEye, InsertResult, PortalEyes},
-    life::{Aim, Cell, Command, Explorer, Life, Point},
+    life::{Aim, Body, Cell, Command, Creature, Explorer, Life, Point},
 };
 use rustcraft_voxel::{Block, Generator, World};
 use serde::{Deserialize, Serialize};
@@ -17,13 +17,6 @@ pub enum Ending {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct Arrow {
-    at: Point,
-    velocity: Point,
-    age: u16,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Reward {
     pub at: Point,
     pub xp: u32,
@@ -34,9 +27,10 @@ pub struct Encounter {
     pub dragon: Option<Dragon>,
     portal: Option<PortalEyes>,
     eyes: Vec<FlyingEye>,
-    arrows: Vec<Arrow>,
     rewards: Vec<Reward>,
     sequence: u64,
+    #[serde(skip)]
+    blasts: Vec<Point>,
 }
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
@@ -44,7 +38,6 @@ pub struct View {
     pub dragon: Option<Dragon>,
     pub eyes: Vec<Point>,
     pub filled: Vec<Cell>,
-    pub arrows: Vec<Point>,
     pub rewards: Vec<Point>,
 }
 
@@ -71,12 +64,6 @@ impl Encounter {
                 .filter(|p| close(p.map(|v| v as f32)))
                 .take(128)
                 .collect(),
-            arrows: self
-                .arrows
-                .iter()
-                .map(|a| a.at)
-                .filter(|p| close(*p))
-                .collect(),
             rewards: self
                 .rewards
                 .iter()
@@ -96,10 +83,41 @@ impl Life {
             self.encounter.portal = Some(PortalEyes::generated(w.seed()));
         }
         if w.generator() == Generator::End {
+            if self.time.is_multiple_of(100) && self.entities.len() < 128 {
+                let n = self.time / 100;
+                let p = players[n as usize % players.len()];
+                let angle = ((w.seed().wrapping_add(n * 29) % 360) as f32).to_radians();
+                let x = (p[0] + angle.sin() * 28.).floor() as i32;
+                let z = (p[2] + angle.cos() * 28.).floor() as i32;
+                if let Some(y) = (32..105).rev().find(|&y| {
+                    w.get(x, y, z) == Block::EndStone && w.get(x, y + 1, z) == Block::Air
+                }) && self
+                    .entities
+                    .iter()
+                    .filter(|e| {
+                        matches!(e.body, Body::Creature(Creature::Enderman))
+                            && distance(e.at, p) < 64. * 64.
+                    })
+                    .count()
+                    < 12
+                {
+                    self.entity(
+                        [x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5],
+                        Body::Creature(Creature::Enderman),
+                        40,
+                    );
+                }
+            }
             let dragon = self
                 .encounter
                 .dragon
                 .get_or_insert_with(|| Dragon::new(w.seed()));
+            let shattered = dragon.take_shattered();
+            self.encounter.blasts = Dragon::crystal_positions(w.seed())
+                .into_iter()
+                .enumerate()
+                .filter_map(|(i, p)| (shattered & (1 << i) != 0).then_some(p))
+                .collect();
             let outcome = dragon.tick(w, players);
             for cell in outcome.changes {
                 self.environment.mark(cell);
@@ -124,40 +142,19 @@ impl Life {
             }
             false
         });
-        for mut arrow in std::mem::take(&mut self.encounter.arrows) {
-            let mut hit = false;
-            for _ in 0..12 {
-                for i in 0..3 {
-                    arrow.at[i] += arrow.velocity[i] / 12.;
-                }
-                let [x, y, z] = arrow.at.map(|v| v.floor() as i32);
-                if w.get(x, y, z).is_solid() {
-                    drops.push((arrow.at, 262));
-                    hit = true;
-                    break;
-                }
-                if self
-                    .encounter
-                    .dragon
-                    .as_mut()
-                    .is_some_and(|d| d.hit_at(w.seed(), arrow.at, 8))
-                {
-                    hit = true;
-                    break;
-                }
-            }
-            arrow.age += 1;
-            if !hit && arrow.age < 100 && arrow.at[1] > 0. {
-                arrow.velocity = arrow.velocity.map(|n| n * 0.99);
-                arrow.velocity[1] -= 0.05;
-                self.encounter.arrows.push(arrow);
-            }
-        }
         for (p, id) in drops {
             self.drop_stack(p, Stack::one(id));
         }
     }
     pub(crate) fn encounter_actor(&mut self, actor: &mut Explorer, feet: Point) {
+        for &blast in &self.encounter.blasts {
+            let d = distance(blast, feet).sqrt();
+            if d < 6. {
+                actor
+                    .vitals
+                    .hit(actor.gear.mitigate(((6. - d) * 4.) as u8, 3, false));
+            }
+        }
         if let Some(dragon) = &self.encounter.dragon
             && dragon.phase == Phase::Flying
             && self.time.is_multiple_of(10)
@@ -183,6 +180,27 @@ impl Life {
     ) -> bool {
         let item = actor.pack.items.belt[aim.slot].map_or(0, |s| s.id);
         let origin = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
+        if matches!(cmd, Some(Command::Use | Command::Attack))
+            && let Some((p, _)) = aim.hit
+            && w.get(p[0], p[1], p[2]) == Block::DragonEgg
+        {
+            let mut r = w.seed() ^ self.time ^ self.encounter.sequence;
+            for _ in 0..128 {
+                r = r.wrapping_mul(6364136223846793005).wrapping_add(1);
+                let q = [
+                    p[0] + ((r >> 24) % 31) as i32 - 15,
+                    p[1] + ((r >> 40) % 15) as i32 - 7,
+                    p[2] + ((r >> 8) % 31) as i32 - 15,
+                ];
+                if (1..127).contains(&q[1]) && w.get(q[0], q[1], q[2]) == Block::Air {
+                    self.encounter.sequence = self.encounter.sequence.wrapping_add(1);
+                    self.change(w, p, Block::Air);
+                    self.change(w, q, Block::DragonEgg);
+                    break;
+                }
+            }
+            return true;
+        }
         match cmd {
             Some(Command::Use)
                 if item == 381 && !matches!(w.generator(), Generator::Nether | Generator::End) =>
@@ -218,8 +236,8 @@ impl Life {
                 crate::inventory::take_one(&mut actor.pack.items.belt[aim.slot]);
                 true
             }
-            Some(Command::Use) if item == 261 && w.generator() == Generator::End => {
-                if self.encounter.arrows.len() >= 128 {
+            Some(Command::Use) if item == 261 => {
+                if self.entities.len() >= 256 {
                     return true;
                 }
                 let arrows = actor
@@ -232,11 +250,12 @@ impl Life {
                 if let Some(arrows) = arrows {
                     crate::inventory::take_one(arrows);
                     crate::wear_tool(&mut actor.pack.items.belt[aim.slot], 1);
-                    self.encounter.arrows.push(Arrow {
-                        at: origin,
-                        velocity: aim.direction.map(|n| n * 3.),
-                        age: 0,
-                    });
+                    self.launch_projectile(
+                        origin,
+                        aim.direction.map(|n| n * 3.),
+                        262,
+                        Some(actor.owner),
+                    );
                 }
                 true
             }
@@ -347,6 +366,26 @@ mod tests {
         assert_eq!(travel.dest, Dimension::End);
     }
     #[test]
+    fn egg_falls_onto_torch_and_becomes_one_collectible_trophy() {
+        let mut world = World::with_generator(12, Generator::End);
+        let mut life = Life::default();
+        let feet = [12.5, 107., 12.5];
+        life.change(&mut world, [12, 106, 12], Block::EndStone);
+        life.change(&mut world, [12, 107, 12], Block::Torch);
+        life.change(&mut world, [12, 110, 12], Block::DragonEgg);
+        for _ in 0..30 {
+            life.tick(&mut world, &[feet]);
+        }
+        assert!((107..=110).all(|y| world.get(12, y, 12) != Block::DragonEgg));
+        assert_eq!(
+            life.entities
+                .iter()
+                .filter(|e| matches!(e.body,Body::Drop(s) if s.id==122))
+                .count(),
+            1
+        );
+    }
+    #[test]
     fn bow_and_melee_defeat_shared_dragon_and_collect_reward_once() {
         let mut world = World::with_generator(124, Generator::End);
         let mut life = Life::default();
@@ -369,7 +408,7 @@ mod tests {
                 Some(Command::Use),
             );
             for _ in 0..3 {
-                life.tick(&mut world, &[far]);
+                life.tick(&mut world, &[feet]);
             }
         }
         assert!(a.pack.items.bag[0].is_none());

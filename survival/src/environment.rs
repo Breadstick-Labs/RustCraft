@@ -75,6 +75,8 @@ pub struct Environment {
     until: u64,
     #[serde(skip)]
     changed: BTreeSet<Cell>,
+    #[serde(skip)]
+    pub(crate) egg_drops: Vec<Cell>,
 }
 impl Environment {
     pub fn wake(&mut self, time: u64, p: Cell) {
@@ -252,7 +254,12 @@ impl Environment {
     fn update(&mut self, w: &mut World, t: u64, p: Cell) {
         let block = get(w, p);
         let down = add(p, [0, -1, 0]);
-        if matches!(block, Block::Sand | Block::Gravel)
+        if block == Block::DragonEgg && get(w, down) == Block::Torch {
+            self.set(w, t, p, Block::Air);
+            self.egg_drops.push(p);
+            return;
+        }
+        if matches!(block, Block::Sand | Block::Gravel | Block::DragonEgg)
             && p[1] > 0
             && (get(w, down) == Block::Air || get(w, down).is_fluid())
         {
