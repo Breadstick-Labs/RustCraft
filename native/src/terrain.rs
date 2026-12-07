@@ -58,7 +58,41 @@ fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     rgb.map(|c| c * shade)
 }
 
-pub fn mesh_column(pos: ChunkPos, column: &Column, neighbors: [Option<&Column>; 4]) -> Vec<Vertex> {
+fn partial_block(b: Block) -> bool {
+    matches!(b.launch_id(),26|34|44|50|53|54|60|65|67|78|81|85|88|92|101|102|107..=109|111|113|114|116..=118|120)
+}
+fn model(
+    mesh: &mut Vec<Vertex>,
+    pos: ChunkPos,
+    p: [i32; 3],
+    block: Block,
+    read: &impl Fn([i32; 3]) -> Block,
+) {
+    let [x, y, z] = p;
+    let neighbors = if rustcraft_voxel::shape::connected(block) {
+        [
+            read([x - 1, y, z]),
+            read([x + 1, y, z]),
+            read([x, y, z - 1]),
+            read([x, y, z + 1]),
+        ]
+    } else {
+        [Block::Air; 4]
+    };
+    for bounds in rustcraft_voxel::shape::at(block, neighbors, false).parts() {
+        let a = glam::Vec3::from_array(bounds.min.map(|n| f32::from(n) / 16.));
+        let b = glam::Vec3::from_array(bounds.max.map(|n| f32::from(n) / 16.));
+        crate::avatars::cuboid(
+            mesh,
+            [(pos.x * 16 + x) as f32, y as f32, (pos.z * 16 + z) as f32],
+            0.,
+            ((a + b) * 0.5).to_array(),
+            ((b - a) * 0.5).to_array(),
+            color(block, 1, true),
+        );
+    }
+}
+pub fn mesh_column(pos: ChunkPos, column: &Column, neighbors: [Option<&Column>; 8]) -> Vec<Vertex> {
     let size = [WIDTH, HEIGHT, WIDTH];
     let read = |p: [i32; 3]| {
         let [x, y, z] = p;
@@ -84,11 +118,12 @@ pub fn mesh_column(pos: ChunkPos, column: &Column, neighbors: [Option<&Column>; 
             )
         })
     };
+    let field = rustcraft_voxel::lighting::ColumnLight::build(column, neighbors);
     let mut mesh = Vec::new();
     for axis in 0..3 {
         let u = (axis + 1) % 3;
         let v = (axis + 2) % 3;
-        let mut mask = vec![Block::Air; size[u] * size[v]];
+        let mut mask = vec![(Block::Air, 0u8); size[u] * size[v]];
         for positive in [false, true] {
             for plane in 0..size[axis] {
                 for row in 0..size[v] {
@@ -98,62 +133,79 @@ pub fn mesh_column(pos: ChunkPos, column: &Column, neighbors: [Option<&Column>; 
                         p[u] = col as i32;
                         p[v] = row as i32;
                         let block = read(p);
-                        if crate::machine_art::special(block) {
+                        let partial = partial_block(block);
+                        if partial || crate::machine_art::special(block) {
                             if axis == 0 && positive {
-                                crate::machine_art::device(
-                                    &mut mesh,
-                                    [
-                                        (pos.x * WIDTH as i32 + p[0]) as f32,
-                                        p[1] as f32,
-                                        (pos.z * WIDTH as i32 + p[2]) as f32,
-                                    ],
-                                    block,
-                                    [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[x, z]| {
-                                        [-1, 0, 1].into_iter().any(|y| {
-                                            matches!(
-                                                read([p[0] + x, p[1] + y, p[2] + z]).launch_id(),
-                                                27 | 28 | 66
-                                            )
-                                        })
-                                    }),
-                                );
+                                let start = mesh.len();
+                                if partial {
+                                    model(&mut mesh, pos, p, block, &read);
+                                } else {
+                                    crate::machine_art::device(
+                                        &mut mesh,
+                                        [
+                                            (pos.x * WIDTH as i32 + p[0]) as f32,
+                                            p[1] as f32,
+                                            (pos.z * WIDTH as i32 + p[2]) as f32,
+                                        ],
+                                        block,
+                                        [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[x, z]| {
+                                            [-1, 0, 1].into_iter().any(|y| {
+                                                matches!(
+                                                    read([p[0] + x, p[1] + y, p[2] + z])
+                                                        .launch_id(),
+                                                    27 | 28 | 66
+                                                )
+                                            })
+                                        }),
+                                    );
+                                }
+                                for vertex in &mut mesh[start..] {
+                                    vertex.tile = (vertex.tile & 511) | (u32::from(field.sample(p)) << 9);
+                                }
                             }
-                            mask[row * size[u] + col] = Block::Air;
+                            mask[row * size[u] + col] = (Block::Air, 0);
                             continue;
                         }
                         p[axis] += if positive { 1 } else { -1 };
                         let outside = read(p);
                         mask[row * size[u] + col] = if outside == Block::Air
+                            || partial_block(outside)
                             || crate::machine_art::special(outside)
                             || (outside == Block::Water && block != Block::Water)
                         {
-                            block
+                            let outside_light = field.sample(p);
+                            (
+                                block,
+                                (outside_light & 0xf0) | (outside_light & 15).max(block.emission()),
+                            )
                         } else {
-                            Block::Air
+                            (Block::Air, 0)
                         };
                     }
                 }
                 for row in 0..size[v] {
                     for col in 0..size[u] {
                         let here = row * size[u] + col;
-                        let block = mask[here];
+                        let face = mask[here];
+                        let (block, light) = face;
                         if block == Block::Air {
                             continue;
                         }
                         let mut width = 1;
-                        while col + width < size[u] && mask[here + width] == block {
+                        while col + width < size[u] && mask[here + width] == face {
                             width += 1;
                         }
                         let mut height = 1;
                         while row + height < size[v]
                             && mask[here + height * size[u]..here + height * size[u] + width]
                                 .iter()
-                                .all(|&b| b == block)
+                                .all(|&b| b == face)
                         {
                             height += 1;
                         }
                         for r in 0..height {
-                            mask[here + r * size[u]..here + r * size[u] + width].fill(Block::Air);
+                            mask[here + r * size[u]..here + r * size[u] + width]
+                                .fill((Block::Air, 0));
                         }
                         let corners = [[0, 0], [width, 0], [width, height], [0, height]];
                         let indices = if positive {
@@ -177,7 +229,7 @@ pub fn mesh_column(pos: ChunkPos, column: &Column, neighbors: [Option<&Column>; 
                             mesh.push(Vertex {
                                 pos: p,
                                 color,
-                                tile: u32::from(block.launch_id()) * 3 + face,
+                                tile: (u32::from(light)<<9) | (u32::from(block.launch_id())*3+face),
                             });
                         }
                     }

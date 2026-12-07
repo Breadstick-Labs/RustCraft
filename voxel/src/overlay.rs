@@ -20,6 +20,7 @@ impl World {
         {
             return false;
         }
+        self.invalidate_lighting(pos);
         let dst = Arc::make_mut(Arc::make_mut(&mut self.edits).entry(pos).or_default());
         let col = self.columns.get_mut(&pos);
         if let Some(col) = col {

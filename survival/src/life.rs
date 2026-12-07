@@ -414,10 +414,8 @@ impl Life {
             .min_by_key(|q| dist(center(**q), feet) as u32)
             .copied()
     }
-    fn illuminated(&self, p: Cell) -> bool {
-        self.torches
-            .range([p[0] - 7, i32::MIN, i32::MIN]..=[p[0] + 7, i32::MAX, i32::MAX])
-            .any(|q| p.iter().zip(q).map(|(x, y)| x.abs_diff(*y)).sum::<u32>() <= 6)
+    fn illuminated(&self, w: &mut World, p: Cell) -> bool {
+        w.light_at(p, (self.daylight() * 15.).round() as u8) > 7
     }
     pub fn tick(&mut self, w: &mut World, players: &[Point]) {
         self.time = self.time.wrapping_add(1);

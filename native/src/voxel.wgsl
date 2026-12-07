@@ -11,6 +11,7 @@ struct Surface {
     @location(0) pos: vec3<f32>,
     @location(1) color: vec3<f32>,
     @location(2) @interpolate(flat) tile: u32,
+    @location(3) @interpolate(flat) light:u32,
 };
 fn horizon(dir: vec3<f32>) -> vec3<f32> {
     return mix(vec3(0.75,0.86,0.88),vec3(0.24,0.55,0.79),smoothstep(-0.12,0.78,dir.y));
@@ -20,7 +21,8 @@ fn horizon(dir: vec3<f32>) -> vec3<f32> {
     out.clip = camera.view_proj * vec4(pos,1.);
     out.pos = pos;
     out.color = color;
-    out.tile = tile;
+    out.tile=tile&511u;
+    out.light=(tile>>9u)&511u;
     return out;
 }
 fn hash(p: vec3<f32>) -> f32 {
@@ -61,9 +63,13 @@ fn hash(p: vec3<f32>) -> f32 {
     if camera.realm.x>0.5 {
         let hell=camera.realm.x<1.5;
         let fog=select(vec3(0.085,0.06,0.12),vec3(0.29,0.085,0.05),hell);
-        return vec4(mix(base * select(0.78,0.84,hell),fog,smoothstep(20.,select(100.,62.,hell),dist)*0.95),1.);
+        let glow=select(f32(s.light&15u)/15.,0.7,s.light>255u);
+        let ambient=select(0.56,0.34,hell);
+        return vec4(mix(base * mix(ambient,1.,glow),fog,smoothstep(20.,select(100.,62.,hell),dist)*0.95),1.);
     }
-    let glow=camera.light.w*clamp(1.-distance(s.pos,camera.light.xyz)/12.,0.,1.);base*=max(camera.eye.w,glow);return vec4(mix(base,camera.eye.w*horizon(normalize(view)),smoothstep(66.,150.,dist)*0.93),1.);
+    let glow=camera.light.w*clamp(1.-distance(s.pos,camera.light.xyz)/12.,0.,1.);let sky_light=f32(s.light>>4u)/15.; let block_light=f32(s.light&15u)/15.;
+    let brightness=0.045+0.955*max(camera.eye.w*pow(sky_light,1.65),pow(block_light,1.4));
+    base*=select(brightness,max(camera.eye.w,glow),s.light>255u);return vec4(mix(base,camera.eye.w*horizon(normalize(view)),smoothstep(66.,150.,dist)*0.93),1.);
 }
 struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
 @vertex fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {
@@ -75,10 +81,24 @@ struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
     let dir = normalize(far.xyz/far.w-camera.eye.xyz);
     if camera.realm.x>1.5 {let dust=hash(floor(dir*230.));return vec4(vec3(0.065,0.04,0.095)+dust*dust*0.043,1.);}
     if camera.realm.x>0.5 {return vec4(mix(vec3(0.3,0.09,0.045),vec3(0.16,0.035,0.035),smoothstep(-0.1,0.8,dir.y)),1.);}
-    let sun = normalize(vec3(0.48,0.47,-0.75));
+    let theta=camera.realm.y*6.2831853;
+    let sun=normalize(vec3(cos(theta),sin(theta),0.23));
+    let moon=-sun;
     var rgb = horizon(dir);
     rgb += vec3(0.3,0.21,0.08)*pow(max(0.,dot(dir,sun)),30.);
-    if(all(abs(dir.xy-sun.xy)<vec2(0.034)) && dir.z<0.) { rgb=vec3(1.,0.96,0.8); }
+    let dusk=(1.-smoothstep(0.,0.32,abs(sun.y)))*max(0.,1.-abs(dir.y)*3.);
+    rgb=mix(rgb,vec3(0.91,0.43,0.21),dusk*max(0.,dot(dir,sun))*0.76);
+    let basis=normalize(cross(sun,vec3(0.,0.,1.))); let up=cross(basis,sun);
+    let disc=vec2(dot(dir,basis),dot(dir,up));
+    let box=max(abs(disc.x),abs(disc.y));
+    let night=1.-smoothstep(-0.20,0.12,sun.y);
+    let grid=floor(dir*240.);
+    if(dir.y>0.05 && hash(grid)>0.9975){rgb+=vec3(1.)*night;}
+    if(box<0.039 && dot(dir,sun)>0.9 && dir.y>0.){rgb=vec3(1.,0.97,0.83);}
+    if(box<0.031 && dot(dir,moon)>0.9 && dir.y>0.) {
+        let lit=cos(camera.realm.z*0.785398+acos(clamp(disc.x/0.031,-1.,1.)))>0.;
+        rgb=mix(vec3(2.3,2.45,2.65),vec3(0.17,0.23,0.31),select(0.,0.87,lit)*min(1.,camera.realm.z));
+    }
     if(dir.y>0.06){
         let uv = floor((camera.eye.xz+dir.xz*(125.-camera.eye.y)/dir.y)/vec2(20.,12.));
         let clouds = smoothstep(0.43,0.68,hash(vec3(uv,1.))*0.36+hash(vec3(floor(uv/3.),7.))*0.64);

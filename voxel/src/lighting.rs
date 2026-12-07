@@ -1,0 +1,170 @@
+//! Four-bit block and sky channels. A fifteen-cell halo makes a center column's
+//! result independent of mesh order, including emitters around diagonal borders.
+use crate::{Block, Column, HEIGHT, WIDTH};
+use std::collections::VecDeque;
+
+const PAD: usize = 16;
+const SIDE: usize = WIDTH + 2 * PAD;
+const PLANE: usize = SIDE * SIDE;
+const COUNT: usize = PLANE * (HEIGHT + 2);
+const STEPS: [isize; 6] = [
+    -1,
+    1,
+    -(SIDE as isize),
+    SIDE as isize,
+    -(PLANE as isize),
+    PLANE as isize,
+];
+pub fn opacity(b: Block) -> u8 {
+    match b.launch_id() {
+        8 | 9 | 79 => 3,
+        18 | 30 => 1,
+        0
+        | 6
+        | 20
+        | 26..=28
+        | 31
+        | 32
+        | 37..=40
+        | 44
+        | 50
+        | 51
+        | 53
+        | 54
+        | 55
+        | 59
+        | 63..=72
+        | 75..=78
+        | 83
+        | 85
+        | 90
+        | 92..=94
+        | 96
+        | 101
+        | 102
+        | 104..=109
+        | 111
+        | 113..=120 => 0,
+        _ => 15,
+    }
+}
+pub struct ColumnLight {
+    levels: Vec<u8>,
+}
+impl ColumnLight {
+    /// Ring order is west, east, north, south, northwest, northeast, southwest, southeast.
+    pub fn build(center: &Column, ring: [Option<&Column>; 8]) -> Self {
+        let columns = [
+            ring[4],
+            ring[2],
+            ring[5],
+            ring[0],
+            Some(center),
+            ring[1],
+            ring[6],
+            ring[3],
+            ring[7],
+        ];
+        let mut levels = vec![0; COUNT];
+        let mut attenuation = vec![15; COUNT];
+        let mut light_sources = VecDeque::new();
+        for z in 1..SIDE - 1 {
+            for x in 1..SIDE - 1 {
+                let source = columns[(z / WIDTH) * 3 + x / WIDTH];
+                let mut sky = 15u8;
+                for y in (0..HEIGHT).rev() {
+                    let i = (y + 1) * PLANE + z * SIDE + x;
+                    let b = source.map_or(Block::Air, |c| c.get(x % WIDTH, y, z % WIDTH));
+                    let absorb = opacity(b);
+                    attenuation[i] = absorb.max(1);
+                    sky = sky.saturating_sub(absorb);
+                    let emission = b.emission();
+                    levels[i] = (sky << 4) | emission;
+                    if emission > 1 {
+                        light_sources.push_back(i);
+                    }
+                }
+            }
+        }
+        Self::spread(&mut levels, &attenuation, &mut light_sources, 0);
+        let mut edges = VecDeque::new();
+        for y in 1..=HEIGHT {
+            for z in 1..SIDE - 1 {
+                for x in 1..SIDE - 1 {
+                    let i = y * PLANE + z * SIDE + x;
+                    let sky = levels[i] >> 4;
+                    if sky > 1
+                        && STEPS.iter().any(|off| {
+                            let next = i.wrapping_add_signed(*off);
+                            (levels[next] >> 4) < sky.saturating_sub(attenuation[next])
+                        })
+                    {
+                        edges.push_back(i);
+                    }
+                }
+            }
+        }
+        Self::spread(&mut levels, &attenuation, &mut edges, 4);
+        Self { levels }
+    }
+    fn spread(levels: &mut [u8], attenuation: &[u8], queue: &mut VecDeque<usize>, shift: u32) {
+        let keep = !(15 << shift);
+        while let Some(i) = queue.pop_front() {
+            let current = (levels[i] >> shift) & 15;
+            if current <= 1 {
+                continue;
+            }
+            for off in STEPS {
+                let next = i.wrapping_add_signed(off);
+                let proposed = current.saturating_sub(attenuation[next]);
+                if proposed > ((levels[next] >> shift) & 15) {
+                    levels[next] = (levels[next] & keep) | (proposed << shift);
+                    if proposed > 1 {
+                        queue.push_back(next);
+                    }
+                }
+            }
+        }
+    }
+    pub fn sample(&self, [x, y, z]: [i32; 3]) -> u8 {
+        if y >= HEIGHT as i32 {
+            return 0xf0;
+        }
+        if y < 0 || !(-15..=30).contains(&x) || !(-15..=30).contains(&z) {
+            return 0;
+        }
+        self.levels[(y as usize + 1) * PLANE + (z + 16) as usize * SIDE + (x + 16) as usize]
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn diagonal_torch_crosses_two_borders_and_opaque_walls_block_skylight() {
+        let mut center = Column::empty();
+        for x in 0..16 {
+            for z in 0..16 {
+                for y in 24..40 {
+                    center.set(x, y, z, Block::Stone);
+                }
+            }
+        }
+        for x in 3..=8 {
+            for z in 3..=8 {
+                for y in 26..30 {
+                    center.set(x, y, z, Block::Air);
+                }
+            }
+        }
+        let mut nw = Column::empty();
+        nw.set(15, 45, 15, Block::Torch);
+        let neighbors = [None, None, None, None, Some(&nw), None, None, None];
+        let field = ColumnLight::build(&center, neighbors);
+        assert_eq!(field.sample([0, 45, 0]) & 15, 12);
+        assert_eq!(field.sample([0, 45, 0]) >> 4, 15);
+        assert_eq!(field.sample([5, 27, 5]), 0);
+        center.set(3, 27, 5, Block::Glowstone);
+        let field = ColumnLight::build(&center, neighbors);
+        assert_eq!(field.sample([5, 27, 5]), 13);
+    }
+}

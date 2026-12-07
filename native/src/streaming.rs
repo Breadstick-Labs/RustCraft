@@ -7,8 +7,18 @@ pub const VIEW_DISTANCE: i32 = 8;
 const MAX_UPLOADS: usize = 2;
 const MAX_UPLOAD_BYTES: usize = 2 * 1024 * 1024;
 
-fn neighbors(p: ChunkPos) -> [ChunkPos; 4] {
-    [(-1, 0), (1, 0), (0, -1), (0, 1)].map(|(dx, dz)| ChunkPos {
+fn neighbors(p: ChunkPos) -> [ChunkPos; 8] {
+    [
+        (-1, 0),
+        (1, 0),
+        (0, -1),
+        (0, 1),
+        (-1, -1),
+        (1, -1),
+        (-1, 1),
+        (1, 1),
+    ]
+    .map(|(dx, dz)| ChunkPos {
         x: p.x.saturating_add(dx),
         z: p.z.saturating_add(dz),
     })
@@ -24,7 +34,7 @@ enum Job {
         ticket: u64,
         pos: ChunkPos,
         column: Column,
-        sides: Box<[Column; 4]>,
+        sides: Box<[Column; 8]>,
     },
 }
 enum Finished {
@@ -96,24 +106,22 @@ impl TerrainStream {
             metrics: Metrics::default(),
         }
     }
-    /// Call after a block edit. Only a boundary edit changes a neighboring column mesh.
+    /// Emission and shadows travel up to fifteen blocks from an edit.
     pub fn invalidate(&mut self, x: i32, z: i32) {
         let p = ChunkPos {
             x: x.div_euclid(16),
             z: z.div_euclid(16),
         };
-        let [west, east, north, south] = neighbors(p);
         self.settled = false;
         self.mark(p);
-        match x.rem_euclid(16) {
-            0 => self.mark(west),
-            15 => self.mark(east),
-            _ => {}
-        }
-        match z.rem_euclid(16) {
-            0 => self.mark(north),
-            15 => self.mark(south),
-            _ => {}
+        for neighbor in neighbors(p) {
+            let min_x = neighbor.x.saturating_mul(16);
+            let min_z = neighbor.z.saturating_mul(16);
+            let dx = x.abs_diff(x.clamp(min_x, min_x.saturating_add(15)));
+            let dz = z.abs_diff(z.clamp(min_z, min_z.saturating_add(15)));
+            if dx.saturating_add(dz) <= 15 {
+                self.mark(neighbor);
+            }
         }
     }
     fn mark(&mut self, p: ChunkPos) {
@@ -219,8 +227,17 @@ impl TerrainStream {
             {
                 continue;
             }
-            // Keep a one-column generation apron. Every submitted mesh sees four real neighbors.
-            let [Some(w), Some(e), Some(n), Some(s)] = neighbors(p).map(|pos| world.loaded(pos))
+            // Keep an apron of real terrain so light propagates across diagonal borders.
+            let [
+                Some(w),
+                Some(e),
+                Some(n),
+                Some(s),
+                Some(nw),
+                Some(ne),
+                Some(sw),
+                Some(se),
+            ] = neighbors(p).map(|pos| world.loaded(pos))
             else {
                 continue;
             };
@@ -231,7 +248,16 @@ impl TerrainStream {
                 ticket,
                 pos: p,
                 column: column.clone(),
-                sides: Box::new([w.clone(), e.clone(), n.clone(), s.clone()]),
+                sides: Box::new([
+                    w.clone(),
+                    e.clone(),
+                    n.clone(),
+                    s.clone(),
+                    nw.clone(),
+                    ne.clone(),
+                    sw.clone(),
+                    se.clone(),
+                ]),
             });
         }
         self.settled = self.pool.outstanding() == 0

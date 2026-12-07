@@ -254,9 +254,49 @@ impl Environment {
         }
     }
 
+    fn burn(&mut self, w: &mut World, t: u64, p: Cell) {
+        let down = get(w, add(p, [0, -1, 0]));
+        let r = mix(w.seed() ^ t ^ (p[0] as u64).rotate_left(13) ^ (p[2] as u64).rotate_left(37));
+        let exposed = self.weather != Weather::Clear
+            && (p[1] + 1..HEIGHT as i32).all(|y| !get(w, [p[0], y, p[2]]).is_solid());
+        let fuel = |b: Block| {
+            matches!(
+                b.launch_id(),
+                5 | 17 | 18 | 31 | 35 | 46 | 47 | 53 | 85 | 106 | 107
+            )
+        };
+        let nearby = ADJ.map(|d| add(p, d));
+        if exposed
+            || (down != Block::Netherrack
+                && (!nearby.iter().any(|q| fuel(get(w, *q))) || r.is_multiple_of(10)))
+        {
+            self.set(w, t, p, Block::Air);
+            return;
+        }
+        for (i, q) in nearby.into_iter().enumerate() {
+            if (r.rotate_left(i as u32 * 7) % 12) < 2 && fuel(get(w, q)) {
+                self.set(
+                    w,
+                    t,
+                    q,
+                    if r.rotate_left(i as u32).is_multiple_of(3) {
+                        Block::Air
+                    } else {
+                        Block::Fire
+                    },
+                );
+            }
+        }
+        self.pending.insert((t + 30 + r % 10, p));
+    }
+
     fn update(&mut self, w: &mut World, t: u64, p: Cell) {
         let block = get(w, p);
         let down = add(p, [0, -1, 0]);
+        if block == Block::Fire {
+            self.burn(w, t, p);
+            return;
+        }
         if block == Block::DragonEgg && get(w, down) == Block::Torch {
             self.set(w, t, p, Block::Air);
             self.egg_drops.push(p);

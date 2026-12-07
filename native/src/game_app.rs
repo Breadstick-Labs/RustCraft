@@ -459,6 +459,7 @@ impl Desktop {
             eye,
             dimension: rustcraft_survival::travel::Dimension::of(&self.world),
             daylight: self.life.daylight(),
+            clock: self.life.world_time(),
             light: if self.online.playing {
                 self.remote_light
             } else {
