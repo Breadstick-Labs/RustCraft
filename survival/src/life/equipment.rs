@@ -54,8 +54,21 @@ impl Gear {
             .sum::<u8>()
             .min(20)
     }
-    pub fn mitigate(&self, damage: u8, special: u8, physical: bool) -> u8 {
-        let armor = if physical { self.armor_points() } else { 0 };
+    pub(super) fn reduce_damage(&mut self, damage: u8, special: u8, physical: bool) -> u8 {
+        if damage == 0 {
+            return 0;
+        }
+        let damage = if physical {
+            let numerator = u16::from(damage) * u16::from(25 - self.armor_points())
+                + u16::from(self.armor_remainder);
+            self.armor_remainder = (numerator % 25) as u8;
+            for piece in &mut self.armor {
+                wear_tool(piece, u16::from((damage / 4).max(1)));
+            }
+            (numerator / 25) as u8
+        } else {
+            damage
+        };
         let magic = (self.armor_enchantment(0)
             + if special == 0 {
                 0
@@ -63,7 +76,7 @@ impl Gear {
                 2 * self.armor_enchantment(special)
             })
         .min(20);
-        (u32::from(damage) * u32::from(25 - armor) * u32::from(25 - magic)).div_ceil(625) as u8
+        (u32::from(damage) * u32::from(25 - magic)).div_ceil(25) as u8
     }
     pub fn strength(&self) -> u8 {
         self.active(Effect::Strength).map_or(0, |n| 3 * (n + 1))
@@ -91,22 +104,7 @@ impl Explorer {
             damage
         };
         let accepted = self.vitals.accept_hit(damage);
-        if accepted == 0 {
-            return;
-        }
-        let armored = if physical {
-            let points = self.gear.armor_points();
-            let numerator =
-                u16::from(accepted) * u16::from(25 - points) + u16::from(self.gear.armor_remainder);
-            self.gear.armor_remainder = (numerator % 25) as u8;
-            for equipped in &mut self.gear.armor {
-                wear_tool(equipped, u16::from((accepted / 4).max(1)));
-            }
-            (numerator / 25) as u8
-        } else {
-            accepted
-        };
-        let damage = self.gear.mitigate(armored, protection, false);
+        let damage = self.gear.reduce_damage(accepted, protection, physical);
         self.vitals.health = self.vitals.health.saturating_sub(damage);
     }
     pub fn reset_fall(&mut self) {
@@ -233,6 +231,9 @@ impl Life {
         }
         if a.gear.active(Effect::FireResistance).is_none() {
             for hit in &self.impacts {
+                if !self.rules.pvp && hit.owner.is_some_and(|owner| owner != a.owner) {
+                    continue;
+                }
                 let radius = if hit.item == 51 {
                     3.5
                 } else if hit.item == 377 {
@@ -463,7 +464,7 @@ impl Life {
                             }
                         }
                     }
-                    a.vitals.hit(14);
+                    a.hurt(14, 3, true);
                     out.changed = Some(h);
                     return true;
                 }

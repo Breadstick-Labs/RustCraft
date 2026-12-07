@@ -309,6 +309,7 @@ impl Life {
             ));
         }
         for (id, item, start, dest, blocked, boss_hit, arrow_damage, last_clear) in impacts {
+            let mut trophy = None;
             let hit = boss_hit
                 || !blocked
                     && self.entities.iter_mut().any(|e| {
@@ -336,16 +337,19 @@ impl Life {
                         e.health = e.health.saturating_sub(damage);
                         if damage > 0
                             && e.health == 0
+                            && self.throwers.contains_key(&id)
+                            && let Body::Creature(kind) = e.body
+                        {
+                            self.encounter.creature_reward(kind, e.at, self.time);
+                            if item == 51 && kind == Creature::Ghast {
+                                trophy = Some(e.at);
+                            }
+                        }
+                        if damage > 0
+                            && e.health == 0
                             && let Some(owner) = self.throwers.get(&id)
                             && let Body::Creature(kind) = e.body
-                            && (kind.hostile()
-                                || matches!(
-                                    kind,
-                                    Creature::Ghast
-                                        | Creature::Blaze
-                                        | Creature::Pigman
-                                        | Creature::MagmaCube
-                                ))
+                            && kind.monster()
                         {
                             let entry = self.ranged_kills.entry(*owner).or_default();
                             entry.0 += 1;
@@ -358,6 +362,9 @@ impl Life {
                         }
                         true
                     });
+            if let Some(pos) = trophy {
+                self.drop_stack(pos, Stack::one(370));
+            }
             if hit || blocked {
                 let owner = self.throwers.remove(&id);
                 self.impacts.push(Impact {

@@ -18,6 +18,31 @@ fn incoming(mut dose: Dose, center: Point, feet: Point) -> Option<(Dose, u8)> {
     let instant = (f32::from(6u8 << dose.amplifier) * scale).round() as u8;
     Some((dose, instant))
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn instant_damage_scales_before_hurt_recovery_and_respects_friendly_fire() {
+        let dose = Dose {
+            effect: Effect::Harming,
+            ticks: 1,
+            amplifier: 1,
+            splash: true,
+        };
+        let splash = Alchemy {
+            burst: vec![([0.; 3], dose, Some(1))],
+            ..Default::default()
+        };
+        for (distance, health) in [(0., 8), (2., 14), (3.5, 18), (4., 20)] {
+            let mut actor = Explorer::default();
+            splash.actor(&mut actor, [distance, 0., 0.], false);
+            assert_eq!(actor.vitals.health, 20);
+            splash.actor(&mut actor, [distance, 0., 0.], true);
+            assert_eq!(actor.vitals.health, health);
+        }
+    }
+}
+
 impl Alchemy {
     pub(super) fn speed(&self, id: u64) -> f32 {
         self.affected.get(&id).map_or(1., |effects| {

@@ -488,7 +488,7 @@ impl Desktop {
                     walk,
                     jump,
                     1. / 60.,
-                    self.explorer.gear.speed() * if sprint { 1.3 } else { 1. },
+                    self.explorer.movement_speed(sprint),
                 );
             }
             self.elapsed -= 1. / 60.;
@@ -620,6 +620,17 @@ impl Desktop {
             let c = area.center();
             for d in [egui::vec2(4., 0.), egui::vec2(0., 4.)] {
                 paint.line_segment([c - d, c + d], (2., Color32::from_white_alpha(230)));
+            }
+            if let Some(charge) = self.explorer.weapon_pose {
+                let left = c + egui::vec2(-10., 11.);
+                let right = left + egui::vec2(20., 0.);
+                paint.line_segment([left, right], (3., Color32::BLACK));
+                let (width, color) = match charge {
+                    0 => (20., Color32::LIGHT_BLUE),
+                    21.. => (20., Color32::GOLD),
+                    draw => (f32::from(draw - 1), Color32::WHITE),
+                };
+                paint.line_segment([left, left + egui::vec2(width, 0.)], (2., color));
             }
             let furnace = if self.online.playing {
                 self.remote_furnace.as_ref()
