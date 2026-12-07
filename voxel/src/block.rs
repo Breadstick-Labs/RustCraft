@@ -157,9 +157,106 @@ materials! {
     UpperIronDoor = IronDoor,
     UpperOpenWoodDoor = WoodDoor,
     UpperOpenIronDoor = IronDoor,
+    OrangeWool = Wool,
+    MagentaWool = Wool,
+    LightBlueWool = Wool,
+    YellowWool = Wool,
+    LimeWool = Wool,
+    PinkWool = Wool,
+    GrayWool = Wool,
+    LightGrayWool = Wool,
+    CyanWool = Wool,
+    PurpleWool = Wool,
+    BlueWool = Wool,
+    BrownWool = Wool,
+    GreenWool = Wool,
+    RedWool = Wool,
+    BlackWool = Wool,
+    SpruceLog = Log,
+    BirchLog = Log,
+    SpruceLeaves = Leaves,
+    BirchLeaves = Leaves,
+    SpruceSapling = Sapling,
+    BirchSapling = Sapling,
+    MossyStoneBricks = StoneBricks,
+    CrackedStoneBricks = StoneBricks,
+    GrassTuft = TallGrass,
+    Fern = TallGrass,
+    SandstoneSlab = Slab,
+    WoodenSlab = Slab,
+    CobblestoneSlab = Slab,
+    BrickSlab = Slab,
+    StoneBrickSlab = Slab,
+    DoubleSandstoneSlab = DoubleSlab,
+    DoubleWoodenSlab = DoubleSlab,
+    DoubleCobblestoneSlab = DoubleSlab,
+    DoubleBrickSlab = DoubleSlab,
+    DoubleStoneBrickSlab = DoubleSlab,
 }
 
 impl Block {
+    fn variants(id: u16) -> &'static [Self] {
+        match id {
+            35 => &[
+                Self::Wool,
+                Self::OrangeWool,
+                Self::MagentaWool,
+                Self::LightBlueWool,
+                Self::YellowWool,
+                Self::LimeWool,
+                Self::PinkWool,
+                Self::GrayWool,
+                Self::LightGrayWool,
+                Self::CyanWool,
+                Self::PurpleWool,
+                Self::BlueWool,
+                Self::BrownWool,
+                Self::GreenWool,
+                Self::RedWool,
+                Self::BlackWool,
+            ],
+            17 => &[Self::Log, Self::SpruceLog, Self::BirchLog],
+            18 => &[Self::Leaves, Self::SpruceLeaves, Self::BirchLeaves],
+            6 => &[Self::Sapling, Self::SpruceSapling, Self::BirchSapling],
+            98 => &[
+                Self::StoneBricks,
+                Self::MossyStoneBricks,
+                Self::CrackedStoneBricks,
+            ],
+            31 => &[Self::TallGrass, Self::GrassTuft, Self::Fern],
+            44 => &[
+                Self::Slab,
+                Self::SandstoneSlab,
+                Self::WoodenSlab,
+                Self::CobblestoneSlab,
+                Self::BrickSlab,
+                Self::StoneBrickSlab,
+            ],
+            43 => &[
+                Self::DoubleSlab,
+                Self::DoubleSandstoneSlab,
+                Self::DoubleWoodenSlab,
+                Self::DoubleCobblestoneSlab,
+                Self::DoubleBrickSlab,
+                Self::DoubleStoneBrickSlab,
+            ],
+            _ => &[],
+        }
+    }
+    pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
+        let variants = Self::variants(id);
+        if variants.is_empty() {
+            Self::from_launch_id(id)
+        } else {
+            variants.get((metadata & 15) as usize).copied()
+        }
+    }
+    pub fn variant(self) -> u8 {
+        Self::variants(self.launch_id())
+            .iter()
+            .position(|b| *b == self)
+            .unwrap_or(0) as u8
+    }
     pub fn is_upper_door(self) -> bool {
         matches!(
             self,
@@ -192,6 +289,10 @@ impl Block {
                     | Self::Torch
                     | Self::Fire
                     | Self::Sapling
+                    | Self::BirchSapling
+                    | Self::SpruceSapling
+                    | Self::GrassTuft
+                    | Self::Fern
                     | Self::TallGrass
                     | Self::DeadBush
                     | Self::Flower

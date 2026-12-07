@@ -284,6 +284,54 @@ pub fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn placed_creative_variants_survive_reload_and_drop_as_selected() {
+        use super::*;
+        use rustcraft_survival::{creative, progress::Mode};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("variants.rcvox");
+        let mut actor = Explorer::default();
+        actor.mode = Mode::Creative;
+        let mut route = Route {
+            world: World::new(64),
+            life: Life::default(),
+            actor,
+            feet: [0.5, 110., 0.5],
+            selected: 0,
+            hit: None,
+        };
+        let mut samples = vec![];
+        for (index, &(id, meta)) in creative::PALETTE
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.0 < 256 && entry.1 != 0)
+        {
+            let x = samples.len() as i32;
+            route.world.set(x, 109, 0, Block::Dirt);
+            route.world.set(x, 110, 0, Block::Air);
+            route.waypoint([x, 110, 1]);
+            route.act(Some(Command::Inventory), false);
+            route.act(Some(Command::CreativeSlot(index as u16)), false);
+            route.act(Some(Command::Close), false);
+            route.place(id, [x, 109, 0], [x, 110, 0]).unwrap();
+            samples.push((x, id, meta));
+        }
+        route.world.save(&path).unwrap();
+        route.world = World::load(&path).unwrap();
+        for &(x, id, meta) in &samples {
+            let b = route.get([x, 110, 0]);
+            assert_eq!((b.launch_id(), u16::from(b.variant())), (id, meta));
+        }
+        let &(x, _, _) = samples
+            .iter()
+            .find(|(_, id, meta)| (*id, *meta) == (35, 14))
+            .unwrap();
+        route.actor = Explorer::default();
+        route.waypoint([x, 110, 1]);
+        route.mine([x, 110, 0]).unwrap();
+        let held = route.actor.pack.items.belt[route.pick_slot(35).unwrap()].unwrap();
+        assert_eq!(held.meta, 14);
+    }
+    #[test]
     fn seed_to_lit_shelter_survives_a_night_and_reload() {
         super::run().unwrap();
     }

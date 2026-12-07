@@ -129,6 +129,8 @@ pub enum Body {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
+    #[serde(default)]
+    pub fleece: u8,
     pub id: u64,
     pub at: Point,
     pub body: Body,
@@ -365,6 +367,7 @@ impl Life {
         self.next_id = self.next_id.wrapping_add(1);
         self.entities.push(Entity {
             id: self.next_id,
+            fleece: 0,
             at,
             body,
             health,
@@ -394,6 +397,7 @@ impl Life {
                     .views()
                     .filter(|v| dist(v.at, feet) < 96. * 96.)
                     .map(|v| Entity {
+                        fleece: 0,
                         id: v.id,
                         at: v.at,
                         body: Body::Vehicle(v.kind, v.yaw),
@@ -1056,7 +1060,11 @@ impl Life {
                             + (crate::environment::mix(self.time)
                                 % (1 + u64::from(spells.level(21))))
                                 as u8,
-                        meta: 0,
+                        meta: if id == 35 {
+                            u64::from(e.fleece & 15)
+                        } else {
+                            0
+                        },
                     },
                 );
             }
@@ -1301,6 +1309,19 @@ impl Life {
                         }
                         _ => {}
                     }
+                    if id == 44
+                        && let Some(held) = held
+                        && p[1] == h[1] + 1
+                        && p[0] == h[0]
+                        && p[2] == h[2]
+                        && at(w, h) == Block::from_item(44, held.meta).unwrap_or(Block::Slab)
+                        && let Some(double) = Block::from_item(43, held.meta)
+                        && self.change(w, h, double)
+                    {
+                        consume(&mut a.pack.items.belt[aim.slot]);
+                        out.changed = Some(h);
+                        return out;
+                    }
                     let block = match id {
                         355 => 26,
                         331 => 55,
@@ -1311,7 +1332,7 @@ impl Life {
                         _ => 0,
                     };
                     if block != 0
-                        && let Some(b) = Block::from_launch_id(block)
+                        && let Some(b) = Block::from_item(block, held.map_or(0, |s| s.meta))
                         && aim.can_place
                         && at(w, p) == Block::Air
                         && (b != Block::Chest || Self::can_pair(w, p))
@@ -1360,7 +1381,8 @@ impl Life {
             } else {
                 p
             };
-            let block = at(w, p).launch_id();
+            let mined_block = at(w, p);
+            let block = mined_block.launch_id();
             let eye = cell([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]]);
             let underwater = matches!(at(w, eye), Block::Water | Block::FlowingWater)
                 && a.gear.armor_enchantment(6) == 0;
@@ -1398,6 +1420,16 @@ impl Life {
                     }
                     let spells = held.map_or(Default::default(), Stack::spells);
                     let mut harvest = h.drop;
+                    if let Some(s) = &mut harvest
+                        && (s.id == block || (block == 43 && s.id == 44))
+                    {
+                        s.meta = u64::from(mined_block.variant());
+                    }
+                    if block == 43
+                        && let Some(s) = &mut harvest
+                    {
+                        s.count = 2;
+                    }
                     if block == 115 && mature {
                         harvest = Some(Stack {
                             id: 372,
@@ -1421,6 +1453,12 @@ impl Life {
                             (crate::environment::mix(self.time) % (1 + u64::from(spells.level(35))))
                                 as u8,
                         );
+                    }
+                    if spells.level(33) > 0
+                        && let Some(s) = &mut harvest
+                        && s.id == block
+                    {
+                        s.meta = u64::from(mined_block.variant());
                     }
                     if let Some(s) = harvest {
                         self.drop_stack(center(p), s)

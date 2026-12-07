@@ -9,16 +9,26 @@ pub struct Vertex {
     pub tile: u32,
 }
 
-// Atlas tile 511 selects procedural actor colors. Its remaining bits carry
-// sky and emitted light without increasing the vertex buffer stride.
+// Bits 0–8 select the atlas face (511 selects procedural actor colors).
+// Bits 9–17 hold light, and bit 18 retains a variant tint in the same vertex stride.
+const VARIANT_TINT: u32 = 1 << 18;
+
+fn face_tile(block: Block, face: u32) -> u32 {
+    (u32::from(block.launch_id()) * 3 + face)
+        | if block.variant() != 0 {
+            VARIANT_TINT
+        } else {
+            0
+        }
+}
 impl Vertex {
     pub fn light(&mut self, packed: u8) {
-        self.tile = (self.tile & 511) | (u32::from(packed) << 9);
+        self.tile = (self.tile & (511 | VARIANT_TINT)) | (u32::from(packed) << 9);
     }
 }
 
 fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
-    let rgb = match block {
+    let mut rgb = match block {
         Block::Grass if axis == 1 && positive => [0.43, 0.61, 0.26],
         Block::Grass => [0.52, 0.34, 0.22],
         Block::Dirt => [0.48, 0.34, 0.22],
@@ -57,6 +67,29 @@ fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             _ => [0.55, 0.54, 0.50],
         },
     };
+    let variant = block.variant() as usize;
+    if variant != 0 {
+        rgb = match block.launch_id() {
+            35 => crate::item_art::DYES[variant].map(|v| f32::from(v) / 255.),
+            17 if variant == 2 => [0.84, 0.81, 0.69],
+            17 => [0.38, 0.28, 0.17],
+            18 | 6 if variant == 2 => [0.42, 0.59, 0.27],
+            18 | 6 => [0.22, 0.39, 0.27],
+            31 if variant == 2 => [0.21, 0.43, 0.28],
+            31 => [0.38, 0.59, 0.23],
+            98 if variant == 1 => [0.38, 0.49, 0.32],
+            98 => [0.45, 0.44, 0.43],
+            43 | 44 => [
+                [0.55, 0.55, 0.53],
+                [0.86, 0.76, 0.55],
+                [0.75, 0.55, 0.31],
+                [0.54, 0.55, 0.51],
+                [0.66, 0.37, 0.28],
+                [0.57, 0.59, 0.56],
+            ][variant],
+            _ => rgb,
+        }
+    }
     let shade = match (axis, positive) {
         (1, true) => 1.0,
         (1, false) => 0.56,
@@ -100,12 +133,14 @@ fn model(
             color(block, 1, true),
         );
         for (i, face) in mesh[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
-            let tile = u32::from(block.launch_id()) * 3
-                + match i {
+            let tile = face_tile(
+                block,
+                match i {
                     2 => 2,
                     3 => 1,
                     _ => 0,
-                };
+                },
+            );
             for vertex in face {
                 vertex.tile = tile;
             }
@@ -253,8 +288,7 @@ pub fn mesh_column(
                             mesh.push(Vertex {
                                 pos: p,
                                 color,
-                                tile: (u32::from(light) << 9)
-                                    | (u32::from(block.launch_id()) * 3 + face),
+                                tile: (u32::from(light) << 9) | face_tile(block, face),
                             });
                         }
                     }

@@ -21,7 +21,7 @@ fn horizon(dir: vec3<f32>) -> vec3<f32> {
     out.clip = camera.view_proj * vec4(pos,1.);
     out.pos = pos;
     out.color = color;
-    out.tile=tile&511u;
+    out.tile=tile & (511u | 262144u);
     out.light=(tile>>9u)&511u;
     return out;
 }
@@ -48,13 +48,15 @@ fn hash(p: vec3<f32>) -> f32 {
     if(abs(ratio-1.414)<0.01 && abs(s.color.b/s.color.g-0.586)<0.02 && abs(normal.y)<0.1) {
         base*=0.82+0.30*hash(vec3(fine.x,floor(fine.y/5.),fine.z));
     }
-    if(s.tile < 384u) {
+    let atlas_tile=s.tile&511u;
+    if(atlas_tile < 384u) {
         var uv = vec2(s.pos.x,-s.pos.y);
         if(abs(normal.y)>0.5) {uv=s.pos.xz;} else if(abs(normal.x)>0.5) {uv=vec2(s.pos.z,-s.pos.y);}
-        let tile_origin = vec2<i32>(i32(s.tile%16u),i32(s.tile/16u))*16;
+        let tile_origin = vec2<i32>(i32(atlas_tile%16u),i32(atlas_tile/16u))*16;
         let texel = textureLoad(atlas, tile_origin + vec2<i32>(floor(fract(uv)*16.)),0);
         let face = select(select(0.78,0.89,abs(normal.z)>0.5),select(0.58,1.,normal.y<0.),abs(normal.y)>0.5);
-        base=mix(base,texel.rgb*face*(1.+mottling),texel.a*(1.-smoothstep(36.,95.,dist)));
+        let surface_color=select(texel.rgb*face, s.color*(0.55 + 0.85*dot(texel.rgb,vec3(0.30,0.59,0.11))),(s.tile & 262144u) != 0u);
+        base=mix(base,surface_color*(1.+mottling),texel.a*(1.-smoothstep(36.,95.,dist)));
     }
     if(camera.selection.w>0. && all(floor(inside)==camera.selection.xyz)) {
         let edge = abs(fract(inside)-0.5);

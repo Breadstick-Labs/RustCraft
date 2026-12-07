@@ -114,6 +114,48 @@ fn shared_chest_transactions_and_seed_to_wheat_work_via_player_actions() {
     );
 }
 #[test]
+fn dyeing_a_sheep_persists_and_shears_drop_the_selected_wool() {
+    let mut world = World::new(64);
+    let mut life = Life::default();
+    let mut player = Explorer::default();
+    let aim = Aim {
+        feet: [10., 119., 0.5],
+        direction: [0.90, -0.435, 0.],
+        slot: 0,
+        hit: None,
+        can_place: false,
+    };
+    life.entity([12., 119., 0.5], Body::Creature(Creature::Sheep), 8);
+    player.pack.items.belt[0] = Some(Stack {
+        id: 351,
+        meta: 1,
+        count: 1,
+    });
+    life.act(&mut world, &mut player, aim, false, Some(Command::Use));
+    assert!(player.pack.items.belt[0].is_none());
+    let saved = serde_json::to_vec(&life).unwrap();
+    let mut life: Life = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(life.entities[0].fleece, 14);
+    player.pack.items.belt[0] = Some(Stack::one(359));
+    for _ in 0..2 {
+        life.act(&mut world, &mut player, aim, false, Some(Command::Use));
+    }
+    let wool: Vec<_> = life
+        .entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(s) if s.id == 35 => Some(s),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(wool.len(), 1);
+    assert_eq!(wool[0].meta, 14);
+    assert!((1..=3).contains(&wool[0].count));
+    assert_eq!(player.pack.items.belt[0].unwrap().damage(), 1);
+    assert_eq!(life.entities[0].fleece, 16 | 14);
+}
+
+#[test]
 fn ordinary_placement_constructs_snow_golem() {
     let mut w = World::new(8);
     let mut l = Life::default();

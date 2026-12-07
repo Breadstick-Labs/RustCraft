@@ -10,7 +10,7 @@ const GOLD: Rgb = [239, 192, 71];
 const DIAMOND: Rgb = [83, 205, 190];
 const INK: Rgb = [38, 46, 48];
 const WHITE: Rgb = [231, 231, 208];
-const DYES: [Rgb; 16] = [
+pub(crate) const DYES: [Rgb; 16] = [
     [225, 221, 207],
     [218, 124, 46],
     [187, 89, 176],

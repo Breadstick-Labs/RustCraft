@@ -106,13 +106,41 @@ pub fn harvest(block: u16, held: u16, underwater: bool, grounded: bool) -> Optio
         88 => (5, Tool::Shovel, 0, 88),
         112..=114 => (20, Tool::Pick, 1, block),
         115 => (0, Tool::Hand, 0, 372),
+        19 => (6, Tool::Hand, 0, 19),
+        22 => (30, Tool::Pick, 2, 22),
+        26 => (2, Tool::Hand, 0, 355),
+        30 => (40, Tool::Shears, 1, 287),
+        41 => (30, Tool::Pick, 3, 41),
+        42 | 101 => (50, Tool::Pick, if block == 42 { 2 } else { 1 }, block),
+        43 | 44 => (20, Tool::Pick, 1, 44),
+        45 | 67 | 108 | 109 => (20, Tool::Pick, 1, block),
+        51 | 92 => (0, Tool::Hand, 0, 0),
+        52 => (50, Tool::Pick, 1, 0),
+        53 | 84 | 107 => (20, Tool::Axe, 0, block),
+        57 => (50, Tool::Pick, 3, 57),
+        63 | 68 => (10, Tool::Axe, 0, 323),
+        65 => (4, Tool::Axe, 0, 65),
+        78 => (1, Tool::Shovel, 1, 332),
+        89 => (3, Tool::Hand, 0, 348),
+        91 => (10, Tool::Axe, 0, 91),
+        95 => (0, Tool::Hand, 0, 0),
+        99 | 100 => (2, Tool::Axe, 0, if block == 99 { 39 } else { 40 }),
+        102 => (3, Tool::Hand, 0, 0),
+        106 => (2, Tool::Shears, 0, if held == 359 { 106 } else { 0 }),
+        111 => (0, Tool::Hand, 0, 111),
+        118 => (20, Tool::Pick, 1, 380),
+        121 => (30, Tool::Pick, 1, 121),
+        122 => (30, Tool::Hand, 0, 122),
         116 => (50, Tool::Pick, 1, 116),
         117 => (5, Tool::Pick, 1, 379),
         _ => return None,
     };
     let (class, level, speed) = tool(held);
-    let can_collect = tier == 0 || (class == preferred && level >= tier);
-    let speed = if class != Tool::Hand && class == preferred {
+    let sword_web = block == 30 && matches!(held, 267 | 268 | 272 | 276 | 283);
+    let can_collect = sword_web || tier == 0 || (class == preferred && level >= tier);
+    let speed = if sword_web {
+        15
+    } else if class != Tool::Hand && class == preferred {
         u32::from(speed)
     } else {
         1
