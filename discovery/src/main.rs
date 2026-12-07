@@ -21,6 +21,10 @@ async fn main() -> Result<(), Error> {
     let mut address =
         env::var("RUSTCRAFT_DIRECTORY_BIND").unwrap_or_else(|_| "127.0.0.1:50051".into());
     match args.next().as_deref() {
+        Some("--version" | "-V") => {
+            println!("rustcraft-directory {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
         Some("--check") => {
             let url = args
                 .next()

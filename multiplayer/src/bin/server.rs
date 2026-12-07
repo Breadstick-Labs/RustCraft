@@ -6,7 +6,11 @@ use std::{io::BufRead, net::SocketAddr, path::PathBuf};
 use tokio::sync::mpsc;
 
 #[derive(Parser)]
-#[command(version, about = "Host a persistent 3D multiplayer world over QUIC")]
+#[command(
+    name = "rustcraft-server",
+    version,
+    about = "Host a persistent 3D multiplayer world over QUIC"
+)]
 struct Options {
     #[arg(long, default_value = "0.0.0.0:45210")]
     bind: SocketAddr,
