@@ -1,0 +1,56 @@
+use super::*;
+
+impl Desktop {
+    pub(super) fn advance_survival(&mut self, ctx: &egui::Context, moving: bool) {
+        let p = self.player.feet;
+        let locked = |a: &Explorer| a.vitals.health == 0 || !matches!(a.station, Station::Closed);
+        let before = locked(&self.explorer);
+        self.life.tick(&mut self.world, &[p]);
+        self.life
+            .tick_actor(&mut self.world, &mut self.explorer, p, moving);
+        let hit = self.player.target(&mut self.world);
+        let aim = Aim {
+            feet: p,
+            direction: self.player.forward().to_array(),
+            slot: self.player.slot,
+            can_place: hit
+                .as_ref()
+                .is_some_and(|h| !self.player.overlaps(h.previous)),
+            hit: hit.map(|h| (h.cell.to_array(), h.previous.to_array())),
+        };
+        let cmd = self
+            .command
+            .take()
+            .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use));
+        let result = self.life.act(
+            &mut self.world,
+            &mut self.explorer,
+            aim,
+            self.mine_held,
+            cmd,
+        );
+        if let Some(q) = result.changed {
+            self.scene.invalidate(q[0], q[2]);
+        }
+        if let Some(q) = result.teleport {
+            self.player = Player::new(self.world.seed());
+            self.player.feet = q;
+        }
+        if before != locked(&self.explorer) {
+            self.capture(ctx, !locked(&self.explorer));
+        }
+        self.renderer
+            .renderer
+            .write()
+            .callback_resources
+            .get_mut::<TerrainGpu>()
+            .unwrap()
+            .update_peers(
+                &self.renderer.device,
+                &self.renderer.queue,
+                &[],
+                &self.life.visible(p),
+            );
+        self.dirty = true;
+    }
+}

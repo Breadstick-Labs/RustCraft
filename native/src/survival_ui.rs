@@ -1,0 +1,170 @@
+use eframe::egui::{self, Align2, Color32, RichText};
+use rustcraft_survival::{
+    Furnace, Slot, Stack, item,
+    life::{Command, Explorer, Station},
+};
+
+fn name(stack: Option<Stack>) -> String {
+    stack.map_or_else(String::new, |s| {
+        let label = item(s.id).map_or("?", |it| it.name);
+        if s.count == 1 {
+            label.into()
+        } else {
+            format!("{label} ×{}", s.count)
+        }
+    })
+}
+fn grid_button(
+    ui: &mut egui::Ui,
+    value: Option<Stack>,
+    index: Slot,
+    selected: bool,
+    cmd: &mut Option<Command>,
+) {
+    let label = name(value);
+    let text = RichText::new(if label.is_empty() { "·" } else { &label }).size(11.);
+    let response = ui
+        .add_sized([56., 35.], egui::Button::new(text).selected(selected))
+        .on_hover_text(label);
+    if response.clicked() || response.secondary_clicked() {
+        *cmd = Some(Command::Click(index, response.secondary_clicked()));
+    }
+}
+pub fn hud(
+    ctx: &egui::Context,
+    actor: &Explorer,
+    active: usize,
+    furnace: Option<&Furnace>,
+) -> Option<Command> {
+    let mut cmd = None;
+    egui::Area::new("survival_belt".into())
+        .anchor(Align2::CENTER_BOTTOM, [0., -10.])
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(Color32::from_black_alpha(205))
+                .inner_margin(6)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.colored_label(
+                            Color32::LIGHT_RED,
+                            format!("Health {}/20", actor.vitals.health),
+                        );
+                        ui.label(format!("Food {}/20", actor.vitals.food));
+                        if actor.vitals.air < 300 {
+                            ui.label(format!("Air {}%", actor.vitals.air.max(0) / 3));
+                        }
+                        if actor.progress > 0. {
+                            ui.add(
+                                egui::ProgressBar::new(actor.progress)
+                                    .desired_width(90.)
+                                    .text("Mining"),
+                            );
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        for (i, s) in actor.pack.items.belt.iter().enumerate() {
+                            grid_button(ui, *s, Slot::Belt(i as u8), i == active, &mut cmd);
+                        }
+                    });
+                });
+        });
+    if actor.vitals.health == 0 {
+        egui::Window::new("You died")
+            .anchor(Align2::CENTER_CENTER, [0., 0.])
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                if ui.button("Respawn").clicked() {
+                    cmd = Some(Command::Respawn);
+                }
+            });
+        return cmd;
+    }
+    if matches!(actor.station, Station::Closed) {
+        return None;
+    }
+    let title = match actor.station {
+        Station::Pack => "Inventory",
+        Station::Table(_) => "Crafting table",
+        Station::Furnace(_) => "Furnace",
+        _ => unreachable!(),
+    };
+    egui::Window::new(title)
+        .anchor(Align2::CENTER_CENTER, [0., -16.])
+        .resizable(false)
+        .collapsible(false)
+        .show(ctx, |ui| {
+            if let Some(f) = furnace {
+                ui.horizontal(|ui| {
+                    for (label, slot, v) in [
+                        ("Input", Slot::SmeltInput, f.input),
+                        ("Fuel", Slot::Fuel, f.fuel),
+                        ("Result", Slot::SmeltResult, f.output),
+                    ] {
+                        ui.vertical(|ui| {
+                            ui.label(label);
+                            grid_button(ui, v, slot, false, &mut cmd);
+                        });
+                    }
+                    ui.add(
+                        egui::ProgressBar::new(f32::from(f.cook_ticks) / 200.)
+                            .desired_width(90.)
+                            .text("Smelting"),
+                    );
+                });
+            } else {
+                let table = matches!(actor.station, Station::Table(_));
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        let n = if table { 3 } else { 2 };
+                        for row in 0..n {
+                            ui.horizontal(|ui| {
+                                for col in 0..n {
+                                    let i = row * 3 + col;
+                                    grid_button(
+                                        ui,
+                                        actor.pack.grid.slots[i],
+                                        Slot::Grid(i as u8),
+                                        false,
+                                        &mut cmd,
+                                    );
+                                }
+                            });
+                        }
+                    });
+                    ui.label("→");
+                    grid_button(
+                        ui,
+                        actor.pack.grid.result(table),
+                        Slot::CraftResult,
+                        false,
+                        &mut cmd,
+                    );
+                });
+            }
+            ui.separator();
+            for (row, slots) in actor.pack.items.bag.chunks_exact(9).enumerate() {
+                ui.horizontal(|ui| {
+                    for (col, s) in slots.iter().enumerate() {
+                        grid_button(ui, *s, Slot::Bag((row * 9 + col) as u8), false, &mut cmd);
+                    }
+                });
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                for (i, s) in actor.pack.items.belt.iter().enumerate() {
+                    grid_button(ui, *s, Slot::Belt(i as u8), false, &mut cmd);
+                }
+            });
+            if actor.pack.cursor.is_some() {
+                ui.label(format!("Holding {}", name(actor.pack.cursor)));
+            }
+            ui.horizontal(|ui| {
+                ui.weak("Right-click to split or place one");
+                if ui.button("Done").clicked() {
+                    cmd = Some(Command::Close);
+                }
+            });
+        });
+    cmd
+}

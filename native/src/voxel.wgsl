@@ -2,7 +2,7 @@ struct View {
     view_proj: mat4x4<f32>,
     inverse_view_proj: mat4x4<f32>,
     eye: vec4<f32>,
-    selection: vec4<f32>,
+    selection: vec4<f32>,light:vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: View;
 struct Surface {
@@ -47,7 +47,7 @@ fn hash(p: vec3<f32>) -> f32 {
         let edge = abs(fract(inside)-0.5);
         if(max(min(edge.x,edge.y),max(min(edge.x,edge.z),min(edge.y,edge.z)))>0.475){base*=0.55;}
     }
-    return vec4(mix(base,horizon(normalize(view)),smoothstep(66.,150.,dist)*0.93),1.);
+    let glow=camera.light.w*clamp(1.-distance(s.pos,camera.light.xyz)/12.,0.,1.);base*=max(camera.eye.w,glow);return vec4(mix(base,camera.eye.w*horizon(normalize(view)),smoothstep(66.,150.,dist)*0.93),1.);
 }
 struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
 @vertex fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {
@@ -66,5 +66,5 @@ struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
         let clouds = smoothstep(0.43,0.68,hash(vec3(uv,1.))*0.36+hash(vec3(floor(uv/3.),7.))*0.64);
         rgb=mix(rgb,vec3(0.91,0.94,0.92),clouds*smoothstep(0.08,0.29,dir.y)*0.74);
     }
-    return vec4(rgb,1.);
+    return vec4(rgb*camera.eye.w,1.);
 }

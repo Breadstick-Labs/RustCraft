@@ -20,6 +20,10 @@ impl Desktop {
                 }
             })
         });
+        let command = self
+            .command
+            .take()
+            .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use));
         self.online.input(Input {
             movement: [walk.x as i8, walk.y as i8],
             jump,
@@ -27,6 +31,7 @@ impl Desktop {
             pitch: self.player.pitch,
             slot: self.player.slot as u8,
             edit,
+            command,
         });
     }
     pub(super) fn leave_network(&mut self, ctx: &egui::Context) {
@@ -51,6 +56,9 @@ impl Desktop {
                     self.menu = Menu::Multiplayer;
                 }
                 Update::Welcome(a) => {
+                    self.life = Life::default();
+                    self.explorer = Explorer::default();
+                    self.command = None;
                     self.world = World::new(a.seed);
                     self.player = a.player;
                     self.slot = None;
@@ -88,6 +96,16 @@ impl Desktop {
                             format!("tick {} peers {}", f.tick, f.peers.len()),
                         );
                     }
+                    let locked = |a: &Explorer| {
+                        a.vitals.health == 0 || !matches!(a.station, Station::Closed)
+                    };
+                    if locked(&self.explorer) != locked(&f.explorer) {
+                        self.capture(ctx, !locked(&f.explorer));
+                    }
+                    self.explorer = f.explorer;
+                    self.life.time = f.clock;
+                    self.remote_furnace = f.furnace;
+                    self.remote_light = f.light;
                     self.player.feet = f.player.feet;
                     self.tick = f.tick as u32;
                     for patch in f.patches {
@@ -119,7 +137,12 @@ impl Desktop {
                         .callback_resources
                         .get_mut::<TerrainGpu>()
                         .unwrap()
-                        .update_peers(&self.renderer.device, &self.renderer.queue, &f.peers);
+                        .update_peers(
+                            &self.renderer.device,
+                            &self.renderer.queue,
+                            &f.peers,
+                            &f.entities,
+                        );
                 }
             }
         }

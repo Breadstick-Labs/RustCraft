@@ -11,6 +11,10 @@ use tempfile::NamedTempFile;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Info {
+    #[serde(default)]
+    pub life: rustcraft_survival::life::Life,
+    #[serde(default)]
+    pub explorer: rustcraft_survival::life::Explorer,
     pub name: String,
     pub player: Player,
 }
@@ -82,6 +86,8 @@ impl Slot {
             path,
             _lock,
             info: Info {
+                life: Default::default(),
+                explorer: Default::default(),
                 name,
                 player: Player::new(seed),
             },

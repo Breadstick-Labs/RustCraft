@@ -339,6 +339,7 @@ impl Realm {
         };
         Ok(Frame {
             clock: self.life.time,
+            light: self.life.nearest_light(p.player.feet),
             entities: self.life.visible(p.player.feet),
             explorer,
             furnace,

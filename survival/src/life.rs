@@ -168,6 +168,14 @@ impl Life {
         }
         actor.station = Station::Closed;
     }
+    pub fn nearest_light(&self, feet: Point) -> Option<Cell> {
+        let p = cell(feet);
+        self.torches
+            .range([p[0] - 15, i32::MIN, i32::MIN]..=[p[0] + 15, i32::MAX, i32::MAX])
+            .filter(|q| dist(center(**q), feet) <= 15. * 15.)
+            .min_by_key(|q| dist(center(**q), feet) as u32)
+            .copied()
+    }
     fn illuminated(&self, p: Cell) -> bool {
         self.torches
             .range([p[0] - 7, i32::MIN, i32::MIN]..=[p[0] + 7, i32::MAX, i32::MAX])
