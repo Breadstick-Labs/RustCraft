@@ -265,6 +265,39 @@ impl Realm {
     pub fn committed(&mut self) {
         self.generation = !self.generation;
     }
+    pub fn give(&mut self, id: Id, item: u16, count: u8) -> Result<String> {
+        ensure!(self.online.contains_key(&id), "Player is offline");
+        let pack = &mut self
+            .explorers
+            .get_mut(&id)
+            .context("Unknown explorer")?
+            .pack;
+        let remaining = pack.items.insert(rustcraft_survival::Stack {
+            id: item,
+            meta: 0,
+            count,
+        });
+        let given = count - remaining.map_or(0, |s| s.count);
+        Ok(format!("Gave {given} of item {item}"))
+    }
+    pub fn teleport_to(&mut self, id: Id, target: Id) -> Result<()> {
+        let destination = self
+            .online
+            .get(&target)
+            .context("Destination player is offline")?
+            .player
+            .feet;
+        let player = &mut self
+            .online
+            .get_mut(&id)
+            .context("Player is offline")?
+            .player;
+        player.relocate(destination);
+        Ok(())
+    }
+    pub fn set_time(&mut self, time: u64) {
+        self.life.time = time;
+    }
     pub fn count(&self) -> u32 {
         self.online.len() as u32
     }
@@ -566,6 +599,7 @@ impl Realm {
             None
         };
         Ok(Frame {
+            chat: vec![],
             generator: layer.world.generator(),
             clock: layer.life.time,
             notes: layer.life.notes.clone(),

@@ -36,6 +36,7 @@ impl Desktop {
         });
     }
     pub(super) fn leave_network(&mut self, ctx: &egui::Context) {
+        self.chat = Default::default();
         self.online.leave();
         self.renderer
             .renderer
@@ -88,6 +89,7 @@ impl Desktop {
                             .unwrap()
                             .clear();
                     }
+                    self.chat.receive(&f.chat);
                     if !f.player.valid()
                         || f.peers.len() > 31
                         || f.peers

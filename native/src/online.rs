@@ -38,6 +38,7 @@ pub enum Update {
 }
 struct Connection {
     events: async_mpsc::Receiver<Update>,
+    chat: async_mpsc::Sender<String>,
     input: Arc<Mutex<Input>>,
     stop: watch::Sender<bool>,
     worker: JoinHandle<()>,
@@ -47,6 +48,7 @@ impl Connection {
         let (events, rx) = async_mpsc::channel(8);
         let input = Arc::new(Mutex::new(Input::default()));
         let shared = input.clone();
+        let (chat, mut outgoing) = async_mpsc::channel::<String>(8);
         let (stop, mut stopping) = watch::channel(false);
         let worker = rt.spawn(async move {
             let mut host = None;
@@ -59,6 +61,11 @@ impl Connection {
                     Route::Host(cfg, mode, structures) => {
                         let code = cfg.code.clone();
                         let server = RunningHost::start_with_rules(cfg, mode, structures).await?;
+                        let id = rustcraft_net::identity::player_key(&identity)?
+                            .verifying_key()
+                            .to_bytes();
+                        let identity_key: String = id.iter().map(|v| format!("{v:02x}")).collect();
+                        server.console(&format!("op {identity_key}")).await?;
                         let mut address = server.address;
                         if address.ip().is_unspecified() {
                             address.set_ip(if address.is_ipv6() {
@@ -98,7 +105,11 @@ impl Connection {
                         sample
                     };
                     events
-                        .send(Update::Frame(Box::new(client.exchange(input).await?)))
+                        .send(Update::Frame(Box::new(
+                            client
+                                .exchange_chat(input, outgoing.try_recv().ok())
+                                .await?,
+                        )))
                         .await?;
                 }
                 #[allow(unreachable_code)]
@@ -117,6 +128,7 @@ impl Connection {
         });
         Self {
             events: rx,
+            chat,
             input,
             stop,
             worker,
@@ -340,6 +352,11 @@ impl Online {
             }
         }
         updates
+    }
+    pub fn chat(&self, text: String) -> bool {
+        self.connection
+            .as_ref()
+            .is_some_and(|c| c.chat.try_send(text).is_ok())
     }
     pub fn input(&mut self, input: Input) {
         if let Some(c) = &self.connection {

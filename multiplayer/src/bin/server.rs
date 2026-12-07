@@ -2,7 +2,7 @@ use anyhow::Result;
 use clap::Parser;
 use rustcraft_net::host::{Config, RunningHost};
 use std::{io::BufRead, net::SocketAddr, path::PathBuf};
-use tokio::sync::oneshot;
+use tokio::sync::mpsc;
 
 #[derive(Parser)]
 #[command(version, about = "Host a persistent 3D multiplayer world over QUIC")]
@@ -34,19 +34,27 @@ struct Options {
     #[arg(long)]
     no_structures: bool,
 }
-async fn quit() {
-    let (tx, rx) = oneshot::channel::<()>();
+async fn quit(host: &RunningHost) {
+    let (tx, mut rx) = mpsc::channel::<String>(16);
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-            if line.trim().eq_ignore_ascii_case("stop") {
-                let _ = tx.send(());
+            if tx.blocking_send(line).is_err() {
                 break;
             }
         }
     });
     let console = async {
-        if rx.await.is_err() {
-            std::future::pending::<()>().await;
+        loop {
+            tokio::select! {
+                Some(line) = rx.recv() => match host.console(&line).await {
+                    Ok(reply) if !reply.is_empty() => println!("{reply}"),
+                    Ok(_) => {},
+                    Err(e) => eprintln!("{e}"),
+                },
+                _ = tokio::time::sleep(std::time::Duration::from_millis(200)) => {
+                    if host.finished() { break; }
+                }
+            }
         }
     };
     #[cfg(unix)]
@@ -90,7 +98,7 @@ async fn main() -> Result<()> {
         host.address,
         hex::encode(host.fingerprint)
     );
-    println!("Type stop to save and shut down.");
-    quit().await;
+    println!("Type help for server commands. Type stop to save and shut down.");
+    quit(&host).await;
     host.shutdown().await
 }
