@@ -23,6 +23,7 @@ impl Desktop {
         let command = self
             .command
             .take()
+            .or_else(|| self.weapon_edges.pop_front())
             .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use));
         self.online.input(Input {
             movement: [walk.x as i8, walk.y as i8],
@@ -62,6 +63,7 @@ impl Desktop {
                     self.life = Life::default();
                     self.explorer = Explorer::default();
                     self.command = None;
+                    self.weapon_edges.clear();
                     self.world = World::with_generator(a.seed, a.generator);
                     self.player = a.player;
                     self.slot = None;

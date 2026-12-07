@@ -4,7 +4,7 @@ use rustcraft_voxel::player::Player;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 13;
+pub const PROTOCOL: u32 = 14;
 pub const MAX_FRAME: usize = 2_000_000;
 pub use rustcraft_survival::travel::Dimension;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -23,6 +23,49 @@ pub struct Input {
     pub slot: u8,
     pub edit: Option<Edit>,
     pub command: Option<rustcraft_survival::life::Command>,
+}
+/// Continuous movement is sampled at the host tick. Action edges keep their original aim and slot.
+#[derive(Default)]
+pub struct InputBuffer {
+    latest: Input,
+    edges: std::collections::VecDeque<Input>,
+}
+
+impl From<Input> for InputBuffer {
+    fn from(latest: Input) -> Self {
+        Self {
+            latest,
+            ..Default::default()
+        }
+    }
+}
+
+impl InputBuffer {
+    pub fn push(&mut self, sample: Input) {
+        if sample.command.is_some()
+            || matches!(sample.edit, Some(Edit::Place(_)))
+            || self.latest.slot != sample.slot
+        {
+            if self.edges.len() == 64 {
+                self.edges.clear();
+                self.edges.push_back(Input {
+                    command: Some(rustcraft_survival::life::Command::CancelWeapon),
+                    ..sample
+                });
+            } else {
+                self.edges.push_back(sample);
+            }
+        }
+        self.latest = Input {
+            command: None,
+            edit: sample.edit.filter(|e| matches!(e, Edit::Mine(_))),
+            ..sample
+        };
+    }
+
+    pub fn sample(&mut self) -> Input {
+        self.edges.pop_front().unwrap_or(self.latest)
+    }
 }
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Request {

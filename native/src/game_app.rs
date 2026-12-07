@@ -41,6 +41,7 @@ pub struct Desktop {
     command: Option<Command>,
     mine_held: bool,
     use_pressed: bool,
+    weapon_edges: std::collections::VecDeque<Command>,
     remote_light: Option<[i32; 3]>,
     encounter: rustcraft_survival::encounter::View,
     chat: chat::Chat,
@@ -156,6 +157,7 @@ impl Desktop {
             command: None,
             mine_held: false,
             use_pressed: false,
+            weapon_edges: Default::default(),
             remote_light: None,
             encounter: Default::default(),
             chat: Default::default(),
@@ -212,6 +214,7 @@ impl Desktop {
                 self.seen_goals = self.explorer.journal.bits();
                 self.confirm_delete = false;
                 self.command = None;
+                self.weapon_edges.clear();
                 self.slot = Some(slot);
                 self.world = world;
                 self.renderer
@@ -290,6 +293,8 @@ impl Desktop {
     fn poll_save(&mut self, ctx: &egui::Context) {
         if self.save_worker.as_ref().is_some_and(|j| j.is_finished()) && !self.finish_save() {
             self.menu = Menu::Paused;
+            self.weapon_edges.clear();
+            self.command = Some(Command::CancelWeapon);
             self.capture(ctx, false);
             return;
         }
@@ -341,6 +346,8 @@ impl Desktop {
             && self.peer_probe.is_none()
         {
             self.menu = Menu::Paused;
+            self.weapon_edges.clear();
+            self.command = Some(Command::CancelWeapon);
             self.capture(ctx, false);
             if self.online.playing {
                 self.send_network_input(Vec2::ZERO, false, None);
@@ -384,7 +391,7 @@ impl Desktop {
             };
             (dir, i.key_down(self.prefs.key(4)), look, slot, edit)
         });
-        let (walk, jump, look, slot, edit) = if input_locked {
+        let (walk, jump, look, slot, mut edit) = if input_locked {
             (Vec2::ZERO, false, egui::Vec2::ZERO, None, None)
         } else {
             (walk, jump, look, slot, edit)
@@ -413,6 +420,34 @@ impl Desktop {
         }
         if !input_locked && ctx.input(|i| i.pointer.primary_pressed()) {
             self.command = Some(Command::Attack);
+        }
+        if slot.is_some_and(|slot| slot != self.player.slot) || input_locked {
+            self.weapon_edges.clear();
+        }
+        let selected = slot.unwrap_or(self.player.slot);
+        if !input_locked
+            && self.explorer.pack.items.belt[selected]
+                .is_some_and(|s| rustcraft_survival::life::combat::holdable(s.id))
+        {
+            ctx.input(|i| {
+                for event in &i.events {
+                    if let egui::Event::PointerButton {
+                        button: egui::PointerButton::Secondary,
+                        pressed,
+                        ..
+                    } = event
+                    {
+                        self.weapon_edges.push_back(if *pressed {
+                            Command::Use
+                        } else {
+                            Command::ReleaseWeapon
+                        });
+                    }
+                }
+            });
+            if edit == Some(true) {
+                edit = None;
+            }
         }
         self.mine_held = edit == Some(false);
         self.use_pressed |= edit == Some(true);

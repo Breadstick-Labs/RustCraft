@@ -30,7 +30,7 @@ impl Life {
     }
     /// Remove a player-fired arrow on its first intersected live player this tick.
     /// Ray tests use the same dimensions as the physical avatar; a wall stops the ray.
-    pub fn hit_arrows(&mut self, world: &mut World, people: &[(u64, Point)]) -> Vec<u64> {
+    pub fn hit_arrows(&mut self, world: &mut World, people: &[(u64, Point)]) -> Vec<(u64, u8)> {
         if !self.rules.pvp {
             return Vec::new();
         }
@@ -90,7 +90,11 @@ impl Life {
                 if !blocked {
                     e.health = 0;
                     self.throwers.remove(&e.id);
-                    hits.push(who);
+                    let critical = self.drawn_arrows.remove(&e.id).is_some_and(|arrow| arrow.0);
+                    hits.push((
+                        who,
+                        combat::arrow_damage(velocity, critical, self.time ^ e.id),
+                    ));
                 }
             }
         }
@@ -202,6 +206,10 @@ impl Life {
 
     fn dispenser_flight(&mut self, w: &mut World, players: &[Point]) {
         self.impacts.clear();
+        self.drawn_arrows
+            .retain(|id, _| self.throwers.contains_key(id));
+        self.creature_recovery
+            .retain(|_, (last, _)| self.time.saturating_sub(*last) < 10);
         self.arrow_starts
             .retain(|id, _| self.throwers.contains_key(id));
         self.throwers
@@ -237,6 +245,14 @@ impl Life {
             let start = projectile.at;
             let mut dest = std::array::from_fn(|i| start[i] + velocity[i]);
             let mut boss_hit = false;
+            let mut last_clear = start;
+            let arrow_damage = combat::arrow_damage(
+                velocity,
+                self.drawn_arrows
+                    .get(&projectile.id)
+                    .is_some_and(|arrow| arrow.0),
+                self.time ^ projectile.id,
+            );
             if item == 262 {
                 // Sweep the path in quarter-block steps so a fast arrow cannot skip a wall or a moving target.
                 let distance = velocity.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
@@ -254,12 +270,13 @@ impl Life {
                         .encounter
                         .dragon
                         .as_mut()
-                        .is_some_and(|d| d.hit_at(w.seed(), point, 8))
+                        .is_some_and(|d| d.hit_at(w.seed(), point, u16::from(arrow_damage)))
                     {
                         dest = point;
                         boss_hit = true;
                         break;
                     }
+                    last_clear = point;
                 }
             }
             let player_hit = matches!(item, 51 | 377 | 373)
@@ -272,14 +289,26 @@ impl Life {
                 projectile.health = 0;
             } else {
                 projectile.at = dest;
-                if !matches!(item, 51 | 377) {
+                if item == 262 {
+                    velocity = velocity.map(|v| v * 0.99);
+                    velocity[1] -= 0.05;
+                } else if !matches!(item, 51 | 377) {
                     velocity[1] -= 0.025;
                 }
                 projectile.body = Body::Thrown { velocity, item };
             }
-            impacts.push((projectile.id, item, start, dest, blocked, boss_hit));
+            impacts.push((
+                projectile.id,
+                item,
+                start,
+                dest,
+                blocked,
+                boss_hit,
+                arrow_damage,
+                last_clear,
+            ));
         }
-        for (id, item, start, dest, blocked, boss_hit) in impacts {
+        for (id, item, start, dest, blocked, boss_hit, arrow_damage, last_clear) in impacts {
             let hit = boss_hit
                 || !blocked
                     && self.entities.iter_mut().any(|e| {
@@ -290,7 +319,7 @@ impl Life {
                             return false;
                         }
                         let damage = match item {
-                            262 => 4,
+                            262 => arrow_damage,
                             51 if matches!(e.body, Body::Creature(Creature::Ghast))
                                 && self.throwers.contains_key(&id) =>
                             {
@@ -298,6 +327,12 @@ impl Life {
                             }
                             _ => 0,
                         };
+                        let damage = combat::creature_hit(
+                            &mut self.creature_recovery,
+                            e.id,
+                            self.time,
+                            damage,
+                        );
                         e.health = e.health.saturating_sub(damage);
                         if damage > 0
                             && e.health == 0
@@ -340,8 +375,8 @@ impl Life {
             if hit && let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
                 e.health = 0;
             }
-            if blocked && item == 262 {
-                self.drop_stack(start, Stack::one(262));
+            if blocked && item == 262 && self.drawn_arrows.get(&id).is_none_or(|arrow| arrow.1) {
+                self.drop_stack(last_clear, Stack::one(262));
             }
             if !hit && !blocked && self.entities.iter().any(|e| e.id == id && e.health == 0) {
                 self.throwers.remove(&id);

@@ -5,4 +5,4 @@ pub mod lan;
 mod operators;
 mod realm;
 mod wire;
-pub use wire::{Arrival, Dimension, Edit, Frame, Input, PROTOCOL, Patch, Peer};
+pub use wire::{Arrival, Dimension, Edit, Frame, Input, InputBuffer, PROTOCOL, Patch, Peer};

@@ -9,13 +9,14 @@ pub(super) struct Alchemy {
     #[serde(skip)]
     burst: Vec<(Point, Dose, Option<u64>)>,
 }
-fn incoming(mut dose: Dose, center: Point, feet: Point) -> Option<Dose> {
+fn incoming(mut dose: Dose, center: Point, feet: Point) -> Option<(Dose, u8)> {
     let scale = 1. - dist(center, feet).sqrt() / 4.;
     if scale <= 0. {
         return None;
     }
     dose.ticks = (f32::from(dose.ticks) * scale).round() as u16;
-    Some(dose)
+    let instant = (f32::from(6u8 << dose.amplifier) * scale).round() as u8;
+    Some((dose, instant))
 }
 impl Alchemy {
     pub(super) fn speed(&self, id: u64) -> f32 {
@@ -53,8 +54,14 @@ impl Alchemy {
             {
                 continue;
             }
-            if let Some(d) = incoming(*dose, *pos, feet) {
-                actor.apply(d);
+            if let Some((d, instant)) = incoming(*dose, *pos, feet) {
+                match d.effect {
+                    Effect::Healing => {
+                        actor.vitals.health = actor.vitals.health.saturating_add(instant).min(20)
+                    }
+                    Effect::Harming => actor.vitals.hit(instant),
+                    _ => actor.apply(d),
+                }
             }
         }
     }
@@ -76,16 +83,16 @@ impl Alchemy {
                 Creature::Zombie | Creature::Skeleton | Creature::Pigman
             );
             for (pos, dose, _) in &self.burst {
-                let Some(d) = incoming(*dose, *pos, e.at) else {
+                let Some((d, instant)) = incoming(*dose, *pos, e.at) else {
                     continue;
                 };
                 match d.effect {
                     Effect::Healing | Effect::Harming => {
                         let harm = (d.effect == Effect::Harming) ^ undead;
                         if harm {
-                            e.health = e.health.saturating_sub(6 << d.amplifier);
+                            e.health = e.health.saturating_sub(instant);
                         } else {
-                            e.health = e.health.saturating_add(6 << d.amplifier).min(20);
+                            e.health = e.health.saturating_add(instant).min(20);
                         }
                     }
                     Effect::Poison | Effect::Regeneration if undead => {}

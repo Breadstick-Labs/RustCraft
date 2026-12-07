@@ -2,6 +2,7 @@ use crate::{Difficulty, Furnace, Pack, Slot, Stack, Vitals, harvest, wear_tool};
 use rustcraft_voxel::{Block, HEIGHT, World};
 use serde::{Deserialize, Serialize};
 
+pub mod combat;
 pub mod equipment;
 mod farming;
 mod fieldcraft;
@@ -40,6 +41,8 @@ pub enum Command {
     PickBlock,
     CreativeSlot(u16),
     ToggleFlight,
+    ReleaseWeapon,
+    CancelWeapon,
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
@@ -81,6 +84,10 @@ pub struct Explorer {
     pub progress: f32,
     #[serde(skip)]
     last_height: Option<f32>,
+    #[serde(skip)]
+    weapon: Option<combat::WeaponUse>,
+    #[serde(skip)]
+    falling: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Creature {
@@ -134,6 +141,10 @@ pub struct Life {
     arrow_starts: std::collections::BTreeMap<u64, Point>,
     #[serde(default)]
     ranged_kills: std::collections::BTreeMap<u64, (u32, bool, bool)>,
+    #[serde(default)]
+    drawn_arrows: std::collections::BTreeMap<u64, (bool, bool)>,
+    #[serde(default)]
+    creature_recovery: std::collections::BTreeMap<u64, (u64, u8)>,
     pub time: u64,
     #[serde(default)]
     day_offset: u64,
@@ -402,6 +413,7 @@ impl Life {
     }
     pub fn depart(&mut self, actor: &mut Explorer, feet: Point) {
         self.furnishings.lines.remove(&actor.owner);
+        actor.weapon = None;
         if let Some(id) = actor.mount.take() {
             self.release_ride(id, actor.owner);
         }
@@ -647,6 +659,7 @@ impl Life {
             a.pig_peak = None;
         }
         a.journal.ticks = a.journal.ticks.saturating_add(1);
+        let descending = a.last_position.is_some_and(|old| feet[1] < old[1] - 0.001);
         if let Some(old) = a.last_position.replace(feet) {
             let meters = dist(old, feet).sqrt();
             if meters < 12. {
@@ -744,6 +757,8 @@ impl Life {
             a.vitals.exhaust(0.002);
         }
         let feet_on = at(w, [p[0], (feet[1] - 0.06).floor() as i32, p[2]]).is_solid();
+        a.falling =
+            descending && !feet_on && !wet && a.mount.is_none() && at(w, p) != Block::Ladder;
         let height = a.last_height.unwrap_or(feet[1]).max(feet[1]);
         if feet_on && a.mount.is_none() {
             let fall = (height - feet[1] - 3.).ceil().max(0.) as u8;
@@ -776,10 +791,10 @@ impl Life {
                     e.at = center([p[0] + 1, y, p[2]]);
                 }
             }
-            if matches!(
-                e.body,
-                Body::Missile { arrow: true, .. } | Body::Thrown { item: 262, .. }
-            ) && dist([feet[0], feet[1] + 1., feet[2]], e.at) < 1.0
+            if (matches!(e.body, Body::Missile { arrow: true, .. })
+                || matches!(e.body, Body::Thrown { item: 262, .. })
+                    && !self.throwers.contains_key(&e.id))
+                && dist([feet[0], feet[1] + 1., feet[2]], e.at) < 1.0
                 && e.health > 0
             {
                 a.hurt(4, 4, true);
@@ -831,12 +846,13 @@ impl Life {
         if a.mode == crate::progress::Mode::Creative || a.vitals.health == 0 {
             return;
         }
-        a.vitals.hit(a.gear.mitigate(damage, 0, true));
+        a.hurt(damage, 0, true);
         if a.vitals.health == 0 {
             self.drop_on_death(a, feet);
         }
     }
     fn drop_on_death(&mut self, a: &mut Explorer, feet: Point) {
+        a.weapon = None;
         a.journal.deaths = a.journal.deaths.saturating_add(1);
         for s in a.pack.death_drops() {
             self.drop_stack(feet, s)
@@ -899,16 +915,27 @@ impl Life {
         if matches!(self.entities[i].body, Body::Creature(Creature::Pigman)) {
             self.pigman_anger = self.time + 600;
         }
+        damage = actor.melee_damage(damage);
+        damage = combat::creature_hit(
+            &mut self.creature_recovery,
+            self.entities[i].id,
+            self.time,
+            damage,
+        );
+        if damage == 0 {
+            return true;
+        }
         let e = &mut self.entities[i];
         if matches!(e.body, Body::Creature(Creature::Enderman)) {
             self.environment.angry.insert(e.id, self.time + 800);
         }
         let knock = spells.level(19);
-        if knock > 0 {
+        {
+            let distance = 0.4 + f32::from(knock);
             let target = [
-                e.at[0] + aim.direction[0] * f32::from(knock),
+                e.at[0] + aim.direction[0] * distance,
                 e.at[1],
-                e.at[2] + aim.direction[2] * f32::from(knock),
+                e.at[2] + aim.direction[2] * distance,
             ];
             if !at(w, cell(target)).is_solid() {
                 e.at = target;
@@ -1015,6 +1042,17 @@ impl Life {
         mining: bool,
         cmd: Option<Command>,
     ) -> Outcome {
+        if a.weapon.is_some_and(|held| {
+            held.slot != aim.slot || a.pack.items.belt[aim.slot].is_none_or(|s| s.id != held.item)
+        }) || !matches!(a.station, Station::Closed)
+            || a.vitals.health == 0
+            || matches!(
+                cmd,
+                Some(Command::Inventory | Command::Close | Command::CancelWeapon)
+            )
+        {
+            a.weapon = None;
+        }
         if let Some(cmd) = cmd
             && let Some(out) = self.field_action(w, a, aim, cmd)
         {
@@ -1141,7 +1179,9 @@ impl Life {
                 }
             }
         }
-        if matches!(a.station, Station::Closed) && self.encounter_act(w, a, aim, cmd) {
+        if matches!(a.station, Station::Closed)
+            && (self.wield(a, aim, cmd) || self.encounter_act(w, a, aim, cmd))
+        {
             return out;
         }
         if matches!(a.station, Station::Closed) && self.travel(w, a, aim, cmd, &mut out) {

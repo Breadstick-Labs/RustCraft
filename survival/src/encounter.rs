@@ -236,32 +236,6 @@ impl Life {
                 crate::inventory::take_one(&mut actor.pack.items.belt[aim.slot]);
                 true
             }
-            Some(Command::Use) if item == 261 => {
-                if self.entities.len() >= 256 {
-                    return true;
-                }
-                let arrows = actor
-                    .pack
-                    .items
-                    .belt
-                    .iter_mut()
-                    .chain(&mut actor.pack.items.bag)
-                    .find(|s| s.is_some_and(|s| s.id == 262));
-                let creative = actor.mode == crate::progress::Mode::Creative;
-                if creative || arrows.is_some() {
-                    if !creative && let Some(arrows) = arrows {
-                        crate::inventory::take_one(arrows);
-                        crate::wear_tool(&mut actor.pack.items.belt[aim.slot], 1);
-                    }
-                    self.launch_projectile(
-                        origin,
-                        aim.direction.map(|n| n * 3.),
-                        262,
-                        Some(actor.owner),
-                    );
-                }
-                true
-            }
             Some(Command::Attack) if self.encounter.dragon.is_some() => {
                 let dragon = self.encounter.dragon.as_mut().unwrap();
                 let weapon = match item {
@@ -409,6 +383,16 @@ mod tests {
                 aim(feet, None),
                 false,
                 Some(Command::Use),
+            );
+            for _ in 0..20 {
+                life.tick(&mut world, &[feet]);
+            }
+            life.act(
+                &mut world,
+                &mut a,
+                aim(feet, None),
+                false,
+                Some(Command::ReleaseWeapon),
             );
             for _ in 0..3 {
                 life.tick(&mut world, &[feet]);

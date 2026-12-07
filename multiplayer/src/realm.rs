@@ -27,6 +27,7 @@ struct Connected {
     player: Player,
     input: Input,
     input_at: u64,
+    pending: crate::InputBuffer,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -304,6 +305,7 @@ impl Realm {
             slot: session.player.slot as u8,
             ..Default::default()
         };
+        session.pending = crate::InputBuffer::from(session.input);
         Ok(())
     }
     pub fn configure(&mut self, patch: crate::host::RuleOptions) {
@@ -349,6 +351,12 @@ impl Realm {
                     slot: player.slot as u8,
                     ..Default::default()
                 },
+                pending: crate::InputBuffer::from(Input {
+                    yaw: player.yaw,
+                    pitch: player.pitch,
+                    slot: player.slot as u8,
+                    ..Default::default()
+                }),
                 input_at: self.tick,
             },
         );
@@ -380,7 +388,7 @@ impl Realm {
             "Invalid player input"
         );
         let p = self.online.get_mut(id).context("Unknown player")?;
-        p.input = input;
+        p.pending.push(input);
         p.input_at = self.tick;
         Ok(())
     }
@@ -401,6 +409,7 @@ impl Realm {
                 continue;
             }
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
+                p.input = p.pending.sample();
                 let i = &mut p.input;
                 let alive = self.tick.saturating_sub(p.input_at) <= 5
                     && self.explorers[&id].journey.ending
@@ -562,6 +571,7 @@ impl Realm {
                 }
             }
             p.input = Default::default();
+            p.pending = Default::default();
         }
     }
     pub fn frame(&self, id: &Id, baseline: &mut Baseline) -> Result<Frame> {
