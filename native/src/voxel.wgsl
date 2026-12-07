@@ -1,0 +1,70 @@
+struct View {
+    view_proj: mat4x4<f32>,
+    inverse_view_proj: mat4x4<f32>,
+    eye: vec4<f32>,
+    selection: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> camera: View;
+struct Surface {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) pos: vec3<f32>,
+    @location(1) color: vec3<f32>,
+};
+fn horizon(dir: vec3<f32>) -> vec3<f32> {
+    return mix(vec3(0.75,0.86,0.88),vec3(0.24,0.55,0.79),smoothstep(-0.12,0.78,dir.y));
+}
+@vertex fn terrain(@location(0) pos: vec3<f32>, @location(1) color: vec3<f32>) -> Surface {
+    var out: Surface;
+    out.clip = camera.view_proj * vec4(pos,1.);
+    out.pos = pos;
+    out.color = color;
+    return out;
+}
+fn hash(p: vec3<f32>) -> f32 {
+    var q = fract(p * 0.1031);
+    q += dot(q,q.yzx+vec3(33.33));
+    return fract((q.x+q.y)*q.z);
+}
+@fragment fn material(s: Surface) -> @location(0) vec4<f32> {
+    let normal = normalize(cross(dpdx(s.pos),dpdy(s.pos)));
+    let inside = s.pos + normal*0.001;
+    let view = s.pos-camera.eye.xyz;
+    let dist = length(view);
+    let noise = (hash(floor(inside*8.))-0.5)*0.085*(1.-smoothstep(18.,48.,dist));
+    let mottling = (hash(floor(inside))-0.5)*0.065;
+    var base = s.color*(1.+noise+mottling);
+    // Grass overhang follows the voxel top. Bark varies in vertical strips.
+    let ratio = s.color.r/max(s.color.g,0.001);
+    let fine = floor(inside*8.);
+    if(abs(normal.y)<0.1 && abs(ratio-1.529)<0.01) {
+        let rim = 0.8+0.12*hash(vec3(fine.x,0.,fine.z));
+        if(fract(inside.y)>rim){base=vec3(0.37,0.50,0.22)*(1.+noise);}
+    }
+    if(abs(ratio-1.414)<0.01 && abs(s.color.b/s.color.g-0.586)<0.02 && abs(normal.y)<0.1) {
+        base*=0.82+0.30*hash(vec3(fine.x,floor(fine.y/5.),fine.z));
+    }
+    if(camera.selection.w>0. && all(floor(inside)==camera.selection.xyz)) {
+        let edge = abs(fract(inside)-0.5);
+        if(max(min(edge.x,edge.y),max(min(edge.x,edge.z),min(edge.y,edge.z)))>0.475){base*=0.55;}
+    }
+    return vec4(mix(base,horizon(normalize(view)),smoothstep(66.,150.,dist)*0.93),1.);
+}
+struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
+@vertex fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {
+    let xy = vec2(f32((index<<1u)&2u),f32(index&2u))*2.-1.;
+    return Sky(vec4(xy,0.99999,1.),xy);
+}
+@fragment fn sky(s: Sky) -> @location(0) vec4<f32> {
+    let far = camera.inverse_view_proj*vec4(s.coord,0.8,1.);
+    let dir = normalize(far.xyz/far.w-camera.eye.xyz);
+    let sun = normalize(vec3(0.48,0.47,-0.75));
+    var rgb = horizon(dir);
+    rgb += vec3(0.3,0.21,0.08)*pow(max(0.,dot(dir,sun)),30.);
+    if(all(abs(dir.xy-sun.xy)<vec2(0.034)) && dir.z<0.) { rgb=vec3(1.,0.96,0.8); }
+    if(dir.y>0.06){
+        let uv = floor((camera.eye.xz+dir.xz*(125.-camera.eye.y)/dir.y)/vec2(20.,12.));
+        let clouds = smoothstep(0.43,0.68,hash(vec3(uv,1.))*0.36+hash(vec3(floor(uv/3.),7.))*0.64);
+        rgb=mix(rgb,vec3(0.91,0.94,0.92),clouds*smoothstep(0.08,0.29,dir.y)*0.74);
+    }
+    return vec4(rgb,1.);
+}

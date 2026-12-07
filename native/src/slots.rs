@@ -1,0 +1,112 @@
+use crate::controller::Player;
+use directories::ProjectDirs;
+use rustcraft_voxel::World;
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+use tempfile::NamedTempFile;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Info {
+    pub name: String,
+    pub player: Player,
+}
+pub struct Slot {
+    path: PathBuf,
+    _lock: File,
+    pub info: Info,
+}
+pub fn root() -> io::Result<PathBuf> {
+    std::env::var_os("RUSTCRAFT_DATA_DIR")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            ProjectDirs::from("org", "Breadstick Labs", "RustCraft")
+                .map(|p| p.data_local_dir().to_owned())
+        })
+        .ok_or_else(|| io::Error::other("Application data directory unavailable"))
+}
+pub fn islands(root: &Path) -> Vec<PathBuf> {
+    let mut paths = vec![root.join("worlds")];
+    if std::env::var_os("RUSTCRAFT_DATA_DIR").is_none()
+        && let Some(p) = ProjectDirs::from("org", "Breadstick Labs", "Faultglass")
+    {
+        paths.push(p.data_local_dir().join("worlds"));
+    }
+    paths.retain(|p| p.is_dir());
+    paths
+}
+pub fn list(root: &Path) -> io::Result<Vec<(PathBuf, String)>> {
+    let folder = root.join("voxel-worlds");
+    if !folder.exists() {
+        return Ok(vec![]);
+    }
+    let mut entries = vec![];
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        if let Ok(f) = File::open(path.join("player.json"))
+            && let Ok(info) = serde_json::from_reader::<_, Info>(f)
+        {
+            entries.push((path, info.name));
+        }
+    }
+    entries.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+    Ok(entries)
+}
+impl Slot {
+    fn lock(path: &Path) -> io::Result<File> {
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path.join("session.lock"))?;
+        fs2::FileExt::try_lock_exclusive(&file).map_err(|e| {
+            io::Error::new(
+                e.kind(),
+                format!("World is already open or could not be locked: {e}"),
+            )
+        })?;
+        Ok(file)
+    }
+    pub fn create(root: &Path, name: String, seed: u64) -> io::Result<(Self, World)> {
+        let path = root
+            .join("voxel-worlds")
+            .join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&path)?;
+        let _lock = Self::lock(&path)?;
+        let slot = Self {
+            path,
+            _lock,
+            info: Info {
+                name,
+                player: Player::new(seed),
+            },
+        };
+        let world = World::new(seed);
+        slot.save(&world)?;
+        Ok((slot, world))
+    }
+    pub fn open(path: PathBuf) -> io::Result<(Self, World)> {
+        let _lock = Self::lock(&path)?;
+        let info: Info = serde_json::from_reader(File::open(path.join("player.json"))?)
+            .map_err(io::Error::other)?;
+        if !info.player.valid() {
+            return Err(io::Error::other("Invalid saved player"));
+        }
+        let world = World::load(&path.join("terrain.rcv"))?;
+        Ok((Self { path, _lock, info }, world))
+    }
+    pub fn save(&self, world: &World) -> io::Result<()> {
+        world.save(&self.path.join("terrain.rcv"))?;
+        let mut f = NamedTempFile::new_in(&self.path)?;
+        serde_json::to_writer(&mut f, &self.info).map_err(io::Error::other)?;
+        f.flush()?;
+        f.as_file().sync_all()?;
+        f.persist(self.path.join("player.json"))?;
+        Ok(())
+    }
+}

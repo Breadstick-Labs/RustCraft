@@ -32,7 +32,7 @@ jobs:
           restore-keys: native-${{ matrix.platform }}-
       - name: Install Linux display libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev xvfb xauth
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev mesa-vulkan-drivers xvfb xauth
       - run: cargo fmt --all --check
       - run: cargo clippy --locked -p rustcraft-native -p rustcraft-net -p rustcraft-discovery --profile desktop --all-targets -- -D warnings
       - run: cargo build --locked --profile desktop -p rustcraft-native -p rustcraft-net -p rustcraft-discovery
@@ -57,7 +57,7 @@ jobs:
         run: |
           tar -xzf dist/RustCraft-linux-x64.tar.gz
           ./rustcraft --smoke-test
-          RUSTCRAFT_PREVIEW_DIR=previews LIBGL_ALWAYS_SOFTWARE=1 timeout 45s xvfb-run -a ./rustcraft --window-smoke
+          RUSTCRAFT_PREVIEW_DIR=previews WGPU_BACKEND=vulkan timeout 90s xvfb-run -a ./rustcraft --window-smoke
           test -s previews/title.png && test -s previews/explore.png
       - name: Keep native screenshots
         if: runner.os == 'Linux'
