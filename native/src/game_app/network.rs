@@ -59,7 +59,7 @@ impl Desktop {
                     self.life = Life::default();
                     self.explorer = Explorer::default();
                     self.command = None;
-                    self.world = World::new(a.seed);
+                    self.world = World::with_generator(a.seed, a.generator);
                     self.player = a.player;
                     self.slot = None;
                     self.scene = Scene::default();
@@ -105,6 +105,8 @@ impl Desktop {
                     self.explorer = f.explorer;
                     self.life.time = f.clock;
                     self.remote_furnace = f.furnace;
+                    self.remote_chest = f.chest;
+                    self.life.environment.weather = f.weather;
                     self.remote_light = f.light;
                     self.player.feet = f.player.feet;
                     self.tick = f.tick as u32;

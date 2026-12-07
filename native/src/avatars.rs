@@ -103,11 +103,16 @@ pub fn entities(vertices: &mut Vec<Vertex>, entities: &[rustcraft_survival::life
                     );
                 }
             }
-            Body::Creature(kind) => {
-                let col = if kind == Creature::Sheep {
-                    [0.86, 0.84, 0.77]
-                } else {
-                    [0.45, 0.30, 0.21]
+            Body::Creature(kind) | Body::Young(kind) => {
+                let start = vertices.len();
+                let col = match kind {
+                    Creature::Sheep => [0.86, 0.84, 0.77],
+                    Creature::Mooshroom => [0.75, 0.09, 0.07],
+                    Creature::Pig => [0.94, 0.57, 0.55],
+                    Creature::Chicken => [0.9, 0.86, 0.74],
+                    Creature::Spider => [0.22, 0.16, 0.17],
+                    Creature::Creeper => [0.25, 0.53, 0.19],
+                    _ => [0.45, 0.30, 0.21],
                 };
                 cuboid(vertices, e.at, 0., [0., 0.70, 0.], [0.34, 0.29, 0.49], col);
                 cuboid(vertices, e.at, 0., [0., 0.89, -0.47], [0.23; 3], col);
@@ -121,6 +126,13 @@ pub fn entities(vertices: &mut Vec<Vertex>, entities: &[rustcraft_survival::life
                             [0.09, 0.24, 0.1],
                             [0.34, 0.27, 0.21],
                         );
+                    }
+                }
+                if matches!(e.body, Body::Young(_)) || kind == Creature::Chicken {
+                    for v in &mut vertices[start..] {
+                        for axis in 0..3 {
+                            v.pos[axis] = e.at[axis] + (v.pos[axis] - e.at[axis]) * 0.58;
+                        }
                     }
                 }
             }

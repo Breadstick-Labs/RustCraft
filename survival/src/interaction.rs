@@ -11,6 +11,7 @@ pub enum Slot {
     Fuel,
     SmeltInput,
     SmeltResult,
+    Chest(u8),
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -46,11 +47,14 @@ impl Pack {
             _ => None,
         };
         let Some(dest) = dest else { return false };
-        if let Some(mut hand) = self.cursor {
+        Self::transfer(&mut self.cursor, dest, secondary)
+    }
+    pub fn transfer(cursor: &mut Option<Stack>, dest: &mut Option<Stack>, secondary: bool) -> bool {
+        if let Some(mut hand) = *cursor {
             if let Some(target) = dest
                 && !hand.matches(*target)
             {
-                std::mem::swap(dest, &mut self.cursor);
+                std::mem::swap(dest, cursor);
                 return true;
             }
             let Some(def) = item(hand.id) else {
@@ -69,14 +73,14 @@ impl Pack {
                 ..hand
             });
             hand.count -= transfer;
-            self.cursor = (hand.count > 0).then_some(hand);
+            *cursor = (hand.count > 0).then_some(hand);
         } else if let Some(mut target) = *dest {
             let transfer = if secondary {
                 target.count.div_ceil(2)
             } else {
                 target.count
             };
-            self.cursor = Some(Stack {
+            *cursor = Some(Stack {
                 count: transfer,
                 ..target
             });

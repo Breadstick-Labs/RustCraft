@@ -1,0 +1,352 @@
+use crate::{
+    Stack,
+    life::{Cell, Point},
+};
+use rustcraft_voxel::{
+    Block, HEIGHT, World,
+    climate::{self, Biome},
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(crate) fn get(w: &mut World, [x, y, z]: Cell) -> Block {
+    w.get(x, y, z)
+}
+fn add([x, y, z]: Cell, [dx, dy, dz]: Cell) -> Cell {
+    [x + dx, y + dy, z + dz]
+}
+const SIDES: [Cell; 4] = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
+const ADJ: [Cell; 6] = [
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 0, 1],
+    [0, 0, -1],
+    [0, -1, 0],
+    [0, 1, 0],
+];
+pub type Chest = [Option<Stack>; 27];
+
+// Array keys must be serialized as entries so JSON slots and binary servers agree.
+pub mod entries {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+    pub fn serialize<K: Serialize, V: Serialize, S: Serializer>(
+        m: &BTreeMap<K, V>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        s.collect_seq(m.iter())
+    }
+    pub fn deserialize<
+        'de,
+        K: Deserialize<'de> + Ord,
+        V: Deserialize<'de>,
+        D: Deserializer<'de>,
+    >(
+        d: D,
+    ) -> Result<BTreeMap<K, V>, D::Error> {
+        Ok(Vec::<(K, V)>::deserialize(d)?.into_iter().collect())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Weather {
+    #[default]
+    Clear,
+    Rain,
+    Thunder,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Environment {
+    pub(crate) love: BTreeMap<u64, u64>,
+    pub(crate) cooldown: BTreeMap<u64, u64>,
+    pub(crate) shorn: BTreeSet<u64>,
+    pending: BTreeSet<(u64, Cell)>,
+    #[serde(with = "entries")]
+    flow: BTreeMap<Cell, u8>,
+    #[serde(with = "entries")]
+    crops: BTreeMap<Cell, u8>,
+    #[serde(with = "entries")]
+    pub(crate) chests: BTreeMap<Cell, Chest>,
+    pub weather: Weather,
+    until: u64,
+    #[serde(skip)]
+    changed: BTreeSet<Cell>,
+}
+impl Environment {
+    pub fn wake(&mut self, time: u64, p: Cell) {
+        for offset in ADJ.into_iter().chain([[0, 0, 0]]) {
+            let cell = add(p, offset);
+            if (0..HEIGHT as i32).contains(&cell[1]) {
+                self.pending.insert((time + 1, cell));
+            }
+        }
+    }
+    pub fn take_changes(&mut self) -> Vec<Cell> {
+        std::mem::take(&mut self.changed).into_iter().collect()
+    }
+    pub fn set(&mut self, w: &mut World, t: u64, p: Cell, b: Block) -> bool {
+        if w.set(p[0], p[1], p[2], b) {
+            self.changed.insert(p);
+            self.wake(t, p);
+            if !matches!(b, Block::FlowingWater | Block::FlowingLava) {
+                self.flow.remove(&p);
+            }
+            if !matches!(b, Block::Wheat | Block::PumpkinStem | Block::MelonStem) {
+                self.crops.remove(&p);
+            }
+            true
+        } else {
+            false
+        }
+    }
+    pub fn mature(&self, p: Cell) -> bool {
+        self.crops.get(&p).copied().unwrap_or(7) >= 7
+    }
+    pub fn plant(&mut self, w: &mut World, t: u64, p: Cell, crop: Block) -> bool {
+        if !self.set(w, t, p, crop) {
+            return false;
+        }
+        self.crops.insert(p, 0);
+        true
+    }
+    pub fn fertilize(&mut self, p: Cell) -> bool {
+        if let Some(stage) = self.crops.get_mut(&p)
+            && *stage < 7
+        {
+            *stage = 7;
+            return true;
+        }
+        false
+    }
+    pub fn tick(&mut self, w: &mut World, t: u64, players: &[Point]) {
+        if t >= self.until {
+            let random = mix(w.seed() ^ t);
+            self.weather = match self.weather {
+                Weather::Clear if self.until != 0 => {
+                    if random.is_multiple_of(4) {
+                        Weather::Thunder
+                    } else {
+                        Weather::Rain
+                    }
+                }
+                _ => Weather::Clear,
+            };
+            self.until = t + if self.weather == Weather::Clear {
+                12_000 + random % 168_000
+            } else {
+                12_000 + random % 12_000
+            };
+        }
+        if t.is_multiple_of(600) {
+            self.love.retain(|_, v| *v > t);
+            self.cooldown.retain(|_, v| *v > t);
+        }
+        if players.is_empty() {
+            return;
+        }
+        for _ in 0..96 {
+            let Some(&(due, p)) = self.pending.first() else {
+                break;
+            };
+            if due > t {
+                break;
+            }
+            self.pending.pop_first();
+            if players.iter().any(|pos| {
+                (p[0] as f32 - pos[0]).abs() < 144. && (p[2] as f32 - pos[2]).abs() < 144.
+            }) {
+                self.update(w, t, p);
+            } else {
+                self.pending.insert((t + 100, p));
+            }
+        }
+        if t.is_multiple_of(40) {
+            for player in players {
+                let random = mix(t ^ w.seed() ^ (player[0] as i32 as u64));
+                let [x, _, z] = player.map(|v| v.floor() as i32);
+                let x = x + (random % 25) as i32 - 12;
+                let z = z + ((random >> 16) % 25) as i32 - 12;
+                let surface = climate::surface(w.seed(), x.into(), z.into());
+                let y = surface.height.max(62);
+                let p = [x, y, z];
+                if self.weather != Weather::Clear
+                    && matches!(surface.biome, Biome::IcePlains | Biome::FrozenRiver)
+                {
+                    if get(w, p) == Block::Water && get(w, [x, y + 1, z]) == Block::Air {
+                        self.set(w, t, p, Block::Ice);
+                    } else if get(w, p).is_solid() && get(w, [x, y + 1, z]) == Block::Air {
+                        self.set(w, t, [x, y + 1, z], Block::SnowLayer);
+                    }
+                }
+            }
+        }
+        if t.is_multiple_of(240) {
+            let mut fruits = vec![];
+            for (&p, stage) in &mut self.crops {
+                if !players
+                    .iter()
+                    .any(|a| (p[0] as f32 - a[0]).abs() < 128. && (p[2] as f32 - a[2]).abs() < 128.)
+                {
+                    continue;
+                }
+                if mix(t ^ (p[0] as u64) ^ (p[2] as u64).rotate_left(17)) % 4 != 0 {
+                    continue;
+                }
+                let exposed =
+                    (p[1] + 1..HEIGHT as i32).all(|y| !get(w, [p[0], y, p[2]]).is_solid());
+                if !exposed || t % 24000 > 12500 {
+                    continue;
+                }
+                if *stage < 7 {
+                    *stage += 1;
+                    continue;
+                }
+                let fruit = match get(w, p) {
+                    Block::PumpkinStem => Block::Pumpkin,
+                    Block::MelonStem => Block::Melon,
+                    _ => continue,
+                };
+                let dest = add(p, SIDES[(t as usize / 240) % 4]);
+                if get(w, dest) == Block::Air && get(w, add(dest, [0, -1, 0])).is_solid() {
+                    fruits.push((dest, fruit));
+                }
+            }
+            for (p, b) in fruits {
+                self.set(w, t, p, b);
+            }
+        }
+    }
+
+    fn update(&mut self, w: &mut World, t: u64, p: Cell) {
+        let block = get(w, p);
+        let down = add(p, [0, -1, 0]);
+        if matches!(block, Block::Sand | Block::Gravel)
+            && p[1] > 0
+            && (get(w, down) == Block::Air || get(w, down).is_fluid())
+        {
+            self.set(w, t, p, Block::Air);
+            self.set(w, t, down, block);
+            return;
+        }
+        if matches!(
+            block,
+            Block::Torch
+                | Block::Flower
+                | Block::Rose
+                | Block::Sapling
+                | Block::Wheat
+                | Block::PumpkinStem
+                | Block::MelonStem
+        ) {
+            let supported = if block == Block::Torch {
+                SIDES.iter().any(|&d| get(w, add(p, d)).is_solid()) || get(w, down).is_solid()
+            } else {
+                get(w, down).is_solid()
+            };
+            if !supported {
+                self.set(w, t, p, Block::Air);
+            }
+            return;
+        }
+        if block != Block::Air && !block.is_fluid() {
+            return;
+        }
+        let source = match block {
+            Block::Water | Block::FlowingWater => Block::Water,
+            Block::Lava | Block::FlowingLava => Block::Lava,
+            _ => {
+                let up = get(w, add(p, [0, 1, 0]));
+                if matches!(up, Block::Lava | Block::FlowingLava) {
+                    Block::Lava
+                } else if matches!(up, Block::Water | Block::FlowingWater)
+                    || SIDES
+                        .iter()
+                        .any(|&d| matches!(get(w, add(p, d)), Block::Water | Block::FlowingWater))
+                {
+                    Block::Water
+                } else if SIDES
+                    .iter()
+                    .any(|&d| matches!(get(w, add(p, d)), Block::Lava | Block::FlowingLava))
+                {
+                    Block::Lava
+                } else {
+                    return;
+                }
+            }
+        };
+        let flowing = if source == Block::Water {
+            Block::FlowingWater
+        } else {
+            Block::FlowingLava
+        };
+        if source == Block::Lava
+            && block.is_fluid()
+            && SIDES
+                .into_iter()
+                .chain([[0, 1, 0]])
+                .any(|d| matches!(get(w, add(p, d)), Block::Water | Block::FlowingWater))
+        {
+            self.set(
+                w,
+                t,
+                p,
+                if block == Block::Lava {
+                    Block::Obsidian
+                } else {
+                    Block::Cobblestone
+                },
+            );
+            return;
+        }
+        if block == source {
+            return;
+        }
+        let above = get(w, add(p, [0, 1, 0]));
+        let level = if above == source || above == flowing {
+            Some(8)
+        } else {
+            let mut nsource = 0;
+            let mut best = 8;
+            for d in SIDES {
+                let q = add(p, d);
+                let b = get(w, q);
+                if b == source {
+                    nsource += 1;
+                    best = 0;
+                } else if b == flowing
+                    && !matches!(
+                        get(w, add(q, [0, -1, 0])),
+                        Block::Air | Block::FlowingWater | Block::FlowingLava
+                    )
+                {
+                    best = best.min(self.flow.get(&q).copied().unwrap_or(7) % 8);
+                }
+            }
+            if nsource >= 2
+                && source == Block::Water
+                && (get(w, down).is_solid() || get(w, down) == Block::Water)
+            {
+                self.set(w, t, p, Block::Water);
+                return;
+            }
+            let new = best + if source == Block::Water { 1 } else { 2 };
+            (new < 8).then_some(new)
+        };
+        if let Some(level) = level {
+            let changed = self.set(w, t, p, flowing);
+            if self.flow.insert(p, level) != Some(level) && !changed {
+                self.wake(t, p);
+            }
+        } else if block == flowing {
+            self.set(w, t, p, Block::Air);
+        }
+    }
+}
+pub(crate) fn mix(mut x: u64) -> u64 {
+    x ^= x >> 30;
+    x = x.wrapping_mul(0xbf58476d1ce4e5b9);
+    x ^= x >> 27;
+    x = x.wrapping_mul(0x94d049bb133111eb);
+    x ^ (x >> 31)
+}

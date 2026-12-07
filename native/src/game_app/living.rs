@@ -8,7 +8,10 @@ impl Desktop {
         self.life.tick(&mut self.world, &[p]);
         self.life
             .tick_actor(&mut self.world, &mut self.explorer, p, moving);
-        let hit = self.player.target(&mut self.world);
+        let hit = self.player.target_with_bucket(
+            &mut self.world,
+            self.explorer.pack.items.belt[self.player.slot].is_some_and(|s| s.id == 325),
+        );
         let aim = Aim {
             feet: p,
             direction: self.player.forward().to_array(),
@@ -29,11 +32,14 @@ impl Desktop {
             self.mine_held,
             cmd,
         );
+        for [x, _, z] in self.life.take_changes() {
+            self.scene.invalidate(x, z);
+        }
         if let Some(q) = result.changed {
             self.scene.invalidate(q[0], q[2]);
         }
         if let Some(q) = result.teleport {
-            self.player = Player::new(self.world.seed());
+            self.player = Player::in_world(&self.world);
             self.player.feet = q;
         }
         if before != locked(&self.explorer) {

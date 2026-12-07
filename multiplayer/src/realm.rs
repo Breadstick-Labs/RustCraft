@@ -32,12 +32,23 @@ struct OldCheckpoint {
     players: BTreeMap<Id, Player>,
 }
 
+#[derive(Deserialize)]
+struct PreviousCheckpoint {
+    version: u8,
+    generation: bool,
+    tick: u64,
+    players: BTreeMap<Id, Player>,
+    explorers: BTreeMap<Id, Explorer>,
+    life: rustcraft_survival::life::LegacyLife,
+}
 #[derive(Serialize, Deserialize)]
 struct Checkpoint {
     version: u8,
     generation: bool,
     tick: u64,
+    #[serde(with = "rustcraft_survival::environment::entries")]
     players: BTreeMap<Id, Player>,
+    #[serde(with = "rustcraft_survival::environment::entries")]
     explorers: BTreeMap<Id, Explorer>,
     life: Life,
 }
@@ -46,7 +57,7 @@ impl Checkpoint {
         if bytes.first() == Some(&1) {
             let old: OldCheckpoint = postcard::from_bytes(bytes)?;
             return Ok(Self {
-                version: 2,
+                version: 3,
                 generation: old.generation,
                 tick: old.tick,
                 players: old.players,
@@ -58,7 +69,20 @@ impl Checkpoint {
                 },
             });
         }
-        Ok(postcard::from_bytes(bytes)?)
+        if bytes.first() == Some(&2) {
+            let old: PreviousCheckpoint = postcard::from_bytes(bytes)?;
+            ensure!(old.version == 2, "Invalid checkpoint");
+            return Ok(Self {
+                version: 3,
+                generation: old.generation,
+                tick: old.tick,
+                players: old.players,
+                explorers: old.explorers,
+                life: old.life.into(),
+            });
+        }
+        ensure!(bytes.first() == Some(&3), "Unsupported game checkpoint");
+        Ok(serde_json::from_slice(&bytes[1..])?)
     }
 }
 pub(crate) struct Realm {
@@ -103,7 +127,7 @@ impl Realm {
         let (world, state) = if index.try_exists()? {
             let state: Checkpoint = Checkpoint::decode(&fs::read(index)?)?;
             ensure!(
-                state.version == 2 && state.players.values().all(Player::valid),
+                state.version == 3 && state.players.values().all(Player::valid),
                 "Invalid 3D checkpoint"
             );
             (World::load(&world_file(folder, state.generation))?, state)
@@ -115,7 +139,7 @@ impl Realm {
             (
                 world,
                 Checkpoint {
-                    version: 2,
+                    version: 3,
                     explorers: Default::default(),
                     life: Default::default(),
                     tick: 0,
@@ -145,7 +169,7 @@ impl Realm {
         Save {
             world: self.world.snapshot(),
             state: Checkpoint {
-                version: 2,
+                version: 3,
                 life: self.life.clone(),
                 explorers: self.explorers.clone(),
                 tick: self.tick,
@@ -171,7 +195,7 @@ impl Realm {
         let player = self
             .offline
             .remove(&id)
-            .unwrap_or_else(|| Player::new(self.world.seed()));
+            .unwrap_or_else(|| Player::in_world(&self.world));
         self.explorers.entry(id).or_default();
         self.online.insert(
             id,
@@ -190,6 +214,7 @@ impl Realm {
         Ok((
             Arrival {
                 seed: self.world.seed(),
+                generator: self.world.generator(),
                 player,
                 tick: self.tick,
                 dimension: Dimension::Overworld,
@@ -245,7 +270,10 @@ impl Realm {
             );
             let hit = p
                 .player
-                .target(&mut self.world)
+                .target_with_bucket(
+                    &mut self.world,
+                    actor.pack.items.belt[p.player.slot].is_some_and(|s| s.id == 325),
+                )
                 .map(|h| (h.cell.to_array(), h.previous.to_array()));
             let edit = match p.input.edit {
                 Some(Edit::Mine(_)) if self.tick.saturating_sub(p.input_at) <= 5 => p.input.edit,
@@ -275,9 +303,13 @@ impl Realm {
                     .insert(ChunkPos::at(pos[0], pos[2]), self.revision);
             }
             if let Some(feet) = outcome.teleport {
-                p.player = Player::new(self.world.seed());
+                p.player = Player::in_world(&self.world);
                 p.player.feet = feet;
             }
+        }
+        for [x, _, z] in self.life.take_changes() {
+            self.revision += 1;
+            self.revisions.insert(ChunkPos::at(x, z), self.revision);
         }
         if self.tick.is_multiple_of(20) {
             let centers: Vec<_> = self.online.values().map(|p| center(&p.player)).collect();
@@ -342,6 +374,12 @@ impl Realm {
         };
         Ok(Frame {
             clock: self.life.time,
+            chest: if let Station::Chest(p) = explorer.station {
+                self.life.chest(p).copied()
+            } else {
+                None
+            },
+            weather: self.life.environment.weather,
             light: self.life.nearest_light(p.player.feet),
             entities: self.life.visible(p.player.feet),
             explorer,
@@ -363,10 +401,8 @@ impl Save {
     pub fn write(self) -> Result<()> {
         self.world
             .save(&world_file(&self.folder, self.state.generation))?;
-        atomic(
-            &self.folder.join("level.rcnet"),
-            &postcard::to_allocvec(&self.state)?,
-            true,
-        )
+        let mut bytes = vec![3];
+        serde_json::to_writer(&mut bytes, &self.state)?;
+        atomic(&self.folder.join("level.rcnet"), &bytes, true)
     }
 }
