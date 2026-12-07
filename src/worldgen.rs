@@ -279,7 +279,7 @@ mod tests {
         ] {
             let mut lab = Lab::from_world(World::generate(seed));
             let checksum = |w: &World| {
-                let data = save::encode(w);
+                let data = save::geology_snapshot(w);
                 u32::from_le_bytes(data[data.len() - 4..].try_into().unwrap())
             };
             assert_eq!(checksum(&lab.world), initial);

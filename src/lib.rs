@@ -1,17 +1,15 @@
-//! Deterministic geology simulation and its WebAssembly host interface.
+//! Deterministic geology and survival simulation for the offline game.
 mod abi;
+mod game;
 mod geology;
+mod player;
+#[cfg(test)]
 mod replay;
 mod save;
 mod structure;
+#[cfg(test)]
+mod tests;
 mod thermal;
 mod world;
 mod worldgen;
-
-#[cfg(test)]
-mod tests;
-
-pub use abi::{
-    advance, bonds, cells, day_phase, ground, heat, height, latest, oldest, paint, reset, seek,
-    spawn_x, spawn_y, tick, width,
-};
+pub use abi::*;

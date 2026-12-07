@@ -1,32 +1,76 @@
 //! C-compatible entry points used by the standalone browser application.
-use crate::geology::{EMPTY, GLASS, GRAVEL, LAVA};
-use crate::replay::Lab;
-use crate::save::{MAX_BYTES, MAX_SEED, decode, encode};
-use crate::world::{DAY_TICKS, H, Stroke, W, World};
+use crate::game::Game;
+use crate::player::{ITEMS, UNIT};
+use crate::save::{MAX_BYTES, MAX_SEED, decode, encode, geology_snapshot};
+use crate::world::{DAY_TICKS, H, W, World};
 use std::cell::RefCell;
 
 thread_local! {
-    static LAB: RefCell<Lab> = RefCell::new(Lab::from_world(World::generate("Faultglass")));
+    static GAME: RefCell<Game> = RefCell::new(Game::new(World::generate("Faultglass")));
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn advance() {
-    LAB.with_borrow_mut(Lab::step);
+pub extern "C" fn advance(walk: i32, swim: i32, jump: bool) {
+    GAME.with_borrow_mut(|g| g.advance(walk, swim, jump));
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn seek(tick: u32) {
-    LAB.with_borrow_mut(|lab| lab.seek(tick));
+pub extern "C" fn mine(x: i32, y: i32) -> u32 {
+    GAME.with_borrow_mut(|g| g.player.mine(&mut g.world, x, y))
 }
-
 #[unsafe(no_mangle)]
-pub extern "C" fn reset() {
-    LAB.with_borrow_mut(|lab| *lab = Lab::from_world(World::generate(&lab.world.terrain.seed)));
+pub extern "C" fn place(x: i32, y: i32) -> bool {
+    GAME.with_borrow_mut(|g| g.player.place(&mut g.world, x, y))
 }
-
+#[unsafe(no_mangle)]
+pub extern "C" fn in_reach(x: i32, y: i32) -> bool {
+    GAME.with_borrow(|g| g.player.in_reach(x, y))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn inventory(slot: usize) -> u32 {
+    GAME.with_borrow(|g| g.player.inventory.get(slot).copied().unwrap_or(0))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn select_item(slot: usize) {
+    if slot < ITEMS.len() {
+        GAME.with_borrow_mut(|g| g.player.selected = slot);
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn selected() -> usize {
+    GAME.with_borrow(|g| g.player.selected)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn player_x() -> f64 {
+    GAME.with_borrow(|g| f64::from(g.player.x) / f64::from(UNIT))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn player_y() -> f64 {
+    GAME.with_borrow(|g| f64::from(g.player.y) / f64::from(UNIT))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn facing() -> i32 {
+    GAME.with_borrow(|g| g.player.facing)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn health() -> u32 {
+    GAME.with_borrow(|g| g.player.health)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn breath() -> u32 {
+    GAME.with_borrow(|g| g.player.breath)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn deaths() -> u32 {
+    GAME.with_borrow(|g| g.player.deaths)
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn rescue_rope() -> bool {
+    GAME.with_borrow(|g| g.player.rescue)
+}
 #[unsafe(no_mangle)]
 pub extern "C" fn tick() -> u32 {
-    LAB.with_borrow(|lab| lab.world.tick)
+    GAME.with_borrow(|game| game.world.tick)
 }
 
 #[unsafe(no_mangle)]
@@ -35,28 +79,18 @@ pub extern "C" fn day_phase() -> f64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn latest() -> u32 {
-    LAB.with_borrow(|lab| lab.latest)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn oldest() -> u32 {
-    LAB.with_borrow(Lab::oldest)
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn cells() -> *const u8 {
-    LAB.with_borrow(|lab| lab.world.cells.as_ptr())
+    GAME.with_borrow(|game| game.world.cells.as_ptr())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn bonds() -> *const u8 {
-    LAB.with_borrow(|lab| lab.world.bonds.as_ptr())
+    GAME.with_borrow(|game| game.world.bonds.as_ptr())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn heat() -> *const u8 {
-    LAB.with_borrow(|lab| lab.world.heat.as_ptr())
+    GAME.with_borrow(|game| game.world.heat.as_ptr())
 }
 
 #[unsafe(no_mangle)]
@@ -71,38 +105,16 @@ pub extern "C" fn height() -> usize {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn ground(x: usize) -> usize {
-    LAB.with_borrow(|lab| lab.world.terrain.ground[x.min(W - 1)] as usize)
+    GAME.with_borrow(|game| game.world.terrain.ground[x.min(W - 1)] as usize)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn spawn_x() -> usize {
-    LAB.with_borrow(|lab| lab.world.terrain.spawn)
+    GAME.with_borrow(|game| game.world.terrain.spawn)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn spawn_y() -> usize {
-    ground(spawn_x()) - 1
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn paint(x: i32, y: i32, radius: i32, kind: u8) {
-    if (0..W as i32).contains(&x)
-        && (0..H as i32).contains(&y)
-        && matches!(kind, EMPTY..=LAVA | GRAVEL..=GLASS)
-    {
-        LAB.with_borrow_mut(|lab| {
-            lab.paint(Stroke {
-                x,
-                y,
-                radius: radius.clamp(1, 16),
-                kind,
-            })
-        });
-    }
-}
-
-// JS only writes to this bounded scratch buffer. Restore replaces the running lab
-// after all validation succeeds and starts a fresh rewind window at the saved tick.
+// JS only writes to this bounded scratch buffer. Restore replaces the running game
+// after all validation succeeds.
 thread_local! {
     static TRANSFER: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
@@ -132,7 +144,7 @@ pub extern "C" fn new_world() -> bool {
         let Ok(seed) = std::str::from_utf8(b) else {
             return false;
         };
-        LAB.with_borrow_mut(|lab| *lab = Lab::from_world(World::generate(seed)));
+        GAME.with_borrow_mut(|game| *game = Game::new(World::generate(seed)));
         true
     })
 }
@@ -140,7 +152,7 @@ pub extern "C" fn new_world() -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn snapshot() -> usize {
     TRANSFER.with_borrow_mut(|b| {
-        *b = LAB.with_borrow(|lab| encode(&lab.world));
+        *b = GAME.with_borrow(|game| encode(&game.world, &game.player));
         b.len()
     })
 }
@@ -151,7 +163,7 @@ pub extern "C" fn restore() -> bool {
         let Ok(world) = decode(b) else {
             return false;
         };
-        LAB.with_borrow_mut(|lab| *lab = Lab::from_world(world));
+        GAME.with_borrow_mut(|game| *game = world);
         true
     })
 }
@@ -160,15 +172,15 @@ pub extern "C" fn restore() -> bool {
 pub extern "C" fn seed_text() -> usize {
     TRANSFER.with_borrow_mut(|b| {
         b.clear();
-        LAB.with_borrow(|lab| b.extend(lab.world.terrain.seed.as_bytes()));
+        GAME.with_borrow(|game| b.extend(game.world.terrain.seed.as_bytes()));
         b.len()
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn fingerprint() -> u32 {
-    LAB.with_borrow(|lab| {
-        let bytes = encode(&lab.world);
+    GAME.with_borrow(|game| {
+        let bytes = geology_snapshot(&game.world);
         u32::from_le_bytes(bytes[bytes.len() - 4..].try_into().unwrap())
     })
 }

@@ -1,19 +1,22 @@
-//! FGLS v1. Numeric fields use little endian. Runs never cross plane boundaries.
+//! FGLS v2 extends the v1 geology payload with explorer state before the checksum. Numeric fields use little endian. Runs never cross plane boundaries.
+use crate::game::Game;
 use crate::geology::{CLAY, EROSION_LIMIT, GLASS, neighbors, solid};
+use crate::player::{BODY_H, BODY_W, FULL_BREATH, FULL_HEALTH, ITEMS, Player, UNIT};
 use crate::world::{CELL_COUNT, H, W, World};
 use crate::worldgen;
 use crate::worldgen::Terrain;
 
 const MAGIC: &[u8; 4] = b"FGLS";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
+const PLAYER_BYTES: usize = (10 + ITEMS.len()) * 4;
 pub(crate) const MAX_SEED: usize = 16 * 1024;
-pub(crate) const MAX_BYTES: usize = 36 + MAX_SEED + 8 * CELL_COUNT;
+pub(crate) const MAX_BYTES: usize = 36 + PLAYER_BYTES + MAX_SEED + 8 * CELL_COUNT;
 
-pub(crate) fn encode(w: &World) -> Vec<u8> {
+fn payload(w: &World, version: u32) -> Vec<u8> {
     let mut bytes = Vec::from(*MAGIC);
     let seed = w.terrain.seed.as_bytes();
     for n in [
-        VERSION,
+        version,
         worldgen::VERSION,
         W as u32,
         H as u32,
@@ -31,8 +34,85 @@ pub(crate) fn encode(w: &World) -> Vec<u8> {
             }
         }
     }
+    bytes
+}
+
+fn sign(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes.extend(worldgen::hash(&bytes).to_le_bytes());
     bytes
+}
+
+// Keep the original generator/solver fingerprints comparable across save versions.
+pub(crate) fn geology_snapshot(w: &World) -> Vec<u8> {
+    sign(payload(w, 1))
+}
+
+pub(crate) fn encode(w: &World, p: &Player) -> Vec<u8> {
+    let mut bytes = payload(w, VERSION);
+    for v in [p.x, p.y, p.vx, p.vy, p.facing] {
+        bytes.extend(v.to_le_bytes());
+    }
+    for v in [
+        p.health,
+        p.breath,
+        p.selected as u32,
+        p.deaths,
+        u32::from(p.rescue),
+    ] {
+        bytes.extend(v.to_le_bytes());
+    }
+    for count in p.inventory {
+        bytes.extend(count.to_le_bytes());
+    }
+    sign(bytes)
+}
+
+fn read_player(input: &mut &[u8]) -> Option<Player> {
+    let x = word(input)? as i32;
+    let y = word(input)? as i32;
+    let vx = word(input)? as i32;
+    let vy = word(input)? as i32;
+    let facing = word(input)? as i32;
+    let health = word(input)?;
+    let breath = word(input)?;
+    let selected = word(input)? as usize;
+    let deaths = word(input)?;
+    let rescue = match word(input)? {
+        0 => false,
+        1 => true,
+        _ => return None,
+    };
+    if !(0..=(W as i32 - BODY_W) * UNIT).contains(&x)
+        || !(-32 * UNIT..=(H as i32 - BODY_H) * UNIT).contains(&y)
+        || !(-10..=10).contains(&vx)
+        || !(-22..=25).contains(&vy)
+        || !matches!(facing, -1 | 1)
+        || !(1..=FULL_HEALTH).contains(&health)
+        || breath > FULL_BREATH
+        || selected >= ITEMS.len()
+    {
+        return None;
+    }
+    let mut inventory = [0; ITEMS.len()];
+    for count in &mut inventory {
+        *count = word(input)?;
+    }
+    if inventory.iter().map(|&n| u64::from(n)).sum::<u64>() > CELL_COUNT as u64 {
+        return None;
+    }
+    Some(Player {
+        x,
+        y,
+        vx,
+        vy,
+        facing,
+        health,
+        breath,
+        selected,
+        deaths,
+        rescue,
+        inventory,
+    })
 }
 
 fn word(input: &mut &[u8]) -> Option<u32> {
@@ -51,7 +131,7 @@ fn plane(input: &mut &[u8], limit: u8) -> Option<Vec<u8>> {
     Some(out)
 }
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<World, &'static str> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<Game, &'static str> {
     if bytes.len() > MAX_BYTES || bytes.len() < 36 {
         return Err("size");
     }
@@ -62,7 +142,8 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<World, &'static str> {
     if input.split_off(..4) != Some(MAGIC.as_slice()) {
         return Err("signature");
     }
-    if word(&mut input) != Some(VERSION) || word(&mut input) != Some(worldgen::VERSION) {
+    let version = word(&mut input).ok_or("version")?;
+    if !matches!(version, 1 | VERSION) || word(&mut input) != Some(worldgen::VERSION) {
         return Err("version");
     }
     if word(&mut input) != Some(W as u32) || word(&mut input) != Some(H as u32) {
@@ -79,6 +160,11 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<World, &'static str> {
     let bonds = plane(&mut input, 15).ok_or("bonds")?;
     let heat = plane(&mut input, u8::MAX).ok_or("heat")?;
     let erosion = plane(&mut input, EROSION_LIMIT - 1).ok_or("erosion")?;
+    let player = if version == VERSION {
+        Some(read_player(&mut input).ok_or("player")?)
+    } else {
+        None
+    };
     if !input.is_empty() {
         return Err("trailing bytes");
     }
@@ -95,7 +181,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<World, &'static str> {
             return Err("bonds");
         }
     }
-    Ok(World {
+    let world = World {
         cells,
         bonds,
         heat,
@@ -103,6 +189,10 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<World, &'static str> {
         tick,
         rng,
         terrain: Terrain::new(seed).into(),
+    };
+    Ok(match player {
+        Some(p) => Game::from_parts(world, p),
+        None => Game::new(world),
     })
 }
 
@@ -115,15 +205,20 @@ mod tests {
     #[test]
     fn pr1_export_round_trips_and_continues_identically() {
         let bytes = include_bytes!("../tests/fixtures/edited-v1.faultglass");
-        let mut world = decode(bytes).expect("valid PR 1 save");
+        let game = decode(bytes).expect("valid PR 1 save");
+        let p = &game.player;
+        assert!(p.grounded(&game.world));
+        assert_eq!(p.inventory, [0; ITEMS.len()]);
+        assert_eq!(p.health, FULL_HEALTH);
+        let mut world = game.world;
         assert_eq!(world.terrain.seed, "Orchestrator / review #1");
         assert_eq!(world.tick, 47);
-        assert_eq!(encode(&world).as_slice(), bytes);
+        assert_eq!(geology_snapshot(&world).as_slice(), bytes);
         let mut touched = vec![false; CELL_COUNT];
         for _ in 0..7 {
             world.advance(&mut touched);
         }
-        let snapshot = encode(&world);
+        let snapshot = geology_snapshot(&world);
         assert_eq!(world.tick, 54);
         assert_eq!(
             &snapshot[snapshot.len() - 4..],
@@ -142,18 +237,26 @@ mod tests {
         w.erosion[i] = 3;
         w.heat[i] = 84;
         w.replace_material(i + 1, EMPTY);
-        let mut restored = decode(&encode(&w)).unwrap();
-        assert!(restored == w);
+        let mut game = Game::new(w);
+        game.player.step(&game.world, 1, 0, true);
+        game.player.health = 210;
+        game.player.breath = 151;
+        game.player.inventory[2] = 9;
+        game.player.selected = 2;
+        let mut copy = decode(&encode(&game.world, &game.player)).unwrap();
+        assert_eq!(copy.player, game.player);
         for _ in 0..12 {
-            w.advance(&mut touched);
-            restored.advance(&mut touched);
+            game.advance(-1, 0, false);
+            copy.advance(-1, 0, false);
         }
-        assert!(restored == w);
+        assert_eq!(game.player, copy.player);
+        assert_eq!(game.world, copy.world);
     }
 
     #[test]
     fn rejects_corrupt_incompatible_and_incomplete_snapshots() {
-        let good = encode(&World::generate("slate"));
+        let g = Game::new(World::generate("slate"));
+        let good = encode(&g.world, &g.player);
         let signed = |mut v: Vec<u8>| {
             let end = v.len() - 4;
             let check = worldgen::hash(&v[..end]);
@@ -162,7 +265,7 @@ mod tests {
         };
         for (index, value) in [
             (0, 0),
-            (4, 2),
+            (4, 3),
             (8, 2),
             (12, 0),
             (28, 0),
@@ -173,6 +276,22 @@ mod tests {
             let mut v = good.clone();
             v[index] = value;
             assert!(decode(&signed(v)).is_err(), "{index}");
+        }
+        let player_offset = good.len() - 4 - PLAYER_BYTES;
+        for (field, value) in [
+            (0, u32::MAX),
+            (3, 64),
+            (4, 0),
+            (5, 0),
+            (6, FULL_BREATH + 1),
+            (7, 7),
+            (9, 2),
+            (10, CELL_COUNT as u32 + 1),
+        ] {
+            let mut v = good.clone();
+            let begin = player_offset + field * 4;
+            v[begin..begin + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(decode(&signed(v)).is_err(), "invalid player field {field}");
         }
         let mut bad = good.clone();
         bad[40] ^= 1;

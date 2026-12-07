@@ -1,51 +1,43 @@
 # Faultglass
 
-Double-click **Faultglass.html** to open the geology lab in Edge, Chrome, or Firefox. The file contains the compiled Rust simulation, renderer, and controls and works offline.
+Double-click **Faultglass.html** to play a side-view survival game in Edge, Chrome, or Firefox. Everything runs offline. Choose **New Game**, enter a seed, then select **Create World**. Leave the seed blank for a random island. Your explorer starts in an amber helmet on a dry terrace.
 
-## Worlds and saves
+## Your first expedition
 
-Choose **New Game**, enter any text seed (up to 16 KiB of UTF-8), and select **Create World**. Leave the seed blank to generate one. The world and pause screens display the seed you can share. Each new game gets its own local slot, including games that use the same seed. Generator v1 builds the same starting cells and safe dry terrace from the same text on native Rust and in WebAssembly.
+Walk toward a lake and mine the bank to collect your first stone. A strike removes up to nine solid or granular cells in a three-by-three square. Each cell goes into your inventory. Select Stone and place individual cells to build a step or patch a breach. Work within ten cells of your body. The aiming square turns dashed beyond reach. You can only place into empty space outside your body.
 
-Pan across the ridges and lakes. Below the surface, rock pillars support chambers holding groundwater and deep lava. Some seeds have a shallow volcanic vent. Sun and local heat move water between ice, liquid, and steam. The simulation creates no rain or replacement fluid.
-
-Faultglass saves to this browser every five seconds during play, when the page is hidden, and when you choose **Game menu → Save & Quit**. Select a slot in **Load Game** to reopen it paused at the saved tick. The slot list shows the seed, a short slot ID, the save time, and the tick. Local saves belong to the browser and file location. If storage is unavailable or full, the game menu reports the error and **Export Save** still works. After verifying your download, select **I saved the export · Quit** to return to the title.
-
-Choose **Game menu → Export Save** for a portable `.faultglass` file. Use **Load Game → Import Save** to open it as a separate local slot. Both paths store the current simulation frame, including a frame selected on the rewind timeline. A loaded world starts a new ten-second rewind history at that frame.
-
-Save format v1 starts with `FGLS`, followed by seven little-endian unsigned 32-bit fields (format version, generator version, width, height, tick, simulation RNG, UTF-8 seed length), the seed bytes, and four run-length-encoded planes (materials, bonds, heat, erosion). Each plane consists of count/value byte pairs in row-major order. A little-endian FNV-1a checksum covers all preceding bytes. Rust validates the versions, dimensions, field ranges, bond consistency, run lengths, and checksum before replacing a world. Terrain and spawn metadata come from the recorded generator version and exact seed.
-
-## Try a breach
-
-Use the **Excavate** brush to drain a pool or the **Water** brush to pour water onto lava. Contact produces steam and basalt. Hold **R** to rewind, release to pause, and dig another route. Press **Space** to resume.
+The camera follows you over ridges and into caves. Walk over low steps or jump higher ledges. In water, your body rises toward the surface. Swim up for air or dive to explore. The air gauge appears underwater. After eight seconds without air you begin losing health. Heat within two cells of lava or contact with hot ground also causes damage. Breathe freely away from hazards to recover. If you die, you return to a dry foothold with your pack intact. A collapse can bury you, so leave a way out when cutting a support.
 
 | Control | Action |
 | --- | --- |
-| Draw / Pan | Drag to paint / move the camera |
-| − / +, Fit island, Spawn | Zoom, see the whole world, or return to your starting terrace |
-| Selected brush on phones | Open the material palette |
-| 1–9 | Select Excavate, Stone, Water, Sand, Lava, Gravel, Clay, Ice, or Glass |
-| Wheel or radius slider | Resize the brush |
-| Space / period | Pause or resume / advance one tick |
-| Hold R / drag timeline | Rewind / seek |
-| Arrow keys / Enter with island focused | Position / apply the brush |
-| Reset world | Regenerate the active slot from its seed and clear history |
+| A/D or left/right arrows | Walk |
+| Space, W or up arrow | Jump or swim up |
+| S or down arrow | Dive |
+| Left mouse button or tap | Use the selected Mine or Place tool |
+| Right mouse button | Place the selected material |
+| Hold the pointer and drag | Continue cutting or laying cells |
+| 1–7 or an inventory slot | Select stone, clay, sand, gravel, ice, basalt or glass |
+| I/J/K/L | Move the aiming square up, left, down or right |
+| F / G | Mine / place at the aiming square |
 | Escape / Game menu | Pause, resume, export, or save and quit |
 
-Gravel sinks through water and builds steep banks. Moving water erodes clay into sand. Float ice in water, load one end with gravel, or warm it beside lava to melt it, or pour sand against lava to form glass. The camera stays in place while you rewind.
+On a phone, hold the movement buttons below the pack. Use a second finger to jump or swim while walking. Select Mine or Place and tap the island to work.
 
-## Day and night
+## Worlds and saves
 
-A day lasts 3,600 simulation ticks, or two minutes at normal speed. The island starts at dawn. Watch exposed ice around midafternoon, then a pool surface before the next sunrise. The phase beside the playback status follows pause, single-step, reset, and rewind.
+Generator v1 builds the same 640 × 256 island from the same text seed on native Rust and WebAssembly. Seeds accept up to 16 KiB of UTF-8. Each new game gets a separate local slot, including games with the same seed.
 
-Sunlight warms exposed surfaces, and the cold predawn air cools them. The roof of a cave shelters the pool below. Heat still travels through rock and water, so nearby lava can keep a pool open. Ice formed overnight takes weight and fractures like painted ice.
+Faultglass saves to this browser every five seconds during play, when the page is hidden, and through **Game menu → Save & Quit**. Choose a slot in **Load Game** to restore the exact frame, then select **Resume exploration**. Local saves belong to the browser and file location. For a portable copy, select **Game menu → Export Save**. Open it as a new slot with **Load Game → Import Save**. If local storage is full, export and verify the download before choosing **I saved the export · Quit**.
 
-## Structural physics
+The v2 file starts with `FGLS` and seven little-endian 32-bit fields for format, generator, width, height, tick, RNG and UTF-8 seed length. The seed and run-length-encoded materials, bonds, heat and erosion follow. The explorer record stores fixed-point position and velocity (sixteenths of a cell), facing, health, air, selected slot, deaths, emergency rope state and seven inventory counts. A little-endian FNV-1a checksum covers the preceding bytes. Loading a v1 file preserves its geology, RNG and clock, and finds a dry place for a new explorer with an empty pack. If the entire island lacks safe footing, an emergency rope above the terrace supports the explorer.
 
-Stone, basalt, clay, glass, and ice form bonded chunks. Vertical contact carries compression. Material strength and the number of intact bonds determine how much load a pillar or ledge can carry. The bottom boundary supports terrain. Cutting a chunk free lets it fall, pushing fluid out of the way. A dark seam marks a broken joint while its faces still touch.
+## The living island
 
-Water displaced by a raft supplies lift. Gravel and other cargo increase its weight, and an uneven load can split the raft. Heat diffuses between cells after the structural step. Lava heats nearby rock, so a warm surface can continue melting ice after the lava is covered. Rewind restores the bonds and heat field along with the materials.
+Ridges and lakes cover chambers of groundwater and deep lava. Some seeds have a shallow volcanic vent. A day lasts 3,600 ticks, or two minutes at normal speed. Sunlight warms exposed ice. Cold predawn air can freeze an open pool, while a cave roof shelters the water beneath it. The island uses its existing water and lava throughout play.
 
-The solver uses a two-dimensional grid with vertical chunk translation and relative material strengths. It models settling, fracture, and buoyancy at the scale of the sandbox.
+Moving water erodes clay into sand. Gravel sinks through water and piles up on steep banks. Lava turns sand into glass. Water that meets lava forms steam and basalt. Heat travels through rock and can continue melting ice after lava is covered.
+
+Stone, basalt, clay, glass and ice form bonded chunks. The bottom boundary supports terrain. Cut away a pillar and the roof can fracture or fall, pushing fluid out of the way. A dark seam marks a broken joint between touching faces. Displaced water lifts ice. Gravel cargo can force a raft deeper or split an overloaded edge.
 
 ## Install Rust on Windows
 
@@ -79,7 +71,7 @@ cargo test
 .\Faultglass.html
 ```
 
-The build script compiles the Rust 2024 crate and embeds its WebAssembly output in the standalone HTML. Cargo needs zero third-party crates. The browser draws the Rust cell buffer at 640 × 256 cells. The simulation advances 30 ticks per second and restores earlier states using snapshots, a deterministic random generator, and recorded edits.
+The build script compiles the Rust 2024 crate and embeds its WebAssembly output in the standalone HTML. Cargo needs zero third-party crates. The browser draws the Rust cell buffer at 640 × 256 cells. Both the terrain and player advance on a fixed 30 Hz clock.
 
 ## Check changes
 
@@ -97,4 +89,4 @@ npx --no-install playwright install chromium
 npm run test:browser
 ```
 
-The offline browser suite opens the rebuilt HTML directly from disk. Rust and Chromium both check the original seed fingerprints and an edited v1 save from commit `7acdb2c`.
+The offline browser suite opens the rebuilt HTML directly from disk. It covers keyboard exploration, genuine multi-touch controls, v2 continuation, v1 migration, and independent same-seed slots. Rust and Chromium check the original geology fingerprints and the edited v1 save from commit `7acdb2c`. The suite also measures the rendered game against its 30 ticks/s target.

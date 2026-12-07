@@ -1,5 +1,5 @@
 /* exported startGame */
-/* global createInput, createRenderer, manageSessions */
+/* global createCamera,createInput,createRenderer,manageSessions */
 function dayPart(phase) {
   if (phase < 0.06) return "Dawn";
   if (phase < 0.25) return "Morning";
@@ -8,141 +8,131 @@ function dayPart(phase) {
   if (phase < 0.86) return "Night";
   return "Predawn";
 }
-
 function startGame(sim, el) {
   const canvas = el("view");
   canvas.width = sim.width();
   canvas.height = sim.height();
+  const camera = createCamera(sim, el);
   let render,
     active = false,
-    beforeMenu = true,
     paused = true,
-    rewinding = false;
+    beforeMenu = true;
+  let lastFrame = 0,
+    elapsed = 0,
+    lastX = 0,
+    deaths = 0,
+    messageUntil = 0;
   const tickDuration = 1000 / 30;
-  let lastFrame = performance.now(),
-    elapsed = 0;
-  const input = createInput(sim, el, {
-    isActive: () => active,
-    isRewinding: () => rewinding,
-    openMenu: () => sessions.openMenu(),
-    didPaint() {
-      sessions.changed();
-      sync();
-    },
-    rewind,
-    stopRewind,
+  function message(text) {
+    el("message").textContent = text;
+    messageUntil = performance.now() + 2200;
+  }
+  const input = createInput(sim, el, camera, {
+    active: () => active && !paused,
+    inWorld: () => active,
+    menu: () => sessions.openMenu(),
+    changed: () => sessions.changed(),
+    message,
   });
   function sync() {
-    const t = sim.tick();
-    const part = dayPart(sim.day_phase());
-    if (el("phase").textContent !== part) el("phase").textContent = part;
-    el("time").min = sim.oldest();
-    el("time").max = sim.latest();
-    el("time").value = t;
-    el("clock").textContent = (t / 30).toFixed(1) + " s";
-    el("state").textContent = rewinding
-      ? "Rewinding"
-      : paused
-        ? "Paused"
-        : "Running";
-    el("state").parentElement.classList.toggle("halted", paused || rewinding);
-    el("play").textContent = paused ? "▶" : "Ⅱ";
-    el("play").setAttribute("aria-label", paused ? "Resume" : "Pause");
-    render?.();
-  }
-  el("play").onclick = () => {
-    paused = !paused;
-    rewinding = false;
-    sync();
-  };
-  el("step").onclick = () => {
-    paused = true;
-    sim.advance();
-    sync();
-  };
-  el("time").oninput = (e) => {
-    paused = true;
-    rewinding = false;
-    sim.seek(Number(e.target.value));
-    sync();
-  };
-  function rewind() {
-    paused = true;
-    rewinding = true;
-    sim.seek(Math.max(sim.oldest(), sim.tick() - 1));
-    sync();
-  }
-  function stopRewind() {
-    if (rewinding) {
-      rewinding = false;
-      sync();
+    if (!active) return;
+    const x = sim.player_x();
+    const viewport = camera.follow(x !== lastX);
+    lastX = x;
+    render(viewport);
+    input.draw();
+    input.syncInventory();
+    const phase = dayPart(sim.day_phase());
+    if (el("phase").textContent !== phase) el("phase").textContent = phase;
+    const health = sim.health(),
+      breath = sim.breath();
+    if (el("health").value !== health) {
+      if (health < el("health").value && !el("message").textContent)
+        message(
+          breath === 0 ? "Out of air · swim up" : "Heat damage · move away",
+        );
+      el("health").value = health;
+      el("hp").textContent = Math.ceil(health / 3) + "%";
     }
-  }
-  el("rew").onpointerdown = (e) => {
-    el("rew").setPointerCapture(e.pointerId);
-    rewind();
-  };
-  el("rew").onlostpointercapture = stopRewind;
-  el("rew").onclick = (e) => {
-    if (e.detail === 0) {
-      rewind();
-      stopRewind();
+    el("airHud").hidden = breath === 240;
+    if (el("air").value !== breath) {
+      el("air").value = breath;
+      el("airTime").textContent = Math.ceil(breath / 30) + "s";
     }
-  };
-  el("reset").onclick = () => {
-    sim.reset();
-    sessions.changed();
+    if (sim.deaths() !== deaths) {
+      deaths = sim.deaths();
+      message("Back on safe ground · inventory retained");
+    }
+    if (el("message").textContent && performance.now() > messageUntil)
+      el("message").textContent = "";
+    el("play").hidden = !paused || el("guide").open || el("pauseMenu").open;
+  }
+  function restartClock() {
+    lastFrame = performance.now();
+    elapsed = 0;
+  }
+  function resume() {
     paused = false;
-    rewinding = false;
-    input.home();
+    restartClock();
+    el("view").focus({ preventScroll: true });
     sync();
-  };
+  }
+  el("play").onclick = resume;
   el("guideButton").onclick = () => {
+    beforeMenu = paused;
     paused = true;
-    sync();
+    input.release();
     el("guide").showModal();
+    sync();
   };
   el("close").onclick = () => el("guide").close();
+  el("guide").onclose = () => {
+    paused = beforeMenu;
+    restartClock();
+    sync();
+  };
   const sessions = manageSessions(sim, el, {
     enter(fromSave) {
       active = true;
       paused = fromSave;
-      rewinding = false;
-      input.reset();
+      deaths = sim.deaths();
+      lastX = sim.player_x();
+      el("message").textContent = "";
       render = createRenderer(sim, canvas);
+      input.reset();
+      restartClock();
       sync();
-      lastFrame = performance.now();
-      elapsed = 0;
     },
     leave() {
       active = false;
       paused = true;
-      rewinding = false;
+      input.release();
     },
     pause() {
       beforeMenu = paused;
       paused = true;
-      rewinding = false;
+      input.release();
       sync();
     },
     resume() {
       paused = beforeMenu;
-      lastFrame = performance.now();
-      elapsed = 0;
+      restartClock();
       sync();
     },
   });
+  new ResizeObserver(() => {
+    if (active) sync();
+  }).observe(el("stage"));
   function frame(now) {
     elapsed += Math.min(100, now - lastFrame);
     lastFrame = now;
-    if (elapsed >= tickDuration) {
+    if (active && !paused && elapsed >= tickDuration) {
       while (elapsed >= tickDuration) {
+        input.step();
         elapsed -= tickDuration;
-        if (rewinding) sim.seek(Math.max(sim.oldest(), sim.tick() - 3));
-        else if (!paused) sim.advance();
       }
-      if (rewinding || !paused) sync();
-    }
+      sync();
+    } else if (!active || paused) elapsed = 0;
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

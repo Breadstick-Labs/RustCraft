@@ -1,197 +1,241 @@
 /* exported createInput */
-/* global BRUSHES, createCamera */
-function createInput(sim, el, game) {
-  const canvas = el("view"),
-    cursor = el("cursor"),
-    stage = el("stage");
-  const width = sim.width(),
-    height = sim.height();
-  let selected = 0,
-    radius = 4,
-    drag = null,
-    point = { x: 0, y: 0 };
-  let mode = "draw",
-    lastTouch = null;
-  const camera = createCamera(sim, el, pointer);
-
-  function pointer() {
-    camera.placeCursor(cursor, point, radius);
-  }
-  function changeMode(next) {
-    mode = next;
-    el("draw").setAttribute("aria-pressed", String(mode === "draw"));
-    el("pan").setAttribute("aria-pressed", String(mode === "pan"));
-    canvas.classList.toggle("pan", mode === "pan");
-    cursor.style.display = "none";
-  }
-  el("draw").onclick = () => changeMode("draw");
-  el("pan").onclick = () => changeMode("pan");
-  el("picker").onclick = () => {
-    const picker = el("picker");
-    picker.setAttribute(
-      "aria-expanded",
-      String(picker.getAttribute("aria-expanded") !== "true"),
-    );
+/* global ITEMS */
+function createInput(sim, el, camera, game) {
+  const stage = el("stage"),
+    keys = new Set(),
+    touches = new Map();
+  const moveKeys = {
+    KeyA: "left",
+    ArrowLeft: "left",
+    KeyD: "right",
+    ArrowRight: "right",
+    KeyW: "up",
+    ArrowUp: "up",
+    Space: "up",
+    KeyS: "down",
+    ArrowDown: "down",
   };
-  function select(i) {
-    selected = i;
-    const picker = el("picker");
-    if (
-      picker.contains(document.activeElement) ||
-      el("materials").contains(document.activeElement)
-    ) {
-      if (picker.offsetWidth) picker.focus();
-    }
-    picker.setAttribute("aria-expanded", "false");
-    el("brushName").textContent = BRUSHES[i].name;
-    el("swatch").style.setProperty("--sample", BRUSHES[i].swatch);
-    changeMode("draw");
-    [...el("materials").children].forEach((b, j) =>
-      b.setAttribute("aria-pressed", String(i === j)),
+  const counts = [];
+  let placing = false,
+    jump = false,
+    pointer = null,
+    heldTool = null,
+    keyboardAim = null;
+  let repeatAt = 0;
+  function ready() {
+    return game.active() && !el("guide").open && !el("pauseMenu").open;
+  }
+  function held(direction) {
+    return (
+      [...keys].some((code) => moveKeys[code] === direction) ||
+      [...touches.values()].includes(direction)
     );
-    el("note").textContent = BRUSHES[i].note;
   }
-  BRUSHES.forEach(({ name, swatch }, i) => {
-    const b = document.createElement("button");
-    b.className = "tool";
-    b.title = name + " (" + (i + 1) + ")";
-    const sample = document.createElement("i");
-    sample.className = "sample";
-    sample.style.setProperty("--sample", swatch);
-    const key = document.createElement("small");
+  function release() {
+    keys.clear();
+    touches.clear();
+    jump = false;
+    heldTool = null;
+    pointer = null;
+    for (const id of ["left", "right", "up", "down"])
+      el(id).classList.remove("held");
+  }
+  function aim() {
+    if (pointer) return camera.hit(pointer.x, pointer.y);
+    const offset = keyboardAim || { x: sim.facing() * 4, y: 3 };
+    return {
+      x: Math.floor(sim.player_x() + 1.5) + offset.x,
+      y: Math.floor(sim.player_y() + 3) + offset.y,
+    };
+  }
+  function setMode(mode) {
+    placing = mode;
+    el("mine").setAttribute("aria-pressed", String(!mode));
+    el("place").setAttribute("aria-pressed", String(mode));
+    camera.target(aim(), mode);
+  }
+  el("mine").onclick = () => setMode(false);
+  el("place").onclick = () => setMode(true);
+  function select(i) {
+    sim.select_item(i);
+    syncInventory();
+    game.changed();
+  }
+  for (const [i, [name, color]] of ITEMS.entries()) {
+    const b = document.createElement("button"),
+      sample = document.createElement("i"),
+      count = document.createElement("span"),
+      key = document.createElement("small");
+    b.className = "slotItem";
+    sample.style.setProperty("--sample", color);
     key.textContent = i + 1;
-    b.append(sample, document.createTextNode(name), key);
+    b.title = name + " (" + (i + 1) + ")";
+    b.append(sample, count, key);
     b.onclick = () => select(i);
-    el("materials").append(b);
-  });
-  function setRadius(n) {
-    radius = Math.min(16, Math.max(1, n));
-    el("size").value = radius;
-    el("radius").textContent = radius + (radius === 1 ? " cell" : " cells");
-    pointer();
+    el("inventory").append(b);
+    counts.push({ b, count, last: -1 });
   }
-  function apply(a, b) {
-    const dx = b.x - a.x,
-      dy = b.y - a.y,
-      steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / radius));
-    for (let i = 1; i <= steps; i++)
-      sim.paint(
-        Math.round(a.x + (dx * i) / steps),
-        Math.round(a.y + (dy * i) / steps),
-        radius,
-        BRUSHES[selected].material,
+  function syncInventory() {
+    const selected = sim.selected();
+    counts.forEach(({ b, count, last }, i) => {
+      const n = sim.inventory(i);
+      if (last !== n) {
+        count.textContent = n;
+        b.setAttribute("aria-label", ITEMS[i][0] + ", " + n + " held");
+        counts[i].last = n;
+      }
+      const pressed = String(i === selected);
+      if (b.getAttribute("aria-pressed") !== pressed)
+        b.setAttribute("aria-pressed", pressed);
+    });
+    const label =
+      ITEMS[selected][0] + " · " + sim.inventory(selected) + " held";
+    if (el("itemName").textContent !== label)
+      el("itemName").textContent = label;
+  }
+  function act(place, feedback) {
+    if (!ready()) return;
+    const { x, y } = aim();
+    const ok = place ? sim.place(x, y) : sim.mine(x, y);
+    if (ok) {
+      game.changed();
+      syncInventory();
+    } else if (feedback) {
+      game.message(
+        !sim.in_reach(x, y)
+          ? "Move closer"
+          : place
+            ? sim.inventory(sim.selected())
+              ? "Choose an empty cell outside your body"
+              : "Mine some " + ITEMS[sim.selected()][0].toLowerCase() + " first"
+            : "Aim at rock, ice or loose ground",
       );
-    game.didPaint();
-  }
-  stage.onpointerdown = (e) => {
-    if (e.button !== 0 || drag !== null || game.isRewinding()) return;
-    const hit = camera.position(e);
-    if (mode === "draw" && !hit) return;
-    canvas.focus({ preventScroll: true });
-    stage.setPointerCapture(e.pointerId);
-    drag = e.pointerId;
-    lastTouch = { x: e.clientX, y: e.clientY };
-    if (mode === "draw") {
-      point = hit;
-      cursor.style.display = "block";
-      pointer();
-      apply(point, point);
     }
+    camera.target({ x, y }, place);
+  }
+  stage.oncontextmenu = (e) => e.preventDefault();
+  stage.onpointerdown = (e) => {
+    if (
+      !ready() ||
+      e.target === el("play") ||
+      heldTool ||
+      ![0, 2].includes(e.button)
+    )
+      return;
+    e.preventDefault();
+    el("view").focus({ preventScroll: true });
+    stage.setPointerCapture(e.pointerId);
+    pointer = { x: e.clientX, y: e.clientY };
+    heldTool = { id: e.pointerId, place: e.button === 2 || placing };
+    act(heldTool.place, true);
+    repeatAt = sim.tick() + 5;
   };
   stage.onpointermove = (e) => {
-    if (drag !== null && drag !== e.pointerId) return;
-    if (mode === "pan") {
-      if (drag === e.pointerId) {
-        camera.panByPixels(lastTouch.x - e.clientX, lastTouch.y - e.clientY);
-      }
-      lastTouch = { x: e.clientX, y: e.clientY };
-      return;
-    }
-    const hit = camera.position(e);
-    if (!hit) {
-      cursor.style.display = "none";
-      return;
-    }
-    const previous = cursor.style.display === "none" ? hit : point;
-    point = hit;
-    cursor.style.display = "block";
-    pointer();
-    if (drag === e.pointerId) apply(previous, point);
+    if (!ready() || (heldTool && e.pointerId !== heldTool.id)) return;
+    pointer = { x: e.clientX, y: e.clientY };
+    camera.target(aim(), heldTool?.place ?? placing);
   };
   stage.onlostpointercapture = (e) => {
-    drag = null;
-    lastTouch = null;
-    if (e.pointerType === "touch") cursor.style.display = "none";
+    if (heldTool?.id === e.pointerId) heldTool = null;
+    if (e.pointerType === "touch") {
+      pointer = null;
+      keyboardAim = null;
+    }
   };
   stage.onpointerleave = () => {
-    if (drag === null) cursor.style.display = "none";
+    if (!heldTool) pointer = null;
   };
-  stage.onwheel = (e) => {
-    e.preventDefault();
-    setRadius(radius - Math.sign(e.deltaY));
-  };
-  el("size").oninput = (e) => setRadius(Number(e.target.value));
-  window.addEventListener("blur", game.stopRewind);
+  for (const id of ["left", "right", "up", "down"]) {
+    const b = el(id);
+    b.onpointerdown = (e) => {
+      if (!ready()) return;
+      e.preventDefault();
+      b.setPointerCapture(e.pointerId);
+      touches.set(e.pointerId, id);
+      b.classList.add("held");
+      if (id === "up") jump = true;
+    };
+    b.onlostpointercapture = (e) => {
+      touches.delete(e.pointerId);
+      if (!held(id)) b.classList.remove("held");
+    };
+  }
   document.addEventListener("keydown", (e) => {
     if (
-      !game.isActive() ||
+      !game.inWorld() ||
       el("guide").open ||
       el("pauseMenu").open ||
-      e.ctrlKey ||
+      e.altKey ||
       e.metaKey ||
-      e.altKey
+      e.ctrlKey
     )
       return;
     if (e.key === "Escape") {
       e.preventDefault();
-      game.openMenu();
+      game.menu();
       return;
     }
-    if (e.code === "Space" && e.target.tagName !== "BUTTON") {
+    if (!ready()) return;
+    if (e.code === "Space" && e.target.closest("button")) return;
+    if (e.code in moveKeys) {
       e.preventDefault();
-      if (!e.repeat) el("play").click();
-    } else if (e.key === ".") {
+      keys.add(e.code);
+      if (moveKeys[e.code] === "up" && !e.repeat) jump = true;
+      return;
+    }
+    if (/^[1-7]$/.test(e.key)) {
+      select(Number(e.key) - 1);
+      return;
+    }
+    const offsets = {
+      KeyI: [0, -1],
+      KeyJ: [-1, 0],
+      KeyK: [0, 1],
+      KeyL: [1, 0],
+    };
+    if (e.code in offsets) {
       e.preventDefault();
-      el("step").click();
-    } else if (e.key.toLowerCase() === "r" && !e.repeat) game.rewind();
-    else if (/^[1-9]$/.test(e.key)) select(Number(e.key) - 1);
-    else if (e.target === canvas) {
-      const offsets = {
-        ArrowUp: [0, -1],
-        ArrowDown: [0, 1],
-        ArrowLeft: [-1, 0],
-        ArrowRight: [1, 0],
-      };
-      if (e.key in offsets && mode === "pan") {
-        e.preventDefault();
-        const [dx, dy] = offsets[e.key];
-        camera.nudge(dx, dy);
-      } else if (e.key in offsets) {
-        e.preventDefault();
-        const [dx, dy] = offsets[e.key];
-        point = {
-          x: Math.max(0, Math.min(width - 1, point.x + dx)),
-          y: Math.max(0, Math.min(height - 1, point.y + dy)),
-        };
-        cursor.style.display = "block";
-        pointer();
-      }
-      if (e.key === "Enter" && mode === "draw") {
-        e.preventDefault();
-        apply(point, point);
-      }
+      pointer = null;
+      keyboardAim ??= { x: sim.facing() * 4, y: 3 };
+      const [dx, dy] = offsets[e.code];
+      keyboardAim.x = Math.max(-10, Math.min(10, keyboardAim.x + dx));
+      keyboardAim.y = Math.max(-10, Math.min(10, keyboardAim.y + dy));
+      camera.target(aim(), placing);
+    }
+    if (["KeyF", "KeyG"].includes(e.code)) {
+      e.preventDefault();
+      if (!pointer) keyboardAim ??= { x: sim.facing() * 4, y: 3 };
+      act(e.code === "KeyG", true);
     }
   });
-  document.addEventListener("keyup", (e) => {
-    if (e.key.toLowerCase() === "r") game.stopRewind();
+  document.addEventListener("keyup", (e) => keys.delete(e.code));
+  window.addEventListener("blur", release);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) release();
   });
-
-  function reset() {
-    point = { x: sim.spawn_x(), y: sim.spawn_y() };
-    cursor.style.display = "none";
-    select(0);
-    setRadius(4);
-    camera.home();
-  }
-  return { reset, home: camera.home };
+  return {
+    release,
+    syncInventory,
+    reset() {
+      release();
+      keyboardAim = null;
+      setMode(false);
+      syncInventory();
+    },
+    draw() {
+      camera.target(
+        pointer || keyboardAim ? aim() : null,
+        heldTool?.place ?? placing,
+      );
+    },
+    step() {
+      const walk = Number(held("right")) - Number(held("left"));
+      sim.advance(walk, Number(held("down")) - Number(held("up")), jump);
+      jump = false;
+      if (heldTool && sim.tick() >= repeatAt) {
+        act(heldTool.place, false);
+        repeatAt = sim.tick() + 5;
+      }
+    },
+  };
 }
