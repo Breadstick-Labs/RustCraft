@@ -12,5 +12,5 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: cargo fmt --all --check
-      - run: cargo clippy --locked -p rustcraft --all-targets -- -D warnings
-      - run: cargo test --release --locked -p rustcraft
+      - run: cargo clippy --locked -p rustcraft -p rustcraft-voxel --all-targets -- -D warnings
+      - run: cargo test --release --locked -p rustcraft -p rustcraft-voxel

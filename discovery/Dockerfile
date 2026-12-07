@@ -5,6 +5,7 @@ COPY src ./src
 COPY native ./native
 COPY multiplayer ./multiplayer
 COPY discovery ./discovery
+COPY voxel ./voxel
 RUN cargo build --locked --profile desktop -p rustcraft-discovery --bin rustcraft-directory
 
 FROM debian:bookworm-slim

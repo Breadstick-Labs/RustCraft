@@ -3689,6 +3689,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustcraft-voxel"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "rustix"
 version = "0.38.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
