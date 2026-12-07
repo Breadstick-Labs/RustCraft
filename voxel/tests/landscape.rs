@@ -26,6 +26,22 @@ fn stronghold_frames_span_neighbor_chunks_and_surround_open_portal() {
 }
 
 #[test]
+fn highland_spawn_clearings_stay_below_the_world_ceiling() {
+    for seed in 0..4096 {
+        for (x, z) in [(0, 0), (-4, 1), (4, -4)] {
+            let top = rustcraft_voxel::climate::surface(seed, x, z).height;
+            assert!(top <= 118, "seed {seed} at {x},{z} gives {top}");
+        }
+    }
+    let seed = rustcraft_voxel::seed_from_text("RustCraft Highlands");
+    for x in -1..=0 {
+        for z in -1..=0 {
+            launch_column(seed, ChunkPos { x, z });
+        }
+    }
+}
+
+#[test]
 fn bedrock_and_ore_distributions_survive_signed_coordinates() {
     let mut found = std::collections::HashSet::new();
     for (x, z) in [(0, 0), (-4, 12), (5, -8), (2, 2), (-1, -1)] {
