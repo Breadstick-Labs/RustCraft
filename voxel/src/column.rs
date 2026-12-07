@@ -1,45 +1,9 @@
+use crate::Block;
 use std::sync::Arc;
 
 pub const WIDTH: usize = 16;
 pub const HEIGHT: usize = 128;
 const SECTION_VOLUME: usize = WIDTH * WIDTH * WIDTH;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub enum Block {
-    #[default]
-    Air,
-    Stone,
-    Dirt,
-    Grass,
-    Sand,
-    Water,
-    Bedrock,
-    Log,
-    Leaves,
-    Gravel,
-    CoalOre,
-}
-
-impl Block {
-    pub const ALL: [Self; 11] = [
-        Self::Air,
-        Self::Stone,
-        Self::Dirt,
-        Self::Grass,
-        Self::Sand,
-        Self::Water,
-        Self::Bedrock,
-        Self::Log,
-        Self::Leaves,
-        Self::Gravel,
-        Self::CoalOre,
-    ];
-
-    pub fn is_solid(self) -> bool {
-        !matches!(self, Self::Air | Self::Water)
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ChunkPos {
