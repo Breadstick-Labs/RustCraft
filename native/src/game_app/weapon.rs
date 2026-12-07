@@ -49,6 +49,35 @@ pub(super) fn paint(
             ],
             Color32::from_rgb(53, 99, 99),
         );
+        // The top and side faces keep the fist readable against dark terrain.
+        polygon(
+            vec![
+                point(115., 171.),
+                point(132., 159.),
+                point(147., 164.),
+                point(130., 178.),
+            ],
+            Color32::from_rgb(193, 143, 106),
+        );
+        polygon(
+            vec![
+                point(130., 178.),
+                point(147., 164.),
+                point(181., 194.),
+                point(163., 209.),
+            ],
+            Color32::from_rgb(166, 115, 83),
+        );
+        polygon(
+            vec![
+                point(163., 209.),
+                point(181., 194.),
+                point(253., 257.),
+                point(253., 282.),
+                point(242., 282.),
+            ],
+            Color32::from_rgb(70, 133, 130),
+        );
         if let Some(stack) = held {
             crate::item_art::icon(
                 painter,
