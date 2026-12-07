@@ -138,9 +138,23 @@ impl Life {
                 }
                 true
             }
+            (Creature::Sheep, 351) => {
+                let dye = a.pack.items.belt[aim.slot].map_or(0, |s| s.meta as u8);
+                if dye < 16
+                    && !self.environment.shorn.contains(&id)
+                    && self.entities[i].fleece != 15 - dye
+                {
+                    self.entities[i].fleece = 15 - dye;
+                    consume(&mut a.pack.items.belt[aim.slot]);
+                }
+                true
+            }
             (Creature::Sheep | Creature::Mooshroom, 359) => {
                 if kind == Creature::Sheep && !self.environment.shorn.insert(id) {
                     return false;
+                }
+                if kind == Creature::Sheep {
+                    self.entities[i].fleece |= 16;
                 }
                 if kind == Creature::Mooshroom {
                     self.entities[i].body = Body::Creature(Creature::Cow);
@@ -149,7 +163,11 @@ impl Life {
                     at,
                     Stack {
                         id: if kind == Creature::Sheep { 35 } else { 40 },
-                        meta: 0,
+                        meta: if kind == Creature::Sheep {
+                            u64::from(self.entities[i].fleece & 15)
+                        } else {
+                            0
+                        },
                         count: if kind == Creature::Sheep {
                             1 + (mix(id ^ self.time) % 3) as u8
                         } else {

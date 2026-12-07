@@ -153,7 +153,9 @@ pub fn hud(
                 .inner_margin(6)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.;
-                    crate::vital_hud::draw(ui, actor);
+                    if actor.mode != rustcraft_survival::progress::Mode::Creative {
+                        crate::vital_hud::draw(ui, actor);
+                    }
                     ui.horizontal(|ui| {
                         if actor.journey.dimension
                             != rustcraft_survival::travel::Dimension::Overworld

@@ -230,7 +230,9 @@ pub fn entities(vertices: &mut Vec<Vertex>, entities: &[rustcraft_survival::life
                 }
                 let start = vertices.len();
                 let col = match kind {
-                    Creature::Sheep => [0.86, 0.84, 0.77],
+                    Creature::Sheep if e.fleece & 16 != 0 => [0.68, 0.62, 0.57],
+                    Creature::Sheep => crate::item_art::DYES[usize::from(e.fleece & 15)]
+                        .map(|v| f32::from(v) / 255.),
                     Creature::Mooshroom => [0.75, 0.09, 0.07],
                     Creature::Pig => [0.94, 0.57, 0.55],
                     Creature::Chicken => [0.9, 0.86, 0.74],
