@@ -83,7 +83,7 @@ impl Explorer {
         self.progress = 0.;
         self.mining = None;
     }
-    fn apply(&mut self, d: Dose) {
+    pub(super) fn apply(&mut self, d: Dose) {
         match d.effect {
             Effect::Healing => {
                 self.vitals.health = self.vitals.health.saturating_add(6 << d.amplifier).min(20)
@@ -305,7 +305,9 @@ impl Life {
             match (held.map(|s| s.id), block) {
                 (Some(259), Block::Obsidian) if w.generator() != Generator::End => {
                     if let Some(origin) = portals::ignite(w, p) {
-                        self.gates.push(origin);
+                        if !self.gates.contains(&origin) {
+                            self.gates.push(origin);
+                        }
                         for dx in -2..=2 {
                             for dz in -2..=2 {
                                 self.environment
@@ -369,27 +371,9 @@ impl Life {
             if let Some(d) = d
                 && d.splash
             {
-                let target = aim.hit.map_or_else(
-                    || std::array::from_fn(|i| aim.feet[i] + aim.direction[i] * 4.),
-                    |(p, _)| center(p),
-                );
-                if dist(target, aim.feet) < 16. {
-                    a.apply(d)
-                }
-                for e in &mut self.entities {
-                    if matches!(e.body, Body::Creature(_)) && dist(target, e.at) < 16. {
-                        match d.effect {
-                            Effect::Harming => e.health = e.health.saturating_sub(6 << d.amplifier),
-                            Effect::Healing => {
-                                e.health = e.health.saturating_add(6 << d.amplifier).min(20)
-                            }
-                            Effect::Poison => {
-                                e.health = e.health.saturating_sub(4 << d.amplifier).max(1)
-                            }
-                            _ => {}
-                        }
-                    }
-                }
+                self.next_id = self.next_id.wrapping_add(1);
+                self.alchemy
+                    .launch(aim.feet, aim.direction, s.meta as u16, self.next_id);
                 a.pack.items.belt[slot] = None;
             } else {
                 if let Some(d) = d {

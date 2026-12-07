@@ -48,7 +48,16 @@ fn grid_button(
     let text = RichText::new(if label.is_empty() { "·" } else { &label }).size(11.);
     let response = ui
         .add_sized([56., 35.], egui::Button::new(text).selected(selected))
-        .on_hover_text(label);
+        .on_hover_ui(|ui| {
+            ui.label(label);
+            if let Some(s) = value
+                && s.id != 373
+            {
+                for (name, level) in s.spells().names() {
+                    ui.label(format!("{name} {level}"));
+                }
+            }
+        });
     if response.clicked() || response.secondary_clicked() {
         *cmd = Some(Command::Click(index, response.secondary_clicked()));
     }
@@ -154,10 +163,10 @@ pub fn hud(
                             ui.label("Ingredient");
                             grid_button(ui, b.ingredient, Slot::Brew(3), false, &mut cmd);
                         });
-                        for i in 0..3 {
+                        for (i, bottle) in b.bottles.iter().enumerate() {
                             ui.vertical(|ui| {
                                 ui.label("Bottle");
-                                grid_button(ui, b.bottles[i], Slot::Brew(i as u8), false, &mut cmd);
+                                grid_button(ui, *bottle, Slot::Brew(i as u8), false, &mut cmd);
                             });
                         }
                     });

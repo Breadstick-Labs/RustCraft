@@ -409,7 +409,7 @@ impl Realm {
                         .travel
                         .or_else(|| actor.journey.contact(&mut layer.world, p.player.feet))
                 {
-                    layer.life.close(actor, p.player.feet);
+                    layer.life.depart(actor, p.player.feet);
                     transfers.push((id, travel));
                 }
             }
