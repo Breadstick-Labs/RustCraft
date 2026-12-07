@@ -61,9 +61,6 @@ pub fn mesh(v: &mut Vec<Vertex>, view: &View, seed: u64) {
             [0.27, 0.86, 0.59],
         );
     }
-    for &p in &view.arrows {
-        cuboid(v, p, 0., [0.; 3], [0.075; 3], [0.9, 0.74, 0.43]);
-    }
     for &p in &view.rewards {
         cuboid(v, p, 0.6, [0.; 3], [0.19; 3], [0.68, 0.96, 0.14]);
     }

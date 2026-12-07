@@ -9,14 +9,17 @@ impl Life {
         item: u16,
         owner: Option<u64>,
     ) -> u64 {
-        self.entity(
-            at,
-            Body::Thrown {
-                velocity: direction.map(|d| d * 0.66),
-                item,
-            },
-            1,
-        );
+        self.launch_projectile(at, direction.map(|d| d * 0.66), item, owner)
+    }
+
+    pub(crate) fn launch_projectile(
+        &mut self,
+        at: Point,
+        velocity: Point,
+        item: u16,
+        owner: Option<u64>,
+    ) -> u64 {
+        self.entity(at, Body::Thrown { velocity, item }, 1);
         if let Some(owner) = owner {
             self.throwers.insert(self.next_id, owner);
         }
@@ -134,6 +137,19 @@ impl Life {
                 .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
         }
         let mut impacts = Vec::new();
+        let targets: Vec<Point> = if self
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Thrown { item: 262, .. }))
+        {
+            self.entities
+                .iter()
+                .filter(|e| e.health > 0 && matches!(e.body, Body::Creature(_) | Body::Young(_)))
+                .map(|e| [e.at[0], e.at[1] + 0.6, e.at[2]])
+                .collect()
+        } else {
+            Vec::new()
+        };
         for projectile in &mut self.entities {
             let Body::Thrown { mut velocity, item } = projectile.body else {
                 continue;
@@ -145,14 +161,40 @@ impl Life {
                 continue;
             }
             let start = projectile.at;
-            let dest = std::array::from_fn(|i| start[i] + velocity[i]);
+            let mut dest = std::array::from_fn(|i| start[i] + velocity[i]);
+            let mut boss_hit = false;
+            if item == 262 {
+                // Sweep the path in quarter-block steps so a fast arrow cannot skip a wall or a moving target.
+                let distance = velocity.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
+                let steps = (distance * 4.).ceil().clamp(1., 24.) as usize;
+                for n in 1..=steps {
+                    let point =
+                        std::array::from_fn(|i| start[i] + velocity[i] * n as f32 / steps as f32);
+                    if at(w, cell(point)).is_solid()
+                        || targets.iter().any(|&p| dist(p, point) <= 0.95)
+                    {
+                        dest = point;
+                        break;
+                    }
+                    if self
+                        .encounter
+                        .dragon
+                        .as_mut()
+                        .is_some_and(|d| d.hit_at(w.seed(), point, 8))
+                    {
+                        dest = point;
+                        boss_hit = true;
+                        break;
+                    }
+                }
+            }
             let player_hit = matches!(item, 51 | 377 | 373)
                 && projectile.age > 2
                 && players
                     .iter()
                     .any(|p| dist(dest, [p[0], p[1] + 0.9, p[2]]) < 1.1);
             let blocked = at(w, cell(dest)).is_solid() || player_hit;
-            if blocked || projectile.age >= 120 {
+            if blocked || boss_hit || projectile.age >= 120 {
                 projectile.health = 0;
             } else {
                 projectile.at = dest;
@@ -161,22 +203,23 @@ impl Life {
                 }
                 projectile.body = Body::Thrown { velocity, item };
             }
-            impacts.push((projectile.id, item, start, dest, blocked));
+            impacts.push((projectile.id, item, start, dest, blocked, boss_hit));
         }
-        for (id, item, start, dest, blocked) in impacts {
-            let hit = !blocked
-                && self.entities.iter_mut().any(|e| {
-                    if !matches!(e.body, Body::Creature(_) | Body::Young(_)) || e.health == 0 {
-                        return false;
-                    }
-                    if dist([e.at[0], e.at[1] + 0.6, e.at[2]], dest) > 0.95 {
-                        return false;
-                    }
-                    if item == 262 {
-                        e.health = e.health.saturating_sub(4);
-                    }
-                    true
-                });
+        for (id, item, start, dest, blocked, boss_hit) in impacts {
+            let hit = boss_hit
+                || !blocked
+                    && self.entities.iter_mut().any(|e| {
+                        if !matches!(e.body, Body::Creature(_) | Body::Young(_)) || e.health == 0 {
+                            return false;
+                        }
+                        if dist([e.at[0], e.at[1] + 0.6, e.at[2]], dest) > 0.95 {
+                            return false;
+                        }
+                        if item == 262 {
+                            e.health = e.health.saturating_sub(4);
+                        }
+                        true
+                    });
             if hit || blocked {
                 let owner = self.throwers.remove(&id);
                 self.impacts.push(Impact {
