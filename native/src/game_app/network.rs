@@ -125,6 +125,7 @@ impl Desktop {
                     self.remote_furnace = f.furnace;
                     self.remote_chest = f.chest;
                     self.life.environment.weather = f.weather;
+                    self.life.environment.lightning = f.lightning;
                     self.remote_light = f.light;
                     self.player.feet = f.player.feet;
                     self.tick = f.tick as u32;

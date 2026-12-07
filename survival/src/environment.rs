@@ -56,6 +56,22 @@ pub enum Weather {
     Thunder,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lightning {
+    pub at: Cell,
+    pub tick: u64,
+}
+impl Lightning {
+    pub(crate) fn hits(self, w: &mut World, feet: Point) -> bool {
+        (feet[0] - self.at[0] as f32 - 0.5).abs() < 3.5
+            && (feet[2] - self.at[2] as f32 - 0.5).abs() < 3.5
+            && (feet[1] - self.at[1] as f32).abs() < 4.0
+            && ((feet[1] + 1.7).ceil() as i32..=self.at[1]).all(|y| {
+                !w.get(feet[0].floor() as i32, y, feet[2].floor() as i32)
+                    .is_solid()
+            })
+    }
+}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Environment {
     pub(crate) love: BTreeMap<u64, u64>,
@@ -73,6 +89,8 @@ pub struct Environment {
     pub(crate) chests: BTreeMap<Cell, Chest>,
     pub weather: Weather,
     until: u64,
+    #[serde(skip)]
+    pub lightning: Option<Lightning>,
     #[serde(skip)]
     changed: BTreeSet<Cell>,
     #[serde(skip)]
@@ -157,8 +175,22 @@ impl Environment {
             self.love.retain(|_, v| *v > t);
             self.cooldown.retain(|_, v| *v > t);
         }
+        if self.lightning.is_some_and(|s| t.saturating_sub(s.tick) > 8) {
+            self.lightning = None;
+        }
         if players.is_empty() {
             return;
+        }
+        if overworld && self.weather == Weather::Thunder {
+            let roll = mix(w.seed() ^ t);
+            if roll.is_multiple_of(960) {
+                let at = players[((roll >> 16) as usize) % players.len()];
+                let x = at[0].floor() as i32 + ((roll >> 24) % 65) as i32 - 32;
+                let z = at[2].floor() as i32 + ((roll >> 40) % 65) as i32 - 32;
+                if climate::surface(w.seed(), x.into(), z.into()).biome != Biome::Desert {
+                    self.strike(w, t, x, z);
+                }
+            }
         }
         for _ in 0..96 {
             let Some(&(due, p)) = self.pending.first() else {
@@ -254,6 +286,19 @@ impl Environment {
         }
     }
 
+    fn strike(&mut self, w: &mut World, t: u64, x: i32, z: i32) {
+        let Some(y) = (0..HEIGHT as i32).rev().find(|&y| {
+            let b = w.get(x, y, z);
+            b.is_solid() || b.is_fluid()
+        }) else {
+            return;
+        };
+        let at = [x, y + 1, z];
+        self.lightning = Some(Lightning { at, tick: t });
+        if get(w, at) == Block::Air && w.get(x, y, z).is_solid() {
+            self.set(w, t, at, Block::Fire);
+        }
+    }
     fn burn(&mut self, w: &mut World, t: u64, p: Cell) {
         let down = get(w, add(p, [0, -1, 0]));
         let r = mix(w.seed() ^ t ^ (p[0] as u64).rotate_left(13) ^ (p[2] as u64).rotate_left(37));
@@ -435,6 +480,78 @@ pub(crate) fn mix(mut x: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lightning_strikes_the_surface_and_changes_a_pig_and_exposed_player() {
+        use crate::life::{Body, Creature, Explorer, Life};
+        let mut w = World::new(7);
+        let seed = w.seed();
+        let x = (0..256)
+            .find(|&x| climate::surface(seed, x, 0).biome != Biome::Desert)
+            .unwrap() as i32;
+        let t = (1..20000)
+            .find(|t| mix(seed ^ *t).is_multiple_of(960))
+            .unwrap();
+        let roll = mix(seed ^ t);
+        let observer = [
+            (x - ((roll >> 24) % 65) as i32 + 32) as f32 + 0.5,
+            121.,
+            (32 - ((roll >> 40) % 65) as i32) as f32 + 0.5,
+        ];
+        w.set(x, 120, 0, Block::Log);
+        for y in 121..HEIGHT as i32 {
+            w.set(x, y, 0, Block::Air);
+        }
+        let at = [x as f32 + 0.5, 121., 0.5];
+        let mut life = Life::default();
+        life.time = t - 1;
+        life.environment.until = t + 600;
+        life.environment.weather = Weather::Thunder;
+        life.entity(at, Body::Creature(Creature::Pig), 10);
+        life.tick(&mut w, &[observer]);
+        assert_eq!(
+            life.environment.lightning,
+            Some(Lightning {
+                tick: t,
+                at: [x, 121, 0]
+            })
+        );
+        assert!(
+            life.entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Creature(Creature::Pigman)))
+        );
+        assert_eq!(w.get(x, 121, 0), Block::Fire);
+        let mut player = Explorer::default();
+        life.tick_actor(&mut w, &mut player, at, false);
+        assert!(player.vitals.health <= 15);
+        let mut sheltered = Explorer::default();
+        life.tick_actor(&mut w, &mut sheltered, [at[0], 118., at[2]], false);
+        assert_eq!(sheltered.vitals.health, 20);
+    }
+
+    #[test]
+    fn flint_and_steel_ignites_wood_through_player_use() {
+        use crate::life::{Aim, Command, Explorer, Life};
+        let mut w = World::new(6);
+        let mut life = Life::default();
+        let mut player = Explorer::default();
+        player.pack.items.belt[0] = Some(Stack::one(259));
+        w.set(1, 121, 0, Block::Log);
+        w.set(1, 122, 0, Block::Air);
+        let p = [1, 122, 0];
+        let aim = Aim {
+            feet: [0.5, 121., 0.5],
+            direction: [1., 0., 0.],
+            slot: 0,
+            hit: Some(([1, 121, 0], p)),
+            can_place: true,
+        };
+        let outcome = life.act(&mut w, &mut player, aim, false, Some(Command::Use));
+        assert_eq!(outcome.changed, Some(p));
+        assert_eq!(get(&mut w, p), Block::Fire);
+        assert_eq!(player.pack.items.belt[0].unwrap().damage(), 1);
+    }
+
     #[test]
     fn a_frozen_river_freezes_at_night_and_thaws_under_the_midday_sky() {
         let mut w = World::new(7);

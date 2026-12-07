@@ -773,25 +773,35 @@ impl eframe::App for Desktop {
         {
             self.seed = "Native smoke".into();
             self.create(ctx);
-            if std::env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("end")
+            if let Ok(scene @ ("end" | "nether")) =
+                std::env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref()
                 && let Some(slot) = self.slot.as_mut()
             {
                 use rustcraft_survival::travel::{Dimension, Travel};
                 let travel = Travel {
-                    dest: Dimension::End,
+                    dest: if scene == "end" {
+                        Dimension::End
+                    } else {
+                        Dimension::Nether
+                    },
                     from: [0, 0, 0],
                     return_home: false,
                 };
-                self.explorer.journey.dimension = Dimension::End;
+                self.explorer.journey.dimension = travel.dest;
                 slot.travel(&mut self.world, &mut self.life, &mut self.explorer, travel);
                 self.player = Player::in_world(&self.world);
-                let y = (1..125)
-                    .rev()
-                    .find(|&y| self.world.get(32, y, -18).is_solid())
-                    .unwrap_or(63);
-                self.player.feet = [32.5, y as f32 + 1., -17.5];
-                self.player.yaw = -2.52;
-                self.player.pitch = 0.46;
+                if scene == "end" {
+                    let y = (1..125)
+                        .rev()
+                        .find(|&y| self.world.get(32, y, -18).is_solid())
+                        .unwrap_or(63);
+                    self.player.feet = [32.5, y as f32 + 1., -17.5];
+                    self.player.yaw = -2.52;
+                    self.player.pitch = 0.46;
+                } else {
+                    self.player.feet = crate::controller::Player::in_world(&self.world).feet;
+                    self.player.pitch = 0.;
+                }
                 self.scene = Scene::default();
                 self.renderer
                     .renderer

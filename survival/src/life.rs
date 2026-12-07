@@ -422,6 +422,21 @@ impl Life {
         self.encounter_tick(w, players);
         self.environment
             .tick_phase(w, self.time, self.world_time() % DAY, players);
+        if let Some(strike) = self.environment.lightning.filter(|s| s.tick == self.time) {
+            for entity in self.entities.iter_mut().filter(|e| strike.hits(w, e.at)) {
+                match entity.body {
+                    Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) => {
+                        entity.body = Body::Creature(Creature::Pigman);
+                        entity.health = 20;
+                    }
+                    Body::Creature(_) | Body::Young(_) => {
+                        entity.health = entity.health.saturating_sub(5);
+                        self.burning.insert(entity.id, self.time + 60);
+                    }
+                    _ => {}
+                }
+            }
+        }
         for p in std::mem::take(&mut self.environment.egg_drops) {
             self.drop_stack(center(p), Stack::one(122));
         }
@@ -647,6 +662,14 @@ impl Life {
             return;
         }
         self.encounter_actor(a, feet);
+        if self
+            .environment
+            .lightning
+            .is_some_and(|s| s.tick == self.time && s.hits(w, feet))
+        {
+            a.vitals.hit(a.gear.mitigate(5, 0, true));
+            a.vitals.fire_ticks = a.vitals.fire_ticks.max(60);
+        }
         if a.poison > 0 {
             a.poison -= 1;
             if a.poison.is_multiple_of(25) && a.vitals.health > 1 {
