@@ -77,6 +77,7 @@ fn station_requires_reach_and_bed_advances_the_clock() {
     world.set(1, 90, 0, Block::from_launch_id(26).unwrap());
     life.time = 14000;
     life.act(&mut world, &mut actor, a, false, Some(Command::Use));
-    assert_eq!(life.time, 24000);
+    assert_eq!(life.world_time(), 24000);
+    assert_eq!(life.time, 14000);
     assert_eq!(actor.bed, Some([1, 90, 0]));
 }

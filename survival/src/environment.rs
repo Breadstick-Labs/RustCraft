@@ -131,6 +131,9 @@ impl Environment {
         false
     }
     pub fn tick(&mut self, w: &mut World, t: u64, players: &[Point]) {
+        self.tick_phase(w, t, t % 24_000, players);
+    }
+    pub fn tick_phase(&mut self, w: &mut World, t: u64, hour: u64, players: &[Point]) {
         let overworld = crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld;
         if overworld && t >= self.until {
             let random = mix(w.seed() ^ t);
@@ -180,7 +183,7 @@ impl Environment {
                 let x = x + (random % 25) as i32 - 12;
                 let z = z + ((random >> 16) % 25) as i32 - 12;
                 let surface = climate::surface(w.seed(), x.into(), z.into());
-                self.surface_weather(w, t, [x, surface.height.max(62), z], surface.biome);
+                self.surface_weather(w, t, hour, [x, surface.height.max(62), z], surface.biome);
             }
         }
         if t.is_multiple_of(240) {
@@ -201,7 +204,7 @@ impl Environment {
                 }
                 let exposed =
                     (p[1] + 1..HEIGHT as i32).all(|y| !get(w, [p[0], y, p[2]]).is_solid());
-                if !exposed || t % 24000 > 12500 {
+                if !exposed || hour > 12500 {
                     continue;
                 }
                 if *stage < 7 {
@@ -224,12 +227,12 @@ impl Environment {
         }
     }
 
-    fn surface_weather(&mut self, w: &mut World, t: u64, p: Cell, biome: Biome) {
+    fn surface_weather(&mut self, w: &mut World, t: u64, hour: u64, p: Cell, biome: Biome) {
         let above = add(p, [0, 1, 0]);
         let cover = get(w, above);
         let base = get(w, p);
         let cold = matches!(biome, Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga);
-        let hour = t % 24_000;
+
         if cover != Block::Air {
             return;
         }
@@ -399,12 +402,12 @@ mod tests {
         let p = [3, 116, 15];
         w.set(3, 116, 15, Block::Water);
         w.set(3, 120, 15, Block::Stone);
-        env.surface_weather(&mut w, 18_000, p, Biome::FrozenRiver);
+        env.surface_weather(&mut w, 18_000, 18_000, p, Biome::FrozenRiver);
         assert_eq!(get(&mut w, p), Block::Water);
         w.set(3, 120, 15, Block::Air);
-        env.surface_weather(&mut w, 18_000, p, Biome::FrozenRiver);
+        env.surface_weather(&mut w, 18_000, 18_000, p, Biome::FrozenRiver);
         assert_eq!(get(&mut w, p), Block::Ice);
-        env.surface_weather(&mut w, 30_000, p, Biome::FrozenRiver);
+        env.surface_weather(&mut w, 30_000, 6_000, p, Biome::FrozenRiver);
         assert_eq!(get(&mut w, p), Block::Water);
     }
 }

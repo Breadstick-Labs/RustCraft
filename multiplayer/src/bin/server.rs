@@ -34,6 +34,14 @@ struct Options {
     /// Generate new worlds without structure features.
     #[arg(long)]
     no_structures: bool,
+    #[arg(long,value_parser=["peaceful","easy","normal","hard"])]
+    difficulty: Option<String>,
+    #[arg(long,action=clap::ArgAction::Set)]
+    spawn_animals: Option<bool>,
+    #[arg(long,action=clap::ArgAction::Set)]
+    spawn_monsters: Option<bool>,
+    #[arg(long,action=clap::ArgAction::Set)]
+    pvp: Option<bool>,
     /// Enable the UDP challenge/status endpoint, optionally at ADDRESS:PORT.
     #[arg(long, num_args=0..=1,default_missing_value="127.0.0.1:25565")]
     query: Option<SocketAddr>,
@@ -83,7 +91,19 @@ async fn main() -> Result<()> {
     } else {
         rustcraft_survival::progress::Mode::Survival
     };
-    let host = RunningHost::start_with_rules(
+    use rustcraft_survival::Difficulty;
+    let rules = rustcraft_net::host::RuleOptions {
+        difficulty: o.difficulty.as_deref().map(|d| match d {
+            "peaceful" => Difficulty::Peaceful,
+            "easy" => Difficulty::Easy,
+            "hard" => Difficulty::Hard,
+            _ => Difficulty::Normal,
+        }),
+        spawn_animals: o.spawn_animals,
+        spawn_monsters: o.spawn_monsters,
+        pvp: o.pvp,
+    };
+    let host = RunningHost::start_configured(
         Config {
             bind: o.bind,
             advertised: o.advertise,
@@ -99,6 +119,7 @@ async fn main() -> Result<()> {
         },
         mode,
         !o.no_structures,
+        rules,
     )
     .await?;
     println!(

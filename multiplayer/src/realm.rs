@@ -14,6 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod pvp;
 type Id = [u8; 32];
 #[derive(Default)]
 pub(crate) struct Baseline {
@@ -305,9 +306,14 @@ impl Realm {
         };
         Ok(())
     }
+    pub fn configure(&mut self, patch: crate::host::RuleOptions) {
+        for layer in self.layers.values_mut() {
+            patch.apply(&mut layer.life.rules);
+        }
+    }
     pub fn set_time(&mut self, time: u64) {
         for layer in self.layers.values_mut() {
-            layer.life.time = time;
+            layer.life.set_world_time(time);
         }
     }
     pub fn count(&self) -> u32 {
@@ -437,6 +443,9 @@ impl Realm {
                         actor.gear.speed(),
                     );
                 }
+            }
+            if layer.life.rules.pvp {
+                crate::realm::pvp::melee(&mut self.online, &mut self.explorers, &ids, layer);
             }
             let positions: Vec<_> = self
                 .online
@@ -613,7 +622,7 @@ impl Realm {
         Ok(Frame {
             chat: vec![],
             generator: layer.world.generator(),
-            clock: layer.life.time,
+            clock: layer.life.world_time(),
             notes: layer.life.notes.clone(),
             chest: if let Station::Chest(p) = explorer.station {
                 layer.life.chest_view(p)
