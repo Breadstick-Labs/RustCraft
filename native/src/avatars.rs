@@ -334,7 +334,7 @@ fn draw_wild(
             }
         }
         Creeper => {
-            if matches!(e.body, Body::ChargedCreeper) {
+            if matches!(e.body, rustcraft_survival::life::Body::ChargedCreeper) {
                 for x in [-0.25, 0.25] {
                     part([x, 0.85, 0.], [0.028, 0.58, 0.2], [0.36, 0.76, 1.]);
                 }

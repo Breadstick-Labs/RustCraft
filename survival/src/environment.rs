@@ -532,6 +532,7 @@ mod tests {
         life.environment.until = t + 600;
         life.environment.weather = Weather::Thunder;
         life.entity(at, Body::Creature(Creature::Pig), 10);
+        life.entity(at, Body::Creature(Creature::Creeper), 20);
         life.tick(&mut w, &[observer]);
         assert_eq!(
             life.environment.lightning,
@@ -544,6 +545,14 @@ mod tests {
             life.entities
                 .iter()
                 .any(|e| matches!(e.body, Body::Creature(Creature::Pigman)))
+        );
+        let snapshot = serde_json::to_vec(&life).unwrap();
+        let reloaded: Life = serde_json::from_slice(&snapshot).unwrap();
+        assert!(
+            reloaded
+                .visible(at)
+                .iter()
+                .any(|e| matches!(e.body, Body::ChargedCreeper))
         );
         assert_eq!(w.get(x, 121, 0), Block::Fire);
         let mut player = Explorer::default();
