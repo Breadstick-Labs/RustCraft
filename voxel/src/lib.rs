@@ -20,3 +20,4 @@ pub use save::Snapshot;
 pub use world::World;
 pub mod player;
 pub mod machines;
+pub mod vehicles;
