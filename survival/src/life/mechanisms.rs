@@ -212,7 +212,9 @@ impl Life {
         {
             if self.time.is_multiple_of(10) || a.chart.is_empty() {
                 let p = cell(aim.feet);
-                a.chart = self.atlas.survey(w, &mut s.meta, [p[0], p[2]]);
+                let mut map_id = u16::try_from(s.meta).unwrap_or(0);
+                a.chart = self.atlas.survey(w, &mut map_id, [p[0], p[2]]);
+                s.meta = u64::from(map_id);
             }
         } else {
             a.chart.clear();

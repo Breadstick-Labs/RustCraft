@@ -10,7 +10,8 @@ impl Desktop {
             .tick_actor(&mut self.world, &mut self.explorer, p, moving);
         let hit = self.player.target_with_bucket(
             &mut self.world,
-            self.explorer.pack.items.belt[self.player.slot].is_some_and(|s| s.id == 325),
+            self.explorer.pack.items.belt[self.player.slot]
+                .is_some_and(|s| matches!(s.id, 325 | 374)),
         );
         let aim = Aim {
             feet: p,
@@ -43,6 +44,27 @@ impl Desktop {
                 self.player = Player::in_world(&self.world);
             }
             self.player.relocate(q);
+        }
+        if self.explorer.vitals.health > 0
+            && let Some(travel) = result.travel.or_else(|| {
+                self.explorer
+                    .journey
+                    .contact(&mut self.world, self.player.feet)
+            })
+            && let Some(slot) = &mut self.slot
+        {
+            self.life.close(&mut self.explorer, self.player.feet);
+            let feet = slot.travel(&mut self.world, &mut self.life, &mut self.explorer, travel);
+            self.player = Player::in_world(&self.world);
+            self.player.feet = feet;
+            self.scene = Scene::default();
+            self.renderer
+                .renderer
+                .write()
+                .callback_resources
+                .get_mut::<TerrainGpu>()
+                .unwrap()
+                .clear();
         }
         if before != locked(&self.explorer) {
             self.capture(ctx, !locked(&self.explorer));

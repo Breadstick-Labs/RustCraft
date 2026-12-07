@@ -85,6 +85,9 @@ impl Environment {
             }
         }
     }
+    pub fn mark(&mut self, p: Cell) {
+        self.changed.insert(p);
+    }
     pub fn take_changes(&mut self) -> Vec<Cell> {
         std::mem::take(&mut self.changed).into_iter().collect()
     }
@@ -95,7 +98,10 @@ impl Environment {
             if !matches!(b, Block::FlowingWater | Block::FlowingLava) {
                 self.flow.remove(&p);
             }
-            if !matches!(b, Block::Wheat | Block::PumpkinStem | Block::MelonStem) {
+            if !matches!(
+                b,
+                Block::Wheat | Block::PumpkinStem | Block::MelonStem | Block::NetherWart
+            ) {
                 self.crops.remove(&p);
             }
             true
@@ -123,7 +129,8 @@ impl Environment {
         false
     }
     pub fn tick(&mut self, w: &mut World, t: u64, players: &[Point]) {
-        if t >= self.until {
+        let overworld = crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld;
+        if overworld && t >= self.until {
             let random = mix(w.seed() ^ t);
             self.weather = match self.weather {
                 Weather::Clear if self.until != 0 => {
@@ -164,7 +171,7 @@ impl Environment {
                 self.pending.insert((t + 100, p));
             }
         }
-        if t.is_multiple_of(40) {
+        if overworld && t.is_multiple_of(40) {
             for player in players {
                 let random = mix(t ^ w.seed() ^ (player[0] as i32 as u64));
                 let [x, _, z] = player.map(|v| v.floor() as i32);
@@ -184,6 +191,10 @@ impl Environment {
                     continue;
                 }
                 if !mix(t ^ (p[0] as u64) ^ (p[2] as u64).rotate_left(17)).is_multiple_of(4) {
+                    continue;
+                }
+                if get(w, p) == Block::NetherWart {
+                    *stage = stage.saturating_add(1).min(7);
                     continue;
                 }
                 let exposed =

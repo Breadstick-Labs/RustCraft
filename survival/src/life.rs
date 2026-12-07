@@ -2,6 +2,7 @@ use crate::{Difficulty, Furnace, Pack, Slot, Stack, Vitals, harvest, wear_tool};
 use rustcraft_voxel::{Block, HEIGHT, World};
 use serde::{Deserialize, Serialize};
 
+pub mod equipment;
 mod farming;
 mod mechanisms;
 mod storage;
@@ -18,6 +19,8 @@ pub enum Station {
     Table(Cell),
     Furnace(Cell),
     Chest(Cell),
+    Brew(Cell),
+    Enchant(Cell),
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Command {
@@ -27,6 +30,7 @@ pub enum Command {
     Use,
     Attack,
     Respawn,
+    Enchant(u8),
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
@@ -46,6 +50,10 @@ pub struct Explorer {
     pub bed: Option<Cell>,
     #[serde(skip)]
     mining: Option<(Cell, u16, u16)>,
+    #[serde(default)]
+    pub journey: crate::travel::Journey,
+    #[serde(default)]
+    pub gear: equipment::Gear,
     pub progress: f32,
     #[serde(skip)]
     last_height: Option<f32>,
@@ -69,6 +77,10 @@ pub enum Creature {
     Silverfish,
     Slime,
     Enderman,
+    Blaze,
+    Ghast,
+    Pigman,
+    MagmaCube,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Body {
@@ -115,6 +127,14 @@ pub struct Life {
     pub impacts: Vec<Impact>,
     #[serde(skip)]
     last_blast: Option<(u64, Cell)>,
+    #[serde(default)]
+    pub gates: Vec<Cell>,
+    #[serde(default)]
+    pigman_anger: u64,
+    #[serde(default)]
+    burning: std::collections::BTreeMap<u64, u64>,
+    #[serde(default)]
+    pub brewing: Vec<(Cell, crate::alchemy::BrewingStand)>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Ride {
@@ -140,6 +160,7 @@ pub struct Aim {
 pub struct Outcome {
     pub changed: Option<Cell>,
     pub teleport: Option<Point>,
+    pub travel: Option<crate::travel::Travel>,
 }
 
 fn at(w: &mut World, p: Cell) -> Block {
@@ -261,7 +282,7 @@ impl Life {
             crate::environment::Weather::Thunder => 0.53,
         }
     }
-    fn entity(&mut self, at: Point, body: Body, health: u8) {
+    pub fn entity(&mut self, at: Point, body: Body, health: u8) {
         self.next_id = self.next_id.wrapping_add(1);
         self.entities.push(Entity {
             id: self.next_id,
@@ -342,10 +363,19 @@ impl Life {
         self.time = self.time.wrapping_add(1);
         self.environment.tick(w, self.time, players);
         self.step_machines(w, players);
+        for (_, stand) in &mut self.brewing {
+            stand.tick();
+        }
+        self.nether_spawn(w, players);
         for (_, f) in &mut self.furnaces {
             f.tick()
         }
-        if !players.is_empty() && (self.time == 1 || self.time.is_multiple_of(160)) {
+        if !matches!(
+            w.generator(),
+            rustcraft_voxel::Generator::End | rustcraft_voxel::Generator::Nether
+        ) && !players.is_empty()
+            && (self.time == 1 || self.time.is_multiple_of(160))
+        {
             let n = self.time / 160;
             let p = cell(players[(n as usize) % players.len()]);
             let h = w.seed().wrapping_add(n.wrapping_mul(6364136223846793005));
@@ -357,7 +387,11 @@ impl Life {
         let night = self.night();
         let mut eggs = vec![];
         let mut blasts = vec![];
+        self.burning.retain(|_, until| *until > self.time);
         for e in &mut self.entities {
+            if self.burning.contains_key(&e.id) && self.time.is_multiple_of(20) {
+                e.health = e.health.saturating_sub(1);
+            }
             if let Body::Young(kind) = e.body
                 && kind != Creature::Slime
                 && e.age >= 24_000
@@ -375,7 +409,12 @@ impl Life {
                 continue;
             }
             let mut c = cell(e.at);
-            if !at(w, [c[0], c[1] - 1, c[2]]).is_solid()
+            if matches!(e.body, Body::Creature(Creature::Ghast | Creature::Blaze)) {
+                let dy = (nearest.unwrap()[1] + 3. - e.at[1]).clamp(-0.08, 0.08);
+                if !at(w, cell([e.at[0], e.at[1] + dy + 1., e.at[2]])).is_solid() {
+                    e.at[1] += dy;
+                }
+            } else if !at(w, [c[0], c[1] - 1, c[2]]).is_solid()
                 && !(matches!(e.body, Body::Creature(Creature::Squid)) && at(w, c).is_fluid())
             {
                 e.at[1] -= 0.24;
@@ -410,6 +449,8 @@ impl Life {
                             | Creature::Creeper
                             | Creature::CaveSpider
                             | Creature::Silverfish
+                            | Creature::MagmaCube
+                            | Creature::Blaze
                             | Creature::Slime
                     ) || (kind == Creature::Enderman
                         && self
@@ -417,6 +458,7 @@ impl Life {
                             .angry
                             .get(&e.id)
                             .is_some_and(|&t| t > self.time))
+                        || (kind == Creature::Pigman && self.pigman_anger > self.time)
                         || (kind == Creature::Spider && night);
                     let phase = crate::environment::mix(e.id ^ (self.time / 100));
                     let dx = if aggressive {
@@ -491,13 +533,40 @@ impl Life {
         let wet = at(w, p).launch_id() == 9 || at(w, p).launch_id() == 8;
         let submerged = matches!(at(w, eye).launch_id(), 8 | 9);
         let lava = matches!(at(w, p).launch_id(), 10 | 11);
+        let before_health = a.vitals.health;
+        let before_air = a.vitals.air;
+        if a.gear
+            .active(crate::alchemy::Effect::FireResistance)
+            .is_some()
+        {
+            a.vitals.fire_ticks = 0;
+        }
         a.vitals.tick(
             Difficulty::Normal,
             submerged,
             wet,
-            at(w, p).launch_id() == 51,
-            lava,
+            at(w, p).launch_id() == 51
+                && a.gear
+                    .active(crate::alchemy::Effect::FireResistance)
+                    .is_none(),
+            lava && a
+                .gear
+                .active(crate::alchemy::Effect::FireResistance)
+                .is_none(),
         );
+        let hurt = before_health.saturating_sub(a.vitals.health);
+        if hurt > 0 && (lava || a.vitals.fire_ticks > 0) {
+            a.vitals.health = before_health - a.gear.mitigate(hurt, 1, false);
+        }
+        let breath = a.gear.armor_enchantment(5);
+        if submerged
+            && breath > 0
+            && before_air > 0
+            && !self.time.is_multiple_of(1 + u64::from(breath))
+        {
+            a.vitals.air = before_air;
+        }
+        self.tick_effects(w, a, feet);
         if moving {
             a.vitals.exhaust(0.002);
         }
@@ -506,7 +575,7 @@ impl Life {
         if feet_on && a.mount.is_none() {
             let fall = (height - feet[1] - 3.).ceil().max(0.) as u8;
             if fall > 0 {
-                a.vitals.hit(fall)
+                a.vitals.hit(a.gear.mitigate(fall, 2, false))
             }
         }
         a.last_height = Some(if feet_on || wet || a.mount.is_some() {
@@ -555,6 +624,13 @@ impl Life {
                     a.vitals.hit(2);
                     a.poison = 140;
                 }
+                Body::Creature(kind)
+                    if self.time.is_multiple_of(20)
+                        && (matches!(kind, Creature::MagmaCube | Creature::Blaze)
+                            || (kind == Creature::Pigman && self.pigman_anger > self.time)) =>
+                {
+                    a.vitals.hit(a.gear.mitigate(3, 0, true))
+                }
                 Body::Creature(
                     Creature::Zombie
                     | Creature::Spider
@@ -570,10 +646,14 @@ impl Life {
             for s in a.pack.death_drops() {
                 self.drop_stack(feet, s)
             }
+            for s in a.gear.armor.iter_mut().filter_map(Option::take) {
+                self.drop_stack(feet, s);
+            }
+            a.gear = Default::default();
             a.station = Station::Closed;
         }
     }
-    fn attack(&mut self, aim: Aim, held: u16) -> bool {
+    fn attack(&mut self, w: &mut World, aim: Aim, held: u16, actor: &mut Explorer) -> bool {
         let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
         let limit = aim
             .hit
@@ -595,21 +675,71 @@ impl Life {
             })
             .min_by(|a, b| a.1.total_cmp(&b.1));
         let Some((i, _)) = target else { return false };
-        let damage = match held {
+        let mut damage: u8 = match held {
             268 | 283 => 4,
             272 => 5,
             267 => 6,
             276 => 7,
             _ => 1,
         };
+        let spells = actor.pack.items.belt[aim.slot].map_or(Default::default(), Stack::spells);
+        damage = damage
+            .saturating_add(spells.level(16))
+            .saturating_add(actor.gear.strength());
+        if actor
+            .gear
+            .active(crate::alchemy::Effect::Weakness)
+            .is_some()
+        {
+            damage = damage.saturating_sub(2);
+        }
+        match self.entities[i].body {
+            Body::Creature(Creature::Zombie | Creature::Pigman) => {
+                damage = damage.saturating_add(2 * spells.level(17))
+            }
+            Body::Creature(Creature::Spider) => {
+                damage = damage.saturating_add(2 * spells.level(18))
+            }
+            _ => {}
+        }
+        if matches!(self.entities[i].body, Body::Creature(Creature::Pigman)) {
+            self.pigman_anger = self.time + 600;
+        }
         let e = &mut self.entities[i];
         if matches!(e.body, Body::Creature(Creature::Enderman)) {
             self.environment.angry.insert(e.id, self.time + 800);
         }
+        let knock = spells.level(19);
+        if knock > 0 {
+            let target = [
+                e.at[0] + aim.direction[0] * f32::from(knock),
+                e.at[1],
+                e.at[2] + aim.direction[2] * f32::from(knock),
+            ];
+            if !at(w, cell(target)).is_solid() {
+                e.at = target;
+            }
+        }
+        if spells.level(20) > 0
+            && !matches!(
+                e.body,
+                Body::Creature(
+                    Creature::Blaze | Creature::MagmaCube | Creature::Ghast | Creature::Pigman
+                )
+            )
+        {
+            self.burning
+                .insert(e.id, self.time + u64::from(spells.level(20)) * 80);
+        }
         e.health = e.health.saturating_sub(damage);
         if e.health == 0 {
+            actor.gear.gain(5);
             let e = self.entities.swap_remove(i);
             let id = match e.body {
+                Body::Creature(Creature::Blaze) => 369,
+                Body::Creature(Creature::Ghast) => 370,
+                Body::Creature(Creature::Pigman) => 371,
+                Body::Creature(Creature::MagmaCube) => 378,
                 Body::Creature(Creature::Sheep) => 35,
                 Body::Creature(Creature::Cow | Creature::Mooshroom) => 363,
                 Body::Creature(Creature::Enderman) => 368,
@@ -628,16 +758,33 @@ impl Life {
             if matches!(e.body, Body::Creature(Creature::Cow | Creature::Mooshroom)) {
                 self.drop_stack(e.at, Stack::one(334));
             }
-            if matches!(e.body, Body::Creature(Creature::Slime)) {
+            if matches!(
+                e.body,
+                Body::Creature(Creature::Slime | Creature::MagmaCube)
+            ) {
                 for d in [-0.4, 0.4] {
                     self.entity(
                         [e.at[0] + d, e.at[1], e.at[2]],
-                        Body::Young(Creature::Slime),
+                        Body::Young(if matches!(e.body, Body::Creature(Creature::MagmaCube)) {
+                            Creature::MagmaCube
+                        } else {
+                            Creature::Slime
+                        }),
                         2,
                     );
                 }
             } else if id != 0 && (!self.environment.shorn.remove(&e.id) || id != 35) {
-                self.drop_stack(e.at, Stack::one(id));
+                self.drop_stack(
+                    e.at,
+                    Stack {
+                        id,
+                        count: 1
+                            + (crate::environment::mix(self.time)
+                                % (1 + u64::from(spells.level(21))))
+                                as u8,
+                        meta: 0,
+                    },
+                );
             }
         }
         true
@@ -656,11 +803,24 @@ impl Life {
             return out;
         };
         let id = held.map_or(0, |s| s.id);
+        if a.vitals.health > 0 && self.equipment(w, a, aim, cmd, &mut out) {
+            return out;
+        }
         if a.vitals.health == 0 {
             if let Some(id) = a.mount.take() {
                 self.release_ride(id, a.owner);
             }
             if matches!(cmd, Some(Command::Respawn)) {
+                if a.journey.dimension != crate::travel::Dimension::Overworld {
+                    a.vitals = Vitals::default();
+                    a.journey = Default::default();
+                    out.travel = Some(crate::travel::Travel {
+                        dest: crate::travel::Dimension::Overworld,
+                        from: cell(aim.feet),
+                        return_home: true,
+                    });
+                    return out;
+                }
                 let start = a
                     .bed
                     .filter(|&b| at(w, b).launch_id() == 26)
@@ -818,7 +978,7 @@ impl Life {
                 }
             }
             Some(Command::Attack)
-                if matches!(a.station, Station::Closed) && self.attack(aim, id) =>
+                if matches!(a.station, Station::Closed) && self.attack(w, aim, id, a) =>
             {
                 wear_tool(&mut a.pack.items.belt[aim.slot], 1);
                 return out;
@@ -835,14 +995,19 @@ impl Life {
                 p
             };
             let block = at(w, p).launch_id();
-            if let Some(h) = harvest(block, id, false, true) {
+            let eye = cell([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]]);
+            let underwater = matches!(at(w, eye), Block::Water | Block::FlowingWater)
+                && a.gear.armor_enchantment(6) == 0;
+            if let Some(h) = harvest(block, id, underwater, true) {
                 let n = a
                     .mining
                     .filter(|(pos, b, _)| *pos == p && *b == block)
                     .map_or(1, |(_, _, v)| v.saturating_add(1));
                 a.mining = Some((p, block, n));
-                a.progress = f32::from(n) / f32::from(h.ticks);
-                if n < h.ticks {
+                let speed = held.map_or(0, |s| s.spells().level(32));
+                let ticks = h.ticks.div_ceil(1 + u16::from(speed).pow(2)).max(1);
+                a.progress = f32::from(n) / f32::from(ticks);
+                if n < ticks {
                     return out;
                 }
                 let mature = self.environment.mature(p);
@@ -856,7 +1021,41 @@ impl Life {
                     out.changed = Some(p);
                     self.machines.edit(w, p, aim.direction, [0, -1, 0]);
                     self.torches.remove(&p);
-                    if let Some(s) = h.drop {
+                    if block == 117
+                        && let Some(i) = self.brewing.iter().position(|(q, _)| *q == p)
+                    {
+                        let b = self.brewing.swap_remove(i).1;
+                        for s in b.bottles.into_iter().chain([b.ingredient]).flatten() {
+                            self.drop_stack(center(p), s);
+                        }
+                    }
+                    let spells = held.map_or(Default::default(), Stack::spells);
+                    let mut harvest = h.drop;
+                    if block == 115 && mature {
+                        harvest = Some(Stack {
+                            id: 372,
+                            count: 2 + (crate::environment::mix(self.time) % 3) as u8,
+                            meta: 0,
+                        });
+                    }
+                    if spells.level(33) > 0
+                        && matches!(
+                            block,
+                            1 | 2 | 16 | 18 | 20 | 21 | 47 | 56 | 73 | 79 | 89 | 110
+                        )
+                    {
+                        harvest = Some(Stack::one(block));
+                    }
+                    if let Some(s) = harvest.as_mut()
+                        && spells.level(35) > 0
+                        && matches!(block, 16 | 21 | 56 | 73 | 89 | 115)
+                    {
+                        s.count = s.count.saturating_add(
+                            (crate::environment::mix(self.time) % (1 + u64::from(spells.level(35))))
+                                as u8,
+                        );
+                    }
+                    if let Some(s) = harvest {
                         self.drop_stack(center(p), s)
                     }
                     if block == 61
@@ -867,7 +1066,11 @@ impl Life {
                             self.drop_stack(center(p), s)
                         }
                     }
-                    wear_tool(&mut a.pack.items.belt[aim.slot], 1);
+                    if crate::environment::mix(self.time)
+                        .is_multiple_of(1 + u64::from(spells.level(34)))
+                    {
+                        wear_tool(&mut a.pack.items.belt[aim.slot], 1);
+                    }
                     a.vitals.exhaust(0.025);
                 }
             }

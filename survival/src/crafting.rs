@@ -13,7 +13,7 @@ fn accepts(ingredient: (u16, i16), slot: Option<Stack>) -> bool {
         Some(s) => {
             s.count > 0
                 && s.id == ingredient.0
-                && (ingredient.1 < 0 || s.meta == ingredient.1 as u16)
+                && (ingredient.1 < 0 || s.meta == ingredient.1 as u64)
         }
         None => ingredient.0 == 0,
     }
@@ -78,11 +78,12 @@ impl CraftGrid {
         {
             let limit = item(a.id)?.wear;
             if limit > 0 && item(a.id)?.limit == 1 {
-                let remaining =
-                    limit.saturating_sub(a.meta) + limit.saturating_sub(b.meta) + limit / 10;
+                let remaining = limit.saturating_sub(a.damage())
+                    + limit.saturating_sub(b.damage())
+                    + limit / 10;
                 return Some(Stack {
                     id: a.id,
-                    meta: limit.saturating_sub(remaining),
+                    meta: u64::from(limit.saturating_sub(remaining)),
                     count: 1,
                 });
             }

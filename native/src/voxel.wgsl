@@ -2,7 +2,7 @@ struct View {
     view_proj: mat4x4<f32>,
     inverse_view_proj: mat4x4<f32>,
     eye: vec4<f32>,
-    selection: vec4<f32>,light:vec4<f32>,
+    selection: vec4<f32>,light:vec4<f32>, realm:vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: View;
 struct Surface {
@@ -47,6 +47,11 @@ fn hash(p: vec3<f32>) -> f32 {
         let edge = abs(fract(inside)-0.5);
         if(max(min(edge.x,edge.y),max(min(edge.x,edge.z),min(edge.y,edge.z)))>0.475){base*=0.55;}
     }
+    if camera.realm.x>0.5 {
+        let hell=camera.realm.x<1.5;
+        let fog=select(vec3(0.085,0.06,0.12),vec3(0.29,0.085,0.05),hell);
+        return vec4(mix(base * select(0.78,0.84,hell),fog,smoothstep(20.,select(100.,62.,hell),dist)*0.95),1.);
+    }
     let glow=camera.light.w*clamp(1.-distance(s.pos,camera.light.xyz)/12.,0.,1.);base*=max(camera.eye.w,glow);return vec4(mix(base,camera.eye.w*horizon(normalize(view)),smoothstep(66.,150.,dist)*0.93),1.);
 }
 struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
@@ -57,6 +62,8 @@ struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
 @fragment fn sky(s: Sky) -> @location(0) vec4<f32> {
     let far = camera.inverse_view_proj*vec4(s.coord,0.8,1.);
     let dir = normalize(far.xyz/far.w-camera.eye.xyz);
+    if camera.realm.x>1.5 {let dust=hash(floor(dir*230.));return vec4(vec3(0.065,0.04,0.095)+dust*dust*0.043,1.);}
+    if camera.realm.x>0.5 {return vec4(mix(vec3(0.3,0.09,0.045),vec3(0.16,0.035,0.035),smoothstep(-0.1,0.8,dir.y)),1.);}
     let sun = normalize(vec3(0.48,0.47,-0.75));
     var rgb = horizon(dir);
     rgb += vec3(0.3,0.21,0.08)*pow(max(0.,dot(dir,sun)),30.);

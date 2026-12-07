@@ -55,7 +55,7 @@ struct Vehicle {
     dir: [f32; 2],
     speed: f32,
     fuel: u16,
-    cargo: Vec<(u16, u16, u8)>,
+    cargo: Vec<(u16, u64, u8)>,
     rider: Option<u64>,
     last_ridden: u64,
 }
@@ -166,7 +166,7 @@ impl Fleet {
         };
         true
     }
-    pub fn store(&mut self, id: u64, item: u16, meta: u16, limit: u8) -> bool {
+    pub fn store(&mut self, id: u64, item: u16, meta: u64, limit: u8) -> bool {
         let Some(v) = self
             .crafts
             .iter_mut()
@@ -188,14 +188,14 @@ impl Fleet {
         v.cargo.push((item, meta, 1));
         true
     }
-    pub fn unload(&mut self, id: u64) -> Option<(u16, u16, u8)> {
+    pub fn unload(&mut self, id: u64) -> Option<(u16, u64, u8)> {
         self.crafts
             .iter_mut()
             .find(|v| v.view.id == id && v.view.kind == VehicleKind::ChestCart)?
             .cargo
             .pop()
     }
-    pub fn break_vehicle(&mut self, id: u64) -> Vec<(u16, u16, u8)> {
+    pub fn break_vehicle(&mut self, id: u64) -> Vec<(u16, u64, u8)> {
         let Some(i) = self.crafts.iter().position(|v| v.view.id == id) else {
             return vec![];
         };

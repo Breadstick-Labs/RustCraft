@@ -75,6 +75,16 @@ impl Player {
             * Mat4::look_to_rh(self.eye(), self.forward(), Vec3::Y)
     }
     pub fn step(&mut self, world: &mut World, input: Vec2, jump: bool, dt: f32) {
+        self.step_with_speed(world, input, jump, dt, 1.);
+    }
+    pub fn step_with_speed(
+        &mut self,
+        world: &mut World,
+        input: Vec2,
+        jump: bool,
+        dt: f32,
+        speed: f32,
+    ) {
         let mut p = Vec3::from(self.feet);
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
         let wet = world.get(
@@ -83,6 +93,7 @@ impl Player {
             p.z.floor() as i32,
         ) == Block::Water;
         let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).normalize_or_zero()
+            * speed
             * if wet { 2.8 } else { 4.4 };
         if jump && self.grounded {
             self.velocity = 8.3;
