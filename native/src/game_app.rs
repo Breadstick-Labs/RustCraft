@@ -672,18 +672,28 @@ impl Desktop {
             }
             return;
         }
-        egui::Area::new("menu".into()).anchor(egui::Align2::LEFT_CENTER,[24.,0.]).show(ctx,|ui|{
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            screen,
+            0.,
+            Color32::from_black_alpha(82),
+        );
+        egui::Area::new("menu".into()).anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui|{
             panel().show(ui,|ui|{
-                ui.set_width(274.);
+                ui.set_width((screen.width()-48.).clamp(180.,360.));
+                egui::ScrollArea::vertical().id_salt("menu-body").max_height((screen.height()-48.).max(100.)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y=6.;
                 match self.menu{
                     Menu::Title=>{
-                        crate::wordmark::show(ui);
+                        ui.vertical_centered(crate::wordmark::show);
                         ui.add_space(12.);
-                        if action(ui,"New game"){self.menu=Menu::New;self.error.clear();}
+                        if primary(ui,"New game"){self.menu=Menu::New;self.error.clear();}
                         if action(ui,"Load world"){match slots::list(&self.root){Ok(v)=>{self.available=v;self.menu=Menu::Load;self.error.clear();},Err(e)=>self.error=e.to_string()}}
+                        ui.separator();
                         if action(ui,"Host game"){self.online.show(crate::online::Mode::Host);self.menu=Menu::Multiplayer;}
-                        if action(ui,"Settings"){self.settings_open=true;}
                         if action(ui,"Join game"){self.online.show(crate::online::Mode::Join);self.menu=Menu::Multiplayer;}
+                        ui.separator();
+                        if action(ui,"Settings"){self.settings_open=true;}
                         if action(ui,"Quit"){ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
                         for dir in slots::islands(&self.root){ui.separator();ui.label(format!("2D island saves\n{}",dir.display()));ui.hyperlink_to("Open archived island player","https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1");}
                     }
@@ -691,7 +701,7 @@ impl Desktop {
                         ui.heading("Create world");ui.label("World name");ui.text_edit_singleline(&mut self.name);
                         ui.label("Seed");ui.add(egui::TextEdit::singleline(&mut self.seed).hint_text("Leave empty for a random world"));
                         mode_select(ui,&mut self.mode,&mut self.structures,true);
-                        if action(ui,"Generate world"){self.create(ctx);}
+                        if primary(ui,"Generate world"){self.create(ctx);}
                         if action(ui,"Back"){self.menu=Menu::Title;}
                     }
                     Menu::Load=>{
@@ -720,10 +730,11 @@ impl Desktop {
                         }
                     }
                     Menu::Paused=>{
-                        if action(ui,"Achievements and statistics"){self.journal_open=true;}
                         ui.heading(if self.online.playing {"Multiplayer menu"} else {"Game paused"});
+                        if !self.leave_after_save && primary(ui,"Resume"){self.menu=Menu::Play;self.capture(ctx,true);}
+                        if action(ui,"Achievements and statistics"){self.journal_open=true;}
                         if action(ui,"Settings"){self.settings_open=true;}
-                        if !self.leave_after_save && action(ui,"Resume"){self.menu=Menu::Play;self.capture(ctx,true);}
+                        ui.separator();
                         if self.online.playing {
                             if action(ui,"Leave game"){self.leave_network(ctx);self.online.open=false;self.menu=Menu::Title;}
                         } else if !self.leave_after_save && action(ui,"Save and return to title"){self.leave_after_save=true;self.save();}
@@ -731,6 +742,7 @@ impl Desktop {
                     Menu::Play | Menu::Multiplayer=>{}
                 }
                 if !self.error.is_empty(){ui.colored_label(Color32::LIGHT_RED,&self.error);}
+                });
             });
         });
     }
@@ -741,12 +753,35 @@ fn panel() -> egui::Frame {
         .inner_margin(16)
         .corner_radius(4)
 }
+pub(super) fn primary(ui: &mut egui::Ui, label: &str) -> bool {
+    ui.add_sized(
+        [ui.available_width(), 36.],
+        egui::Button::new(egui::RichText::new(label).strong().color(Color32::WHITE))
+            .fill(Color32::from_rgb(65, 100, 70)),
+    )
+    .clicked()
+}
 fn action(ui: &mut egui::Ui, label: &str) -> bool {
     ui.add_sized([ui.available_width(), 34.], egui::Button::new(label))
         .clicked()
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        if !self.settings_open
+            && !self.journal_open
+            && matches!(self.menu, Menu::Paused | Menu::New | Menu::Load)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+        {
+            if matches!(self.menu, Menu::Paused) {
+                if !self.leave_after_save {
+                    self.menu = Menu::Play;
+                    self.capture(ctx, true);
+                }
+            } else {
+                self.menu = Menu::Title;
+                self.error.clear();
+            }
+        }
         self.special_keys(ctx);
         if self
             .peer_probe

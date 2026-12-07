@@ -75,7 +75,8 @@ impl Preferences {
     }
     /// Returns true when the player presses Done. The caller persists settings on close.
     pub fn panel(&mut self, ctx: &egui::Context, root: &Path) -> bool {
-        let mut done = false;
+        let mut done = self.waiting.is_none()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
         egui::Window::new("Settings")
             .collapsible(false)
             .resizable(true)
@@ -83,6 +84,7 @@ impl Preferences {
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.heading("Camera and display");
                     ui.add(
                         egui::Slider::new(&mut self.field_of_view, 45.0..=110.0)
                             .text("Field of view"),
@@ -95,8 +97,11 @@ impl Preferences {
                     ui.add(
                         egui::Slider::new(&mut self.gui_scale, 0.75..=1.75).text("Interface scale"),
                     );
+                    ui.separator();
+                    ui.heading("Audio");
                     ui.add(egui::Slider::new(&mut self.sound, 0.0..=1.0).text("Sound"));
                     ui.add(egui::Slider::new(&mut self.music, 0.0..=1.0).text("Music"));
+                    ui.separator();
                     egui::ComboBox::from_label("Texture pack")
                         .selected_text(if self.texture_pack.is_empty() {
                             "RustCraft original"
@@ -140,6 +145,8 @@ impl Preferences {
                     if !self.pack_notice.is_empty() {
                         ui.label(&self.pack_notice);
                     }
+                    ui.separator();
+                    ui.heading("Key bindings");
                     for (i, label) in LABELS.iter().enumerate() {
                         ui.horizontal(|ui| {
                             ui.label(*label);

@@ -367,6 +367,7 @@ impl Online {
         .resizable(true)
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .default_width(410.)
+        .max_height((ctx.screen_rect().height() - 32.).max(120.))
         .vscroll(true)
         .show(ctx, |ui| {
             if self.connection.is_none() {
@@ -396,7 +397,7 @@ impl Online {
                             field(ui, "Reachable IP and UDP port", &mut self.advertise);
                         }
                     });
-                    if ui.button("Start hosting").clicked() {
+                    if crate::game_app::primary(ui, "Start hosting") {
                         match self.host() {
                             Ok(c) => self.start(Route::Host(c, self.game_mode, self.structures)),
                             Err(e) => self.notice = format!("{e:#}"),
@@ -422,6 +423,7 @@ impl Online {
                         let entry = self.entries.remove(i);
                         self.start(entry.route);
                     }
+                    ui.separator();
                     field(ui, "Private join code", &mut self.code);
                     if ui.button("Join by code").clicked() {
                         self.start(Route::Directory {
@@ -431,7 +433,7 @@ impl Online {
                         });
                     }
                     field(ui, "Direct IP and UDP port", &mut self.addr);
-                    if ui.button("Direct connect").clicked() {
+                    if crate::game_app::primary(ui, "Direct connect") {
                         match self.addr.parse::<SocketAddr>() {
                             Ok(a) => {
                                 self.start(Route::Address(Target::direct(a, self.code.clone())))
@@ -444,7 +446,9 @@ impl Online {
             if !self.notice.is_empty() {
                 ui.label(&self.notice);
             }
-            if ui.button("Back").clicked() {
+            if ui.button("Back").clicked()
+                || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+            {
                 self.leave();
                 self.open = false;
             }
