@@ -54,15 +54,25 @@ fn delay(seed: u64, t: u64, owner: u64, wet: bool) -> u64 {
     let mixed = crate::environment::mix(seed ^ t.rotate_left(23) ^ owner.rotate_left(13));
     40 + mixed % if wet { 230 } else { 480 }
 }
-fn nearby<T: Clone>(map: &BTreeMap<Cell, T>, feet: Point) -> BTreeMap<Cell, T> {
+pub(crate) fn near<T>(map: &BTreeMap<Cell, T>, feet: Point) -> impl Iterator<Item = (&Cell, &T)> {
     let [x, y, z] = feet.map(|v| v.floor() as i32);
     let lo = [x - 32, i32::MIN, i32::MIN];
     let hi = [x + 32, i32::MAX, i32::MAX];
     map.range(lo..=hi)
-        .filter(|(p, _)| p[1].abs_diff(y) <= 32 && p[2].abs_diff(z) <= 32)
-        .take(256)
-        .map(|(p, v)| (*p, v.clone()))
-        .collect()
+        .filter(move |(p, _)| p[1].abs_diff(y) <= 32 && p[2].abs_diff(z) <= 32)
+}
+fn nearby<T: Clone>(map: &BTreeMap<Cell, T>, feet: Point) -> BTreeMap<Cell, T> {
+    let mut entries: Vec<_> = near(map, feet).collect();
+    if entries.len() > 256 {
+        entries.select_nth_unstable_by_key(256, |(p, _)| {
+            p.iter()
+                .zip(feet)
+                .map(|(v, f)| i64::from(*v - f.floor() as i32).pow(2))
+                .sum::<i64>()
+        });
+        entries.truncate(256);
+    }
+    entries.into_iter().map(|(p, v)| (*p, v.clone())).collect()
 }
 impl Furnishings {
     pub fn view(&self, feet: Point) -> Self {

@@ -298,6 +298,31 @@ fn block_shape(w: &mut World, p: IVec3, block: Block, collision: bool) -> crate:
 mod tests {
     use super::*;
     #[test]
+    fn a_sneaking_player_stays_on_a_single_block_ledge() {
+        let mut w = World::new(145);
+        for x in -2..=6 {
+            for z in -1..=1 {
+                for y in 115..=123 {
+                    w.set(x, y, z, Block::Air);
+                }
+            }
+        }
+        w.set(0, 117, 0, Block::Stone);
+        let mut p = Player::new(w.seed());
+        p.relocate([0.5, 118., 0.5]);
+        p.yaw = std::f32::consts::FRAC_PI_2;
+        p.sneaking = true;
+        for _ in 0..180 {
+            p.step(&mut w, Vec2::Y, false, 1. / 60.);
+        }
+        assert!(p.feet[0] > 1.0 && p.feet[0] < 1.3 && p.feet[1] > 117.9);
+        p.sneaking = false;
+        for _ in 0..40 {
+            p.step(&mut w, Vec2::Y, false, 1. / 60.);
+        }
+        assert!(p.feet[0] > 2. && p.feet[1] < 117.);
+    }
+    #[test]
     fn climb_a_slab_and_stop_against_a_full_block() {
         let mut w = World::new(143);
         for x in -1..=5 {

@@ -83,6 +83,80 @@ pub fn read_sign(ctx: &egui::Context, lines: &[String; 4]) {
                 });
         });
 }
+// Three-column strokes fit the fifteen-character board without a texture atlas.
+fn glyph(ch: char) -> [u8; 5] {
+    match ch.to_ascii_uppercase() {
+        '0' => [7, 5, 5, 5, 7],
+        '1' => [2, 6, 2, 2, 7],
+        '2' => [6, 1, 2, 4, 7],
+        '3' => [6, 1, 2, 1, 6],
+        '4' => [5, 5, 7, 1, 1],
+        '5' => [7, 4, 6, 1, 6],
+        '6' => [3, 4, 7, 5, 7],
+        '7' => [7, 1, 2, 2, 2],
+        '8' => [7, 5, 7, 5, 7],
+        '9' => [7, 5, 7, 1, 6],
+        'A' => [2, 5, 7, 5, 5],
+        'B' => [6, 5, 6, 5, 6],
+        'C' => [3, 4, 4, 4, 3],
+        'D' => [6, 5, 5, 5, 6],
+        'E' => [7, 4, 6, 4, 7],
+        'F' => [7, 4, 6, 4, 4],
+        'G' => [3, 4, 5, 5, 3],
+        'H' => [5, 5, 7, 5, 5],
+        'I' => [7, 2, 2, 2, 7],
+        'J' => [1, 1, 1, 5, 2],
+        'K' => [5, 5, 6, 5, 5],
+        'L' => [4, 4, 4, 4, 7],
+        'M' => [5, 7, 7, 5, 5],
+        'N' => [5, 7, 7, 7, 5],
+        'O' => [2, 5, 5, 5, 2],
+        'P' => [6, 5, 6, 4, 4],
+        'Q' => [2, 5, 5, 3, 1],
+        'R' => [6, 5, 6, 5, 5],
+        'S' => [3, 4, 2, 1, 6],
+        'T' => [7, 2, 2, 2, 2],
+        'U' => [5, 5, 5, 5, 7],
+        'V' => [5, 5, 5, 5, 2],
+        'W' => [5, 5, 7, 7, 5],
+        'X' => [5, 5, 2, 5, 5],
+        'Y' => [5, 5, 2, 2, 2],
+        'Z' => [7, 1, 2, 4, 7],
+        ' ' => [0, 0, 0, 0, 0],
+        '!' => [2, 2, 2, 0, 2],
+        '?' => [6, 1, 2, 0, 2],
+        '.' => [0, 0, 0, 0, 2],
+        ',' => [0, 0, 0, 2, 4],
+        '-' => [0, 0, 7, 0, 0],
+        '/' => [1, 1, 2, 4, 4],
+        ':' => [0, 2, 0, 2, 0],
+        '+' => [0, 2, 7, 2, 0],
+        _ => [7, 5, 2, 0, 2],
+    }
+}
+fn lettering(v: &mut Vec<Vertex>, text: &str, origin: Vec3, normal: Vec3) {
+    let pixel = 0.014;
+    let across = Vec3::Y.cross(normal) * pixel;
+    let down = Vec3::NEG_Y * pixel;
+    let start = origin - across * (text.chars().count() as f32 * 2. - 0.5);
+    for (i, ch) in text.chars().enumerate() {
+        for (row, bits) in glyph(ch).into_iter().enumerate() {
+            for col in 0..3 {
+                if bits & (4 >> col) == 0 {
+                    continue;
+                }
+                let corner = start + across * (4 * i + col) as f32 + down * row as f32;
+                for (x, y) in [(0., 0.), (0., 1.), (1., 1.), (0., 0.), (1., 1.), (1., 0.)] {
+                    v.push(Vertex {
+                        pos: (corner + across * x + down * y).to_array(),
+                        color: [0.12, 0.075, 0.035],
+                        tile: u32::MAX,
+                    });
+                }
+            }
+        }
+    }
+}
 pub fn mesh(vertices: &mut Vec<Vertex>, view: &Furnishings, tick: u64) {
     for (p, lines) in &view.signs {
         let placed = view
@@ -115,15 +189,8 @@ pub fn mesh(vertices: &mut Vec<Vertex>, view: &Furnishings, tick: u64) {
         );
         for (i, line) in lines.iter().enumerate().filter(|(_, s)| !s.is_empty()) {
             let side = if wall { normal } else { Vec3::Z };
-            let at = base + side * 0.047 + Vec3::Y * (0.79 - i as f32 * 0.075);
-            cuboid(
-                vertices,
-                at.to_array(),
-                yaw,
-                [0.; 3],
-                [0.022 * line.chars().count() as f32, 0.011, 0.002],
-                [0.17, 0.12, 0.075],
-            );
+            let at = base + side * 0.047 + Vec3::Y * (0.82 - i as f32 * 0.094);
+            lettering(vertices, line, at, side);
         }
     }
     for (p, painting) in &view.paintings {
