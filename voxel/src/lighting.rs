@@ -126,6 +126,17 @@ impl ColumnLight {
             }
         }
     }
+    /// Compact only the center column for the simulation or on-screen creatures.
+    pub fn center(&self) -> Box<[u8]> {
+        let mut cells = Vec::with_capacity(HEIGHT * WIDTH * WIDTH);
+        for y in 0..HEIGHT {
+            for z in 0..WIDTH {
+                let begin = (y + 1) * PLANE + (z + PAD) * SIDE + PAD;
+                cells.extend_from_slice(&self.levels[begin..begin + WIDTH]);
+            }
+        }
+        cells.into_boxed_slice()
+    }
     pub fn sample(&self, [x, y, z]: [i32; 3]) -> u8 {
         if y >= HEIGHT as i32 {
             return 0xf0;

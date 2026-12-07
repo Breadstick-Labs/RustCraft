@@ -13,7 +13,7 @@ impl Scene {
     ) {
         self.advance(world, center, |update| match update {
             MeshUpdate::Remove(pos) => gpu.remove(pos),
-            MeshUpdate::Upload(pos, vertices) => gpu.upload(device, pos, vertices),
+            MeshUpdate::Upload(pos, vertices, light) => gpu.upload(device, pos, vertices, light),
         });
     }
 }

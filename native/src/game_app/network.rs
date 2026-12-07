@@ -120,7 +120,8 @@ impl Desktop {
                     }
                     self.encounter = f.encounter;
                     self.explorer = f.explorer;
-                    self.life.time = f.clock;
+                    self.life.time = f.simulation_clock;
+                    self.life.set_world_time(f.clock);
                     self.life.notes = f.notes;
                     self.remote_furnace = f.furnace;
                     self.remote_chest = f.chest;

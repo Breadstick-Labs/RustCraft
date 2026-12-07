@@ -133,7 +133,7 @@ impl Player {
             (self.velocity - 24. * dt).max(-35.)
         };
         let delta = Vec3::new(motion.x, self.velocity, motion.z) * dt;
-        self.move_by(world, p, delta);
+        self.move_by(world, p, delta, can_step);
     }
     pub fn fly(&mut self, world: &mut World, input: Vec2, vertical: f32, dt: f32) {
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
@@ -143,9 +143,10 @@ impl Player {
             world,
             self.feet.into(),
             (motion * 10.9 + Vec3::Y * vertical.clamp(-1., 1.) * 7.5) * dt,
+            false,
         );
     }
-    fn move_by(&mut self, world: &mut World, mut p: Vec3, delta: Vec3) {
+    fn move_by(&mut self, world: &mut World, mut p: Vec3, delta: Vec3, can_step: bool) {
         let steps = (delta.abs().max_element() / 0.15).ceil().max(1.) as usize;
         self.grounded = false;
         for _ in 0..steps {

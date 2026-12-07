@@ -623,6 +623,7 @@ impl Realm {
             chat: vec![],
             generator: layer.world.generator(),
             clock: layer.life.world_time(),
+            simulation_clock: layer.life.time,
             notes: layer.life.notes.clone(),
             chest: if let Station::Chest(p) = explorer.station {
                 layer.life.chest_view(p)
@@ -669,6 +670,33 @@ impl Save {
 mod dimension_tests {
     use super::*;
     use rustcraft_voxel::{Block, Generator, portals};
+    #[test]
+    fn storm_time_is_shared_by_both_clients_after_the_operator_changes_sunset() -> Result<()> {
+        use rustcraft_survival::environment::{Lightning, Weather};
+        let dir = tempfile::tempdir()?;
+        let mut realm = Realm::open(dir.path(), "Stormwatch", None)?;
+        let (_, mut first) = realm.join([1; 32], "First".into(), 2)?;
+        let (_, mut second) = realm.join([2; 32], "Second".into(), 2)?;
+        let life = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().life;
+        life.time = 42;
+        life.set_world_time(18000);
+        life.environment.weather = Weather::Thunder;
+        let strike = Lightning {
+            at: [2, 80, 1],
+            tick: 41,
+        };
+        life.environment.lightning = Some(strike);
+        for frame in [
+            realm.frame(&[1; 32], &mut first)?,
+            realm.frame(&[2; 32], &mut second)?,
+        ] {
+            assert_eq!(frame.clock, 18000);
+            assert_eq!(frame.simulation_clock, 42);
+            assert_eq!(frame.weather, Weather::Thunder);
+            assert_eq!(frame.lightning, Some(strike));
+        }
+        Ok(())
+    }
     #[test]
     fn end_fight_restarts_and_returns_each_explorer_to_the_original_world() -> Result<()> {
         use rustcraft_survival::{dragon::Phase, encounter::Ending};

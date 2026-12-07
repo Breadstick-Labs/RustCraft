@@ -39,7 +39,7 @@ enum Job {
 }
 enum Finished {
     Generated(ChunkPos, Column),
-    Meshed(u64, ChunkPos, Vec<Vertex>),
+    Meshed(u64, ChunkPos, Vec<Vertex>, Box<[u8]>),
 }
 fn run(job: Job) -> Finished {
     match job {
@@ -51,7 +51,8 @@ fn run(job: Job) -> Finished {
             sides,
         } => {
             let sides = sides.each_ref().map(Some);
-            Finished::Meshed(ticket, pos, mesh_column(pos, &column, sides))
+            let (vertices, light) = mesh_column(pos, &column, sides);
+            Finished::Meshed(ticket, pos, vertices, light)
         }
     }
 }
@@ -66,7 +67,7 @@ pub struct Metrics {
 
 pub enum MeshUpdate<'a> {
     Remove(ChunkPos),
-    Upload(ChunkPos, &'a [Vertex]),
+    Upload(ChunkPos, &'a [Vertex], Box<[u8]>),
 }
 
 pub struct TerrainStream {
@@ -196,7 +197,7 @@ impl TerrainStream {
                         world.install(p, c);
                     }
                 }
-                Some(Finished::Meshed(ticket, p, v)) => {
+                Some(Finished::Meshed(ticket, p, v, light)) => {
                     if self.pending_mesh.get(&p) != Some(&ticket) {
                         continue;
                     }
@@ -204,7 +205,7 @@ impl TerrainStream {
                     self.invalid.remove(&p);
                     let size = std::mem::size_of_val(v.as_slice());
                     self.resident.insert(p, size);
-                    apply(MeshUpdate::Upload(p, &v));
+                    apply(MeshUpdate::Upload(p, &v, light));
                     uploads += 1;
                     bytes += size;
                 }
@@ -312,7 +313,7 @@ mod tests {
             let mut missing: HashSet<_> = targets.iter().copied().collect();
             while !missing.is_empty() {
                 stream.advance(w, p, |update| {
-                    if let MeshUpdate::Upload(q, v) = update {
+                    if let MeshUpdate::Upload(q, v, _) = update {
                         assert!(!v.is_empty());
                         missing.remove(&q);
                     }

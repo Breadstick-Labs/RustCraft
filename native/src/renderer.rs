@@ -14,6 +14,7 @@ pub struct TerrainGpu {
     group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
     pub atlas: wgpu::Texture,
+    light_fields: HashMap<ChunkPos, Box<[u8]>>,
     avatars: Option<(wgpu::Buffer, u32)>,
     meshes: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
 }
@@ -130,11 +131,19 @@ impl TerrainGpu {
             group,
             uniform,
             atlas,
+            light_fields: Default::default(),
             avatars: None,
             meshes: HashMap::new(),
         }
     }
-    pub fn upload(&mut self, device: &wgpu::Device, pos: ChunkPos, vertices: &[Vertex]) {
+    pub fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        pos: ChunkPos,
+        vertices: &[Vertex],
+        light: Box<[u8]>,
+    ) {
+        self.light_fields.insert(pos, light);
         if vertices.is_empty() {
             self.remove(pos);
             return;
@@ -148,6 +157,22 @@ impl TerrainGpu {
     }
     pub fn remove(&mut self, pos: ChunkPos) {
         self.meshes.remove(&pos);
+        self.light_fields.remove(&pos);
+    }
+    fn illuminate(&self, vertices: &mut [Vertex], point: [f32; 3]) {
+        let [x, _, z] = point.map(|n| n.floor() as i32);
+        let y = (point[1] + 0.7).floor() as i32;
+        if !(0..HEIGHT as i32).contains(&y) {
+            return;
+        }
+        let Some(field) = self.light_fields.get(&ChunkPos::at(x, z)) else {
+            return;
+        };
+        let cell = (y as usize * WIDTH + z.rem_euclid(WIDTH as i32) as usize) * WIDTH
+            + x.rem_euclid(WIDTH as i32) as usize;
+        for v in vertices {
+            v.light(field[cell]);
+        }
     }
     pub fn update_peers(
         &mut self,
@@ -158,8 +183,17 @@ impl TerrainGpu {
         encounter: &rustcraft_survival::encounter::View,
         seed: u64,
     ) {
-        let mut vertices = crate::avatars::mesh(peers);
-        crate::avatars::entities(&mut vertices, entities);
+        let mut vertices = Vec::new();
+        for peer in peers.iter().take(32) {
+            let start = vertices.len();
+            crate::avatars::append_peer(&mut vertices, peer);
+            self.illuminate(&mut vertices[start..], peer.feet);
+        }
+        for entity in entities.iter().take(256) {
+            let start = vertices.len();
+            crate::avatars::entities(&mut vertices, std::slice::from_ref(entity));
+            self.illuminate(&mut vertices[start..], entity.at);
+        }
         crate::ending::mesh(&mut vertices, encounter, seed);
         if vertices.is_empty() {
             self.avatars = None;
@@ -190,6 +224,7 @@ impl TerrainGpu {
     pub fn clear(&mut self) {
         self.avatars = None;
         self.meshes.clear();
+        self.light_fields.clear();
     }
 }
 

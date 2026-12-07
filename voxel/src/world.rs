@@ -146,15 +146,7 @@ impl World {
                 .clone()
             });
             let field = crate::lighting::ColumnLight::build(&column, ring.each_ref().map(Some));
-            let mut values = Vec::with_capacity(HEIGHT * WIDTH * WIDTH);
-            for cy in 0..HEIGHT as i32 {
-                for cz in 0..WIDTH as i32 {
-                    for cx in 0..WIDTH as i32 {
-                        values.push(field.sample([cx, cy, cz]));
-                    }
-                }
-            }
-            self.light_cache.insert(pos, values.into_boxed_slice());
+            self.light_cache.insert(pos, field.center());
         }
         let packed = self.light_cache[&pos][(y as usize * WIDTH + local(z)) * WIDTH + local(x)];
         (packed & 15).max((packed >> 4).saturating_sub(15u8.saturating_sub(sky_strength)))
