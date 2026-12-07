@@ -177,7 +177,7 @@ impl Life {
             );
         }
     }
-    pub(super) fn tick_effects(&mut self, w: &mut World, a: &mut Explorer, feet: Point) {
+    pub(super) fn tick_effects(&mut self, a: &mut Explorer, feet: Point) {
         for d in &mut a.gear.effects {
             let period = match d.effect {
                 Effect::Regeneration => 50,
@@ -200,25 +200,82 @@ impl Life {
         } else {
             a.gear.stand = None;
         }
-        if w.generator() == Generator::Nether && self.time.is_multiple_of(40) {
-            for e in &self.entities {
-                if matches!(e.body, Body::Creature(Creature::Blaze | Creature::Ghast))
-                    && dist(e.at, feet) < 144.
-                    && a.gear.active(Effect::FireResistance).is_none()
-                {
-                    let delta = [feet[0] - e.at[0], feet[1] - e.at[1], feet[2] - e.at[2]];
-                    if (1..9).all(|i| {
-                        !at(
-                            w,
-                            cell(std::array::from_fn(|n| e.at[n] + delta[n] * i as f32 / 9.)),
-                        )
-                        .is_solid()
-                    }) {
-                        a.vitals.hit(a.gear.mitigate(4, 4, true));
-                        a.vitals.fire_ticks = 60;
+        if a.gear.active(Effect::FireResistance).is_none() {
+            for hit in &self.impacts {
+                let radius = if hit.item == 51 {
+                    3.5
+                } else if hit.item == 377 {
+                    1.5
+                } else {
+                    continue;
+                };
+                if dist(hit.at, [feet[0], feet[1] + 0.8, feet[2]]) < radius * radius {
+                    a.vitals.hit(a.gear.mitigate(
+                        if hit.item == 51 { 6 } else { 4 },
+                        if hit.item == 51 { 3 } else { 4 },
+                        true,
+                    ));
+                    a.vitals.fire_ticks = 80;
+                }
+            }
+        }
+    }
+    pub(super) fn throw_bottle(&mut self, start: Point, dir: Point, meta: u16, owner: Option<u64>) {
+        let id = self.throw_item(start, dir, 373, owner);
+        self.alchemy.bottles.insert(id, meta);
+    }
+    pub(super) fn nether_fire(&mut self, w: &mut World, players: &[Point]) {
+        if w.generator() != Generator::Nether {
+            return;
+        }
+        let blasts: Vec<_> = self
+            .impacts
+            .iter()
+            .filter(|hit| hit.item == 51)
+            .map(|hit| cell(hit.at))
+            .collect();
+        for p in blasts {
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    let q = [p[0] + dx, p[1], p[2] + dz];
+                    if matches!(at(w, q), Block::Netherrack | Block::SoulSand) {
+                        self.change(w, q, Block::Air);
                     }
                 }
             }
+        }
+        if !self.time.is_multiple_of(40) {
+            return;
+        }
+        let mut shots = Vec::new();
+        for e in &self.entities {
+            let item = match e.body {
+                Body::Creature(Creature::Ghast) => 51,
+                Body::Creature(Creature::Blaze) => 377,
+                _ => continue,
+            };
+            let Some(target) = players
+                .iter()
+                .min_by(|a, b| dist(**a, e.at).total_cmp(&dist(**b, e.at)))
+            else {
+                continue;
+            };
+            let mut origin = e.at;
+            origin[1] += 1.;
+            let mut delta: [f32; 3] = std::array::from_fn(|axis| target[axis] - origin[axis]);
+            delta[1] += 0.9;
+            let len = delta.iter().map(|a| a * a).sum::<f32>().sqrt();
+            if !(1.5..32.).contains(&len) {
+                continue;
+            }
+            let direction = delta.map(|d| d / len);
+            let start = std::array::from_fn(|n| origin[n] + 1.3 * direction[n]);
+            if !at(w, cell(start)).is_solid() {
+                shots.push((start, direction, item));
+            }
+        }
+        for (start, dir, item) in shots {
+            self.throw_item(start, dir, item, None);
         }
     }
     pub(super) fn equipment(
@@ -371,9 +428,12 @@ impl Life {
             if let Some(d) = d
                 && d.splash
             {
-                self.next_id = self.next_id.wrapping_add(1);
-                self.alchemy
-                    .launch(aim.feet, aim.direction, s.meta as u16, self.next_id);
+                self.throw_bottle(
+                    [aim.feet[0], aim.feet[1] + 1.5, aim.feet[2]],
+                    aim.direction,
+                    s.meta as u16,
+                    Some(a.owner),
+                );
                 a.pack.items.belt[slot] = None;
             } else {
                 if let Some(d) = d {

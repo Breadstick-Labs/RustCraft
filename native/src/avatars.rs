@@ -94,6 +94,10 @@ pub fn entities(vertices: &mut Vec<Vertex>, entities: &[rustcraft_survival::life
                     },
                     if arrow {
                         [0.47, 0.32, 0.16]
+                    } else if matches!(item, 51 | 377) {
+                        [1., 0.38, 0.06]
+                    } else if item == 373 {
+                        [0.65, 0.36, 0.86]
                     } else if item == 344 {
                         [0.86, 0.80, 0.69]
                     } else if item == 368 {

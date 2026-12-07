@@ -92,3 +92,37 @@ fn stations_spend_levels_and_preserve_bottles_and_armor() {
     );
     assert_eq!(actor.gear.armor[0].unwrap().id, 310);
 }
+
+#[test]
+fn thrown_potion_survives_a_checkpoint_and_applies_to_nearby_players() {
+    let mut w = World::new(8);
+    let mut l = Life::default();
+    let mut a = Explorer::default();
+    let mut b = Explorer::default();
+    let p = [-17, 104, 8];
+    let mut target = aim(p);
+    target.hit = None;
+    target.direction = [0., -1., 0.];
+    w.set(-17, 103, 9, Block::Stone);
+    let awkward = mix(0, 372).unwrap();
+    let resistance = mix(awkward, 378).unwrap();
+    let splash = mix(resistance, 289).unwrap();
+    a.pack.items.belt[0] = Some(Stack {
+        id: 373,
+        meta: u64::from(splash),
+        count: 1,
+    });
+    l.act(&mut w, &mut a, target, false, Some(Command::Use));
+    assert!(a.pack.items.belt[0].is_none());
+    let bytes = serde_json::to_vec(&l).unwrap();
+    l = serde_json::from_slice(&bytes).unwrap();
+    let one = target.feet;
+    let two = [one[0] + 1., one[1], one[2]];
+    for _ in 0..12 {
+        l.tick(&mut w, &[one, two]);
+        l.tick_actor(&mut w, &mut a, one, false);
+        l.tick_actor(&mut w, &mut b, two, false);
+    }
+    assert_eq!(a.gear.active(Effect::FireResistance), Some(0));
+    assert_eq!(b.gear.active(Effect::FireResistance), Some(0));
+}

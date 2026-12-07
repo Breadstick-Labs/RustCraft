@@ -124,7 +124,9 @@ impl Player {
             }
         }
         self.feet = p.to_array();
-        if p.y < -20. {
+        if world.generator() == crate::Generator::End {
+            self.feet[1] = self.feet[1].max(-70.);
+        } else if p.y < -20. {
             *self = Self::new(world.seed());
         }
     }
