@@ -1,0 +1,139 @@
+mod admin;
+use anyhow::Result;
+use clap::Parser;
+use rustcraft_net::host::{Config, RunningHost};
+use std::{io::BufRead, net::SocketAddr, path::PathBuf};
+use tokio::sync::mpsc;
+
+#[derive(Parser)]
+#[command(
+    name = "rustcraft-server",
+    version,
+    about = "Host a persistent 3D multiplayer world over QUIC"
+)]
+struct Options {
+    #[arg(long, default_value = "0.0.0.0:45210")]
+    bind: SocketAddr,
+    #[arg(long)]
+    advertise: Option<SocketAddr>,
+    #[arg(long, env = "RUSTCRAFT_DIRECTORY")]
+    directory: Option<String>,
+    #[arg(long, default_value = "My world")]
+    name: String,
+    #[arg(long, default_value = "Expedition")]
+    seed: String,
+    #[arg(long, default_value = "world")]
+    world: PathBuf,
+    #[arg(long)]
+    import: Option<PathBuf>,
+    #[arg(long, default_value_t = 8)]
+    capacity: u32,
+    #[arg(long, env = "RUSTCRAFT_JOIN_CODE", default_value = "")]
+    code: String,
+    #[arg(long)]
+    no_lan: bool,
+    /// Start new worlds in Creative mode.
+    #[arg(long)]
+    creative: bool,
+    /// Generate new worlds without structure features.
+    #[arg(long)]
+    no_structures: bool,
+    #[arg(long,value_parser=["peaceful","easy","normal","hard"])]
+    difficulty: Option<String>,
+    #[arg(long,action=clap::ArgAction::Set)]
+    spawn_animals: Option<bool>,
+    #[arg(long,action=clap::ArgAction::Set)]
+    spawn_monsters: Option<bool>,
+    #[arg(long,action=clap::ArgAction::Set)]
+    pvp: Option<bool>,
+    /// Enable the UDP challenge/status endpoint, optionally at ADDRESS:PORT.
+    #[arg(long, num_args=0..=1,default_missing_value="127.0.0.1:25565")]
+    query: Option<SocketAddr>,
+    /// Enable the TCP console. Set RUSTCRAFT_RCON_PASSWORD for authentication.
+    #[arg(long,num_args=0..=1,default_missing_value="127.0.0.1:25575")]
+    rcon: Option<SocketAddr>,
+}
+async fn quit(host: &RunningHost) {
+    let (tx, mut rx) = mpsc::channel::<String>(16);
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            if tx.blocking_send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let console = async {
+        loop {
+            tokio::select! {
+                Some(line) = rx.recv() => match host.console(&line).await {
+                    Ok(reply) if !reply.is_empty() => println!("{reply}"),
+                    Ok(_) => {},
+                    Err(e) => eprintln!("{e}"),
+                },
+                _ = tokio::time::sleep(std::time::Duration::from_millis(200)) => {
+                    if host.finished() { break; }
+                }
+            }
+        }
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        let mut sig = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("install SIGTERM handler");
+        sig.recv().await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {_=console=>{},_=tokio::signal::ctrl_c()=>{},_=terminate=>{}}
+}
+#[tokio::main(worker_threads = 2)]
+async fn main() -> Result<()> {
+    let o = Options::parse();
+    let services = admin::Services::bind(o.query, o.rcon).await?;
+    let mode = if o.creative {
+        rustcraft_survival::progress::Mode::Creative
+    } else {
+        rustcraft_survival::progress::Mode::Survival
+    };
+    use rustcraft_survival::Difficulty;
+    let rules = rustcraft_net::host::RuleOptions {
+        difficulty: o.difficulty.as_deref().map(|d| match d {
+            "peaceful" => Difficulty::Peaceful,
+            "easy" => Difficulty::Easy,
+            "hard" => Difficulty::Hard,
+            _ => Difficulty::Normal,
+        }),
+        spawn_animals: o.spawn_animals,
+        spawn_monsters: o.spawn_monsters,
+        pvp: o.pvp,
+    };
+    let host = RunningHost::start_configured(
+        Config {
+            bind: o.bind,
+            advertised: o.advertise,
+            directory: o.directory,
+            name: o.name.clone(),
+            seed: o.seed,
+            folder: o.world,
+            import: o.import,
+
+            capacity: o.capacity,
+            code: o.code,
+            lan: !o.no_lan,
+        },
+        mode,
+        !o.no_structures,
+        rules,
+    )
+    .await?;
+    println!(
+        "Game listening on {} · certificate {}",
+        host.address,
+        hex::encode(host.fingerprint)
+    );
+    println!("Type help for server commands. Type stop to save and shut down.");
+    let result =
+        tokio::select! {()=quit(&host)=>Ok(()),r=services.run(&host,&o.name,o.capacity)=>r};
+    host.shutdown().await?;
+    result
+}

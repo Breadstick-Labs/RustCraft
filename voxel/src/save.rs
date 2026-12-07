@@ -1,0 +1,127 @@
+use crate::{Block, ChunkPos, HEIGHT, WIDTH, World, world::Edits};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::File,
+    io::{self, BufReader, BufWriter, Read, Write},
+    path::Path,
+    sync::Arc,
+};
+
+const MAGIC: &[u8; 8] = b"RCVOXEL\0";
+const FORMAT: u16 = 1;
+
+const HEADER: u64 = 28;
+const RECORD: u64 = 11;
+const CHECKSUM: u64 = 32;
+
+#[derive(Clone)]
+pub struct Snapshot {
+    seed: u64,
+    generator: crate::Generator,
+    edits: Arc<Edits>,
+}
+
+impl Snapshot {
+    pub(crate) fn new(seed: u64, generator: crate::Generator, edits: Arc<Edits>) -> Self {
+        Self {
+            seed,
+            generator,
+            edits,
+        }
+    }
+
+    /// Atomically replace a world file. The directory is supplied by the caller.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        let directory = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let mut temp = tempfile::NamedTempFile::new_in(directory)?;
+        {
+            let mut out = BufWriter::new(temp.as_file_mut());
+            let mut digest = Sha256::new();
+            let mut write = |bytes: &[u8]| -> io::Result<()> {
+                digest.update(bytes);
+                out.write_all(bytes)
+            };
+            write(MAGIC)?;
+            write(&FORMAT.to_le_bytes())?;
+            write(&(self.generator as u16).to_le_bytes())?;
+            write(&self.seed.to_le_bytes())?;
+            let count: u64 = self.edits.values().map(|v| v.len() as u64).sum();
+            write(&count.to_le_bytes())?;
+            for (pos, edits) in self.edits.iter() {
+                for (index, block) in edits.iter() {
+                    write(&pos.x.to_le_bytes())?;
+                    write(&pos.z.to_le_bytes())?;
+                    write(&index.to_le_bytes())?;
+                    write(&[*block as u8])?;
+                }
+            }
+            out.write_all(&digest.finalize())?;
+            out.flush()?;
+        }
+        temp.as_file().sync_all()?;
+        temp.persist(path)?;
+        #[cfg(unix)]
+        File::open(directory)?.sync_all()?;
+        Ok(())
+    }
+}
+
+fn invalid(reason: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, reason)
+}
+
+pub(crate) fn load(path: &Path) -> io::Result<World> {
+    let file = File::open(path)?;
+    let size = file.metadata()?.len();
+    let mut reader = BufReader::new(file);
+    let mut header = [0u8; HEADER as usize];
+    reader.read_exact(&mut header)?;
+    if &header[0..8] != MAGIC || header[8..10] != FORMAT.to_le_bytes() {
+        return Err(invalid("unknown voxel world format or generator"));
+    }
+    let seed = u64::from_le_bytes(header[12..20].try_into().unwrap());
+    let count = u64::from_le_bytes(header[20..28].try_into().unwrap());
+    if count
+        .checked_mul(RECORD)
+        .and_then(|n| n.checked_add(HEADER + CHECKSUM))
+        != Some(size)
+    {
+        return Err(invalid("invalid voxel world size"));
+    }
+    let generator =
+        crate::Generator::from_version(u16::from_le_bytes(header[10..12].try_into().unwrap()))
+            .ok_or_else(|| invalid("unsupported generator"))?;
+    let mut world = World::with_generator(seed, generator);
+    let edits = Arc::make_mut(&mut world.edits);
+    let mut digest = Sha256::new();
+    digest.update(header);
+    for _ in 0..count {
+        let mut record = [0u8; RECORD as usize];
+        reader.read_exact(&mut record)?;
+        digest.update(record);
+        let pos = ChunkPos {
+            x: i32::from_le_bytes(record[0..4].try_into().unwrap()),
+            z: i32::from_le_bytes(record[4..8].try_into().unwrap()),
+        };
+        let index = u16::from_le_bytes(record[8..10].try_into().unwrap());
+        let block = Block::ALL
+            .get(usize::from(record[10]))
+            .ok_or_else(|| invalid("unknown voxel block"))?;
+        if usize::from(index) >= WIDTH * WIDTH * HEIGHT
+            || Arc::make_mut(edits.entry(pos).or_default())
+                .insert(index, *block)
+                .is_some()
+        {
+            return Err(invalid("invalid or duplicate voxel edit"));
+        }
+    }
+    let mut sum = [0u8; 32];
+    reader.read_exact(&mut sum)?;
+    if digest.finalize()[..] != sum {
+        return Err(invalid("voxel world checksum mismatch"));
+    }
+    Ok(world)
+}

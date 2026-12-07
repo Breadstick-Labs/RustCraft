@@ -1,0 +1,13 @@
+[package]
+name = "rustcraft-survival"
+version.workspace = true
+edition = "2024"
+publish = false
+
+[dependencies]
+rustcraft-voxel = {path = "../voxel"}
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"

@@ -1,0 +1,146 @@
+use anyhow::{Result, ensure};
+use quinn::{RecvStream, SendStream};
+use rustcraft_voxel::player::Player;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use tokio::io::AsyncReadExt;
+
+pub const PROTOCOL: u32 = 16;
+pub const MAX_FRAME: usize = 2_000_000;
+pub use rustcraft_survival::travel::Dimension;
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum Edit {
+    Mine([i32; 3]),
+    Place([i32; 3]),
+}
+#[derive(Default, Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Input {
+    pub movement: [i8; 2],
+    pub jump: bool,
+    pub descend: bool,
+    pub sprint: bool,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub slot: u8,
+    pub edit: Option<Edit>,
+    pub command: Option<rustcraft_survival::life::Command>,
+}
+/// Continuous movement is sampled at the host tick. Action edges keep their original aim and slot.
+#[derive(Default)]
+pub struct InputBuffer {
+    latest: Input,
+    edges: std::collections::VecDeque<Input>,
+}
+
+impl From<Input> for InputBuffer {
+    fn from(latest: Input) -> Self {
+        Self {
+            latest,
+            ..Default::default()
+        }
+    }
+}
+
+impl InputBuffer {
+    pub fn push(&mut self, sample: Input) {
+        if sample.command.is_some()
+            || matches!(sample.edit, Some(Edit::Place(_)))
+            || self.latest.slot != sample.slot
+        {
+            if self.edges.len() == 64 {
+                self.edges.clear();
+                self.edges.push_back(Input {
+                    command: Some(rustcraft_survival::life::Command::CancelWeapon),
+                    ..sample
+                });
+            } else {
+                self.edges.push_back(sample);
+            }
+        }
+        self.latest = Input {
+            command: None,
+            edit: sample.edit.filter(|e| matches!(e, Edit::Mine(_))),
+            ..sample
+        };
+    }
+
+    pub fn sample(&mut self) -> Input {
+        self.edges.pop_front().unwrap_or(self.latest)
+    }
+}
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Request {
+    pub input: Input,
+    pub chat: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Arrival {
+    pub seed: u64,
+    pub generator: rustcraft_voxel::Generator,
+    pub dimension: Dimension,
+    pub tick: u64,
+    pub player: Player,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Hello {
+    pub protocol: u32,
+    pub name: String,
+    pub key: [u8; 32],
+    pub signature: Vec<u8>,
+    pub ticket: Vec<u8>,
+    pub code: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub enum Welcome {
+    Ready(Arrival),
+    Rejected(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Peer {
+    pub name: String,
+    pub feet: [f32; 3],
+    pub yaw: f32,
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Patch {
+    pub x: i32,
+    pub z: i32,
+    pub cells: Vec<(u16, u8)>,
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Frame {
+    pub furnishings: rustcraft_survival::furnishings::Furnishings,
+    pub encounter: rustcraft_survival::encounter::View,
+    pub generator: rustcraft_voxel::Generator,
+    pub chat: Vec<String>,
+    pub tick: u64,
+    pub player: Player,
+    pub peers: Vec<Peer>,
+    pub patches: Vec<Patch>,
+    pub explorer: rustcraft_survival::life::Explorer,
+    pub entities: Vec<rustcraft_survival::life::Entity>,
+    pub clock: u64,
+    pub simulation_clock: u64,
+    pub notes: Vec<rustcraft_voxel::machines::Note>,
+    pub light: Option<[i32; 3]>,
+    pub furnace: Option<rustcraft_survival::Furnace>,
+    pub chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
+    pub weather: rustcraft_survival::environment::Weather,
+    pub lightning: Option<rustcraft_survival::environment::Lightning>,
+}
+pub async fn send<T: Serialize>(s: &mut SendStream, v: &T) -> Result<()> {
+    let data = postcard::to_allocvec(v)?;
+    ensure!(data.len() <= MAX_FRAME, "Frame too large");
+    s.write_all(&(data.len() as u32).to_be_bytes()).await?;
+    s.write_all(&data).await?;
+    Ok(())
+}
+pub async fn receive<T: DeserializeOwned>(r: &mut RecvStream, limit: usize) -> Result<T> {
+    let len = r.read_u32().await? as usize;
+    ensure!(len <= limit, "Frame too large");
+    let mut data = vec![0; len];
+    r.read_exact(&mut data).await?;
+    Ok(postcard::from_bytes(&data)?)
+}

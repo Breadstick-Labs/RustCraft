@@ -1,0 +1,338 @@
+use crate::terrain::Vertex;
+use eframe::{
+    egui,
+    egui_wgpu::{self, CallbackResources, CallbackTrait, RenderState},
+};
+use glam::{Mat4, Vec3};
+use rustcraft_voxel::{ChunkPos, HEIGHT, WIDTH};
+use std::collections::HashMap;
+use wgpu::util::DeviceExt;
+
+pub struct TerrainGpu {
+    terrain: wgpu::RenderPipeline,
+    sky: wgpu::RenderPipeline,
+    group: wgpu::BindGroup,
+    uniform: wgpu::Buffer,
+    pub atlas: wgpu::Texture,
+    light_fields: HashMap<ChunkPos, Box<[u8]>>,
+    avatars: Option<(wgpu::Buffer, u32)>,
+    meshes: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
+}
+
+impl TerrainGpu {
+    pub fn new(state: &RenderState, pixels: &image::RgbaImage) -> Self {
+        let device = &state.device;
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Voxel landscape"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("voxel.wgsl").into()),
+        });
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Camera"),
+            size: 192,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let atlas = crate::textures::texture(device);
+        crate::textures::upload(&state.queue, &atlas, pixels);
+        let atlas_view = atlas.create_view(&Default::default());
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Camera layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Camera bind group"),
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&atlas_view),
+                },
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Voxel layout"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let attrs = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x3,2=>Uint32];
+        let vertex_layout = [wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &attrs,
+        }];
+        let build = |sky: bool| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(if sky { "Sky" } else { "Terrain" }),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(if sky { "sky_vertex" } else { "terrain" }),
+                    buffers: if sky { &[] } else { &vertex_layout },
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(if sky { "sky" } else { "material" }),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: state.target_format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: if sky { None } else { Some(wgpu::Face::Back) },
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth24Plus,
+                    depth_write_enabled: !sky,
+                    depth_compare: if sky {
+                        wgpu::CompareFunction::Always
+                    } else {
+                        wgpu::CompareFunction::LessEqual
+                    },
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                multiview: None,
+                cache: None,
+            })
+        };
+        Self {
+            terrain: build(false),
+            sky: build(true),
+            group,
+            uniform,
+            atlas,
+            light_fields: Default::default(),
+            avatars: None,
+            meshes: HashMap::new(),
+        }
+    }
+    pub fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        pos: ChunkPos,
+        vertices: &[Vertex],
+        light: Box<[u8]>,
+    ) {
+        self.light_fields.insert(pos, light);
+        if vertices.is_empty() {
+            self.remove(pos);
+            return;
+        }
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Chunk mesh"),
+            contents: bytemuck::cast_slice(vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        self.meshes.insert(pos, (buffer, vertices.len() as u32));
+    }
+    pub fn remove(&mut self, pos: ChunkPos) {
+        self.meshes.remove(&pos);
+        self.light_fields.remove(&pos);
+    }
+    fn illuminate(&self, vertices: &mut [Vertex], point: [f32; 3]) {
+        let [x, _, z] = point.map(|n| n.floor() as i32);
+        let y = (point[1] + 0.7).floor() as i32;
+        if !(0..HEIGHT as i32).contains(&y) {
+            return;
+        }
+        let Some(field) = self.light_fields.get(&ChunkPos::at(x, z)) else {
+            return;
+        };
+        let cell = (y as usize * WIDTH + z.rem_euclid(WIDTH as i32) as usize) * WIDTH
+            + x.rem_euclid(WIDTH as i32) as usize;
+        for v in vertices {
+            v.light(field[cell]);
+        }
+    }
+    pub fn update_peers(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        peers: &[rustcraft_net::Peer],
+        entities: &[rustcraft_survival::life::Entity],
+        scenery: (
+            &rustcraft_survival::encounter::View,
+            &rustcraft_survival::furnishings::Furnishings,
+            u64,
+        ),
+        seed: u64,
+    ) {
+        let mut vertices = Vec::new();
+        for peer in peers.iter().take(32) {
+            let start = vertices.len();
+            crate::avatars::append_peer(&mut vertices, peer);
+            self.illuminate(&mut vertices[start..], peer.feet);
+        }
+        for entity in entities.iter().take(256) {
+            let start = vertices.len();
+            crate::avatars::entities(&mut vertices, std::slice::from_ref(entity));
+            self.illuminate(&mut vertices[start..], entity.at);
+        }
+        crate::ending::mesh(&mut vertices, scenery.0, seed);
+        crate::field_art::mesh(&mut vertices, scenery.1, scenery.2, |out, p| {
+            self.illuminate(out, p)
+        });
+        if vertices.is_empty() {
+            self.avatars = None;
+            return;
+        }
+        let needed = (vertices.len() * std::mem::size_of::<Vertex>()) as u64;
+        if self
+            .avatars
+            .as_ref()
+            .is_some_and(|(b, _)| b.size() < needed)
+        {
+            self.avatars = None;
+        }
+        let (buffer, count) = self.avatars.get_or_insert_with(|| {
+            (
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("Other players"),
+                    size: needed.next_power_of_two(),
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }),
+                0,
+            )
+        });
+        queue.write_buffer(buffer, 0, bytemuck::cast_slice(&vertices));
+        *count = vertices.len() as u32;
+    }
+    pub fn clear(&mut self) {
+        self.avatars = None;
+        self.meshes.clear();
+        self.light_fields.clear();
+    }
+}
+
+pub struct Landscape {
+    pub benchmark_drawn: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    pub dimension: rustcraft_survival::travel::Dimension,
+    pub daylight: f32,
+    pub clock: u64,
+    pub light: Option<[i32; 3]>,
+    pub view: Mat4,
+    pub eye: Vec3,
+    pub target: Option<[i32; 3]>,
+}
+
+impl CallbackTrait for Landscape {
+    fn prepare(
+        &self,
+        _: &wgpu::Device,
+        queue: &wgpu::Queue,
+        _: &egui_wgpu::ScreenDescriptor,
+        _: &mut wgpu::CommandEncoder,
+        resources: &mut CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        let gpu = resources.get::<TerrainGpu>().expect("GPU initialized");
+        let mut data = [0.; 48];
+        data[44] = self.dimension as u8 as f32;
+        data[45] = (self.clock % 24_000) as f32 / 24_000.;
+        data[46] = ((self.clock / 24_000) % 8) as f32;
+        data[35] = self.daylight;
+        if let Some(p) = self.light {
+            data[40..43].copy_from_slice(&p.map(|n| n as f32 + 0.5));
+            data[43] = 1.;
+        }
+        data[..16].copy_from_slice(&self.view.to_cols_array());
+        data[16..32].copy_from_slice(&self.view.inverse().to_cols_array());
+        data[32..35].copy_from_slice(&self.eye.to_array());
+        if let Some(t) = self.target {
+            data[36..39].copy_from_slice(&t.map(|v| v as f32));
+            data[39] = 1.;
+        }
+        queue.write_buffer(&gpu.uniform, 0, bytemuck::cast_slice(&data));
+        Vec::new()
+    }
+    fn paint(
+        &self,
+        _: egui::PaintCallbackInfo,
+        pass: &mut wgpu::RenderPass<'static>,
+        resources: &CallbackResources,
+    ) {
+        let gpu = resources.get::<TerrainGpu>().expect("GPU initialized");
+        pass.set_bind_group(0, &gpu.group, &[]);
+        pass.set_pipeline(&gpu.sky);
+        pass.draw(0..3, 0..1);
+        pass.set_pipeline(&gpu.terrain);
+        if let Some((buf, count)) = &gpu.avatars {
+            pass.set_vertex_buffer(0, buf.slice(..));
+            pass.draw(0..*count, 0..1);
+        }
+        for (&pos, (buffer, count)) in &gpu.meshes {
+            if !visible(self.view, pos) {
+                continue;
+            }
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..*count, 0..1);
+        }
+        if let Some(drawn) = &self.benchmark_drawn {
+            drawn.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+// A column is invisible when all eight corners lie outside the same clip plane.
+fn visible(view: Mat4, pos: ChunkPos) -> bool {
+    let mut outside = 0b111111;
+    for x in [0, WIDTH] {
+        for y in [0, HEIGHT] {
+            for z in [0, WIDTH] {
+                let v = view
+                    * Vec3::new(
+                        pos.x as f32 * WIDTH as f32 + x as f32,
+                        y as f32,
+                        pos.z as f32 * WIDTH as f32 + z as f32,
+                    )
+                    .extend(1.);
+                let bits = [
+                    v.x < -v.w,
+                    v.x > v.w,
+                    v.y < -v.w,
+                    v.y > v.w,
+                    v.z < 0.,
+                    v.z > v.w,
+                ];
+                outside &= bits
+                    .into_iter()
+                    .enumerate()
+                    .fold(0, |n, (i, yes)| n | ((yes as u8) << i));
+                if outside == 0 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}

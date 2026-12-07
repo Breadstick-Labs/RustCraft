@@ -1,0 +1,206 @@
+use crate::life::{Cell, Point};
+use rustcraft_voxel::{Block, World};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Furnishings {
+    #[serde(with = "crate::environment::entries")]
+    pub signs: BTreeMap<Cell, [String; 4]>,
+    #[serde(with = "crate::environment::entries")]
+    pub paintings: BTreeMap<Cell, Picture>,
+    #[serde(with = "crate::environment::entries")]
+    pub records: BTreeMap<Cell, Record>,
+    /// Supporting block for each player-placed sign.
+    #[serde(default, with = "crate::environment::entries")]
+    pub attachments: BTreeMap<Cell, Cell>,
+    pub lines: BTreeMap<u64, FishingLine>,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Picture {
+    pub normal: [i8; 2],
+    pub motif: u8,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Record {
+    pub disc: u16,
+    pub started: u64,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct FishingLine {
+    pub hand: Point,
+    pub float: Point,
+    pub cast: u64,
+    pub nibble: u64,
+}
+impl FishingLine {
+    pub fn in_water(self, w: &mut World) -> bool {
+        let [x, y, z] = self.float.map(|n| n.floor() as i32);
+        matches!(w.get(x, y, z), Block::Water | Block::FlowingWater)
+    }
+    pub fn biting(self, t: u64) -> bool {
+        (self.nibble..self.nibble + 18).contains(&t)
+    }
+    pub fn position(self, t: u64) -> Point {
+        let bob = if self.biting(t) {
+            -0.24
+        } else {
+            ((t % 64) as f32 * 0.098).sin() * 0.055
+        };
+        [self.float[0], self.float[1] + bob, self.float[2]]
+    }
+}
+fn delay(seed: u64, t: u64, owner: u64, wet: bool) -> u64 {
+    let mixed = crate::environment::mix(seed ^ t.rotate_left(23) ^ owner.rotate_left(13));
+    40 + mixed % if wet { 230 } else { 480 }
+}
+pub(crate) fn near<T>(map: &BTreeMap<Cell, T>, feet: Point) -> impl Iterator<Item = (&Cell, &T)> {
+    let [x, y, z] = feet.map(|v| v.floor() as i32);
+    let lo = [x - 32, i32::MIN, i32::MIN];
+    let hi = [x + 32, i32::MAX, i32::MAX];
+    map.range(lo..=hi)
+        .filter(move |(p, _)| p[1].abs_diff(y) <= 32 && p[2].abs_diff(z) <= 32)
+}
+fn nearby<T: Clone>(map: &BTreeMap<Cell, T>, feet: Point) -> BTreeMap<Cell, T> {
+    let mut entries: Vec<_> = near(map, feet).collect();
+    if entries.len() > 256 {
+        entries.select_nth_unstable_by_key(256, |(p, _)| {
+            p.iter()
+                .zip(feet)
+                .map(|(v, f)| i64::from(*v - f.floor() as i32).pow(2))
+                .sum::<i64>()
+        });
+        entries.truncate(256);
+    }
+    entries.into_iter().map(|(p, v)| (*p, v.clone())).collect()
+}
+impl Furnishings {
+    pub fn view(&self, feet: Point) -> Self {
+        Self {
+            signs: nearby(&self.signs, feet),
+            paintings: nearby(&self.paintings, feet),
+            attachments: nearby(&self.attachments, feet),
+            records: nearby(&self.records, feet),
+            lines: self
+                .lines
+                .iter()
+                .filter(|(_, l)| l.float.iter().zip(feet).all(|(a, b)| (*a - b).abs() <= 32.))
+                .take(32)
+                .map(|(id, line)| (*id, *line))
+                .collect(),
+        }
+    }
+    pub fn cast(
+        &mut self,
+        w: &mut World,
+        owner: u64,
+        eye: Point,
+        aim: Point,
+        t: u64,
+        rain: bool,
+    ) -> bool {
+        let mut p = eye;
+        let mut velocity = aim.map(|d| d * 0.85);
+        for _ in 0..40 {
+            let [x, y, z] = p.map(|n| n.floor() as i32);
+            let block = w.get(x, y, z);
+            if matches!(block, Block::Water | Block::FlowingWater) {
+                let float = [p[0], y as f32 + 0.9, p[2]];
+                self.lines.insert(
+                    owner,
+                    FishingLine {
+                        hand: eye,
+                        float,
+                        cast: t,
+                        nibble: t + delay(w.seed(), t, owner, rain),
+                    },
+                );
+                return true;
+            }
+            if block.is_solid() {
+                return false;
+            }
+            p = std::array::from_fn(|i| p[i] + velocity[i]);
+            velocity[1] -= 0.055;
+        }
+        false
+    }
+    pub fn tick(&mut self, w: &mut World, t: u64, rain: bool) {
+        self.lines.retain(|owner, line| {
+            if t.saturating_sub(line.cast) > 3000 || !line.in_water(w) {
+                return false;
+            }
+            if t >= line.nibble + 18 {
+                line.nibble = t + delay(w.seed(), t, *owner, rain);
+            }
+            true
+        });
+    }
+    pub fn set_sign(&mut self, w: &mut World, pos: Cell, row: u8, bytes: &[u8]) -> bool {
+        if !matches!(
+            w.get(pos[0], pos[1], pos[2]),
+            Block::WallSign | Block::StandingSign
+        ) {
+            return false;
+        }
+        let Some(line) = self.signs.entry(pos).or_default().get_mut(usize::from(row)) else {
+            return false;
+        };
+        let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+        let Ok(text) = std::str::from_utf8(&bytes[..end]) else {
+            return false;
+        };
+        if text.chars().count() > 15 || text.chars().any(char::is_control) {
+            return false;
+        }
+        text.clone_into(line);
+        true
+    }
+    pub fn picture(&mut self, p: Cell, normal: [i8; 2], seed: u64) -> bool {
+        if normal[0]
+            .unsigned_abs()
+            .saturating_add(normal[1].unsigned_abs())
+            != 1
+            || self.paintings.contains_key(&p)
+        {
+            return false;
+        }
+        let motif =
+            crate::environment::mix(seed ^ p[0] as u64 ^ (p[2] as u64).rotate_left(17)) % 26;
+        self.paintings.insert(
+            p,
+            Picture {
+                normal,
+                motif: motif as u8,
+            },
+        );
+        true
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn bobber_bites_repeatedly_until_reeled_and_loses_water() {
+        let mut w = World::new(17);
+        for x in -1..=14 {
+            for z in -1..=1 {
+                w.set(x, 101, z, Block::Water);
+                for y in 102..108 {
+                    w.set(x, y, z, Block::Air);
+                }
+            }
+        }
+        let mut f = Furnishings::default();
+        assert!(f.cast(&mut w, 7, [0.5, 105., 0.5], [1., -0.4, 0.], 10, false));
+        let line = f.lines[&7];
+        assert!(!line.biting(10));
+        assert!(line.biting(line.nibble + 4));
+        f.tick(&mut w, line.nibble + 18, false);
+        assert!(f.lines[&7].nibble > line.nibble + 18);
+        let [x, y, z] = line.float.map(|v| v.floor() as i32);
+        w.set(x, y, z, Block::Air);
+        f.tick(&mut w, line.nibble + 20, false);
+        assert!(f.lines.is_empty());
+    }
+}

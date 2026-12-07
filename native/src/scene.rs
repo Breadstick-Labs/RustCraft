@@ -1,0 +1,19 @@
+use crate::renderer::TerrainGpu;
+use crate::streaming::MeshUpdate;
+pub use crate::streaming::TerrainStream as Scene;
+use rustcraft_voxel::{ChunkPos, World};
+
+impl Scene {
+    pub fn prepare(
+        &mut self,
+        world: &mut World,
+        center: ChunkPos,
+        gpu: &mut TerrainGpu,
+        device: &wgpu::Device,
+    ) {
+        self.advance(world, center, |update| match update {
+            MeshUpdate::Remove(pos) => gpu.remove(pos),
+            MeshUpdate::Upload(pos, vertices, light) => gpu.upload(device, pos, vertices, light),
+        });
+    }
+}

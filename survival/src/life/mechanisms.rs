@@ -1,0 +1,601 @@
+use super::*;
+use rustcraft_voxel::{machines::Effect, vehicles::VehicleKind};
+
+impl Life {
+    pub fn throw_item(
+        &mut self,
+        at: Point,
+        direction: Point,
+        item: u16,
+        owner: Option<u64>,
+    ) -> u64 {
+        self.launch_projectile(at, direction.map(|d| d * 0.66), item, owner)
+    }
+
+    pub(crate) fn launch_projectile(
+        &mut self,
+        at: Point,
+        velocity: Point,
+        item: u16,
+        owner: Option<u64>,
+    ) -> u64 {
+        self.entity(at, Body::Thrown { velocity, item }, 1);
+        if let Some(owner) = owner {
+            self.throwers.insert(self.next_id, owner);
+            if item == 262 {
+                self.arrow_starts.insert(self.next_id, at);
+            }
+        }
+        self.next_id
+    }
+    /// Remove a player-fired arrow on its first intersected live player this tick.
+    /// Ray tests use the same dimensions as the physical avatar; a wall stops the ray.
+    pub fn hit_arrows(&mut self, world: &mut World, people: &[(u64, Point)]) -> Vec<(u64, u8)> {
+        if !self.rules.pvp {
+            return Vec::new();
+        }
+        let mut hits = Vec::new();
+        for e in &mut self.entities {
+            let Body::Thrown {
+                item: 262,
+                velocity,
+            } = e.body
+            else {
+                continue;
+            };
+            if e.health == 0 {
+                continue;
+            }
+            let Some(owner) = self.throwers.get(&e.id).copied() else {
+                continue;
+            };
+            let mut nearest: Option<(f32, u64)> = None;
+            for &(who, feet) in people {
+                if who == owner {
+                    continue;
+                }
+                let mut enter = 0f32;
+                let mut leave = 1f32;
+                for i in 0..3 {
+                    let low = feet[i] - if i == 1 { 0. } else { 0.3 };
+                    let high = feet[i] + if i == 1 { 1.8 } else { 0.3 };
+                    if velocity[i].abs() < 0.00001 {
+                        if !(low..=high).contains(&e.at[i]) {
+                            leave = -1.;
+                            break;
+                        }
+                    } else {
+                        let a = (low - e.at[i]) / velocity[i];
+                        let b = (high - e.at[i]) / velocity[i];
+                        enter = enter.max(a.min(b));
+                        leave = leave.min(a.max(b));
+                    }
+                }
+                if enter <= leave && nearest.is_none_or(|(best, _)| enter < best) {
+                    nearest = Some((enter, who));
+                }
+            }
+            if let Some((along, who)) = nearest {
+                let steps = (velocity.iter().map(|v| v.abs()).fold(0f32, f32::max) * along * 16.)
+                    .ceil()
+                    .max(1.) as usize;
+                let blocked = (0..=steps).any(|step| {
+                    let t = along * step as f32 / steps as f32;
+                    at(
+                        world,
+                        cell(std::array::from_fn(|i| e.at[i] + velocity[i] * t)),
+                    )
+                    .is_solid()
+                });
+                if !blocked {
+                    e.health = 0;
+                    self.throwers.remove(&e.id);
+                    let critical = self.drawn_arrows.remove(&e.id).is_some_and(|arrow| arrow.0);
+                    hits.push((
+                        who,
+                        combat::arrow_damage(velocity, critical, self.time ^ e.id),
+                    ));
+                }
+            }
+        }
+        self.entities.retain(|e| e.health > 0);
+        hits
+    }
+    pub(super) fn release_ride(&mut self, ride: Ride, owner: u64) {
+        match ride {
+            Ride::Craft(ticket) => self.fleet.dismount(ticket),
+            Ride::Pig(id) => {
+                if let Some(seat) = self.saddles.get_mut(&id)
+                    && seat.is_some_and(|(r, _)| r == owner)
+                {
+                    *seat = None;
+                }
+            }
+        }
+    }
+    fn follow_ride(&mut self, ride: Ride, a: &Explorer, aim: Aim) -> Option<Point> {
+        match ride {
+            Ride::Craft(ticket) => self.fleet.steer(ticket, aim.direction, a.moving, self.time),
+            Ride::Pig(id) => {
+                let seat = self.saddles.get_mut(&id)?.as_mut()?;
+                if seat.0 != a.owner {
+                    return None;
+                }
+                seat.1 = self.time;
+                self.entities
+                    .iter()
+                    .find(|e| e.id == id && e.health > 0)
+                    .map(|e| [e.at[0], e.at[1] + 1., e.at[2]])
+            }
+        }
+    }
+    pub(super) fn step_machines(&mut self, w: &mut World, players: &[Point]) {
+        if !self.machines.is_empty() {
+            for &pos in players {
+                self.machines.contact(w, cell(pos), false, false, self.time);
+            }
+            for e in &self.entities {
+                self.machines.contact(
+                    w,
+                    cell(e.at),
+                    false,
+                    matches!(e.body, Body::Drop(_)),
+                    self.time,
+                );
+            }
+        }
+        self.fleet.tick(w, &mut self.machines, players, self.time);
+        self.machines.tick(w, self.time);
+        self.notes.retain(|n| self.time.saturating_sub(n.tick) < 10);
+        for event in self.machines.take_effects() {
+            match event {
+                Effect::Dispense {
+                    at,
+                    item: item @ (262 | 332 | 344),
+                    direction,
+                    ..
+                } if direction != [0, 0, 0] => {
+                    self.throw_item(center(at), direction.map(|d| d as f32), item, None);
+                }
+                Effect::Dispense {
+                    at,
+                    item: 373,
+                    meta,
+                    direction,
+                } if direction != [0, 0, 0]
+                    && crate::alchemy::dose(meta as u16).is_some_and(|d| d.splash) =>
+                {
+                    self.throw_bottle(center(at), direction.map(|n| n as f32), meta as u16, None);
+                }
+                Effect::Dispense { at, item, meta, .. } => self.drop_stack(
+                    center(at),
+                    Stack {
+                        id: item,
+                        meta,
+                        count: 1,
+                    },
+                ),
+                Effect::Note { at, pitch } => {
+                    if self.notes.len() < 128 && w.get(at[0], at[1] + 1, at[2]) == Block::Air {
+                        let instrument = rustcraft_voxel::machines::Instrument::above(w.get(
+                            at[0],
+                            at[1] - 1,
+                            at[2],
+                        ));
+                        self.notes.push(rustcraft_voxel::machines::Note {
+                            tick: self.time,
+                            at,
+                            pitch,
+                            instrument,
+                        });
+                    }
+                }
+                Effect::Blast(blast) => self.apply_blast(w, blast),
+            }
+        }
+        self.dispenser_flight(w, players);
+    }
+
+    pub(super) fn apply_blast(&mut self, w: &mut World, blast: rustcraft_voxel::machines::Blast) {
+        for entity in &mut self.entities {
+            entity.health = entity.health.saturating_sub(blast.damage(w, entity.at));
+        }
+        for (&p, &block) in &blast.broken {
+            if block == Block::Chest {
+                self.spill_storage(w, p);
+            }
+            if matches!(block, Block::Furnace | Block::LitFurnace)
+                && let Some(i) = self.furnaces.iter().position(|v| v.0 == p)
+            {
+                let furnace = self.furnaces.swap_remove(i).1;
+                for stack in [furnace.input, furnace.fuel, furnace.output]
+                    .into_iter()
+                    .flatten()
+                {
+                    self.drop_stack(center(p), stack);
+                }
+            }
+            if block == Block::BrewingStand
+                && let Some(i) = self.brewing.iter().position(|v| v.0 == p)
+            {
+                let stand = self.brewing.swap_remove(i).1;
+                for stack in stand
+                    .bottles
+                    .into_iter()
+                    .chain([stand.ingredient])
+                    .flatten()
+                {
+                    self.drop_stack(center(p), stack);
+                }
+            }
+            if matches!(block, Block::StandingSign | Block::WallSign) {
+                self.furnishings.signs.remove(&p);
+                self.furnishings.attachments.remove(&p);
+            }
+            if block == Block::Jukebox
+                && let Some(record) = self.furnishings.records.remove(&p)
+            {
+                self.drop_stack(center(p), Stack::one(record.disc));
+            }
+            self.wake(p);
+        }
+        self.blasts.push(blast);
+    }
+
+    fn dispenser_flight(&mut self, w: &mut World, players: &[Point]) {
+        self.impacts.clear();
+        self.drawn_arrows
+            .retain(|id, _| self.throwers.contains_key(id));
+        self.creature_recovery
+            .retain(|_, (last, _)| self.time.saturating_sub(*last) < 10);
+        self.arrow_starts
+            .retain(|id, _| self.throwers.contains_key(id));
+        self.throwers
+            .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
+        if !self.saddles.is_empty() {
+            self.saddles
+                .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
+        }
+        let mut impacts = Vec::new();
+        let targets: Vec<Point> = if self
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Thrown { item: 262, .. }))
+        {
+            self.entities
+                .iter()
+                .filter(|e| e.health > 0 && matches!(e.body, Body::Creature(_) | Body::Young(_)))
+                .map(|e| [e.at[0], e.at[1] + 0.6, e.at[2]])
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for projectile in &mut self.entities {
+            let Body::Thrown { mut velocity, item } = projectile.body else {
+                continue;
+            };
+            if !players
+                .iter()
+                .any(|&p| dist(p, projectile.at) < 128. * 128.)
+            {
+                continue;
+            }
+            let start = projectile.at;
+            let mut dest = std::array::from_fn(|i| start[i] + velocity[i]);
+            let mut boss_hit = false;
+            let mut last_clear = start;
+            let arrow_damage = combat::arrow_damage(
+                velocity,
+                self.drawn_arrows
+                    .get(&projectile.id)
+                    .is_some_and(|arrow| arrow.0),
+                self.time ^ projectile.id,
+            );
+            if item == 262 {
+                // Sweep the path in quarter-block steps so a fast arrow cannot skip a wall or a moving target.
+                let distance = velocity.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
+                let steps = (distance * 4.).ceil().clamp(1., 24.) as usize;
+                for n in 1..=steps {
+                    let point =
+                        std::array::from_fn(|i| start[i] + velocity[i] * n as f32 / steps as f32);
+                    if at(w, cell(point)).is_solid()
+                        || targets.iter().any(|&p| dist(p, point) <= 0.95)
+                    {
+                        dest = point;
+                        break;
+                    }
+                    if self
+                        .encounter
+                        .dragon
+                        .as_mut()
+                        .is_some_and(|d| d.hit_at(w.seed(), point, u16::from(arrow_damage)))
+                    {
+                        dest = point;
+                        boss_hit = true;
+                        break;
+                    }
+                    last_clear = point;
+                }
+            }
+            let player_hit = matches!(item, 51 | 377 | 373)
+                && projectile.age > 2
+                && players
+                    .iter()
+                    .any(|p| dist(dest, [p[0], p[1] + 0.9, p[2]]) < 1.1);
+            let blocked = at(w, cell(dest)).is_solid() || player_hit;
+            if blocked || boss_hit || projectile.age >= 120 {
+                projectile.health = 0;
+            } else {
+                projectile.at = dest;
+                if item == 262 {
+                    velocity = velocity.map(|v| v * 0.99);
+                    velocity[1] -= 0.05;
+                } else if !matches!(item, 51 | 377) {
+                    velocity[1] -= 0.025;
+                }
+                projectile.body = Body::Thrown { velocity, item };
+            }
+            impacts.push((
+                projectile.id,
+                item,
+                start,
+                dest,
+                blocked,
+                boss_hit,
+                arrow_damage,
+                last_clear,
+            ));
+        }
+        for (id, item, start, dest, blocked, boss_hit, arrow_damage, last_clear) in impacts {
+            let mut fallen = None;
+            let hit = boss_hit
+                || !blocked
+                    && self.entities.iter_mut().any(|e| {
+                        if !matches!(e.body, Body::Creature(_) | Body::Young(_)) || e.health == 0 {
+                            return false;
+                        }
+                        if dist([e.at[0], e.at[1] + 0.6, e.at[2]], dest) > 0.95 {
+                            return false;
+                        }
+                        let damage = match item {
+                            262 => arrow_damage,
+                            51 if matches!(e.body, Body::Creature(Creature::Ghast))
+                                && self.throwers.contains_key(&id) =>
+                            {
+                                100
+                            }
+                            _ => 0,
+                        };
+                        let damage = combat::creature_hit(
+                            &mut self.creature_recovery,
+                            e.id,
+                            self.time,
+                            damage,
+                        );
+                        e.health = e.health.saturating_sub(damage);
+                        if damage > 0
+                            && e.health == 0
+                            && self.throwers.contains_key(&id)
+                            && let Body::Creature(kind) = e.body
+                        {
+                            self.encounter.creature_reward(kind, e.at, self.time);
+                            fallen = Some(e.clone());
+                        }
+                        if damage > 0
+                            && e.health == 0
+                            && let Some(owner) = self.throwers.get(&id)
+                            && let Body::Creature(kind) = e.body
+                            && kind.monster()
+                        {
+                            let entry = self.ranged_kills.entry(*owner).or_default();
+                            entry.0 += 1;
+                            entry.1 |= kind == Creature::Skeleton
+                                && self
+                                    .arrow_starts
+                                    .get(&id)
+                                    .is_some_and(|p| (p[0] - e.at[0]).hypot(p[2] - e.at[2]) >= 50.);
+                            entry.2 |= kind == Creature::Ghast && item == 51;
+                        }
+                        true
+                    });
+            if let Some(entity) = fallen {
+                self.creature_loot(&entity, 0);
+            }
+            if hit || blocked {
+                let owner = self.throwers.remove(&id);
+                self.impacts.push(Impact {
+                    projectile: id,
+                    item,
+                    at: start,
+                    owner,
+                });
+                if item == 368
+                    && let Some(owner) = owner
+                {
+                    self.arrivals.insert(owner, start);
+                }
+            }
+            if hit && let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
+                e.health = 0;
+            }
+            if blocked && item == 262 && self.drawn_arrows.get(&id).is_none_or(|arrow| arrow.1) {
+                self.drop_stack(last_clear, Stack::one(262));
+            }
+            if !hit && !blocked && self.entities.iter().any(|e| e.id == id && e.health == 0) {
+                self.throwers.remove(&id);
+            }
+            if (hit || blocked) && item == 344 && (id ^ self.time ^ w.seed()).is_multiple_of(8) {
+                self.entity(start, Body::Young(Creature::Chicken), 4);
+            }
+        }
+    }
+
+    pub(super) fn travel(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        aim: Aim,
+        cmd: Option<Command>,
+        out: &mut Outcome,
+    ) -> bool {
+        if let Some(destination) = self.arrivals.remove(&a.owner) {
+            if let Some(ride) = a.mount.take() {
+                self.release_ride(ride, a.owner);
+            }
+            a.vitals.hit(5);
+            a.last_height = None;
+            out.teleport = Some(destination);
+            return true;
+        }
+        let hand = &mut a.pack.items.belt[aim.slot];
+        if let Some(s) = hand
+            && s.id == 358
+        {
+            if self.time.is_multiple_of(10) || a.chart.is_empty() {
+                let p = cell(aim.feet);
+                let mut map_id = u16::try_from(s.meta).unwrap_or(0);
+                a.chart = self.atlas.survey(w, &mut map_id, [p[0], p[2]]);
+                s.meta = u64::from(map_id);
+            }
+        } else {
+            a.chart.clear();
+        }
+        if let Some(id) = a.mount {
+            if matches!(cmd, Some(Command::Use)) || a.vitals.health == 0 {
+                self.release_ride(id, a.owner);
+                a.mount = None;
+                out.teleport = Some([aim.feet[0], aim.feet[1] + 0.7, aim.feet[2]]);
+                return true;
+            }
+            out.teleport = self.follow_ride(id, a, aim);
+            if out.teleport.is_none() {
+                a.mount = None;
+            }
+            if out.teleport.is_some() {
+                return true;
+            }
+        }
+        if !matches!(cmd, Some(Command::Use | Command::Attack)) {
+            return false;
+        }
+        let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
+        let reach = aim
+            .hit
+            .map_or(5., |(p, _)| (dist(eye, center(p)).sqrt() + 0.4).min(5.));
+        if matches!(cmd, Some(Command::Attack)) {
+            for e in &mut self.entities {
+                if let Body::Thrown { velocity, item: 51 } = &mut e.body {
+                    let delta: Point = std::array::from_fn(|i| e.at[i] - eye[i]);
+                    let t: f32 = delta.iter().zip(aim.direction).map(|(d, v)| d * v).sum();
+                    if (0.0..reach).contains(&t)
+                        && (0..3)
+                            .map(|i| (delta[i] - t * aim.direction[i]).powi(2))
+                            .sum::<f32>()
+                            < 0.85
+                    {
+                        *velocity = aim.direction.map(|d| d * 1.1);
+                        e.at = std::array::from_fn(|i| e.at[i] + aim.direction[i] * 0.6);
+                        self.throwers.insert(e.id, a.owner);
+                        return true;
+                    }
+                }
+            }
+        }
+        let hand = &mut a.pack.items.belt[aim.slot];
+        if let Some(v) = self.fleet.target(eye, aim.direction, reach) {
+            if matches!(cmd, Some(Command::Attack)) {
+                for (id, meta, count) in self.fleet.break_vehicle(v.id) {
+                    self.drop_stack(v.at, Stack { id, meta, count });
+                }
+            } else {
+                match v.kind {
+                    VehicleKind::Boat | VehicleKind::Cart => {
+                        a.mount = self.fleet.board(v.id, self.time).map(Ride::Craft);
+                    }
+                    VehicleKind::FurnaceCart => {
+                        if hand.is_some_and(|s| s.id == 263) && self.fleet.fuel(v.id, aim.direction)
+                        {
+                            consume(hand);
+                        }
+                    }
+                    VehicleKind::ChestCart => {
+                        if let Some(s) = *hand {
+                            if self.fleet.store(
+                                v.id,
+                                s.id,
+                                s.meta,
+                                crate::item(s.id).map_or(1, |d| d.limit),
+                            ) {
+                                consume(hand);
+                            }
+                        } else if let Some((id, meta, count)) = self.fleet.unload(v.id)
+                            && let Some(s) = a.pack.items.insert(Stack { id, meta, count })
+                        {
+                            self.drop_stack(aim.feet, s);
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+        if !matches!(cmd, Some(Command::Use)) {
+            return false;
+        }
+        if let Some(s) = *hand
+            && matches!(s.id, 332 | 344 | 368)
+        {
+            let start = std::array::from_fn(|i| eye[i] + aim.direction[i] * 0.45);
+            self.throw_item(start, aim.direction, s.id, Some(a.owner));
+            consume(hand);
+            return true;
+        }
+        let Some((h, p)) = aim.hit else {
+            // Source water does not block the ordinary mining ray.
+            if hand.is_some_and(|s| s.id == 333) {
+                for i in 1..=20 {
+                    let q = cell(std::array::from_fn(|axis| {
+                        eye[axis] + aim.direction[axis] * i as f32 * 0.25
+                    }));
+                    if self
+                        .fleet
+                        .launch(w, VehicleKind::Boat, q, aim.direction)
+                        .is_some()
+                    {
+                        consume(hand);
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        let held = hand.map_or(0, |s| s.id);
+        if let Some(kind) = VehicleKind::from_item(held) {
+            if self
+                .fleet
+                .launch(w, kind, h, aim.direction)
+                .or_else(|| self.fleet.launch(w, kind, p, aim.direction))
+                .is_some()
+            {
+                consume(hand);
+            }
+            return true;
+        }
+        if held == 259 && self.machines.prime(w, h, self.time) {
+            wear_tool(hand, 1);
+            return true;
+        }
+        if let Some(s) = *hand
+            && self.machines.load_dispenser(
+                w,
+                h,
+                s.id,
+                s.meta,
+                crate::item(s.id).map_or(1, |d| d.limit),
+            )
+        {
+            consume(hand);
+            return true;
+        }
+        self.machines.interact(w, h, self.time)
+    }
+}

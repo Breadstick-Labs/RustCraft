@@ -1,0 +1,73 @@
+registry,id,reference_name,launch_role,min_level,max_level
+biome,0,Ocean,Overworld generation,,
+biome,1,Plains,Overworld generation,,
+biome,2,Desert,Overworld generation,,
+biome,3,Extreme Hills,Overworld generation,,
+biome,4,Forest,Overworld generation,,
+biome,5,Taiga,Overworld generation,,
+biome,6,Swampland,Overworld generation,,
+biome,7,River,Overworld generation,,
+biome,8,Hell,Nether dimension,,
+biome,9,Sky,End dimension,,
+biome,10,FrozenOcean,unused generator definition,,
+biome,11,FrozenRiver,Overworld generation,,
+biome,12,Ice Plains,Overworld generation,,
+biome,13,Ice Mountains,unused generator definition,,
+biome,14,MushroomIsland,Overworld generation,,
+biome,15,MushroomIslandShore,Overworld generation,,
+entity,1,Item,other registered entity,,
+entity,2,XPOrb,other registered entity,,
+entity,9,Painting,other registered entity,,
+entity,10,Arrow,other registered entity,,
+entity,11,Snowball,other registered entity,,
+entity,12,Fireball,other registered entity,,
+entity,13,SmallFireball,other registered entity,,
+entity,14,ThrownEnderpearl,other registered entity,,
+entity,15,EyeOfEnderSignal,other registered entity,,
+entity,20,PrimedTnt,other registered entity,,
+entity,21,FallingSand,other registered entity,,
+entity,40,Minecart,other registered entity,,
+entity,41,Boat,other registered entity,,
+entity,48,Mob,base entity type,,
+entity,49,Monster,base entity type,,
+entity,50,Creeper,reachable mob type,,
+entity,51,Skeleton,reachable mob type,,
+entity,52,Spider,reachable mob type,,
+entity,53,Giant,unused giant,,
+entity,54,Zombie,reachable mob type,,
+entity,55,Slime,reachable mob type,,
+entity,56,Ghast,reachable mob type,,
+entity,57,PigZombie,reachable mob type,,
+entity,58,Enderman,reachable mob type,,
+entity,59,CaveSpider,reachable mob type,,
+entity,60,Silverfish,reachable mob type,,
+entity,61,Blaze,reachable mob type,,
+entity,62,LavaSlime,reachable mob type,,
+entity,63,EnderDragon,reachable mob type,,
+entity,90,Pig,reachable mob type,,
+entity,91,Sheep,reachable mob type,,
+entity,92,Cow,reachable mob type,,
+entity,93,Chicken,reachable mob type,,
+entity,94,Squid,reachable mob type,,
+entity,95,Wolf,reachable mob type,,
+entity,96,MushroomCow,reachable mob type,,
+entity,97,SnowMan,reachable mob type,,
+entity,120,Villager,reachable mob type,,
+entity,200,EnderCrystal,other registered entity,,
+enchantment,0,Protection,enchanting table,1,4
+enchantment,1,Fire Protection,enchanting table,1,4
+enchantment,2,Feather Falling,enchanting table,1,4
+enchantment,3,Blast Protection,enchanting table,1,4
+enchantment,4,Projectile Protection,enchanting table,1,4
+enchantment,5,Respiration,enchanting table,1,3
+enchantment,6,Aqua Affinity,enchanting table,1,1
+enchantment,16,Sharpness,enchanting table,1,5
+enchantment,17,Smite,enchanting table,1,5
+enchantment,18,Bane of Arthropods,enchanting table,1,5
+enchantment,19,Knockback,enchanting table,1,2
+enchantment,20,Fire Aspect,enchanting table,1,2
+enchantment,21,Looting,enchanting table,1,3
+enchantment,32,Efficiency,enchanting table,1,5
+enchantment,33,Silk Touch,enchanting table,1,1
+enchantment,34,Unbreaking,enchanting table,1,3
+enchantment,35,Fortune,enchanting table,1,3

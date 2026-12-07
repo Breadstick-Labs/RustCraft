@@ -1,0 +1,242 @@
+use rustcraft_survival::{
+    Stack,
+    life::{Aim, Command, Explorer, Life},
+};
+use rustcraft_voxel::{Block, World, maps::WINDOW, vehicles::VehicleKind};
+
+const Y: i32 = 119;
+fn aim(h: [i32; 3], p: [i32; 3]) -> Aim {
+    Aim {
+        feet: [h[0] as f32 - 2., Y as f32, 0.5],
+        direction: [1., 0., 0.],
+        slot: 0,
+        hit: Some((h, p)),
+        can_place: true,
+    }
+}
+#[test]
+fn placing_switches_with_inventory_preserves_delayed_cross_chunk_piston_after_reload() {
+    let (mut w, mut life, mut player) = (World::new(41), Life::default(), Explorer::default());
+    for (x, id) in [(13, 69), (14, 331), (15, 331), (16, 356), (17, 29), (18, 1)] {
+        w.set(x, Y - 1, 0, Block::Stone);
+        player.pack.items.belt[0] = Some(Stack::one(id));
+        let p = [x, Y, 0];
+        assert_eq!(
+            life.act(
+                &mut w,
+                &mut player,
+                aim([x, Y - 1, 0], p),
+                false,
+                Some(Command::Use)
+            )
+            .changed,
+            Some(p)
+        );
+        assert!(player.pack.items.belt[0].is_none());
+    }
+    let click = aim([13, Y, 0], [12, Y, 0]);
+    life.act(&mut w, &mut player, click, false, Some(Command::Use));
+    life.tick(&mut w, &[]);
+    assert_eq!(w.get(15, Y, 0), Block::LitWire);
+    assert_eq!(w.get(18, Y, 0), Block::Stone);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("world");
+    w.save(&path).unwrap();
+    let mut w = World::load(&path).unwrap();
+    let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    for _ in 0..3 {
+        life.tick(&mut w, &[]);
+    }
+    assert_eq!(w.get(18, Y, 0), Block::PistonHead);
+    assert_eq!(w.get(19, Y, 0), Block::Stone);
+    assert!(life.take_changes().contains(&[19, Y, 0]));
+    life.act(&mut w, &mut player, click, false, Some(Command::Use));
+    for _ in 0..3 {
+        life.tick(&mut w, &[]);
+    }
+    assert_eq!(w.get(18, Y, 0), Block::Stone);
+    assert_eq!(w.get(19, Y, 0), Block::Air);
+}
+#[test]
+fn cart_consumes_item_obeys_one_rider_and_triggers_detector_across_chunk_border() {
+    let (mut w, mut life, mut player) = (World::new(4), Life::default(), Explorer::default());
+    for x in 6..=25 {
+        w.set(x, Y - 1, 0, Block::Stone);
+        let b = if x == 17 {
+            Block::DetectorRail
+        } else if (7..=15).contains(&x) {
+            Block::PoweredRail
+        } else {
+            Block::Rail
+        };
+        w.set(x, Y, 0, b);
+        life.machines
+            .edit(&mut w, [x, Y, 0], [1., 0., 0.], [0, -1, 0]);
+    }
+    w.set(7, Y, 1, Block::Lever);
+    life.machines
+        .edit(&mut w, [7, Y, 1], [1., 0., 0.], [0, -1, 0]);
+    life.machines.interact(&mut w, [7, Y, 1], 0);
+    life.tick(&mut w, &[]);
+    assert_eq!(w.get(15, Y, 0), Block::ActiveRail);
+    let mut look = aim([7, Y, 0], [7, Y + 1, 0]);
+    look.feet = [5.0, Y as f32, 0.5];
+    look.direction = [0.91, -0.4146, 0.];
+    player.pack.items.belt[0] = Some(Stack::one(328));
+    life.act(&mut w, &mut player, look, false, Some(Command::Use));
+    assert!(player.pack.items.belt[0].is_none());
+    life.act(&mut w, &mut player, look, false, Some(Command::Use));
+    player.mount.expect("use boards the cart");
+    let cart = life.fleet.views().next().unwrap().id;
+    assert!(life.fleet.board(cart, life.time).is_none());
+    let mut detected = false;
+    for _ in 0..38 {
+        life.tick(&mut w, &[look.feet]);
+        let seat = life
+            .act(&mut w, &mut player, look, false, None)
+            .teleport
+            .unwrap();
+        look.feet = seat;
+        detected |= w.get(17, Y, 0) == Block::ActiveDetectorRail;
+    }
+    assert!(detected);
+    assert!(look.feet[0] > 17.);
+    life.act(&mut w, &mut player, look, false, Some(Command::Use));
+    assert!(player.mount.is_none());
+}
+#[test]
+fn boat_cargo_and_filled_map_survive_save() {
+    let (mut w, mut life, mut player) = (World::new(2), Life::default(), Explorer::default());
+    for x in 8..=40 {
+        w.set(x, Y, 0, Block::Water);
+    }
+    let boat = life
+        .fleet
+        .launch(&mut w, VehicleKind::Boat, [8, Y, 0], [1., 0., 0.])
+        .unwrap();
+    let ticket = life.fleet.board(boat, 0).unwrap();
+    w.set(9, Y, 2, Block::Rail);
+    let cargo = life
+        .fleet
+        .launch(&mut w, VehicleKind::ChestCart, [9, Y, 2], [1., 0., 0.])
+        .unwrap();
+    assert!(life.fleet.store(cargo, 264, 0, 64));
+    let feet = [10., Y as f32 + 1., 0.5];
+    let mut pos = feet;
+    for t in 1..=60 {
+        pos = life.fleet.steer(ticket, [1., 0., 0.], true, t).unwrap();
+        life.fleet.tick(&mut w, &mut life.machines, &[pos], t);
+    }
+    assert!(pos[0] > 16.);
+    player.pack.items.belt[0] = Some(Stack::one(358));
+    life.act(
+        &mut w,
+        &mut player,
+        Aim {
+            feet,
+            ..aim([8, Y, 0], [8, Y + 1, 0])
+        },
+        false,
+        None,
+    );
+    assert_eq!(player.chart.len(), (WINDOW * WINDOW) as usize);
+    assert!(player.chart.iter().any(|&color| color != 0));
+    let mut loaded: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert_eq!(loaded.fleet.unload(cargo), Some((264, 0, 1)));
+    assert!(loaded.fleet.views().any(|v| v.id == boat && v.at[0] > 16.));
+    let chart = player.chart.clone();
+    loaded.act(
+        &mut w,
+        &mut player,
+        Aim {
+            feet,
+            ..aim([8, Y, 0], [8, Y + 1, 0])
+        },
+        false,
+        None,
+    );
+    assert_eq!(chart, player.chart);
+}
+
+#[test]
+fn a_thrown_pearl_returns_only_its_owner_to_the_first_solid_impact() {
+    let (mut w, mut life, mut owner, mut observer) = (
+        World::new(5),
+        Life::default(),
+        Explorer::default(),
+        Explorer::default(),
+    );
+    owner.owner = 9;
+    observer.owner = 10;
+    let aim = Aim {
+        feet: [10.5, 119., 0.5],
+        direction: [1., 0., 0.],
+        slot: 0,
+        hit: None,
+        can_place: false,
+    };
+    for y in 115..124 {
+        w.set(16, y, 0, Block::Stone);
+    }
+    owner.pack.items.belt[0] = Some(Stack::one(368));
+    life.act(&mut w, &mut owner, aim, false, Some(Command::Use));
+    assert!(owner.pack.items.belt[0].is_none());
+    let saved = serde_json::to_vec(&life).unwrap();
+    let mut life: Life = serde_json::from_slice(&saved).unwrap();
+    for _ in 0..15 {
+        life.tick(&mut w, &[aim.feet]);
+    }
+    assert!(
+        life.act(&mut w, &mut observer, aim, false, None)
+            .teleport
+            .is_none()
+    );
+    let destination = life
+        .act(&mut w, &mut owner, aim, false, None)
+        .teleport
+        .unwrap();
+    assert!((15.0..16.).contains(&destination[0]));
+    assert_eq!(owner.vitals.health, 15);
+}
+
+#[test]
+fn saddle_equips_a_pig_and_its_rider_follows_the_animals_own_route() {
+    let (mut w, mut life, mut rider, mut second) = (
+        World::new(13),
+        Life::default(),
+        Explorer::default(),
+        Explorer::default(),
+    );
+    rider.owner = 11;
+    second.owner = 12;
+    let aim = Aim {
+        feet: [10., 119., 0.5],
+        direction: [0.90, -0.435, 0.],
+        slot: 0,
+        hit: None,
+        can_place: false,
+    };
+    life.entities.push(serde_json::from_value(serde_json::json!({"id":77,"at":[12.,119.,0.5],"health":10,"age":0,"body":{"Creature":"Pig"}})).unwrap());
+    for x in 6..17 {
+        for z in -3..4 {
+            w.set(x, 118, z, Block::Stone);
+        }
+    }
+    rider.pack.items.belt[0] = Some(Stack::one(329));
+    life.act(&mut w, &mut rider, aim, false, Some(Command::Use));
+    assert!(rider.pack.items.belt[0].is_none());
+    life.act(&mut w, &mut rider, aim, false, Some(Command::Use));
+    assert!(rider.mount.is_some());
+    life.act(&mut w, &mut second, aim, false, Some(Command::Use));
+    assert!(second.mount.is_none());
+    for _ in 0..8 {
+        life.tick(&mut w, &[aim.feet]);
+        life.act(&mut w, &mut rider, aim, false, None);
+    }
+    let pig = life.entities.iter().find(|e| e.id == 77).unwrap().at;
+    assert_ne!(pig, [12., 119., 0.5]);
+    assert_eq!(
+        life.act(&mut w, &mut rider, aim, false, None).teleport,
+        Some([pig[0], pig[1] + 1., pig[2]])
+    );
+}

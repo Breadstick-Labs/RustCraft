@@ -1,0 +1,53 @@
+# Run after cargo build --locked --profile desktop --workspace.
+param(
+    [Parameter(Mandatory)][ValidateSet('windows-x64','linux-x64','macos-arm64','macos-x64')][string]$Platform,
+    [string]$OutputDirectory = 'dist'
+)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$repo = Split-Path -Parent $PSScriptRoot
+Push-Location -LiteralPath $repo
+try {
+    $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+    $bin = Join-Path $metadata.target_directory 'desktop'
+    $out = [IO.Directory]::CreateDirectory((Join-Path (Get-Location) $OutputDirectory)).FullName
+    $staging = [IO.Directory]::CreateTempSubdirectory('rustcraft-package-').FullName
+    $name = "RustCraft-$Platform"
+    $extension = if ($Platform -eq 'windows-x64') { '.exe' } else { '' }
+    foreach ($tool in 'rustcraft-server','rustcraft-directory') {
+        $filename = $tool + $extension
+        $copy = Join-Path $staging $filename
+        Copy-Item -LiteralPath (Join-Path $bin $filename) -Destination $copy
+        if ($Platform -ne 'windows-x64') { chmod +x $copy }
+        if ($Platform -like 'macos-*') { codesign --force --sign - $copy }
+    }
+    Copy-Item -LiteralPath README.md -Destination $staging
+    Copy-Item -LiteralPath discovery/README.md -Destination (Join-Path $staging 'Directory.md')
+    switch -Wildcard ($Platform) {
+        'windows-*' {
+            Copy-Item -LiteralPath (Join-Path $bin 'rustcraft-native.exe') -Destination (Join-Path $staging 'RustCraft.exe')
+            $files = (Get-ChildItem -LiteralPath $staging -File).FullName
+            Compress-Archive -LiteralPath $files -DestinationPath (Join-Path $out "$name.zip") -Force
+        }
+        'macos-*' {
+            $contents = Join-Path $staging 'RustCraft.app/Contents'
+            [IO.Directory]::CreateDirectory((Join-Path $contents 'MacOS')) | Out-Null
+            Copy-Item -LiteralPath (Join-Path $bin 'rustcraft-native') -Destination (Join-Path $contents 'MacOS/RustCraft')
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Info.plist') -Destination $contents
+            $resources = [IO.Directory]::CreateDirectory((Join-Path $contents 'Resources')).FullName
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets/icon.icns') -Destination (Join-Path $resources 'RustCraft.icns')
+            chmod +x (Join-Path $contents 'MacOS/RustCraft')
+            codesign --force --sign - (Join-Path $staging 'RustCraft.app')
+        }
+        'linux-*' {
+            $client = Join-Path $staging 'rustcraft'
+            Copy-Item -LiteralPath (Join-Path $bin 'rustcraft-native') -Destination $client
+            chmod +x $client
+        }
+    }
+    if ($Platform -ne 'windows-x64') {
+        tar -czf (Join-Path $out "$name.tar.gz") -C $staging .
+    }
+} finally {
+    Pop-Location
+}

@@ -1,0 +1,139 @@
+use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use rustcraft_survival::life::Explorer;
+
+fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool) {
+    let shape: &[[f32; 2]] = if heart {
+        &[
+            [0., 2.],
+            [2., 0.],
+            [4., 0.],
+            [6., 2.],
+            [8., 0.],
+            [10., 0.],
+            [12., 2.],
+            [12., 5.],
+            [6., 11.],
+            [0., 5.],
+        ]
+    } else {
+        &[
+            [0., 7.],
+            [2., 6.],
+            [5., 6.],
+            [6., 3.],
+            [9., 1.],
+            [12., 2.],
+            [13., 5.],
+            [12., 8.],
+            [9., 10.],
+            [6., 10.],
+            [4., 9.],
+            [2., 11.],
+            [0., 10.],
+        ]
+    };
+    for i in 0..10u8 {
+        let at = origin + egui::vec2(f32::from(i) * 14., 0.);
+        let polygon: Vec<_> = shape.iter().map(|[x, y]| at + egui::vec2(*x, *y)).collect();
+        let filled = value.saturating_sub(i * 2).min(2);
+        p.add(egui::Shape::convex_polygon(
+            polygon.clone(),
+            Color32::from_rgb(56, 43, 42),
+            Stroke::new(1.3_f32, Color32::from_black_alpha(235)),
+        ));
+        if filled > 0 {
+            let fill = if heart {
+                Color32::from_rgb(220, 76, 67)
+            } else {
+                Color32::from_rgb(205, 137, 70)
+            };
+            let clip = Rect::from_min_size(
+                at - Vec2::splat(1.),
+                egui::vec2(if filled == 1 { 7. } else { 16. }, 15.),
+            );
+            let pen = p.with_clip_rect(p.clip_rect().intersect(clip));
+            pen.add(egui::Shape::convex_polygon(
+                polygon,
+                fill,
+                Stroke::new(1.1_f32, Color32::from_rgb(68, 41, 38)),
+            ));
+            let a = if heart {
+                egui::vec2(2., 2.)
+            } else {
+                egui::vec2(8., 3.)
+            };
+            pen.rect_filled(
+                Rect::from_min_size(at + a, egui::vec2(2.4, 1.3)),
+                0.,
+                Color32::from_rgb(248, 213, 161),
+            );
+        }
+    }
+}
+pub fn draw(ui: &mut egui::Ui, actor: &Explorer) {
+    let width = ui.available_width().clamp(304., 374.);
+    let armor = actor.gear.armor.iter().flatten().count();
+    let extra = actor.vitals.air < 300 || armor > 0;
+    let (r, response) = ui.allocate_exact_size(
+        egui::vec2(width, if extra { 41. } else { 31. }),
+        egui::Sense::hover(),
+    );
+    let p = ui.painter();
+    let y = r.top() + if extra { 12. } else { 2. };
+    meter(p, egui::pos2(r.left() + 2., y), actor.vitals.health, true);
+    meter(p, egui::pos2(r.right() - 140., y), actor.vitals.food, false);
+    if extra {
+        if armor > 0 {
+            p.text(
+                r.left_top(),
+                egui::Align2::LEFT_TOP,
+                format!("Armor {armor}/4"),
+                egui::FontId::monospace(9.),
+                Color32::LIGHT_BLUE,
+            );
+        }
+        let bubbles = (i32::from(actor.vitals.air.max(0)) + 29) / 30;
+        if actor.vitals.air < 300 {
+            for i in 0..bubbles {
+                let center = egui::pos2(r.right() - 6. - 10. * i as f32, r.top() + 4.);
+                p.circle_stroke(
+                    center,
+                    3.6,
+                    Stroke::new(1.1_f32, Color32::from_rgb(143, 220, 235)),
+                );
+            }
+        }
+    }
+    let track = Rect::from_min_max(
+        egui::pos2(r.left(), r.bottom() - 7.),
+        egui::pos2(r.right(), r.bottom() - 2.),
+    );
+    p.rect_filled(track, 0., Color32::from_rgb(25, 34, 31));
+    let ratio = (actor.gear.progress as f32 / (7 + actor.gear.levels.saturating_mul(7) / 2) as f32)
+        .clamp(0., 1.);
+    p.rect_filled(
+        Rect::from_min_size(track.min, egui::vec2(track.width() * ratio, track.height())),
+        0.,
+        Color32::from_rgb(133, 206, 76),
+    );
+    for i in 1..18 {
+        let x = track.left() + track.width() * i as f32 / 18.;
+        p.line_segment(
+            [egui::pos2(x, track.top()), egui::pos2(x, track.bottom())],
+            Stroke::new(0.6_f32, Color32::from_black_alpha(120)),
+        );
+    }
+    if actor.gear.levels > 0 {
+        p.text(
+            egui::pos2(r.center().x, r.bottom() - 8.),
+            egui::Align2::CENTER_BOTTOM,
+            actor.gear.levels.to_string(),
+            egui::FontId::monospace(15.),
+            Color32::from_rgb(175, 233, 114),
+        );
+    }
+    response.on_hover_text(format!(
+        "Health {}/20 · Food {}/20 · Level {}",
+        actor.vitals.health, actor.vitals.food, actor.gear.levels
+    ));
+}

@@ -1,0 +1,92 @@
+use crate::item;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Stack {
+    pub id: u16,
+    pub meta: u64,
+    pub count: u8,
+}
+
+impl Stack {
+    pub fn one(id: u16) -> Self {
+        Self {
+            id,
+            meta: 0,
+            count: 1,
+        }
+    }
+
+    pub fn spells(self) -> crate::enchant::Enchantments {
+        crate::enchant::Enchantments(self.meta >> 13)
+    }
+    pub fn damage(self) -> u16 {
+        (self.meta & 8191) as u16
+    }
+    pub fn enchant(&mut self, spells: crate::enchant::Enchantments) {
+        self.meta = u64::from(self.damage()) | (spells.0 << 13);
+    }
+
+    pub(crate) fn matches(self, other: Self) -> bool {
+        self.id == other.id && self.meta == other.meta
+    }
+
+    pub fn valid(self) -> bool {
+        item(self.id).is_some_and(|d| self.count > 0 && self.count <= d.limit)
+    }
+}
+
+#[derive(Default, Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Inventory {
+    pub belt: [Option<Stack>; 9],
+    pub bag: [Option<Stack>; 27],
+}
+
+impl Inventory {
+    /// Returns any overflow so callers can leave it as a world pickup.
+    pub fn insert(&mut self, mut incoming: Stack) -> Option<Stack> {
+        let Some(def) = item(incoming.id) else {
+            return Some(incoming);
+        };
+        if incoming.count == 0 {
+            return None;
+        }
+        for held in self.belt.iter_mut().chain(&mut self.bag).flatten() {
+            if held.matches(incoming) {
+                let n = incoming.count.min(def.limit.saturating_sub(held.count));
+                held.count += n;
+                incoming.count -= n;
+                if incoming.count == 0 {
+                    return None;
+                }
+            }
+        }
+        for slot in self
+            .belt
+            .iter_mut()
+            .chain(&mut self.bag)
+            .filter(|s| s.is_none())
+        {
+            let n = incoming.count.min(def.limit);
+            *slot = Some(Stack {
+                count: n,
+                ..incoming
+            });
+            incoming.count -= n;
+            if incoming.count == 0 {
+                return None;
+            }
+        }
+        Some(incoming)
+    }
+}
+
+pub(crate) fn take_one(slot: &mut Option<Stack>) -> Option<Stack> {
+    let s = slot.as_mut()?;
+    let result = Stack { count: 1, ..*s };
+    s.count = s.count.checked_sub(1)?;
+    if s.count == 0 {
+        *slot = None
+    }
+    Some(result)
+}

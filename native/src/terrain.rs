@@ -1,0 +1,300 @@
+//! Merge adjacent visible faces before uploading a column to the GPU.
+use rustcraft_voxel::{Block, ChunkPos, Column, HEIGHT, WIDTH};
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct Vertex {
+    pub pos: [f32; 3],
+    pub color: [f32; 3],
+    pub tile: u32,
+}
+
+// Bits 0–8 select the atlas face (511 selects procedural actor colors).
+// Bits 9–17 hold light, and bit 18 retains a variant tint in the same vertex stride.
+const VARIANT_TINT: u32 = 1 << 18;
+
+fn face_tile(block: Block, face: u32) -> u32 {
+    (u32::from(block.launch_id()) * 3 + face)
+        | if block.variant() != 0 {
+            VARIANT_TINT
+        } else {
+            0
+        }
+}
+impl Vertex {
+    pub fn light(&mut self, packed: u8) {
+        self.tile = (self.tile & (511 | VARIANT_TINT)) | (u32::from(packed) << 9);
+    }
+}
+
+fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
+    let mut rgb = match block {
+        Block::Grass if axis == 1 && positive => [0.43, 0.61, 0.26],
+        Block::Grass => [0.52, 0.34, 0.22],
+        Block::Dirt => [0.48, 0.34, 0.22],
+        Block::Stone => [0.54, 0.56, 0.55],
+        Block::EndStone => [0.84, 0.83, 0.58],
+        Block::Obsidian => [0.185, 0.145, 0.26],
+        Block::EndPortalFrame => [0.25, 0.44, 0.36],
+        Block::EndPortal => [0.045, 0.085, 0.13],
+        Block::DragonEgg => [0.15, 0.09, 0.21],
+        Block::Bedrock => [0.25, 0.26, 0.27],
+        Block::CoalOre => [0.35, 0.35, 0.34],
+        Block::Sand => [0.86, 0.77, 0.54],
+        Block::Gravel => [0.55, 0.51, 0.48],
+        Block::Water => [0.22, 0.52, 0.64],
+        Block::Log => [0.41, 0.29, 0.17],
+        Block::Leaves => [0.24, 0.45, 0.19],
+        Block::Air => [0.0; 3],
+        _ => match block.launch_id() {
+            4 | 48 => [0.41, 0.45, 0.44],
+            5 | 53 | 85 => [0.69, 0.50, 0.28],
+            58 if axis == 1 => [0.64, 0.43, 0.18],
+            58 => [0.45, 0.27, 0.13],
+            50 | 89 | 91 => [1.0, 0.82, 0.39],
+            61 | 62 => [0.32, 0.34, 0.34],
+            26 => [0.7, 0.18, 0.16],
+            35 => [0.86, 0.87, 0.81],
+            10 | 11 => [0.97, 0.38, 0.07],
+            8 => [0.22, 0.52, 0.64],
+            20 | 79 | 102 => [0.61, 0.82, 0.91],
+            14 | 41 => [0.83, 0.68, 0.23],
+            15 | 42 => [0.74, 0.67, 0.57],
+            56 | 57 => [0.29, 0.79, 0.76],
+            87 | 112 => [0.46, 0.23, 0.23],
+            6 | 31 | 59 | 106 => [0.37, 0.59, 0.18],
+            51 => [1., 0.49, 0.12],
+            _ => [0.55, 0.54, 0.50],
+        },
+    };
+    let variant = block.variant() as usize;
+    if variant != 0 {
+        rgb = match block.launch_id() {
+            35 => crate::item_art::DYES[variant].map(|v| f32::from(v) / 255.),
+            17 if variant == 2 => [0.84, 0.81, 0.69],
+            17 => [0.38, 0.28, 0.17],
+            18 | 6 if variant == 2 => [0.42, 0.59, 0.27],
+            18 | 6 => [0.22, 0.39, 0.27],
+            31 if variant == 2 => [0.21, 0.43, 0.28],
+            31 => [0.38, 0.59, 0.23],
+            98 if variant == 1 => [0.38, 0.49, 0.32],
+            98 => [0.45, 0.44, 0.43],
+            43 | 44 => [
+                [0.55, 0.55, 0.53],
+                [0.86, 0.76, 0.55],
+                [0.75, 0.55, 0.31],
+                [0.54, 0.55, 0.51],
+                [0.66, 0.37, 0.28],
+                [0.57, 0.59, 0.56],
+            ][variant],
+            _ => rgb,
+        }
+    }
+    let shade = match (axis, positive) {
+        (1, true) => 1.0,
+        (1, false) => 0.56,
+        (0, true) | (2, false) => 0.86,
+        _ => 0.73,
+    };
+    rgb.map(|c| c * shade)
+}
+
+fn partial_block(b: Block) -> bool {
+    matches!(b.launch_id(),26|34|44|50|53|54|60|65|67|78|81|85|88|92|101|102|107..=109|111|113|114|116..=118|120)
+}
+fn model(
+    mesh: &mut Vec<Vertex>,
+    pos: ChunkPos,
+    p: [i32; 3],
+    block: Block,
+    read: &impl Fn([i32; 3]) -> Block,
+) {
+    let [x, y, z] = p;
+    let neighbors = if rustcraft_voxel::shape::connected(block) {
+        [
+            read([x - 1, y, z]),
+            read([x + 1, y, z]),
+            read([x, y, z - 1]),
+            read([x, y, z + 1]),
+        ]
+    } else {
+        [Block::Air; 4]
+    };
+    for bounds in rustcraft_voxel::shape::at(block, neighbors, false).parts() {
+        let a = glam::Vec3::from_array(bounds.min.map(|n| f32::from(n) / 16.));
+        let b = glam::Vec3::from_array(bounds.max.map(|n| f32::from(n) / 16.));
+        let start = mesh.len();
+        crate::avatars::cuboid(
+            mesh,
+            [(pos.x * 16 + x) as f32, y as f32, (pos.z * 16 + z) as f32],
+            0.,
+            ((a + b) * 0.5).to_array(),
+            ((b - a) * 0.5).to_array(),
+            color(block, 1, true),
+        );
+        for (i, face) in mesh[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
+            let tile = face_tile(
+                block,
+                match i {
+                    2 => 2,
+                    3 => 1,
+                    _ => 0,
+                },
+            );
+            for vertex in face {
+                vertex.tile = tile;
+            }
+        }
+    }
+}
+pub fn mesh_column(
+    pos: ChunkPos,
+    column: &Column,
+    neighbors: [Option<&Column>; 8],
+) -> (Vec<Vertex>, Box<[u8]>) {
+    let size = [WIDTH, HEIGHT, WIDTH];
+    let read = |p: [i32; 3]| {
+        let [x, y, z] = p;
+        if !(0..HEIGHT as i32).contains(&y) {
+            return Block::Air;
+        }
+        let source = if x < 0 {
+            neighbors[0]
+        } else if x >= WIDTH as i32 {
+            neighbors[1]
+        } else if z < 0 {
+            neighbors[2]
+        } else if z >= WIDTH as i32 {
+            neighbors[3]
+        } else {
+            Some(column)
+        };
+        source.map_or(Block::Air, |c| {
+            c.get(
+                x.rem_euclid(WIDTH as i32) as usize,
+                y as usize,
+                z.rem_euclid(WIDTH as i32) as usize,
+            )
+        })
+    };
+    let field = rustcraft_voxel::lighting::ColumnLight::build(column, neighbors);
+    let mut mesh = Vec::new();
+    for axis in 0..3 {
+        let u = (axis + 1) % 3;
+        let v = (axis + 2) % 3;
+        let mut mask = vec![(Block::Air, 0u8); size[u] * size[v]];
+        for positive in [false, true] {
+            for plane in 0..size[axis] {
+                for row in 0..size[v] {
+                    for col in 0..size[u] {
+                        let mut p = [0; 3];
+                        p[axis] = plane as i32;
+                        p[u] = col as i32;
+                        p[v] = row as i32;
+                        let block = read(p);
+                        let partial = partial_block(block);
+                        if partial || crate::machine_art::special(block) {
+                            if axis == 0 && positive {
+                                let start = mesh.len();
+                                if partial {
+                                    model(&mut mesh, pos, p, block, &read);
+                                } else {
+                                    crate::machine_art::device(
+                                        &mut mesh,
+                                        [
+                                            (pos.x * WIDTH as i32 + p[0]) as f32,
+                                            p[1] as f32,
+                                            (pos.z * WIDTH as i32 + p[2]) as f32,
+                                        ],
+                                        block,
+                                        [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[x, z]| {
+                                            [-1, 0, 1].into_iter().any(|y| {
+                                                matches!(
+                                                    read([p[0] + x, p[1] + y, p[2] + z])
+                                                        .launch_id(),
+                                                    27 | 28 | 66
+                                                )
+                                            })
+                                        }),
+                                    );
+                                }
+                                for vertex in &mut mesh[start..] {
+                                    vertex.light(field.sample(p));
+                                }
+                            }
+                            mask[row * size[u] + col] = (Block::Air, 0);
+                            continue;
+                        }
+                        p[axis] += if positive { 1 } else { -1 };
+                        let outside = read(p);
+                        mask[row * size[u] + col] = if outside == Block::Air
+                            || partial_block(outside)
+                            || crate::machine_art::special(outside)
+                            || (outside == Block::Water && block != Block::Water)
+                        {
+                            let outside_light = field.sample(p);
+                            (
+                                block,
+                                (outside_light & 0xf0) | (outside_light & 15).max(block.emission()),
+                            )
+                        } else {
+                            (Block::Air, 0)
+                        };
+                    }
+                }
+                for row in 0..size[v] {
+                    for col in 0..size[u] {
+                        let here = row * size[u] + col;
+                        let face = mask[here];
+                        let (block, light) = face;
+                        if block == Block::Air {
+                            continue;
+                        }
+                        let mut width = 1;
+                        while col + width < size[u] && mask[here + width] == face {
+                            width += 1;
+                        }
+                        let mut height = 1;
+                        while row + height < size[v]
+                            && mask[here + height * size[u]..here + height * size[u] + width]
+                                .iter()
+                                .all(|&b| b == face)
+                        {
+                            height += 1;
+                        }
+                        for r in 0..height {
+                            mask[here + r * size[u]..here + r * size[u] + width]
+                                .fill((Block::Air, 0));
+                        }
+                        let corners = [[0, 0], [width, 0], [width, height], [0, height]];
+                        let indices = if positive {
+                            [0, 1, 2, 0, 2, 3]
+                        } else {
+                            [0, 2, 1, 0, 3, 2]
+                        };
+                        let color = color(block, axis, positive);
+                        for index in indices {
+                            let mut p = [0.0; 3];
+                            p[axis] = (plane + usize::from(positive)) as f32;
+                            p[u] = (col + corners[index][0]) as f32;
+                            p[v] = (row + corners[index][1]) as f32;
+                            p[0] += pos.x as f32 * WIDTH as f32;
+                            p[2] += pos.z as f32 * WIDTH as f32;
+                            let face = if axis == 1 {
+                                if positive { 1 } else { 2 }
+                            } else {
+                                0
+                            };
+                            mesh.push(Vertex {
+                                pos: p,
+                                color,
+                                tile: (u32::from(light) << 9) | face_tile(block, face),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (mesh, field.center())
+}

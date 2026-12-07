@@ -1,42 +1,72 @@
-# Faultglass
+# RustCraft
 
-Double-click **Faultglass.html** to open the geology lab in Edge, Chrome, or Firefox. The file contains the compiled Rust simulation, renderer, and controls and works offline.
+**1.0.0-preview.1** is a native first-person voxel game written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. The preview targets the November 2011 Minecraft Java 1.0 feature set. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
 
-## Try a breach
+## Play
 
-Drag the **Excavate** brush from the bottom of the blue pool down through its stone floor. The falling water forms steam and basalt where it hits lava. Hold **R** to travel back, release to pause, and dig a second route. Press **Space** to resume. The timeline keeps ten seconds of simulation time.
+Download and extract the archive for your computer. Each archive includes the native player, the dedicated game server and the optional discovery service. [Get the preview](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v1.0.0-preview.1)
 
-| Control | Action |
+| Computer | Archive | Start the game |
+| --- | --- | --- |
+| Windows x64 | `RustCraft-windows-x64.zip` | Open `RustCraft.exe` |
+| Mac with Apple silicon | `RustCraft-macos-arm64.tar.gz` | Open `RustCraft.app` |
+| Mac with Intel processor | `RustCraft-macos-x64.tar.gz` | Open `RustCraft.app` |
+| Linux x64 | `RustCraft-linux-x64.tar.gz` | Run `./rustcraft` from the extracted folder |
+
+Choose **New game**, give your world a name, and enter seed `64` to try the verified first-night route. Choose **Survival**, keep structure generation on for the campaign, and select **Generate world**. The same seed and settings reproduce the initial terrain. Leave the seed empty for a random world. Return to a saved session from **Load world**.
+
+Hold the primary mouse button on a log until it breaks and walk over the drop. Open inventory with **E**, turn the log into planks, and use four planks to make a crafting table. Place and use the table to craft a pickaxe. Mine cobblestone, build a furnace, smelt charcoal and make torches for your shelter. Day and night span 20 minutes. [First-night walkthrough and seed landmarks](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md#try-the-first-night)
+
+| Default control | Action |
 | --- | --- |
-| Draw / Pan | Drag to paint / move the camera |
-| − / +, Fit island, Basin | Zoom, see the whole world, or return to the first pool |
-| Selected brush on phones | Open the material palette |
-| 1–9 | Select Excavate, Stone, Water, Sand, Lava, Gravel, Clay, Ice, or Glass |
-| Wheel or radius slider | Resize the brush |
-| Space / period | Pause or resume / advance one tick |
-| Hold R / drag timeline | Rewind / seek |
-| Arrow keys / Enter with island focused | Position / apply the brush |
-| Reset island | Restore the original basin and clear history |
+| W, A, S, D and mouse | Move and look around |
+| Space | Jump or swim upward |
+| Shift | Crouch at a ledge or descend during Creative flight |
+| Ctrl + forward, or double-tap forward | Sprint while sufficiently fed |
+| Primary mouse button | Hold to mine a block or click to attack |
+| Secondary mouse button | Use a held item, place a block or open a station. Hold to draw a bow or guard with a sword |
+| 1–9 / E / Q | Select a hotbar slot / open inventory or Creative palette / drop one item |
+| Double-tap jump / middle click | Toggle Creative flight / select a targeted block in Creative |
+| T or / | Open multiplayer chat or enter a command |
+| F1 / F2 / F3 / F5 | Toggle the HUD / take a screenshot / show frame and terrain statistics / change camera |
+| Esc | Open the pause menu, release the mouse or save and return to the title |
 
-Pan east past the clay reservoir and gravel slope to reach the ice shelf. Gravel sinks through water and builds steep banks. Moving water erodes clay into sand. Float ice in water, load one end with gravel, or warm it beside lava to melt it, or pour sand against lava to form glass. The camera stays in place while you rewind.
 
-## Day and night
+Open **Achievements and statistics** from the pause menu to see a player’s progress. **Settings** includes key bindings, field of view, sound and texture packs. To edit block faces, export the original atlas, save an edited PNG under a new name in the profile’s `texturepacks` directory, and choose **Refresh packs**. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
 
-A day lasts 3,600 simulation ticks, or two minutes at normal speed. The island starts at dawn. Watch the high eastern ice shelf around midafternoon, then the surface of the central pool before the next sunrise. The phase beside the playback status follows pause, single-step, reset, and rewind.
+Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
 
-Sunlight warms exposed surfaces, and the cold predawn air cools them. The roof of a cave shelters the pool below. Heat still travels through rock and water, so nearby lava can keep a pool open. Ice formed overnight takes weight and fractures like painted ice.
+New worlds live in the profile’s `voxel-worlds` directory. The client saves edits and player position during play, on pause and on exit. Set `RUSTCRAFT_DATA_DIR` for a portable profile. Two running clients cannot write the same world.
 
-## Structural physics
+Older side-view saves can still be played with the [archived native island release](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1). The title screen shows the path when it detects an island save directory. Each game uses its own storage format.
 
-Stone, basalt, clay, glass, and ice form bonded chunks. Vertical contact carries compression. Material strength and the number of intact bonds determine how much load a pillar or ledge can carry. The bottom boundary supports terrain. Cutting a chunk free lets it fall, pushing fluid out of the way. A dark seam marks a broken joint while its faces still touch.
+## Multiplayer
 
-Water displaced by a raft supplies lift. Gravel and other cargo increase its weight, and an uneven load can split the raft. Heat diffuses between cells after the structural step. Lava heats nearby rock, so a warm surface can continue melting ice after the lava is covered. Rewind restores the bonds and heat field along with the materials.
+Choose **Host game** for a listen server. Choose **Join game** to browse the LAN or directory, use a private join code, or enter a reachable UDP address. The native client also accepts `--join IP:PORT`. Use separate profile directories for two players on the same machine.
 
-The solver uses a two-dimensional grid with vertical chunk translation and relative material strengths. It models settling, fracture, and buoyancy at the scale of the sandbox.
+Start a dedicated world from the extracted package with `rustcraft-server --world shared-world --seed Highlands --bind 0.0.0.0:45210`. Type `stop` to save and shut down. Restart with the same folder to recover the shared terrain and each player's last position. To start a server using terrain edits from a solo slot, pass `--import PATH_TO_TERRAIN_RCV` on first creation.
 
-## Install Rust on Windows
+For directory discovery, run `rustcraft-directory --bind 0.0.0.0:50051` and supply the service URL with `--directory` and the publicly reachable IP and UDP port with `--advertise` on the game server. Directory lookup and admission use gRPC. Gameplay continues over a direct QUIC connection to the game host. For an internet host behind a router, forward the advertised UDP port.
 
-Open PowerShell. Check WinGet, then install the native toolchain used by the Rust tests. If Visual Studio already has **Desktop development with C++** and a Windows SDK, skip the Build Tools command.
+When starting a dedicated server, use `--difficulty peaceful|easy|normal|hard`, `--spawn-animals true|false`, `--spawn-monsters true|false`, and `--pvp true|false` to change its gameplay rules. Omitted values come from the saved world. New worlds default to Normal with spawning and player combat enabled.
+
+### Chat and server operators
+
+Press **T** to chat in multiplayer or **/** to enter a command. Use `/tell <player> <message>` for a private message, `/list` for names and identity keys, and `/help` to see available commands. The player who starts a listen server receives operator privileges on that world.
+
+On the dedicated server, type commands into its terminal. Use `op <player>`, `deop`, `kick`, `ban`, `pardon`, and `whitelist on|off|add|remove|list` to manage access. Commands accept a connected player's name or a full public identity key. Use the key if names overlap or the player is offline. Permissions survive restarts. Operators can use `give <player> <item ID> [count]`, `tp <player> <destination player>`, `time set day|night|<ticks>`, `say`, `save-all` and `stop`. The final checkpoint completes before exit.
+
+For a status dashboard, add `--query` to serve GameSpy4 status over UDP on `127.0.0.1:25565`. Pass `--query <address:port>` for another interface. The challenge and both status formats report the game name, player count and gameplay address. Full status also lists connected names.
+
+To enable an RCON console, put the password in the server process environment variable `RUSTCRAFT_RCON_PASSWORD` and start with `--rcon`. A Source-compatible RCON client can run the console commands over TCP on `127.0.0.1:25575`. The password travels as plaintext in this protocol. For remote administration, keep the loopback listener and connect through an SSH tunnel. The optional `--rcon <address:port>` argument changes the bind address. Both administrative listeners default to off.
+
+## Development
+
+The [v1 launch study and roadmap](docs/v1/README.md) documents the historical reference, crafting and content tables, and remaining feature milestones.
+
+### Install Rust on Windows with WinGet
+
+Run these commands in PowerShell. If Visual Studio already has **Desktop development with C++** and a Windows SDK, Rustup is the only required installation.
 
 ```powershell
 winget --version
@@ -44,26 +74,48 @@ winget install --exact --id Microsoft.VisualStudio.2022.BuildTools --source wing
 winget install --exact --id Rustlang.Rustup --source winget
 ```
 
-Accept Rustup's default Windows MSVC toolchain. Open a new PowerShell window so Cargo is on PATH.
+Accept Rustup's Windows MSVC toolchain and open a fresh PowerShell window. Run `rustc --version` and `cargo --version` inside the checkout to select the pinned toolchain. If the linker cannot find the Windows SDK or MSVC libraries, use the Developer PowerShell for the Visual Studio installation with the C++ workload.
 
-```powershell
-rustup default stable
-rustup target add wasm32-unknown-unknown
+### Install Rust on macOS
+
+In Terminal, run `xcrun --find clang` to check for an Apple compiler. If it fails, install the Xcode Command Line Tools with `xcode-select --install` and wait for the installer to finish.
+
+Install Rust with Rustup, then load Cargo into the current shell. [Rust installation guide](https://rust-lang.org/install)
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+. "$HOME/.cargo/env"
+```
+
+If you use Homebrew, you can install Rustup with these commands instead. [Homebrew formula](https://formulae.brew.sh/formula/rustup)
+
+```sh
+brew install rustup
+export PATH="$(brew --prefix rustup)/bin:$PATH"
+```
+
+Add the `export` line to `~/.zshrc` to make Rustup available in new Terminal sessions.
+
+From the repository root, install the Rust toolchain and components listed in `rust-toolchain.toml`.
+
+```sh
+rustup toolchain install
 rustc --version
 cargo --version
-rustup target list --installed
 ```
 
-If WinGet reports that Build Tools is already installed and the native linker still fails, open Visual Studio Installer, modify that installation, and select **Desktop development with C++** including the x64 MSVC tools and Windows SDK. When multiple Visual Studio installations exist, run native tests from the **Developer PowerShell** for the installation with those components. [Microsoft's Rust setup guide](https://learn.microsoft.com/en-us/windows/dev-environment/rust/setup)
+### Install Rust on Linux
 
-## Rebuild
+On Debian or Ubuntu install Rustup and `build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev`.
 
-In this folder, run:
+### Build and test
 
-```powershell
-cargo test
-.\build.ps1
-.\Faultglass.html
+Run these commands from the repository root.
+
+```sh
+cargo run --locked --profile desktop -p rustcraft-native
+cargo build --locked --profile desktop --workspace
+cargo test --locked --profile desktop --workspace
+cargo fmt --all --check
+cargo clippy --locked --profile desktop --workspace --all-targets -- -D warnings
 ```
-
-The build script compiles the Rust 2024 crate and embeds its WebAssembly output in the standalone HTML. Cargo needs zero third-party crates. The browser draws the Rust cell buffer at 640 × 256 cells. The simulation advances 30 ticks per second and restores earlier states using snapshots, a deterministic random generator, and recorded edits.

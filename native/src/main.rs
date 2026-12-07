@@ -1,0 +1,130 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
+mod audio;
+mod avatars;
+mod benchmark;
+mod chime;
+mod controller;
+mod ending;
+mod field_art;
+mod game_app;
+mod item_art;
+mod machine_art;
+mod navigation;
+mod online;
+mod preferences;
+mod preview;
+mod renderer;
+mod scene;
+mod slots;
+mod streaming;
+mod survival_check;
+mod survival_ui;
+mod terrain;
+mod textures;
+mod vital_hud;
+mod wordmark;
+mod workers;
+
+use rustcraft_voxel::Block;
+use std::{error::Error, path::PathBuf};
+fn smoke() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let (slot, mut world) = slots::Slot::create(directory.path(), "Package check".into(), 73)?;
+    let y = 105;
+    for x in [-17, -16] {
+        world.set(x, y, -1, Block::Log);
+    }
+    slot.save(&world)?;
+    drop(slot);
+    let (path, _) = slots::list(directory.path())?
+        .pop()
+        .ok_or_else(|| anyhow::anyhow!("Missing world"))?;
+    let (_, mut restored) = slots::Slot::open(path)?;
+    for x in [-17, -16] {
+        anyhow::ensure!(restored.get(x, y, -1) == Block::Log, "Lost chunk edit");
+    }
+    Ok(())
+}
+fn main() -> Result<(), Box<dyn Error>> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let mut connect = None;
+    let benchmark_path = match args.as_slice() {
+        [arg, path] if arg == "--benchmark" => Some(PathBuf::from(path)),
+        _ => None,
+    };
+    let window = match args.as_slice() {
+        [] => false,
+        [arg] if arg == "--version" || arg == "-V" => {
+            println!("RustCraft {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        _ if benchmark_path.is_some() => false,
+        [flag, address] if flag == "--join" || flag == "--peer-smoke" => {
+            connect = Some((
+                address.to_str().ok_or("Invalid address")?.parse()?,
+                flag == "--peer-smoke",
+            ));
+            false
+        }
+        [arg] if arg == "--smoke-test" => {
+            return smoke()
+                .and_then(|_| survival_check::run())
+                .map_err(Into::into);
+        }
+        [arg] if arg == "--window-smoke" => true,
+        _ => {
+            return Err(
+                "Use --join IP:PORT, --smoke-test, --window-smoke, or launch without options."
+                    .into(),
+            );
+        }
+    };
+    let tmp = (window || benchmark_path.is_some())
+        .then(tempfile::tempdir)
+        .transpose()?;
+    let root: PathBuf = match &tmp {
+        Some(t) => t.path().to_path_buf(),
+        None => slots::root()?,
+    };
+    let bench = benchmark_path.is_some();
+    let size = if bench { [1920., 1080.] } else { [1280., 720.] };
+    let options = eframe::NativeOptions {
+        persist_window: !bench,
+        vsync: !bench,
+        wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
+            present_mode: if bench {
+                wgpu::PresentMode::AutoNoVsync
+            } else {
+                wgpu::PresentMode::AutoVsync
+            },
+            ..Default::default()
+        },
+        renderer: eframe::Renderer::Wgpu,
+        depth_buffer: 24,
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_icon(preview::app_icon())
+            .with_inner_size(size)
+            .with_min_inner_size([480., 340.]),
+        ..Default::default()
+    };
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    eframe::run_native(
+        "RustCraft",
+        options,
+        Box::new(move |cc| {
+            let mut game =
+                game_app::Desktop::new(cc, root, window, benchmark_path, bench.then_some(done_tx));
+            if let Some((address, probe)) = connect {
+                game.direct(address, probe);
+            }
+            Ok(Box::new(game))
+        }),
+    )?;
+    if bench {
+        done_rx.try_recv().map_err(|_| {
+            std::io::Error::other("Benchmark window closed before the route finished")
+        })??;
+    }
+    Ok(())
+}

@@ -1,0 +1,181 @@
+use super::*;
+use crate::online::Update;
+use rustcraft_net::{Edit, Input};
+
+impl Desktop {
+    pub fn direct(&mut self, address: std::net::SocketAddr, probe: bool) {
+        if probe {
+            self.peer_probe = Some(self.root.clone());
+        }
+        self.menu = Menu::Multiplayer;
+        self.online.direct(address);
+    }
+    pub(super) fn send_network_input(&mut self, walk: Vec2, jump: bool, edit: Option<bool>) {
+        let edit = edit.and_then(|place| {
+            self.player.target(&mut self.world).map(|hit| {
+                if place {
+                    Edit::Place(hit.previous.to_array())
+                } else {
+                    Edit::Mine(hit.cell.to_array())
+                }
+            })
+        });
+        let command = self
+            .command
+            .take()
+            .or_else(|| self.weapon_edges.pop_front())
+            .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use));
+        self.online.input(Input {
+            movement: [walk.x as i8, walk.y as i8],
+            jump,
+            descend: self.descend,
+            sprint: self.sprint,
+            yaw: self.player.yaw,
+            pitch: self.player.pitch,
+            slot: self.player.slot as u8,
+            edit,
+            command,
+        });
+    }
+    pub(super) fn leave_network(&mut self, ctx: &egui::Context) {
+        self.chat = Default::default();
+        self.online.leave();
+        self.renderer
+            .renderer
+            .write()
+            .callback_resources
+            .get_mut::<TerrainGpu>()
+            .unwrap()
+            .clear();
+        self.scene = Scene::default();
+        self.capture(ctx, false);
+    }
+    pub(super) fn network_updates(&mut self, ctx: &egui::Context) {
+        for update in self.online.poll() {
+            match update {
+                Update::Info(_) => {}
+                Update::Closed(msg) => {
+                    self.leave_network(ctx);
+                    self.error = msg;
+                    self.menu = Menu::Multiplayer;
+                }
+                Update::Welcome(a) => {
+                    self.life = Life::default();
+                    self.explorer = Explorer::default();
+                    self.command = None;
+                    self.weapon_edges.clear();
+                    self.world = World::with_generator(a.seed, a.generator);
+                    self.player = a.player;
+                    self.slot = None;
+                    self.scene = Scene::default();
+                    self.renderer
+                        .renderer
+                        .write()
+                        .callback_resources
+                        .get_mut::<TerrainGpu>()
+                        .unwrap()
+                        .clear();
+                    self.menu = Menu::Play;
+                    self.error.clear();
+                    self.dirty = false;
+                    self.capture(ctx, true);
+                }
+                Update::Frame(f) => {
+                    if self.world.generator() != f.generator {
+                        self.world = World::with_generator(self.world.seed(), f.generator);
+                        self.scene = Scene::default();
+                        self.renderer
+                            .renderer
+                            .write()
+                            .callback_resources
+                            .get_mut::<TerrainGpu>()
+                            .unwrap()
+                            .clear();
+                    }
+                    self.chat.receive(&f.chat);
+                    if !f.player.valid()
+                        || f.peers.len() > 31
+                        || f.peers
+                            .iter()
+                            .any(|p| !p.yaw.is_finite() || p.feet.iter().any(|v| !v.is_finite()))
+                    {
+                        self.leave_network(ctx);
+                        self.menu = Menu::Title;
+                        self.error = "Invalid player update".into();
+                        return;
+                    }
+                    if let Some(path) = &self.peer_probe
+                        && !f.peers.is_empty()
+                        && !path.join("joined").exists()
+                    {
+                        let _ = std::fs::write(
+                            path.join("joined"),
+                            format!("tick {} peers {}", f.tick, f.peers.len()),
+                        );
+                    }
+                    let locked = |a: &Explorer| {
+                        a.journey.ending == rustcraft_survival::encounter::Ending::Reading
+                            || a.vitals.health == 0
+                            || !matches!(a.station, Station::Closed)
+                    };
+                    if locked(&self.explorer) != locked(&f.explorer) {
+                        self.capture(ctx, !locked(&f.explorer));
+                    }
+                    self.encounter = f.encounter;
+                    self.furnishings = f.furnishings;
+                    self.explorer = f.explorer;
+                    self.life.time = f.simulation_clock;
+                    self.life.set_world_time(f.clock);
+                    self.life.notes = f.notes;
+                    self.remote_furnace = f.furnace;
+                    self.remote_chest = f.chest;
+                    self.life.environment.weather = f.weather;
+                    self.life.environment.lightning = f.lightning;
+                    self.remote_light = f.light;
+                    self.player.feet = f.player.feet;
+                    self.tick = f.tick as u32;
+                    for patch in f.patches {
+                        let pos = ChunkPos {
+                            x: patch.x,
+                            z: patch.z,
+                        };
+                        if (i64::from(pos.x) * 16).abs() > 16_001_000
+                            || (i64::from(pos.z) * 16).abs() > 16_001_000
+                        {
+                            continue;
+                        }
+                        let cells: Option<Vec<_>> = patch
+                            .cells
+                            .iter()
+                            .map(|&(i, b)| Some((i, *Block::ALL.get(b as usize)?)))
+                            .collect();
+                        if let Some(cells) = cells
+                            && self.world.apply_edits(pos, &cells)
+                        {
+                            // Refresh this column and mesh faces touching its four neighbours.
+                            self.scene.invalidate(pos.x * 16, pos.z * 16);
+                            self.scene.invalidate(pos.x * 16 + 15, pos.z * 16 + 15);
+                        }
+                    }
+                    self.renderer
+                        .renderer
+                        .write()
+                        .callback_resources
+                        .get_mut::<TerrainGpu>()
+                        .unwrap()
+                        .update_peers(
+                            &self.renderer.device,
+                            &self.renderer.queue,
+                            &f.peers
+                                .into_iter()
+                                .chain(self.self_avatar())
+                                .collect::<Vec<_>>(),
+                            &f.entities,
+                            (&self.encounter, &self.furnishings, self.life.time),
+                            self.world.seed(),
+                        );
+                }
+            }
+        }
+    }
+}
