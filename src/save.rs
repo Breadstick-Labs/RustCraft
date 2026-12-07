@@ -43,6 +43,7 @@ fn sign(mut bytes: Vec<u8>) -> Vec<u8> {
 }
 
 // Keep the original generator/solver fingerprints comparable across save versions.
+#[cfg(test)]
 pub(crate) fn geology_snapshot(w: &World) -> Vec<u8> {
     sign(payload(w, 1))
 }

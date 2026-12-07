@@ -1,13 +1,20 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod app;
+mod explorer_art;
+mod hud;
 mod online;
+mod panorama;
+mod preview;
 mod saves;
 mod session;
+mod sound;
+mod terrain_art;
+mod title;
 mod view;
 
 use app::Desktop;
-use faultglass::expedition::{Expedition, Movement};
+use rustcraft::expedition::{Expedition, Movement};
 use std::{error::Error, time::Duration};
 
 fn smoke() -> Result<(), Box<dyn Error>> {
@@ -60,14 +67,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
+            .with_icon(preview::app_icon())
             .with_inner_size([1080.0, 680.0])
             .with_min_inner_size([420.0, 300.0]),
         ..Default::default()
     };
     eframe::run_native(
-        "Faultglass",
+        "RustCraft",
         options,
-        Box::new(move |_| Ok(Box::new(Desktop::new(directory, window_smoke)))),
+        Box::new(move |cc| {
+            crate::title::style(&cc.egui_ctx);
+            Ok(Box::new(Desktop::new(directory, window_smoke)))
+        }),
     )?;
     Ok(())
 }
@@ -111,7 +122,7 @@ mod tests {
         assert_ne!(original, fork);
         let game = Expedition::seeded("Quartz").unwrap();
         saves::write(&path, &game).unwrap();
-        let bad = dir.path().join("incomplete.faultglass");
+        let bad = dir.path().join("incomplete.rustcraft");
         std::fs::write(&bad, b"FGLS").unwrap();
         assert!(saves::read(&bad).is_err());
         assert_eq!(saves::read(&path).unwrap().snapshot(), game.snapshot());

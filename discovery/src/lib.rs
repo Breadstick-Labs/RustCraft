@@ -5,7 +5,7 @@ pub use registry::Registry;
 pub use ticket::{Tickets, host_id};
 
 pub mod pb {
-    tonic::include_proto!("faultglass.discovery.v1");
+    tonic::include_proto!("rustcraft.discovery.v1");
 }
 
 use std::time::Duration;

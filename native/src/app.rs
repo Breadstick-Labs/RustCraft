@@ -1,10 +1,10 @@
 use crate::{
     saves,
     session::Session,
-    view::{self, Camera, View},
+    view::{Camera, View},
 };
-use eframe::egui::{self, Align2, Color32, Key, RichText, Vec2};
-use faultglass::expedition::{DAY_LENGTH, Expedition, Movement};
+use eframe::egui::{self, Align2, Color32, Key, Vec2};
+use rustcraft::expedition::{Expedition, Movement};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -15,6 +15,7 @@ use uuid::Uuid;
 #[derive(PartialEq, Eq)]
 enum Page {
     Title,
+    Solo,
     Create,
     Load,
     Explore,
@@ -40,7 +41,8 @@ pub struct Desktop {
     last_frame: Instant,
     last_save: Instant,
     last_edit: Option<Instant>,
-    smoke_frame: Option<u32>,
+    smoke_frame: Option<crate::preview::WindowSmoke>,
+    sound: crate::sound::Sound,
 }
 
 impl Desktop {
@@ -59,7 +61,8 @@ impl Desktop {
             last_frame: now,
             last_save: now,
             last_edit: None,
-            smoke_frame: smoke.then_some(0),
+            smoke_frame: smoke.then(crate::preview::WindowSmoke::new),
+            sound: crate::sound::Sound::default(),
         }
     }
 
@@ -80,11 +83,7 @@ impl Desktop {
     }
 
     fn load(&mut self, path: &Path, import: bool) {
-        let slot = if import {
-            saves::new_slot(&self.folder)
-        } else {
-            path.to_owned()
-        };
+        let slot = saves::destination(&self.folder, path, import);
         if let Err(e) = saves::read(path).and_then(|game| self.enter(game, slot, true)) {
             self.notice = format!("Could not open world. {e}");
         }
@@ -125,9 +124,20 @@ impl Desktop {
     }
 
     fn menus(&mut self, ctx: &egui::Context) {
+        if self.page == Page::Title {
+            use crate::title::Action;
+            match crate::title::show(ctx) {
+                Some(Action::Solo) => self.page = Page::Solo,
+                Some(Action::Host) => self.online.show(crate::online::Mode::Host),
+                Some(Action::Join) => self.online.show(crate::online::Mode::Join),
+                Some(Action::Quit) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                None => (),
+            }
+            return;
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show(ctx, |ui| view::horizon(ui));
+            .show(ctx, |ui| crate::panorama::paint(ui));
         let width = (ctx.screen_rect().width() - 32.0).clamp(220.0, 440.0);
         egui::Window::new("World menu")
             .title_bar(false)
@@ -139,31 +149,19 @@ impl Desktop {
                 ui.set_width(width);
                 ui.add_space(8.0);
                 match self.page {
-                    Page::Title => {
-                        ui.heading(
-                            RichText::new("FAULTGLASS")
-                                .monospace()
-                                .strong()
-                                .size(40.0)
-                                .color(Color32::from_rgb(248, 205, 126)),
-                        );
-                        ui.add_space(14.0);
-                        if menu_button(ui, "New game") {
+                    Page::Solo => {
+                        ui.heading("Single Player");
+                        ui.add_space(10.);
+                        if menu_button(ui, "Create a world") {
                             self.seed.clear();
                             self.notice.clear();
                             self.page = Page::Create;
                         }
-                        if menu_button(ui, "Load world") {
+                        if menu_button(ui, "Load a world") {
                             self.browse();
                         }
-                        if menu_button(ui, "Host game") {
-                            self.online.show(crate::online::Mode::Host);
-                        }
-                        if menu_button(ui, "Join game") {
-                            self.online.show(crate::online::Mode::Join);
-                        }
-                        if menu_button(ui, "Quit") {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        if menu_button(ui, "Back") {
+                            self.page = Page::Title;
                         }
                     }
                     Page::Create => {
@@ -181,7 +179,7 @@ impl Desktop {
                             self.create();
                         }
                         if menu_button(ui, "Back") {
-                            self.page = Page::Title;
+                            self.page = Page::Solo;
                             self.notice.clear();
                         }
                     }
@@ -208,7 +206,9 @@ impl Desktop {
                         ui.label("Import a portable world");
                         ui.add(
                             egui::TextEdit::singleline(&mut self.import)
-                                .hint_text("Drop a .faultglass file here or paste its path")
+                                .hint_text(
+                                    "Drop a .rustcraft or .faultglass save, or paste its path",
+                                )
                                 .desired_width(f32::INFINITY),
                         );
                         let dropped =
@@ -226,7 +226,7 @@ impl Desktop {
                             self.load(&path, true);
                         }
                         if menu_button(ui, "Back") {
-                            self.page = Page::Title;
+                            self.page = Page::Solo;
                             self.notice.clear();
                         }
                     }
@@ -286,64 +286,14 @@ impl Desktop {
             return;
         };
         let s = &mut active.session;
-        let player = s.game().explorer();
-        let mut pause_clicked = false;
-        egui::TopBottomPanel::top("vitals").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Menu").clicked() {
-                    pause_clicked = true;
-                }
-                ui.strong(s.game().seed());
-                let tick = s.game().tick();
-                let phase = match (tick % DAY_LENGTH) * 8 / DAY_LENGTH {
-                    0 => "Dawn",
-                    1 => "Morning",
-                    2 | 3 => "Afternoon",
-                    4 => "Dusk",
-                    5 | 6 => "Night",
-                    _ => "Predawn",
-                };
-                ui.label(format!("Day {} · {phase}", 1 + tick / DAY_LENGTH));
-                ui.colored_label(
-                    Color32::from_rgb(245, 151, 132),
-                    format!("Health {}%", player.health.div_ceil(3)),
-                );
-                if player.breath < 240 {
-                    ui.colored_label(
-                        Color32::LIGHT_BLUE,
-                        format!("Air {} s", player.breath.div_ceil(30)),
-                    );
-                }
-                if player.deaths > 0 {
-                    ui.label(format!("Respawns {}", player.deaths));
-                }
-            });
-        });
+        let pause_clicked = crate::hud::top(ctx, s.game(), None, &self.notice);
         if pause_clicked {
             self.page = Page::Pause;
         }
         let playing = self.page == Page::Explore;
-        egui::TopBottomPanel::bottom("inventory").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (slot, name) in view::NAMES.iter().enumerate() {
-                    let label =
-                        RichText::new(format!("{}  {name}  ×{}", slot + 1, player.inventory[slot]))
-                            .color(view::item_color(slot));
-                    if ui
-                        .add_enabled(
-                            playing,
-                            egui::Button::new(label).selected(slot == player.selected),
-                        )
-                        .clicked()
-                    {
-                        s.edit(|g| g.select(slot));
-                    }
-                }
-            });
-            if !self.notice.is_empty() {
-                ui.colored_label(Color32::LIGHT_RED, &self.notice);
-            }
-        });
+        if let Some(slot) = crate::hud::belt(ctx, s.game(), playing) {
+            s.edit(|g| g.select(slot));
+        }
         if playing {
             let (movement, selected) = ctx.input(|i| {
                 if !i.focused {
@@ -400,13 +350,18 @@ impl Desktop {
                                 .last_edit
                                 .is_none_or(|t| t.elapsed() >= Duration::from_millis(125)))
                     {
-                        s.edit(|game| {
+                        let material = crate::terrain_art::target_material(s.game(), x, y, place);
+                        let changed = s.edit(|game| {
                             if place {
-                                game.place(x, y);
+                                game.place(x, y)
                             } else {
-                                game.mine(x, y);
+                                game.mine(x, y) > 0
                             }
                         });
+                        if changed {
+                            self.view.strike(x, y, material);
+                        }
+
                         self.last_edit = Some(Instant::now());
                     }
                 }
@@ -438,21 +393,23 @@ impl eframe::App for Desktop {
         } else {
             self.menus(ctx);
         }
-        if let Some(frame) = self.smoke_frame {
-            if frame == 2 {
-                self.seed = "Window smoke".into();
-                self.create();
-                assert!(self.active.is_some(), "{}", self.notice);
-            }
-            if frame >= 8
-                && self
-                    .active
-                    .as_ref()
-                    .is_some_and(|a| a.session.game().tick() >= 2)
-            {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-            self.smoke_frame = Some(frame + 1);
+        let explorer = if self.online.open {
+            self.online.explorer()
+        } else if self.page == Page::Explore {
+            self.active.as_ref().map(|a| a.session.game().explorer())
+        } else {
+            None
+        };
+        if explorer.is_some() && ctx.input(|i| i.key_pressed(Key::M)) {
+            self.sound.toggle();
+        }
+        self.sound.observe(explorer);
+        if let Some(smoke) = &mut self.smoke_frame
+            && smoke.frame(ctx, self.active.as_ref().map(|a| a.session.game().tick()))
+        {
+            self.seed = "Copper Ridge".into();
+            self.create();
+            assert!(self.active.is_some(), "{}", self.notice);
         }
         if ctx.input(|i| i.viewport().close_requested()) && !self.save() {
             self.page = Page::Pause;

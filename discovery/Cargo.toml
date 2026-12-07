@@ -1,11 +1,11 @@
 [package]
-name = "faultglass-discovery"
+name = "rustcraft-discovery"
 version = "0.1.0"
 edition = "2024"
 publish = false
 
 [[bin]]
-name = "faultglass-directory"
+name = "rustcraft-directory"
 path = "src/main.rs"
 
 [dependencies]

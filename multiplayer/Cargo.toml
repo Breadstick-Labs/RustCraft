@@ -1,16 +1,16 @@
 [package]
-name = "faultglass-net"
+name = "rustcraft-net"
 edition = "2024"
 version = "0.1.0"
 publish = false
 
 [[bin]]
-name = "faultglass-server"
+name = "rustcraft-server"
 path = "src/bin/server.rs"
 
 [dependencies]
-faultglass = {path = ".."}
-faultglass-discovery = {path = "../discovery"}
+rustcraft = {path = ".."}
+rustcraft-discovery = {path = "../discovery"}
 anyhow = "1"
 clap = {version = "4", features = ["derive","env"]}
 ed25519-dalek = {version = "2", features = ["rand_core"]}

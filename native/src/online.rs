@@ -1,9 +1,9 @@
 //! Native menus and the asynchronous link to either a listen host or a dedicated server.
-use crate::view::{self, Camera, View};
+use crate::view::{Camera, View};
 use anyhow::{Context, Result};
 use eframe::egui::{self, Color32, Key};
-use faultglass::{crew::Member, expedition::Expedition};
-use faultglass_net::{
+use rustcraft::{crew::Member, expedition::Expedition};
+use rustcraft_net::{
     Edit, Frame, Input, PROTOCOL, Peer,
     client::{Client, Target, directory_join},
     host::{Config, RunningHost},
@@ -222,7 +222,7 @@ impl Online {
             folder: PathBuf::from(&self.folder),
             import: (!self.import.trim().is_empty()).then(|| PathBuf::from(self.import.trim())),
             reserved_owner: Some(
-                faultglass_net::identity::player_key(&self.identity)?
+                rustcraft_net::identity::player_key(&self.identity)?
                     .verifying_key()
                     .to_bytes(),
             ),
@@ -254,11 +254,11 @@ impl Online {
                         })
                         .collect());
                 }
-                let mut client = faultglass_discovery::connect(&url)
+                let mut client = rustcraft_discovery::connect(&url)
                     .await
                     .map_err(anyhow::Error::from_boxed)?;
                 let listings = client
-                    .list(faultglass_discovery::pb::ListRequest { protocol: PROTOCOL })
+                    .list(rustcraft_discovery::pb::ListRequest { protocol: PROTOCOL })
                     .await?
                     .into_inner()
                     .hosts;
@@ -349,6 +349,10 @@ impl Online {
             self.notice = error;
         }
     }
+    pub fn explorer(&self) -> Option<rustcraft::expedition::Explorer> {
+        self.world.as_ref().map(Expedition::explorer)
+    }
+
     pub fn panels(&mut self, ctx: &egui::Context) {
         self.poll();
         ctx.request_repaint_after(Duration::from_millis(20));
@@ -358,11 +362,11 @@ impl Online {
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show(ctx, |ui| view::horizon(ui));
+            .show(ctx, |ui| crate::panorama::paint(ui));
         egui::Window::new(if self.mode == Mode::Host {
-            "Host game"
+            "Host Game"
         } else {
-            "Join game"
+            "Join Game"
         })
         .collapsible(false)
         .resizable(true)
@@ -378,7 +382,11 @@ impl Online {
                     field(ui, "Seed for a new world", &mut self.seed);
                     ui.collapsing("Server settings", |ui| {
                         field(ui, "Bind IP and UDP port", &mut self.bind);
-                        field(ui, "Import .faultglass when creating", &mut self.import);
+                        field(
+                            ui,
+                            "Import a portable world when creating",
+                            &mut self.import,
+                        );
                         ui.add(egui::Slider::new(&mut self.capacity, 1..=32).text("Player limit"));
                         field(
                             ui,
@@ -447,25 +455,7 @@ impl Online {
     }
     fn play(&mut self, ctx: &egui::Context) {
         let g = self.world.as_ref().expect("world received");
-        let mut leave = false;
-        let p = g.explorer();
-        egui::TopBottomPanel::top("server-status").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Leave game").clicked() {
-                    leave = true;
-                }
-                ui.strong(g.seed());
-                ui.label(format!(
-                    "{} online · Health {}% · Air {}s",
-                    1 + self.peers.len(),
-                    p.health.div_ceil(3),
-                    p.breath.div_ceil(30)
-                ));
-                if !self.notice.is_empty() {
-                    ui.label(&self.notice);
-                }
-            });
-        });
+        let leave = crate::hud::top(ctx, g, Some(1 + self.peers.len()), &self.notice);
         if leave {
             self.leave();
             self.open = false;
@@ -500,21 +490,9 @@ impl Online {
         if let Some(i) = selection {
             input.select = Some(i as u8);
         }
-        egui::TopBottomPanel::bottom("server-pack").show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (i, item) in view::NAMES.iter().enumerate() {
-                    if ui
-                        .selectable_label(
-                            i == p.selected,
-                            format!("{} {item} ×{}", i + 1, p.inventory[i]),
-                        )
-                        .clicked()
-                    {
-                        input.select = Some(i as u8);
-                    }
-                }
-            });
-        });
+        if let Some(slot) = crate::hud::belt(ctx, g, true) {
+            input.select = Some(slot as u8);
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
@@ -538,6 +516,18 @@ impl Online {
                         }
                     });
                     if let Some(edit) = edit {
+                        if g.can_reach(x, y) {
+                            self.view.strike(
+                                x,
+                                y,
+                                crate::terrain_art::target_material(
+                                    g,
+                                    x,
+                                    y,
+                                    matches!(edit, Edit::Place(_, _)),
+                                ),
+                            );
+                        }
                         input.edit = Some(edit);
                         self.last_edit = Instant::now();
                     }
@@ -546,12 +536,7 @@ impl Online {
                 let painter = ui.painter_at(r);
                 for peer in &self.peers {
                     let body = camera.rect(peer.x, peer.y, 3., 6.);
-                    painter.rect_filled(body, 0., Color32::from_rgb(54, 166, 150));
-                    painter.rect_filled(
-                        camera.rect(peer.x, peer.y, 3., 1.5),
-                        0.,
-                        Color32::from_rgb(240, 186, 91),
-                    );
+                    crate::explorer_art::draw(&painter, &camera, peer.x, peer.y, 1, true, false);
                     painter.text(
                         body.center_top(),
                         egui::Align2::CENTER_BOTTOM,

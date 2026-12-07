@@ -1,3 +1,6 @@
 * text=auto eol=lf
-*.wasm binary
+*.rustcraft binary
 *.faultglass binary
+*.png binary
+*.ico binary
+*.icns binary

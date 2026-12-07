@@ -1,15 +1,17 @@
 [package]
-name = "faultglass-native"
+name = "rustcraft-native"
 version = "0.1.0"
 edition = "2024"
 publish = false
 
 [dependencies]
+rodio = { version = "0.21.1", default-features = false, features = ["playback"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 anyhow = "1"
-faultglass-net = {path = "../multiplayer"}
-faultglass-discovery = {path = "../discovery"}
+rustcraft-net = {path = "../multiplayer"}
+rustcraft-discovery = {path = "../discovery"}
 tokio = {version = "1", features = ["rt-multi-thread", "sync", "time"]}
-faultglass = { path = ".." }
+rustcraft = { path = ".." }
 bevy_app = { version = "0.16.1", default-features = false, features = ["std"] }
 bevy_ecs = { version = "0.16.1", default-features = false, features = ["std"] }
 eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
@@ -19,3 +21,5 @@ uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 sha2 = "0.10"
+[build-dependencies]
+winresource = "0.1"

@@ -13,7 +13,7 @@ use std::{
 use tokio::net::UdpSocket;
 
 pub const PORT: u16 = 45211;
-const QUERY: &[u8] = b"FGLS-LAN/1?";
+const QUERY: &[u8] = b"RUSTCRAFT-LAN/2?";
 #[derive(Clone, Serialize, Deserialize)]
 struct Beacon {
     protocol: u32,

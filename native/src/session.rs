@@ -1,7 +1,7 @@
 //! Egui delivers input and elapsed wall time; Bevy owns fixed-step gameplay.
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use faultglass::expedition::{Expedition, Movement};
+use rustcraft::expedition::{Expedition, Movement};
 use std::time::Duration;
 
 const STEP: Duration = Duration::from_nanos(1_000_000_000 / 30);

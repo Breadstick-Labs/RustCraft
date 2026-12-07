@@ -1,5 +1,5 @@
 syntax = "proto3";
-package faultglass.discovery.v1;
+package rustcraft.discovery.v1;
 
 // Hosts renew by repeating Register. Directory calls never carry world state.
 service Directory {

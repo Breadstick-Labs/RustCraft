@@ -7,18 +7,18 @@ The directory registers hosts, lists public worlds, and issues short-lived admis
 From the workspace, start the directory in its own terminal.
 
 ```sh
-cargo run --locked --profile desktop -p faultglass-discovery --bin faultglass-directory -- --bind 127.0.0.1:50051
+cargo run --locked --profile desktop -p rustcraft-discovery --bin rustcraft-directory -- --bind 127.0.0.1:50051
 ```
 
-Use `http://127.0.0.1:50051` in the native host and join screens on this computer. The server also implements the standard gRPC health protocol. Run the bundled probe with `faultglass-directory --check http://127.0.0.1:50051`. With grpc-health-probe installed, run `grpc-health-probe -addr=127.0.0.1:50051`. The service-specific check takes `-service=faultglass.discovery.v1.Directory`.
+Use `http://127.0.0.1:50051` in the native host and join screens on this computer. The server also implements the standard gRPC health protocol. Run the bundled probe with `rustcraft-directory --check http://127.0.0.1:50051`. With grpc-health-probe installed, run `grpc-health-probe -addr=127.0.0.1:50051`. The service-specific check takes `-service=rustcraft.discovery.v1.Directory`.
 
 ## Host the directory
 
 Run the binary on a VM or build the container from the repository root.
 
 ```sh
-docker build -f discovery/Dockerfile -t faultglass-directory .
-docker run --rm -p 127.0.0.1:50051:50051 faultglass-directory
+docker build -f discovery/Dockerfile -t rustcraft-directory .
+docker run --rm -p 127.0.0.1:50051:50051 rustcraft-directory
 ```
 
 For internet clients, use an HTTPS endpoint with a certificate trusted by players' operating systems. Put an HTTP/2 reverse proxy with gRPC support in front of a private directory listener, or let the process terminate TLS. For native TLS, set `RUSTCRAFT_TLS_CERT` and `RUSTCRAFT_TLS_KEY` to readable PEM certificate-chain and private-key files. Set `RUSTCRAFT_DIRECTORY_BIND` to the listening IP and TCP port, or use `--bind`. Expose that port for gRPC. The default native bind address is loopback. The client accepts plaintext HTTP on loopback for local playtesting.
