@@ -33,7 +33,7 @@ fn render(t: Tone) -> Vec<f32> {
                 let envelope = (1. - (-15. * (time % 1.5)).exp()) * (-2.8 * (time % 1.5)).exp();
                 let note = notes[(beat + t.variant as usize) % notes.len()];
                 t.gain
-                    * 0.13
+                    * 0.32
                     * envelope
                     * ((TAU * note * time).sin() + 0.25 * (TAU * note * 2. * time).sin())
             })
@@ -59,12 +59,32 @@ fn render(t: Tone) -> Vec<f32> {
         .collect()
 }
 
+#[test]
+fn gameplay_starts_music_and_respects_independent_gains() {
+    let (tx, rx) = mpsc::sync_channel(8);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    audio.update([0.; 3], 20, false, 1., 0.);
+    assert!(rx.try_recv().is_err());
+    audio.update([0.; 3], 20, false, 0., 0.35);
+    let tone = rx.try_recv().unwrap();
+    assert!(matches!(tone.cue, Cue::Music) && render(tone).iter().any(|v| v.abs() > 0.02));
+    audio.edit(true, 0.);
+    audio.update([0.; 3], 20, false, 1., 0.35);
+    assert!(rx.try_recv().is_err());
+    audio.edit(true, 1.);
+    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Place));
+}
+
 #[derive(Default)]
 pub struct Audio {
     tx: Option<SyncSender<Tone>>,
     previous: Option<([f32; 3], u8)>,
     stride: f32,
     last_music: Option<Instant>,
+    last_dig: Option<Instant>,
     sequence: u32,
 }
 impl Audio {
@@ -75,11 +95,26 @@ impl Audio {
         let tx = self.tx.get_or_insert_with(|| {
             let (tx, rx) = mpsc::sync_channel::<Tone>(16);
             std::thread::spawn(move || {
-                let Ok(mut device) = OutputStreamBuilder::open_default_stream() else {
-                    return;
-                };
-                device.log_on_drop(false);
+                let mut output = None;
+                let mut last_attempt = None;
                 for tone in rx {
+                    let now = Instant::now();
+                    if output.is_none()
+                        && last_attempt
+                            .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(2))
+                    {
+                        last_attempt = Some(now);
+                        match OutputStreamBuilder::open_default_stream() {
+                            Ok(mut stream) => {
+                                stream.log_on_drop(false);
+                                output = Some(stream);
+                            }
+                            Err(e) => eprintln!("RustCraft audio output unavailable: {e}"),
+                        }
+                    }
+                    let Some(device) = &output else {
+                        continue;
+                    };
                     device
                         .mixer()
                         .add(SamplesBuffer::new(1, 24_000, render(tone)));
@@ -97,6 +132,20 @@ impl Audio {
     pub fn edit(&mut self, placed: bool, gain: f32) {
         self.play(if placed { Cue::Place } else { Cue::Dig }, gain);
     }
+    pub fn dig(&mut self, mining: bool, gain: f32) {
+        if !mining {
+            self.last_dig = None;
+            return;
+        }
+        let now = Instant::now();
+        if self
+            .last_dig
+            .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(300))
+        {
+            self.play(Cue::Dig, gain);
+            self.last_dig = Some(now);
+        }
+    }
     pub fn update(&mut self, feet: [f32; 3], health: u8, wet: bool, sound: f32, music: f32) {
         let now = Instant::now();
         if let Some((prev, hp)) = self.previous {
@@ -112,14 +161,18 @@ impl Audio {
                 }
             }
         }
-        let last = self.last_music.get_or_insert(now);
-        if now.duration_since(*last) >= Duration::from_secs(65) {
-            *last = now;
+        if music > 0.
+            && self
+                .last_music
+                .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(65))
+        {
+            self.last_music = Some(now);
             self.play(Cue::Music, music);
         }
         self.previous = Some((feet, health));
     }
     pub fn pause(&mut self) {
         self.previous = None;
+        self.last_dig = None;
     }
 }

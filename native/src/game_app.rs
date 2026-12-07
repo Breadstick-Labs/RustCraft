@@ -43,6 +43,7 @@ pub struct Desktop {
     mine_held: bool,
     use_pressed: bool,
     weapon_edges: std::collections::VecDeque<Command>,
+    pending_edit_sound: Option<(rustcraft_net::Edit, Instant)>,
     remote_light: Option<[i32; 3]>,
     encounter: rustcraft_survival::encounter::View,
     chat: chat::Chat,
@@ -160,6 +161,7 @@ impl Desktop {
             use_pressed: false,
             weapon_edges: Default::default(),
             remote_light: None,
+            pending_edit_sound: None,
             encounter: Default::default(),
             chat: Default::default(),
             furnishings: Default::default(),
@@ -838,6 +840,10 @@ impl eframe::App for Desktop {
         }
         self.backdrop(ctx);
         if matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none() {
+            self.audio.dig(
+                self.mine_held && self.explorer.progress > 0.,
+                self.prefs.sound,
+            );
             self.audio.update(
                 self.player.feet,
                 self.explorer.vitals.health,
