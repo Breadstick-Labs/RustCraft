@@ -18,6 +18,7 @@ mod generator;
 pub use generator::{Generator, spawn};
 pub use save::Snapshot;
 pub use world::World;
-pub mod player;
 pub mod machines;
+pub mod maps;
+pub mod player;
 pub mod vehicles;

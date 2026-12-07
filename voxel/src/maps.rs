@@ -1,0 +1,97 @@
+//! A map stores surveyed ground. Remote or unexplored pixels remain blank.
+use crate::{Block, ChunkPos, HEIGHT, WIDTH, World};
+use serde::{Deserialize, Serialize};
+
+pub const SIZE: i32 = 128;
+const SCALE: i32 = 8;
+pub const WINDOW: i32 = 31;
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MapSheet {
+    origin: [i32; 2],
+    pixels: Vec<u8>,
+}
+impl MapSheet {
+    fn new(p: [i32; 2]) -> Self {
+        Self {
+            origin: p.map(|v| {
+                v.saturating_add(SIZE * SCALE / 2)
+                    .div_euclid(SIZE * SCALE)
+                    .saturating_mul(SIZE * SCALE)
+                    .saturating_sub(SIZE * SCALE / 2)
+            }),
+            pixels: vec![0; (SIZE * SIZE) as usize],
+        }
+    }
+    fn coord(&self, x: i32, z: i32) -> [i32; 2] {
+        [
+            (x - self.origin[0]).div_euclid(SCALE),
+            (z - self.origin[1]).div_euclid(SCALE),
+        ]
+    }
+    fn visit(&mut self, w: &World, at: [i32; 2]) {
+        let [cx, cz] = self.coord(at[0], at[1]);
+        for dz in -6..=6 {
+            for dx in -6..=6 {
+                if dx * dx + dz * dz > 36 {
+                    continue;
+                }
+                let (px, pz) = (cx + dx, cz + dz);
+                if !(0..SIZE).contains(&px) || !(0..SIZE).contains(&pz) {
+                    continue;
+                }
+                let (x, z) = (
+                    self.origin[0] + px * SCALE + 4,
+                    self.origin[1] + pz * SCALE + 4,
+                );
+                let Some(col) = w.loaded(ChunkPos::at(x, z)) else {
+                    continue;
+                };
+                let (lx, lz) = (
+                    x.rem_euclid(WIDTH as i32) as usize,
+                    z.rem_euclid(WIDTH as i32) as usize,
+                );
+                let b = (0..HEIGHT)
+                    .rev()
+                    .map(|y| col.get(lx, y, lz))
+                    .find(|&b| b != Block::Air)
+                    .unwrap_or_default();
+                self.pixels[(pz * SIZE + px) as usize] = b.launch_id() as u8;
+            }
+        }
+    }
+    fn view(&self, p: [i32; 2]) -> Vec<u8> {
+        let [cx, cz] = self.coord(p[0], p[1]);
+        let mut out = Vec::with_capacity((WINDOW * WINDOW) as usize);
+        for z in cz - WINDOW / 2..=cz + WINDOW / 2 {
+            for x in cx - WINDOW / 2..=cx + WINDOW / 2 {
+                out.push(if (0..SIZE).contains(&x) && (0..SIZE).contains(&z) {
+                    self.pixels[(z * SIZE + x) as usize]
+                } else {
+                    0
+                });
+            }
+        }
+        out
+    }
+}
+#[derive(Default, Clone, Debug, Serialize, Deserialize)]
+pub struct Atlas {
+    sheets: Vec<MapSheet>,
+}
+impl Atlas {
+    /// Map zero is a freshly crafted, unbound map. All holders of a bound map share its survey.
+    pub fn survey(&mut self, w: &World, id: &mut u16, p: [i32; 2]) -> Vec<u8> {
+        if *id == 0 {
+            if self.sheets.len() >= u16::MAX as usize {
+                return vec![];
+            }
+            self.sheets.push(MapSheet::new(p));
+            *id = self.sheets.len() as u16;
+        }
+        let Some(sheet) = self.sheets.get_mut(*id as usize - 1) else {
+            return vec![];
+        };
+        sheet.visit(w, p);
+        sheet.view(p)
+    }
+}

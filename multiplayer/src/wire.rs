@@ -4,7 +4,7 @@ use rustcraft_voxel::player::Player;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 5;
+pub const PROTOCOL: u32 = 6;
 pub const MAX_FRAME: usize = 2_000_000;
 #[derive(Default, Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Dimension {
@@ -71,6 +71,7 @@ pub struct Frame {
     pub explorer: rustcraft_survival::life::Explorer,
     pub entities: Vec<rustcraft_survival::life::Entity>,
     pub clock: u64,
+    pub note: Option<(u64, [i32; 3], u8)>,
     pub light: Option<[i32; 3]>,
     pub furnace: Option<rustcraft_survival::Furnace>,
     pub chest: Option<Vec<Option<rustcraft_survival::Stack>>>,

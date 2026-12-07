@@ -2,8 +2,11 @@
 
 mod avatars;
 mod benchmark;
+mod chime;
 mod controller;
 mod game_app;
+mod machine_art;
+mod navigation;
 mod online;
 mod preview;
 mod renderer;

@@ -110,6 +110,14 @@ mod node_table {
 }
 
 impl Machines {
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+    pub fn neighbor_change(&mut self, p: Cell) {
+        if !self.nodes.is_empty() {
+            self.wake(p);
+        }
+    }
     pub fn signal(&self, p: Cell) -> u8 {
         self.nodes.get(&p).map_or(0, |n| n.signal)
     }
@@ -240,7 +248,7 @@ impl Machines {
         let n = self.nodes.entry(p).or_insert_with(|| Node::new(b));
         let changed = !n.manual;
         n.manual = true;
-        if n.pending.is_none() {
+        if n.pending.is_none_or(|(due, _)| due <= time) {
             n.pending = Some((time + 10, 0));
             self.due.entry(time + 10).or_default().insert(p);
         }
@@ -359,6 +367,23 @@ impl Machines {
             }
             let desired = match id {
                 55 => self.dust(w, p),
+                27 if self.adjacent(w, p) == 0 => {
+                    // Powered rails pass traction power up to eight connected rails.
+                    let mut level = 0;
+                    for d in NEIGHBORS.into_iter().filter(|d| d[1] == 0) {
+                        let q = offset(p, d, 1);
+                        for dy in [-1, 0, 1] {
+                            let pos = offset(q, [0, 1, 0], dy);
+                            if let Some(n) = self.nodes.get(&pos)
+                                && n.id == 27
+                                && n.signal >= 8
+                            {
+                                level = level.max(n.signal - 1);
+                            }
+                        }
+                    }
+                    level
+                }
                 69 | 70 | 72 | 77 | 28 => {
                     if manual {
                         15

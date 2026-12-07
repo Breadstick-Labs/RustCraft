@@ -30,6 +30,7 @@ enum Menu {
 }
 pub struct Desktop {
     life: Life,
+    chime: crate::chime::Chime,
     explorer: Explorer,
     remote_furnace: Option<rustcraft_survival::Furnace>,
     remote_chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
@@ -98,6 +99,7 @@ impl Desktop {
         cc.egui_ctx.set_style(style);
         Self {
             life: Default::default(),
+            chime: Default::default(),
             explorer: Default::default(),
             remote_furnace: None,
             remote_chest: None,
@@ -395,6 +397,15 @@ impl Desktop {
             } else {
                 None
             };
+            self.chime
+                .update(self.life.last_note, self.life.time, self.player.feet);
+            crate::navigation::hud(
+                ctx,
+                &self.explorer,
+                &self.player,
+                self.life.time,
+                self.world.generator().spawn(self.world.seed()),
+            );
             if let Some(cmd) = crate::survival_ui::hud(
                 ctx,
                 &self.explorer,
