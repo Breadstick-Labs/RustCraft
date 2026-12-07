@@ -5,6 +5,7 @@ pub mod encounter;
 pub mod environment;
 pub mod eyes;
 mod furnace;
+pub mod furnishings;
 mod interaction;
 mod inventory;
 pub mod life;
