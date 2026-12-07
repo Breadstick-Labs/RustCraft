@@ -19,6 +19,7 @@ impl Life {
         }
         self.fleet.tick(w, &mut self.machines, players, self.time);
         self.machines.tick(w, self.time);
+        self.notes.retain(|n| self.time.saturating_sub(n.tick) < 10);
         for event in self.machines.take_effects() {
             match event {
                 Effect::Dispense { at, item, meta, .. } => self.drop_stack(
@@ -30,7 +31,19 @@ impl Life {
                     },
                 ),
                 Effect::Note { at, pitch } => {
-                    self.last_note = Some((self.time, at, pitch));
+                    if self.notes.len() < 128 && w.get(at[0], at[1] + 1, at[2]) == Block::Air {
+                        let instrument = rustcraft_voxel::machines::Instrument::above(w.get(
+                            at[0],
+                            at[1] - 1,
+                            at[2],
+                        ));
+                        self.notes.push(rustcraft_voxel::machines::Note {
+                            tick: self.time,
+                            at,
+                            pitch,
+                            instrument,
+                        });
+                    }
                 }
                 Effect::Blast { at } => {
                     for e in &mut self.entities {
@@ -94,9 +107,7 @@ impl Life {
             } else {
                 match v.kind {
                     VehicleKind::Boat | VehicleKind::Cart => {
-                        if self.fleet.board(v.id, self.time) {
-                            a.mount = Some(v.id);
-                        }
+                        a.mount = self.fleet.board(v.id, self.time);
                     }
                     VehicleKind::FurnaceCart => {
                         if hand.is_some_and(|s| s.id == 263) && self.fleet.fuel(v.id, aim.direction)

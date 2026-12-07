@@ -1,15 +1,15 @@
 //! Material IDs in the on-disk voxel format are append-only. Launch IDs are also
 //! carried here so item stacks, crafting recipes and drops share one vocabulary.
 macro_rules! materials {
-    (Air = 0, $($name:ident = $launch:literal),+ $(,)?) => {
+    (Air = 0, $($name:ident = $launch:literal),+; $($state:ident = $base:ident),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
         #[repr(u8)]
-        pub enum Block { #[default] Air, $($name),+, LitWire, OpenWoodDoor, OpenIronDoor, OpenTrapdoor, ActiveRail, ActiveDetectorRail, OnLever, DownButton, DownStonePlate, DownWoodPlate }
+        pub enum Block { #[default] Air, $($name),+, $($state),+ }
 
         impl Block {
-            pub const ALL: &'static [Self] = &[Self::Air, $(Self::$name),+, Self::LitWire, Self::OpenWoodDoor, Self::OpenIronDoor, Self::OpenTrapdoor, Self::ActiveRail, Self::ActiveDetectorRail, Self::OnLever, Self::DownButton, Self::DownStonePlate, Self::DownWoodPlate];
+            pub const ALL: &'static [Self] = &[Self::Air, $(Self::$name),+, $(Self::$state),+];
             pub const fn launch_id(self) -> u16 {
-                match self { Self::Air => 0, $(Self::$name => $launch),+, Self::LitWire=>Self::RedstoneWire.launch_id(), Self::OpenWoodDoor=>Self::WoodDoor.launch_id(), Self::OpenIronDoor=>Self::IronDoor.launch_id(), Self::OpenTrapdoor=>Self::Trapdoor.launch_id(), Self::ActiveRail=>Self::PoweredRail.launch_id(), Self::ActiveDetectorRail=>Self::DetectorRail.launch_id(), Self::OnLever=>Self::Lever.launch_id(), Self::DownButton=>Self::StoneButton.launch_id(), Self::DownStonePlate=>Self::StonePlate.launch_id(), Self::DownWoodPlate=>Self::WoodPlate.launch_id() }
+                match self { Self::Air => 0, $(Self::$name => $launch),+, $(Self::$state => Self::$base.launch_id()),+ }
             }
             pub const fn from_launch_id(id: u16) -> Option<Self> {
                 match id { 0 => Some(Self::Air), $($launch => Some(Self::$name),)+ _ => None }
@@ -141,10 +141,43 @@ materials! {
     EndPortal = 119,
     EndPortalFrame = 120,
     EndStone = 121,
-    DragonEgg = 122,
+    DragonEgg = 122;
+
+    LitWire = RedstoneWire,
+    OpenWoodDoor = WoodDoor,
+    OpenIronDoor = IronDoor,
+    OpenTrapdoor = Trapdoor,
+    ActiveRail = PoweredRail,
+    ActiveDetectorRail = DetectorRail,
+    OnLever = Lever,
+    DownButton = StoneButton,
+    DownStonePlate = StonePlate,
+    DownWoodPlate = WoodPlate,
+    UpperWoodDoor = WoodDoor,
+    UpperIronDoor = IronDoor,
+    UpperOpenWoodDoor = WoodDoor,
+    UpperOpenIronDoor = IronDoor,
 }
 
 impl Block {
+    pub fn is_upper_door(self) -> bool {
+        matches!(
+            self,
+            Self::UpperWoodDoor
+                | Self::UpperIronDoor
+                | Self::UpperOpenWoodDoor
+                | Self::UpperOpenIronDoor
+        )
+    }
+    pub fn is_open_door(self) -> bool {
+        matches!(
+            self,
+            Self::OpenWoodDoor
+                | Self::OpenIronDoor
+                | Self::UpperOpenWoodDoor
+                | Self::UpperOpenIronDoor
+        )
+    }
     pub fn is_fluid(self) -> bool {
         matches!(
             self,
@@ -192,6 +225,8 @@ impl Block {
                     | Self::PoweredRepeater
                     | Self::LitWire
                     | Self::OpenWoodDoor
+                    | Self::UpperOpenIronDoor
+                    | Self::UpperOpenWoodDoor
                     | Self::OpenIronDoor
                     | Self::OpenTrapdoor
                     | Self::ActiveRail

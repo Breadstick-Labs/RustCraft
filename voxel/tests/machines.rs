@@ -88,3 +88,64 @@ fn chest_dispenser_note_and_tnt_respond_once_to_a_pulse() {
     m.tick(&mut w, 80);
     assert!(matches!(m.take_effects()[..], [Effect::Blast { .. }]));
 }
+
+#[test]
+fn both_halves_of_a_door_open_and_close_from_the_upper_cell() {
+    let (mut w, mut m) = (World::new(5), Machines::default());
+    place(&mut w, &mut m, [15, 118, 0], Block::WoodDoor);
+    assert_eq!(w.get(15, 119, 0), Block::UpperWoodDoor);
+    assert!(m.interact(&mut w, [15, 119, 0], 0));
+    m.tick(&mut w, 0);
+    assert!(!w.get(15, 118, 0).is_solid());
+    assert!(!w.get(15, 119, 0).is_solid());
+    m.interact(&mut w, [15, 119, 0], 1);
+    m.tick(&mut w, 1);
+    assert!(w.get(15, 119, 0).is_solid());
+    place(&mut w, &mut m, [15, 118, 0], Block::Air);
+    assert_eq!(w.get(15, 119, 0), Block::Air);
+}
+#[test]
+fn pressure_plate_drives_attached_torch_then_releases_and_ignores_items() {
+    let (mut w, mut m) = (World::new(5), Machines::default());
+    w.set(1, 119, 0, Block::Stone);
+    place(&mut w, &mut m, [1, 120, 0], Block::StonePlate);
+    w.set(0, 119, 0, Block::RedstoneTorch);
+    m.edit(&mut w, [0, 119, 0], [0., 0., 1.], [1, 0, 0]);
+    m.tick(&mut w, 0);
+    m.tick(&mut w, 2);
+    assert_eq!(m.signal([0, 119, 0]), 15);
+    m.contact(&mut w, [1, 120, 0], false, true, 3);
+    m.tick(&mut w, 3);
+    assert_eq!(m.signal([1, 120, 0]), 0);
+    for time in 4..=20 {
+        m.contact(&mut w, [1, 120, 0], false, false, time);
+        m.tick(&mut w, time);
+        if time >= 6 {
+            assert_eq!(w.get(0, 119, 0), Block::UnlitRedstoneTorch);
+        }
+    }
+    for time in 21..=36 {
+        m.tick(&mut w, time);
+    }
+    assert_eq!(w.get(0, 119, 0), Block::RedstoneTorch);
+}
+#[test]
+fn blast_primes_nearby_tnt_and_leaves_hard_boundary_intact() {
+    let (mut w, mut m) = (World::new(3), Machines::default());
+    place(&mut w, &mut m, [15, 119, 0], Block::Tnt);
+    place(&mut w, &mut m, [17, 119, 0], Block::Tnt);
+    w.set(16, 119, 0, Block::Obsidian);
+    assert!(m.prime(&mut w, [15, 119, 0], 0));
+    m.tick(&mut w, 80);
+    assert_eq!(w.get(17, 119, 0), Block::Air);
+    assert_eq!(w.get(16, 119, 0), Block::Obsidian);
+    assert!(matches!(
+        m.take_effects()[..],
+        [Effect::Blast { at: [15, 119, 0] }]
+    ));
+    m.tick(&mut w, 120);
+    assert!(matches!(
+        m.take_effects()[..],
+        [Effect::Blast { at: [17, 119, 0] }]
+    ));
+}

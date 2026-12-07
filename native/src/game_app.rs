@@ -317,7 +317,9 @@ impl Desktop {
         let previous = self.player.feet;
         self.elapsed += dt.min(0.1);
         while self.elapsed >= 1. / 60. {
-            self.player.step(&mut self.world, walk, jump, 1. / 60.);
+            if self.explorer.mount.is_none() {
+                self.player.step(&mut self.world, walk, jump, 1. / 60.);
+            }
             self.elapsed -= 1. / 60.;
             self.tick = self.tick.wrapping_add(1);
             if self.tick.is_multiple_of(3) {
@@ -398,7 +400,7 @@ impl Desktop {
                 None
             };
             self.chime
-                .update(self.life.last_note, self.life.time, self.player.feet);
+                .update(&self.life.notes, self.life.time, self.player.feet);
             crate::navigation::hud(
                 ctx,
                 &self.explorer,

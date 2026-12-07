@@ -56,7 +56,7 @@ struct Vehicle {
     speed: f32,
     fuel: u16,
     cargo: Vec<(u16, u16, u8)>,
-    riding: bool,
+    rider: Option<u64>,
     last_ridden: u64,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -104,7 +104,7 @@ impl Fleet {
             speed: 0.,
             fuel: 0,
             cargo: vec![],
-            riding: false,
+            rider: None,
             last_ridden: 0,
         });
         Some(self.next)
@@ -123,28 +123,25 @@ impl Fleet {
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|x| x.1)
     }
-    pub fn board(&mut self, id: u64, time: u64) -> bool {
-        let Some(v) = self.crafts.iter_mut().find(|v| v.view.id == id) else {
-            return false;
-        };
-        if v.riding || !matches!(v.view.kind, VehicleKind::Boat | VehicleKind::Cart) {
-            return false;
+    /// Only the ticket holder can steer or release this seat, even after a disconnect.
+    pub fn board(&mut self, id: u64, time: u64) -> Option<u64> {
+        let v = self.crafts.iter_mut().find(|v| v.view.id == id)?;
+        if v.rider.is_some() || !matches!(v.view.kind, VehicleKind::Boat | VehicleKind::Cart) {
+            return None;
         }
-        v.riding = true;
+        self.next = self.next.checked_add(1)?;
+        v.rider = Some(self.next);
         v.last_ridden = time;
         v.speed = v.speed.max(0.065);
-        true
+        v.rider
     }
-    pub fn dismount(&mut self, id: u64) {
-        if let Some(v) = self.crafts.iter_mut().find(|v| v.view.id == id) {
-            v.riding = false;
+    pub fn dismount(&mut self, ticket: u64) {
+        if let Some(v) = self.crafts.iter_mut().find(|v| v.rider == Some(ticket)) {
+            v.rider = None;
         }
     }
-    pub fn steer(&mut self, id: u64, look: Point, forward: bool, time: u64) -> Option<Point> {
-        let v = self
-            .crafts
-            .iter_mut()
-            .find(|v| v.view.id == id && v.riding)?;
+    pub fn steer(&mut self, ticket: u64, look: Point, forward: bool, time: u64) -> Option<Point> {
+        let v = self.crafts.iter_mut().find(|v| v.rider == Some(ticket))?;
         v.last_ridden = time;
         if v.view.kind == VehicleKind::Boat && forward {
             let len = look[0].hypot(look[2]).max(0.001);
@@ -214,7 +211,7 @@ impl Fleet {
                 continue;
             }
             if time.saturating_sub(v.last_ridden) > 5 {
-                v.riding = false
+                v.rider = None
             }
             let p = cell(v.view.at);
             if v.view.kind == VehicleKind::Boat {
@@ -251,7 +248,7 @@ impl Fleet {
                 match track {
                     Block::ActiveRail => v.speed = (v.speed + 0.06).min(0.4),
                     Block::PoweredRail => v.speed *= 0.5,
-                    _ => v.speed *= if v.riding { 0.997 } else { 0.995 },
+                    _ => v.speed *= if v.rider.is_some() { 0.997 } else { 0.995 },
                 }
                 let candidate = CARDINAL
                     .iter()
