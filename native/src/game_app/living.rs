@@ -30,6 +30,7 @@ impl Desktop {
         let cmd = self
             .command
             .take()
+            .or_else(|| self.weapon_edges.pop_front())
             .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use));
         let result = self.life.act(
             &mut self.world,

@@ -162,6 +162,14 @@ impl Player {
             false,
         );
     }
+    pub fn knockback(&mut self, world: &mut World, direction: Vec3) {
+        self.move_by(
+            world,
+            self.feet.into(),
+            Vec3::new(direction.x, 0., direction.z),
+            false,
+        );
+    }
     fn move_by(&mut self, world: &mut World, mut p: Vec3, delta: Vec3, can_step: bool) {
         let steps = (delta.abs().max_element() / 0.15).ceil().max(1.) as usize;
         self.grounded = false;

@@ -30,11 +30,11 @@ pub(super) fn melee(
         .filter(|id| actors[*id].vitals.health > 0)
         .map(|id| (actors[id].owner, online[id].player.feet))
         .collect();
-    for owner in layer.life.hit_arrows(&mut layer.world, &active) {
+    for (owner, damage) in layer.life.hit_arrows(&mut layer.world, &active) {
         if let Some(id) = members.iter().find(|id| actors[*id].owner == owner) {
             layer
                 .life
-                .hit_player(actors.get_mut(id).unwrap(), online[id].player.feet, 4);
+                .hit_player(actors.get_mut(id).unwrap(), online[id].player.feet, damage);
         }
     }
     for &source in members {
@@ -95,13 +95,22 @@ pub(super) fn melee(
         {
             damage = damage.saturating_sub(2);
         }
+        damage = attacker.melee_damage(damage);
         if attacker.mode != rustcraft_survival::progress::Mode::Creative {
             rustcraft_survival::wear_tool(&mut attacker.pack.items.belt[slot], 1);
             attacker.vitals.exhaust(0.3);
         }
-        layer
-            .life
-            .hit_player(actors.get_mut(&target).unwrap(), feet, damage);
+        let defender = actors.get_mut(&target).unwrap();
+        let health = defender.vitals.health;
+        layer.life.hit_player(defender, feet, damage);
+        if defender.vitals.health < health {
+            let knock = 0.4 + f32::from(held.map_or(0, |s| s.spells().level(19)));
+            online
+                .get_mut(&target)
+                .unwrap()
+                .player
+                .knockback(&mut layer.world, dir * knock);
+        }
     }
 }
 
@@ -183,7 +192,7 @@ mod tests {
             Some(owner),
         );
         realm.step();
-        assert_eq!(realm.explorers[&b].vitals.health, 16);
+        assert_eq!(realm.explorers[&b].vitals.health, 18);
         let tick = realm.layers[&overworld].life.time;
         realm.set_time(13_000);
         assert_eq!(realm.layers[&overworld].life.time, tick);

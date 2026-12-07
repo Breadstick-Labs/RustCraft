@@ -85,6 +85,11 @@ impl Explorer {
         if self.mode == crate::progress::Mode::Creative {
             return;
         }
+        let damage = if physical && self.blocking() {
+            damage.div_ceil(2)
+        } else {
+            damage
+        };
         let accepted = self.vitals.accept_hit(damage);
         if accepted == 0 {
             return;

@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use eframe::egui;
 
 use rustcraft_net::{
-    Arrival, Frame, Input, PROTOCOL,
+    Arrival, Frame, Input, InputBuffer, PROTOCOL,
     client::{Client, Target, directory_join},
     host::{Config, RunningHost},
     lan,
@@ -39,14 +39,14 @@ pub enum Update {
 struct Connection {
     events: async_mpsc::Receiver<Update>,
     chat: async_mpsc::Sender<String>,
-    input: Arc<Mutex<Input>>,
+    input: Arc<Mutex<InputBuffer>>,
     stop: watch::Sender<bool>,
     worker: JoinHandle<()>,
 }
 impl Connection {
     fn start(rt: &Runtime, route: Route, identity: PathBuf, name: String) -> Self {
         let (events, rx) = async_mpsc::channel(8);
-        let input = Arc::new(Mutex::new(Input::default()));
+        let input = Arc::new(Mutex::new(InputBuffer::default()));
         let shared = input.clone();
         let (chat, mut outgoing) = async_mpsc::channel::<String>(8);
         let (stop, mut stopping) = watch::channel(false);
@@ -88,22 +88,15 @@ impl Connection {
                     }
                 };
                 let (mut client, snapshot) = Client::connect(target, &name, &identity).await?;
-                *shared.lock().expect("input mutex") = Input {
+                shared.lock().expect("input mutex").push(Input {
                     yaw: snapshot.player.yaw,
                     pitch: snapshot.player.pitch,
                     slot: snapshot.player.slot as u8,
                     ..Default::default()
-                };
+                });
                 events.send(Update::Welcome(snapshot)).await?;
                 loop {
-                    let input = {
-                        let mut s = shared.lock().expect("input mutex");
-                        let sample = *s;
-
-                        s.edit = None;
-                        s.command = None;
-                        sample
-                    };
+                    let input = shared.lock().expect("input mutex").sample();
                     events
                         .send(Update::Frame(Box::new(
                             client
@@ -360,14 +353,7 @@ impl Online {
     }
     pub fn input(&mut self, input: Input) {
         if let Some(c) = &self.connection {
-            let mut latest = c.input.lock().expect("input mutex");
-            let edit = input.edit.or(latest.edit);
-            let command = input.command.or(latest.command);
-            *latest = Input {
-                edit,
-                command,
-                ..input
-            };
+            c.input.lock().expect("input mutex").push(input);
         }
     }
     pub fn panels(&mut self, ctx: &egui::Context) {
