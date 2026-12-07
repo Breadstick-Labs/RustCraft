@@ -1,3 +1,4 @@
+mod network;
 use crate::{
     controller::{BUILD, NAMES, Player},
     preview::WindowSmoke,
@@ -18,12 +19,15 @@ use std::{
 
 enum Menu {
     Title,
+    Multiplayer,
     New,
     Load,
     Play,
     Paused,
 }
 pub struct Desktop {
+    online: crate::online::Online,
+    peer_probe: Option<std::path::PathBuf>,
     root: PathBuf,
     renderer: RenderState,
     scene: Scene,
@@ -82,6 +86,8 @@ impl Desktop {
         style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(75, 96, 69);
         cc.egui_ctx.set_style(style);
         Self {
+            peer_probe: None,
+            online: crate::online::Online::new(&root),
             root,
             renderer,
             scene: Scene::default(),
@@ -111,7 +117,7 @@ impl Desktop {
         }
     }
     fn capture(&self, ctx: &egui::Context, on: bool) {
-        if self.smoke.is_some() {
+        if self.smoke.is_some() || self.peer_probe.is_some() {
             return;
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(if on {
@@ -206,9 +212,15 @@ impl Desktop {
         }
     }
     fn play(&mut self, ctx: &egui::Context, dt: f32) {
-        if ctx.input(|i| i.key_pressed(Key::Escape) || !i.focused) && self.smoke.is_none() {
+        if ctx.input(|i| i.key_pressed(Key::Escape) || !i.focused)
+            && self.smoke.is_none()
+            && self.peer_probe.is_none()
+        {
             self.menu = Menu::Paused;
             self.capture(ctx, false);
+            if self.online.playing {
+                self.send_network_input(Vec2::ZERO, false, None);
+            }
             self.save();
             return;
         }
@@ -250,6 +262,10 @@ impl Desktop {
         self.player.pitch = (self.player.pitch - look.y * 0.0021).clamp(-1.54, 1.54);
         if let Some(slot) = slot {
             self.player.slot = slot;
+        }
+        if self.online.playing {
+            self.send_network_input(walk, jump, edit);
+            return;
         }
         let previous = self.player.feet;
         self.elapsed += dt.min(0.1);
@@ -313,6 +329,13 @@ impl Desktop {
             .add(Callback::new_paint_callback(area, cb));
     }
     fn controls(&mut self, ctx: &egui::Context) {
+        if matches!(self.menu, Menu::Multiplayer) {
+            self.online.panels(ctx);
+            if !self.online.open {
+                self.menu = Menu::Title;
+            }
+            return;
+        }
         if matches!(self.menu, Menu::Play) {
             let area = ctx.screen_rect();
             let paint = ctx.layer_painter(egui::LayerId::new(
@@ -350,6 +373,8 @@ impl Desktop {
                         ui.add_space(12.);
                         if action(ui,"New game"){self.menu=Menu::New;self.error.clear();}
                         if action(ui,"Load world"){match slots::list(&self.root){Ok(v)=>{self.available=v;self.menu=Menu::Load;self.error.clear();},Err(e)=>self.error=e.to_string()}}
+                        if action(ui,"Host game"){self.online.show(crate::online::Mode::Host);self.menu=Menu::Multiplayer;}
+                        if action(ui,"Join game"){self.online.show(crate::online::Mode::Join);self.menu=Menu::Multiplayer;}
                         if action(ui,"Quit"){ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
                         for dir in slots::islands(&self.root){ui.separator();ui.label(format!("2D island saves\n{}",dir.display()));ui.hyperlink_to("Open archived island player","https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1");}
                     }
@@ -368,13 +393,14 @@ impl Desktop {
                         if action(ui,"Back"){self.menu=Menu::Title;}
                     }
                     Menu::Paused=>{
-                        ui.heading("Game paused");
+                        ui.heading(if self.online.playing {"Multiplayer menu"} else {"Game paused"});
                         ui.label("WASD move · Space jump or swim\nMouse look · Left break · Right place\n1–7 select material · Esc pause");
                         if !self.leave_after_save && action(ui,"Resume"){self.menu=Menu::Play;self.capture(ctx,true);}
-                        if !self.leave_after_save && action(ui,"Save and return to title") {self.leave_after_save=true;self.save();}
-                        if self.leave_after_save{ui.label("Saving world...");}
+                        if self.online.playing {
+                            if action(ui,"Leave game"){self.leave_network(ctx);self.online.open=false;self.menu=Menu::Title;}
+                        } else if !self.leave_after_save && action(ui,"Save and return to title"){self.leave_after_save=true;self.save();}
                     }
-                    Menu::Play=>{}
+                    Menu::Play | Menu::Multiplayer=>{}
                 }
                 if !self.error.is_empty(){ui.colored_label(Color32::LIGHT_RED,&self.error);}
             });
@@ -393,6 +419,14 @@ fn action(ui: &mut egui::Ui, label: &str) -> bool {
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        if self
+            .peer_probe
+            .as_ref()
+            .is_some_and(|p| p.join("stop").is_file())
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+        self.network_updates(ctx);
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32();
         self.last = now;

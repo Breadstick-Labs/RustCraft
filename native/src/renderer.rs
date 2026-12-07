@@ -13,6 +13,7 @@ pub struct TerrainGpu {
     sky: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
+    avatars: Option<(wgpu::Buffer, u32)>,
     meshes: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
 }
 
@@ -106,6 +107,7 @@ impl TerrainGpu {
             sky: build(true),
             group,
             uniform,
+            avatars: None,
             meshes: HashMap::new(),
         }
     }
@@ -124,7 +126,33 @@ impl TerrainGpu {
     pub fn remove(&mut self, pos: ChunkPos) {
         self.meshes.remove(&pos);
     }
+    pub fn update_peers(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        peers: &[rustcraft_net::Peer],
+    ) {
+        let vertices = crate::avatars::mesh(peers);
+        if vertices.is_empty() {
+            self.avatars = None;
+            return;
+        }
+        let (buffer, count) = self.avatars.get_or_insert_with(|| {
+            (
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("Other players"),
+                    size: (32 * 6 * 36 * std::mem::size_of::<Vertex>()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }),
+                0,
+            )
+        });
+        queue.write_buffer(buffer, 0, bytemuck::cast_slice(&vertices));
+        *count = vertices.len() as u32;
+    }
     pub fn clear(&mut self) {
+        self.avatars = None;
         self.meshes.clear();
     }
 }
@@ -168,6 +196,10 @@ impl CallbackTrait for Landscape {
         pass.set_pipeline(&gpu.sky);
         pass.draw(0..3, 0..1);
         pass.set_pipeline(&gpu.terrain);
+        if let Some((buf, count)) = &gpu.avatars {
+            pass.set_vertex_buffer(0, buf.slice(..));
+            pass.draw(0..*count, 0..1);
+        }
         for (&pos, (buffer, count)) in &gpu.meshes {
             if !visible(self.view, pos) {
                 continue;

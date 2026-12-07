@@ -62,6 +62,7 @@ jobs:
           ./rustcraft --smoke-test
           RUSTCRAFT_PREVIEW_DIR=previews WGPU_BACKEND=vulkan timeout 90s xvfb-run -a ./rustcraft --window-smoke
           test -s previews/title.png && test -s previews/explore.png
+          LIBGL_ALWAYS_SOFTWARE=1 timeout 100s xvfb-run -a pwsh -File ./native/check-peers.ps1 -Directory .
       - name: Keep native screenshots
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
