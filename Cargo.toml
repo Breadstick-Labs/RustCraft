@@ -12,3 +12,18 @@ opt-level = 3
 lto = true
 panic = "abort"
 strip = true
+
+[workspace]
+members = ["native"]
+default-members = ["."]
+resolver = "3"
+
+[profile.desktop]
+inherits = "dev"
+opt-level = 1
+debug = false
+incremental = false
+strip = true
+
+[profile.desktop.package.faultglass]
+opt-level = 3
