@@ -67,6 +67,9 @@ pub struct Progress {
 }
 
 impl Progress {
+    pub fn bits(&self) -> u32 {
+        self.earned
+    }
     pub fn has(&self, g: Goal) -> bool {
         self.earned & (1 << g as u8) != 0
     }

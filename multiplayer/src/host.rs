@@ -51,6 +51,17 @@ pub struct RunningHost {
 }
 impl RunningHost {
     pub async fn start(cfg: Config) -> Result<Self> {
+        Self::start_with_rules(cfg, rustcraft_survival::progress::Mode::Survival, true).await
+    }
+    pub async fn start_with_rules(
+        cfg: Config,
+        mode: rustcraft_survival::progress::Mode,
+        structures: bool,
+    ) -> Result<Self> {
+        ensure!(
+            mode != rustcraft_survival::progress::Mode::Hardcore,
+            "Hardcore worlds are single-player"
+        );
         ensure!(
             (1..=32).contains(&cfg.capacity),
             "Capacity must be 1 through 32"
@@ -77,7 +88,13 @@ impl RunningHost {
                 "Enter a reachable IP and UDP port for directory registration"
             );
         }
-        let realm = Realm::open(&cfg.folder, &cfg.seed, cfg.import.as_deref())?;
+        let realm = Realm::open_with_rules(
+            &cfg.folder,
+            &cfg.seed,
+            cfg.import.as_deref(),
+            mode,
+            structures,
+        )?;
         let keys = Arc::new(HostKey::open(&cfg.folder)?);
         let fingerprint = Sha256::digest(&keys.cert).into();
         let mut server = quinn::ServerConfig::with_single_cert(

@@ -27,6 +27,12 @@ struct Options {
     code: String,
     #[arg(long)]
     no_lan: bool,
+    /// Start new worlds in Creative mode.
+    #[arg(long)]
+    creative: bool,
+    /// Generate new worlds without structure features.
+    #[arg(long)]
+    no_structures: bool,
 }
 async fn quit() {
     let (tx, rx) = oneshot::channel::<()>();
@@ -56,19 +62,28 @@ async fn quit() {
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     let o = Options::parse();
-    let host = RunningHost::start(Config {
-        bind: o.bind,
-        advertised: o.advertise,
-        directory: o.directory,
-        name: o.name,
-        seed: o.seed,
-        folder: o.world,
-        import: o.import,
+    let mode = if o.creative {
+        rustcraft_survival::progress::Mode::Creative
+    } else {
+        rustcraft_survival::progress::Mode::Survival
+    };
+    let host = RunningHost::start_with_rules(
+        Config {
+            bind: o.bind,
+            advertised: o.advertise,
+            directory: o.directory,
+            name: o.name,
+            seed: o.seed,
+            folder: o.world,
+            import: o.import,
 
-        capacity: o.capacity,
-        code: o.code,
-        lan: !o.no_lan,
-    })
+            capacity: o.capacity,
+            code: o.code,
+            lan: !o.no_lan,
+        },
+        mode,
+        !o.no_structures,
+    )
     .await?;
     println!(
         "Game listening on {} · certificate {}",

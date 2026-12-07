@@ -74,6 +74,22 @@ impl Desktop {
                 .unwrap()
                 .clear();
         }
+        if self.explorer.mode == rustcraft_survival::progress::Mode::Hardcore
+            && self.explorer.vitals.health == 0
+            && !before
+        {
+            self.finish_save();
+            if let Some(slot) = &self.slot
+                && let Err(e) = slot.mark_fallen()
+            {
+                self.error = e.to_string();
+            }
+            self.dirty = true;
+            self.save();
+            self.finish_save();
+            self.menu = Menu::Fallen;
+            self.capture(ctx, false);
+        }
         if before != locked(&self.explorer) {
             self.capture(ctx, !locked(&self.explorer));
         }

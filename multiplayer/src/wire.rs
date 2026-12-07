@@ -4,7 +4,7 @@ use rustcraft_voxel::player::Player;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 9;
+pub const PROTOCOL: u32 = 10;
 pub const MAX_FRAME: usize = 2_000_000;
 pub use rustcraft_survival::travel::Dimension;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -16,6 +16,7 @@ pub enum Edit {
 pub struct Input {
     pub movement: [i8; 2],
     pub jump: bool,
+    pub descend: bool,
     pub yaw: f32,
     pub pitch: f32,
     pub slot: u8,

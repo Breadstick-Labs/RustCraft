@@ -113,7 +113,9 @@ pub fn hud(
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
-                if ui.button("Respawn").clicked() {
+                if actor.mode != rustcraft_survival::progress::Mode::Hardcore
+                    && ui.button("Respawn").clicked()
+                {
                     cmd = Some(Command::Respawn);
                 }
             });
@@ -121,6 +123,41 @@ pub fn hud(
     }
     if matches!(actor.station, Station::Closed) {
         return None;
+    }
+    if matches!(actor.station, Station::Pack)
+        && actor.mode == rustcraft_survival::progress::Mode::Creative
+    {
+        egui::Window::new("Creative inventory")
+            .anchor(Align2::CENTER_CENTER, [0., -15.])
+            .default_width(510.)
+            .show(ctx, |ui| {
+                ui.label(format!("Select a stack for hotbar slot {}", active + 1));
+                egui::ScrollArea::vertical()
+                    .max_height(ctx.screen_rect().height() * 0.55)
+                    .show(ui, |ui| {
+                        for (row, stacks) in
+                            rustcraft_survival::creative::PALETTE.chunks(6).enumerate()
+                        {
+                            ui.horizontal_wrapped(|ui| {
+                                for (col, &(id, meta)) in stacks.iter().enumerate() {
+                                    let base = item(id).map_or("Item", |i| i.name);
+                                    let label = if meta == 0 {
+                                        base.into()
+                                    } else {
+                                        format!("{base} · {meta}")
+                                    };
+                                    if ui.button(label).clicked() {
+                                        cmd = Some(Command::CreativeSlot((row * 6 + col) as u16));
+                                    }
+                                }
+                            });
+                        }
+                    });
+                if ui.button("Done").clicked() {
+                    cmd = Some(Command::Close);
+                }
+            });
+        return cmd;
     }
     let title = match actor.station {
         Station::Chest(_) if chest.is_some_and(|slots| slots.len() > 27) => "Large chest",

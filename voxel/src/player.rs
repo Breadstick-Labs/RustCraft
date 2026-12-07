@@ -88,7 +88,7 @@ impl Player {
         dt: f32,
         speed: f32,
     ) {
-        let mut p = Vec3::from(self.feet);
+        let p = Vec3::from(self.feet);
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
         let wet = world.get(
             p.x.floor() as i32,
@@ -110,6 +110,19 @@ impl Player {
             (self.velocity - 24. * dt).max(-35.)
         };
         let delta = Vec3::new(motion.x, self.velocity, motion.z) * dt;
+        self.move_by(world, p, delta);
+    }
+    pub fn fly(&mut self, world: &mut World, input: Vec2, vertical: f32, dt: f32) {
+        let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
+        let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).normalize_or_zero();
+        self.velocity = 0.;
+        self.move_by(
+            world,
+            self.feet.into(),
+            (motion * 10.9 + Vec3::Y * vertical.clamp(-1., 1.) * 7.5) * dt,
+        );
+    }
+    fn move_by(&mut self, world: &mut World, mut p: Vec3, delta: Vec3) {
         let steps = (delta.abs().max_element() / 0.15).ceil().max(1.) as usize;
         self.grounded = false;
         for _ in 0..steps {

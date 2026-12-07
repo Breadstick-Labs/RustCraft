@@ -47,6 +47,8 @@ struct PreviousCheckpoint {
 }
 #[derive(Serialize, Deserialize)]
 struct Checkpoint {
+    #[serde(default)]
+    mode: rustcraft_survival::progress::Mode,
     version: u8,
     generation: bool,
     tick: u64,
@@ -64,6 +66,7 @@ impl Checkpoint {
             let old: OldCheckpoint = postcard::from_bytes(bytes)?;
             return Ok(Self {
                 version: 3,
+                mode: Default::default(),
                 generation: old.generation,
                 tick: old.tick,
                 players: old.players,
@@ -81,6 +84,7 @@ impl Checkpoint {
             ensure!(old.version == 2, "Invalid checkpoint");
             return Ok(Self {
                 version: 3,
+                mode: Default::default(),
                 generation: old.generation,
                 tick: old.tick,
                 players: old.players,
@@ -115,6 +119,7 @@ impl Layer {
     }
 }
 pub(crate) struct Realm {
+    mode: rustcraft_survival::progress::Mode,
     layers: BTreeMap<Dimension, Layer>,
     explorers: BTreeMap<Id, Explorer>,
     tick: u64,
@@ -146,7 +151,17 @@ fn extra_file(folder: &Path, generation: bool, dim: Dimension) -> PathBuf {
     ))
 }
 impl Realm {
+    #[cfg(test)]
     pub fn open(folder: &Path, seed: &str, import: Option<&Path>) -> Result<Self> {
+        Self::open_with_rules(folder, seed, import, Default::default(), true)
+    }
+    pub fn open_with_rules(
+        folder: &Path,
+        seed: &str,
+        import: Option<&Path>,
+        mode: rustcraft_survival::progress::Mode,
+        structures: bool,
+    ) -> Result<Self> {
         fs::create_dir_all(folder)?;
         let lock = OpenOptions::new()
             .read(true)
@@ -167,11 +182,19 @@ impl Realm {
         } else {
             let world = match import {
                 Some(path) => World::load(path)?,
-                None => World::new(seed_from_text(seed)),
+                None => World::with_generator(
+                    seed_from_text(seed),
+                    if structures {
+                        rustcraft_voxel::Generator::Launch
+                    } else {
+                        rustcraft_voxel::Generator::LaunchWilderness
+                    },
+                ),
             };
             (
                 world,
                 Checkpoint {
+                    mode,
                     version: 3,
                     explorers: Default::default(),
                     life: Default::default(),
@@ -200,6 +223,7 @@ impl Realm {
             layers.insert(dim, Layer::new(world, life));
         }
         Ok(Self {
+            mode: state.mode,
             layers,
             tick: state.tick,
             generation: state.generation,
@@ -221,6 +245,7 @@ impl Realm {
                 .map(|(d, l)| (*d, l.world.snapshot()))
                 .collect(),
             state: Checkpoint {
+                mode: self.mode,
                 version: 3,
                 life: self.layers[&Dimension::Overworld].life.clone(),
                 other_life: self
@@ -254,6 +279,7 @@ impl Realm {
         if actor.owner == 0 {
             actor.owner = u64::from_le_bytes(id[..8].try_into().unwrap()).max(1);
         }
+        actor.mode = self.mode;
         let dim = actor.journey.dimension;
         let layer = &self.layers[&dim];
         let player = self
@@ -340,13 +366,30 @@ impl Realm {
                 if self.explorers[&id].mount.is_some() {
                     continue;
                 }
+                let actor = &mut self.explorers.get_mut(&id).expect("connected explorer");
+                if !alive || actor.vitals.health == 0 || !matches!(actor.station, Station::Closed) {
+                    continue;
+                }
+                if i.jump && !actor.jump_held {
+                    actor.journal.jumps += 1;
+                }
+                actor.jump_held = i.jump;
                 for _ in 0..3 {
+                    if actor.mode == rustcraft_survival::progress::Mode::Creative && actor.flying {
+                        p.player.fly(
+                            &mut layer.world,
+                            motion,
+                            f32::from(i.jump) - f32::from(i.descend),
+                            1. / 60.,
+                        );
+                        continue;
+                    }
                     p.player.step_with_speed(
                         &mut layer.world,
                         motion,
                         alive && i.jump,
                         1. / 60.,
-                        self.explorers[&id].gear.speed(),
+                        actor.gear.speed(),
                     );
                 }
             }

@@ -33,9 +33,22 @@ pub enum Command {
     Respawn,
     Enchant(u8),
     DismissEnding,
+    CreativeSlot(u16),
+    ToggleFlight,
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
+    #[serde(skip)]
+    pub jump_held: bool,
+    #[serde(default)]
+    pub mode: crate::progress::Mode,
+    #[serde(default)]
+    pub journal: crate::progress::Progress,
+    #[serde(default)]
+    pub flying: bool,
+    #[serde(skip)]
+    last_position: Option<Point>,
+
     #[serde(default)]
     pub owner: u64,
     #[serde(default)]
@@ -551,6 +564,21 @@ impl Life {
     }
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
         a.moving = moving;
+        a.journal.ticks = a.journal.ticks.saturating_add(1);
+        if let Some(old) = a.last_position.replace(feet) {
+            let meters = dist(old, feet).sqrt();
+            if meters < 12. {
+                a.journal.travel_cm = a
+                    .journal
+                    .travel_cm
+                    .saturating_add((meters * 100.).round() as u64);
+            }
+        }
+        if a.mode == crate::progress::Mode::Creative {
+            a.vitals = Vitals::default();
+            a.poison = 0;
+            return;
+        }
         if let Some((t, p)) = self.last_blast
             && t == self.time
         {
@@ -586,7 +614,11 @@ impl Life {
             a.vitals.fire_ticks = 0;
         }
         a.vitals.tick(
-            Difficulty::Normal,
+            if a.mode == crate::progress::Mode::Hardcore {
+                Difficulty::Hard
+            } else {
+                Difficulty::Normal
+            },
             submerged,
             wet,
             at(w, p).launch_id() == 51
@@ -669,7 +701,10 @@ impl Life {
             match e.body {
                 Body::Drop(s) if e.age >= 10 => match a.pack.items.insert(s) {
                     Some(left) => e.body = Body::Drop(left),
-                    None => e.health = 0,
+                    None => {
+                        a.journal.picked_up(s.id);
+                        e.health = 0;
+                    }
                 },
                 Body::Creature(Creature::CaveSpider) if self.time.is_multiple_of(20) => {
                     a.vitals.hit(2);
@@ -695,6 +730,7 @@ impl Life {
         }
         self.entities.retain(|e| e.health > 0);
         if a.vitals.health == 0 {
+            a.journal.deaths = a.journal.deaths.saturating_add(1);
             for s in a.pack.death_drops() {
                 self.drop_stack(feet, s)
             }
@@ -783,9 +819,32 @@ impl Life {
             self.burning
                 .insert(e.id, self.time + u64::from(spells.level(20)) * 80);
         }
+        if damage >= 18 {
+            actor.journal.award(crate::progress::Goal::HeavyHit);
+        }
         e.health = e.health.saturating_sub(damage);
         if e.health == 0 {
             actor.gear.gain(5);
+            actor.journal.kills = actor.journal.kills.saturating_add(1);
+            if matches!(
+                e.body,
+                Body::Creature(
+                    Creature::Zombie
+                        | Creature::Spider
+                        | Creature::Creeper
+                        | Creature::Skeleton
+                        | Creature::CaveSpider
+                        | Creature::Enderman
+                        | Creature::Silverfish
+                        | Creature::Blaze
+                        | Creature::MagmaCube
+                        | Creature::Ghast
+                        | Creature::Slime
+                        | Creature::Pigman
+                )
+            ) {
+                actor.journal.award(crate::progress::Goal::Enemy);
+            }
             let e = self.entities.swap_remove(i);
             let id = match e.body {
                 Body::Creature(Creature::Blaze) => 369,
@@ -850,6 +909,59 @@ impl Life {
         mining: bool,
         cmd: Option<Command>,
     ) -> Outcome {
+        if a.mode == crate::progress::Mode::Creative {
+            match cmd {
+                Some(Command::CreativeSlot(i)) if matches!(a.station, Station::Pack) => {
+                    if let Some(stack) = crate::creative::stack(i as usize)
+                        && let Some(slot) = a.pack.items.belt.get_mut(aim.slot)
+                    {
+                        *slot = Some(stack);
+                    }
+                    return Outcome::default();
+                }
+                Some(Command::ToggleFlight) if matches!(a.station, Station::Closed) => {
+                    a.flying = !a.flying;
+                    return Outcome::default();
+                }
+                _ => {}
+            }
+            if mining
+                && matches!(a.station, Station::Closed)
+                && let Some((p, _)) = aim.hit
+                && self.change(w, p, Block::Air)
+            {
+                self.machines.edit(w, p, aim.direction, [0, -1, 0]);
+                self.torches.remove(&p);
+                return Outcome {
+                    changed: Some(p),
+                    ..Default::default()
+                };
+            }
+        }
+        let original = a.pack.items.belt.get(aim.slot).copied().flatten();
+        let result = self.act_survival(w, a, aim, mining, cmd);
+        if a.mode == crate::progress::Mode::Creative
+            && matches!(cmd, Some(Command::Use | Command::Attack))
+            && let Some(s) = original
+        {
+            a.pack.items.belt[aim.slot] = Some(s);
+        }
+        if matches!(cmd, Some(Command::Use))
+            && result.changed.is_some()
+            && let Some(s) = original
+        {
+            *a.journal.used.entry(s.id).or_default() += 1;
+        }
+        result
+    }
+    fn act_survival(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        aim: Aim,
+        mining: bool,
+        cmd: Option<Command>,
+    ) -> Outcome {
         let mut out = Outcome::default();
         if a.journey.ending == crate::encounter::Ending::Reading {
             if matches!(cmd, Some(Command::DismissEnding)) {
@@ -868,7 +980,7 @@ impl Life {
             if let Some(id) = a.mount.take() {
                 self.release_ride(id, a.owner);
             }
-            if matches!(cmd, Some(Command::Respawn)) {
+            if matches!(cmd, Some(Command::Respawn)) && a.mode != crate::progress::Mode::Hardcore {
                 if a.journey.dimension != crate::travel::Dimension::Overworld {
                     a.vitals = Vitals::default();
                     a.journey = Default::default();
@@ -926,6 +1038,7 @@ impl Life {
         }
         match cmd {
             Some(Command::Inventory) => {
+                a.journal.award(crate::progress::Goal::Pack);
                 self.close(a, aim.feet);
                 a.station = Station::Pack;
             }
@@ -1073,6 +1186,7 @@ impl Life {
                 }
                 let mature = self.environment.mature(p);
                 if self.change(w, p, Block::Air) {
+                    *a.journal.mined.entry(block).or_default() += 1;
                     if block == 97 {
                         self.entity(center(p), Body::Creature(Creature::Silverfish), 8);
                     }
