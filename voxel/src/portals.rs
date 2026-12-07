@@ -43,6 +43,30 @@ fn frame(world: &mut World, origin: Cell, z_axis: bool) -> bool {
     })
 }
 
+/// Clear an active portal whose obsidian frame was broken.
+pub fn extinguish(world: &mut World, origin: Cell) -> Vec<Cell> {
+    let orientation = [false, true]
+        .into_iter()
+        .find(|&axis| at(world, shift(origin, axis, 1, 0)) == Block::NetherPortal);
+    let Some(axis) = orientation else {
+        return Vec::new();
+    };
+    if frame(world, origin, axis) {
+        return Vec::new();
+    }
+    let mut removed = Vec::new();
+    for y in 0..3 {
+        for x in 0..2 {
+            let p = shift(origin, axis, x, y);
+            if at(world, p) == Block::NetherPortal {
+                set(world, p, Block::Air);
+                removed.push(p);
+            }
+        }
+    }
+    removed
+}
+
 /// Returns the lower interior cell of the ignited launch-sized frame.
 pub fn ignite(world: &mut World, cell: Cell) -> Option<Cell> {
     for z_axis in [false, true] {

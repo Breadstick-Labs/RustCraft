@@ -11,6 +11,31 @@ impl Enchantments {
         IDS.binary_search(&id)
             .map_or(0, |i| ((self.0 >> (i * 3)) & 7) as u8)
     }
+    pub fn names(self) -> impl Iterator<Item = (&'static str, u8)> {
+        const LABELS: [&str; 17] = [
+            "Protection",
+            "Fire Protection",
+            "Feather Falling",
+            "Blast Protection",
+            "Projectile Protection",
+            "Respiration",
+            "Aqua Affinity",
+            "Sharpness",
+            "Smite",
+            "Bane of Arthropods",
+            "Knockback",
+            "Fire Aspect",
+            "Looting",
+            "Efficiency",
+            "Silk Touch",
+            "Unbreaking",
+            "Fortune",
+        ];
+        IDS.into_iter().zip(LABELS).filter_map(move |(id, name)| {
+            let level = self.level(id);
+            (level > 0).then_some((name, level))
+        })
+    }
     fn add(&mut self, id: u8, level: u8) {
         if let Ok(i) = IDS.binary_search(&id) {
             self.0 |= u64::from(level) << (i * 3);

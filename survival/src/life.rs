@@ -7,6 +7,7 @@ mod farming;
 mod mechanisms;
 mod storage;
 mod wildlife;
+mod splash;
 pub type Cell = [i32; 3];
 pub type Point = [f32; 3];
 pub const DAY: u64 = 24_000;
@@ -134,6 +135,8 @@ pub struct Life {
     #[serde(default)]
     burning: std::collections::BTreeMap<u64, u64>,
     #[serde(default)]
+    alchemy: splash::Alchemy,
+    #[serde(default)]
     pub brewing: Vec<(Cell, crate::alchemy::BrewingStand)>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -247,7 +250,24 @@ impl Life {
         if old == Block::Chest && b != old {
             self.spill_storage(w, p);
         }
-        self.environment.set(w, self.time, p, b)
+        let broken = b != Block::Obsidian && !self.gates.is_empty() && old == Block::Obsidian;
+        if !self.environment.set(w, self.time, p, b) {
+            return false;
+        }
+        if broken {
+            self.gates.retain(|&origin| {
+                if (0..3).any(|axis| origin[axis].abs_diff(p[axis]) > 3) {
+                    return true;
+                }
+                let removed = rustcraft_voxel::portals::extinguish(w, origin);
+                let valid = removed.is_empty();
+                for cell in removed {
+                    self.environment.mark(cell);
+                }
+                valid
+            });
+        }
+        true
     }
     pub fn take_changes(&mut self) -> Vec<Cell> {
         let mut changed = self.environment.take_changes();
@@ -309,6 +329,11 @@ impl Life {
                 e
             })
             .chain(
+                self.alchemy
+                    .visible()
+                    .filter(|e| dist(e.at, feet) < 96. * 96.),
+            )
+            .chain(
                 self.fleet
                     .views()
                     .filter(|v| dist(v.at, feet) < 96. * 96.)
@@ -340,6 +365,12 @@ impl Life {
             });
         &mut self.furnaces[i].1
     }
+    pub fn depart(&mut self, actor: &mut Explorer, feet: Point) {
+        if let Some(id) = actor.mount.take() {
+            self.fleet.dismount(id);
+        }
+        self.close(actor, feet);
+    }
     pub fn close(&mut self, actor: &mut Explorer, feet: Point) {
         for s in actor.pack.close() {
             self.drop_stack(feet, s)
@@ -367,6 +398,10 @@ impl Life {
             stand.tick();
         }
         self.nether_spawn(w, players);
+        self.alchemy.tick(w, players, &mut self.entities);
+        if self.time.is_multiple_of(20) {
+            self.alchemy.purge(&self.entities);
+        }
         for (_, f) in &mut self.furnaces {
             f.tick()
         }
@@ -474,7 +509,9 @@ impl Life {
                     let len = dx.hypot(dz).max(1.);
                     for (axis, d) in [(0, dx), (2, dz)] {
                         let mut next = e.at;
-                        next[axis] += if aggressive { 0.075 } else { 0.025 } * d / len;
+                        next[axis] +=
+                            self.alchemy.speed(e.id) * if aggressive { 0.075 } else { 0.025 } * d
+                                / len;
                         c = cell(next);
                         if !at(w, c).is_solid() && !at(w, [c[0], c[1] + 1, c[2]]).is_solid() {
                             e.at = next;
@@ -566,6 +603,7 @@ impl Life {
         {
             a.vitals.air = before_air;
         }
+        self.alchemy.actor(a, feet);
         self.tick_effects(w, a, feet);
         if moving {
             a.vitals.exhaust(0.002);
@@ -629,7 +667,8 @@ impl Life {
                         && (matches!(kind, Creature::MagmaCube | Creature::Blaze)
                             || (kind == Creature::Pigman && self.pigman_anger > self.time)) =>
                 {
-                    a.vitals.hit(a.gear.mitigate(3, 0, true))
+                    a.vitals
+                        .hit(a.gear.mitigate(self.alchemy.attack(e.id, 3), 0, true))
                 }
                 Body::Creature(
                     Creature::Zombie
