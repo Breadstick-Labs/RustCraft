@@ -400,6 +400,7 @@ impl Life {
                     });
             if let Some(entity) = fallen {
                 self.creature_loot(&entity, 0);
+                self.defeated.push((self.time + 4, entity));
             }
             if hit || blocked {
                 let owner = self.throwers.remove(&id);
