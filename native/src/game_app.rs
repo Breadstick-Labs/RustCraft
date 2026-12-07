@@ -1,6 +1,7 @@
+mod living;
 mod network;
 use crate::{
-    controller::{BUILD, NAMES, Player},
+    controller::Player,
     preview::WindowSmoke,
     renderer::{Landscape, TerrainGpu},
     scene::Scene,
@@ -11,6 +12,7 @@ use eframe::{
     egui_wgpu::{Callback, RenderState},
 };
 use glam::Vec2;
+use rustcraft_survival::life::{Aim, Command, Explorer, Life, Station};
 use rustcraft_voxel::{Block, ChunkPos, WIDTH, World, seed_from_text};
 use std::{
     path::PathBuf,
@@ -26,6 +28,13 @@ enum Menu {
     Paused,
 }
 pub struct Desktop {
+    life: Life,
+    explorer: Explorer,
+    remote_furnace: Option<rustcraft_survival::Furnace>,
+    command: Option<Command>,
+    mine_held: bool,
+    use_pressed: bool,
+    remote_light: Option<[i32; 3]>,
     online: crate::online::Online,
     peer_probe: Option<std::path::PathBuf>,
     root: PathBuf,
@@ -86,6 +95,13 @@ impl Desktop {
         style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(75, 96, 69);
         cc.egui_ctx.set_style(style);
         Self {
+            life: Default::default(),
+            explorer: Default::default(),
+            remote_furnace: None,
+            command: None,
+            mine_held: false,
+            use_pressed: false,
+            remote_light: None,
             peer_probe: None,
             online: crate::online::Online::new(&root),
             root,
@@ -131,6 +147,9 @@ impl Desktop {
         match result {
             Ok((slot, world)) => {
                 self.player = slot.info.player;
+                self.life = slot.info.life.clone();
+                self.explorer = slot.info.explorer.clone();
+                self.command = None;
                 self.slot = Some(slot);
                 self.world = world;
                 self.renderer
@@ -171,6 +190,8 @@ impl Desktop {
         }
         if let Some(slot) = self.slot.as_mut() {
             slot.info.player = self.player;
+            slot.info.life = self.life.clone();
+            slot.info.explorer = self.explorer.clone();
             let save = slot.snapshot(&self.world);
             self.save_worker = Some(std::thread::spawn(move || save.write()));
         }
@@ -212,7 +233,16 @@ impl Desktop {
         }
     }
     fn play(&mut self, ctx: &egui::Context, dt: f32) {
-        if ctx.input(|i| i.key_pressed(Key::Escape) || !i.focused)
+        let inventory_open = !matches!(self.explorer.station, Station::Closed);
+        let input_locked = inventory_open || self.explorer.vitals.health == 0;
+        if ctx.input(|i| i.key_pressed(Key::E) || (inventory_open && i.key_pressed(Key::Escape))) {
+            self.command = Some(if inventory_open {
+                Command::Close
+            } else {
+                Command::Inventory
+            });
+        }
+        if ctx.input(|i| (i.key_pressed(Key::Escape) && !inventory_open) || !i.focused)
             && self.smoke.is_none()
             && self.peer_probe.is_none()
         {
@@ -246,10 +276,12 @@ impl Desktop {
                 Key::Num5,
                 Key::Num6,
                 Key::Num7,
+                Key::Num8,
+                Key::Num9,
             ]
             .iter()
             .position(|&k| i.key_pressed(k));
-            let edit = if i.pointer.primary_pressed() {
+            let edit = if i.pointer.primary_down() {
                 Some(false)
             } else if i.pointer.secondary_pressed() {
                 Some(true)
@@ -258,6 +290,16 @@ impl Desktop {
             };
             (dir, i.key_down(Key::Space), look, slot, edit)
         });
+        let (walk, jump, look, slot, edit) = if input_locked {
+            (Vec2::ZERO, false, egui::Vec2::ZERO, None, None)
+        } else {
+            (walk, jump, look, slot, edit)
+        };
+        if !input_locked && ctx.input(|i| i.pointer.primary_pressed()) {
+            self.command = Some(Command::Attack);
+        }
+        self.mine_held = edit == Some(false);
+        self.use_pressed |= edit == Some(true);
         self.player.yaw = (self.player.yaw + look.x * 0.0021).rem_euclid(std::f32::consts::TAU);
         self.player.pitch = (self.player.pitch - look.y * 0.0021).clamp(-1.54, 1.54);
         if let Some(slot) = slot {
@@ -273,28 +315,11 @@ impl Desktop {
             self.player.step(&mut self.world, walk, jump, 1. / 60.);
             self.elapsed -= 1. / 60.;
             self.tick = self.tick.wrapping_add(1);
-        }
-        self.dirty |= previous != self.player.feet || look != egui::Vec2::ZERO || slot.is_some();
-        if let Some(place) = edit
-            && let Some(hit) = self.player.target(&mut self.world)
-        {
-            let p = if place { hit.previous } else { hit.cell };
-            if (!place || !self.player.overlaps(p))
-                && self.world.set(
-                    p.x,
-                    p.y,
-                    p.z,
-                    if place {
-                        BUILD[self.player.slot]
-                    } else {
-                        Block::Air
-                    },
-                )
-            {
-                self.scene.invalidate(p.x, p.z);
-                self.dirty = true;
+            if self.tick.is_multiple_of(3) {
+                self.advance_survival(ctx, walk != Vec2::ZERO);
             }
         }
+        self.dirty |= previous != self.player.feet || look != egui::Vec2::ZERO || slot.is_some();
         if self.dirty && self.saved.elapsed() > Duration::from_secs(5) {
             self.save();
         }
@@ -322,6 +347,12 @@ impl Desktop {
         let cb = Landscape {
             benchmark_drawn: self.benchmark.as_ref().map(|b| b.drawn.clone()),
             eye,
+            daylight: self.life.daylight(),
+            light: if self.online.playing {
+                self.remote_light
+            } else {
+                self.life.nearest_light(self.player.feet)
+            },
             view: self.player.camera(area.width() / area.height().max(1.)),
             target,
         };
@@ -346,22 +377,18 @@ impl Desktop {
             for d in [egui::vec2(4., 0.), egui::vec2(0., 4.)] {
                 paint.line_segment([c - d, c + d], (2., Color32::from_white_alpha(230)));
             }
-            egui::Area::new("hotbar".into())
-                .anchor(egui::Align2::CENTER_BOTTOM, [0., -18.])
-                .show(ctx, |ui| {
-                    panel().show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            for (i, name) in NAMES.iter().enumerate() {
-                                let col = if i == self.player.slot {
-                                    Color32::from_rgb(252, 216, 138)
-                                } else {
-                                    Color32::LIGHT_GRAY
-                                };
-                                ui.label(RichText::new(format!("{} {}", i + 1, name)).color(col));
-                            }
-                        });
-                    });
-                });
+            let furnace = if self.online.playing {
+                self.remote_furnace.as_ref()
+            } else if let Station::Furnace(p) = self.explorer.station {
+                self.life.furnace_at(p)
+            } else {
+                None
+            };
+            if let Some(cmd) =
+                crate::survival_ui::hud(ctx, &self.explorer, self.player.slot, furnace)
+            {
+                self.command = Some(cmd);
+            }
             return;
         }
         egui::Area::new("menu".into()).anchor(egui::Align2::LEFT_CENTER,[24.,0.]).show(ctx,|ui|{

@@ -70,6 +70,7 @@ pub struct Frame {
     pub explorer: rustcraft_survival::life::Explorer,
     pub entities: Vec<rustcraft_survival::life::Entity>,
     pub clock: u64,
+    pub light: Option<[i32; 3]>,
     pub furnace: Option<rustcraft_survival::Furnace>,
 }
 pub async fn send<T: Serialize>(s: &mut SendStream, v: &T) -> Result<()> {

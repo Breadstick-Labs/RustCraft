@@ -26,7 +26,7 @@ impl TerrainGpu {
         });
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Camera"),
-            size: 160,
+            size: 176,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -131,8 +131,10 @@ impl TerrainGpu {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         peers: &[rustcraft_net::Peer],
+        entities: &[rustcraft_survival::life::Entity],
     ) {
-        let vertices = crate::avatars::mesh(peers);
+        let mut vertices = crate::avatars::mesh(peers);
+        crate::avatars::entities(&mut vertices, entities);
         if vertices.is_empty() {
             self.avatars = None;
             return;
@@ -141,7 +143,7 @@ impl TerrainGpu {
             (
                 device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("Other players"),
-                    size: (32 * 6 * 36 * std::mem::size_of::<Vertex>()) as u64,
+                    size: ((32 * 6 + 256 * 7) * 36 * std::mem::size_of::<Vertex>()) as u64,
                     usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 }),
@@ -159,6 +161,8 @@ impl TerrainGpu {
 
 pub struct Landscape {
     pub benchmark_drawn: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    pub daylight: f32,
+    pub light: Option<[i32; 3]>,
     pub view: Mat4,
     pub eye: Vec3,
     pub target: Option<[i32; 3]>,
@@ -174,7 +178,12 @@ impl CallbackTrait for Landscape {
         resources: &mut CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
         let gpu = resources.get::<TerrainGpu>().expect("GPU initialized");
-        let mut data = [0.; 40];
+        let mut data = [0.; 44];
+        data[35] = self.daylight;
+        if let Some(p) = self.light {
+            data[40..43].copy_from_slice(&p.map(|n| n as f32 + 0.5));
+            data[43] = 1.;
+        }
         data[..16].copy_from_slice(&self.view.to_cols_array());
         data[16..32].copy_from_slice(&self.view.inverse().to_cols_array());
         data[32..35].copy_from_slice(&self.eye.to_array());

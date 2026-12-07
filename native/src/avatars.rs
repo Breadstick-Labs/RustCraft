@@ -17,38 +17,113 @@ pub fn mesh(peers: &[Peer]) -> Vec<Vertex> {
             ([-0.125, 0.34, 0.], [0.11, 0.34, 0.12], trousers),
             ([0.125, 0.34, 0.], [0.11, 0.34, 0.12], trousers),
         ] {
-            for axis in 0..3 {
-                let u = (axis + 1) % 3;
-                let v = (axis + 2) % 3;
-                for sign in [-1., 1.] {
-                    for (a, b) in [
-                        (-1., -1.),
-                        (1., -1.),
-                        (1., 1.),
-                        (-1., -1.),
-                        (1., 1.),
-                        (-1., 1.),
-                    ] {
-                        let mut corner = Vec3::from(offset);
-                        corner[axis] += half[axis] * sign;
-                        corner[u] += half[u] * a * sign;
-                        corner[v] += half[v] * b;
-                        let (s, c) = p.yaw.sin_cos();
-                        let pos = Vec3::from(p.feet)
-                            + Vec3::new(
-                                c * corner.x - s * corner.z,
-                                corner.y,
-                                s * corner.x + c * corner.z,
-                            );
-                        vertices.push(Vertex {
-                            pos: pos.to_array(),
-                            color: color
-                                .map(|x| x * if axis == 1 && sign > 0. { 1. } else { 0.84 }),
-                        });
+            cuboid(&mut vertices, p.feet, p.yaw, offset, half, color);
+        }
+    }
+    vertices
+}
+
+fn cuboid(
+    vertices: &mut Vec<Vertex>,
+    feet: [f32; 3],
+    yaw: f32,
+    offset: [f32; 3],
+    half: [f32; 3],
+    color: [f32; 3],
+) {
+    for axis in 0..3 {
+        let u = (axis + 1) % 3;
+        let v = (axis + 2) % 3;
+        for sign in [-1., 1.] {
+            for (a, b) in [
+                (-1., -1.),
+                (1., -1.),
+                (1., 1.),
+                (-1., -1.),
+                (1., 1.),
+                (-1., 1.),
+            ] {
+                let mut corner = Vec3::from(offset);
+                corner[axis] += half[axis] * sign;
+                corner[u] += half[u] * a * sign;
+                corner[v] += half[v] * b;
+                let (s, c) = yaw.sin_cos();
+                let pos = Vec3::from(feet)
+                    + Vec3::new(
+                        c * corner.x - s * corner.z,
+                        corner.y,
+                        s * corner.x + c * corner.z,
+                    );
+                vertices.push(Vertex {
+                    pos: pos.to_array(),
+                    color: color.map(|x| x * if axis == 1 && sign > 0. { 1. } else { 0.84 }),
+                });
+            }
+        }
+    }
+}
+pub fn entities(vertices: &mut Vec<Vertex>, entities: &[rustcraft_survival::life::Entity]) {
+    use rustcraft_survival::life::{Body, Creature};
+    for e in entities.iter().take(256) {
+        match e.body {
+            Body::Drop(s) => {
+                let col = match s.id {
+                    4 | 1 => [0.49, 0.5, 0.5],
+                    17 | 5 => [0.56, 0.39, 0.2],
+                    35 => [0.9, 0.87, 0.8],
+                    _ => [0.72, 0.58, 0.32],
+                };
+                cuboid(vertices, e.at, 0.6, [0., 0.18, 0.], [0.14; 3], col);
+            }
+            Body::Creature(Creature::Zombie) => {
+                cuboid(
+                    vertices,
+                    e.at,
+                    0.,
+                    [0., 1.4, 0.],
+                    [0.23, 0.23, 0.23],
+                    [0.31, 0.46, 0.22],
+                );
+                cuboid(
+                    vertices,
+                    e.at,
+                    0.,
+                    [0., 0.88, 0.],
+                    [0.29, 0.32, 0.18],
+                    [0.15, 0.42, 0.43],
+                );
+                for x in [-0.14, 0.14] {
+                    cuboid(
+                        vertices,
+                        e.at,
+                        0.,
+                        [x, 0.28, 0.],
+                        [0.12, 0.28, 0.13],
+                        [0.23, 0.23, 0.37],
+                    );
+                }
+            }
+            Body::Creature(kind) => {
+                let col = if kind == Creature::Sheep {
+                    [0.86, 0.84, 0.77]
+                } else {
+                    [0.45, 0.30, 0.21]
+                };
+                cuboid(vertices, e.at, 0., [0., 0.70, 0.], [0.34, 0.29, 0.49], col);
+                cuboid(vertices, e.at, 0., [0., 0.89, -0.47], [0.23; 3], col);
+                for x in [-0.21, 0.21] {
+                    for z in [-0.32, 0.32] {
+                        cuboid(
+                            vertices,
+                            e.at,
+                            0.,
+                            [x, 0.25, z],
+                            [0.09, 0.24, 0.1],
+                            [0.34, 0.27, 0.21],
+                        );
                     }
                 }
             }
         }
     }
-    vertices
 }

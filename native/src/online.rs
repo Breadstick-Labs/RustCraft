@@ -94,6 +94,7 @@ impl Connection {
                         let sample = *s;
 
                         s.edit = None;
+                        s.command = None;
                         sample
                     };
                     events
@@ -340,7 +341,12 @@ impl Online {
         if let Some(c) = &self.connection {
             let mut latest = c.input.lock().expect("input mutex");
             let edit = input.edit.or(latest.edit);
-            *latest = Input { edit, ..input };
+            let command = input.command.or(latest.command);
+            *latest = Input {
+                edit,
+                command,
+                ..input
+            };
         }
     }
     pub fn panels(&mut self, ctx: &egui::Context) {

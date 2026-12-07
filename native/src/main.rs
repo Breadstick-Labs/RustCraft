@@ -10,6 +10,7 @@ mod renderer;
 mod scene;
 mod slots;
 mod streaming;
+mod survival_ui;
 mod terrain;
 mod wordmark;
 mod workers;
