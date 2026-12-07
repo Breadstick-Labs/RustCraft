@@ -55,6 +55,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let window = match args.as_slice() {
         [] => false,
+        [arg] if arg == "--version" || arg == "-V" => {
+            println!("RustCraft {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
         _ if benchmark_path.is_some() => false,
         [flag, address] if flag == "--join" || flag == "--peer-smoke" => {
             connect = Some((
