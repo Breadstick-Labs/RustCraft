@@ -3,7 +3,11 @@ use super::*;
 impl Desktop {
     pub(super) fn advance_survival(&mut self, ctx: &egui::Context, moving: bool) {
         let p = self.player.feet;
-        let locked = |a: &Explorer| a.vitals.health == 0 || !matches!(a.station, Station::Closed);
+        let locked = |a: &Explorer| {
+            a.journey.ending == rustcraft_survival::encounter::Ending::Reading
+                || a.vitals.health == 0
+                || !matches!(a.station, Station::Closed)
+        };
         let before = locked(&self.explorer);
         self.life.tick(&mut self.world, &[p]);
         self.life
@@ -69,6 +73,7 @@ impl Desktop {
         if before != locked(&self.explorer) {
             self.capture(ctx, !locked(&self.explorer));
         }
+        self.encounter = self.life.encounter.view(self.player.feet);
         self.renderer
             .renderer
             .write()
@@ -80,6 +85,8 @@ impl Desktop {
                 &self.renderer.queue,
                 &[],
                 &self.life.visible(p),
+                &self.encounter,
+                self.world.seed(),
             );
         self.dirty = true;
     }

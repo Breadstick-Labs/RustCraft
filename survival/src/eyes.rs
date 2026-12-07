@@ -37,6 +37,9 @@ impl PortalEyes {
         }
         eyes
     }
+    pub fn positions(&self) -> impl Iterator<Item = &Pos> {
+        self.inserted.iter()
+    }
     pub fn filled(&self, pos: Pos) -> bool {
         self.inserted.contains(&pos)
     }

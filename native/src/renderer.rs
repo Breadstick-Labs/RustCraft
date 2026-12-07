@@ -132,18 +132,29 @@ impl TerrainGpu {
         queue: &wgpu::Queue,
         peers: &[rustcraft_net::Peer],
         entities: &[rustcraft_survival::life::Entity],
+        encounter: &rustcraft_survival::encounter::View,
+        seed: u64,
     ) {
         let mut vertices = crate::avatars::mesh(peers);
         crate::avatars::entities(&mut vertices, entities);
+        crate::ending::mesh(&mut vertices, encounter, seed);
         if vertices.is_empty() {
             self.avatars = None;
             return;
+        }
+        let needed = (vertices.len() * std::mem::size_of::<Vertex>()) as u64;
+        if self
+            .avatars
+            .as_ref()
+            .is_some_and(|(b, _)| b.size() < needed)
+        {
+            self.avatars = None;
         }
         let (buffer, count) = self.avatars.get_or_insert_with(|| {
             (
                 device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("Other players"),
-                    size: ((32 * 6 + 256 * 7) * 36 * std::mem::size_of::<Vertex>()) as u64,
+                    size: needed.next_power_of_two(),
                     usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 }),

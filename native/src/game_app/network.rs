@@ -108,11 +108,14 @@ impl Desktop {
                         );
                     }
                     let locked = |a: &Explorer| {
-                        a.vitals.health == 0 || !matches!(a.station, Station::Closed)
+                        a.journey.ending == rustcraft_survival::encounter::Ending::Reading
+                            || a.vitals.health == 0
+                            || !matches!(a.station, Station::Closed)
                     };
                     if locked(&self.explorer) != locked(&f.explorer) {
                         self.capture(ctx, !locked(&f.explorer));
                     }
+                    self.encounter = f.encounter;
                     self.explorer = f.explorer;
                     self.life.time = f.clock;
                     self.life.notes = f.notes;
@@ -156,6 +159,8 @@ impl Desktop {
                             &self.renderer.queue,
                             &f.peers,
                             &f.entities,
+                            &self.encounter,
+                            self.world.seed(),
                         );
                 }
             }

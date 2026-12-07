@@ -38,6 +38,7 @@ pub struct Desktop {
     mine_held: bool,
     use_pressed: bool,
     remote_light: Option<[i32; 3]>,
+    encounter: rustcraft_survival::encounter::View,
     online: crate::online::Online,
     peer_probe: Option<std::path::PathBuf>,
     root: PathBuf,
@@ -107,6 +108,7 @@ impl Desktop {
             mine_held: false,
             use_pressed: false,
             remote_light: None,
+            encounter: Default::default(),
             peer_probe: None,
             online: crate::online::Online::new(&root),
             root,
@@ -154,6 +156,7 @@ impl Desktop {
                 self.player = slot.info.player;
                 self.life = slot.info.life.clone();
                 self.explorer = slot.info.explorer.clone();
+                self.encounter = self.life.encounter.view(self.player.feet);
                 self.command = None;
                 self.slot = Some(slot);
                 self.world = world;
@@ -239,7 +242,9 @@ impl Desktop {
     }
     fn play(&mut self, ctx: &egui::Context, dt: f32) {
         let inventory_open = !matches!(self.explorer.station, Station::Closed);
-        let input_locked = inventory_open || self.explorer.vitals.health == 0;
+        let reading =
+            self.explorer.journey.ending == rustcraft_survival::encounter::Ending::Reading;
+        let input_locked = reading || inventory_open || self.explorer.vitals.health == 0;
         if ctx.input(|i| i.key_pressed(Key::E) || (inventory_open && i.key_pressed(Key::Escape))) {
             self.command = Some(if inventory_open {
                 Command::Close
@@ -247,7 +252,8 @@ impl Desktop {
                 Command::Inventory
             });
         }
-        if ctx.input(|i| (i.key_pressed(Key::Escape) && !inventory_open) || !i.focused)
+        if !reading
+            && ctx.input(|i| (i.key_pressed(Key::Escape) && !inventory_open) || !i.focused)
             && self.smoke.is_none()
             && self.peer_probe.is_none()
         {
@@ -382,6 +388,13 @@ impl Desktop {
             return;
         }
         if matches!(self.menu, Menu::Play) {
+            if self.explorer.journey.ending == rustcraft_survival::encounter::Ending::Reading {
+                if crate::ending::credits(ctx) {
+                    self.command = Some(Command::DismissEnding);
+                }
+                return;
+            }
+            crate::ending::boss_bar(ctx, self.encounter.dragon.as_ref());
             let area = ctx.screen_rect();
             let paint = ctx.layer_painter(egui::LayerId::new(
                 egui::Order::Foreground,
@@ -596,6 +609,34 @@ impl eframe::App for Desktop {
         {
             self.seed = "Native smoke".into();
             self.create(ctx);
+            if std::env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("end")
+                && let Some(slot) = self.slot.as_mut()
+            {
+                use rustcraft_survival::travel::{Dimension, Travel};
+                let travel = Travel {
+                    dest: Dimension::End,
+                    from: [0, 0, 0],
+                    return_home: false,
+                };
+                self.explorer.journey.dimension = Dimension::End;
+                slot.travel(&mut self.world, &mut self.life, &mut self.explorer, travel);
+                self.player = Player::in_world(&self.world);
+                let y = (1..125)
+                    .rev()
+                    .find(|&y| self.world.get(32, y, -18).is_solid())
+                    .unwrap_or(63);
+                self.player.feet = [32.5, y as f32 + 1., -17.5];
+                self.player.yaw = -2.52;
+                self.player.pitch = 0.46;
+                self.scene = Scene::default();
+                self.renderer
+                    .renderer
+                    .write()
+                    .callback_resources
+                    .get_mut::<TerrainGpu>()
+                    .unwrap()
+                    .clear();
+            }
         }
         ctx.request_repaint();
     }

@@ -32,6 +32,7 @@ pub enum Command {
     Attack,
     Respawn,
     Enchant(u8),
+    DismissEnding,
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
@@ -103,6 +104,8 @@ pub struct Entity {
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Life {
+    #[serde(default)]
+    pub encounter: crate::encounter::Encounter,
     pub time: u64,
     pub entities: Vec<Entity>,
     furnaces: Vec<(Cell, Furnace)>,
@@ -387,6 +390,7 @@ impl Life {
     }
     pub fn tick(&mut self, w: &mut World, players: &[Point]) {
         self.time = self.time.wrapping_add(1);
+        self.encounter_tick(w, players);
         self.environment.tick(w, self.time, players);
         self.step_machines(w, players);
         for (_, stand) in &mut self.brewing {
@@ -555,6 +559,10 @@ impl Life {
         if a.vitals.health == 0 {
             return;
         }
+        if a.journey.ending == crate::encounter::Ending::Reading {
+            return;
+        }
+        self.encounter_actor(a, feet);
         if a.poison > 0 {
             a.poison -= 1;
             if a.poison.is_multiple_of(25) && a.vitals.health > 1 {
@@ -840,6 +848,12 @@ impl Life {
         cmd: Option<Command>,
     ) -> Outcome {
         let mut out = Outcome::default();
+        if a.journey.ending == crate::encounter::Ending::Reading {
+            if matches!(cmd, Some(Command::DismissEnding)) {
+                a.journey.ending = crate::encounter::Ending::Seen;
+            }
+            return out;
+        }
         let Some(held) = a.pack.items.belt.get(aim.slot).copied() else {
             return out;
         };
@@ -900,6 +914,9 @@ impl Life {
                     self.environment.angry.insert(e.id, self.time + 800);
                 }
             }
+        }
+        if matches!(a.station, Station::Closed) && self.encounter_act(w, a, aim, cmd) {
+            return out;
         }
         if matches!(a.station, Station::Closed) && self.travel(w, a, aim, cmd, &mut out) {
             return out;

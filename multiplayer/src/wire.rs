@@ -4,7 +4,7 @@ use rustcraft_voxel::player::Player;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 8;
+pub const PROTOCOL: u32 = 9;
 pub const MAX_FRAME: usize = 2_000_000;
 pub use rustcraft_survival::travel::Dimension;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -60,6 +60,7 @@ pub struct Patch {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Frame {
+    pub encounter: rustcraft_survival::encounter::View,
     pub generator: rustcraft_voxel::Generator,
     pub tick: u64,
     pub player: Player,
