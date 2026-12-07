@@ -309,3 +309,50 @@ mod tests {
         assert!(stream.metrics.mesh_bytes > 0);
     }
 }
+
+#[cfg(test)]
+mod performance_gate {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn eight_chunk_residency_stays_bounded_on_route() {
+        let mut stream = TerrainStream::new(4);
+        let mut world = World::new(9472);
+        let mut initial_bytes = None;
+        let deadline = Instant::now() + Duration::from_secs(120);
+        for x in [0, 8, 16, 24, 32, 24, 16, 8, 0] {
+            let start = Instant::now();
+            loop {
+                stream.prepare(&mut world, ChunkPos { x, z: 0 }, |_| {});
+                let m = stream.metrics;
+                assert!(m.jobs <= 8 && m.columns <= 361 && m.meshes <= 289);
+                if stream.settled {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "terrain took over two minutes to reach a steady state"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let m = stream.metrics;
+            assert_eq!((m.columns, m.meshes, m.jobs), (361, 289, 0));
+            assert!(
+                m.mesh_bytes > 0 && m.mesh_bytes < 24 * 1024 * 1024,
+                "reference terrain mesh budget exceeded"
+            );
+            let rss = memory_stats::memory_stats().map(|s| s.physical_mem);
+            println!(
+                "chunk={x},0 ready_ms={} resident_columns={} meshes={} mesh_bytes={} process_rss={rss:?}",
+                start.elapsed().as_millis(),
+                m.columns,
+                m.meshes,
+                m.mesh_bytes
+            );
+            if x == 0 {
+                assert_eq!(*initial_bytes.get_or_insert(m.mesh_bytes), m.mesh_bytes);
+            }
+        }
+    }
+}
