@@ -822,6 +822,22 @@ impl eframe::App for Desktop {
         {
             self.seed = "Native smoke".into();
             self.create(ctx);
+            if std::env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("fieldcraft") {
+                crate::preview::fieldcraft(
+                    &mut self.world,
+                    &mut self.life,
+                    &mut self.explorer,
+                    &mut self.player,
+                );
+                self.scene = Scene::default();
+                self.renderer
+                    .renderer
+                    .write()
+                    .callback_resources
+                    .get_mut::<TerrainGpu>()
+                    .unwrap()
+                    .clear();
+            }
             if let Ok(scene @ ("end" | "nether")) =
                 std::env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref()
                 && let Some(slot) = self.slot.as_mut()

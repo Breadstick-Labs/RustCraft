@@ -95,6 +95,115 @@ fn save_png(path: &std::path::Path, image: &ColorImage) {
     .expect("write native framebuffer PNG");
 }
 
+pub fn fieldcraft(
+    w: &mut rustcraft_voxel::World,
+    life: &mut rustcraft_survival::life::Life,
+    e: &mut rustcraft_survival::life::Explorer,
+    player: &mut rustcraft_voxel::player::Player,
+) {
+    use rustcraft_survival::{
+        Stack,
+        life::{Aim, Command},
+    };
+    use rustcraft_voxel::Block;
+    let [cx, y, cz] = player.feet.map(|v| v.floor() as i32);
+    let pos = |x: i32, h: i32, z: i32| [cx + x, y + h, cz + z];
+    for x in -5..=7 {
+        for z in -7..=4 {
+            w.set(cx + x, y - 2, cz + z, Block::Sandstone);
+            w.set(
+                cx + x,
+                y - 1,
+                cz + z,
+                if x >= 2 { Block::Water } else { Block::Planks },
+            );
+            for h in 0..=5 {
+                w.set(cx + x, y + h, cz + z, Block::Air);
+            }
+        }
+    }
+    for x in -3..=1 {
+        for h in 0..=2 {
+            w.set(
+                cx + x,
+                y + h,
+                cz - 3,
+                if x == -3 || x == 1 {
+                    Block::Log
+                } else {
+                    Block::Planks
+                },
+            );
+        }
+    }
+    let feet = [cx as f32 + 0.5, y as f32, cz as f32 + 2.8];
+    player.relocate(feet);
+    player.yaw = 0.08;
+    player.pitch = -0.14;
+    let a = Aim {
+        feet,
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some((pos(-1, 1, -3), pos(-1, 1, -2))),
+        can_place: true,
+    };
+    e.pack.items.belt[0] = Some(Stack::one(321));
+    life.act(w, e, a, false, Some(Command::Use));
+    e.pack.items.belt[0] = Some(Stack::one(323));
+    let at = pos(0, 1, -2);
+    life.act(
+        w,
+        e,
+        Aim {
+            hit: Some((pos(0, 1, -3), at)),
+            ..a
+        },
+        false,
+        Some(Command::Use),
+    );
+    let target = Aim {
+        hit: Some((at, pos(0, 1, -1))),
+        ..a
+    };
+    for (row, s) in ["Shoreline", "Fishing dock"].iter().enumerate() {
+        let mut text = ['\0'; 15];
+        for (out, c) in text.iter_mut().zip(s.chars()) {
+            *out = c;
+        }
+        life.act(
+            w,
+            e,
+            target,
+            false,
+            Some(Command::WriteSign(row as u8, text)),
+        );
+    }
+    life.act(w, e, target, false, Some(Command::Close));
+    w.set(cx + 1, y, cz - 1, Block::Jukebox);
+    e.pack.items.belt[0] = Some(Stack::one(2261));
+    life.act(
+        w,
+        e,
+        Aim {
+            hit: Some((pos(1, 0, -1), pos(1, 0, 0))),
+            ..a
+        },
+        false,
+        Some(Command::Use),
+    );
+    e.pack.items.belt[0] = Some(Stack::one(346));
+    life.act(
+        w,
+        e,
+        Aim {
+            direction: [0.6, -0.3, -0.74],
+            ..a
+        },
+        false,
+        Some(Command::Use),
+    );
+}
+
 pub fn app_icon() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
         .expect("valid embedded RustCraft icon")

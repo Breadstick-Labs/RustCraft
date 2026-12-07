@@ -1,5 +1,5 @@
 use super::*;
-use crate::furnishings::{Picture, Record};
+use crate::furnishings::{Picture, Record, near};
 use rustcraft_voxel::machines::{Instrument, Note};
 
 impl Explorer {
@@ -180,23 +180,28 @@ impl Life {
             self.time,
             self.environment.weather != crate::environment::Weather::Clear,
         );
-        if players.is_empty() {
+        let check_supports = self.time.is_multiple_of(20);
+        if players.is_empty()
+            || (self.furnishings.records.is_empty()
+                && (!check_supports
+                    || (self.furnishings.attachments.is_empty()
+                        && self.furnishings.paintings.is_empty())))
+        {
             return;
         }
         let mut signs = Vec::new();
         let mut pictures = Vec::new();
         let mut records = Vec::new();
         for &feet in players {
-            let local = self.furnishings.view(feet);
-            if self.time.is_multiple_of(20) {
-                for (p, support) in local.attachments {
+            if check_supports {
+                for (&p, &support) in near(&self.furnishings.attachments, feet) {
                     if !matches!(at(w, p), Block::StandingSign | Block::WallSign)
                         || !at(w, support).is_solid()
                     {
                         signs.push(p);
                     }
                 }
-                for (p, Picture { normal, .. }) in local.paintings {
+                for (&p, Picture { normal, .. }) in near(&self.furnishings.paintings, feet) {
                     if at(w, p) != Block::Air
                         || !at(
                             w,
@@ -212,7 +217,7 @@ impl Life {
                     }
                 }
             }
-            for (p, rec) in local.records {
+            for (&p, rec) in near(&self.furnishings.records, feet) {
                 if at(w, p) != Block::Jukebox {
                     records.push(p);
                     continue;

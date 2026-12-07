@@ -629,7 +629,19 @@ impl Realm {
             generator: layer.world.generator(),
             clock: layer.life.world_time(),
             simulation_clock: layer.life.time,
-            notes: layer.life.notes.clone(),
+            notes: layer
+                .life
+                .notes
+                .iter()
+                .filter(|n| {
+                    n.at.iter()
+                        .zip(p.player.feet)
+                        .map(|(a, b)| (*a as f32 + 0.5 - b).powi(2))
+                        .sum::<f32>()
+                        <= 32. * 32.
+                })
+                .copied()
+                .collect(),
             chest: if let Station::Chest(p) = explorer.station {
                 layer.life.chest_view(p)
             } else {
@@ -703,6 +715,86 @@ mod dimension_tests {
         }
         Ok(())
     }
+    #[test]
+    fn placed_wall_sign_is_scoped_to_nearby_peers_and_survives_host_restart() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut realm = Realm::open(dir.path(), "fieldcraft", None)?;
+        let owner = [3; 32];
+        let visitor = [9; 32];
+        let (_, mut a) = realm.join(owner, "Maker".into(), 2)?;
+        let (_, mut b) = realm.join(visitor, "Reader".into(), 2)?;
+        let feet = [0.5, 119., 0.5];
+        realm.online.get_mut(&owner).unwrap().player.relocate(feet);
+        realm
+            .online
+            .get_mut(&visitor)
+            .unwrap()
+            .player
+            .relocate([96.5, 119., 0.5]);
+        let w = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+        for x in [0, 96] {
+            w.set(x, 118, 0, Block::Stone);
+            for y in 119..=122 {
+                for z in -3..=0 {
+                    w.set(x, y, z, Block::Air);
+                }
+            }
+        }
+        w.set(0, 120, -3, Block::Stone);
+        realm.explorers.get_mut(&owner).unwrap().pack.items.belt[0] =
+            Some(rustcraft_survival::Stack::one(323));
+        realm.input(
+            &owner,
+            Input {
+                command: Some(Command::Use),
+                ..Default::default()
+            },
+        )?;
+        realm.step();
+        let p = [0, 120, -2];
+        let frame = realm.frame(&owner, &mut a)?;
+        assert!(matches!(frame.explorer.station,Station::Sign(q) if q==p));
+        assert!(frame.explorer.pack.items.belt[0].is_none());
+        let mut words = ['\0'; 15];
+        words[..4].copy_from_slice(&['P', 'i', 'e', 'r']);
+        realm.input(
+            &owner,
+            Input {
+                command: Some(Command::WriteSign(1, words)),
+                ..Default::default()
+            },
+        )?;
+        realm.step();
+        assert_eq!(
+            realm.frame(&owner, &mut a)?.furnishings.signs[&p][1],
+            "Pier"
+        );
+        assert!(realm.frame(&visitor, &mut b)?.furnishings.signs.is_empty());
+        // A visitor who cannot reach the board has no sign editor or edit authority.
+        realm.input(
+            &visitor,
+            Input {
+                command: Some(Command::WriteSign(0, words)),
+                ..Default::default()
+            },
+        )?;
+        realm.step();
+        realm.checkpoint().write()?;
+        drop(realm);
+        let mut restored = Realm::open(dir.path(), "different seed", None)?;
+        let (_, mut cursor) = restored.join(visitor, "Reader".into(), 2)?;
+        restored
+            .online
+            .get_mut(&visitor)
+            .unwrap()
+            .player
+            .relocate(feet);
+        let marks = restored.frame(&visitor, &mut cursor)?.furnishings;
+        assert_eq!(marks.signs[&p], ["", "Pier", "", ""]);
+        assert_eq!(marks.attachments[&p], [0, 120, -3]);
+        Ok(())
+    }
+
     #[test]
     fn end_fight_restarts_and_returns_each_explorer_to_the_original_world() -> Result<()> {
         use rustcraft_survival::{dragon::Phase, encounter::Ending};
