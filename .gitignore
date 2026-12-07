@@ -1,0 +1,7 @@
+/target/
+/.codex/
+/.worktrees/
+/node_modules/
+/test-results/
+/playwright-report/
+*.faultglass-save
