@@ -737,7 +737,7 @@ impl Desktop {
             Color32::from_black_alpha(82),
         );
         egui::Area::new("menu".into()).anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui|{
-            panel().show(ui,|ui|{
+            panel().stroke(egui::Stroke::new(1.,Color32::from_rgb(127,111,77))).show(ui,|ui|{
                 ui.set_width((screen.width()-48.).clamp(180.,360.));
                 egui::ScrollArea::vertical().id_salt("menu-body").max_height((screen.height()-48.).max(100.)).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y=6.;
@@ -748,11 +748,15 @@ impl Desktop {
                         if primary(ui,"New game"){self.menu=Menu::New;self.error.clear();}
                         if action(ui,"Load world"){match slots::list(&self.root){Ok(v)=>{self.available=v;self.menu=Menu::Load;self.error.clear();},Err(e)=>self.error=e.to_string()}}
                         ui.separator();
-                        if action(ui,"Host game"){self.online.show(crate::online::Mode::Host);self.menu=Menu::Multiplayer;}
-                        if action(ui,"Join game"){self.online.show(crate::online::Mode::Join);self.menu=Menu::Multiplayer;}
+                        ui.columns(2, |cols| {
+                            if action(&mut cols[0],"Host game"){self.online.show(crate::online::Mode::Host);self.menu=Menu::Multiplayer;}
+                            if action(&mut cols[1],"Join game"){self.online.show(crate::online::Mode::Join);self.menu=Menu::Multiplayer;}
+                        });
                         ui.separator();
-                        if action(ui,"Settings"){self.settings_open=true;}
-                        if action(ui,"Quit"){ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
+                        ui.columns(2, |cols| {
+                            if action(&mut cols[0],"Settings"){self.settings_open=true;}
+                            if action(&mut cols[1],"Quit"){ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
+                        });
                         for dir in slots::islands(&self.root){ui.separator();ui.label(format!("2D island saves\n{}",dir.display()));ui.hyperlink_to("Open archived island player","https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1");}
                     }
                     Menu::New=>{
@@ -766,7 +770,7 @@ impl Desktop {
                         ui.heading("Saved worlds");
                         if self.available.is_empty(){ui.label("No 3D worlds saved yet.");}
                         let mut selected=None;
-                        egui::ScrollArea::vertical().max_height(240.).show(ui,|ui|{for(path,name) in &self.available{if action(ui,name){selected=Some(path.clone());}}});
+                        for(path,label) in &self.available{if action(ui,label){selected=Some(path.clone());}}
                         if let Some(path)=selected{self.enter(ctx,Slot::open(path));}
                         if action(ui,"Back"){self.menu=Menu::Title;}
                     }
@@ -836,8 +840,11 @@ pub(super) fn primary(ui: &mut egui::Ui, label: &str) -> bool {
     .clicked()
 }
 fn action(ui: &mut egui::Ui, label: &str) -> bool {
-    ui.add_sized([ui.available_width(), 34.], egui::Button::new(label))
-        .clicked()
+    ui.add_sized(
+        [ui.available_width(), 34.],
+        egui::Button::new(egui::RichText::new(label).size(15.)),
+    )
+    .clicked()
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
