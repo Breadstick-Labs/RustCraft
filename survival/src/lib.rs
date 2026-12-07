@@ -1,5 +1,8 @@
 mod crafting;
+pub mod dragon;
+pub mod encounter;
 pub mod environment;
+pub mod eyes;
 mod furnace;
 mod interaction;
 mod inventory;

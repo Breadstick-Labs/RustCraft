@@ -52,7 +52,41 @@ impl Dragon {
         }
     }
     pub fn crystal_positions(seed: u64) -> [[f32; 3]; 10] {
-        pillars(seed).map(|[x, y, z, _]| [x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5])
+        pillars(seed).map(|[x, y, z, _]| [x as f32 + 0.5, y as f32 + 1.8, z as f32 + 0.5])
+    }
+    pub fn heading(&self) -> f32 {
+        (-self.velocity[0]).atan2(self.velocity[2])
+    }
+    pub fn head(&self) -> [f32; 3] {
+        let (sin, cos) = self.heading().sin_cos();
+        [
+            self.position[0] - sin * 4.,
+            self.position[1] + 0.4,
+            self.position[2] + cos * 4.,
+        ]
+    }
+    pub fn beam(&self, seed: u64) -> Option<[f32; 3]> {
+        self.healing
+            .map(|i| Self::crystal_positions(seed)[usize::from(i)])
+    }
+    pub fn wing_phase(&self) -> f32 {
+        self.age as f32 * 0.24
+    }
+    pub fn hit_at(&mut self, seed: u64, point: [f32; 3], damage: u16) -> bool {
+        if self.phase != Phase::Flying {
+            return false;
+        }
+        for (i, p) in Self::crystal_positions(seed).into_iter().enumerate() {
+            if self.crystals & (1 << i) != 0 && dist(p, point) < 1.2 {
+                return self.shatter(i);
+            }
+        }
+        let head = dist(point, self.head()) < 2.5;
+        if head || dist(point, self.position) < 9. {
+            self.hit(damage, head);
+            return true;
+        }
+        false
     }
     fn draw(&mut self) -> u32 {
         self.rng = self

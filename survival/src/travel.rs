@@ -34,6 +34,8 @@ impl Dimension {
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Journey {
     pub dimension: Dimension,
+    #[serde(default)]
+    pub ending: crate::encounter::Ending,
     charge: u8,
     cooldown: u16,
 }
@@ -80,6 +82,9 @@ impl Journey {
             }
         };
         let return_home = self.dimension == Dimension::End;
+        if return_home && self.ending == crate::encounter::Ending::Unseen {
+            self.ending = crate::encounter::Ending::Reading;
+        }
         self.cooldown = 80;
         self.charge = 0;
         self.dimension = dest;

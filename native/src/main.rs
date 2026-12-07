@@ -4,6 +4,7 @@ mod avatars;
 mod benchmark;
 mod chime;
 mod controller;
+mod ending;
 mod game_app;
 mod machine_art;
 mod navigation;

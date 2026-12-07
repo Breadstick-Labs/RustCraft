@@ -31,7 +31,12 @@ impl WindowSmoke {
                     "title",
                 )));
             }
-            if tick.is_some_and(|t| t >= 30) && !self.requested_world {
+            let capture_tick = if env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("end") {
+                75
+            } else {
+                30
+            };
+            if tick.is_some_and(|t| t >= capture_tick) && !self.requested_world {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
                     "explore",
                 )));
