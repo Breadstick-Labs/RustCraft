@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Faultglass
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check Rust formatting and lints
+        shell: pwsh
+        run: |
+          cargo fmt --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo clippy --locked --all-targets --target wasm32-unknown-unknown -- -D warnings
+      - name: Test the native engine
+        run: cargo test --release --locked
+      - name: Rebuild the offline game
+        shell: pwsh
+        run: |
+          ./build.ps1
+          git diff --exit-code -- Faultglass.html
+      - run: npm ci
+      - run: npx --no-install playwright install chromium
+      - run: npm run test:browser
