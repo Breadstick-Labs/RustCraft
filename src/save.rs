@@ -1,12 +1,15 @@
 //! FGLS v1. Numeric fields use little endian. Runs never cross plane boundaries.
-use super::*;
+use crate::geology::{CLAY, EROSION_LIMIT, GLASS, neighbors, solid};
+use crate::world::{CELL_COUNT, H, W, World};
+use crate::worldgen;
+use crate::worldgen::Terrain;
+
 const MAGIC: &[u8; 4] = b"FGLS";
 const VERSION: u32 = 1;
-const MAX_SEED: usize = 16 * 1024;
-const N: usize = W * H;
-const MAX_BYTES: usize = 36 + MAX_SEED + 8 * N;
+pub(crate) const MAX_SEED: usize = 16 * 1024;
+pub(crate) const MAX_BYTES: usize = 36 + MAX_SEED + 8 * CELL_COUNT;
 
-pub(super) fn encode(w: &World) -> Vec<u8> {
+pub(crate) fn encode(w: &World) -> Vec<u8> {
     let mut bytes = Vec::from(*MAGIC);
     let seed = w.terrain.seed.as_bytes();
     for n in [
@@ -37,10 +40,10 @@ fn word(input: &mut &[u8]) -> Option<u32> {
 }
 
 fn plane(input: &mut &[u8], limit: u8) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(N);
-    while out.len() < N {
+    let mut out = Vec::with_capacity(CELL_COUNT);
+    while out.len() < CELL_COUNT {
         let &[count, value] = input.split_off(..2)?.as_array()?;
-        if count == 0 || value > limit || usize::from(count) > N - out.len() {
+        if count == 0 || value > limit || usize::from(count) > CELL_COUNT - out.len() {
             return None;
         }
         out.resize(out.len() + usize::from(count), value);
@@ -48,7 +51,7 @@ fn plane(input: &mut &[u8], limit: u8) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn decode(bytes: &[u8]) -> Result<World, &'static str> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<World, &'static str> {
     if bytes.len() > MAX_BYTES || bytes.len() < 36 {
         return Err("size");
     }
@@ -79,13 +82,13 @@ fn decode(bytes: &[u8]) -> Result<World, &'static str> {
     if !input.is_empty() {
         return Err("trailing bytes");
     }
-    for i in 0..N {
+    for i in 0..CELL_COUNT {
         if erosion[i] != 0 && cells[i] != CLAY {
             return Err("erosion");
         }
         if bonds[i] != 0
-            && (!physics::solid(cells[i])
-                || physics::neighbors(i).iter().any(|&(j, bit, opp)| {
+            && (!solid(cells[i])
+                || neighbors(i).iter().any(|&(j, bit, opp)| {
                     bonds[i] & bit != 0 && !j.is_some_and(|j| bonds[j] & opp != 0)
                 }))
         {
@@ -103,76 +106,35 @@ fn decode(bytes: &[u8]) -> Result<World, &'static str> {
     })
 }
 
-// JS only writes to this bounded scratch buffer. Restore replaces the running lab
-// after all validation succeeds and starts a fresh rewind window at the saved tick.
-thread_local! { static TRANSFER:RefCell<Vec<u8>>=const {RefCell::new(Vec::new())}; }
-#[unsafe(no_mangle)]
-pub extern "C" fn transfer_buffer(len: usize) -> *mut u8 {
-    if len == 0 || len > MAX_BYTES {
-        return std::ptr::null_mut();
-    }
-    TRANSFER.with_borrow_mut(|b| {
-        b.resize(len, 0);
-        b.as_mut_ptr()
-    })
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn transfer_ptr() -> *const u8 {
-    TRANSFER.with_borrow(|b| b.as_ptr())
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn new_world() -> bool {
-    TRANSFER.with_borrow(|b| {
-        if b.len() > MAX_SEED || b.is_empty() {
-            return false;
-        }
-        let Ok(seed) = std::str::from_utf8(b) else {
-            return false;
-        };
-        LAB.with_borrow_mut(|lab| *lab = Lab::from_world(World::generate(seed)));
-        true
-    })
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn snapshot() -> usize {
-    TRANSFER.with_borrow_mut(|b| {
-        *b = LAB.with_borrow(|lab| encode(&lab.world));
-        b.len()
-    })
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn restore() -> bool {
-    TRANSFER.with_borrow(|b| {
-        let Ok(world) = decode(b) else {
-            return false;
-        };
-        LAB.with_borrow_mut(|lab| *lab = Lab::from_world(world));
-        true
-    })
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn seed_text() -> usize {
-    TRANSFER.with_borrow_mut(|b| {
-        b.clear();
-        LAB.with_borrow(|lab| b.extend(lab.world.terrain.seed.as_bytes()));
-        b.len()
-    })
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn fingerprint() -> u32 {
-    LAB.with_borrow(|lab| {
-        let bytes = encode(&lab.world);
-        u32::from_le_bytes(bytes[bytes.len() - 4..].try_into().unwrap())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geology::EMPTY;
+    // Exported from the standalone game at 7acdb2c. Continuation checksums were
+    // measured by restoring the file into that same build and stepping it.
+    #[test]
+    fn pr1_export_round_trips_and_continues_identically() {
+        let bytes = include_bytes!("../tests/fixtures/edited-v1.faultglass");
+        let mut world = decode(bytes).expect("valid PR 1 save");
+        assert_eq!(world.terrain.seed, "Orchestrator / review #1");
+        assert_eq!(world.tick, 47);
+        assert_eq!(encode(&world).as_slice(), bytes);
+        let mut touched = vec![false; CELL_COUNT];
+        for _ in 0..7 {
+            world.advance(&mut touched);
+        }
+        let snapshot = encode(&world);
+        assert_eq!(world.tick, 54);
+        assert_eq!(
+            &snapshot[snapshot.len() - 4..],
+            &3_600_687_474u32.to_le_bytes()
+        );
+    }
+
     #[test]
     fn restored_simulation_continues_bit_for_bit() {
         let mut w = World::generate("Salt 🌊 / ᚠ");
-        let mut touched = vec![false; N];
+        let mut touched = vec![false; CELL_COUNT];
         for _ in 0..9 {
             w.advance(&mut touched);
         }
@@ -188,6 +150,7 @@ mod tests {
         }
         assert!(restored == w);
     }
+
     #[test]
     fn rejects_corrupt_incompatible_and_incomplete_snapshots() {
         let good = encode(&World::generate("slate"));

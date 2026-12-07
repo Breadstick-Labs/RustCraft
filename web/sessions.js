@@ -1,6 +1,7 @@
+/* exported manageSessions */
 // Each local slot is one atomic storage entry. The portable file is the Rust
 // snapshot itself, so a downloaded world can open in another browser offline.
-function manageSessions(sim, game) {
+function manageSessions(sim, el, game) {
   const prefix = "faultglass.slot.";
   const encoder = new TextEncoder();
   const decoder = new TextDecoder("utf-8", { ignoreBOM: true });

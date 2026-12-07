@@ -1,7 +1,9 @@
 //! Generator v1 uses only integer math and the exact UTF-8 seed text.
-use super::*;
-pub(super) const VERSION: u32 = 1;
-pub(super) fn hash(bytes: &[u8]) -> u32 {
+use crate::geology::{BASALT, CLAY, EMPTY, GRAVEL, ICE, LAVA, ROCK, SAND, WATER};
+use crate::world::{CELL_COUNT, H, W, World};
+
+pub(crate) const VERSION: u32 = 1;
+pub(crate) fn hash(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0x811c9dc5, |h, &b| {
         (h ^ u32::from(b)).wrapping_mul(0x01000193)
     })
@@ -17,12 +19,14 @@ impl Dice {
         lo + ((v ^ (v >> 16)) % (hi - lo + 1) as u32) as usize
     }
 }
+
 #[derive(Clone, PartialEq, Debug)]
 struct Basin {
     center: usize,
     radius: usize,
     level: usize,
 }
+
 #[derive(Clone, PartialEq, Debug)]
 struct Cave {
     x: usize,
@@ -32,21 +36,24 @@ struct Cave {
     pillar_gap: usize,
     liquid: u8,
 }
+
 #[derive(Clone, PartialEq, Debug)]
-pub(super) struct Terrain {
-    pub(super) seed: String,
-    pub(super) ground: Vec<u8>,
-    pub(super) spawn: usize,
+pub(crate) struct Terrain {
+    pub(crate) seed: String,
+    pub(crate) ground: Vec<u8>,
+    pub(crate) spawn: usize,
     basins: Vec<Basin>,
     caves: Vec<Cave>,
     vent: Option<(usize, usize)>,
     strata_offset: usize,
 }
+
 fn lerp(a: usize, b: usize, n: usize, d: usize) -> usize {
     (a * (d - n) + b * n) / d
 }
+
 impl Terrain {
-    pub(super) fn new(seed: &str) -> Self {
+    pub(crate) fn new(seed: &str) -> Self {
         let mut dice = Dice(hash(seed.as_bytes()));
         let mut ground = vec![0u8; W];
         let mut left = 0;
@@ -124,10 +131,11 @@ impl Terrain {
         }
     }
 }
+
 impl World {
-    pub(super) fn generate(seed: &str) -> Self {
+    pub(crate) fn generate(seed: &str) -> Self {
         let terrain = Terrain::new(seed);
-        let mut cells = vec![EMPTY; W * H];
+        let mut cells = vec![EMPTY; CELL_COUNT];
         for x in 0..W {
             let surface = usize::from(terrain.ground[x]);
             let phase = (x + terrain.strata_offset) % 160;
@@ -190,9 +198,9 @@ impl World {
             cells,
             rng: hash(seed.as_bytes()).max(1),
             terrain: terrain.into(),
-            erosion: vec![0; W * H],
-            heat: vec![0; W * H],
-            bonds: vec![0; W * H],
+            erosion: vec![0; CELL_COUNT],
+            heat: vec![0; CELL_COUNT],
+            bonds: vec![0; CELL_COUNT],
             tick: 0,
         };
         world.initialize_physics();
@@ -203,6 +211,8 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geology::STEAM;
+    use crate::{replay::Lab, save};
     #[test]
     fn seeded_geology_stands_and_preserves_the_water_inventory() {
         let mut vents = 0;
@@ -252,7 +262,7 @@ mod tests {
                     .count()
             };
             let water = count(&w);
-            let mut touched = vec![false; W * H];
+            let mut touched = vec![false; CELL_COUNT];
             for _ in 0..12 {
                 w.advance(&mut touched);
             }
@@ -260,6 +270,7 @@ mod tests {
         }
         assert!((1..10).contains(&vents));
     }
+
     #[test]
     fn native_reference_fingerprints() {
         for (seed, initial, after_seven) in [
