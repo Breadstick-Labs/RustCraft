@@ -4,12 +4,12 @@ macro_rules! materials {
     (Air = 0, $($name:ident = $launch:literal),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
         #[repr(u8)]
-        pub enum Block { #[default] Air, $($name),+ }
+        pub enum Block { #[default] Air, $($name),+, LitWire, OpenWoodDoor, OpenIronDoor, OpenTrapdoor, ActiveRail, ActiveDetectorRail, OnLever, DownButton, DownStonePlate, DownWoodPlate }
 
         impl Block {
-            pub const ALL: &'static [Self] = &[Self::Air, $(Self::$name),+];
+            pub const ALL: &'static [Self] = &[Self::Air, $(Self::$name),+, Self::LitWire, Self::OpenWoodDoor, Self::OpenIronDoor, Self::OpenTrapdoor, Self::ActiveRail, Self::ActiveDetectorRail, Self::OnLever, Self::DownButton, Self::DownStonePlate, Self::DownWoodPlate];
             pub const fn launch_id(self) -> u16 {
-                match self { Self::Air => 0, $(Self::$name => $launch),+ }
+                match self { Self::Air => 0, $(Self::$name => $launch),+, Self::LitWire=>Self::RedstoneWire.launch_id(), Self::OpenWoodDoor=>Self::WoodDoor.launch_id(), Self::OpenIronDoor=>Self::IronDoor.launch_id(), Self::OpenTrapdoor=>Self::Trapdoor.launch_id(), Self::ActiveRail=>Self::PoweredRail.launch_id(), Self::ActiveDetectorRail=>Self::DetectorRail.launch_id(), Self::OnLever=>Self::Lever.launch_id(), Self::DownButton=>Self::StoneButton.launch_id(), Self::DownStonePlate=>Self::StonePlate.launch_id(), Self::DownWoodPlate=>Self::WoodPlate.launch_id() }
             }
             pub const fn from_launch_id(id: u16) -> Option<Self> {
                 match id { 0 => Some(Self::Air), $($launch => Some(Self::$name),)+ _ => None }
@@ -186,6 +186,20 @@ impl Block {
                     | Self::Ladder
                     | Self::RedstoneTorch
                     | Self::UnlitRedstoneTorch
+                    | Self::StonePlate
+                    | Self::WoodPlate
+                    | Self::Repeater
+                    | Self::PoweredRepeater
+                    | Self::LitWire
+                    | Self::OpenWoodDoor
+                    | Self::OpenIronDoor
+                    | Self::OpenTrapdoor
+                    | Self::ActiveRail
+                    | Self::ActiveDetectorRail
+                    | Self::OnLever
+                    | Self::DownButton
+                    | Self::DownStonePlate
+                    | Self::DownWoodPlate
             )
     }
     pub fn emission(self) -> u8 {
@@ -209,7 +223,7 @@ impl Block {
 
 #[test]
 fn launch_registry_roundtrips_and_preserves_voxel_save_ids() {
-    assert_eq!(Block::ALL.len(), 123);
+    assert_eq!(Block::ALL[123], Block::LitWire);
     for i in 0..=122 {
         assert_eq!(Block::from_launch_id(i).unwrap().launch_id(), i);
     }
