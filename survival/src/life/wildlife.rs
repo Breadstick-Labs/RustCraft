@@ -125,7 +125,7 @@ impl Life {
             } else {
                 self.rules.spawn_animals
             };
-            if enabled && close < 3 && (!kind.hostile() || !self.illuminated(p)) {
+            if enabled && close < 3 && (!kind.hostile() || !self.illuminated(w,p)) {
                 self.entity(center(p), Body::Creature(kind), kind.max_hp());
             }
         }
@@ -136,7 +136,9 @@ impl Life {
                 for sz in pz - 12..=pz + 12 {
                     for sy in (py - 6).max(1)..=(py + 6).min(125) {
                         let sp = [sx, sy, sz];
-                        if at(w, sp) != Block::Spawner || self.illuminated(sp) {
+                        if at(w, sp) != Block::Spawner
+                            || self.illuminated(w, [sp[0], sp[1] + 1, sp[2]])
+                        {
                             continue;
                         }
                         let kind = if rustcraft_voxel::strongholds(w.seed())

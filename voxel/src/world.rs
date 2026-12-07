@@ -13,6 +13,7 @@ pub struct World {
     pub(crate) generator: crate::Generator,
     pub(crate) edits: Arc<Edits>,
     columns: HashMap<ChunkPos, Column>,
+    light_cache: HashMap<ChunkPos, Box<[u8]>>,
 }
 
 impl World {
@@ -25,6 +26,7 @@ impl World {
             generator,
             edits: Arc::default(),
             columns: HashMap::new(),
+            light_cache: Default::default(),
         }
     }
 
@@ -70,6 +72,7 @@ impl World {
 
     pub fn unload(&mut self, pos: ChunkPos) {
         self.columns.remove(&pos);
+        self.light_cache.remove(&pos);
     }
 
     pub fn get(&mut self, x: i32, y: i32, z: i32) -> Block {
@@ -95,9 +98,64 @@ impl World {
         {
             return false;
         }
+        self.invalidate_lighting(pos);
         let edits = Arc::make_mut(&mut self.edits).entry(pos).or_default();
         Arc::make_mut(edits).insert(((y * WIDTH + z) * WIDTH + x) as u16, block);
         true
+    }
+
+    fn invalidate_lighting(&mut self, pos: ChunkPos) {
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                self.light_cache.remove(&ChunkPos {
+                    x: pos.x.saturating_add(dx),
+                    z: pos.z.saturating_add(dz),
+                });
+            }
+        }
+    }
+
+    /// Sky and emitted light at a cell. Cache only the center column of each solve.
+    pub fn light_at(&mut self, [x, y, z]: [i32; 3], sky_strength: u8) -> u8 {
+        if y >= HEIGHT as i32 {
+            return sky_strength.min(15);
+        }
+        if y < 0 {
+            return 0;
+        }
+        let pos = ChunkPos::at(x, z);
+        if !self.light_cache.contains_key(&pos) {
+            let column = self.column(pos).clone();
+            let ring = [
+                (-1, 0),
+                (1, 0),
+                (0, -1),
+                (0, 1),
+                (-1, -1),
+                (1, -1),
+                (-1, 1),
+                (1, 1),
+            ]
+            .map(|(dx, dz)| {
+                self.column(ChunkPos {
+                    x: pos.x + dx,
+                    z: pos.z + dz,
+                })
+                .clone()
+            });
+            let field = crate::lighting::ColumnLight::build(&column, ring.each_ref().map(Some));
+            let mut values = Vec::with_capacity(HEIGHT * WIDTH * WIDTH);
+            for cy in 0..HEIGHT as i32 {
+                for cz in 0..WIDTH as i32 {
+                    for cx in 0..WIDTH as i32 {
+                        values.push(field.sample([cx, cy, cz]));
+                    }
+                }
+            }
+            self.light_cache.insert(pos, values.into_boxed_slice());
+        }
+        let packed = self.light_cache[&pos][(y as usize * WIDTH + local(z)) * WIDTH + local(x)];
+        (packed & 15).max((packed >> 4).saturating_sub(15u8.saturating_sub(sky_strength)))
     }
 
     /// Cheap immutable save input for a serialized background writer.

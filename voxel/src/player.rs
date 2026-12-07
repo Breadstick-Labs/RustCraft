@@ -90,19 +90,42 @@ impl Player {
     ) {
         let p = Vec3::from(self.feet);
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
-        let wet = world.get(
+        let immersed = world.get(
             p.x.floor() as i32,
             (p.y + 0.5).floor() as i32,
             p.z.floor() as i32,
-        ) == Block::Water;
+        );
+        let wet = matches!(immersed, Block::FlowingWater | Block::Water);
+        let ladder = matches!(immersed, Block::Ladder | Block::Vines);
+        let web = immersed == Block::Cobweb;
+        let can_step = self.grounded && !jump;
         let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).normalize_or_zero()
             * speed
-            * if wet { 2.8 } else { 4.4 };
+            * if web {
+                1.1
+            } else if wet {
+                2.8
+            } else if world.get(
+                p.x.floor() as i32,
+                (p.y - 0.2).floor() as i32,
+                p.z.floor() as i32,
+            ) == Block::SoulSand
+            {
+                2.2
+            } else {
+                4.4
+            };
         if jump && self.grounded {
             self.velocity = 8.3;
             self.grounded = false;
         }
-        self.velocity = if wet && jump {
+        self.velocity = if ladder && (jump || input.length_squared() > 0.) {
+            3.0
+        } else if ladder {
+            (self.velocity - 6. * dt).max(-2.)
+        } else if web {
+            (self.velocity - 2. * dt).max(-0.8)
+        } else if wet && jump {
             3.0
         } else if wet {
             (self.velocity - 4. * dt).max(-2.)
@@ -130,6 +153,15 @@ impl Player {
                 let mut next = p;
                 next[axis] += delta[axis] / steps as f32;
                 if blocked(world, next) {
+                    if axis != 1 && can_step && delta[axis] != 0. {
+                        for rise in [0.125, 0.25, 0.375, 0.5] {
+                            let raised = next + Vec3::Y * rise;
+                            if !blocked(world, p + Vec3::Y * rise) && !blocked(world, raised) {
+                                p = raised;
+                                break;
+                            }
+                        }
+                    }
                     if axis == 1 {
                         self.grounded |= delta.y <= 0.;
                         self.velocity = 0.;
@@ -183,7 +215,14 @@ impl Player {
             if b != Block::Air
                 && (!b.is_fluid() || (bucket && matches!(b, Block::Water | Block::Lava)))
             {
-                return Some(Hit { cell, previous });
+                let shape = block_shape(world, cell, b, false);
+                if shape
+                    .parts()
+                    .iter()
+                    .any(|s| s.ray(origin - cell.as_vec3(), direction, 5.).is_some())
+                {
+                    return Some(Hit { cell, previous });
+                }
             }
         }
     }
@@ -200,12 +239,76 @@ fn bounds(p: Vec3) -> (IVec3, IVec3) {
 }
 fn blocked(world: &mut World, p: Vec3) -> bool {
     let (lo, hi) = bounds(p);
-    (lo.x..=hi.x)
-        .any(|x| (lo.z..=hi.z).any(|z| (lo.y..=hi.y).any(|y| world.get(x, y, z).is_solid())))
+    let a = p - Vec3::new(HALF, 0., HALF) + Vec3::splat(0.0001);
+    let b = p + Vec3::new(HALF, HEIGHT, HALF) - Vec3::splat(0.0001);
+    for x in lo.x..=hi.x {
+        for z in lo.z..=hi.z {
+            for y in lo.y - 1..=hi.y {
+                let block = world.get(x, y, z);
+                if block == Block::Air || (y < lo.y && !matches!(block.launch_id(), 85 | 107 | 113))
+                {
+                    continue;
+                }
+                let cell = IVec3::new(x, y, z);
+                let base = cell.as_vec3();
+                if block_shape(world, cell, block, true)
+                    .parts()
+                    .iter()
+                    .any(|s| s.overlaps(a - base, b - base))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+fn block_shape(w: &mut World, p: IVec3, block: Block, collision: bool) -> crate::shape::Shape {
+    let [x, y, z] = p.to_array();
+    let neighbors = if crate::shape::connected(block) {
+        [
+            w.get(x - 1, y, z),
+            w.get(x + 1, y, z),
+            w.get(x, y, z - 1),
+            w.get(x, y, z + 1),
+        ]
+    } else {
+        [Block::Air; 4]
+    };
+    crate::shape::at(block, neighbors, collision)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn climb_a_slab_and_stop_against_a_full_block() {
+        let mut w = World::new(143);
+        for x in -1..=5 {
+            for z in -1..=1 {
+                for y in 118..124 {
+                    w.set(x, y, z, Block::Air);
+                }
+                w.set(x, 117, z, Block::Stone);
+            }
+        }
+        w.set(1, 118, 0, Block::Slab);
+        w.set(2, 118, 0, Block::Stone);
+        w.set(3, 118, 0, Block::Stone);
+        w.set(3, 119, 0, Block::Stone);
+        let mut p = Player::new(w.seed());
+        p.feet = [0.5, 118., 0.5];
+        p.yaw = std::f32::consts::FRAC_PI_2;
+        let mut stood_on_slab = false;
+        for _ in 0..100 {
+            p.step(&mut w, Vec2::Y, false, 1. / 60.);
+            if p.feet[0] > 1.25 && p.feet[0] < 1.6 && (p.feet[1] - 118.5).abs() < 0.06 {
+                stood_on_slab = true;
+            }
+        }
+        assert!(stood_on_slab);
+        assert!((2.6..2.73).contains(&p.feet[0]));
+        assert!((p.feet[1] - 119.).abs() < 0.06);
+    }
     #[test]
     fn ray_hits_negative_chunk_face_and_floor_holds() {
         let mut world = World::new(42);
