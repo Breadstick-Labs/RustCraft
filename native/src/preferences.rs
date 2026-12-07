@@ -11,6 +11,11 @@ pub struct Preferences {
     pub sound: f32,
     pub music: f32,
     pub invert_y: bool,
+    pub texture_pack: String,
+    #[serde(skip)]
+    packs: Vec<String>,
+    #[serde(skip)]
+    pack_notice: String,
     bindings: [String; 6],
     #[serde(skip)]
     waiting: Option<usize>,
@@ -34,6 +39,9 @@ impl Default for Preferences {
             sound: 0.7,
             music: 0.35,
             invert_y: false,
+            texture_pack: String::new(),
+            packs: Vec::new(),
+            pack_notice: String::new(),
             bindings: DEFAULT_KEYS.map(|k| k.name().into()),
             waiting: None,
         }
@@ -46,6 +54,7 @@ impl Preferences {
             .ok()
             .and_then(|f| serde_json::from_reader(f).ok())
             .unwrap_or_default();
+        s.packs = crate::textures::installed(root);
         s.field_of_view = s.field_of_view.clamp(45., 110.);
         s.sensitivity = s.sensitivity.clamp(0.15, 3.);
         s.gui_scale = s.gui_scale.clamp(0.75, 1.75);
@@ -65,7 +74,7 @@ impl Preferences {
         Key::from_name(&self.bindings[i]).unwrap_or(DEFAULT_KEYS[i])
     }
     /// Returns true when the player presses Done. The caller persists settings on close.
-    pub fn panel(&mut self, ctx: &egui::Context) -> bool {
+    pub fn panel(&mut self, ctx: &egui::Context, root: &Path) -> bool {
         let mut done = false;
         egui::Window::new("Settings")
             .collapsible(false)
@@ -88,6 +97,49 @@ impl Preferences {
                     );
                     ui.add(egui::Slider::new(&mut self.sound, 0.0..=1.0).text("Sound"));
                     ui.add(egui::Slider::new(&mut self.music, 0.0..=1.0).text("Music"));
+                    egui::ComboBox::from_label("Texture pack")
+                        .selected_text(if self.texture_pack.is_empty() {
+                            "RustCraft original"
+                        } else {
+                            &self.texture_pack
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut self.texture_pack,
+                                String::new(),
+                                "RustCraft original",
+                            );
+                            for name in &self.packs {
+                                ui.selectable_value(&mut self.texture_pack, name.clone(), name);
+                            }
+                        });
+                    ui.horizontal(|ui| {
+                        if ui.small_button("Refresh packs").clicked() {
+                            self.packs = crate::textures::installed(root);
+                        }
+                        if ui.small_button("Export original atlas").clicked() {
+                            let folder = root.join("texturepacks");
+                            let result = fs::create_dir_all(&folder).and_then(|_| {
+                                let file = fs::File::create_new(folder.join("Original.png"))?;
+                                crate::textures::original()
+                                    .write_to(
+                                        &mut std::io::BufWriter::new(file),
+                                        image::ImageFormat::Png,
+                                    )
+                                    .map_err(io::Error::other)
+                            });
+                            self.pack_notice = match result {
+                                Ok(()) => {
+                                    format!("Saved {}", folder.join("Original.png").display())
+                                }
+                                Err(e) => e.to_string(),
+                            };
+                            self.packs = crate::textures::installed(root);
+                        }
+                    });
+                    if !self.pack_notice.is_empty() {
+                        ui.label(&self.pack_notice);
+                    }
                     for (i, label) in LABELS.iter().enumerate() {
                         ui.horizontal(|ui| {
                             ui.label(*label);

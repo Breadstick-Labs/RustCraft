@@ -55,6 +55,7 @@ pub(crate) fn cuboid(
                         s * corner.x + c * corner.z,
                     );
                 vertices.push(Vertex {
+                    tile: u32::MAX,
                     pos: pos.to_array(),
                     color: color.map(|x| x * if axis == 1 && sign > 0. { 1. } else { 0.84 }),
                 });

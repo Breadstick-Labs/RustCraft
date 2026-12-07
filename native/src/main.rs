@@ -18,6 +18,7 @@ mod slots;
 mod streaming;
 mod survival_ui;
 mod terrain;
+mod textures;
 mod wordmark;
 mod workers;
 

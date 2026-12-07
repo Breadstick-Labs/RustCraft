@@ -5,19 +5,22 @@ struct View {
     selection: vec4<f32>,light:vec4<f32>, realm:vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: View;
+@group(0) @binding(1) var atlas: texture_2d<f32>;
 struct Surface {
     @builtin(position) clip: vec4<f32>,
     @location(0) pos: vec3<f32>,
     @location(1) color: vec3<f32>,
+    @location(2) @interpolate(flat) tile: u32,
 };
 fn horizon(dir: vec3<f32>) -> vec3<f32> {
     return mix(vec3(0.75,0.86,0.88),vec3(0.24,0.55,0.79),smoothstep(-0.12,0.78,dir.y));
 }
-@vertex fn terrain(@location(0) pos: vec3<f32>, @location(1) color: vec3<f32>) -> Surface {
+@vertex fn terrain(@location(0) pos: vec3<f32>, @location(1) color: vec3<f32>, @location(2) tile: u32) -> Surface {
     var out: Surface;
     out.clip = camera.view_proj * vec4(pos,1.);
     out.pos = pos;
     out.color = color;
+    out.tile = tile;
     return out;
 }
 fn hash(p: vec3<f32>) -> f32 {
@@ -42,6 +45,14 @@ fn hash(p: vec3<f32>) -> f32 {
     }
     if(abs(ratio-1.414)<0.01 && abs(s.color.b/s.color.g-0.586)<0.02 && abs(normal.y)<0.1) {
         base*=0.82+0.30*hash(vec3(fine.x,floor(fine.y/5.),fine.z));
+    }
+    if(s.tile < 384u) {
+        var uv = vec2(s.pos.x,-s.pos.y);
+        if(abs(normal.y)>0.5) {uv=s.pos.xz;} else if(abs(normal.x)>0.5) {uv=vec2(s.pos.z,-s.pos.y);}
+        let tile_origin = vec2<i32>(i32(s.tile%16u),i32(s.tile/16u))*16;
+        let texel = textureLoad(atlas, tile_origin + vec2<i32>(floor(fract(uv)*16.)),0);
+        let face = select(select(0.78,0.89,abs(normal.z)>0.5),select(0.58,1.,normal.y<0.),abs(normal.y)>0.5);
+        base=mix(base,texel.rgb*face*(1.+mottling),texel.a*(1.-smoothstep(36.,95.,dist)));
     }
     if(camera.selection.w>0. && all(floor(inside)==camera.selection.xyz)) {
         let edge = abs(fract(inside)-0.5);
