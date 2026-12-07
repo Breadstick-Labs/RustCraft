@@ -57,14 +57,23 @@ impl GameHost {
             Action::Teleport(from, to) => self.realm.teleport_to(from, to)?,
             Action::Time(t) => self.realm.set_time(t),
             Action::Kick(target) => {
-                if let Some(conn) = self.connections.get(&target) {
+                if let Some(conn) = self.connections.remove(&target) {
                     conn.close(1u8.into(), b"Disconnected by operator");
+                    self.operators.left(&target);
+                    self.realm.leave(&target);
                 }
             }
             Action::Save => self.save_requested = true,
             Action::Stop => self.stop_requested = true,
         }
         Ok(response)
+    }
+}
+#[derive(Clone)]
+pub struct HostConsole(Arc<Mutex<GameHost>>);
+impl HostConsole {
+    pub async fn command(&self, command: &str) -> Result<String> {
+        self.0.lock().await.command(None, command, 0)
     }
 }
 pub struct RunningHost {
@@ -219,8 +228,14 @@ impl RunningHost {
             task: Some(task),
         })
     }
+    pub fn console_handle(&self) -> HostConsole {
+        HostConsole(self.state.clone())
+    }
+    pub async fn player_names(&self) -> Vec<String> {
+        self.state.lock().await.operators.player_names()
+    }
     pub async fn console(&self, command: &str) -> Result<String> {
-        self.state.lock().await.command(None, command, 0)
+        self.console_handle().command(command).await
     }
     pub fn finished(&self) -> bool {
         self.task.as_ref().is_none_or(JoinHandle::is_finished)
@@ -346,6 +361,13 @@ async fn serve(
                 time::timeout(Duration::from_secs(10), wire::receive(&mut rx, 1024)).await??;
             {
                 let mut state = state.lock().await;
+                ensure!(
+                    state
+                        .connections
+                        .get(&h.key)
+                        .is_some_and(|active| active.stable_id() == conn.stable_id()),
+                    "Session ended"
+                );
                 let now = *tick.borrow_and_update();
                 if let Some(chat) = packet.chat {
                     let response = state
@@ -369,9 +391,15 @@ async fn serve(
     }
     .await;
     let mut state = state.lock().await;
-    state.connections.remove(&h.key);
-    state.operators.left(&h.key);
-    state.realm.leave(&h.key);
+    if state
+        .connections
+        .get(&h.key)
+        .is_some_and(|active| active.stable_id() == conn.stable_id())
+    {
+        state.connections.remove(&h.key);
+        state.operators.left(&h.key);
+        state.realm.leave(&h.key);
+    }
     occ.store(state.realm.count(), Ordering::Relaxed);
     result
 }

@@ -1,3 +1,4 @@
+mod admin;
 use anyhow::Result;
 use clap::Parser;
 use rustcraft_net::host::{Config, RunningHost};
@@ -33,6 +34,12 @@ struct Options {
     /// Generate new worlds without structure features.
     #[arg(long)]
     no_structures: bool,
+    /// Enable the UDP challenge/status endpoint, optionally at ADDRESS:PORT.
+    #[arg(long, num_args=0..=1,default_missing_value="127.0.0.1:25565")]
+    query: Option<SocketAddr>,
+    /// Enable the TCP console. Set RUSTCRAFT_RCON_PASSWORD for authentication.
+    #[arg(long,num_args=0..=1,default_missing_value="127.0.0.1:25575")]
+    rcon: Option<SocketAddr>,
 }
 async fn quit(host: &RunningHost) {
     let (tx, mut rx) = mpsc::channel::<String>(16);
@@ -70,6 +77,7 @@ async fn quit(host: &RunningHost) {
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     let o = Options::parse();
+    let services = admin::Services::bind(o.query, o.rcon).await?;
     let mode = if o.creative {
         rustcraft_survival::progress::Mode::Creative
     } else {
@@ -80,7 +88,7 @@ async fn main() -> Result<()> {
             bind: o.bind,
             advertised: o.advertise,
             directory: o.directory,
-            name: o.name,
+            name: o.name.clone(),
             seed: o.seed,
             folder: o.world,
             import: o.import,
@@ -99,6 +107,8 @@ async fn main() -> Result<()> {
         hex::encode(host.fingerprint)
     );
     println!("Type help for server commands. Type stop to save and shut down.");
-    quit(&host).await;
-    host.shutdown().await
+    let result =
+        tokio::select! {()=quit(&host)=>Ok(()),r=services.run(&host,&o.name,o.capacity)=>r};
+    host.shutdown().await?;
+    result
 }

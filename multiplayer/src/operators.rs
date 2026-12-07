@@ -68,6 +68,9 @@ impl Operators {
         );
         Ok(())
     }
+    pub fn player_names(&self) -> Vec<String> {
+        self.sessions.values().map(|s| s.name.clone()).collect()
+    }
     pub fn joined(&mut self, id: Id, name: String) {
         self.sessions.insert(
             id,

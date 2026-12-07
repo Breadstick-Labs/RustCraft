@@ -51,6 +51,22 @@ async fn chat_grants_disconnect_and_permissions_survive_restart() -> Result<()> 
             .flatten()
             .any(|s| s.id == 264 && s.count == 3)
     );
+    let (mut namesake, _) =
+        Client::connect(target(), "Miner", &root.path().join("namesake")).await?;
+    assert!(host.console("op Miner").await.is_err());
+    assert!(
+        namesake
+            .exchange_chat(move_input, Some("/stop".into()))
+            .await?
+            .chat
+            .iter()
+            .any(|line| line.contains("permission required"))
+    );
+    host.console("kick Scout").await?;
+    let (replacement, _) = Client::connect(target(), "Scout", &scout).await?;
+    drop(b);
+    b = replacement;
+    assert!(b.exchange(move_input).await.is_ok());
     host.console("ban Scout").await?;
     assert!(b.exchange(move_input).await.is_err());
     drop(b);

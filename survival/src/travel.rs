@@ -46,6 +46,11 @@ pub struct Travel {
     pub return_home: bool,
 }
 impl Journey {
+    pub fn teleported(&mut self, dimension: Dimension) {
+        self.dimension = dimension;
+        self.charge = 0;
+        self.cooldown = 10;
+    }
     pub fn contact(&mut self, w: &mut World, p: Point) -> Option<Travel> {
         let [x, y, z] = p.map(|v| v.floor() as i32);
         let b = w.get(x, y, z);
