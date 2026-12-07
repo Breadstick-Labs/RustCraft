@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod equipment;
 mod farming;
+mod fieldcraft;
 mod mechanisms;
 mod splash;
 mod storage;
@@ -22,6 +23,7 @@ pub enum Station {
     Chest(Cell),
     Brew(Cell),
     Enchant(Cell),
+    Sign(Cell),
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Command {
@@ -33,6 +35,9 @@ pub enum Command {
     Respawn,
     Enchant(u8),
     DismissEnding,
+    WriteSign(u8, [char; 15]),
+    Toss,
+    PickBlock,
     CreativeSlot(u16),
     ToggleFlight,
 }
@@ -123,6 +128,8 @@ pub struct Entity {
 pub struct Life {
     #[serde(default)]
     pub encounter: crate::encounter::Encounter,
+    #[serde(default)]
+    pub furnishings: crate::furnishings::Furnishings,
     #[serde(default)]
     arrow_starts: std::collections::BTreeMap<u64, Point>,
     #[serde(default)]
@@ -282,6 +289,16 @@ impl Life {
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
+        if matches!(old, Block::WallSign | Block::StandingSign) && b != old {
+            self.furnishings.signs.remove(&p);
+            self.furnishings.attachments.remove(&p);
+        }
+        if old == Block::Jukebox
+            && b != old
+            && let Some(record) = self.furnishings.records.remove(&p)
+        {
+            self.drop_stack(center(p), Stack::one(record.disc));
+        }
         if broken {
             self.gates.retain(|&origin| {
                 if (0..3).any(|axis| origin[axis].abs_diff(p[axis]) > 3) {
@@ -384,6 +401,7 @@ impl Life {
         &mut self.furnaces[i].1
     }
     pub fn depart(&mut self, actor: &mut Explorer, feet: Point) {
+        self.furnishings.lines.remove(&actor.owner);
         if let Some(id) = actor.mount.take() {
             self.release_ride(id, actor.owner);
         }
@@ -430,6 +448,7 @@ impl Life {
             self.drop_stack(center(p), Stack::one(122));
         }
         self.step_machines(w, players);
+        self.tick_furnishings(w, players);
         for (_, stand) in &mut self.brewing {
             stand.tick();
         }
@@ -590,6 +609,12 @@ impl Life {
             .retain(|e| e.health > 0 && !matches!(e.body,Body::Drop(_) if e.age>=6000));
     }
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
+        if let Some(line) = self.furnishings.lines.get_mut(&a.owner) {
+            line.hand = [feet[0], feet[1] + 1.25, feet[2]];
+            if dist(line.hand, line.float) > 32. * 32. || a.vitals.health == 0 {
+                self.furnishings.lines.remove(&a.owner);
+            }
+        }
         a.moving = moving;
         if let Some((kills, snipe, deflected)) = self.ranged_kills.remove(&a.owner) {
             a.journal.kills = a.journal.kills.saturating_add(kills);
@@ -991,6 +1016,11 @@ impl Life {
         mining: bool,
         cmd: Option<Command>,
     ) -> Outcome {
+        if let Some(cmd) = cmd
+            && let Some(out) = self.field_action(w, a, aim, cmd)
+        {
+            return out;
+        }
         if a.mode == crate::progress::Mode::Creative {
             match cmd {
                 Some(Command::CreativeSlot(i)) if matches!(a.station, Station::Pack) => {

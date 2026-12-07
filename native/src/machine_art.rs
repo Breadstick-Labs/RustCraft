@@ -2,7 +2,7 @@ use crate::{avatars::cuboid, terrain::Vertex};
 use rustcraft_voxel::{Block, vehicles::VehicleKind as Kind};
 
 pub fn special(b: Block) -> bool {
-    matches!(b.launch_id(),27|28|55|64|66|69..=72|75..=77|93|94|96)
+    matches!(b.launch_id(),27|28|55|63|64|66|68|69..=72|75..=77|93|94|96)
 }
 pub fn device(mesh: &mut Vec<Vertex>, p: [f32; 3], b: Block, rails: [bool; 4]) {
     let red = if matches!(

@@ -24,6 +24,8 @@ pub struct Player {
     velocity: f32,
     #[serde(skip)]
     grounded: bool,
+    #[serde(skip)]
+    pub sneaking: bool,
 }
 pub struct Hit {
     pub cell: IVec3,
@@ -39,6 +41,7 @@ impl Player {
             slot: 0,
             velocity: 0.,
             grounded: false,
+            sneaking: false,
         }
     }
     pub fn in_world(w: &World) -> Self {
@@ -61,7 +64,7 @@ impl Player {
             && self.slot < 9
     }
     pub fn eye(&self) -> Vec3 {
-        Vec3::from(self.feet) + Vec3::Y * 1.62
+        Vec3::from(self.feet) + Vec3::Y * if self.sneaking { 1.50 } else { 1.62 }
     }
     pub fn forward(&self) -> Vec3 {
         Vec3::new(
@@ -132,7 +135,20 @@ impl Player {
         } else {
             (self.velocity - 24. * dt).max(-35.)
         };
-        let delta = Vec3::new(motion.x, self.velocity, motion.z) * dt;
+        let mut delta = Vec3::new(motion.x, self.velocity, motion.z) * dt;
+        if self.sneaking {
+            delta.x *= 0.3;
+            delta.z *= 0.3;
+            if self.grounded && !jump {
+                let supports = |w: &mut World, q: Vec3| blocked(w, q - Vec3::Y * 0.49);
+                if !supports(world, p + Vec3::X * delta.x) {
+                    delta.x = 0.;
+                }
+                if !supports(world, p + Vec3::new(delta.x, 0., delta.z)) {
+                    delta.z = 0.;
+                }
+            }
+        }
         self.move_by(world, p, delta, can_step);
     }
     pub fn fly(&mut self, world: &mut World, input: Vec2, vertical: f32, dt: f32) {

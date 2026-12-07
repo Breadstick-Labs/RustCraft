@@ -180,7 +180,11 @@ impl TerrainGpu {
         queue: &wgpu::Queue,
         peers: &[rustcraft_net::Peer],
         entities: &[rustcraft_survival::life::Entity],
-        encounter: &rustcraft_survival::encounter::View,
+        scenery: (
+            &rustcraft_survival::encounter::View,
+            &rustcraft_survival::furnishings::Furnishings,
+            u64,
+        ),
         seed: u64,
     ) {
         let mut vertices = Vec::new();
@@ -194,7 +198,8 @@ impl TerrainGpu {
             crate::avatars::entities(&mut vertices, std::slice::from_ref(entity));
             self.illuminate(&mut vertices[start..], entity.at);
         }
-        crate::ending::mesh(&mut vertices, encounter, seed);
+        crate::ending::mesh(&mut vertices, scenery.0, seed);
+        crate::field_art::mesh(&mut vertices, scenery.1, scenery.2);
         if vertices.is_empty() {
             self.avatars = None;
             return;
