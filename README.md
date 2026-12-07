@@ -22,9 +22,17 @@ New worlds live in the profile’s `voxel-worlds` directory. The client saves ed
 
 Older side-view saves can still be played with the [archived native island release](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1). The title screen shows the path when it detects an island save directory. Each game uses its own storage format.
 
+## Multiplayer
+
+Choose **Host game** for a listen server. Choose **Join game** to browse the LAN or directory, use a private join code, or enter a reachable UDP address. The native client also accepts `--join IP:PORT`. Use separate profile directories for two players on the same machine.
+
+Start a dedicated world from the extracted package with `rustcraft-server --world shared-world --seed Highlands --bind 0.0.0.0:45210`. Type `stop` to save and shut down. Restart with the same folder to recover the shared terrain and each player's last position. To start a server using terrain edits from a solo slot, pass `--import PATH_TO_TERRAIN_RCV` on first creation.
+
+For directory discovery, run `rustcraft-directory --bind 0.0.0.0:50051` and supply the service URL with `--directory` and the publicly reachable IP and UDP port with `--advertise` on the game server. Directory lookup and admission use gRPC. Gameplay continues over a direct QUIC connection to the game host. For an internet host behind a router, forward the advertised UDP port.
+
 ## Development
 
-The [v1 launch study and roadmap](docs/v1/README.md) documents the historical reference, crafting and content tables, and remaining feature milestones. The packaged server and discovery service belong to the previous multiplayer milestone while the 3D protocol is under development.
+The [v1 launch study and roadmap](docs/v1/README.md) documents the historical reference, crafting and content tables, and remaining feature milestones.
 
 ### Install Rust on Windows with WinGet
 

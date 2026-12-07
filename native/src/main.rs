@@ -1,8 +1,10 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod avatars;
 mod benchmark;
 mod controller;
 mod game_app;
+mod online;
 mod preview;
 mod renderer;
 mod scene;
@@ -34,6 +36,7 @@ fn smoke() -> anyhow::Result<()> {
 }
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let mut connect = None;
     let benchmark_path = match args.as_slice() {
         [arg, path] if arg == "--benchmark" => Some(PathBuf::from(path)),
         _ => None,
@@ -41,9 +44,21 @@ fn main() -> Result<(), Box<dyn Error>> {
     let window = match args.as_slice() {
         [] => false,
         _ if benchmark_path.is_some() => false,
+        [flag, address] if flag == "--join" || flag == "--peer-smoke" => {
+            connect = Some((
+                address.to_str().ok_or("Invalid address")?.parse()?,
+                flag == "--peer-smoke",
+            ));
+            false
+        }
         [arg] if arg == "--smoke-test" => return smoke().map_err(Into::into),
         [arg] if arg == "--window-smoke" => true,
-        _ => return Err("Use --smoke-test, --window-smoke, or launch without options.".into()),
+        _ => {
+            return Err(
+                "Use --join IP:PORT, --smoke-test, --window-smoke, or launch without options."
+                    .into(),
+            );
+        }
     };
     let tmp = (window || benchmark_path.is_some())
         .then(tempfile::tempdir)
@@ -78,13 +93,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         "RustCraft",
         options,
         Box::new(move |cc| {
-            Ok(Box::new(game_app::Desktop::new(
-                cc,
-                root,
-                window,
-                benchmark_path,
-                bench.then_some(done_tx),
-            )))
+            let mut game =
+                game_app::Desktop::new(cc, root, window, benchmark_path, bench.then_some(done_tx));
+            if let Some((address, probe)) = connect {
+                game.direct(address, probe);
+            }
+            Ok(Box::new(game))
         }),
     )?;
     if bench {
