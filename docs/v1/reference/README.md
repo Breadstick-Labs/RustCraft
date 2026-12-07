@@ -9,6 +9,12 @@ These four UTF-8 CSVs record facts from Mojang’s public `1.0` client. They can
 | [world-registry.csv](world-registry.csv) | 16 biome definitions, 39 entity IDs and 17 enchantments with their minimum and maximum levels. Launch-role annotations distinguish reachable mobs, other entities and unused definitions. |
 | [achievements.csv](achievements.csv) | The 27 registered achievement goals, prerequisite links and map positions. The inventory goal has no parent. |
 
+## Mechanism measurements
+
+The launch client's torch class `ku` schedules a change after two game ticks. It counts eight switch-offs at one location within 100 game ticks. Later releases shortened the window to 60 ticks. A level three-way rail junction routes a cart from its stem toward the south or east while unpowered and takes the other arm when powered. The Rust fixture drives a fueled minecart through both routes. [Torch history](https://minecraft.wiki/w/Redstone_Torch#History) · [Rail junctions](https://minecraft.wiki/w/South-east_rule)
+
+The voxel simulation maps each occupied launch block ID to the result of `yy.k[id].a((ia)null)` from the verified client archive. Examples include 0.5 for dirt, 3 for iron ore, 6 for stone, 100 for still water and 1200 for obsidian. Charge changes a creeper's game explosion power from 3 to 6. The terrain implementation samples the launch direction grid and applies these measured block values along each path. RustCraft seeds the random part of each ray from its own world and tick. The entity exposure fixture samples multiple points across a player's body. [Virtual block implementation](../../../voxel/src/machines/blast.rs) · [Native fixtures](../../../survival/tests/mechanism_fidelity.rs) · [Launch mechanics and history](https://minecraft.wiki/w/Explosion)
+
 ## Read a recipe
 
 In a stack token `id:metadata:count`, `-1` means the crafting matcher accepts any ingredient metadata. An underscore in the readable grid and a dash in the numeric grid represent an empty slot. Within a shaped recipe, vertical bars separate columns and slashes separate rows. For a shapeless recipe, plus signs separate ingredients. A furnace selects by input ID, so the exported input also uses the wildcard marker. The output token always records the actual metadata and stack count.

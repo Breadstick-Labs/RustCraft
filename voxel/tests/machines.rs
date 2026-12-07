@@ -141,11 +141,11 @@ fn blast_primes_nearby_tnt_and_leaves_hard_boundary_intact() {
     assert_eq!(w.get(16, 119, 1), Block::Obsidian);
     assert!(matches!(
         m.take_effects()[..],
-        [Effect::Blast(b)] if b.at==[15,119,0]
+        [Effect::Blast(ref b)] if b.at==[15,119,0]
     ));
     m.tick(&mut w, 120);
     assert!(matches!(
         m.take_effects()[..],
-        [Effect::Blast(b)] if b.at==[17,119,0]
+        [Effect::Blast(ref b)] if b.at==[17,119,0]
     ));
 }
