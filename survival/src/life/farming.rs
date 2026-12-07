@@ -94,6 +94,20 @@ impl Life {
         let id = e.id;
         let at = e.at;
         match (kind, held) {
+            (Creature::Pig, 329) if !self.saddles.contains_key(&id) => {
+                self.saddles.insert(id, None);
+                consume(&mut a.pack.items.belt[aim.slot]);
+                true
+            }
+            (Creature::Pig, _) if self.saddles.contains_key(&id) && held != 296 => {
+                if let Some(occupant) = self.saddles.get_mut(&id)
+                    && occupant.is_none_or(|(_, t)| self.time.saturating_sub(t) > 5)
+                {
+                    *occupant = Some((a.owner, self.time));
+                    a.mount = Some(Ride::Pig(id));
+                }
+                true
+            }
             (Creature::Wolf, 352) => {
                 if self.environment.owner.contains_key(&id) {
                     return false;

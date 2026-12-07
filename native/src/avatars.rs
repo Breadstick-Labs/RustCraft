@@ -80,6 +80,29 @@ pub fn entities(vertices: &mut Vec<Vertex>, entities: &[rustcraft_survival::life
                     },
                 );
             }
+            Body::Thrown { item, velocity } => {
+                let arrow = item == 262;
+                cuboid(
+                    vertices,
+                    e.at,
+                    velocity[0].atan2(velocity[2]),
+                    [0.; 3],
+                    if arrow {
+                        [0.035, 0.035, 0.24]
+                    } else {
+                        [0.1; 3]
+                    },
+                    if arrow {
+                        [0.47, 0.32, 0.16]
+                    } else if item == 344 {
+                        [0.86, 0.80, 0.69]
+                    } else if item == 368 {
+                        [0.12, 0.41, 0.39]
+                    } else {
+                        [0.89, 0.95, 1.]
+                    },
+                );
+            }
             Body::Vehicle(kind, yaw) => crate::machine_art::vehicle(vertices, e.at, yaw, kind),
             Body::Drop(s) => {
                 let col = match s.id {
@@ -118,7 +141,21 @@ pub fn entities(vertices: &mut Vec<Vertex>, entities: &[rustcraft_survival::life
                     );
                 }
             }
-            Body::Creature(kind) | Body::Young(kind) => {
+            Body::Creature(_) | Body::Young(_) | Body::SaddledPig => {
+                let kind = match e.body {
+                    Body::Creature(k) | Body::Young(k) => k,
+                    _ => Creature::Pig,
+                };
+                if matches!(e.body, Body::SaddledPig) {
+                    cuboid(
+                        vertices,
+                        e.at,
+                        0.,
+                        [0., 1., 0.05],
+                        [0.34, 0.05, 0.23],
+                        [0.38, 0.19, 0.09],
+                    );
+                }
                 if draw_wild(vertices, e, kind) {
                     continue;
                 }

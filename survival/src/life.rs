@@ -3,9 +3,9 @@ use rustcraft_voxel::{Block, HEIGHT, World};
 use serde::{Deserialize, Serialize};
 
 mod farming;
+mod mechanisms;
 mod storage;
 mod wildlife;
-mod mechanisms;
 pub type Cell = [i32; 3];
 pub type Point = [f32; 3];
 pub const DAY: u64 = 24_000;
@@ -38,7 +38,7 @@ pub struct Explorer {
     pub vitals: Vitals,
     pub station: Station,
     #[serde(default)]
-    pub mount: Option<u64>,
+    pub mount: Option<Ride>,
     #[serde(default)]
     pub chart: Vec<u8>,
     #[serde(skip)]
@@ -77,6 +77,8 @@ pub enum Body {
     Young(Creature),
     Missile { velocity: Point, arrow: bool },
     Vehicle(rustcraft_voxel::vehicles::VehicleKind, f32),
+    Thrown { velocity: Point, item: u16 },
+    SaddledPig,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
@@ -103,8 +105,28 @@ pub struct Life {
     atlas: rustcraft_voxel::maps::Atlas,
     #[serde(skip)]
     pub notes: Vec<rustcraft_voxel::machines::Note>,
+    #[serde(default)]
+    saddles: std::collections::BTreeMap<u64, Option<(u64, u64)>>,
+    #[serde(default)]
+    throwers: std::collections::BTreeMap<u64, u64>,
+    #[serde(default)]
+    arrivals: std::collections::BTreeMap<u64, Point>,
+    #[serde(skip)]
+    pub impacts: Vec<Impact>,
     #[serde(skip)]
     last_blast: Option<(u64, Cell)>,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum Ride {
+    Craft(u64),
+    Pig(u64),
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Impact {
+    pub projectile: u64,
+    pub item: u16,
+    pub at: Point,
+    pub owner: Option<u64>,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Aim {
@@ -257,6 +279,14 @@ impl Life {
             .iter()
             .filter(|e| dist(e.at, feet) < 96. * 96.)
             .cloned()
+            .map(|mut e| {
+                if matches!(e.body, Body::Creature(Creature::Pig))
+                    && self.saddles.contains_key(&e.id)
+                {
+                    e.body = Body::SaddledPig;
+                }
+                e
+            })
             .chain(
                 self.fleet
                     .views()
@@ -341,7 +371,7 @@ impl Life {
             if nearest.is_none_or(|p| dist(*p, e.at) > 64. * 64.) {
                 continue;
             }
-            if matches!(e.body, Body::Missile { .. }) {
+            if matches!(e.body, Body::Missile { .. } | Body::Thrown { .. }) {
                 continue;
             }
             let mut c = cell(e.at);
@@ -504,8 +534,10 @@ impl Life {
                     e.at = center([p[0] + 1, y, p[2]]);
                 }
             }
-            if matches!(e.body, Body::Missile { arrow: true, .. })
-                && dist([feet[0], feet[1] + 1., feet[2]], e.at) < 1.0
+            if matches!(
+                e.body,
+                Body::Missile { arrow: true, .. } | Body::Thrown { item: 262, .. }
+            ) && dist([feet[0], feet[1] + 1., feet[2]], e.at) < 1.0
                 && e.health > 0
             {
                 a.vitals.hit(4);
@@ -626,7 +658,7 @@ impl Life {
         let id = held.map_or(0, |s| s.id);
         if a.vitals.health == 0 {
             if let Some(id) = a.mount.take() {
-                self.fleet.dismount(id);
+                self.release_ride(id, a.owner);
             }
             if matches!(cmd, Some(Command::Respawn)) {
                 let start = a

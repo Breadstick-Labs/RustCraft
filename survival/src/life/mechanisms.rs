@@ -2,6 +2,54 @@ use super::*;
 use rustcraft_voxel::{machines::Effect, vehicles::VehicleKind};
 
 impl Life {
+    pub fn throw_item(
+        &mut self,
+        at: Point,
+        direction: Point,
+        item: u16,
+        owner: Option<u64>,
+    ) -> u64 {
+        self.entity(
+            at,
+            Body::Thrown {
+                velocity: direction.map(|d| d * 0.66),
+                item,
+            },
+            1,
+        );
+        if let Some(owner) = owner {
+            self.throwers.insert(self.next_id, owner);
+        }
+        self.next_id
+    }
+    pub(super) fn release_ride(&mut self, ride: Ride, owner: u64) {
+        match ride {
+            Ride::Craft(ticket) => self.fleet.dismount(ticket),
+            Ride::Pig(id) => {
+                if let Some(seat) = self.saddles.get_mut(&id)
+                    && seat.is_some_and(|(r, _)| r == owner)
+                {
+                    *seat = None;
+                }
+            }
+        }
+    }
+    fn follow_ride(&mut self, ride: Ride, a: &Explorer, aim: Aim) -> Option<Point> {
+        match ride {
+            Ride::Craft(ticket) => self.fleet.steer(ticket, aim.direction, a.moving, self.time),
+            Ride::Pig(id) => {
+                let seat = self.saddles.get_mut(&id)?.as_mut()?;
+                if seat.0 != a.owner {
+                    return None;
+                }
+                seat.1 = self.time;
+                self.entities
+                    .iter()
+                    .find(|e| e.id == id && e.health > 0)
+                    .map(|e| [e.at[0], e.at[1] + 1., e.at[2]])
+            }
+        }
+    }
     pub(super) fn step_machines(&mut self, w: &mut World, players: &[Point]) {
         if !self.machines.is_empty() {
             for &pos in players {
@@ -22,6 +70,14 @@ impl Life {
         self.notes.retain(|n| self.time.saturating_sub(n.tick) < 10);
         for event in self.machines.take_effects() {
             match event {
+                Effect::Dispense {
+                    at,
+                    item: item @ (262 | 332 | 344),
+                    direction,
+                    ..
+                } if direction != [0, 0, 0] => {
+                    self.throw_item(center(at), direction.map(|d| d as f32), item, None);
+                }
                 Effect::Dispense { at, item, meta, .. } => self.drop_stack(
                     center(at),
                     Stack {
@@ -56,6 +112,81 @@ impl Life {
                 }
             }
         }
+        self.dispenser_flight(w, players);
+    }
+
+    fn dispenser_flight(&mut self, w: &mut World, players: &[Point]) {
+        self.impacts.clear();
+        self.throwers
+            .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
+        if !self.saddles.is_empty() {
+            self.saddles
+                .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
+        }
+        let mut impacts = Vec::new();
+        for projectile in &mut self.entities {
+            let Body::Thrown { mut velocity, item } = projectile.body else {
+                continue;
+            };
+            if !players
+                .iter()
+                .any(|&p| dist(p, projectile.at) < 128. * 128.)
+            {
+                continue;
+            }
+            let start = projectile.at;
+            let dest = std::array::from_fn(|i| start[i] + velocity[i]);
+            let blocked = at(w, cell(dest)).is_solid();
+            if blocked || projectile.age >= 120 {
+                projectile.health = 0;
+            } else {
+                projectile.at = dest;
+                velocity[1] -= 0.025;
+                projectile.body = Body::Thrown { velocity, item };
+            }
+            impacts.push((projectile.id, item, start, dest, blocked));
+        }
+        for (id, item, start, dest, blocked) in impacts {
+            let hit = !blocked
+                && self.entities.iter_mut().any(|e| {
+                    if !matches!(e.body, Body::Creature(_) | Body::Young(_)) || e.health == 0 {
+                        return false;
+                    }
+                    if dist([e.at[0], e.at[1] + 0.6, e.at[2]], dest) > 0.95 {
+                        return false;
+                    }
+                    if item == 262 {
+                        e.health = e.health.saturating_sub(4);
+                    }
+                    true
+                });
+            if hit || blocked {
+                let owner = self.throwers.remove(&id);
+                self.impacts.push(Impact {
+                    projectile: id,
+                    item,
+                    at: start,
+                    owner,
+                });
+                if item == 368
+                    && let Some(owner) = owner
+                {
+                    self.arrivals.insert(owner, start);
+                }
+            }
+            if hit && let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
+                e.health = 0;
+            }
+            if blocked && item == 262 {
+                self.drop_stack(start, Stack::one(262));
+            }
+            if !hit && !blocked && self.entities.iter().any(|e| e.id == id && e.health == 0) {
+                self.throwers.remove(&id);
+            }
+            if (hit || blocked) && item == 344 && (id ^ self.time ^ w.seed()).is_multiple_of(8) {
+                self.entity(start, Body::Young(Creature::Chicken), 4);
+            }
+        }
     }
 
     pub(super) fn travel(
@@ -66,6 +197,15 @@ impl Life {
         cmd: Option<Command>,
         out: &mut Outcome,
     ) -> bool {
+        if let Some(destination) = self.arrivals.remove(&a.owner) {
+            if let Some(ride) = a.mount.take() {
+                self.release_ride(ride, a.owner);
+            }
+            a.vitals.hit(5);
+            a.last_height = None;
+            out.teleport = Some(destination);
+            return true;
+        }
         let hand = &mut a.pack.items.belt[aim.slot];
         if let Some(s) = hand
             && s.id == 358
@@ -79,12 +219,12 @@ impl Life {
         }
         if let Some(id) = a.mount {
             if matches!(cmd, Some(Command::Use)) || a.vitals.health == 0 {
-                self.fleet.dismount(id);
+                self.release_ride(id, a.owner);
                 a.mount = None;
                 out.teleport = Some([aim.feet[0], aim.feet[1] + 0.7, aim.feet[2]]);
                 return true;
             }
-            out.teleport = self.fleet.steer(id, aim.direction, a.moving, self.time);
+            out.teleport = self.follow_ride(id, a, aim);
             if out.teleport.is_none() {
                 a.mount = None;
             }
@@ -99,6 +239,7 @@ impl Life {
         let reach = aim
             .hit
             .map_or(5., |(p, _)| (dist(eye, center(p)).sqrt() + 0.4).min(5.));
+        let hand = &mut a.pack.items.belt[aim.slot];
         if let Some(v) = self.fleet.target(eye, aim.direction, reach) {
             if matches!(cmd, Some(Command::Attack)) {
                 for (id, meta, count) in self.fleet.break_vehicle(v.id) {
@@ -107,7 +248,7 @@ impl Life {
             } else {
                 match v.kind {
                     VehicleKind::Boat | VehicleKind::Cart => {
-                        a.mount = self.fleet.board(v.id, self.time);
+                        a.mount = self.fleet.board(v.id, self.time).map(Ride::Craft);
                     }
                     VehicleKind::FurnaceCart => {
                         if hand.is_some_and(|s| s.id == 263) && self.fleet.fuel(v.id, aim.direction)
@@ -137,6 +278,14 @@ impl Life {
         }
         if !matches!(cmd, Some(Command::Use)) {
             return false;
+        }
+        if let Some(s) = *hand
+            && matches!(s.id, 332 | 344 | 368)
+        {
+            let start = std::array::from_fn(|i| eye[i] + aim.direction[i] * 0.45);
+            self.throw_item(start, aim.direction, s.id, Some(a.owner));
+            consume(hand);
+            return true;
         }
         let Some((h, p)) = aim.hit else {
             // Source water does not block the ordinary mining ray.
