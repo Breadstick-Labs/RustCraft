@@ -93,7 +93,7 @@ pub struct Explorer {
     #[serde(default)]
     pub weapon_pose: Option<u8>,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Creature {
     Zombie,
     Sheep,

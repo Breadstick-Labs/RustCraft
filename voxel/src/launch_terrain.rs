@@ -17,8 +17,8 @@ fn ground(seed: u64, column: &mut Column, x: i64, z: i64, lx: usize, lz: usize) 
     let shore = roof < SEA_LEVEL + 1 && !mushroom;
     let protected = x.abs().max(z.abs()) <= 3;
     let patch = hash(seed ^ 69, x, 0, z);
-    for y in 0..=roof.max(SEA_LEVEL) {
-        let block = if y == 0 || (y < 4 && (patch >> (y * 2)) & 3 == 0) {
+    column.fill_vertical(lx, lz, (roof.max(SEA_LEVEL) + 1) as usize, |y| {
+        if y == 0 || (y < 4 && (patch >> (y * 2)) & 3 == 0) {
             Bedrock
         } else if y > roof {
             if cold && y == SEA_LEVEL { Ice } else { Water }
@@ -59,11 +59,8 @@ fn ground(seed: u64, column: &mut Column, x: i64, z: i64, lx: usize, lz: usize) 
                 30..=34 => Dirt,
                 _ => Stone,
             }
-        };
-        if block != Air {
-            column.set(lx, y as usize, lz, block);
         }
-    }
+    });
     let top = roof as usize;
     if top + 1 >= HEIGHT || column.get(lx, top + 1, lz) != Air {
         return;

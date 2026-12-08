@@ -3,7 +3,7 @@ use eframe::{
     egui,
     egui_wgpu::{self, CallbackResources, CallbackTrait, RenderState},
 };
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 use rustcraft_voxel::{ChunkPos, HEIGHT, WIDTH};
 use std::collections::HashMap;
 use wgpu::util::DeviceExt;
@@ -15,6 +15,9 @@ pub struct TerrainGpu {
     uniform: wgpu::Buffer,
     pub atlas: wgpu::Texture,
     creature_health: HashMap<u64, (u8, u64)>,
+    previous_health: HashMap<u64, (u8, u64)>,
+    actor_vertices: Vec<Vertex>,
+    creature_models: HashMap<crate::avatars::CreatureModel, Vec<Vertex>>,
     light_fields: HashMap<ChunkPos, Box<[u8]>>,
     avatars: Option<(wgpu::Buffer, u32)>,
     meshes: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
@@ -129,6 +132,9 @@ impl TerrainGpu {
             uniform,
             atlas,
             creature_health: HashMap::new(),
+            previous_health: HashMap::new(),
+            actor_vertices: Vec::new(),
+            creature_models: HashMap::new(),
             light_fields: Default::default(),
             avatars: None,
             meshes: HashMap::new(),
@@ -185,23 +191,36 @@ impl TerrainGpu {
         ),
         seed: u64,
     ) {
-        let mut vertices = Vec::new();
+        let mut vertices = std::mem::take(&mut self.actor_vertices);
+        vertices.clear();
         for peer in peers.iter().take(32) {
             let start = vertices.len();
             crate::avatars::append_peer(&mut vertices, peer);
             self.illuminate(&mut vertices[start..], peer.feet);
         }
-        let mut previous = std::mem::take(&mut self.creature_health);
+        std::mem::swap(&mut self.previous_health, &mut self.creature_health);
+        self.creature_health.clear();
         for entity in entities.iter().take(256) {
             let start = vertices.len();
-            crate::avatars::entities(&mut vertices, std::slice::from_ref(entity));
-            self.illuminate(&mut vertices[start..], entity.at);
-            use rustcraft_survival::life::Body;
-            if matches!(
-                entity.body,
-                Body::Creature(_) | Body::Young(_) | Body::SaddledPig | Body::ChargedCreeper
-            ) {
-                let (health, until) = previous.remove(&entity.id).unwrap_or((entity.health, 0));
+            if let Some(key) = crate::avatars::CreatureModel::of(entity) {
+                let model = self.creature_models.entry(key).or_insert_with(|| {
+                    let mut local = entity.clone();
+                    local.at = [0.; 3];
+                    let mut mesh = Vec::new();
+                    crate::avatars::append_entity(&mut mesh, &local);
+                    mesh
+                });
+                let at = Vec3::from(entity.at);
+                vertices.extend(model.iter().map(|v| Vertex {
+                    pos: (Vec3::from(v.pos) + at).to_array(),
+                    ..*v
+                }));
+                self.illuminate(&mut vertices[start..], entity.at);
+                let (health, until) = self
+                    .previous_health
+                    .get(&entity.id)
+                    .copied()
+                    .unwrap_or((entity.health, 0));
                 let until = if entity.health < health {
                     scenery.2 + 4
                 } else {
@@ -215,12 +234,17 @@ impl TerrainGpu {
                         v.color = [0.93, v.color[1] * 0.33, v.color[2] * 0.33];
                     }
                 }
+            } else {
+                crate::avatars::append_entity(&mut vertices, entity);
+                self.illuminate(&mut vertices[start..], entity.at);
             }
         }
         crate::ending::mesh(&mut vertices, scenery.0, seed);
         crate::field_art::mesh(&mut vertices, scenery.1, scenery.2, |out, p| {
             self.illuminate(out, p)
         });
+        self.actor_vertices = vertices;
+        let vertices = &self.actor_vertices;
         if vertices.is_empty() {
             self.avatars = None;
             return;
@@ -244,12 +268,14 @@ impl TerrainGpu {
                 0,
             )
         });
-        queue.write_buffer(buffer, 0, bytemuck::cast_slice(&vertices));
+        queue.write_buffer(buffer, 0, bytemuck::cast_slice(vertices));
         *count = vertices.len() as u32;
     }
     pub fn clear(&mut self) {
         self.avatars = None;
         self.creature_health.clear();
+        self.previous_health.clear();
+        self.actor_vertices = Vec::new();
         self.meshes.clear();
         self.light_fields.clear();
     }
@@ -310,8 +336,9 @@ impl CallbackTrait for Landscape {
             pass.set_vertex_buffer(0, buf.slice(..));
             pass.draw(0..*count, 0..1);
         }
+        let frustum = ColumnFrustum::new(self.view);
         for (&pos, (buffer, count)) in &gpu.meshes {
-            if !visible(self.view, pos) {
+            if !frustum.visible(pos) {
                 continue;
             }
             pass.set_vertex_buffer(0, buffer.slice(..));
@@ -326,36 +353,80 @@ impl CallbackTrait for Landscape {
     }
 }
 
-// A column is invisible when all eight corners lie outside the same clip plane.
-fn visible(view: Mat4, pos: ChunkPos) -> bool {
-    let mut outside = 0b111111;
-    for x in [0, WIDTH] {
-        for y in [0, HEIGHT] {
-            for z in [0, WIDTH] {
-                let v = view
-                    * Vec3::new(
-                        pos.x as f32 * WIDTH as f32 + x as f32,
-                        y as f32,
-                        pos.z as f32 * WIDTH as f32 + z as f32,
-                    )
-                    .extend(1.);
-                let bits = [
-                    v.x < -v.w,
-                    v.x > v.w,
-                    v.y < -v.w,
-                    v.y > v.w,
-                    v.z < 0.,
-                    v.z > v.w,
-                ];
-                outside &= bits
-                    .into_iter()
-                    .enumerate()
-                    .fold(0, |n, (i, yes)| n | ((yes as u8) << i));
-                if outside == 0 {
-                    return true;
+// For a fixed-size column, the positive support corner's contribution relative
+// to its origin is constant for every column in the frame.
+struct ColumnFrustum([Vec3; 6]);
+
+impl ColumnFrustum {
+    fn new(view: Mat4) -> Self {
+        let [x, y, z, w] = [0, 1, 2, 3].map(|i| view.row(i));
+        Self([w + x, w - x, w + y, w - y, z, w - z].map(|p: Vec4| {
+            let offset = p.truncate().max(Vec3::ZERO).dot(Vec3::new(
+                WIDTH as f32,
+                HEIGHT as f32,
+                WIDTH as f32,
+            ));
+            Vec3::new(p.x, p.z, p.w + offset)
+        }))
+    }
+    fn visible(&self, pos: ChunkPos) -> bool {
+        let origin = Vec3::new(pos.x as f32 * WIDTH as f32, pos.z as f32 * WIDTH as f32, 1.);
+        self.0.iter().all(|plane| plane.dot(origin) >= 0.)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn column_planes_match_clip_space_corners() {
+        let projection = Mat4::perspective_rh(1.2, 16. / 9., 0.05, 260.);
+        for eye in [Vec3::new(-16., 63., 32.), Vec3::new(0., 129., -0.01)] {
+            for angle in [0.0_f32, 0.73, 1.57, std::f32::consts::PI, 4.2] {
+                let view = projection
+                    * Mat4::look_to_rh(eye, Vec3::new(angle.sin(), -0.2, angle.cos()), Vec3::Y);
+                let planes = ColumnFrustum::new(view);
+                for z in -20..=20 {
+                    for x in -20..=20 {
+                        let pos = ChunkPos { x, z };
+                        assert_eq!(planes.visible(pos), visible(view, pos), "{pos:?}");
+                    }
                 }
             }
         }
     }
-    false
+    // A column is invisible when all eight corners lie outside the same clip plane.
+    fn visible(view: Mat4, pos: ChunkPos) -> bool {
+        let mut outside = 0b111111;
+        for x in [0, WIDTH] {
+            for y in [0, HEIGHT] {
+                for z in [0, WIDTH] {
+                    let v = view
+                        * Vec3::new(
+                            pos.x as f32 * WIDTH as f32 + x as f32,
+                            y as f32,
+                            pos.z as f32 * WIDTH as f32 + z as f32,
+                        )
+                        .extend(1.);
+                    let bits = [
+                        v.x < -v.w,
+                        v.x > v.w,
+                        v.y < -v.w,
+                        v.y > v.w,
+                        v.z < 0.,
+                        v.z > v.w,
+                    ];
+                    outside &= bits
+                        .into_iter()
+                        .enumerate()
+                        .fold(0, |n, (i, yes)| n | ((yes as u8) << i));
+                    if outside == 0 {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
 }

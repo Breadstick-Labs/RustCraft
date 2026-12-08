@@ -152,7 +152,7 @@ pub fn mesh_column(
     column: &Column,
     neighbors: [Option<&Column>; 8],
 ) -> (Vec<Vertex>, Box<[u8]>) {
-    let size = [WIDTH, HEIGHT, WIDTH];
+    let size = [WIDTH, column.occupied_height(), WIDTH];
     let read = |p: [i32; 3]| {
         let [x, y, z] = p;
         if !(0..HEIGHT as i32).contains(&y) {
@@ -191,7 +191,11 @@ pub fn mesh_column(
                         p[axis] = plane as i32;
                         p[u] = col as i32;
                         p[v] = row as i32;
-                        let block = read(p);
+                        let block = column.get(p[0] as usize, p[1] as usize, p[2] as usize);
+                        if block == Block::Air {
+                            mask[row * size[u] + col] = (Block::Air, 0);
+                            continue;
+                        }
                         let partial = partial_block(block);
                         if partial || crate::machine_art::special(block) {
                             if axis == 0 && positive {

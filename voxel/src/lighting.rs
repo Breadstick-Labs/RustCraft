@@ -68,39 +68,57 @@ impl ColumnLight {
         let mut levels = vec![0; COUNT];
         let mut attenuation = vec![15; COUNT];
         let mut light_sources = VecDeque::new();
-        for z in 1..SIDE - 1 {
-            for x in 1..SIDE - 1 {
-                let source = columns[(z / WIDTH) * 3 + x / WIDTH];
-                let mut sky = 15u8;
+        for (slot, column) in columns.into_iter().enumerate() {
+            let x0 = slot % 3 * WIDTH;
+            let z0 = slot / 3 * WIDTH;
+            let xs = usize::from(x0 == 0)..WIDTH - usize::from(x0 + WIDTH == SIDE);
+            let zs = usize::from(z0 == 0)..WIDTH - usize::from(z0 + WIDTH == SIDE);
+            for z in zs {
+                let mut sky = [15u8; WIDTH];
+                let row_start = (z0 + z) * SIDE + x0;
+                let top = column.map_or(0, Column::occupied_height);
                 for y in (0..HEIGHT).rev() {
-                    let i = (y + 1) * PLANE + z * SIDE + x;
-                    let b = source.map_or(Block::Air, |c| c.get(x % WIDTH, y, z % WIDTH));
-                    let absorb = opacity(b);
-                    attenuation[i] = absorb.max(1);
-                    sky = sky.saturating_sub(absorb);
-                    let emission = b.emission();
-                    levels[i] = (sky << 4) | emission;
-                    if emission > 1 {
-                        light_sources.push_back(i);
+                    let start = (y + 1) * PLANE + row_start;
+                    if y >= top {
+                        let row = start + xs.start..start + xs.end;
+                        levels[row.clone()].fill(0xf0);
+                        attenuation[row].fill(1);
+                        continue;
+                    }
+                    let blocks = column.unwrap().row(y, z);
+                    for x in xs.clone() {
+                        let i = start + x;
+                        let absorb = opacity(blocks[x]);
+                        let emission = blocks[x].emission();
+                        attenuation[i] = absorb.max(1);
+                        sky[x] = sky[x].saturating_sub(absorb);
+                        levels[i] = (sky[x] << 4) | emission;
+                        if emission > 1 {
+                            light_sources.push_back(i);
+                        }
                     }
                 }
             }
         }
         Self::spread(&mut levels, &attenuation, &mut light_sources, 0);
         let mut edges = VecDeque::new();
-        for y in 1..=HEIGHT {
-            for z in 1..SIDE - 1 {
-                for x in 1..SIDE - 1 {
-                    let i = y * PLANE + z * SIDE + x;
-                    let sky = levels[i] >> 4;
-                    if sky > 1
-                        && STEPS.iter().any(|off| {
-                            let next = i.wrapping_add_signed(*off);
-                            (levels[next] >> 4) < sky.saturating_sub(attenuation[next])
-                        })
-                    {
-                        edges.push_back(i);
-                    }
+        // Direct sunlight already accounts for vertical attenuation. Only a
+        // horizontal neighbor can start a brighter path into a shaded cell.
+        for i in PLANE..COUNT - PLANE {
+            let sky = levels[i] >> 4;
+            if sky == 15 || attenuation[i] == 15 {
+                continue;
+            }
+            let neighbor = levels[i - 1]
+                .max(levels[i + 1])
+                .max(levels[i - SIDE])
+                .max(levels[i + SIDE])
+                >> 4;
+            let incoming = neighbor.saturating_sub(attenuation[i]);
+            if incoming > sky {
+                levels[i] = (levels[i] & 15) | (incoming << 4);
+                if incoming > 1 {
+                    edges.push_back(i);
                 }
             }
         }
