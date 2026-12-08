@@ -988,8 +988,7 @@ impl eframe::App for Desktop {
             );
             self.audio.update(
                 self.player.feet,
-                self.explorer.vitals.health,
-                self.explorer.vitals.air < 300,
+                &self.explorer,
                 self.prefs.sound,
                 self.prefs.music,
             );
