@@ -83,6 +83,7 @@ pub struct Desktop {
     smoke: Option<WindowSmoke>,
     tick: u32,
     elapsed: f32,
+    previous_flight_feet: Option<[f32; 3]>,
     last: Instant,
     saved: Instant,
     dirty: bool,
@@ -97,7 +98,7 @@ impl Desktop {
         cc: &eframe::CreationContext<'_>,
         root: PathBuf,
         smoke: bool,
-        benchmark: Option<PathBuf>,
+        benchmark: Option<(PathBuf, bool)>,
         benchmark_done: Option<std::sync::mpsc::Sender<std::io::Result<()>>>,
     ) -> Self {
         let renderer = cc
@@ -117,15 +118,20 @@ impl Desktop {
             .write()
             .callback_resources
             .insert(TerrainGpu::new(&renderer, &pixels));
-        let benchmark = benchmark
-            .map(|path| crate::benchmark::Benchmark::new(path, &renderer.adapter.get_info()));
+        let benchmark = benchmark.map(|(path, flight)| {
+            crate::benchmark::Benchmark::new(path, flight, &renderer.adapter.get_info())
+        });
         let seed = if benchmark.is_some() {
             crate::benchmark::SEED
         } else {
             seed_from_text("RustCraft Highlands")
         };
         let mut player = Player::new(seed);
+        let flight = benchmark.as_ref().is_some_and(|b| b.flight);
         player.feet[1] += 8.;
+        if flight {
+            player.feet = [4., 104., 8.];
+        }
         player.pitch = -0.22;
         configure_theme(&cc.egui_ctx);
         cc.egui_ctx.set_zoom_factor(prefs.gui_scale);
@@ -149,7 +155,14 @@ impl Desktop {
             audio: Default::default(),
             life: Default::default(),
             chime: Default::default(),
-            explorer: Default::default(),
+            explorer: {
+                let mut actor = Explorer::default();
+                if flight {
+                    actor.mode = rustcraft_survival::progress::Mode::Creative;
+                    actor.flying = true;
+                }
+                actor
+            },
             remote_furnace: None,
             remote_chest: None,
             command: None,
@@ -188,6 +201,7 @@ impl Desktop {
             smoke: smoke.then(WindowSmoke::new),
             tick: 0,
             elapsed: 0.,
+            previous_flight_feet: None,
             last: Instant::now(),
             saved: Instant::now(),
             dirty: false,
@@ -233,6 +247,7 @@ impl Desktop {
                 self.menu = Menu::Play;
                 self.tick = 0;
                 self.elapsed = 0.;
+                self.previous_flight_feet = None;
                 self.saved = Instant::now();
                 self.dirty = false;
                 self.error.clear();
@@ -496,6 +511,7 @@ impl Desktop {
         let previous = self.player.feet;
         self.elapsed += dt.min(0.1);
         while self.elapsed >= 1. / 60. {
+            self.previous_flight_feet = self.explorer.flying.then_some(self.player.feet);
             if self.explorer.flying
                 && self.explorer.mode == rustcraft_survival::progress::Mode::Creative
             {
@@ -933,7 +949,7 @@ impl eframe::App for Desktop {
         let dt = (now - self.last).as_secs_f32();
         self.last = now;
         self.poll_save(ctx);
-        if let Some(benchmark) = &mut self.benchmark {
+        if let Some(benchmark) = &self.benchmark {
             if self.benchmark_done.is_none() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 return;
@@ -959,12 +975,28 @@ impl eframe::App for Desktop {
             }
             // Include GPU submission completion in each measured frame interval.
             self.renderer.device.poll(wgpu::Maintain::Wait);
+            let flight = benchmark.flight;
+            let moving = benchmark.flying_forward();
             let start = Instant::now();
             self.elapsed += dt.min(0.1);
             let mut steps = 0;
             while self.elapsed >= 1. / 60. {
-                self.player
-                    .step(&mut self.world, Vec2::ZERO, false, 1. / 60.);
+                if flight {
+                    self.previous_flight_feet = Some(self.player.feet);
+                    self.player.fly(
+                        &mut self.world,
+                        if moving { Vec2::Y } else { Vec2::ZERO },
+                        0.,
+                        1. / 60.,
+                    );
+                    self.tick = self.tick.wrapping_add(1);
+                    if self.tick.is_multiple_of(3) {
+                        self.advance_survival(ctx, moving);
+                    }
+                } else {
+                    self.player
+                        .step(&mut self.world, Vec2::ZERO, false, 1. / 60.);
+                }
                 self.elapsed -= 1. / 60.;
                 steps += 1;
             }
@@ -980,9 +1012,16 @@ impl eframe::App for Desktop {
                     egui::vec2(1920., 1080.) / ctx.pixels_per_point(),
                 ));
             }
-            match benchmark.step(size, self.scene.metrics, sim) {
+            match self
+                .benchmark
+                .as_mut()
+                .unwrap()
+                .step(size, self.scene.metrics, sim)
+            {
                 Ok(Some(pose)) => {
-                    self.player.feet = [pose.x, 80., 8.];
+                    if !flight {
+                        self.player.feet = [pose.x, 80., 8.];
+                    }
                     self.player.yaw = pose.yaw;
                     self.player.pitch = -0.27;
                     if let Some(place) = pose.edit {

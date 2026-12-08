@@ -172,7 +172,17 @@ impl Desktop {
             });
     }
     pub(super) fn camera_pose(&mut self) -> (glam::Vec3, glam::Vec3) {
-        let eye = self.player.eye();
+        let mut eye = self.player.eye();
+        if self.explorer.flying
+            && !self.online.playing
+            && matches!(self.menu, Menu::Play)
+            && let Some(previous) = self.previous_flight_feet
+        {
+            let step = glam::Vec3::from(self.player.feet) - glam::Vec3::from(previous);
+            if step.length_squared() < 1. {
+                eye -= step * (1. - (self.elapsed * 60.).clamp(0., 1.));
+            }
+        }
         let forward = self.player.forward();
         if self.view_mode == 0 || !matches!(self.menu, Menu::Play | Menu::Paused) {
             return (eye, forward);
