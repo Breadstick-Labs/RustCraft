@@ -322,3 +322,30 @@ pub fn mesh_column(
     }
     (mesh, field.center())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec3;
+    use rustcraft_voxel::{Generator, World};
+
+    #[test]
+    fn indexed_cube_and_slab_keep_both_triangles_facing_outward() {
+        let mut world = World::with_generator(9472, Generator::End);
+        let pos = ChunkPos::at(-512, 512);
+        for (block, center_y) in [
+            (Block::Stone, 127.5),
+            (Block::from_launch_id(44).unwrap(), 127.25),
+        ] {
+            world.set(-512, 127, 512, block);
+            let (vertices, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            assert_eq!(vertices.len(), 6 * 4);
+            let center = Vec3::new(-511.5, center_y, 512.5);
+            for corners in vertices.as_chunks::<4>().0 {
+                let [a, b, c, d] = corners.map(|v| Vec3::from(v.pos));
+                assert!((b - a).cross(c - a).dot(a - center) > 0.);
+                assert!((c - a).cross(d - a).dot(a - center) > 0.);
+            }
+        }
+    }
+}
