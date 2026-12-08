@@ -129,7 +129,18 @@ impl Player {
         } else if web {
             (self.velocity - 2. * dt).max(-0.8)
         } else if wet && jump {
-            3.0
+            // Push off a bank only at the waterline. The ordinary movement sweep
+            // still checks the wall and headroom throughout the jump.
+            let surface = !world
+                .get(
+                    p.x.floor() as i32,
+                    (p.y + 1.).floor() as i32,
+                    p.z.floor() as i32,
+                )
+                .is_fluid();
+            let against_bank =
+                motion.length_squared() > 0. && blocked(world, p + motion.normalize() * 0.12);
+            if surface && against_bank { 9.0 } else { 3.0 }
         } else if wet {
             (self.velocity - 4. * dt).max(-2.)
         } else {
@@ -394,6 +405,31 @@ mod tests {
             p.step(&mut w, Vec2::ZERO, true, 1. / 60.);
         }
         assert!(p.feet[1] > 117.8);
+    }
+    #[test]
+    fn swimmers_exit_at_a_bank_only_with_clearance() {
+        for (top, ceiling, exits) in [(119, false, true), (120, false, false), (119, true, false)] {
+            let mut world = World::new(42);
+            for x in -1..=4 {
+                for y in 115..125 {
+                    let block = if y == 115 || (x >= 1 && y <= top) || (ceiling && y == 121) {
+                        Block::Stone
+                    } else if x < 1 && y <= 118 {
+                        Block::Water
+                    } else {
+                        Block::Air
+                    };
+                    world.set(x, y, 0, block);
+                }
+            }
+            let mut p = Player::new(42);
+            p.feet = [0.65, 117., 0.5];
+            p.yaw = std::f32::consts::FRAC_PI_2;
+            for _ in 0..80 {
+                p.step(&mut world, Vec2::Y, true, 1. / 60.);
+            }
+            assert_eq!(p.feet[0] > 1., exits, "{:?}", p.feet);
+        }
     }
     #[test]
     fn ray_hits_negative_chunk_face_and_floor_holds() {
