@@ -3,11 +3,11 @@ use rustcraft_survival::progress::{GOALS, Goal, Mode};
 use std::time::SystemTime;
 
 pub(crate) fn mode_select(ui: &mut egui::Ui, mode: &mut Mode, structures: &mut bool, single: bool) {
-    ui.horizontal(|ui| {
-        ui.selectable_value(mode, Mode::Survival, "Survival");
-        ui.selectable_value(mode, Mode::Creative, "Creative");
+    ui.horizontal_wrapped(|ui| {
+        ui.radio_value(mode, Mode::Survival, "Survival");
+        ui.radio_value(mode, Mode::Creative, "Creative");
         if single {
-            ui.selectable_value(mode, Mode::Hardcore, "Hardcore");
+            ui.radio_value(mode, Mode::Hardcore, "Hardcore");
         }
     });
     if *mode == Mode::Hardcore {

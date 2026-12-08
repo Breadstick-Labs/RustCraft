@@ -61,7 +61,15 @@ pub fn list(root: &Path) -> io::Result<Vec<(PathBuf, String)>> {
         if let Ok(f) = File::open(path.join("player.json"))
             && let Ok(info) = serde_json::from_reader::<_, Info>(f)
         {
-            entries.push((path, info.name));
+            entries.push((
+                path,
+                format!(
+                    "{}  ·  {:?}  ·  Day {}",
+                    info.name,
+                    info.explorer.mode,
+                    info.life.world_time() / 24_000 + 1
+                ),
+            ));
         }
     }
     entries.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
