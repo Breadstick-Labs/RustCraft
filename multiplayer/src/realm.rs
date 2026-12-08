@@ -635,6 +635,7 @@ impl Realm {
             None
         };
         Ok(Frame {
+            mining_cell: explorer.mining_cell(),
             chat: vec![],
             generator: layer.world.generator(),
             clock: layer.life.world_time(),
@@ -848,6 +849,44 @@ mod dimension_tests {
         let marks = restored.frame(&visitor, &mut cursor)?.furnishings;
         assert_eq!(marks.signs[&p], ["", "Pier", "", ""]);
         assert_eq!(marks.attachments[&p], [0, 120, -3]);
+        Ok(())
+    }
+
+    #[test]
+    fn network_frame_tracks_only_the_block_being_mined() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut realm = Realm::open(dir.path(), "cracks", None)?;
+        let id = [5; 32];
+        let (_, mut cursor) = realm.join(id, "Miner".into(), 1)?;
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([0.5, 119., 0.5]);
+        let world = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+        world.set(0, 118, 0, Block::Stone);
+        for z in -3..=0 {
+            for y in 119..=122 {
+                world.set(0, y, z, Block::Air);
+            }
+        }
+        let cell = [0, 120, -3];
+        world.set(0, 120, -3, Block::Log);
+        realm.input(
+            &id,
+            Input {
+                edit: Some(crate::Edit::Mine(cell)),
+                ..Default::default()
+            },
+        )?;
+        realm.step();
+        let frame = realm.frame(&id, &mut cursor)?;
+        assert_eq!(frame.mining_cell, Some(cell));
+        assert!(frame.explorer.progress > 0.);
+        realm.input(&id, Input::default())?;
+        realm.step();
+        assert_eq!(realm.frame(&id, &mut cursor)?.mining_cell, None);
         Ok(())
     }
 

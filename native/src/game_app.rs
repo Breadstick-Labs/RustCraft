@@ -44,6 +44,7 @@ pub struct Desktop {
     mine_held: bool,
     use_pressed: bool,
     weapon_edges: std::collections::VecDeque<Command>,
+    remote_mining_cell: Option<[i32; 3]>,
     remote_light: Option<[i32; 3]>,
     encounter: rustcraft_survival::encounter::View,
     chat: chat::Chat,
@@ -161,6 +162,7 @@ impl Desktop {
             mine_held: false,
             use_pressed: false,
             weapon_edges: Default::default(),
+            remote_mining_cell: None,
             remote_light: None,
             encounter: Default::default(),
             chat: Default::default(),
@@ -570,6 +572,18 @@ impl Desktop {
                 self.remote_light
             } else {
                 self.life.nearest_light(self.player.feet)
+            },
+            damage: if self.mine_held
+                && target.is_some()
+                && target
+                    == (if self.online.playing {
+                        self.remote_mining_cell
+                    } else {
+                        self.explorer.mining_cell()
+                    }) {
+                self.explorer.progress.clamp(0., 1.)
+            } else {
+                0.
             },
             view: self.view_matrix(eye, look, area.aspect_ratio()),
             target,
