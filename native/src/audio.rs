@@ -1,6 +1,7 @@
 //! Original, short synthesized cues. Audio generation and opening the playback device
 //! run off the render thread. A missing output device leaves the game playable.
 use rodio::{OutputStreamBuilder, buffer::SamplesBuffer};
+use rustcraft_survival::life::Explorer;
 use std::{
     f32::consts::TAU,
     sync::mpsc::{self, SyncSender},
@@ -66,23 +67,50 @@ fn gameplay_starts_music_and_respects_independent_gains() {
         tx: Some(tx),
         ..Default::default()
     };
-    audio.update([0.; 3], 20, false, 1., 0.);
+    let explorer = Explorer::default();
+    audio.update([0.; 3], &explorer, 1., 0.);
     assert!(rx.try_recv().is_err());
-    audio.update([0.; 3], 20, false, 0., 0.35);
+    audio.update([0.; 3], &explorer, 0., 0.35);
     let tone = rx.try_recv().unwrap();
     assert!(matches!(tone.cue, Cue::Music) && render(tone).iter().any(|v| v.abs() > 0.02));
     audio.edit(true, 0.);
-    audio.update([0.; 3], 20, false, 1., 0.35);
+    audio.update([0.; 3], &explorer, 1., 0.35);
     assert!(rx.try_recv().is_err());
     audio.edit(true, 1.);
     assert!(matches!(rx.try_recv().unwrap().cue, Cue::Place));
+}
+
+#[test]
+fn flight_discards_stride_and_landing_starts_a_new_one() {
+    let (tx, rx) = mpsc::sync_channel(16);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    let mut explorer = Explorer::default();
+    audio.update([0., 10., 0.], &explorer, 1., 0.);
+    audio.update([1.5, 10., 0.], &explorer, 1., 0.);
+    explorer.flying = true;
+    explorer.vitals.health -= 1;
+    for x in 2..9 {
+        audio.update([x as f32, 10., 0.], &explorer, 1., 0.);
+    }
+    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Hurt));
+    assert!(rx.try_recv().is_err());
+    explorer.flying = false;
+    audio.update([9., 10., 0.], &explorer, 1., 0.);
+    audio.update([10., 10., 0.], &explorer, 1., 0.);
+    assert!(rx.try_recv().is_err());
+    audio.update([11., 10., 0.], &explorer, 1., 0.);
+    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Step));
 }
 
 #[derive(Default)]
 pub struct Audio {
     pub pending_edit: Option<(rustcraft_net::Edit, Instant)>,
     tx: Option<SyncSender<Tone>>,
-    previous: Option<([f32; 3], u8)>,
+    previous_feet: Option<[f32; 3]>,
+    previous_health: Option<u8>,
     stride: f32,
     last_music: Option<Instant>,
     last_dig: Option<Instant>,
@@ -147,18 +175,31 @@ impl Audio {
             self.last_dig = Some(now);
         }
     }
-    pub fn update(&mut self, feet: [f32; 3], health: u8, wet: bool, sound: f32, music: f32) {
+    pub fn update(&mut self, feet: [f32; 3], explorer: &Explorer, sound: f32, music: f32) {
         let now = Instant::now();
-        if let Some((prev, hp)) = self.previous {
+        let health = explorer.vitals.health;
+        if self
+            .previous_health
+            .replace(health)
+            .is_some_and(|hp| health < hp)
+        {
+            self.play(Cue::Hurt, sound);
+        }
+        if explorer.flying || explorer.mount.is_some() {
+            self.previous_feet = None;
+            self.stride = 0.;
+        } else if let Some(prev) = self.previous_feet.replace(feet) {
             let d = (feet[0] - prev[0]).hypot(feet[2] - prev[2]);
-            if health < hp {
-                self.play(Cue::Hurt, sound);
-            }
             if d < 2. && (feet[1] - prev[1]).abs() < 0.08 {
                 self.stride += d;
                 if self.stride > 1.8 {
                     self.stride = 0.;
-                    self.play(if wet { Cue::Water } else { Cue::Step }, sound);
+                    let cue = if explorer.vitals.air < 300 {
+                        Cue::Water
+                    } else {
+                        Cue::Step
+                    };
+                    self.play(cue, sound);
                 }
             }
         }
@@ -170,10 +211,11 @@ impl Audio {
             self.last_music = Some(now);
             self.play(Cue::Music, music);
         }
-        self.previous = Some((feet, health));
     }
     pub fn pause(&mut self) {
-        self.previous = None;
+        self.previous_feet = None;
+        self.previous_health = None;
+        self.stride = 0.;
         self.last_dig = None;
     }
 }
