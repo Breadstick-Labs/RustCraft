@@ -40,6 +40,7 @@ pub struct Desktop {
     remote_furnace: Option<rustcraft_survival::Furnace>,
     remote_chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
     command: Option<Command>,
+    wheel_remainder: f32,
     mine_held: bool,
     use_pressed: bool,
     weapon_edges: std::collections::VecDeque<Command>,
@@ -156,6 +157,7 @@ impl Desktop {
             remote_furnace: None,
             remote_chest: None,
             command: None,
+            wheel_remainder: 0.,
             mine_held: false,
             use_pressed: false,
             weapon_edges: Default::default(),
@@ -194,15 +196,20 @@ impl Desktop {
             dirty: false,
         }
     }
-    fn capture(&self, ctx: &egui::Context, on: bool) {
+    fn capture(&mut self, ctx: &egui::Context, on: bool) {
+        self.wheel_remainder = 0.;
         if self.smoke.is_some() || self.peer_probe.is_some() {
             return;
         }
-        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(if on {
-            egui::CursorGrab::Confined
-        } else {
+        let grab = if !on {
             egui::CursorGrab::None
-        }));
+        } else if cfg!(target_os = "macos") {
+            // AppKit supports relative mouse lock, but not confinement to a window.
+            egui::CursorGrab::Locked
+        } else {
+            egui::CursorGrab::Confined
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(grab));
         ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(!on));
     }
     fn enter(&mut self, ctx: &egui::Context, result: std::io::Result<(Slot, World)>) {
@@ -389,6 +396,28 @@ impl Desktop {
                 Some(true)
             } else {
                 None
+            };
+            let slot = if !input_locked && i.focused && slot.is_none() {
+                let mut lines = 0.;
+                for e in &i.events {
+                    if let egui::Event::MouseWheel {
+                        unit,
+                        delta,
+                        modifiers,
+                    } = e
+                        && !modifiers.command
+                        && !modifiers.ctrl
+                    {
+                        lines += match unit {
+                            egui::MouseWheelUnit::Point => delta.y / 40.,
+                            egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => delta.y,
+                        };
+                    }
+                }
+                wheel_slot(self.player.slot, &mut self.wheel_remainder, lines)
+            } else {
+                self.wheel_remainder = 0.;
+                slot
             };
             (dir, i.key_down(self.prefs.key(4)), look, slot, edit)
         });
@@ -622,10 +651,13 @@ impl Desktop {
             for d in [egui::vec2(4., 0.), egui::vec2(0., 4.)] {
                 paint.line_segment([c - d, c + d], (2., Color32::from_white_alpha(230)));
             }
-            if matches!(self.explorer.station, Station::Closed)
-                && let Some(held) = self.explorer.pack.items.belt[self.player.slot]
-            {
-                weapon::paint(&paint, area, held.id, self.explorer.weapon_pose);
+            if self.view_mode == 0 && matches!(self.explorer.station, Station::Closed) {
+                weapon::paint(
+                    &paint,
+                    area,
+                    self.explorer.pack.items.belt[self.player.slot],
+                    self.explorer.weapon_pose,
+                );
             }
             if let Some(charge) = self.explorer.weapon_pose {
                 let left = c + egui::vec2(-10., 11.);
@@ -735,6 +767,22 @@ impl Desktop {
         });
     }
 }
+fn wheel_slot(slot: usize, remainder: &mut f32, lines: f32) -> Option<usize> {
+    *remainder += lines;
+    let steps = remainder.trunc();
+    *remainder -= steps;
+    (steps != 0.).then(|| (slot as i32 - (steps % 9.) as i32).rem_euclid(9) as usize)
+}
+
+#[cfg(test)]
+#[test]
+fn wheel_wraps_and_accumulates_trackpad_motion() {
+    let mut remainder = 0.;
+    assert_eq!(wheel_slot(0, &mut remainder, 0.75), None);
+    assert_eq!(wheel_slot(0, &mut remainder, 0.25), Some(8));
+    assert_eq!(wheel_slot(8, &mut remainder, -2.), Some(1));
+}
+
 fn panel() -> egui::Frame {
     egui::Frame::new()
         .fill(Color32::from_rgba_unmultiplied(20, 32, 29, 235))
