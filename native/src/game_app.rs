@@ -125,12 +125,7 @@ impl Desktop {
         let mut player = Player::new(seed);
         player.feet[1] += 8.;
         player.pitch = -0.22;
-        let mut style = (*cc.egui_ctx.style()).clone();
-        style.spacing.button_padding = egui::vec2(14., 9.);
-        style.visuals = egui::Visuals::dark();
-        style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(48, 63, 52);
-        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(75, 96, 69);
-        cc.egui_ctx.set_style(style);
+        configure_theme(&cc.egui_ctx);
         cc.egui_ctx.set_zoom_factor(prefs.gui_scale);
         Self {
             prefs,
@@ -678,10 +673,19 @@ impl Desktop {
             0.,
             Color32::from_black_alpha(82),
         );
+        let max_width = if matches!(self.menu, Menu::New) {
+            430.
+        } else {
+            360.
+        };
+        let menu_frame = panel()
+            .fill(Color32::from_rgb(26, 39, 34))
+            .stroke(egui::Stroke::new(1., Color32::from_rgb(127, 111, 77)));
         egui::Area::new(egui::Id::new(("menu",std::mem::discriminant(&self.menu)))).anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui|{
-            panel().stroke(egui::Stroke::new(1_f32,Color32::from_rgb(127,111,77))).show(ui,|ui|{
-                ui.set_width((screen.width()-48.).clamp(180.,360.));
+            menu_frame.show(ui,|ui|{
+                ui.set_width((screen.width()-52.).clamp(150., max_width));
                 ui.set_max_height((screen.height()-48.).max(100.));
+                menu_style(ui);
                 egui::ScrollArea::vertical().id_salt("menu-body").max_height((screen.height()-48.).max(100.)).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y=6.;
                 match self.menu{
@@ -702,13 +706,7 @@ impl Desktop {
                         });
                         for dir in slots::islands(&self.root){ui.separator();ui.label(format!("2D island saves\n{}",dir.display()));ui.hyperlink_to("Open archived island player","https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1");}
                     }
-                    Menu::New=>{
-                        ui.heading("Create world");ui.label("World name");ui.text_edit_singleline(&mut self.name);
-                        ui.label("Seed");ui.add(egui::TextEdit::singleline(&mut self.seed).hint_text("Leave empty for a random world"));
-                        mode_select(ui,&mut self.mode,&mut self.structures,true);
-                        if primary(ui,"Generate world"){self.create(ctx);}
-                        if action(ui,"Back"){self.menu=Menu::Title;}
-                    }
+                    Menu::New=>self.create_world_menu(ui,ctx),
                     Menu::Load=>{
                         ui.heading("Saved worlds");
                         if self.available.is_empty(){ui.label("No 3D worlds saved yet.");}
@@ -751,6 +749,79 @@ impl Desktop {
             });
         });
     }
+
+    fn create_world_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Create world");
+        ui.add_space(4.);
+        let name = ui.label("World name");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.name)
+                .desired_width(f32::INFINITY)
+                .margin(egui::Margin::symmetric(9, 6)),
+        )
+        .labelled_by(name.id);
+        let seed = ui.label("Seed (optional)");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.seed)
+                .desired_width(f32::INFINITY)
+                .margin(egui::Margin::symmetric(9, 6))
+                .hint_text(
+                    egui::RichText::new("Random if left blank")
+                        .color(Color32::from_rgb(180, 193, 181)),
+                ),
+        )
+        .labelled_by(seed.id);
+        ui.label("Game mode");
+        mode_select(ui, &mut self.mode, &mut self.structures, true);
+        ui.separator();
+        ui.columns(2, |columns| {
+            if action(&mut columns[0], "Back") {
+                self.menu = Menu::Title;
+            }
+            if primary(&mut columns[1], "Generate world") {
+                self.create(ctx);
+            }
+        });
+    }
+}
+
+fn configure_theme(ctx: &egui::Context) {
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.style_mut(|style| {
+        style.spacing.button_padding = egui::vec2(14., 9.);
+        style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(48, 63, 52);
+        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(75, 96, 69);
+    });
+}
+
+#[test]
+fn system_light_appearance_preserves_dark_game_theme() {
+    let ctx = egui::Context::default();
+    configure_theme(&ctx);
+    let input = egui::RawInput {
+        system_theme: Some(egui::Theme::Light),
+        ..Default::default()
+    };
+    let _ = ctx.run(input, |ctx| assert!(ctx.style().visuals.dark_mode));
+}
+
+fn menu_style(ui: &mut egui::Ui) {
+    let style = ui.style_mut();
+    for (kind, size) in [
+        (egui::TextStyle::Body, 17.),
+        (egui::TextStyle::Button, 17.),
+        (egui::TextStyle::Heading, 28.),
+    ] {
+        style
+            .text_styles
+            .insert(kind, egui::FontId::proportional(size));
+    }
+    style.visuals.override_text_color = Some(Color32::from_rgb(242, 244, 233));
+    style.visuals.extreme_bg_color = Color32::from_rgb(14, 24, 21);
+    style.visuals.widgets.inactive.bg_stroke =
+        egui::Stroke::new(1., Color32::from_rgb(105, 125, 111));
+    style.visuals.selection.bg_fill = Color32::from_rgb(54, 88, 65);
+    style.visuals.selection.stroke = egui::Stroke::new(1., Color32::from_rgb(184, 218, 173));
 }
 fn panel() -> egui::Frame {
     egui::Frame::new()
@@ -767,11 +838,8 @@ pub(super) fn primary(ui: &mut egui::Ui, label: &str) -> bool {
     .clicked()
 }
 fn action(ui: &mut egui::Ui, label: &str) -> bool {
-    ui.add_sized(
-        [ui.available_width(), 34.],
-        egui::Button::new(egui::RichText::new(label).size(15.)),
-    )
-    .clicked()
+    ui.add_sized([ui.available_width(), 36.], egui::Button::new(label))
+        .clicked()
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
