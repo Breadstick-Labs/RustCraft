@@ -201,11 +201,15 @@ impl Desktop {
         if self.smoke.is_some() || self.peer_probe.is_some() {
             return;
         }
-        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(if on {
-            egui::CursorGrab::Confined
-        } else {
+        let grab = if !on {
             egui::CursorGrab::None
-        }));
+        } else if cfg!(target_os = "macos") {
+            // AppKit supports relative mouse lock, but not confinement to a window.
+            egui::CursorGrab::Locked
+        } else {
+            egui::CursorGrab::Confined
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(grab));
         ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(!on));
     }
     fn enter(&mut self, ctx: &egui::Context, result: std::io::Result<(Slot, World)>) {
