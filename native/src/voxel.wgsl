@@ -13,7 +13,6 @@ struct Surface {
     @location(2) @interpolate(flat) tile: u32,
     @location(3) @interpolate(flat) light:u32,
     @location(4) face_uv: vec2<f32>,
-    @location(5) @interpolate(flat) brightness: f32,
 };
 fn horizon(dir: vec3<f32>) -> vec3<f32> {
     return mix(vec3(0.75,0.86,0.88),vec3(0.24,0.55,0.79),smoothstep(-0.12,0.78,dir.y));
@@ -28,9 +27,6 @@ fn horizon(dir: vec3<f32>) -> vec3<f32> {
     out.color = color;
     out.tile=tile & (511u | 262144u);
     out.light=(tile>>9u)&511u;
-    let sky_light = f32(out.light >> 4u) / 15.;
-    let block_light = f32(out.light & 15u) / 15.;
-    out.brightness = 0.045 + 0.955 * max(camera.eye.w * pow(sky_light, 1.65), pow(block_light, 1.4));
     return out;
 }
 fn hash(p: vec3<f32>) -> f32 {
@@ -57,7 +53,7 @@ fn hash(p: vec3<f32>) -> f32 {
         base*=0.82+0.30*hash(vec3(fine.x,floor(fine.y/5.),fine.z));
     }
     let atlas_tile=s.tile&511u;
-    if(atlas_tile < 384u && dist < 95.) {
+    if(atlas_tile < 384u) {
         var uv = vec2(s.pos.x,-s.pos.y);
         if(abs(normal.y)>0.5) {uv=s.pos.xz;} else if(abs(normal.x)>0.5) {uv=vec2(s.pos.z,-s.pos.y);}
         let tile_origin = vec2<i32>(i32(atlas_tile%16u),i32(atlas_tile/16u))*16;
@@ -91,37 +87,29 @@ fn hash(p: vec3<f32>) -> f32 {
         let ambient=select(0.56,0.34,hell);
         return vec4(mix(base * mix(ambient,1.,glow),fog,smoothstep(20.,select(100.,62.,hell),dist)*0.95),1.);
     }
-    let glow = camera.light.w * clamp(1. - distance(s.pos, camera.light.xyz) / 12., 0., 1.);
-    base *= select(s.brightness, max(camera.eye.w, glow), s.light > 255u);
-    return vec4(mix(base,camera.eye.w*horizon(normalize(view)),smoothstep(66.,150.,dist)*0.93),1.);
+    let glow=camera.light.w*clamp(1.-distance(s.pos,camera.light.xyz)/12.,0.,1.);let sky_light=f32(s.light>>4u)/15.; let block_light=f32(s.light&15u)/15.;
+    let brightness=0.045+0.955*max(camera.eye.w*pow(sky_light,1.65),pow(block_light,1.4));
+    base*=select(brightness,max(camera.eye.w,glow),s.light>255u);return vec4(mix(base,camera.eye.w*horizon(normalize(view)),smoothstep(66.,150.,dist)*0.93),1.);
 }
-struct Sky {
-    @builtin(position) pos: vec4<f32>,
-    @location(0) ray: vec3<f32>,
-    @location(1) @interpolate(flat) sun: vec3<f32>,
-    @location(2) @interpolate(flat) basis: vec3<f32>,
-    @location(3) @interpolate(flat) up: vec3<f32>,
-};
+struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
 @vertex fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {
     let xy = vec2(f32((index<<1u)&2u),f32(index&2u))*2.-1.;
-    let far = camera.inverse_view_proj * vec4(xy, 0.8, 1.);
-    let theta = camera.realm.y * 6.2831853;
-    let sun = normalize(vec3(cos(theta), sin(theta), 0.23));
-    let basis = normalize(cross(sun, vec3(0., 0., 1.)));
-    // The homogeneous ray is affine in screen coordinates.
-    return Sky(vec4(xy,1.,1.), far.xyz - camera.eye.xyz * far.w, sun, basis, cross(basis, sun));
+    return Sky(vec4(xy,1.,1.),xy);
 }
 @fragment fn sky(s: Sky) -> @location(0) vec4<f32> {
-    let dir = normalize(s.ray);
+    let far = camera.inverse_view_proj*vec4(s.coord,0.8,1.);
+    let dir = normalize(far.xyz/far.w-camera.eye.xyz);
     if camera.realm.x>1.5 {let dust=hash(floor(dir*230.));return vec4(vec3(0.065,0.04,0.095)+dust*dust*0.043,1.);}
     if camera.realm.x>0.5 {return vec4(mix(vec3(0.3,0.09,0.045),vec3(0.16,0.035,0.035),smoothstep(-0.1,0.8,dir.y)),1.);}
-    let sun = s.sun;
+    let theta=camera.realm.y*6.2831853;
+    let sun=normalize(vec3(cos(theta),sin(theta),0.23));
     let moon=-sun;
     var rgb = horizon(dir);
     rgb += vec3(0.3,0.21,0.08)*pow(max(0.,dot(dir,sun)),30.);
     let dusk=(1.-smoothstep(0.,0.32,abs(sun.y)))*max(0.,1.-abs(dir.y)*3.);
     rgb=mix(rgb,vec3(0.91,0.43,0.21),dusk*max(0.,dot(dir,sun))*0.76);
-    let disc=vec2(dot(dir,s.basis),dot(dir,s.up));
+    let basis=normalize(cross(sun,vec3(0.,0.,1.))); let up=cross(basis,sun);
+    let disc=vec2(dot(dir,basis),dot(dir,up));
     let box=max(abs(disc.x),abs(disc.y));
     let night=1.-smoothstep(-0.20,0.12,sun.y);
     let grid=floor(dir*240.);

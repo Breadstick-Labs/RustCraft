@@ -338,7 +338,7 @@ impl Block {
                     | Self::DownWoodPlate
             )
     }
-    pub fn emission(self) -> u8 {
+    pub const fn emission(self) -> u8 {
         match self {
             Self::Fire
             | Self::Lava

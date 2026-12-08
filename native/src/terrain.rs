@@ -147,6 +147,7 @@ fn model(
         }
     }
 }
+/// Emit four perimeter vertices per face in outward-facing winding order.
 pub fn mesh_column(
     pos: ChunkPos,
     column: &Column,
@@ -179,6 +180,7 @@ pub fn mesh_column(
     };
     let field = rustcraft_voxel::lighting::ColumnLight::build(column, neighbors);
     let mut mesh = Vec::new();
+    let mut model_triangles = Vec::new();
     for axis in 0..3 {
         let u = (axis + 1) % 3;
         let v = (axis + 2) % 3;
@@ -199,12 +201,12 @@ pub fn mesh_column(
                         let partial = partial_block(block);
                         if partial || crate::machine_art::special(block) {
                             if axis == 0 && positive {
-                                let start = mesh.len();
+                                model_triangles.clear();
                                 if partial {
-                                    model(&mut mesh, pos, p, block, &read);
+                                    model(&mut model_triangles, pos, p, block, &read);
                                 } else {
                                     crate::machine_art::device(
-                                        &mut mesh,
+                                        &mut model_triangles,
                                         [
                                             (pos.x * WIDTH as i32 + p[0]) as f32,
                                             p[1] as f32,
@@ -237,8 +239,15 @@ pub fn mesh_column(
                                         }),
                                     );
                                 }
-                                for vertex in &mut mesh[start..] {
-                                    vertex.light(field.sample(p));
+                                let light = field.sample(p);
+                                let (faces, tail) = model_triangles.as_chunks::<6>();
+                                debug_assert!(tail.is_empty());
+                                for face in faces {
+                                    mesh.extend([0, 1, 2, 5].map(|i| {
+                                        let mut vertex = face[i];
+                                        vertex.light(light);
+                                        vertex
+                                    }));
                                 }
                             }
                             mask[row * size[u] + col] = (Block::Air, 0);
@@ -286,11 +295,7 @@ pub fn mesh_column(
                                 .fill((Block::Air, 0));
                         }
                         let corners = [[0, 0], [width, 0], [width, height], [0, height]];
-                        let indices = if positive {
-                            [0, 1, 2, 0, 2, 3]
-                        } else {
-                            [0, 2, 1, 0, 3, 2]
-                        };
+                        let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
                         let color = color(block, axis, positive);
                         for index in indices {
                             let mut p = [0.0; 3];

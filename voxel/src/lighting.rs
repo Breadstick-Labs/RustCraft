@@ -15,7 +15,7 @@ const STEPS: [isize; 6] = [
     -(PLANE as isize),
     PLANE as isize,
 ];
-pub fn opacity(b: Block) -> u8 {
+pub const fn opacity(b: Block) -> u8 {
     match b.launch_id() {
         8 | 9 | 79 => 3,
         18 | 30 => 1,
@@ -48,6 +48,18 @@ pub fn opacity(b: Block) -> u8 {
         _ => 15,
     }
 }
+// Pack the two material properties used by every cell of a light solve.
+const OPTICS: [u8; Block::ALL.len()] = {
+    let mut table = [0; Block::ALL.len()];
+    let mut i = 0;
+    while i < table.len() {
+        let block = Block::ALL[i];
+        table[block as usize] = (opacity(block) << 4) | block.emission();
+        i += 1;
+    }
+    table
+};
+
 pub struct ColumnLight {
     levels: Vec<u8>,
 }
@@ -68,28 +80,32 @@ impl ColumnLight {
         let mut levels = vec![0; COUNT];
         let mut attenuation = vec![15; COUNT];
         let mut light_sources = VecDeque::new();
+        let mut highest = 0;
         for (slot, column) in columns.into_iter().enumerate() {
             let x0 = slot % 3 * WIDTH;
             let z0 = slot / 3 * WIDTH;
             let xs = usize::from(x0 == 0)..WIDTH - usize::from(x0 + WIDTH == SIDE);
             let zs = usize::from(z0 == 0)..WIDTH - usize::from(z0 + WIDTH == SIDE);
+            let top = column.map_or(0, Column::occupied_height);
+            highest = highest.max(top);
             for z in zs {
                 let mut sky = [15u8; WIDTH];
                 let row_start = (z0 + z) * SIDE + x0;
-                let top = column.map_or(0, Column::occupied_height);
-                for y in (0..HEIGHT).rev() {
+                for y in top..HEIGHT {
                     let start = (y + 1) * PLANE + row_start;
-                    if y >= top {
-                        let row = start + xs.start..start + xs.end;
-                        levels[row.clone()].fill(0xf0);
-                        attenuation[row].fill(1);
-                        continue;
-                    }
-                    let blocks = column.unwrap().row(y, z);
+                    let row = start + xs.start..start + xs.end;
+                    levels[row.clone()].fill(0xf0);
+                    attenuation[row].fill(1);
+                }
+                let Some(column) = column else { continue };
+                for y in (0..top).rev() {
+                    let start = (y + 1) * PLANE + row_start;
+                    let blocks = column.row(y, z);
                     for x in xs.clone() {
                         let i = start + x;
-                        let absorb = opacity(blocks[x]);
-                        let emission = blocks[x].emission();
+                        let properties = OPTICS[blocks[x] as usize];
+                        let absorb = properties >> 4;
+                        let emission = properties & 15;
                         attenuation[i] = absorb.max(1);
                         sky[x] = sky[x].saturating_sub(absorb);
                         levels[i] = (sky[x] << 4) | emission;
@@ -104,7 +120,7 @@ impl ColumnLight {
         let mut edges = VecDeque::new();
         // Direct sunlight already accounts for vertical attenuation. Only a
         // horizontal neighbor can start a brighter path into a shaded cell.
-        for i in PLANE..COUNT - PLANE {
+        for i in PLANE..(highest + 1) * PLANE {
             let sky = levels[i] >> 4;
             if sky == 15 || attenuation[i] == 15 {
                 continue;
@@ -168,6 +184,30 @@ impl ColumnLight {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lateral_skylight_turns_up_a_covered_shaft() {
+        let mut column = Column::empty();
+        for y in 48..80 {
+            for z in 0..WIDTH {
+                for x in 0..WIDTH {
+                    column.set(x, y, z, Block::Stone);
+                }
+            }
+        }
+        for x in 0..=8 {
+            column.set(x, 60, 8, Block::Air);
+        }
+        for y in 61..=67 {
+            column.set(8, y, 8, Block::Air);
+        }
+        let field = ColumnLight::build(&column, [None; 8]);
+        assert_eq!(field.sample([-1, 60, 8]), 0xf0);
+        assert_eq!(field.sample([0, 60, 8]), 0xe0);
+        assert_eq!(field.sample([8, 60, 8]), 0x60);
+        assert_eq!(field.sample([8, 65, 8]), 0x10);
+        assert_eq!(field.sample([8, 66, 8]), 0);
+    }
+
     #[test]
     fn diagonal_torch_crosses_two_borders_and_opaque_walls_block_skylight() {
         let mut center = Column::empty();

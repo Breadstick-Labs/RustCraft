@@ -8,7 +8,12 @@ use rustcraft_voxel::{ChunkPos, HEIGHT, WIDTH};
 use std::collections::HashMap;
 use wgpu::util::DeviceExt;
 
+// Reuse one index pattern for every terrain column. Larger meshes bind their
+// next vertex slice and start the pattern again.
+const QUADS_PER_BATCH: u32 = 4096;
+
 pub struct TerrainGpu {
+    quad_indices: wgpu::Buffer,
     terrain: wgpu::RenderPipeline,
     sky: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
@@ -125,7 +130,19 @@ impl TerrainGpu {
                 cache: None,
             })
         };
+        let indices: Vec<u16> = (0..QUADS_PER_BATCH)
+            .flat_map(|quad| {
+                let first = (quad * 4) as u16;
+                [0, 1, 2, 0, 2, 3].map(|i| first + i)
+            })
+            .collect();
+        let quad_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Terrain quad indices"),
+            contents: bytemuck::cast_slice(&indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
         Self {
+            quad_indices,
             terrain: build(false),
             sky: build(true),
             group,
@@ -336,13 +353,19 @@ impl CallbackTrait for Landscape {
             pass.set_vertex_buffer(0, buf.slice(..));
             pass.draw(0..*count, 0..1);
         }
+        pass.set_index_buffer(gpu.quad_indices.slice(..), wgpu::IndexFormat::Uint16);
         let frustum = ColumnFrustum::new(self.view);
         for (&pos, (buffer, count)) in &gpu.meshes {
             if !frustum.visible(pos) {
                 continue;
             }
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..*count, 0..1);
+            let quads = count / 4;
+            for start in (0..quads).step_by(QUADS_PER_BATCH as usize) {
+                let offset = u64::from(start) * 4 * std::mem::size_of::<Vertex>() as u64;
+                pass.set_vertex_buffer(0, buffer.slice(offset..));
+                let batch = (quads - start).min(QUADS_PER_BATCH);
+                pass.draw_indexed(0..batch * 6, 0, 0..1);
+            }
         }
         // Shade sky only where opaque geometry left the far plane untouched.
         pass.set_pipeline(&gpu.sky);

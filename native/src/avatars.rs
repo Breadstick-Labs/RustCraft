@@ -380,3 +380,51 @@ fn draw_wild(
     }
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustcraft_survival::life::{Body, Creature, Entity};
+    use std::collections::HashMap;
+
+    #[test]
+    fn shared_creature_models_preserve_shape_and_fleece() {
+        let mut e: Entity = serde_json::from_value(serde_json::json!({
+            "body": {"Creature":"Sheep"}, "id": 1, "health": 8,
+            "at": [0., 0., 0.], "age": 0
+        }))
+        .unwrap();
+        let mut models = HashMap::<CreatureModel, Vec<Vertex>>::new();
+        for body in [
+            Body::Creature(Creature::Sheep),
+            Body::Young(Creature::Sheep),
+            Body::Creature(Creature::Pig),
+            Body::SaddledPig,
+            Body::Creature(Creature::Creeper),
+            Body::ChargedCreeper,
+        ] {
+            e.body = body;
+            for fleece in [0, 1, 15, 16, 31] {
+                e.fleece = fleece;
+                e.at = [5.25, 64.125, -8.5];
+                let mut direct = Vec::new();
+                append_entity(&mut direct, &e);
+                let at = Vec3::from(e.at);
+                e.at = [0.; 3];
+                let model = models
+                    .entry(CreatureModel::of(&e).unwrap())
+                    .or_insert_with(|| {
+                        let mut local = Vec::new();
+                        append_entity(&mut local, &e);
+                        local
+                    });
+                assert_eq!(model.len(), direct.len());
+                for (local, world) in model.iter().zip(direct) {
+                    assert_eq!(local.color, world.color);
+                    assert_eq!(local.tile, world.tile);
+                    assert!((Vec3::from(local.pos) + at).abs_diff_eq(Vec3::from(world.pos), 1e-5));
+                }
+            }
+        }
+    }
+}

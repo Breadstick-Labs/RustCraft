@@ -98,20 +98,15 @@ impl Column {
 
     pub(crate) fn set(&mut self, x: usize, y: usize, z: usize, block: Block) -> bool {
         let section = &mut self.sections[y / WIDTH];
-        if let Section::Uniform(fill) = section {
-            if *fill == block {
-                return false;
-            }
-            *section = Section::Dense(Arc::new([*fill; SECTION_VOLUME]));
-        }
-        let Section::Dense(cells) = section else {
-            unreachable!()
-        };
         let index = (y % WIDTH * WIDTH + z) * WIDTH + x;
-        if cells[index] == block {
+        let current = match section {
+            Section::Uniform(fill) => *fill,
+            Section::Dense(cells) => cells[index],
+        };
+        if current == block {
             return false;
         }
-        Arc::make_mut(cells)[index] = block;
+        section.cells_mut()[index] = block;
         true
     }
 
