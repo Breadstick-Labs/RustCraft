@@ -367,7 +367,7 @@ mod performance_gate {
             let m = stream.metrics;
             assert_eq!((m.columns, m.meshes, m.jobs), (361, 289, 0));
             assert!(
-                m.mesh_bytes > 0 && m.mesh_bytes < 24 * 1024 * 1024,
+                m.mesh_bytes > 0 && m.mesh_bytes < 16 * 1024 * 1024,
                 "reference terrain mesh budget exceeded"
             );
             let rss = memory_stats::memory_stats().map(|s| s.physical_mem);

@@ -51,8 +51,17 @@ impl World {
     }
 
     /// Install freshly generated terrain, replaying edits made before or during generation.
-    pub fn install(&mut self, pos: ChunkPos, mut column: Column) {
+    pub fn install(&mut self, pos: ChunkPos, column: Column) {
+        self.column_or_insert_with(pos, || column);
+    }
+
+    fn column_or_insert_with(
+        &mut self,
+        pos: ChunkPos,
+        generate: impl FnOnce() -> Column,
+    ) -> &Column {
         self.columns.entry(pos).or_insert_with(|| {
+            let mut column = generate();
             if let Some(edits) = self.edits.get(&pos) {
                 for (&index, &block) in edits.iter() {
                     let i = usize::from(index);
@@ -60,14 +69,13 @@ impl World {
                 }
             }
             column
-        });
+        })
     }
 
     pub fn column(&mut self, pos: ChunkPos) -> &Column {
-        if !self.columns.contains_key(&pos) {
-            self.install(pos, self.generator.column(self.seed, pos));
-        }
-        &self.columns[&pos]
+        let generator = self.generator;
+        let seed = self.seed;
+        self.column_or_insert_with(pos, || generator.column(seed, pos))
     }
 
     pub fn unload(&mut self, pos: ChunkPos) {
