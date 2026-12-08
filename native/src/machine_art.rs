@@ -4,7 +4,13 @@ use rustcraft_voxel::{Block, vehicles::VehicleKind as Kind};
 pub fn special(b: Block) -> bool {
     matches!(b.launch_id(),27|28|55|63|64|66|68|69..=72|75..=77|93|94|96)
 }
-pub fn device(mesh: &mut Vec<Vertex>, p: [f32; 3], b: Block, rails: [bool; 4]) {
+pub fn device(
+    mesh: &mut Vec<Vertex>,
+    p: [f32; 3],
+    b: Block,
+    bend: Option<rustcraft_voxel::vehicles::RailBend>,
+    rails: [bool; 4],
+) {
     let red = if matches!(
         b,
         Block::LitWire
@@ -19,6 +25,48 @@ pub fn device(mesh: &mut Vec<Vertex>, p: [f32; 3], b: Block, rails: [bool; 4]) {
     } else {
         [0.43, 0.06, 0.045]
     };
+    if let Some(bend) = bend {
+        use std::f32::consts::FRAC_PI_2;
+        let mut beam = |a: [f32; 2], b: [f32; 2], height, half_width, color| {
+            let dx = b[0] - a[0];
+            let dz = b[1] - a[1];
+            let mid = [
+                p[0] + (a[0] + b[0]) * 0.5,
+                p[1] + height,
+                p[2] + (a[1] + b[1]) * 0.5,
+            ];
+            cuboid(
+                mesh,
+                mid,
+                (-dx).atan2(dz),
+                [0.; 3],
+                [half_width, 0.025, dx.hypot(dz) * 0.5],
+                color,
+            );
+        };
+        for i in 0..3 {
+            let angle = (i as f32 + 0.5) * FRAC_PI_2 / 3.;
+            beam(
+                bend.point(angle, 0.09),
+                bend.point(angle, 0.91),
+                0.035,
+                0.055,
+                [0.39, 0.27, 0.14],
+            );
+        }
+        for radius in [0.2, 0.8] {
+            for i in 0..6 {
+                beam(
+                    bend.point(i as f32 * FRAC_PI_2 / 6., radius),
+                    bend.point((i + 1) as f32 * FRAC_PI_2 / 6., radius),
+                    0.082,
+                    0.04,
+                    [0.52, 0.55, 0.58],
+                );
+            }
+        }
+        return;
+    }
     let along_x =
         (rails[0] || rails[1]) && !(rails[2] || rails[3]) && matches!(b.launch_id(), 27 | 28 | 66);
     let mut part = |mut offset: [f32; 3], mut half: [f32; 3], col| {
