@@ -680,7 +680,7 @@ impl Desktop {
         };
         let menu_frame = panel()
             .fill(Color32::from_rgb(26, 39, 34))
-            .stroke(egui::Stroke::new(1., Color32::from_rgb(127, 111, 77)));
+            .stroke(egui::Stroke::new(1_f32, Color32::from_rgb(127, 111, 77)));
         egui::Area::new(egui::Id::new(("menu",std::mem::discriminant(&self.menu)))).anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui|{
             menu_frame.show(ui,|ui|{
                 ui.set_width((screen.width()-52.).clamp(150., max_width));
@@ -819,9 +819,9 @@ fn menu_style(ui: &mut egui::Ui) {
     style.visuals.override_text_color = Some(Color32::from_rgb(242, 244, 233));
     style.visuals.extreme_bg_color = Color32::from_rgb(14, 24, 21);
     style.visuals.widgets.inactive.bg_stroke =
-        egui::Stroke::new(1., Color32::from_rgb(105, 125, 111));
+        egui::Stroke::new(1_f32, Color32::from_rgb(105, 125, 111));
     style.visuals.selection.bg_fill = Color32::from_rgb(54, 88, 65);
-    style.visuals.selection.stroke = egui::Stroke::new(1., Color32::from_rgb(184, 218, 173));
+    style.visuals.selection.stroke = egui::Stroke::new(1_f32, Color32::from_rgb(184, 218, 173));
 }
 fn panel() -> egui::Frame {
     egui::Frame::new()
