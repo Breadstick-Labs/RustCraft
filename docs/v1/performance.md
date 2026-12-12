@@ -57,12 +57,12 @@ Use PowerShell 7 and a release executable compiled with `RUSTCRAFT_BUILD_SHA`. P
 ```
 
 - `Crowd` runs one full-resolution, eight-chunk crowd test.
-- `Core` is the default. It adds one flight and one camera run.
-- `Full` repeats eight-chunk flight and crowd three times each. It also measures the four- and twelve-chunk crowd and adds 75% and 50% runs at radius four. All eleven runs together take about nine minutes on the M2 Pro.
+- `Core` is the default. It adds one walk, one flight and one camera run.
+- `Full` repeats eight-chunk flight and crowd three times each. It also measures the four- and twelve-chunk crowd and adds 75% and 50% runs at radius four. Allow at least nine minutes for the twelve runs.
 
 ### Check a set of measurements
 
-Collect the JSON files from one build and one graphics adapter in a directory. The PowerShell check requires a build SHA, the six route stages and their durations, a 1920×1080 framebuffer, correct world dimensions, plausible travel, a bounded queue and a full crowd in each measured crowd stage. It reports timings in milliseconds. Add `-RequireBudget` to fail if any included warm run exceeds either frame threshold. Check the adapter and scale before treating a result as evidence for the hardware target.
+Collect the JSON files from one build and one graphics adapter in a directory. The PowerShell check requires a build SHA, the six route stages and their durations, a 1920×1080 framebuffer, correct world dimensions, plausible travel, a bounded queue and a full crowd in each measured crowd stage. Walking should cover about 26.4 blocks during warm traversal and 70.4 blocks on each long leg. The check also verifies that the camera moved during all three walking stages. It reports timings in milliseconds. Add `-RequireBudget` to fail if any included warm run exceeds either frame threshold. Check the adapter and scale before treating a result as evidence for the hardware target.
 
 ```powershell
 ./native/check-performance.ps1 -Directory ./measurements -RequireBudget | Format-Table
