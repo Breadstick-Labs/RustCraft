@@ -33,15 +33,8 @@ pub fn hud(
                         ui.painter()
                             .rect_filled(r, 0., Color32::from_rgb(186, 169, 123));
                         for (i, &id) in actor.chart.iter().enumerate() {
-                            let col = match id {
-                                0 => continue,
-                                8 | 9 => [57, 112, 167],
-                                10 | 11 => [208, 93, 37],
-                                12 | 24 => [217, 199, 140],
-                                17 | 18 => [49, 96, 53],
-                                78..=80 => [220, 232, 233],
-                                1 | 4 => [124, 128, 126],
-                                _ => [115, 148, 78],
+                            let Some(col) = rustcraft_voxel::maps::ink(id) else {
+                                continue;
                             };
                             let p = r.min
                                 + egui::vec2(

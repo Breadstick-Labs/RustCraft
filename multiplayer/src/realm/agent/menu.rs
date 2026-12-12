@@ -1,0 +1,214 @@
+//! A single list drives both the visible inventory and the allowed click targets.
+use super::*;
+use rustcraft_survival::{Slot, Stack, creative, labels};
+
+pub(super) fn journal(actor: &Explorer) -> Value {
+    use rustcraft_survival::progress::{GOALS, Goal};
+    let j = &actor.journal;
+    let goals: Vec<_> = GOALS
+        .iter()
+        .map(|&g| {
+            json!({
+                "title":g.title(),"done":j.has(g),"requires":g.parent().map(Goal::title)
+            })
+        })
+        .collect();
+    let counts = |map: &BTreeMap<u16, u32>| {
+        map.iter()
+            .map(|(&id, &count)| {
+                let name = rustcraft_survival::item(id).map_or("Block", |i| i.name);
+                (name, count)
+            })
+            .collect::<Vec<_>>()
+    };
+    json!({"screen":"journal","goals":goals,"jumps":j.jumps,"deaths":j.deaths,
+        "defeated":j.kills,"minutes":format!("{:.1}", j.ticks as f64/1200.),
+        "meters":format!("{:.1}",j.travel_cm as f64/100.),
+        "mined":counts(&j.mined),"crafted":counts(&j.made),"used":counts(&j.used)})
+}
+
+pub(super) fn instrument(
+    view: &mut Value,
+    layer: &Layer,
+    p: &Player,
+    actor: &Explorer,
+    held: Option<u16>,
+) {
+    use rustcraft_voxel::maps::{WINDOW, ink};
+    match held {
+        Some(345) => {
+            let spawn = layer.world.generator().spawn(layer.world.seed());
+            let dx = spawn[0] as f32 - p.feet[0];
+            let dz = spawn[2] as f32 - p.feet[2];
+            let turn = dx.atan2(-dz) - p.yaw;
+            view["compass_turn"] = json!(turn.sin().atan2(turn.cos()).to_degrees().round() as i32);
+        }
+        Some(347) => {
+            // The analog dial gives a rough time of day, never a server tick.
+            view["clock_hour"] = json!((layer.life.world_time() % 24000 / 1000 + 6) % 24);
+        }
+        Some(358) => {
+            let mut colors = BTreeMap::new();
+            let rows = actor
+                .chart
+                .chunks(WINDOW as usize)
+                .map(|row| {
+                    row.iter()
+                        .map(|&id| {
+                            let Some(rgb) = ink(id) else { return '.' };
+                            let next = (b'A' + colors.len() as u8) as char;
+                            *colors.entry(rgb).or_insert(next)
+                        })
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>();
+            let palette: BTreeMap<_, _> = colors.into_iter().map(|(rgb, key)| (key, rgb)).collect();
+            view["map"] = json!({"north_up":rows,"rgb":palette});
+        }
+        _ => {}
+    }
+}
+
+pub(super) fn label(s: Option<Stack>) -> Option<String> {
+    let stack = s?;
+    let mut text = labels::name(s);
+    if stack.id != 373 {
+        for (name, level) in stack.spells().names() {
+            text.push_str(&format!(" {name} {level}"));
+        }
+    }
+    if let Some(def) = rustcraft_survival::item(stack.id)
+        && def.wear > 0
+        && stack.damage() > 0
+    {
+        let percent =
+            100 * u32::from(def.wear.saturating_sub(stack.damage())) / u32::from(def.wear);
+        text.push_str(&format!(" ({percent}%)"));
+    }
+    Some(text)
+}
+
+pub(super) fn palette(actor: &Explorer) -> bool {
+    actor.mode == Mode::Creative && matches!(actor.station, Station::Pack)
+}
+
+fn slots(actor: &Explorer, life: &Life) -> Vec<(String, Slot, Option<Stack>)> {
+    let mut slots = Vec::new();
+    if palette(actor) || matches!(actor.station, Station::Closed | Station::Sign(_)) {
+        return slots;
+    }
+    let pack = &actor.pack;
+    for (i, item) in pack.items.belt.iter().enumerate() {
+        slots.push((format!("belt{}", i + 1), Slot::Belt(i as u8), *item));
+    }
+    for (i, item) in pack.items.bag.iter().enumerate() {
+        slots.push((format!("bag{}", i + 1), Slot::Bag(i as u8), *item));
+    }
+    match actor.station {
+        Station::Pack | Station::Table(_) => {
+            let table = matches!(actor.station, Station::Table(_));
+            if !table {
+                for (i, item) in actor.gear.armor.iter().enumerate() {
+                    slots.push((format!("armor{}", i + 1), Slot::Armor(i as u8), *item));
+                }
+            }
+            let size = if table { 3 } else { 2 };
+            for i in 0..size * size {
+                let at = i / size * 3 + i % size;
+                slots.push((
+                    format!("grid{}", i + 1),
+                    Slot::Grid(at as u8),
+                    pack.grid.slots[at],
+                ));
+            }
+            slots.push(("result".into(), Slot::CraftResult, pack.grid.result(table)));
+        }
+        Station::Chest(pos) => {
+            for (i, item) in life
+                .chest_view(pos)
+                .unwrap_or_default()
+                .into_iter()
+                .enumerate()
+            {
+                slots.push((format!("chest{}", i + 1), Slot::Chest(i as u8), item));
+            }
+        }
+        Station::Furnace(pos) => {
+            if let Some(f) = life.furnace_at(pos) {
+                slots.extend([
+                    ("input".into(), Slot::SmeltInput, f.input),
+                    ("fuel".into(), Slot::Fuel, f.fuel),
+                    ("result".into(), Slot::SmeltResult, f.output),
+                ]);
+            }
+        }
+        Station::Brew(_) => {
+            if let Some(b) = &actor.gear.stand {
+                for (i, item) in b.bottles.iter().enumerate() {
+                    slots.push((format!("bottle{}", i + 1), Slot::Brew(i as u8), *item));
+                }
+                slots.push(("ingredient".into(), Slot::Brew(3), b.ingredient));
+            }
+        }
+        _ => {}
+    }
+    slots
+}
+
+pub(super) fn click(actor: &Explorer, life: &Life, target: &str) -> Result<Slot> {
+    slots(actor, life)
+        .into_iter()
+        .find(|(name, _, _)| name == target)
+        .map(|(_, slot, _)| slot)
+        .context("Slot is not on the current screen")
+}
+
+pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
+    if palette(actor) {
+        let mut result = json!({"screen":"creative","actions":["search","choose","close"]});
+        if action.action == Verb::Search {
+            let query = action.text.trim().to_lowercase();
+            let choices: Vec<_> = (0..creative::PALETTE.len())
+                .filter_map(|i| {
+                    let s = creative::stack(i)?;
+                    let name = labels::variant_name(s);
+                    (name.to_lowercase().contains(&query) || s.id.to_string() == query)
+                        .then(|| json!({"index":i+1,"name":name}))
+                })
+                .collect();
+            result["choices"] = json!(choices);
+        }
+        return result;
+    }
+    let mut result = json!({"cursor":label(actor.pack.cursor)});
+    let screen = match actor.station {
+        Station::Closed => unreachable!(),
+        Station::Sign(p) => return json!({"screen":"sign","lines":life.furnishings.signs.get(&p)}),
+        Station::Pack => "inventory",
+        Station::Table(_) => "table",
+        Station::Chest(_) => "chest",
+        Station::Brew(_) => {
+            if let Some(b) = &actor.gear.stand {
+                result["brewing_percent"] = json!(100u16.saturating_sub(b.remaining / 4));
+            }
+            "brew"
+        }
+        Station::Enchant(_) => {
+            result["costs"] = json!(actor.gear.offers);
+            "enchant"
+        }
+        Station::Furnace(p) => {
+            if let Some(f) = life.furnace_at(p) {
+                result["smelting_percent"] = json!(f.cook_ticks / 2);
+            }
+            "furnace"
+        }
+    };
+    result["screen"] = json!(screen);
+    let mut items = serde_json::Map::new();
+    for (name, _, item) in slots(actor, life) {
+        items.insert(name, json!(label(item)));
+    }
+    result["slots"] = Value::Object(items);
+    result
+}

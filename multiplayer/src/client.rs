@@ -195,6 +195,22 @@ impl Client {
         skin: Vec<u8>,
         fingerprint: &str,
     ) -> Result<(Self, wire::Arrival)> {
+        let (client, welcome) =
+            Self::open(target, name, identity_dir, skin, fingerprint, PROTOCOL).await?;
+        let Welcome::Ready(snapshot) = welcome else {
+            bail!("Expected graphical player session");
+        };
+        Ok((client, snapshot))
+    }
+
+    async fn open(
+        target: Target,
+        name: &str,
+        identity_dir: &Path,
+        skin: Vec<u8>,
+        fingerprint: &str,
+        protocol: u32,
+    ) -> Result<(Self, Welcome)> {
         anyhow::ensure!(
             skin.is_empty() || skin.len() == wire::SKIN_BYTES,
             "Expected a 64x64 RGBA skin"
@@ -230,7 +246,7 @@ impl Client {
         let key = identity::player_key(identity_dir)?;
         let hello = Hello {
             skin,
-            protocol: PROTOCOL,
+            protocol,
             name: name.trim().into(),
             key: key.verifying_key().to_bytes(),
             signature: key.sign(&identity::binding(&conn)?).to_bytes().to_vec(),
@@ -245,14 +261,14 @@ impl Client {
         )
         .await??;
         match welcome {
-            Welcome::Ready(snapshot) => Ok((
+            Welcome::Ready(_) | Welcome::Agent => Ok((
                 Self {
                     _endpoint: endpoint,
                     connection: conn,
                     send,
                     recv,
                 },
-                snapshot,
+                welcome,
             )),
             Welcome::Rejected(reason) => bail!("{reason}"),
         }
@@ -265,6 +281,47 @@ impl Client {
         tokio::time::timeout(
             Duration::from_secs(8),
             wire::receive(&mut self.recv, wire::MAX_FRAME),
+        )
+        .await?
+    }
+}
+/// Text-only session. This handshake never receives an Arrival or a Frame.
+pub struct AgentClient(Client);
+
+impl AgentClient {
+    pub async fn connect(target: Target, name: &str, identity_dir: &Path) -> Result<Self> {
+        Self::connect_checked(target, name, identity_dir, "").await
+    }
+
+    /// Check a direct host fingerprint before sending the player's invite.
+    pub async fn connect_checked(
+        target: Target,
+        name: &str,
+        identity_dir: &Path,
+        fingerprint: &str,
+    ) -> Result<Self> {
+        let (client, welcome) = Client::open(
+            target,
+            name,
+            identity_dir,
+            vec![],
+            fingerprint,
+            wire::AGENT_PROTOCOL,
+        )
+        .await?;
+        ensure!(
+            matches!(welcome, Welcome::Agent),
+            "Expected text player session"
+        );
+        Ok(Self(client))
+    }
+
+    /// None is a heartbeat. An invalid action returns a recoverable JSON error.
+    pub async fn exchange(&mut self, action: Option<&crate::agent::Action>) -> Result<String> {
+        wire::send(&mut self.0.send, &action).await?;
+        tokio::time::timeout(
+            Duration::from_secs(20),
+            wire::receive(&mut self.0.recv, wire::MAX_FRAME),
         )
         .await?
     }

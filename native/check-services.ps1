@@ -32,7 +32,20 @@ try {
     $game = Start-ServiceProcess 'rustcraft-server' @('--bind','127.0.0.1:0','--world',$world,'--seed','Cinder shelf','--no-lan')
     try {
         $line = Read-StartupLine $game
-        if ($line -notmatch '^Game listening on 127\.0\.0\.1:\d+') { throw "Game server startup failed. $line" }
+        if ($line -notmatch '^Game listening on (127\.0\.0\.1:\d+)') { throw "Game server startup failed. $line" }
+        $agent = Start-ServiceProcess 'rustcraft-agent' @('--join', $Matches[1], '--temporary')
+        try {
+            $agent.StandardInput.WriteLine('{}')
+            $agent.StandardInput.Close()
+            $view = Read-StartupLine $agent | ConvertFrom-Json
+            if ($view.screen -ne 'play' -or $view.view.Count -ne 7 -or $null -ne $view.seed) {
+                throw 'Packaged agent did not receive a first-person view.'
+            }
+            if (!$agent.WaitForExit(15000) -or $agent.ExitCode) { throw 'Agent did not disconnect cleanly.' }
+        } finally {
+            if (!$agent.HasExited) { $agent.Kill() }
+            $agent.Dispose()
+        }
         $game.StandardInput.WriteLine('stop')
         $game.StandardInput.Flush()
         if (!$game.WaitForExit(15000) -or $game.ExitCode -ne 0) { throw 'Game server failed to save and stop.' }

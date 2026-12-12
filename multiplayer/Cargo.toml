@@ -8,6 +8,10 @@ publish = false
 name = "rustcraft-server"
 path = "src/bin/server.rs"
 
+[[bin]]
+name = "rustcraft-agent"
+path = "src/bin/agent.rs"
+
 [dependencies]
 rustcraft-survival = {path = "../survival"}
 rustcraft-voxel = {path = "../voxel"}
@@ -16,6 +20,7 @@ fs2 = "0.4"
 rustcraft-discovery = {path = "../discovery"}
 anyhow = "1"
 clap = {version = "4", features = ["derive","env"]}
+directories = "6"
 ed25519-dalek = "3"
 rand = "0.8"
 hex = "0.4"

@@ -6,6 +6,7 @@ use rustcraft_survival::life::{Aim, Command, Explorer, Life, Station};
 use rustcraft_voxel::{ChunkPos, World, player::Player};
 use std::collections::{BTreeMap, HashMap};
 
+mod agent;
 mod checkpoint;
 #[cfg(test)]
 mod dimension_tests;

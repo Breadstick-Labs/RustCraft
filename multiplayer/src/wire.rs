@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::AsyncReadExt;
 
 pub const PROTOCOL: u32 = 18;
+// A distinct handshake prevents an older host from sending a full world to a text client.
+pub const AGENT_PROTOCOL: u32 = PROTOCOL | (1 << 31);
 pub const SKIN_BYTES: usize = 64 * 64 * 4;
 pub const MAX_PEERS: usize = 32;
 pub const MAX_FRAME: usize = 2_000_000;
@@ -43,6 +45,17 @@ impl From<Input> for InputBuffer {
 }
 
 impl InputBuffer {
+    /// One sample followed by neutral controls, even if the controller stops reading.
+    pub(crate) fn pulse(&mut self, sample: Input) {
+        self.edges.push_back(sample);
+        self.latest = Input {
+            yaw: sample.yaw,
+            pitch: sample.pitch,
+            slot: sample.slot,
+            ..Input::default()
+        };
+    }
+
     pub fn push(&mut self, sample: Input) {
         if sample.command.is_some()
             || matches!(sample.edit, Some(Edit::Place(_)))
@@ -98,6 +111,7 @@ pub struct Hello {
 pub enum Welcome {
     Ready(Arrival),
     Rejected(String),
+    Agent,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
