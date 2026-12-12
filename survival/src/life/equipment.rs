@@ -256,7 +256,7 @@ impl Life {
         let id = self.throw_item(start, dir, 373, owner);
         self.alchemy.bottles.insert(id, meta);
     }
-    pub(super) fn nether_fire(&mut self, w: &mut World, players: &[Point]) {
+    pub(super) fn nether_impacts(&mut self, w: &mut World) {
         if w.generator() != Generator::Nether {
             return;
         }
@@ -275,39 +275,6 @@ impl Life {
                     }
                 }
             }
-        }
-        if !self.time.is_multiple_of(40) {
-            return;
-        }
-        let mut shots = Vec::new();
-        for e in &self.entities {
-            let item = match e.body {
-                Body::Creature(Creature::Ghast) => 51,
-                Body::Creature(Creature::Blaze) => 377,
-                _ => continue,
-            };
-            let Some(target) = players
-                .iter()
-                .min_by(|a, b| dist(**a, e.at).total_cmp(&dist(**b, e.at)))
-            else {
-                continue;
-            };
-            let mut origin = e.at;
-            origin[1] += 1.;
-            let mut delta: [f32; 3] = std::array::from_fn(|axis| target[axis] - origin[axis]);
-            delta[1] += 0.9;
-            let len = delta.iter().map(|a| a * a).sum::<f32>().sqrt();
-            if !(1.5..32.).contains(&len) {
-                continue;
-            }
-            let direction = delta.map(|d| d / len);
-            let start = std::array::from_fn(|n| origin[n] + 1.3 * direction[n]);
-            if !at(w, cell(start)).is_solid() {
-                shots.push((start, direction, item));
-            }
-        }
-        for (start, dir, item) in shots {
-            self.throw_item(start, dir, item, None);
         }
     }
     pub(super) fn equipment(

@@ -15,6 +15,8 @@ use std::{
 };
 
 mod pvp;
+#[cfg(test)]
+mod wildlife_tests;
 type Id = [u8; 32];
 #[derive(Default)]
 pub(crate) struct Baseline {
@@ -464,13 +466,11 @@ impl Realm {
             if layer.life.rules.pvp {
                 crate::realm::pvp::melee(&mut self.online, &mut self.explorers, &ids, layer);
             }
-            let positions: Vec<_> = self
-                .online
-                .iter()
-                .filter(|(id, _)| ids.contains(*id))
-                .map(|(_, p)| p.player.feet)
-                .collect();
-            layer.life.tick(&mut layer.world, &positions);
+            let positions = layer.life.tick_players(
+                &mut layer.world,
+                ids.iter()
+                    .map(|id| (&self.explorers[id], &self.online[id].player)),
+            );
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
                 let actor = self.explorers.entry(id).or_default();
                 layer.life.tick_actor(

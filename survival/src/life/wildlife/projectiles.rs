@@ -1,0 +1,174 @@
+//! Resolve creature interactions after every member of the group has decided.
+use super::*;
+use brain::Focus;
+
+pub(super) enum Action {
+    Snow(Cell),
+    Egg(Point),
+    Blast(Cell, u8),
+    Strike(u64, u8),
+    Missile(Point, Point, bool),
+    NetherShot(Point, Point, u16),
+}
+
+impl Brain {
+    pub(super) fn attack(&mut self, w: &mut World, s: &Senses, actions: &mut Vec<Action>) {
+        if s.now < self.next_attack {
+            return;
+        }
+        use Creature::*;
+        let me = s.me;
+        let point = match self.plan.focus {
+            Some(Focus::Creature(id)) => {
+                let Some(other) = s.neighbors().find(|m| m.id == id) else {
+                    return;
+                };
+                if matches!(me.kind, Wolf | Zombie) {
+                    if dist(me.at, other.at) < 2.3
+                        && clear_line(w, above(me.at, 0.65), above(other.at, 0.65))
+                    {
+                        actions.push(Action::Strike(id, if me.kind == Wolf { 2 } else { 3 }));
+                        self.next_attack = s.now + 20;
+                    }
+                    return;
+                }
+                above(other.at, 0.7)
+            }
+            Some(Focus::Player(owner)) => {
+                if !matches!(me.kind, Skeleton | Blaze | Ghast) {
+                    return;
+                }
+                let Some(player) = s.player(owner).filter(|p| p.vulnerable) else {
+                    return;
+                };
+                above(player.feet, 0.9)
+            }
+            None => return,
+        };
+        let start = above(me.at, me.eye_height());
+        let len = dist(start, point).sqrt();
+        let range = match me.kind {
+            Skeleton => 15.,
+            SnowGolem => 12.,
+            Blaze | Ghast => 32.,
+            _ => return,
+        };
+        if !(0.1..range).contains(&len) || !clear_line(w, start, point) {
+            return;
+        }
+        let direction: Point = std::array::from_fn(|axis| (point[axis] - start[axis]) / len);
+        if matches!(me.kind, Skeleton | SnowGolem) {
+            let arrow = me.kind == Skeleton;
+            let speed = if arrow { 0.55 } else { 0.5 };
+            let mut velocity = direction.map(|d| d * speed);
+            velocity[1] += 0.004 * (len / speed - 1.).max(0.);
+            actions.push(Action::Missile(start, velocity, arrow));
+            self.next_attack = s.now + if arrow { 50 } else { 35 };
+        } else if len > 1.5 {
+            let origin = std::array::from_fn(|axis| start[axis] + direction[axis] * 1.3);
+            if me.kind == Ghast {
+                actions.push(Action::NetherShot(origin, direction, 51));
+                self.next_attack = s.now + 65;
+            } else {
+                actions.push(Action::NetherShot(origin, direction, 377));
+                self.volley = (self.volley + 1) % 3;
+                self.next_attack = s.now + if self.volley == 0 { 70 } else { 8 };
+            }
+        }
+    }
+}
+
+impl Life {
+    pub(super) fn step_missiles(&mut self, w: &mut World, players: &[Observer]) {
+        if !self
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Missile { .. }))
+        {
+            return;
+        }
+        let night = self.night();
+        let enemies: Vec<_> = self
+            .entities
+            .iter()
+            .filter(|e| e.health > 0)
+            .filter_map(|e| Mob::snapshot(e, &self.environment, night, self.time))
+            .filter(|me| me.threat)
+            .collect();
+        let mut hits = Vec::new();
+        for e in &mut self.entities {
+            let Body::Missile {
+                mut velocity,
+                arrow,
+            } = e.body
+            else {
+                continue;
+            };
+            if e.age > 100 {
+                e.health = 0;
+                continue;
+            }
+            if !active(e.at, players) {
+                continue;
+            }
+            let start = e.at;
+            e.at = std::array::from_fn(|axis| start[axis] + velocity[axis]);
+            velocity[1] -= 0.008;
+            e.body = Body::Missile { velocity, arrow };
+            if !clear_line(w, start, e.at) {
+                e.health = 0;
+                continue;
+            }
+            if let Some(target) = enemies.iter().find(|m| {
+                (!arrow || m.kind == Creature::Creeper)
+                    && dist(above(m.at, 0.8), e.at) < 0.65
+                    && clear_line(w, e.at, above(m.at, 0.8))
+            }) {
+                hits.push((target.id, arrow));
+                e.health = 0;
+            }
+        }
+        for (id, arrow) in hits {
+            if let Some(e) = self
+                .entities
+                .iter_mut()
+                .find(|e| e.id == id && e.health > 0)
+            {
+                e.health = e.health.saturating_sub(if arrow { 4 } else { 2 });
+                if e.health == 0 && arrow {
+                    let point = e.at;
+                    let disc = 2256 + (mix(w.seed() ^ self.time ^ id) % 11) as u16;
+                    self.drop_stack(point, Stack::one(disc));
+                }
+            }
+        }
+    }
+
+    pub(super) fn resolve_actions(&mut self, w: &mut World, actions: Vec<Action>) {
+        for action in actions {
+            match action {
+                Action::Strike(id, damage) => {
+                    if let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
+                        e.health = e.health.saturating_sub(damage);
+                    }
+                }
+                Action::Snow([x, y, z]) => {
+                    if w.get(x, y, z) == Block::Air && w.get(x, y - 1, z).is_solid() {
+                        self.change(w, [x, y, z], Block::SnowLayer);
+                    }
+                }
+                Action::Blast(point, power) => {
+                    let blast = self.machines.detonate(w, point, power, self.time);
+                    self.apply_blast(w, blast);
+                }
+                Action::Egg(point) => self.drop_stack(point, Stack::one(344)),
+                Action::Missile(point, velocity, arrow) => {
+                    self.entity(point, Body::Missile { velocity, arrow }, 1);
+                }
+                Action::NetherShot(point, direction, item) => {
+                    self.throw_item(point, direction, item, None);
+                }
+            }
+        }
+    }
+}

@@ -92,7 +92,7 @@ impl Encounter {
 }
 
 impl Life {
-    pub(crate) fn encounter_tick(&mut self, w: &mut World, players: &[Point]) {
+    pub(crate) fn encounter_tick(&mut self, w: &mut World, players: &[Point], targets: &[Point]) {
         if players.is_empty() {
             return;
         }
@@ -100,7 +100,10 @@ impl Life {
             self.encounter.portal = Some(PortalEyes::generated(w.seed()));
         }
         if w.generator() == Generator::End {
-            if self.time.is_multiple_of(100) && self.entities.len() < 128 {
+            if self.rules.allows_monsters()
+                && self.time.is_multiple_of(100)
+                && self.entities.len() < 128
+            {
                 let n = self.time / 100;
                 let p = players[n as usize % players.len()];
                 let angle = ((w.seed().wrapping_add(n * 29) % 360) as f32).to_radians();
@@ -135,7 +138,7 @@ impl Life {
                 .enumerate()
                 .filter_map(|(i, p)| (shattered & (1 << i) != 0).then_some(p))
                 .collect();
-            let outcome = dragon.tick(w, players);
+            let outcome = dragon.tick(w, targets);
             for cell in outcome.changes {
                 self.environment.mark(cell);
             }

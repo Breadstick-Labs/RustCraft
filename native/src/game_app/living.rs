@@ -33,7 +33,8 @@ impl Desktop {
         if self.benchmark.as_ref().is_some_and(|b| b.crowd) {
             crate::benchmark::move_crowd(&mut self.life, p, self.player.yaw, self.tick);
         }
-        self.life.tick(&mut self.world, &[p]);
+        self.life
+            .tick_players(&mut self.world, [(&self.explorer, &self.player)]);
         self.life
             .tick_actor(&mut self.world, &mut self.explorer, p, moving);
         let hit = rustcraft_survival::placement::target(

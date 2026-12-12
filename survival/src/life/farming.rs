@@ -118,6 +118,8 @@ impl Life {
                         a.owner = mix(self.time ^ id ^ 49311).max(1)
                     }
                     self.environment.owner.insert(id, a.owner);
+                    self.environment.angry.remove(&id);
+                    self.brains.remove(&id);
                 }
                 true
             }

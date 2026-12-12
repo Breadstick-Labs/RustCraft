@@ -126,9 +126,45 @@ impl Dragon {
         }
         true
     }
+    /// Alternate patrols with low passes. A wounded dragon diverts toward a
+    /// surviving crystal between passes. The existing age, target and RNG are
+    /// sufficient to resume a maneuver exactly after a checkpoint.
+    fn flight_target(&mut self, seed: u64, players: &[[f32; 3]]) -> [f32; 3] {
+        let leg = (self.age / 80) % 4;
+        if self.health < 165
+            && leg.is_multiple_of(2)
+            && let Some(mut crystal) = Self::crystal_positions(seed)
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| self.crystals & (1 << i) != 0)
+                .map(|(_, p)| p)
+                .min_by(|a, b| dist(*a, self.position).total_cmp(&dist(*b, self.position)))
+        {
+            crystal[1] += 5.;
+            return crystal;
+        }
+        if (leg == 1 || (leg == 3 && self.crystals == 0))
+            && let Some(mut target) = players
+                .iter()
+                .copied()
+                .filter(|p| p[0].hypot(p[2]) < 90.)
+                .min_by(|a, b| dist(*a, self.position).total_cmp(&dist(*b, self.position)))
+        {
+            target[1] = (target[1] + 1.8).clamp(50., 115.);
+            return target;
+        }
+        let angle = (self.draw() % 360) as f32 * std::f32::consts::PI / 180.;
+        let radius = 35. + (self.draw() % 20) as f32;
+        [
+            radius * angle.cos(),
+            84. + (self.draw() % 18) as f32,
+            radius * angle.sin(),
+        ]
+    }
+
     pub fn tick(&mut self, world: &mut World, players: &[[f32; 3]]) -> Outcome {
         let mut out = Outcome::default();
-        if players.is_empty() || self.phase == Phase::Finished {
+        if self.phase == Phase::Finished {
             return out;
         }
         self.age = self.age.wrapping_add(1);
@@ -157,21 +193,8 @@ impl Dragon {
                 self.health = (self.health + 1).min(200);
             }
         }
-        if self.age.is_multiple_of(100) || dist(self.position, self.target) < 16. {
-            self.target = if self.draw().is_multiple_of(3) {
-                let mut nearest = *players
-                    .iter()
-                    .min_by(|a, b| dist(**a, self.position).total_cmp(&dist(**b, self.position)))
-                    .unwrap();
-                nearest[1] = (nearest[1] + 1.8).clamp(50., 115.);
-                nearest
-            } else {
-                [
-                    (self.draw() % 111) as f32 - 55.,
-                    70. + (self.draw() % 28) as f32,
-                    (self.draw() % 111) as f32 - 55.,
-                ]
-            };
+        if self.age == 1 || self.age.is_multiple_of(80) {
+            self.target = self.flight_target(world.seed(), players);
         }
         let d = dist(self.position, self.target).sqrt().max(1.);
         for i in 0..3 {
@@ -246,6 +269,27 @@ fn make_exit(world: &mut World, changed: &mut Vec<[i32; 3]>) -> [f32; 3] {
 mod tests {
     use super::*;
     use rustcraft_voxel::Generator;
+    #[test]
+    fn wounded_dragon_seeks_a_live_crystal_and_alternates_patrol_with_low_passes() {
+        let mut d = Dragon::new(7);
+        let crystals = Dragon::crystal_positions(7);
+        d.health = 120;
+        d.position = crystals[1];
+        let players = [[18., 70., 0.], [110., 60., 0.]];
+        let goal = d.flight_target(7, &players);
+        assert_eq!(goal, [crystals[1][0], crystals[1][1] + 5., crystals[1][2]]);
+        d.shatter(1);
+        assert_ne!(d.flight_target(7, &players), goal);
+        d.age = 80;
+        assert_eq!(d.flight_target(7, &players), [18., 71.8, 0.]);
+        assert!(d.flight_target(7, &[])[1] >= 84.);
+
+        d.age = 240;
+        assert!(d.flight_target(7, &players)[1] >= 84.);
+        d.crystals = 0;
+        assert_eq!(d.flight_target(7, &players), [18., 71.8, 0.]);
+    }
+
     #[test]
     fn crystal_damage_death_and_reward_are_authoritative_and_once_only() {
         let mut world = World::with_generator(1, Generator::End);
