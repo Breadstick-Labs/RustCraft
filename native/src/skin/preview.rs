@@ -81,23 +81,35 @@ impl Wardrobe {
             })
             .collect();
         faces.sort_by(|a, b| (b[0].pos[2] + b[2].pos[2]).total_cmp(&(a[0].pos[2] + a[2].pos[2])));
-        // Preserve depth ordering between flat-shaded gear and cutout skin
-        // layers. Batch successive faces using the same texture together.
+        // Project the hotbar atlas onto held blocks, including pack and
+        // material variants. Keep the skin, armor and held faces depth sorted.
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(r));
-        let is_gear = |f: &[crate::terrain::Vertex; 6]| (f[0].tile & 511) != 400;
-        for run in faces.chunk_by(|a, b| is_gear(a) == is_gear(b)) {
-            let gear = is_gear(run[0]);
-            let mut mesh = if gear {
-                egui::Mesh::default()
-            } else {
-                egui::Mesh::with_texture(self.texture.id())
-            };
+        let block = held
+            .and_then(|s| rustcraft_voxel::Block::from_item(s.id, s.meta))
+            .and_then(|b| crate::item_art::block_icon(ui.ctx(), b));
+        let texture = |face: &[crate::terrain::Vertex; 6]| match face[0].tile & 511 {
+            400 => Some(self.texture.id()),
+            0..=383 => block.as_ref().map(|b| b.texture),
+            _ => None,
+        };
+        for run in faces.chunk_by(|a, b| texture(a) == texture(b)) {
+            let material = texture(run[0]);
+            let mut mesh = material.map(egui::Mesh::with_texture).unwrap_or_default();
             for face in run {
                 let points = [0, 5, 2, 1].map(|i| {
                     let [x, y, _] = face[i].pos;
                     r.center() - egui::vec2(x, y) * (r.height() / 2.1)
                 });
-                if gear {
+                if let Some(block) = &block
+                    && material == Some(block.texture)
+                {
+                    // Miniature UVs in the terrain shader start at bottom left.
+                    let [bl, tl, tr, br] = points;
+                    let side = (face[0].tile & 511) % 3;
+                    let shade = [220, 255, 155][side as usize];
+                    let uv = block.uv(usize::from(side == 1), 0., 0., 16., 16.);
+                    crate::item_art::quad(&mut mesh, [tl, tr, br, bl], uv, shade);
+                } else if material.is_none() {
                     let [red, green, blue] = face[0].color.map(|x| (255. * x) as u8);
                     let color = egui::Color32::from_rgb(red, green, blue);
                     let start = mesh.vertices.len() as u32;

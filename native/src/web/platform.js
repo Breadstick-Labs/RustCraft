@@ -35,22 +35,38 @@ export function play_samples(samples, rate, music) {
   source.start()
 }
 
-let requested = false, lost = false
+let requested = false, lost = false, clicked = false, fallback = false
+const captureHint = hint.textContent
 const delta = [0, 0]
+function unavailable() {
+  if (!requested || document.pointerLockElement === canvas) return
+  // Automatic capture can lose its gesture while terrain loads. Allow a real
+  // canvas click before falling back on browsers that decline pointer lock.
+  if (clicked || !canvas.requestPointerLock) {
+    fallback = true
+    hint.textContent = 'Look with arrow keys or Alt + mouse · Esc to pause'
+  }
+  hint.hidden = false
+}
 function lock() {
-  // Esc can temporarily suppress re-locking. The next canvas click retries.
-  if (requested && !document.pointerLockElement) {
-    canvas.requestPointerLock?.()?.catch(() => { hint.hidden = false })
+  if (!requested || document.pointerLockElement) return
+  if (!canvas.requestPointerLock) return unavailable()
+  try {
+    canvas.requestPointerLock()?.catch(unavailable)
+  } catch {
+    unavailable()
   }
 }
 export function capture(on) {
   requested = on
-  lost = false
+  clicked = lost = fallback = false
   delta.fill(0)
+  hint.textContent = captureHint
   hint.hidden = !on || document.pointerLockElement === canvas
   if (!on && document.pointerLockElement) document.exitPointerLock()
-  if (on && navigator.userActivation?.isActive) lock()
+  if (on && (navigator.userActivation?.isActive || !canvas.requestPointerLock)) lock()
 }
+export function unlocked_look() { return fallback }
 export function escaped() {
   const result = lost
   lost = false
@@ -143,19 +159,22 @@ export function delete_world(key) { commit(key, null) }
 
 export async function prepare() {
   await openDatabase()
+  document.addEventListener('pointerlockerror', unavailable)
   document.addEventListener('pointerlockchange', () => {
+    fallback = false
     lost = requested && !document.pointerLockElement
     hint.hidden = !lost
   })
   document.addEventListener('mousemove', event => {
-    if (document.pointerLockElement === canvas) {
+    if (document.pointerLockElement === canvas || (fallback && event.altKey)) {
       delta[0] += event.movementX
       delta[1] += event.movementY
     }
   })
   canvas.addEventListener('pointerdown', event => {
     unlock()
-    if (requested && !document.pointerLockElement) {
+    if (requested && !fallback && !document.pointerLockElement) {
+      clicked = true
       event.stopImmediatePropagation()
       lock()
     }

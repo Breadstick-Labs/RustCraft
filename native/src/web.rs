@@ -14,14 +14,25 @@ extern "C" {
     pub fn home();
     pub fn screenshot();
     fn movement(axis: u8) -> f32;
+    fn unlocked_look() -> bool;
     pub fn volumes(title: f32, ambient: f32);
     pub fn play_samples(samples: &[f32], rate: u32, music: bool);
     pub fn saving() -> bool;
     pub fn storage_error() -> Option<String>;
 }
 
-pub fn mouse_motion() -> eframe::egui::Vec2 {
-    eframe::egui::vec2(movement(0), movement(1))
+pub fn mouse_motion(input: &eframe::egui::InputState) -> eframe::egui::Vec2 {
+    use eframe::egui::{Key, vec2};
+    let mut motion = vec2(movement(0), movement(1));
+    if unlocked_look() {
+        let down = |key| u8::from(input.key_down(key)) as f32;
+        let arrows = vec2(
+            down(Key::ArrowRight) - down(Key::ArrowLeft),
+            down(Key::ArrowDown) - down(Key::ArrowUp),
+        );
+        motion += arrows * (700. * input.unstable_dt.min(0.1));
+    }
+    motion
 }
 
 fn storage() -> Option<web_sys::Storage> {

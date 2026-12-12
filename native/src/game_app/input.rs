@@ -153,7 +153,7 @@ impl PlayInput {
             (down(Binding::Forward) - down(Binding::Back)) as f32,
         );
         #[cfg(target_arch = "wasm32")]
-        let look = crate::web::mouse_motion();
+        let look = crate::web::mouse_motion(input);
         #[cfg(not(target_arch = "wasm32"))]
         let look = input
             .events

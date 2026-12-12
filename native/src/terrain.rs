@@ -354,7 +354,17 @@ pub fn mesh_column(
                             let light = field.sample(p);
                             let (faces, tail) = model_triangles.as_chunks::<6>();
                             debug_assert!(tail.is_empty());
-                            for face in faces {
+                            for (i, face) in faces.iter().enumerate() {
+                                // Opaque shapes can be completely dark inside. Sample
+                                // the air against each cuboid face, so inset surfaces
+                                // and their mining cracks remain visible in daylight.
+                                let light = if partial && OCCLUDES[block as usize] {
+                                    let mut outside = p;
+                                    outside[(i / 2) % 3] += if i % 2 == 0 { -1 } else { 1 };
+                                    field.sample(outside)
+                                } else {
+                                    light
+                                };
                                 mesh.extend([0, 1, 2, 5].map(|i| {
                                     let mut vertex = face[i];
                                     // Procedural devices still receive mining feedback.
@@ -501,6 +511,20 @@ mod tests {
             _ => Block::Air,
         });
         assert_eq!(shades, 0b01_00_01_11);
+    }
+
+    #[test]
+    fn inset_cactus_faces_receive_daylight_for_mining() {
+        let mut world = World::with_generator(9472, Generator::End);
+        let pos = ChunkPos::at(-512, 512);
+        world.set(-508, 125, 516, Block::from_launch_id(81).unwrap());
+        let (vertices, _) = mesh_column(pos, world.column(pos), [None; 8]);
+        let sides: Vec<_> = vertices
+            .iter()
+            .filter(|v| v.material & 511 == 81 * 3)
+            .collect();
+        assert!(!sides.is_empty());
+        assert!(sides.iter().all(|v| v.color_light[3] >> 4 == 15));
     }
 
     #[test]

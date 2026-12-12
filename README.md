@@ -43,7 +43,7 @@ For private servers, set `RUSTCRAFT_JOIN_CODE` in the agent's environment. Use `
 
 ## Play
 
-[Play in your browser](https://rustcraft.baileymiller.workers.dev/play/) with WebGPU, a keyboard and a mouse. Choose **New game** for Survival, Creative or Hardcore. Click the scene to capture the pointer and press **Esc** to pause. Use **Save and return to title** before closing the tab. Worlds stay in this browser profile’s IndexedDB on this site. Clearing site data removes them. The browser offers the built-in outfits and textures. Desktop supports local PNGs, texture packs and hosting.
+[Play in your browser](https://rustcraft.baileymiller.workers.dev/play/) with WebGPU, a keyboard and a mouse. Choose **New game** for Survival, Creative or Hardcore. Click the scene to capture the pointer and press **Esc** to pause. If the browser declines mouse capture, use the arrow keys or hold **Alt** (Option on Mac) and move the mouse to look around. Use **Save and return to title** before closing the tab. Worlds stay in this browser profile’s IndexedDB on this site. Clearing site data removes them. The browser offers the built-in outfits and textures. Desktop supports local PNGs, texture packs and hosting.
 
 [Download the latest version](https://rustcraft.baileymiller.workers.dev/#download) or open [GitHub’s latest release](https://github.com/Breadstick-Labs/RustCraft/releases/latest). Each desktop archive includes the player, headless agent, dedicated server, optional directory and guides. Verify the archive against the matching `SHA256SUMS.txt` before extracting it. `RustCraft-web.tar.gz` contains the browser engine used by the website.
 

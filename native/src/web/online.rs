@@ -176,6 +176,10 @@ impl Connection {
         Ok(Some(update))
     }
     fn send(&self, bytes: &[u8]) -> Result<()> {
+        ensure!(
+            self.socket.ready_state() == WebSocket::OPEN,
+            "Disconnected from server"
+        );
         self.socket
             .send_with_u8_array(bytes)
             .ok()

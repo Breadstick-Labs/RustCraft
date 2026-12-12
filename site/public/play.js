@@ -30,7 +30,15 @@ function show(position) {
 }
 
 document.querySelector('.controls').hidden = false
-new ResizeObserver(() => show(index)).observe(reel)
+// Apply responsive layout changes outside the observer callback. Hiding
+// unused cards can change the reel height and trigger another resize.
+let reelWidth
+new ResizeObserver(([entry]) => {
+  const width = entry.contentRect.width
+  if (width === reelWidth) return
+  reelWidth = width
+  requestAnimationFrame(() => { if (!viewer.open) show(index) })
+}).observe(reel)
 shots.forEach((item, i) => item.addEventListener('click', event => {
   if (!viewer.showModal || event.metaKey || event.ctrlKey || event.shiftKey) return
   event.preventDefault()
@@ -84,7 +92,7 @@ function syncMovie() {
 }
 motion.addEventListener('change', syncMovie)
 
-
+// A manual transport action always takes priority over automatic playback.
 function activate(event) {
   if (!event.isTrusted || event.target.closest?.('#music button, #music input') || event.repeat ||
       event.ctrlKey || event.metaKey || event.altKey ||
