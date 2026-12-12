@@ -1,5 +1,7 @@
 # Stress testing simulation and multiplayer
 
+See the [measured results](simulation-stress-results.md) for the 32-player release run, the comparison with the original server and the behavior of large saves.
+
 From a source checkout, run the full suite with PowerShell 7. It uses temporary worlds, fresh player identities and loopback UDP ports. It does not accept a remote target or open an existing save.
 
 ```powershell
