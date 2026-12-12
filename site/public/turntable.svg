@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <pattern id="walnut" width="71" height="16" patternUnits="userSpaceOnUse">
+      <rect width="71" height="16" fill="#984c2c"/>
+      <path fill="#b76434" d="M0 0h24v2h9v2H9V3H0zm47 2h24v2H47zM5 9h15V7h9v2h-6v2H5zm33 1h23v2H38z"/>
+      <path fill="#78331f" d="M2 6h14v1H2zm31 0h19v2H33zM0 13h25v2H0zm53 1h18v1H53zM60 5h9v2h-9z"/>
+      <path fill="#d58143" d="M6 1h11v1H6zm25 10h12v1H31zm22-9h8v1h-8z"/>
+    </pattern>
+    <linearGradient id="metal" x2="0" y2="1">
+      <stop stop-color="#47516a"/>
+      <stop offset="1" stop-color="#22273c"/>
+    </linearGradient>
+    <linearGradient id="copper" x2="0" y2="1">
+      <stop stop-color="#ffd092"/>
+      <stop offset=".4" stop-color="#ff9950"/>
+      <stop offset="1" stop-color="#af4c29"/>
+    </linearGradient>
+    <g id="bolt">
+      <path fill="#502333" d="M0 0h6v7H0z"/>
+      <path fill="url(#copper) #ff9950" d="M0 0h6v5H0z"/>
+      <path fill="#753734" d="M1 2h4v1H1z"/>
+    </g>
+    <g id="pine">
+      <path d="M0 0h2v3h2v3h-1v1h3v3H4v1h3v3H-5v-3h3v-1h-2V7h3V6h-1V3h2z"/>
+    </g>
+  </defs>
+  <g id="cabinet" shape-rendering="crispEdges">
+    <!-- Feet, fascia and wooden case -->
+    <path fill="#050c19" d="M6 115h168v5H6zm9 4h27v5H15zm123 0h27v5h-27z"/>
+    <path fill="#453444" d="M18 119h21v3H18zm123 0h21v3h-21z"/>
+    <path fill="#321d24" d="M4 0h172v4h4v110h-4v4H4v-4H0V4h4z"/>
+    <path fill="#753620" d="M3 99h174v13h-4v3H7v-3H3z"/>
+    <path fill="#4a2122" d="M7 110h166v2H7zm16 3h23v2H23zm72 0h34v2H95z"/>
+    <path fill="url(#walnut) #984c2c" d="M5 1h170v4h4v100h-4v4H5v-4H1V5h4z"/>
+    <path fill="#e58a45" d="M5 1h170v2H5zM1 5h2v99H1zm4 102h170v2H5z"/>
+    <path fill="#572623" d="M8 7h164v96H8z"/>
+    <path fill="#281e2b" d="M10 9h160v93H10z"/>
+    <path fill="url(#metal) #38405a" d="M12 11h156v88H12z"/>
+    <path fill="#63647b" d="M12 11h156v1H12zm0 1h1v86h-1z"/>
+    <use href="#bolt" x="4" y="4"/><use href="#bolt" x="170" y="4"/>
+    <use href="#bolt" x="4" y="98"/><use href="#bolt" x="170" y="98"/>
+    <!-- Grille and power indicator -->
+    <path fill="#131728" d="M149 68h14v2h-14zm0 5h14v2h-14zm0 5h14v2h-14zm0 5h14v2h-14zm0 5h14v2h-14z"/>
+    <path fill="#676178" d="M149 70h14v1h-14zm0 5h14v1h-14zm0 5h14v1h-14zm0 5h14v1h-14zm0 5h14v1h-14z"/>
+    <path fill="#180f1b" d="M126 95h37v10h-37z"/>
+    <path fill="#cb7542" d="M142 98h17v1h-17zm0 3h12v1h-12z"/>
+    <path fill="#140f1a" d="M130 58h13v5h-13z"/>
+    <path fill="#b46743" d="M131 58h11v2h-11z"/>
+    <!-- Platter -->
+    <circle cx="67" cy="57" r="53" fill="#190f1c"/>
+    <circle cx="67" cy="55" r="53" fill="url(#copper) #ff9950"/>
+    <circle cx="67" cy="55" r="51" fill="#101323" stroke="#4b2833"/>
+  </g>
+  <g id="vinyl" transform="translate(67 55)">
+    <circle r="49" fill="#090e1c" stroke="#626481"/>
+    <path fill="#252d48" d="M0 0-47-10A48 48 0 0 1-31-37ZM0 0 47 10A48 48 0 0 1 31 37Z"/>
+    <path fill="#383e58" d="M0 0-43-21A48 48 0 0 1-39-28ZM0 0 43 21A48 48 0 0 1 39 28Z"/>
+    <g fill="none" stroke="#687598" stroke-width=".55" opacity=".55">
+      <circle r="46"/><circle r="44"/><circle r="42"/><circle r="40"/>
+      <circle r="36"/><circle r="34"/><circle r="32"/><circle r="30"/>
+      <circle r="26"/><circle r="24"/><circle r="22"/>
+    </g>
+    <circle r="19" fill="#111529" stroke="#636378"/>
+  </g>
+  <!-- The two record labels share a shoreline and spindle. -->
+  <g id="shore" shape-rendering="crispEdges">
+    <path fill="#3c4261" d="M50 54h4v-3h4v-3h4v3h3v3h5v-2h3v-3h4v4h5v3H50z"/>
+    <path fill="#182736" d="M50 55h34v4h-3v2h-8v-3H61v2h-9v-2h-2z"/>
+    <path fill="#ffe29a" d="M65 59h6v1h-6zm-4 3h8v1h-8zm5 3h6v1h-6z"/>
+    <circle cx="67" cy="55" r="2.7" fill="#0b1224"/>
+    <circle cx="67" cy="55" r="1.5" fill="#ffdda3"/>
+  </g>
+  <g id="lake">
+    <circle cx="67" cy="55" r="17" fill="url(#copper) #ff9950"/>
+    <path fill="#fff1b5" d="M66 44h6v6h-6z"/>
+    <use href="#shore"/>
+  </g>
+  <g id="forest">
+    <circle cx="67" cy="55" r="17" fill="#5fc3bb"/>
+    <path fill="#e8ffef" d="M63 43h5v5h-5z"/>
+    <use href="#shore"/>
+    <g fill="#133041">
+      <use href="#pine" x="73" y="45"/>
+      <use href="#pine" x="57" y="46"/>
+    </g>
+  </g>
+  <g id="arm" shape-rendering="crispEdges">
+    <path fill="#0b0c19" opacity=".55" d="M141 19h12v54h-4v6h-5v11h-11V76h6v-6h4V40h-2z"/>
+    <path fill="#171624" d="M139 15h12v56h-4v5h-5v9h-9V73h6v-5h3V37h-3z"/>
+    <path fill="#b76b3e" d="M141 15h8v55h-4v5h-5v7h-5v-8h5v-5h3V32h-2z"/>
+    <path fill="#ffce89" d="M143 29h3v41h-4v4h-3v-5h4z"/>
+    <path fill="#251a29" d="M132 73h11v13h-4v3h-6v-3h-3V76h2z"/>
+    <path fill="url(#copper) #ff9950" d="M133 74h8v9h-9v-7h1z"/>
+    <path fill="#eedfc7" d="M134 84h4v3h-4z"/>
+    <circle cx="145" cy="27" r="13" fill="#111120"/>
+    <circle cx="145" cy="27" r="11" fill="url(#copper) #ff9950"/>
+    <circle cx="145" cy="27" r="8" fill="url(#metal) #38405a" stroke="#6d3731"/>
+    <use href="#bolt" x="142" y="24"/>
+  </g>
+</svg>
