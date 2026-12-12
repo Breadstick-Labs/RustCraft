@@ -1,4 +1,4 @@
-use crate::terrain::{Vertex, mesh_column};
+use crate::terrain::{ColumnVertex, mesh_column};
 use crate::workers::Workers;
 use rustcraft_voxel::{ChunkPos, Column, World};
 use std::collections::{HashMap, HashSet};
@@ -39,7 +39,7 @@ enum Job {
 }
 enum Finished {
     Generated(ChunkPos, Column),
-    Meshed(u64, ChunkPos, Vec<Vertex>, Box<[u8]>),
+    Meshed(u64, ChunkPos, Vec<ColumnVertex>, Box<[u8]>),
 }
 fn run(job: Job) -> Finished {
     match job {
@@ -67,7 +67,7 @@ pub struct Metrics {
 
 pub enum MeshUpdate<'a> {
     Remove(ChunkPos),
-    Upload(ChunkPos, &'a [Vertex], Box<[u8]>),
+    Upload(ChunkPos, &'a [ColumnVertex], Box<[u8]>),
 }
 
 pub struct TerrainStream {
@@ -77,6 +77,7 @@ pub struct TerrainStream {
     invalid: HashSet<ChunkPos>,
     resident: HashMap<ChunkPos, usize>,
     order: Vec<ChunkPos>,
+    radius: i32,
     settled: bool,
     center: Option<ChunkPos>,
     next_ticket: u64,
@@ -93,6 +94,16 @@ impl Default for TerrainStream {
     }
 }
 impl TerrainStream {
+    pub fn set_radius(&mut self, radius: i32) {
+        let radius = radius.clamp(4, 12);
+        if self.radius != radius {
+            self.radius = radius;
+            self.center = None;
+        }
+    }
+    pub(crate) fn draw_order(&self) -> &[ChunkPos] {
+        &self.order
+    }
     pub fn new(workers: usize) -> Self {
         Self {
             pool: Workers::new(workers, run),
@@ -101,6 +112,7 @@ impl TerrainStream {
             invalid: Default::default(),
             resident: Default::default(),
             order: vec![],
+            radius: VIEW_DISTANCE,
             settled: false,
             center: None,
             next_ticket: 0,
@@ -125,6 +137,15 @@ impl TerrainStream {
             }
         }
     }
+    /// Network snapshots replace a whole column, including any of its four
+    /// corners. Both light and corner shading can reach a diagonal neighbor.
+    pub fn invalidate_column(&mut self, pos: ChunkPos) {
+        self.settled = false;
+        self.mark(pos);
+        for p in neighbors(pos) {
+            self.mark(p);
+        }
+    }
     fn mark(&mut self, p: ChunkPos) {
         self.pending_mesh.remove(&p);
         if self.resident.contains_key(&p) {
@@ -140,7 +161,7 @@ impl TerrainStream {
         self.settled = false;
         self.center = Some(center);
         self.order.clear();
-        let retain = VIEW_DISTANCE + 1;
+        let retain = self.radius + 1;
         for dz in -retain..=retain {
             for dx in -retain..=retain {
                 self.order.push(ChunkPos {
@@ -156,7 +177,7 @@ impl TerrainStream {
         });
         self.order.dedup();
         self.resident.retain(|&p, _| {
-            if near(p, center, VIEW_DISTANCE) {
+            if near(p, center, self.radius) {
                 true
             } else {
                 apply(MeshUpdate::Remove(p));
@@ -164,8 +185,8 @@ impl TerrainStream {
             }
         });
         self.pending_mesh
-            .retain(|&p, _| near(p, center, VIEW_DISTANCE));
-        self.invalid.retain(|&p| near(p, center, VIEW_DISTANCE));
+            .retain(|&p, _| near(p, center, self.radius));
+        self.invalid.retain(|&p| near(p, center, self.radius));
         let evict: Vec<_> = world
             .loaded_positions()
             .filter(|&p| !near(p, center, retain))
@@ -193,7 +214,7 @@ impl TerrainStream {
                 None => break,
                 Some(Finished::Generated(p, c)) => {
                     self.pending_generation.remove(&p);
-                    if near(p, center, VIEW_DISTANCE + 1) {
+                    if near(p, center, self.radius + 1) {
                         world.install(p, c);
                     }
                 }
@@ -222,7 +243,7 @@ impl TerrainStream {
                 }
                 continue;
             };
-            if !near(p, center, VIEW_DISTANCE)
+            if !near(p, center, self.radius)
                 || self.pending_mesh.contains_key(&p)
                 || (self.resident.contains_key(&p) && !self.invalid.contains(&p))
             {
@@ -262,7 +283,7 @@ impl TerrainStream {
             });
         }
         self.settled = self.pool.outstanding() == 0
-            && self.resident.len() == (2 * VIEW_DISTANCE + 1).pow(2) as usize
+            && self.resident.len() == (2 * self.radius + 1).pow(2) as usize
             && self.invalid.is_empty();
         self.metrics = Metrics {
             columns: world.loaded_count(),
@@ -300,6 +321,19 @@ mod tests {
         );
         assert_eq!(removed.len(), 2);
         assert!(stream.invalid.is_empty());
+    }
+
+    #[test]
+    fn replacing_a_network_column_invalidates_all_four_diagonals() {
+        let mut stream = TerrainStream::new(1);
+        let center = ChunkPos { x: -1, z: 1 };
+        for p in std::iter::once(center).chain(neighbors(center)) {
+            stream.pending_mesh.insert(p, 1);
+            stream.resident.insert(p, 64);
+        }
+        stream.invalidate_column(center);
+        assert_eq!(stream.invalid.len(), 9);
+        assert!(stream.pending_mesh.is_empty());
     }
 
     #[test]
@@ -383,4 +417,75 @@ mod performance_gate {
             }
         }
     }
+}
+
+#[test]
+fn smaller_view_evicts_the_outer_ring_without_moving() {
+    let mut stream = TerrainStream::new(1);
+    let mut world = World::new(1);
+    let center = ChunkPos::at(0, 0);
+    let outer = ChunkPos::at(80, 0);
+    stream.center = Some(center);
+    stream.resident.insert(outer, 4);
+    stream.set_radius(4);
+    let mut removed = false;
+    stream.advance(&mut world, center, |u| {
+        removed |= matches!(u,MeshUpdate::Remove(p) if p==outer)
+    });
+    assert!(removed);
+    assert_eq!(stream.draw_order().len(), 121);
+    stream.set_radius(12);
+    stream.advance(&mut world, center, |_| {});
+    assert_eq!(stream.draw_order().len(), 729);
+}
+
+#[test]
+fn one_worker_recovers_from_rapid_turns_and_range_changes() {
+    use std::time::{Duration, Instant};
+    let mut stream = TerrainStream::new(1);
+    let mut w = World::new(9472);
+    let mut gpu = HashSet::new();
+    let mut advance = |s: &mut TerrainStream, w: &mut World, c: ChunkPos, r: i32| {
+        s.set_radius(r);
+        let mut uploads = 0;
+        s.advance(w, c, |update| match update {
+            MeshUpdate::Remove(p) => {
+                gpu.remove(&p);
+            }
+            MeshUpdate::Upload(p, ..) => {
+                assert!(near(p, c, r));
+                gpu.insert(p);
+                uploads += 1;
+            }
+        });
+        assert!(uploads <= MAX_UPLOADS);
+        assert!(s.metrics.jobs <= 2);
+        assert!(s.metrics.columns <= (2 * r + 3).pow(2) as usize);
+        assert!(gpu.iter().all(|p| near(*p, c, r)));
+        assert_eq!(s.metrics.meshes, gpu.len());
+    };
+    // Do not wait for jobs to complete between recenter requests.
+    for i in 0..72 {
+        let c = ChunkPos {
+            x: if i % 2 == 0 { i } else { -i },
+            z: i % 9 - 4,
+        };
+        advance(&mut stream, &mut w, c, [4, 8, 12][i as usize % 3]);
+    }
+    let start = Instant::now();
+    loop {
+        advance(&mut stream, &mut w, ChunkPos { x: 0, z: 0 }, 4);
+        if stream.settled {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(60));
+        std::thread::yield_now();
+    }
+    let m = stream.metrics;
+    assert_eq!((m.jobs, m.columns, m.meshes), (0, 121, 81));
+    println!(
+        "single-worker recovery_ms={} terrain_bytes={}",
+        start.elapsed().as_millis(),
+        m.mesh_bytes
+    );
 }

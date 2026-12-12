@@ -1,0 +1,159 @@
+//! Inventory/world translations shared by Creative picking, repeated
+//! placement and authoritative use. Transient machine states stay in-world.
+use crate::Stack;
+use rustcraft_voxel::{Block, World, player::Player};
+
+type Cell = [i32; 3];
+
+pub fn replaceable(b: Block) -> bool {
+    matches!(b.launch_id(), 0 | 8..=11 | 31 | 32 | 51 | 78 | 106)
+}
+#[derive(Clone, Copy)]
+pub struct Target {
+    pub hit: (Cell, Cell),
+    pub destination: Cell,
+    extra: Option<Cell>,
+}
+impl Target {
+    pub fn clear_of(self, player: &Player) -> bool {
+        !player.overlaps(self.destination.into())
+            && self.extra.is_none_or(|cell| !player.overlaps(cell.into()))
+    }
+}
+/// The host repeats this raycast from the authoritative position. Picking a
+/// slab's top can change the cell being filled without changing the hit face.
+pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Target> {
+    let ray = player.target_with_bucket(w, held.is_some_and(|s| matches!(s.id, 325 | 374)))?;
+    let cell = ray.cell.to_array();
+    let [x, y, z] = cell;
+    let mut adjacent = ray.previous.to_array();
+    let material = w.get(x, y, z);
+    let building = held.and_then(block);
+    if building.is_some() && replaceable(material) {
+        adjacent = cell;
+    }
+    let merge =
+        material.launch_id() == 44 && building == Some(material) && adjacent == [x, y + 1, z];
+    let destination = if merge { cell } else { adjacent };
+    let extra = match building {
+        Some(Block::WoodDoor | Block::IronDoor) => {
+            let [x, y, z] = destination;
+            Some([x, y + 1, z])
+        }
+        Some(Block::Bed) => Block::Bed
+            .facing(player.forward().into())
+            .bed_partner(destination)
+            .map(|(cell, _)| cell),
+        _ => None,
+    };
+    Some(Target {
+        hit: (cell, adjacent),
+        destination,
+        extra,
+    })
+}
+
+pub fn block(stack: Stack) -> Option<Block> {
+    let id = match stack.id {
+        355 => 26,
+        331 => 55,
+        356 => 93,
+        324 => 64,
+        330 => 71,
+        354 => 92,
+        379 => 117,
+        380 => 118,
+        338 => 83,
+        1..=122 => stack.id,
+        _ => return None,
+    };
+    Block::from_item(id, stack.meta)
+}
+/// Resolve direction and attachment before the world or inventory is changed.
+/// The hit cell is also the destination when replacing grass or a snow layer.
+pub(crate) fn prepare(
+    w: &mut World,
+    b: Block,
+    (hit, at): (Cell, Cell),
+    direction: [f32; 3],
+) -> Option<(Block, Cell)> {
+    let offset = if hit == at {
+        [0, -1, 0]
+    } else {
+        std::array::from_fn(|i| hit[i] - at[i])
+    };
+    let b = b.facing(direction).attached(offset)?;
+    if let Some([dx, dy, dz]) = b.support()
+        && !w.get(at[0] + dx, at[1] + dy, at[2] + dz).is_solid()
+    {
+        return None;
+    }
+    if matches!(b.launch_id(), 26 | 64 | 71) && !w.get(at[0], at[1] - 1, at[2]).is_solid() {
+        return None;
+    }
+    if let Some(([x, y, z], _)) = b.bed_partner(at)
+        && (offset != [0, -1, 0] || !replaceable(w.get(x, y, z)) || !w.get(x, y - 1, z).is_solid())
+    {
+        return None;
+    }
+    Some((b, offset))
+}
+
+pub fn pick(block: Block) -> Option<Stack> {
+    let id = match block.launch_id() {
+        0 | 8..=11 | 34 | 36 | 51 | 90 | 119 => return None,
+        43 => 44,
+        63 | 68 => 323,
+        26 => 355,
+        64 => 324,
+        71 => 330,
+        93 | 94 => 356,
+        55 => 331,
+        62 => 61,
+        74 => 73,
+        75 => 76,
+        92 => 354,
+        118 => 380,
+        117 => 379,
+        83 => 338,
+        59 => 295,
+        104 => 361,
+        105 => 362,
+        115 => 372,
+        b => b,
+    };
+    crate::item(id)?;
+    Some(Stack {
+        meta: u64::from(block.variant()),
+        ..Stack::one(id)
+    })
+}
+
+#[test]
+fn block_items_round_trip_and_active_states_pick_inactive_items() {
+    for (item, id) in [
+        (355, 26),
+        (331, 55),
+        (356, 93),
+        (324, 64),
+        (330, 71),
+        (354, 92),
+        (379, 117),
+        (380, 118),
+        (338, 83),
+    ] {
+        let b = block(Stack::one(item)).unwrap();
+        assert_eq!(b.launch_id(), id);
+        assert_eq!(pick(b).unwrap().id, item);
+    }
+    for (b, id) in [
+        (Block::LitFurnace, 61),
+        (Block::UpperOpenWoodDoor, 324),
+        (Block::LitWire, 331),
+        (Block::GlowingOre, 73),
+        (Block::PoweredRepeater, 356),
+    ] {
+        assert_eq!(pick(b).unwrap().id, id);
+    }
+    assert_eq!(pick(Block::RedWool).unwrap().meta, 14);
+}

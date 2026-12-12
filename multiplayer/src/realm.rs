@@ -18,11 +18,13 @@ mod pvp;
 type Id = [u8; 32];
 #[derive(Default)]
 pub(crate) struct Baseline {
+    skins: [Option<[u8; 32]>; crate::MAX_PEERS],
     dim: Dimension,
     chunks: HashMap<ChunkPos, u64>,
 }
 
 struct Connected {
+    skin: Option<([u8; 32], Vec<u8>)>,
     name: String,
     player: Player,
     input: Input,
@@ -343,6 +345,7 @@ impl Realm {
         self.online.insert(
             id,
             Connected {
+                skin: None,
                 name,
                 player,
                 input: Input {
@@ -476,14 +479,12 @@ impl Realm {
                     p.player.feet,
                     p.input.movement != [0, 0],
                 );
-                let hit = p
-                    .player
-                    .target_with_bucket(
-                        &mut layer.world,
-                        actor.pack.items.belt[p.player.slot]
-                            .is_some_and(|s| matches!(s.id, 325 | 374)),
-                    )
-                    .map(|h| (h.cell.to_array(), h.previous.to_array()));
+                let target = rustcraft_survival::placement::target(
+                    &mut layer.world,
+                    &p.player,
+                    actor.pack.items.belt[p.player.slot],
+                );
+                let hit = target.map(|t| t.hit);
                 let edit = match p.input.edit {
                     Some(Edit::Mine(_)) if self.tick.saturating_sub(p.input_at) <= 5 => {
                         p.input.edit
@@ -492,12 +493,12 @@ impl Realm {
                 };
                 let mine = matches!((edit,hit),(Some(Edit::Mine(req)),Some((cell,_))) if req==cell);
                 let place =
-                    matches!((edit,hit),(Some(Edit::Place(req)),Some((_,cell))) if req==cell);
-                let can_place = hit.is_some_and(|(_, cell)| {
+                    matches!((edit,target),(Some(Edit::Place(req)),Some(t)) if req==t.destination);
+                let can_place = target.is_some_and(|t| {
                     positions.iter().all(|feet| {
                         let mut other = p.player;
                         other.feet = *feet;
-                        !other.overlaps(cell.into())
+                        t.clear_of(&other)
                     })
                 });
                 let aim = Aim {
@@ -574,6 +575,13 @@ impl Realm {
             p.pending = Default::default();
         }
     }
+    pub fn set_skin(&mut self, id: Id, rgba: Vec<u8>) {
+        use sha2::{Digest, Sha256};
+        if let Some(peer) = self.online.get_mut(&id) {
+            peer.skin =
+                (rgba.len() == crate::SKIN_BYTES).then(|| (Sha256::digest(&rgba).into(), rgba));
+        }
+    }
     pub fn frame(&self, id: &Id, baseline: &mut Baseline) -> Result<Frame> {
         let p = self.online.get(id).context("Unknown player")?;
         let dim = self.explorers[id].journey.dimension;
@@ -582,6 +590,7 @@ impl Realm {
             baseline.dim = dim;
             baseline.chunks.clear();
         }
+        let skins = &mut baseline.skins;
         let baseline = &mut baseline.chunks;
         let c = center(&p.player);
         baseline.retain(|pos, _| nearby(*pos, c));
@@ -618,7 +627,23 @@ impl Realm {
                     && self.explorers[*k].journey.dimension == dim
                     && nearby(center(&v.player), c)
             })
-            .map(|(_, v)| Peer {
+            .take(crate::MAX_PEERS)
+            .enumerate()
+            .map(|(i, (key, v))| Peer {
+                armor: self.explorers[key]
+                    .gear
+                    .armor
+                    .map(|piece| piece.map_or(0, |s| s.id)),
+                held: self.explorers[key].pack.items.belt[v.player.slot],
+                sneak: v.player.sneaking,
+                pitch: v.player.pitch,
+                skin: v.skin.as_ref().map(|(hash, data)| {
+                    if skins[i].replace(*hash) == Some(*hash) {
+                        vec![]
+                    } else {
+                        data.clone()
+                    }
+                }),
                 name: v.name.clone(),
                 feet: v.player.feet,
                 yaw: v.player.yaw,

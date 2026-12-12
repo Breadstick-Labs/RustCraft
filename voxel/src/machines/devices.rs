@@ -54,55 +54,34 @@ impl Machines {
     }
 
     pub(super) fn door(&mut self, w: &mut World, p: Cell, id: u16, open: bool) {
-        let b = match (id, open) {
-            (64, true) => Block::OpenWoodDoor,
-            (64, false) => Block::WoodDoor,
-            (71, true) => Block::OpenIronDoor,
-            (71, false) => Block::IronDoor,
-            (96, true) => Block::OpenTrapdoor,
-            _ => Block::Trapdoor,
-        };
-        self.write(w, p, b);
-        let top = offset(p, [0, 1, 0], 1);
-        if read(w, top).is_upper_door() {
-            let state = match (id, open) {
-                (64, true) => Block::UpperOpenWoodDoor,
-                (64, false) => Block::UpperWoodDoor,
-                (71, true) => Block::UpperOpenIronDoor,
-                (71, false) => Block::UpperIronDoor,
-                _ => return,
-            };
-            self.write(w, top, state);
+        let base = read(w, p);
+        self.write(w, p, base.door_state(false, open));
+        if matches!(id, 64 | 71) {
+            let top = offset(p, [0, 1, 0], 1);
+            if read(w, top).is_upper_door() {
+                self.write(w, top, base.door_state(true, open));
+            }
         }
     }
 
     fn movable(b: Block) -> bool {
-        !matches!(
-            b,
-            Block::Obsidian
-                | Block::Bedrock
-                | Block::Chest
-                | Block::Furnace
-                | Block::LitFurnace
-                | Block::Dispenser
-                | Block::Spawner
-                | Block::NoteBlock
-                | Block::Jukebox
-                | Block::BrewingStand
-                | Block::EnchantingTable
-                | Block::EndPortalFrame
-                | Block::EndPortal
-                | Block::WoodDoor
-                | Block::IronDoor
-                | Block::OpenWoodDoor
-                | Block::OpenIronDoor
-                | Block::UpperWoodDoor
-                | Block::UpperIronDoor
-                | Block::UpperOpenWoodDoor
-                | Block::UpperOpenIronDoor
-                | Block::PistonHead
-                | Block::MovingPiston
-        )
+        !matches!(b.launch_id(), 26 | 61 | 62 | 64 | 71)
+            && !matches!(
+                b,
+                Block::Obsidian
+                    | Block::Bedrock
+                    | Block::Chest
+                    | Block::Dispenser
+                    | Block::Spawner
+                    | Block::NoteBlock
+                    | Block::Jukebox
+                    | Block::BrewingStand
+                    | Block::EnchantingTable
+                    | Block::EndPortalFrame
+                    | Block::EndPortal
+                    | Block::PistonHead
+                    | Block::MovingPiston
+            )
     }
 
     fn shift(&mut self, w: &mut World, from: Cell, to: Cell) {

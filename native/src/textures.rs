@@ -1,6 +1,7 @@
 //! A pack is a 256 × 384 RGBA PNG in the player's texturepacks directory.
 //! Tiles are 16 × 16 pixels. Launch block n owns tiles 3n (side), 3n+1
 //! (top) and 3n+2 (underside), from left to right in rows of sixteen.
+mod workshop;
 use image::{ImageReader, Rgba, RgbaImage};
 use std::{
     fs, io,
@@ -82,7 +83,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 dirt
             }
         }
-        4 | 48 => {
+        4 | 48 | 67 => {
             if y.is_multiple_of(6) || (x + (y / 6) * 5).is_multiple_of(8) {
                 [68, 75, 74]
             } else if id == 48 && n % 7 < 3 {
@@ -91,11 +92,28 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [119, 126, 123]
             }
         }
-        5 | 53 | 85 | 107 => {
-            if y.is_multiple_of(5) || (x + (y / 5) * 6).is_multiple_of(16) {
-                [119, 81, 48]
+        5 | 53 | 85 | 107 => workshop::plank(x, y),
+        24 if y == 0 || y == 13 || y == 15 => [191, 164, 112],
+        23 | 29 | 33 => {
+            if face == 0 && id == 23 && x.abs_diff(8).max(y.abs_diff(8)) < 4 {
+                [48, 47, 51]
+            } else if id == 29 && face == 1 {
+                [127, 169, 72]
+            } else if id != 23 && (face == 1 || y < 5) {
+                [153, 104, 65]
+            } else if x == 0 || y == 0 || x == 15 || y == 15 {
+                [74, 73, 71]
             } else {
-                [176, 132, 78]
+                stone
+            }
+        }
+        25 => {
+            if x < 2 || y < 2 || x > 13 || y > 13 {
+                [80, 47, 29]
+            } else if (x + y).is_multiple_of(2) {
+                [176, 107, 67]
+            } else {
+                [119, 68, 51]
             }
         }
         12 | 24 => {
@@ -141,11 +159,111 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [73, 126, 57]
             }
         }
+        6 | 31 | 32 | 37..=40 | 59 | 83 | 104 | 105 | 115 => {
+            let d = x.abs_diff(7);
+            let stem = (7..=8).contains(&x);
+            let green = [94, 151, 56];
+            let leaf = [70, 126, 45];
+            match id {
+                6 if y < 11 && d <= 2 + y / 3 && n % 9 != 1 => leaf,
+                6 if stem && y > 6 => [109, 76, 48],
+                37 | 38 if d <= 3 && y.abs_diff(6) + d < 5 => {
+                    if d < 2 && y.abs_diff(6) < 2 {
+                        [255, 213, 73]
+                    } else if id == 37 {
+                        [243, 178, 43]
+                    } else {
+                        [208, 58, 51]
+                    }
+                }
+                39 | 40 if (7..=10).contains(&y) && d <= y - 5 => {
+                    if id == 39 {
+                        [138, 84, 56]
+                    } else if n % 5 == 1 {
+                        [248, 231, 205]
+                    } else {
+                        [199, 51, 43]
+                    }
+                }
+                39 | 40 if stem && y > 10 => [198, 173, 132],
+                37 | 38 | 104 | 105 if (stem && y >= 6) || (y >= 9 && y == 10 + d) => green,
+                31 | 32 | 59 | 115 if y > grain(id, x / 3, 3) % 9 + 3 && (x + y / 5) % 4 < 2 => {
+                    match id {
+                        32 => [139, 99, 53],
+                        59 => [198, 164, 67],
+                        115 => [154, 44, 47],
+                        _ => green,
+                    }
+                }
+                83 if x % 5 < 3 => {
+                    if y.is_multiple_of(6) {
+                        leaf
+                    } else {
+                        [150, 192, 86]
+                    }
+                }
+                _ => return [0; 4],
+            }
+        }
         20 | 79 | 102 => {
             if (x + y) % 17 == 1 || x == 0 || y == 0 {
                 [177, 221, 231]
+            } else if id != 79 {
+                return [0; 4];
             } else {
                 [148, 193, 204]
+            }
+        }
+        7 => {
+            if n.is_multiple_of(4) {
+                [42, 42, 57]
+            } else {
+                [75, 73, 81]
+            }
+        }
+        13 => {
+            if n.is_multiple_of(4) {
+                [102, 94, 91]
+            } else {
+                [147, 139, 128]
+            }
+        }
+        19 => {
+            if grain(19, x / 2, y / 2).is_multiple_of(5) {
+                [169, 139, 46]
+            } else {
+                [216, 191, 88]
+            }
+        }
+        22 | 41 | 42 | 57 => {
+            let col: [u8; 3] = match id {
+                22 => [42, 81, 156],
+                41 => [228, 173, 52],
+                42 => [190, 195, 198],
+                _ => [60, 192, 184],
+            };
+            if x == 0 || y == 0 || (x + y) % 19 < 2 {
+                col.map(|v| v.saturating_add(38))
+            } else if x == 15 || y == 15 {
+                col.map(|v| v.saturating_sub(41))
+            } else {
+                col
+            }
+        }
+        35 => {
+            if (x + y / 2).is_multiple_of(3) {
+                [226, 221, 201]
+            } else {
+                [243, 238, 221]
+            }
+        }
+        43 | 44 => {
+            if y.is_multiple_of(8) {
+                [205, 209, 202]
+            } else if y % 8 == 7 {
+                [110, 115, 115]
+            } else {
+                [164, 168, 165]
             }
         }
         45 | 98 | 108 | 109 | 112..=114 => {
@@ -183,14 +301,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [196, 78, 57]
             }
         }
-        47 if face == 0 => {
-            if y % 8 < 2 {
-                [141, 96, 53]
-            } else {
-                [[145, 62, 48], [71, 105, 119], [177, 132, 73], [86, 114, 72]]
-                    [(grain(6, x / 2, y / 8) % 4) as usize]
-            }
-        }
+        47 if face == 0 => workshop::shelf(x, y),
         49 => {
             if stone_joint {
                 [75, 57, 96]
@@ -215,32 +326,103 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [142, 84, 48]
             }
         }
-        54 | 58 => {
-            if y.is_multiple_of(8) || x.is_multiple_of(8) {
-                [85, 60, 37]
-            } else if id == 54 && face == 0 && x / 3 == 2 && y / 4 == 2 {
-                [197, 174, 109]
+        58 => workshop::table(face, x, y),
+        50 => {
+            if face == 1 || y < 6 {
+                [255, 226, 113]
+            } else if y < 8 {
+                [245, 132, 46]
             } else {
-                [161, 117, 69]
+                [134, 79, 41]
             }
         }
-        61 | 62 if face == 0 => {
-            if (3..13).contains(&x) && (8..14).contains(&y) {
-                if id == 62 {
-                    [235, 138, 48]
-                } else {
-                    [47, 51, 50]
-                }
+        64 | 71 => {
+            let wood = id == 64;
+            if x == 0 || x == 15 || y == 0 || y == 15 || x == 3 || x == 12 || y == 12 || y == 3 {
+                if wood { [88, 52, 32] } else { [78, 85, 90] }
+            } else if face == 1
+                && (4..=11).contains(&x)
+                && (4..=11).contains(&y)
+                && !matches!(x, 7 | 8)
+                && !matches!(y, 7 | 8)
+            {
+                return [0; 4];
+            } else if face == 0 && x >= 12 && (1..=3).contains(&y) {
+                [234, 170, 65]
+            } else if wood {
+                [164, 104, 57]
             } else {
-                stone
+                [162, 173, 180]
             }
         }
-        80 => [224, 235, 234],
+        65 => {
+            if (1..=3).contains(&x) || (12..=14).contains(&x) {
+                [138, 88, 46]
+            } else if (3..=12).contains(&x) && matches!(y % 4, 1 | 2) {
+                [202, 148, 78]
+            } else {
+                return [0; 4];
+            }
+        }
+        54 => workshop::chest(face, x, y),
+        61 | 62 => workshop::furnace(id == 62, face, x, y),
+        46 => {
+            if (5..11).contains(&x) && (5..11).contains(&y) {
+                [53, 45, 45]
+            } else {
+                [197, 70, 46]
+            }
+        }
+        47 => workshop::plank(x, y),
+        78 | 80 => [224, 235, 234],
         81 => {
             if x % 5 == 1 {
                 [55, 99, 49]
             } else {
                 [84, 144, 62]
+            }
+        }
+        88 => {
+            if grain(88, x / 3, y / 3).is_multiple_of(4) {
+                [79, 55, 45]
+            } else {
+                [114, 86, 72]
+            }
+        }
+        110 if face == 1 || y < 4 => [145, 122, 131],
+        110 => dirt,
+        111 => [76, 119, 52],
+        116 => {
+            if face == 1 {
+                [156, 43, 54]
+            } else if y < 4 && !(4..=11).contains(&x) {
+                [70, 206, 199]
+            } else {
+                [46, 37, 65]
+            }
+        }
+        82 => [146, 156, 173],
+        86 | 91 | 103 => {
+            if face == 0
+                && id != 103
+                && (((3..6).contains(&x) || (10..13).contains(&x)) && (4..7).contains(&y)
+                    || (4..12).contains(&x) && y == 10)
+            {
+                if id == 91 {
+                    [255, 229, 130]
+                } else {
+                    [77, 45, 33]
+                }
+            } else if id == 103 {
+                if x % 4 == 1 {
+                    [83, 123, 50]
+                } else {
+                    [130, 165, 52]
+                }
+            } else if x.is_multiple_of(4) {
+                [169, 80, 31]
+            } else {
+                [220, 125, 41]
             }
         }
         87 => {
@@ -255,6 +437,231 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [157, 99, 54]
             } else {
                 [236, 189, 100]
+            }
+        }
+        // Low-frequency bands survive the distance fade on large fluid surfaces.
+        8 | 9 => {
+            let band = grain(9, x / 5, y / 2) % 11;
+            if band == 0 && y % 2 == 1 {
+                [97, 169, 195]
+            } else if band < 4 {
+                [43, 113, 161]
+            } else {
+                [53, 131, 177]
+            }
+        }
+        10 | 11 => {
+            let pool = grain(10, x / 3, y / 3) % 11;
+            if pool <= 1 {
+                [186, 52, 15]
+            } else if (x + 2 * y).is_multiple_of(7) || pool == 4 {
+                [255, 202, 63]
+            } else {
+                [252, 110, 20]
+            }
+        }
+        26 => {
+            if face == 2 || (face == 0 && y > 12) {
+                [101, 63, 37]
+            } else if (face == 1 && (x + y).is_multiple_of(8) && x.is_multiple_of(4))
+                || (face == 0 && y == 12)
+            {
+                [234, 222, 191]
+            } else if x == 1 || x == 14 {
+                [133, 33, 42]
+            } else {
+                [187, 51, 49]
+            }
+        }
+        27 | 28 | 66 => {
+            if matches!(x, 2 | 3 | 12 | 13) {
+                if id == 27 {
+                    [230, 172, 53]
+                } else {
+                    [178, 187, 184]
+                }
+            } else if (x == 4 || x == 11) && id != 66 {
+                [165, 47, 32]
+            } else if matches!(y % 5, 2 | 3) {
+                [138, 87, 39]
+            } else {
+                return [0; 4];
+            }
+        }
+        30 => {
+            if x.abs_diff(y) <= 1
+                || (x + y).abs_diff(15) <= 1
+                || x == 8
+                || y == 7
+                || matches!(x.abs_diff(7) + y.abs_diff(7), 4 | 9)
+            {
+                [210, 221, 220]
+            } else {
+                return [0; 4];
+            }
+        }
+        34 | 36 => {
+            if !(2..14).contains(&x) || y.is_multiple_of(6) {
+                [85, 84, 73]
+            } else {
+                [168, 116, 67]
+            }
+        }
+        51 => {
+            let tip = grain(51, x / 2, 0) % 11;
+            if y < tip {
+                return [0; 4];
+            }
+            if y >= tip + 5 {
+                [255, 212, 67]
+            } else {
+                [252, 104, 22]
+            }
+        }
+        52 => {
+            if x.is_multiple_of(5) || y.is_multiple_of(5) {
+                [52, 63, 75]
+            } else if n % 21 == 7 {
+                [218, 122, 44]
+            } else {
+                return [0; 4];
+            }
+        }
+        55 => {
+            if x.abs_diff(8) < 2 || y.abs_diff(8) < 2 {
+                [151, 39, 25]
+            } else {
+                return [0; 4];
+            }
+        }
+        63 | 68 | 72 => {
+            if y % 5 == 1 {
+                [117, 73, 44]
+            } else {
+                [182, 126, 71]
+            }
+        }
+        69 | 70 | 77 => {
+            if y == 0 || x == 0 {
+                [182, 183, 167]
+            } else {
+                [130, 135, 128]
+            }
+        }
+        75 | 76 => {
+            if y <= 5 {
+                if id == 75 {
+                    [85, 28, 24]
+                } else {
+                    [255, 64, 37]
+                }
+            } else {
+                [136, 82, 47]
+            }
+        }
+        90 => {
+            if (x + grain(90, y / 4, 0)) % 8 <= 1 {
+                [184, 76, 234]
+            } else {
+                [94, 48, 158]
+            }
+        }
+        92 => {
+            if face == 1 || y < 11 {
+                if grain(3, x / 2, y / 2) % 11 == 1 {
+                    [186, 36, 47]
+                } else {
+                    [239, 228, 207]
+                }
+            } else {
+                [171, 110, 58]
+            }
+        }
+        93 | 94 => {
+            if x.abs_diff(8) <= 1 {
+                [146, 38, 29]
+            } else {
+                [155, 160, 149]
+            }
+        }
+        95 => {
+            if x == 0 || x == 15 || y == 6 || y == 0 {
+                [83, 49, 26]
+            } else {
+                [165, 95, 39]
+            }
+        }
+        96 => {
+            if x % 7 >= 3 && x % 7 <= 5 && y % 7 >= 3 && y % 7 <= 5 {
+                return [0; 4];
+            } else {
+                [167, 99, 53]
+            }
+        }
+        97 => stone,
+        99 => {
+            if n.is_multiple_of(17) {
+                [153, 105, 85]
+            } else {
+                [132, 86, 64]
+            }
+        }
+        100 => {
+            if grain(100, x / 3, y / 3).is_multiple_of(4) {
+                [242, 213, 179]
+            } else {
+                [186, 47, 46]
+            }
+        }
+        101 => {
+            if x.is_multiple_of(4) || matches!(y, 2 | 13) {
+                [140, 151, 150]
+            } else {
+                [79, 87, 88]
+            }
+        }
+        106 => {
+            if (x + grain(106, y / 3, 2) % 3) % 5 < 2 || n.is_multiple_of(7) {
+                [74, 126, 43]
+            } else {
+                return [0; 4];
+            }
+        }
+        117 => {
+            if y >= 13 {
+                [78, 77, 72]
+            } else if y == 6 {
+                [133, 37, 30]
+            } else {
+                [225, 166, 52]
+            }
+        }
+        118 => {
+            if matches!(y, 0 | 1 | 5 | 12 | 15) {
+                [112, 119, 121]
+            } else {
+                [58, 65, 72]
+            }
+        }
+        119 => {
+            if n.is_multiple_of(45) {
+                [151, 209, 199]
+            } else {
+                [18, 15, 35]
+            }
+        }
+        120 => {
+            if (face == 1 && (3..=12).contains(&x) && (3..=12).contains(&y)) || y > 10 {
+                [44, 88, 79]
+            } else {
+                [196, 190, 129]
+            }
+        }
+        122 => {
+            if (x + y * 3) % 9 == 1 && n.is_multiple_of(3) {
+                [133, 71, 177]
+            } else {
+                [35, 26, 52]
             }
         }
         121 => {
@@ -326,5 +733,20 @@ mod tests {
         RgbaImage::new(1, 1).save(packs.join("Tiny.png")).unwrap();
         assert!(load(folder.path(), "Tiny.png").is_err());
         assert!(load(folder.path(), "../Copper.png").is_err());
+    }
+}
+
+#[test]
+fn original_atlas_covers_every_registered_block_face() {
+    let art = original();
+    for id in 1..=122 {
+        for face in 0..3 {
+            let tile = id * 3 + face;
+            let (x, y) = (tile % 16 * 16, tile / 16 * 16);
+            assert!(
+                (0..256).any(|i| art[(x + i % 16, y + i / 16)][3] > 0),
+                "unpainted tile {id} face {face}"
+            );
+        }
     }
 }

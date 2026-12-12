@@ -132,6 +132,18 @@ impl Client {
         name: &str,
         identity_dir: &Path,
     ) -> Result<(Self, wire::Arrival)> {
+        Self::connect_with_skin(target, name, identity_dir, Vec::new()).await
+    }
+    pub async fn connect_with_skin(
+        target: Target,
+        name: &str,
+        identity_dir: &Path,
+        skin: Vec<u8>,
+    ) -> Result<(Self, wire::Arrival)> {
+        anyhow::ensure!(
+            skin.is_empty() || skin.len() == wire::SKIN_BYTES,
+            "Expected a 64x64 RGBA skin"
+        );
         let addr = target.address;
         let tls = rustls::ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS13])
             .dangerous()
@@ -164,6 +176,7 @@ impl Client {
         }
         let key = identity::player_key(identity_dir)?;
         let hello = Hello {
+            skin,
             protocol: PROTOCOL,
             name: name.trim().into(),
             key: key.verifying_key().to_bytes(),

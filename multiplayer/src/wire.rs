@@ -4,7 +4,9 @@ use rustcraft_voxel::player::Player;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 17;
+pub const PROTOCOL: u32 = 18;
+pub const SKIN_BYTES: usize = 64 * 64 * 4;
+pub const MAX_PEERS: usize = 32;
 pub const MAX_FRAME: usize = 2_000_000;
 pub use rustcraft_survival::travel::Dimension;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -89,6 +91,7 @@ pub struct Hello {
     pub signature: Vec<u8>,
     pub ticket: Vec<u8>,
     pub code: String,
+    pub skin: Vec<u8>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -99,6 +102,12 @@ pub enum Welcome {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Peer {
+    pub armor: [u16; 4],
+    pub held: Option<rustcraft_survival::Stack>,
+    pub sneak: bool,
+    pub pitch: f32,
+    /// None uses the default. Empty reuses the last skin at this peer index.
+    pub skin: Option<Vec<u8>>,
     pub name: String,
     pub feet: [f32; 3],
     pub yaw: f32,

@@ -192,9 +192,149 @@ materials! {
     DoubleCobblestoneSlab = DoubleSlab,
     DoubleBrickSlab = DoubleSlab,
     DoubleStoneBrickSlab = DoubleSlab,
+    WoodStairsNorth = WoodStairs,
+    WoodStairsEast = WoodStairs,
+    WoodStairsWest = WoodStairs,
+    CobbleStairsNorth = CobbleStairs,
+    CobbleStairsEast = CobbleStairs,
+    CobbleStairsWest = CobbleStairs,
+    BrickStairsNorth = BrickStairs,
+    BrickStairsEast = BrickStairs,
+    BrickStairsWest = BrickStairs,
+    StoneBrickStairsNorth = StoneBrickStairs,
+    StoneBrickStairsEast = StoneBrickStairs,
+    StoneBrickStairsWest = StoneBrickStairs,
+    NetherStairsNorth = NetherStairs,
+    NetherStairsEast = NetherStairs,
+    NetherStairsWest = NetherStairs,
+    WoodDoorEast = WoodDoor,
+    OpenWoodDoorEast = WoodDoor,
+    UpperWoodDoorEast = WoodDoor,
+    UpperOpenWoodDoorEast = WoodDoor,
+    WoodDoorSouth = WoodDoor,
+    OpenWoodDoorSouth = WoodDoor,
+    UpperWoodDoorSouth = WoodDoor,
+    UpperOpenWoodDoorSouth = WoodDoor,
+    WoodDoorWest = WoodDoor,
+    OpenWoodDoorWest = WoodDoor,
+    UpperWoodDoorWest = WoodDoor,
+    UpperOpenWoodDoorWest = WoodDoor,
+    IronDoorEast = IronDoor,
+    OpenIronDoorEast = IronDoor,
+    UpperIronDoorEast = IronDoor,
+    UpperOpenIronDoorEast = IronDoor,
+    IronDoorSouth = IronDoor,
+    OpenIronDoorSouth = IronDoor,
+    UpperIronDoorSouth = IronDoor,
+    UpperOpenIronDoorSouth = IronDoor,
+    IronDoorWest = IronDoor,
+    OpenIronDoorWest = IronDoor,
+    UpperIronDoorWest = IronDoor,
+    UpperOpenIronDoorWest = IronDoor,
+    CrossGate = FenceGate,
+    OpenGate = FenceGate,
+    OpenCrossGate = FenceGate,
+    LadderEast = Ladder,
+    LadderSouth = Ladder,
+    LadderWest = Ladder,
+    WallTorchNorth = Torch,
+    WallTorchEast = Torch,
+    WallTorchSouth = Torch,
+    WallTorchWest = Torch,
+    BedFootNorth = Bed,
+    BedHeadNorth = Bed,
+    BedFootEast = Bed,
+    BedHeadEast = Bed,
+    BedFootSouth = Bed,
+    BedHeadSouth = Bed,
+    BedFootWest = Bed,
+    BedHeadWest = Bed,
+    TrapdoorNorth = Trapdoor,
+    OpenTrapdoorNorth = Trapdoor,
+    TrapdoorEast = Trapdoor,
+    OpenTrapdoorEast = Trapdoor,
+    TrapdoorSouth = Trapdoor,
+    OpenTrapdoorSouth = Trapdoor,
+    TrapdoorWest = Trapdoor,
+    OpenTrapdoorWest = Trapdoor,
+    FurnaceNorth = Furnace,
+    LitFurnaceNorth = LitFurnace,
+    FurnaceEast = Furnace,
+    LitFurnaceEast = LitFurnace,
+    FurnaceWest = Furnace,
+    LitFurnaceWest = LitFurnace,
 }
 
+mod orientation;
 impl Block {
+    // Column bytes encode orientation, item metadata only encodes material.
+    const STAIRS: [[Self; 4]; 5] = [
+        [
+            Self::WoodStairs,
+            Self::WoodStairsNorth,
+            Self::WoodStairsEast,
+            Self::WoodStairsWest,
+        ],
+        [
+            Self::CobbleStairs,
+            Self::CobbleStairsNorth,
+            Self::CobbleStairsEast,
+            Self::CobbleStairsWest,
+        ],
+        [
+            Self::BrickStairs,
+            Self::BrickStairsNorth,
+            Self::BrickStairsEast,
+            Self::BrickStairsWest,
+        ],
+        [
+            Self::StoneBrickStairs,
+            Self::StoneBrickStairsNorth,
+            Self::StoneBrickStairsEast,
+            Self::StoneBrickStairsWest,
+        ],
+        [
+            Self::NetherStairs,
+            Self::NetherStairsNorth,
+            Self::NetherStairsEast,
+            Self::NetherStairsWest,
+        ],
+    ];
+    fn stair_family(self) -> Option<&'static [Self; 4]> {
+        match self.launch_id() {
+            53 => Some(&Self::STAIRS[0]),
+            67 => Some(&Self::STAIRS[1]),
+            108 => Some(&Self::STAIRS[2]),
+            109 => Some(&Self::STAIRS[3]),
+            114 => Some(&Self::STAIRS[4]),
+            _ => None,
+        }
+    }
+    pub fn facing(self, [x, _, z]: [f32; 3]) -> Self {
+        // Quarter turns from north, clockwise when viewed from above.
+        let turn = if x.abs() > z.abs() {
+            if x > 0. { 1 } else { 3 }
+        } else if z > 0. {
+            2
+        } else {
+            0
+        };
+        if let Some(row) = self.stair_family() {
+            return row[[1, 2, 0, 3][turn]];
+        }
+        self.turn_to(turn)
+    }
+    pub(crate) fn stair_half(self) -> ([u8; 3], [u8; 3]) {
+        match self
+            .stair_family()
+            .and_then(|row| row.iter().position(|b| *b == self))
+        {
+            Some(1) => ([0, 8, 0], [16, 16, 8]),
+            Some(2) => ([8, 8, 0], [16, 16, 16]),
+            Some(3) => ([0, 8, 0], [8, 16, 16]),
+            _ => ([0, 8, 8], [16, 16, 16]),
+        }
+    }
     fn variants(id: u16) -> &'static [Self] {
         match id {
             35 => &[
@@ -257,24 +397,6 @@ impl Block {
             .position(|b| *b == self)
             .unwrap_or(0) as u8
     }
-    pub fn is_upper_door(self) -> bool {
-        matches!(
-            self,
-            Self::UpperWoodDoor
-                | Self::UpperIronDoor
-                | Self::UpperOpenWoodDoor
-                | Self::UpperOpenIronDoor
-        )
-    }
-    pub fn is_open_door(self) -> bool {
-        matches!(
-            self,
-            Self::OpenWoodDoor
-                | Self::OpenIronDoor
-                | Self::UpperOpenWoodDoor
-                | Self::UpperOpenIronDoor
-        )
-    }
     pub fn is_fluid(self) -> bool {
         matches!(
             self,
@@ -283,10 +405,13 @@ impl Block {
     }
     pub fn is_solid(self) -> bool {
         !self.is_fluid()
+            && !matches!(self.launch_id(), 50 | 65)
+            && !self.is_open_door()
+            && !self.is_open_gate()
+            && !self.is_open_trapdoor()
             && !matches!(
                 self,
                 Self::Air
-                    | Self::Torch
                     | Self::Fire
                     | Self::Sapling
                     | Self::BirchSapling
@@ -317,7 +442,6 @@ impl Block {
                     | Self::StoneButton
                     | Self::SugarCane
                     | Self::Cobweb
-                    | Self::Ladder
                     | Self::RedstoneTorch
                     | Self::UnlitRedstoneTorch
                     | Self::StonePlate
@@ -325,11 +449,6 @@ impl Block {
                     | Self::Repeater
                     | Self::PoweredRepeater
                     | Self::LitWire
-                    | Self::OpenWoodDoor
-                    | Self::UpperOpenIronDoor
-                    | Self::UpperOpenWoodDoor
-                    | Self::OpenIronDoor
-                    | Self::OpenTrapdoor
                     | Self::ActiveRail
                     | Self::ActiveDetectorRail
                     | Self::OnLever
@@ -346,8 +465,15 @@ impl Block {
             | Self::Glowstone
             | Self::JackOLantern
             | Self::EndPortal => 15,
-            Self::Torch => 14,
-            Self::LitFurnace => 13,
+            Self::Torch
+            | Self::WallTorchNorth
+            | Self::WallTorchEast
+            | Self::WallTorchSouth
+            | Self::WallTorchWest => 14,
+            Self::LitFurnace
+            | Self::LitFurnaceNorth
+            | Self::LitFurnaceEast
+            | Self::LitFurnaceWest => 13,
             Self::NetherPortal => 11,
             Self::GlowingOre | Self::PoweredRepeater => 9,
             Self::RedstoneTorch => 7,

@@ -15,5 +15,6 @@ impl Scene {
             MeshUpdate::Remove(pos) => gpu.remove(pos),
             MeshUpdate::Upload(pos, vertices, light) => gpu.upload(device, pos, vertices, light),
         });
+        gpu.order_columns(center, self.draw_order());
     }
 }

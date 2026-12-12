@@ -2,16 +2,28 @@ use eframe::egui::{self, Key};
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+enum Section {
+    #[default]
+    Display,
+    Audio,
+    Controls,
+    Packs,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
     pub field_of_view: f32,
     pub sensitivity: f32,
     pub gui_scale: f32,
+    pub view_chunks: i32,
+    pub world_resolution: u8,
     pub sound: f32,
     pub music: f32,
     pub invert_y: bool,
     pub texture_pack: String,
+    pub skin: String,
     #[serde(skip)]
     packs: Vec<String>,
     #[serde(skip)]
@@ -19,6 +31,8 @@ pub struct Preferences {
     bindings: [String; 6],
     #[serde(skip)]
     waiting: Option<usize>,
+    #[serde(skip)]
+    section: Section,
 }
 const LABELS: [&str; 6] = [
     "Forward",
@@ -36,16 +50,37 @@ impl Default for Preferences {
             field_of_view: 70.,
             sensitivity: 1.,
             gui_scale: 1.,
+            view_chunks: crate::streaming::VIEW_DISTANCE,
+            world_resolution: 100,
             sound: 0.7,
             music: 0.35,
             invert_y: false,
             texture_pack: String::new(),
+            skin: String::new(),
             packs: Vec::new(),
             pack_notice: String::new(),
             bindings: DEFAULT_KEYS.map(|k| k.name().into()),
             waiting: None,
+            section: Section::Display,
         }
     }
+}
+
+fn percentage<'a>(
+    value: &'a mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    label: &str,
+) -> egui::Slider<'a> {
+    egui::Slider::new(value, range)
+        .text(label)
+        .custom_formatter(|n, _| format!("{:.0}%", n * 100.))
+        .custom_parser(|s| {
+            s.trim()
+                .trim_end_matches('%')
+                .parse::<f64>()
+                .ok()
+                .map(|n| n / 100.)
+        })
 }
 
 impl Preferences {
@@ -57,6 +92,8 @@ impl Preferences {
         s.packs = crate::textures::installed(root);
         s.field_of_view = s.field_of_view.clamp(45., 110.);
         s.sensitivity = s.sensitivity.clamp(0.15, 3.);
+        s.view_chunks = s.view_chunks.clamp(4, 12);
+        s.world_resolution = crate::resolution::valid(s.world_resolution);
         s.gui_scale = s.gui_scale.clamp(0.75, 1.75);
         s.sound = s.sound.clamp(0., 1.);
         s.music = s.music.clamp(0., 1.);
@@ -73,123 +110,96 @@ impl Preferences {
     pub fn key(&self, i: usize) -> Key {
         Key::from_name(&self.bindings[i]).unwrap_or(DEFAULT_KEYS[i])
     }
-    /// Returns true when the player presses Done. The caller persists settings on close.
+    /// A large requested scale should never push the minimum layout off screen.
+    /// Keep the original preference so expanding the window restores it.
+    pub fn apply_scale(&self, ctx: &egui::Context, editing: bool) {
+        let current = ctx.zoom_factor();
+        let size = ctx.screen_rect().size() * current;
+        let fit = (size.x / 480.).min(size.y / 340.).max(0.75);
+        // Defer slider changes until Done so the thumb never moves out from under the pointer.
+        let requested = if editing { current } else { self.gui_scale };
+        let zoom = requested.min(fit);
+        if (zoom - current).abs() > 0.001 {
+            ctx.set_zoom_factor(zoom);
+        }
+    }
+
+    fn restore(&mut self) {
+        *self = Self {
+            skin: std::mem::take(&mut self.skin),
+            packs: std::mem::take(&mut self.packs),
+            section: self.section,
+            ..Self::default()
+        };
+    }
+
+    /// The caller persists settings when the panel closes.
     pub fn panel(&mut self, ctx: &egui::Context, root: &Path) -> bool {
         let mut done = self.waiting.is_none()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
-        egui::Window::new("Settings")
-            .collapsible(false)
-            .resizable(true)
-            .max_height(ctx.screen_rect().height() * 0.86)
+        let screen = ctx.screen_rect().size();
+        let width = (screen.x - 48.).clamp(240., 516.);
+        let height = (screen.y - 193.).clamp(116., 244.);
+        egui::Area::new("settings-panel".into())
+            .movable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.heading("Camera and display");
-                    ui.add(
-                        egui::Slider::new(&mut self.field_of_view, 45.0..=110.0)
-                            .text("Field of view"),
-                    );
-                    ui.add(
-                        egui::Slider::new(&mut self.sensitivity, 0.15..=3.0)
-                            .text("Mouse sensitivity"),
-                    );
-                    ui.checkbox(&mut self.invert_y, "Invert mouse Y");
-                    ui.add(
-                        egui::Slider::new(&mut self.gui_scale, 0.75..=1.75).text("Interface scale"),
-                    );
-                    ui.separator();
-                    ui.heading("Audio");
-                    ui.add(egui::Slider::new(&mut self.sound, 0.0..=1.0).text("Sound"));
-                    ui.add(egui::Slider::new(&mut self.music, 0.0..=1.0).text("Music"));
-                    ui.separator();
-                    egui::ComboBox::from_label("Texture pack")
-                        .selected_text(if self.texture_pack.is_empty() {
-                            "RustCraft original"
-                        } else {
-                            &self.texture_pack
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut self.texture_pack,
-                                String::new(),
-                                "RustCraft original",
-                            );
-                            for name in &self.packs {
-                                ui.selectable_value(&mut self.texture_pack, name.clone(), name);
-                            }
-                        });
-                    ui.horizontal(|ui| {
-                        if ui.small_button("Refresh packs").clicked() {
-                            self.packs = crate::textures::installed(root);
-                        }
-                        if ui.small_button("Export original atlas").clicked() {
-                            let folder = root.join("texturepacks");
-                            let result = fs::create_dir_all(&folder).and_then(|_| {
-                                let file = fs::File::create_new(folder.join("Original.png"))?;
-                                crate::textures::original()
-                                    .write_to(
-                                        &mut std::io::BufWriter::new(file),
-                                        image::ImageFormat::Png,
-                                    )
-                                    .map_err(io::Error::other)
-                            });
-                            self.pack_notice = match result {
-                                Ok(()) => {
-                                    format!("Saved {}", folder.join("Original.png").display())
-                                }
-                                Err(e) => e.to_string(),
-                            };
-                            self.packs = crate::textures::installed(root);
-                        }
-                    });
-                    if !self.pack_notice.is_empty() {
-                        ui.label(&self.pack_notice);
-                    }
-                    ui.separator();
-                    ui.heading("Key bindings");
-                    for (i, label) in LABELS.iter().enumerate() {
-                        ui.horizontal(|ui| {
-                            ui.label(*label);
-                            if ui
-                                .button(if self.waiting == Some(i) {
-                                    "Press a key…"
-                                } else {
-                                    &self.bindings[i]
-                                })
+                crate::game_app::menu_frame().show(ui, |ui| {
+                    ui.set_width(width);
+                    crate::game_app::menu_style(ui);
+                    ui.heading("Settings");
+                    ui.add_space(5.);
+                    let sections = [
+                        (Section::Display, "Display"),
+                        (Section::Audio, "Audio"),
+                        (Section::Controls, "Controls"),
+                        (Section::Packs, "Packs"),
+                    ];
+                    ui.columns(sections.len(), |columns| {
+                        for (column, (section, label)) in columns.iter_mut().zip(sections) {
+                            let selected = self.section == section;
+                            let button =
+                                egui::Button::new(label)
+                                    .selected(selected)
+                                    .fill(if selected {
+                                        egui::Color32::from_rgb(139, 68, 45)
+                                    } else {
+                                        egui::Color32::from_rgb(48, 49, 69)
+                                    });
+                            if column
+                                .add_sized([column.available_width(), 32.], button)
                                 .clicked()
                             {
-                                self.waiting = Some(i);
+                                self.section = section;
+                                self.waiting = None;
                             }
+                        }
+                    });
+                    ui.separator();
+                    ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                    ui.spacing_mut().slider_width = (width - 273.).clamp(85., 232.);
+                    egui::ScrollArea::vertical()
+                        .id_salt(self.section)
+                        .max_height(height)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| match self.section {
+                            Section::Display => self.display(ui),
+                            Section::Audio => self.audio(ui),
+                            Section::Controls => self.controls(ctx, ui),
+                            Section::Packs => self.texture_packs(ui, root),
                         });
-                    }
-                    if let Some(index) = self.waiting
-                        && let Some(key) = ctx.input(|i| {
-                            i.events.iter().find_map(|e| match e {
-                                egui::Event::Key {
-                                    key,
-                                    pressed: true,
-                                    repeat: false,
-                                    ..
-                                } => Some(*key),
-                                _ => None,
-                            })
-                        })
-                    {
-                        if key != Key::Escape {
-                            if let Some(other) = self.bindings.iter().position(|v| v == key.name())
-                            {
-                                self.bindings.swap(index, other);
-                            } else {
-                                self.bindings[index] = key.name().into();
-                            }
+                    ui.separator();
+                    ui.columns(2, |cols| {
+                        if cols[0]
+                            .add_sized(
+                                [cols[0].available_width(), 36.],
+                                egui::Button::new("Restore defaults"),
+                            )
+                            .clicked()
+                        {
+                            self.restore();
                         }
-                        self.waiting = None;
-                    }
-                    ui.horizontal(|ui| {
-                        if ui.button("Restore defaults").clicked() {
-                            *self = Self::default();
-                        }
-                        if ui.button("Done").clicked() {
+                        if crate::game_app::primary(&mut cols[1], "Done") {
                             self.waiting = None;
                             done = true;
                         }
@@ -197,5 +207,234 @@ impl Preferences {
                 });
             });
         done
+    }
+
+    fn display(&mut self, ui: &mut egui::Ui) {
+        ui.add(egui::Slider::new(&mut self.view_chunks, 4..=12).text("View distance (chunks)"))
+            .on_hover_text("Multiplayer worlds stream up to eight chunks.");
+        ui.horizontal_wrapped(|ui| {
+            ui.label("World resolution");
+            for percent in crate::resolution::SCALES {
+                ui.selectable_value(&mut self.world_resolution, percent, format!("{percent}%"));
+            }
+        })
+        .response
+        .on_hover_text("Lower for slower graphics cards. Text and inventory stay sharp.");
+        ui.add(
+            egui::Slider::new(&mut self.field_of_view, 45.0..=110.0)
+                .integer()
+                .suffix("°")
+                .text("Field of view"),
+        );
+        ui.add(percentage(
+            &mut self.gui_scale,
+            0.75..=1.75,
+            "Interface scale",
+        ))
+        .on_hover_text("Small windows limit magnification so the controls stay in reach.");
+        if ui.ctx().screen_rect().height() >= 420. {
+            ui.add_space(7.);
+            ui.weak("Reduce view distance to load less terrain. Lower world resolution to draw fewer pixels while keeping the interface sharp.");
+        }
+    }
+
+    fn audio(&mut self, ui: &mut egui::Ui) {
+        ui.add(percentage(&mut self.music, 0.0..=1.0, "Music"));
+        ui.add(percentage(&mut self.sound, 0.0..=1.0, "Sound effects"));
+        ui.add_space(7.);
+        ui.weak("Music controls Copper Lake on the title screen and the music in your world.");
+    }
+
+    fn texture_packs(&mut self, ui: &mut egui::Ui, root: &Path) {
+        egui::ComboBox::from_label("Texture pack")
+            .width(ui.available_width().min(230.))
+            .truncate()
+            .selected_text(if self.texture_pack.is_empty() {
+                "RustCraft original"
+            } else {
+                &self.texture_pack
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.texture_pack, String::new(), "RustCraft original");
+                for name in &self.packs {
+                    ui.selectable_value(&mut self.texture_pack, name.clone(), name);
+                }
+            });
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Refresh packs").clicked() {
+                self.packs = crate::textures::installed(root);
+            }
+            if ui.button("Export original atlas").clicked() {
+                let folder = root.join("texturepacks");
+                let result = fs::create_dir_all(&folder).and_then(|_| {
+                    let file = fs::File::create_new(folder.join("Original.png"))?;
+                    crate::textures::original()
+                        .write_to(&mut std::io::BufWriter::new(file), image::ImageFormat::Png)
+                        .map_err(io::Error::other)
+                });
+                self.pack_notice = match result {
+                    Ok(()) => {
+                        format!("Saved {}", folder.join("Original.png").display())
+                    }
+                    Err(e) => e.to_string(),
+                };
+                self.packs = crate::textures::installed(root);
+            }
+        });
+        ui.add_space(7.);
+        if self.pack_notice.is_empty() {
+            ui.weak("Edit a copy of the atlas in the texturepacks folder, then refresh this list.");
+        } else {
+            ui.label(&self.pack_notice);
+        }
+    }
+
+    fn controls(&mut self, ctx: &egui::Context, ui: &mut egui::Ui) {
+        ui.add(egui::Slider::new(&mut self.sensitivity, 0.15..=3.0).text("Mouse sensitivity"));
+        ui.checkbox(&mut self.invert_y, "Invert mouse Y");
+        ui.separator();
+
+        ui.spacing_mut().button_padding = egui::vec2(4., 2.);
+        for (row, labels) in LABELS.as_chunks::<2>().0.iter().enumerate() {
+            ui.columns(2, |cols| {
+                for (col, label) in labels.iter().enumerate() {
+                    let i = row * 2 + col;
+                    cols[col].horizontal(|ui| {
+                        ui.label(*label);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let key = if self.waiting == Some(i) {
+                                "Press key"
+                            } else {
+                                &self.bindings[i]
+                            };
+                            if ui
+                                .add_sized([88., 24.], egui::Button::new(key).truncate())
+                                .on_hover_text(key)
+                                .clicked()
+                            {
+                                self.waiting = Some(i);
+                            }
+                        });
+                    });
+                }
+            });
+        }
+        if let Some(index) = self.waiting
+            && let Some(key) = ctx.input(|i| {
+                i.events.iter().find_map(|e| match e {
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    } => Some(*key),
+                    _ => None,
+                })
+            })
+        {
+            if key != Key::Escape {
+                if let Some(other) = self.bindings.iter().position(|v| v == key.name()) {
+                    self.bindings.swap(index, other);
+                } else {
+                    self.bindings[index] = key.name().into();
+                }
+            }
+            self.waiting = None;
+        }
+    }
+}
+
+#[test]
+fn resetting_options_keeps_the_character_and_pack_catalog() {
+    let mut prefs = Preferences {
+        skin: "Orchard.png".into(),
+        packs: vec!["Warm.png".into()],
+        texture_pack: "Warm.png".into(),
+        view_chunks: 4,
+        music: 0.,
+        section: Section::Packs,
+        waiting: Some(3),
+        ..Preferences::default()
+    };
+    prefs.restore();
+    assert_eq!(prefs.skin, "Orchard.png");
+    assert_eq!(prefs.packs, ["Warm.png"]);
+    assert_eq!(prefs.section, Section::Packs);
+    assert!(prefs.waiting.is_none() && prefs.texture_pack.is_empty());
+    assert_eq!(prefs.view_chunks, 8);
+    assert_eq!(prefs.music, Preferences::default().music);
+}
+
+#[test]
+fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("preferences.json");
+    fs::write(&path, r#"{"music":0.1}"#).unwrap();
+    let mut prefs = Preferences::load(root.path());
+    assert_eq!(prefs.view_chunks, 8);
+    assert_eq!(prefs.world_resolution, 100);
+    assert!(prefs.skin.is_empty());
+    assert_eq!(prefs.music, 0.1);
+    prefs.skin = "Dawn.png".into();
+    prefs.view_chunks = 99;
+    prefs.world_resolution = 75;
+    prefs.save(root.path()).unwrap();
+    let restored = Preferences::load(root.path());
+    assert_eq!(restored.view_chunks, 12);
+    assert_eq!(restored.world_resolution, 75);
+    assert_eq!(restored.skin, "Dawn.png");
+}
+
+#[test]
+fn settings_navigation_and_close_are_always_visible() {
+    let root = tempfile::tempdir().unwrap();
+    for page in [
+        Section::Display,
+        Section::Audio,
+        Section::Controls,
+        Section::Packs,
+    ] {
+        let ctx = egui::Context::default();
+        let mut prefs = Preferences {
+            section: page,
+            ..Default::default()
+        };
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(480., 340.));
+        let mut draw = || {
+            ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ctx| {
+                    assert!(!prefs.panel(ctx, root.path()));
+                },
+            )
+        };
+        let _ = draw();
+        let output = draw();
+        for label in [
+            "Settings",
+            "Display",
+            "Audio",
+            "Controls",
+            "Packs",
+            "Restore defaults",
+            "Done",
+        ] {
+            assert!(
+                output.shapes.iter().any(|shape| {
+                    let egui::Shape::Text(text) = &shape.shape else {
+                        return false;
+                    };
+                    text.galley.text() == label
+                        && shape
+                            .clip_rect
+                            .intersect(screen)
+                            .contains_rect(text.visual_bounding_rect())
+                }),
+                "{page:?} clipped {label}"
+            );
+        }
     }
 }

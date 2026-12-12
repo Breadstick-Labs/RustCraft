@@ -2,6 +2,7 @@ mod chat;
 mod journal;
 mod living;
 mod network;
+mod previews;
 pub(crate) use journal::mode_select;
 mod weapon;
 mod weather;
@@ -34,6 +35,10 @@ enum Menu {
     Fallen,
 }
 pub struct Desktop {
+    wardrobe: crate::skin::Wardrobe,
+    palette: crate::survival_ui::Palette,
+    islands: Vec<PathBuf>,
+    lake: crate::lake::Lake,
     life: Life,
     chime: crate::chime::Chime,
     explorer: Explorer,
@@ -42,6 +47,8 @@ pub struct Desktop {
     command: Option<Command>,
     wheel_remainder: f32,
     mine_held: bool,
+    placement: RepeatPlacement,
+    swing: Option<Instant>,
     use_pressed: bool,
     weapon_edges: std::collections::VecDeque<Command>,
     remote_mining_cell: Option<[i32; 3]>,
@@ -98,7 +105,7 @@ impl Desktop {
         cc: &eframe::CreationContext<'_>,
         root: PathBuf,
         smoke: bool,
-        benchmark: Option<(PathBuf, bool)>,
+        benchmark: Option<(PathBuf, bool, bool)>,
         benchmark_done: Option<std::sync::mpsc::Sender<std::io::Result<()>>>,
     ) -> Self {
         let renderer = cc
@@ -113,14 +120,33 @@ impl Desktop {
             prefs.texture_pack.clear();
             crate::textures::original()
         });
-        renderer
-            .renderer
-            .write()
-            .callback_resources
-            .insert(TerrainGpu::new(&renderer, &pixels));
-        let benchmark = benchmark.map(|(path, flight)| {
-            crate::benchmark::Benchmark::new(path, flight, &renderer.adapter.get_info())
+        crate::item_art::install(&cc.egui_ctx, &pixels);
+        let gpu = TerrainGpu::new(&renderer, &pixels);
+        let skin = crate::skin::load(&root, &prefs.skin).unwrap_or_else(|err| {
+            prefs.skin.clear();
+            pack_error = err.to_string();
+            crate::skin::ranger()
         });
+        let mut wardrobe = crate::skin::Wardrobe::new(&cc.egui_ctx, skin);
+        if smoke && std::env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("wardrobe") {
+            wardrobe.show(&root);
+        }
+        gpu.upload_skin(&renderer.queue, 0, wardrobe.pixels.as_raw());
+        gpu.upload_skin(&renderer.queue, 1, crate::skin::ranger().as_raw());
+        let mut online = crate::online::Online::new(&root);
+        if !prefs.skin.is_empty() {
+            online.skin = wardrobe.pixels.as_raw().clone();
+        }
+        renderer.renderer.write().callback_resources.insert(gpu);
+        let benchmark = benchmark.map(|(path, flight, crowd)| {
+            crate::benchmark::Benchmark::new(path, flight, crowd, &renderer.adapter.get_info())
+        });
+        if let Some(bench) = &benchmark {
+            prefs.view_chunks = bench.radius;
+            prefs.world_resolution = bench.resolution;
+        } else if smoke && let Ok(percent) = std::env::var("RUSTCRAFT_PREVIEW_SCALE") {
+            prefs.world_resolution = crate::resolution::valid(percent.parse().unwrap_or(100));
+        }
         let seed = if benchmark.is_some() {
             crate::benchmark::SEED
         } else {
@@ -129,13 +155,14 @@ impl Desktop {
         let mut player = Player::new(seed);
         let flight = benchmark.as_ref().is_some_and(|b| b.flight);
         player.feet[1] += 8.;
-        if flight {
-            player.feet = [4., 104., 8.];
+        if benchmark.is_some() {
+            player.feet = crate::benchmark::FLIGHT_ORIGIN;
         }
         player.pitch = -0.22;
         configure_theme(&cc.egui_ctx);
-        cc.egui_ctx.set_zoom_factor(prefs.gui_scale);
+        prefs.apply_scale(&cc.egui_ctx, false);
         Self {
+            lake: Default::default(),
             prefs,
             settings_open: false,
             mode: Default::default(),
@@ -168,6 +195,8 @@ impl Desktop {
             command: None,
             wheel_remainder: 0.,
             mine_held: false,
+            placement: Default::default(),
+            swing: None,
             use_pressed: false,
             weapon_edges: Default::default(),
             remote_mining_cell: None,
@@ -177,7 +206,10 @@ impl Desktop {
             furnishings: Default::default(),
             inscription: Default::default(),
             peer_probe: None,
-            online: crate::online::Online::new(&root),
+            online,
+            wardrobe,
+            palette: Default::default(),
+            islands: slots::islands(&root),
             root,
             renderer,
             scene: Scene::default(),
@@ -209,6 +241,10 @@ impl Desktop {
     }
     fn capture(&mut self, ctx: &egui::Context, on: bool) {
         self.wheel_remainder = 0.;
+        self.placement = Default::default();
+        self.use_pressed = false;
+        self.mine_held = false;
+        self.swing = None;
         if self.smoke.is_some() || self.peer_probe.is_some() {
             return;
         }
@@ -347,11 +383,16 @@ impl Desktop {
         self.sprint = self.double_running || ctx.input(|i| i.modifiers.ctrl);
         self.player.sneaking = self.descend && !self.explorer.flying;
         let inventory_open = !matches!(self.explorer.station, Station::Closed);
+        if !inventory_open {
+            self.palette.typing = false;
+        }
         let reading =
             self.explorer.journey.ending == rustcraft_survival::encounter::Ending::Reading;
         let input_locked = reading || inventory_open || self.explorer.vitals.health == 0;
         if ctx.input(|i| {
-            (i.key_pressed(self.prefs.key(5)) && !matches!(self.explorer.station, Station::Sign(_)))
+            (i.key_pressed(self.prefs.key(5))
+                && !self.palette.typing
+                && !matches!(self.explorer.station, Station::Sign(_)))
                 || (inventory_open && i.key_pressed(Key::Escape))
         }) {
             self.command = Some(if inventory_open {
@@ -402,7 +443,7 @@ impl Desktop {
             ]
             .iter()
             .position(|&k| i.key_pressed(k));
-            let edit = if i.pointer.primary_down() {
+            let edit = if i.pointer.primary_down() || i.pointer.primary_pressed() {
                 Some(false)
             } else if i.pointer.secondary_pressed() {
                 Some(true)
@@ -491,7 +532,30 @@ impl Desktop {
                 edit = None;
             }
         }
+        let now = Instant::now();
+        let repeatable = self.explorer.pack.items.belt[selected]
+            .and_then(rustcraft_survival::placement::block)
+            .is_some();
+        if self.placement.repeat(
+            now,
+            selected,
+            edit == Some(true),
+            !input_locked
+                && repeatable
+                && edit != Some(false)
+                && ctx.input(|i| i.pointer.secondary_down()),
+        ) {
+            edit = Some(true);
+        }
         self.mine_held = edit == Some(false);
+        if edit == Some(true)
+            || self.mine_held
+                && self
+                    .swing
+                    .is_none_or(|s| s.elapsed() >= Duration::from_millis(270))
+        {
+            self.swing = Some(now);
+        }
         self.use_pressed |= edit == Some(true);
         self.player.yaw = (self.player.yaw + look.x * 0.0021 * self.prefs.sensitivity)
             .rem_euclid(std::f32::consts::TAU);
@@ -554,8 +618,29 @@ impl Desktop {
         ) * glam::Mat4::look_to_rh(eye, look, glam::Vec3::Y)
     }
     fn backdrop(&mut self, ctx: &egui::Context) {
+        if matches!(
+            self.menu,
+            Menu::Title | Menu::New | Menu::Load | Menu::Multiplayer
+        ) {
+            let t = self
+                .smoke
+                .as_ref()
+                .and_then(|s| s.title_seconds())
+                .unwrap_or_else(|| ctx.input(|i| i.time) as f32);
+            self.lake.paint(ctx, t);
+            return;
+        }
         let area = ctx.screen_rect();
+        let radius = if self.online.playing {
+            self.prefs.view_chunks.min(crate::streaming::VIEW_DISTANCE)
+        } else {
+            self.prefs.view_chunks
+        };
+        self.scene.set_radius(radius);
         let (eye, look) = self.camera_pose();
+        if let Some(benchmark) = &mut self.benchmark {
+            benchmark.observe_camera(eye);
+        }
         let center = ChunkPos {
             x: (eye.x.floor() as i32).div_euclid(WIDTH as i32),
             z: (eye.z.floor() as i32).div_euclid(WIDTH as i32),
@@ -569,15 +654,24 @@ impl Desktop {
                 &self.renderer.device,
             );
         }
-        let target = matches!(self.menu, Menu::Play)
-            .then(|| self.player.target(&mut self.world))
-            .flatten()
-            .map(|hit| hit.cell.to_array());
+        let target = (matches!(self.menu, Menu::Play)
+            && matches!(self.explorer.station, Station::Closed))
+        .then(|| {
+            rustcraft_survival::placement::target(
+                &mut self.world,
+                &self.player,
+                self.explorer.pack.items.belt[self.player.slot],
+            )
+        })
+        .flatten()
+        .map(|hit| hit.hit.0);
         let cb = Landscape {
+            resolution: self.prefs.world_resolution,
             benchmark_drawn: self.benchmark.as_ref().map(|b| b.drawn.clone()),
             eye,
             dimension: rustcraft_survival::travel::Dimension::of(&self.world),
             daylight: self.life.daylight(),
+            radius,
             clock: self.life.world_time(),
             light: if self.online.playing {
                 self.remote_light
@@ -603,6 +697,26 @@ impl Desktop {
             .add(Callback::new_paint_callback(area, cb));
     }
     fn controls(&mut self, ctx: &egui::Context) {
+        if self.wardrobe.open {
+            if self.wardrobe.panel(ctx, &self.root, &mut self.prefs.skin) {
+                self.renderer
+                    .renderer
+                    .read()
+                    .callback_resources
+                    .get::<TerrainGpu>()
+                    .unwrap()
+                    .upload_skin(&self.renderer.queue, 0, self.wardrobe.pixels.as_raw());
+                self.online.skin = if self.prefs.skin.is_empty() {
+                    vec![]
+                } else {
+                    self.wardrobe.pixels.as_raw().clone()
+                };
+                if let Err(e) = self.prefs.save(&self.root) {
+                    self.error = e.to_string();
+                }
+            }
+            return;
+        }
         if self.journal_open {
             self.journal_window(ctx);
             return;
@@ -610,13 +724,14 @@ impl Desktop {
         if self.settings_open {
             if self.prefs.panel(ctx, &self.root) {
                 self.settings_open = false;
-                ctx.set_zoom_factor(self.prefs.gui_scale);
+                self.prefs.apply_scale(ctx, false);
                 let pixels = crate::textures::load(&self.root, &self.prefs.texture_pack)
                     .unwrap_or_else(|err| {
                         self.error = err.to_string();
                         self.prefs.texture_pack.clear();
                         crate::textures::original()
                     });
+                crate::item_art::install(ctx, &pixels);
                 if let Some(gpu) = self
                     .renderer
                     .renderer
@@ -671,10 +786,16 @@ impl Desktop {
                 egui::Order::Foreground,
                 egui::Id::new("aim"),
             ));
-            self.paint_weather(&paint, area);
+            let aiming =
+                matches!(self.explorer.station, Station::Closed) && self.explorer.vitals.health > 0;
+            if aiming {
+                self.paint_weather(&paint, area);
+            }
             let c = area.center();
-            for d in [egui::vec2(4., 0.), egui::vec2(0., 4.)] {
-                paint.line_segment([c - d, c + d], (2., Color32::from_white_alpha(230)));
+            if aiming && self.view_mode != 2 {
+                for d in [egui::vec2(4., 0.), egui::vec2(0., 4.)] {
+                    paint.line_segment([c - d, c + d], (2., Color32::from_white_alpha(230)));
+                }
             }
             if self.view_mode == 0 && matches!(self.explorer.station, Station::Closed) {
                 weapon::paint(
@@ -682,6 +803,9 @@ impl Desktop {
                     area,
                     self.explorer.pack.items.belt[self.player.slot],
                     self.explorer.weapon_pose,
+                    self.wardrobe.texture.id(),
+                    self.swing
+                        .map_or(0., |t| (t.elapsed().as_secs_f32() / 0.27).min(1.)),
                 );
             }
             if let Some(charge) = self.explorer.weapon_pose {
@@ -721,7 +845,9 @@ impl Desktop {
             if let Some(cmd) = crate::survival_ui::hud(
                 ctx,
                 &self.explorer,
-                self.player.slot,
+                &mut self.player.slot,
+                &mut self.palette,
+                &self.wardrobe,
                 furnace,
                 chest.as_deref(),
             ) {
@@ -730,6 +856,10 @@ impl Desktop {
             return;
         }
         let screen = ctx.screen_rect();
+        if matches!(self.menu, Menu::Title) {
+            self.home(ctx);
+            return;
+        }
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
             screen,
             0.,
@@ -740,9 +870,7 @@ impl Desktop {
         } else {
             360.
         };
-        let menu_frame = panel()
-            .fill(Color32::from_rgb(26, 39, 34))
-            .stroke(egui::Stroke::new(1_f32, Color32::from_rgb(127, 111, 77)));
+        let menu_frame = menu_frame();
         egui::Area::new(egui::Id::new(("menu",std::mem::discriminant(&self.menu)))).anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui|{
             menu_frame.show(ui,|ui|{
                 ui.set_width((screen.width()-52.).clamp(150., max_width));
@@ -751,23 +879,7 @@ impl Desktop {
                 egui::ScrollArea::vertical().id_salt("menu-body").max_height((screen.height()-48.).max(100.)).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y=6.;
                 match self.menu{
-                    Menu::Title=>{
-                        ui.vertical_centered(crate::wordmark::show);
-                        ui.add_space(12.);
-                        if primary(ui,"New game"){self.menu=Menu::New;self.error.clear();}
-                        if action(ui,"Load world"){match slots::list(&self.root){Ok(v)=>{self.available=v;self.menu=Menu::Load;self.error.clear();},Err(e)=>self.error=e.to_string()}}
-                        ui.separator();
-                        ui.columns(2, |cols| {
-                            if action(&mut cols[0],"Host game"){self.online.show(crate::online::Mode::Host);self.menu=Menu::Multiplayer;}
-                            if action(&mut cols[1],"Join game"){self.online.show(crate::online::Mode::Join);self.menu=Menu::Multiplayer;}
-                        });
-                        ui.separator();
-                        ui.columns(2, |cols| {
-                            if action(&mut cols[0],"Settings"){self.settings_open=true;}
-                            if action(&mut cols[1],"Quit"){ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
-                        });
-                        for dir in slots::islands(&self.root){ui.separator();ui.label(format!("2D island saves\n{}",dir.display()));ui.hyperlink_to("Open archived island player","https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1");}
-                    }
+                    Menu::Title=>{},
                     Menu::New=>self.create_world_menu(ui,ctx),
                     Menu::Load=>{
                         ui.heading("Saved worlds");
@@ -812,6 +924,104 @@ impl Desktop {
         });
     }
 
+    fn home(&mut self, ctx: &egui::Context) {
+        let screen = ctx.screen_rect();
+        let width = (screen.width() - 32.)
+            .clamp(155., 608.)
+            .min((screen.height() * 0.94).max(245.));
+        let compact = screen.height() < 480.;
+        egui::Area::new("home".into())
+            .anchor(
+                egui::Align2::CENTER_CENTER,
+                egui::vec2(0., -screen.height() * 0.035),
+            )
+            .movable(false)
+            .show(ctx, |ui| {
+                ui.set_width(width);
+                ui.set_max_height((screen.height() * 0.88).max(110.));
+                menu_style(ui);
+                egui::ScrollArea::vertical()
+                    .max_height((screen.height() * 0.88).max(110.))
+                    .show(ui, |ui| {
+                        ui.vertical_centered(crate::wordmark::show);
+                        ui.add_space(if compact {
+                            12.
+                        } else {
+                            (screen.height() * 0.085).min(90.)
+                        });
+                        ui.vertical_centered(|ui| self.home_actions(ui, width, compact));
+                    });
+            });
+        if !compact {
+            let p = ctx.layer_painter(egui::LayerId::background());
+            p.text(
+                screen.left_bottom() + egui::vec2(18., -15.),
+                egui::Align2::LEFT_BOTTOM,
+                concat!("RustCraft  ", env!("CARGO_PKG_VERSION")),
+                egui::FontId::monospace(13.),
+                Color32::from_gray(203),
+            );
+            p.text(
+                screen.right_bottom() - egui::vec2(18., 15.),
+                egui::Align2::RIGHT_BOTTOM,
+                "Copper Lake",
+                egui::FontId::monospace(13.),
+                Color32::from_rgb(244, 205, 155),
+            );
+        }
+    }
+    fn home_actions(&mut self, ui: &mut egui::Ui, width: f32, compact: bool) {
+        ui.set_width(width.min(356.));
+        ui.spacing_mut().item_spacing = egui::vec2(8., if compact { 4. } else { 8. });
+        if title_button(ui, "New game", true) {
+            self.menu = Menu::New;
+            self.error.clear();
+        }
+        if title_button(ui, "Load world", false) {
+            match slots::list(&self.root) {
+                Ok(v) => {
+                    self.available = v;
+                    self.menu = Menu::Load;
+                    self.error.clear();
+                }
+                Err(e) => self.error = e.to_string(),
+            }
+        }
+        ui.columns(2, |cols| {
+            if title_button(&mut cols[0], "Host game", false) {
+                self.online.show(crate::online::Mode::Host);
+                self.menu = Menu::Multiplayer;
+            }
+            if title_button(&mut cols[1], "Join game", false) {
+                self.online.show(crate::online::Mode::Join);
+                self.menu = Menu::Multiplayer;
+            }
+        });
+        if title_button(ui, "Character", false) {
+            self.wardrobe.show(&self.root);
+        }
+        ui.add_space(if compact { 0. } else { 7. });
+        ui.columns(2, |cols| {
+            if title_button(&mut cols[0], "Settings", false) {
+                self.settings_open = true;
+            }
+            if title_button(&mut cols[1], "Quit", false) {
+                cols[1]
+                    .ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        });
+        if !self.error.is_empty() {
+            ui.colored_label(Color32::LIGHT_RED, &self.error);
+        }
+        for dir in &self.islands {
+            ui.label(format!("2D island saves\n{}", dir.display()));
+            ui.hyperlink_to(
+                "Open archived island player",
+                "https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1",
+            );
+        }
+    }
     fn create_world_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.heading("Create world");
         ui.add_space(4.);
@@ -867,23 +1077,85 @@ fn system_light_appearance_preserves_dark_game_theme() {
     let _ = ctx.run(input, |ctx| assert!(ctx.style().visuals.dark_mode));
 }
 
-fn menu_style(ui: &mut egui::Ui) {
+pub(crate) fn menu_frame() -> egui::Frame {
+    egui::Frame::new()
+        .inner_margin(16)
+        .fill(Color32::from_rgb(31, 32, 48))
+        .stroke(egui::Stroke::new(2_f32, Color32::from_rgb(165, 113, 80)))
+}
+pub(crate) fn menu_style(ui: &mut egui::Ui) {
+    let compact = ui.ctx().screen_rect().height() < 520.;
     let style = ui.style_mut();
+    if compact {
+        style.spacing.button_padding = egui::vec2(8., 5.);
+    }
     for (kind, size) in [
         (egui::TextStyle::Body, 17.),
         (egui::TextStyle::Button, 17.),
-        (egui::TextStyle::Heading, 28.),
+        (egui::TextStyle::Heading, if compact { 22. } else { 28. }),
     ] {
         style
             .text_styles
             .insert(kind, egui::FontId::proportional(size));
     }
-    style.visuals.override_text_color = Some(Color32::from_rgb(242, 244, 233));
-    style.visuals.extreme_bg_color = Color32::from_rgb(14, 24, 21);
+    let widgets = &mut style.visuals.widgets;
+    widgets.inactive.weak_bg_fill = Color32::from_rgb(54, 55, 77);
+    widgets.hovered.weak_bg_fill = Color32::from_rgb(88, 78, 94);
+    widgets.hovered.bg_stroke = egui::Stroke::new(1_f32, Color32::from_rgb(255, 211, 136));
+    widgets.active.weak_bg_fill = Color32::from_rgb(115, 69, 59);
+    for widget in [
+        &mut widgets.inactive,
+        &mut widgets.hovered,
+        &mut widgets.active,
+    ] {
+        widget.corner_radius = egui::CornerRadius::ZERO;
+    }
+    style.visuals.override_text_color = Some(Color32::from_rgb(255, 241, 216));
+    style.visuals.extreme_bg_color = Color32::from_rgb(21, 22, 34);
     style.visuals.widgets.inactive.bg_stroke =
-        egui::Stroke::new(1_f32, Color32::from_rgb(105, 125, 111));
-    style.visuals.selection.bg_fill = Color32::from_rgb(54, 88, 65);
-    style.visuals.selection.stroke = egui::Stroke::new(1_f32, Color32::from_rgb(184, 218, 173));
+        egui::Stroke::new(1_f32, Color32::from_rgb(97, 89, 104));
+    style.visuals.selection.bg_fill = Color32::from_rgb(139, 68, 45);
+    style.visuals.selection.stroke = egui::Stroke::new(1_f32, Color32::from_rgb(255, 211, 136));
+}
+#[derive(Default)]
+struct RepeatPlacement(Option<(usize, Instant)>);
+impl RepeatPlacement {
+    fn repeat(&mut self, now: Instant, slot: usize, pressed: bool, held: bool) -> bool {
+        if !held {
+            self.0 = None;
+            return false;
+        }
+        if pressed {
+            self.0 = Some((slot, now));
+            return false;
+        }
+        let Some((original, last)) = self.0 else {
+            return false;
+        };
+        if original != slot {
+            self.0 = None;
+            return false;
+        }
+        if now.duration_since(last) < Duration::from_millis(200) {
+            return false;
+        }
+        self.0 = Some((slot, now));
+        true
+    }
+}
+#[test]
+fn placement_is_edge_armed_and_does_not_burst_after_stall() {
+    let mut r = RepeatPlacement::default();
+    let t = Instant::now();
+    let at = |ms| t + Duration::from_millis(ms);
+    assert!(!r.repeat(t, 2, false, true));
+    assert!(!r.repeat(t, 2, true, true));
+    assert!(!r.repeat(at(199), 2, false, true));
+    assert!(r.repeat(at(200), 2, false, true));
+    assert!(r.repeat(at(900), 2, false, true));
+    assert!(!r.repeat(at(901), 2, false, true));
+    assert!(!r.repeat(at(1200), 3, false, true));
+    assert!(!r.repeat(at(1500), 2, false, true));
 }
 fn wheel_slot(slot: usize, remainder: &mut f32, lines: f32) -> Option<usize> {
     *remainder += lines;
@@ -901,6 +1173,66 @@ fn wheel_wraps_and_accumulates_trackpad_motion() {
     assert_eq!(wheel_slot(8, &mut remainder, -2.), Some(1));
 }
 
+fn title_button(ui: &mut egui::Ui, label: &str, main: bool) -> bool {
+    let response = ui.add_sized(
+        [
+            ui.available_width(),
+            if ui.ctx().screen_rect().height() < 480. {
+                32.
+            } else {
+                44.
+            },
+        ],
+        egui::Button::new(
+            egui::RichText::new(label)
+                .strong()
+                .color(Color32::from_rgb(255, 245, 220)),
+        )
+        .corner_radius(0)
+        .fill(if main {
+            Color32::from_rgb(153, 71, 43)
+        } else {
+            Color32::from_rgb(42, 44, 62)
+        })
+        .stroke((2., Color32::from_rgb(23, 21, 34))),
+    );
+    let r = response.rect.shrink(2.);
+    let p = ui.painter();
+    let active = response.hovered() || response.has_focus();
+    if active {
+        p.rect_filled(
+            r,
+            0.,
+            Color32::from_white_alpha(if response.is_pointer_button_down_on() {
+                12
+            } else {
+                32
+            }),
+        );
+        p.rect_stroke(
+            response.rect.expand(1.),
+            0.,
+            (2., Color32::from_rgb(255, 218, 140)),
+            egui::StrokeKind::Outside,
+        );
+    }
+
+    p.line_segment(
+        [
+            r.left_top() + egui::vec2(0., 1.),
+            r.right_top() + egui::vec2(0., 1.),
+        ],
+        (2., Color32::from_white_alpha(69)),
+    );
+    p.line_segment(
+        [
+            r.left_bottom() - egui::vec2(0., 2.),
+            r.right_bottom() - egui::vec2(0., 2.),
+        ],
+        (4., Color32::from_black_alpha(69)),
+    );
+    response.clicked()
+}
 fn panel() -> egui::Frame {
     egui::Frame::new()
         .fill(Color32::from_rgba_unmultiplied(20, 32, 29, 235))
@@ -911,7 +1243,7 @@ pub(super) fn primary(ui: &mut egui::Ui, label: &str) -> bool {
     ui.add_sized(
         [ui.available_width(), 36.],
         egui::Button::new(egui::RichText::new(label).strong().color(Color32::WHITE))
-            .fill(Color32::from_rgb(65, 100, 70)),
+            .fill(Color32::from_rgb(153, 71, 43)),
     )
     .clicked()
 }
@@ -921,6 +1253,10 @@ fn action(ui: &mut egui::Ui, label: &str) -> bool {
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        // Enlarged text needs to follow window resizes, even after leaving Settings.
+        if self.prefs.gui_scale > 1. || self.settings_open {
+            self.prefs.apply_scale(ctx, self.settings_open);
+        }
         if !self.settings_open
             && !self.journal_open
             && matches!(self.menu, Menu::Paused | Menu::New | Menu::Load)
@@ -954,10 +1290,10 @@ impl eframe::App for Desktop {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 return;
             }
-            if !benchmark
+            let drawn = benchmark
                 .drawn
-                .swap(false, std::sync::atomic::Ordering::Relaxed)
-            {
+                .swap(0, std::sync::atomic::Ordering::Relaxed);
+            if drawn == 0 {
                 if benchmark.render_stalled() {
                     let _ = self
                         .benchmark_done
@@ -976,22 +1312,18 @@ impl eframe::App for Desktop {
             // Include GPU submission completion in each measured frame interval.
             self.renderer.device.poll(wgpu::Maintain::Wait);
             let flight = benchmark.flight;
-            let moving = benchmark.flying_forward();
+            let movement = benchmark.flight_input();
             let start = Instant::now();
             self.elapsed += dt.min(0.1);
             let mut steps = 0;
             while self.elapsed >= 1. / 60. {
                 if flight {
                     self.previous_flight_feet = Some(self.player.feet);
-                    self.player.fly(
-                        &mut self.world,
-                        if moving { Vec2::Y } else { Vec2::ZERO },
-                        0.,
-                        1. / 60.,
-                    );
+                    self.player
+                        .fly(&mut self.world, Vec2::Y * movement, 0., 1. / 60.);
                     self.tick = self.tick.wrapping_add(1);
                     if self.tick.is_multiple_of(3) {
-                        self.advance_survival(ctx, moving);
+                        self.advance_survival(ctx, movement != 0.);
                     }
                 } else {
                     self.player
@@ -1016,17 +1348,19 @@ impl eframe::App for Desktop {
                 .benchmark
                 .as_mut()
                 .unwrap()
-                .step(size, self.scene.metrics, sim)
+                .step(size, self.scene.metrics, sim, drawn - 1)
             {
                 Ok(Some(pose)) => {
                     if !flight {
-                        self.player.feet = [pose.x, 80., 8.];
+                        self.player.feet = crate::benchmark::FLIGHT_ORIGIN;
+                        self.player.feet[0] = pose.x;
                     }
                     self.player.yaw = pose.yaw;
-                    self.player.pitch = -0.27;
+                    self.player.pitch = -0.40;
                     if let Some(place) = pose.edit {
+                        let y = crate::benchmark::FLIGHT_ORIGIN[1] as i32 - 2;
                         self.world
-                            .set(15, 81, 8, if place { Block::Stone } else { Block::Air });
+                            .set(15, y, 8, if place { Block::Stone } else { Block::Air });
                         self.scene.invalidate(15, 8);
                     }
                 }
@@ -1063,7 +1397,32 @@ impl eframe::App for Desktop {
         } else {
             self.audio.pause();
         }
+        let home = matches!(
+            self.menu,
+            Menu::Title | Menu::New | Menu::Load | Menu::Multiplayer
+        );
+        self.audio.title(if home && self.smoke.is_none() {
+            self.prefs.music
+        } else {
+            0.
+        });
+        let screen_before = (
+            std::mem::discriminant(&self.menu),
+            self.settings_open,
+            self.wardrobe.open,
+        );
         self.controls(ctx);
+        if home
+            && self.smoke.is_none()
+            && screen_before
+                != (
+                    std::mem::discriminant(&self.menu),
+                    self.settings_open,
+                    self.wardrobe.open,
+                )
+        {
+            self.audio.click(self.prefs.sound);
+        }
         if ctx.input(|i| i.key_pressed(Key::F3)) {
             self.debug_overlay = !self.debug_overlay;
         }
@@ -1072,9 +1431,14 @@ impl eframe::App for Desktop {
                 .anchor(egui::Align2::LEFT_TOP, [12., 10.])
                 .show(ctx, |ui| {
                     let m = self.scene.metrics;
+                    let display = ctx.screen_rect().size() * ctx.pixels_per_point();
+                    let [w, h] = crate::resolution::pixels(
+                        [display.x.round() as u32, display.y.round() as u32],
+                        self.prefs.world_resolution,
+                    );
                     panel().show(ui, |ui| {
                         ui.monospace(format!(
-                            "{:.1} ms | {} jobs\n{} columns | {} meshes | {:.1} MiB",
+                            "{:.1} ms | {w}×{h} | {} jobs\n{} columns | {} meshes | {:.1} MiB",
                             dt * 1000.,
                             m.jobs,
                             m.columns,
@@ -1085,72 +1449,19 @@ impl eframe::App for Desktop {
                 });
         }
         if let Some(smoke) = &mut self.smoke
-            && smoke.frame(ctx, self.slot.as_ref().map(|_| self.tick))
+            && smoke.frame(
+                ctx,
+                self.slot.as_ref().map(|_| self.tick),
+                self.scene.metrics.meshes >= (2 * self.prefs.view_chunks + 1).pow(2) as usize,
+            )
         {
-            self.seed = "Native smoke".into();
-            self.create(ctx);
-            if std::env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("archery") {
-                self.explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(261));
-                self.explorer.pack.items.belt[1] = Some(rustcraft_survival::Stack::one(262));
-                self.player.slot = 0;
-                self.command = Some(Command::Use);
-            }
-            if std::env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("fieldcraft") {
-                crate::preview::fieldcraft(
-                    &mut self.world,
-                    &mut self.life,
-                    &mut self.explorer,
-                    &mut self.player,
-                );
-                self.scene = Scene::default();
-                self.renderer
-                    .renderer
-                    .write()
-                    .callback_resources
-                    .get_mut::<TerrainGpu>()
-                    .unwrap()
-                    .clear();
-            }
-            if let Ok(scene @ ("end" | "nether")) =
-                std::env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref()
-                && let Some(slot) = self.slot.as_mut()
-            {
-                use rustcraft_survival::travel::{Dimension, Travel};
-                let travel = Travel {
-                    dest: if scene == "end" {
-                        Dimension::End
-                    } else {
-                        Dimension::Nether
-                    },
-                    from: [0, 0, 0],
-                    return_home: false,
-                };
-                self.explorer.journey.dimension = travel.dest;
-                slot.travel(&mut self.world, &mut self.life, &mut self.explorer, travel);
-                self.player = Player::in_world(&self.world);
-                if scene == "end" {
-                    let y = (1..125)
-                        .rev()
-                        .find(|&y| self.world.get(32, y, -18).is_solid())
-                        .unwrap_or(63);
-                    self.player.feet = [32.5, y as f32 + 1., -17.5];
-                    self.player.yaw = -2.52;
-                    self.player.pitch = 0.46;
-                } else {
-                    self.player.feet = crate::controller::Player::in_world(&self.world).feet;
-                    self.player.pitch = 0.;
-                }
-                self.scene = Scene::default();
-                self.renderer
-                    .renderer
-                    .write()
-                    .callback_resources
-                    .get_mut::<TerrainGpu>()
-                    .unwrap()
-                    .clear();
-            }
+            self.preview_world(ctx);
         }
-        ctx.request_repaint();
+        if home && self.smoke.is_none() {
+            ctx.request_repaint_after(Duration::from_millis(33));
+        } else {
+            ctx.request_repaint();
+        }
     }
     fn on_exit(&mut self) {
         self.finish_save();

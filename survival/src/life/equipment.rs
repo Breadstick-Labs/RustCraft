@@ -433,12 +433,6 @@ impl Life {
                     }
                     return true;
                 }
-                (Some(379), _) if aim.can_place && at(w, p) == Block::Air => {
-                    self.change(w, p, Block::BrewingStand);
-                    consume(&mut a.pack.items.belt[slot]);
-                    out.changed = Some(p);
-                    return true;
-                }
                 (Some(372), Block::SoulSand)
                     if w.generator() == Generator::Nether && at(w, p) == Block::Air =>
                 {
@@ -451,7 +445,10 @@ impl Life {
                     a.pack.items.belt[slot] = Some(Stack::one(325));
                     return true;
                 }
-                (_, Block::Bed) if matches!(w.generator(), Generator::Nether | Generator::End) => {
+                (_, bed)
+                    if bed.launch_id() == 26
+                        && matches!(w.generator(), Generator::Nether | Generator::End) =>
+                {
                     for x in -2..=2 {
                         for y in -2..=2 {
                             for z in -2..=2 {

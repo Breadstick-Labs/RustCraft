@@ -12,11 +12,16 @@ impl Desktop {
     }
     pub(super) fn send_network_input(&mut self, walk: Vec2, jump: bool, edit: Option<bool>) {
         let edit = edit.and_then(|place| {
-            self.player.target(&mut self.world).map(|hit| {
+            rustcraft_survival::placement::target(
+                &mut self.world,
+                &self.player,
+                self.explorer.pack.items.belt[self.player.slot],
+            )
+            .map(|hit| {
                 if place {
-                    Edit::Place(hit.previous.to_array())
+                    Edit::Place(hit.destination)
                 } else {
-                    Edit::Mine(hit.cell.to_array())
+                    Edit::Mine(hit.hit.0)
                 }
             })
         });
@@ -98,10 +103,16 @@ impl Desktop {
                     }
                     self.chat.receive(&f.chat);
                     if !f.player.valid()
-                        || f.peers.len() > 31
-                        || f.peers
-                            .iter()
-                            .any(|p| !p.yaw.is_finite() || p.feet.iter().any(|v| !v.is_finite()))
+                        || f.peers.len() > rustcraft_net::MAX_PEERS
+                        || f.peers.iter().any(|p| {
+                            p.name.is_empty()
+                                || !p.pitch.is_finite()
+                                || p.skin.as_ref().is_some_and(|data| {
+                                    !data.is_empty() && data.len() != rustcraft_net::SKIN_BYTES
+                                })
+                                || !p.yaw.is_finite()
+                                || p.feet.iter().any(|v| !v.is_finite())
+                        })
                     {
                         self.leave_network(ctx);
                         self.menu = Menu::Title;
@@ -112,9 +123,23 @@ impl Desktop {
                         && !f.peers.is_empty()
                         && !path.join("joined").exists()
                     {
+                        let remote = f
+                            .peers
+                            .iter()
+                            .filter(|p| {
+                                p.skin.as_ref().is_some_and(|skin| {
+                                    skin.len() == rustcraft_net::SKIN_BYTES
+                                        && skin != self.wardrobe.pixels.as_raw()
+                                })
+                            })
+                            .count();
                         let _ = std::fs::write(
                             path.join("joined"),
-                            format!("tick {} peers {}", f.tick, f.peers.len()),
+                            format!(
+                                "tick {} peers {} remote skins {remote}",
+                                f.tick,
+                                f.peers.len()
+                            ),
                         );
                     }
                     let locked = |a: &Explorer| {
@@ -172,13 +197,11 @@ impl Desktop {
                             if let Some(([x, y, z], place, before)) = sound {
                                 let after = self.world.get(x, y, z);
                                 if before != after && (after != Block::Air) == place {
-                                    self.audio.edit(place, self.prefs.sound);
+                                    self.edit_feedback([x, y, z], before, after);
                                     self.audio.pending_edit = None;
                                 }
                             }
-                            // Refresh this column and mesh faces touching its four neighbours.
-                            self.scene.invalidate(pos.x * 16, pos.z * 16);
-                            self.scene.invalidate(pos.x * 16 + 15, pos.z * 16 + 15);
+                            self.scene.invalidate_column(pos);
                         }
                     }
                     self.renderer
@@ -196,7 +219,7 @@ impl Desktop {
                                 .collect::<Vec<_>>(),
                             &f.entities,
                             (&self.encounter, &self.furnishings, self.life.time),
-                            self.world.seed(),
+                            &self.world,
                         );
                 }
             }

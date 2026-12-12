@@ -204,16 +204,8 @@ impl Life {
             if block == Block::Chest {
                 self.spill_storage(w, p);
             }
-            if matches!(block, Block::Furnace | Block::LitFurnace)
-                && let Some(i) = self.furnaces.iter().position(|v| v.0 == p)
-            {
-                let furnace = self.furnaces.swap_remove(i).1;
-                for stack in [furnace.input, furnace.fuel, furnace.output]
-                    .into_iter()
-                    .flatten()
-                {
-                    self.drop_stack(center(p), stack);
-                }
+            if block.is_furnace() {
+                self.spill_furnace(p);
             }
             if block == Block::BrewingStand
                 && let Some(i) = self.brewing.iter().position(|v| v.0 == p)

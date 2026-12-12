@@ -62,20 +62,8 @@ impl Life {
                     && dist(center(p), aim.feet) < 36.
                 {
                     let block = at(w, p);
-                    let item = match block.launch_id() {
-                        43 => 44,
-                        63 | 68 => 323,
-                        26 => 355,
-                        64 => 324,
-                        71 => 330,
-                        93 | 94 => 356,
-                        b => b,
-                    };
-                    if crate::item(item).is_some() {
-                        a.pack.items.belt[aim.slot] = Some(Stack {
-                            meta: u64::from(block.variant()),
-                            ..Stack::one(item)
-                        });
+                    if let Some(stack) = crate::placement::pick(block) {
+                        a.pack.items.belt[aim.slot] = Some(stack);
                     }
                 }
             }

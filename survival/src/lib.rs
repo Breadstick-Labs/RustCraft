@@ -10,6 +10,7 @@ mod interaction;
 mod inventory;
 pub mod life;
 mod mining;
+pub mod placement;
 pub mod progress;
 pub mod rules;
 pub use mining::{Harvest, harvest, wear_tool};

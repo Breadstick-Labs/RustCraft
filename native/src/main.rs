@@ -4,18 +4,23 @@ mod audio;
 mod avatars;
 mod benchmark;
 mod chime;
+mod contact;
 mod controller;
 mod ending;
 mod field_art;
 mod game_app;
 mod item_art;
+mod lake;
 mod machine_art;
 mod navigation;
 mod online;
 mod preferences;
 mod preview;
 mod renderer;
+mod resolution;
 mod scene;
+mod score;
+mod skin;
 mod slots;
 mod streaming;
 mod survival_check;
@@ -50,8 +55,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let mut connect = None;
     let benchmark_path = match args.as_slice() {
-        [arg, path] if arg == "--benchmark" || arg == "--benchmark-flight" => {
-            Some((PathBuf::from(path), arg == "--benchmark-flight"))
+        [arg, path]
+            if arg == "--benchmark"
+                || arg == "--benchmark-flight"
+                || arg == "--benchmark-crowd" =>
+        {
+            Some((
+                PathBuf::from(path),
+                arg != "--benchmark",
+                arg == "--benchmark-crowd",
+            ))
         }
         _ => None,
     };
@@ -77,7 +90,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [arg] if arg == "--window-smoke" => true,
         _ => {
             return Err(
-                "Use --join IP:PORT, --smoke-test, --window-smoke, --benchmark FILE, --benchmark-flight FILE, or launch without options."
+                "Use --join IP:PORT, --smoke-test, --window-smoke, --benchmark FILE, --benchmark-flight FILE, --benchmark-crowd FILE, or launch without options."
                     .into(),
             );
         }

@@ -5,11 +5,18 @@ pub(super) fn paint(
     viewport: Rect,
     held: Option<rustcraft_survival::Stack>,
     pose: Option<u8>,
+    skin: egui::TextureId,
+    swing: f32,
 ) {
     let scale = (viewport.height() / 560.)
         .min(viewport.width() / 650.)
         .clamp(0.45, 2.);
-    let corner = viewport.right_bottom() - egui::vec2(240., 272.) * scale;
+    let arc = (swing * std::f32::consts::PI).sin();
+    let corner = viewport.right_bottom()
+        - egui::vec2(
+            240. + 76. * arc,
+            272. + 20. * arc + 27. * (swing * std::f32::consts::TAU).sin(),
+        ) * scale;
     let point = |x: f32, y: f32| corner + egui::vec2(x, y) * scale;
     let outline = Color32::from_rgb(40, 32, 32);
     let wood = Color32::from_rgb(169, 112, 64);
@@ -28,56 +35,32 @@ pub(super) fn paint(
         .map(|stack| stack.id)
         .filter(|&id| rustcraft_survival::life::combat::holdable(id))
     else {
-        polygon(
-            vec![
-                point(116., 171.),
-                point(145., 153.),
-                point(253., 248.),
-                point(253., 282.),
-                point(205., 282.),
-                point(115., 195.),
-            ],
-            leather,
-        );
-        polygon(
-            vec![
-                point(157., 219.),
-                point(185., 189.),
-                point(253., 248.),
-                point(253., 282.),
-                point(205., 282.),
-            ],
-            Color32::from_rgb(53, 99, 99),
-        );
-        // The top and side faces keep the fist readable against dark terrain.
-        polygon(
-            vec![
-                point(115., 171.),
-                point(132., 159.),
-                point(147., 164.),
-                point(130., 178.),
-            ],
-            Color32::from_rgb(193, 143, 106),
-        );
-        polygon(
-            vec![
-                point(130., 178.),
-                point(147., 164.),
-                point(181., 194.),
-                point(163., 209.),
-            ],
-            Color32::from_rgb(166, 115, 83),
-        );
-        polygon(
-            vec![
-                point(163., 209.),
-                point(181., 194.),
-                point(253., 257.),
-                point(253., 282.),
-                point(242., 282.),
-            ],
-            Color32::from_rgb(70, 133, 130),
-        );
+        // The visible wrist uses the same arm and sleeve as the world model.
+        let mut mesh = egui::Mesh::with_texture(skin);
+        let a = point(93., 173.);
+        let b = point(131., 140.);
+        let c = point(169., 154.);
+        let d = point(131., 189.);
+        let end = egui::vec2(130., 141.) * scale;
+        let uv = |x: f32, y: f32, h: f32| {
+            Rect::from_min_size(egui::pos2(x / 64., y / 64.), egui::vec2(4., h) / 64.)
+        };
+        for offset in [0., 16.] {
+            crate::item_art::quad(&mut mesh, [a, b, c, d], uv(48., 16. + offset, 4.), 255);
+            crate::item_art::quad(
+                &mut mesh,
+                [a + end, d + end, d, a],
+                uv(40., 20. + offset, 12.),
+                170,
+            );
+            crate::item_art::quad(
+                &mut mesh,
+                [d + end, c + end, c, d],
+                uv(44., 20. + offset, 12.),
+                230,
+            );
+        }
+        painter.add(mesh);
         if let Some(stack) = held {
             crate::item_art::icon(
                 painter,

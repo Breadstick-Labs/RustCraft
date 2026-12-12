@@ -13,29 +13,52 @@ pub fn show(ui: &mut egui::Ui) {
         [31, 16, 16, 30, 16, 16, 16],
         [31, 4, 4, 4, 4, 4, 4],
     ];
-    let size = (ui.available_width() / 53.).floor().clamp(2., 5.);
+    let size = (ui.available_width() / 53.).floor().clamp(2., 11.);
     let (rect, _) =
-        ui.allocate_exact_size(egui::vec2(53. * size, 7. * size + 4.), egui::Sense::hover());
-    for (letter, rows) in letters.iter().enumerate() {
-        for (row, bits) in rows.iter().enumerate() {
-            for col in 0..5 {
-                if bits & (16 >> col) == 0 {
-                    continue;
+        ui.allocate_exact_size(egui::vec2(53. * size, 8. * size + 6.), egui::Sense::hover());
+    for pass in 0..3 {
+        for (letter, rows) in letters.iter().enumerate() {
+            for (row, bits) in rows.iter().enumerate() {
+                for col in 0..5 {
+                    if bits & (16 >> col) == 0 {
+                        continue;
+                    }
+                    let corner =
+                        rect.min + egui::vec2((letter * 6 + col) as f32 * size, row as f32 * size);
+                    let cell = Rect::from_min_size(corner, egui::Vec2::splat(size));
+                    let p = ui.painter();
+                    match pass {
+                        0 => {
+                            p.rect_filled(
+                                cell.expand(3.).translate(egui::vec2(0., size * 0.6)),
+                                0.,
+                                Color32::from_rgb(32, 22, 41),
+                            );
+                        }
+                        1 => {
+                            p.rect_filled(
+                                cell.translate(egui::vec2(0., size * 0.55)),
+                                0.,
+                                Color32::from_rgb(146, 66, 43),
+                            );
+                        }
+                        _ => {
+                            let c = match row {
+                                0..=1 => [255, 247, 209],
+                                2..=4 => [255, 221, 156],
+                                _ => [249, 178, 101],
+                            };
+                            p.rect_filled(cell, 0., Color32::from_rgb(c[0], c[1], c[2]));
+                            if row == 0 || rows[row - 1] & (16 >> col) == 0 {
+                                p.rect_filled(
+                                    Rect::from_min_size(cell.min, egui::vec2(size, 2.)),
+                                    0.,
+                                    Color32::WHITE,
+                                );
+                            }
+                        }
+                    }
                 }
-                let corner =
-                    rect.min + egui::vec2((letter * 6 + col) as f32 * size, row as f32 * size);
-                let cell = Rect::from_min_size(corner, egui::Vec2::splat(size));
-                ui.painter().rect_filled(
-                    cell.translate(egui::vec2(0., 3.)),
-                    0.,
-                    Color32::from_rgb(112, 78, 44),
-                );
-                let cream = if row < 2 {
-                    Color32::from_rgb(255, 240, 195)
-                } else {
-                    Color32::from_rgb(231, 203, 151)
-                };
-                ui.painter().rect_filled(cell, 0., cream);
             }
         }
     }

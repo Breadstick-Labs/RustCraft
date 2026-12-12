@@ -1,7 +1,14 @@
 //! Original small-scale inventory drawings. All geometry is expressed in a
 //! 16-pixel square so the hotbar, inventory and crafting screens share the art.
 use eframe::egui::{self, Color32, Painter, Rect, Stroke};
-use rustcraft_survival::{Stack, item};
+use rustcraft_survival::Stack;
+mod sprites;
+pub(crate) fn sprite_sheet() -> &'static image::RgbaImage {
+    sprites::sheet()
+}
+pub(crate) fn sprite_origin(s: Stack) -> [u32; 2] {
+    sprites::origin(s)
+}
 
 type Rgb = [u8; 3];
 const WOOD: Rgb = [144, 96, 56];
@@ -59,47 +66,6 @@ impl Canvas<'_> {
         self.p
             .rect_filled(Rect::from_two_pos(self.at(a), self.at(b)), 0., color(c));
     }
-    fn gem(&self, c: Rgb) {
-        self.poly(
-            &[
-                [2., 6.],
-                [5., 3.],
-                [12., 3.],
-                [15., 6.],
-                [9., 14.],
-                [7., 14.],
-            ],
-            shade(c, 180),
-        );
-        self.poly(&[[2., 6.], [5., 3.], [12., 3.], [15., 6.]], c);
-        self.poly(&[[6., 7.], [11., 7.], [8., 13.]], c);
-        self.line([5., 5.], [10., 5.], 1., WHITE);
-    }
-    fn bowl(&self, c: Rgb) {
-        self.poly(
-            &[
-                [1., 7.],
-                [15., 7.],
-                [13., 12.],
-                [10., 14.],
-                [6., 14.],
-                [3., 12.],
-            ],
-            WOOD,
-        );
-        self.poly(
-            &[
-                [2., 7.],
-                [5., 5.],
-                [12., 5.],
-                [15., 7.],
-                [12., 9.],
-                [5., 9.],
-            ],
-            c,
-        );
-        self.line([3., 10.], [6., 12.], 1., [191, 135, 75]);
-    }
 }
 fn block_color(id: u16, meta: u64) -> Rgb {
     match id {
@@ -125,7 +91,273 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         _ => [138, 144, 136],
     }
 }
+struct Icons {
+    items: egui::TextureHandle,
+    atlas: egui::TextureHandle,
+    visible: [bool; 256],
+}
+// Bake two faces for every material byte, including variants. This is only
+// done on pack changes. Shared tile indices keep slabs and stair faces in sync.
+fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; 256]) {
+    use rustcraft_voxel::Block;
+    let mut out = image::RgbaImage::new(256, 512);
+    let mut visible = [false; 256];
+    for &block in Block::ALL {
+        let id = block as usize;
+        let mut available = true;
+        for face in 0..2 {
+            let packed = crate::terrain::face_tile(block, face);
+            let src = packed & 511;
+            let dest = id as u32 * 2 + face;
+            let tint = crate::terrain::color(block, 1, true);
+            let mut painted = false;
+            for y in 0..16 {
+                for x in 0..16 {
+                    let mut pixel = pixels[(src % 16 * 16 + x, src / 16 * 16 + y)];
+                    painted |= pixel[3] != 0;
+                    if packed & crate::terrain::VARIANT_TINT != 0 {
+                        let luma =
+                            0.3 * pixel[0] as f32 + 0.59 * pixel[1] as f32 + 0.11 * pixel[2] as f32;
+                        for i in 0..3 {
+                            pixel[i] = (tint[i] * (140. + 0.85 * luma)) as u8;
+                        }
+                    }
+                    out[(dest % 16 * 16 + x, dest / 16 * 16 + y)] = pixel;
+                }
+            }
+            available &= painted;
+        }
+        visible[id] = available;
+    }
+    (out, visible)
+}
+pub fn install(ctx: &egui::Context, pixels: &image::RgbaImage) {
+    let (pixels, visible) = icon_pixels(pixels);
+    let atlas = ctx.load_texture(
+        "Inventory faces",
+        egui::ColorImage::from_rgba_unmultiplied([256, 512], pixels.as_raw()),
+        egui::TextureOptions::NEAREST,
+    );
+    let items = ctx.load_texture(
+        "Items",
+        egui::ColorImage::from_rgba_unmultiplied([256, 256], sprite_sheet().as_raw()),
+        egui::TextureOptions::NEAREST,
+    );
+    ctx.data_mut(|data| {
+        data.insert_temp(
+            egui::Id::new("item-atlas"),
+            std::sync::Arc::new(Icons {
+                atlas,
+                visible,
+                items,
+            }),
+        )
+    });
+}
+pub fn quad(mesh: &mut egui::Mesh, points: [egui::Pos2; 4], uv: Rect, shade: u8) {
+    let base = mesh.vertices.len() as u32;
+    for (pos, uv) in points.into_iter().zip([
+        uv.left_top(),
+        uv.right_top(),
+        uv.right_bottom(),
+        uv.left_bottom(),
+    ]) {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos,
+            uv,
+            color: Color32::from_gray(shade),
+        });
+    }
+    mesh.indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
+}
+
+fn textured(c: &Canvas<'_>, s: Stack) -> bool {
+    // Thin mechanisms have dedicated inventory silhouettes.
+    if matches!(
+        s.id,
+        27 | 28 | 50 | 65 | 66 | 69 | 70 | 72 | 75..=77 | 96 | 106
+    ) {
+        return false;
+    }
+    let Some(block) = rustcraft_voxel::Block::from_item(s.id, s.meta) else {
+        return false;
+    };
+    let id = block as usize;
+    let Some(icons) =
+        c.p.ctx()
+            .data(|d| d.get_temp::<std::sync::Arc<Icons>>(egui::Id::new("item-atlas")))
+    else {
+        return false;
+    };
+    if !icons.visible[id] {
+        return false;
+    }
+
+    let mut mesh = egui::Mesh::with_texture(icons.atlas.id());
+    let point = |x: f32, y: f32, z: f32| {
+        c.at([
+            8. + (x - z) * 7. / 16.,
+            7. + (x + z) * 4. / 16. - y * 6. / 16.,
+        ])
+    };
+    let uv = |face: usize, x: f32, y: f32, w: f32, h: f32| {
+        let tile = id * 2 + face;
+        Rect::from_min_size(
+            egui::pos2(
+                ((tile % 16 * 16) as f32 + x + 0.05) / 256.,
+                ((tile / 16 * 16) as f32 + y + 0.05) / 512.,
+            ),
+            egui::vec2((w - 0.1) / 256., (h - 0.1) / 512.),
+        )
+    };
+    if crate::terrain::plant(block) {
+        c.p.image(
+            icons.atlas.id(),
+            c.r,
+            uv(0, 0., 0., 16., 16.),
+            Color32::WHITE,
+        );
+        return true;
+    }
+    for bounds in rustcraft_voxel::shape::at(block, [rustcraft_voxel::Block::Air; 4], false).parts()
+    {
+        let [x, y, z] = bounds.min.map(f32::from);
+        let [a, b, d] = bounds.max.map(f32::from);
+        quad(
+            &mut mesh,
+            [
+                point(x, b, d),
+                point(a, b, d),
+                point(a, y, d),
+                point(x, y, d),
+            ],
+            uv(0, x, 16. - b, a - x, b - y),
+            213,
+        );
+        quad(
+            &mut mesh,
+            [
+                point(a, b, d),
+                point(a, b, z),
+                point(a, y, z),
+                point(a, y, d),
+            ],
+            uv(0, z, 16. - b, d - z, b - y),
+            165,
+        );
+        quad(
+            &mut mesh,
+            [
+                point(x, b, z),
+                point(a, b, z),
+                point(a, b, d),
+                point(x, b, d),
+            ],
+            uv(1, x, z, a - x, d - z),
+            255,
+        );
+    }
+    c.p.add(mesh);
+    true
+}
 fn block(c: &Canvas<'_>, s: Stack) {
+    if textured(c, s) {
+        return;
+    }
+    if matches!(s.id, 50 | 75 | 76) {
+        c.rect([6., 6.], [10., 15.], WOOD);
+        c.rect([6., 6.], [7., 15.], shade(WOOD, 156));
+        c.rect(
+            [5., 3.],
+            [11., 7.],
+            if s.id == 50 { GOLD } else { [178, 49, 35] },
+        );
+        if s.id != 75 {
+            c.rect([7., 1.], [9., 5.], WHITE);
+        }
+        return;
+    }
+    if matches!(s.id, 37 | 38 | 6 | 31) {
+        c.rect([7., 6.], [9., 15.], [64, 126, 55]);
+        c.rect([4., 9.], [8., 11.], [98, 156, 65]);
+        c.rect([9., 8.], [12., 10.], [85, 139, 61]);
+        let petals = block_color(s.id, s.meta);
+        c.rect([4., 3.], [12., 6.], petals);
+        c.rect([6., 1.], [10., 8.], petals);
+        if s.id == 37 || s.id == 38 {
+            c.rect([7., 4.], [9., 6.], WHITE);
+        }
+        return;
+    }
+    match s.id {
+        27 | 28 | 66 | 65 => {
+            let rail = if s.id == 65 {
+                WOOD
+            } else if s.id == 27 {
+                GOLD
+            } else {
+                STEEL
+            };
+            for y in [3., 7., 11.] {
+                c.rect(
+                    [1., y],
+                    [15., y + 2.],
+                    if s.id == 28 { [163, 67, 48] } else { WOOD },
+                );
+            }
+            for x in [3., 11.] {
+                c.rect([x, 1.], [x + 2., 15.], rail);
+            }
+            return;
+        }
+        69 | 70 | 72 | 77 | 96 => {
+            let base = if matches!(s.id, 72 | 96) {
+                WOOD
+            } else {
+                [136, 143, 134]
+            };
+            c.poly(&[[1., 8.], [8., 4.], [15., 8.], [8., 12.]], base);
+            c.poly(
+                &[
+                    [1., 8.],
+                    [8., 12.],
+                    [15., 8.],
+                    [15., 10.],
+                    [8., 14.],
+                    [1., 10.],
+                ],
+                shade(base, 171),
+            );
+            if s.id == 69 {
+                c.line([8., 8.], [12., 1.], 2., WOOD);
+            }
+            if s.id == 96 {
+                for x in [4., 8., 12.] {
+                    c.rect([x - 1., 7.], [x + 1., 9.], INK);
+                }
+            }
+            return;
+        }
+        85 | 107 | 113 | 101 | 106 => {
+            let col = match s.id {
+                113 => [104, 52, 62],
+                101 => STEEL,
+                106 => [69, 134, 57],
+                _ => WOOD,
+            };
+            for x in [2., 11.] {
+                c.rect([x, 1.], [x + 3., 15.], col);
+            }
+            for y in [4., 9.] {
+                c.rect([1., y], [15., y + 2.], shade(col, 210));
+            }
+            if s.id == 107 {
+                c.line([4., 5.], [12., 10.], 1.7, col);
+            }
+            return;
+        }
+        _ => {}
+    }
     let rgb = block_color(s.id, s.meta);
     c.poly(&[[1., 5.], [8., 1.], [15., 5.], [8., 9.]], rgb);
     let side = if s.id == 2 { WOOD } else { rgb };
@@ -153,455 +385,37 @@ fn block(c: &Canvas<'_>, s: Stack) {
         _ => {}
     }
 }
-enum Tool {
-    Pick,
-    Axe,
-    Shovel,
-    Sword,
-    Hoe,
-}
-fn tool(id: u16) -> Option<(Tool, Rgb)> {
-    use Tool::*;
-    let material = match id {
-        268..=271 | 290 => WOOD,
-        272..=275 | 291 => [138, 148, 143],
-        276..=279 | 293 => DIAMOND,
-        283..=286 | 294 => GOLD,
-        _ => STEEL,
-    };
-    let shape = match id {
-        256 | 269 | 273 | 277 | 284 => Shovel,
-        257 | 270 | 274 | 278 | 285 => Pick,
-        258 | 271 | 275 | 279 | 286 => Axe,
-        267 | 268 | 272 | 276 | 283 => Sword,
-        290..=294 => Hoe,
-        _ => return None,
-    };
-    Some((shape, material))
-}
-fn draw_tool(c: &Canvas<'_>, t: Tool, rgb: Rgb) {
-    c.line([2., 14.], [11., 5.], 2.7, shade(WOOD, 145));
-    c.line([3., 13.], [11., 5.], 1.4, WOOD);
-    match t {
-        Tool::Pick => {
-            c.poly(
-                &[
-                    [3., 2.],
-                    [9., 2.],
-                    [13., 5.],
-                    [15., 10.],
-                    [14., 12.],
-                    [11., 7.],
-                    [7., 4.],
-                    [3., 4.],
-                ],
-                rgb,
-            );
-        }
-        Tool::Axe => c.poly(
-            &[
-                [7., 3.],
-                [10., 1.],
-                [14., 3.],
-                [15., 7.],
-                [12., 9.],
-                [8., 7.],
-                [9., 5.],
-            ],
-            rgb,
-        ),
-        Tool::Shovel => c.poly(
-            &[
-                [9., 3.],
-                [13., 1.],
-                [15., 2.],
-                [14., 6.],
-                [11., 9.],
-                [8., 7.],
-            ],
-            rgb,
-        ),
-        Tool::Sword => {
-            c.poly(&[[6., 9.], [13., 2.], [15., 1.], [14., 5.], [8., 11.]], rgb);
-            c.line([4., 8.], [9., 13.], 1.6, shade(rgb, 190));
-        }
-        Tool::Hoe => {
-            c.line([6., 2.], [12., 4.], 2.5, rgb);
-            c.line([12., 4.], [13., 7.], 2., rgb);
-        }
-    }
-}
 pub fn icon(p: &Painter, r: Rect, s: Stack) {
-    let c = Canvas { p, r };
-    let id = s.id;
-    if id < 256 {
-        block(&c, s);
+    if s.id < 256 {
+        block(&Canvas { p, r }, s);
         return;
     }
-    if let Some((t, col)) = tool(id) {
-        draw_tool(&c, t, col);
-        return;
+    if let Some(icons) = p
+        .ctx()
+        .data(|d| d.get_temp::<std::sync::Arc<Icons>>(egui::Id::new("item-atlas")))
+    {
+        let [x, y] = sprite_origin(s).map(|v| v as f32);
+        let uv = Rect::from_min_size(
+            egui::pos2(x + 0.01, y + 0.01) / 256.,
+            egui::Vec2::splat(15.98 / 256.),
+        );
+        p.image(icons.items.id(), r, uv, Color32::WHITE);
     }
-    match id {
-        261 | 346 => {
-            c.line([2., 14.], [6., 6.], 1.6, WOOD);
-            c.line([6., 6.], [14., 2.], 1.8, WOOD);
-            c.line([2., 14.], [14., 2.], 0.55, WHITE);
-        }
-        262 | 280 | 352 | 369 => {
-            let col = match id {
-                352 => WHITE,
-                369 => GOLD,
-                _ => WOOD,
-            };
-            c.line([3., 14.], [13., 3.], 2.4, col);
-            if id == 262 {
-                c.poly(&[[10., 3.], [15., 1.], [13., 6.]], STEEL);
-                c.line([2., 10.], [5., 13.], 1.5, WHITE);
-            }
-        }
-        263 | 264 | 318 | 331 | 348 | 351 | 362 | 368 | 370 | 377 | 378 | 381 => {
-            let col = match id {
-                263 => INK,
-                264 => DIAMOND,
-                331 => [192, 53, 45],
-                348 | 377 => GOLD,
-                351 => DYES[15 - (s.meta as usize & 15)],
-                368 | 381 => [62, 173, 147],
-                370 => WHITE,
-                378 => [167, 85, 55],
-                _ => STEEL,
-            };
-            c.gem(col);
-            if id == 381 {
-                c.rect([7., 5.], [9., 11.], INK);
-            }
-        }
-        265 | 266 | 336 | 405 => {
-            let col = if id == 265 {
-                STEEL
-            } else if id == 266 {
-                GOLD
-            } else {
-                [177, 96, 75]
-            };
-            c.poly(
-                &[
-                    [1., 9.],
-                    [8., 4.],
-                    [14., 5.],
-                    [15., 8.],
-                    [8., 13.],
-                    [2., 12.],
-                ],
-                shade(col, 180),
-            );
-            c.poly(&[[2., 8.], [8., 4.], [14., 5.], [8., 10.]], col);
-        }
-        281 | 282 => c.bowl(if id == 282 {
-            [193, 124, 63]
-        } else {
-            shade(WOOD, 145)
-        }),
-        325..=327 | 335 => {
-            c.poly(&[[2., 4.], [14., 4.], [12., 14.], [5., 14.]], STEEL);
-            c.rect(
-                [4., 4.],
-                [12., 6.],
-                match id {
-                    326 => [67, 155, 199],
-                    327 => [240, 122, 42],
-                    335 => WHITE,
-                    _ => INK,
-                },
-            );
-        }
-        373 | 374 | 384 => {
-            c.rect([6., 2.], [10., 7.], STEEL);
-            c.rect([6., 1.], [10., 3.], WOOD);
-            c.poly(
-                &[
-                    [6., 6.],
-                    [10., 6.],
-                    [14., 10.],
-                    [13., 14.],
-                    [3., 14.],
-                    [2., 10.],
-                ],
-                STEEL,
-            );
-            c.rect(
-                [4., 10.],
-                [12., 13.],
-                if id == 374 {
-                    [110, 149, 157]
-                } else {
-                    DYES[((s.meta + 2) % 16) as usize]
-                },
-            );
-        }
-        298..=317 => {
-            let col = [WOOD, STEEL, STEEL, DIAMOND, GOLD][usize::from((id - 298) / 4)];
-            match (id - 298) % 4 {
-                0 => {
-                    c.poly(
-                        &[
-                            [2., 11.],
-                            [2., 6.],
-                            [5., 3.],
-                            [12., 3.],
-                            [14., 6.],
-                            [14., 11.],
-                            [11., 11.],
-                            [11., 8.],
-                            [5., 8.],
-                            [5., 11.],
-                        ],
-                        col,
-                    );
-                }
-                1 => {
-                    c.poly(
-                        &[
-                            [1., 5.],
-                            [4., 2.],
-                            [7., 4.],
-                            [9., 4.],
-                            [12., 2.],
-                            [15., 5.],
-                            [13., 9.],
-                            [11., 8.],
-                            [11., 14.],
-                            [5., 14.],
-                            [5., 8.],
-                            [3., 9.],
-                        ],
-                        col,
-                    );
-                }
-                2 => {
-                    c.rect([3., 2.], [13., 7.], col);
-                    c.rect([3., 6.], [7., 14.], col);
-                    c.rect([9., 6.], [13., 14.], col);
-                }
-                _ => {
-                    c.rect([3., 7.], [7., 13.], col);
-                    c.rect([9., 7.], [13., 13.], col);
-                    c.rect([1., 11.], [7., 14.], col);
-                    c.rect([9., 11.], [15., 14.], col);
-                }
-            }
-        }
-        260 | 297 | 319 | 320 | 322 | 349 | 350 | 357 | 360 | 363..=367 | 375 | 382 => {
-            let col = match id {
-                260 | 319 | 360 | 363 | 375 => [191, 75, 60],
-                322 | 382 => GOLD,
-                349 | 350 => [88, 158, 174],
-                _ => [192, 133, 70],
-            };
-            c.poly(
-                &[
-                    [2., 7.],
-                    [5., 4.],
-                    [12., 3.],
-                    [15., 6.],
-                    [13., 11.],
-                    [8., 14.],
-                    [3., 12.],
-                ],
-                col,
-            );
-            c.line([4., 7.], [8., 5.], 1., shade(WHITE, 218));
-            if matches!(id, 260 | 322) {
-                c.line([9., 4.], [11., 1.], 1.6, WOOD);
-            }
-        }
-        339 | 340 | 358 => {
-            let col = if id == 340 { WOOD } else { WHITE };
-            c.poly(&[[2., 4.], [12., 2.], [15., 12.], [5., 15.]], col);
-            c.line([6., 7.], [11., 6.], 1., [126, 131, 106]);
-            c.line([7., 10.], [12., 9.], 1., [126, 131, 106]);
-        }
-        345 | 347 | 2256..=2266 => {
-            let col = if id == 347 { GOLD } else { STEEL };
-            c.p.circle_filled(
-                c.at([8., 8.]),
-                r.width() * 0.39,
-                color(if id > 2000 { INK } else { col }),
-            );
-            c.p.circle_filled(
-                c.at([8., 8.]),
-                r.width() * 0.19,
-                color(if id > 2000 {
-                    DYES[(id % 16) as usize]
-                } else {
-                    shade(col, 120)
-                }),
-            );
-            if id < 2000 {
-                c.line([5., 11.], [11., 5.], 1.4, [224, 80, 63]);
-            }
-        }
-        295 | 296 | 338 | 353 | 361 | 372 => {
-            let col = if id == 372 {
-                [163, 63, 67]
-            } else if id == 353 {
-                WHITE
-            } else {
-                [145, 169, 69]
-            };
-            for i in 0..3 {
-                let x = 4. + 3. * i as f32;
-                c.line([x, 14.], [x + 2., 3. + i as f32], 1.4, col);
-                c.line([x + 1., 8.], [x - 1., 6.], 1.7, col);
-            }
-        }
-        259 | 359 => {
-            c.line([3., 14.], [12., 4.], 2.5, STEEL);
-            c.line([5., 12.], [3., 6.], 2., STEEL);
-            c.line([3., 6.], [6., 3.], 2., STEEL);
-            if id == 359 {
-                c.line([12., 4.], [13., 1.], 1.6, WHITE);
-                c.line([7., 10.], [12., 13.], 2., WOOD);
-            }
-        }
-        287 => {
-            for (a, b) in [
-                ([2., 11.], [4., 6.]),
-                ([4., 6.], [11., 4.]),
-                ([11., 4.], [14., 8.]),
-                ([14., 8.], [10., 12.]),
-                ([10., 12.], [5., 11.]),
-                ([5., 11.], [7., 7.]),
-                ([7., 7.], [11., 8.]),
-            ] {
-                c.line(a, b, 1.6, WHITE);
-            }
-        }
-        288 => {
-            c.poly(
-                &[
-                    [2., 13.],
-                    [5., 6.],
-                    [11., 2.],
-                    [14., 2.],
-                    [12., 8.],
-                    [6., 12.],
-                ],
-                WHITE,
-            );
-            c.line([2., 14.], [12., 4.], 1., STEEL);
-        }
-        289 | 332 | 337 | 341 | 344 | 371 | 376 => {
-            let rgb = match id {
-                289 => [87, 92, 87],
-                332 => [207, 231, 234],
-                337 => [158, 170, 167],
-                341 => [108, 183, 82],
-                344 => [232, 218, 174],
-                371 => GOLD,
-                _ => [147, 67, 72],
-            };
-            c.poly(
-                &[
-                    [3., 9.],
-                    [5., 5.],
-                    [8., 2.],
-                    [11., 4.],
-                    [14., 9.],
-                    [12., 13.],
-                    [5., 14.],
-                ],
-                rgb,
-            );
-            c.rect([6., 6.], [8., 7.5], WHITE);
-        }
-        321 | 323 | 324 | 330 => {
-            let rgb = if id == 330 { STEEL } else { WOOD };
-            c.rect([3., 2.], [13., if id == 323 { 10. } else { 14. }], rgb);
-            if id == 323 {
-                c.rect([7., 9.], [9., 15.], shade(WOOD, 160));
-                c.line([4., 5.], [12., 5.], 0.8, INK);
-            } else if id == 321 {
-                c.rect([4., 4.], [12., 12.], [108, 152, 169]);
-                c.poly(
-                    &[[4., 12.], [7., 7.], [10., 10.], [12., 8.], [12., 12.]],
-                    [95, 128, 81],
-                );
-            } else {
-                c.rect([5., 4.], [11., 7.], shade(rgb, 160));
-                c.rect([10., 9.], [12., 10.], GOLD);
-            }
-        }
-        328 | 342 | 343 | 333 => {
-            let col = if id == 333 { WOOD } else { STEEL };
-            c.poly(&[[1., 6.], [15., 6.], [13., 11.], [4., 12.]], col);
-            if id != 333 {
-                c.rect([4., 12.], [6., 14.], INK);
-                c.rect([11., 11.], [13., 13.], INK);
-            }
-            if id == 342 || id == 343 {
-                c.rect(
-                    [4., 3.],
-                    [12., 7.],
-                    if id == 342 { WOOD } else { [96, 104, 102] },
-                );
-            }
-        }
-        329 | 334 => {
-            c.poly(
-                &[
-                    [2., 4.],
-                    [6., 3.],
-                    [9., 6.],
-                    [14., 4.],
-                    [14., 8.],
-                    [11., 11.],
-                    [10., 14.],
-                    [6., 11.],
-                    [3., 12.],
-                    [2., 9.],
-                ],
-                WOOD,
-            );
-            if id == 329 {
-                c.line([4., 6.], [11., 8.], 1.4, [220, 160, 93]);
-            }
-        }
-        354 | 355 | 356 | 379 | 380 => {
-            let (rgb, top) = match id {
-                354 => (WOOD, WHITE),
-                355 => (WOOD, [179, 60, 55]),
-                356 => (STEEL, [168, 51, 46]),
-                379 => ([106, 114, 111], GOLD),
-                _ => ([87, 98, 102], INK),
-            };
-            c.poly(
-                &[[1., 7.], [13., 4.], [15., 8.], [13., 13.], [4., 14.]],
-                rgb,
-            );
-            c.poly(&[[1., 7.], [11., 3.], [15., 6.], [5., 10.]], top);
-            if id == 379 {
-                c.line([8., 10.], [8., 2.], 2., GOLD);
-            }
-            if id == 354 {
-                c.rect([5., 6.], [6.5, 7.5], [199, 61, 54]);
-            }
-        }
-        _ => {
-            let n = item(id).map_or("?", |i| i.name);
-            let initials: String = n
-                .split_whitespace()
-                .take(2)
-                .filter_map(|word| word.chars().next())
-                .collect();
-            c.p.text(
-                r.center(),
-                egui::Align2::CENTER_CENTER,
-                initials,
-                egui::FontId::monospace(0.52 * r.height()),
-                color(WHITE),
-            );
-        }
-    }
+}
+
+#[test]
+fn inventory_pixels_follow_pack_edits_and_differentiate_variants() {
+    use rustcraft_voxel::Block;
+    let mut pack = crate::textures::original();
+    pack[(48, 0)] = image::Rgba([0, 17, 43, 255]);
+    let (pixels, visible) = icon_pixels(&pack);
+    let face = |b: Block| {
+        let i = b as u32 * 2;
+        pixels[(i % 16 * 16, i / 16 * 16)]
+    };
+    assert_eq!(face(Block::Stone), image::Rgba([0, 17, 43, 255]));
+    assert_eq!(face(Block::BrickSlab), face(Block::Bricks));
+    assert_ne!(face(Block::BrickSlab), face(Block::WoodenSlab));
+    assert_ne!(face(Block::BlueWool), face(Block::RedWool));
+    assert!(visible[Block::Rose as usize]);
 }
