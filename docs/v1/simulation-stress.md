@@ -3,7 +3,7 @@
 From a source checkout, run the full suite with PowerShell 7. It uses temporary worlds, fresh player identities and loopback UDP ports. It does not accept a remote target or open an existing save.
 
 ```powershell
-./scripts/stress-server.ps1 -Scale 3 -Clients 32 | Format-Table -AutoSize
+./scripts/stress-server.ps1 -Scale 3 -Clients 32 | Format-Table -Property * -AutoSize
 ```
 
 Allow about three minutes after compilation for a full scale 3 run. The script prints a table and saves one JSON object per measurement in `target/stress/*.jsonl`. It records the Git revision, dirty flag, OS, profile, run number, seed, scale and player count. Use the same profile, player count and hardware for comparisons. Run one suite at a time.
@@ -11,7 +11,7 @@ Allow about three minutes after compilation for a full scale 3 run. The script p
 For the largest builds, all 32 client connections and a second pass through native terrain processing, allow about six minutes after compilation.
 
 ```powershell
-./scripts/stress-server.ps1 -Scale 4 -Clients 32 -Profile release -ReplayTerrain | Format-Table -AutoSize
+./scripts/stress-server.ps1 -Scale 4 -Clients 32 -Profile release -ReplayTerrain | Format-Table -Property * -AutoSize
 ```
 
 | Option | What it selects |
@@ -36,7 +36,7 @@ For a sustained test of the moving machines, run the following.
 To check whether the desktop client can rebuild the terrain during combined load, use the following.
 
 ```powershell
-./scripts/stress-server.ps1 -Scenario Mixed -Scale 3 -Clients 32 -ReplayTerrain | Format-Table -AutoSize
+./scripts/stress-server.ps1 -Scenario Mixed -Scale 3 -Clients 32 -ReplayTerrain | Format-Table -Property * -AutoSize
 ```
 
 Cargo alone can run the same tests. In Bash, the following command selects the combined workload. Use the filter `realm::stress::` for the full suite or `realm::stress::server_` for the seven hosts.

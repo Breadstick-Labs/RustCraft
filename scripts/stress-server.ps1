@@ -82,14 +82,15 @@ try {
                             Run = $run
                             Scenario = $sample.scenario
                             Clients = $sample.clients
+                            Smooth = $sample.smooth
                             TPS = $sample['tps']
-                            StepP99ms = if ($timing) { $timing.p99_ms }
                             StepMaxMs = if ($timing) { $timing.max_ms }
-                            Over50ms = if ($sample['tick']) { $sample.tick.over_50_ms }
                             ClientP99ms = if ($sample.clients) { $sample.exchange.p99_ms }
                             ClientMaxMs = if ($sample.clients) { $sample.exchange.max_ms }
                             DrainTicks = $sample['max_drain_ticks']
-                            Smooth = $sample.smooth
+                            MaxSkipped = $sample['max_skipped']
+                            StepP99ms = if ($timing) { $timing.p99_ms }
+                            Over50ms = if ($sample['tick']) { $sample.tick.over_50_ms }
                         }
                     } elseif ($_ -match 'FAILED|failures:') {
                         Write-Host $_
@@ -102,7 +103,11 @@ try {
     }
 } finally {
     foreach ($key in $prior.Keys) {
-        [Environment]::SetEnvironmentVariable($key, $prior[$key])
+        if ($null -eq $prior[$key]) {
+            Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue
+        } else {
+            [Environment]::SetEnvironmentVariable($key, $prior[$key])
+        }
     }
     Pop-Location
 }
