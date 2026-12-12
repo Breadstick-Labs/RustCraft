@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { verifyPage } from '../scripts/verify-deployment.mjs'
+import { verifyPage, verifyEngine } from '../scripts/verify-deployment.mjs'
 
 const headers = {
   'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
@@ -21,4 +21,12 @@ test('publication fails if a required security header is missing', async () => {
     incomplete.delete(name)
     await assert.rejects(verifyPage(new Response(current, { headers: incomplete }), current), /security headers/)
   }
+})
+
+test('deployment verifies the actual WebAssembly binary and its content type', async () => {
+  const expected = Buffer.from([0, 97, 115, 109])
+  const headers = { 'content-type': 'application/wasm' }
+  await verifyEngine(new Response(expected, { headers }), expected)
+  await assert.rejects(verifyEngine(new Response('old', { headers }), expected), /differs/)
+  await assert.rejects(verifyEngine(new Response(expected), expected), /wrong type/)
 })

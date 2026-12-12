@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d1522">
-  <meta name="description" content="Download RustCraft, a native voxel survival game for Windows, macOS and Linux. Build a world solo or host a private Docker server.">
+  <meta name="description" content="Download RustCraft, a voxel survival game for Windows, macOS, Linux and WebGPU browsers. Build a world solo or host a private Docker server.">
   <title>RustCraft · A voxel survival game</title>
   <link rel="icon" href="/icon.png">
   <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
@@ -12,7 +12,7 @@
   <script type="module" src="/play.js"></script>
 </head>
 <body id="top">
-  <a href="#game" class="sr-only focus:not-sr-only">Skip to content</a>
+  <a href="#game" class="skip">Skip to content</a>
   <header>
     <div class="wrap flex h-full items-center justify-between gap-4">
       <a href="#top" class="brand flex items-center gap-3" aria-label="RustCraft home">
@@ -33,6 +33,7 @@
   <main>
     <section id="game" class="hero relative isolate">
       <img class="scenery" width="1942" height="809" alt="" fetchpriority="high" src="/copper-lake.webp">
+      <div class="fireflies" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
       <div class="wrap relative flex h-full flex-col justify-center">
         <div class="hero-copy">
           <a class="eyebrow version" href="{{release}}"><span></span>{{version}}</a>
@@ -40,12 +41,13 @@
           <p>Carve a home into the mountains, lay rails across the valley and survive the night in a voxel world of your own.</p>
           <div class="actions flex flex-wrap items-center gap-4">
             <a href="#download" class="button primary"><svg aria-hidden="true"><use href="/icons.svg#download"/></svg>Download game</a>
-            <a href="#server" class="button ghost"><svg aria-hidden="true"><use href="/icons.svg#server"/></svg>Host a server</a>
+            {{play}}
           </div>
           <div class="systems flex flex-wrap items-center gap-5">
             <a href="#windows"><svg aria-hidden="true"><use href="/icons.svg#windows"/></svg>Windows</a>
             <a href="#mac"><svg aria-hidden="true"><use href="/icons.svg#apple"/></svg>macOS</a>
             <a href="#linux"><svg aria-hidden="true"><use href="/icons.svg#linux"/></svg>Linux</a>
+            <a href="#server" class="host-link"><svg aria-hidden="true"><use href="/icons.svg#server"/></svg>Host a server</a>
           </div>
         </div>
         <audio preload="none" loop src="/copper-lake.mp3"></audio>
@@ -66,7 +68,7 @@
         </div>
       </div>
       <div class="reel" aria-label="Gameplay screenshots">
-        <a href="/builder.webp"><img width="2560" height="1440" src="/builder.webp" alt="Holding a crafting table on a grassy hill at sunset"><span>Explore the Overworld</span></a>
+        <a href="/builder.webp" id="demo"><img width="2560" height="1440" src="/builder.webp" alt="Looking out over the hills with an iron pickaxe"><video hidden muted playsinline loop preload="none" width="1280" height="720" src="/overworld.webm" aria-label="Mining for diamond ore"></video><span>Explore the Overworld</span></a>
         <a href="/cabin.webp"><img width="2560" height="1440" src="/cabin.webp" alt="Timber cottage with a brick roof and fenced garden"><span>Build a shelter</span></a>
         <a href="/meadow.webp"><img width="2560" height="1440" src="/meadow.webp" alt="A pig, chicken, cow and sheep in a meadow"><span>Meet the wildlife</span></a>
         <a href="/interior.webp"><img width="2560" height="1440" src="/interior.webp" loading="lazy" alt="Lit furnace beside a chest and a bed"><span>Smelt your first ore</span></a>
@@ -74,7 +76,7 @@
       </div>
     </section>
     <dialog aria-labelledby="caption">
-      <img alt="">
+      <div class="viewer-media relative"><img alt=""></div>
       <div class="flex items-center justify-between gap-4 p-3">
         <button class="square" data-step="-1" aria-label="Previous image"><svg aria-hidden="true" class="rotate-180"><use href="/icons.svg#right"/></svg></button>
         <p id="caption" aria-live="polite"></p>
@@ -111,14 +113,14 @@
       <div>
         <p class="eyebrow">Multiplayer</p>
         <h2>Host a server</h2>
-        <p>Choose <strong>Host game</strong> to play while your game is open. For a private world that stays up after you leave, use Docker Compose.</p>
+        <p>On desktop, choose <strong>Host game</strong> to play while your game is open. For a private world that stays up after you leave, use Docker Compose.</p>
         <a href="{{guide}}" class="text-link">Server setup and backups ↗</a>
       </div>
       <div class="setup">
         <p>{{setup}} {{login}}</p>
         <div class="command"><code>{{start}}</code></div>
         <div class="command"><code>docker compose exec server cat /data/join-code</code></div>
-        <p>In <strong>Join game</strong>, paste the private code, enter <code>127.0.0.1:45210</code> and choose <strong>Direct connect</strong>. Only this computer can connect by default. Follow the guide to invite friends over a LAN or VPN.</p>
+        <p>In <strong>Join game</strong>, paste your private code. Use <code>127.0.0.1:45210</code> on desktop or <code>ws://127.0.0.1:45211</code> in the browser. By default only this computer can connect. See the guide to invite friends.</p>
         <p>Use <code>docker compose down</code> to stop and keep the world.</p>
       </div>
     </section>

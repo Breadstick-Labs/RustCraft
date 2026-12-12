@@ -61,7 +61,10 @@ impl Desktop {
             match self.menu {
                 Menu::Title => self.home(ctx),
                 Menu::Multiplayer => {
+                    #[cfg(not(target_arch = "wasm32"))]
                     self.online.panels(ctx);
+                    #[cfg(target_arch = "wasm32")]
+                    self.dialog(ctx);
                     if !self.online.open {
                         self.menu = Menu::Title;
                     }
@@ -77,7 +80,7 @@ impl Desktop {
     fn dialog(&mut self, ctx: &egui::Context) {
         let screen = ctx.screen_rect();
         let max_width = match self.menu {
-            Menu::New => 430.,
+            Menu::New | Menu::Multiplayer => 430.,
             Menu::Load => 492.,
             _ => 360.,
         };
@@ -120,7 +123,11 @@ impl Desktop {
             }
             Menu::Fallen => self.fallen_menu(ui),
             Menu::Paused => self.pause_menu(ui, ctx),
-            Menu::Title | Menu::Multiplayer | Menu::Play => return,
+            #[cfg(target_arch = "wasm32")]
+            Menu::Multiplayer => self.online.join_menu(ui),
+            #[cfg(not(target_arch = "wasm32"))]
+            Menu::Multiplayer => return,
+            Menu::Title | Menu::Play => return,
         }
         if !self.error.is_empty() {
             ui.colored_label(Color32::LIGHT_RED, &self.error);
@@ -331,6 +338,12 @@ impl Desktop {
                 Err(e) => self.error = e.to_string(),
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        if title_button(ui, "Join game", false) {
+            self.online.show();
+            self.menu = Menu::Multiplayer;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         ui.columns(2, |cols| {
             if title_button(&mut cols[0], "Host game", false) {
                 self.online.show(crate::online::Mode::Host);
@@ -349,6 +362,11 @@ impl Desktop {
             if title_button(&mut cols[0], "Settings", false) {
                 self.settings_open = true;
             }
+            #[cfg(target_arch = "wasm32")]
+            if title_button(&mut cols[1], "Website", false) {
+                crate::web::home();
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             if title_button(&mut cols[1], "Quit", false) {
                 cols[1]
                     .ctx()

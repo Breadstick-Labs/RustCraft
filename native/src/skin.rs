@@ -40,6 +40,9 @@ impl Wardrobe {
     pub fn show(&mut self, root: &Path) {
         self.open = true;
 
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
         match files::installed(root) {
             Ok(files) => {
                 self.files = files;
@@ -124,33 +127,35 @@ impl Wardrobe {
                 pick = Some(file.clone());
             }
         }
-        ui.separator();
-        ui.label("Drop a 64×32 or 64×64 PNG here (up to 1 MiB).");
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .button("Copy path")
-                .on_hover_text(folder.display().to_string())
-                .clicked()
-            {
-                ctx.copy_text(folder.display().to_string());
-                self.notice = "Copied the skins folder path.".into();
-            }
-            if ui.button("Refresh").clicked() {
-                self.show(root);
-                pick = Some(name.clone());
-            }
-            if ui.button("Export template").clicked() {
-                let (filename, result) = files::export(&folder, name);
-                self.show(root);
-                self.notice = match result {
-                    Ok(()) => format!("Saved {filename} in your skins folder."),
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                        format!("{filename} already exists. Rename it to export again.")
-                    }
-                    Err(e) => e.to_string(),
-                };
-            }
-        });
+        if !cfg!(target_arch = "wasm32") {
+            ui.separator();
+            ui.label("Drop a 64×32 or 64×64 PNG here (up to 1 MiB).");
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .button("Copy path")
+                    .on_hover_text(folder.display().to_string())
+                    .clicked()
+                {
+                    ctx.copy_text(folder.display().to_string());
+                    self.notice = "Copied the skins folder path.".into();
+                }
+                if ui.button("Refresh").clicked() {
+                    self.show(root);
+                    pick = Some(name.clone());
+                }
+                if ui.button("Export template").clicked() {
+                    let (filename, result) = files::export(&folder, name);
+                    self.show(root);
+                    self.notice = match result {
+                        Ok(()) => format!("Saved {filename} in your skins folder."),
+                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                            format!("{filename} already exists. Rename it to export again.")
+                        }
+                        Err(e) => e.to_string(),
+                    };
+                }
+            });
+        }
         if let Some(file) = pick {
             match load(root, &file) {
                 Ok(pixels) => {

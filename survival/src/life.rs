@@ -86,7 +86,11 @@ pub struct Explorer {
     moving: bool,
     pub bed: Option<Cell>,
     #[serde(skip)]
-    mining: Option<(Cell, Block, u16, u16)>,
+    mining: Option<mining::Mining>,
+    #[serde(skip)]
+    break_delay: u8,
+    #[serde(skip)]
+    pub swing: u8,
     #[serde(default)]
     pub journey: crate::travel::Journey,
     #[serde(default)]
@@ -258,7 +262,7 @@ fn ground(w: &mut World, x: i32, z: i32) -> Option<i32> {
 }
 impl Explorer {
     pub fn mining_cell(&self) -> Option<[i32; 3]> {
-        self.mining.map(|(p, ..)| p)
+        self.mining.map(|m| m.cell)
     }
 }
 
@@ -642,31 +646,14 @@ impl Life {
         }
     }
 
-    fn attack(&mut self, w: &mut World, aim: Aim, held: u16, actor: &mut Explorer) -> bool {
-        let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
-        let limit = aim
-            .hit
-            .map_or(4., |(h, _)| dist(center(h), eye).sqrt().min(4.));
-        let target = self
-            .entities
-            .iter()
-            .enumerate()
-            .filter_map(|(i, e)| {
-                if !matches!(
-                    e.body,
-                    Body::Creature(_) | Body::Young(Creature::Slime | Creature::MagmaCube)
-                ) {
-                    return None;
-                }
-                let d = [e.at[0] - eye[0], e.at[1] + 0.65 - eye[1], e.at[2] - eye[2]];
-                let along = (0..3).map(|i| d[i] * aim.direction[i]).sum::<f32>();
-                let off = (0..3)
-                    .map(|i| (d[i] - along * aim.direction[i]).powi(2))
-                    .sum::<f32>();
-                ((0.0..=limit).contains(&along) && off < 0.72).then_some((i, along))
-            })
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        let Some((i, _)) = target else { return false };
+    fn attack(
+        &mut self,
+        w: &mut World,
+        aim: Aim,
+        held: u16,
+        actor: &mut Explorer,
+        i: usize,
+    ) -> bool {
         let mut damage: u8 = match held {
             268 | 283 => 4,
             272 => 5,
@@ -702,7 +689,7 @@ impl Life {
             damage,
         );
         if damage == 0 {
-            return true;
+            return false;
         }
         self.alarm(self.entities[i].id, actor.owner, aim.feet);
         let e = &mut self.entities[i];
@@ -772,8 +759,38 @@ impl Life {
         mining: bool,
         cmd: Option<Command>,
     ) -> Outcome {
-        if !mining || !matches!(a.station, Station::Closed) || a.vitals.health == 0 {
+        self.act_from(w, a, aim, mining, cmd, None)
+    }
+
+    /// Real players supply their physics state. Scripted actions and fixtures
+    /// without a controller use a standing, grounded player.
+    pub fn act_from(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        aim: Aim,
+        mining: bool,
+        cmd: Option<Command>,
+        player: Option<&rustcraft_voxel::player::Player>,
+    ) -> Outcome {
+        let pressed = matches!(cmd, Some(Command::Attack));
+        let active = matches!(a.station, Station::Closed)
+            && a.vitals.health > 0
+            && a.journey.ending != crate::encounter::Ending::Reading;
+        if !mining || !active || aim.hit.is_none() || matches!(cmd, Some(Command::Use)) {
             a.reset_mining();
+        }
+        a.break_delay = if pressed || !mining {
+            0
+        } else {
+            a.break_delay.saturating_sub(1)
+        };
+        a.swing = a.swing.saturating_sub(1);
+        if active
+            && ((pressed || matches!(cmd, Some(Command::Use))) && a.swing <= 3
+                || mining && aim.hit.is_some() && a.swing == 0)
+        {
+            a.swing = 6;
         }
         if a.weapon.is_some_and(|held| {
             held.slot != aim.slot || a.pack.items.belt[aim.slot].is_none_or(|s| s.id != held.item)
@@ -789,6 +806,7 @@ impl Life {
         if let Some(cmd) = cmd
             && let Some(out) = self.field_action(w, a, aim, cmd)
         {
+            a.reset_mining();
             return out;
         }
         if a.mode == crate::progress::Mode::Creative {
@@ -807,30 +825,9 @@ impl Life {
                 }
                 _ => {}
             }
-            if mining
-                && matches!(a.station, Station::Closed)
-                && let Some((p, _)) = aim.hit
-                && a.vitals.health > 0
-                && a.journey.ending != crate::encounter::Ending::Reading
-            {
-                let p = if at(w, p).is_upper_door() {
-                    [p[0], p[1] - 1, p[2]]
-                } else {
-                    p
-                };
-                if !self.change(w, p, Block::Air) {
-                    return Outcome::default();
-                }
-                self.machines.edit(w, p, aim.direction, [0, -1, 0]);
-                self.torches.remove(&p);
-                return Outcome {
-                    changed: Some(p),
-                    ..Default::default()
-                };
-            }
         }
         let original = a.pack.items.belt.get(aim.slot).copied().flatten();
-        let result = self.act_survival(w, a, aim, mining, cmd);
+        let result = self.act_survival(w, a, aim, mining, cmd, player);
         if a.mode == crate::progress::Mode::Creative
             && matches!(cmd, Some(Command::Use | Command::Attack))
             && let Some(s) = original
@@ -852,6 +849,7 @@ impl Life {
         aim: Aim,
         mining: bool,
         cmd: Option<Command>,
+        player: Option<&rustcraft_voxel::player::Player>,
     ) -> Outcome {
         let mut out = Outcome::default();
         if a.journey.ending == crate::encounter::Ending::Reading {
@@ -914,19 +912,36 @@ impl Life {
                     consume(&mut a.pack.items.belt[aim.slot]);
                 }
             }
-            Some(Command::Attack)
-                if matches!(a.station, Station::Closed) && self.attack(w, aim, id, a) =>
-            {
-                wear_tool(&mut a.pack.items.belt[aim.slot], 1);
-                return out;
-            }
             _ => {}
         }
-        if mining
-            && matches!(a.station, Station::Closed)
-            && let Some((p, _)) = aim.hit
-        {
-            self.mine(w, a, aim, p, held, &mut out);
+        let attack = matches!(cmd, Some(Command::Attack));
+        if (attack || mining) && matches!(a.station, Station::Closed) {
+            let eye = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
+                p.eye().to_array()
+            });
+            let limit = aim
+                .hit
+                .and_then(|(cell, _)| {
+                    rustcraft_voxel::player::surface_distance(w, cell, eye, aim.direction)
+                })
+                .unwrap_or(4.);
+            if let Some((target, _)) = self.creature_target(eye, aim.direction, limit) {
+                a.reset_mining();
+                if attack
+                    && self.attack(w, aim, id, a, target)
+                    && a.mode != crate::progress::Mode::Creative
+                {
+                    wear_tool(
+                        &mut a.pack.items.belt[aim.slot],
+                        crate::contact_wear(id, false),
+                    );
+                    a.vitals.exhaust(0.3);
+                }
+                return out;
+            }
+        }
+        if mining && a.break_delay == 0 && matches!(a.station, Station::Closed) {
+            self.mine(w, a, aim, player, held, &mut out);
         } else {
             a.reset_mining();
         }

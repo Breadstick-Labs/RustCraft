@@ -1,6 +1,6 @@
 //! Verify player identity before taking the simulation lock. Only the short
 //! admission transaction and the per-tick state updates need exclusive access.
-use super::{Config, GameHost};
+use super::{Config, GameHost, link::Link};
 use crate::{
     identity,
     operators::Id,
@@ -70,7 +70,7 @@ impl Admissions {
     }
 }
 
-fn verify_identity(conn: &quinn::Connection, h: &Hello) -> Result<()> {
+fn verify_identity(proof: &[u8], h: &Hello) -> Result<()> {
     ensure!(
         h.skin.is_empty() || h.skin.len() == wire::SKIN_BYTES,
         "Invalid skin size"
@@ -81,32 +81,34 @@ fn verify_identity(conn: &quinn::Connection, h: &Hello) -> Result<()> {
         "Invalid player name"
     );
     let player = VerifyingKey::from_bytes(&h.key)?;
-    player.verify_strict(
-        &identity::binding(conn)?,
-        &Signature::from_slice(&h.signature)?,
-    )?;
+    player.verify_strict(proof, &Signature::from_slice(&h.signature)?)?;
     Ok(())
 }
 
 impl GameHost {
-    fn admit(&mut self, conn: &quinn::Connection, h: Hello) -> Result<(Arrival, Baseline)> {
-        self.admissions.authorize(conn.remote_address().ip(), &h)?;
+    fn admit(
+        &mut self,
+        addr: IpAddr,
+        session: &watch::Sender<()>,
+        h: Hello,
+    ) -> Result<(Arrival, Baseline)> {
+        self.admissions.authorize(addr, &h)?;
         self.operators.admit(&h.key)?;
         let joined = self
             .realm
             .join(h.key, h.name.clone(), self.admissions.capacity)?;
         self.realm.set_skin(h.key, h.skin);
         self.operators.joined(h.key, h.name);
-        self.connections.insert(h.key, conn.clone());
+        self.connections.insert(h.key, session.clone());
         Ok(joined)
     }
 
     // A kicked player may have already reconnected with the same public key.
     // Only the live connection can send input or drain that session's inbox.
-    fn active(&self, id: &Id, conn: &quinn::Connection) -> bool {
+    fn active(&self, id: &Id, session: &watch::Sender<()>) -> bool {
         self.connections
             .get(id)
-            .is_some_and(|active| active.stable_id() == conn.stable_id())
+            .is_some_and(|active| active.same_channel(session))
     }
 }
 
@@ -114,26 +116,56 @@ pub(super) async fn serve(
     conn: quinn::Connection,
     state: Arc<Mutex<GameHost>>,
     occ: Arc<AtomicU32>,
-    mut tick: watch::Receiver<u64>,
+    tick: watch::Receiver<u64>,
 ) -> Result<()> {
-    let (mut tx, mut rx) = match time::timeout(Duration::from_secs(5), conn.accept_bi()).await? {
+    let (tx, rx) = match time::timeout(Duration::from_secs(5), conn.accept_bi()).await? {
         // The local readiness check closes successfully after verifying TLS.
         Err(quinn::ConnectionError::ApplicationClosed(close)) if close.error_code == 0u8.into() => {
             return Ok(());
         }
         streams => streams?,
     };
-    let h: Hello = time::timeout(
-        Duration::from_secs(5),
-        wire::receive(&mut rx, 2048 + wire::SKIN_BYTES),
+    let proof = identity::binding(&conn)?;
+    play(
+        Link::Native(tx, rx),
+        conn.remote_address().ip(),
+        &proof,
+        state,
+        occ,
+        tick,
     )
-    .await??;
+    .await
+}
+
+pub(super) async fn web(
+    stream: tokio::net::TcpStream,
+    state: Arc<Mutex<GameHost>>,
+    occ: Arc<AtomicU32>,
+    tick: watch::Receiver<u64>,
+) -> Result<()> {
+    let addr = stream.peer_addr()?.ip();
+    let mut link = time::timeout(Duration::from_secs(5), Link::browser(stream)).await??;
+    let nonce: [u8; 32] = rand::random();
+    time::timeout(WRITE_TIMEOUT, link.send(&nonce)).await??;
+    play(link, addr, &wire::web_proof(&nonce), state, occ, tick).await
+}
+
+async fn play(
+    mut link: Link,
+    addr: IpAddr,
+    proof: &[u8],
+    state: Arc<Mutex<GameHost>>,
+    occ: Arc<AtomicU32>,
+    mut tick: watch::Receiver<u64>,
+) -> Result<()> {
+    let h = time::timeout(Duration::from_secs(5), link.hello()).await??;
+    let (session, mut kicked) = watch::channel(());
     let id = h.key;
-    let admit = match verify_identity(&conn, &h) {
+    let admit = match verify_identity(proof, &h) {
         Err(error) => Err(error),
         Ok(()) => {
             let mut state = state.lock().await;
-            let result = state.admit(&conn, h);
+            let result = state.admit(addr, &session, h);
             occ.store(state.realm.count(), Ordering::Relaxed);
             result
         }
@@ -142,24 +174,22 @@ pub(super) async fn serve(
         Ok(v) => v,
         Err(e) => {
             let rejection = Welcome::Rejected(e.to_string());
-            time::timeout(WRITE_TIMEOUT, wire::send(&mut tx, &rejection)).await??;
-            tx.finish()?;
-            let _ = time::timeout(Duration::from_secs(2), tx.stopped()).await;
+            time::timeout(WRITE_TIMEOUT, link.send(&rejection)).await??;
+            if let Link::Native(mut tx, _) = link {
+                tx.finish()?;
+                let _ = time::timeout(Duration::from_secs(2), tx.stopped()).await;
+            }
             return Ok(());
         }
     };
-    let result = async {
-        time::timeout(
-            WRITE_TIMEOUT,
-            wire::send(&mut tx, &Welcome::Ready(snapshot)),
-        )
-        .await??;
+    let exchange = async {
+        time::timeout(WRITE_TIMEOUT, link.send(&Welcome::Ready(snapshot))).await??;
         loop {
             let packet: wire::Request =
-                time::timeout(Duration::from_secs(10), wire::receive(&mut rx, 1024)).await??;
+                time::timeout(Duration::from_secs(10), link.read(1024)).await??;
             {
                 let mut state = state.lock().await;
-                ensure!(state.active(&id, &conn), "Session ended");
+                ensure!(state.active(&id, &session), "Session ended");
                 let now = *tick.borrow_and_update();
                 if let Some(chat) = packet.chat {
                     let response = state
@@ -174,17 +204,20 @@ pub(super) async fn serve(
             tick.changed().await.context("World stopped")?;
             let frame = {
                 let mut state = state.lock().await;
-                ensure!(state.active(&id, &conn), "Session ended");
+                ensure!(state.active(&id, &session), "Session ended");
                 let mut frame = state.realm.frame(&id, &mut baseline)?;
                 frame.chat = state.operators.drained(&id);
                 frame
             };
-            time::timeout(WRITE_TIMEOUT, wire::send(&mut tx, &frame)).await??;
+            time::timeout(WRITE_TIMEOUT, link.send(&frame)).await??;
         }
-    }
-    .await;
+    };
+    let result = tokio::select! {
+        _ = kicked.changed() => Ok(()),
+        result = exchange => result,
+    };
     let mut state = state.lock().await;
-    if state.active(&id, &conn) {
+    if state.active(&id, &session) {
         state.connections.remove(&id);
         state.operators.left(&id);
         state.realm.leave(&id);

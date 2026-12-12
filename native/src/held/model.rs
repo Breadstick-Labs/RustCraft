@@ -1,0 +1,135 @@
+use super::{Grip, Quat, Stack, Vec3, Vertex, grip};
+use crate::{avatars, item_art};
+use std::sync::OnceLock;
+
+pub(super) fn append(
+    out: &mut Vec<Vertex>,
+    stack: Option<Stack>,
+    pose: Option<u8>,
+    center: Vec3,
+    rotation: Quat,
+    scale: f32,
+) {
+    let start = out.len();
+    let mut size = scale;
+    if let Some(stack) = stack {
+        match grip(Some(stack)) {
+            Grip::Block => {
+                avatars::miniature(out, [0.; 3], 0., stack);
+                let plant = rustcraft_voxel::Block::from_item(stack.id, stack.meta)
+                    .is_some_and(crate::terrain::plant);
+                size *= 16. / if plant { 0.41 } else { 0.28 };
+            }
+            Grip::Bow => bow(out, pose),
+            _ => out.extend_from_slice(sprite(stack)),
+        }
+    } else {
+        // Same skin layout and second clothing layer as the explorer.
+        avatars::skin_box(out, 0, [4., 12., 4.], [40, 16], [40, 32], |p| {
+            Vec3::new(p.x, -p.y - 6., -p.z)
+        });
+    }
+    for v in &mut out[start..] {
+        v.pos = (center + rotation * Vec3::from(v.pos) * size).to_array();
+    }
+}
+
+fn sprite(stack: Stack) -> &'static [Vertex] {
+    static MODELS: [OnceLock<Vec<Vertex>>; 256] = [const { OnceLock::new() }; 256];
+    let [ox, oy] = item_art::sprite_origin(stack);
+    MODELS[(oy + ox / 16) as usize].get_or_init(|| {
+        let sheet = item_art::sprite_sheet();
+        let sample = |x: i32, y: i32| -> Option<[u8; 3]> {
+            if !(0..16).contains(&x) || !(0..16).contains(&y) {
+                return None;
+            }
+            let [r, g, b, a] = sheet[(ox + x as u32, oy + y as u32)].0;
+            (a > 127).then_some([r, g, b])
+        };
+        let mut out = Vec::new();
+        let tool = grip(Some(stack)) == Grip::Tool;
+        let (cx, cy) = if tool { (4.5, 11.5) } else { (8., 8.) };
+        let upright = if tool {
+            Quat::from_rotation_z(std::f32::consts::FRAC_PI_4)
+        } else {
+            Quat::IDENTITY
+        };
+        // Rows of identical texels share their front and back faces.
+        // Only the exposed perimeter needs walls, including internal holes.
+        let mut face = |mid: Vec3, u: Vec3, v: Vec3, rgb: [u8; 3], shade: f32| {
+            let color = rgb.map(|c| f32::from(c) * shade / 255.);
+            for point in [
+                mid - u - v,
+                mid + u - v,
+                mid + u + v,
+                mid - u - v,
+                mid + u + v,
+                mid - u + v,
+            ] {
+                out.push(Vertex {
+                    pos: (upright * point).to_array(),
+                    tile: u32::MAX,
+                    color,
+                });
+            }
+        };
+        let half = Vec3::Z * 0.55;
+        for y in 0..16 {
+            for x in 0..16 {
+                let Some(rgb) = sample(x, y) else { continue };
+                let pixel = Vec3::new(x as f32 + 0.5 - cx, cy - y as f32 - 0.5, 0.);
+                if sample(x - 1, y) != Some(rgb) {
+                    let run = (x..16).take_while(|i| sample(*i, y) == Some(rgb)).count() as f32;
+                    let u = Vec3::X * (0.5 * run);
+                    let mid = pixel + u - Vec3::X * 0.5;
+                    face(mid + half, u, Vec3::Y * 0.5, rgb, 1.);
+                    face(mid - half, -u, Vec3::Y * 0.5, rgb, 0.94);
+                }
+                for (dx, dy) in [(0, -1), (-1, 0), (1, 0), (0, 1)] {
+                    if sample(x + dx, y + dy).is_none() {
+                        let n = Vec3::new(dx as f32, -dy as f32, 0.);
+                        face(pixel + n * 0.5, Vec3::Z.cross(n) * 0.5, half, rgb, 0.68);
+                    }
+                }
+            }
+        }
+        out
+    })
+}
+
+fn bow(out: &mut Vec<Vertex>, pose: Option<u8>) {
+    let draw = f32::from(pose.unwrap_or(1).saturating_sub(1).min(20)) / 20.;
+    let mut segment = |a: Vec3, b: Vec3, width: f32, color| {
+        let start = out.len();
+        let axis = b - a;
+        let turn = Quat::from_rotation_arc(Vec3::Y, axis.normalize());
+        avatars::cuboid(
+            out,
+            [0.; 3],
+            0.,
+            [0.; 3],
+            [width, axis.length() * 0.5 + 0.04, width],
+            color,
+        );
+        for v in &mut out[start..] {
+            v.pos = ((a + b) * 0.5 + turn * Vec3::from(v.pos)).to_array();
+        }
+    };
+    let wood = [0.72, 0.44, 0.19];
+    let string = [0.84, 0.81, 0.73];
+    let nock = Vec3::X * (3.2 + draw * 7.5);
+    for sign in [-1., 1.] {
+        let mid = Vec3::new(0.5, sign * 5.5, 0.);
+        let tip = Vec3::new(3.2 + draw * 1.5, sign * (9.5 - draw), 0.);
+        segment(Vec3::ZERO, mid, 0.64, wood);
+        segment(mid, tip, 0.5, wood);
+        segment(tip, nock, 0.1, string);
+    }
+    segment(-Vec3::Y * 1.7, Vec3::Y * 1.7, 0.77, [0.31, 0.19, 0.12]);
+    if pose.is_some() {
+        let end = nock - Vec3::X * 15.;
+        segment(end, nock, 0.16, wood);
+        segment(end, end + Vec3::X * 1.4, 0.5, [0.69, 0.74, 0.75]);
+        segment(nock - Vec3::X * 2., nock, 0.44, string);
+    }
+}

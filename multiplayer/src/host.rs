@@ -1,3 +1,4 @@
+mod link;
 mod session;
 
 use crate::{
@@ -43,7 +44,7 @@ struct GameHost {
     realm: Realm,
     admissions: session::Admissions,
     operators: Operators,
-    connections: std::collections::BTreeMap<Id, quinn::Connection>,
+    connections: std::collections::BTreeMap<Id, watch::Sender<()>>,
     save_requested: bool,
     stop_requested: bool,
 }
@@ -57,7 +58,7 @@ impl GameHost {
             Action::Time(t) => self.realm.set_time(t),
             Action::Kick(target) => {
                 if let Some(conn) = self.connections.remove(&target) {
-                    conn.close(1u8.into(), b"Disconnected by operator");
+                    conn.send_replace(());
                     self.operators.left(&target);
                     self.realm.leave(&target);
                 }
@@ -101,6 +102,7 @@ impl RuleOptions {
 pub struct RunningHost {
     state: Arc<Mutex<GameHost>>,
     pub address: SocketAddr,
+    pub web_address: Option<SocketAddr>,
     pub fingerprint: [u8; 32],
     stop: watch::Sender<bool>,
     task: Option<JoinHandle<Result<()>>>,
@@ -122,6 +124,21 @@ impl RunningHost {
         structures: bool,
         rules: RuleOptions,
     ) -> Result<Self> {
+        Self::start_with_web(cfg, mode, structures, rules, None).await
+    }
+
+    pub async fn start_with_web(
+        cfg: Config,
+        mode: rustcraft_survival::progress::Mode,
+        structures: bool,
+        rules: RuleOptions,
+        web: Option<SocketAddr>,
+    ) -> Result<Self> {
+        let listener = match web {
+            Some(addr) => Some(tokio::net::TcpListener::bind(addr).await?),
+            None => None,
+        };
+        let web_address = listener.as_ref().map(|tcp| tcp.local_addr()).transpose()?;
         ensure!(
             mode != rustcraft_survival::progress::Mode::Hardcore,
             "Hardcore worlds are single-player"
@@ -243,6 +260,21 @@ impl RunningHost {
                         }
                         tick.send_replace(ticks);
                     }
+                    Ok((stream, _)) = async {
+                        match &listener {
+                            Some(tcp) => tcp.accept().await,
+                            None => std::future::pending().await,
+                        }
+                    }, if tasks.len() < max_tasks => {
+                        let state = state.clone();
+                        let occupancy = occupancy.clone();
+                        let tick = tick.subscribe();
+                        tasks.spawn(async move {
+                            if let Err(error) = session::web(stream, state, occupancy, tick).await {
+                                eprintln!("Browser connection ended: {error}");
+                            }
+                        });
+                    }
                     Some(incoming) = endpoint.accept() => {
                         if tasks.len() >= max_tasks {
                             incoming.refuse();
@@ -275,6 +307,7 @@ impl RunningHost {
         });
         Ok(Self {
             address,
+            web_address,
             fingerprint,
             stop,
             state,

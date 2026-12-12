@@ -14,23 +14,12 @@ pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
     let rotation = glam::Quat::from_rotation_y(-p.yaw);
     let scale = 1.8 / 32.;
     let crouch = if p.sneak { 2. } else { 0. };
-    let hand = if p.held.is_some() {
-        0.4 + stride * 0.55
-    } else {
-        stride
-    };
+    let (hand, left) = crate::held::arm_angles(p, stride);
     for (center, size, origin, outer, pivot, angle) in [
         ([0., 28., 0.], [8., 8., 8.], [0, 0], [32, 0], 24., p.pitch),
         ([0., 18., 0.], [8., 12., 4.], [16, 16], [16, 32], 18., 0.),
         ([6., 18., 0.], [4., 12., 4.], [40, 16], [40, 32], 23., hand),
-        (
-            [-6., 18., 0.],
-            [4., 12., 4.],
-            [32, 48],
-            [48, 48],
-            23.,
-            -stride,
-        ),
+        ([-6., 18., 0.], [4., 12., 4.], [32, 48], [48, 48], 23., left),
         ([2., 6., 0.], [4., 12., 4.], [0, 16], [0, 32], 12., -stride),
         ([-2., 6., 0.], [4., 12., 4.], [16, 48], [0, 48], 12., stride),
     ] {
@@ -41,37 +30,10 @@ pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
             Vec3::ZERO
         };
         let bend = glam::Quat::from_rotation_x(angle);
-        let [w, h, d] = size;
-        for ([u, v], inflate) in [(origin, 0.), (outer, if h == 8. { 0.5 } else { 0.23 })] {
-            let u = u as f32;
-            let v = v as f32;
-            let half = Vec3::from(size) * 0.5 + Vec3::splat(inflate);
-            let (x, y, z) = (Vec3::X, Vec3::Y, Vec3::Z);
-            for (normal, right, down, left, top, width, height, shade) in [
-                (-z, -x, -y, u + d, v + d, w, h, 1.),
-                (z, x, -y, u + d + w + d, v + d, w, h, 0.89),
-                (x, -z, -y, u, v + d, d, h, 0.83),
-                (-x, z, -y, u + d + w, v + d, d, h, 0.83),
-                (y, -x, -z, u + d, v, w, d, 1.),
-                (-y, -x, z, u + d + w, v, w, d, 0.65),
-            ] {
-                for (a, b) in [(0., 0.), (0., 1.), (1., 1.), (0., 0.), (1., 1.), (1., 0.)] {
-                    let local = Vec3::from(center)
-                        + half * (normal + right * (2. * a - 1.) + down * (2. * b - 1.));
-                    let world = Vec3::from(p.feet)
-                        + rotation * (offset + joint + bend * (local - joint)) * scale;
-                    vertices.push(Vertex {
-                        pos: world.to_array(),
-                        color: [
-                            left + 0.01 + a * (width - 0.02),
-                            top + 0.01 + b * (height - 0.02),
-                            shade,
-                        ],
-                        tile: (400 + layer) | (511 << 9),
-                    });
-                }
-            }
-        }
+        skin_box(vertices, layer, size, origin, outer, |local| {
+            Vec3::from(p.feet)
+                + rotation * (offset + joint + bend * (Vec3::from(center) + local - joint)) * scale
+        });
     }
     let mut plate =
         |slot: usize, center: [f32; 3], half: [f32; 3], pivot: f32, angle: f32, tone: f32| {
@@ -112,7 +74,7 @@ pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
     plate(1, [0., 14.3, -2.65], [1.12, 0.9, 0.15], 18., 0., 1.28);
     plate(1, [0., 23.2, -2.59], [2.6, 1.2, 0.15], 18., 0., 0.73);
     for side in [-1., 1.] {
-        let arm = if side > 0. { hand } else { -stride };
+        let arm = if side > 0. { hand } else { left };
         let leg = -side * stride;
         plate(
             0,
@@ -143,11 +105,45 @@ pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
             0.52,
         );
     }
-    if let Some(stack) = p.held {
-        let wrist = Vec3::new(6., 23. - crouch, 0.)
-            + glam::Quat::from_rotation_x(hand) * Vec3::new(0., -10., -3.6);
-        let pos = Vec3::from(p.feet) + rotation * wrist * scale;
-        miniature(vertices, pos.to_array(), p.yaw, stack);
+    crate::held::attach(vertices, p, hand, crouch);
+}
+
+pub(crate) fn skin_box(
+    vertices: &mut Vec<Vertex>,
+    layer: u32,
+    size: [f32; 3],
+    origin: [u8; 2],
+    outer: [u8; 2],
+    transform: impl Fn(Vec3) -> Vec3,
+) {
+    let [w, h, d] = size;
+    for ([u, v], inflate) in [(origin, 0.), (outer, if h == 8. { 0.5 } else { 0.23 })] {
+        let u = u as f32;
+        let v = v as f32;
+        let half = Vec3::from(size) * 0.5 + Vec3::splat(inflate);
+        let (x, y, z) = (Vec3::X, Vec3::Y, Vec3::Z);
+        for (normal, right, down, left, top, width, height, shade) in [
+            (-z, -x, -y, u + d, v + d, w, h, 1.),
+            (z, x, -y, u + d + w + d, v + d, w, h, 0.89),
+            (x, -z, -y, u, v + d, d, h, 0.83),
+            (-x, z, -y, u + d + w, v + d, d, h, 0.83),
+            (y, -x, -z, u + d, v, w, d, 1.),
+            (-y, -x, z, u + d + w, v, w, d, 0.65),
+        ] {
+            for (a, b) in [(0., 0.), (0., 1.), (1., 1.), (0., 0.), (1., 1.), (1., 0.)] {
+                let local = half * (normal + right * (2. * a - 1.) + down * (2. * b - 1.));
+                let world = transform(local);
+                vertices.push(Vertex {
+                    pos: world.to_array(),
+                    color: [
+                        left + 0.01 + a * (width - 0.02),
+                        top + 0.01 + b * (height - 0.02),
+                        shade,
+                    ],
+                    tile: (400 + layer) | (511 << 9),
+                });
+            }
+        }
     }
 }
 
@@ -176,6 +172,17 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
                 crate::terrain::color(b, 1, true),
             );
             for (i, face) in out[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
+                // Cuboid axes cycle XYZ. Rotate X faces into UV order so
+                // directional textures stay upright as the wrist turns.
+                if i < 2 {
+                    let original = *face;
+                    let order = if i == 0 {
+                        [1, 2, 5, 1, 5, 0]
+                    } else {
+                        [5, 0, 1, 5, 1, 2]
+                    };
+                    *face = order.map(|k| original[k]);
+                }
                 let side = match i {
                     2 => 2,
                     3 => 1,
@@ -189,7 +196,7 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
         }
         return;
     }
-    // Flat items turn with the wrist or bob above the floor. Both sides share
+    // Dropped sprites bob above the floor. Both sides share
     // the same atlas as the hotbar, with the same cutouts and variant colors.
     let [u, v] = crate::item_art::sprite_origin(s).map(|n| n as f32);
     let right = Vec3::new(yaw.cos(), 0., yaw.sin()) * 0.41;

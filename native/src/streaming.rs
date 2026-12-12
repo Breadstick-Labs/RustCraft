@@ -220,7 +220,7 @@ impl TerrainStream {
         }
         let mut uploads = 0;
         let mut bytes = 0;
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         while uploads < MAX_UPLOADS && bytes < MAX_UPLOAD_BYTES {
             // Drain fast devices' backlogs at low refresh rates, but yield
             // between meshes on slower drivers. Always make progress.
@@ -314,7 +314,7 @@ impl TerrainStream {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
+    use web_time::{Duration, Instant};
 
     #[test]
     fn spawn_waits_for_the_neighborhood_not_nine_arbitrary_meshes() {
@@ -406,7 +406,7 @@ mod tests {
 #[cfg(test)]
 mod performance_gate {
     use super::*;
-    use std::time::{Duration, Instant};
+    use web_time::{Duration, Instant};
 
     #[test]
     #[ignore = "CPU microbenchmark, run alone with --ignored --nocapture"]
@@ -508,7 +508,7 @@ fn smaller_view_evicts_the_outer_ring_without_moving() {
 
 #[test]
 fn one_worker_recovers_from_rapid_turns_and_range_changes() {
-    use std::time::{Duration, Instant};
+    use web_time::{Duration, Instant};
     let mut stream = TerrainStream::new(1);
     let mut w = World::new(9472);
     let mut gpu = HashSet::new();

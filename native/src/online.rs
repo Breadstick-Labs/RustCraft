@@ -33,7 +33,12 @@ enum Route {
         id: String,
         code: String,
     },
-    Host(Config, rustcraft_survival::progress::Mode, bool),
+    Host {
+        config: Box<Config>,
+        mode: rustcraft_survival::progress::Mode,
+        structures: bool,
+        browser: bool,
+    },
 }
 pub enum Update {
     Welcome(Arrival),
@@ -72,9 +77,22 @@ impl Connection {
                     Route::Directory { url, id, code } => {
                         directory_join(&url, id, code, &identity).await?
                     }
-                    Route::Host(cfg, mode, structures) => {
-                        let code = cfg.code.clone();
-                        let server = RunningHost::start_with_rules(cfg, mode, structures).await?;
+                    Route::Host {
+                        config,
+                        mode,
+                        structures,
+                        browser,
+                    } => {
+                        let code = config.code.clone();
+                        let web = browser.then_some(SocketAddr::from(([127, 0, 0, 1], 45211)));
+                        let server = RunningHost::start_with_web(
+                            *config,
+                            mode,
+                            structures,
+                            Default::default(),
+                            web,
+                        )
+                        .await?;
                         let id = rustcraft_net::identity::player_key(&identity)?
                             .verifying_key()
                             .to_bytes();
@@ -169,6 +187,7 @@ pub struct Online {
     addr: String,
     fingerprint: String,
     bind: String,
+    browser: bool,
     advertise: String,
     directory: String,
     listed: bool,
@@ -206,6 +225,7 @@ impl Online {
             addr: "127.0.0.1:45210".into(),
             fingerprint: String::new(),
             bind: "0.0.0.0:45210".into(),
+            browser: false,
             advertise: String::new(),
             directory: "http://127.0.0.1:50051".into(),
             listed: false,
@@ -445,6 +465,11 @@ impl Online {
                     }
                     ui.collapsing("Server settings", |ui| {
                         field(ui, "Bind IP and UDP port", &mut self.bind);
+                        ui.checkbox(&mut self.browser, "Allow browser players on this computer");
+                        if self.browser {
+                            ui.label("ws://127.0.0.1:45211");
+                            ui.small("Remote browsers need a secure WebSocket proxy. See the server guide.");
+                        }
                         field(ui, "Import 3D terrain checkpoint (.rcv)", &mut self.import);
                         ui.add(egui::Slider::new(&mut self.capacity, 1..=32).text("Player limit"));
                         ui.checkbox(&mut self.listed, "Register with directory");
@@ -455,7 +480,10 @@ impl Online {
                     });
                     if crate::game_app::primary(ui, "Start hosting") {
                         match self.host() {
-                            Ok(c) => self.start(Route::Host(c, self.game_mode, self.structures)),
+                            Ok(config) => self.start(Route::Host {
+                                config: Box::new(config), mode: self.game_mode,
+                                structures: self.structures, browser: self.browser,
+                            }),
                             Err(e) => self.notice = format!("{e:#}"),
                         };
                     }

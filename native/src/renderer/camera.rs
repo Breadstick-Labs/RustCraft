@@ -71,6 +71,7 @@ mod tests {
     #[test]
     fn view_encodes_light_centers_selection_and_day_cycle() {
         let mut scene = Landscape {
+            hand: None,
             clouds: true,
             medium: rustcraft_voxel::Block::Air,
             resolution: 100,

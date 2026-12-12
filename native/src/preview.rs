@@ -3,6 +3,8 @@ use eframe::egui::{self, ColorImage};
 use std::{env, path::PathBuf};
 
 pub struct WindowSmoke {
+    pub mining: bool,
+    pub demo: bool,
     frame: u32,
     title_frames: u32,
     directory: Option<PathBuf>,
@@ -15,6 +17,8 @@ impl WindowSmoke {
     pub fn new() -> Self {
         Self {
             frame: 0,
+            demo: env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("demo"),
+            mining: env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("mining"),
             title_frames: env::var("RUSTCRAFT_PREVIEW_TITLE_FRAMES")
                 .ok()
                 .and_then(|v| v.parse::<u32>().ok())
@@ -37,13 +41,19 @@ impl WindowSmoke {
     pub fn frame(&mut self, ctx: &egui::Context, tick: Option<u32>, terrain_ready: bool) -> bool {
         self.frame += 1;
         if let Some(dir) = &self.directory {
-            if self.title_frames > 0 {
-                if self.frame == 10 {
+            let demo = self.demo && tick.is_some();
+            if self.title_frames > 0 || demo {
+                let (prefix, offset, count) = if demo {
+                    ("game", (tick.unwrap() / 2).checked_sub(31), 240)
+                } else {
+                    ("title", self.frame.checked_sub(10), self.title_frames)
+                };
+                if offset == Some(0) {
                     std::fs::create_dir_all(dir).expect("create frame folder");
                 }
-                if (10..10 + self.title_frames).contains(&self.frame) {
+                if let Some(index) = offset.filter(|i| *i < count) {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
-                        self.frame - 10,
+                        index,
                     )));
                 }
                 let capture = ctx.input(|input| {
@@ -61,15 +71,12 @@ impl WindowSmoke {
                     })
                 });
                 if let Some((index, image)) = capture {
-                    save_png(&dir.join(format!("title-{index:04}.png")), &image);
-                    if index + 1 == self.title_frames {
+                    save_png(&dir.join(format!("{prefix}-{index:04}.png")), &image);
+                    if index + 1 == count {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                 }
-                assert!(
-                    self.frame < self.title_frames + 180,
-                    "No title frame received"
-                );
+                assert!(self.frame < count + 1200, "No sequence received");
                 return false;
             }
             if self.frame == 110 {
@@ -269,6 +276,7 @@ pub fn fieldcraft(
     );
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn app_icon() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
         .expect("valid embedded RustCraft icon")

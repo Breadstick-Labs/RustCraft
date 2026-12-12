@@ -15,6 +15,9 @@ struct Options {
     /// UDP address. Choose --private, --public or a code to serve remote players.
     #[arg(long, default_value = "127.0.0.1:45210")]
     bind: SocketAddr,
+    /// Optional browser WebSocket listener. Use a TLS reverse proxy for remote play.
+    #[arg(long, num_args=0..=1, default_missing_value="127.0.0.1:45211")]
+    web: Option<SocketAddr>,
     /// Check the local game socket against the certificate stored in --world, then exit.
     #[arg(long)]
     health_check: bool,
@@ -72,7 +75,9 @@ impl Options {
         }
         let code = self.code.as_deref().unwrap_or_default();
         ensure!(
-            self.bind.ip().is_loopback() || self.public || !code.is_empty(),
+            (self.bind.ip().is_loopback() && self.web.is_none_or(|addr| addr.ip().is_loopback()))
+                || self.public
+                || !code.is_empty(),
             "Choose --private, set RUSTCRAFT_JOIN_CODE or explicitly allow open access with --public"
         );
         Ok(code.to_owned())
@@ -136,7 +141,7 @@ async fn main() -> Result<()> {
         spawn_monsters: o.spawn_monsters,
         pvp: o.pvp,
     };
-    let host = RunningHost::start_configured(
+    let host = RunningHost::start_with_web(
         Config {
             bind: o.bind,
             advertised: o.advertise,
@@ -153,6 +158,7 @@ async fn main() -> Result<()> {
         mode,
         !o.no_structures,
         rules,
+        o.web,
     )
     .await?;
     println!(
@@ -160,6 +166,9 @@ async fn main() -> Result<()> {
         host.address,
         hex::encode(host.fingerprint)
     );
+    if let Some(web) = host.web_address {
+        println!("Browser WebSocket listening on {web}");
+    }
     if o.private {
         println!("Private game. Read the join-code file in the world folder to invite players.");
     }

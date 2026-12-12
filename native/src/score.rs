@@ -129,6 +129,7 @@ impl Iterator for Lake {
         Some(l * gain)
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 impl rodio::Source for Lake {
     fn current_span_len(&self) -> Option<usize> {
         None

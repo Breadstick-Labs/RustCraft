@@ -23,6 +23,8 @@ impl Desktop {
         if self.smoke.is_some() || self.peer_probe.is_some() {
             return;
         }
+        #[cfg(target_arch = "wasm32")]
+        crate::web::capture(on);
         let grab = if !on {
             egui::CursorGrab::None
         } else if cfg!(target_os = "macos") {
@@ -36,6 +38,10 @@ impl Desktop {
     }
 
     pub(super) fn play(&mut self, ctx: &egui::Context, dt: f32) {
+        if self.smoke.as_ref().is_some_and(|smoke| smoke.demo) {
+            self.demo_frame(ctx);
+            return;
+        }
         self.input.descend = ctx.input(|i| i.modifiers.shift);
         if self.online.playing && self.chat_controls(ctx) {
             self.send_network_input(Vec2::ZERO, false, None);
@@ -65,6 +71,9 @@ impl Desktop {
                 self.online.playing,
             )
         });
+        if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
+            self.input.mine_held = true;
+        }
         self.look_around(frame.look);
         if let Some(slot) = frame.slot {
             self.player.slot = slot;
@@ -101,6 +110,7 @@ impl Desktop {
             && self.peer_probe.is_none()
             && ctx.input(|i| {
                 !i.focused
+                    || lost_pointer()
                     || (i.key_pressed(Key::Escape)
                         && matches!(self.explorer.station, Station::Closed))
             })
@@ -115,7 +125,7 @@ impl Desktop {
 
     pub(super) fn resume(&mut self, ctx: &egui::Context) {
         self.menu = Menu::Play;
-        self.last = std::time::Instant::now();
+        self.last = web_time::Instant::now();
         self.capture(ctx, !input::locked(&self.explorer));
     }
 
@@ -176,5 +186,16 @@ impl Desktop {
         if self.saves.due() {
             self.save();
         }
+    }
+}
+
+fn lost_pointer() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        crate::web::escaped()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        false
     }
 }

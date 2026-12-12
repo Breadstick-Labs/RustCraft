@@ -1,7 +1,8 @@
 use super::Desktop;
 use eframe::egui::{self, Color32, Key};
 use rustcraft_survival::life::Station;
-use std::{collections::VecDeque, time::Instant};
+use std::collections::VecDeque;
+use web_time::Instant;
 
 #[derive(Default)]
 pub(super) struct Chat {

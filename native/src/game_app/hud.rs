@@ -1,5 +1,5 @@
 //! In-world overlays, active stations and frame statistics.
-use super::{Desktop, Menu, theme::panel, view::ViewMode, weapon};
+use super::{Desktop, Menu, theme::panel, view::ViewMode};
 use eframe::egui::{self, Color32, Key};
 use rustcraft_survival::life::{Command, Station};
 
@@ -84,20 +84,6 @@ impl Desktop {
             for d in [egui::vec2(4., 0.), egui::vec2(0., 4.)] {
                 paint.line_segment([c - d, c + d], (2., Color32::from_white_alpha(230)));
             }
-        }
-        if self.view_mode == ViewMode::FirstPerson
-            && matches!(self.explorer.station, Station::Closed)
-        {
-            let motion = self.walking_motion();
-            let sway = egui::vec2(motion.x * 8., motion.y * 5.) * (area.height() / 720.);
-            weapon::paint(
-                &paint,
-                area.translate(sway),
-                self.explorer.pack.items.belt[self.player.slot],
-                self.explorer.weapon_pose,
-                self.wardrobe.texture.id(),
-                self.input.swing_progress(),
-            );
         }
         if let Some(charge) = self.explorer.weapon_pose {
             let left = c + egui::vec2(-10., 11.);

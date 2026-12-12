@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { archives, server, sums } from '../../scripts/release.mjs'
+import { archives, server, sums, workspaceTag } from '../../scripts/release.mjs'
 
 test('Worker serves the site, security headers, assets and custom 404', async ({ page, request }) => {
   const errors = []
@@ -26,14 +26,15 @@ test('Worker serves the site, security headers, assets and custom 404', async ({
 test('all downloads are from one native release even without scripts', async ({ browser }) => {
   const page = await browser.newPage({ javaScriptEnabled: false })
   await page.goto('/')
-  const tag = process.env.RUSTCRAFT_TAG ?? 'v1.0.0-preview.1'
+  const tag = process.env.RUSTCRAFT_TAG || workspaceTag()
   const repo = process.env.GITHUB_REPOSITORY ?? 'Breadstick-Labs/RustCraft'
   const prefix = 'https://github.com/' + repo + '/releases/download/' + tag + '/'
-  const expected = [...archives, sums]
-  if (tag.startsWith('main-')) expected.push(server)
+  const expected = [...archives, sums, server]
+  await expect(page.locator('.version')).toHaveText('Version ' + tag.slice(1))
+  await expect(page.locator('.version')).toHaveAttribute('href', 'https://github.com/' + repo + '/releases/tag/' + tag)
   const files = await page.locator('a[href*="/releases/download/"]').evaluateAll(links => links.map(a => a.href))
   expect(files.sort()).toEqual(expected.map(name => prefix + name).sort())
-  await expect(page.locator('.notice')).toHaveCount(process.env.RUSTCRAFT_PRIVATE === 'false' ? 0 : 1)
+  await expect(page.locator('.notice')).toHaveCount(process.env.RUSTCRAFT_PRIVATE === 'true' ? 1 : 0)
   await expect(page.locator('.reel a:visible')).toHaveCount(5)
   await expect(page.locator('#music')).toBeHidden()
   await page.close()
@@ -48,6 +49,10 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     const visible = page.locator('.reel a:visible')
     await expect(visible).toHaveCount(columns)
+    await page.locator('h1').click()
+    await expect(page.locator('#music')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('video')).toBeHidden()
+    await expect(page.locator('video')).toHaveJSProperty('paused', true)
     await page.getByLabel('Next screenshot').click()
     await expect(visible.first()).toContainText('Build a shelter')
     await visible.first().click()
@@ -78,6 +83,8 @@ test('the viewer loads all five screenshots, including offscreen ones, and wraps
     { src: '/outfit.webp', caption: 'Gear up for nightfall' },
   ]
   await page.locator('.reel a:visible').first().click()
+  await expect(page.locator('dialog video')).toBeVisible()
+  await expect(page.locator('dialog video')).toHaveJSProperty('controls', true)
   const picture = page.getByRole('dialog').getByRole('img')
   for (const shot of labels) {
     await expect(page.locator('#caption')).toHaveText(shot.caption)
@@ -88,7 +95,7 @@ test('the viewer loads all five screenshots, including offscreen ones, and wraps
   await expect(page.locator('#caption')).toHaveText(labels[0].caption)
 })
 
-test('Copper Lake score starts only on request and pauses again', async ({ page }) => {
+test('the music toggle works as the first gesture and pauses again', async ({ page }) => {
   await page.goto('/')
   const toggle = page.getByRole('button', { name: 'Copper Lake title music' })
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
@@ -97,3 +104,28 @@ test('Copper Lake score starts only on request and pauses again', async ({ page 
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
 })
+
+for (const gesture of ['mouse', 'key', 'touch']) {
+  test('first ' + gesture + ' gesture starts Copper Lake and respects a later pause', async ({ browser }) => {
+    const page = await browser.newPage({ hasTouch: true })
+    await page.goto('/')
+    const toggle = page.locator('#music')
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    if (gesture === 'key') await page.keyboard.press('Tab')
+    else if (gesture === 'touch') await page.locator('h1').tap()
+    else await page.locator('h1').click()
+    await expect.poll(() => page.locator('audio').evaluate(audio => audio.currentTime)).toBeGreaterThan(0)
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.hero')).toHaveClass(/playing/)
+    const movie = page.locator('#demo video')
+    await expect(movie).toBeVisible()
+    await expect.poll(() => movie.evaluate(media => media.currentTime)).toBeGreaterThan(0)
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await page.locator('h1').click()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator('.hero')).not.toHaveClass(/playing/)
+    await expect(movie).toHaveJSProperty('paused', true)
+    await page.close()
+  })
+}

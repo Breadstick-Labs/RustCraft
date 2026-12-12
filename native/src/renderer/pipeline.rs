@@ -158,6 +158,7 @@ impl Bindings {
 pub(super) struct Pipelines {
     pub terrain: wgpu::RenderPipeline,
     pub actors: wgpu::RenderPipeline,
+    pub hand: wgpu::RenderPipeline,
     pub creatures: wgpu::RenderPipeline,
     pub sky: wgpu::RenderPipeline,
 }
@@ -210,7 +211,11 @@ impl Pipelines {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some(if sky { "sky" } else { "material" }),
+                    entry_point: Some(match entry {
+                        "sky_vertex" => "sky",
+                        "hand" => "hand_material",
+                        _ => "material",
+                    }),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: state.target_format,
@@ -238,6 +243,7 @@ impl Pipelines {
         let pipelines = Self {
             terrain: build("column", &column_layout),
             actors: build("actor", &vertex_layout),
+            hand: build("hand", &vertex_layout),
             creatures: build("creature", &creature_layout),
             sky: build("sky_vertex", &[]),
         };

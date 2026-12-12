@@ -2,7 +2,8 @@
 use super::{Desktop, Menu};
 use eframe::egui::{self, Color32, Key};
 use rustcraft_survival::progress::Mode;
-use std::time::{Instant, SystemTime};
+#[cfg(not(target_arch = "wasm32"))]
+use web_time::{Instant, SystemTime};
 
 impl Desktop {
     pub(super) fn special_keys(&mut self, ctx: &egui::Context) {
@@ -10,6 +11,11 @@ impl Desktop {
             let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
         }
+        #[cfg(target_arch = "wasm32")]
+        if ctx.input(|i| i.key_pressed(Key::F2)) {
+            crate::web::screenshot();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         self.screenshots(ctx);
         if matches!(self.menu, Menu::Play) {
             if ctx.input(|i| i.key_pressed(Key::F1)) {
@@ -42,6 +48,7 @@ impl Desktop {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn screenshots(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.key_pressed(Key::F2)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(

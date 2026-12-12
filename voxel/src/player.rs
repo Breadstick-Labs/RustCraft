@@ -306,6 +306,23 @@ fn blocked(world: &mut World, p: Vec3) -> bool {
     }
     false
 }
+/// Distance to the selected surface, including partial and connected blocks.
+/// Using the cell center here would let a hit pass through a thin wall.
+pub fn surface_distance(
+    w: &mut World,
+    cell: [i32; 3],
+    origin: [f32; 3],
+    dir: [f32; 3],
+) -> Option<f32> {
+    let p = IVec3::from_array(cell);
+    let b = w.get(p.x, p.y, p.z);
+    block_shape(w, p, b, false)
+        .parts()
+        .iter()
+        .filter_map(|part| part.ray(Vec3::from(origin) - p.as_vec3(), Vec3::from(dir), 5.))
+        .min_by(f32::total_cmp)
+}
+
 fn block_shape(w: &mut World, p: IVec3, block: Block, collision: bool) -> crate::shape::Shape {
     let [x, y, z] = p.to_array();
     let neighbors = if crate::shape::connected(block) {

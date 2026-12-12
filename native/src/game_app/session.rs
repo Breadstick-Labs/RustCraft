@@ -1,15 +1,14 @@
 //! Local world lifecycle. Only one snapshot can be in flight at a time.
+use web_time::{Duration, Instant};
 
 use super::{Desktop, Menu};
 use crate::slots::Slot;
 use eframe::egui;
 use rustcraft_survival::progress::Mode;
 use rustcraft_voxel::{World, seed_from_text};
-use std::{
-    io,
-    thread::JoinHandle,
-    time::{Duration, Instant},
-};
+use std::io;
+#[cfg(not(target_arch = "wasm32"))]
+use std::thread::JoinHandle;
 
 pub(super) struct NewWorld {
     pub name: String,
@@ -33,6 +32,9 @@ pub(super) struct Saves {
     pub dirty: bool,
     pub leaving: bool,
     last_start: Instant,
+    #[cfg(target_arch = "wasm32")]
+    worker: Option<io::Result<()>>,
+    #[cfg(not(target_arch = "wasm32"))]
     worker: Option<JoinHandle<io::Result<()>>>,
 }
 
@@ -56,6 +58,9 @@ impl Saves {
         let Some(worker) = self.worker.take() else {
             return Ok(());
         };
+        #[cfg(target_arch = "wasm32")]
+        let result = worker;
+        #[cfg(not(target_arch = "wasm32"))]
         let result = worker
             .join()
             .unwrap_or_else(|_| Err(io::Error::other("Save worker stopped")));
@@ -128,7 +133,11 @@ impl Desktop {
             slot.info.life = self.life.clone();
             slot.info.explorer = self.explorer.clone();
             let save = slot.snapshot(&self.world);
-            self.saves.worker = Some(std::thread::spawn(move || save.write()));
+            #[cfg(target_arch = "wasm32")]
+            let worker = save.write();
+            #[cfg(not(target_arch = "wasm32"))]
+            let worker = std::thread::spawn(move || save.write());
+            self.saves.worker = Some(worker);
         }
         self.saves.last_start = Instant::now();
         self.saves.dirty = false;
@@ -146,7 +155,26 @@ impl Desktop {
 
     // A second snapshot may be needed if play continued during an earlier save.
     pub(super) fn poll_save(&mut self, ctx: &egui::Context) {
-        if self.saves.worker.as_ref().is_some_and(|j| j.is_finished()) && !self.finish_save() {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(message) = crate::web::storage_error() {
+            self.saves.worker = None;
+            self.saves.dirty = true;
+            self.saves.leaving = false;
+            if self.slot.is_some() && self.menu != Menu::Fallen {
+                self.pause(ctx);
+            }
+            self.error = message;
+            return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        if crate::web::saving() {
+            return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        let ready = self.saves.worker.is_some();
+        #[cfg(not(target_arch = "wasm32"))]
+        let ready = self.saves.worker.as_ref().is_some_and(|j| j.is_finished());
+        if ready && !self.finish_save() {
             self.pause(ctx);
             return;
         }

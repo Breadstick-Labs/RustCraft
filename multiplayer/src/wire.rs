@@ -1,10 +1,15 @@
+#[cfg(not(target_arch = "wasm32"))]
 use anyhow::{Result, ensure};
+#[cfg(not(target_arch = "wasm32"))]
 use quinn::{RecvStream, SendStream};
 use rustcraft_voxel::player::Player;
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+#[cfg(not(target_arch = "wasm32"))]
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+#[cfg(not(target_arch = "wasm32"))]
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 18;
+pub const PROTOCOL: u32 = 19;
 pub const SKIN_BYTES: usize = 64 * 64 * 4;
 pub const MAX_PEERS: usize = 32;
 pub const MAX_FRAME: usize = 2_000_000;
@@ -70,7 +75,7 @@ impl InputBuffer {
     }
 }
 #[derive(Serialize, Deserialize)]
-pub(crate) struct Request {
+pub struct Request {
     pub input: Input,
     pub chat: Option<String>,
 }
@@ -104,6 +109,9 @@ pub enum Welcome {
 pub struct Peer {
     pub armor: [u16; 4],
     pub held: Option<rustcraft_survival::Stack>,
+    /// Ticks remaining in the six-tick hand animation.
+    pub swing: u8,
+    pub weapon_pose: Option<u8>,
     pub sneak: bool,
     pub pitch: f32,
     /// None uses the default. Empty reuses the last skin at this peer index.
@@ -140,6 +148,7 @@ pub struct Frame {
     pub weather: rustcraft_survival::environment::Weather,
     pub lightning: Option<rustcraft_survival::environment::Lightning>,
 }
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn send<T: Serialize>(s: &mut SendStream, v: &T) -> Result<()> {
     let data = postcard::to_allocvec(v)?;
     ensure!(data.len() <= MAX_FRAME, "Frame too large");
@@ -147,6 +156,7 @@ pub async fn send<T: Serialize>(s: &mut SendStream, v: &T) -> Result<()> {
     s.write_all(&data).await?;
     Ok(())
 }
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn receive<T: DeserializeOwned>(r: &mut RecvStream, limit: usize) -> Result<T> {
     let len = r.read_u32().await? as usize;
     ensure!(len <= limit, "Frame too large");
@@ -155,4 +165,10 @@ pub async fn receive<T: DeserializeOwned>(r: &mut RecvStream, limit: usize) -> R
     let (value, rest) = postcard::take_from_bytes(&data)?;
     ensure!(rest.is_empty(), "Unexpected trailing frame bytes");
     Ok(value)
+}
+
+/// Use a separate signing domain from the QUIC session exporter. Never sign
+/// arbitrary bytes supplied by a server as a native player proof.
+pub fn web_proof(nonce: &[u8; 32]) -> Vec<u8> {
+    [b"rustcraft-web-login-v1".as_slice(), nonce].concat()
 }

@@ -122,7 +122,7 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
         uv = vec2(s.pos.z, -s.pos.y);
     }
     if (s.tile & MINIATURE) != 0u {
-        uv = clamp(s.face_uv, vec2(0.001), vec2(0.999));
+        uv = clamp(vec2(s.face_uv.x, 1. - s.face_uv.y), vec2(0.001), vec2(0.999));
     }
 
     // Move water, lava, portals and flames in whole texels.
@@ -202,24 +202,39 @@ fn skin_color(s: Surface, layer: i32) -> vec3<f32> {
 
 fn selection_color(base: vec3<f32>, inside: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     var result = base;
-    let damage = ceil(camera.realm.w * 10.) * 0.1;
-    if damage > 0. {
+    let stage = u32(ceil(camera.realm.w * 10.));
+    if stage > 0u {
         var uv = fract(inside.xy);
         if abs(normal.y) > 0.5 {
             uv = fract(inside.xz);
         } else if abs(normal.x) > 0.5 {
             uv = fract(inside.zy);
         }
-        let q = floor(uv * 32.) / 32. - vec2(0.5);
-        let angle = atan2(q.y, q.x);
-        let radius = length(q);
-        let jag = hash(vec3(floor(radius * 24.), 0., 3.)) * 0.28;
-        let seam = abs(sin(angle * 3. + jag + radius * 2.));
-        let branch = abs(sin(angle * 7.0 - radius * 8.0 + jag * 2.0));
-        let crack = seam * max(radius, 0.025) < 0.018 + damage * 0.022;
-        let split = radius > 0.1 && branch < damage * 0.28 && seam < damage * 0.87;
-        if radius < 0.08 + damage * 0.63 && (crack || split) {
-            result *= 0.22;
+        // Original fracture map. Each nibble is the first of ten damage
+        // stages at which that texel appears. Zero stays intact.
+        let rows = array<vec2<u32>, 16>(
+            vec2(0x000800a0u, 0x00000900u),
+            vec2(0x00007090u, 0x00008000u),
+            vec2(0x0a000670u, 0x00007009u),
+            vec2(0x00900560u, 0x00085008u),
+            vec2(0x00880500u, 0x00750060u),
+            vec2(0x90007340u, 0x05406500u),
+            vec2(0x08765320u, 0x2340000au),
+            vec2(0x00000211u, 0x12000090u),
+            vec2(0x00004311u, 0x23346700u),
+            vec2(0x00880031u, 0x30000089u),
+            vec2(0x09000042u, 0x59000000u),
+            vec2(0xa0000640u, 0x06700000u),
+            vec2(0x00009650u, 0x00080089u),
+            vec2(0x00080060u, 0x00007700u),
+            vec2(0x00600007u, 0x00000800u),
+            vec2(0x07000000u, 0x80000090u),
+        );
+        let pixel = vec2<u32>(floor(uv * 16.));
+        let word = rows[pixel.y][pixel.x / 8u];
+        let age = (word >> (4u * (7u - pixel.x % 8u))) & 15u;
+        if age > 0u && age <= stage {
+            result *= select(0.19, 0.37, age == stage);
         }
     }
     let edge = abs(fract(inside) - 0.5);
@@ -260,6 +275,36 @@ fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f
     let lit = base * select(brightness, max(vec3(camera.eye.w), warm * glow), s.light > 255u);
     let mist = smoothstep(0.49 * camera.range_data.x, 1.04 * camera.range_data.x, dist);
     return vec4(mix(lit, camera.eye.w * horizon(normalize(view)), mist * 0.97), 1.);
+}
+
+// A separate fixed-FOV projection keeps the wrist steady as the world FOV
+// changes. Reserve the front of the depth range for the handheld model so
+// its own surfaces occlude each other even against a very close wall.
+@vertex
+fn hand(@builtin(vertex_index) vertex: u32, @location(0) pos: vec3<f32>,
+        @location(1) color: vec3<f32>, @location(2) tile: u32) -> Surface {
+    var out = surface(vertex, pos, color, tile);
+    let rows = transpose(camera.view_proj);
+    let inv_aspect = length(rows[0].xyz) / length(rows[1].xyz);
+    let depth = -pos.z;
+    out.clip = vec4(pos.xy * vec2(inv_aspect, 1.) * 1.6, depth * 0.02 - 0.06, depth);
+    return out;
+}
+
+@fragment
+fn hand_material(s: Surface) -> @location(0) vec4<f32> {
+    let normal = normalize(cross(dpdx(s.pos), dpdy(s.pos)));
+    let tile = s.tile & TILE_MASK;
+    var base = s.color;
+    if tile < 384u {
+        base = block_color(s, normal, base, 0., 0.);
+    } else if tile == 400u {
+        base = skin_color(s, 0);
+    }
+    let lamp = camera.light.w * clamp(1. - distance(camera.eye.xyz, camera.light.xyz) / 12., 0., 1.);
+    let ambient = select(max(camera.eye.w, 0.42), 0.74, camera.realm.x > 0.5);
+    let shade = 0.82 + 0.18 * max(0., dot(-normal, normalize(vec3(-0.25, 0.55, 0.8))));
+    return vec4(base * shade * max(ambient, lamp), 1.);
 }
 
 @fragment

@@ -1,8 +1,10 @@
 services:
   server:
     image: ${RUSTCRAFT_IMAGE:-ghcr.io/breadstick-labs/rustcraft-server:main}
+    command: ["--web", "0.0.0.0:45211"]
     ports:
       - "${RUSTCRAFT_BIND_IP:-127.0.0.1}:${RUSTCRAFT_PORT:-45210}:45210/udp"
+      - "127.0.0.1:${RUSTCRAFT_WEB_PORT:-45211}:45211/tcp"
     volumes:
       - world:/data
     read_only: true

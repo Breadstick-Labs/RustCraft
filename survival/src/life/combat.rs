@@ -119,3 +119,57 @@ pub(super) fn creature_hit(
     recovery.insert(id, (tick, raw));
     raw
 }
+
+/// Entry distance along the view ray. The small selection margin keeps
+/// narrow, moving creatures selectable without hitting through walls.
+pub fn contact(eye: Point, dir: Point, feet: Point, radius: f32, height: f32) -> Option<f32> {
+    let mut near = 0f32;
+    let mut far = 4f32;
+    for axis in 0..3 {
+        let delta = feet[axis] - eye[axis];
+        let (lo, hi) = if axis == 1 {
+            (delta, delta + height)
+        } else {
+            (delta - radius, delta + radius)
+        };
+        if dir[axis].abs() < 1e-6 {
+            if lo > 0. || hi < 0. {
+                return None;
+            }
+        } else {
+            let (a, b) = (lo / dir[axis], hi / dir[axis]);
+            near = near.max(a.min(b));
+            far = far.min(a.max(b));
+        }
+    }
+    (near <= far).then_some(near)
+}
+
+impl Life {
+    pub fn creature_target(&self, eye: Point, dir: Point, limit: f32) -> Option<(usize, f32)> {
+        use Creature::*;
+        self.entities
+            .iter()
+            .enumerate()
+            .filter_map(|(index, e)| {
+                let (radius, height) = match e.body {
+                    Body::Creature(kind) => match kind {
+                        Chicken | Silverfish => (0.25, 0.7),
+                        Spider => (0.7, 0.9),
+                        CaveSpider | Wolf => (0.4, 0.8),
+                        Pig | Squid => (0.45, 0.95),
+                        Cow | Mooshroom | Sheep => (0.45, 1.4),
+                        Enderman => (0.3, 2.9),
+                        Ghast => (2., 4.),
+                        Slime | MagmaCube => (0.55, 1.1),
+                        _ => (0.3, 1.9),
+                    },
+                    Body::Young(Slime | MagmaCube) => (0.3, 0.55),
+                    _ => return None,
+                };
+                let d = contact(eye, dir, e.at, radius + 0.1, height + 0.1)?;
+                (d < limit && e.health > 0).then_some((index, d))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+}

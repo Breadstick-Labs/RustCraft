@@ -313,7 +313,10 @@ impl Realm {
                     can_place,
                 };
                 let cmd = p.input.command.take().or(place.then_some(Command::Use));
-                let outcome = layer.life.act(&mut layer.world, actor, aim, mine, cmd);
+                let outcome =
+                    layer
+                        .life
+                        .act_from(&mut layer.world, actor, aim, mine, cmd, Some(&p.player));
                 if let Some(pos) = outcome.changed {
                     layer.revision += 1;
                     layer
@@ -439,6 +442,8 @@ impl Realm {
                     .armor
                     .map(|piece| piece.map_or(0, |s| s.id)),
                 held: self.explorers[key].pack.items.belt[v.player.slot],
+                swing: self.explorers[key].swing,
+                weapon_pose: self.explorers[key].weapon_pose,
                 sneak: v.player.sneaking,
                 pitch: v.player.pitch,
                 skin: v.skin.as_ref().map(|(hash, data)| {

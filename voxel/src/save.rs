@@ -30,6 +30,31 @@ impl Snapshot {
         }
     }
 
+    /// Encode the same checksummed edits for a file or a browser database.
+    pub fn write_to(&self, mut out: impl Write) -> io::Result<()> {
+        let mut digest = Sha256::new();
+        let mut write = |bytes: &[u8]| -> io::Result<()> {
+            digest.update(bytes);
+            out.write_all(bytes)
+        };
+        write(MAGIC)?;
+        write(&FORMAT.to_le_bytes())?;
+        write(&(self.generator as u16).to_le_bytes())?;
+        write(&self.seed.to_le_bytes())?;
+        let count: u64 = self.edits.values().map(|v| v.len() as u64).sum();
+        write(&count.to_le_bytes())?;
+        for (pos, edits) in self.edits.iter() {
+            for (index, block) in edits.iter() {
+                write(&pos.x.to_le_bytes())?;
+                write(&pos.z.to_le_bytes())?;
+                write(&index.to_le_bytes())?;
+                write(&[*block as u8])?;
+            }
+        }
+        out.write_all(&digest.finalize())?;
+        out.flush()
+    }
+
     /// Atomically replace a world file. The directory is supplied by the caller.
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let directory = path
@@ -37,30 +62,7 @@ impl Snapshot {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         let mut temp = tempfile::NamedTempFile::new_in(directory)?;
-        {
-            let mut out = BufWriter::new(temp.as_file_mut());
-            let mut digest = Sha256::new();
-            let mut write = |bytes: &[u8]| -> io::Result<()> {
-                digest.update(bytes);
-                out.write_all(bytes)
-            };
-            write(MAGIC)?;
-            write(&FORMAT.to_le_bytes())?;
-            write(&(self.generator as u16).to_le_bytes())?;
-            write(&self.seed.to_le_bytes())?;
-            let count: u64 = self.edits.values().map(|v| v.len() as u64).sum();
-            write(&count.to_le_bytes())?;
-            for (pos, edits) in self.edits.iter() {
-                for (index, block) in edits.iter() {
-                    write(&pos.x.to_le_bytes())?;
-                    write(&pos.z.to_le_bytes())?;
-                    write(&index.to_le_bytes())?;
-                    write(&[*block as u8])?;
-                }
-            }
-            out.write_all(&digest.finalize())?;
-            out.flush()?;
-        }
+        self.write_to(BufWriter::new(temp.as_file_mut()))?;
         temp.as_file().sync_all()?;
         temp.persist(path)?;
         #[cfg(unix)]
@@ -76,7 +78,16 @@ fn invalid(reason: &'static str) -> io::Error {
 pub(crate) fn load(path: &Path) -> io::Result<World> {
     let file = File::open(path)?;
     let size = file.metadata()?.len();
-    let mut reader = BufReader::new(file);
+    decode(BufReader::new(file), size)
+}
+
+impl World {
+    pub fn from_bytes(bytes: &[u8]) -> io::Result<Self> {
+        decode(bytes, bytes.len() as u64)
+    }
+}
+
+fn decode(mut reader: impl Read, size: u64) -> io::Result<World> {
     let mut header = [0u8; HEADER as usize];
     reader.read_exact(&mut header)?;
     if &header[0..8] != MAGIC || header[8..10] != FORMAT.to_le_bytes() {

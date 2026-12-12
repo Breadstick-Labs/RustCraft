@@ -96,6 +96,7 @@ impl Desktop {
     pub(super) fn reset_scene(&mut self) {
         self.previous_feet = None;
         self.stride = Default::default();
+        self.equip = Default::default();
         self.scene = Scene::default();
         self.renderer
             .renderer
@@ -137,6 +138,8 @@ impl Desktop {
                 .armor
                 .map(|piece| piece.map_or(0, |s| s.id)),
             held: self.explorer.pack.items.belt[self.player.slot],
+            swing: ((1. - self.input.swing_progress()) * 6.).round() as u8,
+            weapon_pose: self.explorer.weapon_pose,
             sneak: self.player.sneaking,
             pitch: self.player.pitch,
             feet: self.player.feet,
@@ -257,7 +260,32 @@ impl Desktop {
         })
         .flatten()
         .map(|hit| hit.hit.0);
+        if target.is_some() {
+            self.input.continue_swing();
+        }
+        let hand = (self.view_mode == ViewMode::FirstPerson
+            && !self.hide_hud
+            && matches!(self.menu, Menu::Play | Menu::Paused)
+            && !super::input::locked(&self.explorer))
+        .then(|| {
+            self.equip.view(
+                self.explorer.pack.items.belt[self.player.slot],
+                self.explorer.weapon_pose,
+                if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
+                    0.27
+                } else if self.smoke.as_ref().is_some_and(|smoke| smoke.demo) {
+                    let fraction = (self.tick % super::play::STEPS_PER_TICK) as f32
+                        / super::play::STEPS_PER_TICK as f32;
+                    1. - (f32::from(self.explorer.swing) - fraction).max(0.) / 6.
+                } else {
+                    self.input.swing_progress()
+                },
+                self.walking_motion(),
+                area.aspect_ratio(),
+            )
+        });
         let cb = Landscape {
+            hand,
             clouds: self.prefs.clouds,
             medium: self
                 .world

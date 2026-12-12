@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 umask 077
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/rustcraft-smoke.XXXXXXXX")
 project=$(basename "$fixture" | tr '[:upper:].' '[:lower:]-')
-export RUSTCRAFT_PORT=0 RUSTCRAFT_BIND_IP=127.0.0.1
+export RUSTCRAFT_WEB_PORT=0 RUSTCRAFT_PORT=0 RUSTCRAFT_BIND_IP=127.0.0.1
 export RUSTCRAFT_IMAGE="${1:-rustcraft-server:local}"
 export COMPOSE_FILE=compose.yaml
 if [ "$#" -eq 0 ]; then
@@ -31,7 +31,12 @@ for phase in play restore; do
     compose up -d --no-build --pull never --wait --wait-timeout 90
     container=$(compose ps -q server)
     config=$(docker inspect --format '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}} {{len .HostConfig.PortBindings}}' "$container")
-    test "$config" = '10001:10001 true 1'
+    test "$config" = '10001:10001 true 2'
+    browser=$(compose port --protocol tcp server 45211)
+    case "$browser" in
+        127.0.0.1:*) RUSTCRAFT_WEB_PORT=${browser##*:} ;;
+        *) echo "Expected a loopback-only browser port" >&2; exit 1 ;;
+    esac
     address=$(compose port --protocol udp server 45210)
     case "$address" in
         127.0.0.1:*) RUSTCRAFT_PORT=${address##*:} ;;

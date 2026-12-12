@@ -117,6 +117,82 @@ impl Desktop {
             }
             self.player.slot = 0;
         }
+        if matches!(scene, "pickaxe" | "grip" | "sword" | "food") {
+            for (index, id) in [278, 267, 260, 17, 257, 275, 269, 261, 264]
+                .into_iter()
+                .enumerate()
+            {
+                self.explorer.pack.items.belt[index] = Some(rustcraft_survival::Stack::one(id));
+            }
+            self.player.slot = match scene {
+                "sword" => 1,
+                "food" => 2,
+                _ => 0,
+            };
+            self.player.pitch = -0.21;
+            if scene == "grip" {
+                self.view_mode = ViewMode::Facing;
+            }
+        }
+        if scene == "demo" {
+            for (index, id) in [257, 267, 260, 17, 58, 275, 269, 261, 264]
+                .into_iter()
+                .enumerate()
+            {
+                self.explorer.pack.items.belt[index] = Some(rustcraft_survival::Stack::one(id));
+            }
+            self.player.slot = 0;
+            let [x, y, z] = self.player.feet.map(|v| v.floor() as i32);
+            for dx in 2..=6 {
+                for dz in -2_i32..=3 {
+                    let step = match (dx, dz) {
+                        (2, -1 | 1) | (4, -1) | (5, 0 | 1) => -1,
+                        (3, 2) | (4, 1) | (6, -2) => 1,
+                        _ => 0,
+                    };
+                    let height = (dx - 3).clamp(0, 2) - (dz.abs() / 2) + step;
+                    for dy in -3..=height {
+                        self.world.set(
+                            x + dx,
+                            y + dy,
+                            z + dz,
+                            if dy == height && dx > 4 {
+                                Block::Grass
+                            } else {
+                                Block::Stone
+                            },
+                        );
+                    }
+                    for dy in height + 1..=3 {
+                        self.world.set(x + dx, y + dy, z + dz, Block::Air);
+                    }
+                }
+            }
+            self.world
+                .set(x + 4, y + 1, z + 1, Block::from_launch_id(15).unwrap());
+            self.world
+                .set(x + 4, y, z - 1, Block::from_launch_id(15).unwrap());
+            self.world
+                .set(x + 3, y, z, Block::from_launch_id(56).unwrap());
+            self.world
+                .set(x + 4, y, z + 1, Block::from_launch_id(16).unwrap());
+            self.world
+                .set(x + 3, y - 1, z - 1, Block::from_launch_id(56).unwrap());
+            self.reset_scene();
+        }
+        if scene == "mining" {
+            self.explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(274));
+            self.player.slot = 0;
+            self.player.yaw = 0.;
+            self.player.pitch = -0.04;
+            let [x, y, z] = self.player.feet.map(|v| v.floor() as i32);
+            for i in -2..=2 {
+                for j in 0..=2 {
+                    self.world.set(x + i, y + j, z - 3, Block::Stone);
+                }
+            }
+            self.reset_scene();
+        }
         if scene == "character" {
             self.view_mode = ViewMode::Facing;
             self.explorer.pack.items.belt[self.player.slot] =
@@ -168,6 +244,24 @@ impl Desktop {
             }
             self.reset_scene();
         }
+    }
+
+    // Capture a repeatable in-engine gameplay loop for the website. Two
+    // physics steps per image keep the actual 20 Hz mining simulation in sync.
+    pub(super) fn demo_frame(&mut self, ctx: &egui::Context) {
+        let frame = (self.tick / 2).saturating_sub(30);
+        let ease = |start: f32, end: f32| {
+            let t = ((frame as f32 - start) / (end - start)).clamp(0., 1.);
+            t * t * (3. - 2. * t)
+        };
+        let look = ease(5., 84.) - ease(166., 238.);
+        self.player.yaw = 0.24 + (std::f32::consts::FRAC_PI_2 - 0.24) * look;
+        self.player.pitch = -0.19 - 0.17 * look - 0.19 * (ease(137., 159.) - ease(166., 214.));
+        self.input.mine_held = (90..135).contains(&frame);
+        if frame == 90 {
+            self.input.command = Some(Command::Attack);
+        }
+        self.advance_local(ctx, 1. / 30., Default::default());
     }
 
     fn cabin(&mut self, interior: bool) {

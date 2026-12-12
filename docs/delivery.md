@@ -1,6 +1,6 @@
 # Deliver RustCraft from main
 
-The [RustCraft workflow](../.github/workflows/ci.yml) publishes a numbered GitHub prerelease, a multi-platform server image in GitHub Container Registry (GHCR) and a download site on Cloudflare Workers. Players download archives directly from GitHub. The site never receives a GitHub credential.
+The [RustCraft workflow](../.github/workflows/ci.yml) publishes a stable GitHub release, a multi-platform server image in GitHub Container Registry (GHCR) and a download site on Cloudflare Workers. Players download archives directly from GitHub. The site never receives a GitHub credential.
 
 ## First deployment
 
@@ -16,29 +16,40 @@ gh secret set CLOUDFLARE_API_TOKEN --env rustcraft-site
 gh variable set RUSTCRAFT_SITE_URL --env rustcraft-site --body 'https://rustcraft.<account-subdomain>.workers.dev'
 ```
 
-With both secrets absent, GitHub publication still runs. The site is built and checked, and the job summary records the skipped deployment. With only one secret, the deployment job reports which is missing. GitHub releases remain available if a later Cloudflare step fails. For a failed deployment, fix the settings and rerun the failed job on the current main commit. A new workflow dispatch will create a new build.
+With both secrets absent, GitHub publication still runs. The site is built and checked, and the job summary records the skipped deployment. With only one secret, the deployment job reports which is missing. GitHub releases remain available if a later Cloudflare step fails. For a failed deployment, fix the settings and rerun the failed job on the current main commit. After publication a new dispatch reuses the release when the game tree is unchanged.
+
+## Release version
+
+Set `version` in the root [Cargo.toml](../Cargo.toml) under `[workspace.package]`. All crates inherit that number. The first stable release after `v1.0.0-preview.1` is `v1.0.0`. Follow [Semantic Versioning](https://semver.org/) for later releases. Increment the patch for a compatible fix, the minor for compatible features or the major for incompatible changes to the supported interfaces. Reset lower components to zero. Check client/server compatibility and save migration needs before choosing the bump.
+
+Every release-producing pull request must advance the version beyond **all** existing stable `vMAJOR.MINOR.PATCH` tags. Run these checks after editing the manifest and commit the updated lockfile. Recheck after another game PR merges.
+
+```sh
+cargo check --workspace
+git tag --list 'v*' | node scripts/release.mjs check
+```
+
+The release job creates the tag at the tested commit. A retry can resume a matching draft for that commit. Published archives are never replaced. A fix to a shipped game goes in a new version. The same number appears in the desktop packages, registry, website and latest GitHub release.
 
 ## Website-only changes
 
-Keep the entire change under `site/` to skip Rust, native packaging, Docker and release publication. The [change detector](../scripts/ci-scope.mjs) compares the whole pull request from its merge base or the entire push to `main`. Moving a file into or out of `site/` counts as a mixed change.
+Keep changes entirely under `site/` to skip native builds, server tests and release publication. The [change detector](../scripts/ci-scope.mjs) compares the whole pull request from its merge base or the entire push to `main`. Moving a file into or out of `site/` counts as a mixed change.
 
-On a pull request, **Gate** requires the site checks to pass. It accepts skipped desktop and server jobs only for website-only changes. Other pull requests also require the Windows desktop checks and AMD64 server test. Pull requests never publish.
+On a pull request, **Gate** requires website checks to pass. Game changes also require Windows packaging and workspace tests, an AMD64 server smoke test and the browser build with a matching test server. Pull requests never publish.
 
-On `main`, the fast path builds the site once with the latest verified native tag and repository visibility. It runs the Node tests, Wrangler dry run and headless Chromium suite before the usual Cloudflare deployment and live check. Downloads and the server image stay on the same build.
-
-The detector checks the release assets and the original run's publication and deployment jobs. If it cannot confirm promotion, or if any changes outside `site/` still need a release, it runs full CI. This covers a site push that supersedes an unfinished game build. **Run workflow** always runs the full matrix and publishes only on `main`.
+On `main`, site changes, retries and manual runs can reuse GitHub’s latest stable release. The detector checks the release tag, commit, tree outside `site/` and the complete set of uploaded assets with digests. If it cannot establish a match, it runs full CI with the version check. This covers site pushes that supersede an unfinished game build. The deployment job downloads and verifies the browser archive from the chosen release, builds the site and checks it in Chromium before a website-only deployment.
 
 ## What a full push to main produces
 
 | Stage | Evidence required |
 | --- | --- |
-| Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and run the player’s offline survival test, directory health check and server checkpoint test. Verify Mac architectures and ad hoc signatures. On Windows also run format, Clippy, workspace tests and two graphical peers. |
-| Server | Build on Linux AMD64 and ARM64. On each platform use the actual image to test a denied invite, two clients, chat, permissions, shutdown and recovery. The publish job loads the same saved images and checks each image’s source revision and platform before the first upload. |
-| Site | Build local fonts and Tailwind CSS, run release integrity tests and a Wrangler dry run, then exercise the Worker with Chromium. |
-| GitHub | Combine both server architectures and check the registry manifest. Write its digest into a standalone `compose.yaml`, pull it from GHCR and wait for a healthy server with a private invite. Publish the four native archives, Compose file and `SHA256SUMS.txt` together. Compare the uploaded sizes and SHA-256 digests against the staged files before advancing the image’s `main` tag. |
-| Cloudflare | Rebuild against the verified release tag and repository visibility. With both secrets configured, deploy the static assets. With `RUSTCRAFT_SITE_URL` set, compare the live HTML to the built page and check response headers. A superseded commit skips publication. If main advances during upload, the finished prerelease stays available and the newer run takes over the `main` image tag and site. |
+| Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and test offline survival, directory health and server recovery. Verify Mac architectures and ad hoc signatures. On Windows also check format, Clippy, workspace tests and two graphical peers. |
+| Server | Build on Linux AMD64 and ARM64. On each platform use the actual image to test a denied invite, two clients, chat, permissions, shutdown and recovery. Check both images’ source revisions and platforms before upload. |
+| Browser and site | Lint and build the WebAssembly client, package its JS bindings and engine, build the matching server and run the website checks. Test a saved world, a browser joining a private server, media playback and downloads in Chromium. |
+| GitHub | Combine both server architectures. Pin the digest in a standalone `compose.yaml`, pull without credentials and wait for a healthy server with a private invite. Stage four native archives, `RustCraft-web.tar.gz`, Compose and `SHA256SUMS.txt` in a draft. Compare uploaded sizes and SHA-256 digests. Promote the tested image under the version, `main` and `latest`, publish the stable release and check GitHub’s latest release again. |
+| Cloudflare | Rebuild against that release, verify the downloaded web engine archive and deploy the static assets with both secrets configured. With `RUSTCRAFT_SITE_URL` set, compare live home and game HTML, security headers and WebAssembly bytes to the build. Superseded commits skip deployment. |
 
-Tags use `main-<12-character commit>-<run ID>-<attempt>`. A fresh run does not overwrite a previous release. The player archives carry `Revision.txt`. Match clients and servers by release. The website pins the exact tag because GitHub’s default latest release can point to the legacy web edition. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
+The player archives carry `Version.txt` and `Revision.txt`. Match clients and servers by release. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
 
 The workflow uses [standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and is subject to the account’s Actions billing settings.
 
@@ -59,15 +70,19 @@ pwsh -File native/check-package.ps1 -Platform macos-arm64 -Graphical
 Omit `-Graphical` on headless machines. The container script uses a disposable Compose project and a loopback port. It removes its own test saves. The [server guide](server.md) describes normal hosting and backups.
 
 ```sh
+rustup target add wasm32-unknown-unknown
+cargo install --locked --root target/tools --version '=0.2.130' wasm-bindgen-cli
+./scripts/build-web.sh
+cargo build --locked --profile desktop -p rustcraft-net --bin rustcraft-server
 cd site
 npm ci
 npm run check
-npx --no-install playwright install chromium
+npx --no-install playwright install --only-shell chromium
 npm run test:browser
 npm run dev
 ```
 
-The local site defaults to the archived native preview and distinguishes its older protocol from the source build. To exercise production links without publishing, set `RUSTCRAFT_TAG` to a tag in the format above and `RUSTCRAFT_PRIVATE` to `true` or `false` before building. These inputs are public metadata. See [artwork and audio](../site/ARTWORK.md) for asset sources.
+Keep the CLI version equal to `wasm-bindgen` in [native/Cargo.toml](../native/Cargo.toml). The site uses the workspace version and includes **Play in browser** when `target/web` exists. A site-only checkout can build the landing page without the engine. CI checks `RUSTCRAFT_TAG` against the workspace version and sets `RUSTCRAFT_PRIVATE` from the repository visibility. See [artwork and audio](../site/ARTWORK.md) for asset sources.
 
 ## Verify and recover
 
@@ -76,6 +91,10 @@ The local site defaults to the archived native preview and distinguishes its old
 - To revert the site, use the previous Worker version in Cloudflare’s deployment history. Players can always choose an earlier release manually. Download its matching Compose file, stop the running server and restore a compatible backup if needed. Changing the site never migrates saves.
 - If any build or verification fails, investigate that job before retrying. The main publication step depends on the entire test matrix. A failed registry upload may leave a build-specific image, and a failed GitHub upload may leave a draft. Verify the job ID and release tag before cleaning up.
 
-## When the project becomes public
+## Public pulls
 
-The next deployment reads GitHub’s repository visibility and removes the sign-in notice automatically. No release mirror or proxy is necessary. GHCR [package visibility is separate](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility). Confirm the organization’s package policy and explicitly make `rustcraft-server` public if anonymous pulls are intended. Check a download and Docker pull signed out. Review the project license and third-party notices before changing visibility. Locally hosted fonts include their license files under `/fonts/`.
+Repository visibility and [package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility) are separate. The `rustcraft-server` package is public. Verify a release using an empty Docker configuration and the version printed on the site. The published Compose file pins the same image by digest.
+
+```sh
+docker --config "$(mktemp -d)" pull ghcr.io/breadstick-labs/rustcraft-server:1.0.0
+```

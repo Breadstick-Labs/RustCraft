@@ -1,24 +1,7 @@
 use super::*;
-use glam::Vec3;
+use rustcraft_survival::life::combat::contact;
 use std::collections::BTreeSet;
 
-/// Entry distance into an axis-aligned box along a normalized ray.
-fn intersection(origin: Vec3, dir: Vec3, min: Vec3, max: Vec3) -> Option<f32> {
-    let (mut start, mut end) = (0f32, 4f32);
-    for axis in 0..3 {
-        if dir[axis].abs() < 1e-6 {
-            if !(min[axis]..=max[axis]).contains(&origin[axis]) {
-                return None;
-            }
-        } else {
-            let a = (min[axis] - origin[axis]) / dir[axis];
-            let b = (max[axis] - origin[axis]) / dir[axis];
-            start = start.max(a.min(b));
-            end = end.min(a.max(b));
-        }
-    }
-    (start <= end).then_some(start)
-}
 pub(super) fn melee(
     online: &mut BTreeMap<Id, Connected>,
     actors: &mut BTreeMap<Id, Explorer>,
@@ -43,7 +26,8 @@ pub(super) fn melee(
     for &source in members {
         let player = &online[&source];
         let actor = &actors[&source];
-        if !matches!(player.input.command, Some(Command::Attack))
+        let attack = matches!(player.input.command, Some(Command::Attack));
+        if !(attack || matches!(player.input.edit, Some(Edit::Mine(_))))
             || actor.vitals.health == 0
             || !matches!(actor.station, Station::Closed)
         {
@@ -55,22 +39,32 @@ pub(super) fn melee(
             .player
             .target(&mut layer.world)
             .and_then(|h| {
-                let min = h.cell.as_vec3();
-                intersection(origin, dir, min, min + Vec3::ONE)
+                rustcraft_voxel::player::surface_distance(
+                    &mut layer.world,
+                    h.cell.to_array(),
+                    origin.to_array(),
+                    dir.to_array(),
+                )
             })
             .unwrap_or(4.);
+        let limit = layer
+            .life
+            .creature_target(origin.to_array(), dir.to_array(), wall)
+            .map_or(wall, |(_, d)| d);
         let nearest = members
             .iter()
             .filter(|&&id| id != source && actors[&id].vitals.health > 0)
             .filter_map(|&id| {
-                let feet = Vec3::from(online[&id].player.feet);
-                let d = intersection(
-                    origin,
-                    dir,
-                    feet - Vec3::new(0.3, 0., 0.3),
-                    feet + Vec3::new(0.3, 1.8, 0.3),
+                let d = contact(
+                    origin.to_array(),
+                    dir.to_array(),
+                    online[&id].player.feet,
+                    0.4,
+                    1.9,
                 )?;
-                (d < wall).then_some((id, d))
+                // A second player can occupy the same spawn. Ignore a box
+                // containing the camera so both can mine out of it.
+                (d > 0. && d < limit).then_some((id, d))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1));
         let Some((target, _)) = nearest else {
@@ -78,8 +72,14 @@ pub(super) fn melee(
         };
         let slot = player.player.slot;
         let feet = online[&target].player.feet;
-        online.get_mut(&source).unwrap().input.command = None;
+        let input = &mut online.get_mut(&source).unwrap().input;
+        input.edit = None;
+        if !attack {
+            continue;
+        }
+        input.command = None;
         let attacker = actors.get_mut(&source).unwrap();
+        attacker.swing = 6;
         let held = attacker.pack.items.belt[slot];
         let base: u8 = match held.map(|s| s.id) {
             Some(268 | 283) => 4,
@@ -100,7 +100,10 @@ pub(super) fn melee(
         }
         damage = attacker.melee_damage(damage);
         if attacker.mode != rustcraft_survival::progress::Mode::Creative {
-            rustcraft_survival::wear_tool(&mut attacker.pack.items.belt[slot], 1);
+            rustcraft_survival::wear_tool(
+                &mut attacker.pack.items.belt[slot],
+                held.map_or(0, |s| rustcraft_survival::contact_wear(s.id, false)),
+            );
             attacker.vitals.exhaust(0.3);
         }
         let defender = actors.get_mut(&target).unwrap();

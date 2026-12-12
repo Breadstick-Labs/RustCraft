@@ -175,17 +175,37 @@ fn draw_tool(c: &mut Sprite, t: Tool, rgb: Rgb) {
         Tool::Pick => {
             c.poly(
                 &[
-                    [3., 2.],
-                    [9., 2.],
-                    [13., 5.],
+                    [2., 3.],
+                    [6., 1.],
+                    [10., 2.],
+                    [14., 6.],
                     [15., 10.],
-                    [14., 12.],
-                    [11., 7.],
+                    [13., 14.],
+                    [12., 9.],
                     [7., 4.],
-                    [3., 4.],
+                ],
+                shade(rgb, 156),
+            );
+            // Bright upper bevel, inset socket and two tapering tips.
+            c.poly(
+                &[
+                    [2., 3.],
+                    [6., 1.],
+                    [10., 2.],
+                    [14., 6.],
+                    [15., 10.],
+                    [13., 13.],
+                    [13., 8.],
+                    [8., 3.],
                 ],
                 rgb,
             );
+            let edge = rgb.map(|v| v.saturating_add(45));
+            c.rect([5., 1.], [8., 2.], edge);
+            c.rect([9., 2.], [11., 3.], edge);
+            c.rect([13., 6.], [14., 8.], edge);
+            c.rect([10., 4.], [12., 6.], shade(rgb, 124));
+            c.rect([11., 4.], [12., 5.], WOOD);
         }
         Tool::Axe => c.poly(
             &[

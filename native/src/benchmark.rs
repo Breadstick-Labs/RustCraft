@@ -23,11 +23,13 @@ pub fn framebuffer() -> [u32; 2] {
 pub enum Route {
     Camera,
     Walk,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Flight,
     Crowd,
 }
 
 impl Route {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn parse(flag: &std::ffi::OsStr) -> Option<Self> {
         match flag.to_str()? {
             "--benchmark" => Some(Self::Camera),
@@ -286,6 +288,7 @@ impl Benchmark {
         self.samples.max_columns = self.samples.max_columns.max(metrics.columns);
         self.samples.max_mesh_bytes = self.samples.max_mesh_bytes.max(metrics.mesh_bytes);
         if self.samples.rss.is_empty() || (now - self.last_rss) >= Duration::from_secs(1) {
+            #[cfg(not(target_arch = "wasm32"))]
             if let Some(s) = memory_stats::memory_stats() {
                 self.samples.rss.push(s.physical_mem);
             }
