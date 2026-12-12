@@ -330,9 +330,17 @@ async fn serve(
     mut tick: watch::Receiver<u64>,
 ) -> Result<()> {
     let (mut tx, mut rx) = time::timeout(Duration::from_secs(5), conn.accept_bi()).await??;
-    let h: Hello = time::timeout(Duration::from_secs(5), wire::receive(&mut rx, 2048)).await??;
+    let h: Hello = time::timeout(
+        Duration::from_secs(5),
+        wire::receive(&mut rx, 2048 + wire::SKIN_BYTES),
+    )
+    .await??;
     let mut state_lock = state.lock().await;
     let admit = (|| -> Result<_> {
+        ensure!(
+            h.skin.is_empty() || h.skin.len() == wire::SKIN_BYTES,
+            "Invalid skin size"
+        );
         ensure!(h.protocol == PROTOCOL, "Incompatible game protocol");
         ensure!(
             !h.name.trim().is_empty()
@@ -371,6 +379,7 @@ async fn serve(
         }
         state_lock.operators.admit(&h.key)?;
         let joined = state_lock.realm.join(h.key, h.name.clone(), cfg.capacity)?;
+        state_lock.realm.set_skin(h.key, h.skin);
         state_lock.operators.joined(h.key, h.name);
         state_lock.connections.insert(h.key, conn.clone());
         Ok(joined)

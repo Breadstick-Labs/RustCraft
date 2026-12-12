@@ -19,6 +19,15 @@ impl Desktop {
     pub(super) fn self_avatar(&self) -> Option<rustcraft_net::Peer> {
         (self.view_mode != 0).then(|| rustcraft_net::Peer {
             name: String::new(),
+            skin: None,
+            armor: self
+                .explorer
+                .gear
+                .armor
+                .map(|piece| piece.map_or(0, |s| s.id)),
+            held: self.explorer.pack.items.belt[self.player.slot],
+            sneak: self.player.sneaking,
+            pitch: self.player.pitch,
             feet: self.player.feet,
             yaw: self.player.yaw,
         })

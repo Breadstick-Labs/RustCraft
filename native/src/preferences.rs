@@ -8,10 +8,12 @@ pub struct Preferences {
     pub field_of_view: f32,
     pub sensitivity: f32,
     pub gui_scale: f32,
+    pub view_chunks: i32,
     pub sound: f32,
     pub music: f32,
     pub invert_y: bool,
     pub texture_pack: String,
+    pub skin: String,
     #[serde(skip)]
     packs: Vec<String>,
     #[serde(skip)]
@@ -36,10 +38,12 @@ impl Default for Preferences {
             field_of_view: 70.,
             sensitivity: 1.,
             gui_scale: 1.,
+            view_chunks: crate::streaming::VIEW_DISTANCE,
             sound: 0.7,
             music: 0.35,
             invert_y: false,
             texture_pack: String::new(),
+            skin: String::new(),
             packs: Vec::new(),
             pack_notice: String::new(),
             bindings: DEFAULT_KEYS.map(|k| k.name().into()),
@@ -57,6 +61,7 @@ impl Preferences {
         s.packs = crate::textures::installed(root);
         s.field_of_view = s.field_of_view.clamp(45., 110.);
         s.sensitivity = s.sensitivity.clamp(0.15, 3.);
+        s.view_chunks = s.view_chunks.clamp(4, 12);
         s.gui_scale = s.gui_scale.clamp(0.75, 1.75);
         s.sound = s.sound.clamp(0., 1.);
         s.music = s.music.clamp(0., 1.);
@@ -78,13 +83,22 @@ impl Preferences {
         let mut done = self.waiting.is_none()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
         egui::Window::new("Settings")
+            .frame(crate::game_app::menu_frame())
             .collapsible(false)
             .resizable(true)
             .max_height(ctx.screen_rect().height() * 0.86)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
+                crate::game_app::menu_style(ui);
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.heading("Camera and display");
+                    ui.add(
+                        egui::Slider::new(&mut self.view_chunks, 4..=12)
+                            .text("View distance (chunks)"),
+                    )
+                    .on_hover_text(
+                        "Lower for faster rendering. Multiplayer worlds stream up to 8 chunks.",
+                    );
                     ui.add(
                         egui::Slider::new(&mut self.field_of_view, 45.0..=110.0)
                             .text("Field of view"),
@@ -198,4 +212,21 @@ impl Preferences {
             });
         done
     }
+}
+
+#[test]
+fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("preferences.json");
+    fs::write(&path, r#"{"music":0.1}"#).unwrap();
+    let mut prefs = Preferences::load(root.path());
+    assert_eq!(prefs.view_chunks, 8);
+    assert!(prefs.skin.is_empty());
+    assert_eq!(prefs.music, 0.1);
+    prefs.skin = "Dawn.png".into();
+    prefs.view_chunks = 99;
+    prefs.save(root.path()).unwrap();
+    let restored = Preferences::load(root.path());
+    assert_eq!(restored.view_chunks, 12);
+    assert_eq!(restored.skin, "Dawn.png");
 }

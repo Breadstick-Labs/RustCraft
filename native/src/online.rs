@@ -44,7 +44,7 @@ struct Connection {
     worker: JoinHandle<()>,
 }
 impl Connection {
-    fn start(rt: &Runtime, route: Route, identity: PathBuf, name: String) -> Self {
+    fn start(rt: &Runtime, route: Route, identity: PathBuf, name: String, skin: Vec<u8>) -> Self {
         let (events, rx) = async_mpsc::channel(8);
         let input = Arc::new(Mutex::new(InputBuffer::default()));
         let shared = input.clone();
@@ -87,7 +87,8 @@ impl Connection {
                         target
                     }
                 };
-                let (mut client, snapshot) = Client::connect(target, &name, &identity).await?;
+                let (mut client, snapshot) =
+                    Client::connect_with_skin(target, &name, &identity, skin).await?;
                 shared.lock().expect("input mutex").push(Input {
                     yaw: snapshot.player.yaw,
                     pitch: snapshot.player.pitch,
@@ -139,6 +140,7 @@ struct Entry {
 }
 
 pub struct Online {
+    pub skin: Vec<u8>,
     rt: Runtime,
     identity: PathBuf,
     folder: String,
@@ -173,6 +175,7 @@ impl Online {
                 .enable_all()
                 .build()
                 .expect("network runtime"),
+            skin: vec![],
             identity: base.join("network"),
             folder: base.join("voxel-hosted").to_string_lossy().into_owned(),
             import: String::new(),
@@ -215,6 +218,7 @@ impl Online {
             route,
             self.identity.clone(),
             self.name.clone(),
+            self.skin.clone(),
         ));
     }
     fn host(&self) -> Result<Config> {

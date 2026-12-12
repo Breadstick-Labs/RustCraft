@@ -1,6 +1,6 @@
 //! Original, short synthesized cues. Audio generation and opening the playback device
 //! run off the render thread. A missing output device leaves the game playable.
-use rodio::{OutputStreamBuilder, buffer::SamplesBuffer};
+use rodio::{OutputStreamBuilder, Source, buffer::SamplesBuffer};
 use rustcraft_survival::life::Explorer;
 use std::{
     f32::consts::TAU,
@@ -12,10 +12,15 @@ use std::{
 enum Cue {
     Step,
     Dig,
+    Timber,
+    Crunch,
+    Glass,
+    Button,
     Place,
     Hurt,
     Water,
     Music,
+    Title,
 }
 struct Tone {
     cue: Cue,
@@ -43,10 +48,14 @@ fn render(t: Tone) -> Vec<f32> {
     let (pitch, noise, decay) = match t.cue {
         Cue::Step => (88., 0.68, 0.037),
         Cue::Dig => (233., 0.7, 0.065),
+        Cue::Timber => (146., 0.37, 0.078),
+        Cue::Crunch => (93., 0.94, 0.055),
+        Cue::Glass => (1320., 0.24, 0.11),
+        Cue::Button => (392., 0.13, 0.039),
         Cue::Place => (122., 0.45, 0.051),
         Cue::Hurt => (78., 0.19, 0.12),
         Cue::Water => (420., 0.77, 0.09),
-        Cue::Music => unreachable!(),
+        Cue::Music | Cue::Title => unreachable!(),
     };
     let mut state = t.variant.wrapping_mul(991).wrapping_add(1);
     (0..(RATE * decay * 6.) as usize)
@@ -73,10 +82,10 @@ fn gameplay_starts_music_and_respects_independent_gains() {
     audio.update([0.; 3], &explorer, 0., 0.35);
     let tone = rx.try_recv().unwrap();
     assert!(matches!(tone.cue, Cue::Music) && render(tone).iter().any(|v| v.abs() > 0.02));
-    audio.edit(true, 0.);
+    audio.edit(true, rustcraft_voxel::Block::Stone, 0.);
     audio.update([0.; 3], &explorer, 1., 0.35);
     assert!(rx.try_recv().is_err());
-    audio.edit(true, 1.);
+    audio.edit(true, rustcraft_voxel::Block::Stone, 1.);
     assert!(matches!(rx.try_recv().unwrap().cue, Cue::Place));
 }
 
@@ -115,6 +124,9 @@ pub struct Audio {
     last_music: Option<Instant>,
     last_dig: Option<Instant>,
     sequence: u32,
+    fader: crate::score::Fader,
+    ambient: crate::score::Fader,
+    title: bool,
 }
 impl Audio {
     fn play(&mut self, cue: Cue, gain: f32) {
@@ -123,6 +135,8 @@ impl Audio {
         }
         let tx = self.tx.get_or_insert_with(|| {
             let (tx, rx) = mpsc::sync_channel::<Tone>(16);
+            let fader = self.fader.clone();
+            let ambient = self.ambient.clone();
             std::thread::spawn(move || {
                 let mut output = None;
                 let mut last_attempt = None;
@@ -136,6 +150,7 @@ impl Audio {
                         match OutputStreamBuilder::open_default_stream() {
                             Ok(mut stream) => {
                                 stream.log_on_drop(false);
+                                stream.mixer().add(crate::score::Lake::new(fader.clone()));
                                 output = Some(stream);
                             }
                             Err(e) => eprintln!("RustCraft audio output unavailable: {e}"),
@@ -144,9 +159,27 @@ impl Audio {
                     let Some(device) = &output else {
                         continue;
                     };
-                    device
-                        .mixer()
-                        .add(SamplesBuffer::new(1, 24_000, render(tone)));
+                    if matches!(tone.cue, Cue::Title) {
+                        continue;
+                    }
+                    if matches!(tone.cue, Cue::Music) {
+                        // Keep the gameplay cue responsive to the slider and fade
+                        // it out when the player goes back to the lake.
+                        let mut gain = tone.gain;
+                        let fader = ambient.clone();
+                        let music =
+                            SamplesBuffer::new(1, 24_000, render(Tone { gain: 1., ..tone }))
+                                .amplify(gain)
+                                .periodic_access(Duration::from_millis(8), move |source| {
+                                    gain += (fader.gain() - gain) * 0.09;
+                                    source.set_factor(gain);
+                                });
+                        device.mixer().add(music);
+                    } else {
+                        device
+                            .mixer()
+                            .add(SamplesBuffer::new(1, 24_000, render(tone)));
+                    }
                 }
             });
             tx
@@ -158,8 +191,30 @@ impl Audio {
             variant: self.sequence,
         });
     }
-    pub fn edit(&mut self, placed: bool, gain: f32) {
-        self.play(if placed { Cue::Place } else { Cue::Dig }, gain);
+    pub fn title(&mut self, gain: f32) {
+        self.fader.set(gain);
+        if gain > 0. && !self.title {
+            self.play(Cue::Title, 1.);
+        }
+        if self.title && gain == 0. {
+            self.last_music = Some(Instant::now());
+        }
+        self.title = gain > 0.;
+    }
+    pub fn click(&mut self, gain: f32) {
+        self.play(Cue::Button, gain * 0.55);
+    }
+    pub fn edit(&mut self, placed: bool, block: rustcraft_voxel::Block, gain: f32) {
+        let cue = match block.launch_id() {
+            5 | 17 | 25 | 47 | 53 | 54 | 58 | 64 | 65 | 72 | 84 | 85 | 96 | 107 => Cue::Timber,
+            2 | 3 | 6 | 12 | 13 | 18 | 31 | 35 | 37..=40 | 59 | 60 | 78 | 80 | 82 | 83 => {
+                Cue::Crunch
+            }
+            20 | 79 | 102 if !placed => Cue::Glass,
+            _ if placed => Cue::Place,
+            _ => Cue::Dig,
+        };
+        self.play(cue, if placed { 0.8 * gain } else { gain });
     }
     pub fn dig(&mut self, mining: bool, gain: f32) {
         if !mining {
@@ -177,6 +232,7 @@ impl Audio {
     }
     pub fn update(&mut self, feet: [f32; 3], explorer: &Explorer, sound: f32, music: f32) {
         let now = Instant::now();
+        self.ambient.set(music);
         let health = explorer.vitals.health;
         if self
             .previous_health
@@ -213,9 +269,32 @@ impl Audio {
         }
     }
     pub fn pause(&mut self) {
+        self.ambient.set(0.);
         self.previous_feet = None;
         self.previous_health = None;
         self.stride = 0.;
         self.last_dig = None;
     }
+}
+
+#[test]
+fn title_only_starts_once_and_live_music_fades_between_screens() {
+    let (tx, rx) = mpsc::sync_channel(4);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    audio.title(0.);
+    assert!(rx.try_recv().is_err());
+    audio.title(0.5);
+    audio.title(0.25);
+    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Title));
+    assert_eq!(audio.fader.gain(), 0.25);
+    audio.title(0.);
+    audio.update([0.; 3], &Explorer::default(), 0., 0.75);
+    assert_eq!(audio.fader.gain(), 0.);
+    assert_eq!(audio.ambient.gain(), 0.75);
+    assert!(rx.try_recv().is_err());
+    audio.pause();
+    assert_eq!(audio.ambient.gain(), 0.);
 }

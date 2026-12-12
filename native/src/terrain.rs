@@ -11,9 +11,18 @@ pub struct Vertex {
 
 // Bits 0–8 select the atlas face (511 selects procedural actor colors).
 // Bits 9–17 hold light, and bit 18 retains a variant tint in the same vertex stride.
-const VARIANT_TINT: u32 = 1 << 18;
+// Miniature blocks need object-space UVs even as they move and turn.
+pub(crate) const MINIATURE: u32 = 1 << 19;
+pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 
-fn face_tile(block: Block, face: u32) -> u32 {
+pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
+    if block.is_upper_door() && face == 0 {
+        return u32::from(block.launch_id()) * 3 + 1;
+    }
+    if matches!(block.launch_id(), 43 | 44) && block.variant() != 0 {
+        let material = [0, 24, 5, 4, 45, 98][block.variant() as usize];
+        return material * 3 + face;
+    }
     (u32::from(block.launch_id()) * 3 + face)
         | if block.variant() != 0 {
             VARIANT_TINT
@@ -23,11 +32,11 @@ fn face_tile(block: Block, face: u32) -> u32 {
 }
 impl Vertex {
     pub fn light(&mut self, packed: u8) {
-        self.tile = (self.tile & (511 | VARIANT_TINT)) | (u32::from(packed) << 9);
+        self.tile = (self.tile & (511 | VARIANT_TINT | MINIATURE)) | (u32::from(packed) << 9);
     }
 }
 
-fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
+pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let mut rgb = match block {
         Block::Grass if axis == 1 && positive => [0.43, 0.61, 0.26],
         Block::Grass => [0.52, 0.34, 0.22],
@@ -99,8 +108,34 @@ fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     rgb.map(|c| c * shade)
 }
 
+// Thin cutouts need two diagonals, each visible from both sides.
+pub(crate) fn plant(b: Block) -> bool {
+    matches!(
+        b.launch_id(),
+        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115
+    )
+}
+fn foliage(out: &mut Vec<Vertex>, pos: ChunkPos, p: [i32; 3], block: Block, light: u8) {
+    let base = [
+        pos.x * WIDTH as i32 + p[0],
+        p[1],
+        pos.z * WIDTH as i32 + p[2],
+    ];
+    let tile = face_tile(block, 0) | (u32::from(light) << 9);
+    let color = color(block, 1, true);
+    for (a, b) in [(0, 1), (1, 0)] {
+        let corners = [[0, 0, a], [1, 0, b], [1, 1, b], [0, 1, a]];
+        for i in [0, 1, 2, 3, 3, 2, 1, 0] {
+            out.push(Vertex {
+                pos: std::array::from_fn(|j| (base[j] + corners[i][j]) as f32),
+                color,
+                tile,
+            });
+        }
+    }
+}
 fn partial_block(b: Block) -> bool {
-    matches!(b.launch_id(),26|34|44|50|53|54|60|65|67|78|81|85|88|92|101|102|107..=109|111|113|114|116..=118|120)
+    matches!(b.launch_id(),26|34|44|50|53|54|60|64|65|67|71|78|81|85|88|92|101|102|107..=109|111|113|114|116..=118|120)
 }
 fn model(
     mesh: &mut Vec<Vertex>,
@@ -198,6 +233,13 @@ pub fn mesh_column(
                             mask[row * size[u] + col] = (Block::Air, 0);
                             continue;
                         }
+                        if plant(block) {
+                            if axis == 0 && positive {
+                                foliage(&mut mesh, pos, p, block, field.sample(p));
+                            }
+                            mask[row * size[u] + col] = (Block::Air, 0);
+                            continue;
+                        }
                         let partial = partial_block(block);
                         if partial || crate::machine_art::special(block) {
                             if axis == 0 && positive {
@@ -245,6 +287,10 @@ pub fn mesh_column(
                                 for face in faces {
                                     mesh.extend([0, 1, 2, 5].map(|i| {
                                         let mut vertex = face[i];
+                                        // Procedural devices still receive mining feedback.
+                                        if vertex.tile == u32::MAX {
+                                            vertex.tile = 509;
+                                        }
                                         vertex.light(light);
                                         vertex
                                     }));
@@ -256,6 +302,8 @@ pub fn mesh_column(
                         p[axis] += if positive { 1 } else { -1 };
                         let outside = read(p);
                         mask[row * size[u] + col] = if outside == Block::Air
+                            || plant(outside)
+                            || (outside == Block::Glass && block != Block::Glass)
                             || partial_block(outside)
                             || crate::machine_art::special(outside)
                             || (outside == Block::Water && block != Block::Water)

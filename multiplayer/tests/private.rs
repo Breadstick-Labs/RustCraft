@@ -31,11 +31,16 @@ async fn imported_voxels_are_shared_and_private_direct_access_is_throttled() -> 
     })
     .await?;
     let direct = || Target::direct(host.address, code.into());
-    let (_guest, guest_save) = Client::connect(direct(), "Guest", &guest).await?;
+    let skin = vec![127; rustcraft_net::SKIN_BYTES];
+    let (_guest, guest_save) =
+        Client::connect_with_skin(direct(), "Guest", &guest, skin.clone()).await?;
     ensure!(guest_save.seed == 91);
     let (mut owner_client, owner_save) = Client::connect(direct(), "Owner", &owner).await?;
     ensure!(owner_save.seed == 91);
     let frame = owner_client.exchange(Input::default()).await?;
+    ensure!(frame.peers[0].skin.as_ref() == Some(&skin));
+    let next = owner_client.exchange(Input::default()).await?;
+    ensure!(next.peers[0].skin.as_ref().is_some_and(Vec::is_empty));
     ensure!(
         frame
             .patches

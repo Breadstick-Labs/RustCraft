@@ -1,0 +1,491 @@
+//! Classic four-pixel arms. Normalize both PNG layouts to a single 64² atlas
+//! before sending pixels to either renderer or the network.
+use eframe::egui::{self, TextureHandle};
+use image::{Rgba, RgbaImage};
+use std::{fs, io, path::Path};
+
+// Keys never end in ".png", keeping them distinct from imported files.
+const STYLES: [(&str, &str); 3] = [
+    ("", "Lantern keeper"),
+    ("coast", "Shore scout"),
+    ("grove", "Orchard hand"),
+];
+
+pub fn ranger() -> RgbaImage {
+    outfit("")
+}
+fn outfit(style: &str) -> RgbaImage {
+    let mut im = RgbaImage::new(64, 64);
+    let mut fill = |x: u32, y: u32, w: u32, h: u32, hex: u32| {
+        for j in y..y + h {
+            for i in x..x + w {
+                let n = ((i * 17 + j * 31 + i * j * 7) % 9) as u8;
+                let [r, g, b] =
+                    [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8].map(|v| v.saturating_sub(n));
+                im.put_pixel(i, j, Rgba([r, g, b, 255]));
+            }
+        }
+    };
+    let [hair, skin, coat, pants, leather, gold, scarf, lip] = match style {
+        "coast" => [
+            0x282136, 0x955132, 0x384b82, 0x293346, 0x503137, 0x69e0cc, 0xffbc59, 0x612d2b,
+        ],
+        "grove" => [
+            0x963f25, 0xffc58c, 0x587846, 0x443150, 0x583834, 0xfacf75, 0xa92749, 0xbb5641,
+        ],
+        _ => [
+            0x462b33, 0xd99262, 0x287376, 0x36405a, 0x633931, 0xffbc59, 0xd95832, 0xa04c43,
+        ],
+    };
+    fill(0, 0, 32, 16, hair);
+    fill(0, 16, 56, 16, coat);
+    fill(8, 10, 8, 6, skin);
+    fill(8, 10, 2, 1, hair);
+    fill(14, 10, 2, 1, hair);
+    for x in [9, 13] {
+        fill(x, 12, 2, 1, 0xffedd3);
+    }
+    for x in [10, 13] {
+        fill(x, 12, 1, 1, 0x213043);
+    }
+    fill(11, 14, 2, 1, lip);
+    for x in [5, 17] {
+        fill(x, 12, 2, 2, skin);
+    }
+    match style {
+        "coast" => {
+            // A white knit cap with a blue band and a diamond badge.
+            fill(32, 8, 32, 2, 0xf0e8d5);
+            fill(40, 0, 8, 8, 0xe7decc);
+            fill(32, 10, 32, 1, coat);
+            fill(43, 9, 2, 2, gold);
+            fill(9, 15, 6, 1, hair);
+            fill(8, 13, 1, 3, hair);
+            fill(15, 13, 1, 3, hair);
+        }
+        "grove" => {
+            // Long hair, two small braids and a flower behind one ear.
+            fill(32, 8, 8, 8, hair);
+            fill(48, 8, 16, 8, hair);
+            fill(40, 0, 8, 8, hair);
+            fill(40, 8, 8, 2, hair);
+            fill(40, 10, 1, 3, hair);
+            fill(47, 10, 1, 3, hair);
+            fill(46, 9, 3, 1, 0xf599a8);
+            fill(47, 8, 1, 3, 0xf599a8);
+            fill(47, 9, 1, 1, gold);
+            for x in [33, 38] {
+                fill(x, 36, 2, 7, hair);
+                fill(x, 42, 2, 1, scarf);
+            }
+        }
+        _ => {
+            fill(32, 8, 32, 2, 0xb34e34);
+            fill(40, 0, 8, 8, 0xa44335);
+            fill(32, 8, 32, 1, 0xea7640);
+            fill(45, 8, 2, 2, gold);
+        }
+    }
+    fill(16, 16, 24, 16, coat);
+    fill(23, 21, 2, 9, 0x1f525d);
+    fill(16, 20, 24, 2, scarf);
+    fill(21, 22, 2, 3, scarf);
+    fill(16, 29, 24, 2, leather);
+    fill(23, 29, 2, 2, gold);
+    for i in 0..8 {
+        fill(20 + i, 27 - i, 2, 2, leather);
+        fill(32 + i, 20 + i, 1, 2, leather);
+    }
+    for (x, y) in [(40, 16), (32, 48)] {
+        fill(x, y, 16, 16, coat);
+        fill(x, y + 10, 16, 2, leather);
+        fill(x, y + 10, 16, 1, gold);
+        fill(x, y + 12, 16, 4, skin);
+        fill(x + 8, y, 4, 4, skin);
+    }
+    for (x, y) in [(0, 16), (16, 48)] {
+        fill(x, y, 16, 16, pants);
+        fill(x, y + 12, 16, 4, leather);
+        fill(x, y + 15, 16, 1, hair);
+        fill(x + 8, y, 4, 4, hair);
+        fill(x + 5, y + 12, 2, 1, gold);
+    }
+    im
+}
+
+fn normalize(mut im: RgbaImage) -> io::Result<RgbaImage> {
+    if im.width() != 64 || !matches!(im.height(), 32 | 64) {
+        return Err(io::Error::other("Use a 64×32 or 64×64 PNG."));
+    }
+    if im.height() == 32 {
+        let mut full = RgbaImage::new(64, 64);
+        image::imageops::replace(&mut full, &im, 0, 0);
+        // Older fully opaque sheets often have an unused solid hat rectangle.
+        if (0..16).all(|y| (32..64).all(|x| im[(x, y)][3] == 255)) {
+            for y in 0..16 {
+                for x in 32..64 {
+                    full[(x, y)][3] = 0;
+                }
+            }
+        }
+        for (src, dst) in [(0, 16), (40, 32)] {
+            for (from, to, y, h) in [
+                (4, 4, 0, 4),
+                (8, 8, 0, 4),
+                (0, 8, 4, 12),
+                (4, 4, 4, 12),
+                (8, 0, 4, 12),
+                (12, 12, 4, 12),
+            ] {
+                for j in y..y + h {
+                    for i in 0..4 {
+                        full[(dst + to + i, 48 + j)] = im[(src + from + 3 - i, 16 + j)];
+                    }
+                }
+            }
+        }
+        im = full;
+    }
+    for (x, y, w) in [(0, 0, 32), (0, 16, 56), (16, 48, 32)] {
+        for j in y..y + 16 {
+            for i in x..x + w {
+                im[(i, j)][3] = 255;
+            }
+        }
+    }
+    Ok(im)
+}
+fn read(path: &Path) -> io::Result<RgbaImage> {
+    let metadata = fs::symlink_metadata(path)?;
+    if metadata.len() > 1024 * 1024 || !metadata.is_file() {
+        return Err(io::Error::other("Choose a PNG file under 1 MiB."));
+    }
+    let bytes = fs::read(path)?;
+    let reader =
+        image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Png);
+    if !matches!(
+        reader.into_dimensions().map_err(io::Error::other)?,
+        (64, 32 | 64)
+    ) {
+        return Err(io::Error::other("Use a 64×32 or 64×64 PNG."));
+    }
+    normalize(
+        image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+            .map_err(io::Error::other)?
+            .to_rgba8(),
+    )
+}
+pub fn load(root: &Path, name: &str) -> io::Result<RgbaImage> {
+    if STYLES.iter().any(|(key, _)| name == *key) {
+        return Ok(outfit(name));
+    }
+    if Path::new(name).file_name() != Some(name.as_ref())
+        || !name.to_ascii_lowercase().ends_with(".png")
+    {
+        return Err(io::Error::other("Choose a PNG from the skins folder."));
+    }
+    read(&root.join("skins").join(name))
+}
+
+// Re-encode dropped files so the profile only stores the validated pixels.
+// Never overwrite a player's original or an existing edited template.
+fn import(folder: &Path, path: &Path) -> io::Result<String> {
+    let pixels = read(path)?;
+    let stem = path
+        .file_stem()
+        .and_then(|n| n.to_str())
+        .unwrap_or("Explorer");
+    let mut temp = tempfile::NamedTempFile::new_in(folder)?;
+    pixels
+        .write_to(temp.as_file_mut(), image::ImageFormat::Png)
+        .map_err(io::Error::other)?;
+    for i in 1..=999 {
+        let name = if i == 1 {
+            format!("{stem}.png")
+        } else {
+            format!("{stem} ({i}).png")
+        };
+        match temp.persist_noclobber(folder.join(&name)) {
+            Ok(_) => return Ok(name),
+            Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => temp = e.file,
+            Err(e) => return Err(e.error),
+        }
+    }
+    Err(io::Error::other("Rename the skin and try again."))
+}
+pub struct Wardrobe {
+    pub texture: TextureHandle,
+    pub pixels: RgbaImage,
+    pub open: bool,
+    files: Vec<String>,
+    notice: String,
+    yaw: f32,
+}
+impl Wardrobe {
+    pub fn new(ctx: &egui::Context, pixels: RgbaImage) -> Self {
+        let texture = ctx.load_texture(
+            "Explorer",
+            egui::ColorImage::from_rgba_unmultiplied([64, 64], pixels.as_raw()),
+            egui::TextureOptions::NEAREST,
+        );
+        Self {
+            pixels,
+            texture,
+            open: false,
+            files: vec![],
+            notice: String::new(),
+            yaw: 0.36,
+        }
+    }
+    pub fn show(&mut self, root: &Path) {
+        self.open = true;
+        let folder = root.join("skins");
+        self.files.clear();
+        self.notice.clear();
+        match fs::create_dir_all(&folder).and_then(|_| fs::read_dir(folder)) {
+            Ok(entries) => {
+                for file in entries.flatten() {
+                    if file.file_type().is_ok_and(|f| f.is_file())
+                        && let Ok(name) = file.file_name().into_string()
+                        && name.to_ascii_lowercase().ends_with(".png")
+                    {
+                        self.files.push(name);
+                    }
+                }
+            }
+            Err(e) => self.notice = e.to_string(),
+        }
+        self.files.sort();
+    }
+    // Project the same articulated model and UVs that appear in third person.
+    fn preview(&mut self, ui: &mut egui::Ui) {
+        use glam::{Quat, Vec3};
+        let (r, gesture) = ui.allocate_exact_size(egui::vec2(190., 220.), egui::Sense::drag());
+        self.yaw += gesture.drag_delta().x * 0.018;
+        let t = ui.input(|i| i.time) as f32;
+        let peer = rustcraft_net::Peer {
+            name: String::new(),
+            skin: None,
+            feet: [0., -0.9, 0.],
+            yaw: self.yaw,
+            pitch: 0.055 * (1.5 * t).sin(),
+            armor: [0; 4],
+            held: None,
+            sneak: false,
+        };
+        let mut model = Vec::with_capacity(432);
+        crate::avatars::append_peer(&mut model, &peer, 0, 0.18 * (t * 3.).sin());
+        let tilt = Quat::from_rotation_x(-0.125);
+        for v in &mut model {
+            v.pos = (tilt * Vec3::from(v.pos)).to_array();
+        }
+        let mut faces: Vec<_> = model
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .filter(|face| {
+                let [a, b, c, ..] = face.map(|v| Vec3::from(v.pos));
+                (b - a).cross(c - a).z < 0.
+            })
+            .collect();
+        faces.sort_by(|a, b| (b[0].pos[2] + b[2].pos[2]).total_cmp(&(a[0].pos[2] + a[2].pos[2])));
+        let mut mesh = egui::Mesh::with_texture(self.texture.id());
+        for face in faces {
+            let points = [0, 5, 2, 1].map(|i| {
+                let [x, y, _] = face[i].pos;
+                r.center() - egui::vec2(x, y) * 105.
+            });
+            let uv = |i: usize| egui::pos2(face[i].color[0], face[i].color[1]) / 64.;
+            crate::item_art::quad(
+                &mut mesh,
+                points,
+                egui::Rect::from_two_pos(uv(0), uv(2)),
+                (face[0].color[2] * 255.) as u8,
+            );
+        }
+        ui.painter().add(mesh);
+        if ui.button("Turn around").clicked() {
+            self.yaw += std::f32::consts::PI;
+        }
+    }
+    pub fn panel(&mut self, ctx: &egui::Context, root: &Path, name: &mut String) -> bool {
+        let mut changed = false;
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.open = false;
+        }
+        let wide = ctx.screen_rect().width() >= 665.;
+        egui::Area::new("character-picker".into())
+            .movable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                crate::game_app::menu_frame().show(ui, |ui| {
+                    ui.set_width(if wide {
+                        600.
+                    } else {
+                        (ctx.screen_rect().width() - 50.).clamp(206., 400.)
+                    });
+                    crate::game_app::menu_style(ui);
+                    ui.heading("Character");
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .max_height((ctx.screen_rect().height() - 165.).max(100.))
+                        .show(ui, |ui| {
+                            if wide {
+                                ui.horizontal_top(|ui| {
+                                    ui.allocate_ui_with_layout(
+                                        egui::vec2(215., 275.),
+                                        egui::Layout::top_down(egui::Align::Center),
+                                        |ui| self.preview(ui),
+                                    );
+                                    ui.add_space(6.);
+                                    ui.vertical(|ui| changed = self.choose(ui, root, name));
+                                });
+                            } else {
+                                ui.vertical_centered(|ui| self.preview(ui));
+                                changed = self.choose(ui, root, name);
+                            }
+                        });
+                    ui.separator();
+                    if crate::game_app::primary(ui, "Done") {
+                        self.open = false;
+                    }
+                });
+            });
+        changed
+    }
+    fn choose(&mut self, ui: &mut egui::Ui, root: &Path, name: &mut String) -> bool {
+        let folder = root.join("skins");
+        let mut changed = false;
+        let ctx = ui.ctx().clone();
+        let mut pick = None;
+        if let Some(path) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
+        {
+            match import(&folder, &path) {
+                Ok(file) => {
+                    self.show(root);
+                    pick = Some(file);
+                }
+                Err(e) => self.notice = e.to_string(),
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            for (key, label) in STYLES {
+                if ui.selectable_label(name == key, label).clicked() {
+                    pick = Some(key.to_owned());
+                }
+            }
+        });
+        for file in &self.files {
+            if ui.selectable_label(name == file, file).clicked() {
+                pick = Some(file.clone());
+            }
+        }
+        ui.separator();
+        ui.label("Drop a 64×32 or 64×64 PNG here, or add it to your skins folder.");
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button("Copy path")
+                .on_hover_text(folder.display().to_string())
+                .clicked()
+            {
+                ctx.copy_text(folder.display().to_string());
+                self.notice = "Copied the skins folder path.".into();
+            }
+            if ui.button("Refresh").clicked() {
+                self.show(root);
+                pick = Some(name.clone());
+            }
+            if ui.button("Export template").clicked() {
+                let (key, filename) = match name.as_str() {
+                    "coast" => ("coast", "Scout.png"),
+                    "grove" => ("grove", "Orchard.png"),
+                    _ => ("", "Keeper.png"),
+                };
+                let result = fs::File::create_new(folder.join(filename)).and_then(|mut f| {
+                    outfit(key)
+                        .write_to(&mut f, image::ImageFormat::Png)
+                        .map_err(io::Error::other)
+                });
+                self.show(root);
+                self.notice = match result {
+                    Ok(()) => format!("Saved {filename} in your skins folder."),
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                        format!("{filename} already exists. Rename it to export again.")
+                    }
+                    Err(e) => e.to_string(),
+                };
+            }
+        });
+        ui.weak(folder.display().to_string());
+        if let Some(file) = pick {
+            match load(root, &file) {
+                Ok(pixels) => {
+                    self.texture.set(
+                        egui::ColorImage::from_rgba_unmultiplied([64, 64], pixels.as_raw()),
+                        egui::TextureOptions::NEAREST,
+                    );
+                    self.pixels = pixels;
+                    *name = file;
+                    changed = true;
+                    self.notice.clear();
+                }
+                Err(e) => self.notice = e.to_string(),
+            }
+        }
+        ui.label("Other players see your selected skin in multiplayer.");
+        if !self.notice.is_empty() {
+            ui.label(&self.notice);
+        }
+        changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn legacy_limbs_are_mirrored_and_hat_cutouts_survive() {
+        let mut im = RgbaImage::new(64, 32);
+        im[(44, 20)] = Rgba([1, 2, 3, 0]);
+        im[(0, 22)] = Rgba([4, 5, 6, 255]);
+        im[(41, 10)] = Rgba([3, 7, 9, 255]);
+        let im = normalize(im).unwrap();
+        assert_eq!(im[(39, 52)], Rgba([1, 2, 3, 255]));
+        assert_eq!(im[(27, 54)], Rgba([4, 5, 6, 255]));
+        assert_eq!(im[(41, 10)][3], 255);
+        assert_eq!(im[(40, 10)][3], 0);
+        assert_eq!(im[(52, 52)][3], 0);
+    }
+    #[test]
+    fn guarded_png_round_trip() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("skins");
+        fs::create_dir(&path).unwrap();
+        ranger().save(path.join("Test.png")).unwrap();
+        assert!(load(root.path(), "../Test.png").is_err());
+        assert_eq!(load(root.path(), "Test.png").unwrap(), ranger());
+        RgbaImage::new(32, 32).save(path.join("small.png")).unwrap();
+        assert!(load(root.path(), "small.png").is_err());
+    }
+}
+
+#[test]
+fn importing_never_replaces_an_edited_template() {
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("Trip.png");
+    ranger().save(&src).unwrap();
+    let before = fs::read(&src).unwrap();
+    assert_eq!(import(d.path(), &src).unwrap(), "Trip (2).png");
+    assert_eq!(fs::read(&src).unwrap(), before);
+    assert_eq!(read(&d.path().join("Trip (2).png")).unwrap(), ranger());
+}
+
+#[test]
+fn starter_looks_are_distinct_and_have_opaque_bases() {
+    let root = tempfile::tempdir().unwrap();
+    let outfits = STYLES.map(|(key, _)| load(root.path(), key).unwrap());
+    for (i, im) in outfits.iter().enumerate() {
+        assert_eq!(&normalize(im.clone()).unwrap(), im);
+        assert!(!outfits[..i].contains(im));
+    }
+}

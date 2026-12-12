@@ -1,0 +1,185 @@
+//! Short contact shadows. Project onto loaded block tops only, split along
+//! block edges and issue one instanced draw for the whole scene.
+use rustcraft_voxel::{Block, ChunkPos, HEIGHT, WIDTH, World, shape};
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Patch {
+    disc: [f32; 4],
+    previous_and_top: [f32; 3],
+    clip: [f32; 4],
+}
+
+fn project(out: &mut Vec<Patch>, world: &World, [x, y, z]: [f32; 3], prev: [f32; 3], radius: f32) {
+    if !(0.0..HEIGHT as f32 + 2.).contains(&y) {
+        return;
+    }
+    let [px, _, pz] = prev;
+    // Look at the small swept area between ticks. A teleport or very fast
+    // displacement must never turn the projection into a long terrain scan.
+    let px = px.clamp(x - 0.48, x + 0.48);
+    let pz = pz.clamp(z - 0.48, z + 0.48);
+    let xs = (x.min(px) - radius).floor() as i32..=(x.max(px) + radius).floor() as i32;
+    let zs = (z.min(pz) - radius).floor() as i32..=(z.max(pz) + radius).floor() as i32;
+    for i in xs {
+        for k in zs.clone() {
+            let Some(col) = world.loaded(ChunkPos::at(i, k)) else {
+                continue;
+            };
+            let ceiling = (y.floor() as i32).min(HEIGHT as i32 - 1);
+            for j in ((ceiling - 2).max(0)..=ceiling).rev() {
+                let b = col.get(
+                    i.rem_euclid(WIDTH as i32) as usize,
+                    j as usize,
+                    k.rem_euclid(WIDTH as i32) as usize,
+                );
+                if b == Block::Air {
+                    continue;
+                }
+                if b.is_fluid() || b == Block::Glass {
+                    break;
+                }
+                let bounds = shape::at(b, [Block::Air; 4], true);
+                if bounds.parts().is_empty() {
+                    continue;
+                }
+                for part in bounds.parts() {
+                    let top = j as f32 + f32::from(part.max[1]) / 16.;
+                    let gap = y - top;
+                    if !(-0.025..1.65).contains(&gap) {
+                        continue;
+                    }
+                    let [left, _, back] = part.min.map(|v| f32::from(v) / 16.);
+                    let [right, _, front] = part.max.map(|v| f32::from(v) / 16.);
+                    if right - left < 0.25 || front - back < 0.25 {
+                        continue;
+                    }
+                    out.push(Patch {
+                        disc: [x, z, radius, 0.41 * (1. - gap.max(0.) / 1.65)],
+                        previous_and_top: [px, pz, top],
+                        clip: [
+                            i as f32 + left,
+                            k as f32 + back,
+                            i as f32 + right,
+                            k as f32 + front,
+                        ],
+                    });
+                }
+                break;
+            }
+        }
+    }
+}
+
+pub struct Contacts {
+    pipeline: wgpu::RenderPipeline,
+    patches: Vec<Patch>,
+    buffer: Option<wgpu::Buffer>,
+}
+impl Contacts {
+    pub fn new(
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        layout: &wgpu::PipelineLayout,
+        format: wgpu::TextureFormat,
+    ) -> Self {
+        let attrs = wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x3,2=>Float32x4];
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Ground contact"),
+            layout: Some(layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("contact_vertex"),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<Patch>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &attrs,
+                }],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("contact_fragment"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth24Plus,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState {
+                    constant: -2,
+                    slope_scale: -0.5,
+                    clamp: 0.,
+                },
+            }),
+            multisample: Default::default(),
+            multiview: None,
+            cache: None,
+        });
+        Self {
+            pipeline,
+            patches: vec![],
+            buffer: None,
+        }
+    }
+    pub fn clear(&mut self) {
+        self.patches.clear();
+    }
+    pub fn add(&mut self, world: &World, at: [f32; 3], prior: [f32; 3], radius: f32) {
+        project(&mut self.patches, world, at, prior, radius);
+    }
+    pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if self.patches.is_empty() {
+            return;
+        }
+        let data = bytemuck::cast_slice(&self.patches);
+        let n = data.len() as u64;
+        if self.buffer.as_ref().is_none_or(|b| b.size() < n) {
+            self.buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Contact patches"),
+                size: n.next_power_of_two(),
+                mapped_at_creation: false,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::VERTEX,
+            }));
+        }
+        queue.write_buffer(self.buffer.as_ref().unwrap(), 0, data);
+    }
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'static>) {
+        if !self.patches.is_empty()
+            && let Some(buffer) = &self.buffer
+        {
+            pass.set_pipeline(&self.pipeline);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..4, 0..self.patches.len() as u32);
+        }
+    }
+}
+
+#[test]
+fn clips_to_slab_and_ground_without_generating_columns() {
+    let mut world = World::new(3);
+    let mut out = vec![];
+    let at = [0.05, 117., 0.55];
+    project(&mut out, &world, at, at, 0.4);
+    assert_eq!(world.loaded_count(), 0);
+    world.set(0, 116, 0, Block::Slab);
+    world.set(-1, 116, 0, Block::Stone);
+    project(&mut out, &world, at, at, 0.4);
+    assert_eq!(out.len(), 2);
+    assert_eq!(out[0].clip[2], out[1].clip[0]);
+    assert_eq!(out[1].previous_and_top[2], 116.5);
+    assert!(out[1].disc[3] < out[0].disc[3]);
+    out.clear();
+    project(&mut out, &world, [0., 121., 0.], at, 0.4);
+    assert!(out.is_empty());
+}

@@ -8,6 +8,8 @@ use std::{
 };
 
 pub const SEED: u64 = 9472;
+// Seed 9472 rises to y=118 along the outbound leg.
+pub const FLIGHT_ORIGIN: [f32; 3] = [4., 120., 8.];
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Phase {
     #[default]
@@ -51,6 +53,9 @@ impl Phase {
 #[derive(Default)]
 struct Samples {
     frames: Vec<f32>,
+    travel_blocks: f32,
+    min_creature_instances: Option<usize>,
+    max_creature_instances: usize,
     simulation: Vec<f32>,
     rss: Vec<usize>,
     max_columns: usize,
@@ -61,6 +66,9 @@ struct Samples {
 #[derive(Serialize)]
 struct StageReport {
     phase: &'static str,
+    travel_blocks: f32,
+    min_creature_instances: usize,
+    max_creature_instances: usize,
     frames: usize,
     elapsed_ms: f32,
     frame_p50_ms: f32,
@@ -86,6 +94,9 @@ impl Samples {
         let elapsed_ms = self.frames.iter().sum();
         StageReport {
             phase: phase.name(),
+            travel_blocks: self.travel_blocks,
+            min_creature_instances: self.min_creature_instances.unwrap_or(0),
+            max_creature_instances: self.max_creature_instances,
             frames: self.frames.len(),
             elapsed_ms,
             frame_p50_ms: percentile(&mut self.frames, 50),
@@ -107,8 +118,12 @@ pub struct RoutePose {
 }
 
 pub struct Benchmark {
-    pub drawn: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    // Zero means no draw. Store count + 1 to measure actual GPU submissions.
+    pub drawn: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    previous_position: Option<glam::Vec3>,
     pub flight: bool,
+    pub crowd: bool,
+    pub radius: i32,
     path: PathBuf,
     hardware: serde_json::Value,
     started: Instant,
@@ -121,18 +136,25 @@ pub struct Benchmark {
     last_edit: Option<u32>,
 }
 impl Benchmark {
-    pub fn flying_forward(&self) -> bool {
-        matches!(self.phase, Phase::Outbound | Phase::Return)
+    pub fn flight_input(&self) -> f32 {
+        flight_input(self.phase, self.stage_start.elapsed().as_secs_f32())
     }
     pub fn render_stalled(&self) -> bool {
         self.last.elapsed() > Duration::from_secs(30)
     }
-    pub fn new(path: PathBuf, flight: bool, adapter: &wgpu::AdapterInfo) -> Self {
+    pub fn new(path: PathBuf, flight: bool, crowd: bool, adapter: &wgpu::AdapterInfo) -> Self {
         let now = Instant::now();
         Self {
+            crowd,
+            radius: std::env::var("RUSTCRAFT_BENCHMARK_CHUNKS")
+                .ok()
+                .and_then(|v| v.parse::<i32>().ok())
+                .unwrap_or(VIEW_DISTANCE)
+                .clamp(4, 12),
             path,
             flight,
             drawn: Default::default(),
+            previous_position: None,
             hardware: serde_json::json!({"adapter":adapter.name,"device_type":format!("{:?}",adapter.device_type),
             "driver":adapter.driver,"driver_info":adapter.driver_info,"backend":format!("{:?}",adapter.backend),
             "os":std::env::consts::OS,"arch":std::env::consts::ARCH,
@@ -153,7 +175,20 @@ impl Benchmark {
         size: [u32; 2],
         metrics: Metrics,
         simulation: Duration,
+        feet: [f32; 3],
+        instances: usize,
     ) -> io::Result<Option<RoutePose>> {
+        let at = glam::Vec3::from(feet);
+        if let Some(last) = self.previous_position.replace(at) {
+            self.samples.travel_blocks += at.distance(last);
+        }
+        self.samples.min_creature_instances = Some(
+            self.samples
+                .min_creature_instances
+                .unwrap_or(instances)
+                .min(instances),
+        );
+        self.samples.max_creature_instances = self.samples.max_creature_instances.max(instances);
         let now = Instant::now();
         let frame = now.duration_since(self.last);
         self.last = now;
@@ -180,7 +215,7 @@ impl Benchmark {
             ));
         }
         let ready = if self.phase == Phase::Loading {
-            metrics.meshes == (2 * VIEW_DISTANCE + 1).pow(2) as usize && metrics.jobs == 0
+            metrics.meshes == (2 * self.radius + 1).pow(2) as usize && metrics.jobs == 0
         } else {
             elapsed >= self.phase.seconds()
         };
@@ -188,7 +223,7 @@ impl Benchmark {
             self.finished
                 .push(std::mem::take(&mut self.samples).finish(self.phase));
             let Some(next) = self.phase.next() else {
-                let report = serde_json::json!({"creative_flight":self.flight,"hardware":self.hardware,"timing":"interval after GPU-completed scene draw","seed":SEED,"view_chunks":VIEW_DISTANCE,
+                let report = serde_json::json!({"moving_creatures":if self.crowd{CROWD}else{0},"creative_flight":self.flight,"hardware":self.hardware,"timing":"interval after GPU-completed scene draw","seed":SEED,"view_chunks":self.radius,
                     "framebuffer_pixels":size,"total_seconds":(now-self.started).as_secs_f32(),"stages":self.finished});
                 std::fs::write(&self.path, serde_json::to_vec_pretty(&report)?)?;
                 return Ok(None);
@@ -224,4 +259,102 @@ impl Benchmark {
             edit,
         }))
     }
+}
+
+// Shuttle across the two nearest chunk boundaries at full flight speed.
+// Keep facing east during the warm pass so the crowd remains in view.
+fn flight_input(phase: Phase, seconds: f32) -> f32 {
+    match phase {
+        Phase::Warm if (1.5..4.5).contains(&seconds) => -1.,
+        Phase::Warm | Phase::Outbound | Phase::Return => 1.,
+        _ => 0.,
+    }
+}
+
+#[test]
+fn warm_flight_is_moving_and_returns_to_the_start() {
+    let input = (0..360)
+        .map(|i| flight_input(Phase::Warm, i as f32 / 60.))
+        .collect::<Vec<_>>();
+    assert_eq!(input.iter().sum::<f32>(), 0.);
+    assert_eq!(input.iter().map(|v| v.abs()).sum::<f32>(), 360.);
+    assert_eq!(flight_input(Phase::Idle, 1.), 0.);
+    assert_eq!(flight_input(Phase::Edits, 1.), 0.);
+}
+
+// Keep projected density stable even on the return leg. Re-anchor
+// before the normal AI, collision, visibility and GPU updates each tick.
+const CROWD: usize = 512;
+pub fn move_crowd(life: &mut rustcraft_survival::life::Life, feet: [f32; 3], yaw: f32, tick: u32) {
+    use rustcraft_survival::life::{Body, Creature::*};
+    if life.time == 0 {
+        for i in 0..CROWD {
+            life.entity(
+                [0.; 3],
+                Body::Creature([Pig, Sheep, Chicken, Cow][i % 4]),
+                10,
+            );
+        }
+    }
+    for (i, e) in life.entities.iter_mut().take(CROWD).enumerate() {
+        let t = tick as f32 / 25. + i as f32 * 1.73;
+        let d = 7. + (i / 32) as f32 * 1.6;
+        e.at = [
+            feet[0] + yaw.sin() * (d + 0.6 * t.sin()),
+            feet[1] - 3. + 0.4 * t.cos(),
+            feet[2] + (i % 32) as f32 * 1.3 - 20. + t.cos(),
+        ];
+    }
+}
+
+#[test]
+fn crowd_exercises_the_visible_entity_cap_on_both_legs() {
+    let mut life = rustcraft_survival::life::Life::default();
+    let mut w = rustcraft_voxel::World::new(SEED);
+    let p = [0., FLIGHT_ORIGIN[1], 0.];
+    for (i, sign) in [1., -1.].into_iter().enumerate() {
+        move_crowd(&mut life, p, sign * std::f32::consts::FRAC_PI_2, i as u32);
+        life.tick(&mut w, &[p]);
+        let visible = life.visible(p);
+        assert_eq!(visible.len(), CROWD);
+        assert!(visible.iter().all(|e| e.at[0] * sign > 5.));
+    }
+}
+
+#[test]
+fn flight_corridor_clears_the_seeded_terrain_in_both_directions() {
+    use rustcraft_voxel::{World, player::Player};
+    let mut w = World::new(SEED);
+    let mut player = Player::new(SEED);
+    player.relocate(FLIGHT_ORIGIN);
+    player.yaw = std::f32::consts::FRAC_PI_2;
+    let mut far = 0.;
+    for phase in [Phase::Warm, Phase::Outbound, Phase::Return] {
+        if phase == Phase::Return {
+            player.yaw = -player.yaw;
+        }
+        let mut travelled = 0.;
+        for tick in 0..(phase.seconds() * 60.) as i32 {
+            let start = player.feet[0];
+            player.fly(
+                &mut w,
+                glam::Vec2::Y * flight_input(phase, tick as f32 / 60.),
+                0.,
+                1. / 60.,
+            );
+            travelled += (player.feet[0] - start).abs();
+        }
+        if phase == Phase::Outbound {
+            far = player.feet[0];
+        }
+        assert!(
+            (travelled - 10.9 * phase.seconds()).abs() < 0.1,
+            "{} stopped at {:?} after {} blocks",
+            phase.name(),
+            player.feet,
+            travelled
+        );
+    }
+    assert!(far > 178.);
+    assert!((player.feet[0] - FLIGHT_ORIGIN[0]).abs() < 0.05);
 }

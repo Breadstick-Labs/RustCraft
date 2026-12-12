@@ -2,10 +2,12 @@ struct View {
     view_proj: mat4x4<f32>,
     inverse_view_proj: mat4x4<f32>,
     eye: vec4<f32>,
-    selection: vec4<f32>,light:vec4<f32>, realm:vec4<f32>,
+    selection: vec4<f32>,light:vec4<f32>, realm:vec4<f32>, range_data:vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: View;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
+@group(0) @binding(3) var items: texture_2d<f32>;
+@group(0) @binding(2) var skins: texture_2d_array<f32>;
 struct Surface {
     @builtin(position) clip: vec4<f32>,
     @location(0) pos: vec3<f32>,
@@ -17,7 +19,28 @@ struct Surface {
 fn horizon(dir: vec3<f32>) -> vec3<f32> {
     return mix(vec3(0.75,0.86,0.88),vec3(0.24,0.55,0.79),smoothstep(-0.12,0.78,dir.y));
 }
+@vertex fn creature(@builtin(vertex_index) vertex: u32, @location(0) pos: vec3<f32>, @location(1) color: vec3<f32>, @location(3) at: vec3<f32>, @location(4) lighting: u32,
+    @location(2) joint:u32, @location(5) previous:vec3<f32>, @location(6) stride:f32,
+    @location(7) facing:vec2<f32>) -> Surface {
+    let tint = select(color, vec3(0.93, color.gb * 0.33), (lighting & 512u) != 0u);
+    var local=pos;
+    if joint<2u {
+        // The sign of the leg tag pairs opposite corners. Pivot at the hip.
+        let swing=select(-stride,stride,joint==1u);
+        let pivot=select(0.47,0.2726,(lighting & 1024u)!=0u);
+        let z=sign(pos.z)*pivot*0.68;
+        let limb=pos.yz-vec2(pivot,z);
+        local.y=pivot+limb.x*cos(swing)-limb.y*sin(swing);
+        local.z=z+limb.x*sin(swing)+limb.y*cos(swing);
+    }
+    let rotated=vec3(local.x*facing.y-local.z*facing.x,local.y,local.x*facing.x+local.z*facing.y);
+    let center=mix(previous,at,camera.range_data.y);
+    return surface(vertex, rotated + center, tint, 510u | ((lighting & 511u) << 9u));
+}
 @vertex fn terrain(@builtin(vertex_index) vertex: u32, @location(0) pos: vec3<f32>, @location(1) color: vec3<f32>, @location(2) tile: u32) -> Surface {
+    return surface(vertex, pos, color, tile);
+}
+fn surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface {
     var out: Surface;
     out.clip = camera.view_proj * vec4(pos,1.);
     // Each cuboid face is two triangles; these coordinates stay on its surface.
@@ -25,7 +48,7 @@ fn horizon(dir: vec3<f32>) -> vec3<f32> {
     out.face_uv = vec2<f32>(select(0.,1., k==1u || k==2u || k==4u), select(0.,1.,k==2u || k>=4u));
     out.pos = pos;
     out.color = color;
-    out.tile=tile & (511u | 262144u);
+    out.tile=tile & (511u | 262144u | 524288u);
     out.light=(tile>>9u)&511u;
     return out;
 }
@@ -56,17 +79,46 @@ fn hash(p: vec3<f32>) -> f32 {
     if(atlas_tile < 384u) {
         var uv = vec2(s.pos.x,-s.pos.y);
         if(abs(normal.y)>0.5) {uv=s.pos.xz;} else if(abs(normal.x)>0.5) {uv=vec2(s.pos.z,-s.pos.y);}
+        if((s.tile & 524288u)!=0u){uv=clamp(s.face_uv,vec2(0.001),vec2(0.999));}
+        let id=atlas_tile/3u;
+        let tick=camera.realm.y*24000.;
+        if id>=8u && id<=11u {
+            let rate=select(0.32,0.15,id>=10u);
+            let shift=floor(tick*rate)/16.;
+            if abs(normal.y)>0.5 {
+                uv.x+=shift;
+                uv.y+=floor(1.4*sin(floor(uv.x*4.)+shift*2.))/16.;
+            }else if id%2u==0u { uv.y-=shift; }
+        }
+        if id==90u || id==119u {uv.y+=floor(tick*0.22)/16.;}
+        if id==51u {uv.x+=floor(tick*0.5)/16.;}
         let tile_origin = vec2<i32>(i32(atlas_tile%16u),i32(atlas_tile/16u))*16;
         let texel = textureLoad(atlas, tile_origin + vec2<i32>(floor(fract(uv)*16.)),0);
+        if texel.a<0.5 && (id==20u || id==30u || id==51u || id==52u || id==106u || id==64u || id==65u || id==71u || id==102u || id==6u || id==31u || id==32u || (id>=37u && id<=40u) || id==59u || id==83u || id==104u || id==105u || id==115u) {discard;}
         let face = select(select(0.78,0.89,abs(normal.z)>0.5),select(0.58,1.,normal.y<0.),abs(normal.y)>0.5);
         let surface_color=select(texel.rgb*face, s.color*(0.55 + 0.85*dot(texel.rgb,vec3(0.30,0.59,0.11))),(s.tile & 262144u) != 0u);
         base=mix(base,surface_color*(1.+mottling),texel.a*(1.-smoothstep(36.,95.,dist)));
     }
+    if(atlas_tile == 480u) {
+        let pixel = textureLoad(items,vec2<i32>(floor(s.color.xy)),0);
+        if(pixel.a<0.5){discard;}
+        base=pixel.rgb;
+    }
     if(atlas_tile == 510u) {
         base = s.color * (0.95 + 0.1 * hash(vec3(floor(s.face_uv * 8.), 0.)));
     }
-    if(atlas_tile != 510u && camera.selection.w>0. && all(floor(inside)==camera.selection.xyz)) {
-        let damage = camera.realm.w;
+    if(atlas_tile >= 400u && atlas_tile < 434u) {
+        let pixel = textureLoad(skins,vec2<i32>(floor(s.color.xy)),i32(atlas_tile-400u),0);
+        // Only clothing and hat layers can be cut out, even for a remote skin.
+        let uv = s.color.xy;
+        let opaque = (uv.y<16. && uv.x<32.)
+            || (uv.y>=16. && uv.y<32. && uv.x<56.)
+            || (uv.y>=48. && uv.x>=16. && uv.x<48.);
+        if(!opaque && pixel.a<0.5){discard;}
+        base=pixel.rgb*s.color.z;
+    }
+    if((s.tile & 524288u)==0u && (atlas_tile < 384u || atlas_tile==509u) && camera.selection.w>0. && all(floor(inside)==camera.selection.xyz)) {
+        let damage = ceil(camera.realm.w*10.)*0.1;
         if damage > 0. {
             var uv = fract(inside.xy);
             if abs(normal.y)>0.5 {uv=fract(inside.xz);} else if abs(normal.x)>0.5 {uv=fract(inside.zy);}
@@ -75,7 +127,10 @@ fn hash(p: vec3<f32>) -> f32 {
             let radius = length(q);
             let jag = hash(vec3(floor(radius*24.),0.,3.)) * 0.28;
             let seam = abs(sin(angle * 3. + jag + radius*2.));
-            if radius < 0.08 + damage*0.63 && seam*max(radius,0.025) < 0.032 {base*=0.23;}
+            let branch=abs(sin(angle*7.0-radius*8.0+jag*2.0));
+            let crack=seam*max(radius,0.025)<0.018+damage*0.022;
+            let split=radius>0.1 && branch<damage*0.28 && seam<damage*0.87;
+            if radius<0.08+damage*0.63 && (crack || split){base*=0.22;}
         }
         let edge = abs(fract(inside)-0.5);
         if(max(min(edge.x,edge.y),max(min(edge.x,edge.z),min(edge.y,edge.z)))>0.475){base*=0.55;}
@@ -89,7 +144,7 @@ fn hash(p: vec3<f32>) -> f32 {
     }
     let glow=camera.light.w*clamp(1.-distance(s.pos,camera.light.xyz)/12.,0.,1.);let sky_light=f32(s.light>>4u)/15.; let block_light=f32(s.light&15u)/15.;
     let brightness=0.045+0.955*max(camera.eye.w*pow(sky_light,1.65),pow(block_light,1.4));
-    base*=select(brightness,max(camera.eye.w,glow),s.light>255u);return vec4(mix(base,camera.eye.w*horizon(normalize(view)),smoothstep(66.,150.,dist)*0.93),1.);
+    base*=select(brightness,max(camera.eye.w,glow),s.light>255u);return vec4(mix(base,camera.eye.w*horizon(normalize(view)),smoothstep(0.49*camera.range_data.x,1.04*camera.range_data.x,dist)*0.97),1.);
 }
 struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
 @vertex fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {
@@ -111,7 +166,7 @@ struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
     let basis=normalize(cross(sun,vec3(0.,0.,1.))); let up=cross(basis,sun);
     let disc=vec2(dot(dir,basis),dot(dir,up));
     let box=max(abs(disc.x),abs(disc.y));
-    let night=1.-smoothstep(-0.20,0.12,sun.y);
+    let night=1.-smoothstep(-0.25,0.01,sun.y);
     let grid=floor(dir*240.);
     if(dir.y>0.05 && hash(grid)>0.9975){rgb+=vec3(1.)*night;}
     if(box<0.039 && dot(dir,sun)>0.9 && dir.y>0.){rgb=vec3(1.,0.97,0.83);}
@@ -120,9 +175,32 @@ struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
         rgb=mix(vec3(2.3,2.45,2.65),vec3(0.17,0.23,0.31),select(0.,0.87,lit)*min(1.,camera.realm.z));
     }
     if(dir.y>0.06){
-        let uv = floor((camera.eye.xz+dir.xz*(125.-camera.eye.y)/dir.y)/vec2(20.,12.));
+        let drift=vec2(300.*camera.realm.y,0.);
+        let uv = floor((camera.eye.xz+drift+dir.xz*(132.-camera.eye.y)/dir.y)/vec2(20.,12.));
         let clouds = smoothstep(0.43,0.68,hash(vec3(uv,1.))*0.36+hash(vec3(floor(uv/3.),7.))*0.64);
         rgb=mix(rgb,vec3(0.91,0.94,0.92),clouds*smoothstep(0.08,0.29,dir.y)*0.74);
     }
     return vec4(rgb*camera.eye.w,1.);
+}
+
+struct Contact {
+    @builtin(position) clip:vec4<f32>,
+    @location(0) offset:vec2<f32>,
+    @location(1) opacity:f32,
+};
+@vertex fn contact_vertex(
+    @builtin(vertex_index) i:u32, @location(0) disc:vec4<f32>,
+    @location(1) prior:vec3<f32>, @location(2) bounds:vec4<f32>
+)->Contact {
+    let center=mix(prior.xy,disc.xy,camera.range_data.y);
+    let corner=vec2(f32(i&1u),f32(i>>1u))*2.-1.;
+    let xz=clamp(center + corner*disc.z,bounds.xy,bounds.zw);
+    let p=vec3(xz.x,prior.z,xz.y);
+    let fade=1.-smoothstep(12.,36.,distance(camera.eye.xyz,p));
+    return Contact(camera.view_proj*vec4(p,1.),(xz-center)/disc.z,disc.w*fade);
+}
+@fragment fn contact_fragment(s:Contact)->@location(0) vec4<f32>{
+    let q=(floor(s.offset*8.)+0.5)/8.;
+    let a=1.-smoothstep(0.06,1.,dot(q,q));
+    return vec4(0.029,0.023,0.064,s.opacity*a);
 }

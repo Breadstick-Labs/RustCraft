@@ -24,10 +24,13 @@ try {
         throw 'The native test server failed to start.'
     }
     $address=$Matches[1]
-    $client=if($IsWindows){'RustCraft'}else{'rustcraft'}
+    $client=if($IsWindows){'RustCraft'}elseif($IsMacOS){'RustCraft.app/Contents/MacOS/RustCraft'}else{'rustcraft'}
     foreach($name in @('one','two')){
         $profileDir=Join-Path $fixture $name
         [IO.Directory]::CreateDirectory($profileDir) | Out-Null
+        $look=if($name -eq 'one'){'coast'}else{'grove'}
+        $preferences=@{skin=$look;music=0;sound=0} | ConvertTo-Json
+        [IO.File]::WriteAllText((Join-Path $profileDir 'preferences.json'),$preferences)
         $peers+=Start-PeerProcess $client @('--peer-smoke',$address) $profileDir
     }
     $clock=[Diagnostics.Stopwatch]::StartNew()
@@ -38,13 +41,15 @@ try {
         Start-Sleep -Milliseconds 150
     }
     foreach($name in @('one','two')){
+        $joined=[IO.File]::ReadAllText((Join-Path $fixture "$name/joined"))
+        if($joined -notmatch 'remote skins 1$'){throw "Missing remote skin for client $name. $joined"}
         [IO.File]::WriteAllText((Join-Path $fixture "$name/stop"),'stop')
     }
     foreach($peer in $peers){if(!$peer.WaitForExit(15000) -or $peer.ExitCode){throw 'Native client failed to close normally.'}}
     $game.StandardInput.WriteLine('stop')
     $game.StandardInput.Flush()
     if(!$game.WaitForExit(15000) -or $game.ExitCode){throw 'Dedicated server failed to commit its checkpoint.'}
-    Write-Output 'Two native clients observed each other in the same 3D session.'
+    Write-Output 'Two native clients received distinct remote skins in the same 3D session.'
 } finally {
     foreach($p in @($game)+$peers){if(!$p.HasExited){$p.Kill()};$p.Dispose()}
 }

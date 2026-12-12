@@ -1,0 +1,261 @@
+//! Disposable scenes used by the native framebuffer smoke test.
+use super::*;
+impl Desktop {
+    pub(super) fn preview_world(&mut self, ctx: &egui::Context) {
+        self.wardrobe.open = false;
+        self.seed = "Native smoke".into();
+        self.create(ctx);
+        let selection = std::env::var("RUSTCRAFT_PREVIEW_SCENE").unwrap_or_default();
+        let scene = selection.as_str();
+        if scene == "cabin" {
+            self.cabin();
+        }
+        if scene == "palette" {
+            self.explorer.mode = rustcraft_survival::progress::Mode::Creative;
+            self.explorer.station = Station::Pack;
+        }
+        if scene == "meadow" {
+            use rustcraft_survival::life::{Body, Creature::*};
+            let [x, y, z] = self.player.feet;
+            self.player.yaw = 0.;
+            self.player.pitch = -0.21;
+            for i in -8..=8 {
+                for j in -9..=1 {
+                    self.world.set(
+                        x.floor() as i32 + i,
+                        y.floor() as i32 - 1,
+                        z.floor() as i32 + j,
+                        Block::Grass,
+                    );
+                    for k in 0..5 {
+                        self.world.set(
+                            x.floor() as i32 + i,
+                            y.floor() as i32 + k,
+                            z.floor() as i32 + j,
+                            Block::Air,
+                        );
+                    }
+                }
+            }
+            for (i, kind) in [Pig, Chicken, Cow, Sheep].into_iter().enumerate() {
+                self.life.entity(
+                    [x - 3. + i as f32 * 2., y, z - 4.],
+                    Body::Creature(kind),
+                    10,
+                );
+            }
+            self.hide_hud = true;
+        }
+        if scene == "items" {
+            use rustcraft_survival::Stack;
+            let [x, y, z] = self.player.feet;
+            self.player.yaw = 0.;
+            self.player.pitch = -0.34;
+            for i in -8..=8 {
+                for j in -7..=0 {
+                    for k in -1..=3 {
+                        self.world.set(
+                            x.floor() as i32 + i,
+                            y.floor() as i32 + k,
+                            z.floor() as i32 + j,
+                            if k < 0 { Block::Planks } else { Block::Air },
+                        );
+                    }
+                }
+            }
+            for (i, id) in [264, 266, 260, 58, 44, 17, 331, 340, 326]
+                .into_iter()
+                .enumerate()
+            {
+                self.explorer.pack.items.belt[i] = Some(Stack::one(id));
+                self.life
+                    .drop_stack([x - 3.2 + i as f32 * 0.8, y + 0.12, z - 3.], Stack::one(id));
+            }
+            self.player.slot = 0;
+        }
+        if scene == "builder" {
+            for (i, id) in [58, 4, 5, 44, 53, 50, 17, 56, 20].into_iter().enumerate() {
+                self.explorer.pack.items.belt[i] = Some(rustcraft_survival::Stack::one(id));
+            }
+            self.player.slot = 0;
+        }
+        if scene == "character" {
+            self.view_mode = 2;
+            self.explorer.pack.items.belt[self.player.slot] =
+                Some(rustcraft_survival::Stack::one(58));
+            self.player.pitch = 0.;
+        }
+        if scene == "archery" {
+            self.explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(261));
+            self.explorer.pack.items.belt[1] = Some(rustcraft_survival::Stack::one(262));
+            self.player.slot = 0;
+            self.command = Some(Command::Use);
+        }
+        if scene == "fieldcraft" {
+            crate::preview::fieldcraft(
+                &mut self.world,
+                &mut self.life,
+                &mut self.explorer,
+                &mut self.player,
+            );
+            self.scene = Scene::default();
+            self.renderer
+                .renderer
+                .write()
+                .callback_resources
+                .get_mut::<TerrainGpu>()
+                .unwrap()
+                .clear();
+        }
+        if matches!(scene, "end" | "nether")
+            && let Some(slot) = self.slot.as_mut()
+        {
+            use rustcraft_survival::travel::{Dimension, Travel};
+            let travel = Travel {
+                dest: if scene == "end" {
+                    Dimension::End
+                } else {
+                    Dimension::Nether
+                },
+                from: [0, 0, 0],
+                return_home: false,
+            };
+            self.explorer.journey.dimension = travel.dest;
+            slot.travel(&mut self.world, &mut self.life, &mut self.explorer, travel);
+            self.player = Player::in_world(&self.world);
+            if scene == "end" {
+                let y = (1..125)
+                    .rev()
+                    .find(|&y| self.world.get(32, y, -18).is_solid())
+                    .unwrap_or(63);
+                self.player.feet = [32.5, y as f32 + 1., -17.5];
+                self.player.yaw = -2.52;
+                self.player.pitch = 0.46;
+            } else {
+                self.player.feet = crate::controller::Player::in_world(&self.world).feet;
+                self.player.pitch = 0.;
+            }
+            self.scene = Scene::default();
+            self.renderer
+                .renderer
+                .write()
+                .callback_resources
+                .get_mut::<TerrainGpu>()
+                .unwrap()
+                .clear();
+        }
+    }
+    fn cabin(&mut self) {
+        use rustcraft_voxel::Block::*;
+        let [cx, cy, cz] = self.player.feet.map(|v| v.floor() as i32);
+        self.life.set_world_time(3300);
+        let mut set = |x, y, z, b| {
+            self.world.set(cx + x, cy + y, cz + z, b);
+        };
+        for x in -12i32..=14 {
+            for z in -10..=14 {
+                set(x, -1, z, if x == 0 && z > 0 { Gravel } else { Grass });
+                for y in 0..=11 {
+                    set(x, y, z, Air);
+                }
+            }
+        }
+        for x in -4i32..=4 {
+            for z in -6..=0 {
+                set(x, -1, z, Planks);
+                if z == 0 || z == -6 || x.abs() == 4 {
+                    for y in 0..=3 {
+                        let beam = matches!(z, 0 | -6) && x.abs() == 4;
+                        let window = (y == 1 || y == 2)
+                            && (x.abs() == 2 || x.abs() == 3 || (x.abs() == 4 && z == -3));
+                        set(
+                            x,
+                            y,
+                            z,
+                            if beam || y == 3 {
+                                Log
+                            } else if window {
+                                Glass
+                            } else if y == 0 {
+                                Cobblestone
+                            } else {
+                                Planks
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        for x in -5i32..=5 {
+            let h = 8 - x.abs();
+            for z in -7..=1 {
+                let facing = [-x.signum() as f32, 0., 0.];
+                set(
+                    x,
+                    h,
+                    z,
+                    if x == 0 {
+                        BrickSlab
+                    } else {
+                        BrickStairs.facing(facing)
+                    },
+                );
+                if z == 0 || z == -6 {
+                    for y in 4..h {
+                        set(
+                            x,
+                            y,
+                            z,
+                            if x == 0 && y == 5 {
+                                Glass
+                            } else if y == 4 || x == 0 {
+                                Log
+                            } else {
+                                Planks
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        for x in [-1, 1] {
+            set(x, 2, 1, Torch.attached([0, 0, -1]).unwrap());
+            for i in 2..=4 {
+                set(x * i, 0, 2, if i % 2 == 0 { Rose } else { Flower });
+            }
+        }
+        for y in 0..=2 {
+            set(5, y, -2, Ladder.attached([-1, 0, 0]).unwrap());
+        }
+        for x in -5..=5 {
+            set(x, 0, 4, if x == 0 { FenceGate } else { Fence });
+        }
+        for z in 1..=3 {
+            for x in [-5, 5] {
+                set(x, 0, z, Fence);
+            }
+        }
+        set(0, 0, 0, Air);
+        set(0, 1, 0, Air);
+        self.explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(324));
+        let aim = Aim {
+            feet: [cx as f32 + 0.5, cy as f32, cz as f32 + 2.5],
+            direction: [0., 0., -1.],
+            slot: 0,
+            can_place: true,
+            hit: Some(([cx, cy - 1, cz], [cx, cy, cz])),
+        };
+        self.life.act(
+            &mut self.world,
+            &mut self.explorer,
+            aim,
+            false,
+            Some(Command::Use),
+        );
+        self.player
+            .relocate([cx as f32 + 6.7, cy as f32, cz as f32 + 11.5]);
+        self.player.yaw = -0.46;
+        self.player.pitch = 0.13;
+        self.hide_hud = true;
+    }
+}
