@@ -160,7 +160,7 @@ impl Desktop {
         }
         player.pitch = -0.22;
         configure_theme(&cc.egui_ctx);
-        cc.egui_ctx.set_zoom_factor(prefs.gui_scale);
+        prefs.apply_scale(&cc.egui_ctx, false);
         Self {
             lake: Default::default(),
             prefs,
@@ -724,7 +724,7 @@ impl Desktop {
         if self.settings_open {
             if self.prefs.panel(ctx, &self.root) {
                 self.settings_open = false;
-                ctx.set_zoom_factor(self.prefs.gui_scale);
+                self.prefs.apply_scale(ctx, false);
                 let pixels = crate::textures::load(&self.root, &self.prefs.texture_pack)
                     .unwrap_or_else(|err| {
                         self.error = err.to_string();
@@ -1084,11 +1084,15 @@ pub(crate) fn menu_frame() -> egui::Frame {
         .stroke(egui::Stroke::new(2_f32, Color32::from_rgb(165, 113, 80)))
 }
 pub(crate) fn menu_style(ui: &mut egui::Ui) {
+    let compact = ui.ctx().screen_rect().height() < 520.;
     let style = ui.style_mut();
+    if compact {
+        style.spacing.button_padding = egui::vec2(8., 5.);
+    }
     for (kind, size) in [
         (egui::TextStyle::Body, 17.),
         (egui::TextStyle::Button, 17.),
-        (egui::TextStyle::Heading, 28.),
+        (egui::TextStyle::Heading, if compact { 22. } else { 28. }),
     ] {
         style
             .text_styles
@@ -1249,6 +1253,10 @@ fn action(ui: &mut egui::Ui, label: &str) -> bool {
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        // Enlarged text needs to follow window resizes, even after leaving Settings.
+        if self.prefs.gui_scale > 1. || self.settings_open {
+            self.prefs.apply_scale(ctx, self.settings_open);
+        }
         if !self.settings_open
             && !self.journal_open
             && matches!(self.menu, Menu::Paused | Menu::New | Menu::Load)

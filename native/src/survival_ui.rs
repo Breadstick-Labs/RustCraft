@@ -86,7 +86,10 @@ fn name(stack: Option<Stack>) -> String {
     })
 }
 fn side(ctx: &egui::Context) -> f32 {
-    ((ctx.screen_rect().width() - 86.) / 9.)
+    // Leave room for equipment, three bag rows and the belt in a short window.
+    let screen = ctx.screen_rect();
+    ((screen.width() - 86.) / 9.)
+        .min((screen.height() - 112.) / 9.)
         .floor()
         .clamp(21., 40.)
 }
@@ -131,7 +134,7 @@ fn grid_button(
         egui::StrokeKind::Inside,
     );
     if let Some(s) = value {
-        crate::item_art::icon(painter, rect.shrink(4.), s);
+        crate::item_art::icon(painter, rect.shrink(side * 0.1), s);
         if s.count > 1 {
             let anchor = rect.right_bottom() - egui::vec2(3., 2.);
             let n = s.count.to_string();
@@ -139,14 +142,14 @@ fn grid_button(
                 anchor + egui::vec2(1., 1.),
                 Align2::RIGHT_BOTTOM,
                 &n,
-                egui::FontId::monospace(12.),
+                egui::FontId::monospace((side * 0.4).clamp(10., 12.)),
                 Color32::BLACK,
             );
             painter.text(
                 anchor,
                 Align2::RIGHT_BOTTOM,
                 n,
-                egui::FontId::monospace(12.),
+                egui::FontId::monospace((side * 0.4).clamp(10., 12.)),
                 Color32::WHITE,
             );
         }
@@ -229,11 +232,15 @@ impl Palette {
     fn show(&mut self, ctx: &egui::Context, active: usize) -> Option<Command> {
         let mut cmd = None;
         let width = (ctx.screen_rect().width() - 62.).clamp(200., 462.);
+        let height = ctx.screen_rect().height();
+        let compact = height < 520.;
         egui::Area::new("creative".into())
             .movable(false)
-            .anchor(Align2::CENTER_CENTER, [0., -24.])
+            .anchor(Align2::CENTER_CENTER, [0., -(side(ctx) + 12.) / 2.])
             .show(ctx, |ui| {
-                crate::game_app::menu_frame().show(ui, |ui| {
+                let frame =
+                    crate::game_app::menu_frame().inner_margin(if compact { 10 } else { 16 });
+                frame.show(ui, |ui| {
                     ui.set_width(width);
                     crate::game_app::menu_style(ui);
                     ui.heading("Creative inventory");
@@ -250,8 +257,12 @@ impl Palette {
                     }
                     let cols = 9usize;
                     let side = ((width - 28.) / cols as f32).floor();
+                    // End the viewport on a whole row. Reserve separate space for the belt.
+                    let available = height - if compact { 211. } else { 268. };
+                    let rows = (available / (side + 2.)).floor().clamp(1., 6.);
+                    ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
                     let mut scroll = egui::ScrollArea::vertical()
-                        .max_height((ctx.screen_rect().height() - 315.).clamp(56., side * 6. + 10.))
+                        .max_height(rows * (side + 2.) - 2.)
                         .auto_shrink([false, false]);
                     if update {
                         scroll = scroll.vertical_scroll_offset(0.);
@@ -296,10 +307,14 @@ impl Palette {
                         }
                     });
                     ui.add_space(8.);
-                    ui.label(format!(
-                        "Choose a stack for slot {} or click another hotbar slot.",
-                        active + 1
-                    ));
+                    if compact {
+                        ui.label(format!("Choose a stack for slot {}", active + 1));
+                    } else {
+                        ui.label(format!(
+                            "Choose a stack for slot {} or click another hotbar slot.",
+                            active + 1
+                        ));
+                    }
                     if crate::game_app::primary(ui, "Done") {
                         cmd = Some(Command::Close);
                     }

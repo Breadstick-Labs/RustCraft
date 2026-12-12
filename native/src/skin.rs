@@ -257,8 +257,10 @@ impl Wardrobe {
         }
         self.files.sort();
     }
-    fn preview(&mut self, ui: &mut egui::Ui) {
-        let (r, gesture) = ui.allocate_exact_size(egui::vec2(190., 220.), egui::Sense::drag());
+    fn preview(&mut self, ui: &mut egui::Ui, height: f32) {
+        let width = ui.available_width().min(190.);
+        let size = egui::vec2(width, (height - 44.).clamp(80., 220.).min(width * 1.42));
+        let (r, gesture) = ui.allocate_exact_size(size, egui::Sense::drag());
         self.yaw = (self.yaw + gesture.drag_delta().x * 0.018).rem_euclid(std::f32::consts::TAU);
         let t = ui.input(|i| i.time) as f32;
         self.draw(
@@ -365,39 +367,35 @@ impl Wardrobe {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.open = false;
         }
-        let wide = ctx.screen_rect().width() >= 665.;
+        let screen = ctx.screen_rect().size();
+        let width = (screen.x - 50.).clamp(260., 600.);
+        let height = (screen.y - 150.).clamp(145., 300.);
+        let preview = (width * 0.34).min(204.);
         egui::Area::new("character-picker".into())
             .movable(false)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
                 crate::game_app::menu_frame().show(ui, |ui| {
-                    ui.set_width(if wide {
-                        600.
-                    } else {
-                        (ctx.screen_rect().width() - 50.).clamp(206., 400.)
-                    });
+                    ui.set_width(width);
                     crate::game_app::menu_style(ui);
                     ui.heading("Character");
                     ui.separator();
-                    egui::ScrollArea::vertical()
-                        .max_height((ctx.screen_rect().height() - 165.).max(100.))
-                        .show(ui, |ui| {
-                            if wide {
-                                ui.horizontal_top(|ui| {
-                                    ui.allocate_ui_with_layout(
-                                        egui::vec2(215., 275.),
-                                        egui::Layout::top_down(egui::Align::Center),
-                                        |ui| self.preview(ui),
-                                    );
-                                    ui.add_space(6.);
-                                    ui.vertical(|ui| changed = self.choose(ui, root, name));
-                                });
-                            } else {
-                                ui.vertical_centered(|ui| self.preview(ui));
-                                changed = self.choose(ui, root, name);
-                            }
+                    // The explorer stays visible as the player scrolls through a long skin list.
+                    ui.horizontal_top(|ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(preview, height.min(270.)),
+                            egui::Layout::top_down(egui::Align::Center),
+                            |ui| self.preview(ui, height),
+                        );
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+                            egui::ScrollArea::vertical()
+                                .max_height(height)
+                                .show(ui, |ui| changed = self.choose(ui, root, name));
                         });
+                    });
                     ui.separator();
+                    ui.small("Other players see your selected skin in multiplayer.");
                     if crate::game_app::primary(ui, "Done") {
                         self.open = false;
                     }
@@ -433,7 +431,7 @@ impl Wardrobe {
             }
         }
         ui.separator();
-        ui.label("Drop a 64×32 or 64×64 PNG here, or add it to your skins folder.");
+        ui.label("Drop a 64×32 or 64×64 PNG here (up to 1 MiB).");
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button("Copy path")
@@ -468,7 +466,6 @@ impl Wardrobe {
                 };
             }
         });
-        ui.weak(folder.display().to_string());
         if let Some(file) = pick {
             match load(root, &file) {
                 Ok(pixels) => {
@@ -484,7 +481,6 @@ impl Wardrobe {
                 Err(e) => self.notice = e.to_string(),
             }
         }
-        ui.label("Other players see your selected skin in multiplayer.");
         if !self.notice.is_empty() {
             ui.label(&self.notice);
         }
@@ -590,4 +586,49 @@ fn skin_limits_reject_oversized_files_and_clear_unused_legacy_hat() {
     let pixels = normalize(opaque).unwrap();
     assert_eq!(pixels[(45, 12)][3], 0);
     assert_eq!(pixels[(13, 12)][3], 255);
+}
+
+#[test]
+fn compact_picker_keeps_the_outfits_preview_and_done_visible() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let mut wardrobe = Wardrobe::new(&ctx, ranger());
+    let mut selection = String::new();
+    wardrobe.show(dir.path());
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(480., 340.));
+    let mut draw = || {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |ctx| {
+                assert!(!wardrobe.panel(ctx, dir.path(), &mut selection));
+            },
+        )
+    };
+    let _ = draw();
+    let out = draw();
+    for label in [
+        "Turn around",
+        "Lantern keeper",
+        "Shore scout",
+        "Orchard hand",
+        "Other players see your selected skin in multiplayer.",
+        "Done",
+    ] {
+        assert!(
+            out.shapes.iter().any(|shape| {
+                let egui::Shape::Text(text) = &shape.shape else {
+                    return false;
+                };
+                text.galley.text() == label
+                    && shape
+                        .clip_rect
+                        .intersect(screen)
+                        .contains_rect(text.visual_bounding_rect())
+            }),
+            "compact picker clipped {label}"
+        );
+    }
 }
