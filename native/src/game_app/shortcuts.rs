@@ -6,6 +6,10 @@ use std::time::{Instant, SystemTime};
 
 impl Desktop {
     pub(super) fn special_keys(&mut self, ctx: &egui::Context) {
+        if self.benchmark.is_none() && ctx.input(|i| i.key_pressed(Key::F11)) {
+            let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!fullscreen));
+        }
         self.screenshots(ctx);
         if matches!(self.menu, Menu::Play) {
             if ctx.input(|i| i.key_pressed(Key::F1)) {

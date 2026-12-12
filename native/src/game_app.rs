@@ -42,6 +42,7 @@ enum Menu {
     Multiplayer,
     New,
     Load,
+    Loading,
     Play,
     Paused,
     Fallen,
@@ -64,7 +65,8 @@ pub struct Desktop {
     settings_open: bool,
     menu: Menu,
     new_world: session::NewWorld,
-    available: Vec<(PathBuf, String)>,
+    available: Vec<(PathBuf, slots::WorldSummary)>,
+    rename: Option<(usize, String)>,
     islands: Vec<PathBuf>,
     confirm_delete: bool,
     journal: journal::Journal,
@@ -84,7 +86,8 @@ pub struct Desktop {
     tick: u32,
     elapsed: f32,
     last: Instant,
-    previous_flight_feet: Option<[f32; 3]>,
+    previous_feet: Option<[f32; 3]>,
+    stride: view::Stride,
 
     online: crate::online::Online,
     chat: chat::Chat,
@@ -96,6 +99,7 @@ pub struct Desktop {
     view_mode: view::ViewMode,
     hide_hud: bool,
     debug_overlay: bool,
+    frame_stats: hud::FrameStats,
     audio: crate::audio::Audio,
     chime: crate::chime::Chime,
 
@@ -109,8 +113,9 @@ impl Desktop {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         root: PathBuf,
+        mut prefs: crate::preferences::Preferences,
         smoke: bool,
-        benchmark: Option<(PathBuf, bool, bool)>,
+        benchmark: Option<(PathBuf, crate::benchmark::Route)>,
         benchmark_done: Option<std::sync::mpsc::Sender<std::io::Result<()>>>,
     ) -> Self {
         let renderer = cc
@@ -118,7 +123,6 @@ impl Desktop {
             .as_ref()
             .expect("wgpu renderer")
             .clone();
-        let mut prefs = crate::preferences::Preferences::load(&root);
 
         let (wardrobe, error) =
             appearance::install(&cc.egui_ctx, &root, &mut prefs, &renderer, smoke);
@@ -126,8 +130,8 @@ impl Desktop {
         if !prefs.skin.is_empty() {
             online.skin = wardrobe.pixels.as_raw().clone();
         }
-        let benchmark = benchmark.map(|(path, flight, crowd)| {
-            crate::benchmark::Benchmark::new(path, flight, crowd, &renderer.adapter.get_info())
+        let benchmark = benchmark.map(|(path, route)| {
+            crate::benchmark::Benchmark::new(path, route, &renderer.adapter.get_info())
         });
         if let Some(bench) = &benchmark {
             prefs.view_chunks = bench.radius;
@@ -141,10 +145,18 @@ impl Desktop {
             seed_from_text("RustCraft Highlands")
         };
         let mut player = Player::new(seed);
-        let flight = benchmark.as_ref().is_some_and(|b| b.flight);
-        player.feet[1] += 8.;
-        if benchmark.is_some() {
+        let mut world = World::new(seed);
+        let flight = benchmark.as_ref().is_some_and(|b| b.route.flies());
+        if benchmark
+            .as_ref()
+            .is_some_and(|b| b.route == crate::benchmark::Route::Walk)
+        {
+            crate::benchmark::trail(&mut world, player.feet[1] as i32);
+            player.feet = [4.5, player.feet[1], 8.5];
+        } else if benchmark.is_some() {
             player.feet = crate::benchmark::FLIGHT_ORIGIN;
+        } else {
+            player.feet[1] += 8.;
         }
         player.pitch = -0.22;
 
@@ -169,12 +181,13 @@ impl Desktop {
             },
             new_world: Default::default(),
             available: Vec::new(),
+            rename: None,
             confirm_delete: false,
             journal: Default::default(),
             feedback: None,
             error,
 
-            world: World::new(seed),
+            world,
             slot: None,
             saves: Default::default(),
             player,
@@ -187,7 +200,8 @@ impl Desktop {
             tick: 0,
             elapsed: 0.,
             last: Instant::now(),
-            previous_flight_feet: None,
+            previous_feet: None,
+            stride: Default::default(),
 
             online,
             chat: Default::default(),
@@ -199,6 +213,7 @@ impl Desktop {
             view_mode: Default::default(),
             hide_hud: false,
             debug_overlay: false,
+            frame_stats: Default::default(),
             audio: Default::default(),
             chime: Default::default(),
 
@@ -277,7 +292,10 @@ impl eframe::App for Desktop {
         {
             self.preview_world(ctx);
         }
-        if home && self.smoke.is_none() {
+        if !matches!(self.menu, Menu::Play | Menu::Loading)
+            && self.smoke.is_none()
+            && !self.online.playing
+        {
             ctx.request_repaint_after(Duration::from_millis(33));
         } else {
             ctx.request_repaint();

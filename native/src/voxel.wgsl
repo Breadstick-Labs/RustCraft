@@ -6,7 +6,7 @@ struct View {
     selection: vec4<f32>,  // targeted block, presence
     light: vec4<f32>,      // source center, presence
     realm: vec4<f32>,      // dimension, day fraction, moon phase, mining progress
-    range_data: vec4<f32>, // view distance, actor interpolation, two reserved values
+    range_data: vec4<f32>, // view distance, actor interpolation, camera medium, clouds
 };
 
 @group(0) @binding(0) var<uniform> camera: View;
@@ -229,7 +229,20 @@ fn selection_color(base: vec3<f32>, inside: vec3<f32>, normal: vec3<f32>) -> vec
     return result;
 }
 
+fn fluid_haze() -> vec3<f32> {
+    let water = vec3(0.025, 0.22, 0.32) * (0.25 + camera.eye.w * 0.75);
+    return select(water, vec3(0.86, 0.21, 0.035), camera.range_data.z > 1.5);
+}
+
 fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f32> {
+    if camera.range_data.z > 0.5 {
+        let lava = camera.range_data.z > 1.5;
+        let tint = select(vec3(0.45, 0.83, 0.98), vec3(1., 0.54, 0.24), lava);
+        let light = max(f32(s.light & 15u), f32(s.light >> 4u) * camera.eye.w) / 15.;
+        let brightness = select(0.17 + 0.83 * light, 1., lava || s.light > 255u);
+        let transmission = exp2(-dist * select(0.13, 1.6, lava));
+        return vec4(mix(fluid_haze(), base * tint * brightness, transmission), 1.);
+    }
     if camera.realm.x > 0.5 {
         let nether = camera.realm.x < 1.5;
         let fog = select(vec3(0.085, 0.06, 0.12), vec3(0.29, 0.085, 0.05), nether);
@@ -309,6 +322,10 @@ fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {
 fn sky(s: Sky) -> @location(0) vec4<f32> {
     let far = camera.inverse_view_proj * vec4(s.coord, 0.8, 1.);
     let dir = normalize(far.xyz / far.w - camera.eye.xyz);
+    if camera.range_data.z > 0.5 {
+        let surface = smoothstep(0., 0.92, dir.y);
+        return vec4(fluid_haze() * (1. + 0.65 * surface), 1.);
+    }
     if camera.realm.x > 1.5 {
         let dust = hash(floor(dir * 230.));
         return vec4(vec3(0.065, 0.04, 0.095) + dust * dust * 0.043, 1.);
@@ -350,7 +367,7 @@ fn sky(s: Sky) -> @location(0) vec4<f32> {
             select(0., 0.87, lit) * min(1., camera.realm.z),
         );
     }
-    if dir.y > 0.06 {
+    if camera.range_data.w > 0.5 && dir.y > 0.06 {
         let drift = vec2(300. * camera.realm.y, 0.);
         let position = camera.eye.xz + drift + dir.xz * (132. - camera.eye.y) / dir.y;
         let uv = floor(position / vec2(20., 12.));

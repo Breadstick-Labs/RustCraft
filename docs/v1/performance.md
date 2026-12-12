@@ -8,11 +8,15 @@ Press **F3** while playing to display frame time, the outstanding terrain jobs, 
 | 8 | 289 | 361 |
 | 12 | 625 | 729 |
 
-Up to four workers generate terrain and build greedy meshes. The queue holds at most two slots per worker, including completed results waiting for the renderer. The frame thread examines nearer jobs first, rejects stale mesh results, and uploads at most two column meshes in a frame. It stops after reaching 2 MiB of uploads, so a single indivisible mesh can cross that byte threshold. World snapshots share their immutable terrain edits with the save worker until the next edit. At most one snapshot is being written per session.
+Up to six workers generate terrain and build greedy meshes. The queue holds at most two slots per worker, including completed results waiting for the renderer. Workers check 16 cells at a time and shade only exposed faces. The frame thread prioritizes nearby jobs and rejects stale results. It drains up to eight meshes per frame, checking a 2 MiB transfer limit and a 0.75 ms CPU budget between uploads. One indivisible mesh can exceed either budget. World snapshots share immutable terrain edits with the save worker until the next edit. At most one snapshot is being written per session.
 
 **World resolution** controls only the 3D scene. At 100% it renders directly to the framebuffer. At 75% or 50% it renders into a smaller color and depth target and scales up before drawing the interface. At 1920×1080 the lower settings render 1440×810 and 960×540. These reduce the number of shaded pixels. They leave terrain generation, simulation and the full-resolution UI intact.
 
 ## Physical GPU route
+
+F3 reports application frame intervals over roughly one second. The benchmark additionally waits for the GPU to complete each submission. Neither counts physical monitor refreshes. For the same world resolution at different window sizes, set `RUSTCRAFT_BENCHMARK_SIZE` to `854x480`, `1280x720` or the default `1920x1080`. Verify the actual framebuffer size in the report.
+
+Check `average_fps`, `frame_max_ms`, `over_5_ms` and `over_16_67_ms` alongside percentiles. Five milliseconds is the 200 FPS budget. Compare `moving_frames` to `frames` during steady walking. This counts changes in camera position between successive observations within a stage, so the first observation has no movement sample.
 
 Use the release profile, plug the machine into power and keep the window visible and unobstructed. Choose a new writable report path. For Windows, use PowerShell.
 
@@ -38,6 +42,7 @@ Use the same executable with the following arguments. Set `RUSTCRAFT_BENCHMARK_C
 | Argument | Work performed |
 | --- | --- |
 | `--benchmark FILE` | Scripted camera and terrain stream. The camera travels 384 blocks each way at 24 blocks/s. |
+| `--benchmark-walk FILE` | Survival movement on a level three-block-wide trail at spawn elevation. Uses local physics, collisions, camera interpolation, HUD and survival ticks in a temporary world. |
 | `--benchmark-flight FILE` | Real Creative flight and simulation. A six-second shuttle crosses chunk boundaries, followed by 16 seconds each way at 10.9 blocks/s. |
 | `--benchmark-crowd FILE` | The flight route with 512 moving pigs, sheep, chickens and cows. The fixture repositions them in front of the camera each tick to maintain density through the turn. They run the regular AI, collision, visibility and instanced rendering paths. |
 

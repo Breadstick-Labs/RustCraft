@@ -82,7 +82,7 @@ impl Desktop {
             self.palette.typing = false;
         }
         if ctx.input(|i| {
-            (i.key_pressed(self.prefs.key(Binding::Inventory))
+            (input::just_pressed(i, self.prefs.key(Binding::Inventory))
                 && !self.palette.typing
                 && !matches!(self.explorer.station, Station::Sign(_)))
                 || (open && i.key_pressed(Key::Escape))
@@ -108,8 +108,15 @@ impl Desktop {
 
     pub(super) fn pause(&mut self, ctx: &egui::Context) {
         self.menu = Menu::Paused;
+        self.previous_feet = None;
         self.input.cancel_weapon();
         self.capture(ctx, false);
+    }
+
+    pub(super) fn resume(&mut self, ctx: &egui::Context) {
+        self.menu = Menu::Play;
+        self.last = std::time::Instant::now();
+        self.capture(ctx, !input::locked(&self.explorer));
     }
 
     fn look_around(&mut self, look: egui::Vec2) {
@@ -123,13 +130,14 @@ impl Desktop {
         .clamp(-1.54, 1.54);
     }
 
-    fn advance_local(&mut self, ctx: &egui::Context, dt: f32, frame: FrameInput) {
-        let (walk, jump) = (frame.walk, frame.jump);
+    pub(super) fn advance_local(&mut self, ctx: &egui::Context, dt: f32, frame: FrameInput) {
         let input_locked = input::locked(&self.explorer);
         let previous = self.player.feet;
         self.elapsed += dt.min(0.1);
         while self.elapsed >= PHYSICS_STEP {
-            self.previous_flight_feet = self.explorer.flying.then_some(self.player.feet);
+            let start = self.player.feet;
+            self.previous_feet = Some(start);
+            let (walk, jump) = self.input.physics_input(frame.walk, frame.jump);
             if self.explorer.flying && self.explorer.mode == Mode::Creative {
                 self.player.fly(
                     &mut self.world,
@@ -152,6 +160,11 @@ impl Desktop {
                     self.explorer.movement_speed(sprint),
                 );
             }
+            self.stride.advance(
+                start,
+                self.player.feet,
+                self.player.grounded() && !self.explorer.flying && self.explorer.mount.is_none(),
+            );
             self.elapsed -= PHYSICS_STEP;
             self.tick = self.tick.wrapping_add(1);
             if self.tick.is_multiple_of(STEPS_PER_TICK) {

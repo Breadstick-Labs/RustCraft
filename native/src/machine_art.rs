@@ -1,7 +1,7 @@
 use crate::{avatars::cuboid, terrain::Vertex};
 use rustcraft_voxel::{Block, vehicles::VehicleKind as Kind};
 
-pub fn special(b: Block) -> bool {
+pub const fn special(b: Block) -> bool {
     matches!(
         b.launch_id(),
         27 | 28 | 55 | 63 | 66 | 68 | 69 | 70 | 72 | 75..=77 | 93 | 94

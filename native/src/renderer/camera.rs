@@ -35,7 +35,16 @@ impl CameraUniform {
                 ((scene.clock / DAY) % 8) as f32,
                 scene.damage,
             ],
-            range_data: [scene.radius as f32 * WIDTH as f32, interpolation, 0., 0.],
+            range_data: [
+                scene.radius as f32 * WIDTH as f32,
+                interpolation,
+                match scene.medium.launch_id() {
+                    8 | 9 => 1.,
+                    10 | 11 => 2.,
+                    _ => 0.,
+                },
+                f32::from(scene.clouds),
+            ],
         }
     }
 }
@@ -62,6 +71,8 @@ mod tests {
     #[test]
     fn view_encodes_light_centers_selection_and_day_cycle() {
         let mut scene = Landscape {
+            clouds: true,
+            medium: rustcraft_voxel::Block::Air,
             resolution: 100,
             benchmark_drawn: None,
             dimension: Dimension::Nether,
@@ -79,12 +90,16 @@ mod tests {
         assert_eq!(camera.selection, [1., 2., -1., 1.]);
         assert_eq!(camera.light, [-1.5, 4.5, 8.5, 1.]);
         assert_eq!(camera.realm, [1., 0.5, 2., 0.25]);
-        assert_eq!(camera.range_data, [128., 0.5, 0., 0.]);
+        assert_eq!(camera.range_data, [128., 0.5, 0., 1.]);
         assert_eq!(
             camera.inverse_view_proj,
             Mat4::from_translation(-Vec3::Y).to_cols_array()
         );
         scene.light = None;
+        scene.medium = rustcraft_voxel::Block::Water;
+        assert_eq!(CameraUniform::new(&scene, 0.).range_data[2], 1.);
+        scene.medium = rustcraft_voxel::Block::Lava;
+        assert_eq!(CameraUniform::new(&scene, 0.).range_data[2], 2.);
         scene.target = None;
         let camera = CameraUniform::new(&scene, 1.);
         assert_eq!(camera.selection, [0.; 4]);

@@ -31,7 +31,11 @@ impl Desktop {
         let p = self.player.feet;
         let before = input::locked(&self.explorer);
         let was_alive = self.explorer.vitals.health > 0;
-        if self.benchmark.as_ref().is_some_and(|b| b.crowd) {
+        if self
+            .benchmark
+            .as_ref()
+            .is_some_and(|b| b.route == crate::benchmark::Route::Crowd)
+        {
             crate::benchmark::move_crowd(&mut self.life, p, self.player.yaw, self.tick);
         }
         self.life
@@ -76,6 +80,7 @@ impl Desktop {
             self.scene.invalidate(q[0], q[2]);
         }
         if let Some(q) = result.teleport {
+            self.previous_feet = None;
             if matches!(cmd, Some(Command::Respawn)) {
                 self.player = Player::in_world(&self.world);
             }

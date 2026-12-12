@@ -55,17 +55,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let mut connect = None;
     let benchmark_path = match args.as_slice() {
-        [arg, path]
-            if arg == "--benchmark"
-                || arg == "--benchmark-flight"
-                || arg == "--benchmark-crowd" =>
-        {
-            Some((
-                PathBuf::from(path),
-                arg != "--benchmark",
-                arg == "--benchmark-crowd",
-            ))
-        }
+        [arg, path] => benchmark::Route::parse(arg).map(|route| (PathBuf::from(path), route)),
         _ => None,
     };
     let window = match args.as_slice() {
@@ -90,7 +80,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [arg] if arg == "--window-smoke" => true,
         _ => {
             return Err(
-                "Use --join IP:PORT, --smoke-test, --window-smoke, --benchmark FILE, --benchmark-flight FILE, --benchmark-crowd FILE, or launch without options."
+                "Use --join IP:PORT, --smoke-test, --window-smoke, --benchmark FILE, --benchmark-walk FILE, --benchmark-flight FILE, --benchmark-crowd FILE, or launch without options."
                     .into(),
             );
         }
@@ -103,15 +93,21 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => slots::root()?,
     };
     let bench = benchmark_path.is_some();
-    let size = if bench { [1920., 1080.] } else { [1280., 720.] };
+    let prefs = preferences::Preferences::load(&root);
+    let vsync = !bench && (window || prefs.vsync);
+    let size = if bench {
+        benchmark::framebuffer().map(|n| n as f32)
+    } else {
+        [1280., 720.]
+    };
     let options = eframe::NativeOptions {
         persist_window: !bench,
-        vsync: !bench,
+        vsync,
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
-            present_mode: if bench {
-                wgpu::PresentMode::AutoNoVsync
-            } else {
+            present_mode: if vsync {
                 wgpu::PresentMode::AutoVsync
+            } else {
+                wgpu::PresentMode::AutoNoVsync
             },
             ..Default::default()
         },
@@ -128,8 +124,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         "RustCraft",
         options,
         Box::new(move |cc| {
-            let mut game =
-                game_app::Desktop::new(cc, root, window, benchmark_path, bench.then_some(done_tx));
+            let mut game = game_app::Desktop::new(
+                cc,
+                root,
+                prefs,
+                window,
+                benchmark_path,
+                bench.then_some(done_tx),
+            );
             if let Some((address, probe)) = connect {
                 game.direct(address, probe);
             }

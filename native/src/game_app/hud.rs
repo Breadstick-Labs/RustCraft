@@ -3,6 +3,38 @@ use super::{Desktop, Menu, theme::panel, view::ViewMode, weapon};
 use eframe::egui::{self, Color32, Key};
 use rustcraft_survival::life::{Command, Station};
 
+#[derive(Default)]
+pub(super) struct FrameStats {
+    samples: Vec<f32>,
+    seconds: f32,
+    summary: String,
+}
+
+impl FrameStats {
+    fn record(&mut self, dt: f32) {
+        self.samples.push(dt * 1000.);
+        self.seconds += dt;
+        if self.seconds >= 1. {
+            let fps = self.samples.len() as f32 / self.seconds;
+            let p99 = crate::benchmark::percentile(&mut self.samples, 99);
+            self.summary = format!("{fps:.0} FPS | {:.2} ms avg | {p99:.2} ms p99", 1000. / fps);
+            self.samples.clear();
+            self.seconds = 0.;
+        }
+    }
+}
+
+#[test]
+fn fps_counts_elapsed_time_including_slow_frames() {
+    let mut stats = FrameStats::default();
+    for _ in 0..7 {
+        stats.record(0.125);
+    }
+    stats.record(0.25);
+    assert_eq!(stats.summary, "7 FPS | 140.62 ms avg | 250.00 ms p99");
+    assert!(stats.samples.is_empty());
+}
+
 impl Desktop {
     pub(super) fn hud(&mut self, ctx: &egui::Context) {
         if self.explorer.journey.ending == rustcraft_survival::encounter::Ending::Reading {
@@ -56,9 +88,11 @@ impl Desktop {
         if self.view_mode == ViewMode::FirstPerson
             && matches!(self.explorer.station, Station::Closed)
         {
+            let motion = self.walking_motion();
+            let sway = egui::vec2(motion.x * 8., motion.y * 5.) * (area.height() / 720.);
             weapon::paint(
                 &paint,
-                area,
+                area.translate(sway),
                 self.explorer.pack.items.belt[self.player.slot],
                 self.explorer.weapon_pose,
                 self.wardrobe.texture.id(),
@@ -122,11 +156,13 @@ impl Desktop {
     }
 
     pub(super) fn debug_hud(&mut self, ctx: &egui::Context, dt: f32) {
-        if ctx.input(|i| i.key_pressed(Key::F3)) {
+        if self.menu == Menu::Play && ctx.input(|i| i.key_pressed(Key::F3)) {
             self.debug_overlay = !self.debug_overlay;
         }
-        if self.debug_overlay && matches!(self.menu, Menu::Play) {
+        if self.debug_overlay && self.menu == Menu::Play {
+            self.frame_stats.record(dt);
             egui::Area::new("frame-times".into())
+                .default_width(350.)
                 .anchor(egui::Align2::LEFT_TOP, [12., 10.])
                 .show(ctx, |ui| {
                     let m = self.scene.metrics;
@@ -136,16 +172,19 @@ impl Desktop {
                         self.prefs.world_resolution,
                     );
                     panel().show(ui, |ui| {
-                        ui.monospace(format!(
-                            "{:.1} ms | {w}×{h} | {} jobs\n{} columns | {} meshes | {:.1} MiB",
-                            dt * 1000.,
+                        ui.add(egui::Label::new(egui::RichText::new(format!(
+                            "{}\n{w}×{h} | {} jobs | {} columns\n{} meshes | {:.1} MiB\nXYZ  {:.1}  {:.1}  {:.1}",
+                            if self.frame_stats.summary.is_empty() { "Measuring FPS…" } else { &self.frame_stats.summary },
                             m.jobs,
                             m.columns,
                             m.meshes,
-                            m.mesh_bytes as f32 / 1048576.
-                        ))
+                            m.mesh_bytes as f32 / 1048576.,
+                            self.player.feet[0], self.player.feet[1], self.player.feet[2]
+                        )).monospace().color(egui::Color32::WHITE)).extend())
                     });
                 });
+        } else if !self.frame_stats.samples.is_empty() || !self.frame_stats.summary.is_empty() {
+            self.frame_stats = Default::default();
         }
     }
 }

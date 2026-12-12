@@ -82,6 +82,8 @@ impl TerrainGpu {
 }
 
 pub struct Landscape {
+    pub clouds: bool,
+    pub medium: Block,
     pub resolution: u8,
     pub benchmark_drawn: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     pub dimension: rustcraft_survival::travel::Dimension,

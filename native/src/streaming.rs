@@ -4,7 +4,8 @@ use rustcraft_voxel::{ChunkPos, Column, World};
 use std::collections::{HashMap, HashSet};
 
 pub const VIEW_DISTANCE: i32 = 8;
-const MAX_UPLOADS: usize = 2;
+const MAX_UPLOADS: usize = 8;
+const UPLOAD_BUDGET: std::time::Duration = std::time::Duration::from_micros(750);
 const MAX_UPLOAD_BYTES: usize = 2 * 1024 * 1024;
 
 fn neighbors(p: ChunkPos) -> [ChunkPos; 8] {
@@ -89,7 +90,7 @@ impl Default for TerrainStream {
         let n = std::thread::available_parallelism()
             .map_or(1, usize::from)
             .saturating_sub(1)
-            .clamp(1, 4);
+            .clamp(1, 6);
         Self::new(n)
     }
 }
@@ -103,6 +104,16 @@ impl TerrainStream {
     }
     pub(crate) fn draw_order(&self) -> &[ChunkPos] {
         &self.order
+    }
+    /// The nine nearest columns surround the player even at a chunk corner.
+    pub(crate) fn spawn_progress(&self) -> f32 {
+        let ready = self
+            .order
+            .iter()
+            .take(9)
+            .filter(|p| self.resident.contains_key(*p))
+            .count();
+        ready as f32 / 9.
     }
     pub fn new(workers: usize) -> Self {
         Self {
@@ -209,7 +220,13 @@ impl TerrainStream {
         }
         let mut uploads = 0;
         let mut bytes = 0;
+        let started = std::time::Instant::now();
         while uploads < MAX_UPLOADS && bytes < MAX_UPLOAD_BYTES {
+            // Drain fast devices' backlogs at low refresh rates, but yield
+            // between meshes on slower drivers. Always make progress.
+            if uploads > 0 && started.elapsed() >= UPLOAD_BUDGET {
+                break;
+            }
             match self.pool.poll() {
                 None => break,
                 Some(Finished::Generated(p, c)) => {
@@ -300,6 +317,20 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[test]
+    fn spawn_waits_for_the_neighborhood_not_nine_arbitrary_meshes() {
+        let mut stream = TerrainStream::new(1);
+        let center = ChunkPos { x: -5, z: 3 };
+        stream.recenter(&mut World::new(73), center, &mut |_| {});
+        assert_eq!(stream.spawn_progress(), 0.);
+        for &p in &stream.order[1..=9] {
+            stream.resident.insert(p, 1);
+        }
+        assert!(stream.spawn_progress() < 1.);
+        stream.resident.insert(center, 1);
+        assert_eq!(stream.spawn_progress(), 1.);
+    }
+
+    #[test]
     fn edits_and_teleports_cancel_stale_mesh_tickets() {
         let mut stream = TerrainStream::new(1);
         let p = ChunkPos { x: -1, z: 0 };
@@ -376,6 +407,42 @@ mod tests {
 mod performance_gate {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    #[ignore = "CPU microbenchmark, run alone with --ignored --nocapture"]
+    fn lit_mesh_throughput() {
+        let mut world = World::new(9472);
+        let corpus: Vec<_> = (0..64)
+            .map(|x| {
+                let p = ChunkPos { x, z: x % 3 - 1 };
+                (
+                    p,
+                    world.column(p).clone(),
+                    neighbors(p).map(|q| world.column(q).clone()),
+                )
+            })
+            .collect();
+        for _ in 0..5 {
+            let start = Instant::now();
+            let mut elapsed = Duration::ZERO;
+            let mut digest = 0_u64;
+            for (pos, column, sides) in &corpus {
+                let before = Instant::now();
+                let (mesh, light) = mesh_column(*pos, column, sides.each_ref().map(Some));
+                elapsed += before.elapsed();
+                for &b in bytemuck::cast_slice::<_, u8>(&mesh)
+                    .iter()
+                    .chain(light.iter())
+                {
+                    digest = digest.wrapping_mul(16777619) ^ u64::from(b);
+                }
+            }
+            println!(
+                "64 columns {elapsed:?}, including checksum {:?}, digest {digest:x}",
+                start.elapsed()
+            );
+        }
+    }
 
     #[test]
     fn eight_chunk_residency_stays_bounded_on_route() {

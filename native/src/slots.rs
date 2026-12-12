@@ -50,32 +50,67 @@ pub fn islands(root: &Path) -> Vec<PathBuf> {
     paths.retain(|p| p.is_dir());
     paths
 }
-pub fn list(root: &Path) -> io::Result<Vec<(PathBuf, String)>> {
+pub struct WorldSummary {
+    pub name: String,
+    pub details: String,
+    modified: Option<std::time::SystemTime>,
+}
+
+pub fn list(root: &Path) -> io::Result<Vec<(PathBuf, WorldSummary)>> {
     let folder = root.join("voxel-worlds");
     if !folder.exists() {
         return Ok(vec![]);
     }
     let mut entries = vec![];
     for entry in fs::read_dir(folder)? {
-        let path = entry?.path();
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let path = entry.path();
         if let Ok(f) = File::open(path.join("player.json"))
-            && let Ok(info) = serde_json::from_reader::<_, Info>(f)
+            && let Ok(info) = serde_json::from_reader::<_, Info>(io::BufReader::new(&f))
         {
             entries.push((
                 path,
-                format!(
-                    "{}  ·  {:?}  ·  Day {}",
-                    info.name,
-                    info.explorer.mode,
-                    info.life.world_time() / 24_000 + 1
-                ),
+                WorldSummary {
+                    name: info.name,
+                    modified: f.metadata().and_then(|m| m.modified()).ok(),
+                    details: format!(
+                        "{:?}  ·  Day {}",
+                        info.explorer.mode,
+                        info.life.world_time() / 24_000 + 1
+                    ),
+                },
             ));
         }
     }
-    entries.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+    entries.sort_by(|a, b| {
+        b.1.modified
+            .cmp(&a.1.modified)
+            .then(a.1.name.cmp(&b.1.name))
+            .then(a.0.cmp(&b.0))
+    });
     Ok(entries)
 }
 impl Slot {
+    /// Only the display name changes. Keep the directory, terrain checkpoint,
+    /// and any metadata from newer versions intact.
+    pub fn rename(path: &Path, name: &str) -> io::Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(io::Error::other("Enter a world name."));
+        }
+        let _lock = Self::lock(path)?;
+        let file = path.join("player.json");
+        let mut info: serde_json::Value = serde_json::from_slice(&fs::read(&file)?)?;
+        if !info["name"].is_string() {
+            return Err(io::Error::other("Invalid world metadata"));
+        }
+        info["name"] = name.into();
+        write_metadata(path, &info)
+    }
+
     fn lock(path: &Path) -> io::Result<File> {
         let file = File::options()
             .read(true)
@@ -163,8 +198,9 @@ impl Slot {
     }
     pub fn open(path: PathBuf) -> io::Result<(Self, World)> {
         let _lock = Self::lock(&path)?;
-        let mut info: Info = serde_json::from_reader(File::open(path.join("player.json"))?)
-            .map_err(io::Error::other)?;
+        let mut info: Info =
+            serde_json::from_reader(io::BufReader::new(File::open(path.join("player.json"))?))
+                .map_err(io::Error::other)?;
         if info.explorer.mode == rustcraft_survival::progress::Mode::Hardcore
             && path.join("fallen").try_exists()?
         {
@@ -243,6 +279,25 @@ mod modes {
     use super::*;
     use rustcraft_survival::progress::{Goal, Mode};
     #[test]
+    fn renaming_respects_session_locks_and_preserves_checkpoint() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let (slot, mut world) = Slot::create(root.path(), "Hills".into(), 145)?;
+        world.set(-10, 100, 5, rustcraft_voxel::Block::Log);
+        slot.save(&world)?;
+        let path = slot.path.clone();
+        assert!(Slot::rename(&path, "Busy").is_err());
+        drop(slot);
+        assert!(Slot::rename(&path, "  ").is_err());
+        Slot::rename(&path, "  Sunrise  ")?;
+        let (saved_path, summary) = list(root.path())?.pop().unwrap();
+        assert_eq!(saved_path, path);
+        assert_eq!(summary.name, "Sunrise");
+        let (slot, mut world) = Slot::open(path)?;
+        assert_eq!(slot.info.name, "Sunrise");
+        assert_eq!(world.get(-10, 100, 5), rustcraft_voxel::Block::Log);
+        Ok(())
+    }
+    #[test]
     fn fallen_hardcore_world_remains_locked_after_restart_and_only_it_can_be_deleted()
     -> io::Result<()> {
         let dir = tempfile::tempdir()?;
@@ -304,7 +359,7 @@ impl Save {
         let index = self.path.join("player.json");
         let old = match File::open(&index) {
             Ok(f) => {
-                serde_json::from_reader::<_, Pointer>(f)
+                serde_json::from_reader::<_, Pointer>(io::BufReader::new(f))
                     .map_err(io::Error::other)?
                     .checkpoint
             }
@@ -318,13 +373,19 @@ impl Save {
         for (dim, terrain) in &self.others {
             terrain.save(&self.path.join(extra_file(info.checkpoint, *dim)))?;
         }
-        let mut f = NamedTempFile::new_in(&self.path)?;
-        serde_json::to_writer(&mut f, &info).map_err(io::Error::other)?;
-        f.flush()?;
-        f.as_file().sync_all()?;
-        f.persist(self.path.join("player.json"))?;
-        Ok(())
+        write_metadata(&self.path, &info)
     }
+}
+
+fn write_metadata(path: &Path, info: &impl Serialize) -> io::Result<()> {
+    let mut f = NamedTempFile::new_in(path)?;
+    let mut writer = io::BufWriter::new(&mut f);
+    serde_json::to_writer(&mut writer, info).map_err(io::Error::other)?;
+    writer.flush()?;
+    drop(writer);
+    f.as_file().sync_all()?;
+    f.persist(path.join("player.json"))?;
+    Ok(())
 }
 
 fn extra_file(checkpoint: Option<bool>, dim: Dimension) -> String {

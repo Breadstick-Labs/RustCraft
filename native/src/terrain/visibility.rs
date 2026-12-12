@@ -1,0 +1,166 @@
+//! Cull 16 blocks at once before shading. Each row includes one cell on
+//! either side, so the same bit operations handle interior and border faces.
+use super::{Block, WIDTH, partial_block, plant};
+
+#[derive(Clone, Copy, Default)]
+struct Row {
+    cubes: u32,
+    opaque: u32,
+    water: u32,
+    glass: u32,
+    models: u32,
+}
+
+impl Row {
+    fn insert(&mut self, index: usize, block: Block) {
+        let bit = 1 << index;
+        match block {
+            Block::Air => return,
+            Block::Water => self.water |= bit,
+            Block::Glass => self.glass |= bit,
+            b if plant(b) || partial_block(b) || crate::machine_art::special(b) => {
+                self.models |= bit;
+                return;
+            }
+            _ => self.opaque |= bit,
+        }
+        self.cubes |= bit;
+    }
+
+    fn exposed(self, neighbor: Self, shift: u32) -> u32 {
+        // Rotations only move the single border bit into the interior.
+        let hidden = neighbor.opaque.rotate_right(shift)
+            | (self.water & neighbor.water.rotate_right(shift))
+            | (self.glass & neighbor.glass.rotate_right(shift));
+        self.cubes & !hidden
+    }
+}
+
+const STRIDE: usize = WIDTH + 2;
+const INTERIOR: u32 = ((1 << WIDTH) - 1) << 1;
+
+pub(super) struct Faces {
+    bits: Vec<u64>,
+    volume: usize,
+}
+
+impl Faces {
+    pub fn new(size: [usize; 3], read: &impl Fn([i32; 3]) -> Block) -> Self {
+        let height = size[1];
+        let volume = WIDTH * WIDTH * height;
+        let mut bits = vec![0; 6 * volume / 64];
+        let mut rows = vec![Row::default(); (height + 2) * STRIDE];
+        for y in 1..=height {
+            for z in 0..STRIDE {
+                let row = &mut rows[y * STRIDE + z];
+                for x in 0..STRIDE {
+                    row.insert(x, read([x as i32 - 1, y as i32 - 1, z as i32 - 1]));
+                }
+            }
+        }
+        for y in 0..height {
+            for z in 0..WIDTH {
+                let i = (y + 1) * STRIDE + z + 1;
+                let row = rows[i];
+                let faces = [
+                    row.exposed(row, u32::BITS - 1),
+                    row.exposed(row, 1) | row.models,
+                    row.exposed(rows[i - STRIDE], 0),
+                    row.exposed(rows[i + STRIDE], 0),
+                    row.exposed(rows[i - 1], 0),
+                    row.exposed(rows[i + 1], 0),
+                ];
+                for (side, visible) in faces.into_iter().enumerate() {
+                    let mut remaining = visible & INTERIOR;
+                    while remaining != 0 {
+                        let x = remaining.trailing_zeros() as usize - 1;
+                        remaining &= remaining - 1;
+                        // Match the plane, row, column order of the greedy pass.
+                        let index = side * volume
+                            + match side / 2 {
+                                0 => (x * WIDTH + z) * height + y,
+                                1 => (y * WIDTH + x) * WIDTH + z,
+                                _ => (z * height + y) * WIDTH + x,
+                            };
+                        bits[index / 64] |= 1 << (index % 64);
+                    }
+                }
+            }
+        }
+        Self { bits, volume }
+    }
+
+    pub fn plane(
+        &self,
+        axis: usize,
+        positive: bool,
+        plane: usize,
+        area: usize,
+    ) -> impl Iterator<Item = usize> + Clone + '_ {
+        // Heights are multiples of 16, hence all planes are word-aligned.
+        debug_assert!(area.is_multiple_of(64));
+        let start = ((axis * 2 + usize::from(positive)) * self.volume + plane * area) / 64;
+        self.bits[start..start + area / 64]
+            .iter()
+            .enumerate()
+            .flat_map(|(i, &word)| {
+                let mut remaining = word;
+                std::iter::from_fn(move || {
+                    if remaining == 0 {
+                        return None;
+                    }
+                    let bit = remaining.trailing_zeros();
+                    remaining &= remaining - 1;
+                    Some(i * 64 + bit as usize)
+                })
+            })
+    }
+}
+
+#[test]
+fn sparse_planes_match_individual_face_checks_across_borders() {
+    // Exercise partial models, water/glass interfaces, all material IDs,
+    // section boundaries, and different dimensions of the three plane layouts.
+    let size = [WIDTH, 48, WIDTH];
+    let read = |[x, y, z]: [i32; 3]| {
+        if !(0..48).contains(&y) {
+            return Block::Air;
+        }
+        let n = (x + 1 + 18 * (z + 1) + 324 * y) as usize;
+        match n % 11 {
+            0 => Block::Air,
+            1 | 2 => Block::Water,
+            3 | 4 => Block::Glass,
+            _ => Block::ALL[(n / 11) % Block::ALL.len()],
+        }
+    };
+    let faces = Faces::new(size, &read);
+    let custom = |b| plant(b) || partial_block(b) || crate::machine_art::special(b);
+    for axis in 0..3 {
+        let u = (axis + 1) % 3;
+        let v = (axis + 2) % 3;
+        let area = size[u] * size[v];
+        for positive in [false, true] {
+            for plane in 0..size[axis] {
+                let expected = (0..area).filter(|&i| {
+                    let mut p = [0; 3];
+                    p[axis] = plane as i32;
+                    p[u] = (i % size[u]) as i32;
+                    p[v] = (i / size[u]) as i32;
+                    let block = read(p);
+                    if custom(block) {
+                        return axis == 0 && positive;
+                    }
+                    p[axis] += if positive { 1 } else { -1 };
+                    let neighbor = read(p);
+                    block != Block::Air
+                        && (neighbor == Block::Air
+                            || custom(neighbor)
+                            || (block != neighbor
+                                && matches!(neighbor, Block::Water | Block::Glass)))
+                });
+                assert!(faces.plane(axis, positive, plane, area).eq(expected));
+            }
+        }
+    }
+}

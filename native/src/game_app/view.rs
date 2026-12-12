@@ -10,6 +10,45 @@ use rustcraft_net::Peer;
 use rustcraft_survival::life::{Entity, Station};
 use rustcraft_voxel::{ChunkPos, WIDTH};
 
+#[derive(Default)]
+pub(super) struct Stride {
+    phase: f32,
+    weight: f32,
+    previous: glam::Vec2,
+    current: glam::Vec2,
+}
+
+impl Stride {
+    // Drive the gait by actual travel, so pushing against a wall stays still.
+    pub fn advance(&mut self, start: [f32; 3], end: [f32; 3], grounded: bool) {
+        let distance = (end[0] - start[0]).hypot(end[2] - start[2]);
+        let travel = if grounded && distance < 0.5 {
+            distance
+        } else {
+            0.
+        };
+        self.phase = (self.phase + travel * 2.) % std::f32::consts::TAU;
+        self.weight += ((travel * 13.).min(1.) - self.weight) * 0.22;
+        self.previous = self.current;
+        self.current = glam::vec2(self.phase.sin(), (self.phase * 2.).cos()) * self.weight;
+    }
+}
+
+#[test]
+fn walking_motion_fades_on_stop_and_ignores_warps() {
+    let mut stride = Stride::default();
+    stride.advance([0.; 3], [10.; 3], true);
+    assert_eq!(stride.current, glam::Vec2::ZERO);
+    for _ in 0..12 {
+        stride.advance([0.; 3], [0.07, 0., 0.], true);
+    }
+    assert!(stride.current.x > 0.75);
+    for _ in 0..40 {
+        stride.advance([0.; 3], [0.; 3], true);
+    }
+    assert!(stride.current.length() < 0.001);
+}
+
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ViewMode {
     #[default]
@@ -28,9 +67,35 @@ impl ViewMode {
     }
 }
 
+// Smooth only the rendered translation. Look input, collisions and saves always
+// use the latest simulation state. Never sweep the camera through a discontinuity.
+fn camera_offset(previous: [f32; 3], current: [f32; 3], elapsed: f32) -> glam::Vec3 {
+    let step = glam::Vec3::from(current) - glam::Vec3::from(previous);
+    if step.length_squared() >= 1. {
+        return glam::Vec3::ZERO;
+    }
+    step * ((elapsed * PHYSICS_HZ).clamp(0., 1.) - 1.)
+}
+
+#[test]
+fn camera_tracks_substeps_and_snaps_on_large_movements() {
+    let start = [2., 65., 4.];
+    let end = [2.0625, 65.125, 4.];
+    let offset = |t| camera_offset(start, end, t / PHYSICS_HZ);
+    assert_eq!(offset(0.), glam::Vec3::from(start) - glam::Vec3::from(end));
+    for i in 1..=4 {
+        let t = i as f32 / 4.;
+        assert_eq!(offset(t), offset(0.) * (1. - t));
+    }
+    assert_eq!(offset(2.), glam::Vec3::ZERO);
+    assert_eq!(camera_offset(start, [5.; 3], 0.), glam::Vec3::ZERO);
+}
+
 impl Desktop {
     /// The streamer and GPU caches refer to the same world and dimension.
     pub(super) fn reset_scene(&mut self) {
+        self.previous_feet = None;
+        self.stride = Default::default();
         self.scene = Scene::default();
         self.renderer
             .renderer
@@ -81,15 +146,11 @@ impl Desktop {
 
     pub(super) fn camera_pose(&mut self) -> (glam::Vec3, glam::Vec3) {
         let mut eye = self.player.eye();
-        if self.explorer.flying
-            && !self.online.playing
+        if !self.online.playing
             && matches!(self.menu, Menu::Play)
-            && let Some(previous) = self.previous_flight_feet
+            && let Some(previous) = self.previous_feet
         {
-            let step = glam::Vec3::from(self.player.feet) - glam::Vec3::from(previous);
-            if step.length_squared() < 1. {
-                eye -= step * (1. - (self.elapsed * PHYSICS_HZ).clamp(0., 1.));
-            }
+            eye += camera_offset(previous, self.player.feet, self.elapsed);
         }
         let forward = self.player.forward();
         if self.view_mode == ViewMode::FirstPerson
@@ -114,13 +175,28 @@ impl Desktop {
         (pos, look)
     }
 
+    pub(super) fn walking_motion(&self) -> glam::Vec2 {
+        if self.prefs.view_bobbing && self.view_mode == ViewMode::FirstPerson {
+            self.stride.previous.lerp(
+                self.stride.current,
+                (self.elapsed * PHYSICS_HZ).clamp(0., 1.),
+            )
+        } else {
+            glam::Vec2::ZERO
+        }
+    }
+
     pub(super) fn view_matrix(&self, eye: glam::Vec3, look: glam::Vec3, aspect: f32) -> glam::Mat4 {
-        glam::Mat4::perspective_rh(
+        let projection = glam::Mat4::perspective_rh(
             self.prefs.field_of_view.to_radians(),
             aspect.max(0.1),
             0.05,
             260.,
-        ) * glam::Mat4::look_to_rh(eye, look, glam::Vec3::Y)
+        );
+        // Roll around the sight line so the crosshair still points at the target.
+        projection
+            * glam::Mat4::from_rotation_z(self.walking_motion().x * 0.006)
+            * glam::Mat4::look_to_rh(eye, look, glam::Vec3::Y)
     }
 
     pub(super) fn backdrop(&mut self, ctx: &egui::Context) {
@@ -144,10 +220,8 @@ impl Desktop {
         if let Some(benchmark) = &mut self.benchmark {
             benchmark.observe_camera(eye);
         }
-        let center = ChunkPos {
-            x: (eye.x.floor() as i32).div_euclid(WIDTH as i32),
-            z: (eye.z.floor() as i32).div_euclid(WIDTH as i32),
-        };
+        let [x, y, z] = eye.floor().as_ivec3().to_array();
+        let center = ChunkPos::at(x, z);
         {
             let mut renderer = self.renderer.renderer.write();
             self.scene.prepare(
@@ -159,6 +233,18 @@ impl Desktop {
                     .expect("GPU initialized"),
                 &self.renderer.device,
             );
+        }
+        if self.menu == Menu::Loading {
+            if self.scene.spawn_progress() < 1. {
+                self.lake.paint(ctx, ctx.input(|i| i.time) as f32);
+                return;
+            }
+            // World loading time must not become a burst of simulation steps.
+            if self.smoke.is_none() && !ctx.input(|i| i.focused) {
+                self.pause(ctx);
+            } else {
+                self.resume(ctx);
+            }
         }
         let target = (matches!(self.menu, Menu::Play)
             && matches!(self.explorer.station, Station::Closed))
@@ -172,6 +258,17 @@ impl Desktop {
         .flatten()
         .map(|hit| hit.hit.0);
         let cb = Landscape {
+            clouds: self.prefs.clouds,
+            medium: self
+                .world
+                .loaded(center)
+                .map_or(rustcraft_voxel::Block::Air, |column| {
+                    column.get(
+                        x.rem_euclid(WIDTH as i32) as usize,
+                        y as usize,
+                        z.rem_euclid(WIDTH as i32) as usize,
+                    )
+                }),
             resolution: self.prefs.world_resolution,
             benchmark_drawn: self.benchmark.as_ref().map(|b| b.drawn.clone()),
             eye,
