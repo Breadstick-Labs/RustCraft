@@ -65,7 +65,7 @@ pub(crate) struct Realm {
 }
 
 const VIEW: i32 = 8;
-const PATCHES_PER_FRAME: usize = 4;
+const PATCHES_PER_FRAME: usize = 12;
 
 fn center(p: &Player) -> ChunkPos {
     ChunkPos::at(p.feet[0].floor() as i32, p.feet[2].floor() as i32)

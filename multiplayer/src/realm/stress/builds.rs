@@ -213,7 +213,7 @@ impl Build {
             *extended = now;
         }
         // Break the return path, then allow every delayed transition and
-        // every client's four-column window to settle before comparing saves.
+        // every client's patch queue to settle before comparing saves.
         if tick + 64 == self.ticks {
             for &cell in &self.cuts {
                 assert!(life.change(w, cell, Block::Air));

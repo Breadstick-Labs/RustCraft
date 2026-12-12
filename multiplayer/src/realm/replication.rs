@@ -7,6 +7,12 @@ use crate::wire::Patch;
 // cache, it still replicates using complete column overlays.
 const CACHE_CELLS: usize = 128 * 1024;
 
+// Allow four full columns as before. When changes are sparse, use the
+// spare room to retire more revisions. Charge every cell examined, even
+// when the previous frame already has the right value.
+const FULL_COLUMNS: usize = 4;
+const EXTRA_COLUMN_CUTOFF: usize = 4096;
+
 #[derive(Default)]
 pub(super) struct SentColumn {
     revision: u64,
@@ -61,19 +67,24 @@ impl Baseline {
             }
         }
         dirty.sort_by_key(|(p, ..)| p.x.abs_diff(c.x) + p.z.abs_diff(c.z));
-        if dirty.len() > PATCHES_PER_FRAME {
+        if dirty.len() > FULL_COLUMNS {
             // Reserve one immediate local update. Give the remaining slots
             // to unseen columns and then the oldest delivered revisions, so
             // nearby clocks can't starve the rest of a build indefinitely.
             dirty[1..].sort_by_key(|&(_, _, sent)| sent);
         }
         let mut patches = Vec::new();
-        for (pos, rev, _) in dirty.into_iter().take(PATCHES_PER_FRAME) {
-            let edits = layer
+        let mut scanned = 0;
+        for (i, (pos, rev, _)) in dirty.into_iter().take(PATCHES_PER_FRAME).enumerate() {
+            if i >= FULL_COLUMNS && scanned >= EXTRA_COLUMN_CUTOFF {
+                break;
+            }
+            let edits: Vec<_> = layer
                 .world
                 .column_edits(pos)
                 .map(|(i, b)| (i, b as u8))
                 .collect();
+            scanned += edits.len();
             let sent = self.chunks.entry(pos).or_default();
             sent.revision = rev;
             let cells = sent.update(edits, &mut remaining);
@@ -136,6 +147,40 @@ mod tests {
                 [(1, 2), (2, 3)]
             );
             assert_eq!(room, 1);
+        }
+    }
+
+    #[test]
+    fn sparse_columns_share_spare_capacity_but_dense_overlays_keep_the_original_limit() {
+        let center = ChunkPos { x: 0, z: 0 };
+        for (size, expected) in [
+            (1, PATCHES_PER_FRAME),
+            (1024, FULL_COLUMNS),
+            (32768, FULL_COLUMNS),
+        ] {
+            let cells: Vec<_> = (0..size).map(|i| (i, Block::Glass)).collect();
+            let mut world = World::new(7);
+            for x in -VIEW..=VIEW {
+                assert!(world.apply_edits(ChunkPos { x, z: 0 }, &cells));
+            }
+            let layer = Layer::new(world, Default::default());
+            let mut client = Baseline::default();
+            let mut received = std::collections::HashSet::new();
+            loop {
+                let batch = client.patches(&layer, Dimension::Overworld, center);
+                if batch.is_empty() {
+                    break;
+                }
+                if received.is_empty() {
+                    assert_eq!(batch.len(), expected);
+                }
+                assert!(batch.len() <= expected);
+                for patch in batch {
+                    assert_eq!(patch.cells.len(), cells.len());
+                    assert!(received.insert((patch.x, patch.z)));
+                }
+            }
+            assert_eq!(received.len(), (2 * VIEW + 1) as usize);
         }
     }
 }

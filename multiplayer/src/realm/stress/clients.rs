@@ -240,13 +240,17 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
         .flat_map(|o| o.exchanges.iter().copied())
         .collect();
     let latency = timing(&mut responses);
-    let smooth =
-        server.over_50_ms == 0 && latency.p99_ms <= 75. && latency.max_ms <= 150. && tps >= 19.5;
+    let drain = observers.iter().map(|o| o.drain).max().unwrap();
+    let smooth = server.over_50_ms == 0
+        && latency.p99_ms <= 75.
+        && latency.max_ms <= 150.
+        && tps >= 19.5
+        && drain <= 5;
     let result = serde_json::json!({
         "scenario":scenario,"clients":count,"scale":trial.build.scale,"seed":SEED,"work":trial.build.work,"tick":server,
         "tps":(tps*100.).round()/100., "exchange":latency,"smooth":smooth,
         "max_skipped":observers.iter().map(|o| o.skipped).max(),
-        "max_drain_ticks":observers.iter().map(|o| o.drain).max(),
+        "max_drain_ticks":drain,
         "patch_cells":observers.iter().map(|o| o.cells).sum::<usize>(),
         "checkpoint_bytes":std::fs::metadata(folder.join("level.rcnet"))?.len(),
     });

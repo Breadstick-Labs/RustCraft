@@ -88,6 +88,7 @@ try {
                             Over50ms = if ($sample['tick']) { $sample.tick.over_50_ms }
                             ClientP99ms = if ($sample.clients) { $sample.exchange.p99_ms }
                             ClientMaxMs = if ($sample.clients) { $sample.exchange.max_ms }
+                            DrainTicks = $sample['max_drain_ticks']
                             Smooth = $sample.smooth
                         }
                     } elseif ($_ -match 'FAILED|failures:') {

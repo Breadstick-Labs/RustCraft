@@ -50,15 +50,15 @@ fn clocks_cannot_starve_first_delivery_or_subsequent_distant_edits() -> Result<(
         let mut received = false;
         for tick in 0..3 {
             let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
-            for x in 0..=6 {
+            for (x, z) in (-1..=1).flat_map(|z| (0..=6).map(move |x| (x, z))) {
                 layer.revision += 1;
-                layer.revisions.insert(ChunkPos { x, z: 0 }, layer.revision);
+                layer.revisions.insert(ChunkPos { x, z }, layer.revision);
                 let block = if (round + tick) % 2 == 0 {
                     Block::LitWire
                 } else {
                     Block::RedstoneWire
                 };
-                layer.world.set(x * 16, 119, 0, block);
+                layer.world.set(x * 16, 119, z * 16, block);
             }
             if tick == 0 {
                 layer.revision += 1;
@@ -69,7 +69,7 @@ fn clocks_cannot_starve_first_delivery_or_subsequent_distant_edits() -> Result<(
             }
             let frame = realm.frame(&id, &mut baseline)?;
             assert!(frame.patches.len() <= PATCHES_PER_FRAME);
-            assert_eq!(frame.patches[0].x, 0);
+            assert_eq!((frame.patches[0].x, frame.patches[0].z), (0, 0));
             received |= frame
                 .patches
                 .iter()
