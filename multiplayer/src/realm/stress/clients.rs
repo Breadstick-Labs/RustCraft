@@ -1,9 +1,22 @@
 use super::*;
+use crate::wire::Patch;
 use rustcraft_survival::life::Body;
-use std::{net::SocketAddr, path::Path};
+use std::{io::Write, net::SocketAddr, path::Path};
 use tokio::task::JoinSet;
 
 mod dedicated;
+
+// Optionally retain one observer's actual wire patches for a separate run
+// through native terrain workers. No disk I/O during measurement.
+#[derive(serde::Serialize)]
+struct Recording {
+    seed: u64,
+    generator: rustcraft_voxel::Generator,
+    scenario: Scenario,
+    scale: i32,
+    clients: usize,
+    frames: Vec<(u64, Vec<Patch>)>,
+}
 
 struct Observer {
     // Keep the connection alive until even the slowest observer has caught up.
@@ -16,6 +29,7 @@ struct Observer {
     peak_entities: usize,
     moving_mob: bool,
     drain: u64,
+    recording: Option<Recording>,
 }
 
 impl Observer {
@@ -25,6 +39,7 @@ impl Observer {
         count: usize,
         start: u64,
         ticks: u64,
+        mut recording: Option<Recording>,
     ) -> Result<Self> {
         let mut world = World::with_generator(arrival.seed, arrival.generator);
         let mut exchanges = Vec::new();
@@ -85,16 +100,17 @@ impl Observer {
                     peak_entities,
                     moving_mob,
                     drain: tick - ticks,
+                    recording,
                 });
             }
             ensure!(tick <= ticks + 100, "replication did not drain");
-            for patch in frame.patches {
+            for patch in &frame.patches {
                 let pos = ChunkPos {
                     x: patch.x,
                     z: patch.z,
                 };
                 let mut edits = Vec::with_capacity(patch.cells.len());
-                for (index, value) in patch.cells {
+                for &(index, value) in &patch.cells {
                     let block = *Block::ALL
                         .get(value as usize)
                         .context("invalid block on the wire")?;
@@ -103,6 +119,9 @@ impl Observer {
                 }
                 cells += edits.len();
                 ensure!(world.apply_edits(pos, &edits), "invalid cell index");
+            }
+            if let Some(trace) = &mut recording {
+                trace.frames.push((tick, frame.patches));
             }
         }
     }
@@ -151,11 +170,23 @@ async fn connect(
     Ok(clients)
 }
 
-async fn play(clients: Vec<(Client, Arrival)>, start: u64, ticks: u64) -> Result<Vec<Observer>> {
+async fn play(
+    clients: Vec<(Client, Arrival)>,
+    start: u64,
+    ticks: u64,
+    mut recording: Option<Recording>,
+) -> Result<Vec<Observer>> {
     let count = clients.len();
     let mut tasks = JoinSet::new();
     for (client, arrival) in clients {
-        tasks.spawn(Observer::run(client, arrival, count, start, ticks));
+        tasks.spawn(Observer::run(
+            client,
+            arrival,
+            count,
+            start,
+            ticks,
+            recording.take(),
+        ));
     }
     let mut observers = Vec::new();
     while let Some(result) = tasks.join_next().await {
@@ -184,8 +215,17 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
     };
     let host = RunningHost::start_with_rules(cfg, Mode::Creative, false).await?;
     let clients = connect(root.path(), count, host.address, host.fingerprint).await?;
+    let traces = std::env::var_os("RUSTCRAFT_STRESS_TRACES");
+    let recording = traces.as_ref().map(|_| Recording {
+        seed: SEED,
+        generator: prepared.0.world.generator(),
+        scenario,
+        scale: prepared.1.scale,
+        clients: count,
+        frames: Vec::new(),
+    });
     let start = host.with_realm(|realm| realm.install(prepared)).await;
-    let observers = play(clients, start, ticks).await?;
+    let observers = play(clients, start, ticks, recording).await?;
     let mut trial = host.with_realm(|r| r.trial.take().unwrap()).await;
     assert_eq!(trial.samples.len(), ticks as usize);
     assert_eq!(host.player_names().await.len(), count);
@@ -210,11 +250,17 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
         "patch_cells":observers.iter().map(|o| o.cells).sum::<usize>(),
         "checkpoint_bytes":std::fs::metadata(folder.join("level.rcnet"))?.len(),
     });
-    println!("STRESS {result}");
     trial.build.verify(&mut layer.world);
     for observer in observers {
         observer.verify(&layer.world, scenario);
+        if let (Some(folder), Some(trace)) = (&traces, observer.recording) {
+            let path = Path::new(folder).join(format!("{scenario:?}.json"));
+            let mut out = std::io::BufWriter::new(std::fs::File::create_new(path)?);
+            serde_json::to_writer(&mut out, &trace)?;
+            out.flush()?;
+        }
     }
+    println!("STRESS {result}");
     if setting("RUSTCRAFT_STRESS_STRICT", 0, 0..=1) == 1 {
         ensure!(smooth, "missed server or client performance target");
     }

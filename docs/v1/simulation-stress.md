@@ -18,12 +18,19 @@ Allow about three minutes after compilation for a full scale 3 run. The script p
 | `-Ticks 1200` | Extend each selected simulation to at least 1,200 ticks. The normal duration is scenario-specific. Clocks run until the last 64 ticks. The TNT and crop fixtures each run one finite workload. |
 | `-Repeat 3` | Start three independent runs. Each recreates the world and all profiles. |
 | `-Profile release` | Use release optimization for tests and the standalone binary. The default is the workspace's optimized `desktop` profile. |
+| `-ReplayTerrain` | Record one client's block updates per host and replay them through the native terrain workers. Adds roughly the duration of the real-time hosts plus compilation. Requires the native build dependencies. |
 | `-RequireSmooth` | Fail on a timing miss as well as on a functional failure. Leave off on noisy shared runners. |
 
 For a sustained test of the moving machines, run the following.
 
 ```powershell
 ./scripts/stress-server.ps1 -Scenario Clock -Clients 32 -Scale 3 -Ticks 1200 -Repeat 3
+```
+
+To check whether the desktop client can rebuild the terrain during combined load, use the following.
+
+```powershell
+./scripts/stress-server.ps1 -Scenario Mixed -Scale 3 -Clients 32 -ReplayTerrain | Format-Table -AutoSize
 ```
 
 Cargo alone can run the same tests. In Bash, the following command selects the combined workload. Use the filter `realm::stress::` for the full suite or `realm::stress::server_` for the seven hosts.
@@ -55,10 +62,13 @@ The [Meterstick benchmark](https://atlarge-research.com/pdfs/2023-jeickhoff-Mete
 - **Server** runs the production `RunningHost` loop and concurrent QUIC clients in one test process. The timer starts before the host takes the simulation lock and ends after the tick and any checkpoint capture. The background write, per-connection frame delivery and test assertions are outside that timer. TPS uses elapsed time between tick starts. Fixture construction and authentication are outside the measurement window.
 - **Client exchange** measures a request through decoding the authoritative reply. It includes the wait for the next 20 Hz tick. Even a healthy server can take slightly over 50 ms to reply. The report pools exchanges across clients and shows the highest number of skipped server ticks for any one client. Patch cells count transmitted block entries, independent of packet framing.
 - **Dedicated** stops the executable shortly after the initiating explosion, checks for remaining TNT, restarts it and rejoins with the same identities. The saved certificate must match. Both processes must exit successfully. This report includes client times and remaining TNT counts. The standalone executable carries no test instrumentation.
+- **Terrain** starts with an empty client view. It replays one observer's captured patches at their original server ticks, with three terrain updates per tick. The step time includes applying edits, invalidating neighbors and hashing returned vertices and lighting. The test bounds worker jobs and residency and compares the final 289 meshes and their lighting with fresh builds. It measures CPU work without a GPU. Recordings live alongside the report in a `.jsonl.runN` directory. Set `RUSTCRAFT_STRESS_TRACES` to its absolute path to replay it again with `cargo test --locked --profile desktop -p rustcraft-native streaming::replay::recorded_patches -- --ignored --nocapture`.
+
+In the table, `StepP99ms` and `StepMaxMs` refer to simulation ticks or, on a Terrain row, terrain updates. The JSON includes percentiles and maxima for host ticks and client exchanges. A zero in the Clients column means that route runs offline. The `checkpoint_bytes` field measures the saved simulation and player state in `level.rcnet`. Terrain files are separate.
 
 Every network run checks monotonic ticks, echoed aim, player movement, peer presence and finite positions. Clients merge the patches into independent voxel worlds. Once changes settle, every edited column must match the reopened server checkpoint. Crash, timeout, incomplete work, invalid state or divergence fails the test. Short tests for overload behavior, persistence and replication also run with the normal workspace tests.
 
-The optional smoothness target requires every measured simulation tick to fit in **50 ms**, at least **19.5 TPS** on the paced host and client exchanges at **75 ms p99** or better with a **150 ms maximum**. Each route applies the thresholds it can measure. These are engineering goals for loopback. GPU frame rates and WAN latency require separate measurements.
+The optional smoothness target requires every measured simulation tick to fit in **50 ms**, at least **19.5 TPS** on the paced host and client exchanges at **75 ms p99** or better with a **150 ms maximum**. Terrain updates target **16.67 ms p99** and **50 ms maximum**. Each route applies the thresholds it can measure. These are engineering goals for loopback. GPU frame rates and WAN latency require separate measurements.
 
 ## Behavior under overload
 

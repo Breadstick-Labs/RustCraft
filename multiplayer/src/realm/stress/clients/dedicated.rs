@@ -120,7 +120,7 @@ async fn restart_chain() -> Result<()> {
         pins.push(pin);
         let clients = connect(root.path(), count, address, pin).await?;
         let start = clients[0].1.tick;
-        let observers = play(clients, start, ticks).await?;
+        let observers = play(clients, start, ticks, None).await?;
         server.stop()?;
         let saved = Realm::open(&folder, "ignored", None)?;
         ensure!(saved.offline.len() == count);

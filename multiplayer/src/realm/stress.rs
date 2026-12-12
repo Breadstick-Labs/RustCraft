@@ -196,8 +196,8 @@ fn local() -> Result<()> {
             "scenario": scenario, "clients": 0, "scale":trial.build.scale, "seed":SEED, "work":trial.build.work,
             "tick": stats, "smooth":smooth
         });
-        println!("STRESS {result}");
         trial.build.verify(&mut layer.world);
+        println!("STRESS {result}");
         if setting("RUSTCRAFT_STRESS_STRICT", 0, 0..=1) == 1 {
             ensure!(smooth, "missed local simulation target");
         }

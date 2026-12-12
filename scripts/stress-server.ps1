@@ -8,7 +8,8 @@ param(
     [ValidateRange(1, 100)][int]$Repeat = 1,
     [ValidateRange(1, 72000)][int]$Ticks,
     [ValidateSet('desktop', 'release')][string]$Profile = 'desktop',
-    [switch]$RequireSmooth
+    [switch]$RequireSmooth,
+    [switch]$ReplayTerrain
 )
 
 Set-StrictMode -Version Latest
@@ -27,7 +28,25 @@ $expected = switch ($Scenario) {
     default { 1 }
 }
 
-$prior = $env:RUSTCRAFT_STRESS_SCALE, $env:RUSTCRAFT_STRESS_CLIENTS, $env:RUSTCRAFT_STRESS_TICKS, $env:RUSTCRAFT_STRESS_STRICT, $env:RUSTCRAFT_STRESS_PROFILE
+$phases = @([pscustomobject]@{
+    Arguments = @('-p', 'rustcraft-net', '--lib', "realm::stress::$filter")
+    Expected = $expected
+})
+if ($ReplayTerrain) {
+    if ($Scenario -in 'Local', 'Dedicated') {
+        throw '-ReplayTerrain needs an in-process host. Select All, Server or a build name.'
+    }
+    $phases += [pscustomobject]@{
+        Arguments = @('-p', 'rustcraft-native', 'streaming::replay::recorded_patches')
+        Expected = if ($Scenario -in 'All', 'Server') { 7 } else { 1 }
+    }
+}
+
+$prior = @{}
+foreach ($name in 'SCALE', 'CLIENTS', 'TICKS', 'STRICT', 'PROFILE', 'TRACES') {
+    $key = "RUSTCRAFT_STRESS_$name"
+    $prior[$key] = [Environment]::GetEnvironmentVariable($key)
+}
 Push-Location -LiteralPath (Join-Path $PSScriptRoot '..')
 try {
     $env:RUSTCRAFT_STRESS_SCALE = "$Scale"
@@ -41,39 +60,48 @@ try {
     $path = Join-Path $folder.FullName ("{0:yyyyMMdd-HHmmss-fff}-{1}.jsonl" -f [DateTime]::UtcNow, $PID)
     Write-Host "Writing measurements to $path"
     for ($run = 1; $run -le $Repeat; $run++) {
-        $seen = 0
-        cargo test --locked --profile $Profile -p rustcraft-net --lib "realm::stress::$filter" -- --ignored --nocapture --test-threads=1 |
-            ForEach-Object {
-                if ($_ -match 'STRESS (\{.*\})$') {
-                    $sample = $Matches[1] | ConvertFrom-Json -AsHashtable
-                    $sample.run = $run
-                    $sample.revision = $revision
-                    $sample.dirty = $dirty
-                    $sample.profile = $Profile
-                    $sample.os = $PSVersionTable.OS
-                    $sample | ConvertTo-Json -Depth 8 -Compress | Add-Content -LiteralPath $path
-                    $seen++
-                    [pscustomobject]@{
-                        Run = $run
-                        Scenario = $sample.scenario
-                        Clients = $sample.clients
-                        TPS = $sample['tps']
-                        TickP99ms = if ($sample['tick']) { $sample.tick.p99_ms }
-                        TickMaxMs = if ($sample['tick']) { $sample.tick.max_ms }
-                        Over50ms = if ($sample['tick']) { $sample.tick.over_50_ms }
-                        ClientP99ms = if ($sample.clients) { $sample.exchange.p99_ms }
-                        ClientMaxMs = if ($sample.clients) { $sample.exchange.max_ms }
-                        Smooth = $sample.smooth
+        $env:RUSTCRAFT_STRESS_TRACES = if ($ReplayTerrain) {
+            [IO.Directory]::CreateDirectory("$path.run$run").FullName
+        } else { $null }
+        foreach ($phase in $phases) {
+            $seen = 0
+            $cargoArgs = $phase.Arguments
+            cargo test --locked --profile $Profile @cargoArgs -- --ignored --nocapture --test-threads=1 |
+                ForEach-Object {
+                    if ($_ -match 'STRESS (\{.*\})$') {
+                        $sample = $Matches[1] | ConvertFrom-Json -AsHashtable
+                        $sample.run = $run
+                        $sample.revision = $revision
+                        $sample.dirty = $dirty
+                        $sample.profile = $Profile
+                        $sample.os = $PSVersionTable.OS
+                        $sample | ConvertTo-Json -Depth 8 -Compress | Add-Content -LiteralPath $path
+                        $seen++
+                        $timing = $sample['tick'] ?? $sample['terrain']
+                        [pscustomobject]@{
+                            Run = $run
+                            Scenario = $sample.scenario
+                            Clients = $sample.clients
+                            TPS = $sample['tps']
+                            StepP99ms = if ($timing) { $timing.p99_ms }
+                            StepMaxMs = if ($timing) { $timing.max_ms }
+                            Over50ms = if ($sample['tick']) { $sample.tick.over_50_ms }
+                            ClientP99ms = if ($sample.clients) { $sample.exchange.p99_ms }
+                            ClientMaxMs = if ($sample.clients) { $sample.exchange.max_ms }
+                            Smooth = $sample.smooth
+                        }
+                    } elseif ($_ -match 'FAILED|failures:') {
+                        Write-Host $_
                     }
-                } elseif ($_ -match 'FAILED|failures:') {
-                    Write-Host $_
                 }
+            if ($LASTEXITCODE -ne 0 -or $seen -ne $phase.Expected) {
+                throw "Stress run $run failed or incomplete ($seen of $($phase.Expected) measurements for $($phase.Arguments[1])). See $path and Cargo output."
             }
-        if ($LASTEXITCODE -ne 0 -or $seen -ne $expected) {
-            throw "Stress run $run failed or incomplete ($seen of $expected measurements). See $path and Cargo output."
         }
     }
 } finally {
-    $env:RUSTCRAFT_STRESS_SCALE, $env:RUSTCRAFT_STRESS_CLIENTS, $env:RUSTCRAFT_STRESS_TICKS, $env:RUSTCRAFT_STRESS_STRICT, $env:RUSTCRAFT_STRESS_PROFILE = $prior
+    foreach ($key in $prior.Keys) {
+        [Environment]::SetEnvironmentVariable($key, $prior[$key])
+    }
     Pop-Location
 }

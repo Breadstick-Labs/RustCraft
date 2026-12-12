@@ -3,6 +3,9 @@ use crate::workers::Workers;
 use rustcraft_voxel::{ChunkPos, Column, World};
 use std::collections::{HashMap, HashSet};
 
+#[cfg(test)]
+mod replay;
+
 pub const VIEW_DISTANCE: i32 = 8;
 const MAX_UPLOADS: usize = 8;
 const UPLOAD_BUDGET: std::time::Duration = std::time::Duration::from_micros(750);
