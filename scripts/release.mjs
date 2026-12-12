@@ -49,6 +49,9 @@ export function verify(directory, tag, remote) {
   if (!tagPattern.test(tag) || remote.tag_name !== tag || remote.draft !== false) {
     throw Error('Expected a published native build with the matching tag')
   }
+  if (!Array.isArray(remote.assets) || remote.assets.length !== expected.length) {
+    throw Error('Unexpected set of published release files')
+  }
   for (const name of expected) {
     const matches = remote.assets.filter(asset => asset.name === name)
     const bytes = readFileSync(join(directory, name))

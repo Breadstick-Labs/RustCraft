@@ -21,10 +21,10 @@ With both secrets absent, GitHub publication still runs. The site is built and c
 | Stage | Evidence required |
 | --- | --- |
 | Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and run the player’s offline survival test, directory health check and server checkpoint test. Verify Mac architectures and ad hoc signatures. On Windows also run format, Clippy, workspace tests and two graphical peers. |
-| Server | Build on Linux AMD64 and ARM64. On each platform use the actual image to test a denied invite, two clients, chat, permissions, shutdown and recovery. The publish job loads the same saved images and checks their source revision. |
+| Server | Build on Linux AMD64 and ARM64. On each platform use the actual image to test a denied invite, two clients, chat, permissions, shutdown and recovery. The publish job loads the same saved images and checks each image’s source revision and platform before the first upload. |
 | Site | Build local fonts and Tailwind CSS, run release integrity tests and a Wrangler dry run, then exercise the Worker with Chromium. |
 | GitHub | Combine both server architectures and check the registry manifest. Write its digest into a standalone `compose.yaml`. Publish the four native archives, Compose file and `SHA256SUMS.txt` together. Compare the uploaded sizes and SHA-256 digests against the staged files before advancing the image’s `main` tag. |
-| Cloudflare | Rebuild against the verified release tag and repository visibility. With both secrets configured, deploy the static assets. An older commit that has been superseded on main skips publication. |
+| Cloudflare | Rebuild against the verified release tag and repository visibility. With both secrets configured, deploy the static assets. A superseded commit skips publication. If main advances during upload, the finished prerelease stays available and the newer run takes over the `main` image tag and site. |
 
 Tags use `main-<12-character commit>-<run ID>-<attempt>`. A fresh run does not overwrite a previous release. The player archives carry `Revision.txt`. Match clients and servers by release. The website pins the exact tag because GitHub’s default latest release can point to the legacy web edition. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
 

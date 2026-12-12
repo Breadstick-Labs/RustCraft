@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Only the main publication job receives package and release permissions.
 set -euo pipefail
-[[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]] || exit 1
+[[ "$GITHUB_REF" == refs/heads/main ]] || exit 1
+[[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || exit 1
 head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
 if [[ "$head" != "$GITHUB_SHA" ]]; then
   echo 'Superseded by a newer main commit. Skipping publication.' >> "$GITHUB_STEP_SUMMARY"
@@ -12,13 +13,21 @@ fi
 tag="main-${GITHUB_SHA:0:12}-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 owner=$(printf %s "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
 image="ghcr.io/$owner/rustcraft-server"
-echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-trap 'docker logout ghcr.io' EXIT
+# Check both saved images before the first registry write.
 for arch in amd64 arm64; do
   docker load -i "images/$arch.tar.gz"
   local_image="rustcraft-server:$arch"
   revision=$(docker image inspect "$local_image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
-  [[ "$revision" == "$GITHUB_SHA" ]]
+  platform=$(docker image inspect "$local_image" --format '{{.Os}}/{{.Architecture}}')
+  if [[ "$revision" != "$GITHUB_SHA" || "$platform" != "linux/$arch" ]]; then
+    echo "Wrong source revision or platform for $local_image" >&2
+    exit 1
+  fi
+done
+echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+trap 'docker logout ghcr.io' EXIT
+for arch in amd64 arm64; do
+  local_image="rustcraft-server:$arch"
   destination="${image}:$tag-$arch"
   [[ "$destination" =~ ^ghcr\.io/[a-z0-9-]+/rustcraft-server:main-[0-9a-f]{12}-[0-9]+-[0-9]+-(amd64|arm64)$ ]]
   docker tag "$local_image" "$destination"
@@ -43,6 +52,12 @@ EOF
 gh release create "$tag" dist/* --target "$GITHUB_SHA" --prerelease \
   --title "RustCraft · main ${GITHUB_SHA:0:12}" --notes-file release-notes.md
 gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" | node scripts/release.mjs verify "$tag"
+# A newer push can arrive while the large archives are uploading. Keep the
+# completed prerelease but let the newer run advance the floating tag and site.
+if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
+  echo "Build $tag was superseded during upload." >> "$GITHUB_STEP_SUMMARY"
+  exit 0
+fi
 docker buildx imagetools create -t "${image}:main" "${image}@$digest"
 echo "tag=$tag" >> "$GITHUB_OUTPUT"
 echo "[Download build $tag](https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag)" >> "$GITHUB_STEP_SUMMARY"

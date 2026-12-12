@@ -56,7 +56,8 @@ test('only a published matching tag with every uploaded checksum can reach the s
   verify(dir, tag, valid)
   for (const invalid of [
     { draft: true }, { tag_name: 'legacy-web-v2' }, { assets: assets.slice(1) },
-    { assets: [...assets, assets[0]] },
+    { assets: [...assets, assets[0]] }, { assets: [...assets, { name: 'world.rcnet' }] },
+    { assets: [assets[0], ...assets.slice(0, -1)] },
     ...[{ state: 'new' }, { size: 0 }, { digest: 'sha256:bad' }].map(change => ({
       assets: [{ ...assets[0], ...change }, ...assets.slice(1)],
     })),
