@@ -1,8 +1,12 @@
+// Matches CameraUniform in renderer/camera.rs.
 struct View {
     view_proj: mat4x4<f32>,
     inverse_view_proj: mat4x4<f32>,
-    eye: vec4<f32>,
-    selection: vec4<f32>,light:vec4<f32>, realm:vec4<f32>, range_data:vec4<f32>,
+    eye: vec4<f32>,        // position, daylight
+    selection: vec4<f32>,  // targeted block, presence
+    light: vec4<f32>,      // source center, presence
+    realm: vec4<f32>,      // dimension, day fraction, moon phase, mining progress
+    range_data: vec4<f32>, // view distance, actor interpolation, two reserved values
 };
 @group(0) @binding(0) var<uniform> camera: View;
 @group(0) @binding(1) var atlas: texture_2d<f32>;

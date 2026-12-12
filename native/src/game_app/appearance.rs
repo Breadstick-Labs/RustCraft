@@ -86,7 +86,7 @@ impl Desktop {
             .callback_resources
             .get::<TerrainGpu>()
         {
-            crate::textures::upload(&self.renderer.queue, &gpu.atlas, &pixels);
+            gpu.upload_atlas(&self.renderer.queue, &pixels);
         }
 
         self.save_preferences();

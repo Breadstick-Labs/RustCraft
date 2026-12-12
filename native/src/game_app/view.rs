@@ -2,7 +2,7 @@
 
 use super::{Desktop, Menu, play::PHYSICS_HZ};
 use crate::{
-    renderer::{Landscape, TerrainGpu},
+    renderer::{ActorFrame, Landscape, TerrainGpu},
     scene::Scene,
 };
 use eframe::{egui, egui_wgpu::Callback};
@@ -48,13 +48,17 @@ impl Desktop {
             .callback_resources
             .get_mut::<TerrainGpu>()
             .expect("GPU initialized")
-            .update_peers(
+            .update_actors(
                 &self.renderer.device,
                 &self.renderer.queue,
-                peers,
-                entities,
-                (&self.encounter, &self.furnishings, self.life.time),
-                &self.world,
+                ActorFrame {
+                    peers,
+                    entities,
+                    encounter: &self.encounter,
+                    furnishings: &self.furnishings,
+                    tick: self.life.time,
+                    world: &self.world,
+                },
             );
     }
 

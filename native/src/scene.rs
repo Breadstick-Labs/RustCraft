@@ -12,9 +12,11 @@ impl Scene {
         device: &wgpu::Device,
     ) {
         self.advance(world, center, |update| match update {
-            MeshUpdate::Remove(pos) => gpu.remove(pos),
-            MeshUpdate::Upload(pos, vertices, light) => gpu.upload(device, pos, vertices, light),
+            MeshUpdate::Remove(pos) => gpu.columns.remove(pos),
+            MeshUpdate::Upload(pos, vertices, light) => {
+                gpu.columns.upload(device, pos, vertices, light)
+            }
         });
-        gpu.order_columns(center, self.draw_order());
+        gpu.columns.set_order(center, self.draw_order());
     }
 }
