@@ -130,6 +130,7 @@ pub struct Benchmark {
     pub flight: bool,
     pub crowd: bool,
     pub radius: i32,
+    pub resolution: u8,
     path: PathBuf,
     hardware: serde_json::Value,
     started: Instant,
@@ -152,6 +153,11 @@ impl Benchmark {
         let now = Instant::now();
         Self {
             crowd,
+            resolution: std::env::var("RUSTCRAFT_BENCHMARK_SCALE")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .map(crate::resolution::valid)
+                .unwrap_or(100),
             radius: std::env::var("RUSTCRAFT_BENCHMARK_CHUNKS")
                 .ok()
                 .and_then(|v| v.parse::<i32>().ok())
@@ -229,8 +235,19 @@ impl Benchmark {
             self.finished
                 .push(std::mem::take(&mut self.samples).finish(self.phase));
             let Some(next) = self.phase.next() else {
-                let report = serde_json::json!({"moving_creatures":if self.crowd{CROWD}else{0},"creative_flight":self.flight,"hardware":self.hardware,"timing":"interval after GPU-completed scene draw","seed":SEED,"view_chunks":self.radius,
-                    "framebuffer_pixels":size,"total_seconds":(now-self.started).as_secs_f32(),"stages":self.finished});
+                let report = serde_json::json!({
+                    "moving_creatures": if self.crowd { CROWD } else { 0 },
+                    "creative_flight": self.flight,
+                    "hardware": self.hardware,
+                    "timing": "interval after GPU-completed scene draw",
+                    "seed": SEED,
+                    "view_chunks": self.radius,
+                    "framebuffer_pixels": size,
+                    "world_pixels": crate::resolution::pixels(size, self.resolution),
+                    "world_resolution_percent": self.resolution,
+                    "total_seconds": (now-self.started).as_secs_f32(),
+                    "stages": self.finished
+                });
                 std::fs::write(&self.path, serde_json::to_vec_pretty(&report)?)?;
                 return Ok(None);
             };

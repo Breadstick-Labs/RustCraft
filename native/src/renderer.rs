@@ -133,6 +133,7 @@ impl Burst {
     }
 }
 pub struct TerrainGpu {
+    world_pass: crate::resolution::WorldPass,
     bursts: std::collections::VecDeque<Burst>,
     contacts: crate::contact::Contacts,
     creatures: wgpu::RenderPipeline,
@@ -352,6 +353,7 @@ impl TerrainGpu {
             usage: wgpu::BufferUsages::INDEX,
         });
         Self {
+            world_pass: crate::resolution::WorldPass::new(state.target_format),
             bursts: Default::default(),
             quad_indices,
             terrain: build("column", &column_layout),
@@ -636,6 +638,7 @@ impl TerrainGpu {
 }
 
 pub struct Landscape {
+    pub resolution: u8,
     pub benchmark_drawn: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     pub dimension: rustcraft_survival::travel::Dimension,
     pub daylight: f32,
@@ -651,13 +654,13 @@ pub struct Landscape {
 impl CallbackTrait for Landscape {
     fn prepare(
         &self,
-        _: &wgpu::Device,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
-        _: &egui_wgpu::ScreenDescriptor,
-        _: &mut wgpu::CommandEncoder,
+        screen: &egui_wgpu::ScreenDescriptor,
+        encoder: &mut wgpu::CommandEncoder,
         resources: &mut CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
-        let gpu = resources.get::<TerrainGpu>().expect("GPU initialized");
+        let gpu = resources.get_mut::<TerrainGpu>().expect("GPU initialized");
         let mut data = [0.; 52];
         data[49] = (gpu.sampled.elapsed().as_secs_f32() * 20.).min(1.);
         data[48] = self.radius as f32 * WIDTH as f32;
@@ -678,6 +681,11 @@ impl CallbackTrait for Landscape {
             data[39] = 1.;
         }
         queue.write_buffer(&gpu.uniform, 0, bytemuck::cast_slice(&data));
+        gpu.world_pass
+            .resize(device, screen.size_in_pixels, self.resolution);
+        if let Some(mut world) = gpu.world_pass.begin(encoder) {
+            self.draw(gpu, &mut world);
+        }
         Vec::new()
     }
     fn paint(
@@ -687,6 +695,13 @@ impl CallbackTrait for Landscape {
         resources: &CallbackResources,
     ) {
         let gpu = resources.get::<TerrainGpu>().expect("GPU initialized");
+        if !gpu.world_pass.present(pass) {
+            self.draw(gpu, pass);
+        }
+    }
+}
+impl Landscape {
+    fn draw(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_bind_group(0, &gpu.group, &[]);
         pass.set_pipeline(&gpu.creatures);
         pass.set_vertex_buffer(1, gpu.instance_buffer.slice(..));

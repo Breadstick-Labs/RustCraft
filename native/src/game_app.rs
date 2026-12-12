@@ -143,6 +143,9 @@ impl Desktop {
         });
         if let Some(bench) = &benchmark {
             prefs.view_chunks = bench.radius;
+            prefs.world_resolution = bench.resolution;
+        } else if smoke && let Ok(percent) = std::env::var("RUSTCRAFT_PREVIEW_SCALE") {
+            prefs.world_resolution = crate::resolution::valid(percent.parse().unwrap_or(100));
         }
         let seed = if benchmark.is_some() {
             crate::benchmark::SEED
@@ -663,6 +666,7 @@ impl Desktop {
         .flatten()
         .map(|hit| hit.hit.0);
         let cb = Landscape {
+            resolution: self.prefs.world_resolution,
             benchmark_drawn: self.benchmark.as_ref().map(|b| b.drawn.clone()),
             eye,
             dimension: rustcraft_survival::travel::Dimension::of(&self.world),
@@ -1419,9 +1423,14 @@ impl eframe::App for Desktop {
                 .anchor(egui::Align2::LEFT_TOP, [12., 10.])
                 .show(ctx, |ui| {
                     let m = self.scene.metrics;
+                    let display = ctx.screen_rect().size() * ctx.pixels_per_point();
+                    let [w, h] = crate::resolution::pixels(
+                        [display.x.round() as u32, display.y.round() as u32],
+                        self.prefs.world_resolution,
+                    );
                     panel().show(ui, |ui| {
                         ui.monospace(format!(
-                            "{:.1} ms | {} jobs\n{} columns | {} meshes | {:.1} MiB",
+                            "{:.1} ms | {w}×{h} | {} jobs\n{} columns | {} meshes | {:.1} MiB",
                             dt * 1000.,
                             m.jobs,
                             m.columns,

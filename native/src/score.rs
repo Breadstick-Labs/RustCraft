@@ -122,8 +122,11 @@ impl Iterator for Lake {
             v.level *= v.decay;
             v.attack *= 0.996;
         }
-        self.right = Some(r * self.gain);
-        Some(l * self.gain)
+        // Keep the default 35% level audible on laptop speakers, with room
+        // for menu clicks when the music slider is at its maximum.
+        let gain = self.gain * 2.25;
+        self.right = Some(r * gain);
+        Some(l * gain)
     }
 }
 impl rodio::Source for Lake {
@@ -147,11 +150,16 @@ fn score_loops_without_clipping_and_fades_to_silence() {
     assert_eq!(lake.next(), Some(0.));
     f.set(1.);
     let mut peak = 0_f32;
-    for v in lake.by_ref().take((STEP * 260) as usize) {
+    let mut energy = 0_f64;
+    let samples = STEP * 260;
+    for v in lake.by_ref().take(samples as usize) {
         assert!(v.is_finite());
         peak = peak.max(v.abs());
+        energy += f64::from(v).powi(2);
     }
-    assert!((0.1..1.).contains(&peak));
+    let rms = (energy / f64::from(samples)).sqrt();
+    assert!((0.07..0.14).contains(&rms));
+    assert!((0.25..0.72).contains(&peak));
     f.set(0.);
     assert_eq!(lake.nth(110000), Some(0.));
 }

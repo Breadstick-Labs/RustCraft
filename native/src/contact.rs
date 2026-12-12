@@ -154,7 +154,7 @@ impl Contacts {
         }
         queue.write_buffer(self.buffer.as_ref().unwrap(), 0, data);
     }
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'static>) {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if !self.patches.is_empty()
             && let Some(buffer) = &self.buffer
         {

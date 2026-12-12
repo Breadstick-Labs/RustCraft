@@ -9,6 +9,7 @@ pub struct Preferences {
     pub sensitivity: f32,
     pub gui_scale: f32,
     pub view_chunks: i32,
+    pub world_resolution: u8,
     pub sound: f32,
     pub music: f32,
     pub invert_y: bool,
@@ -39,6 +40,7 @@ impl Default for Preferences {
             sensitivity: 1.,
             gui_scale: 1.,
             view_chunks: crate::streaming::VIEW_DISTANCE,
+            world_resolution: 100,
             sound: 0.7,
             music: 0.35,
             invert_y: false,
@@ -62,6 +64,7 @@ impl Preferences {
         s.field_of_view = s.field_of_view.clamp(45., 110.);
         s.sensitivity = s.sensitivity.clamp(0.15, 3.);
         s.view_chunks = s.view_chunks.clamp(4, 12);
+        s.world_resolution = crate::resolution::valid(s.world_resolution);
         s.gui_scale = s.gui_scale.clamp(0.75, 1.75);
         s.sound = s.sound.clamp(0., 1.);
         s.music = s.music.clamp(0., 1.);
@@ -98,6 +101,20 @@ impl Preferences {
                     )
                     .on_hover_text(
                         "Lower for faster rendering. Multiplayer worlds stream up to 8 chunks.",
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("World resolution");
+                        for percent in crate::resolution::SCALES {
+                            ui.selectable_value(
+                                &mut self.world_resolution,
+                                percent,
+                                format!("{percent}%"),
+                            );
+                        }
+                    })
+                    .response
+                    .on_hover_text(
+                        "Lower for slower graphics cards. Text and inventory stay sharp.",
                     );
                     ui.add(
                         egui::Slider::new(&mut self.field_of_view, 45.0..=110.0)
@@ -221,12 +238,15 @@ fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
     fs::write(&path, r#"{"music":0.1}"#).unwrap();
     let mut prefs = Preferences::load(root.path());
     assert_eq!(prefs.view_chunks, 8);
+    assert_eq!(prefs.world_resolution, 100);
     assert!(prefs.skin.is_empty());
     assert_eq!(prefs.music, 0.1);
     prefs.skin = "Dawn.png".into();
     prefs.view_chunks = 99;
+    prefs.world_resolution = 75;
     prefs.save(root.path()).unwrap();
     let restored = Preferences::load(root.path());
     assert_eq!(restored.view_chunks, 12);
+    assert_eq!(restored.world_resolution, 75);
     assert_eq!(restored.skin, "Dawn.png");
 }

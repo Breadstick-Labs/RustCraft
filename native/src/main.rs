@@ -17,6 +17,7 @@ mod online;
 mod preferences;
 mod preview;
 mod renderer;
+mod resolution;
 mod scene;
 mod score;
 mod skin;

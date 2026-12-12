@@ -1,7 +1,8 @@
-# Run after cargo build --locked --profile desktop --workspace.
+# Run after cargo build --locked --profile desktop --workspace, or use -Profile release after a release build.
 param(
     [Parameter(Mandatory)][ValidateSet('windows-x64','linux-x64','macos-arm64','macos-x64')][string]$Platform,
-    [string]$OutputDirectory = 'dist'
+    [string]$OutputDirectory = 'dist',
+    [ValidateSet('desktop','release')][string]$Profile = 'desktop'
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -9,7 +10,7 @@ $repo = Split-Path -Parent $PSScriptRoot
 Push-Location -LiteralPath $repo
 try {
     $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
-    $bin = Join-Path $metadata.target_directory 'desktop'
+    $bin = Join-Path $metadata.target_directory $Profile
     $out = [IO.Directory]::CreateDirectory((Join-Path (Get-Location) $OutputDirectory)).FullName
     $staging = [IO.Directory]::CreateTempSubdirectory('rustcraft-package-').FullName
     $name = "RustCraft-$Platform"
