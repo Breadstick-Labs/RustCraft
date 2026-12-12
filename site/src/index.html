@@ -157,7 +157,8 @@
         <p>{{setup}} {{login}}</p>
         <div class="command"><code>{{start}}</code></div>
         <div class="command"><code>docker compose exec server cat /data/join-code</code></div>
-        <p>In <strong>Join game</strong>, paste your private code. Use <code>127.0.0.1:45210</code> on desktop or <code>ws://127.0.0.1:45211</code> in the browser. By default only this computer can connect. See the guide to invite friends.</p>
+        <p>On the host computer, choose <strong>Join game</strong> and paste your private code. Use <code>127.0.0.1:45210</code> on desktop or <code>ws://127.0.0.1:45211</code> in the browser. If prompted, allow local network access to connect to your server.</p>
+        <p>Only this computer can connect by default. Follow the <a href="{{guide}}#join-from-the-browser">browser setup guide</a> to give friends a secure <code>wss://</code> address.</p>
         <p>Use <code>docker compose down</code> to stop and keep the world.</p>
       </div>
     </section>
