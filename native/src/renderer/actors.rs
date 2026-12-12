@@ -32,11 +32,9 @@ struct Herd {
 }
 
 impl Herd {
-    fn new(device: &wgpu::Device, entity: &Entity) -> Self {
-        let mut local = entity.clone();
-        local.at = [0.; 3];
+    fn new(device: &wgpu::Device, key: CreatureModel) -> Self {
         let mut mesh = Vec::new();
-        avatars::append_entity(&mut mesh, &local);
+        key.append(&mut mesh, [0.; 3]);
         Self {
             count: mesh.len() as u32,
             model: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -242,7 +240,7 @@ impl Actors {
         let herd = self
             .creature_models
             .entry(key)
-            .or_insert_with(|| Herd::new(device, entity));
+            .or_insert_with(|| Herd::new(device, key));
         let (motion, mut instance) = Motion::sample(
             self.previous_motion.get(&entity.id).copied(),
             entity.at,
