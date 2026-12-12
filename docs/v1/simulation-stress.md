@@ -8,9 +8,9 @@ From a source checkout, run the full suite with PowerShell 7. It uses temporary 
 ./scripts/stress-server.ps1 -Scale 3 -Clients 32 | Format-Table -Property * -AutoSize
 ```
 
-Allow about three minutes after compilation for a full scale 3 run. The script prints a table and saves one JSON object per measurement in `target/stress/*.jsonl`. It records the Git revision, dirty flag, OS, profile, run number, seed, scale and player count. Use the same profile, player count and hardware for comparisons. Run one suite at a time.
+Allow about three minutes after compilation for a full scale 3 run. The script prints a table and saves one JSON object per measurement in `target/stress/*.jsonl`. It records the Git revision, dirty flag, OS, profile, run number, seed, scale and player count. Use the same profile, player count, transport mix and hardware for comparisons. Run one suite at a time.
 
-For the largest builds, 16 native and 16 browser protocol connections and a second pass through native terrain processing, allow about six minutes after compilation.
+This example fills all 32 slots with 16 QUIC and 16 WebSocket sessions. It runs the largest builds and replays their terrain updates through the native client. Allow about six minutes after compilation.
 
 ```powershell
 ./scripts/stress-server.ps1 -Scale 4 -Clients 32 -WebClients 16 -Profile release -ReplayTerrain | Format-Table -Property * -AutoSize
@@ -23,7 +23,7 @@ For the largest builds, 16 native and 16 browser protocol connections and a seco
 | `-Scenario Dedicated` | Build and launch the actual `rustcraft-server` binary twice with a live TNT cascade between launches. |
 | `-Scale 1` through `4` | Default 1. Multiply TNT and piston counts by the square of the scale. Multiply the seeded crowd by the scale. At scale 4, pistons move payloads up to the edge of an observer's eight-chunk view. |
 | `-Clients 2` through `32` | Default 8, matching the dedicated server default. Each client authenticates with a different player key. |
-| `-WebClients 0` through `-Clients` | Assign this many players to the browser WebSocket protocol. The other players use native QUIC. The default is all QUIC. |
+| `-WebClients 4` | Assign this many of the total players to the browser WebSocket protocol. Accepts zero through the value of `-Clients`. Remaining players use QUIC. The default is all QUIC. |
 | `-Ticks 1200` | Extend each selected simulation to at least 1,200 ticks. The normal duration is scenario-specific. Clocks run until the last 64 ticks. The TNT and crop fixtures each run one finite workload. |
 | `-Repeat 3` | Start three independent runs. Each recreates the world and all profiles. |
 | `-Profile release` | Use release optimization for tests and the standalone binary. The default is the workspace's optimized `desktop` profile. |
@@ -36,7 +36,13 @@ For a sustained test of the moving machines, run the following.
 ./scripts/stress-server.ps1 -Scenario Clock -Clients 32 -Scale 3 -Ticks 1200 -Repeat 3
 ```
 
-To check whether the desktop client can rebuild the terrain during combined load, use the following.
+To test a full day of simulation, run Mixed for 24,000 ticks. TNT fires in one series of waves. The piston loops keep running until the last 64 ticks, with the crowd in the chambers below. At 20 TPS this takes about 20 minutes.
+
+```powershell
+./scripts/stress-server.ps1 -Scenario Mixed -Scale 4 -Clients 32 -Profile release -Ticks 24000
+```
+
+To check how the native terrain workers handle a shorter mixed run, use the following.
 
 ```powershell
 ./scripts/stress-server.ps1 -Scenario Mixed -Scale 3 -Clients 32 -ReplayTerrain | Format-Table -Property * -AutoSize
@@ -53,7 +59,7 @@ The other variables are `RUSTCRAFT_STRESS_WEB_CLIENTS` for the count using WebSo
 
 ## What runs
 
-The [Meterstick benchmark](https://atlarge-research.com/pdfs/2023-jeickhoff-Meterstick-ICPE2023.pdf#page=5) measures how Minecraft worlds with TNT, automatic farms and complex machines affect tick variability. The RustCraft tests use original builds with the game's launch-era devices. Seed 9472, Creative observers and disabled structure generation keep the inputs consistent.
+The [Meterstick benchmark](https://atlarge-research.com/pdfs/2023-jeickhoff-Meterstick-ICPE2023.pdf#page=5) used a 16 × 16 × 14 TNT stack, automated resource farms and complex machines to study Minecraft performance. RustCraft uses its own circuits, crops and creature behavior. The suite separates a synchronized burst from a chain reaction to show how much work lands on a single tick. Seed 9472, Creative observers and disabled structure generation keep runs comparable.
 
 | Scenario | Scale 1 / 2 / 3 / 4 | Work and correctness checks |
 | --- | --- | --- |
@@ -61,7 +67,7 @@ The [Meterstick benchmark](https://atlarge-research.com/pdfs/2023-jeickhoff-Mete
 | Burst | 1,024 / 4,096 / 9,216 / 16,384 TNT | Prime a square over two layers of dirt with all fuses due on tick 80. Count every explosion and confirm terrain damage. |
 | Chain | 1,024 / 4,096 / 9,216 / 16,384 TNT | Ignite one block inside four layers of TNT. The remaining explosions must come from chained fuses. |
 | Clock | 384 / 1,536 / 3,456 / 6,144 sticky pistons | Each button starts a loop of four delayed repeaters driving twelve pistons through dust. Every piston must push stone repeatedly and pull it back after the loop is cut. Some pushes cross column boundaries. [Redstone update costs](https://minecraft.wiki/w/Tutorial%3ARedstone_tips) |
-| Harvest | 384 / 1,536 / 3,456 / 6,144 mature stems and upward pistons | Start six ticks before the growth check, then deliver a delayed pulse to lift the fruit. Measure actual melons lifted. There is no hopper or automatic item collection in this fixture. [Piston harvesting designs](https://minecraft.wiki/w/Tutorial%3APumpkin_and_melon_farming) |
+| Harvest | 384 / 1,536 / 3,456 / 6,144 mature stems and upward pistons | Start six ticks before the growth check, then deliver a delayed pulse to lift the fruit. Measure actual melons lifted. There is no hopper or automatic item collection in this fixture. [Piston harvesting designs](https://minecraft.wiki/w/Tutorial%3APumpkin_and_Melon_farming) |
 | Spawners | 192 cages and 512 / 1,024 / 1,536 / 2,048 additional zombies | Three enclosed underground floors. Verify one natural cage activation before adding a dense crowd above the natural cap. Clients must see moving creatures and reach the 512-entity view limit. [Stacked mob farms](https://minecraft.wiki/w/Tutorial%3AMob_farm) |
 | Mixed | Same TNT, sticky pistons and crowd together | Stagger fuse deadlines in waves of 100 every four ticks, inspired by [MC-276136](https://mojira.dev/MC-276136). Separate heights keep the explosions from destroying the clocks and crowd. |
 
@@ -73,7 +79,7 @@ The [Meterstick benchmark](https://atlarge-research.com/pdfs/2023-jeickhoff-Mete
 - **Dedicated** stops the executable shortly after the initiating explosion, checks for remaining TNT, restarts it and rejoins with the same identities. Each transport reconnects with its original player keys. The saved server certificate must match. Both processes must exit successfully. This report includes client times and remaining TNT counts. The standalone executable carries no test instrumentation.
 - **Terrain** starts with an empty client view. It replays one observer's captured patches at their original server ticks, with three terrain updates per tick. The step time includes applying edits, invalidating neighbors and hashing returned vertices and lighting. The test bounds worker jobs and residency and compares the final 289 meshes and their lighting with fresh builds. It measures CPU work without a GPU. Recordings live alongside the report in a `.jsonl.runN` directory. Set `RUSTCRAFT_STRESS_TRACES` to its absolute path to replay it again with `cargo test --locked --profile desktop -p rustcraft-native streaming::replay::recorded_patches -- --ignored --nocapture`.
 
-In the table, `StepP99ms` and `StepMaxMs` refer to simulation ticks or, on a Terrain row, terrain updates. Clients counts all connections, including the subset in the Web column. A zero in the Clients column means that route runs offline. `DrainTicks` counts additional ticks after the timed window until the last observer gets a frame with no more terrain patches. The best value is one. The JSON includes timing percentiles, skipped updates and patch counts. Its `checkpoint_bytes` field measures the saved simulation and player state in `level.rcnet`. Terrain files are separate.
+In the table, `StepP99ms` and `StepMaxMs` refer to simulation ticks or, on a Terrain row, terrain updates. The Clients column counts all connections, including the subset shown under Web. A zero in the Clients column means that route runs offline. `DrainTicks` counts additional ticks after the timed window until the last observer gets a frame with no more terrain patches. The best value is one. The JSON includes timing percentiles, skipped updates and patch counts. Its `checkpoint_bytes` field measures the saved simulation and player state in `level.rcnet`. Terrain files are separate.
 
 Every network run checks monotonic ticks, echoed aim, player movement, peer presence and finite positions. Clients merge the patches into independent voxel worlds. Once changes settle, every edited column must match the reopened server checkpoint. Crash, timeout, incomplete work, invalid state or divergence fails the test. Short tests for overload behavior, persistence and replication also run with the normal workspace tests.
 
