@@ -6,6 +6,15 @@ use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::Path};
 use tempfile::NamedTempFile;
 
+/// Compare fixed-size digests so a prefix match cannot shorten a comparison.
+pub fn secret_matches(provided: &str, expected: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    use subtle::ConstantTimeEq;
+    Sha256::digest(provided)
+        .ct_eq(&Sha256::digest(expected))
+        .into()
+}
+
 pub(crate) fn atomic(path: &Path, data: &[u8], replace: bool) -> Result<()> {
     let dir = path.parent().context("Missing data directory")?;
     fs::create_dir_all(dir)?;
@@ -27,8 +36,9 @@ pub(crate) fn atomic(path: &Path, data: &[u8], replace: bool) -> Result<()> {
 pub fn player_key(dir: &Path) -> Result<SigningKey> {
     let path = dir.join("player.key");
     if !path.try_exists()? {
-        let key = SigningKey::generate(&mut rand::rngs::OsRng);
-        atomic(&path, key.as_bytes(), false)?;
+        let mut seed = [0; 32];
+        rand::rngs::OsRng.fill_bytes(&mut seed);
+        atomic(&path, &seed, false)?;
     }
     let key = fs::read(path)?;
     Ok(SigningKey::from_bytes(
@@ -36,6 +46,28 @@ pub fn player_key(dir: &Path) -> Result<SigningKey> {
             .try_into()
             .context("Damaged local player identity")?,
     ))
+}
+
+pub fn random_join_code() -> String {
+    let mut bytes = [0; 16];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    hex::encode(bytes)
+}
+
+/// Generate a 128-bit invite once per private world. Use the same no-clobber
+/// path as our identity keys so concurrent starts agree on a single secret.
+pub fn private_join_code(dir: &Path) -> Result<String> {
+    let path = dir.join("join-code");
+    if !path.try_exists()? {
+        atomic(&path, format!("{}\n", random_join_code()).as_bytes(), false)?;
+    }
+    let text = fs::read_to_string(path)?;
+    let code = text.trim_end_matches(['\r', '\n']);
+    ensure!(
+        code.len() == 32 && code.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Invalid private join-code file. Move it aside to generate a new invite."
+    );
+    Ok(code.to_owned())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -63,7 +95,11 @@ impl HostKey {
                 false,
             )?;
         }
-        Ok(postcard::from_bytes(&fs::read(path)?)?)
+        Self::load(dir)
+    }
+
+    pub fn load(dir: &Path) -> Result<Self> {
+        Ok(postcard::from_bytes(&fs::read(dir.join("host.key"))?)?)
     }
 }
 
@@ -74,14 +110,19 @@ pub(crate) fn binding(conn: &Connection) -> Result<[u8; 32]> {
     Ok(bytes)
 }
 
-pub(crate) fn remember(dir: &Path, addr: std::net::SocketAddr, fingerprint: &[u8]) -> Result<()> {
+pub(crate) fn remember(
+    dir: &Path,
+    addr: std::net::SocketAddr,
+    fingerprint: &[u8],
+    verified: bool,
+) -> Result<()> {
     let path = dir
         .join("trusted-hosts")
         .join(hex::encode(addr.to_string()));
-    atomic(&path, fingerprint, false)?;
+    atomic(&path, fingerprint, verified)?;
     ensure!(
         fs::read(path)? == fingerprint,
-        "Host certificate changed. Verify the host identity before removing its saved pin."
+        "Host certificate changed. Confirm the new fingerprint with the host and enter it under Verify host."
     );
     Ok(())
 }

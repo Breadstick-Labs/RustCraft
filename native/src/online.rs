@@ -23,6 +23,11 @@ use tokio::{
 
 enum Route {
     Address(Target),
+    Direct {
+        address: SocketAddr,
+        code: String,
+        fingerprint: String,
+    },
     Directory {
         url: String,
         id: String,
@@ -53,8 +58,17 @@ impl Connection {
         let worker = rt.spawn(async move {
             let mut host = None;
             let operation = async {
+                let mut manual_pin = String::new();
                 let target = match route {
                     Route::Address(t) => t,
+                    Route::Direct {
+                        address,
+                        code,
+                        fingerprint,
+                    } => {
+                        manual_pin = fingerprint;
+                        Target::direct(address, code)
+                    }
                     Route::Directory { url, id, code } => {
                         directory_join(&url, id, code, &identity).await?
                     }
@@ -88,7 +102,7 @@ impl Connection {
                     }
                 };
                 let (mut client, snapshot) =
-                    Client::connect_with_skin(target, &name, &identity, skin).await?;
+                    Client::connect_checked(target, &name, &identity, skin, &manual_pin).await?;
                 shared.lock().expect("input mutex").push(Input {
                     yaw: snapshot.player.yaw,
                     pitch: snapshot.player.pitch,
@@ -153,11 +167,14 @@ pub struct Online {
     structures: bool,
     seed: String,
     addr: String,
+    fingerprint: String,
     bind: String,
     advertise: String,
     directory: String,
     listed: bool,
     code: String,
+    reveal_code: bool,
+    open_access: bool,
     capacity: u32,
     connection: Option<Connection>,
     pub playing: bool,
@@ -187,11 +204,14 @@ impl Online {
             structures: true,
             seed: "Expedition".into(),
             addr: "127.0.0.1:45210".into(),
+            fingerprint: String::new(),
             bind: "0.0.0.0:45210".into(),
             advertise: String::new(),
             directory: "http://127.0.0.1:50051".into(),
             listed: false,
             code: String::new(),
+            reveal_code: false,
+            open_access: false,
             capacity: 8,
             connection: None,
             playing: false,
@@ -202,6 +222,15 @@ impl Online {
         }
     }
     pub fn show(&mut self, mode: Mode) {
+        // Never reuse a remote host's secret when opening a new game.
+        self.code = if mode == Mode::Host {
+            rustcraft_net::identity::random_join_code()
+        } else {
+            String::new()
+        };
+        self.open_access = false;
+        self.reveal_code = false;
+        self.fingerprint.clear();
         self.open = true;
         self.mode = mode;
         self.notice.clear();
@@ -222,6 +251,10 @@ impl Online {
         ));
     }
     fn host(&self) -> Result<Config> {
+        anyhow::ensure!(
+            self.open_access || !self.code.is_empty(),
+            "Enter a private join code or allow players to join without one."
+        );
         Ok(Config {
             bind: self
                 .bind
@@ -242,7 +275,11 @@ impl Online {
             folder: PathBuf::from(&self.folder),
             import: (!self.import.trim().is_empty()).then(|| PathBuf::from(self.import.trim())),
             capacity: self.capacity,
-            code: self.code.clone(),
+            code: if self.open_access {
+                String::new()
+            } else {
+                self.code.clone()
+            },
             lan: true,
         })
     }
@@ -360,6 +397,21 @@ impl Online {
             c.input.lock().expect("input mutex").push(input);
         }
     }
+    fn invite_field(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Private join code");
+            ui.checkbox(&mut self.reveal_code, "Show");
+            if self.mode == Mode::Host && ui.button("Copy code").clicked() {
+                ui.ctx().copy_text(self.code.clone());
+            }
+        });
+        ui.add(
+            egui::TextEdit::singleline(&mut self.code)
+                .password(!self.reveal_code)
+                .desired_width(f32::INFINITY),
+        );
+    }
+
     pub fn panels(&mut self, ctx: &egui::Context) {
         ctx.request_repaint_after(Duration::from_millis(20));
         egui::Window::new(if self.mode == Mode::Host {
@@ -386,15 +438,15 @@ impl Online {
                     field(ui, "World name", &mut self.world_name);
                     field(ui, "World folder", &mut self.folder);
                     field(ui, "Seed for a new world", &mut self.seed);
+                    ui.checkbox(&mut self.open_access, "Allow anyone to join without a code");
+                    if !self.open_access {
+                        self.invite_field(ui);
+                        ui.small("Share this code with friends before hosting. Use 8–64 characters without spaces.");
+                    }
                     ui.collapsing("Server settings", |ui| {
                         field(ui, "Bind IP and UDP port", &mut self.bind);
                         field(ui, "Import 3D terrain checkpoint (.rcv)", &mut self.import);
                         ui.add(egui::Slider::new(&mut self.capacity, 1..=32).text("Player limit"));
-                        field(
-                            ui,
-                            "Private join code (optional, 8+ characters)",
-                            &mut self.code,
-                        );
                         ui.checkbox(&mut self.listed, "Register with directory");
                         if self.listed {
                             field(ui, "Directory URL", &mut self.directory);
@@ -428,7 +480,7 @@ impl Online {
                         self.start(entry.route);
                     }
                     ui.separator();
-                    field(ui, "Private join code", &mut self.code);
+                    self.invite_field(ui);
                     if ui.button("Join by code").clicked() {
                         self.start(Route::Directory {
                             url: self.directory.clone(),
@@ -437,10 +489,18 @@ impl Online {
                         });
                     }
                     field(ui, "Direct IP and UDP port", &mut self.addr);
+                    ui.collapsing("Verify host", |ui| {
+                        ui.small("An exact match saves this certificate for the address. Ask the host for it privately.");
+                        field(ui, "Certificate SHA-256 (optional)", &mut self.fingerprint);
+                    });
                     if crate::game_app::primary(ui, "Direct connect") {
                         match self.addr.parse::<SocketAddr>() {
                             Ok(a) => {
-                                self.start(Route::Address(Target::direct(a, self.code.clone())))
+                                self.start(Route::Direct {
+                                    address: a,
+                                    code: self.code.clone(),
+                                    fingerprint: self.fingerprint.clone(),
+                                })
                             }
                             Err(_) => self.notice = "Enter an IP address and port.".into(),
                         }

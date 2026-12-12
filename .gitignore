@@ -9,3 +9,7 @@
 *.fgmp
 host.key
 player.key
+join-code
+/.env
+/shared-world/
+/rustcraft-backup*/

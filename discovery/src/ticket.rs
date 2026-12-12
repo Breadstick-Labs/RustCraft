@@ -10,6 +10,17 @@ const LIFETIME: u64 = 20;
 const BODY: usize = 8 + 16 + 32;
 type Signature = Hmac<Sha256>;
 
+/// Scope a directory's ticket authority to one registration. Neither the
+/// world's persistent master secret nor a new invite goes to an old directory.
+pub fn registration_secret(master: &[u8; 32], url: &str, code: &str) -> [u8; 32] {
+    let mut mac = Signature::new_from_slice(master).expect("HMAC accepts keys of any size");
+    mac.update(b"discovery/registration/v1");
+    mac.update(&(url.len() as u64).to_le_bytes());
+    mac.update(url.as_bytes());
+    mac.update(code.as_bytes());
+    mac.finalize().into_bytes().into()
+}
+
 pub fn host_id(secret: &[u8]) -> String {
     let mut hash = Sha256::new();
     hash.update(b"discovery/host/v1");
@@ -94,6 +105,25 @@ impl Tickets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn changing_directory_or_invite_revokes_old_ticket_authority() {
+        let key = [17; 32];
+        let player = [8; 32];
+        let first = registration_secret(&key, "https://one.test", "old-invite");
+        assert_ne!(first, key);
+        assert_eq!(
+            first,
+            registration_secret(&key, "https://one.test", "old-invite")
+        );
+        let ticket = issue(&first, &player);
+        for next in [
+            registration_secret(&key, "https://two.test", "old-invite"),
+            registration_secret(&key, "https://one.test", "new-invite"),
+        ] {
+            assert!(Tickets::default().consume(&next, &player, &ticket).is_err());
+        }
+    }
     #[test]
     fn tickets_expire_and_bind_a_single_admission_to_one_host_and_player() {
         let key = [1; 32];

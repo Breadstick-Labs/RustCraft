@@ -14,6 +14,18 @@ impl Drop for Process {
     }
 }
 
+#[test]
+fn a_remote_directory_requires_tls_before_binding() {
+    let result = Command::new(env!("CARGO_BIN_EXE_rustcraft-directory"))
+        .args(["--bind", "192.0.2.1:0"])
+        .env_remove("RUSTCRAFT_TLS_CERT")
+        .env_remove("RUSTCRAFT_TLS_KEY")
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("require TLS"));
+}
+
 #[tokio::test]
 async fn published_directory_serves_health_listing_and_a_host_verifiable_handshake() {
     let binary = env!("CARGO_BIN_EXE_rustcraft-directory");

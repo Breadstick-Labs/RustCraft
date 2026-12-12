@@ -2,7 +2,7 @@
 mod registry;
 mod ticket;
 pub use registry::Registry;
-pub use ticket::{Tickets, host_id};
+pub use ticket::{Tickets, host_id, registration_secret};
 
 pub mod pb {
     tonic::include_proto!("rustcraft.discovery.v1");

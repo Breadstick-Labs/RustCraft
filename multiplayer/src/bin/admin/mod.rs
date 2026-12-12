@@ -23,11 +23,15 @@ impl Services {
         };
         let rcon = match rcon {
             Some(address) => {
+                ensure!(
+                    address.ip().is_loopback(),
+                    "RCON sends credentials in plaintext. Bind to loopback and use an SSH tunnel."
+                );
                 let secret = std::env::var("RUSTCRAFT_RCON_PASSWORD")
                     .context("Set RUSTCRAFT_RCON_PASSWORD to enable RCON")?;
                 ensure!(
-                    !secret.is_empty() && secret.len() <= 1024 && !secret.contains('\0'),
-                    "RCON requires a nonempty password of up to 1024 bytes"
+                    (12..=1024).contains(&secret.len()) && !secret.contains('\0'),
+                    "RCON requires a password of 12 to 1024 bytes"
                 );
                 Some((
                     TcpListener::bind(address)

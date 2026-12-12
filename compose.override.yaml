@@ -1,0 +1,7 @@
+# In a source checkout build the server from this commit. A single downloaded
+# compose.yaml instead uses the matching GitHub Container Registry image.
+services:
+  server:
+    image: rustcraft-server:local
+    build: .
+    pull_policy: never

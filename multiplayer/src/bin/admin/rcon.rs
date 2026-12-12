@@ -44,15 +44,8 @@ async fn write(socket: &mut TcpStream, id: i32, kind: i32, body: &str) -> Result
     Ok(())
 }
 async fn session(mut socket: TcpStream, password: &str, host: &HostConsole) -> Result<()> {
-    use sha2::{Digest, Sha256};
     let (id, kind, provided) = timeout(Duration::from_secs(5), read(&mut socket)).await??;
-    let expected = Sha256::digest(password.as_bytes());
-    let actual = Sha256::digest(provided.as_bytes());
-    let mismatch = expected
-        .iter()
-        .zip(actual.iter())
-        .fold(0u8, |b, (&a, &c)| b | (a ^ c));
-    if id == -1 || kind != 3 || mismatch != 0 {
+    if id == -1 || kind != 3 || !rustcraft_net::identity::secret_matches(&provided, password) {
         write(&mut socket, -1, 2, "").await?;
         return Ok(());
     }

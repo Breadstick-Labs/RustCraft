@@ -387,7 +387,13 @@ impl Realm {
     }
     pub fn input(&mut self, id: &Id, input: Input) -> Result<()> {
         ensure!(
-            input.yaw.is_finite() && input.pitch.is_finite() && input.slot < 9,
+            input.yaw.is_finite()
+                && input.pitch.is_finite()
+                && input.slot < 9
+                && input
+                    .movement
+                    .into_iter()
+                    .all(|axis| (-1..=1).contains(&axis)),
             "Invalid player input"
         );
         let p = self.online.get_mut(id).context("Unknown player")?;
