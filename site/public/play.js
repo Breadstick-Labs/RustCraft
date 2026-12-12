@@ -3,6 +3,9 @@ const reel = document.querySelector('.reel')
 const shots = [...reel.querySelectorAll('a')]
 const viewer = document.querySelector('dialog')
 const picture = viewer.querySelector('img')
+const demo = document.querySelector('#demo')
+const movie = demo.querySelector('video')
+const motion = matchMedia('(prefers-reduced-motion: reduce)')
 let index = 0
 
 function show(position) {
@@ -12,6 +15,7 @@ function show(position) {
     picture.src = source.src
     picture.alt = source.alt
     viewer.querySelector('#caption').textContent = shots[index].textContent
+    syncMovie()
     return
   }
   const columns = getComputedStyle(reel).gridTemplateColumns.split(' ').length
@@ -20,12 +24,21 @@ function show(position) {
     item.hidden = offset >= columns
     if (!item.hidden) reel.append(item)
   }
+  syncMovie()
   const format = n => String(n).padStart(2, '0')
   document.querySelector('#current').textContent = format(index + 1) + ' / ' + format(shots.length)
 }
 
 document.querySelector('.controls').hidden = false
-new ResizeObserver(() => show(index)).observe(reel)
+// Apply responsive layout changes outside the observer callback. Hiding
+// unused cards can change the reel height and trigger another resize.
+let reelWidth
+new ResizeObserver(([entry]) => {
+  const width = entry.contentRect.width
+  if (width === reelWidth) return
+  reelWidth = width
+  requestAnimationFrame(() => { if (!viewer.open) show(index) })
+}).observe(reel)
 shots.forEach((item, i) => item.addEventListener('click', event => {
   if (!viewer.showModal || event.metaKey || event.ctrlKey || event.shiftKey) return
   event.preventDefault()
@@ -58,6 +71,40 @@ const status = music.querySelector('[role=status]')
 const record = music.querySelector('.record')
 let selected = sides[0]
 let loading
+const hero = document.querySelector('.hero')
+const activation = new AbortController()
+// The reel and full-size viewer share one muted recording. Keep the
+// screenshot available when motion is disabled or video playback fails.
+function syncMovie() {
+  const fullscreen = viewer.open && shots[index] === demo
+  const parent = fullscreen ? viewer.querySelector('.viewer-media') : demo
+  if (movie.parentElement !== parent) parent.append(movie)
+  movie.controls = fullscreen
+  if (motion.matches || audio.paused || audio.error || (!fullscreen && (viewer.open || demo.hidden))) {
+    movie.pause()
+    if (motion.matches) movie.hidden = true
+    return
+  }
+  if (!movie.paused) return
+  movie.play().then(() => {
+    if (!motion.matches) movie.hidden = false
+  }).catch(() => { movie.hidden = true })
+}
+motion.addEventListener('change', syncMovie)
+
+// A manual transport action always takes priority over automatic playback.
+function activate(event) {
+  if (!event.isTrusted || event.target.closest?.('#music button, #music input') || event.repeat ||
+      event.ctrlKey || event.metaKey || event.altKey ||
+      ['Control', 'Shift', 'Alt', 'Meta', 'Escape'].includes(event.key)) return
+  if (event.type === 'pointerdown' && event.pointerType !== 'mouse') return
+  if (event.type === 'pointerup' && event.pointerType === 'mouse') return
+  if (event.type === 'pointerdown' && event.button !== 0) return
+  if (!loading && audio.paused) void start()
+}
+for (const type of ['pointerdown', 'pointerup', 'keydown', 'click']) {
+  document.addEventListener(type, activate, { signal: activation.signal })
+}
 
 function time(seconds) {
   return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0')
@@ -77,7 +124,11 @@ function updateTimeline() {
 
 function updatePlayback() {
   const active = loading || (!audio.paused && !audio.error)
-  music.classList.toggle('playing', !audio.paused && !audio.error && audio.readyState >= audio.HAVE_FUTURE_DATA)
+  const playing = !audio.paused && !audio.error && audio.readyState >= audio.HAVE_FUTURE_DATA
+  music.classList.toggle('playing', playing)
+  hero.classList.toggle('playing', playing)
+  if (playing) activation.abort()
+  syncMovie()
   play.querySelector('span').textContent = loading ? 'Cancel' : active ? 'Pause' : 'Play'
   play.querySelector('use').setAttribute('href', active ? '/icons.svg#pause' : '/icons.svg#play')
 }
@@ -154,6 +205,7 @@ async function start() {
 }
 
 play.addEventListener('click', () => {
+  activation.abort()
   if (loading) resetTrack()
   else if (audio.paused || audio.error) start()
   else audio.pause()

@@ -1,5 +1,6 @@
 //! Translate egui events into continuous movement and one-shot actions.
 //! Local simulation and network play consume the same action queue.
+use web_time::{Duration, Instant};
 
 use crate::preferences::{Binding, Preferences};
 use eframe::egui::{self, Key};
@@ -10,12 +11,9 @@ use rustcraft_survival::{
     placement,
     progress::Mode,
 };
-use std::{
-    collections::VecDeque,
-    time::{Duration, Instant},
-};
+use std::collections::VecDeque;
 
-const SWING: Duration = Duration::from_millis(270);
+const SWING: Duration = Duration::from_millis(300);
 
 pub(super) fn locked(explorer: &Explorer) -> bool {
     explorer.journey.ending == Ending::Reading
@@ -42,6 +40,7 @@ pub(super) struct FrameInput {
 pub(super) struct PlayInput {
     pub command: Option<Command>,
     pub mine_held: bool,
+    pub last_dig: Option<([i32; 3], u64)>,
     swing: Option<Instant>,
     pub descend: bool,
     pub sprint: bool,
@@ -82,12 +81,21 @@ impl PlayInput {
         self.use_pressed = false;
         self.mine_held = false;
         self.swing = None;
+        self.last_dig = None;
     }
 
     pub fn swing_progress(&self) -> f32 {
-        self.swing.map_or(0., |start| {
+        self.swing.map_or(1., |start| {
             (start.elapsed().as_secs_f32() / SWING.as_secs_f32()).min(1.)
         })
+    }
+
+    /// Keep the arc moving over the targeted face, including the delay between
+    /// blocks and Creative hits, which never accumulate fracture progress.
+    pub fn continue_swing(&mut self) {
+        if self.mine_held && self.swing_progress() >= 1. {
+            self.swing = Some(Instant::now());
+        }
     }
 
     pub fn reset_commands(&mut self) {
@@ -144,6 +152,9 @@ impl PlayInput {
             (down(Binding::Right) - down(Binding::Left)) as f32,
             (down(Binding::Forward) - down(Binding::Back)) as f32,
         );
+        #[cfg(target_arch = "wasm32")]
+        let look = crate::web::mouse_motion(input);
+        #[cfg(not(target_arch = "wasm32"))]
         let look = input
             .events
             .iter()
@@ -288,7 +299,7 @@ impl PlayInput {
             repeatable && !self.mine_held && pointer.secondary_down(),
         );
         let using = pressed || repeat;
-        if using || self.mine_held && self.swing.is_none_or(|start| start.elapsed() >= SWING) {
+        if using || pointer.primary_pressed() && self.swing_progress() >= 0.5 {
             self.swing = Some(now);
         }
         self.use_pressed |= using;

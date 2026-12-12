@@ -58,6 +58,8 @@
     content: ""; position: absolute; bottom: -1px; left: 0; right: 0; height: 15px;
     background: url("/shore.svg") repeat-x bottom;
   }
+  .skip:not(:focus) { @apply sr-only }
+  .skip:focus { position: fixed; z-index: 10; top: .75rem; left: .75rem; padding: .6rem 1rem; background: #0d1522 }
   .hero-copy { width: min(52%, 640px); padding-bottom: .7rem }
   .eyebrow { @apply font-pixel text-copper text-sm tracking-widest }
   .version { @apply inline-flex items-center gap-3 hover:text-parchment }
@@ -82,6 +84,8 @@
   .systems { @apply mt-6 text-[14px] font-medium text-slate-300 }
   .systems a { @apply inline-flex items-center gap-2 hover:text-white }
   .systems svg { @apply size-4 }
+  .host-link { color: #ffb67d }
+  .setup code { overflow-wrap: anywhere }
   #music {
     @apply border-b border-line;
     background: radial-gradient(ellipse at 33% 55%, #253651 0, transparent 55%), linear-gradient(#0c1421, #101e30);
@@ -148,6 +152,8 @@
   .reel span::after { content: "↗"; @apply text-mist }
   dialog { @apply m-auto bg-ridge text-parchment border border-line; width: min(92vw, 140vh) }
   dialog img { @apply w-full aspect-video }
+  .gallery video, dialog video { @apply absolute inset-x-0 top-0 w-full aspect-video object-cover }
+  .gallery video { pointer-events: none }
   dialog::backdrop { background: #030a13e6 }
   .band { @apply border-y border-line bg-ridge }
   .split { @apply grid gap-14 py-20; grid-template-columns: .85fr 1.15fr }
@@ -221,12 +227,14 @@
   footer span { width: 100%; text-align: center; order: 3 }
 }
 @media (width < 410px) {
+  .systems { column-gap: .8rem; row-gap: .6rem }
   .button { font-size: .91rem; padding-inline: .7rem }
   .button svg { width: 16px }
   #current { display: none }
 }
 @media (width < 365px) {
   .button { width: 100% }
+  .systems .host-link { flex-basis: 100%; justify-content: center }
   #play { width: auto; min-width: 7rem }
   nav a { font-size: 13px }
 }
@@ -237,5 +245,30 @@
   .arm { transition: transform .35s ease-in-out }
   .button, .square, .reel a { transition: filter .15s, border-color .15s, transform .15s }
   .reel a:hover { transform: translateY(-3px) }
+}
+
+/* Copper Lake's lights follow the score. Keep the player’s motion preference. */
+@media (prefers-reduced-motion: no-preference) {
+  .fireflies { position: absolute; inset: 0; overflow: hidden; pointer-events: none }
+  .fireflies i {
+    position: absolute; top: 80%; left: 57%; width: 4px; height: 4px; opacity: 0;
+    background: #ffefaa; box-shadow: 0 0 9px 2px #ffc576;
+    animation: float-light 7s ease-in-out infinite paused;
+  }
+  .fireflies i:nth-child(2) { left: 68%; top: 76%; animation-delay: -3s }
+  .fireflies i:nth-child(3) { left: 76%; top: 86%; animation-delay: -5s }
+  .fireflies i:nth-child(4) { left: 87%; top: 67%; animation-delay: -2s }
+  .fireflies i:nth-child(5) { left: 94%; top: 72%; animation-delay: -6s }
+  .fireflies i:nth-child(6) { left: 63%; top: 89%; animation-delay: -1s }
+  .playing .fireflies i { animation-play-state: running }
+  @media (width < 740px) {
+    .fireflies { height: clamp(200px, 48vw, 350px) }
+  }
+}
+@keyframes float-light {
+  0% { opacity: 0; transform: translate(0, 0) }
+  35% { opacity: .85; transform: translate(-15px, -19px) }
+  70% { opacity: .45; transform: translate(5px, -37px) }
+  100% { opacity: 0; transform: translate(-6px, -60px) }
 }
 @keyframes spin { to { transform: rotate(1turn) } }

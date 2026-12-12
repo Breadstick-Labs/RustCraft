@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { scope } from '../../scripts/ci-scope.mjs'
-import { archives, server, sums } from '../../scripts/release.mjs'
+import { packages, server, sums } from '../../scripts/release.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 function commit() {
@@ -53,20 +53,17 @@ test('PRs use the merge base and check every path, including both sides of moves
 
 test('site pushes reuse a promoted native build only when all game changes shipped', t => {
   const sha = repository(t)
-  const tag = 'main-' + sha.slice(0, 12) + '-123-2'
+  const tag = 'v1.0.0'
   git('tag', tag)
   const release = {
-    tag_name: tag, target_commitish: sha, draft: false, prerelease: true,
-    assets: [...archives, server, sums].map(name => ({
+    tag_name: tag, target_commitish: sha, draft: false, prerelease: false,
+    assets: [...packages, server, sums].map(name => ({
       name, state: 'uploaded', size: 10, digest: 'sha256:' + 'a'.repeat(64),
     })),
   }
-  const jobs = ['Publish verified packages', 'Prepare and deploy Cloudflare site']
-    .map(name => ({ name, head_sha: sha, conclusion: 'success' }))
   function api(path) {
-    if (path.startsWith('releases?')) return [{ tag_name: 'legacy-web-v2' }, release]
-    assert.equal(path, 'actions/runs/123/attempts/2/jobs')
-    return { jobs }
+    assert.equal(path, 'releases/latest')
+    return release
   }
 
   writeFileSync('site/index.html', 'update')
@@ -75,15 +72,13 @@ test('site pushes reuse a promoted native build only when all game changes shipp
   const push = { ref: 'refs/heads/main', before, after: commit() }
   const full = { siteOnly: false }
   assert.deepEqual(scope('push', push, api), { siteOnly: true, tag })
-  assert.deepEqual(scope('workflow_dispatch', push, api), full)
+  assert.deepEqual(scope('workflow_dispatch', push, api), { siteOnly: true, tag })
   assert.deepEqual(scope('push', { ...push, forced: true }, api), full)
   assert.deepEqual(scope('push', push, () => []), full)
-  jobs[1].conclusion = 'skipped'
-  assert.deepEqual(scope('push', push, api), full)
-  jobs[1].conclusion = 'success'
-  jobs[0].conclusion = 'failure'
-  assert.deepEqual(scope('push', push, api), full)
-  jobs[0].conclusion = 'success'
+  for (const invalid of [{ draft: true }, { prerelease: true }, { tag_name: 'legacy-web-v2' },
+    { target_commitish: before }]) {
+    assert.deepEqual(scope('push', push, () => ({ ...release, ...invalid })), full)
+  }
   const missing = release.assets.pop()
   assert.deepEqual(scope('push', push, api), full)
   release.assets.push(missing)

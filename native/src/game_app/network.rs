@@ -9,7 +9,7 @@ use rustcraft_survival::{
     life::{Explorer, Life},
 };
 use rustcraft_voxel::{Block, ChunkPos, WIDTH, World};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 /// Server-owned data with no local simulation to query while connected.
 #[derive(Default)]
@@ -22,6 +22,8 @@ pub(super) struct RemoteView {
 
 fn valid_peer(peer: &Peer) -> bool {
     !peer.name.is_empty()
+        && peer.swing <= 6
+        && peer.weapon_pose.is_none_or(|pose| pose <= 21)
         && peer.pitch.is_finite()
         && peer.yaw.is_finite()
         && peer.feet.iter().all(|n| n.is_finite())
@@ -32,6 +34,7 @@ fn valid_peer(peer: &Peer) -> bool {
 }
 
 impl Desktop {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn direct(&mut self, address: std::net::SocketAddr, probe: bool) {
         if probe {
             self.peer_probe = Some(self.root.clone());
@@ -93,6 +96,7 @@ impl Desktop {
         }
         for update in self.online.poll() {
             match update {
+                #[cfg(not(target_arch = "wasm32"))]
                 Update::Info(_) => {}
                 Update::Closed(msg) => {
                     self.leave_network(ctx);
@@ -186,6 +190,7 @@ impl Desktop {
         for patch in frame.patches {
             self.apply_patch(patch);
         }
+        self.mining_feedback(self.remote.mining_cell);
         let mut peers = frame.peers;
         peers.extend(self.self_avatar());
         self.upload_actors(&peers, &frame.entities);
@@ -241,6 +246,8 @@ fn peer_render_data_allows_default_cached_and_full_skins() {
         name: "Guest".into(),
         armor: [0; 4],
         held: None,
+        swing: 0,
+        weapon_pose: None,
         sneak: false,
         pitch: 0.,
         yaw: 0.,

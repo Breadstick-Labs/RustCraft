@@ -14,6 +14,7 @@ use tokio::{
 
 pub(super) async fn serve(
     conn: &quinn::Connection,
+    session: &watch::Sender<()>,
     state: &Mutex<GameHost>,
     id: Id,
     tick: &mut watch::Receiver<u64>,
@@ -28,7 +29,7 @@ pub(super) async fn serve(
             Some(action) => {
                 let result = tokio::select! {
                     _ = conn.closed() => return Ok(()),
-                    result = play(conn, state, id, tick, &action) => result,
+                    result = play(session, state, id, tick, &action) => result,
                 };
                 result
                     .unwrap_or_else(|e| json!({"error":e.to_string()}))
@@ -40,7 +41,7 @@ pub(super) async fn serve(
 }
 
 async fn play(
-    conn: &quinn::Connection,
+    session: &watch::Sender<()>,
     state: &Mutex<GameHost>,
     id: Id,
     tick: &mut watch::Receiver<u64>,
@@ -51,7 +52,7 @@ async fn play(
     for n in 0..=action.ticks() {
         {
             let mut host = state.lock().await;
-            ensure!(host.active(&id, conn), "Session ended");
+            ensure!(host.active(&id, session), "Session ended");
             if !host.realm.agent_input(&id, action, n)? {
                 break;
             }
@@ -63,7 +64,7 @@ async fn play(
         tick.changed().await.context("World stopped")?;
     }
     let mut host = state.lock().await;
-    ensure!(host.active(&id, conn), "Session ended");
+    ensure!(host.active(&id, session), "Session ended");
     let mut view = host.realm.agent_view(&id, action)?;
     view["chat"] = json!(host.operators.drained(&id));
     Ok(view)

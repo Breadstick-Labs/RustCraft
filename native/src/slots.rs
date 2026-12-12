@@ -1,15 +1,26 @@
 use crate::controller::Player;
+#[cfg(not(target_arch = "wasm32"))]
 use directories::ProjectDirs;
 use rustcraft_survival::travel::{Dimension, Travel};
 use rustcraft_voxel::World;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+#[cfg(not(target_arch = "wasm32"))]
 use std::{
     fs::{self, File},
-    io::{self, Write},
+    io::Write,
+};
+use std::{
+    io,
     path::{Path, PathBuf},
 };
+#[cfg(not(target_arch = "wasm32"))]
 use tempfile::NamedTempFile;
+#[cfg(target_arch = "wasm32")]
+#[path = "web/worlds.rs"]
+mod browser;
+#[cfg(target_arch = "wasm32")]
+pub use browser::{islands, list};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Info {
@@ -26,10 +37,12 @@ pub struct Info {
 }
 pub struct Slot {
     path: PathBuf,
+    #[cfg(not(target_arch = "wasm32"))]
     _lock: File,
     pub info: Info,
     parked: BTreeMap<Dimension, World>,
 }
+#[cfg(not(target_arch = "wasm32"))]
 pub fn root() -> io::Result<PathBuf> {
     std::env::var_os("RUSTCRAFT_DATA_DIR")
         .filter(|s| !s.is_empty())
@@ -40,6 +53,7 @@ pub fn root() -> io::Result<PathBuf> {
         })
         .ok_or_else(|| io::Error::other("Application data directory unavailable"))
 }
+#[cfg(not(target_arch = "wasm32"))]
 pub fn islands(root: &Path) -> Vec<PathBuf> {
     let mut paths = vec![root.join("worlds")];
     if std::env::var_os("RUSTCRAFT_DATA_DIR").is_none()
@@ -53,9 +67,11 @@ pub fn islands(root: &Path) -> Vec<PathBuf> {
 pub struct WorldSummary {
     pub name: String,
     pub details: String,
+    #[cfg(not(target_arch = "wasm32"))]
     modified: Option<std::time::SystemTime>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn list(root: &Path) -> io::Result<Vec<(PathBuf, WorldSummary)>> {
     let folder = root.join("voxel-worlds");
     if !folder.exists() {
@@ -96,6 +112,7 @@ pub fn list(root: &Path) -> io::Result<Vec<(PathBuf, WorldSummary)>> {
 impl Slot {
     /// Only the display name changes. Keep the directory, terrain checkpoint,
     /// and any metadata from newer versions intact.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn rename(path: &Path, name: &str) -> io::Result<()> {
         let name = name.trim();
         if name.is_empty() {
@@ -111,6 +128,7 @@ impl Slot {
         write_metadata(path, &info)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn lock(path: &Path) -> io::Result<File> {
         let file = File::options()
             .read(true)
@@ -126,6 +144,7 @@ impl Slot {
         })?;
         Ok(file)
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn create(root: &Path, name: String, seed: u64) -> io::Result<(Self, World)> {
         Self::create_with_rules(root, name, seed, Default::default(), true)
     }
@@ -139,7 +158,9 @@ impl Slot {
         let path = root
             .join("voxel-worlds")
             .join(uuid::Uuid::new_v4().to_string());
+        #[cfg(not(target_arch = "wasm32"))]
         fs::create_dir_all(&path)?;
+        #[cfg(not(target_arch = "wasm32"))]
         let _lock = Self::lock(&path)?;
         let world = World::with_generator(
             seed,
@@ -154,6 +175,7 @@ impl Slot {
         let slot = Self {
             parked: Default::default(),
             path,
+            #[cfg(not(target_arch = "wasm32"))]
             _lock,
             info: Info {
                 checkpoint: None,
@@ -167,6 +189,7 @@ impl Slot {
         slot.save(&world)?;
         Ok((slot, world))
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn mark_fallen(&self) -> io::Result<()> {
         if self.info.explorer.mode != rustcraft_survival::progress::Mode::Hardcore {
             return Err(io::Error::other("Not a Hardcore world"));
@@ -178,6 +201,7 @@ impl Slot {
             .open(self.path.join("fallen"))?;
         file.sync_all()
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn delete_fallen(&self, root: &Path) -> io::Result<()> {
         let worlds = root.join("voxel-worlds").canonicalize()?;
         let path = self.path.canonicalize()?;
@@ -196,7 +220,9 @@ impl Slot {
         }
         std::fs::remove_dir_all(path)
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn open(path: PathBuf) -> io::Result<(Self, World)> {
+        #[cfg(not(target_arch = "wasm32"))]
         let _lock = Self::lock(&path)?;
         let mut info: Info =
             serde_json::from_reader(io::BufReader::new(File::open(path.join("player.json"))?))
@@ -220,6 +246,7 @@ impl Slot {
         Ok((
             Self {
                 path,
+                #[cfg(not(target_arch = "wasm32"))]
                 _lock,
                 info,
                 parked,
@@ -266,6 +293,7 @@ impl Slot {
         }
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn terrain_file(slot: Option<bool>) -> &'static str {
     match slot {
         None => "terrain.rcv",
@@ -343,6 +371,7 @@ mod modes {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[derive(Deserialize)]
 struct Pointer {
     #[serde(default)]
@@ -355,6 +384,7 @@ pub struct Save {
     others: Vec<(Dimension, rustcraft_voxel::Snapshot)>,
 }
 impl Save {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn write(&self) -> io::Result<()> {
         let index = self.path.join("player.json");
         let old = match File::open(&index) {
@@ -377,6 +407,7 @@ impl Save {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn write_metadata(path: &Path, info: &impl Serialize) -> io::Result<()> {
     let mut f = NamedTempFile::new_in(path)?;
     let mut writer = io::BufWriter::new(&mut f);
@@ -388,6 +419,7 @@ fn write_metadata(path: &Path, info: &impl Serialize) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn extra_file(checkpoint: Option<bool>, dim: Dimension) -> String {
     format!("{}-{}", dim.file_prefix(), terrain_file(checkpoint))
 }

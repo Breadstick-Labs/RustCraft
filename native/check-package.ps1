@@ -36,6 +36,17 @@ try {
             throw "Missing packaged file $file"
         }
     }
+    $version = Get-Content -LiteralPath (Join-Path $unpacked 'Version.txt')
+    $metadata = cargo metadata --locked --no-deps --format-version 1 --manifest-path "$PSScriptRoot/Cargo.toml" | ConvertFrom-Json
+    if ($version -ne ($metadata.packages | Where-Object name -eq 'rustcraft-native').version) {
+        throw 'Incorrect packaged version.'
+    }
+    if ($IsMacOS) {
+        foreach ($key in 'CFBundleVersion', 'CFBundleShortVersionString') {
+            $field = plutil -extract $key raw (Join-Path $unpacked 'RustCraft.app/Contents/Info.plist')
+            if ($field -ne $version) { throw "Unexpected $key in the app bundle." }
+        }
+    }
     if ($env:RUSTCRAFT_BUILD_SHA) {
         $revision = Get-Content -LiteralPath (Join-Path $unpacked 'Revision.txt')
         if ($revision -ne $env:RUSTCRAFT_BUILD_SHA) { throw 'Incorrect build revision.' }

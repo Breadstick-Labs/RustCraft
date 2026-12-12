@@ -1,0 +1,302 @@
+//! Join only. WebSocket frames carry the same postcard packets as native
+//! clients. Send one input per response so a slow tab cannot build a backlog.
+use anyhow::{Context, Result, bail, ensure};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use ed25519_dalek::{Signer, SigningKey};
+use eframe::egui;
+use rustcraft_net::{
+    Arrival, Frame, Hello, Input, InputBuffer, MAX_FRAME, PROTOCOL, Request, Welcome,
+};
+use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
+use wasm_bindgen::{JsCast, closure::Closure};
+use web_sys::{MessageEvent, WebSocket};
+use web_time::{Duration, Instant};
+
+pub enum Update {
+    Welcome(Arrival),
+    Frame(Box<Frame>),
+    Closed(String),
+}
+
+enum Phase {
+    Challenge(Box<SigningKey>, Hello),
+    Welcome,
+    Play,
+}
+
+struct Connection {
+    socket: WebSocket,
+    _callback: Closure<dyn FnMut(MessageEvent)>,
+    inbox: Rc<RefCell<VecDeque<Vec<u8>>>>,
+    phase: Phase,
+    input: InputBuffer,
+    chat: RefCell<VecDeque<String>>,
+    last: Instant,
+}
+
+fn identity(origin: &str) -> Result<SigningKey> {
+    let key = format!("player/{origin}");
+    let mut seed = [0; 32];
+    if let Some(data) = super::get(&key) {
+        seed = STANDARD
+            .decode(data)?
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("Invalid player identity"))?;
+    } else {
+        getrandom::fill(&mut seed).map_err(|_| anyhow::anyhow!("Secure randomness unavailable"))?;
+        super::set(&key, &STANDARD.encode(seed))?;
+    }
+    Ok(SigningKey::from_bytes(&seed))
+}
+
+fn packet<T: serde::de::DeserializeOwned>(data: &[u8]) -> Result<T> {
+    let (packet, rest) = postcard::take_from_bytes(data)?;
+    ensure!(rest.is_empty(), "Invalid trailing data");
+    Ok(packet)
+}
+
+impl Connection {
+    fn connect(menu: &Online) -> Result<Self> {
+        let addr = menu.address.trim();
+        let url = web_sys::Url::new(addr)
+            .ok()
+            .context("Enter a WebSocket URL")?;
+        ensure!(
+            url.protocol() == "wss:"
+                || (url.protocol() == "ws:"
+                    && matches!(url.hostname().as_str(), "localhost" | "127.0.0.1")),
+            "Use wss:// for remote games or ws:// on this computer"
+        );
+        ensure!(
+            url.username().is_empty()
+                && url.password().is_empty()
+                && url.search().is_empty()
+                && url.hash().is_empty(),
+            "Enter the server URL without credentials, query or fragment"
+        );
+        let name = menu.name.trim();
+        ensure!(
+            !name.is_empty() && name.len() <= 48,
+            "Enter a player name up to 48 bytes"
+        );
+        let key = identity(&url.origin())?;
+        let hello = Hello {
+            protocol: PROTOCOL,
+            name: name.to_string(),
+            key: key.verifying_key().to_bytes(),
+            ticket: vec![],
+            code: menu.code.trim().to_owned(),
+            signature: vec![],
+            skin: menu.skin.clone(),
+        };
+        let socket = WebSocket::new(addr)
+            .ok()
+            .context("Cannot open this WebSocket URL")?;
+        socket.set_binary_type(web_sys::BinaryType::Arraybuffer);
+        let inbox = Rc::new(RefCell::new(VecDeque::new()));
+        let queue = inbox.clone();
+        let callback = Closure::new(move |event: MessageEvent| {
+            let mut queue = queue.borrow_mut();
+            if queue.len() >= 2 {
+                queue.clear();
+                queue.push_back(vec![]);
+                return;
+            }
+            let data = event
+                .data()
+                .dyn_into::<js_sys::ArrayBuffer>()
+                .ok()
+                .filter(|b| b.byte_length() as usize <= MAX_FRAME)
+                .map(|b| js_sys::Uint8Array::new(&b).to_vec())
+                .unwrap_or_default();
+            queue.push_back(data);
+        });
+        socket.set_onmessage(Some(callback.as_ref().unchecked_ref()));
+        Ok(Self {
+            socket,
+            _callback: callback,
+            inbox,
+            phase: Phase::Challenge(Box::new(key), hello),
+            input: Default::default(),
+            chat: Default::default(),
+            last: Instant::now(),
+        })
+    }
+
+    fn receive(&mut self) -> Result<Option<Update>> {
+        let Some(data) = self.inbox.borrow_mut().pop_front() else {
+            ensure!(
+                self.socket.ready_state() < WebSocket::CLOSING,
+                "Disconnected. Check the server URL and WebSocket support."
+            );
+            ensure!(
+                self.last.elapsed() < Duration::from_secs(15),
+                "Server timed out"
+            );
+            return Ok(None);
+        };
+        self.last = Instant::now();
+        let update = match &mut self.phase {
+            Phase::Challenge(key, hello) => {
+                let nonce = data
+                    .as_slice()
+                    .try_into()
+                    .context("Invalid browser handshake")?;
+                hello.signature = key
+                    .sign(&rustcraft_net::web_proof(nonce))
+                    .to_bytes()
+                    .to_vec();
+                let bytes = postcard::to_allocvec(hello)?;
+                self.phase = Phase::Welcome;
+                self.send(&bytes)?;
+                return Ok(None);
+            }
+            Phase::Welcome => match packet(&data)? {
+                Welcome::Rejected(reason) => bail!("{reason}"),
+                Welcome::Agent => bail!("Expected a graphical game session"),
+                Welcome::Ready(arrival) => {
+                    ensure!(arrival.player.valid(), "Invalid spawn");
+                    self.input.push(Input {
+                        yaw: arrival.player.yaw,
+                        pitch: arrival.player.pitch,
+                        slot: arrival.player.slot as u8,
+                        ..Default::default()
+                    });
+                    self.phase = Phase::Play;
+                    Update::Welcome(arrival)
+                }
+            },
+            Phase::Play => Update::Frame(Box::new(packet(&data)?)),
+        };
+        let request = Request {
+            input: self.input.sample(),
+            chat: self.chat.borrow_mut().pop_front(),
+        };
+        self.send(&postcard::to_allocvec(&request)?)?;
+        Ok(Some(update))
+    }
+    fn send(&self, bytes: &[u8]) -> Result<()> {
+        ensure!(
+            self.socket.ready_state() == WebSocket::OPEN,
+            "Disconnected from server"
+        );
+        self.socket
+            .send_with_u8_array(bytes)
+            .ok()
+            .context("Failed to send to server")
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.socket.set_onmessage(None);
+        let _ = self.socket.close();
+    }
+}
+
+pub struct Online {
+    pub open: bool,
+    pub playing: bool,
+    pub skin: Vec<u8>,
+    name: String,
+    address: String,
+    code: String,
+    connection: Option<Connection>,
+    notice: String,
+}
+
+impl Online {
+    pub fn new(_: &Path) -> Self {
+        Self {
+            open: false,
+            playing: false,
+            skin: vec![],
+            name: "Explorer".into(),
+            address: "ws://127.0.0.1:45211".into(),
+            code: String::new(),
+            connection: None,
+            notice: String::new(),
+        }
+    }
+    pub fn show(&mut self) {
+        self.open = true;
+        self.code.clear();
+        self.notice.clear();
+    }
+    pub fn leave(&mut self) {
+        self.connection = None;
+        self.playing = false;
+    }
+    pub fn poll(&mut self) -> Vec<Update> {
+        let Some(conn) = &mut self.connection else {
+            return vec![];
+        };
+        match conn.receive() {
+            Ok(None) => vec![],
+            Ok(Some(update)) => {
+                self.playing = true;
+                vec![update]
+            }
+            Err(e) => {
+                self.leave();
+                self.notice = e.to_string();
+                vec![Update::Closed(self.notice.clone())]
+            }
+        }
+    }
+    pub fn input(&mut self, input: Input) {
+        if let Some(c) = &mut self.connection {
+            c.input.push(input);
+        }
+    }
+    pub fn chat(&self, text: String) -> bool {
+        let Some(c) = &self.connection else {
+            return false;
+        };
+        let mut chat = c.chat.borrow_mut();
+        if chat.len() >= 8 {
+            return false;
+        }
+        chat.push_back(text);
+        true
+    }
+    pub fn join_menu(&mut self, ui: &mut egui::Ui) {
+        let back = ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
+        ui.heading("Join game");
+        ui.add_space(4.);
+        if self.connection.is_none() {
+            ui.label("Player name");
+            ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(f32::INFINITY));
+            ui.label("Server WebSocket URL");
+            ui.add(egui::TextEdit::singleline(&mut self.address).desired_width(f32::INFINITY));
+            ui.label("Use wss:// for a remote server. You can join from the browser, but hosting requires a desktop or dedicated server.");
+            ui.label("Private join code (optional)");
+            let code = ui.add(
+                egui::TextEdit::singleline(&mut self.code)
+                    .password(true)
+                    .desired_width(f32::INFINITY),
+            );
+            let submit = code.lost_focus() && ui.ctx().input(|i| i.key_pressed(egui::Key::Enter));
+            ui.separator();
+            ui.columns(2, |cols| {
+                if cols[0].button("Back").clicked() || back {
+                    self.open = false;
+                } else if crate::game_app::primary(&mut cols[1], "Connect") || submit {
+                    match Connection::connect(self) {
+                        Ok(c) => {
+                            self.connection = Some(c);
+                            self.notice = "Connecting…".into();
+                        }
+                        Err(e) => self.notice = e.to_string(),
+                    }
+                }
+            });
+        } else if ui.button("Cancel").clicked() || back {
+            self.leave();
+            self.notice.clear();
+        }
+        if !self.notice.is_empty() {
+            ui.label(&self.notice);
+        }
+    }
+}

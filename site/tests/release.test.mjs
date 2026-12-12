@@ -5,10 +5,10 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { archives, server, stage, sums, verify } from '../../scripts/release.mjs'
+import { packages as archives, server, stage, sums, verify, checkNextVersion, workspaceTag } from '../../scripts/release.mjs'
 
 const compose = readFileSync('../compose.yaml', 'utf8')
-const tag = 'main-080a01433d0a-123456-1'
+const tag = workspaceTag()
 const image = 'ghcr.io/breadstick-labs/rustcraft-server@sha256:' + 'a'.repeat(64)
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 
@@ -19,14 +19,14 @@ function files(t) {
   return dir
 }
 
-test('stages four archives with a pinned standalone server and verifiable hashes', t => {
+test('stages both native and browser archives with a pinned standalone server and verifiable hashes', t => {
   const dir = files(t)
   stage(dir, compose, image)
   const deployed = readFileSync(join(dir, server), 'utf8')
   assert.ok(deployed.includes('image: ' + image))
   assert.doesNotMatch(deployed, /:main|build:|RUSTCRAFT_IMAGE/)
   const lines = readFileSync(join(dir, sums), 'utf8').trim().split('\n')
-  assert.equal(lines.length, 5)
+  assert.equal(lines.length, archives.length + 1)
   for (const name of [...archives, server]) {
     assert.ok(lines.includes(hash(readFileSync(join(dir, name))) + '  ' + name))
   }
@@ -52,10 +52,12 @@ test('only a published matching tag with every uploaded checksum can reach the s
     const bytes = readFileSync(join(dir, name))
     return { name, size: bytes.length, digest: 'sha256:' + hash(bytes), state: 'uploaded' }
   })
-  const valid = { tag_name: tag, draft: false, assets }
+  const valid = { tag_name: tag, draft: false, prerelease: false, assets }
   verify(dir, tag, valid)
+  verify(dir, tag, { ...valid, draft: true }, true)
+  assert.throws(() => verify(dir, tag, valid, true))
   for (const invalid of [
-    { draft: true }, { tag_name: 'legacy-web-v2' }, { assets: assets.slice(1) },
+    { draft: true }, { prerelease: true }, { tag_name: 'legacy-web-v2' }, { assets: assets.slice(1) },
     { assets: [...assets, assets[0]] }, { assets: [...assets, { name: 'world.rcnet' }] },
     { assets: [assets[0], ...assets.slice(0, -1)] },
     ...[{ state: 'new' }, { size: 0 }, { digest: 'sha256:bad' }].map(change => ({
@@ -75,5 +77,20 @@ test('the workflow command writes a standalone Compose file and fails on bad rem
   assert.ok(readFileSync(join(cwd, 'dist', server), 'utf8').includes(image))
   const rejected = spawnSync(process.execPath, [script, 'verify', tag], { cwd, input: '{}' })
   assert.equal(rejected.status, 1)
-  assert.match(rejected.stderr.toString(), /Expected a published native build/)
+  assert.match(rejected.stderr.toString(), /Expected a matching stable release/)
+})
+
+test('main publishes only increasing, stable semantic versions from the workspace', () => {
+  const manifest = version => '[package]\nversion = "2.0.0"\n[workspace.package]\nversion = "' + version + '"\n'
+  assert.equal(workspaceTag(manifest('1.10.0')), 'v1.10.0')
+  for (const bad of ['1', '1.2','01.2.3','1.2.3-dev','1.2.3+sha','main-0123456789ab-1-1']) {
+    assert.throws(() => workspaceTag(manifest(bad)), /stable/)
+  }
+  checkNextVersion('v1.0.0', ['legacy-web-v2', 'v1.0.0-preview.1'])
+  checkNextVersion('v1.10.0', ['v1.9.9'])
+  checkNextVersion('v2.0.0', ['v1.99.9'])
+  checkNextVersion('v2.0.1', ['v2.0.0'])
+  for (const bad of ['v1.10.0', 'v1.9.99', 'v0.99.99']) {
+    assert.throws(() => checkNextVersion(bad, ['v1.0.0', 'v1.10.0']), /Increase/)
+  }
 })

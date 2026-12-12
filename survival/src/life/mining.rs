@@ -2,7 +2,16 @@
 use super::{
     Aim, Block, Body, Cell, Creature, Explorer, Life, Outcome, Stack, World, at, cell, center,
 };
-use crate::{enchant::Enchantments, harvest, wear_tool};
+use crate::{contact_wear, enchant::Enchantments, mining::digging, wear_tool};
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Mining {
+    pub cell: Cell,
+    material: Block,
+    slot: usize,
+    tool: Option<Stack>,
+    work: u32,
+}
 
 impl Explorer {
     pub(super) fn reset_mining(&mut self) {
@@ -17,10 +26,14 @@ impl Life {
         world: &mut World,
         actor: &mut Explorer,
         aim: Aim,
-        selected: Cell,
+        player: Option<&rustcraft_voxel::player::Player>,
         held: Option<Stack>,
         out: &mut Outcome,
     ) {
+        let Some((selected, _)) = aim.hit else {
+            actor.reset_mining();
+            return;
+        };
         let tool_id = held.map_or(0, |stack| stack.id);
         // Progress follows the face under the cursor. Door removal still
         // starts at the lower half, where the hinge state lives.
@@ -29,29 +42,51 @@ impl Life {
         } else {
             selected
         };
+        let creative = actor.mode == crate::progress::Mode::Creative;
         let mined_block = at(world, position).furnace_state(false);
+        if creative {
+            actor.reset_mining();
+            if mined_block != Block::Air && self.change(world, position, Block::Air) {
+                self.machines
+                    .edit(world, position, aim.direction, [0, -1, 0]);
+                self.torches.remove(&position);
+                out.changed = Some(position);
+                actor.break_delay = 5;
+            }
+            return;
+        }
         let block = mined_block.launch_id();
-        let eye = cell([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]]);
+        let grounded = player.is_none_or(|p| p.grounded());
+        let eye = cell(
+            player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
+                p.eye().to_array()
+            }),
+        );
         let underwater = matches!(at(world, eye), Block::Water | Block::FlowingWater)
             && actor.gear.armor_enchantment(6) == 0;
-        let Some(yield_info) = harvest(block, tool_id, underwater, true) else {
+        let spells = held.map_or(Default::default(), Stack::spells);
+        let Some(rate) = digging(block, tool_id, spells.level(32), underwater, grounded) else {
             actor.reset_mining();
             return;
         };
-        let elapsed = actor
-            .mining
-            .filter(|(last_target, material, tool, _)| {
-                *last_target == selected && *material == mined_block && *tool == tool_id
-            })
-            .map_or(1, |(_, _, _, previous)| previous.saturating_add(1));
-        actor.mining = Some((selected, mined_block, tool_id, elapsed));
-        let efficiency = held.map_or(0, |stack| stack.spells().level(32));
-        let ticks = yield_info
-            .ticks
-            .div_ceil(1 + u16::from(efficiency).pow(2))
-            .max(1);
-        actor.progress = f32::from(elapsed) / f32::from(ticks);
-        if elapsed < ticks {
+        let start = Mining {
+            cell: selected,
+            material: mined_block,
+            slot: aim.slot,
+            tool: held,
+            work: 0,
+        };
+        let mining = actor.mining.get_or_insert(start);
+        if mining.cell != selected
+            || mining.material != mined_block
+            || mining.slot != aim.slot
+            || mining.tool != held
+        {
+            *mining = start;
+        }
+        mining.work += rate.per_tick;
+        if mining.work < rate.required {
+            actor.progress = mining.work as f32 / rate.required as f32;
             return;
         }
         actor.reset_mining();
@@ -59,6 +94,9 @@ impl Life {
         if !self.change(world, position, Block::Air) {
             return;
         }
+        // Five intervening ticks before a held click can damage the next
+        // block on tick six. A fresh press is always responsive.
+        actor.break_delay = 6;
         *actor.journal.mined.entry(block).or_default() += 1;
         if block == 97 {
             self.entity(center(position), Body::Creature(Creature::Silverfish), 8);
@@ -83,20 +121,25 @@ impl Life {
                 self.drop_stack(center(position), stack);
             }
         }
-        let spells = held.map_or(Default::default(), Stack::spells);
-
-        if let Some(stack) = self.mined_drop(
-            world.seed(),
-            position,
-            mined_block,
-            mature,
-            spells,
-            yield_info.drop,
-        ) {
+        if rate.harvestable
+            && let Some(stack) = self.mined_drop(
+                world.seed(),
+                position,
+                mined_block,
+                mature,
+                spells,
+                rate.drop,
+            )
+        {
             self.drop_stack(center(position), stack);
         }
-        if crate::environment::mix(self.time).is_multiple_of(1 + u64::from(spells.level(34))) {
-            wear_tool(&mut actor.pack.items.belt[aim.slot], 1);
+        let wear = contact_wear(tool_id, true);
+        if wear > 0
+            && rate.required > 0
+            && (tool_id != 359 || matches!(block, 18 | 30 | 31 | 35 | 106))
+            && crate::environment::mix(self.time).is_multiple_of(1 + u64::from(spells.level(34)))
+        {
+            wear_tool(&mut actor.pack.items.belt[aim.slot], wear);
         }
         actor.vitals.exhaust(0.025);
     }

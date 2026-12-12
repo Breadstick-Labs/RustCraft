@@ -1,26 +1,26 @@
 # RustCraft
 
-RustCraft is a native first-person voxel game written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. The preview targets the November 2011 Minecraft Java 1.0 feature set. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
+RustCraft is a first-person voxel game for desktop and WebAssembly, written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. The game draws on the November 2011 Minecraft Java 1.0 feature set. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
 
-[Download RustCraft](https://rustcraft.baileymiller.workers.dev/#download) · [Play](#play) · [Play with AI agents](#play-with-ai-agents) · [Host a world with Docker](#multiplayer) · [Creature behavior](docs/v1/mob-behavior.md) · [Build and release](docs/delivery.md)
+[Download RustCraft](https://rustcraft.baileymiller.workers.dev/#download) · [Play in a browser](https://rustcraft.baileymiller.workers.dev/play/) · [Controls](#play) · [Play with AI agents](#play-with-ai-agents) · [Host a world with Docker](#multiplayer) · [Creature behavior](docs/v1/mob-behavior.md) · [Build and release](docs/delivery.md)
 
 ## In this checkout
 
-The current native build includes **Copper Lake**, an animated title scene with an original score. Open **Settings → Audio** to adjust **Music** and **Sound effects** separately. In **Display**, lower **View distance** to four chunks on smaller systems or raise it to twelve in single-player. The default is eight, also the maximum online. **World resolution** can render the 3D scene at 100%, 75% or 50% per axis. Text, inventory and the hotbar always use the full display resolution.
+The game includes **Copper Lake**, an animated title scene with an original score. Open **Settings → Audio** to adjust **Music** and **Sound effects** separately. In **Display**, lower **View distance** to four chunks on smaller systems or raise it to twelve in single-player. The default is eight, also the maximum online. **World resolution** can render the 3D scene at 100%, 75% or 50% per axis. Text, inventory and the hotbar always use the full display resolution.
 
 Choose **Character** before entering a world. Select Lantern keeper, Shore scout or Orchard hand. Drag the preview to rotate it or choose **Turn around**. Press **F5** in play to see the same outfit from different angles.
 
-- Drop a 64×32 or 64×64 PNG up to 1 MiB onto the Character screen. The classic layout mirrors the limbs. The square layout supports independent limbs and outer layers. Both use four-pixel arms.
-- To draw your own, select one of the three built-in outfits and choose **Export template**. Choose **Copy path** and paste the path into your file manager. Edit a copy of the PNG, choose **Refresh**, then select the file. Imports and exports preserve existing files.
+- On desktop, drop a 64×32 or 64×64 PNG up to 1 MiB onto the Character screen. The classic layout mirrors the limbs. The square layout supports independent limbs and outer layers. Both use four-pixel arms.
+- On desktop, to draw your own, select one of the three built-in outfits and choose **Export template**. Choose **Copy path** and paste the path into your file manager. Edit a copy of the PNG, choose **Refresh**, then select the file. Imports and exports preserve existing files.
 - Your profile remembers your selection. On joining a multiplayer game, the host receives the outfit pixels so nearby players can see them. This works without an external account or skin service.
 
 Press **E** in Survival to see your character, equipment, backpack and crafting grid. Right-click a stack to split it or place one item from a held stack.
 
-In Creative, press **E** to browse 265 stacks. Search by name or numeric item ID. Select a hotbar slot and click a stack, then choose **Done**. Middle-click a placed block to pick its inventory form. Hold the secondary mouse button to place at 200 ms intervals. Switching slots stops the repeat. While mining, changing the target or tool starts a new break.
+In Creative, press **E** to browse 265 stacks. Search by name or numeric item ID. Select a hotbar slot and click a stack, then choose **Done**. Middle-click a placed block to pick its inventory form. Hold the secondary mouse button to place at 200 ms intervals. Switching slots stops the repeat. While mining, cracks spread as you make progress. Changing the block or tool resets progress. Stay on solid ground to work faster. The same grip, swing and held item appear in first person, third person and multiplayer.
 
 Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two supported spaces or click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
-**Compatibility.** Use this build's client and host together (RustCraft protocol 18). Back up older worlds before opening them. Saving newly oriented blocks can make a world unreadable in older builds. The archived 1.0.0-preview.1 predates these changes and uses an older protocol.
+**Compatibility.** Use this build's client and host together (RustCraft protocol 19). Back up older worlds before opening them. Saving newly oriented blocks can make a world unreadable in older builds. The archived 1.0.0-preview.1 predates these changes and uses an older protocol.
 
 ## Play with AI agents
 
@@ -43,7 +43,9 @@ For private servers, set `RUSTCRAFT_JOIN_CODE` in the agent's environment. Use `
 
 ## Play
 
-Download the latest verified build from the [RustCraft website](https://rustcraft.baileymiller.workers.dev/#download) or choose a **RustCraft · main** build on [GitHub Releases](https://github.com/Breadstick-Labs/RustCraft/releases). While the repository is private, sign in with an account that has access. Each archive includes the native player, headless agent, dedicated server, optional directory and guides. Download the matching `SHA256SUMS.txt`, verify the archive and extract it before playing. The older [1.0.0-preview.1](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v1.0.0-preview.1) remains available separately.
+[Play in your browser](https://rustcraft.baileymiller.workers.dev/play/) with WebGPU, a keyboard and a mouse. Choose **New game** for Survival, Creative or Hardcore. Click the scene to capture the pointer and press **Esc** to pause. If the browser declines mouse capture, use the arrow keys or hold **Alt** (Option on Mac) and move the mouse to look around. Use **Save and return to title** before closing the tab. Worlds stay in this browser profile’s IndexedDB on this site. Clearing site data removes them. The browser offers the built-in outfits and textures. Desktop supports local PNGs, texture packs and hosting.
+
+[Download the latest version](https://rustcraft.baileymiller.workers.dev/#download) or open [GitHub’s latest release](https://github.com/Breadstick-Labs/RustCraft/releases/latest). Each desktop archive includes the player, headless agent, dedicated server, optional directory and guides. Verify the archive against the matching `SHA256SUMS.txt` before extracting it. `RustCraft-web.tar.gz` contains the browser engine used by the website.
 
 | Computer | Archive | Start the game |
 | --- | --- | --- |
@@ -86,11 +88,11 @@ Older side-view saves can still be played with the [archived native island relea
 
 ## Multiplayer
 
-Choose **Host game** to run a world while you play. Copy the generated invitation before starting and share it privately with friends along with your LAN or VPN address and UDP port. For a world that stays online without the player, use the dedicated server.
+On desktop, choose **Host game** to run a world while you play. Copy the generated invitation before starting and share it privately with friends along with your LAN or VPN address and UDP port. For a world that stays online without the player, use the dedicated server.
 
 ### Start a private server with Docker
 
-Download `compose.yaml` from the **same main release as your player** and save it in an empty folder. If the package is private, [sign in to GitHub Container Registry](docs/server.md#start-with-docker) first. In that folder run the following commands.
+The public image is `ghcr.io/breadstick-labs/rustcraft-server:latest` for Linux AMD64 and ARM64. For a server pinned to your game version, save [compose.yaml](https://github.com/Breadstick-Labs/RustCraft/releases/latest/download/compose.yaml) from the matching release in an empty folder. Run these commands there.
 
 ```sh
 docker compose up -d --wait
@@ -99,7 +101,7 @@ docker compose exec server cat /data/join-code
 
 From a source checkout, use `docker compose up -d --build --wait` for the first command to build locally. In **Join game**, paste the code into **Private join code**, enter `127.0.0.1:45210` in **Direct IP and UDP port** and choose **Direct connect**. The separate **Join by code** button uses a directory. Run `docker compose down` to save and stop. Keep the same project folder and volume to resume.
 
-Only this computer can connect by default. The [server guide](docs/server.md) covers inviting friends over a private network, administration, backups and troubleshooting. An extracted archive includes the same guide as `Server.md`.
+In a browser, open **Join game**, enter `ws://127.0.0.1:45211` and the same invite, then choose **Connect**. Browser players can join a world hosted by a desktop player or dedicated server. Only this computer can connect by default. The [server guide](docs/server.md) covers inviting friends over a private network, administration, backups and troubleshooting. An extracted archive includes the same guide as `Server.md`.
 
 ### Run without Docker
 

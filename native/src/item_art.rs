@@ -171,6 +171,33 @@ pub fn quad(mesh: &mut egui::Mesh, points: [egui::Pos2; 4], uv: Rect, shade: u8)
     mesh.indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
 }
 
+pub(crate) struct BlockIcon {
+    pub texture: egui::TextureId,
+    id: usize,
+}
+
+impl BlockIcon {
+    pub fn uv(&self, face: usize, x: f32, y: f32, w: f32, h: f32) -> Rect {
+        let tile = self.id * 2 + face;
+        Rect::from_min_size(
+            egui::pos2(
+                ((tile % 16 * 16) as f32 + x + 0.05) / 256.,
+                ((tile / 16 * 16) as f32 + y + 0.05) / 512.,
+            ),
+            egui::vec2((w - 0.1) / 256., (h - 0.1) / 512.),
+        )
+    }
+}
+
+pub(crate) fn block_icon(ctx: &egui::Context, block: rustcraft_voxel::Block) -> Option<BlockIcon> {
+    let icons = ctx.data(|d| d.get_temp::<std::sync::Arc<Icons>>(egui::Id::new("item-atlas")))?;
+    let id = block as usize;
+    icons.visible[id].then_some(BlockIcon {
+        texture: icons.atlas.id(),
+        id,
+    })
+}
+
 fn textured(c: &Canvas<'_>, s: Stack) -> bool {
     // Thin mechanisms have dedicated inventory silhouettes.
     if matches!(
@@ -182,41 +209,19 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
     let Some(block) = rustcraft_voxel::Block::from_item(s.id, s.meta) else {
         return false;
     };
-    let id = block as usize;
-    let Some(icons) =
-        c.p.ctx()
-            .data(|d| d.get_temp::<std::sync::Arc<Icons>>(egui::Id::new("item-atlas")))
-    else {
+    let Some(icon) = block_icon(c.p.ctx(), block) else {
         return false;
     };
-    if !icons.visible[id] {
-        return false;
-    }
-
-    let mut mesh = egui::Mesh::with_texture(icons.atlas.id());
+    let mut mesh = egui::Mesh::with_texture(icon.texture);
     let point = |x: f32, y: f32, z: f32| {
         c.at([
             8. + (x - z) * 7. / 16.,
             7. + (x + z) * 4. / 16. - y * 6. / 16.,
         ])
     };
-    let uv = |face: usize, x: f32, y: f32, w: f32, h: f32| {
-        let tile = id * 2 + face;
-        Rect::from_min_size(
-            egui::pos2(
-                ((tile % 16 * 16) as f32 + x + 0.05) / 256.,
-                ((tile / 16 * 16) as f32 + y + 0.05) / 512.,
-            ),
-            egui::vec2((w - 0.1) / 256., (h - 0.1) / 512.),
-        )
-    };
+    let uv = |face, x, y, w, h| icon.uv(face, x, y, w, h);
     if crate::terrain::plant(block) {
-        c.p.image(
-            icons.atlas.id(),
-            c.r,
-            uv(0, 0., 0., 16., 16.),
-            Color32::WHITE,
-        );
+        c.p.image(icon.texture, c.r, uv(0, 0., 0., 16., 16.), Color32::WHITE);
         return true;
     }
     for bounds in rustcraft_voxel::shape::at(block, [rustcraft_voxel::Block::Air; 4], false).parts()

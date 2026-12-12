@@ -1,5 +1,6 @@
 //! Batch shared creature models separately from dynamic geometry such as
 //! players, world items and block particles.
+use web_time::Instant;
 
 use super::{
     ActorFrame,
@@ -18,7 +19,6 @@ use rustcraft_survival::life::{Body, Creature, Entity};
 use std::{
     collections::{HashMap, VecDeque},
     ops::Range,
-    time::Instant,
 };
 use wgpu::util::DeviceExt;
 
@@ -49,6 +49,7 @@ impl Herd {
 }
 
 struct Burst {
+    impact: Option<[f32; 3]>,
     cell: [i32; 3],
     color: [f32; 3],
     tick: u64,
@@ -57,6 +58,24 @@ struct Burst {
 impl Burst {
     fn append(&self, out: &mut Vec<Vertex>, tick: u64) {
         let t = tick.saturating_sub(self.tick) as f32 * 0.05;
+        if let Some(point) = self.impact {
+            for i in 0..4 {
+                let a = (self.tick % 19) as f32 + 2.4 * i as f32;
+                let drift = Vec3::new(a.cos(), 0., a.sin()) * (0.08 + t * 0.8);
+                let pos =
+                    Vec3::from(point) + drift + Vec3::Y * (t * (1.1 + a.cos() * 0.6) - 6. * t * t);
+                let half = (0.028 - 0.062 * t).max(0.003);
+                crate::avatars::cuboid(
+                    out,
+                    pos.to_array(),
+                    a + t * 6.,
+                    [0.; 3],
+                    [half; 3],
+                    self.color,
+                );
+            }
+            return;
+        }
         let center = Vec3::from(self.cell.map(|v| v as f32 + 0.5));
         for i in 0..12 {
             let angle = i as f32 * 2.4;
@@ -119,11 +138,18 @@ impl Actors {
         (self.sampled.elapsed().as_secs_f32() * 20.).min(1.)
     }
 
-    pub fn break_block(&mut self, cell: [i32; 3], block: rustcraft_voxel::Block, tick: u64) {
+    pub fn block_effect(
+        &mut self,
+        cell: [i32; 3],
+        block: rustcraft_voxel::Block,
+        tick: u64,
+        impact: Option<[f32; 3]>,
+    ) {
         if self.bursts.len() == 6 {
             self.bursts.pop_front();
         }
         self.bursts.push_back(Burst {
+            impact,
             cell,
             tick,
             color: crate::terrain::color(block, 1, true),
@@ -152,7 +178,7 @@ impl Actors {
             columns.illuminate(out, p)
         });
         self.actor_vertices = vertices;
-        self.upload_dynamic_mesh(device, queue);
+        super::upload_mesh(&mut self.dynamic_mesh, &self.actor_vertices, device, queue);
     }
 
     fn append_peers(
@@ -287,35 +313,6 @@ impl Actors {
             burst.append(vertices, tick);
             columns.illuminate(&mut vertices[start..], burst.cell.map(|v| v as f32));
         }
-    }
-
-    fn upload_dynamic_mesh(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        let vertices = &self.actor_vertices;
-        if vertices.is_empty() {
-            self.dynamic_mesh = None;
-            return;
-        }
-        let needed = (vertices.len() * std::mem::size_of::<Vertex>()) as u64;
-        if self
-            .dynamic_mesh
-            .as_ref()
-            .is_some_and(|(b, _)| b.size() < needed)
-        {
-            self.dynamic_mesh = None;
-        }
-        let (buffer, count) = self.dynamic_mesh.get_or_insert_with(|| {
-            (
-                device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("Dynamic geometry"),
-                    size: needed.next_power_of_two(),
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                }),
-                0,
-            )
-        });
-        queue.write_buffer(buffer, 0, bytemuck::cast_slice(vertices));
-        *count = vertices.len() as u32;
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) -> usize {

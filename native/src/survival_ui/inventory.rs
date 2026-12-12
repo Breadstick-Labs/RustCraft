@@ -51,6 +51,7 @@ fn equipment(
     ui: &mut egui::Ui,
     wardrobe: &crate::skin::Wardrobe,
     actor: &Explorer,
+    active: usize,
     cmd: &mut Option<Command>,
 ) {
     let side = side(ui.ctx());
@@ -61,7 +62,12 @@ fn equipment(
             }
         });
         let armor = actor.gear.armor.map(|item| item.map_or(0, |s| s.id));
-        wardrobe.inventory(ui, egui::vec2(3.25 * side, 4. * side + 9.), armor);
+        wardrobe.inventory(
+            ui,
+            egui::vec2(3.25 * side, 4. * side + 9.),
+            armor,
+            actor.pack.items.belt[active],
+        );
         ui.add_space(side * 0.35);
         ui.vertical(|ui| {
             ui.add_space(side * 0.46);
@@ -196,7 +202,7 @@ pub(super) fn panel(
                             );
                         });
                     } else if matches!(actor.station, Station::Pack) {
-                        equipment(ui, wardrobe, actor, &mut cmd);
+                        equipment(ui, wardrobe, actor, active, &mut cmd);
                     } else {
                         crafting(ui, actor, &mut cmd);
                     }

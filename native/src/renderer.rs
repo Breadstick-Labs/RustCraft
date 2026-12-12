@@ -35,6 +35,8 @@ pub struct ActorFrame<'a> {
 pub struct TerrainGpu {
     pub columns: Columns,
     actors: Actors,
+    hand: Option<(wgpu::Buffer, u32)>,
+    hand_vertices: Vec<crate::terrain::Vertex>,
     world_pass: WorldPass,
     bindings: Bindings,
     pipelines: Pipelines,
@@ -46,6 +48,8 @@ impl TerrainGpu {
         let (pipelines, contacts) = Pipelines::new(state, &layout);
         Self {
             columns: Columns::new(&state.device),
+            hand: None,
+            hand_vertices: Vec::new(),
             actors: Actors::new(&state.device, contacts),
             world_pass: WorldPass::new(state.target_format),
             bindings,
@@ -63,8 +67,14 @@ impl TerrainGpu {
             .update(device, queue, &self.bindings, &self.columns, frame);
     }
 
-    pub fn break_block(&mut self, cell: [i32; 3], block: Block, tick: u64) {
-        self.actors.break_block(cell, block, tick);
+    pub fn block_effect(
+        &mut self,
+        cell: [i32; 3],
+        block: Block,
+        tick: u64,
+        impact: Option<[f32; 3]>,
+    ) {
+        self.actors.block_effect(cell, block, tick, impact);
     }
 
     pub fn upload_atlas(&self, queue: &wgpu::Queue, pixels: &image::RgbaImage) {
@@ -81,7 +91,36 @@ impl TerrainGpu {
     }
 }
 
+fn upload_mesh(
+    mesh: &mut Option<(wgpu::Buffer, u32)>,
+    vertices: &[crate::terrain::Vertex],
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) {
+    let bytes = bytemuck::cast_slice(vertices);
+    if bytes.is_empty() {
+        *mesh = None;
+        return;
+    }
+    let needed = bytes.len() as u64;
+    if mesh.as_ref().is_none_or(|(b, _)| b.size() < needed) {
+        *mesh = Some((
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Dynamic geometry"),
+                size: needed.next_power_of_two(),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            0,
+        ));
+    }
+    let (buffer, count) = mesh.as_mut().unwrap();
+    queue.write_buffer(buffer, 0, bytes);
+    *count = vertices.len() as u32;
+}
+
 pub struct Landscape {
+    pub hand: Option<crate::held::Hand>,
     pub clouds: bool,
     pub medium: Block,
     pub resolution: u8,
@@ -108,6 +147,11 @@ impl CallbackTrait for Landscape {
     ) -> Vec<wgpu::CommandBuffer> {
         let gpu = resources.get_mut::<TerrainGpu>().expect("GPU initialized");
 
+        gpu.hand_vertices.clear();
+        if let Some(hand) = self.hand {
+            hand.vertices(&mut gpu.hand_vertices);
+        }
+        upload_mesh(&mut gpu.hand, &gpu.hand_vertices, device, queue);
         let camera = CameraUniform::new(self, gpu.actors.interpolation());
         queue.write_buffer(&gpu.bindings.uniform, 0, bytemuck::bytes_of(&camera));
         gpu.world_pass
@@ -142,6 +186,11 @@ impl Landscape {
         pass.set_pipeline(&gpu.pipelines.sky);
         pass.draw(0..3, 0..1);
         gpu.actors.contacts.draw(pass);
+        if let Some((buffer, count)) = &gpu.hand {
+            pass.set_pipeline(&gpu.pipelines.hand);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..*count, 0..1);
+        }
         if let Some(drawn) = &self.benchmark_drawn {
             drawn.store(instances + 1, std::sync::atomic::Ordering::Relaxed);
         }

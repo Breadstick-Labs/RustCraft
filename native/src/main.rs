@@ -9,30 +9,42 @@ mod controller;
 mod ending;
 mod field_art;
 mod game_app;
+mod held;
 mod item_art;
 mod lake;
 mod machine_art;
 mod navigation;
+#[cfg(target_arch = "wasm32")]
+mod web;
+#[cfg(target_arch = "wasm32")]
+use web::{online, workers};
+#[cfg(not(target_arch = "wasm32"))]
 mod online;
 mod preferences;
 mod preview;
 mod renderer;
 mod resolution;
 mod scene;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 mod score;
 mod skin;
 mod slots;
 mod streaming;
+#[cfg(not(target_arch = "wasm32"))]
 mod survival_check;
 mod survival_ui;
 mod terrain;
 mod textures;
 mod vital_hud;
 mod wordmark;
+#[cfg(not(target_arch = "wasm32"))]
 mod workers;
 
+#[cfg(not(target_arch = "wasm32"))]
 use rustcraft_voxel::Block;
+#[cfg(not(target_arch = "wasm32"))]
 use std::{error::Error, path::PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
 fn smoke() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let (slot, mut world) = slots::Slot::create(directory.path(), "Package check".into(), 73)?;
@@ -51,6 +63,7 @@ fn smoke() -> anyhow::Result<()> {
     }
     Ok(())
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let mut connect = None;
@@ -145,3 +158,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
+
+#[cfg(target_arch = "wasm32")]
+fn main() {}

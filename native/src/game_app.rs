@@ -1,5 +1,6 @@
 //! Desktop lifecycle and frame order. The local simulation and network
 //! connection both submit their state through the same view and HUD.
+use web_time::{Duration, Instant};
 
 mod appearance;
 mod benchmark;
@@ -16,9 +17,9 @@ mod session;
 mod shortcuts;
 mod theme;
 mod view;
-mod weapon;
 mod weather;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use menus::mode_select;
 pub(crate) use theme::{menu_frame, menu_style, primary};
 
@@ -31,10 +32,7 @@ use crate::{
 use eframe::{egui, egui_wgpu::RenderState};
 use rustcraft_survival::life::{Explorer, Life};
 use rustcraft_voxel::{World, seed_from_text};
-use std::{
-    path::PathBuf,
-    time::{Duration, Instant},
-};
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Menu {
@@ -80,6 +78,7 @@ pub struct Desktop {
     life: Life,
     explorer: Explorer,
     input: input::PlayInput,
+    equip: crate::held::Equip,
     encounter: rustcraft_survival::encounter::View,
     furnishings: rustcraft_survival::furnishings::Furnishings,
     inscription: crate::field_art::Inscription,
@@ -194,6 +193,7 @@ impl Desktop {
             life: Default::default(),
             explorer,
             input: Default::default(),
+            equip: Default::default(),
             encounter: Default::default(),
             furnishings: Default::default(),
             inscription: Default::default(),
@@ -226,10 +226,6 @@ impl Desktop {
 
     fn update_audio(&mut self, home: bool) {
         if matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none() {
-            self.audio.dig(
-                self.input.mine_held && self.explorer.progress > 0.,
-                self.prefs.sound,
-            );
             self.audio.update(
                 self.player.feet,
                 &self.explorer,
@@ -283,6 +279,19 @@ impl eframe::App for Desktop {
             self.audio.click(self.prefs.sound);
         }
         self.debug_hud(ctx, dt);
+        #[cfg(target_arch = "wasm32")]
+        crate::web::screen(match self.menu {
+            Menu::Title => "title",
+            Menu::New => "new",
+            Menu::Load => "load",
+            Menu::Loading => "loading",
+            Menu::Multiplayer => "join",
+            Menu::Play if input::locked(&self.explorer) => "inventory",
+            Menu::Play if self.online.playing => "online",
+            Menu::Play => "solo",
+            Menu::Paused => "paused",
+            Menu::Fallen => "fallen",
+        });
         if let Some(smoke) = &mut self.smoke
             && smoke.frame(
                 ctx,

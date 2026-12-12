@@ -1,9 +1,12 @@
+#[cfg(not(target_arch = "wasm32"))]
 use rodio::{OutputStream, OutputStreamBuilder, buffer::SamplesBuffer};
 use rustcraft_voxel::machines::{Instrument, Note};
 
 #[derive(Default)]
 pub struct Chime {
+    #[cfg(not(target_arch = "wasm32"))]
     device: Option<OutputStream>,
+    #[cfg(not(target_arch = "wasm32"))]
     probed: bool,
     heard: Vec<Note>,
 }
@@ -25,10 +28,14 @@ impl Chime {
             if distance >= 32. {
                 continue;
             }
+            #[cfg(target_arch = "wasm32")]
+            crate::web::play_samples(&voice(note, (1. - distance / 32.) * 0.2), 22_050, false);
+            #[cfg(not(target_arch = "wasm32"))]
             if !self.probed {
                 self.probed = true;
                 self.device = OutputStreamBuilder::open_default_stream().ok();
             }
+            #[cfg(not(target_arch = "wasm32"))]
             if let Some(device) = &self.device {
                 let samples = voice(note, (1. - distance / 32.) * 0.2);
                 device.mixer().add(SamplesBuffer::new(1, 22050, samples));

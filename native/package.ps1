@@ -11,6 +11,8 @@ $staging = $null
 Push-Location -LiteralPath $repo
 try {
     $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+    $version = ($metadata.packages | Where-Object name -eq 'rustcraft-native').version
+    if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a stable workspace version.' }
     $bin = Join-Path $metadata.target_directory $Profile
     $out = [IO.Directory]::CreateDirectory((Join-Path (Get-Location) $OutputDirectory)).FullName
     $staging = [IO.Directory]::CreateTempSubdirectory('rustcraft-package-').FullName
@@ -23,6 +25,7 @@ try {
         if ($Platform -ne 'windows-x64') { chmod +x $copy }
         if ($Platform -like 'macos-*') { codesign --force --sign - $copy }
     }
+    Set-Content -LiteralPath (Join-Path $staging 'Version.txt') -Value $version -Encoding ascii
     if ($env:RUSTCRAFT_BUILD_SHA) {
         if ($env:RUSTCRAFT_BUILD_SHA -notmatch '^[a-f0-9]{40}$') { throw 'Invalid build revision.' }
         Set-Content -LiteralPath (Join-Path $staging 'Revision.txt') -Value $env:RUSTCRAFT_BUILD_SHA -Encoding ascii
@@ -42,7 +45,8 @@ try {
             $contents = Join-Path $staging 'RustCraft.app/Contents'
             [IO.Directory]::CreateDirectory((Join-Path $contents 'MacOS')) | Out-Null
             Copy-Item -LiteralPath (Join-Path $bin 'rustcraft-native') -Destination (Join-Path $contents 'MacOS/RustCraft')
-            Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Info.plist') -Destination $contents
+            $plist = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'Info.plist')
+            Set-Content -LiteralPath (Join-Path $contents 'Info.plist') -Value $plist.Replace('@VERSION@', $version) -Encoding utf8NoBOM
             $resources = [IO.Directory]::CreateDirectory((Join-Path $contents 'Resources')).FullName
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets/icon.icns') -Destination (Join-Path $resources 'RustCraft.icns')
             chmod +x (Join-Path $contents 'MacOS/RustCraft')

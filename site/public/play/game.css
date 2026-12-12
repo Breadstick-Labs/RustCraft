@@ -1,0 +1,13 @@
+@font-face { font-family: Space; src: url(/fonts/space-grotesk.woff2) }
+* { box-sizing: border-box }
+body { margin: 0; background: #0c1421; color: #fff6e6; font-family: Space, system-ui, sans-serif }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; outline: 0; touch-action: none }
+main { position: fixed; inset: 0; display: grid; justify-items: center; align-content: center;
+  padding: 24px; text-align: center; background: linear-gradient(#0c14216b,#0c1421ed), url(/copper-lake.webp) 68% center/cover }
+[hidden] { display: none }
+img { max-width: 80vw; height: auto }
+h1 { font-size: 1.35rem; margin: 32px 0 0 }
+p { color: #d2dfed; max-width: 36em }
+a { color: #ffac6e; font-weight: bold }
+#capture { position: fixed; top: 12%; left: 50%; transform: translateX(-50%); color: #ffefd8;
+  background: #0c1421e0; pointer-events: none; padding: .7rem 1.2rem; border: 1px solid #ffac6e }

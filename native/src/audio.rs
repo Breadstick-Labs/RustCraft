@@ -1,12 +1,12 @@
 //! Original, short synthesized cues. Audio generation and opening the playback device
 //! run off the render thread. A missing output device leaves the game playable.
+#[cfg(not(target_arch = "wasm32"))]
 use rodio::{OutputStreamBuilder, Source, buffer::SamplesBuffer};
 use rustcraft_survival::life::Explorer;
-use std::{
-    f32::consts::TAU,
-    sync::mpsc::{self, SyncSender},
-    time::{Duration, Instant},
-};
+use std::f32::consts::TAU;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::mpsc::{self, SyncSender};
+use web_time::{Duration, Instant};
 
 #[derive(Clone, Copy)]
 enum Cue {
@@ -117,18 +117,33 @@ fn flight_discards_stride_and_landing_starts_a_new_one() {
 #[derive(Default)]
 pub struct Audio {
     pub pending_edit: Option<(rustcraft_net::Edit, Instant)>,
+    #[cfg(not(target_arch = "wasm32"))]
     tx: Option<SyncSender<Tone>>,
     previous_feet: Option<[f32; 3]>,
     previous_health: Option<u8>,
     stride: f32,
     last_music: Option<Instant>,
-    last_dig: Option<Instant>,
     sequence: u32,
     fader: crate::score::Fader,
     ambient: crate::score::Fader,
     title: bool,
 }
 impl Audio {
+    #[cfg(target_arch = "wasm32")]
+    fn play(&mut self, cue: Cue, gain: f32) {
+        if gain > 0. && !matches!(cue, Cue::Title) {
+            self.sequence = self.sequence.wrapping_add(1);
+            let music = matches!(cue, Cue::Music);
+            let samples = render(Tone {
+                cue,
+                gain: if music { 1. } else { gain },
+                variant: self.sequence,
+            });
+            crate::web::play_samples(&samples, 24_000, music);
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn play(&mut self, cue: Cue, gain: f32) {
         if gain <= 0. {
             return;
@@ -193,6 +208,8 @@ impl Audio {
     }
     pub fn title(&mut self, gain: f32) {
         self.fader.set(gain);
+        #[cfg(target_arch = "wasm32")]
+        crate::web::volumes(gain, self.ambient.gain());
         if gain > 0. && !self.title {
             self.play(Cue::Title, 1.);
         }
@@ -215,20 +232,6 @@ impl Audio {
             _ => Cue::Dig,
         };
         self.play(cue, if placed { 0.8 * gain } else { gain });
-    }
-    pub fn dig(&mut self, mining: bool, gain: f32) {
-        if !mining {
-            self.last_dig = None;
-            return;
-        }
-        let now = Instant::now();
-        if self
-            .last_dig
-            .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(300))
-        {
-            self.play(Cue::Dig, gain);
-            self.last_dig = Some(now);
-        }
     }
     pub fn update(&mut self, feet: [f32; 3], explorer: &Explorer, sound: f32, music: f32) {
         let now = Instant::now();
@@ -273,7 +276,6 @@ impl Audio {
         self.previous_feet = None;
         self.previous_health = None;
         self.stride = 0.;
-        self.last_dig = None;
     }
 }
 

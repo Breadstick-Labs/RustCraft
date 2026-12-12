@@ -23,8 +23,56 @@ impl Desktop {
                 .callback_resources
                 .get_mut::<TerrainGpu>()
                 .expect("GPU initialized")
-                .break_block(cell, before, self.life.time);
+                .block_effect(cell, before, self.life.time, None);
         }
+    }
+
+    /// Trigger small chips and a quieter material tap only for a confirmed
+    /// mining target. Use simulation ticks so frame rate cannot change cadence.
+    pub(super) fn mining_feedback(&mut self, target: Option<[i32; 3]>) {
+        let Some(cell) = target.filter(|_| self.input.mine_held && self.explorer.progress > 0.)
+        else {
+            self.input.last_dig = None;
+            return;
+        };
+        let tick = self.life.time;
+        if self
+            .input
+            .last_dig
+            .is_some_and(|(last, time)| last == cell && tick.saturating_sub(time) < 4)
+        {
+            return;
+        }
+        let eye = self.player.eye();
+        let dir = self.player.forward();
+        let Some(d) = rustcraft_voxel::player::surface_distance(
+            &mut self.world,
+            cell,
+            eye.to_array(),
+            dir.to_array(),
+        ) else {
+            return;
+        };
+        let [x, y, z] = cell;
+        let block = self.world.get(x, y, z);
+        self.input.last_dig = Some((cell, tick));
+        self.audio.edit(
+            false,
+            if matches!(block.launch_id(), 20 | 79 | 102) {
+                Block::Stone
+            } else {
+                block
+            },
+            self.prefs.sound * 0.32,
+        );
+        let point = (eye + dir * (d - 0.075)).to_array();
+        self.renderer
+            .renderer
+            .write()
+            .callback_resources
+            .get_mut::<TerrainGpu>()
+            .expect("GPU initialized")
+            .block_effect(cell, block, tick, Some(point));
     }
 
     pub(super) fn advance_survival(&mut self, ctx: &egui::Context, moving: bool) {
@@ -59,12 +107,13 @@ impl Desktop {
             .hit
             .map(|([x, y, z], _)| self.world.get(x, y, z))
             .unwrap_or(Block::Air);
-        let result = self.life.act(
+        let result = self.life.act_from(
             &mut self.world,
             &mut self.explorer,
             aim,
             self.input.mine_held || matches!(cmd, Some(Command::Attack)),
             cmd,
+            Some(&self.player),
         );
         for [x, _, z] in self.life.take_changes() {
             self.scene.invalidate(x, z);
@@ -122,6 +171,7 @@ impl Desktop {
         }
         self.encounter = self.life.encounter.view(self.player.feet);
         self.furnishings = self.life.furnishings.view(p);
+        self.mining_feedback(self.explorer.mining_cell());
         let avatar = self.self_avatar();
 
         self.upload_actors(avatar.as_slice(), &self.life.visible(p));

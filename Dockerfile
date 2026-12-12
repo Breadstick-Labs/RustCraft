@@ -18,7 +18,7 @@ RUN install -d -m 0700 -o 10001 -g 10001 /data
 USER 10001:10001
 WORKDIR /data
 VOLUME ["/data"]
-EXPOSE 45210/udp
+EXPOSE 45210/udp 45211/tcp
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=15s --timeout=6s --start-period=10s --start-interval=1s --retries=3 \
     CMD ["rustcraft-server", "--world", "/data", "--health-check"]

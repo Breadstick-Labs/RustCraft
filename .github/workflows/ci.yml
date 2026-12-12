@@ -24,7 +24,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read
     outputs:
       site_only: ${{ steps.scope.outputs.site_only }}
       tag: ${{ steps.scope.outputs.tag }}
@@ -36,7 +35,10 @@ jobs:
       - id: scope
         run: node scripts/ci-scope.mjs
         env:
-          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
+          GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
+      - name: Require an increasing stable version for game changes
+        if: steps.scope.outputs.site_only != 'true'
+        run: git tag --list 'v*' | node scripts/release.mjs check
 
   native:
     name: Package on ${{ matrix.runner }}
@@ -116,7 +118,9 @@ jobs:
       - name: Build, connect clients and restart the container
         run: |
           image="rustcraft-server:$ARCH"
-          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" .
+          tag=$(node scripts/release.mjs tag)
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=${tag#v}" -t "$image" .
           ./scripts/check-server-container.sh "$image"
           docker save "$image" | gzip -1 > "$ARCH.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -135,9 +139,8 @@ jobs:
     # A site-only push runs these checks against the real tag in website.
     if: needs.changes.outputs.tag == ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 45
     env:
-      RUSTCRAFT_TAG: main-0123456789ab-1-1
       RUSTCRAFT_PRIVATE: 'false'
     defaults:
       run:
@@ -152,8 +155,38 @@ jobs:
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: npm ci --no-audit --no-fund
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: needs.changes.outputs.site_only != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            target/tools
+            target/wasm32-unknown-unknown
+            target/desktop
+          key: web-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - name: Build and lint the browser client and matching test server
+        if: needs.changes.outputs.site_only != 'true'
+        working-directory: .
+        run: |
+          rustup target add wasm32-unknown-unknown
+          version=$(sed -n 's/^wasm-bindgen = "=\([^"]*\)"$/\1/p' native/Cargo.toml)
+          cargo install --locked --root target/tools --version "=$version" wasm-bindgen-cli
+          cargo clippy --locked --target wasm32-unknown-unknown -p rustcraft-native -- -D warnings
+          ./scripts/build-web.sh
+          cargo build --locked --profile desktop -p rustcraft-net --bin rustcraft-server
+          mkdir -p dist
+          tar -czf dist/RustCraft-web.tar.gz -C target/web rustcraft.js rustcraft_bg.wasm snippets
       - run: npm run check
       - run: npm run test:browser:ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request' && needs.changes.outputs.site_only != 'true'
+        with:
+          name: native-web
+          path: dist/RustCraft-web.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
 
   gate:
     name: Gate
@@ -232,6 +265,19 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci --no-audit --no-fund
+      - name: Install the verified browser build from this release
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file=RustCraft-web.tar.gz
+          digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RUSTCRAFT_TAG" --jq '.assets[] | select(.name == "RustCraft-web.tar.gz") | .digest')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          gh release download "$RUSTCRAFT_TAG" --pattern "$file" --dir "$RUNNER_TEMP"
+          echo "${digest#sha256:}  $RUNNER_TEMP/$file" | sha256sum --check
+          mkdir -p target/web
+          tar -xzf "$RUNNER_TEMP/$file" -C target/web
+          test -s target/web/rustcraft_bg.wasm
       - run: npm run check
       - if: needs.changes.outputs.site_only == 'true'
         run: npm run test:browser:ci

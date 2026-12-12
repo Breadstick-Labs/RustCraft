@@ -2,7 +2,7 @@
 use super::Desktop;
 use eframe::egui::{self, Color32};
 use rustcraft_survival::progress::{GOALS, Goal};
-use std::time::Instant;
+use web_time::Instant;
 
 #[derive(Default)]
 pub(super) struct Journal {

@@ -1,6 +1,8 @@
 use eframe::egui::{self, Key};
 use serde::{Deserialize, Serialize};
-use std::{fs, io, path::Path};
+#[cfg(not(target_arch = "wasm32"))]
+use std::fs;
+use std::{io, path::Path};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 enum Section {
@@ -8,6 +10,7 @@ enum Section {
     Display,
     Audio,
     Controls,
+    #[cfg(not(target_arch = "wasm32"))]
     Packs,
 }
 
@@ -30,6 +33,7 @@ pub struct Preferences {
     #[serde(skip)]
     packs: Vec<String>,
     #[serde(skip)]
+    #[cfg(not(target_arch = "wasm32"))]
     pack_notice: String,
     bindings: [String; 6],
     #[serde(skip)]
@@ -88,7 +92,11 @@ impl Default for Preferences {
             field_of_view: 70.,
             sensitivity: 1.,
             gui_scale: 1.,
-            view_chunks: crate::streaming::VIEW_DISTANCE,
+            view_chunks: if cfg!(target_arch = "wasm32") {
+                4
+            } else {
+                crate::streaming::VIEW_DISTANCE
+            },
             world_resolution: 100,
             vsync: false,
             view_bobbing: true,
@@ -99,6 +107,7 @@ impl Default for Preferences {
             texture_pack: String::new(),
             skin: String::new(),
             packs: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
             pack_notice: String::new(),
             bindings: Binding::ALL.map(|binding| binding.default_key().name().into()),
             waiting: None,
@@ -126,6 +135,11 @@ fn percentage<'a>(
 
 impl Preferences {
     pub fn load(root: &Path) -> Self {
+        #[cfg(target_arch = "wasm32")]
+        let mut s: Self = crate::web::get("preferences")
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        #[cfg(not(target_arch = "wasm32"))]
         let mut s: Self = fs::File::open(root.join("preferences.json"))
             .ok()
             .and_then(|f| serde_json::from_reader(f).ok())
@@ -140,6 +154,11 @@ impl Preferences {
         s.music = s.music.clamp(0., 1.);
         s
     }
+    #[cfg(target_arch = "wasm32")]
+    pub fn save(&self, _: &Path) -> io::Result<()> {
+        crate::web::set("preferences", &serde_json::to_string(self)?)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn save(&self, root: &Path) -> io::Result<()> {
         fs::create_dir_all(root)?;
         let mut temp = tempfile::NamedTempFile::new_in(root)?;
@@ -176,6 +195,8 @@ impl Preferences {
 
     /// The caller persists settings when the panel closes.
     pub fn panel(&mut self, ctx: &egui::Context, root: &Path) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        let _ = root;
         let mut done = self.waiting.is_none()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
         let screen = ctx.screen_rect().size();
@@ -194,6 +215,7 @@ impl Preferences {
                         (Section::Display, "Display"),
                         (Section::Audio, "Audio"),
                         (Section::Controls, "Controls"),
+                        #[cfg(not(target_arch = "wasm32"))]
                         (Section::Packs, "Packs"),
                     ];
                     ui.columns(sections.len(), |columns| {
@@ -227,6 +249,7 @@ impl Preferences {
                             Section::Display => self.display(ui),
                             Section::Audio => self.audio(ui),
                             Section::Controls => self.controls(ctx, ui),
+                            #[cfg(not(target_arch = "wasm32"))]
                             Section::Packs => self.texture_packs(ui, root),
                         });
                     ui.separator();
@@ -274,6 +297,7 @@ impl Preferences {
         ))
         .on_hover_text("Small windows limit magnification so the controls stay in reach.");
         ui.horizontal_wrapped(|ui| {
+            #[cfg(not(target_arch = "wasm32"))]
             ui.checkbox(&mut self.vsync, "VSync (restart to apply)")
                 .on_hover_text(
                     "Sync to the display to reduce tearing and GPU use. Leave off for maximum FPS.",
@@ -291,6 +315,7 @@ impl Preferences {
         ui.weak("Music controls Copper Lake on the title screen and the music in your world.");
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn texture_packs(&mut self, ui: &mut egui::Ui, root: &Path) {
         egui::ComboBox::from_label("Texture pack")
             .width(ui.available_width().min(230.))

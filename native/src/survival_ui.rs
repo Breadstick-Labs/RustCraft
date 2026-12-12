@@ -281,13 +281,6 @@ pub fn hud(
                             {
                                 ui.label(format!("{:?}", actor.journey.dimension));
                             }
-                            if actor.progress > 0. {
-                                ui.add(
-                                    egui::ProgressBar::new(actor.progress)
-                                        .desired_width(90.)
-                                        .text("Mining"),
-                                );
-                            }
                         });
                         ui.horizontal(|ui| {
                             for (i, s) in actor.pack.items.belt.iter().enumerate() {

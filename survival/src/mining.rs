@@ -37,8 +37,29 @@ pub struct Harvest {
     pub drop: Option<Stack>,
 }
 
-/// Time to harvest one block at 20 Hz. The caller keeps progress only while the same face is targeted.
+/// Time to harvest one block at 20 Hz under constant conditions.
 pub fn harvest(block: u16, held: u16, underwater: bool, grounded: bool) -> Option<Harvest> {
+    let rate = digging(block, held, 0, underwater, grounded)?;
+    Some(Harvest {
+        ticks: rate.required.div_ceil(rate.per_tick).max(1) as u16,
+        drop: rate.drop,
+    })
+}
+
+pub(crate) struct Digging {
+    pub required: u32,
+    pub per_tick: u32,
+    pub drop: Option<Stack>,
+    pub harvestable: bool,
+}
+
+pub(crate) fn digging(
+    block: u16,
+    held: u16,
+    efficiency: u8,
+    underwater: bool,
+    grounded: bool,
+) -> Option<Digging> {
     // Hardness in tenths, preferred tool, required material tier and ordinary drop.
     let (hardness, preferred, tier, drop) = match block {
         0 | 7..=11 | 90 | 119 | 120 => return None,
@@ -137,16 +158,22 @@ pub fn harvest(block: u16, held: u16, underwater: bool, grounded: bool) -> Optio
     let (class, level, speed) = tool(held);
     let sword_web = block == 30 && matches!(held, 267 | 268 | 272 | 276 | 283);
     let can_collect = sword_web || tier == 0 || (class == preferred && level >= tier);
-    let speed = if sword_web {
+    let mut speed = if sword_web {
         15
+    } else if class == Tool::Shears && block == 35 {
+        5
     } else if class != Tool::Hand && class == preferred {
         u32::from(speed)
     } else {
         1
     };
-    let work = hardness as u32 * if can_collect { 3 } else { 10 };
-    let penalty = if underwater { 5 } else { 1 } * if grounded { 1 } else { 5 };
-    let ticks = (work * penalty).div_ceil(speed).max(1) as u16;
+    // Multiply both sides by 25 so the two independent one-fifth
+    // penalties never round away a tick, even midway through a swing.
+    if efficiency != 0 && speed > 1 {
+        speed += 1 + u32::from(efficiency).pow(2);
+    }
+    let required = hardness as u32 * if can_collect { 3 } else { 10 } * 25;
+    let per_tick = speed * if underwater { 1 } else { 5 } * if grounded { 5 } else { 1 };
     let drop = (can_collect && drop != 0).then_some(Stack {
         id: drop,
         meta: if block == 21 { 4 } else { 0 },
@@ -156,7 +183,35 @@ pub fn harvest(block: u16, held: u16, underwater: bool, grounded: bool) -> Optio
             1
         },
     });
-    Some(Harvest { ticks, drop })
+    Some(Digging {
+        required,
+        per_tick,
+        drop,
+        harvestable: can_collect,
+    })
+}
+
+/// Only implements used for digging and melee wear out from these actions.
+/// Other durable items (armor, bows, fishing rods) have their own wear rules.
+pub fn contact_wear(id: u16, mining: bool) -> u16 {
+    match id {
+        267 | 268 | 272 | 276 | 283 => {
+            if mining {
+                2
+            } else {
+                1
+            }
+        }
+        256..=258 | 269..=271 | 273..=275 | 277..=279 | 284..=286 => {
+            if mining {
+                1
+            } else {
+                2
+            }
+        }
+        359 if mining => 1,
+        _ => 0,
+    }
 }
 
 pub fn wear_tool(slot: &mut Option<Stack>, amount: u16) {
@@ -170,4 +225,12 @@ pub fn wear_tool(slot: &mut Option<Stack>, amount: u16) {
             *slot = None;
         }
     }
+}
+
+#[test]
+fn efficiency_adds_to_preferred_tool_speed_before_rounding() {
+    let rate = digging(1, 278, 3, false, true).unwrap();
+    assert_eq!(rate.required.div_ceil(rate.per_tick), 3); // ceil(45 / (8 + 10))
+    let wrong_tool = digging(1, 277, 3, false, true).unwrap();
+    assert_eq!(wrong_tool.required.div_ceil(wrong_tool.per_tick), 150);
 }

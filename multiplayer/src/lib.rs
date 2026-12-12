@@ -1,12 +1,20 @@
+#[cfg(not(target_arch = "wasm32"))]
 pub mod agent;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod client;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod host;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod identity;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod lan;
+#[cfg(not(target_arch = "wasm32"))]
 mod operators;
+#[cfg(not(target_arch = "wasm32"))]
 mod realm;
 mod wire;
 pub use wire::{
     Arrival, Dimension, Edit, Frame, Input, InputBuffer, MAX_PEERS, PROTOCOL, Patch, Peer,
     SKIN_BYTES,
 };
+pub use wire::{Hello, MAX_FRAME, Request, Welcome, web_proof};
