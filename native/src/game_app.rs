@@ -40,9 +40,11 @@ pub struct Desktop {
     remote_furnace: Option<rustcraft_survival::Furnace>,
     remote_chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
     command: Option<Command>,
+    wheel_remainder: f32,
     mine_held: bool,
     use_pressed: bool,
     weapon_edges: std::collections::VecDeque<Command>,
+    remote_mining_cell: Option<[i32; 3]>,
     remote_light: Option<[i32; 3]>,
     encounter: rustcraft_survival::encounter::View,
     chat: chat::Chat,
@@ -81,6 +83,7 @@ pub struct Desktop {
     smoke: Option<WindowSmoke>,
     tick: u32,
     elapsed: f32,
+    previous_flight_feet: Option<[f32; 3]>,
     last: Instant,
     saved: Instant,
     dirty: bool,
@@ -95,7 +98,7 @@ impl Desktop {
         cc: &eframe::CreationContext<'_>,
         root: PathBuf,
         smoke: bool,
-        benchmark: Option<PathBuf>,
+        benchmark: Option<(PathBuf, bool)>,
         benchmark_done: Option<std::sync::mpsc::Sender<std::io::Result<()>>>,
     ) -> Self {
         let renderer = cc
@@ -115,22 +118,22 @@ impl Desktop {
             .write()
             .callback_resources
             .insert(TerrainGpu::new(&renderer, &pixels));
-        let benchmark = benchmark
-            .map(|path| crate::benchmark::Benchmark::new(path, &renderer.adapter.get_info()));
+        let benchmark = benchmark.map(|(path, flight)| {
+            crate::benchmark::Benchmark::new(path, flight, &renderer.adapter.get_info())
+        });
         let seed = if benchmark.is_some() {
             crate::benchmark::SEED
         } else {
             seed_from_text("RustCraft Highlands")
         };
         let mut player = Player::new(seed);
+        let flight = benchmark.as_ref().is_some_and(|b| b.flight);
         player.feet[1] += 8.;
+        if flight {
+            player.feet = [4., 104., 8.];
+        }
         player.pitch = -0.22;
-        let mut style = (*cc.egui_ctx.style()).clone();
-        style.spacing.button_padding = egui::vec2(14., 9.);
-        style.visuals = egui::Visuals::dark();
-        style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(48, 63, 52);
-        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(75, 96, 69);
-        cc.egui_ctx.set_style(style);
+        configure_theme(&cc.egui_ctx);
         cc.egui_ctx.set_zoom_factor(prefs.gui_scale);
         Self {
             prefs,
@@ -152,13 +155,22 @@ impl Desktop {
             audio: Default::default(),
             life: Default::default(),
             chime: Default::default(),
-            explorer: Default::default(),
+            explorer: {
+                let mut actor = Explorer::default();
+                if flight {
+                    actor.mode = rustcraft_survival::progress::Mode::Creative;
+                    actor.flying = true;
+                }
+                actor
+            },
             remote_furnace: None,
             remote_chest: None,
             command: None,
+            wheel_remainder: 0.,
             mine_held: false,
             use_pressed: false,
             weapon_edges: Default::default(),
+            remote_mining_cell: None,
             remote_light: None,
             encounter: Default::default(),
             chat: Default::default(),
@@ -189,20 +201,26 @@ impl Desktop {
             smoke: smoke.then(WindowSmoke::new),
             tick: 0,
             elapsed: 0.,
+            previous_flight_feet: None,
             last: Instant::now(),
             saved: Instant::now(),
             dirty: false,
         }
     }
-    fn capture(&self, ctx: &egui::Context, on: bool) {
+    fn capture(&mut self, ctx: &egui::Context, on: bool) {
+        self.wheel_remainder = 0.;
         if self.smoke.is_some() || self.peer_probe.is_some() {
             return;
         }
-        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(if on {
-            egui::CursorGrab::Confined
-        } else {
+        let grab = if !on {
             egui::CursorGrab::None
-        }));
+        } else if cfg!(target_os = "macos") {
+            // AppKit supports relative mouse lock, but not confinement to a window.
+            egui::CursorGrab::Locked
+        } else {
+            egui::CursorGrab::Confined
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(grab));
         ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(!on));
     }
     fn enter(&mut self, ctx: &egui::Context, result: std::io::Result<(Slot, World)>) {
@@ -229,6 +247,7 @@ impl Desktop {
                 self.menu = Menu::Play;
                 self.tick = 0;
                 self.elapsed = 0.;
+                self.previous_flight_feet = None;
                 self.saved = Instant::now();
                 self.dirty = false;
                 self.error.clear();
@@ -390,6 +409,28 @@ impl Desktop {
             } else {
                 None
             };
+            let slot = if !input_locked && i.focused && slot.is_none() {
+                let mut lines = 0.;
+                for e in &i.events {
+                    if let egui::Event::MouseWheel {
+                        unit,
+                        delta,
+                        modifiers,
+                    } = e
+                        && !modifiers.command
+                        && !modifiers.ctrl
+                    {
+                        lines += match unit {
+                            egui::MouseWheelUnit::Point => delta.y / 40.,
+                            egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => delta.y,
+                        };
+                    }
+                }
+                wheel_slot(self.player.slot, &mut self.wheel_remainder, lines)
+            } else {
+                self.wheel_remainder = 0.;
+                slot
+            };
             (dir, i.key_down(self.prefs.key(4)), look, slot, edit)
         });
         let (walk, jump, look, slot, mut edit) = if input_locked {
@@ -470,6 +511,7 @@ impl Desktop {
         let previous = self.player.feet;
         self.elapsed += dt.min(0.1);
         while self.elapsed >= 1. / 60. {
+            self.previous_flight_feet = self.explorer.flying.then_some(self.player.feet);
             if self.explorer.flying
                 && self.explorer.mode == rustcraft_survival::progress::Mode::Creative
             {
@@ -541,6 +583,18 @@ impl Desktop {
                 self.remote_light
             } else {
                 self.life.nearest_light(self.player.feet)
+            },
+            damage: if self.mine_held
+                && target.is_some()
+                && target
+                    == (if self.online.playing {
+                        self.remote_mining_cell
+                    } else {
+                        self.explorer.mining_cell()
+                    }) {
+                self.explorer.progress.clamp(0., 1.)
+            } else {
+                0.
             },
             view: self.view_matrix(eye, look, area.aspect_ratio()),
             target,
@@ -622,10 +676,13 @@ impl Desktop {
             for d in [egui::vec2(4., 0.), egui::vec2(0., 4.)] {
                 paint.line_segment([c - d, c + d], (2., Color32::from_white_alpha(230)));
             }
-            if matches!(self.explorer.station, Station::Closed)
-                && let Some(held) = self.explorer.pack.items.belt[self.player.slot]
-            {
-                weapon::paint(&paint, area, held.id, self.explorer.weapon_pose);
+            if self.view_mode == 0 && matches!(self.explorer.station, Station::Closed) {
+                weapon::paint(
+                    &paint,
+                    area,
+                    self.explorer.pack.items.belt[self.player.slot],
+                    self.explorer.weapon_pose,
+                );
             }
             if let Some(charge) = self.explorer.weapon_pose {
                 let left = c + egui::vec2(-10., 11.);
@@ -672,33 +729,51 @@ impl Desktop {
             }
             return;
         }
-        egui::Area::new("menu".into()).anchor(egui::Align2::LEFT_CENTER,[24.,0.]).show(ctx,|ui|{
-            panel().show(ui,|ui|{
-                ui.set_width(274.);
+        let screen = ctx.screen_rect();
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            screen,
+            0.,
+            Color32::from_black_alpha(82),
+        );
+        let max_width = if matches!(self.menu, Menu::New) {
+            430.
+        } else {
+            360.
+        };
+        let menu_frame = panel()
+            .fill(Color32::from_rgb(26, 39, 34))
+            .stroke(egui::Stroke::new(1_f32, Color32::from_rgb(127, 111, 77)));
+        egui::Area::new(egui::Id::new(("menu",std::mem::discriminant(&self.menu)))).anchor(egui::Align2::CENTER_CENTER,egui::Vec2::ZERO).show(ctx,|ui|{
+            menu_frame.show(ui,|ui|{
+                ui.set_width((screen.width()-52.).clamp(150., max_width));
+                ui.set_max_height((screen.height()-48.).max(100.));
+                menu_style(ui);
+                egui::ScrollArea::vertical().id_salt("menu-body").max_height((screen.height()-48.).max(100.)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y=6.;
                 match self.menu{
                     Menu::Title=>{
-                        crate::wordmark::show(ui);
+                        ui.vertical_centered(crate::wordmark::show);
                         ui.add_space(12.);
-                        if action(ui,"New game"){self.menu=Menu::New;self.error.clear();}
+                        if primary(ui,"New game"){self.menu=Menu::New;self.error.clear();}
                         if action(ui,"Load world"){match slots::list(&self.root){Ok(v)=>{self.available=v;self.menu=Menu::Load;self.error.clear();},Err(e)=>self.error=e.to_string()}}
-                        if action(ui,"Host game"){self.online.show(crate::online::Mode::Host);self.menu=Menu::Multiplayer;}
-                        if action(ui,"Settings"){self.settings_open=true;}
-                        if action(ui,"Join game"){self.online.show(crate::online::Mode::Join);self.menu=Menu::Multiplayer;}
-                        if action(ui,"Quit"){ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
+                        ui.separator();
+                        ui.columns(2, |cols| {
+                            if action(&mut cols[0],"Host game"){self.online.show(crate::online::Mode::Host);self.menu=Menu::Multiplayer;}
+                            if action(&mut cols[1],"Join game"){self.online.show(crate::online::Mode::Join);self.menu=Menu::Multiplayer;}
+                        });
+                        ui.separator();
+                        ui.columns(2, |cols| {
+                            if action(&mut cols[0],"Settings"){self.settings_open=true;}
+                            if action(&mut cols[1],"Quit"){ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
+                        });
                         for dir in slots::islands(&self.root){ui.separator();ui.label(format!("2D island saves\n{}",dir.display()));ui.hyperlink_to("Open archived island player","https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1");}
                     }
-                    Menu::New=>{
-                        ui.heading("Create world");ui.label("World name");ui.text_edit_singleline(&mut self.name);
-                        ui.label("Seed");ui.add(egui::TextEdit::singleline(&mut self.seed).hint_text("Leave empty for a random world"));
-                        mode_select(ui,&mut self.mode,&mut self.structures,true);
-                        if action(ui,"Generate world"){self.create(ctx);}
-                        if action(ui,"Back"){self.menu=Menu::Title;}
-                    }
+                    Menu::New=>self.create_world_menu(ui,ctx),
                     Menu::Load=>{
                         ui.heading("Saved worlds");
                         if self.available.is_empty(){ui.label("No 3D worlds saved yet.");}
                         let mut selected=None;
-                        egui::ScrollArea::vertical().max_height(240.).show(ui,|ui|{for(path,name) in &self.available{if action(ui,name){selected=Some(path.clone());}}});
+                        for(path,label) in &self.available{if action(ui,label){selected=Some(path.clone());}}
                         if let Some(path)=selected{self.enter(ctx,Slot::open(path));}
                         if action(ui,"Back"){self.menu=Menu::Title;}
                     }
@@ -720,10 +795,11 @@ impl Desktop {
                         }
                     }
                     Menu::Paused=>{
-                        if action(ui,"Achievements and statistics"){self.journal_open=true;}
                         ui.heading(if self.online.playing {"Multiplayer menu"} else {"Game paused"});
+                        if !self.leave_after_save && primary(ui,"Resume"){self.menu=Menu::Play;self.capture(ctx,true);}
+                        if action(ui,"Achievements and statistics"){self.journal_open=true;}
                         if action(ui,"Settings"){self.settings_open=true;}
-                        if !self.leave_after_save && action(ui,"Resume"){self.menu=Menu::Play;self.capture(ctx,true);}
+                        ui.separator();
                         if self.online.playing {
                             if action(ui,"Leave game"){self.leave_network(ctx);self.online.open=false;self.menu=Menu::Title;}
                         } else if !self.leave_after_save && action(ui,"Save and return to title"){self.leave_after_save=true;self.save();}
@@ -731,22 +807,135 @@ impl Desktop {
                     Menu::Play | Menu::Multiplayer=>{}
                 }
                 if !self.error.is_empty(){ui.colored_label(Color32::LIGHT_RED,&self.error);}
+                });
             });
         });
     }
+
+    fn create_world_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Create world");
+        ui.add_space(4.);
+        let name = ui.label("World name");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.name)
+                .desired_width(f32::INFINITY)
+                .margin(egui::Margin::symmetric(9, 6)),
+        )
+        .labelled_by(name.id);
+        let seed = ui.label("Seed (optional)");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.seed)
+                .desired_width(f32::INFINITY)
+                .margin(egui::Margin::symmetric(9, 6))
+                .hint_text(
+                    egui::RichText::new("Random if left blank")
+                        .color(Color32::from_rgb(180, 193, 181)),
+                ),
+        )
+        .labelled_by(seed.id);
+        ui.label("Game mode");
+        mode_select(ui, &mut self.mode, &mut self.structures, true);
+        ui.separator();
+        ui.columns(2, |columns| {
+            if action(&mut columns[0], "Back") {
+                self.menu = Menu::Title;
+            }
+            if primary(&mut columns[1], "Generate world") {
+                self.create(ctx);
+            }
+        });
+    }
 }
+
+fn configure_theme(ctx: &egui::Context) {
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.style_mut(|style| {
+        style.spacing.button_padding = egui::vec2(14., 9.);
+        style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(48, 63, 52);
+        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(75, 96, 69);
+    });
+}
+
+#[test]
+fn system_light_appearance_preserves_dark_game_theme() {
+    let ctx = egui::Context::default();
+    configure_theme(&ctx);
+    let input = egui::RawInput {
+        system_theme: Some(egui::Theme::Light),
+        ..Default::default()
+    };
+    let _ = ctx.run(input, |ctx| assert!(ctx.style().visuals.dark_mode));
+}
+
+fn menu_style(ui: &mut egui::Ui) {
+    let style = ui.style_mut();
+    for (kind, size) in [
+        (egui::TextStyle::Body, 17.),
+        (egui::TextStyle::Button, 17.),
+        (egui::TextStyle::Heading, 28.),
+    ] {
+        style
+            .text_styles
+            .insert(kind, egui::FontId::proportional(size));
+    }
+    style.visuals.override_text_color = Some(Color32::from_rgb(242, 244, 233));
+    style.visuals.extreme_bg_color = Color32::from_rgb(14, 24, 21);
+    style.visuals.widgets.inactive.bg_stroke =
+        egui::Stroke::new(1_f32, Color32::from_rgb(105, 125, 111));
+    style.visuals.selection.bg_fill = Color32::from_rgb(54, 88, 65);
+    style.visuals.selection.stroke = egui::Stroke::new(1_f32, Color32::from_rgb(184, 218, 173));
+}
+fn wheel_slot(slot: usize, remainder: &mut f32, lines: f32) -> Option<usize> {
+    *remainder += lines;
+    let steps = remainder.trunc();
+    *remainder -= steps;
+    (steps != 0.).then(|| (slot as i32 - (steps % 9.) as i32).rem_euclid(9) as usize)
+}
+
+#[cfg(test)]
+#[test]
+fn wheel_wraps_and_accumulates_trackpad_motion() {
+    let mut remainder = 0.;
+    assert_eq!(wheel_slot(0, &mut remainder, 0.75), None);
+    assert_eq!(wheel_slot(0, &mut remainder, 0.25), Some(8));
+    assert_eq!(wheel_slot(8, &mut remainder, -2.), Some(1));
+}
+
 fn panel() -> egui::Frame {
     egui::Frame::new()
         .fill(Color32::from_rgba_unmultiplied(20, 32, 29, 235))
         .inner_margin(16)
         .corner_radius(4)
 }
+pub(super) fn primary(ui: &mut egui::Ui, label: &str) -> bool {
+    ui.add_sized(
+        [ui.available_width(), 36.],
+        egui::Button::new(egui::RichText::new(label).strong().color(Color32::WHITE))
+            .fill(Color32::from_rgb(65, 100, 70)),
+    )
+    .clicked()
+}
 fn action(ui: &mut egui::Ui, label: &str) -> bool {
-    ui.add_sized([ui.available_width(), 34.], egui::Button::new(label))
+    ui.add_sized([ui.available_width(), 36.], egui::Button::new(label))
         .clicked()
 }
 impl eframe::App for Desktop {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        if !self.settings_open
+            && !self.journal_open
+            && matches!(self.menu, Menu::Paused | Menu::New | Menu::Load)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+        {
+            if matches!(self.menu, Menu::Paused) {
+                if !self.leave_after_save {
+                    self.menu = Menu::Play;
+                    self.capture(ctx, true);
+                }
+            } else {
+                self.menu = Menu::Title;
+                self.error.clear();
+            }
+        }
         self.special_keys(ctx);
         if self
             .peer_probe
@@ -760,7 +949,7 @@ impl eframe::App for Desktop {
         let dt = (now - self.last).as_secs_f32();
         self.last = now;
         self.poll_save(ctx);
-        if let Some(benchmark) = &mut self.benchmark {
+        if let Some(benchmark) = &self.benchmark {
             if self.benchmark_done.is_none() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 return;
@@ -786,12 +975,28 @@ impl eframe::App for Desktop {
             }
             // Include GPU submission completion in each measured frame interval.
             self.renderer.device.poll(wgpu::Maintain::Wait);
+            let flight = benchmark.flight;
+            let moving = benchmark.flying_forward();
             let start = Instant::now();
             self.elapsed += dt.min(0.1);
             let mut steps = 0;
             while self.elapsed >= 1. / 60. {
-                self.player
-                    .step(&mut self.world, Vec2::ZERO, false, 1. / 60.);
+                if flight {
+                    self.previous_flight_feet = Some(self.player.feet);
+                    self.player.fly(
+                        &mut self.world,
+                        if moving { Vec2::Y } else { Vec2::ZERO },
+                        0.,
+                        1. / 60.,
+                    );
+                    self.tick = self.tick.wrapping_add(1);
+                    if self.tick.is_multiple_of(3) {
+                        self.advance_survival(ctx, moving);
+                    }
+                } else {
+                    self.player
+                        .step(&mut self.world, Vec2::ZERO, false, 1. / 60.);
+                }
                 self.elapsed -= 1. / 60.;
                 steps += 1;
             }
@@ -807,9 +1012,16 @@ impl eframe::App for Desktop {
                     egui::vec2(1920., 1080.) / ctx.pixels_per_point(),
                 ));
             }
-            match benchmark.step(size, self.scene.metrics, sim) {
+            match self
+                .benchmark
+                .as_mut()
+                .unwrap()
+                .step(size, self.scene.metrics, sim)
+            {
                 Ok(Some(pose)) => {
-                    self.player.feet = [pose.x, 80., 8.];
+                    if !flight {
+                        self.player.feet = [pose.x, 80., 8.];
+                    }
                     self.player.yaw = pose.yaw;
                     self.player.pitch = -0.27;
                     if let Some(place) = pose.edit {
@@ -838,10 +1050,13 @@ impl eframe::App for Desktop {
         }
         self.backdrop(ctx);
         if matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none() {
+            self.audio.dig(
+                self.mine_held && self.explorer.progress > 0.,
+                self.prefs.sound,
+            );
             self.audio.update(
                 self.player.feet,
-                self.explorer.vitals.health,
-                self.explorer.vitals.air < 300,
+                &self.explorer,
                 self.prefs.sound,
                 self.prefs.music,
             );

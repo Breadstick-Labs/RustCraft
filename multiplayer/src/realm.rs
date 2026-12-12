@@ -635,6 +635,7 @@ impl Realm {
             None
         };
         Ok(Frame {
+            mining_cell: explorer.mining_cell(),
             chat: vec![],
             generator: layer.world.generator(),
             clock: layer.life.world_time(),
@@ -726,6 +727,52 @@ mod dimension_tests {
         Ok(())
     }
     #[test]
+    fn host_swims_out_onto_a_bank() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut realm = Realm::open(dir.path(), "shore", None)?;
+        let id = [8; 32];
+        let (_, mut cursor) = realm.join(id, "Swimmer".into(), 1)?;
+        let w = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+        for x in -1..=4 {
+            for y in 115..125 {
+                w.set(
+                    x,
+                    y,
+                    0,
+                    if y == 115 || (x >= 1 && y <= 119) {
+                        Block::Stone
+                    } else if x < 1 && y <= 118 {
+                        Block::Water
+                    } else {
+                        Block::Air
+                    },
+                );
+            }
+        }
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([0.65, 117., 0.5]);
+        for _ in 0..24 {
+            realm.input(
+                &id,
+                Input {
+                    jump: true,
+                    movement: [0, 1],
+                    yaw: std::f32::consts::FRAC_PI_2,
+                    ..Default::default()
+                },
+            )?;
+            realm.step();
+        }
+        let feet = realm.frame(&id, &mut cursor)?.player.feet;
+        assert!(feet[0] > 1. && feet[1] >= 119.9, "{feet:?}");
+        Ok(())
+    }
+
+    #[test]
     fn placed_wall_sign_is_scoped_to_nearby_peers_and_survives_host_restart() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let mut realm = Realm::open(dir.path(), "fieldcraft", None)?;
@@ -802,6 +849,44 @@ mod dimension_tests {
         let marks = restored.frame(&visitor, &mut cursor)?.furnishings;
         assert_eq!(marks.signs[&p], ["", "Pier", "", ""]);
         assert_eq!(marks.attachments[&p], [0, 120, -3]);
+        Ok(())
+    }
+
+    #[test]
+    fn network_frame_tracks_only_the_block_being_mined() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut realm = Realm::open(dir.path(), "cracks", None)?;
+        let id = [5; 32];
+        let (_, mut cursor) = realm.join(id, "Miner".into(), 1)?;
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([0.5, 119., 0.5]);
+        let world = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+        world.set(0, 118, 0, Block::Stone);
+        for z in -3..=0 {
+            for y in 119..=122 {
+                world.set(0, y, z, Block::Air);
+            }
+        }
+        let cell = [0, 120, -3];
+        world.set(0, 120, -3, Block::Log);
+        realm.input(
+            &id,
+            Input {
+                edit: Some(crate::Edit::Mine(cell)),
+                ..Default::default()
+            },
+        )?;
+        realm.step();
+        let frame = realm.frame(&id, &mut cursor)?;
+        assert_eq!(frame.mining_cell, Some(cell));
+        assert!(frame.explorer.progress > 0.);
+        realm.input(&id, Input::default())?;
+        realm.step();
+        assert_eq!(realm.frame(&id, &mut cursor)?.mining_cell, None);
         Ok(())
     }
 

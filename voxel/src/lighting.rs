@@ -15,7 +15,7 @@ const STEPS: [isize; 6] = [
     -(PLANE as isize),
     PLANE as isize,
 ];
-pub fn opacity(b: Block) -> u8 {
+pub const fn opacity(b: Block) -> u8 {
     match b.launch_id() {
         8 | 9 | 79 => 3,
         18 | 30 => 1,
@@ -48,6 +48,18 @@ pub fn opacity(b: Block) -> u8 {
         _ => 15,
     }
 }
+// Pack the two material properties used by every cell of a light solve.
+const OPTICS: [u8; Block::ALL.len()] = {
+    let mut table = [0; Block::ALL.len()];
+    let mut i = 0;
+    while i < table.len() {
+        let block = Block::ALL[i];
+        table[block as usize] = (opacity(block) << 4) | block.emission();
+        i += 1;
+    }
+    table
+};
+
 pub struct ColumnLight {
     levels: Vec<u8>,
 }
@@ -68,39 +80,61 @@ impl ColumnLight {
         let mut levels = vec![0; COUNT];
         let mut attenuation = vec![15; COUNT];
         let mut light_sources = VecDeque::new();
-        for z in 1..SIDE - 1 {
-            for x in 1..SIDE - 1 {
-                let source = columns[(z / WIDTH) * 3 + x / WIDTH];
-                let mut sky = 15u8;
-                for y in (0..HEIGHT).rev() {
-                    let i = (y + 1) * PLANE + z * SIDE + x;
-                    let b = source.map_or(Block::Air, |c| c.get(x % WIDTH, y, z % WIDTH));
-                    let absorb = opacity(b);
-                    attenuation[i] = absorb.max(1);
-                    sky = sky.saturating_sub(absorb);
-                    let emission = b.emission();
-                    levels[i] = (sky << 4) | emission;
-                    if emission > 1 {
-                        light_sources.push_back(i);
+        let mut highest = 0;
+        for (slot, column) in columns.into_iter().enumerate() {
+            let x0 = slot % 3 * WIDTH;
+            let z0 = slot / 3 * WIDTH;
+            let xs = usize::from(x0 == 0)..WIDTH - usize::from(x0 + WIDTH == SIDE);
+            let zs = usize::from(z0 == 0)..WIDTH - usize::from(z0 + WIDTH == SIDE);
+            let top = column.map_or(0, Column::occupied_height);
+            highest = highest.max(top);
+            for z in zs {
+                let mut sky = [15u8; WIDTH];
+                let row_start = (z0 + z) * SIDE + x0;
+                for y in top..HEIGHT {
+                    let start = (y + 1) * PLANE + row_start;
+                    let row = start + xs.start..start + xs.end;
+                    levels[row.clone()].fill(0xf0);
+                    attenuation[row].fill(1);
+                }
+                let Some(column) = column else { continue };
+                for y in (0..top).rev() {
+                    let start = (y + 1) * PLANE + row_start;
+                    let blocks = column.row(y, z);
+                    for x in xs.clone() {
+                        let i = start + x;
+                        let properties = OPTICS[blocks[x] as usize];
+                        let absorb = properties >> 4;
+                        let emission = properties & 15;
+                        attenuation[i] = absorb.max(1);
+                        sky[x] = sky[x].saturating_sub(absorb);
+                        levels[i] = (sky[x] << 4) | emission;
+                        if emission > 1 {
+                            light_sources.push_back(i);
+                        }
                     }
                 }
             }
         }
         Self::spread(&mut levels, &attenuation, &mut light_sources, 0);
         let mut edges = VecDeque::new();
-        for y in 1..=HEIGHT {
-            for z in 1..SIDE - 1 {
-                for x in 1..SIDE - 1 {
-                    let i = y * PLANE + z * SIDE + x;
-                    let sky = levels[i] >> 4;
-                    if sky > 1
-                        && STEPS.iter().any(|off| {
-                            let next = i.wrapping_add_signed(*off);
-                            (levels[next] >> 4) < sky.saturating_sub(attenuation[next])
-                        })
-                    {
-                        edges.push_back(i);
-                    }
+        // Direct sunlight already accounts for vertical attenuation. Only a
+        // horizontal neighbor can start a brighter path into a shaded cell.
+        for i in PLANE..(highest + 1) * PLANE {
+            let sky = levels[i] >> 4;
+            if sky == 15 || attenuation[i] == 15 {
+                continue;
+            }
+            let neighbor = levels[i - 1]
+                .max(levels[i + 1])
+                .max(levels[i - SIDE])
+                .max(levels[i + SIDE])
+                >> 4;
+            let incoming = neighbor.saturating_sub(attenuation[i]);
+            if incoming > sky {
+                levels[i] = (levels[i] & 15) | (incoming << 4);
+                if incoming > 1 {
+                    edges.push_back(i);
                 }
             }
         }
@@ -150,6 +184,30 @@ impl ColumnLight {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lateral_skylight_turns_up_a_covered_shaft() {
+        let mut column = Column::empty();
+        for y in 48..80 {
+            for z in 0..WIDTH {
+                for x in 0..WIDTH {
+                    column.set(x, y, z, Block::Stone);
+                }
+            }
+        }
+        for x in 0..=8 {
+            column.set(x, 60, 8, Block::Air);
+        }
+        for y in 61..=67 {
+            column.set(8, y, 8, Block::Air);
+        }
+        let field = ColumnLight::build(&column, [None; 8]);
+        assert_eq!(field.sample([-1, 60, 8]), 0xf0);
+        assert_eq!(field.sample([0, 60, 8]), 0xe0);
+        assert_eq!(field.sample([8, 60, 8]), 0x60);
+        assert_eq!(field.sample([8, 65, 8]), 0x10);
+        assert_eq!(field.sample([8, 66, 8]), 0);
+    }
+
     #[test]
     fn diagonal_torch_crosses_two_borders_and_opaque_walls_block_skylight() {
         let mut center = Column::empty();

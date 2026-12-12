@@ -1,6 +1,7 @@
 //! Original, short synthesized cues. Audio generation and opening the playback device
 //! run off the render thread. A missing output device leaves the game playable.
 use rodio::{OutputStreamBuilder, buffer::SamplesBuffer};
+use rustcraft_survival::life::Explorer;
 use std::{
     f32::consts::TAU,
     sync::mpsc::{self, SyncSender},
@@ -33,7 +34,7 @@ fn render(t: Tone) -> Vec<f32> {
                 let envelope = (1. - (-15. * (time % 1.5)).exp()) * (-2.8 * (time % 1.5)).exp();
                 let note = notes[(beat + t.variant as usize) % notes.len()];
                 t.gain
-                    * 0.13
+                    * 0.32
                     * envelope
                     * ((TAU * note * time).sin() + 0.25 * (TAU * note * 2. * time).sin())
             })
@@ -59,12 +60,60 @@ fn render(t: Tone) -> Vec<f32> {
         .collect()
 }
 
+#[test]
+fn gameplay_starts_music_and_respects_independent_gains() {
+    let (tx, rx) = mpsc::sync_channel(8);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    let explorer = Explorer::default();
+    audio.update([0.; 3], &explorer, 1., 0.);
+    assert!(rx.try_recv().is_err());
+    audio.update([0.; 3], &explorer, 0., 0.35);
+    let tone = rx.try_recv().unwrap();
+    assert!(matches!(tone.cue, Cue::Music) && render(tone).iter().any(|v| v.abs() > 0.02));
+    audio.edit(true, 0.);
+    audio.update([0.; 3], &explorer, 1., 0.35);
+    assert!(rx.try_recv().is_err());
+    audio.edit(true, 1.);
+    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Place));
+}
+
+#[test]
+fn flight_discards_stride_and_landing_starts_a_new_one() {
+    let (tx, rx) = mpsc::sync_channel(16);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    let mut explorer = Explorer::default();
+    audio.update([0., 10., 0.], &explorer, 1., 0.);
+    audio.update([1.5, 10., 0.], &explorer, 1., 0.);
+    explorer.flying = true;
+    explorer.vitals.health -= 1;
+    for x in 2..9 {
+        audio.update([x as f32, 10., 0.], &explorer, 1., 0.);
+    }
+    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Hurt));
+    assert!(rx.try_recv().is_err());
+    explorer.flying = false;
+    audio.update([9., 10., 0.], &explorer, 1., 0.);
+    audio.update([10., 10., 0.], &explorer, 1., 0.);
+    assert!(rx.try_recv().is_err());
+    audio.update([11., 10., 0.], &explorer, 1., 0.);
+    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Step));
+}
+
 #[derive(Default)]
 pub struct Audio {
+    pub pending_edit: Option<(rustcraft_net::Edit, Instant)>,
     tx: Option<SyncSender<Tone>>,
-    previous: Option<([f32; 3], u8)>,
+    previous_feet: Option<[f32; 3]>,
+    previous_health: Option<u8>,
     stride: f32,
     last_music: Option<Instant>,
+    last_dig: Option<Instant>,
     sequence: u32,
 }
 impl Audio {
@@ -75,11 +124,26 @@ impl Audio {
         let tx = self.tx.get_or_insert_with(|| {
             let (tx, rx) = mpsc::sync_channel::<Tone>(16);
             std::thread::spawn(move || {
-                let Ok(mut device) = OutputStreamBuilder::open_default_stream() else {
-                    return;
-                };
-                device.log_on_drop(false);
+                let mut output = None;
+                let mut last_attempt = None;
                 for tone in rx {
+                    let now = Instant::now();
+                    if output.is_none()
+                        && last_attempt
+                            .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(2))
+                    {
+                        last_attempt = Some(now);
+                        match OutputStreamBuilder::open_default_stream() {
+                            Ok(mut stream) => {
+                                stream.log_on_drop(false);
+                                output = Some(stream);
+                            }
+                            Err(e) => eprintln!("RustCraft audio output unavailable: {e}"),
+                        }
+                    }
+                    let Some(device) = &output else {
+                        continue;
+                    };
                     device
                         .mixer()
                         .add(SamplesBuffer::new(1, 24_000, render(tone)));
@@ -97,29 +161,61 @@ impl Audio {
     pub fn edit(&mut self, placed: bool, gain: f32) {
         self.play(if placed { Cue::Place } else { Cue::Dig }, gain);
     }
-    pub fn update(&mut self, feet: [f32; 3], health: u8, wet: bool, sound: f32, music: f32) {
+    pub fn dig(&mut self, mining: bool, gain: f32) {
+        if !mining {
+            self.last_dig = None;
+            return;
+        }
         let now = Instant::now();
-        if let Some((prev, hp)) = self.previous {
+        if self
+            .last_dig
+            .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(300))
+        {
+            self.play(Cue::Dig, gain);
+            self.last_dig = Some(now);
+        }
+    }
+    pub fn update(&mut self, feet: [f32; 3], explorer: &Explorer, sound: f32, music: f32) {
+        let now = Instant::now();
+        let health = explorer.vitals.health;
+        if self
+            .previous_health
+            .replace(health)
+            .is_some_and(|hp| health < hp)
+        {
+            self.play(Cue::Hurt, sound);
+        }
+        if explorer.flying || explorer.mount.is_some() {
+            self.previous_feet = None;
+            self.stride = 0.;
+        } else if let Some(prev) = self.previous_feet.replace(feet) {
             let d = (feet[0] - prev[0]).hypot(feet[2] - prev[2]);
-            if health < hp {
-                self.play(Cue::Hurt, sound);
-            }
             if d < 2. && (feet[1] - prev[1]).abs() < 0.08 {
                 self.stride += d;
                 if self.stride > 1.8 {
                     self.stride = 0.;
-                    self.play(if wet { Cue::Water } else { Cue::Step }, sound);
+                    let cue = if explorer.vitals.air < 300 {
+                        Cue::Water
+                    } else {
+                        Cue::Step
+                    };
+                    self.play(cue, sound);
                 }
             }
         }
-        let last = self.last_music.get_or_insert(now);
-        if now.duration_since(*last) >= Duration::from_secs(65) {
-            *last = now;
+        if music > 0.
+            && self
+                .last_music
+                .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(65))
+        {
+            self.last_music = Some(now);
             self.play(Cue::Music, music);
         }
-        self.previous = Some((feet, health));
     }
     pub fn pause(&mut self) {
-        self.previous = None;
+        self.previous_feet = None;
+        self.previous_health = None;
+        self.stride = 0.;
+        self.last_dig = None;
     }
 }

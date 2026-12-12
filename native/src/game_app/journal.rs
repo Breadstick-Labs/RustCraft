@@ -3,11 +3,11 @@ use rustcraft_survival::progress::{GOALS, Goal, Mode};
 use std::time::SystemTime;
 
 pub(crate) fn mode_select(ui: &mut egui::Ui, mode: &mut Mode, structures: &mut bool, single: bool) {
-    ui.horizontal(|ui| {
-        ui.selectable_value(mode, Mode::Survival, "Survival");
-        ui.selectable_value(mode, Mode::Creative, "Creative");
+    ui.horizontal_wrapped(|ui| {
+        ui.radio_value(mode, Mode::Survival, "Survival");
+        ui.radio_value(mode, Mode::Creative, "Creative");
         if single {
-            ui.selectable_value(mode, Mode::Hardcore, "Hardcore");
+            ui.radio_value(mode, Mode::Hardcore, "Hardcore");
         }
     });
     if *mode == Mode::Hardcore {
@@ -172,7 +172,17 @@ impl Desktop {
             });
     }
     pub(super) fn camera_pose(&mut self) -> (glam::Vec3, glam::Vec3) {
-        let eye = self.player.eye();
+        let mut eye = self.player.eye();
+        if self.explorer.flying
+            && !self.online.playing
+            && matches!(self.menu, Menu::Play)
+            && let Some(previous) = self.previous_flight_feet
+        {
+            let step = glam::Vec3::from(self.player.feet) - glam::Vec3::from(previous);
+            if step.length_squared() < 1. {
+                eye -= step * (1. - (self.elapsed * 60.).clamp(0., 1.));
+            }
+        }
         let forward = self.player.forward();
         if self.view_mode == 0 || !matches!(self.menu, Menu::Play | Menu::Paused) {
             return (eye, forward);

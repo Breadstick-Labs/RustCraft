@@ -13,7 +13,7 @@ pub fn show(ui: &mut egui::Ui) {
         [31, 16, 16, 30, 16, 16, 16],
         [31, 4, 4, 4, 4, 4, 4],
     ];
-    let size = 5.;
+    let size = (ui.available_width() / 53.).floor().clamp(2., 5.);
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(53. * size, 7. * size + 4.), egui::Sense::hover());
     for (letter, rows) in letters.iter().enumerate() {

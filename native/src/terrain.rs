@@ -147,12 +147,13 @@ fn model(
         }
     }
 }
+/// Emit four perimeter vertices per face in outward-facing winding order.
 pub fn mesh_column(
     pos: ChunkPos,
     column: &Column,
     neighbors: [Option<&Column>; 8],
 ) -> (Vec<Vertex>, Box<[u8]>) {
-    let size = [WIDTH, HEIGHT, WIDTH];
+    let size = [WIDTH, column.occupied_height(), WIDTH];
     let read = |p: [i32; 3]| {
         let [x, y, z] = p;
         if !(0..HEIGHT as i32).contains(&y) {
@@ -179,6 +180,7 @@ pub fn mesh_column(
     };
     let field = rustcraft_voxel::lighting::ColumnLight::build(column, neighbors);
     let mut mesh = Vec::new();
+    let mut model_triangles = Vec::new();
     for axis in 0..3 {
         let u = (axis + 1) % 3;
         let v = (axis + 2) % 3;
@@ -191,22 +193,41 @@ pub fn mesh_column(
                         p[axis] = plane as i32;
                         p[u] = col as i32;
                         p[v] = row as i32;
-                        let block = read(p);
+                        let block = column.get(p[0] as usize, p[1] as usize, p[2] as usize);
+                        if block == Block::Air {
+                            mask[row * size[u] + col] = (Block::Air, 0);
+                            continue;
+                        }
                         let partial = partial_block(block);
                         if partial || crate::machine_art::special(block) {
                             if axis == 0 && positive {
-                                let start = mesh.len();
+                                model_triangles.clear();
                                 if partial {
-                                    model(&mut mesh, pos, p, block, &read);
+                                    model(&mut model_triangles, pos, p, block, &read);
                                 } else {
                                     crate::machine_art::device(
-                                        &mut mesh,
+                                        &mut model_triangles,
                                         [
                                             (pos.x * WIDTH as i32 + p[0]) as f32,
                                             p[1] as f32,
                                             (pos.z * WIDTH as i32 + p[2]) as f32,
                                         ],
                                         block,
+                                        if block.launch_id() == 66 {
+                                            rustcraft_voxel::vehicles::RailBend::from_neighbors(
+                                                [[1, 0], [-1, 0], [0, 1], [0, -1]].map(
+                                                    |[dx, dz]| {
+                                                        matches!(
+                                                            read([p[0] + dx, p[1], p[2] + dz])
+                                                                .launch_id(),
+                                                            27 | 28 | 66
+                                                        )
+                                                    },
+                                                ),
+                                            )
+                                        } else {
+                                            None
+                                        },
                                         [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[x, z]| {
                                             [-1, 0, 1].into_iter().any(|y| {
                                                 matches!(
@@ -218,8 +239,15 @@ pub fn mesh_column(
                                         }),
                                     );
                                 }
-                                for vertex in &mut mesh[start..] {
-                                    vertex.light(field.sample(p));
+                                let light = field.sample(p);
+                                let (faces, tail) = model_triangles.as_chunks::<6>();
+                                debug_assert!(tail.is_empty());
+                                for face in faces {
+                                    mesh.extend([0, 1, 2, 5].map(|i| {
+                                        let mut vertex = face[i];
+                                        vertex.light(light);
+                                        vertex
+                                    }));
                                 }
                             }
                             mask[row * size[u] + col] = (Block::Air, 0);
@@ -267,11 +295,7 @@ pub fn mesh_column(
                                 .fill((Block::Air, 0));
                         }
                         let corners = [[0, 0], [width, 0], [width, height], [0, height]];
-                        let indices = if positive {
-                            [0, 1, 2, 0, 2, 3]
-                        } else {
-                            [0, 2, 1, 0, 3, 2]
-                        };
+                        let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
                         let color = color(block, axis, positive);
                         for index in indices {
                             let mut p = [0.0; 3];
@@ -297,4 +321,31 @@ pub fn mesh_column(
         }
     }
     (mesh, field.center())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec3;
+    use rustcraft_voxel::{Generator, World};
+
+    #[test]
+    fn indexed_cube_and_slab_keep_both_triangles_facing_outward() {
+        let mut world = World::with_generator(9472, Generator::End);
+        let pos = ChunkPos::at(-512, 512);
+        for (block, center_y) in [
+            (Block::Stone, 127.5),
+            (Block::from_launch_id(44).unwrap(), 127.25),
+        ] {
+            world.set(-512, 127, 512, block);
+            let (vertices, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            assert_eq!(vertices.len(), 6 * 4);
+            let center = Vec3::new(-511.5, center_y, 512.5);
+            for corners in vertices.as_chunks::<4>().0 {
+                let [a, b, c, d] = corners.map(|v| Vec3::from(v.pos));
+                assert!((b - a).cross(c - a).dot(a - center) > 0.);
+                assert!((c - a).cross(d - a).dot(a - center) > 0.);
+            }
+        }
+    }
 }

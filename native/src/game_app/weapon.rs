@@ -1,9 +1,11 @@
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, Shape, Stroke};
 
-pub(super) fn paint(painter: &Painter, viewport: Rect, item: u16, pose: Option<u8>) {
-    if !rustcraft_survival::life::combat::holdable(item) {
-        return;
-    }
+pub(super) fn paint(
+    painter: &Painter,
+    viewport: Rect,
+    held: Option<rustcraft_survival::Stack>,
+    pose: Option<u8>,
+) {
     let scale = (viewport.height() / 560.)
         .min(viewport.width() / 650.)
         .clamp(0.45, 2.);
@@ -21,6 +23,69 @@ pub(super) fn paint(painter: &Painter, viewport: Rect, item: u16, pose: Option<u
             color,
             Stroke::new(scale, outline),
         ));
+    };
+    let Some(item) = held
+        .map(|stack| stack.id)
+        .filter(|&id| rustcraft_survival::life::combat::holdable(id))
+    else {
+        polygon(
+            vec![
+                point(116., 171.),
+                point(145., 153.),
+                point(253., 248.),
+                point(253., 282.),
+                point(205., 282.),
+                point(115., 195.),
+            ],
+            leather,
+        );
+        polygon(
+            vec![
+                point(157., 219.),
+                point(185., 189.),
+                point(253., 248.),
+                point(253., 282.),
+                point(205., 282.),
+            ],
+            Color32::from_rgb(53, 99, 99),
+        );
+        // The top and side faces keep the fist readable against dark terrain.
+        polygon(
+            vec![
+                point(115., 171.),
+                point(132., 159.),
+                point(147., 164.),
+                point(130., 178.),
+            ],
+            Color32::from_rgb(193, 143, 106),
+        );
+        polygon(
+            vec![
+                point(130., 178.),
+                point(147., 164.),
+                point(181., 194.),
+                point(163., 209.),
+            ],
+            Color32::from_rgb(166, 115, 83),
+        );
+        polygon(
+            vec![
+                point(163., 209.),
+                point(181., 194.),
+                point(253., 257.),
+                point(253., 282.),
+                point(242., 282.),
+            ],
+            Color32::from_rgb(70, 133, 130),
+        );
+        if let Some(stack) = held {
+            crate::item_art::icon(
+                painter,
+                Rect::from_min_max(point(53., 67.), point(172., 186.)),
+                stack,
+            );
+        }
+        return;
     };
     if item == 261 {
         let draw = f32::from(pose.unwrap_or(1).saturating_sub(1)) / 20.;

@@ -106,7 +106,7 @@ impl Desktop {
             .update_peers(
                 &self.renderer.device,
                 &self.renderer.queue,
-                &self.self_avatar().into_iter().collect::<Vec<_>>(),
+                self.self_avatar().as_slice(),
                 &self.life.visible(p),
                 (&self.encounter, &self.furnishings, self.life.time),
                 self.world.seed(),

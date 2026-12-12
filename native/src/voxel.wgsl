@@ -12,13 +12,17 @@ struct Surface {
     @location(1) color: vec3<f32>,
     @location(2) @interpolate(flat) tile: u32,
     @location(3) @interpolate(flat) light:u32,
+    @location(4) face_uv: vec2<f32>,
 };
 fn horizon(dir: vec3<f32>) -> vec3<f32> {
     return mix(vec3(0.75,0.86,0.88),vec3(0.24,0.55,0.79),smoothstep(-0.12,0.78,dir.y));
 }
-@vertex fn terrain(@location(0) pos: vec3<f32>, @location(1) color: vec3<f32>, @location(2) tile: u32) -> Surface {
+@vertex fn terrain(@builtin(vertex_index) vertex: u32, @location(0) pos: vec3<f32>, @location(1) color: vec3<f32>, @location(2) tile: u32) -> Surface {
     var out: Surface;
     out.clip = camera.view_proj * vec4(pos,1.);
+    // Each cuboid face is two triangles; these coordinates stay on its surface.
+    let k = vertex % 6u;
+    out.face_uv = vec2<f32>(select(0.,1., k==1u || k==2u || k==4u), select(0.,1.,k==2u || k>=4u));
     out.pos = pos;
     out.color = color;
     out.tile=tile & (511u | 262144u);
@@ -58,7 +62,21 @@ fn hash(p: vec3<f32>) -> f32 {
         let surface_color=select(texel.rgb*face, s.color*(0.55 + 0.85*dot(texel.rgb,vec3(0.30,0.59,0.11))),(s.tile & 262144u) != 0u);
         base=mix(base,surface_color*(1.+mottling),texel.a*(1.-smoothstep(36.,95.,dist)));
     }
-    if(camera.selection.w>0. && all(floor(inside)==camera.selection.xyz)) {
+    if(atlas_tile == 510u) {
+        base = s.color * (0.95 + 0.1 * hash(vec3(floor(s.face_uv * 8.), 0.)));
+    }
+    if(atlas_tile != 510u && camera.selection.w>0. && all(floor(inside)==camera.selection.xyz)) {
+        let damage = camera.realm.w;
+        if damage > 0. {
+            var uv = fract(inside.xy);
+            if abs(normal.y)>0.5 {uv=fract(inside.xz);} else if abs(normal.x)>0.5 {uv=fract(inside.zy);}
+            let q = floor(uv*32.)/32. - vec2(0.5);
+            let angle = atan2(q.y,q.x);
+            let radius = length(q);
+            let jag = hash(vec3(floor(radius*24.),0.,3.)) * 0.28;
+            let seam = abs(sin(angle * 3. + jag + radius*2.));
+            if radius < 0.08 + damage*0.63 && seam*max(radius,0.025) < 0.032 {base*=0.23;}
+        }
         let edge = abs(fract(inside)-0.5);
         if(max(min(edge.x,edge.y),max(min(edge.x,edge.z),min(edge.y,edge.z)))>0.475){base*=0.55;}
     }
@@ -76,7 +94,7 @@ fn hash(p: vec3<f32>) -> f32 {
 struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
 @vertex fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {
     let xy = vec2(f32((index<<1u)&2u),f32(index&2u))*2.-1.;
-    return Sky(vec4(xy,0.99999,1.),xy);
+    return Sky(vec4(xy,1.,1.),xy);
 }
 @fragment fn sky(s: Sky) -> @location(0) vec4<f32> {
     let far = camera.inverse_view_proj*vec4(s.coord,0.8,1.);
