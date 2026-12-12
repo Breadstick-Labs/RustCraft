@@ -1,7 +1,9 @@
 mod chat;
+mod input;
 mod journal;
 mod living;
 mod network;
+mod play;
 mod previews;
 pub(crate) use journal::mode_select;
 mod weapon;
@@ -44,13 +46,7 @@ pub struct Desktop {
     explorer: Explorer,
     remote_furnace: Option<rustcraft_survival::Furnace>,
     remote_chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
-    command: Option<Command>,
-    wheel_remainder: f32,
-    mine_held: bool,
-    placement: RepeatPlacement,
-    swing: Option<Instant>,
-    use_pressed: bool,
-    weapon_edges: std::collections::VecDeque<Command>,
+    input: input::PlayInput,
     remote_mining_cell: Option<[i32; 3]>,
     remote_light: Option<[i32; 3]>,
     encounter: rustcraft_survival::encounter::View,
@@ -66,11 +62,6 @@ pub struct Desktop {
     structures: bool,
     hide_hud: bool,
     view_mode: u8,
-    descend: bool,
-    sprint: bool,
-    forward_tap: Option<Instant>,
-    double_running: bool,
-    last_jump: Option<Instant>,
     journal_open: bool,
     stats_page: bool,
     seen_goals: u32,
@@ -169,11 +160,6 @@ impl Desktop {
             structures: true,
             hide_hud: false,
             view_mode: 0,
-            descend: false,
-            sprint: false,
-            forward_tap: None,
-            double_running: false,
-            last_jump: None,
             journal_open: false,
             stats_page: false,
             seen_goals: 0,
@@ -192,13 +178,7 @@ impl Desktop {
             },
             remote_furnace: None,
             remote_chest: None,
-            command: None,
-            wheel_remainder: 0.,
-            mine_held: false,
-            placement: Default::default(),
-            swing: None,
-            use_pressed: false,
-            weapon_edges: Default::default(),
+            input: Default::default(),
             remote_mining_cell: None,
             remote_light: None,
             encounter: Default::default(),
@@ -239,26 +219,6 @@ impl Desktop {
             dirty: false,
         }
     }
-    fn capture(&mut self, ctx: &egui::Context, on: bool) {
-        self.wheel_remainder = 0.;
-        self.placement = Default::default();
-        self.use_pressed = false;
-        self.mine_held = false;
-        self.swing = None;
-        if self.smoke.is_some() || self.peer_probe.is_some() {
-            return;
-        }
-        let grab = if !on {
-            egui::CursorGrab::None
-        } else if cfg!(target_os = "macos") {
-            // AppKit supports relative mouse lock, but not confinement to a window.
-            egui::CursorGrab::Locked
-        } else {
-            egui::CursorGrab::Confined
-        };
-        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(grab));
-        ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(!on));
-    }
     fn enter(&mut self, ctx: &egui::Context, result: std::io::Result<(Slot, World)>) {
         match result {
             Ok((slot, world)) => {
@@ -268,8 +228,7 @@ impl Desktop {
                 self.encounter = self.life.encounter.view(self.player.feet);
                 self.seen_goals = self.explorer.journal.bits();
                 self.confirm_delete = false;
-                self.command = None;
-                self.weapon_edges.clear();
+                self.input.reset_commands();
                 self.slot = Some(slot);
                 self.world = world;
                 self.renderer
@@ -348,10 +307,7 @@ impl Desktop {
     }
     fn poll_save(&mut self, ctx: &egui::Context) {
         if self.save_worker.as_ref().is_some_and(|j| j.is_finished()) && !self.finish_save() {
-            self.menu = Menu::Paused;
-            self.weapon_edges.clear();
-            self.command = Some(Command::CancelWeapon);
-            self.capture(ctx, false);
+            self.pause(ctx);
             return;
         }
         if self.leave_after_save && self.save_worker.is_none() {
@@ -362,251 +318,6 @@ impl Desktop {
                 self.slot = None;
                 self.menu = Menu::Title;
             }
-        }
-    }
-    fn play(&mut self, ctx: &egui::Context, dt: f32) {
-        self.descend = ctx.input(|i| i.modifiers.shift);
-        if self.online.playing && self.chat_controls(ctx) {
-            self.send_network_input(Vec2::ZERO, false, None);
-            return;
-        }
-        if ctx.input(|i| i.key_pressed(self.prefs.key(0))) {
-            let now = Instant::now();
-            self.double_running = self
-                .forward_tap
-                .is_some_and(|prev| now.duration_since(prev).as_millis() < 300);
-            self.forward_tap = Some(now);
-        }
-        if !ctx.input(|i| i.key_down(self.prefs.key(0))) {
-            self.double_running = false;
-        }
-        self.sprint = self.double_running || ctx.input(|i| i.modifiers.ctrl);
-        self.player.sneaking = self.descend && !self.explorer.flying;
-        let inventory_open = !matches!(self.explorer.station, Station::Closed);
-        if !inventory_open {
-            self.palette.typing = false;
-        }
-        let reading =
-            self.explorer.journey.ending == rustcraft_survival::encounter::Ending::Reading;
-        let input_locked = reading || inventory_open || self.explorer.vitals.health == 0;
-        if ctx.input(|i| {
-            (i.key_pressed(self.prefs.key(5))
-                && !self.palette.typing
-                && !matches!(self.explorer.station, Station::Sign(_)))
-                || (inventory_open && i.key_pressed(Key::Escape))
-        }) {
-            self.command = Some(if inventory_open {
-                Command::Close
-            } else {
-                Command::Inventory
-            });
-        }
-        if !reading
-            && ctx.input(|i| (i.key_pressed(Key::Escape) && !inventory_open) || !i.focused)
-            && self.smoke.is_none()
-            && self.peer_probe.is_none()
-        {
-            self.menu = Menu::Paused;
-            self.weapon_edges.clear();
-            self.command = Some(Command::CancelWeapon);
-            self.capture(ctx, false);
-            if self.online.playing {
-                self.send_network_input(Vec2::ZERO, false, None);
-            }
-            self.save();
-            return;
-        }
-        let (walk, jump, look, slot, edit) = ctx.input(|i| {
-            let key = |k| i32::from(i.key_down(k));
-            let dir = Vec2::new(
-                (key(self.prefs.key(3)) - key(self.prefs.key(2))) as f32,
-                (key(self.prefs.key(0)) - key(self.prefs.key(1))) as f32,
-            );
-            let look = i
-                .events
-                .iter()
-                .filter_map(|e| match e {
-                    egui::Event::MouseMoved(d) => Some(*d),
-                    _ => None,
-                })
-                .fold(egui::Vec2::ZERO, |a, b| a + b);
-            let slot = [
-                Key::Num1,
-                Key::Num2,
-                Key::Num3,
-                Key::Num4,
-                Key::Num5,
-                Key::Num6,
-                Key::Num7,
-                Key::Num8,
-                Key::Num9,
-            ]
-            .iter()
-            .position(|&k| i.key_pressed(k));
-            let edit = if i.pointer.primary_down() || i.pointer.primary_pressed() {
-                Some(false)
-            } else if i.pointer.secondary_pressed() {
-                Some(true)
-            } else {
-                None
-            };
-            let slot = if !input_locked && i.focused && slot.is_none() {
-                let mut lines = 0.;
-                for e in &i.events {
-                    if let egui::Event::MouseWheel {
-                        unit,
-                        delta,
-                        modifiers,
-                    } = e
-                        && !modifiers.command
-                        && !modifiers.ctrl
-                    {
-                        lines += match unit {
-                            egui::MouseWheelUnit::Point => delta.y / 40.,
-                            egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => delta.y,
-                        };
-                    }
-                }
-                wheel_slot(self.player.slot, &mut self.wheel_remainder, lines)
-            } else {
-                self.wheel_remainder = 0.;
-                slot
-            };
-            (dir, i.key_down(self.prefs.key(4)), look, slot, edit)
-        });
-        let (walk, jump, look, slot, mut edit) = if input_locked {
-            (Vec2::ZERO, false, egui::Vec2::ZERO, None, None)
-        } else {
-            (walk, jump, look, slot, edit)
-        };
-        if !input_locked && ctx.input(|i| i.key_pressed(self.prefs.key(4))) {
-            if !self.online.playing {
-                self.explorer.journal.jumps += 1;
-            }
-            let current = Instant::now();
-            if self.explorer.mode == rustcraft_survival::progress::Mode::Creative
-                && self
-                    .last_jump
-                    .is_some_and(|p| current.duration_since(p).as_millis() < 320)
-            {
-                self.command = Some(Command::ToggleFlight);
-                self.last_jump = None;
-            } else {
-                self.last_jump = Some(current);
-            }
-        }
-        if !input_locked && ctx.input(|i| i.key_pressed(Key::Q)) {
-            self.command = Some(Command::Toss);
-        }
-        if !input_locked && ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Middle)) {
-            self.command = Some(Command::PickBlock);
-        }
-        if !input_locked && ctx.input(|i| i.pointer.primary_pressed()) {
-            self.command = Some(Command::Attack);
-        }
-        if slot.is_some_and(|slot| slot != self.player.slot) || input_locked {
-            self.weapon_edges.clear();
-        }
-        let selected = slot.unwrap_or(self.player.slot);
-        if !input_locked
-            && self.explorer.pack.items.belt[selected]
-                .is_some_and(|s| rustcraft_survival::life::combat::holdable(s.id))
-        {
-            ctx.input(|i| {
-                for event in &i.events {
-                    if let egui::Event::PointerButton {
-                        button: egui::PointerButton::Secondary,
-                        pressed,
-                        ..
-                    } = event
-                    {
-                        self.weapon_edges.push_back(if *pressed {
-                            Command::Use
-                        } else {
-                            Command::ReleaseWeapon
-                        });
-                    }
-                }
-            });
-            if edit == Some(true) {
-                edit = None;
-            }
-        }
-        let now = Instant::now();
-        let repeatable = self.explorer.pack.items.belt[selected]
-            .and_then(rustcraft_survival::placement::block)
-            .is_some();
-        if self.placement.repeat(
-            now,
-            selected,
-            edit == Some(true),
-            !input_locked
-                && repeatable
-                && edit != Some(false)
-                && ctx.input(|i| i.pointer.secondary_down()),
-        ) {
-            edit = Some(true);
-        }
-        self.mine_held = edit == Some(false);
-        if edit == Some(true)
-            || self.mine_held
-                && self
-                    .swing
-                    .is_none_or(|s| s.elapsed() >= Duration::from_millis(270))
-        {
-            self.swing = Some(now);
-        }
-        self.use_pressed |= edit == Some(true);
-        self.player.yaw = (self.player.yaw + look.x * 0.0021 * self.prefs.sensitivity)
-            .rem_euclid(std::f32::consts::TAU);
-        self.player.pitch = (self.player.pitch
-            - look.y
-                * 0.0021
-                * self.prefs.sensitivity
-                * if self.prefs.invert_y { -1. } else { 1. })
-        .clamp(-1.54, 1.54);
-        if let Some(slot) = slot {
-            self.player.slot = slot;
-        }
-        if self.online.playing {
-            self.send_network_input(walk, jump, edit);
-            return;
-        }
-        let previous = self.player.feet;
-        self.elapsed += dt.min(0.1);
-        while self.elapsed >= 1. / 60. {
-            self.previous_flight_feet = self.explorer.flying.then_some(self.player.feet);
-            if self.explorer.flying
-                && self.explorer.mode == rustcraft_survival::progress::Mode::Creative
-            {
-                self.player.fly(
-                    &mut self.world,
-                    walk,
-                    f32::from(jump) - f32::from(self.descend && !input_locked),
-                    1. / 60.,
-                );
-            } else if self.explorer.mount.is_none() {
-                let sprint = self.explorer.running(self.sprint, walk.y, self.descend);
-                if sprint && self.tick.is_multiple_of(3) {
-                    self.explorer.vitals.exhaust(0.01);
-                }
-                self.player.step_with_speed(
-                    &mut self.world,
-                    walk,
-                    jump,
-                    1. / 60.,
-                    self.explorer.movement_speed(sprint),
-                );
-            }
-            self.elapsed -= 1. / 60.;
-            self.tick = self.tick.wrapping_add(1);
-            if self.tick.is_multiple_of(3) {
-                self.advance_survival(ctx, walk != Vec2::ZERO);
-            }
-        }
-        self.dirty |= previous != self.player.feet || look != egui::Vec2::ZERO || slot.is_some();
-        if self.dirty && self.saved.elapsed() > Duration::from_secs(5) {
-            self.save();
         }
     }
     fn view_matrix(&self, eye: glam::Vec3, look: glam::Vec3, aspect: f32) -> glam::Mat4 {
@@ -678,7 +389,7 @@ impl Desktop {
             } else {
                 self.life.nearest_light(self.player.feet)
             },
-            damage: if self.mine_held
+            damage: if self.input.mine_held
                 && target.is_some()
                 && target
                     == (if self.online.playing {
@@ -757,7 +468,7 @@ impl Desktop {
         if matches!(self.menu, Menu::Play) {
             if self.explorer.journey.ending == rustcraft_survival::encounter::Ending::Reading {
                 if crate::ending::credits(ctx) {
-                    self.command = Some(Command::DismissEnding);
+                    self.input.command = Some(Command::DismissEnding);
                 }
                 return;
             }
@@ -770,7 +481,7 @@ impl Desktop {
             }
             if let Station::Sign(p) = self.explorer.station {
                 if let Some(cmd) = self.inscription.panel(ctx, p, &self.furnishings) {
-                    self.command = Some(cmd);
+                    self.input.command = Some(cmd);
                 }
                 return;
             }
@@ -804,7 +515,8 @@ impl Desktop {
                     self.explorer.pack.items.belt[self.player.slot],
                     self.explorer.weapon_pose,
                     self.wardrobe.texture.id(),
-                    self.swing
+                    self.input
+                        .swing
                         .map_or(0., |t| (t.elapsed().as_secs_f32() / 0.27).min(1.)),
                 );
             }
@@ -851,7 +563,7 @@ impl Desktop {
                 furnace,
                 chest.as_deref(),
             ) {
-                self.command = Some(cmd);
+                self.input.command = Some(cmd);
             }
             return;
         }
@@ -1117,62 +829,6 @@ pub(crate) fn menu_style(ui: &mut egui::Ui) {
     style.visuals.selection.bg_fill = Color32::from_rgb(139, 68, 45);
     style.visuals.selection.stroke = egui::Stroke::new(1_f32, Color32::from_rgb(255, 211, 136));
 }
-#[derive(Default)]
-struct RepeatPlacement(Option<(usize, Instant)>);
-impl RepeatPlacement {
-    fn repeat(&mut self, now: Instant, slot: usize, pressed: bool, held: bool) -> bool {
-        if !held {
-            self.0 = None;
-            return false;
-        }
-        if pressed {
-            self.0 = Some((slot, now));
-            return false;
-        }
-        let Some((original, last)) = self.0 else {
-            return false;
-        };
-        if original != slot {
-            self.0 = None;
-            return false;
-        }
-        if now.duration_since(last) < Duration::from_millis(200) {
-            return false;
-        }
-        self.0 = Some((slot, now));
-        true
-    }
-}
-#[test]
-fn placement_is_edge_armed_and_does_not_burst_after_stall() {
-    let mut r = RepeatPlacement::default();
-    let t = Instant::now();
-    let at = |ms| t + Duration::from_millis(ms);
-    assert!(!r.repeat(t, 2, false, true));
-    assert!(!r.repeat(t, 2, true, true));
-    assert!(!r.repeat(at(199), 2, false, true));
-    assert!(r.repeat(at(200), 2, false, true));
-    assert!(r.repeat(at(900), 2, false, true));
-    assert!(!r.repeat(at(901), 2, false, true));
-    assert!(!r.repeat(at(1200), 3, false, true));
-    assert!(!r.repeat(at(1500), 2, false, true));
-}
-fn wheel_slot(slot: usize, remainder: &mut f32, lines: f32) -> Option<usize> {
-    *remainder += lines;
-    let steps = remainder.trunc();
-    *remainder -= steps;
-    (steps != 0.).then(|| (slot as i32 - (steps % 9.) as i32).rem_euclid(9) as usize)
-}
-
-#[cfg(test)]
-#[test]
-fn wheel_wraps_and_accumulates_trackpad_motion() {
-    let mut remainder = 0.;
-    assert_eq!(wheel_slot(0, &mut remainder, 0.75), None);
-    assert_eq!(wheel_slot(0, &mut remainder, 0.25), Some(8));
-    assert_eq!(wheel_slot(8, &mut remainder, -2.), Some(1));
-}
-
 fn title_button(ui: &mut egui::Ui, label: &str, main: bool) -> bool {
     let response = ui.add_sized(
         [
@@ -1385,7 +1041,7 @@ impl eframe::App for Desktop {
         self.backdrop(ctx);
         if matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none() {
             self.audio.dig(
-                self.mine_held && self.explorer.progress > 0.,
+                self.input.mine_held && self.explorer.progress > 0.,
                 self.prefs.sound,
             );
             self.audio.update(

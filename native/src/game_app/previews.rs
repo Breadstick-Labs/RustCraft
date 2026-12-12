@@ -109,7 +109,7 @@ impl Desktop {
             self.explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(261));
             self.explorer.pack.items.belt[1] = Some(rustcraft_survival::Stack::one(262));
             self.player.slot = 0;
-            self.command = Some(Command::Use);
+            self.input.command = Some(Command::Use);
         }
         if scene == "fieldcraft" {
             crate::preview::fieldcraft(

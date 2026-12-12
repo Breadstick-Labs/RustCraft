@@ -23,12 +23,7 @@ impl Desktop {
     }
     pub(super) fn advance_survival(&mut self, ctx: &egui::Context, moving: bool) {
         let p = self.player.feet;
-        let locked = |a: &Explorer| {
-            a.journey.ending == rustcraft_survival::encounter::Ending::Reading
-                || a.vitals.health == 0
-                || !matches!(a.station, Station::Closed)
-        };
-        let before = locked(&self.explorer);
+        let before = input::locked(&self.explorer);
         let was_alive = self.explorer.vitals.health > 0;
         if self.benchmark.as_ref().is_some_and(|b| b.crowd) {
             crate::benchmark::move_crowd(&mut self.life, p, self.player.yaw, self.tick);
@@ -48,11 +43,7 @@ impl Desktop {
             can_place: hit.is_some_and(|h| h.clear_of(&self.player)),
             hit: hit.map(|h| h.hit),
         };
-        let cmd = self
-            .command
-            .take()
-            .or_else(|| self.weapon_edges.pop_front())
-            .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use));
+        let cmd = self.input.next_command();
         let before_hit = aim
             .hit
             .map(|([x, y, z], _)| self.world.get(x, y, z))
@@ -61,7 +52,7 @@ impl Desktop {
             &mut self.world,
             &mut self.explorer,
             aim,
-            self.mine_held || matches!(cmd, Some(Command::Attack)),
+            self.input.mine_held || matches!(cmd, Some(Command::Attack)),
             cmd,
         );
         for [x, _, z] in self.life.take_changes() {
@@ -120,8 +111,8 @@ impl Desktop {
             self.menu = Menu::Fallen;
             self.capture(ctx, false);
         }
-        if before != locked(&self.explorer) {
-            self.capture(ctx, !locked(&self.explorer));
+        if before != input::locked(&self.explorer) {
+            self.capture(ctx, !input::locked(&self.explorer));
         }
         self.encounter = self.life.encounter.view(self.player.feet);
         self.furnishings = self.life.furnishings.view(p);

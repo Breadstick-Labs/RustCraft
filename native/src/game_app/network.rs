@@ -10,34 +10,32 @@ impl Desktop {
         self.menu = Menu::Multiplayer;
         self.online.direct(address);
     }
-    pub(super) fn send_network_input(&mut self, walk: Vec2, jump: bool, edit: Option<bool>) {
-        let edit = edit.and_then(|place| {
+    pub(super) fn send_network_input(
+        &mut self,
+        walk: Vec2,
+        jump: bool,
+        edit: Option<input::EditIntent>,
+    ) {
+        let edit = edit.and_then(|intent| {
             rustcraft_survival::placement::target(
                 &mut self.world,
                 &self.player,
                 self.explorer.pack.items.belt[self.player.slot],
             )
-            .map(|hit| {
-                if place {
-                    Edit::Place(hit.destination)
-                } else {
-                    Edit::Mine(hit.hit.0)
-                }
+            .map(|hit| match intent {
+                input::EditIntent::Mine => Edit::Mine(hit.hit.0),
+                input::EditIntent::Use => Edit::Place(hit.destination),
             })
         });
-        let command = self
-            .command
-            .take()
-            .or_else(|| self.weapon_edges.pop_front())
-            .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use));
+        let command = self.input.next_command();
         if let Some(edit) = edit {
             self.audio.pending_edit = Some((edit, Instant::now()));
         }
         self.online.input(Input {
             movement: [walk.x as i8, walk.y as i8],
             jump,
-            descend: self.descend,
-            sprint: self.sprint,
+            descend: self.input.descend,
+            sprint: self.input.sprint,
             yaw: self.player.yaw,
             pitch: self.player.pitch,
             slot: self.player.slot as u8,
@@ -71,8 +69,7 @@ impl Desktop {
                 Update::Welcome(a) => {
                     self.life = Life::default();
                     self.explorer = Explorer::default();
-                    self.command = None;
-                    self.weapon_edges.clear();
+                    self.input.reset_commands();
                     self.world = World::with_generator(a.seed, a.generator);
                     self.player = a.player;
                     self.slot = None;
@@ -142,13 +139,8 @@ impl Desktop {
                             ),
                         );
                     }
-                    let locked = |a: &Explorer| {
-                        a.journey.ending == rustcraft_survival::encounter::Ending::Reading
-                            || a.vitals.health == 0
-                            || !matches!(a.station, Station::Closed)
-                    };
-                    if locked(&self.explorer) != locked(&f.explorer) {
-                        self.capture(ctx, !locked(&f.explorer));
+                    if input::locked(&self.explorer) != input::locked(&f.explorer) {
+                        self.capture(ctx, !input::locked(&f.explorer));
                     }
                     self.encounter = f.encounter;
                     self.furnishings = f.furnishings;
