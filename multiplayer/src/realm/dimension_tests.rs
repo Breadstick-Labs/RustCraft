@@ -179,13 +179,12 @@ fn network_frame_tracks_only_the_block_being_mined() -> Result<()> {
     }
     let cell = [0, 120, -3];
     world.set(0, 120, -3, Block::Log);
-    realm.input(
-        &id,
-        Input {
-            edit: Some(crate::Edit::Mine(cell)),
-            ..Default::default()
-        },
-    )?;
+    let mining = Input {
+        edit: Some(crate::Edit::Mine(cell)),
+        slot: 2,
+        ..Default::default()
+    };
+    realm.input(&id, mining)?;
     realm.step();
     let frame = realm.frame(&id, &mut cursor)?;
     assert_eq!(frame.mining_cell, Some(cell));
@@ -193,6 +192,16 @@ fn network_frame_tracks_only_the_block_being_mined() -> Result<()> {
     realm.input(&id, Input::default())?;
     realm.step();
     assert_eq!(realm.frame(&id, &mut cursor)?.mining_cell, None);
+    // A desktop player who stops sending samples also releases their inputs.
+    realm.input(&id, mining)?;
+    for _ in 0..5 {
+        realm.step();
+    }
+    assert_eq!(realm.frame(&id, &mut cursor)?.mining_cell, Some(cell));
+    realm.step();
+    let expired = realm.frame(&id, &mut cursor)?;
+    assert_eq!(expired.mining_cell, None);
+    assert_eq!(expired.player.slot, 2);
     Ok(())
 }
 

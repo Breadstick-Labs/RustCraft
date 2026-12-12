@@ -1,5 +1,7 @@
 //! Verify player identity before taking the simulation lock. Only the short
 //! admission transaction and the per-tick state updates need exclusive access.
+mod agent;
+
 use super::{Config, GameHost};
 use crate::{
     identity,
@@ -75,7 +77,10 @@ fn verify_identity(conn: &quinn::Connection, h: &Hello) -> Result<()> {
         h.skin.is_empty() || h.skin.len() == wire::SKIN_BYTES,
         "Invalid skin size"
     );
-    ensure!(h.protocol == PROTOCOL, "Incompatible game protocol");
+    ensure!(
+        matches!(h.protocol, PROTOCOL | wire::AGENT_PROTOCOL),
+        "Incompatible game protocol"
+    );
     ensure!(
         !h.name.trim().is_empty() && h.name.len() <= 48 && !h.name.chars().any(char::is_control),
         "Invalid player name"
@@ -108,6 +113,15 @@ impl GameHost {
             .get(id)
             .is_some_and(|active| active.stable_id() == conn.stable_id())
     }
+
+    fn chat(&mut self, id: Id, message: &str, tick: u64) {
+        let response = self
+            .command(Some(id), message, tick)
+            .unwrap_or_else(|e| e.to_string());
+        if !response.is_empty() {
+            self.operators.reply(&id, &response);
+        }
+    }
 }
 
 pub(super) async fn serve(
@@ -129,6 +143,7 @@ pub(super) async fn serve(
     )
     .await??;
     let id = h.key;
+    let text_only = h.protocol == wire::AGENT_PROTOCOL;
     let admit = match verify_identity(&conn, &h) {
         Err(error) => Err(error),
         Ok(()) => {
@@ -149,6 +164,10 @@ pub(super) async fn serve(
         }
     };
     let result = async {
+        if text_only {
+            time::timeout(WRITE_TIMEOUT, wire::send(&mut tx, &Welcome::Agent)).await??;
+            return agent::serve(&conn, &state, id, &mut tick, &mut tx, &mut rx).await;
+        }
         time::timeout(
             WRITE_TIMEOUT,
             wire::send(&mut tx, &Welcome::Ready(snapshot)),
@@ -162,12 +181,7 @@ pub(super) async fn serve(
                 ensure!(state.active(&id, &conn), "Session ended");
                 let now = *tick.borrow_and_update();
                 if let Some(chat) = packet.chat {
-                    let response = state
-                        .command(Some(id), &chat, now)
-                        .unwrap_or_else(|e| e.to_string());
-                    if !response.is_empty() {
-                        state.operators.reply(&id, &response);
-                    }
+                    state.chat(id, &chat, now);
                 }
                 state.realm.input(&id, packet.input)?;
             }

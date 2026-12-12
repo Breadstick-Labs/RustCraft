@@ -32,7 +32,7 @@ The detector checks the release assets and the original run's publication and de
 
 | Stage | Evidence required |
 | --- | --- |
-| Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and run the player’s offline survival test, directory health check and server checkpoint test. Verify Mac architectures and ad hoc signatures. On Windows also run format, Clippy, workspace tests and two graphical peers. |
+| Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and run the player’s offline survival test, directory health check, private agent connection and server checkpoint test. Verify Mac architectures and ad hoc signatures. On Windows also run format, Clippy, workspace tests and two graphical peers. |
 | Server | Build on Linux AMD64 and ARM64. On each platform use the actual image to test a denied invite, two clients, chat, permissions, shutdown and recovery. The publish job loads the same saved images and checks each image’s source revision and platform before the first upload. |
 | Site | Build local fonts and Tailwind CSS, run release integrity tests and a Wrangler dry run, then exercise the Worker with Chromium. |
 | GitHub | Combine both server architectures and check the registry manifest. Write its digest into a standalone `compose.yaml`, pull it from GHCR and wait for a healthy server with a private invite. Publish the four native archives, Compose file and `SHA256SUMS.txt` together. Compare the uploaded sizes and SHA-256 digests against the staged files before advancing the image’s `main` tag. |

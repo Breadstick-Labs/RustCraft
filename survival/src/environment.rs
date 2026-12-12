@@ -56,7 +56,31 @@ pub enum Weather {
     Thunder,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Precipitation {
+    Rain,
+    Snow,
+}
+
 impl Weather {
+    /// Weather the player can see at their feet, respecting shelter and climate.
+    pub fn precipitation(self, world: &mut World, feet: Point) -> Option<Precipitation> {
+        if self == Weather::Clear {
+            return None;
+        }
+        let [x, y, z] = feet.map(|n| n.floor() as i32);
+        let biome = climate::surface(world.seed(), x.into(), z.into()).biome;
+        if biome == Biome::Desert
+            || (y.saturating_add(2)..HEIGHT as i32).any(|h| world.get(x, h, z).is_solid())
+        {
+            return None;
+        }
+        Some(match biome {
+            Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga => Precipitation::Snow,
+            _ => Precipitation::Rain,
+        })
+    }
+
     pub fn daylight(self, time: u64) -> f32 {
         let t = time % crate::life::DAY;
         let base = match t {

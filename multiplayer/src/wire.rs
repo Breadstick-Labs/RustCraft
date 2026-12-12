@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tokio::io::AsyncReadExt;
 
 pub const PROTOCOL: u32 = 18;
+// A distinct handshake prevents an older host from sending a full world to a text client.
+pub const AGENT_PROTOCOL: u32 = PROTOCOL | (1 << 31);
 pub const SKIN_BYTES: usize = 64 * 64 * 4;
 pub const MAX_PEERS: usize = 32;
 pub const MAX_FRAME: usize = 2_000_000;
@@ -26,6 +28,19 @@ pub struct Input {
     pub edit: Option<Edit>,
     pub command: Option<rustcraft_survival::life::Command>,
 }
+
+impl Input {
+    /// Release buttons and movement without changing the camera or selected slot.
+    pub(crate) fn released(self) -> Self {
+        Self {
+            yaw: self.yaw,
+            pitch: self.pitch,
+            slot: self.slot,
+            ..Self::default()
+        }
+    }
+}
+
 /// Continuous movement is sampled at the host tick. Action edges keep their original aim and slot.
 #[derive(Default)]
 pub struct InputBuffer {
@@ -43,6 +58,12 @@ impl From<Input> for InputBuffer {
 }
 
 impl InputBuffer {
+    /// One sample followed by neutral controls, even if the controller stops reading.
+    pub(crate) fn pulse(&mut self, sample: Input) {
+        self.edges.push_back(sample);
+        self.latest = sample.released();
+    }
+
     pub fn push(&mut self, sample: Input) {
         if sample.command.is_some()
             || matches!(sample.edit, Some(Edit::Place(_)))
@@ -98,6 +119,7 @@ pub struct Hello {
 pub enum Welcome {
     Ready(Arrival),
     Rejected(String),
+    Agent,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

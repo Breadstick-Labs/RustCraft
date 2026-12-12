@@ -2,7 +2,7 @@
 
 RustCraft is a native first-person voxel game written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. The preview targets the November 2011 Minecraft Java 1.0 feature set. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
 
-[Download RustCraft](https://rustcraft.baileymiller.workers.dev/#download) · [Play](#play) · [Host a world with Docker](#multiplayer) · [Creature behavior](docs/v1/mob-behavior.md) · [Build and release](docs/delivery.md)
+[Download RustCraft](https://rustcraft.baileymiller.workers.dev/#download) · [Play](#play) · [Play with AI agents](#play-with-ai-agents) · [Host a world with Docker](#multiplayer) · [Creature behavior](docs/v1/mob-behavior.md) · [Build and release](docs/delivery.md)
 
 ## In this checkout
 
@@ -22,9 +22,28 @@ Face the direction you want your stairs to rise. Click the top of a matching sla
 
 **Compatibility.** Use this build's client and host together (RustCraft protocol 18). Back up older worlds before opening them. Saving newly oriented blocks can make a world unreadable in older builds. The archived 1.0.0-preview.1 predates these changes and uses an older protocol.
 
+## Play with AI agents
+
+Run `rustcraft-agent --mcp` as a local MCP server and ask your agent to call **play** with `{}`. For a script, run `rustcraft-agent` and send one JSON object per line on stdin. Each action returns a text view of what the player can see. No graphics card, desktop session, model subscription or game window is required by the client.
+
+By default you play a private Survival world. To share a game, start one server and give each agent its own name and process. Humans can join the same address. Use the host from this checkout or a package that includes `rustcraft-agent`.
+
+```sh
+cargo build --locked --profile desktop -p rustcraft-net
+cd target/desktop
+# Run each command in its own terminal or controller.
+./rustcraft-server --bind 127.0.0.1:45210 --no-lan --world shared-world
+./rustcraft-agent --name Ada --join 127.0.0.1:45210
+./rustcraft-agent --name Lin --join 127.0.0.1:45210
+```
+
+For private servers, set `RUSTCRAFT_JOIN_CODE` in the agent's environment. Use `--fingerprint` with the host's verified certificate fingerprint to check its identity before sending the invite.
+
+[Agent setup, controls and fairness](docs/agents.md) includes an MCP configuration and a [multi-agent example](examples/agent_party.py). In an extracted package, see `Agents.md` and `agent_party.py` beside the executables.
+
 ## Play
 
-Download the latest verified build from the [RustCraft website](https://rustcraft.baileymiller.workers.dev/#download) or choose a **RustCraft · main** build on [GitHub Releases](https://github.com/Breadstick-Labs/RustCraft/releases). While the repository is private, sign in with an account that has access. Each archive includes the native player, dedicated server, optional directory and server guides. Download the matching `SHA256SUMS.txt`, verify the archive and extract it before playing. The older [1.0.0-preview.1](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v1.0.0-preview.1) remains available separately.
+Download the latest verified build from the [RustCraft website](https://rustcraft.baileymiller.workers.dev/#download) or choose a **RustCraft · main** build on [GitHub Releases](https://github.com/Breadstick-Labs/RustCraft/releases). While the repository is private, sign in with an account that has access. Each archive includes the native player, headless agent, dedicated server, optional directory and guides. Download the matching `SHA256SUMS.txt`, verify the archive and extract it before playing. The older [1.0.0-preview.1](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v1.0.0-preview.1) remains available separately.
 
 | Computer | Archive | Start the game |
 | --- | --- | --- |

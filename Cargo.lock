@@ -3333,6 +3333,7 @@ version = "1.0.0-preview.1"
 dependencies = [
  "anyhow",
  "clap",
+ "directories",
  "ed25519-dalek",
  "fs2",
  "glam",

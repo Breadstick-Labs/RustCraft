@@ -18,4 +18,5 @@ join-code
 !multiplayer/tests/fixtures/*.rcnet
 *.rcvox
 voxel.lock
+session.lock
 trusted-hosts/

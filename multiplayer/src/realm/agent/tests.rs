@@ -1,0 +1,278 @@
+use super::*;
+use crate::realm::{Dimension, Layer};
+use rustcraft_survival::{
+    Stack,
+    life::{Body, Creature},
+};
+use rustcraft_voxel::{Block, World, player::Player};
+
+fn scene() -> (Layer, Player) {
+    let world = World::new(64);
+    let mut player = Player::new(64);
+    player.feet = [0.5, 116., 0.5];
+    player.yaw = 0.;
+    player.pitch = 0.;
+    (Layer::new(world, Life::default()), player)
+}
+
+#[test]
+fn behind_a_wall_behind_the_camera_and_out_of_range_are_indistinguishable_from_absent() {
+    let (mut layer, player) = scene();
+    for x in -3..=3 {
+        for y in 114..=120 {
+            layer.world.set(x, y, -2, Block::Stone);
+        }
+    }
+    let expected = sight::view(&mut layer, &player, std::iter::empty(), None);
+    assert_eq!(expected["crosshair"]["name"], "Stone");
+    layer.world.set(0, 117, -2, Block::InfestedStone);
+    layer.world.set(0, 117, -3, Block::DiamondOre);
+    layer.world.set(1, 117, -3, Block::StandingSign);
+    layer.life.furnishings.signs.insert(
+        [1, 117, -3],
+        ["secret".into(), String::new(), String::new(), String::new()],
+    );
+    layer
+        .life
+        .entity([0.5, 116., -3.5], Body::Creature(Creature::Creeper), 20);
+    layer.life.drop_stack([0.5, 116., 3.], Stack::one(264));
+    let mut peer = player;
+    for feet in [[0.5, 116., -4.], [0.5, 116., 2.], [10., 116., -1.]] {
+        peer.feet = feet;
+        assert_eq!(
+            sight::view(&mut layer, &player, [&peer].into_iter(), None),
+            expected
+        );
+    }
+    let (mut empty, player) = scene();
+    let base = sight::view(&mut empty, &player, std::iter::empty(), None);
+    peer.feet = [0.5, 116., -19.];
+    empty.world.set(0, 117, -20, Block::DiamondOre);
+    assert_eq!(
+        sight::view(&mut empty, &player, [&peer].into_iter(), None),
+        base
+    );
+}
+
+#[test]
+fn visible_entities_are_relative_and_reveal_no_identity_or_health() {
+    let (mut layer, player) = scene();
+    let mut peer = player;
+    peer.feet = [2.5, 116., -3.5];
+    layer
+        .life
+        .entity([-1.5, 116., -3.5], Body::Creature(Creature::Sheep), 7);
+    let view = sight::view(&mut layer, &player, [&peer].into_iter(), None);
+    let figures = view["sightings"].as_array().unwrap();
+    assert_eq!(figures.len(), 2);
+    let peer = figures.iter().find(|v| v["name"] == "Player").unwrap();
+    assert!(peer["turn"].as_i64().unwrap() > 0);
+    let sheep = figures.iter().find(|v| v["name"] == "Sheep").unwrap();
+    assert!(sheep["turn"].as_i64().unwrap() < 0);
+    for figure in figures {
+        assert!(
+            figure
+                .as_object()
+                .unwrap()
+                .keys()
+                .all(|k| matches!(k.as_str(), "name" | "turn" | "tilt" | "range"))
+        );
+    }
+}
+
+#[test]
+fn sight_follows_partial_shapes_but_never_picks_through_an_occluder() {
+    let (mut layer, mut player) = scene();
+    layer.world.set(0, 117, -2, Block::Slab);
+    layer.world.set(0, 117, -4, Block::Log);
+    let see = |layer: &mut Layer, p: &Player| {
+        sight::view(layer, p, std::iter::empty(), None)["crosshair"].clone()
+    };
+    assert_eq!(see(&mut layer, &player)["name"], "Log");
+    player.feet[1] -= 0.25;
+    assert_eq!(see(&mut layer, &player)["name"], "Slab");
+    layer.world.set(0, 117, -2, Block::Water);
+    assert_eq!(see(&mut layer, &player)["name"], "Water");
+    assert_eq!(see(&mut layer, &player)["reachable"], false);
+    let bucket = sight::view(&mut layer, &player, std::iter::empty(), Some(325));
+    assert_eq!(bucket["crosshair"]["reachable"], true);
+    layer.world.set(0, 117, 0, Block::Stone);
+    assert_eq!(see(&mut layer, &player)["name"], "Stone");
+}
+
+#[test]
+fn held_instruments_only_show_their_own_dial_or_survey_colors() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "64", None)?;
+    let id = [2; 32];
+    realm.join(id, "Lin".into(), 1)?;
+    let actor = realm.explorers.get_mut(&id).unwrap();
+    actor.chart = vec![0, 17, 18, 1, 4, 8, 9];
+    for (i, item) in [345, 347, 358].into_iter().enumerate() {
+        actor.pack.items.belt[i + 1] = Some(Stack::one(item));
+    }
+    for slot in 0..4 {
+        realm.online.get_mut(&id).unwrap().player.slot = slot;
+        let view = realm.agent_view(&id, &Action::default())?;
+        assert_eq!(view.get("compass_turn").is_some(), slot == 1);
+        assert_eq!(view.get("clock_hour").is_some(), slot == 2);
+        assert_eq!(view.get("map").is_some(), slot == 3);
+        if slot == 3 {
+            assert_eq!(view["map"]["north_up"][0], ".AABBCC");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn dim_light_shortens_recognition_and_sign_text_requires_aim_and_reach() {
+    let (mut layer, player) = scene();
+    let observe = |layer: &mut Layer| sight::view(layer, &player, std::iter::empty(), None);
+    layer.world.set(0, 117, -12, Block::StandingSign);
+    let text = [
+        "Hello".to_string(),
+        String::new(),
+        String::new(),
+        String::new(),
+    ];
+    layer
+        .life
+        .furnishings
+        .signs
+        .insert([0, 117, -12], text.clone());
+    let far = observe(&mut layer);
+    assert_eq!(far["crosshair"]["name"], "StandingSign");
+    assert!(!far.to_string().contains("Hello"));
+    layer.life.set_world_time(18000);
+    let night = observe(&mut layer);
+    assert_eq!(night["visibility"], 10);
+    assert!(night["crosshair"].is_null());
+    layer.world.set(0, 117, -3, Block::StandingSign);
+    layer.life.furnishings.signs.insert([0, 117, -3], text);
+    assert_eq!(observe(&mut layer)["crosshair"]["sign"][0], "Hello");
+}
+
+#[test]
+fn one_press_then_release_even_if_the_controller_disappears() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "64", None)?;
+    let id = [3; 32];
+    realm.join(id, "Milo".into(), 1)?;
+    let action: Action =
+        serde_json::from_value(json!({"forward":1,"jump":true,"turn":45,"slot":4,"ticks":120}))?;
+    assert!(realm.agent_input(&id, &action, 0)?);
+    let pending = &mut realm.online.get_mut(&id).unwrap().pending;
+    let press = pending.sample();
+    assert!(press.jump);
+    assert_eq!(press.movement, [0, 1]);
+    let neutral = pending.sample();
+    assert_eq!(neutral.movement, [0, 0]);
+    assert!(!neutral.jump);
+    assert_eq!(neutral.slot, 3);
+    assert_eq!(neutral.yaw, press.yaw);
+    Ok(())
+}
+
+#[test]
+fn gravity_keeps_running_while_a_controller_thinks_after_a_jump() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "64", None)?;
+    let id = [4; 32];
+    realm.join(id, "Hopper".into(), 1)?;
+    let world = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+    world.set(0, 115, 0, Block::Stone);
+    for y in 116..=121 {
+        world.set(0, y, 0, Block::Air);
+    }
+    realm
+        .online
+        .get_mut(&id)
+        .unwrap()
+        .player
+        .relocate([0.5, 116., 0.5]);
+    realm.step();
+    let jump = Action {
+        jump: true,
+        ..Default::default()
+    };
+    assert!(realm.agent_input(&id, &jump, 0)?);
+    realm.step();
+    assert!(realm.online[&id].player.feet[1] > 116.);
+    for _ in 0..24 {
+        realm.step();
+    }
+    let player = &realm.online[&id].player;
+    assert!(player.grounded(), "stuck in the air at {:?}", player.feet);
+    assert_eq!(realm.explorers[&id].journal.jumps, 1);
+    Ok(())
+}
+
+#[test]
+fn waiting_in_an_open_menu_honors_ticks_without_repeating_inputs() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "64", None)?;
+    let id = [5; 32];
+    realm.join(id, "Ada".into(), 1)?;
+    realm.explorers.get_mut(&id).unwrap().station = Station::Pack;
+    let wait = Action {
+        ticks: Some(20),
+        ..Default::default()
+    };
+    for n in 0..20 {
+        assert!(realm.agent_input(&id, &wait, n)?, "wait ended on tick {n}");
+        realm.step();
+    }
+    assert!(!realm.agent_input(&id, &wait, 20)?);
+    assert_eq!(realm.agent_view(&id, &wait)?["screen"], "inventory");
+    let move_forward = Action { forward: 1, ..wait };
+    assert!(realm.agent_input(&id, &move_forward, 0).is_err());
+    Ok(())
+}
+
+#[test]
+fn the_brewing_progress_bar_appears_only_while_work_is_in_progress() {
+    let mut actor = Explorer::default();
+    actor.station = Station::Brew([0; 3]);
+    actor.gear.stand = Some(Default::default());
+    let life = Life::default();
+    let action = Action::default();
+    let view = menu::panel(&actor, &life, &action);
+    assert!(view.get("brewing_percent").is_none());
+    for (remaining, percent) in [(400, 0), (200, 50), (1, 99)] {
+        actor.gear.stand.as_mut().unwrap().remaining = remaining;
+        let view = menu::panel(&actor, &life, &action);
+        assert_eq!(view["brewing_percent"], percent);
+    }
+}
+
+#[test]
+fn menus_hide_bag_and_world_except_on_the_correct_screen() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "64", None)?;
+    let id = [1; 32];
+    realm.join(id, "Ada".into(), 1)?;
+    let a = Action::default();
+    let base = realm.agent_view(&id, &a)?;
+    let actor = realm.explorers.get_mut(&id).unwrap();
+    actor.pack.items.bag[0] = Some(Stack::one(264));
+    actor.bed = Some([101, 102, 103]);
+    actor.gear.nonce = 1293;
+    actor.gear.offers = [1, 2, 3];
+    actor.chart = vec![1, 2, 3];
+    actor.vitals.saturation = 1.;
+    assert_eq!(realm.agent_view(&id, &a)?, base);
+    realm.explorers.get_mut(&id).unwrap().station = Station::Pack;
+    let menu = realm.agent_view(&id, &a)?;
+    assert_eq!(menu["slots"]["bag1"], "Diamond");
+    assert!(menu.get("view").is_none());
+    assert!(menu["slots"].get("grid5").is_none());
+    let layer = &realm.layers[&Dimension::Overworld];
+    let actor = &realm.explorers[&id];
+    assert!(matches!(
+        menu::click(actor, &layer.life, "grid3")?,
+        rustcraft_survival::Slot::Grid(3)
+    ));
+    assert!(menu::click(actor, &layer.life, "chest1").is_err());
+    assert!(menu::click(actor, &layer.life, "grid5").is_err());
+    Ok(())
+}

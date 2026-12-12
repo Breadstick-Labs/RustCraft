@@ -6,6 +6,7 @@ use rustcraft_survival::life::{Aim, Command, Explorer, Life, Station};
 use rustcraft_voxel::{ChunkPos, World, player::Player};
 use std::collections::{BTreeMap, HashMap};
 
+mod agent;
 mod checkpoint;
 #[cfg(test)]
 mod dimension_tests;
@@ -219,32 +220,30 @@ impl Realm {
             }
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
                 p.input = p.pending.sample();
+                // Expire held controls, but keep simulating gravity between requests.
+                if self.tick.saturating_sub(p.input_at) > 5 {
+                    p.input = p.input.released();
+                }
                 let i = &mut p.input;
-                let alive = self.tick.saturating_sub(p.input_at) <= 5
-                    && self.explorers[&id].journey.ending
-                        != rustcraft_survival::encounter::Ending::Reading;
                 p.player.yaw = i.yaw.rem_euclid(std::f32::consts::TAU);
                 p.player.pitch = i.pitch.clamp(-1.54, 1.54);
                 p.player.slot = usize::from(i.slot);
-                let motion = if alive {
-                    Vec2::new(i.movement[0] as f32, i.movement[1] as f32)
-                } else {
-                    Vec2::ZERO
-                };
-                // Three identical collision substeps per authoritative 20 Hz tick.
-                if self.explorers[&id].mount.is_some() {
-                    continue;
-                }
                 let actor = self.explorers.get_mut(&id).expect("connected explorer");
-                if !alive || actor.vitals.health == 0 || !matches!(actor.station, Station::Closed) {
+                if actor.mount.is_some()
+                    || actor.journey.ending == rustcraft_survival::encounter::Ending::Reading
+                    || actor.vitals.health == 0
+                    || !matches!(actor.station, Station::Closed)
+                {
                     continue;
                 }
+                let motion = Vec2::new(i.movement[0] as f32, i.movement[1] as f32);
                 if i.jump && !actor.jump_held {
                     actor.journal.jumps += 1;
                 }
                 actor.jump_held = i.jump;
                 p.player.sneaking = i.descend && !actor.flying;
                 let sprint = actor.running(i.sprint, motion.y, i.descend);
+                // Three identical collision substeps per authoritative 20 Hz tick.
                 for _ in 0..3 {
                     if actor.mode == rustcraft_survival::progress::Mode::Creative && actor.flying {
                         p.player.fly(
@@ -258,7 +257,7 @@ impl Realm {
                     p.player.step_with_speed(
                         &mut layer.world,
                         motion,
-                        alive && i.jump,
+                        i.jump,
                         1. / 60.,
                         actor.movement_speed(sprint),
                     );
@@ -289,12 +288,7 @@ impl Realm {
                     actor.pack.items.belt[p.player.slot],
                 );
                 let hit = target.map(|t| t.hit);
-                let edit = match p.input.edit {
-                    Some(Edit::Mine(_)) if self.tick.saturating_sub(p.input_at) <= 5 => {
-                        p.input.edit
-                    }
-                    _ => p.input.edit.take(),
-                };
+                let edit = p.input.edit.take();
                 let mine = matches!((edit,hit),(Some(Edit::Mine(req)),Some((cell,_))) if req==cell);
                 let place =
                     matches!((edit,target),(Some(Edit::Place(req)),Some(t)) if req==t.destination);
