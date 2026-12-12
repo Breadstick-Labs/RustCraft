@@ -1,0 +1,429 @@
+//! Translate egui events into continuous movement and one-shot actions.
+//! Local simulation and network play consume the same action queue.
+
+use crate::preferences::{Binding, Preferences};
+use eframe::egui::{self, Key};
+use glam::Vec2;
+use rustcraft_survival::{
+    encounter::Ending,
+    life::{Command, Explorer, Station, combat},
+    placement,
+    progress::Mode,
+};
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
+
+const SWING: Duration = Duration::from_millis(270);
+
+pub(super) fn locked(explorer: &Explorer) -> bool {
+    explorer.journey.ending == Ending::Reading
+        || explorer.vitals.health == 0
+        || !matches!(explorer.station, Station::Closed)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EditIntent {
+    Mine,
+    Use,
+}
+
+#[derive(Default)]
+pub(super) struct FrameInput {
+    pub walk: Vec2,
+    pub jump: bool,
+    pub look: egui::Vec2,
+    pub slot: Option<usize>,
+    pub edit: Option<EditIntent>,
+}
+
+#[derive(Default)]
+pub(super) struct PlayInput {
+    pub command: Option<Command>,
+    pub mine_held: bool,
+    swing: Option<Instant>,
+    pub descend: bool,
+    pub sprint: bool,
+    weapon_edges: VecDeque<Command>,
+    use_pressed: bool,
+    wheel_remainder: f32,
+    placement: RepeatPlacement,
+    forward_tap: Option<Instant>,
+    double_running: bool,
+    last_jump: Option<Instant>,
+}
+
+impl PlayInput {
+    pub fn reset_pointer(&mut self) {
+        self.wheel_remainder = 0.;
+        self.placement = Default::default();
+        self.use_pressed = false;
+        self.mine_held = false;
+        self.swing = None;
+    }
+
+    pub fn swing_progress(&self) -> f32 {
+        self.swing.map_or(0., |start| {
+            (start.elapsed().as_secs_f32() / SWING.as_secs_f32()).min(1.)
+        })
+    }
+
+    pub fn reset_commands(&mut self) {
+        self.command = None;
+        self.weapon_edges.clear();
+    }
+
+    pub fn cancel_weapon(&mut self) {
+        self.weapon_edges.clear();
+        self.command = Some(Command::CancelWeapon);
+    }
+
+    /// Preserve press/release order when several input frames fit into one tick.
+    pub fn next_command(&mut self) -> Option<Command> {
+        self.command
+            .take()
+            .or_else(|| self.weapon_edges.pop_front())
+            .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use))
+    }
+
+    pub fn update_sprint(&mut self, input: &egui::InputState, forward: Key) {
+        if input.key_pressed(forward) {
+            let now = Instant::now();
+            self.double_running = self
+                .forward_tap
+                .is_some_and(|prev| now.duration_since(prev) < Duration::from_millis(300));
+            self.forward_tap = Some(now);
+        }
+        if !input.key_down(forward) {
+            self.double_running = false;
+        }
+        self.sprint = self.double_running || input.modifiers.ctrl;
+    }
+
+    pub fn sample(
+        &mut self,
+        input: &egui::InputState,
+        prefs: &Preferences,
+        explorer: &mut Explorer,
+        slot: usize,
+        online: bool,
+    ) -> FrameInput {
+        if locked(explorer) {
+            self.wheel_remainder = 0.;
+            self.weapon_edges.clear();
+            self.mine_held = false;
+            self.placement = Default::default();
+            return FrameInput::default();
+        }
+        let down = |binding| i32::from(input.key_down(prefs.key(binding)));
+        let walk = Vec2::new(
+            (down(Binding::Right) - down(Binding::Left)) as f32,
+            (down(Binding::Forward) - down(Binding::Back)) as f32,
+        );
+        let look = input
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                egui::Event::MouseMoved(delta) => Some(*delta),
+                _ => None,
+            })
+            .fold(egui::Vec2::ZERO, |a, b| a + b);
+
+        let jump_key = prefs.key(Binding::Jump);
+        self.action_keys(input, jump_key, explorer, online);
+        let selection = self.hotbar(input, slot);
+        let selected = selection.unwrap_or(slot);
+        if selected != slot {
+            self.weapon_edges.clear();
+        }
+        let edit = self.pointer_edit(input, explorer, selected);
+        FrameInput {
+            walk,
+            jump: input.key_down(jump_key),
+            look,
+            slot: selection,
+            edit,
+        }
+    }
+
+    fn action_keys(
+        &mut self,
+        input: &egui::InputState,
+        jump: Key,
+        explorer: &mut Explorer,
+        online: bool,
+    ) {
+        if input.key_pressed(jump) {
+            if !online {
+                explorer.journal.jumps += 1;
+            }
+            let now = Instant::now();
+            if explorer.mode == Mode::Creative
+                && self
+                    .last_jump
+                    .is_some_and(|prev| now.duration_since(prev) < Duration::from_millis(320))
+            {
+                self.command = Some(Command::ToggleFlight);
+                self.last_jump = None;
+            } else {
+                self.last_jump = Some(now);
+            }
+        }
+        if input.key_pressed(Key::Q) {
+            self.command = Some(Command::Toss);
+        }
+        if input.pointer.button_pressed(egui::PointerButton::Middle) {
+            self.command = Some(Command::PickBlock);
+        }
+        if input.pointer.primary_pressed() {
+            self.command = Some(Command::Attack);
+        }
+    }
+
+    fn hotbar(&mut self, input: &egui::InputState, slot: usize) -> Option<usize> {
+        const DIGITS: [Key; 9] = [
+            Key::Num1,
+            Key::Num2,
+            Key::Num3,
+            Key::Num4,
+            Key::Num5,
+            Key::Num6,
+            Key::Num7,
+            Key::Num8,
+            Key::Num9,
+        ];
+        let number = DIGITS.iter().position(|&key| input.key_pressed(key));
+        if !input.focused || number.is_some() {
+            self.wheel_remainder = 0.;
+            return number;
+        }
+        let mut lines = 0.;
+        for event in &input.events {
+            if let egui::Event::MouseWheel {
+                unit,
+                delta,
+                modifiers,
+            } = event
+                && !modifiers.command
+                && !modifiers.ctrl
+            {
+                lines += match unit {
+                    egui::MouseWheelUnit::Point => delta.y / 40.,
+                    egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => delta.y,
+                };
+            }
+        }
+        wheel_slot(slot, &mut self.wheel_remainder, lines)
+    }
+
+    fn pointer_edit(
+        &mut self,
+        input: &egui::InputState,
+        explorer: &Explorer,
+        slot: usize,
+    ) -> Option<EditIntent> {
+        let held = explorer.pack.items.belt[slot];
+        let holdable = held.is_some_and(|stack| combat::holdable(stack.id));
+        if holdable {
+            for event in &input.events {
+                if let egui::Event::PointerButton {
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    ..
+                } = event
+                {
+                    self.weapon_edges.push_back(if *pressed {
+                        Command::Use
+                    } else {
+                        Command::ReleaseWeapon
+                    });
+                }
+            }
+        }
+
+        let now = Instant::now();
+        let pointer = &input.pointer;
+        self.mine_held = pointer.primary_down() || pointer.primary_pressed();
+        let pressed = !self.mine_held && !holdable && pointer.secondary_pressed();
+        let repeatable = held.and_then(placement::block).is_some();
+        let repeat = self.placement.repeat(
+            now,
+            slot,
+            pressed,
+            repeatable && !self.mine_held && pointer.secondary_down(),
+        );
+        let using = pressed || repeat;
+        if using || self.mine_held && self.swing.is_none_or(|start| start.elapsed() >= SWING) {
+            self.swing = Some(now);
+        }
+        self.use_pressed |= using;
+        if using {
+            Some(EditIntent::Use)
+        } else if self.mine_held {
+            Some(EditIntent::Mine)
+        } else {
+            None
+        }
+    }
+}
+
+fn wheel_slot(slot: usize, remainder: &mut f32, lines: f32) -> Option<usize> {
+    *remainder += lines;
+    let steps = remainder.trunc();
+    *remainder -= steps;
+    (steps != 0.).then(|| (slot as i32 - (steps % 9.) as i32).rem_euclid(9) as usize)
+}
+
+#[derive(Default)]
+struct RepeatPlacement(Option<(usize, Instant)>);
+impl RepeatPlacement {
+    fn repeat(&mut self, now: Instant, slot: usize, pressed: bool, held: bool) -> bool {
+        if !held {
+            self.0 = None;
+            return false;
+        }
+        if pressed {
+            self.0 = Some((slot, now));
+            return false;
+        }
+        let Some((original, last)) = self.0 else {
+            return false;
+        };
+        if original != slot {
+            self.0 = None;
+            return false;
+        }
+        if now.duration_since(last) < Duration::from_millis(200) {
+            return false;
+        }
+        self.0 = Some((slot, now));
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(events: Vec<egui::Event>, explorer: &mut Explorer) -> (PlayInput, FrameInput) {
+        let mut input = PlayInput::default();
+        let ctx = egui::Context::default();
+        ctx.begin_pass(egui::RawInput {
+            events,
+            ..Default::default()
+        });
+        let frame = ctx.input(|i| input.sample(i, &Preferences::default(), explorer, 0, false));
+        let _ = ctx.end_pass();
+        (input, frame)
+    }
+
+    fn secondary(pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos: egui::Pos2::ZERO,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn hotbar_change_uses_the_new_item_and_preserves_a_quick_press_and_release() {
+        let mut explorer = Explorer::default();
+        explorer.pack.items.belt[1] = Some(rustcraft_survival::Stack::one(261));
+        let switch = egui::Event::Key {
+            key: Key::Num2,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let (mut input, frame) = sample(
+            vec![switch, secondary(true), secondary(false)],
+            &mut explorer,
+        );
+        assert_eq!(frame.slot, Some(1));
+        assert_eq!(frame.edit, None);
+        assert!(matches!(input.next_command(), Some(Command::Use)));
+        assert!(matches!(input.next_command(), Some(Command::ReleaseWeapon)));
+        assert!(input.next_command().is_none());
+    }
+
+    #[test]
+    fn block_placement_arms_repeat_and_capture_clears_pending_use() {
+        let mut explorer = Explorer::default();
+        explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(4));
+        let (mut input, frame) = sample(vec![secondary(true)], &mut explorer);
+        assert_eq!(frame.edit, Some(EditIntent::Use));
+        assert!(input.placement.0.is_some());
+        assert!(input.use_pressed);
+        input.reset_pointer();
+        assert!(input.next_command().is_none());
+        assert!(input.placement.0.is_none());
+        assert!(input.swing.is_none());
+    }
+
+    #[test]
+    fn one_shot_actions_take_priority_without_losing_weapon_edges_or_use() {
+        let mut input = PlayInput {
+            command: Some(Command::PickBlock),
+            weapon_edges: VecDeque::from([Command::Use, Command::ReleaseWeapon]),
+            use_pressed: true,
+            ..PlayInput::default()
+        };
+        assert!(matches!(input.next_command(), Some(Command::PickBlock)));
+        assert!(matches!(input.next_command(), Some(Command::Use)));
+        assert!(matches!(input.next_command(), Some(Command::ReleaseWeapon)));
+        assert!(matches!(input.next_command(), Some(Command::Use)));
+        assert!(input.next_command().is_none());
+    }
+
+    #[test]
+    fn opening_a_station_cancels_continuous_input_and_keeps_the_close_action() {
+        let mut input = PlayInput {
+            command: Some(Command::Close),
+            mine_held: true,
+            weapon_edges: VecDeque::from([Command::Use]),
+            wheel_remainder: 0.7,
+            placement: RepeatPlacement(Some((0, Instant::now()))),
+            ..PlayInput::default()
+        };
+        let mut explorer = Explorer::default();
+        explorer.station = Station::Pack;
+        let frame = input.sample(
+            &Default::default(),
+            &Preferences::default(),
+            &mut explorer,
+            0,
+            false,
+        );
+        assert_eq!(frame.walk, Vec2::ZERO);
+        assert!(!frame.jump && frame.edit.is_none());
+        assert!(!input.mine_held && input.placement.0.is_none());
+        assert_eq!(input.wheel_remainder, 0.);
+        assert!(matches!(input.next_command(), Some(Command::Close)));
+        assert!(input.next_command().is_none());
+    }
+
+    #[test]
+    fn placement_is_edge_armed_and_does_not_burst_after_stall() {
+        let mut r = RepeatPlacement::default();
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+        assert!(!r.repeat(t, 2, false, true));
+        assert!(!r.repeat(t, 2, true, true));
+        assert!(!r.repeat(at(199), 2, false, true));
+        assert!(r.repeat(at(200), 2, false, true));
+        assert!(r.repeat(at(900), 2, false, true));
+        assert!(!r.repeat(at(901), 2, false, true));
+        assert!(!r.repeat(at(1200), 3, false, true));
+        assert!(!r.repeat(at(1500), 2, false, true));
+    }
+    #[test]
+    fn wheel_wraps_and_accumulates_trackpad_motion() {
+        let mut remainder = 0.;
+        assert_eq!(wheel_slot(0, &mut remainder, 0.75), None);
+        assert_eq!(wheel_slot(0, &mut remainder, 0.25), Some(8));
+        assert_eq!(wheel_slot(8, &mut remainder, -2.), Some(1));
+    }
+}

@@ -1,3 +1,9 @@
+//! Player, held-item and moving entity geometry.
+mod animals;
+mod creatures;
+
+pub use creatures::CreatureModel;
+
 use crate::terrain::Vertex;
 use glam::Vec3;
 use rustcraft_net::Peer;
@@ -260,37 +266,9 @@ pub(crate) fn cuboid(
         }
     }
 }
-/// Creature shape and base colors are shared across positions, light levels,
-/// and damage flashes. Vehicles and projectiles have per-instance orientations.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum CreatureModel {
-    Adult(rustcraft_survival::life::Creature, u8),
-    Young(rustcraft_survival::life::Creature, u8),
-    SaddledPig,
-    ChargedCreeper,
-}
 
-impl CreatureModel {
-    pub fn of(entity: &rustcraft_survival::life::Entity) -> Option<Self> {
-        use rustcraft_survival::life::{Body, Creature};
-        let fleece = |kind| {
-            if kind == Creature::Sheep {
-                entity.fleece & 31
-            } else {
-                0
-            }
-        };
-        Some(match entity.body {
-            Body::Creature(kind) => Self::Adult(kind, fleece(kind)),
-            Body::Young(kind) => Self::Young(kind, fleece(kind)),
-            Body::SaddledPig => Self::SaddledPig,
-            Body::ChargedCreeper => Self::ChargedCreeper,
-            _ => return None,
-        })
-    }
-}
 pub fn append_entity(vertices: &mut Vec<Vertex>, e: &rustcraft_survival::life::Entity) {
-    use rustcraft_survival::life::{Body, Creature};
+    use rustcraft_survival::life::Body;
     match e.body {
         Body::Missile { arrow, .. } => {
             cuboid(
@@ -335,316 +313,13 @@ pub fn append_entity(vertices: &mut Vec<Vertex>, e: &rustcraft_survival::life::E
         }
         Body::Vehicle(kind, yaw) => crate::machine_art::vehicle(vertices, e.at, yaw, kind),
         Body::Drop(s) => miniature(vertices, [e.at[0], e.at[1] + 0.2, e.at[2]], 0.6, s),
-        Body::Creature(Creature::Ghast) => {
-            cuboid(
-                vertices,
-                e.at,
-                0.,
-                [0., 0.9, 0.],
-                [0.95; 3],
-                [0.84, 0.83, 0.8],
-            );
-            for x in [-0.55, 0., 0.55] {
-                for z in [-0.48, 0.48] {
-                    cuboid(
-                        vertices,
-                        e.at,
-                        0.,
-                        [x, -0.34, z],
-                        [0.12, 0.38, 0.12],
-                        [0.7, 0.67, 0.64],
-                    );
-                }
-            }
-        }
-        Body::Creature(Creature::MagmaCube) => {
-            for i in 0..4 {
-                cuboid(
-                    vertices,
-                    e.at,
-                    0.,
-                    [0., 0.12 + i as f32 * 0.25, 0.],
-                    [0.47, 0.11, 0.47],
-                    if i % 2 == 0 {
-                        [0.3, 0.05, 0.02]
-                    } else {
-                        [0.89, 0.28, 0.02]
-                    },
-                );
-            }
-        }
-        Body::Creature(Creature::Blaze) => {
-            cuboid(
-                vertices,
-                e.at,
-                0.,
-                [0., 1.26, 0.],
-                [0.24; 3],
-                [0.92, 0.68, 0.12],
-            );
-            for i in 0..6 {
-                let angle = i as f32 * 1.047;
-                cuboid(
-                    vertices,
-                    e.at,
-                    angle,
-                    [
-                        angle.cos() * 0.4,
-                        0.65 + 0.12 * (i % 2) as f32,
-                        angle.sin() * 0.4,
-                    ],
-                    [0.075, 0.38, 0.075],
-                    [1., 0.48, 0.04],
-                );
-            }
-        }
-        Body::Creature(Creature::Pigman | Creature::Zombie) => {
-            cuboid(
-                vertices,
-                e.at,
-                0.,
-                [0., 1.4, 0.],
-                [0.23, 0.23, 0.23],
-                if matches!(e.body, Body::Creature(Creature::Pigman)) {
-                    [0.78, 0.48, 0.39]
-                } else {
-                    [0.31, 0.46, 0.22]
-                },
-            );
-            cuboid(
-                vertices,
-                e.at,
-                0.,
-                [0., 0.88, 0.],
-                [0.29, 0.32, 0.18],
-                [0.15, 0.42, 0.43],
-            );
-            for x in [-0.14, 0.14] {
-                cuboid(
-                    vertices,
-                    e.at,
-                    0.,
-                    [x, 0.28, 0.],
-                    [0.12, 0.28, 0.13],
-                    [0.23, 0.23, 0.37],
-                );
-            }
-        }
-        Body::Creature(_) | Body::Young(_) | Body::SaddledPig | Body::ChargedCreeper => {
-            let kind = match e.body {
-                Body::Creature(k) | Body::Young(k) => k,
-                Body::ChargedCreeper => Creature::Creeper,
-                _ => Creature::Pig,
-            };
-            if matches!(e.body, Body::SaddledPig) {
-                cuboid(
-                    vertices,
-                    e.at,
-                    0.,
-                    [0., 1., 0.05],
-                    [0.34, 0.05, 0.23],
-                    [0.38, 0.19, 0.09],
-                );
-            }
-            if draw_wild(vertices, e, kind) {
-                return;
-            }
-            let start = vertices.len();
-            let col = match kind {
-                Creature::Sheep if e.fleece & 16 != 0 => [0.68, 0.62, 0.57],
-                Creature::Sheep => {
-                    crate::item_art::DYES[usize::from(e.fleece & 15)].map(|v| f32::from(v) / 255.)
-                }
-                Creature::Mooshroom => [0.75, 0.09, 0.07],
-                Creature::Pig => [0.94, 0.57, 0.55],
-                Creature::Chicken => [0.9, 0.86, 0.74],
-                Creature::Spider => [0.22, 0.16, 0.17],
-                Creature::Creeper => [0.25, 0.53, 0.19],
-                _ => [0.45, 0.30, 0.21],
-            };
-            let mut part = |offset, half, color| cuboid(vertices, e.at, 0., offset, half, color);
-            let ink = [0.095, 0.068, 0.095];
-            if kind == Creature::Chicken {
-                let gold = [0.97, 0.61, 0.16];
-                part([0., 0.36, 0.], [0.20, 0.16, 0.25], col);
-                part([0., 0.59, -0.18], [0.14, 0.17, 0.14], col);
-                part([0., 0.56, -0.36], [0.11, 0.04, 0.055], gold);
-                part([0., 0.46, -0.34], [0.05, 0.06, 0.03], [0.8, 0.18, 0.1]);
-                part([0., 0.79, -0.16], [0.035, 0.05, 0.10], [0.84, 0.22, 0.15]);
-                for side in [-1., 1.] {
-                    part([side * 0.08, 0.64, -0.322], [0.025, 0.026, 0.008], ink);
-                    part(
-                        [side * 0.2, 0.36, 0.02],
-                        [0.044, 0.13, 0.18],
-                        [0.8, 0.77, 0.64],
-                    );
-                    part([side * 0.094, 0.11, 0.], [0.026, 0.11, 0.034], gold);
-                }
-            } else {
-                let wool = kind == Creature::Sheep && e.fleece & 16 == 0;
-                let wolf = kind == Creature::Wolf;
-                let cow = matches!(kind, Creature::Cow | Creature::Mooshroom);
-                let col = if wolf { [0.65, 0.65, 0.61] } else { col };
-                part(
-                    [0., 0.70, 0.],
-                    if wool {
-                        [0.39, 0.335, 0.53]
-                    } else {
-                        [0.34, 0.29, 0.49]
-                    },
-                    col,
-                );
-                let face = if kind == Creature::Sheep {
-                    [0.66, 0.53, 0.43]
-                } else {
-                    col
-                };
-                part([0., 0.89, -0.47], [0.23; 3], face);
-                if wool {
-                    part([0., 1.085, -0.46], [0.256, 0.084, 0.25], col);
-                }
-                let snout = if wolf {
-                    ink
-                } else if kind == Creature::Pig {
-                    [0.76, 0.36, 0.38]
-                } else {
-                    [0.85, 0.65, 0.54]
-                };
-                part([0., 0.805, -0.714], [0.14, 0.071, 0.048], snout);
-                for side in [-1., 1.] {
-                    part([side * 0.14, 0.96, -0.704], [0.037, 0.041, 0.01], ink);
-                    part([side * 0.068, 0.804, -0.764], [0.021, 0.022, 0.006], ink);
-                    part([side * 0.233, 1.037, -0.48], [0.061, 0.054, 0.068], face);
-                    if cow || wolf {
-                        part(
-                            [side * 0.17, 1.15, -0.44],
-                            [0.044, 0.088, 0.046],
-                            if cow { [0.9, 0.81, 0.66] } else { ink },
-                        );
-                    }
-                }
-                if cow {
-                    for (y, z) in [(0.81, 0.21), (0.56, -0.17)] {
-                        part([0., y, z], [0.344, 0.15, 0.128], [0.86, 0.81, 0.7]);
-                    }
-                }
-                for x in [-0.21, 0.21] {
-                    for z in [-0.32, 0.32] {
-                        let start = vertices.len();
-                        cuboid(
-                            vertices,
-                            e.at,
-                            0.,
-                            [x, 0.25, z],
-                            [0.09, 0.24, 0.1],
-                            if kind == Creature::Pig {
-                                col
-                            } else {
-                                [0.34, 0.27, 0.21]
-                            },
-                        );
-                        for v in &mut vertices[start..] {
-                            v.tile = u32::from(x * z > 0.);
-                        }
-                    }
-                }
-            }
-            if matches!(e.body, Body::Young(_)) {
-                for v in &mut vertices[start..] {
-                    for axis in 0..3 {
-                        v.pos[axis] = e.at[axis] + (v.pos[axis] - e.at[axis]) * 0.58;
-                    }
-                }
-            }
-        }
-    }
-}
 
-fn draw_wild(
-    vertices: &mut Vec<Vertex>,
-    e: &rustcraft_survival::life::Entity,
-    kind: rustcraft_survival::life::Creature,
-) -> bool {
-    use rustcraft_survival::life::Creature::*;
-    let mut part = |pos, half, colour| cuboid(vertices, e.at, 0., pos, half, colour);
-    match kind {
-        Enderman | Skeleton | Villager | SnowGolem => {
-            let (height, col) = match kind {
-                Enderman => (2.8, [0.06, 0.05, 0.08]),
-                Skeleton => (1.85, [0.77, 0.76, 0.68]),
-                SnowGolem => (1.8, [0.94, 0.97, 0.98]),
-                _ => (1.9, [0.48, 0.31, 0.21]),
-            };
-            part([0., height * 0.61, 0.], [0.24, height * 0.18, 0.15], col);
-            part(
-                [0., height * 0.87, 0.],
-                [0.21; 3],
-                if kind == SnowGolem {
-                    [0.91, 0.47, 0.10]
-                } else {
-                    col
-                },
-            );
-            for x in [-0.14, 0.14] {
-                part([x, height * 0.22, 0.], [0.07, height * 0.22, 0.08], col);
-            }
-            if kind == Enderman {
-                for x in [-0.10, 0.10] {
-                    part(
-                        [x, height * 0.90, -0.213],
-                        [0.055, 0.018, 0.01],
-                        [0.79, 0.25, 0.87],
-                    );
-                }
-            }
-            if kind == Villager {
-                part(
-                    [0., height * 0.84, -0.23],
-                    [0.07, 0.10, 0.06],
-                    [0.73, 0.51, 0.39],
-                );
-            }
+        Body::Creature(_) | Body::Young(_) | Body::SaddledPig | Body::ChargedCreeper => {
+            CreatureModel::of(e)
+                .expect("creature body")
+                .append(vertices, e.at);
         }
-        Slime => {
-            part([0., 0.46, 0.], [0.45; 3], [0.44, 0.70, 0.25]);
-        }
-        Squid => {
-            part([0., 0.55, 0.], [0.27, 0.33, 0.27], [0.17, 0.24, 0.37]);
-            for x in [-0.20, 0.20] {
-                for z in [-0.20, 0.20] {
-                    part([x, 0.12, z], [0.05, 0.20, 0.05], [0.19, 0.29, 0.42]);
-                }
-            }
-        }
-        Spider | CaveSpider | Silverfish => {
-            let col = if kind == CaveSpider {
-                [0.12, 0.29, 0.25]
-            } else if kind == Silverfish {
-                [0.48, 0.47, 0.44]
-            } else {
-                [0.20, 0.15, 0.15]
-            };
-            part([0., 0.27, 0.], [0.30, 0.19, 0.42], col);
-            for z in [-0.27, -0.09, 0.09, 0.27] {
-                part([0., 0.13, z], [0.52, 0.045, 0.045], col);
-            }
-        }
-        Creeper => {
-            if matches!(e.body, rustcraft_survival::life::Body::ChargedCreeper) {
-                for x in [-0.25, 0.25] {
-                    part([x, 0.85, 0.], [0.028, 0.58, 0.2], [0.36, 0.76, 1.]);
-                }
-                part([0., 1.58, 0.], [0.27, 0.032, 0.25], [0.68, 0.88, 1.]);
-            }
-            part([0., 0.75, 0.], [0.21, 0.42, 0.15], [0.26, 0.55, 0.18]);
-            part([0., 1.35, 0.], [0.23; 3], [0.36, 0.61, 0.24]);
-            for z in [-0.16, 0.16] {
-                part([0., 0.17, z], [0.24, 0.17, 0.14], [0.19, 0.38, 0.11]);
-            }
-        }
-        _ => return false,
     }
-    true
 }
 
 #[cfg(test)]
@@ -670,20 +345,19 @@ mod tests {
             Body::ChargedCreeper,
         ] {
             e.body = body;
-            for fleece in [0, 1, 15, 16, 31] {
+            for fleece in 0..=63 {
                 e.fleece = fleece;
                 e.at = [5.25, 64.125, -8.5];
                 let mut direct = Vec::new();
                 append_entity(&mut direct, &e);
                 let at = Vec3::from(e.at);
-                e.at = [0.; 3];
-                let model = models
-                    .entry(CreatureModel::of(&e).unwrap())
-                    .or_insert_with(|| {
-                        let mut local = Vec::new();
-                        append_entity(&mut local, &e);
-                        local
-                    });
+                let key = CreatureModel::of(&e).unwrap();
+                let model = models.entry(key).or_insert_with(|| {
+                    let mut local = Vec::new();
+                    key.append(&mut local, [0.; 3]);
+                    local
+                });
+                assert!(!model.is_empty());
                 assert_eq!(model.len(), direct.len());
                 for (local, world) in model.iter().zip(direct) {
                     assert_eq!(local.color, world.color);
@@ -692,5 +366,7 @@ mod tests {
                 }
             }
         }
+        // Only sheep need distinct meshes for their 32 fleece states.
+        assert_eq!(models.len(), 2 * 32 + 4);
     }
 }

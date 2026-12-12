@@ -1,4 +1,6 @@
-use crate::{Difficulty, Furnace, Pack, Slot, Stack, Vitals, harvest, wear_tool};
+//! World and player state shared by solo and network play. Advance the world
+//! once per tick, then apply each player's movement, contacts and actions.
+use crate::{Difficulty, Furnace, Pack, Slot, Stack, Vitals, wear_tool};
 use rustcraft_voxel::{Block, HEIGHT, World};
 use serde::{Deserialize, Serialize};
 
@@ -6,11 +8,18 @@ pub mod combat;
 pub mod equipment;
 mod farming;
 mod fieldcraft;
+mod interactions;
+mod legacy;
 mod loot;
 mod mechanisms;
+mod mining;
+mod player;
 mod splash;
 mod storage;
 mod wildlife;
+
+pub use legacy::{LegacyExplorer, LegacyLife};
+
 pub type Cell = [i32; 3];
 pub type Point = [f32; 3];
 pub const DAY: u64 = 24_000;
@@ -326,70 +335,7 @@ fn burnable_food(id: u16) -> Option<(u8, f32)> {
 fn consume(slot: &mut Option<Stack>) {
     crate::inventory::take_one(slot);
 }
-#[derive(Deserialize)]
-pub struct LegacyExplorer {
-    pack: Pack,
-    vitals: Vitals,
-    station: Station,
-    bed: Option<Cell>,
-    progress: f32,
-}
-impl From<LegacyExplorer> for Explorer {
-    fn from(v: LegacyExplorer) -> Self {
-        Self {
-            pack: v.pack,
-            vitals: v.vitals,
-            station: v.station,
-            bed: v.bed,
-            progress: v.progress,
-            ..Default::default()
-        }
-    }
-}
-// Version 2 checkpoints use positional Postcard records. Keep the original entity
-// layout here so fields added to the current network and JSON formats cannot shift it.
-#[derive(Deserialize)]
-struct LegacyEntity {
-    id: u64,
-    at: Point,
-    body: Body,
-    health: u8,
-    age: u32,
-}
 
-impl From<LegacyEntity> for Entity {
-    fn from(old: LegacyEntity) -> Self {
-        Self {
-            id: old.id,
-            at: old.at,
-            body: old.body,
-            health: old.health,
-            age: old.age,
-            fleece: 0,
-        }
-    }
-}
-
-#[derive(Deserialize)]
-pub struct LegacyLife {
-    time: u64,
-    entities: Vec<LegacyEntity>,
-    furnaces: Vec<(Cell, Furnace)>,
-    torches: std::collections::BTreeSet<Cell>,
-    next_id: u64,
-}
-impl From<LegacyLife> for Life {
-    fn from(v: LegacyLife) -> Self {
-        Self {
-            time: v.time,
-            entities: v.entities.into_iter().map(Entity::from).collect(),
-            furnaces: v.furnaces,
-            torches: v.torches,
-            next_id: v.next_id,
-            ..Default::default()
-        }
-    }
-}
 impl Life {
     pub fn wake(&mut self, p: Cell) {
         self.environment.wake(self.time, p)
@@ -510,31 +456,7 @@ impl Life {
             .take(512)
             .collect()
     }
-    pub fn furnace_at(&self, p: Cell) -> Option<&Furnace> {
-        self.furnaces
-            .iter()
-            .find(|entry| entry.0 == p)
-            .map(|v| &v.1)
-    }
-    fn spill_furnace(&mut self, p: Cell) {
-        if let Some(i) = self.furnaces.iter().position(|v| v.0 == p) {
-            let f = self.furnaces.swap_remove(i).1;
-            for s in [f.input, f.fuel, f.output].into_iter().flatten() {
-                self.drop_stack(center(p), s);
-            }
-        }
-    }
-    fn forge(&mut self, p: Cell) -> &mut Furnace {
-        let i = self
-            .furnaces
-            .iter()
-            .position(|v| v.0 == p)
-            .unwrap_or_else(|| {
-                self.furnaces.push((p, Furnace::default()));
-                self.furnaces.len() - 1
-            });
-        &mut self.furnaces[i].1
-    }
+
     pub fn depart(&mut self, actor: &mut Explorer, feet: Point) {
         self.furnishings.lines.remove(&actor.owner);
         actor.weapon = None;
@@ -802,47 +724,8 @@ impl Life {
                 0
             }
         });
-        if let Some((kills, snipe, deflected)) = self.ranged_kills.remove(&a.owner) {
-            a.journal.kills = a.journal.kills.saturating_add(kills);
-            a.journal.award(crate::progress::Goal::Enemy);
-            if snipe {
-                a.journal.award(crate::progress::Goal::Snipe);
-            }
-            if deflected {
-                a.journal.award(crate::progress::Goal::ReturnFire);
-            }
-        }
-        if let Some(Ride::Craft(ticket)) = a.mount
-            && self.fleet.rider_kind(ticket) == Some(rustcraft_voxel::vehicles::VehicleKind::Cart)
-        {
-            let origin = *a.rail_origin.get_or_insert(feet);
-            if (origin[0] - feet[0]).hypot(origin[2] - feet[2]) >= 1000. {
-                a.journal.award(crate::progress::Goal::Rail);
-            }
-        } else {
-            a.rail_origin = None;
-        }
-        if matches!(a.mount, Some(Ride::Pig(_))) {
-            let peak = a.pig_peak.get_or_insert(feet[1]);
-            *peak = peak.max(feet[1]);
-            if *peak - feet[1] > 5. {
-                a.journal.award(crate::progress::Goal::Pig);
-                *peak = feet[1];
-            }
-        } else {
-            a.pig_peak = None;
-        }
-        a.journal.ticks = a.journal.ticks.saturating_add(1);
         let descending = a.last_position.is_some_and(|old| feet[1] < old[1] - 0.001);
-        if let Some(old) = a.last_position.replace(feet) {
-            let meters = dist(old, feet).sqrt();
-            if meters < 12. {
-                a.journal.travel_cm = a
-                    .journal
-                    .travel_cm
-                    .saturating_add((meters * 100.).round() as u64);
-            }
-        }
+        self.record_progress(a, feet);
         if a.mode == crate::progress::Mode::Creative {
             a.vitals = Vitals::default();
             a.poison = 0;
@@ -875,69 +758,7 @@ impl Life {
             }
         }
         let p = cell(feet);
-        let eye = cell([feet[0], feet[1] + 1.62, feet[2]]);
-        let wet = at(w, p).launch_id() == 9 || at(w, p).launch_id() == 8;
-        let submerged = matches!(at(w, eye).launch_id(), 8 | 9);
-        let lava = matches!(at(w, p).launch_id(), 10 | 11);
-        let before_air = a.vitals.air;
-        if a.gear
-            .active(crate::alchemy::Effect::FireResistance)
-            .is_some()
-        {
-            a.vitals.fire_ticks = 0;
-        }
-        a.vitals.tick_with_heat(
-            if a.mode == crate::progress::Mode::Hardcore {
-                Difficulty::Hard
-            } else {
-                self.rules.difficulty
-            },
-            submerged,
-            wet,
-            at(w, p).launch_id() == 51
-                && a.gear
-                    .active(crate::alchemy::Effect::FireResistance)
-                    .is_none(),
-            lava && a
-                .gear
-                .active(crate::alchemy::Effect::FireResistance)
-                .is_none(),
-            |accepted, contact| a.gear.reduce_damage(accepted, 1, contact),
-        );
-        let breath = a.gear.armor_enchantment(5);
-        if submerged
-            && breath > 0
-            && before_air > 0
-            && !self.time.is_multiple_of(1 + u64::from(breath))
-        {
-            a.vitals.air = before_air;
-        }
-        self.alchemy.actor(a, feet, self.rules.pvp);
-        self.tick_effects(a, feet);
-        if w.generator() == rustcraft_voxel::Generator::End
-            && feet[1] <= -64.
-            && self.time.is_multiple_of(10)
-        {
-            a.vitals.hit(4);
-        }
-        if moving {
-            a.vitals.exhaust(0.002);
-        }
-        let feet_on = at(w, [p[0], (feet[1] - 0.06).floor() as i32, p[2]]).is_solid();
-        a.falling =
-            descending && !feet_on && !wet && a.mount.is_none() && at(w, p).launch_id() != 65;
-        let height = a.last_height.unwrap_or(feet[1]).max(feet[1]);
-        if feet_on && a.mount.is_none() {
-            let fall = (height - feet[1] - 3.).ceil().max(0.) as u8;
-            if fall > 0 {
-                a.hurt(fall, 2, false)
-            }
-        }
-        a.last_height = Some(if feet_on || wet || a.mount.is_some() {
-            feet[1]
-        } else {
-            height
-        });
+        self.tick_survival(w, a, feet, p, descending);
         for e in &mut self.entities {
             if matches!(e.body, Body::Creature(Creature::Wolf))
                 && self.environment.owner.get(&e.id) == Some(&a.owner)
@@ -1009,27 +830,7 @@ impl Life {
             self.drop_on_death(a, feet);
         }
     }
-    pub fn hit_player(&mut self, a: &mut Explorer, feet: Point, damage: u8, projectile: bool) {
-        if a.mode == crate::progress::Mode::Creative || a.vitals.health == 0 {
-            return;
-        }
-        a.hurt(damage, if projectile { 4 } else { 0 }, true);
-        if a.vitals.health == 0 {
-            self.drop_on_death(a, feet);
-        }
-    }
-    fn drop_on_death(&mut self, a: &mut Explorer, feet: Point) {
-        a.weapon = None;
-        a.journal.deaths = a.journal.deaths.saturating_add(1);
-        for s in a.pack.death_drops() {
-            self.drop_stack(feet, s)
-        }
-        for s in a.gear.armor.iter_mut().filter_map(Option::take) {
-            self.drop_stack(feet, s);
-        }
-        a.gear = Default::default();
-        a.station = Station::Closed;
-    }
+
     fn attack(&mut self, w: &mut World, aim: Aim, held: u16, actor: &mut Explorer) -> bool {
         let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
         let limit = aim
@@ -1163,8 +964,7 @@ impl Life {
         cmd: Option<Command>,
     ) -> Outcome {
         if !mining || !matches!(a.station, Station::Closed) || a.vitals.health == 0 {
-            a.mining = None;
-            a.progress = 0.;
+            a.reset_mining();
         }
         if a.weapon.is_some_and(|held| {
             held.slot != aim.slot || a.pack.items.belt[aim.slot].is_none_or(|s| s.id != held.item)
@@ -1273,28 +1073,7 @@ impl Life {
                     });
                     return out;
                 }
-                let start = a
-                    .bed
-                    .filter(|&b| at(w, b).launch_id() == 26)
-                    .and_then(|b| {
-                        [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                            .into_iter()
-                            .find_map(|(x, z)| {
-                                let p = [b[0] + x, b[1], b[2] + z];
-                                (at(w, [p[0], p[1] - 1, p[2]]).is_solid()
-                                    && at(w, p) == Block::Air
-                                    && at(w, [p[0], p[1] + 1, p[2]]) == Block::Air)
-                                    .then_some(p)
-                            })
-                    })
-                    .unwrap_or_else(|| w.generator().spawn(w.seed()));
-                a.vitals = Vitals::default();
-                a.last_height = None;
-                out.teleport = Some([
-                    start[0] as f32 + 0.5,
-                    start[1] as f32,
-                    start[2] as f32 + 0.5,
-                ]);
+                out.teleport = Some(a.respawn_at_bed_or_spawn(w));
             }
             return out;
         }
@@ -1327,128 +1106,12 @@ impl Life {
                 a.station = Station::Pack;
             }
             Some(Command::Close) => self.close(a, aim.feet),
-            Some(Command::Click(slot, right)) => match a.station {
-                Station::Closed => {}
-                Station::Chest(p)
-                    if dist(aim.feet, center(p)) <= 36. && at(w, p) == Block::Chest =>
-                {
-                    if let Slot::Chest(i) = slot {
-                        if let Some(dest) = self.storage_slot(p, i) {
-                            Pack::transfer(&mut a.pack.cursor, dest, right);
-                        }
-                    } else if matches!(slot, Slot::Belt(_) | Slot::Bag(_)) {
-                        a.pack.click(slot, right, false, None);
-                    }
-                }
-                Station::Pack => {
-                    a.pack.craft_click(slot, right, false, &mut a.journal);
-                }
-                Station::Table(p)
-                    if dist(aim.feet, center(p)) <= 36. && at(w, p).launch_id() == 58 =>
-                {
-                    a.pack.craft_click(slot, right, true, &mut a.journal);
-                }
-                Station::Furnace(p)
-                    if dist(aim.feet, center(p)) <= 36. && at(w, p).is_furnace() =>
-                {
-                    let f = self.forge(p);
-                    let previous = f.output;
-                    if a.pack.click(slot, right, false, Some(f))
-                        && matches!(slot, Slot::SmeltResult)
-                        && let Some(output) = previous
-                    {
-                        a.journal.smelted(output.id);
-                    }
-                }
-                _ => self.close(a, aim.feet),
-            },
+            Some(Command::Click(slot, right)) => {
+                self.click_station(w, a, aim.feet, slot, right);
+            }
             Some(Command::Use) if matches!(a.station, Station::Closed) => {
-                if self.pet_use(a, aim, id) {
+                if self.use_target(w, a, aim, held, &mut out) {
                     return out;
-                }
-                if let Some((h, p)) = aim.hit {
-                    if self.farm_use(w, a, aim, (h, p), id, &mut out) {
-                        return out;
-                    }
-                    match at(w, h).launch_id() {
-                        54 => {
-                            if self.open_storage(w, h) {
-                                a.station = Station::Chest(h);
-                            }
-                            return out;
-                        }
-                        58 => {
-                            a.station = Station::Table(h);
-                            return out;
-                        }
-                        61 | 62 => {
-                            a.station = Station::Furnace(h);
-                            self.forge(h);
-                            return out;
-                        }
-                        26 => {
-                            if self.night()
-                                && !self.entities.iter().any(|e| {
-                                    matches!(e.body, Body::Creature(Creature::Zombie))
-                                        && dist(e.at, center(h)) < 64.
-                                })
-                            {
-                                a.bed = Some(
-                                    at(w, h)
-                                        .bed_partner(h)
-                                        .filter(|(_, mate)| mate.is_bed_head())
-                                        .map_or(h, |(head, _)| head),
-                                );
-                                self.set_world_time(
-                                    self.world_time()
-                                        .saturating_sub(self.world_time() % DAY)
-                                        .saturating_add(DAY),
-                                );
-                            }
-                            return out;
-                        }
-                        _ => {}
-                    }
-                    if id == 44
-                        && aim.can_place
-                        && let Some(held) = held
-                        && p[1] == h[1] + 1
-                        && p[0] == h[0]
-                        && p[2] == h[2]
-                        && at(w, h) == Block::from_item(44, held.meta).unwrap_or(Block::Slab)
-                        && let Some(double) = Block::from_item(43, held.meta)
-                        && self.change(w, h, double)
-                    {
-                        consume(&mut a.pack.items.belt[aim.slot]);
-                        out.changed = Some(h);
-                        return out;
-                    }
-                    if let Some((b, support)) = held
-                        .and_then(crate::placement::block)
-                        .and_then(|b| crate::placement::prepare(w, b, (h, p), aim.direction))
-                        && aim.can_place
-                        && crate::placement::replaceable(at(w, p))
-                        && (b != Block::Chest || Self::can_pair(w, p))
-                        && (!matches!(b.launch_id(), 64 | 71)
-                            || (p[1] + 1 < HEIGHT as i32
-                                && at(w, [p[0], p[1] + 1, p[2]]) == Block::Air))
-                        && self.change(w, p, b)
-                    {
-                        consume(&mut a.pack.items.belt[aim.slot]);
-                        // Both cells were checked by prepare before consuming one item.
-                        if let Some((head, pillow)) = b.bed_partner(p) {
-                            self.change(w, head, pillow);
-                        }
-                        if b == Block::Pumpkin {
-                            self.construct_golem(w, p);
-                        }
-                        self.machines.edit(w, p, aim.direction, support);
-                        if b.launch_id() == 50 {
-                            self.torches.insert(p);
-                        }
-                        out.changed = Some(p);
-                        return out;
-                    }
                 }
                 if let Some((points, sat)) = burnable_food(id)
                     && a.vitals.eat(points, sat)
@@ -1468,125 +1131,10 @@ impl Life {
             && matches!(a.station, Station::Closed)
             && let Some((p, _)) = aim.hit
         {
-            // Progress follows the face under the cursor. Door removal still
-            // starts at the lower half, where the hinge state lives.
-            let selected = p;
-            let p = if at(w, p).is_upper_door() {
-                [p[0], p[1] - 1, p[2]]
-            } else {
-                p
-            };
-            let mined_block = at(w, p).furnace_state(false);
-            let block = mined_block.launch_id();
-            let eye = cell([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]]);
-            let underwater = matches!(at(w, eye), Block::Water | Block::FlowingWater)
-                && a.gear.armor_enchantment(6) == 0;
-            if let Some(h) = harvest(block, id, underwater, true) {
-                let n = a
-                    .mining
-                    .filter(|(pos, b, tool, _)| {
-                        *pos == selected && *b == mined_block && *tool == id
-                    })
-                    .map_or(1, |(_, _, _, v)| v.saturating_add(1));
-                a.mining = Some((selected, mined_block, id, n));
-                let speed = held.map_or(0, |s| s.spells().level(32));
-                let ticks = h.ticks.div_ceil(1 + u16::from(speed).pow(2)).max(1);
-                a.progress = f32::from(n) / f32::from(ticks);
-                if n < ticks {
-                    return out;
-                }
-                let mature = self.environment.mature(p);
-                if self.change(w, p, Block::Air) {
-                    *a.journal.mined.entry(block).or_default() += 1;
-                    if block == 97 {
-                        self.entity(center(p), Body::Creature(Creature::Silverfish), 8);
-                    }
-                    if block == 59 && mature {
-                        self.drop_stack(center(p), Stack::one(296));
-                    }
-                    out.changed = Some(p);
-                    self.machines.edit(w, p, aim.direction, [0, -1, 0]);
-                    self.torches.remove(&p);
-                    if block == 117
-                        && let Some(i) = self.brewing.iter().position(|(q, _)| *q == p)
-                    {
-                        let b = self.brewing.swap_remove(i).1;
-                        for s in b.bottles.into_iter().chain([b.ingredient]).flatten() {
-                            self.drop_stack(center(p), s);
-                        }
-                    }
-                    let spells = held.map_or(Default::default(), Stack::spells);
-                    let mut harvest = h.drop;
-                    if let Some(s) = &mut harvest
-                        && (s.id == block || (block == 43 && s.id == 44))
-                    {
-                        s.meta = u64::from(mined_block.variant());
-                    }
-                    if block == 43
-                        && let Some(s) = &mut harvest
-                    {
-                        s.count = 2;
-                    }
-                    if block == 13 && spells.level(33) == 0 {
-                        let chance = 10 - 3 * u64::from(spells.level(35).min(3));
-                        let roll = crate::environment::mix(
-                            w.seed()
-                                ^ self.time
-                                ^ (p[0] as u64).rotate_left(21)
-                                ^ (p[1] as u64).rotate_left(42)
-                                ^ p[2] as u64,
-                        );
-                        if roll.is_multiple_of(chance) {
-                            harvest = Some(Stack::one(318));
-                        }
-                    }
-                    if block == 115 && mature {
-                        harvest = Some(Stack {
-                            id: 372,
-                            count: 2 + (crate::environment::mix(self.time) % 3) as u8,
-                            meta: 0,
-                        });
-                    }
-                    if spells.level(33) > 0
-                        && matches!(
-                            block,
-                            1 | 2 | 16 | 18 | 20 | 21 | 47 | 56 | 73 | 79 | 89 | 110
-                        )
-                    {
-                        harvest = Some(Stack {
-                            meta: u64::from(mined_block.variant()),
-                            ..Stack::one(block)
-                        });
-                    }
-                    if let Some(s) = harvest.as_mut()
-                        && spells.level(35) > 0
-                        && matches!(block, 16 | 21 | 56 | 73 | 89 | 115)
-                    {
-                        s.count = s.count.saturating_add(
-                            (crate::environment::mix(self.time) % (1 + u64::from(spells.level(35))))
-                                as u8,
-                        );
-                    }
-                    if spells.level(33) > 0
-                        && let Some(s) = &mut harvest
-                        && s.id == block
-                    {
-                        s.meta = u64::from(mined_block.variant());
-                    }
-                    if let Some(s) = harvest {
-                        self.drop_stack(center(p), s)
-                    }
-                    if crate::environment::mix(self.time)
-                        .is_multiple_of(1 + u64::from(spells.level(34)))
-                    {
-                        wear_tool(&mut a.pack.items.belt[aim.slot], 1);
-                    }
-                    a.vitals.exhaust(0.025);
-                }
-            }
+            self.mine(w, a, aim, p, held, &mut out);
+        } else {
+            a.reset_mining();
         }
-        a.mining = None;
-        a.progress = 0.;
         out
     }
 }

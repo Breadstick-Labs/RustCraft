@@ -1,6 +1,35 @@
-use super::*;
+//! Bridge network frames to the desktop world and renderer.
+use super::{Desktop, Menu, input};
 use crate::online::Update;
-use rustcraft_net::{Edit, Input};
+use eframe::egui;
+use glam::Vec2;
+use rustcraft_net::{Arrival, Edit, Frame, Input, MAX_PEERS, Patch, Peer, SKIN_BYTES};
+use rustcraft_survival::{
+    Furnace, Stack,
+    life::{Explorer, Life},
+};
+use rustcraft_voxel::{Block, ChunkPos, WIDTH, World};
+use std::time::{Duration, Instant};
+
+/// Server-owned data with no local simulation to query while connected.
+#[derive(Default)]
+pub(super) struct RemoteView {
+    pub furnace: Option<Furnace>,
+    pub chest: Option<Vec<Option<Stack>>>,
+    pub mining_cell: Option<[i32; 3]>,
+    pub light: Option<[i32; 3]>,
+}
+
+fn valid_peer(peer: &Peer) -> bool {
+    !peer.name.is_empty()
+        && peer.pitch.is_finite()
+        && peer.yaw.is_finite()
+        && peer.feet.iter().all(|n| n.is_finite())
+        && peer
+            .skin
+            .as_ref()
+            .is_none_or(|data| data.is_empty() || data.len() == SKIN_BYTES)
+}
 
 impl Desktop {
     pub fn direct(&mut self, address: std::net::SocketAddr, probe: bool) {
@@ -10,34 +39,33 @@ impl Desktop {
         self.menu = Menu::Multiplayer;
         self.online.direct(address);
     }
-    pub(super) fn send_network_input(&mut self, walk: Vec2, jump: bool, edit: Option<bool>) {
-        let edit = edit.and_then(|place| {
+
+    pub(super) fn send_network_input(
+        &mut self,
+        walk: Vec2,
+        jump: bool,
+        edit: Option<input::EditIntent>,
+    ) {
+        let edit = edit.and_then(|intent| {
             rustcraft_survival::placement::target(
                 &mut self.world,
                 &self.player,
                 self.explorer.pack.items.belt[self.player.slot],
             )
-            .map(|hit| {
-                if place {
-                    Edit::Place(hit.destination)
-                } else {
-                    Edit::Mine(hit.hit.0)
-                }
+            .map(|hit| match intent {
+                input::EditIntent::Mine => Edit::Mine(hit.hit.0),
+                input::EditIntent::Use => Edit::Place(hit.destination),
             })
         });
-        let command = self
-            .command
-            .take()
-            .or_else(|| self.weapon_edges.pop_front())
-            .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use));
+        let command = self.input.next_command();
         if let Some(edit) = edit {
             self.audio.pending_edit = Some((edit, Instant::now()));
         }
         self.online.input(Input {
             movement: [walk.x as i8, walk.y as i8],
             jump,
-            descend: self.descend,
-            sprint: self.sprint,
+            descend: self.input.descend,
+            sprint: self.input.sprint,
             yaw: self.player.yaw,
             pitch: self.player.pitch,
             slot: self.player.slot as u8,
@@ -45,21 +73,24 @@ impl Desktop {
             command,
         });
     }
+
     pub(super) fn leave_network(&mut self, ctx: &egui::Context) {
         self.audio.pending_edit = None;
         self.chat = Default::default();
         self.online.leave();
-        self.renderer
-            .renderer
-            .write()
-            .callback_resources
-            .get_mut::<TerrainGpu>()
-            .unwrap()
-            .clear();
-        self.scene = Scene::default();
+
+        self.reset_scene();
         self.capture(ctx, false);
     }
+
     pub(super) fn network_updates(&mut self, ctx: &egui::Context) {
+        if self
+            .peer_probe
+            .as_ref()
+            .is_some_and(|p| p.join("stop").is_file())
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         for update in self.online.poll() {
             match update {
                 Update::Info(_) => {}
@@ -68,161 +99,162 @@ impl Desktop {
                     self.error = msg;
                     self.menu = Menu::Multiplayer;
                 }
-                Update::Welcome(a) => {
-                    self.life = Life::default();
-                    self.explorer = Explorer::default();
-                    self.command = None;
-                    self.weapon_edges.clear();
-                    self.world = World::with_generator(a.seed, a.generator);
-                    self.player = a.player;
-                    self.slot = None;
-                    self.scene = Scene::default();
-                    self.renderer
-                        .renderer
-                        .write()
-                        .callback_resources
-                        .get_mut::<TerrainGpu>()
-                        .unwrap()
-                        .clear();
-                    self.menu = Menu::Play;
-                    self.error.clear();
-                    self.dirty = false;
-                    self.capture(ctx, true);
-                }
-                Update::Frame(f) => {
-                    if self.world.generator() != f.generator {
-                        self.world = World::with_generator(self.world.seed(), f.generator);
-                        self.scene = Scene::default();
-                        self.renderer
-                            .renderer
-                            .write()
-                            .callback_resources
-                            .get_mut::<TerrainGpu>()
-                            .unwrap()
-                            .clear();
+                Update::Welcome(arrival) => self.join_world(ctx, arrival),
+                Update::Frame(frame) => {
+                    if self.world.generator() != frame.generator {
+                        self.world = World::with_generator(self.world.seed(), frame.generator);
+                        self.reset_scene();
                     }
-                    self.chat.receive(&f.chat);
-                    if !f.player.valid()
-                        || f.peers.len() > rustcraft_net::MAX_PEERS
-                        || f.peers.iter().any(|p| {
-                            p.name.is_empty()
-                                || !p.pitch.is_finite()
-                                || p.skin.as_ref().is_some_and(|data| {
-                                    !data.is_empty() && data.len() != rustcraft_net::SKIN_BYTES
-                                })
-                                || !p.yaw.is_finite()
-                                || p.feet.iter().any(|v| !v.is_finite())
-                        })
+                    self.chat.receive(&frame.chat);
+                    if !frame.player.valid()
+                        || frame.peers.len() > MAX_PEERS
+                        || !frame.peers.iter().all(valid_peer)
                     {
                         self.leave_network(ctx);
                         self.menu = Menu::Title;
                         self.error = "Invalid player update".into();
                         return;
                     }
-                    if let Some(path) = &self.peer_probe
-                        && !f.peers.is_empty()
-                        && !path.join("joined").exists()
-                    {
-                        let remote = f
-                            .peers
-                            .iter()
-                            .filter(|p| {
-                                p.skin.as_ref().is_some_and(|skin| {
-                                    skin.len() == rustcraft_net::SKIN_BYTES
-                                        && skin != self.wardrobe.pixels.as_raw()
-                                })
-                            })
-                            .count();
-                        let _ = std::fs::write(
-                            path.join("joined"),
-                            format!(
-                                "tick {} peers {} remote skins {remote}",
-                                f.tick,
-                                f.peers.len()
-                            ),
-                        );
-                    }
-                    let locked = |a: &Explorer| {
-                        a.journey.ending == rustcraft_survival::encounter::Ending::Reading
-                            || a.vitals.health == 0
-                            || !matches!(a.station, Station::Closed)
-                    };
-                    if locked(&self.explorer) != locked(&f.explorer) {
-                        self.capture(ctx, !locked(&f.explorer));
-                    }
-                    self.encounter = f.encounter;
-                    self.furnishings = f.furnishings;
-                    self.explorer = f.explorer;
-                    self.remote_mining_cell = f.mining_cell;
-                    self.life.time = f.simulation_clock;
-                    self.life.set_world_time(f.clock);
-                    self.life.notes = f.notes;
-                    self.remote_furnace = f.furnace;
-                    self.remote_chest = f.chest;
-                    self.life.environment.weather = f.weather;
-                    self.life.environment.lightning = f.lightning;
-                    self.remote_light = f.light;
-                    self.player.feet = f.player.feet;
-                    self.tick = f.tick as u32;
-                    for patch in f.patches {
-                        let pos = ChunkPos {
-                            x: patch.x,
-                            z: patch.z,
-                        };
-                        if (i64::from(pos.x) * 16).abs() > 16_001_000
-                            || (i64::from(pos.z) * 16).abs() > 16_001_000
-                        {
-                            continue;
-                        }
-                        let cells: Option<Vec<_>> = patch
-                            .cells
-                            .iter()
-                            .map(|&(i, b)| Some((i, *Block::ALL.get(b as usize)?)))
-                            .collect();
-                        let sound = self.audio.pending_edit.and_then(|(edit, sent)| {
-                            let (p, place) = match edit {
-                                Edit::Place(p) => (p, true),
-                                Edit::Mine(p) => (p, false),
-                            };
-                            if sent.elapsed() > std::time::Duration::from_secs(2)
-                                || ChunkPos::at(p[0], p[2]) != pos
-                            {
-                                return None;
-                            }
-                            Some((p, place, self.world.get(p[0], p[1], p[2])))
-                        });
-                        if let Some(cells) = cells
-                            && self.world.apply_edits(pos, &cells)
-                        {
-                            if let Some(([x, y, z], place, before)) = sound {
-                                let after = self.world.get(x, y, z);
-                                if before != after && (after != Block::Air) == place {
-                                    self.edit_feedback([x, y, z], before, after);
-                                    self.audio.pending_edit = None;
-                                }
-                            }
-                            self.scene.invalidate_column(pos);
-                        }
-                    }
-                    self.renderer
-                        .renderer
-                        .write()
-                        .callback_resources
-                        .get_mut::<TerrainGpu>()
-                        .unwrap()
-                        .update_peers(
-                            &self.renderer.device,
-                            &self.renderer.queue,
-                            &f.peers
-                                .into_iter()
-                                .chain(self.self_avatar())
-                                .collect::<Vec<_>>(),
-                            &f.entities,
-                            (&self.encounter, &self.furnishings, self.life.time),
-                            &self.world,
-                        );
+                    self.apply_frame(ctx, *frame);
                 }
             }
         }
     }
+
+    fn join_world(&mut self, ctx: &egui::Context, arrival: Arrival) {
+        self.life = Life::default();
+        self.explorer = Explorer::default();
+        self.input.reset_commands();
+        self.world = World::with_generator(arrival.seed, arrival.generator);
+        self.player = arrival.player;
+        self.slot = None;
+
+        self.reset_scene();
+        self.menu = Menu::Play;
+        self.error.clear();
+        self.saves.dirty = false;
+        self.capture(ctx, true);
+    }
+
+    fn record_peer_probe(&self, frame: &Frame) {
+        if let Some(path) = &self.peer_probe
+            && !frame.peers.is_empty()
+            && !path.join("joined").exists()
+        {
+            let remote = frame
+                .peers
+                .iter()
+                .filter(|p| {
+                    p.skin.as_ref().is_some_and(|skin| {
+                        skin.len() == SKIN_BYTES && skin != self.wardrobe.pixels.as_raw()
+                    })
+                })
+                .count();
+            let _ = std::fs::write(
+                path.join("joined"),
+                format!(
+                    "tick {} peers {} remote skins {remote}",
+                    frame.tick,
+                    frame.peers.len()
+                ),
+            );
+        }
+    }
+
+    fn apply_frame(&mut self, ctx: &egui::Context, frame: Frame) {
+        self.record_peer_probe(&frame);
+        let locked = input::locked(&frame.explorer);
+        if input::locked(&self.explorer) != locked {
+            self.capture(ctx, !locked);
+        }
+        self.encounter = frame.encounter;
+        self.furnishings = frame.furnishings;
+        self.explorer = frame.explorer;
+        self.remote = RemoteView {
+            mining_cell: frame.mining_cell,
+            furnace: frame.furnace,
+            chest: frame.chest,
+            light: frame.light,
+        };
+        self.life.time = frame.simulation_clock;
+        self.life.set_world_time(frame.clock);
+        self.life.notes = frame.notes;
+        self.life.environment.weather = frame.weather;
+        self.life.environment.lightning = frame.lightning;
+        self.player.feet = frame.player.feet;
+        self.tick = frame.tick as u32;
+        for patch in frame.patches {
+            self.apply_patch(patch);
+        }
+        let mut peers = frame.peers;
+        peers.extend(self.self_avatar());
+        self.upload_actors(&peers, &frame.entities);
+    }
+
+    fn apply_patch(&mut self, patch: Patch) {
+        let pos = ChunkPos {
+            x: patch.x,
+            z: patch.z,
+        };
+        const MAX_BLOCK_COORDINATE: i64 = 16_001_000;
+        if [pos.x, pos.z]
+            .into_iter()
+            .any(|coord| (i64::from(coord) * WIDTH as i64).abs() > MAX_BLOCK_COORDINATE)
+        {
+            return;
+        }
+        let cells: Option<Vec<_>> = patch
+            .cells
+            .iter()
+            .map(|&(i, b)| Some((i, *Block::ALL.get(b as usize)?)))
+            .collect();
+
+        // Play edit audio only when the server confirms a recent local edit.
+        let sound = self.audio.pending_edit.and_then(|(edit, sent)| {
+            let (p, place) = match edit {
+                Edit::Place(p) => (p, true),
+                Edit::Mine(p) => (p, false),
+            };
+            if sent.elapsed() > Duration::from_secs(2) || ChunkPos::at(p[0], p[2]) != pos {
+                return None;
+            }
+            Some((p, place, self.world.get(p[0], p[1], p[2])))
+        });
+        if let Some(cells) = cells
+            && self.world.apply_edits(pos, &cells)
+        {
+            if let Some(([x, y, z], place, before)) = sound {
+                let after = self.world.get(x, y, z);
+                if before != after && (after != Block::Air) == place {
+                    self.edit_feedback([x, y, z], before, after);
+                    self.audio.pending_edit = None;
+                }
+            }
+            self.scene.invalidate_column(pos);
+        }
+    }
+}
+
+#[test]
+fn peer_render_data_allows_default_cached_and_full_skins() {
+    let mut peer = Peer {
+        name: "Guest".into(),
+        armor: [0; 4],
+        held: None,
+        sneak: false,
+        pitch: 0.,
+        yaw: 0.,
+        feet: [0.; 3],
+        skin: None,
+    };
+    assert!(valid_peer(&peer));
+    peer.skin = Some(Vec::new());
+    assert!(valid_peer(&peer));
+    peer.skin = Some(vec![0; SKIN_BYTES]);
+    assert!(valid_peer(&peer));
+    peer.skin = Some(vec![0; SKIN_BYTES - 1]);
+    assert!(!valid_peer(&peer));
+    peer.skin = None;
+    peer.feet[2] = f32::NAN;
+    assert!(!valid_peer(&peer));
 }

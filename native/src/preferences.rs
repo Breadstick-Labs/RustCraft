@@ -30,19 +30,54 @@ pub struct Preferences {
     pack_notice: String,
     bindings: [String; 6],
     #[serde(skip)]
-    waiting: Option<usize>,
+    waiting: Option<Binding>,
     #[serde(skip)]
     section: Section,
 }
-const LABELS: [&str; 6] = [
-    "Forward",
-    "Back",
-    "Left",
-    "Right",
-    "Jump / swim",
-    "Inventory",
-];
-const DEFAULT_KEYS: [Key; 6] = [Key::W, Key::S, Key::A, Key::D, Key::Space, Key::E];
+
+// The positions in preferences.json are part of the on-disk format.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Binding {
+    Forward,
+    Back,
+    Left,
+    Right,
+    Jump,
+    Inventory,
+}
+
+impl Binding {
+    const ALL: [Self; 6] = [
+        Self::Forward,
+        Self::Back,
+        Self::Left,
+        Self::Right,
+        Self::Jump,
+        Self::Inventory,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Forward => "Forward",
+            Self::Back => "Back",
+            Self::Left => "Left",
+            Self::Right => "Right",
+            Self::Jump => "Jump / swim",
+            Self::Inventory => "Inventory",
+        }
+    }
+
+    fn default_key(self) -> Key {
+        match self {
+            Self::Forward => Key::W,
+            Self::Back => Key::S,
+            Self::Left => Key::A,
+            Self::Right => Key::D,
+            Self::Jump => Key::Space,
+            Self::Inventory => Key::E,
+        }
+    }
+}
 
 impl Default for Preferences {
     fn default() -> Self {
@@ -59,7 +94,7 @@ impl Default for Preferences {
             skin: String::new(),
             packs: Vec::new(),
             pack_notice: String::new(),
-            bindings: DEFAULT_KEYS.map(|k| k.name().into()),
+            bindings: Binding::ALL.map(|binding| binding.default_key().name().into()),
             waiting: None,
             section: Section::Display,
         }
@@ -107,8 +142,8 @@ impl Preferences {
         temp.persist(root.join("preferences.json"))?;
         Ok(())
     }
-    pub fn key(&self, i: usize) -> Key {
-        Key::from_name(&self.bindings[i]).unwrap_or(DEFAULT_KEYS[i])
+    pub fn key(&self, binding: Binding) -> Key {
+        Key::from_name(&self.bindings[binding as usize]).unwrap_or_else(|| binding.default_key())
     }
     /// A large requested scale should never push the minimum layout off screen.
     /// Keep the original preference so expanding the window restores it.
@@ -234,7 +269,10 @@ impl Preferences {
         .on_hover_text("Small windows limit magnification so the controls stay in reach.");
         if ui.ctx().screen_rect().height() >= 420. {
             ui.add_space(7.);
-            ui.weak("Reduce view distance to load less terrain. Lower world resolution to draw fewer pixels while keeping the interface sharp.");
+            ui.weak(
+                "Reduce view distance to load less terrain. Lower world resolution to draw \
+                 fewer pixels while keeping the interface sharp.",
+            );
         }
     }
 
@@ -295,31 +333,30 @@ impl Preferences {
         ui.separator();
 
         ui.spacing_mut().button_padding = egui::vec2(4., 2.);
-        for (row, labels) in LABELS.as_chunks::<2>().0.iter().enumerate() {
+        for bindings in Binding::ALL.as_chunks::<2>().0 {
             ui.columns(2, |cols| {
-                for (col, label) in labels.iter().enumerate() {
-                    let i = row * 2 + col;
-                    cols[col].horizontal(|ui| {
-                        ui.label(*label);
+                for (column, &binding) in cols.iter_mut().zip(bindings) {
+                    column.horizontal(|ui| {
+                        ui.label(binding.label());
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let key = if self.waiting == Some(i) {
+                            let key = if self.waiting == Some(binding) {
                                 "Press key"
                             } else {
-                                &self.bindings[i]
+                                &self.bindings[binding as usize]
                             };
                             if ui
                                 .add_sized([88., 24.], egui::Button::new(key).truncate())
                                 .on_hover_text(key)
                                 .clicked()
                             {
-                                self.waiting = Some(i);
+                                self.waiting = Some(binding);
                             }
                         });
                     });
                 }
             });
         }
-        if let Some(index) = self.waiting
+        if let Some(binding) = self.waiting
             && let Some(key) = ctx.input(|i| {
                 i.events.iter().find_map(|e| match e {
                     egui::Event::Key {
@@ -333,6 +370,7 @@ impl Preferences {
             })
         {
             if key != Key::Escape {
+                let index = binding as usize;
                 if let Some(other) = self.bindings.iter().position(|v| v == key.name()) {
                     self.bindings.swap(index, other);
                 } else {
@@ -345,6 +383,29 @@ impl Preferences {
 }
 
 #[test]
+fn key_bindings_keep_the_saved_order_and_fall_back_individually() {
+    let defaults = Preferences::default();
+    assert_eq!(
+        Binding::ALL.map(|binding| defaults.key(binding)),
+        [Key::W, Key::S, Key::A, Key::D, Key::Space, Key::E]
+    );
+    let prefs: Preferences =
+        serde_json::from_str(r#"{"bindings":["Up","Down","Left","Right","unknown","Tab"]}"#)
+            .unwrap();
+    assert_eq!(
+        Binding::ALL.map(|binding| prefs.key(binding)),
+        [
+            Key::ArrowUp,
+            Key::ArrowDown,
+            Key::ArrowLeft,
+            Key::ArrowRight,
+            Key::Space,
+            Key::Tab
+        ]
+    );
+}
+
+#[test]
 fn resetting_options_keeps_the_character_and_pack_catalog() {
     let mut prefs = Preferences {
         skin: "Orchard.png".into(),
@@ -353,7 +414,7 @@ fn resetting_options_keeps_the_character_and_pack_catalog() {
         view_chunks: 4,
         music: 0.,
         section: Section::Packs,
-        waiting: Some(3),
+        waiting: Some(Binding::Right),
         ..Preferences::default()
     };
     prefs.restore();

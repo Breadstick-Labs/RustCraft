@@ -1,46 +1,63 @@
 //! Table offers use the value distributions and equipment eligibility of Java 1.0.
+mod costs;
 mod launch;
+
+pub use costs::offers;
 use serde::{Deserialize, Serialize};
+
+// Three bits per rank in the existing save format. Keep IDs in this order.
+const ENCHANTMENTS: [(u8, &str); 17] = [
+    (0, "Protection"),
+    (1, "Fire Protection"),
+    (2, "Feather Falling"),
+    (3, "Blast Protection"),
+    (4, "Projectile Protection"),
+    (5, "Respiration"),
+    (6, "Aqua Affinity"),
+    (16, "Sharpness"),
+    (17, "Smite"),
+    (18, "Bane of Arthropods"),
+    (19, "Knockback"),
+    (20, "Fire Aspect"),
+    (21, "Looting"),
+    (32, "Efficiency"),
+    (33, "Silk Touch"),
+    (34, "Unbreaking"),
+    (35, "Fortune"),
+];
+
+fn slot(id: u8) -> Option<usize> {
+    ENCHANTMENTS.binary_search_by_key(&id, |&(key, _)| key).ok()
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Enchantments(pub u64);
 
-const IDS: [u8; 17] = [0, 1, 2, 3, 4, 5, 6, 16, 17, 18, 19, 20, 21, 32, 33, 34, 35];
 impl Enchantments {
+    fn rank(self, slot: usize) -> u8 {
+        ((self.0 >> (slot * 3)) & 7) as u8
+    }
+
     pub fn level(self, id: u8) -> u8 {
-        IDS.binary_search(&id)
-            .map_or(0, |i| ((self.0 >> (i * 3)) & 7) as u8)
+        slot(id).map_or(0, |index| self.rank(index))
     }
+
     pub fn names(self) -> impl Iterator<Item = (&'static str, u8)> {
-        const LABELS: [&str; 17] = [
-            "Protection",
-            "Fire Protection",
-            "Feather Falling",
-            "Blast Protection",
-            "Projectile Protection",
-            "Respiration",
-            "Aqua Affinity",
-            "Sharpness",
-            "Smite",
-            "Bane of Arthropods",
-            "Knockback",
-            "Fire Aspect",
-            "Looting",
-            "Efficiency",
-            "Silk Touch",
-            "Unbreaking",
-            "Fortune",
-        ];
-        IDS.into_iter().zip(LABELS).filter_map(move |(id, name)| {
-            let level = self.level(id);
-            (level > 0).then_some((name, level))
-        })
+        ENCHANTMENTS
+            .into_iter()
+            .enumerate()
+            .filter_map(move |(index, (_, name))| {
+                let level = self.rank(index);
+                (level > 0).then_some((name, level))
+            })
     }
+
     fn add(&mut self, id: u8, level: u8) {
-        if let Ok(i) = IDS.binary_search(&id) {
-            self.0 |= u64::from(level) << (i * 3);
+        if let Some(index) = slot(id) {
+            self.0 |= u64::from(level) << (index * 3);
         }
     }
+
     fn compatible(self, id: u8) -> bool {
         self.level(id) == 0
             && !launch::EXCLUDES
@@ -50,6 +67,7 @@ impl Enchantments {
 }
 
 struct Draw(u64);
+
 impl Draw {
     fn below(&mut self, n: u32) -> u32 {
         self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
@@ -58,21 +76,6 @@ impl Draw {
         v = (v ^ (v >> 27)).wrapping_mul(0x94d049bb133111eb);
         (((v ^ (v >> 31)) >> 32) as u32) % n
     }
-}
-
-pub fn offers(seed: u64, shelves: u8) -> [u8; 3] {
-    let mut rng = Draw(seed);
-    std::array::from_fn(|i| {
-        let row = launch::OFFERS[usize::from(shelves.min(30)) * 3 + i];
-        let mut choice = rng.below(row.iter().map(|t| u32::from(t.1)).sum());
-        for &(level, weight) in row {
-            if choice < u32::from(weight) {
-                return level;
-            }
-            choice -= u32::from(weight);
-        }
-        unreachable!("each offer distribution has positive weight")
-    })
 }
 
 pub fn roll(id: u16, levels: u8, seed: u64) -> Option<Enchantments> {
@@ -86,10 +89,10 @@ pub fn roll(id: u16, levels: u8, seed: u64) -> Option<Enchantments> {
     let base = u32::from(levels) + 1 + rng.below(bonus) + rng.below(bonus);
     let pct = 85 + rng.below(16) + rng.below(16);
     let mut power = ((base * pct + 50) / 100).max(1);
-    let mut candidates = [None; 17];
+    let mut candidates = [None; ENCHANTMENTS.len()];
     for &(ench, rank, weight, min, max) in launch::BANDS {
         if (mask & (1u64 << ench)) != 0 && (u32::from(min)..=u32::from(max)).contains(&power) {
-            let index = IDS.binary_search(&ench).unwrap();
+            let index = slot(ench).expect("registered enchantment");
             candidates[index] = Some((ench, rank, weight));
         }
     }
@@ -98,8 +101,8 @@ pub fn roll(id: u16, levels: u8, seed: u64) -> Option<Enchantments> {
         let weights: u32 = candidates
             .iter()
             .flatten()
-            .filter(|p| out.compatible(p.0))
-            .map(|v| u32::from(v.2))
+            .filter(|&&(id, _, _)| out.compatible(id))
+            .map(|&(_, _, weight)| u32::from(weight))
             .sum();
         if weights == 0 {
             break;
@@ -126,12 +129,30 @@ pub fn roll(id: u16, levels: u8, seed: u64) -> Option<Enchantments> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn costs_cap_at_thirty_shelves_and_rarely_offer_fifty() {
-        assert_eq!(offers(15, 30), offers(15, 255));
-        assert!(launch::OFFERS[92].contains(&(50, 1)));
-        assert!(launch::OFFERS[0].iter().all(|(l, _)| *l < 10));
+    fn saved_level_slots_keep_their_ids_and_names() {
+        let value = Enchantments(3 | (5 << 21) | (2 << 48));
+        assert_eq!(value.level(0), 3);
+        assert_eq!(value.level(16), 5);
+        assert_eq!(value.level(35), 2);
+        assert_eq!(value.level(7), 0);
+        assert_eq!(
+            value.names().collect::<Vec<_>>(),
+            [("Protection", 3), ("Sharpness", 5), ("Fortune", 2)]
+        );
     }
+
+    #[test]
+    fn registry_order_supports_binary_search_and_band_selection() {
+        assert!(ENCHANTMENTS.windows(2).all(|p| p[0].0 < p[1].0));
+        assert!(launch::EQUIPMENT.windows(2).all(|p| p[0].0 < p[1].0));
+        assert!(launch::BANDS.windows(2).all(|p| p[0] < p[1]));
+        for &(id, rank, weight, min, max) in launch::BANDS {
+            assert!(slot(id).is_some() && rank <= 7 && weight > 0 && min <= max);
+        }
+    }
+
     #[test]
     fn original_table_accepts_diamond_tools_but_no_bows() {
         assert_eq!(roll(261, 30, 100), None);

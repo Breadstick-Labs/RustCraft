@@ -1,0 +1,325 @@
+//! Title, world selection and pause screens. Overlay panels take precedence.
+use super::{
+    Desktop, Menu, menu_frame, menu_style, primary,
+    theme::{action, title_button},
+};
+use crate::slots::{self, Slot};
+use eframe::egui::{self, Color32, Key};
+use rustcraft_survival::progress::Mode;
+
+pub(crate) fn mode_select(ui: &mut egui::Ui, mode: &mut Mode, structures: &mut bool, single: bool) {
+    ui.horizontal_wrapped(|ui| {
+        ui.radio_value(mode, Mode::Survival, "Survival");
+        ui.radio_value(mode, Mode::Creative, "Creative");
+        if single {
+            ui.radio_value(mode, Mode::Hardcore, "Hardcore");
+        }
+    });
+    if *mode == Mode::Hardcore {
+        ui.label("Hard difficulty. Death ends this world.");
+    }
+    ui.checkbox(structures, "Generate structures");
+}
+
+impl Desktop {
+    pub(super) fn menu_escape(&mut self, ctx: &egui::Context) {
+        if !self.settings_open
+            && !self.journal.open
+            && matches!(self.menu, Menu::Paused | Menu::New | Menu::Load)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+        {
+            if matches!(self.menu, Menu::Paused) {
+                if !self.saves.leaving {
+                    self.menu = Menu::Play;
+                    self.capture(ctx, true);
+                }
+            } else {
+                self.menu = Menu::Title;
+                self.error.clear();
+            }
+        }
+    }
+
+    pub(super) fn controls(&mut self, ctx: &egui::Context) {
+        if self.wardrobe.open {
+            self.character_panel(ctx);
+        } else if self.journal.open {
+            self.journal_window(ctx);
+        } else if self.settings_open {
+            self.settings_panel(ctx);
+        } else {
+            match self.menu {
+                Menu::Title => self.home(ctx),
+                Menu::Multiplayer => {
+                    self.online.panels(ctx);
+                    if !self.online.open {
+                        self.menu = Menu::Title;
+                    }
+                }
+                Menu::Play => self.hud(ctx),
+                Menu::New | Menu::Load | Menu::Paused | Menu::Fallen => self.dialog(ctx),
+            }
+        }
+    }
+
+    fn dialog(&mut self, ctx: &egui::Context) {
+        let screen = ctx.screen_rect();
+        let max_width = if self.menu == Menu::New { 430. } else { 360. };
+        let height = (screen.height() - 48.).max(100.);
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            screen,
+            0.,
+            Color32::from_black_alpha(82),
+        );
+        let id = egui::Id::new(("menu", std::mem::discriminant(&self.menu)));
+        egui::Area::new(id)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                menu_frame().show(ui, |ui| {
+                    ui.set_width((screen.width() - 52.).clamp(150., max_width));
+                    ui.set_max_height(height);
+                    menu_style(ui);
+                    egui::ScrollArea::vertical()
+                        .id_salt("menu-body")
+                        .max_height(height)
+                        .show(ui, |ui| self.dialog_body(ui, ctx));
+                });
+            });
+    }
+
+    fn dialog_body(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.spacing_mut().item_spacing.y = 6.;
+        match self.menu {
+            Menu::New => self.create_world_menu(ui, ctx),
+            Menu::Load => self.load_world_menu(ui, ctx),
+            Menu::Fallen => self.fallen_menu(ui),
+            Menu::Paused => self.pause_menu(ui, ctx),
+            Menu::Title | Menu::Multiplayer | Menu::Play => return,
+        }
+        if !self.error.is_empty() {
+            ui.colored_label(Color32::LIGHT_RED, &self.error);
+        }
+    }
+
+    fn load_world_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Saved worlds");
+        if self.available.is_empty() {
+            ui.label("No 3D worlds saved yet.");
+        }
+        let mut selected = None;
+        for (path, label) in &self.available {
+            if action(ui, label) {
+                selected = Some(path.clone());
+            }
+        }
+        if let Some(path) = selected {
+            self.enter(ctx, Slot::open(path));
+        }
+        if action(ui, "Back") {
+            self.menu = Menu::Title;
+        }
+    }
+
+    fn fallen_menu(&mut self, ui: &mut egui::Ui) {
+        ui.heading("This Hardcore world has ended");
+        if self.confirm_delete {
+            ui.label("Permanently delete this world and its saved dimensions?");
+            if action(ui, "Delete permanently")
+                && let Some(slot) = &self.slot
+            {
+                match slot.delete_fallen(&self.root) {
+                    Ok(()) => self.close_fallen_world(),
+                    Err(error) => self.error = error.to_string(),
+                }
+            }
+            if action(ui, "Cancel") {
+                self.confirm_delete = false;
+            }
+        } else {
+            if action(ui, "Achievements and statistics") {
+                self.journal.open = true;
+            }
+            if action(ui, "Return to title") {
+                self.close_fallen_world();
+            }
+            if action(ui, "Delete world…") {
+                self.confirm_delete = true;
+            }
+        }
+    }
+
+    fn close_fallen_world(&mut self) {
+        self.slot = None;
+        self.saves.dirty = false;
+        self.menu = Menu::Title;
+        self.confirm_delete = false;
+    }
+
+    fn pause_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading(if self.online.playing {
+            "Multiplayer menu"
+        } else {
+            "Game paused"
+        });
+        if !self.saves.leaving && primary(ui, "Resume") {
+            self.menu = Menu::Play;
+            self.capture(ctx, true);
+        }
+        if action(ui, "Achievements and statistics") {
+            self.journal.open = true;
+        }
+        if action(ui, "Settings") {
+            self.settings_open = true;
+        }
+        ui.separator();
+        if self.online.playing {
+            if action(ui, "Leave game") {
+                self.leave_network(ctx);
+                self.online.open = false;
+                self.menu = Menu::Title;
+            }
+        } else if !self.saves.leaving && action(ui, "Save and return to title") {
+            self.saves.leaving = true;
+            self.save();
+        }
+    }
+
+    fn home(&mut self, ctx: &egui::Context) {
+        let screen = ctx.screen_rect();
+        let width = (screen.width() - 32.)
+            .clamp(155., 608.)
+            .min((screen.height() * 0.94).max(245.));
+        let compact = screen.height() < 480.;
+        egui::Area::new("home".into())
+            .anchor(
+                egui::Align2::CENTER_CENTER,
+                egui::vec2(0., -screen.height() * 0.035),
+            )
+            .movable(false)
+            .show(ctx, |ui| {
+                ui.set_width(width);
+                ui.set_max_height((screen.height() * 0.88).max(110.));
+                menu_style(ui);
+                egui::ScrollArea::vertical()
+                    .max_height((screen.height() * 0.88).max(110.))
+                    .show(ui, |ui| {
+                        ui.vertical_centered(crate::wordmark::show);
+                        ui.add_space(if compact {
+                            12.
+                        } else {
+                            (screen.height() * 0.085).min(90.)
+                        });
+                        ui.vertical_centered(|ui| self.home_actions(ui, width, compact));
+                    });
+            });
+        if !compact {
+            let p = ctx.layer_painter(egui::LayerId::background());
+            p.text(
+                screen.left_bottom() + egui::vec2(18., -15.),
+                egui::Align2::LEFT_BOTTOM,
+                concat!("RustCraft  ", env!("CARGO_PKG_VERSION")),
+                egui::FontId::monospace(13.),
+                Color32::from_gray(203),
+            );
+            p.text(
+                screen.right_bottom() - egui::vec2(18., 15.),
+                egui::Align2::RIGHT_BOTTOM,
+                "Copper Lake",
+                egui::FontId::monospace(13.),
+                Color32::from_rgb(244, 205, 155),
+            );
+        }
+    }
+
+    fn home_actions(&mut self, ui: &mut egui::Ui, width: f32, compact: bool) {
+        ui.set_width(width.min(356.));
+        ui.spacing_mut().item_spacing = egui::vec2(8., if compact { 4. } else { 8. });
+        if title_button(ui, "New game", true) {
+            self.menu = Menu::New;
+            self.error.clear();
+        }
+        if title_button(ui, "Load world", false) {
+            match slots::list(&self.root) {
+                Ok(v) => {
+                    self.available = v;
+                    self.menu = Menu::Load;
+                    self.error.clear();
+                }
+                Err(e) => self.error = e.to_string(),
+            }
+        }
+        ui.columns(2, |cols| {
+            if title_button(&mut cols[0], "Host game", false) {
+                self.online.show(crate::online::Mode::Host);
+                self.menu = Menu::Multiplayer;
+            }
+            if title_button(&mut cols[1], "Join game", false) {
+                self.online.show(crate::online::Mode::Join);
+                self.menu = Menu::Multiplayer;
+            }
+        });
+        if title_button(ui, "Character", false) {
+            self.wardrobe.show(&self.root);
+        }
+        ui.add_space(if compact { 0. } else { 7. });
+        ui.columns(2, |cols| {
+            if title_button(&mut cols[0], "Settings", false) {
+                self.settings_open = true;
+            }
+            if title_button(&mut cols[1], "Quit", false) {
+                cols[1]
+                    .ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        });
+        if !self.error.is_empty() {
+            ui.colored_label(Color32::LIGHT_RED, &self.error);
+        }
+        for dir in &self.islands {
+            ui.label(format!("2D island saves\n{}", dir.display()));
+            ui.hyperlink_to(
+                "Open archived island player",
+                "https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1",
+            );
+        }
+    }
+
+    fn create_world_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.heading("Create world");
+        ui.add_space(4.);
+        let name = ui.label("World name");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.new_world.name)
+                .desired_width(f32::INFINITY)
+                .margin(egui::Margin::symmetric(9, 6)),
+        )
+        .labelled_by(name.id);
+        let seed = ui.label("Seed (optional)");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.new_world.seed)
+                .desired_width(f32::INFINITY)
+                .margin(egui::Margin::symmetric(9, 6))
+                .hint_text(
+                    egui::RichText::new("Random if left blank")
+                        .color(Color32::from_rgb(180, 193, 181)),
+                ),
+        )
+        .labelled_by(seed.id);
+        ui.label("Game mode");
+        mode_select(
+            ui,
+            &mut self.new_world.mode,
+            &mut self.new_world.structures,
+            true,
+        );
+        ui.separator();
+        ui.columns(2, |columns| {
+            if action(&mut columns[0], "Back") {
+                self.menu = Menu::Title;
+            }
+            if primary(&mut columns[1], "Generate world") {
+                self.create(ctx);
+            }
+        });
+    }
+}
