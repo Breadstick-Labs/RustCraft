@@ -83,9 +83,61 @@
   .systems a { @apply inline-flex items-center gap-2 hover:text-white }
   .systems svg { @apply size-4 }
   #music {
-    @apply absolute bottom-11 right-0 flex items-center gap-3 border border-white/30 bg-night/85 px-4 py-3 text-xs font-mono hover:border-copper;
+    @apply border-b border-line;
+    background: radial-gradient(ellipse at 33% 55%, #253651 0, transparent 55%), linear-gradient(#0c1421, #101e30);
   }
-  #music[aria-pressed="true"] { @apply border-copper }
+  .player {
+    @apply grid items-center;
+    grid-template-columns: .9fr 1.1fr;
+    max-width: 990px;
+    gap: clamp(3rem, 8vw, 8rem);
+    padding-block: clamp(3rem, 5vw, 5rem);
+  }
+  .turntable { width: 100%; height: auto; filter: drop-shadow(0 9px 0 #060c1780) }
+  .record, .label { transform-origin: 67px 55px }
+  .arm { transform-origin: 145px 27px }
+  .lamp { fill: #794233 }
+  .playing .arm { transform: rotate(36deg) }
+  .playing .lamp { fill: #ffdf8a; filter: drop-shadow(0 0 3px #ff812b) }
+  .sides { @apply grid gap-2 mt-5 }
+  .sides button {
+    @apply flex items-center gap-4 border border-line bg-night/60 text-left font-semibold text-mist;
+    padding: .7rem 1rem;
+    font-size: clamp(1rem, 1.6vw, 1.23rem);
+  }
+  .sides span { @apply font-pixel text-xs whitespace-nowrap }
+  .sides button:hover { @apply text-parchment border-mist }
+  .sides [aria-pressed=true] {
+    @apply bg-ridge border-copper text-parchment;
+    box-shadow: inset 4px 0 var(--color-copper);
+  }
+  .sides [aria-pressed=true] span { @apply text-copper }
+  .playing .sides [aria-pressed=true]::after {
+    content: "";
+    margin-left: auto;
+    width: 4px;
+    height: 16px;
+    background: var(--color-copper);
+    box-shadow: -7px 3px var(--color-copper), -14px -2px var(--color-copper), -21px 2px var(--color-copper);
+  }
+  .timeline { @apply my-3 flex items-center gap-4 font-mono text-sm text-mist }
+  .transport { @apply flex items-center }
+  #play { min-width: 9rem; min-height: 48px }
+  #mute { @apply ml-auto grid place-items-center size-12 text-mist hover:text-copper }
+  #volume { width: 30% }
+  .player input {
+    @apply min-w-0 cursor-pointer appearance-none h-10;
+    background: linear-gradient(to right, var(--color-copper) var(--fill), #495975 var(--fill)) center / 100% 5px no-repeat;
+  }
+  #seek { flex: 1; width: 0 }
+  #seek:disabled { cursor: default }
+  .player input::-webkit-slider-thumb {
+    @apply size-3.5 appearance-none bg-parchment border-2 border-copper;
+  }
+  .player input::-moz-range-thumb {
+    @apply size-3 rounded-none bg-parchment border-2 border-copper;
+  }
+  .player [role=status]:not(:empty) { margin-top: 1rem }
   .gallery { padding-block: clamp(2.5rem, 4vw, 4.5rem) 4.5rem }
   .controls { @apply text-mist }
   .square { @apply inline-grid place-items-center size-10 border border-line bg-ridge text-parchment hover:text-copper hover:border-copper }
@@ -136,7 +188,7 @@
 @media (width < 740px) {
   header { height: auto; padding: .75rem 0 }
   header .wrap { flex-wrap: wrap; row-gap: .65rem }
-  nav { order: 3; width: 100%; justify-content: space-between }
+  nav { order: 3; width: 100%; justify-content: space-between; gap: .4rem }
   .brand img:first-child { width: 34px; height: 34px }
   .brand img:last-child { width: 124px }
   .hero { height: auto; padding-top: clamp(200px, 48vw, 350px); background: #0b1a2f }
@@ -151,7 +203,9 @@
   .actions { margin-top: 1.3rem; gap: .55rem }
   .button { min-height: 50px; padding-inline: 1rem; gap: .55rem }
   .systems { gap: 1rem; font-size: 13px; margin-top: 1.3rem }
-  #music { top: 1rem; right: 5%; bottom: auto; padding: .5rem .6rem; gap: .45rem }
+  .player { grid-template-columns: 1fr; max-width: 460px; gap: 2rem; padding-block: 2.5rem }
+  .turntable { width: 85%; margin-inline: auto }
+  #soundtrack { justify-content: center }
   .gallery { padding-block: 2rem 3rem }
 }
 @media (width < 600px) {
@@ -173,9 +227,15 @@
 }
 @media (width < 365px) {
   .button { width: 100% }
+  #play { width: auto; min-width: 7rem }
+  nav a { font-size: 13px }
 }
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth }
+  .label { animation: spin 4s linear infinite paused }
+  .playing .label { animation-play-state: running }
+  .arm { transition: transform .35s ease-in-out }
   .button, .square, .reel a { transition: filter .15s, border-color .15s, transform .15s }
   .reel a:hover { transform: translateY(-3px) }
 }
+@keyframes spin { to { transform: rotate(1turn) } }
