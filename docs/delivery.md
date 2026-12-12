@@ -18,7 +18,17 @@ gh variable set RUSTCRAFT_SITE_URL --env rustcraft-site --body 'https://rustcraf
 
 With both secrets absent, GitHub publication still runs. The site is built and checked, and the job summary records the skipped deployment. With only one secret, the deployment job reports which is missing. GitHub releases remain available if a later Cloudflare step fails. For a failed deployment, fix the settings and rerun the failed job on the current main commit. A new workflow dispatch will create a new build.
 
-## What a push produces
+## Website-only changes
+
+Keep the entire change under `site/` to skip Rust, native packaging, Docker and release publication. The [change detector](../scripts/ci-scope.mjs) compares the whole pull request from its merge base or the entire push to `main`. Moving a file into or out of `site/` counts as a mixed change.
+
+On a pull request, **Gate** requires the site checks to pass. It accepts skipped desktop and server jobs only for website-only changes. Other pull requests also require the Windows desktop checks and AMD64 server test. Pull requests never publish.
+
+On `main`, the fast path builds the site once with the latest verified native tag and repository visibility. It runs the Node tests, Wrangler dry run and headless Chromium suite before the usual Cloudflare deployment and live check. Downloads and the server image stay on the same build.
+
+The detector checks the release assets and the original run's publication and deployment jobs. If it cannot confirm promotion, or if any changes outside `site/` still need a release, it runs full CI. This covers a site push that supersedes an unfinished game build. **Run workflow** always runs the full matrix and publishes only on `main`.
+
+## What a full push to main produces
 
 | Stage | Evidence required |
 | --- | --- |
@@ -30,11 +40,11 @@ With both secrets absent, GitHub publication still runs. The site is built and c
 
 Tags use `main-<12-character commit>-<run ID>-<attempt>`. A fresh run does not overwrite a previous release. The player archives carry `Revision.txt`. Match clients and servers by release. The website pins the exact tag because GitHub’s default latest release can point to the legacy web edition. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
 
-Pull requests run Windows desktop checks, the AMD64 server test and the site suite. They never publish. A manual run on a branch other than main exercises the full matrix without publication. The workflow uses [standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and is subject to the account’s Actions billing settings.
+The workflow uses [standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and is subject to the account’s Actions billing settings.
 
 ## Check a release locally
 
-The pinned Rust toolchain, PowerShell 7, Node.js 24 and Docker with Compose are required for the complete set of checks. Use the [development instructions](../README.md#development) to install the platform dependencies. From the repository root, substitute the native platform for `macos-arm64` below. Other values are `macos-x64`, `linux-x64` and `windows-x64`.
+Git, the pinned Rust toolchain, PowerShell 7, Node.js 24 and Docker with Compose are required for the complete set of checks. Use the [development instructions](../README.md#development) to install the platform dependencies. From the repository root, substitute the native platform for `macos-arm64` below. Other values are `macos-x64`, `linux-x64` and `windows-x64`.
 
 ```sh
 cargo fmt --all --check

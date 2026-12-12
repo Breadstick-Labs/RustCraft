@@ -18,8 +18,30 @@ env:
   WRANGLER_SEND_METRICS: 'false'
 
 jobs:
+  changes:
+    name: Check changed paths and release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      site_only: ${{ steps.scope.outputs.site_only }}
+      tag: ${{ steps.scope.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scope
+        run: node scripts/ci-scope.mjs
+        env:
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
+
   native:
     name: Package on ${{ matrix.runner }}
+    needs: changes
+    if: needs.changes.outputs.site_only != 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     strategy:
@@ -77,6 +99,8 @@ jobs:
 
   server:
     name: Test server on ${{ matrix.runner }}
+    needs: changes
+    if: needs.changes.outputs.site_only != 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -107,6 +131,9 @@ jobs:
 
   site:
     name: Verify website and release tooling
+    needs: changes
+    # A site-only push runs these checks against the real tag in website.
+    if: needs.changes.outputs.tag == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
@@ -124,15 +151,30 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: site/package-lock.json
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - run: npm run check
-      - run: npx --no-install playwright install --with-deps chromium
-      - run: npm run test:browser
+      - run: npm run test:browser:ci
+
+  gate:
+    name: Gate
+    if: always() && github.event_name == 'pull_request'
+    needs: [changes, native, server, site]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require all applicable checks
+        env:
+          EXPECTED: ${{ needs.changes.outputs.site_only == 'true' && 'skipped' || 'success' }}
+        run: |
+          test "${{ needs.changes.result }}" = success
+          test "${{ needs.site.result }}" = success
+          test "${{ needs.native.result }}" = "$EXPECTED"
+          test "${{ needs.server.result }}" = "$EXPECTED"
 
   publish:
     name: Publish verified packages
-    needs: [native, server, site]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [changes, native, server, site]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changes.outputs.site_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -166,16 +208,20 @@ jobs:
 
   website:
     name: Prepare and deploy Cloudflare site
-    needs: publish
+    needs: [changes, publish]
     environment: rustcraft-site
-    if: needs.publish.outputs.tag != ''
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.changes.result == 'success' &&
+      ((needs.publish.result == 'success' && needs.publish.outputs.tag != '') ||
+       (needs.publish.result == 'skipped' && needs.changes.outputs.site_only == 'true' && needs.changes.outputs.tag != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:
       run:
         working-directory: site
     env:
-      RUSTCRAFT_TAG: ${{ needs.publish.outputs.tag }}
+      RUSTCRAFT_TAG: ${{ needs.publish.outputs.tag || needs.changes.outputs.tag }}
       RUSTCRAFT_PRIVATE: ${{ github.event.repository.private }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -185,8 +231,10 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - run: npm run check
+      - if: needs.changes.outputs.site_only == 'true'
+        run: npm run test:browser:ci
       - name: Publish only when configured and still current
         id: deploy
         env:
