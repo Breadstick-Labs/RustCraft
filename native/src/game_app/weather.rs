@@ -1,4 +1,5 @@
-use super::*;
+use super::Desktop;
+use eframe::egui::{self, Color32};
 use rustcraft_survival::environment::Weather;
 use rustcraft_voxel::{
     HEIGHT,
@@ -20,7 +21,7 @@ impl Desktop {
         }
         if let Some(strike) = self.life.environment.lightning {
             let age = self.life.time.saturating_sub(strike.tick);
-            if matches!(age,0..=2|5..=6) {
+            if matches!(age, 0..=2 | 5..=6) {
                 painter.rect_filled(
                     viewport,
                     0.,

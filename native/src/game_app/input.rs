@@ -15,6 +15,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+const SWING: Duration = Duration::from_millis(270);
+
 pub(super) fn locked(explorer: &Explorer) -> bool {
     explorer.journey.ending == Ending::Reading
         || explorer.vitals.health == 0
@@ -40,7 +42,7 @@ pub(super) struct FrameInput {
 pub(super) struct PlayInput {
     pub command: Option<Command>,
     pub mine_held: bool,
-    pub swing: Option<Instant>,
+    swing: Option<Instant>,
     pub descend: bool,
     pub sprint: bool,
     weapon_edges: VecDeque<Command>,
@@ -59,6 +61,12 @@ impl PlayInput {
         self.use_pressed = false;
         self.mine_held = false;
         self.swing = None;
+    }
+
+    pub fn swing_progress(&self) -> f32 {
+        self.swing.map_or(0., |start| {
+            (start.elapsed().as_secs_f32() / SWING.as_secs_f32()).min(1.)
+        })
     }
 
     pub fn reset_commands(&mut self) {
@@ -246,12 +254,7 @@ impl PlayInput {
             repeatable && !self.mine_held && pointer.secondary_down(),
         );
         let using = pressed || repeat;
-        if using
-            || self.mine_held
-                && self
-                    .swing
-                    .is_none_or(|start| start.elapsed() >= Duration::from_millis(270))
-        {
+        if using || self.mine_held && self.swing.is_none_or(|start| start.elapsed() >= SWING) {
             self.swing = Some(now);
         }
         self.use_pressed |= using;

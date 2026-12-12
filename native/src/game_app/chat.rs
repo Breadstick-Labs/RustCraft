@@ -1,5 +1,7 @@
-use super::*;
-use std::collections::VecDeque;
+use super::Desktop;
+use eframe::egui::{self, Color32, Key};
+use rustcraft_survival::life::Station;
+use std::{collections::VecDeque, time::Instant};
 
 #[derive(Default)]
 pub(super) struct Chat {
@@ -30,7 +32,11 @@ impl Desktop {
             } else {
                 String::new()
             };
-            ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Text(s) if s.eq_ignore_ascii_case("t") || s == "/")));
+            ctx.input_mut(|i| {
+                i.events.retain(|event| {
+                    !matches!(event, egui::Event::Text(s) if s.eq_ignore_ascii_case("t") || s == "/")
+                });
+            });
             self.capture(ctx, false);
         }
         let visible = self

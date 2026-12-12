@@ -1,9 +1,14 @@
 //! Disposable scenes used by the native framebuffer smoke test.
-use super::*;
+use super::{Desktop, view::ViewMode};
+use crate::controller::Player;
+use eframe::egui;
+use rustcraft_survival::life::{Aim, Command, Station};
+use rustcraft_voxel::Block;
+
 impl Desktop {
     pub(super) fn preview_world(&mut self, ctx: &egui::Context) {
         self.wardrobe.open = false;
-        self.seed = "Native smoke".into();
+        self.new_world.seed = "Native smoke".into();
         self.create(ctx);
         let selection = std::env::var("RUSTCRAFT_PREVIEW_SCENE").unwrap_or_default();
         let scene = selection.as_str();
@@ -100,7 +105,7 @@ impl Desktop {
             self.player.slot = 0;
         }
         if scene == "character" {
-            self.view_mode = 2;
+            self.view_mode = ViewMode::Facing;
             self.explorer.pack.items.belt[self.player.slot] =
                 Some(rustcraft_survival::Stack::one(58));
             self.player.pitch = 0.;
@@ -118,14 +123,7 @@ impl Desktop {
                 &mut self.explorer,
                 &mut self.player,
             );
-            self.scene = Scene::default();
-            self.renderer
-                .renderer
-                .write()
-                .callback_resources
-                .get_mut::<TerrainGpu>()
-                .unwrap()
-                .clear();
+            self.reset_scene();
         }
         if matches!(scene, "end" | "nether")
             && let Some(slot) = self.slot.as_mut()
@@ -155,16 +153,10 @@ impl Desktop {
                 self.player.feet = crate::controller::Player::in_world(&self.world).feet;
                 self.player.pitch = 0.;
             }
-            self.scene = Scene::default();
-            self.renderer
-                .renderer
-                .write()
-                .callback_resources
-                .get_mut::<TerrainGpu>()
-                .unwrap()
-                .clear();
+            self.reset_scene();
         }
     }
+
     fn cabin(&mut self, interior: bool) {
         use rustcraft_voxel::Block::*;
         let [cx, cy, cz] = self.player.feet.map(|v| v.floor() as i32);

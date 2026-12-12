@@ -11,9 +11,9 @@ use rustcraft_survival::{
     life::{Command, Station},
     progress::Mode,
 };
-use std::time::Duration;
 
-pub(super) const PHYSICS_STEP: f32 = 1. / 60.;
+pub(super) const PHYSICS_HZ: f32 = 60.;
+pub(super) const PHYSICS_STEP: f32 = 1. / PHYSICS_HZ;
 // Survival and world simulation run at 20 Hz.
 pub(super) const STEPS_PER_TICK: u32 = 3;
 
@@ -158,9 +158,9 @@ impl Desktop {
                 self.advance_survival(ctx, walk != Vec2::ZERO);
             }
         }
-        self.dirty |=
+        self.saves.dirty |=
             previous != self.player.feet || frame.look != egui::Vec2::ZERO || frame.slot.is_some();
-        if self.dirty && self.saved.elapsed() > Duration::from_secs(5) {
+        if self.saves.due() {
             self.save();
         }
     }
