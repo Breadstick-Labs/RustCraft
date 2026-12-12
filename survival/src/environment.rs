@@ -148,13 +148,27 @@ impl Updates {
 
 impl<'de> Deserialize<'de> for Updates {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        // Preserve the original ordered sequence format. Older saves may
-        // contain several deadlines for one position.
-        let mut updates = Self::default();
-        for (time, p) in Vec::<(u64, Cell)>::deserialize(d)? {
-            updates.schedule(time, p);
+        // Preserve the original sequence format. Collapse duplicate wakeups
+        // as they arrive so loading a long-running clock doesn't first need
+        // enough memory for the entire obsolete queue.
+        struct Pending;
+        impl<'de> serde::de::Visitor<'de> for Pending {
+            type Value = Updates;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a sequence of scheduled block updates")
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Updates, A::Error> {
+                let mut updates = Updates::default();
+                while let Some((time, p)) = seq.next_element()? {
+                    updates.schedule(time, p);
+                }
+                Ok(updates)
+            }
         }
-        Ok(updates)
+        d.deserialize_seq(Pending)
     }
 }
 

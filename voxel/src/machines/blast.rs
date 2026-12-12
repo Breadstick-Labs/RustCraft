@@ -85,6 +85,25 @@ impl Blast {
     }
 }
 
+// The direction cube is identical for every explosion. Preserve the ray
+// order because each step through the list consumes one random sample.
+static STEPS: std::sync::LazyLock<Vec<glam::Vec3A>> = std::sync::LazyLock::new(|| {
+    let mut steps = Vec::with_capacity(16 * 16 * 16 - 14 * 14 * 14);
+    for x in 0..16 {
+        for y in 0..16 {
+            for z in 0..16 {
+                if [x, y, z].iter().all(|n| (1..15).contains(n)) {
+                    continue;
+                }
+                let direction =
+                    glam::Vec3::new(x as f32, y as f32, z as f32) / 7.5 - glam::Vec3::ONE;
+                steps.push(glam::Vec3A::from(direction.normalize() * 0.3));
+            }
+        }
+    }
+    steps
+});
+
 impl Machines {
     /// Sample the surface of the launch simulation's 16³ direction cube.
     /// All rays see the original terrain before any affected block is changed.
@@ -106,32 +125,22 @@ impl Machines {
                 read(w, cell)
             }
         };
-        for x in 0..16 {
-            for y in 0..16 {
-                for z in 0..16 {
-                    if [x, y, z].iter().all(|n| (1..15).contains(n)) {
-                        continue;
-                    }
-                    let direction =
-                        glam::Vec3::new(x as f32, y as f32, z as f32) / 7.5 - glam::Vec3::ONE;
-                    let step = direction.normalize() * 0.3;
-                    let mut pos = glam::Vec3::from_array(p.map(|n| n as f32 + 0.5));
-                    rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
-                    let mut energy =
-                        f32::from(power) * (0.7 + (rng >> 40) as f32 / 16777216. * 0.6);
-                    while energy > 0. {
-                        let cell = pos.floor().as_ivec3().to_array();
-                        let block = sample(cell);
-                        if block != Block::Air {
-                            energy -= (resistance(block) + 0.3) * 0.3;
-                            if energy > 0. && !block.is_fluid() {
-                                broken.insert(cell, block);
-                            }
-                        }
-                        energy -= 0.225;
-                        pos += step;
+        let center = glam::Vec3A::from_array(p.map(|n| n as f32 + 0.5));
+        for &step in STEPS.iter() {
+            let mut pos = center;
+            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let mut energy = f32::from(power) * (0.7 + (rng >> 40) as f32 / 16777216. * 0.6);
+            while energy > 0. {
+                let cell = pos.floor().as_ivec3().to_array();
+                let block = sample(cell);
+                if block != Block::Air {
+                    energy -= (resistance(block) + 0.3) * 0.3;
+                    if energy > 0. && !block.is_fluid() {
+                        broken.insert(cell, block);
                     }
                 }
+                energy -= 0.225;
+                pos += step;
             }
         }
         for (&cell, &block) in &broken {
