@@ -8,6 +8,7 @@ mod furnace;
 pub mod furnishings;
 mod interaction;
 mod inventory;
+pub mod labels;
 pub mod life;
 mod mining;
 pub mod placement;

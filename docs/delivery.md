@@ -43,7 +43,7 @@ On `main`, site changes, retries and manual runs can reuse GitHub’s latest sta
 
 | Stage | Evidence required |
 | --- | --- |
-| Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and test offline survival, directory health and server recovery. Verify Mac architectures and ad hoc signatures. On Windows also check format, Clippy, workspace tests and two graphical peers. |
+| Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and test offline survival, directory health, private agent connection and server recovery. Verify Mac architectures and ad hoc signatures. On Windows also check format, Clippy, workspace tests and two graphical peers. |
 | Server | Build on Linux AMD64 and ARM64. On each platform use the actual image to test a denied invite, two clients, chat, permissions, shutdown and recovery. Check both images’ source revisions and platforms before upload. |
 | Browser and site | Lint and build the WebAssembly client, package its JS bindings and engine, build the matching server and run the website checks. Test a saved world, a browser joining a private server, media playback and downloads in Chromium. |
 | GitHub | Combine both server architectures. Pin the digest in a standalone `compose.yaml`, pull without credentials and wait for a healthy server with a private invite. Stage four native archives, `RustCraft-web.tar.gz`, Compose and `SHA256SUMS.txt` in a draft. Compare uploaded sizes and SHA-256 digests. Promote the tested image under the version, `main` and `latest`, publish the stable release and check GitHub’s latest release again. |

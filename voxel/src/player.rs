@@ -31,6 +31,10 @@ pub struct Hit {
     pub cell: IVec3,
     pub previous: IVec3,
 }
+enum Ray {
+    Pick { bucket: bool },
+    Sight,
+}
 impl Player {
     pub fn new(seed: u64) -> Self {
         let [x, y, z] = spawn(seed);
@@ -225,8 +229,28 @@ impl Player {
         self.target_with_bucket(world, false)
     }
     pub fn target_with_bucket(&self, world: &mut World, bucket: bool) -> Option<Hit> {
+        self.trace(world, self.forward(), 5., Ray::Pick { bucket })
+            .map(|(hit, _)| hit)
+    }
+
+    /// First visible surface along a unit vector, including fluids and the
+    /// eye cell. Uses the same partial-block shapes as picking and rendering.
+    pub fn sight(&self, world: &mut World, direction: Vec3, range: f32) -> Option<(IVec3, f32)> {
+        if !direction.is_normalized() || !(0.0..=128.).contains(&range) {
+            return None;
+        }
+        self.trace(world, direction, range, Ray::Sight)
+            .map(|(hit, distance)| (hit.cell, distance))
+    }
+
+    fn trace(
+        &self,
+        world: &mut World,
+        direction: Vec3,
+        range: f32,
+        ray: Ray,
+    ) -> Option<(Hit, f32)> {
         let origin = self.eye();
-        let direction = self.forward();
         let mut cell = origin.floor().as_ivec3();
         let step = direction.signum().as_ivec3();
         let delta = direction.abs().recip();
@@ -236,6 +260,7 @@ impl Player {
                 edge[i] = (cell[i] as f32 + f32::from(step[i] > 0) - origin[i]) / direction[i];
             }
         }
+        let mut check_eye = matches!(ray, Ray::Sight);
         loop {
             let axis = if edge.x <= edge.y && edge.x <= edge.z {
                 0
@@ -244,27 +269,33 @@ impl Player {
             } else {
                 2
             };
-            if edge[axis] > 5. {
-                return None;
+            if !check_eye {
+                if edge[axis] > range {
+                    return None;
+                }
+                cell[axis] += step[axis];
+                edge[axis] += delta[axis];
             }
-            cell[axis] += step[axis];
-            edge[axis] += delta[axis];
+            check_eye = false;
             let b = world.get(cell.x, cell.y, cell.z);
             if b != Block::Air
-                && (!b.is_fluid() || (bucket && matches!(b, Block::Water | Block::Lava)))
+                && (matches!(ray, Ray::Sight)
+                    || !b.is_fluid()
+                    || (matches!(ray, Ray::Pick { bucket: true })
+                        && matches!(b, Block::Water | Block::Lava)))
             {
                 let shape = block_shape(world, cell, b, false);
                 // The face hit on a slab or stair can differ from the grid
                 // boundary crossed on the way into its cell.
-                if let Some((_, face)) = shape
+                if let Some((distance, face)) = shape
                     .parts()
                     .iter()
-                    .filter_map(|s| s.intersection(origin - cell.as_vec3(), direction, 5.))
+                    .filter_map(|s| s.intersection(origin - cell.as_vec3(), direction, range))
                     .min_by(|a, b| a.0.total_cmp(&b.0))
                 {
                     let mut previous = cell;
                     previous[face] -= step[face];
-                    return Some(Hit { cell, previous });
+                    return Some((Hit { cell, previous }, distance));
                 }
             }
         }

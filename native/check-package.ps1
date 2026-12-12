@@ -23,17 +23,17 @@ try {
         if ($IsMacOS) {
             $player = 'RustCraft.app/Contents/MacOS/RustCraft'
             $cpu = if ($Platform -eq 'macos-x64') { 'x86_64' } else { 'arm64' }
-            foreach ($file in $player, 'rustcraft-server', 'rustcraft-directory') {
+            foreach ($file in $player, 'rustcraft-server', 'rustcraft-directory', 'rustcraft-agent') {
                 lipo (Join-Path $unpacked $file) -verify_arch $cpu
             }
-            foreach ($file in 'RustCraft.app', 'rustcraft-server', 'rustcraft-directory') {
+            foreach ($file in 'RustCraft.app', 'rustcraft-server', 'rustcraft-directory', 'rustcraft-agent') {
                 codesign --verify --strict (Join-Path $unpacked $file)
             }
         }
     }
-    foreach ($file in 'README.md', 'Directory.md', 'Server.md') {
+    foreach ($file in 'README.md', 'Directory.md', 'Server.md', 'Agents.md', 'agent_party.py') {
         if (!(Test-Path -LiteralPath (Join-Path $unpacked $file) -PathType Leaf)) {
-            throw "Missing packaged guide $file"
+            throw "Missing packaged file $file"
         }
     }
     $version = Get-Content -LiteralPath (Join-Path $unpacked 'Version.txt')

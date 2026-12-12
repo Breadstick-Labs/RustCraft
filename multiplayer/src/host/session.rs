@@ -1,5 +1,7 @@
 //! Verify player identity before taking the simulation lock. Only the short
 //! admission transaction and the per-tick state updates need exclusive access.
+mod agent;
+
 use super::{Config, GameHost, link::Link};
 use crate::{
     identity,
@@ -70,12 +72,15 @@ impl Admissions {
     }
 }
 
-fn verify_identity(proof: &[u8], h: &Hello) -> Result<()> {
+fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
     ensure!(
         h.skin.is_empty() || h.skin.len() == wire::SKIN_BYTES,
         "Invalid skin size"
     );
-    ensure!(h.protocol == PROTOCOL, "Incompatible game protocol");
+    ensure!(
+        h.protocol == PROTOCOL || native && h.protocol == wire::AGENT_PROTOCOL,
+        "Incompatible game protocol"
+    );
     ensure!(
         !h.name.trim().is_empty() && h.name.len() <= 48 && !h.name.chars().any(char::is_control),
         "Invalid player name"
@@ -110,6 +115,15 @@ impl GameHost {
             .get(id)
             .is_some_and(|active| active.same_channel(session))
     }
+
+    fn chat(&mut self, id: Id, message: &str, tick: u64) {
+        let response = self
+            .command(Some(id), message, tick)
+            .unwrap_or_else(|e| e.to_string());
+        if !response.is_empty() {
+            self.operators.reply(&id, &response);
+        }
+    }
 }
 
 pub(super) async fn serve(
@@ -127,7 +141,7 @@ pub(super) async fn serve(
     };
     let proof = identity::binding(&conn)?;
     play(
-        Link::Native(tx, rx),
+        Link::Native(conn.clone(), tx, rx),
         conn.remote_address().ip(),
         &proof,
         state,
@@ -161,7 +175,8 @@ async fn play(
     let h = time::timeout(Duration::from_secs(5), link.hello()).await??;
     let (session, mut kicked) = watch::channel(());
     let id = h.key;
-    let admit = match verify_identity(proof, &h) {
+    let text_only = h.protocol == wire::AGENT_PROTOCOL;
+    let admit = match verify_identity(proof, &h, matches!(link, Link::Native(..))) {
         Err(error) => Err(error),
         Ok(()) => {
             let mut state = state.lock().await;
@@ -175,7 +190,7 @@ async fn play(
         Err(e) => {
             let rejection = Welcome::Rejected(e.to_string());
             time::timeout(WRITE_TIMEOUT, link.send(&rejection)).await??;
-            if let Link::Native(mut tx, _) = link {
+            if let Link::Native(_, mut tx, _) = link {
                 tx.finish()?;
                 let _ = time::timeout(Duration::from_secs(2), tx.stopped()).await;
             }
@@ -183,6 +198,10 @@ async fn play(
         }
     };
     let exchange = async {
+        if text_only && let Link::Native(conn, tx, rx) = &mut link {
+            time::timeout(WRITE_TIMEOUT, wire::send(tx, &Welcome::Agent)).await??;
+            return agent::serve(conn, &session, &state, id, &mut tick, tx, rx).await;
+        }
         time::timeout(WRITE_TIMEOUT, link.send(&Welcome::Ready(snapshot))).await??;
         loop {
             let packet: wire::Request =
@@ -192,12 +211,7 @@ async fn play(
                 ensure!(state.active(&id, &session), "Session ended");
                 let now = *tick.borrow_and_update();
                 if let Some(chat) = packet.chat {
-                    let response = state
-                        .command(Some(id), &chat, now)
-                        .unwrap_or_else(|e| e.to_string());
-                    if !response.is_empty() {
-                        state.operators.reply(&id, &response);
-                    }
+                    state.chat(id, &chat, now);
                 }
                 state.realm.input(&id, packet.input)?;
             }

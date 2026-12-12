@@ -153,6 +153,7 @@ impl Connection {
             }
             Phase::Welcome => match packet(&data)? {
                 Welcome::Rejected(reason) => bail!("{reason}"),
+                Welcome::Agent => bail!("Expected a graphical game session"),
                 Welcome::Ready(arrival) => {
                     ensure!(arrival.player.valid(), "Invalid spawn");
                     self.input.push(Input {

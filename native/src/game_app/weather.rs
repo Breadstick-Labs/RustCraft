@@ -1,24 +1,13 @@
 use super::Desktop;
 use eframe::egui::{self, Color32};
-use rustcraft_survival::environment::Weather;
-use rustcraft_voxel::{
-    HEIGHT,
-    climate::{self, Biome},
-};
+use rustcraft_survival::environment::{Precipitation, Weather};
 
 impl Desktop {
     pub(super) fn paint_weather(&mut self, painter: &egui::Painter, viewport: egui::Rect) {
         let weather = self.life.environment.weather;
-        if weather == Weather::Clear {
+        let Some(precipitation) = weather.precipitation(&mut self.world, self.player.feet) else {
             return;
-        }
-        let [x, y, z] = self.player.feet.map(|n| n.floor() as i32);
-        let biome = climate::surface(self.world.seed(), x.into(), z.into()).biome;
-        if biome == Biome::Desert
-            || (y.saturating_add(2)..HEIGHT as i32).any(|h| self.world.get(x, h, z).is_solid())
-        {
-            return;
-        }
+        };
         if let Some(strike) = self.life.environment.lightning {
             let age = self.life.time.saturating_sub(strike.tick);
             if matches!(age, 0..=2 | 5..=6) {
@@ -51,7 +40,7 @@ impl Desktop {
                 }
             }
         }
-        let snow = matches!(biome, Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga);
+        let snow = precipitation == Precipitation::Snow;
         let w = viewport.width().max(1.);
         let h = viewport.height().max(1.);
         let count = if weather == Weather::Thunder { 130 } else { 70 };

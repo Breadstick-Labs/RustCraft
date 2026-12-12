@@ -21,6 +21,7 @@
       </a>
       <nav aria-label="Main" class="flex items-center gap-8">
         <a href="#game">The game</a>
+        <a href="#music" hidden>Music</a>
         <a href="#screenshots">Screenshots</a>
         <a href="#server">Multiplayer</a>
       </nav>
@@ -50,12 +51,48 @@
             <a href="#server" class="host-link"><svg aria-hidden="true"><use href="/icons.svg#server"/></svg>Host a server</a>
           </div>
         </div>
-        <audio preload="none" loop src="/copper-lake.mp3"></audio>
-        <button hidden id="music" aria-label="Copper Lake title music" aria-pressed="false">
-          <svg aria-hidden="true" class="text-copper"><use href="/icons.svg#audio"/></svg>
-          Copper Lake
-          <svg aria-hidden="true" class="size-4"><use href="/icons.svg#play"/></svg>
-        </button>
+      </div>
+    </section>
+    <section id="music" aria-labelledby="soundtrack" hidden>
+      <div class="wrap player">
+        <svg class="turntable" aria-hidden="true" viewBox="0 0 180 124">
+          <use href="/turntable.svg#cabinet"/>
+          <g class="record">
+            <use href="/turntable.svg#vinyl"/>
+            <use class="label" href="/turntable.svg#lake"/>
+          </g>
+          <use class="arm" href="/turntable.svg#arm"/>
+          <rect class="lamp" x="131" y="98" width="6" height="4"/>
+        </svg>
+        <div>
+          <audio preload="none" loop></audio>
+          <h2 id="soundtrack" class="eyebrow flex items-center gap-3">
+            <svg aria-hidden="true"><use href="/icons.svg#audio"/></svg>RustCraft soundtrack
+          </h2>
+          <div class="sides" role="group" aria-label="Record side">
+            <button aria-pressed="true" data-src="/copper-lake.mp3" data-label="lake" data-duration="51.2">
+              <span>Side A</span> Copper Lake
+            </button>
+            <button aria-pressed="false" data-src="/gameplay.mp3" data-label="forest" data-duration="12">
+              <span>Side B</span> Gameplay Theme
+            </button>
+          </div>
+          <div class="timeline">
+            <span id="elapsed">0:00</span>
+            <input type="range" id="seek" aria-label="Seek" min="0" step="0.1" value="0" disabled>
+            <span id="duration"></span>
+          </div>
+          <div class="transport">
+            <button class="button primary" id="play">
+              <svg aria-hidden="true"><use href="/icons.svg#play"/></svg><span>Play</span>
+            </button>
+            <button id="mute" aria-label="Mute">
+              <svg aria-hidden="true"><use href="/icons.svg#speaker"/></svg>
+            </button>
+            <input type="range" id="volume" aria-label="Volume" min="0" max="100" value="100">
+          </div>
+          <p role="status" class="text-copper"></p>
+        </div>
       </div>
     </section>
     <section id="screenshots" class="wrap gallery">

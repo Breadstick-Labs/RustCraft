@@ -1,90 +1,11 @@
 mod inventory;
 use eframe::egui::{self, Align2, Color32};
 use rustcraft_survival::{
-    Furnace, Slot, Stack, item,
+    Furnace, Slot, Stack, creative, item,
+    labels::name,
     life::{Command, Explorer, Station},
 };
 
-fn variant_name(s: Stack) -> String {
-    let base = item(s.id).map_or("?", |it| it.name);
-    let meta = s.meta as usize & 15;
-    let dyes = [
-        "White",
-        "Orange",
-        "Magenta",
-        "Light blue",
-        "Yellow",
-        "Lime",
-        "Pink",
-        "Gray",
-        "Light gray",
-        "Cyan",
-        "Purple",
-        "Blue",
-        "Brown",
-        "Green",
-        "Red",
-        "Black",
-    ];
-    let prefix = match s.id {
-        35 => dyes[meta],
-        351 => dyes[15 - meta],
-        44 | 43 => [
-            "Stone",
-            "Sandstone",
-            "Wood",
-            "Cobblestone",
-            "Brick",
-            "Stone brick",
-        ]
-        .get(meta)
-        .copied()
-        .unwrap_or(""),
-        6 | 17 | 18 => ["Oak", "Spruce", "Birch"].get(meta).copied().unwrap_or(""),
-        98 if meta == 1 => "Mossy",
-        98 if meta == 2 => "Cracked",
-        263 if meta == 1 => return "Charcoal".into(),
-        _ => "",
-    };
-    if prefix.is_empty() {
-        base.to_owned()
-    } else {
-        format!("{prefix} {base}")
-    }
-}
-fn name(stack: Option<Stack>) -> String {
-    stack.map_or_else(String::new, |s| {
-        let base = item(s.id).map_or("?", |it| it.name);
-        let label = if s.id == 373 {
-            rustcraft_survival::alchemy::dose(s.meta as u16).map_or_else(
-                || {
-                    if s.meta == 0 {
-                        "Water bottle".into()
-                    } else {
-                        "Base potion".into()
-                    }
-                },
-                |d| {
-                    format!(
-                        "{:?} {}{}",
-                        d.effect,
-                        d.amplifier + 1,
-                        if d.splash { " splash" } else { "" }
-                    )
-                },
-            )
-        } else if s.spells().0 != 0 {
-            format!("Enchanted {base}")
-        } else {
-            variant_name(s)
-        };
-        if s.count == 1 {
-            label
-        } else {
-            format!("{label} ×{}", s.count)
-        }
-    })
-}
 fn side(ctx: &egui::Context) -> f32 {
     // Leave room for equipment, three bag rows and the belt in a short window.
     let screen = ctx.screen_rect();
@@ -217,17 +138,7 @@ pub struct Palette {
 }
 impl Palette {
     fn refresh(&mut self) {
-        let query = self.query.trim().to_lowercase();
-        self.entries = rustcraft_survival::creative::PALETTE
-            .iter()
-            .enumerate()
-            .filter_map(|(i, _)| {
-                let stack = rustcraft_survival::creative::stack(i)?;
-                let label = variant_name(stack);
-                (label.to_lowercase().contains(&query) || stack.id.to_string() == query)
-                    .then_some((i as u16, stack, label))
-            })
-            .collect();
+        self.entries = creative::search(&self.query).collect();
     }
     fn show(&mut self, ctx: &egui::Context, active: usize) -> Option<Command> {
         let mut cmd = None;

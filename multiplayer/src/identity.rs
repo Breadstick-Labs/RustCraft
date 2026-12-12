@@ -122,7 +122,7 @@ pub(crate) fn remember(
     atomic(&path, fingerprint, verified)?;
     ensure!(
         fs::read(path)? == fingerprint,
-        "Host certificate changed. Confirm the new fingerprint with the host and enter it under Verify host."
+        "Host certificate changed. Confirm the new fingerprint with the host and enter it under Verify host or pass --fingerprint to rustcraft-agent."
     );
     Ok(())
 }

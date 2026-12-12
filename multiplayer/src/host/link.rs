@@ -18,7 +18,7 @@ use tokio_tungstenite::{
 const MAX_HELLO: usize = 2048 + SKIN_BYTES;
 
 pub(super) enum Link {
-    Native(quinn::SendStream, quinn::RecvStream),
+    Native(quinn::Connection, quinn::SendStream, quinn::RecvStream),
     Web(Box<WebSocketStream<TcpStream>>),
 }
 
@@ -68,7 +68,7 @@ impl Link {
 
     pub(super) async fn send(&mut self, value: &impl Serialize) -> Result<()> {
         match self {
-            Self::Native(tx, _) => wire::send(tx, value).await,
+            Self::Native(_, tx, _) => wire::send(tx, value).await,
             Self::Web(socket) => {
                 let bytes = postcard::to_allocvec(value)?;
                 ensure!(bytes.len() <= MAX_FRAME, "Frame too large");
@@ -83,7 +83,7 @@ impl Link {
 
     pub(super) async fn read<T: DeserializeOwned>(&mut self, limit: usize) -> Result<T> {
         match self {
-            Self::Native(_, rx) => wire::receive(rx, limit).await,
+            Self::Native(_, _, rx) => wire::receive(rx, limit).await,
             Self::Web(socket) => loop {
                 match socket.next().await.context("WebSocket closed")?? {
                     Message::Binary(data) => {

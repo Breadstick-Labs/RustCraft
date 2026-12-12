@@ -5,6 +5,20 @@ use serde::{Deserialize, Serialize};
 pub const SIZE: i32 = 128;
 const SCALE: i32 = 8;
 pub const WINDOW: i32 = 31;
+
+/// Only these colors, never the underlying block ID, are visible on a held map.
+pub fn ink(id: u8) -> Option<[u8; 3]> {
+    Some(match id {
+        0 => return None,
+        8 | 9 => [57, 112, 167],
+        10 | 11 => [208, 93, 37],
+        12 | 24 => [217, 199, 140],
+        17 | 18 => [49, 96, 53],
+        78..=80 => [220, 232, 233],
+        1 | 4 => [124, 128, 126],
+        _ => [115, 148, 78],
+    })
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MapSheet {
     origin: [i32; 2],

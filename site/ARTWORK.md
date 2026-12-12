@@ -1,6 +1,36 @@
 # Copper Lake
 
-The site uses the game icon from `native/assets/icon.png`. The audio is the second 128-step loop of `native/src/score.rs` at gain 0.66, encoded as 24 kHz stereo MP3. In-game images come from the native player's `--window-smoke` scenes. See [capture instructions](../docs/v1/lantern.md#repeating-the-checks).
+The site uses the game icon from `native/assets/icon.png`. In-game images come from the native player's `--window-smoke` scenes. See [capture instructions](../docs/v1/lantern.md#repeating-the-checks).
+
+## Soundtrack
+
+The [turntable](public/turntable.svg) layers a wooden cabinet, vinyl, two illustrated labels and a pivoting arm. Both sides play audio rendered by RustCraft.
+
+- **Side A · Copper Lake** uses the second 128-step loop of `native/src/score.rs` at gain 0.66, encoded as 24 kHz stereo MP3.
+- **Side B · Gameplay Theme** uses the 12-second `Cue::Music` from `native/src/audio.rs` at gain 1.0, variant 0, encoded as 24 kHz mono MP3. The game varies the opening note and schedules the cue during exploration. The site loops a single take.
+
+To reproduce Side B from the repository root with PowerShell, Rust and FFmpeg, compile the game's cue types and renderer with a small export entry point. The intermediate files go in the ignored Playwright output directory.
+
+```powershell
+$source = Get-Content -Raw native/src/audio.rs
+$cue = $source.Substring($source.IndexOf('#[derive(Clone, Copy)]'), $source.IndexOf('#[test]') - $source.IndexOf('#[derive(Clone, Copy)]'))
+$export = @'
+use std::f32::consts::TAU;
+fn main() {
+    let samples = render(Tone { cue: Cue::Music, gain: 1.0, variant: 0 });
+    let bytes: Vec<_> = samples.into_iter().flat_map(f32::to_le_bytes).collect();
+    std::fs::write("site/test-results/gameplay.f32", bytes).unwrap();
+}
+'@
+New-Item -ItemType Directory -Force site/test-results | Out-Null
+$cue + $export | rustc --edition=2024 -A dead_code -o site/test-results/export.exe -
+if ($LASTEXITCODE -ne 0) { throw 'Could not compile the audio exporter' }
+./site/test-results/export.exe
+if ($LASTEXITCODE -ne 0) { throw 'Could not render the cue' }
+ffmpeg -y -v error -f f32le -ar 24000 -ac 1 -i site/test-results/gameplay.f32 -c:a libmp3lame -b:a 96k site/public/gameplay.mp3
+```
+
+## Cover art
 
 The cover is original promotional artwork, separate from the gameplay screenshots. The built-in imagegen tool generated it with this prompt. The site serves it as [WebP](public/copper-lake.webp).
 
