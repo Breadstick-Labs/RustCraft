@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-1 -1 81 14" shape-rendering="crispEdges">
+  <title>RustCraft</title>
+  <defs>
+    <path id="r" fill-rule="evenodd" d="M0 0h7v1h1v5H6v1h1v1h1v2H5V8H4V7H3v3H0zm3 2v3h2V2z"/>
+    <path id="t" d="M0 0h8v3H5.5v7h-3V3H0z"/>
+    <g id="rust">
+      <use xlink:href="#r"/>
+      <path d="M9 0h3v7.5h2V0h3v9h-1v1h-6V9H9z"/>
+      <path d="M19 0h7v2.5h-5V4h4v1h1v4h-1v1h-7V7.5h5V6h-4V5h-1V1h1z"/>
+      <use x="27" xlink:href="#t"/>
+    </g>
+    <g id="craft">
+      <path d="M37 0h7v2.5h-5v5h5V10h-7V9h-1V1h1z"/>
+      <use x="45" xlink:href="#r"/>
+      <path fill-rule="evenodd" d="M54 1h1V0h6v1h1v9h-3V7h-2v3h-3zm3 1.5v2.3h2V2.5z"/>
+      <path d="M63 0h7v2.5h-4V4h3.5v2.5H66V10h-3z"/>
+      <use x="71" xlink:href="#t"/>
+    </g>
+    <g id="both"><use xlink:href="#rust"/><use xlink:href="#craft"/></g>
+    <linearGradient id="cream" x2="0" y2="1">
+      <stop stop-color="#fffdf1"/><stop offset="1" stop-color="#f8e7c8"/>
+    </linearGradient>
+    <linearGradient id="copper" x2="0" y2="1">
+      <stop stop-color="#ffbd7b"/><stop offset="1" stop-color="#ff8844"/>
+    </linearGradient>
+  </defs>
+  <g fill="#0c121e" stroke="#0c121e" stroke-width="1.2">
+    <use y="1.8" xlink:href="#both"/><use xlink:href="#both"/>
+  </g>
+  <use y="1.65" fill="#855e4a" xlink:href="#rust"/>
+  <use y="1.65" fill="#833e24" xlink:href="#craft"/>
+  <use y=".85" fill="#bda681" xlink:href="#rust"/>
+  <use y=".85" fill="#c05a2b" xlink:href="#craft"/>
+  <use fill="url(#cream)" xlink:href="#rust"/>
+  <use fill="url(#copper)" xlink:href="#craft"/>
+  <path fill="#fff" opacity=".42" d="M0 0h7v.4H0zM19 0h7v.4h-7zM27 0h8v.4h-8zM37 0h7v.4h-7zM45 0h7v.4h-7zM55 0h6v.4h-6zM63 0h7v.4h-7zM71 0h8v.4h-8z"/>
+  <path fill="#8d4c26" opacity=".19" d="M0 7h1v1H0zM1 6h.6v.6H1zM11 8h1.5v1H11zM24 1h1v1h-1zM29.5 4h1v1h-1zM36 6h1v1h-1zM37 7h.6v.6H37zM42 8h2v1h-2zM46 2h1v1h-1zM60 8h1v1h-1zM67 0h1v1h-1zM74 6h1v1h-1z"/>
+</svg>

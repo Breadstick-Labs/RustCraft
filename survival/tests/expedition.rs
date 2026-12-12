@@ -81,3 +81,73 @@ fn station_requires_reach_and_bed_advances_the_clock() {
     assert_eq!(life.time, 14000);
     assert_eq!(actor.bed, Some([1, 90, 0]));
 }
+
+#[test]
+fn mining_tracks_the_selected_cell_and_resets_when_the_target_changes() {
+    let mut world = World::new(3);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    let first = [1, 90, 0];
+    let second = [2, 90, 0];
+    world.set(1, 90, 0, Block::Log);
+    world.set(2, 90, 0, Block::Log);
+
+    life.act(&mut world, &mut actor, aim(first), true, None);
+    let first_tick = actor.progress;
+    assert!(first_tick > 0.);
+    life.act(&mut world, &mut actor, aim(first), true, None);
+    assert!(actor.progress > first_tick);
+    life.act(&mut world, &mut actor, aim(second), true, None);
+    assert_eq!(actor.mining_cell(), Some(second));
+    assert_eq!(actor.progress, first_tick);
+
+    world.set(2, 90, 0, Block::Air);
+    life.act(&mut world, &mut actor, aim(second), true, None);
+    assert_eq!(actor.mining_cell(), None);
+    assert_eq!(actor.progress, 0.);
+}
+
+#[test]
+fn matching_slabs_merge_once_and_retain_their_variant_when_mined() {
+    let mut world = World::new(3);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    let slab = Stack {
+        id: 44,
+        meta: 2,
+        count: 2,
+    };
+    actor.pack.items.belt[0] = Some(slab);
+    let base = [1, 90, 0];
+    let stack = Aim {
+        hit: Some((base, [1, 91, 0])),
+        ..aim(base)
+    };
+    world.set(1, 90, 0, Block::from_item(44, slab.meta).unwrap());
+    let blocked = Aim {
+        can_place: false,
+        ..stack
+    };
+    life.act(&mut world, &mut actor, blocked, false, Some(Command::Use));
+    assert_eq!(actor.pack.items.belt[0], Some(slab));
+
+    let placed = life.act(&mut world, &mut actor, stack, false, Some(Command::Use));
+    assert_eq!(placed.changed, Some(base));
+    assert_eq!(
+        world.get(1, 90, 0),
+        Block::from_item(43, slab.meta).unwrap()
+    );
+    assert_eq!(actor.pack.items.belt[0], Some(Stack { count: 1, ..slab }));
+
+    actor.pack.items.belt[0] = Some(Stack::one(278));
+    for _ in 0..100 {
+        if life.act(&mut world, &mut actor, stack, true, None).changed == Some(base) {
+            break;
+        }
+    }
+    assert_eq!(world.get(1, 90, 0), Block::Air);
+    assert!(life.entities.iter().any(|entity| {
+        matches!(entity.body, rustcraft_survival::life::Body::Drop(drop) if drop == slab)
+    }));
+    assert_eq!(actor.mining_cell(), None);
+}

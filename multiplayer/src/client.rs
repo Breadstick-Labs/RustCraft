@@ -33,7 +33,10 @@ impl Target {
 /// Check an advertised pin when present. Direct first contacts pin the negotiated certificate
 /// locally before the player sends any credentials. Rustls verifies proof of key possession.
 #[derive(Debug)]
-struct Verifier(Option<[u8; 32]>);
+struct Verifier {
+    fingerprint: Option<[u8; 32]>,
+    algorithms: rustls::crypto::WebPkiSupportedAlgorithms,
+}
 impl ServerCertVerifier for Verifier {
     fn verify_server_cert(
         &self,
@@ -44,7 +47,7 @@ impl ServerCertVerifier for Verifier {
         _: UnixTime,
     ) -> std::result::Result<ServerCertVerified, rustls::Error> {
         if self
-            .0
+            .fingerprint
             .is_some_and(|pin| pin != <[u8; 32]>::from(Sha256::digest(der.as_ref())))
         {
             return Err(rustls::Error::General(
@@ -59,14 +62,7 @@ impl ServerCertVerifier for Verifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
-        verify_tls12_signature(
-            msg,
-            cert,
-            dss,
-            &rustls::ClientConfig::builder()
-                .crypto_provider()
-                .signature_verification_algorithms,
-        )
+        verify_tls12_signature(msg, cert, dss, &self.algorithms)
     }
     fn verify_tls13_signature(
         &self,
@@ -74,20 +70,10 @@ impl ServerCertVerifier for Verifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
-        verify_tls13_signature(
-            msg,
-            cert,
-            dss,
-            &rustls::ClientConfig::builder()
-                .crypto_provider()
-                .signature_verification_algorithms,
-        )
+        verify_tls13_signature(msg, cert, dss, &self.algorithms)
     }
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        rustls::ClientConfig::builder()
-            .crypto_provider()
-            .signature_verification_algorithms
-            .supported_schemes()
+        self.algorithms.supported_schemes()
     }
 }
 
@@ -120,6 +106,63 @@ pub async fn directory_join(url: &str, id: String, code: String, dir: &Path) -> 
     })
 }
 
+async fn handshake(
+    addr: SocketAddr,
+    fingerprint: Option<[u8; 32]>,
+) -> Result<(quinn::Endpoint, quinn::Connection)> {
+    // Match Quinn, rcgen and tonic's explicit TLS backend on all desktop builds.
+    #[expect(
+        deprecated,
+        reason = "The workspace uses ring, which lacks post-quantum groups"
+    )]
+    let provider = rustls::crypto::ring::default_provider();
+    let verifier = Verifier {
+        fingerprint,
+        algorithms: provider.signature_verification_algorithms,
+    };
+    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(verifier))
+        .with_no_client_auth();
+    let config = quinn::ClientConfig::new(Arc::new(
+        quinn::crypto::rustls::QuicClientConfig::try_from(tls)?,
+    ));
+    let mut endpoint = quinn::Endpoint::client(
+        if addr.is_ipv6() {
+            "[::]:0"
+        } else {
+            "0.0.0.0:0"
+        }
+        .parse()?,
+    )?;
+    endpoint.set_default_client_config(config);
+    let conn = tokio::time::timeout(
+        Duration::from_secs(5),
+        endpoint.connect(addr, "island.local")?,
+    )
+    .await??;
+    Ok((endpoint, conn))
+}
+
+/// Read-only container readiness probe. Verify the world's real QUIC listener
+/// without consuming a player slot, accessing the invite or publishing status.
+pub async fn check_local(mut addr: SocketAddr, world: &Path) -> Result<()> {
+    if addr.ip().is_unspecified() {
+        addr.set_ip(if addr.is_ipv6() {
+            std::net::Ipv6Addr::LOCALHOST.into()
+        } else {
+            std::net::Ipv4Addr::LOCALHOST.into()
+        });
+    }
+    ensure!(addr.ip().is_loopback(), "Check a local loopback address");
+    let key = identity::HostKey::load(world)?;
+    let (endpoint, conn) = handshake(addr, Some(Sha256::digest(key.cert).into())).await?;
+    conn.close(0u8.into(), b"ready");
+    endpoint.wait_idle().await;
+    Ok(())
+}
+
 pub struct Client {
     _endpoint: quinn::Endpoint,
     connection: quinn::Connection,
@@ -140,39 +183,49 @@ impl Client {
         identity_dir: &Path,
         skin: Vec<u8>,
     ) -> Result<(Self, wire::Arrival)> {
+        Self::connect_checked(target, name, identity_dir, skin, "").await
+    }
+
+    /// An operator-supplied direct fingerprint is verified during TLS. Only a
+    /// successful handshake with that exact key may supersede an older local pin.
+    pub async fn connect_checked(
+        target: Target,
+        name: &str,
+        identity_dir: &Path,
+        skin: Vec<u8>,
+        fingerprint: &str,
+    ) -> Result<(Self, wire::Arrival)> {
         anyhow::ensure!(
             skin.is_empty() || skin.len() == wire::SKIN_BYTES,
             "Expected a 64x64 RGBA skin"
         );
-        let addr = target.address;
-        let tls = rustls::ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS13])
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(Verifier(target.fingerprint)))
-            .with_no_client_auth();
-        let config = quinn::ClientConfig::new(Arc::new(
-            quinn::crypto::rustls::QuicClientConfig::try_from(tls)?,
-        ));
-        let mut endpoint = quinn::Endpoint::client(
-            if addr.is_ipv6() {
-                "[::]:0"
-            } else {
-                "0.0.0.0:0"
+        let supplied = match fingerprint.trim() {
+            "" => None,
+            text => {
+                ensure!(
+                    target.fingerprint.is_none() && target.ticket.is_empty(),
+                    "Use manual certificates with direct connections only"
+                );
+                let mut pin = [0; 32];
+                hex::decode_to_slice(text, &mut pin)
+                    .context("Enter the 64 hex characters from the server certificate line")?;
+                Some(pin)
             }
-            .parse()?,
-        )?;
-        endpoint.set_default_client_config(config);
-        let conn = tokio::time::timeout(
-            Duration::from_secs(5),
-            endpoint.connect(addr, "island.local")?,
-        )
-        .await??;
+        };
+        let addr = target.address;
+        let (endpoint, conn) = handshake(addr, target.fingerprint.or(supplied)).await?;
         let chain = conn
             .peer_identity()
             .and_then(|a| a.downcast::<Vec<CertificateDer<'static>>>().ok())
             .context("Missing QUIC certificate")?;
         let cert = chain.first().context("Missing host certificate")?;
         if target.fingerprint.is_none() {
-            identity::remember(identity_dir, addr, &Sha256::digest(cert.as_ref()))?;
+            identity::remember(
+                identity_dir,
+                addr,
+                &Sha256::digest(cert.as_ref()),
+                supplied.is_some(),
+            )?;
         }
         let key = identity::player_key(identity_dir)?;
         let hello = Hello {

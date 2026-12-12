@@ -1,0 +1,122 @@
+//! Drive the benchmark through the same physics clock and draw callback as gameplay.
+
+use super::{
+    Desktop,
+    play::{PHYSICS_STEP, STEPS_PER_TICK},
+};
+use crate::benchmark::{FLIGHT_ORIGIN, RoutePose};
+use eframe::egui;
+use glam::Vec2;
+use rustcraft_voxel::Block;
+use std::{
+    io,
+    sync::atomic::Ordering,
+    time::{Duration, Instant},
+};
+
+impl Desktop {
+    /// Return true once the previous draw was measured and the next pose is ready.
+    pub(super) fn benchmark_frame(&mut self, ctx: &egui::Context, dt: f32) -> bool {
+        let Some(benchmark) = &self.benchmark else {
+            return false;
+        };
+        if self.benchmark_done.is_none() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return false;
+        }
+        // Draw counts include a sentinel so zero distinguishes a missing callback.
+        let drawn = benchmark.drawn.swap(0, Ordering::Relaxed);
+        if drawn == 0 {
+            if benchmark.render_stalled() {
+                self.finish_benchmark(
+                    ctx,
+                    Err(io::Error::other(
+                        "No terrain draw callback in the last 30 seconds",
+                    )),
+                );
+            } else {
+                self.backdrop(ctx);
+                ctx.request_repaint();
+            }
+            return false;
+        }
+
+        // Include GPU submission completion in each measured frame interval.
+        self.renderer.device.poll(wgpu::Maintain::Wait);
+        let flight = benchmark.flight;
+        let movement = benchmark.flight_input();
+
+        let sim = self.measure_simulation(ctx, dt, flight, movement);
+        let actual = ctx.screen_rect().size() * ctx.pixels_per_point();
+        let size = [actual.x.round() as u32, actual.y.round() as u32];
+        if size != [1920, 1080] {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
+                egui::vec2(1920., 1080.) / ctx.pixels_per_point(),
+            ));
+        }
+
+        let benchmark = self.benchmark.as_mut().expect("active benchmark");
+        match benchmark.step(size, self.scene.metrics, sim, drawn - 1) {
+            Ok(Some(pose)) => {
+                self.apply_pose(pose, flight);
+                true
+            }
+            done => {
+                self.finish_benchmark(ctx, done.map(|_| ()));
+                false
+            }
+        }
+    }
+
+    fn finish_benchmark(&mut self, ctx: &egui::Context, result: io::Result<()>) {
+        if let Some(done) = self.benchmark_done.take() {
+            let _ = done.send(result);
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    fn measure_simulation(
+        &mut self,
+        ctx: &egui::Context,
+        dt: f32,
+        flight: bool,
+        movement: f32,
+    ) -> Duration {
+        let start = Instant::now();
+        self.elapsed += dt.min(0.1);
+        let mut steps = 0;
+        while self.elapsed >= PHYSICS_STEP {
+            if flight {
+                self.previous_flight_feet = Some(self.player.feet);
+                self.player
+                    .fly(&mut self.world, Vec2::Y * movement, 0., PHYSICS_STEP);
+                self.tick = self.tick.wrapping_add(1);
+                if self.tick.is_multiple_of(STEPS_PER_TICK) {
+                    self.advance_survival(ctx, movement != 0.);
+                }
+            } else {
+                self.player
+                    .step(&mut self.world, Vec2::ZERO, false, PHYSICS_STEP);
+            }
+            self.elapsed -= PHYSICS_STEP;
+            steps += 1;
+        }
+
+        start.elapsed().checked_div(steps).unwrap_or_default()
+    }
+
+    fn apply_pose(&mut self, pose: RoutePose, flight: bool) {
+        if !flight {
+            self.player.feet = FLIGHT_ORIGIN;
+            self.player.feet[0] = pose.x;
+        }
+        self.player.yaw = pose.yaw;
+        self.player.pitch = -0.40;
+        if let Some(place) = pose.edit {
+            let y = FLIGHT_ORIGIN[1] as i32 - 2;
+            self.world
+                .set(15, y, 8, if place { Block::Stone } else { Block::Air });
+            self.scene.invalidate(15, 8);
+        }
+    }
+}

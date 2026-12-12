@@ -7,6 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $repo = Split-Path -Parent $PSScriptRoot
+$staging = $null
 Push-Location -LiteralPath $repo
 try {
     $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
@@ -22,7 +23,12 @@ try {
         if ($Platform -ne 'windows-x64') { chmod +x $copy }
         if ($Platform -like 'macos-*') { codesign --force --sign - $copy }
     }
+    if ($env:RUSTCRAFT_BUILD_SHA) {
+        if ($env:RUSTCRAFT_BUILD_SHA -notmatch '^[a-f0-9]{40}$') { throw 'Invalid build revision.' }
+        Set-Content -LiteralPath (Join-Path $staging 'Revision.txt') -Value $env:RUSTCRAFT_BUILD_SHA -Encoding ascii
+    }
     Copy-Item -LiteralPath README.md -Destination $staging
+    Copy-Item -LiteralPath docs/server.md -Destination (Join-Path $staging 'Server.md')
     Copy-Item -LiteralPath discovery/README.md -Destination (Join-Path $staging 'Directory.md')
     switch -Wildcard ($Platform) {
         'windows-*' {
@@ -50,5 +56,6 @@ try {
         tar -czf (Join-Path $out "$name.tar.gz") -C $staging .
     }
 } finally {
+    if ($staging -and (Test-Path -LiteralPath $staging)) { [IO.Directory]::Delete($staging, $true) }
     Pop-Location
 }

@@ -1,0 +1,18 @@
+services:
+  server:
+    image: ${RUSTCRAFT_IMAGE:-ghcr.io/breadstick-labs/rustcraft-server:main}
+    ports:
+      - "${RUSTCRAFT_BIND_IP:-127.0.0.1}:${RUSTCRAFT_PORT:-45210}:45210/udp"
+    volumes:
+      - world:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 96
+    stdin_open: true
+    tty: true
+    restart: on-failure:3
+    stop_grace_period: 45s
+
+volumes:
+  world:

@@ -1,0 +1,57 @@
+# Verify the archive users receive, without relying on the Cargo output directory.
+param(
+    [Parameter(Mandatory)][ValidateSet('windows-x64','linux-x64','macos-arm64','macos-x64')][string]$Platform,
+    [string]$Directory = 'dist',
+    [switch]$Graphical
+)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+$os = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
+$rosetta = $IsMacOS -and $arch -eq 'arm64' -and $Platform -eq 'macos-x64'
+if (!$rosetta -and $Platform -ne "$os-$arch") { throw "Expected $Platform, running on $os-$arch" }
+
+$unpacked = [IO.Directory]::CreateTempSubdirectory('rustcraft-check-').FullName
+try {
+    $path = Join-Path $Directory "RustCraft-$Platform"
+    if ($IsWindows) {
+        Expand-Archive -LiteralPath "$path.zip" -DestinationPath $unpacked
+        $player = 'RustCraft.exe'
+    } else {
+        tar -xzf "$path.tar.gz" -C $unpacked
+        $player = 'rustcraft'
+        if ($IsMacOS) {
+            $player = 'RustCraft.app/Contents/MacOS/RustCraft'
+            $cpu = if ($Platform -eq 'macos-x64') { 'x86_64' } else { 'arm64' }
+            foreach ($file in $player, 'rustcraft-server', 'rustcraft-directory') {
+                lipo (Join-Path $unpacked $file) -verify_arch $cpu
+            }
+            foreach ($file in 'RustCraft.app', 'rustcraft-server', 'rustcraft-directory') {
+                codesign --verify --strict (Join-Path $unpacked $file)
+            }
+        }
+    }
+    foreach ($file in 'README.md', 'Directory.md', 'Server.md') {
+        if (!(Test-Path -LiteralPath (Join-Path $unpacked $file) -PathType Leaf)) {
+            throw "Missing packaged guide $file"
+        }
+    }
+    if ($env:RUSTCRAFT_BUILD_SHA) {
+        $revision = Get-Content -LiteralPath (Join-Path $unpacked 'Revision.txt')
+        if ($revision -ne $env:RUSTCRAFT_BUILD_SHA) { throw 'Incorrect build revision.' }
+    }
+    $process = Start-Process (Join-Path $unpacked $player) -ArgumentList '--smoke-test' -PassThru
+    try {
+        if (!$process.WaitForExit(120000)) {
+            $process.Kill()
+            throw 'Packaged player smoke test timed out.'
+        }
+        if ($process.ExitCode -ne 0) { throw "Packaged player failed ($($process.ExitCode))." }
+    } finally {
+        $process.Dispose()
+    }
+    & "$PSScriptRoot/check-services.ps1" -Directory $unpacked
+    if ($Graphical) { & "$PSScriptRoot/check-peers.ps1" -Directory $unpacked }
+} finally {
+    [IO.Directory]::Delete($unpacked, $true)
+}

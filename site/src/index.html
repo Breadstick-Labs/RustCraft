@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d1522">
+  <meta name="description" content="Download RustCraft, a native voxel survival game for Windows, macOS and Linux. Build a world solo or host a private Docker server.">
+  <title>RustCraft · A voxel survival game</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/play.js"></script>
+</head>
+<body id="top">
+  <a href="#game" class="sr-only focus:not-sr-only">Skip to content</a>
+  <header>
+    <div class="wrap flex h-full items-center justify-between gap-4">
+      <a href="#top" class="brand flex items-center gap-3" aria-label="RustCraft home">
+        <img src="/icon.png" class="size-11" width="176" height="176" alt="">
+        <img src="/wordmark.svg" width="148" height="26" alt="RustCraft">
+      </a>
+      <nav aria-label="Main" class="flex items-center gap-8">
+        <a href="#game">The game</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#server">Multiplayer</a>
+      </nav>
+      <a href="{{github}}" class="repo inline-flex items-center gap-2">
+        <svg aria-hidden="true"><use href="/icons.svg#github"/></svg>GitHub
+        <svg aria-hidden="true" class="size-3.5"><use href="/icons.svg#external"/></svg>
+      </a>
+    </div>
+  </header>
+  <main>
+    <section id="game" class="hero relative isolate">
+      <img class="scenery" width="1942" height="809" alt="" fetchpriority="high" src="/copper-lake.webp">
+      <div class="wrap relative flex h-full flex-col justify-center">
+        <div class="hero-copy">
+          <a class="eyebrow version" href="{{release}}"><span></span>{{version}}</a>
+          <h1><img src="/wordmark.svg" width="810" height="140" alt="RustCraft"></h1>
+          <p>Carve a home into the mountains, lay rails across the valley and survive the night in a voxel world of your own.</p>
+          <div class="actions flex flex-wrap items-center gap-4">
+            <a href="#download" class="button primary"><svg aria-hidden="true"><use href="/icons.svg#download"/></svg>Download game</a>
+            <a href="#server" class="button ghost"><svg aria-hidden="true"><use href="/icons.svg#server"/></svg>Host a server</a>
+          </div>
+          <div class="systems flex flex-wrap items-center gap-5">
+            <a href="#windows"><svg aria-hidden="true"><use href="/icons.svg#windows"/></svg>Windows</a>
+            <a href="#mac"><svg aria-hidden="true"><use href="/icons.svg#apple"/></svg>macOS</a>
+            <a href="#linux"><svg aria-hidden="true"><use href="/icons.svg#linux"/></svg>Linux</a>
+          </div>
+        </div>
+        <audio preload="none" loop src="/copper-lake.mp3"></audio>
+        <button hidden id="music" aria-label="Copper Lake title music" aria-pressed="false">
+          <svg aria-hidden="true" class="text-copper"><use href="/icons.svg#audio"/></svg>
+          Copper Lake
+          <svg aria-hidden="true" class="size-4"><use href="/icons.svg#play"/></svg>
+        </button>
+      </div>
+    </section>
+    <section id="screenshots" class="wrap gallery">
+      <div class="mb-6 flex items-center justify-between gap-4">
+        <h2>In the game</h2>
+        <div class="controls flex items-center gap-2" hidden>
+          <span id="current" class="mr-3 font-mono text-sm" aria-live="polite">01 / 05</span>
+          <button class="square" data-step="-1" aria-label="Previous screenshot"><svg aria-hidden="true" class="rotate-180"><use href="/icons.svg#right"/></svg></button>
+          <button class="square" data-step="1" aria-label="Next screenshot"><svg aria-hidden="true"><use href="/icons.svg#right"/></svg></button>
+        </div>
+      </div>
+      <div class="reel" aria-label="Gameplay screenshots">
+        <a href="/builder.webp"><img width="2560" height="1440" src="/builder.webp" alt="Holding a crafting table on a grassy hill at sunset"><span>Explore the Overworld</span></a>
+        <a href="/cabin.webp"><img width="2560" height="1440" src="/cabin.webp" alt="Timber cottage with a brick roof and fenced garden"><span>Build a shelter</span></a>
+        <a href="/meadow.webp"><img width="2560" height="1440" src="/meadow.webp" alt="A pig, chicken, cow and sheep in a meadow"><span>Meet the wildlife</span></a>
+        <a href="/interior.webp"><img width="2560" height="1440" src="/interior.webp" loading="lazy" alt="Lit furnace beside a chest and a bed"><span>Smelt your first ore</span></a>
+        <a href="/outfit.webp"><img width="2560" height="1440" src="/outfit.webp" loading="lazy" alt="Survival inventory, armor and crafting grid"><span>Gear up for nightfall</span></a>
+      </div>
+    </section>
+    <dialog aria-labelledby="caption">
+      <img alt="">
+      <div class="flex items-center justify-between gap-4 p-3">
+        <button class="square" data-step="-1" aria-label="Previous image"><svg aria-hidden="true" class="rotate-180"><use href="/icons.svg#right"/></svg></button>
+        <p id="caption" aria-live="polite"></p>
+        <button class="square" data-step="1" aria-label="Next image"><svg aria-hidden="true"><use href="/icons.svg#right"/></svg></button>
+      </div>
+      <form method="dialog"><button class="square absolute top-3 right-3" aria-label="Close gallery" autofocus><svg aria-hidden="true"><use href="/icons.svg#close"/></svg></button></form>
+    </dialog>
+    <section id="download" class="band">
+      <div class="wrap split">
+        <div>
+          <p class="eyebrow">{{version}}</p>
+          <h2>Download RustCraft</h2>
+          <p>Extract the archive for your computer. Each one includes the game, a dedicated server and a directory service.</p>
+          {{access}}
+          <div class="flex flex-wrap gap-x-6 gap-y-2">
+            <a class="text-link" href="{{release}}">Release notes ↗</a>
+            <a class="text-link" href="{{checksums}}">SHA-256 checksums ↓</a>
+          </div>
+        </div>
+        <div class="downloads">
+          <a id="windows" href="{{windows}}"><svg aria-hidden="true"><use href="/icons.svg#windows"/></svg>
+            <span>Windows <small>x64 · Open RustCraft.exe</small></span>ZIP<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
+          <a id="mac" href="{{silicon}}"><svg aria-hidden="true"><use href="/icons.svg#apple"/></svg>
+            <span>macOS <small>Apple silicon · Open RustCraft.app</small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
+          <a href="{{intel}}"><svg aria-hidden="true"><use href="/icons.svg#apple"/></svg>
+            <span>macOS <small>Intel · Open RustCraft.app</small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
+          <a id="linux" href="{{linux}}"><svg aria-hidden="true"><use href="/icons.svg#linux"/></svg>
+            <span>Linux <small>x64 · Run ./rustcraft</small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
+          <p class="mt-4 text-sm text-mist">Mac builds use ad hoc signatures. Apple has not notarized them.</p>
+        </div>
+      </div>
+    </section>
+    <section id="server" class="wrap split">
+      <div>
+        <p class="eyebrow">Multiplayer</p>
+        <h2>Host a server</h2>
+        <p>Choose <strong>Host game</strong> to play while your game is open. For a private world that stays up after you leave, use Docker Compose.</p>
+        <a href="{{guide}}" class="text-link">Server setup and backups ↗</a>
+      </div>
+      <div class="setup">
+        <p>{{setup}} {{login}}</p>
+        <div class="command"><code>{{start}}</code></div>
+        <div class="command"><code>docker compose exec server cat /data/join-code</code></div>
+        <p>In <strong>Join game</strong>, paste the private code, enter <code>127.0.0.1:45210</code> and choose <strong>Direct connect</strong>. Only this computer can connect by default. Follow the guide to invite friends over a LAN or VPN.</p>
+        <p>Use <code>docker compose down</code> to stop and keep the world.</p>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap flex flex-wrap items-center justify-between gap-5 py-8">
+      <a class="flex items-center gap-3" href="#top"><img width="36" height="36" src="/icon.png" alt="">RustCraft</a>
+      <span>Breadstick Labs</span>
+      <a href="{{github}}">View on GitHub ↗</a>
+    </div>
+  </footer>
+</body>
+</html>

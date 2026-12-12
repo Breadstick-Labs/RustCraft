@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="download" viewBox="0 0 24 24"><path d="M11 2h2v10h3v-2h3v3h-2v2h-2v2h-2v2h-2v-2H9v-2H7v-2H5v-3h3v2h3zM2 16h3v4h14v-4h3v6H2z"/></symbol>
+  <symbol id="external" viewBox="0 0 24 24"><path d="M5 4h15v15h-3V9l-12 12-2-2L15 7H5z"/></symbol>
+  <symbol id="server" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 2h20v9H2zm3 3v3h14V5zm1 1h2v1H6zM2 13h20v9H2zm3 3v3h14v-3zm1 1h2v1H6z"/></symbol>
+  <symbol id="audio" viewBox="0 0 24 24"><path d="M8 5h5V4h4V3h4v15h-2v2h-5v-5h2v-1h2V8h-3v1h-4v11H9v2H4v-5h2v-1h2z"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M6 3h3v2h3v2h3v2h3v2h3v2h-3v2h-3v2h-3v2H9v2H6z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M5 4h5v16H5zm9 0h5v16h-5z"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="M7 3h3v2h2v2h2v2h2v2h2v2h-2v2h-2v2h-2v2h-2v2H7v-3h2v-2h2v-2h2v-4h-2V8H9V6H7z"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M3 5l2-2 7 7 7-7 2 2-7 7 7 7-2 2-7-7-7 7-2-2 7-7z"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M7 7h15v15H7zm3 3v9h9v-9zM2 2h15v3H5v12H2z"/></symbol>
+  <symbol id="windows" viewBox="0 0 24 24"><path d="M1 4l9-1.4v8.6H1zm10.5-1.6L23 .8v10.4H11.5zM1 12.8h9v8.6L1 20zm10.5 0H23v10.4l-11.5-1.6z"/></symbol>
+  <symbol id="apple" viewBox="0 0 24 24"><path d="M16.7.8c.1 1.3-.5 2.6-1.3 3.5-.9 1-2.1 1.6-3.4 1.5-.1-1.2.4-2.4 1.3-3.4.9-.9 2.2-1.6 3.4-1.6ZM20.6 8c-2.8 1.9-3.1 6.2.6 8-.6 1.9-2 4.4-3.4 5.9-2.1 2.1-3.5-.1-5.9-.1-2.5 0-3.9 2.2-5.9-.1C1.4 16.2 1.1 9.4 5.4 6.9c2.4-1.5 4.6.1 6.4.1 2.2 0 5.4-2.7 8.8 1Z"/></symbol>
+  <symbol id="linux" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 1c-4 0-4.7 3.4-4.6 6.1.2 3.7-4.7 6.1-4.1 11.1L1 21l5 2 3-1.3h6l3 1.3 5-2-2.3-2.8c.6-5-4.3-7.4-4.1-11.1C16.7 4.4 16 1 12 1ZM9 6a1 1.5 0 1 0 2 0 1 1.5 0 1 0-2 0zm4 0a1 1.5 0 1 0 2 0 1 1.5 0 1 0-2 0zm-4 3 3-1.5L15 9l-3 1.6zm.5 1.8c-2 2-3.3 5.5-2.1 7.2 1.5 2.6 7.7 2.6 9.2 0 1.2-1.7-.1-5.2-2.1-7.2l-2.5 1.3z"/></symbol>
+  <symbol id="github" viewBox="0 0 24 24"><path d="M12 .5a11.8 11.8 0 0 0-3.7 23c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.2 1.8 1.2 1.1 1.9 2.9 1.4 3.5 1 .1-.8.4-1.3.8-1.6-2.6-.3-5.4-1.3-5.4-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.2-3.2 0 0 1-.3 3.3 1.2a11.6 11.6 0 0 1 6 0C17.6 4.8 18.6 5 18.6 5c.7 1.7.3 3 .2 3.2.8.8 1.2 2 1.2 3.2 0 4.6-2.8 5.6-5.4 5.9.5.4.9 1.1.9 2.2v3.3c0 .4.2.7.8.6A11.8 11.8 0 0 0 12 .5Z"/></symbol>
+</svg>

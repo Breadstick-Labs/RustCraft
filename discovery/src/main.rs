@@ -39,7 +39,7 @@ async fn main() -> Result<(), Error> {
         Some("--bind") => address = args.next().ok_or("Expected IP:port after --bind")?,
         Some("--help" | "-h") => {
             println!(
-                "Usage: rustcraft-directory [--bind IP:PORT | --check URL]\nSet RUSTCRAFT_TLS_CERT and RUSTCRAFT_TLS_KEY to PEM file paths to enable TLS."
+                "Usage: rustcraft-directory [--bind IP:PORT | --check URL]\nFor non-loopback addresses, set RUSTCRAFT_TLS_CERT and RUSTCRAFT_TLS_KEY to PEM file paths."
             );
             return Ok(());
         }
@@ -61,7 +61,8 @@ async fn main() -> Result<(), Error> {
                     .identity(Identity::from_pem(fs::read(cert)?, fs::read(key)?)),
             )?
         }
-        (None, None) => (),
+        (None, None) if addr.ip().is_loopback() => (),
+        (None, None) => return Err("Remote directories require TLS. Set RUSTCRAFT_TLS_CERT and RUSTCRAFT_TLS_KEY or bind to loopback.".into()),
         _ => return Err("Set both RUSTCRAFT_TLS_CERT and RUSTCRAFT_TLS_KEY.".into()),
     }
     let (reporter, health) = tonic_health::server::health_reporter();

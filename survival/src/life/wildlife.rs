@@ -1,407 +1,335 @@
+//! Authoritative creature simulation, shared by solo worlds and multiplayer hosts.
+//! Each creature decides from the same start-of-tick positions. Apply attacks,
+//! projectiles and terrain edits afterwards so iteration order cannot grant a turn.
 use super::*;
 use crate::environment::mix;
-use rustcraft_voxel::climate::{self, Biome};
+use rustcraft_voxel::{Generator, player::Player};
+use std::collections::BTreeSet;
 
-impl Creature {
-    pub fn monster(self) -> bool {
-        self.hostile()
-            || matches!(
-                self,
-                Self::Blaze | Self::Ghast | Self::Pigman | Self::MagmaCube
-            )
+mod brain;
+mod herd;
+mod hostile;
+mod navigation;
+mod projectiles;
+mod spawn;
+mod terrain;
+#[cfg(test)]
+mod tests;
+
+pub(super) use brain::Brain;
+use brain::{Goal, Plan};
+use projectiles::Action;
+use terrain::{above, clear_line};
+
+const ACTIVE_RADIUS: f32 = 64.;
+/// A wall can appear in front of an entire crowd on one tick. Bound the work
+/// for the dimension as a whole as well as the size of each local search.
+const DETOURS_PER_TICK: u8 = 12;
+
+#[derive(Clone, Copy)]
+pub(super) struct Observer {
+    pub(super) feet: Point,
+    owner: u64,
+    eye: Point,
+    gaze: Point,
+    held: u16,
+    active: bool,
+    pub(super) vulnerable: bool,
+}
+
+impl Observer {
+    pub(super) fn at(feet: Point) -> Self {
+        Self {
+            feet,
+            eye: above(feet, 1.62),
+            gaze: [0.; 3],
+            owner: 0,
+            held: 0,
+            active: true,
+            vulnerable: true,
+        }
     }
-    pub fn hostile(self) -> bool {
-        matches!(
-            self,
-            Self::Zombie
-                | Self::Skeleton
-                | Self::Spider
-                | Self::CaveSpider
-                | Self::Creeper
-                | Self::Silverfish
-                | Self::Slime
-                | Self::Enderman
-        )
-    }
-    fn max_hp(self) -> u8 {
-        match self {
-            Self::Enderman => 40,
-            Self::Skeleton | Self::Zombie | Self::Creeper | Self::Villager => 20,
-            Self::Spider => 16,
-            Self::Chicken | Self::SnowGolem => 4,
-            _ => 10,
+
+    pub(super) fn new(actor: &Explorer, player: &Player) -> Self {
+        let active =
+            actor.vitals.health > 0 && actor.journey.ending != crate::encounter::Ending::Reading;
+        Self {
+            feet: player.feet,
+            owner: actor.owner,
+            eye: player.eye().to_array(),
+            gaze: player.forward().to_array(),
+            held: actor.pack.items.belt[player.slot].map_or(0, |s| s.id),
+            active,
+            vulnerable: active && actor.mode != crate::progress::Mode::Creative,
         }
     }
 }
+
+#[derive(Clone, Copy)]
+struct Mob {
+    id: u64,
+    at: Point,
+    kind: Creature,
+    young: bool,
+    owner: Option<u64>,
+    threat: bool,
+}
+
+impl Mob {
+    fn snapshot(
+        e: &Entity,
+        env: &crate::environment::Environment,
+        night: bool,
+        now: u64,
+    ) -> Option<Self> {
+        let (kind, young) = match e.body {
+            Body::Creature(kind) => (kind, false),
+            Body::Young(kind) => (kind, true),
+            _ => return None,
+        };
+        let owner = env.owner.get(&e.id).copied();
+        let threat = match kind {
+            Creature::Spider if night => true,
+            Creature::Spider | Creature::Enderman | Creature::Pigman => {
+                env.angry.get(&e.id).is_some_and(|&until| until > now)
+            }
+            _ => kind.monster(),
+        };
+        Some(Self {
+            id: e.id,
+            at: e.at,
+            kind,
+            young,
+            owner,
+            threat,
+        })
+    }
+}
+
+struct Senses<'a> {
+    me: Mob,
+    others: &'a [(usize, Mob)],
+    players: &'a [Observer],
+    now: u64,
+    night: bool,
+    sunny: bool,
+    sitting: bool,
+    ridden: bool,
+}
+
+impl Senses<'_> {
+    fn neighbors(&self) -> impl Iterator<Item = Mob> + '_ {
+        self.others.iter().map(|&(_, mob)| mob)
+    }
+
+    fn closest(&self, range: f32, mut filter: impl FnMut(&Mob) -> bool) -> Option<Mob> {
+        let mut best = None;
+        let mut limit = range * range;
+        for candidate in self.neighbors() {
+            if candidate.id == self.me.id {
+                continue;
+            }
+            let d = dist(self.me.at, candidate.at);
+            if (d < limit || (d == limit && best.is_some_and(|m: Mob| candidate.id < m.id)))
+                && filter(&candidate)
+            {
+                limit = d;
+                best = Some(candidate);
+            }
+        }
+        best
+    }
+
+    fn visible_mob(&self, w: &mut World, range: f32, filter: impl Fn(&Mob) -> bool) -> Option<Mob> {
+        let eye = above(self.me.at, self.me.eye_height());
+        self.closest(range, |m| {
+            filter(m) && clear_line(w, eye, above(m.at, m.eye_height() * 0.75))
+        })
+    }
+
+    fn player(&self, owner: u64) -> Option<Observer> {
+        self.players
+            .iter()
+            .filter(|p| p.active && p.owner == owner)
+            .min_by(|a, b| dist(a.feet, self.me.at).total_cmp(&dist(b.feet, self.me.at)))
+            .copied()
+    }
+
+    fn visible_player(
+        &self,
+        w: &mut World,
+        range: f32,
+        filter: impl Fn(&Observer) -> bool,
+    ) -> Option<Observer> {
+        let mut best = None;
+        let mut limit = range * range;
+        for player in self.players {
+            let d = dist(self.me.at, player.feet);
+            if player.active
+                && filter(player)
+                && (d < limit
+                    || (d == limit && best.is_some_and(|p: Observer| player.owner < p.owner)))
+                && clear_line(
+                    w,
+                    above(self.me.at, self.me.eye_height()),
+                    above(player.feet, 1.),
+                )
+            {
+                limit = d;
+                best = Some(*player);
+            }
+        }
+        best
+    }
+
+    /// Deterministic per individual, independent of entity order and render frames.
+    fn draw(&self, w: &World) -> u64 {
+        mix(w.seed() ^ self.me.id.rotate_left(31) ^ self.now)
+    }
+}
+
+fn active(at: Point, players: &[Observer]) -> bool {
+    players
+        .iter()
+        .any(|p| dist(at, p.feet) <= ACTIVE_RADIUS * ACTIVE_RADIUS)
+}
+
 impl Life {
-    pub(super) fn spawn_local(
+    pub(super) fn wildlife_step(&mut self, w: &mut World, players: &[Observer]) {
+        self.step_missiles(w, players);
+        let now = self.time;
+        let night = self.night();
+        let sunny = !night
+            && self.environment.weather == crate::environment::Weather::Clear
+            && !matches!(w.generator(), Generator::Nether | Generator::End);
+        self.burning.retain(|_, until| *until > now);
+
+        // Older worlds used a single anger timer for every pigman.
+        if self.pigman_anger > now {
+            for e in &self.entities {
+                if matches!(e.body, Body::Creature(Creature::Pigman)) {
+                    self.environment.angry.insert(e.id, self.pigman_anger);
+                }
+            }
+        }
+        self.pigman_anger = 0;
+
+        let mobs = self.prepare_mobs(w, players, night);
+        let mut actions = Vec::new();
+        let mut searches = DETOURS_PER_TICK;
+        // Rotate priority so the same individuals cannot take every search.
+        let first = (now as usize).wrapping_mul(usize::from(DETOURS_PER_TICK)) % mobs.len().max(1);
+        for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
+            let e = &mut self.entities[index];
+            let senses = Senses {
+                me,
+                others: &mobs,
+                players,
+                now,
+                night,
+                sunny,
+                sitting: self.environment.sitting.contains(&me.id),
+                ridden: self.saddles.get(&me.id).is_some_and(|seat| {
+                    seat.is_some_and(|(_, last)| now.saturating_sub(last) <= 5)
+                }),
+            };
+            let brain = self
+                .brains
+                .entry(me.id)
+                .or_insert_with(|| Brain::new(me, now));
+            if brain.kind != me.kind {
+                // A shorn mooshroom or a lightning-struck pig keeps its identity.
+                *brain = Brain::new(me, now);
+            }
+            if me.kind == Creature::Enderman {
+                brain.watch_gaze(w, &senses, &mut self.environment.angry);
+            }
+            let mut speed = self.alchemy.speed(me.id);
+            if me.kind == Creature::Creeper {
+                let fuse = self.creeper_fuses.entry(me.id).or_default();
+                if brain.prime(w, e, &senses, fuse) {
+                    let power = if self.charged_creepers.contains(&me.id) {
+                        6
+                    } else {
+                        3
+                    };
+                    actions.push(Action::Blast(cell(e.at), power));
+                    e.health = 0;
+                    continue;
+                }
+                if *fuse > 0 {
+                    speed = 0.;
+                }
+            }
+            brain.step(w, e, &senses, speed, &mut actions, &mut searches);
+        }
+        self.resolve_actions(w, actions);
+        self.entities
+            .retain(|e| e.health > 0 && !matches!(e.body, Body::Drop(_) if e.age >= 6000));
+        self.creeper_fuses.retain(|_, fuse| *fuse > 0);
+        if now.is_multiple_of(20) {
+            self.prune_memories();
+        }
+    }
+
+    fn prepare_mobs(
         &mut self,
         w: &mut World,
-        feet: Point,
-        x: i32,
-        z: i32,
-        h: u64,
-        n: u64,
-    ) {
-        if self.entities.len() >= 256 {
-            return;
-        }
-        let s = climate::surface(w.seed(), x.into(), z.into());
-        let y_at = feet[1].floor() as i32;
-        let in_cave = y_at < s.height - 5;
-        let water = (43..=62).rev().find(|&y| at(w, [x, y, z]) == Block::Water);
-        let candidate = if let Some(y) = water
-            && !in_cave
-            && h.is_multiple_of(3)
-        {
-            Some((Creature::Squid, [x, y, z]))
-        } else if in_cave {
-            ((y_at - 4).max(2)..=(y_at + 4).min(125))
-                .find(|&y| {
-                    at(w, [x, y, z]) == Block::Air
-                        && at(w, [x, y + 1, z]) == Block::Air
-                        && at(w, [x, y - 1, z]).is_solid()
-                })
-                .map(|y| {
-                    let kind = if y < 40
-                        && mix((x.div_euclid(16) as u64)
-                            ^ w.seed()
-                            ^ (z.div_euclid(16) as u64).rotate_left(17))
-                        .is_multiple_of(10)
-                    {
-                        Creature::Slime
-                    } else {
-                        [
-                            Creature::Zombie,
-                            Creature::Spider,
-                            Creature::Skeleton,
-                            Creature::Creeper,
-                            Creature::Enderman,
-                        ][(h % 5) as usize]
-                    };
-                    (kind, [x, y, z])
-                })
-        } else {
-            ground(w, x, z).map(|y| {
-                let kind = if matches!(s.biome, Biome::MushroomIsland | Biome::MushroomShore) {
-                    Creature::Mooshroom
-                } else if at(w, [x, y - 1, z]) == Block::Gravel
-                    && (-6..=6).any(|dx| {
-                        matches!(at(w, [x + dx, y + 2, z]), Block::Planks | Block::GlassPane)
+        players: &[Observer],
+        night: bool,
+    ) -> Vec<(usize, Mob)> {
+        let now = self.time;
+        let mut mobs = Vec::new();
+        for (index, e) in self.entities.iter_mut().enumerate() {
+            if self.burning.contains_key(&e.id) && now.is_multiple_of(20) {
+                e.health = e.health.saturating_sub(1);
+            }
+            if let Body::Young(kind) = e.body
+                && !matches!(kind, Creature::Slime | Creature::MagmaCube)
+                && e.age >= DAY as u32
+            {
+                e.body = Body::Creature(kind);
+            }
+            e.age = e.age.saturating_add(1);
+            if e.health == 0 {
+                continue;
+            }
+            if let Some(mob) = Mob::snapshot(e, &self.environment, night, now) {
+                if active(e.at, players)
+                    || mob.owner.is_some_and(|id| {
+                        !self.environment.sitting.contains(&mob.id)
+                            && players.iter().any(|p| p.active && p.owner == id)
                     })
                 {
-                    Creature::Villager
-                } else if self.night() {
-                    [
-                        Creature::Zombie,
-                        Creature::Skeleton,
-                        Creature::Creeper,
-                        Creature::Spider,
-                        Creature::Enderman,
-                    ][(h % 5) as usize]
-                } else if matches!(s.biome, Biome::Forest | Biome::Taiga) && h.is_multiple_of(7) {
-                    Creature::Wolf
-                } else {
-                    [
-                        Creature::Sheep,
-                        Creature::Cow,
-                        Creature::Pig,
-                        Creature::Chicken,
-                    ][(n % 4) as usize]
-                };
-                (kind, [x, y, z])
-            })
-        };
-        if let Some((kind, p)) = candidate {
-            let close = self
-                .entities
-                .iter()
-                .filter(|e| {
-                    matches!(e.body,Body::Creature(k) if k==kind) && dist(e.at, center(p)) < 1024.
-                })
-                .count();
-            let enabled = if kind.monster() {
-                self.rules.allows_monsters()
-            } else {
-                self.rules.spawn_animals
-            };
-            if enabled && close < 3 && (!kind.hostile() || !self.illuminated(w, p)) {
-                self.entity(center(p), Body::Creature(kind), kind.max_hp());
-            }
-        }
-        // Only reachable spawners around an active explorer are simulated.
-        if self.rules.allows_monsters() && n.is_multiple_of(3) && in_cave {
-            let [px, py, pz] = cell(feet);
-            for sx in px - 12..=px + 12 {
-                for sz in pz - 12..=pz + 12 {
-                    for sy in (py - 6).max(1)..=(py + 6).min(125) {
-                        let sp = [sx, sy, sz];
-                        if at(w, sp) != Block::Spawner
-                            || self.illuminated(w, [sp[0], sp[1] + 1, sp[2]])
-                        {
-                            continue;
-                        }
-                        let kind = if rustcraft_voxel::strongholds(w.seed())
-                            .iter()
-                            .any(|[x, z]| (sx - x).abs() < 8 && (sz - z).abs() < 12)
-                        {
-                            Creature::Silverfish
-                        } else if (sz - 4..=sz + 4).any(|z| at(w, [sx, sy + 1, z]) == Block::Cobweb)
-                        {
-                            Creature::CaveSpider
-                        } else if h & 1 == 0 {
-                            Creature::Zombie
-                        } else {
-                            Creature::Skeleton
-                        };
-                        let p = [sx + 1, sy, sz];
-                        if at(w, p) == Block::Air
-                            && self
-                                .entities
-                                .iter()
-                                .filter(|e| {
-                                    matches!(e.body,Body::Creature(k) if k==kind)
-                                        && dist(e.at, center(sp)) < 256.
-                                })
-                                .count()
-                                < 4
-                        {
-                            self.entity(center(p), Body::Creature(kind), kind.max_hp());
-                        }
-                        return;
-                    }
+                    mobs.push((index, mob));
+                }
+            } else if matches!(e.body, Body::Drop(_)) && active(e.at, players) {
+                let [x, y, z] = cell(e.at);
+                if !at(w, [x, y - 1, z]).is_solid() {
+                    e.at[1] -= 0.24;
                 }
             }
         }
+
+        mobs
     }
 
-    pub(super) fn construct_golem(&mut self, w: &mut World, p: Cell) {
-        let [x, y, z] = p;
-        if y >= 2 && at(w, [x, y - 1, z]) == Block::Snow && at(w, [x, y - 2, z]) == Block::Snow {
-            for yy in y - 2..=y {
-                self.change(w, [x, yy, z], Block::Air);
-            }
-            self.entity(
-                center([x, y - 2, z]),
-                Body::Creature(Creature::SnowGolem),
-                4,
-            );
-        }
-    }
-    pub(super) fn wildlife_step(&mut self, w: &mut World, players: &[Point]) {
-        let mut shoots = Vec::new();
-        let creepers: Vec<_> = self
+    fn prune_memories(&mut self) {
+        let living: BTreeSet<_> = self
             .entities
             .iter()
-            .filter(|e| matches!(e.body, Body::Creature(Creature::Creeper)) && e.health > 0)
-            .map(|e| (e.id, e.at))
+            .filter(|e| matches!(e.body, Body::Creature(_) | Body::Young(_)))
+            .map(|e| e.id)
             .collect();
-        let mut arrow_hits = vec![];
-        let mut hits = Vec::new();
-        let mut snows = Vec::new();
-        let now = self.time;
-        let enemies: Vec<_> = self
-            .entities
-            .iter()
-            .filter(|e| matches!(e.body,Body::Creature(k)if k.hostile()))
-            .map(|e| (e.id, e.at))
-            .collect();
-        for e in &mut self.entities {
-            let Some(&near) = players
-                .iter()
-                .min_by(|a, b| dist(**a, e.at).total_cmp(&dist(**b, e.at)))
-            else {
-                continue;
-            };
-            if dist(e.at, near) > 64. * 64. {
-                continue;
-            }
-            match e.body {
-                Body::Creature(Creature::Squid) => {
-                    let q = cell(e.at);
-                    if at(w, q).is_fluid() {
-                        e.at[1] += (62. - e.at[1]).min(0.18);
-                    } else if now.is_multiple_of(20) {
-                        e.health = e.health.saturating_sub(1);
-                    }
-                }
-                Body::Creature(Creature::Skeleton)
-                    if now.is_multiple_of(50) && dist(e.at, near) < 225. =>
-                {
-                    let origin = [e.at[0], e.at[1] + 1.45, e.at[2]];
-                    let delta = [
-                        near[0] - origin[0],
-                        near[1] + 0.85 - origin[1],
-                        near[2] - origin[2],
-                    ];
-                    let len = delta.iter().map(|d| d * d).sum::<f32>().sqrt().max(0.1);
-                    shoots.push((origin, delta.map(|d| d / len * 0.55), true));
-                }
-                Body::Missile {
-                    mut velocity,
-                    arrow,
-                } => {
-                    for (v, d) in e.at.iter_mut().zip(velocity) {
-                        *v += d
-                    }
-                    velocity[1] -= 0.008;
-                    e.body = Body::Missile { velocity, arrow };
-                    if arrow
-                        && !at(w, cell(e.at)).is_solid()
-                        && let Some((id, _)) = creepers
-                            .iter()
-                            .find(|(_, p)| dist([p[0], p[1] + 0.85, p[2]], e.at) < 0.55)
-                    {
-                        arrow_hits.push(*id);
-                        e.health = 0;
-                    }
-                    if !arrow
-                        && let Some((id, _)) = enemies.iter().find(|(_, p)| dist(*p, e.at) < 1.6)
-                    {
-                        hits.push(*id);
-                        e.health = 0;
-                    }
-                    if at(w, cell(e.at)).is_solid() || e.age > 100 {
-                        e.health = 0
-                    }
-                }
-                Body::Creature(Creature::SnowGolem) | Body::Creature(Creature::Wolf) => {
-                    let golem = matches!(e.body, Body::Creature(Creature::SnowGolem));
-                    let tamed = self.environment.owner.contains_key(&e.id);
-                    if !golem && (!tamed || self.environment.sitting.contains(&e.id)) {
-                        continue;
-                    }
-                    if golem && now.is_multiple_of(20) {
-                        snows.push(cell(e.at));
-                    }
-                    if let Some(&(id, pos)) = enemies
-                        .iter()
-                        .min_by(|a, b| dist(e.at, a.1).total_cmp(&dist(e.at, b.1)))
-                    {
-                        let r = dist(e.at, pos);
-                        if golem && r < 144. && now.is_multiple_of(35) {
-                            let origin = [e.at[0], e.at[1] + 1.5, e.at[2]];
-                            let target = [pos[0], pos[1] + 0.8, pos[2]];
-                            let len = dist(origin, target).sqrt().max(0.1);
-                            shoots.push((
-                                origin,
-                                std::array::from_fn(|i| (target[i] - origin[i]) / len * 0.5),
-                                false,
-                            ));
-                        } else if tamed && r < 4. && now.is_multiple_of(20) {
-                            hits.push(id);
-                        }
-                    }
-                }
-                Body::Creature(Creature::Enderman) if now.is_multiple_of(160) => {
-                    let r = mix(now ^ e.id);
-                    let x = e.at[0].floor() as i32 + (r % 13) as i32 - 6;
-                    let z = e.at[2].floor() as i32 + ((r >> 16) % 13) as i32 - 6;
-                    if let Some(y) = ground(w, x, z) {
-                        e.at = center([x, y, z]);
-                    }
-                }
-                _ => {}
-            }
+        self.brains.retain(|id, _| living.contains(id));
+        self.charged_creepers.retain(|id| living.contains(id));
+        self.creeper_fuses.retain(|id, _| living.contains(id));
+        let env = &mut self.environment;
+        for timers in [&mut env.love, &mut env.cooldown, &mut env.angry] {
+            timers.retain(|id, until| living.contains(id) && *until > self.time);
         }
-        for (pos, velocity, arrow) in shoots {
-            self.entity(pos, Body::Missile { velocity, arrow }, 1);
-        }
-        for id in arrow_hits {
-            if let Some(creeper) = self
-                .entities
-                .iter_mut()
-                .find(|e| e.id == id && e.health > 0)
-            {
-                creeper.health = creeper.health.saturating_sub(4);
-                if creeper.health == 0 {
-                    let p = creeper.at;
-                    let disc = 2256 + (mix(w.seed() ^ now ^ id) % 11) as u16;
-                    self.drop_stack(p, Stack::one(disc));
-                }
-            }
-        }
-        for id in hits {
-            if let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
-                e.health = e.health.saturating_sub(2);
-            }
-        }
-        for p in snows {
-            if at(w, p) == Block::Air && at(w, [p[0], p[1] - 1, p[2]]).is_solid() {
-                self.change(w, p, Block::SnowLayer);
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn aim(x: f32) -> Aim {
-        Aim {
-            feet: [x, 100., 0.],
-            direction: [0., 0., -1.],
-            slot: 0,
-            hit: None,
-            can_place: false,
-        }
-    }
-
-    #[test]
-    fn breeding_and_hostile_loot_are_reachable_through_actor_commands() {
-        let mut life = Life::default();
-        let mut a = Explorer::default();
-        let mut w = World::new(39);
-        for x in [0., 2.] {
-            life.entity([x, 101., -2.], Body::Creature(Creature::Cow), 10);
-        }
-        a.pack.items.belt[0] = Some(Stack {
-            id: 296,
-            meta: 0,
-            count: 2,
-        });
-        for x in [0., 2.] {
-            life.act(&mut w, &mut a, aim(x), false, Some(Command::Use));
-        }
-        assert!(
-            life.entities
-                .iter()
-                .any(|e| matches!(e.body, Body::Young(Creature::Cow)))
-        );
-        assert!(a.pack.items.belt[0].is_none());
-        life.entity([5., 101., -2.], Body::Creature(Creature::Enderman), 1);
-        life.act(&mut w, &mut a, aim(5.), false, Some(Command::Attack));
-        assert!(
-            life.entities
-                .iter()
-                .any(|e| matches!(e.body,Body::Drop(s) if s.id==368))
-        );
-    }
-
-    #[test]
-    fn only_the_wolfs_owner_can_change_its_sitting_state() {
-        let mut life = Life::default();
-        let mut w = World::new(9);
-        let mut a = Explorer::default();
-        life.entity([0., 101., -2.], Body::Creature(Creature::Wolf), 10);
-        let id = life.entities[0].id;
-        while !mix(life.time ^ id).is_multiple_of(3) {
-            life.time += 1;
-        }
-        a.pack.items.belt[0] = Some(Stack::one(352));
-        life.act(&mut w, &mut a, aim(0.), false, Some(Command::Use));
-        assert_eq!(life.environment.owner.get(&id), Some(&a.owner));
-        life.act(&mut w, &mut a, aim(0.), false, Some(Command::Use));
-        assert!(life.environment.sitting.contains(&id));
-        life.act(
-            &mut w,
-            &mut Explorer::default(),
-            aim(0.),
-            false,
-            Some(Command::Use),
-        );
-        assert!(life.environment.sitting.contains(&id));
-        life.act(&mut w, &mut a, aim(0.), false, Some(Command::Use));
-        assert!(!life.environment.sitting.contains(&id));
+        env.shorn.retain(|id| living.contains(id));
+        env.owner.retain(|id, _| living.contains(id));
+        env.sitting.retain(|id| living.contains(id));
     }
 }

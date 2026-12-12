@@ -1,0 +1,23 @@
+{
+  "name": "rustcraft-site",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "node scripts/build.mjs && tailwindcss -i src/theme.css -o dist/style.css --minify",
+    "dev": "npm run build && wrangler dev",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "playwright test",
+    "check": "npm run build && npm test && wrangler deploy --dry-run",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@fontsource-variable/space-grotesk": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@fontsource/silkscreen": "5.3.1",
+    "@playwright/test": "1.66.0",
+    "@tailwindcss/cli": "4.3.5",
+    "tailwindcss": "4.3.5",
+    "wrangler": "4.173.1"
+  }
+}

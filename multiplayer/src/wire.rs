@@ -152,5 +152,7 @@ pub async fn receive<T: DeserializeOwned>(r: &mut RecvStream, limit: usize) -> R
     ensure!(len <= limit, "Frame too large");
     let mut data = vec![0; len];
     r.read_exact(&mut data).await?;
-    Ok(postcard::from_bytes(&data)?)
+    let (value, rest) = postcard::take_from_bytes(&data)?;
+    ensure!(rest.is_empty(), "Unexpected trailing frame bytes");
+    Ok(value)
 }

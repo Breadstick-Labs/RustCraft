@@ -1,5 +1,5 @@
 mod admin;
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use clap::Parser;
 use rustcraft_net::host::{Config, RunningHost};
 use std::{io::BufRead, net::SocketAddr, path::PathBuf};
@@ -12,8 +12,12 @@ use tokio::sync::mpsc;
     about = "Host a persistent 3D multiplayer world over QUIC"
 )]
 struct Options {
-    #[arg(long, default_value = "0.0.0.0:45210")]
+    /// UDP address. Choose --private, --public or a code to serve remote players.
+    #[arg(long, default_value = "127.0.0.1:45210")]
     bind: SocketAddr,
+    /// Check the local game socket against the certificate stored in --world, then exit.
+    #[arg(long)]
+    health_check: bool,
     #[arg(long)]
     advertise: Option<SocketAddr>,
     #[arg(long, env = "RUSTCRAFT_DIRECTORY")]
@@ -28,8 +32,15 @@ struct Options {
     import: Option<PathBuf>,
     #[arg(long, default_value_t = 8)]
     capacity: u32,
-    #[arg(long, env = "RUSTCRAFT_JOIN_CODE", default_value = "")]
-    code: String,
+    /// Generate and reuse a random invite in the world's join-code file.
+    #[arg(long, conflicts_with_all = ["public", "code"])]
+    private: bool,
+    /// Explicitly allow remote connections without a join code.
+    #[arg(long, conflicts_with = "code")]
+    public: bool,
+    /// Shared invite. Prefer --private or the environment over command-line secrets.
+    #[arg(long, env = "RUSTCRAFT_JOIN_CODE", hide_env_values = true)]
+    code: Option<String>,
     #[arg(long)]
     no_lan: bool,
     /// Start new worlds in Creative mode.
@@ -49,9 +60,23 @@ struct Options {
     /// Enable the UDP challenge/status endpoint, optionally at ADDRESS:PORT.
     #[arg(long, num_args=0..=1,default_missing_value="127.0.0.1:25565")]
     query: Option<SocketAddr>,
-    /// Enable the TCP console. Set RUSTCRAFT_RCON_PASSWORD for authentication.
+    /// Enable the loopback TCP console. Set RUSTCRAFT_RCON_PASSWORD for authentication.
     #[arg(long,num_args=0..=1,default_missing_value="127.0.0.1:25575")]
     rcon: Option<SocketAddr>,
+}
+
+impl Options {
+    fn join_code(&self) -> Result<String> {
+        if self.private {
+            return rustcraft_net::identity::private_join_code(&self.world);
+        }
+        let code = self.code.as_deref().unwrap_or_default();
+        ensure!(
+            self.bind.ip().is_loopback() || self.public || !code.is_empty(),
+            "Choose --private, set RUSTCRAFT_JOIN_CODE or explicitly allow open access with --public"
+        );
+        Ok(code.to_owned())
+    }
 }
 async fn quit(host: &RunningHost) {
     let (tx, mut rx) = mpsc::channel::<String>(16);
@@ -89,6 +114,10 @@ async fn quit(host: &RunningHost) {
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     let o = Options::parse();
+    if o.health_check {
+        return rustcraft_net::client::check_local(o.bind, &o.world).await;
+    }
+    let code = o.join_code()?;
     let services = admin::Services::bind(o.query, o.rcon).await?;
     let mode = if o.creative {
         rustcraft_survival::progress::Mode::Creative
@@ -118,8 +147,8 @@ async fn main() -> Result<()> {
             import: o.import,
 
             capacity: o.capacity,
-            code: o.code,
-            lan: !o.no_lan,
+            code,
+            lan: !o.no_lan && !o.bind.ip().is_loopback(),
         },
         mode,
         !o.no_structures,
@@ -131,6 +160,9 @@ async fn main() -> Result<()> {
         host.address,
         hex::encode(host.fingerprint)
     );
+    if o.private {
+        println!("Private game. Read the join-code file in the world folder to invite players.");
+    }
     println!("Type help for server commands. Type stop to save and shut down.");
     let result =
         tokio::select! {()=quit(&host)=>Ok(()),r=services.run(&host,&o.name,o.capacity)=>r};

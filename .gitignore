@@ -9,3 +9,13 @@
 *.fgmp
 host.key
 player.key
+join-code
+/.env
+/shared-world/
+/rustcraft-backup*/
+# A server world or a local profile may live outside the default directory.
+*.rcnet
+!multiplayer/tests/fixtures/*.rcnet
+*.rcvox
+voxel.lock
+trusted-hosts/

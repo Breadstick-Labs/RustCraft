@@ -1,0 +1,294 @@
+use super::*;
+use Creature::*;
+use brain::Focus;
+
+#[test]
+fn the_pigman_group_retaliates_against_its_instigator_and_leaves_other_groups_neutral() {
+    let (mut life, mut w) = arena();
+    let struck = add(&mut life, Pigman, 2, 0);
+    let nearby = add(&mut life, Pigman, 5, 1);
+    let away = add(&mut life, Pigman, 22, 0);
+    let (mut attacker, p) = player(44, 0);
+    let (mut passerby, q) = player(51, 6);
+    life.act(
+        &mut w,
+        &mut attacker,
+        Aim {
+            feet: p.feet,
+            direction: [0.90, -0.435, 0.],
+            ..aim(0.)
+        },
+        false,
+        Some(Command::Attack),
+    );
+    for _ in 0..24 {
+        life.tick_players(&mut w, [(&passerby, &q), (&attacker, &p)]);
+        life.tick_actor(&mut w, &mut passerby, q.feet, false);
+        life.tick_actor(&mut w, &mut attacker, p.feet, false);
+    }
+    assert_eq!(passerby.vitals.health, 20);
+    assert!(attacker.vitals.health < 20);
+    for id in [struck, nearby] {
+        assert!(matches!(
+            life.brains[&id].plan.focus,
+            Some(Focus::Player(44))
+        ));
+    }
+    assert!(life.brains[&away].plan.focus.is_none());
+    assert!(mob(&life, nearby).at[0] < 4.);
+    life.time += 600;
+    life.tick_players(&mut w, [(&passerby, &q), (&attacker, &p)]);
+    assert!(life.brains[&nearby].plan.focus.is_none());
+}
+
+#[test]
+fn endermen_need_a_clear_gaze_and_teleport_only_onto_dry_ground() {
+    let (mut life, mut w) = arena();
+    let id = add(&mut life, Enderman, 12, 0);
+    let (actor, mut p) = player(12, 0);
+    p.yaw = std::f32::consts::FRAC_PI_2;
+    p.pitch = (0.88_f32 / 12.).atan();
+    for y in Y..=Y + 3 {
+        w.set(6, y, 0, Block::Stone);
+    }
+    life.tick_players(&mut w, [(&actor, &p)]);
+    assert!(life.brains[&id].alarm.is_none());
+    for y in Y..=Y + 3 {
+        w.set(6, y, 0, Block::Air);
+    }
+    for x in -4..=0 {
+        for z in -4..=4 {
+            w.set(x, Y, z, Block::Water);
+        }
+    }
+    life.tick_players(&mut w, [(&actor, &p)]);
+    let at = mob(&life, id).at;
+    assert!(dist(at, p.feet) < 16.);
+    assert!(at[0] >= 1.);
+    assert_eq!(at[1], Y as f32);
+    assert!(matches!(
+        life.brains[&id].plan.focus,
+        Some(Focus::Player(12))
+    ));
+}
+
+#[test]
+fn daylight_is_safe_around_a_calm_spider_but_a_cave_spider_poisons() {
+    for kind in [Spider, CaveSpider] {
+        let (mut life, mut w) = arena();
+        life.set_world_time(1000);
+        let id = add(&mut life, kind, 1, 0);
+        let (mut actor, p) = player(7, 0);
+        for _ in 0..25 {
+            life.tick_players(&mut w, [(&actor, &p)]);
+            life.tick_actor(&mut w, &mut actor, p.feet, false);
+        }
+        if kind == Spider {
+            assert!(life.brains[&id].plan.focus.is_none());
+            assert_eq!(actor.vitals.health, 20);
+            life.set_world_time(16_000);
+            for _ in 0..40 {
+                life.tick_players(&mut w, [(&actor, &p)]);
+                life.tick_actor(&mut w, &mut actor, p.feet, false);
+            }
+            assert_eq!(actor.poison, 0);
+        } else {
+            assert!(actor.poison > 0);
+        }
+        assert!(actor.vitals.health < 20, "{kind:?}");
+    }
+}
+
+#[test]
+fn dawn_cancels_a_spiders_pending_attack_unless_provoked() {
+    for provoked in [false, true] {
+        let (mut life, mut w) = arena();
+        let id = add(&mut life, Spider, 1, 0);
+        let (mut actor, p) = player(90, 0);
+        if provoked {
+            life.alarm(id, actor.owner, p.feet);
+        }
+        life.tick_players(&mut w, [(&actor, &p)]);
+        assert!(life.brains[&id].plan.focus.is_some());
+        life.brains.get_mut(&id).unwrap().next_attack = life.time + 1;
+        life.set_world_time(1_000);
+        life.tick_players(&mut w, [(&actor, &p)]);
+        life.tick_actor(&mut w, &mut actor, p.feet, false);
+        assert_eq!(life.brains[&id].plan.focus.is_some(), provoked);
+        assert_eq!(actor.vitals.health < 20, provoked);
+    }
+}
+
+#[test]
+fn nearby_silverfish_hear_an_attack_and_move_to_investigate_beyond_their_sight_range() {
+    let (mut life, mut w) = arena();
+    let id = add(&mut life, Silverfish, 2, 0);
+    let group = add(&mut life, Silverfish, 12, 0);
+    let far = add(&mut life, Silverfish, -14, 0);
+    life.alarm(id, 0, point(0, 0));
+    ticks(&mut life, &mut w, point(0, 0), 15);
+    assert_eq!(life.brains[&group].plan.goal, Goal::Investigate);
+    assert!(mob(&life, group).at[0] < 12.);
+    assert!(life.brains[&far].alarm.is_none());
+}
+
+#[test]
+fn cubes_hop_at_different_heights_and_their_small_offspring_keep_moving() {
+    for (kind, minimum, maximum) in [(Slime, 0.65, 1.), (MagmaCube, 1.2, 1.6)] {
+        for body in [Body::Creature(kind), Body::Young(kind)] {
+            let (mut life, mut w) = arena();
+            life.entity(point(0, 0), body, 10);
+            let mut highest = 0.;
+            let mut landed = false;
+            life.entities[0].age = DAY as u32;
+            for _ in 0..20 {
+                life.tick(&mut w, &[point(8, 0)]);
+                let y = life.entities[0].at[1] - Y as f32;
+                highest = f32::max(highest, y);
+                landed |= highest > 0. && y == 0.;
+            }
+            assert!(
+                landed && (minimum..maximum).contains(&highest),
+                "{body:?} peak {highest}"
+            );
+            assert!(life.entities[0].at[0] > 1.3);
+            assert_eq!(
+                matches!(body, Body::Young(_)),
+                matches!(life.entities[0].body, Body::Young(_))
+            );
+        }
+    }
+}
+
+#[test]
+fn ranged_creatures_reposition_and_fire_on_distinct_cadences_only_with_sight() {
+    for (kind, expected) in [(Skeleton, 2), (Ghast, 1), (Blaze, 3)] {
+        let (mut life, mut w) = arena();
+        let id = add(&mut life, kind, 0, 0);
+        let target = point(4, 0);
+        let mut shots = Vec::new();
+        for t in 0..65 {
+            life.tick(&mut w, &[target]);
+            if life.entities.iter().any(|e| {
+                e.age == 0
+                    && matches!(
+                        e.body,
+                        Body::Missile { arrow: true, .. } | Body::Thrown { item: 51 | 377, .. }
+                    )
+            }) {
+                shots.push(t);
+            }
+        }
+        let position = mob(&life, id).at;
+        let range = (target[0] - position[0]).hypot(target[2] - position[2]);
+        assert!(range > 5., "{kind:?} at {position:?}");
+        if kind != Skeleton {
+            assert!(position[1] > Y as f32 + 0.5, "{kind:?} at {position:?}");
+        }
+        assert_eq!(shots.len(), expected, "{kind:?} shots at {shots:?}");
+        if kind == Blaze {
+            assert_eq!(shots[2] - shots[0], 16);
+        }
+        for y in Y..=Y + 9 {
+            for z in -10..=10 {
+                w.set(3, y, z, Block::Stone);
+            }
+        }
+        for _ in 0..50 {
+            life.tick(&mut w, &[target]);
+            assert!(
+                !life
+                    .entities
+                    .iter()
+                    .any(|e| e.age == 0
+                        && matches!(e.body, Body::Missile { .. } | Body::Thrown { .. })),
+                "{kind:?} fired through cover"
+            );
+        }
+    }
+}
+
+#[test]
+fn zombies_and_skeletons_escape_the_sun_to_a_low_roof() {
+    for kind in [Zombie, Skeleton] {
+        let (mut life, mut w) = arena();
+        life.set_world_time(1000);
+        let id = add(&mut life, kind, 0, 0);
+        for x in 2..=4 {
+            for z in -2..=2 {
+                w.set(x, Y + 2, z, Block::Stone);
+            }
+        }
+        ticks(&mut life, &mut w, point(-12, 0), 30);
+        assert!(!terrain::exposed(&mut w, mob(&life, id).at), "{kind:?}");
+    }
+}
+
+#[test]
+fn creative_dead_and_absent_players_are_never_targets() {
+    let (mut life, mut w) = arena();
+    let (mut creative, creative_p) = player(5, 0);
+    let (mut fallen, fallen_p) = player(9, 2);
+    let (survivor, survivor_p) = player(11, 8);
+    creative.mode = crate::progress::Mode::Creative;
+    fallen.vitals.health = 0;
+    let id = add(&mut life, Creeper, 1, 0);
+    for _ in 0..40 {
+        life.tick_players(
+            &mut w,
+            [
+                (&creative, &creative_p),
+                (&fallen, &fallen_p),
+                (&survivor, &survivor_p),
+            ],
+        );
+    }
+    assert!(matches!(
+        life.brains[&id].plan.focus,
+        Some(Focus::Player(11))
+    ));
+    assert!(!life.creeper_fuses.contains_key(&id));
+    for _ in 0..15 {
+        life.tick_players(&mut w, [(&creative, &creative_p), (&fallen, &fallen_p)]);
+    }
+    assert!(life.brains[&id].plan.focus.is_none());
+    assert!(!life.creeper_fuses.contains_key(&id));
+}
+
+#[test]
+fn hunting_does_not_allow_contact_through_a_wall() {
+    let (mut life, mut w) = arena();
+    let (mut actor, mut p) = player(33, 0);
+    p.feet[0] = 0.9;
+    let id = add(&mut life, Zombie, 2, 0);
+    life.tick_players(&mut w, [(&actor, &p)]);
+    assert!(matches!(
+        life.brains[&id].plan.focus,
+        Some(Focus::Player(33))
+    ));
+    life.brains.get_mut(&id).unwrap().next_attack = 0;
+    for y in Y..=Y + 2 {
+        w.set(1, y, 0, Block::Stone);
+    }
+    life.entities[0].at[0] = 2.1;
+    life.tick_actor(&mut w, &mut actor, p.feet, false);
+    assert_eq!(actor.vitals.health, 20);
+    w.set(1, Y, 0, Block::Air);
+    life.tick_actor(&mut w, &mut actor, p.feet, false);
+    assert!(actor.vitals.health < 20);
+}
+
+#[test]
+fn player_projectiles_alert_the_nearby_group_as_well_as_the_individual() {
+    let (mut life, mut w) = arena();
+    let id = add(&mut life, Pigman, 3, 0);
+    let pack = add(&mut life, Pigman, 6, 1);
+    let (actor, p) = player(51, 0);
+    life.launch_projectile(above(p.feet, 0.65), [2.9, 0., 0.], 262, Some(actor.owner));
+    life.tick_players(&mut w, [(&actor, &p)]);
+    assert!(mob(&life, id).health < 20);
+    assert!(matches!(
+        life.brains[&pack].plan.focus,
+        Some(Focus::Player(51))
+    ));
+}

@@ -1,0 +1,21 @@
+# Only ship the server's build inputs to the builder. Exclude world data,
+# profile keys, local environment files, client assets and build products.
+**
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!src/lib.rs
+!native/Cargo.toml
+!native/src/main.rs
+!discovery/Cargo.toml
+!discovery/build.rs
+!discovery/proto/directory.proto
+!discovery/src/**/*.rs
+!docs/v1/reference/*.csv
+!multiplayer/Cargo.toml
+!multiplayer/src/**/*.rs
+!survival/Cargo.toml
+!survival/build.rs
+!survival/src/**/*.rs
+!voxel/Cargo.toml
+!voxel/src/**/*.rs

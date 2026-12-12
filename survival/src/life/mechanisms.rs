@@ -340,6 +340,7 @@ impl Life {
         }
         for (id, item, start, dest, blocked, boss_hit, arrow_damage, last_clear) in impacts {
             let mut fallen = None;
+            let mut alarm = None;
             let hit = boss_hit
                 || !blocked
                     && self.entities.iter_mut().any(|e| {
@@ -366,6 +367,15 @@ impl Life {
                         );
                         e.health = e.health.saturating_sub(damage);
                         if damage > 0
+                            && let Some(owner) = self.throwers.get(&id)
+                        {
+                            alarm = Some((
+                                e.id,
+                                *owner,
+                                self.arrow_starts.get(&id).copied().unwrap_or(start),
+                            ));
+                        }
+                        if damage > 0
                             && e.health == 0
                             && self.throwers.contains_key(&id)
                             && let Body::Creature(kind) = e.body
@@ -390,6 +400,9 @@ impl Life {
                         }
                         true
                     });
+            if let Some((id, owner, origin)) = alarm {
+                self.alarm(id, owner, origin);
+            }
             if let Some(entity) = fallen {
                 self.creature_loot(&entity, 0);
                 self.defeated.push((self.time + 4, entity));

@@ -39,7 +39,7 @@ impl Life {
         let id = match e.body {
             Body::Creature(Creature::Ghast) => 370,
             Body::Creature(Creature::Pigman) => 371,
-            Body::Creature(Creature::MagmaCube) => 378,
+            Body::Creature(Creature::MagmaCube) | Body::Young(Creature::MagmaCube) => 378,
             Body::Creature(Creature::Sheep) => 35,
             Body::Creature(Creature::Cow | Creature::Mooshroom) => 363,
             Body::Creature(Creature::Squid) => 351,
