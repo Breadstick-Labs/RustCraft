@@ -40,7 +40,16 @@ docker buildx imagetools inspect --raw "${image}@$digest" |
   jq -e '[.manifests[].platform | select(.os == "linux").architecture] | sort == ["amd64", "arm64"]'
 
 node scripts/release.mjs stage "${image}@$digest"
-docker compose -f dist/compose.yaml config --quiet
+# Exercise the exact Compose file players will download, including registry access.
+(
+  export COMPOSE_FILE=dist/compose.yaml COMPOSE_PROJECT_NAME="rustcraft-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+  export RUSTCRAFT_BIND_IP=127.0.0.1 RUSTCRAFT_PORT=0
+  docker compose config --quiet
+  docker compose pull --quiet server
+  trap 'docker compose down --volumes' EXIT
+  docker compose up -d --no-build --pull never --wait --wait-timeout 90
+  docker compose exec -T server test -s /data/join-code
+)
 (cd dist && sha256sum --check SHA256SUMS.txt)
 cat > release-notes.md <<EOF
 Download and extract the archive for your computer. The player, dedicated server and optional directory are included. Use matching client and server builds. Back up existing worlds before upgrading.

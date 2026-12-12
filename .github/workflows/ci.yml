@@ -38,19 +38,22 @@ jobs:
             target/desktop
             target/release
           key: rust-${{ matrix.runner }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ github.event_name }}
+          # New pull requests can reuse dependencies built on the default branch.
+          restore-keys: rust-${{ matrix.runner }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-push
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev
-      - name: Check the workspace
+      - name: Check formatting
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          cargo fmt --all --check
-          cargo clippy --locked --profile desktop --workspace --all-targets -- -D warnings
-          cargo test --locked --profile desktop --workspace
+        run: cargo fmt --all --check
+      - name: Lint the workspace
+        if: runner.os == 'Windows'
+        run: cargo clippy --locked --profile desktop --workspace --all-targets -- -D warnings
+      - name: Test the workspace
+        if: runner.os == 'Windows'
+        run: cargo test --locked --profile desktop --workspace
       - name: Build and check native package
         shell: pwsh
         env:
@@ -164,6 +167,7 @@ jobs:
   website:
     name: Prepare and deploy Cloudflare site
     needs: publish
+    environment: rustcraft-site
     if: needs.publish.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -184,6 +188,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - name: Publish only when configured and still current
+        id: deploy
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -198,6 +203,14 @@ jobs:
           head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
           if [[ "$head" == "$GITHUB_SHA" ]]; then
             npm run deploy
+            echo "deployed=true" >> "$GITHUB_OUTPUT"
           else
             echo 'A newer main commit superseded this website.' >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Check the public website against this release
+        if: steps.deploy.outputs.deployed == 'true' && vars.RUSTCRAFT_SITE_URL != ''
+        env:
+          RUSTCRAFT_SITE_URL: ${{ vars.RUSTCRAFT_SITE_URL }}
+        run: |
+          node scripts/verify-deployment.mjs
+          echo "[Verified RustCraft site]($RUSTCRAFT_SITE_URL)" >> "$GITHUB_STEP_SUMMARY"

@@ -5,13 +5,15 @@ The [RustCraft workflow](../.github/workflows/ci.yml) publishes a numbered GitHu
 ## First deployment
 
 1. Make sure the repository can run GitHub Actions and its policy permits the publishing job to write contents and packages. The workflow requests those permissions only for the publication job. It uses the built-in `GITHUB_TOKEN`. No separate release token is needed.
-2. In the intended Cloudflare account, confirm the [workers.dev subdomain](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/) and check that the Worker name `rustcraft` is free or already belongs to this project. Change [wrangler.jsonc](../site/wrangler.jsonc) before deployment if necessary. This configuration needs no DNS edits, Pages project, database or storage bucket.
-3. Follow [Cloudflare's CI instructions](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/) to create an account-scoped Workers deployment token. Limit access to the intended account. Add `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` as GitHub Actions secrets. Use the GitHub settings page or the interactive commands below. Never commit either value.
-4. Push the workflow and game changes to `main`, or choose **Actions → RustCraft → Run workflow → main** once the workflow is there. Wrangler creates or updates the [static Worker](https://developers.cloudflare.com/workers/static-assets/) at `https://rustcraft.<account-subdomain>.workers.dev`. The site itself is public. Its links respect GitHub access controls.
+2. In Cloudflare, confirm the [workers.dev subdomain](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/). Use the existing `rustcraft` Worker only if it belongs to this project. For a new account, run `npm ci && npm run build` in `site`, then choose **Workers & Pages → Create application → Upload your static files**. Upload only `site/dist` and name the Worker `rustcraft`. Use a different name in [wrangler.jsonc](../site/wrangler.jsonc) if needed.
+3. In **Settings → Access management → Account API tokens**, create a custom policy. Select **Specified Workers → rustcraft** and grant only **Individual Workers → Editor**. A [per-Worker token](https://developers.cloudflare.com/workers/authorization/workers/) can deploy updates to that existing Worker. No DNS permissions are needed.
+4. In the GitHub repository, create the `rustcraft-site` environment. Under **Deployment branches and tags**, select **Selected branches and tags** and add just the `main` branch. Add the two environment secrets below and set the environment variable `RUSTCRAFT_SITE_URL` to the public Worker origin. The commands prompt for secret values. Never commit them.
+5. Push to `main` or choose **Actions → RustCraft → Run workflow → main**. The site is public. Its download links respect GitHub access controls.
 
 ```sh
-gh secret set CLOUDFLARE_ACCOUNT_ID
-gh secret set CLOUDFLARE_API_TOKEN
+gh secret set CLOUDFLARE_ACCOUNT_ID --env rustcraft-site
+gh secret set CLOUDFLARE_API_TOKEN --env rustcraft-site
+gh variable set RUSTCRAFT_SITE_URL --env rustcraft-site --body 'https://rustcraft.<account-subdomain>.workers.dev'
 ```
 
 With both secrets absent, GitHub publication still runs. The site is built and checked, and the job summary records the skipped deployment. With only one secret, the deployment job reports which is missing. GitHub releases remain available if a later Cloudflare step fails. For a failed deployment, fix the settings and rerun the failed job on the current main commit. A new workflow dispatch will create a new build.
@@ -23,8 +25,8 @@ With both secrets absent, GitHub publication still runs. The site is built and c
 | Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and run the player’s offline survival test, directory health check and server checkpoint test. Verify Mac architectures and ad hoc signatures. On Windows also run format, Clippy, workspace tests and two graphical peers. |
 | Server | Build on Linux AMD64 and ARM64. On each platform use the actual image to test a denied invite, two clients, chat, permissions, shutdown and recovery. The publish job loads the same saved images and checks each image’s source revision and platform before the first upload. |
 | Site | Build local fonts and Tailwind CSS, run release integrity tests and a Wrangler dry run, then exercise the Worker with Chromium. |
-| GitHub | Combine both server architectures and check the registry manifest. Write its digest into a standalone `compose.yaml`. Publish the four native archives, Compose file and `SHA256SUMS.txt` together. Compare the uploaded sizes and SHA-256 digests against the staged files before advancing the image’s `main` tag. |
-| Cloudflare | Rebuild against the verified release tag and repository visibility. With both secrets configured, deploy the static assets. A superseded commit skips publication. If main advances during upload, the finished prerelease stays available and the newer run takes over the `main` image tag and site. |
+| GitHub | Combine both server architectures and check the registry manifest. Write its digest into a standalone `compose.yaml`, pull it from GHCR and wait for a healthy server with a private invite. Publish the four native archives, Compose file and `SHA256SUMS.txt` together. Compare the uploaded sizes and SHA-256 digests against the staged files before advancing the image’s `main` tag. |
+| Cloudflare | Rebuild against the verified release tag and repository visibility. With both secrets configured, deploy the static assets. With `RUSTCRAFT_SITE_URL` set, compare the live HTML to the built page and check response headers. A superseded commit skips publication. If main advances during upload, the finished prerelease stays available and the newer run takes over the `main` image tag and site. |
 
 Tags use `main-<12-character commit>-<run ID>-<attempt>`. A fresh run does not overwrite a previous release. The player archives carry `Revision.txt`. Match clients and servers by release. The website pins the exact tag because GitHub’s default latest release can point to the legacy web edition. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
 
