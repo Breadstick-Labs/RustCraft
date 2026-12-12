@@ -1,10 +1,99 @@
 use super::*;
-use crate::wire::Patch;
+use crate::wire::{Patch, Request, Welcome};
 use rustcraft_survival::life::Body;
 use std::{io::Write, net::SocketAddr, path::Path};
-use tokio::task::JoinSet;
+use tokio::{task::JoinSet, time::timeout};
 
+#[path = "../../../tests/support/browser.rs"]
+mod browser;
 mod dedicated;
+
+#[derive(Clone, Copy)]
+struct Players {
+    total: usize,
+    web: usize,
+}
+
+impl Players {
+    fn settings() -> Self {
+        let total = setting("RUSTCRAFT_STRESS_CLIENTS", 8, 2..=32);
+        let web = setting("RUSTCRAFT_STRESS_WEB_CLIENTS", 0, 0..=total);
+        Self { total, web }
+    }
+}
+
+struct Listeners {
+    address: SocketAddr,
+    fingerprint: [u8; 32],
+    web: Option<SocketAddr>,
+}
+
+enum Connection {
+    Native(Box<Client>),
+    Web(Box<browser::Browser>),
+}
+
+impl Connection {
+    async fn exchange(&mut self, input: Input) -> Result<Frame> {
+        match self {
+            Self::Native(client) => client.exchange(input).await,
+            Self::Web(socket) => {
+                timeout(
+                    Duration::from_secs(8),
+                    browser::exchange(socket, Request { input, chat: None }),
+                )
+                .await?
+            }
+        }
+    }
+}
+
+// Keep separate percentiles so a small group cannot hide behind the faster transport.
+#[derive(Default)]
+struct Responses {
+    quic: Vec<Duration>,
+    websocket: Vec<Duration>,
+}
+
+impl Responses {
+    fn collect(&mut self, observer: &Observer) {
+        let group = match &observer.client {
+            Connection::Native(_) => &mut self.quic,
+            Connection::Web(_) => &mut self.websocket,
+        };
+        group.extend_from_slice(&observer.exchanges);
+    }
+
+    fn report(mut self) -> (serde_json::Value, bool) {
+        let mut all = [self.quic.as_slice(), self.websocket.as_slice()].concat();
+        let pooled = timing(&mut all);
+        let mut report = serde_json::json!(pooled);
+        let passes = |t: &Timing| t.p99_ms <= 75. && t.max_ms <= 150.;
+        let mut smooth = passes(&pooled);
+        for (name, samples) in [("quic", &mut self.quic), ("websocket", &mut self.websocket)] {
+            if !samples.is_empty() {
+                let stats = timing(samples);
+                smooth &= passes(&stats);
+                report[name] = serde_json::json!(stats);
+            }
+        }
+        (report, smooth)
+    }
+}
+
+#[test]
+fn a_small_slow_transport_cannot_pass_on_pooled_percentiles() {
+    let mut samples = Responses {
+        quic: vec![Duration::from_millis(50); 200],
+        websocket: vec![Duration::from_millis(50); 9],
+    };
+    samples.websocket.push(Duration::from_millis(90));
+    let (report, smooth) = samples.report();
+    assert_eq!(report["p99_ms"], 50.);
+    assert_eq!(report["quic"]["p99_ms"], 50.);
+    assert_eq!(report["websocket"]["p99_ms"], 90.);
+    assert!(!smooth);
+}
 
 // Optionally retain one observer's actual wire patches for a separate run
 // through native terrain workers. No disk I/O during measurement.
@@ -20,7 +109,7 @@ struct Recording {
 
 struct Observer {
     // Keep the connection alive until even the slowest observer has caught up.
-    _client: Client,
+    client: Connection,
     world: World,
     exchanges: Vec<Duration>,
     skipped: u64,
@@ -34,7 +123,7 @@ struct Observer {
 
 impl Observer {
     async fn run(
-        mut client: Client,
+        mut client: Connection,
         arrival: Arrival,
         count: usize,
         start: u64,
@@ -91,7 +180,7 @@ impl Observer {
             if tick > ticks && frame.patches.is_empty() {
                 ensure!(high - low > 0.5, "player physics did not advance");
                 return Ok(Self {
-                    _client: client,
+                    client,
                     world,
                     exchanges,
                     skipped,
@@ -151,27 +240,42 @@ impl Observer {
 
 async fn connect(
     root: &Path,
-    count: usize,
-    address: SocketAddr,
-    fingerprint: [u8; 32],
-) -> Result<Vec<(Client, Arrival)>> {
+    players: Players,
+    listeners: Listeners,
+) -> Result<Vec<(Connection, Arrival)>> {
     let mut clients = Vec::new();
-    for i in 0..count {
-        let target = Target {
-            address,
-            fingerprint: Some(fingerprint),
-            ticket: vec![],
-            code: String::new(),
+    for i in 0..players.total {
+        let name = format!("Builder{i}");
+        let profile = root.join(i.to_string());
+        let session = if i < players.web {
+            let address = listeners.web.context("missing browser listener")?;
+            let key = crate::identity::player_key(&profile)?;
+            let (socket, welcome) = timeout(
+                Duration::from_secs(8),
+                browser::join(&format!("ws://{address}"), &key, &name, ""),
+            )
+            .await??;
+            let Welcome::Ready(arrival) = welcome else {
+                anyhow::bail!("web client {name} was not admitted")
+            };
+            (Connection::Web(Box::new(socket)), arrival)
+        } else {
+            let target = Target {
+                address: listeners.address,
+                fingerprint: Some(listeners.fingerprint),
+                ticket: vec![],
+                code: String::new(),
+            };
+            let (client, arrival) = Client::connect(target, &name, &profile).await?;
+            (Connection::Native(Box::new(client)), arrival)
         };
-        clients.push(
-            Client::connect(target, &format!("Builder{i}"), &root.join(i.to_string())).await?,
-        );
+        clients.push(session);
     }
     Ok(clients)
 }
 
 async fn play(
-    clients: Vec<(Client, Arrival)>,
+    clients: Vec<(Connection, Arrival)>,
     start: u64,
     ticks: u64,
     mut recording: Option<Recording>,
@@ -196,7 +300,8 @@ async fn play(
 }
 
 pub(super) async fn run(scenario: Scenario) -> Result<()> {
-    let count = setting("RUSTCRAFT_STRESS_CLIENTS", 8, 2..=32);
+    let players = Players::settings();
+    let count = players.total;
     let prepared = fixture(scenario);
     let ticks = prepared.1.ticks as u64;
     let root = tempfile::tempdir()?;
@@ -213,8 +318,19 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
         capacity: count as u32,
         code: String::new(),
     };
-    let host = RunningHost::start_with_rules(cfg, Mode::Creative, false).await?;
-    let clients = connect(root.path(), count, host.address, host.fingerprint).await?;
+    let web = (players.web != 0).then_some(cfg.bind);
+    let host =
+        RunningHost::start_with_web(cfg, Mode::Creative, false, Default::default(), web).await?;
+    let clients = connect(
+        root.path(),
+        players,
+        Listeners {
+            address: host.address,
+            fingerprint: host.fingerprint,
+            web: host.web_address,
+        },
+    )
+    .await?;
     let traces = std::env::var_os("RUSTCRAFT_STRESS_TRACES");
     let recording = traces.as_ref().map(|_| Recording {
         seed: SEED,
@@ -235,19 +351,15 @@ pub(super) async fn run(scenario: Scenario) -> Result<()> {
     let layer = reopened.layers.get_mut(&Dimension::Overworld).unwrap();
     let tps = (ticks - 1) as f64 / trial.wall.as_secs_f64();
     let server = timing(&mut trial.samples);
-    let mut responses: Vec<_> = observers
-        .iter()
-        .flat_map(|o| o.exchanges.iter().copied())
-        .collect();
-    let latency = timing(&mut responses);
+    let mut responses = Responses::default();
+    for observer in &observers {
+        responses.collect(observer);
+    }
+    let (latency, responsive) = responses.report();
     let drain = observers.iter().map(|o| o.drain).max().unwrap();
-    let smooth = server.over_50_ms == 0
-        && latency.p99_ms <= 75.
-        && latency.max_ms <= 150.
-        && tps >= 19.5
-        && drain <= 5;
+    let smooth = server.over_50_ms == 0 && responsive && tps >= 19.5 && drain <= 5;
     let result = serde_json::json!({
-        "scenario":scenario,"clients":count,"scale":trial.build.scale,"seed":SEED,"work":trial.build.work,"tick":server,
+        "scenario":scenario,"clients":count,"web_clients":players.web,"scale":trial.build.scale,"seed":SEED,"work":trial.build.work,"tick":server,
         "tps":(tps*100.).round()/100., "exchange":latency,"smooth":smooth,
         "max_skipped":observers.iter().map(|o| o.skipped).max(),
         "max_drain_ticks":drain,

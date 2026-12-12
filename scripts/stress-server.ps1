@@ -5,6 +5,7 @@ param(
     [string]$Scenario = 'All',
     [ValidateRange(1, 4)][int]$Scale = 1,
     [ValidateRange(2, 32)][int]$Clients = 8,
+    [ValidateRange(0, 32)][int]$WebClients = 0,
     [ValidateRange(1, 100)][int]$Repeat = 1,
     [ValidateRange(1, 72000)][int]$Ticks,
     [ValidateSet('desktop', 'release')][string]$Profile = 'desktop',
@@ -15,6 +16,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+if ($WebClients -gt $Clients) {
+    throw '-WebClients must be a subset of -Clients.'
+}
 $filter = switch ($Scenario) {
     'All'    { '' }
     'Local'  { 'local' }
@@ -43,7 +47,7 @@ if ($ReplayTerrain) {
 }
 
 $prior = @{}
-foreach ($name in 'SCALE', 'CLIENTS', 'TICKS', 'STRICT', 'PROFILE', 'TRACES') {
+foreach ($name in 'SCALE', 'CLIENTS', 'WEB_CLIENTS', 'TICKS', 'STRICT', 'PROFILE', 'TRACES') {
     $key = "RUSTCRAFT_STRESS_$name"
     $prior[$key] = [Environment]::GetEnvironmentVariable($key)
 }
@@ -52,6 +56,7 @@ try {
     $env:RUSTCRAFT_STRESS_SCALE = "$Scale"
     $env:RUSTCRAFT_STRESS_PROFILE = $Profile
     $env:RUSTCRAFT_STRESS_CLIENTS = "$Clients"
+    $env:RUSTCRAFT_STRESS_WEB_CLIENTS = "$WebClients"
     $env:RUSTCRAFT_STRESS_TICKS = if ($Ticks) { "$Ticks" } else { $null }
     $env:RUSTCRAFT_STRESS_STRICT = if ($RequireSmooth) { '1' } else { '0' }
     $revision = git rev-parse HEAD
@@ -82,6 +87,7 @@ try {
                             Run = $run
                             Scenario = $sample.scenario
                             Clients = $sample.clients
+                            Web = $sample['web_clients']
                             Smooth = $sample.smooth
                             TPS = $sample['tps']
                             StepMaxMs = if ($timing) { $timing.max_ms }

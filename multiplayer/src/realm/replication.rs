@@ -1,4 +1,4 @@
-//! Ordered QUIC sessions merge sparse overlays. A late or slow player needs
+//! Ordered game sessions merge sparse overlays. A late or slow player needs
 //! changes since their own last frame, even when several world ticks elapsed.
 use super::{Baseline, ChunkPos, Dimension, Layer, PATCHES_PER_FRAME, VIEW, nearby};
 use crate::wire::Patch;

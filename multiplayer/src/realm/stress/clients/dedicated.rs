@@ -44,15 +44,19 @@ impl Drop for Server {
 }
 
 impl Server {
-    fn start(bin: &Path, folder: &Path, count: usize) -> Result<(Self, SocketAddr, [u8; 32])> {
+    fn start(bin: &Path, folder: &Path, players: Players) -> Result<(Self, Listeners)> {
+        let mut command = Command::new(bin);
+        if players.web != 0 {
+            command.args(["--web", "127.0.0.1:0"]);
+        }
         let mut server = Self(
-            Command::new(bin)
+            command
                 .args([
                     "--no-lan",
                     "--bind",
                     "127.0.0.1:0",
                     "--capacity",
-                    &count.to_string(),
+                    &players.total.to_string(),
                     "--world",
                 ])
                 .arg(folder)
@@ -66,7 +70,9 @@ impl Server {
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             for line in BufReader::new(out).lines().map_while(Result::ok) {
-                if line.starts_with("Game listening on ") {
+                if line.starts_with("Game listening on ")
+                    || line.starts_with("Browser WebSocket listening on ")
+                {
                     let _ = tx.send(line);
                 }
             }
@@ -77,7 +83,25 @@ impl Server {
         ensure!(address.ip().is_loopback());
         let mut pin = [0; 32];
         hex::decode_to_slice(fields.next_back().context("missing pin")?, &mut pin)?;
-        Ok((server, address, pin))
+        let web = if players.web != 0 {
+            let line = rx.recv_timeout(Duration::from_secs(15))?;
+            let addr: SocketAddr = line
+                .strip_prefix("Browser WebSocket listening on ")
+                .context("missing web address")?
+                .parse()?;
+            ensure!(addr.ip().is_loopback());
+            Some(addr)
+        } else {
+            None
+        };
+        Ok((
+            server,
+            Listeners {
+                address,
+                fingerprint: pin,
+                web,
+            },
+        ))
     }
 
     fn stop(mut self) -> Result<()> {
@@ -96,7 +120,8 @@ impl Server {
 #[ignore = "two real server processes and a full set of reconnecting players"]
 async fn restart_chain() -> Result<()> {
     let bin = executable()?;
-    let count = setting("RUSTCRAFT_STRESS_CLIENTS", 8, 2..=32);
+    let players = Players::settings();
+    let count = players.total;
     let root = tempfile::tempdir()?;
     let folder = root.path().join("host");
     let mut realm =
@@ -112,13 +137,13 @@ async fn restart_chain() -> Result<()> {
     realm.checkpoint().write()?;
     drop(realm);
 
-    let mut responses = Vec::new();
+    let mut responses = Responses::default();
     let mut remaining = Vec::new();
     let mut pins = Vec::new();
     for ticks in [82, build.ticks as u64 - 82] {
-        let (server, address, pin) = Server::start(&bin, &folder, count)?;
-        pins.push(pin);
-        let clients = connect(root.path(), count, address, pin).await?;
+        let (server, listeners) = Server::start(&bin, &folder, players)?;
+        pins.push(listeners.fingerprint);
+        let clients = connect(root.path(), players, listeners).await?;
         let start = clients[0].1.tick;
         let observers = play(clients, start, ticks, None).await?;
         server.stop()?;
@@ -127,7 +152,7 @@ async fn restart_chain() -> Result<()> {
         let world = &saved.layers[&Dimension::Overworld].world;
         for o in observers {
             o.verify(world, Scenario::Chain);
-            responses.extend(o.exchanges);
+            responses.collect(&o);
         }
         remaining.push(
             world
@@ -143,10 +168,9 @@ async fn restart_chain() -> Result<()> {
         "restart missed the cascade"
     );
     assert_eq!(remaining[1], 0);
-    let exchange = timing(&mut responses);
-    let smooth = exchange.p99_ms <= 75. && exchange.max_ms <= 150.;
+    let (exchange, smooth) = responses.report();
     let result = serde_json::json!({
-        "scenario":"Dedicated","clients":count,"seed":SEED,"scale":build.scale,
+        "scenario":"Dedicated","clients":count,"web_clients":players.web,"seed":SEED,"scale":build.scale,
         "exchange":exchange,"smooth":smooth,"tnt":build.work.tnt,"remaining_tnt":remaining,
     });
     println!("STRESS {result}");

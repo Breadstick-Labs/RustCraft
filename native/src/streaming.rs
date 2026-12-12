@@ -3,7 +3,7 @@ use crate::workers::Workers;
 use rustcraft_voxel::{ChunkPos, Column, World};
 use std::collections::{HashMap, HashSet};
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod replay;
 
 pub const VIEW_DISTANCE: i32 = 8;

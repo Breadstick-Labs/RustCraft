@@ -2,7 +2,7 @@
 
 See the [measured results](simulation-stress-results.md) for the 32-player release run, the comparison with the original server and the behavior of large saves.
 
-From a source checkout, run the full suite with PowerShell 7. It uses temporary worlds, fresh player identities and loopback UDP ports. It does not accept a remote target or open an existing save.
+From a source checkout, run the full suite with PowerShell 7. It uses temporary worlds, fresh player identities and loopback ports for QUIC and optional WebSockets. It does not accept a remote target or open an existing save.
 
 ```powershell
 ./scripts/stress-server.ps1 -Scale 3 -Clients 32 | Format-Table -Property * -AutoSize
@@ -10,10 +10,10 @@ From a source checkout, run the full suite with PowerShell 7. It uses temporary 
 
 Allow about three minutes after compilation for a full scale 3 run. The script prints a table and saves one JSON object per measurement in `target/stress/*.jsonl`. It records the Git revision, dirty flag, OS, profile, run number, seed, scale and player count. Use the same profile, player count and hardware for comparisons. Run one suite at a time.
 
-For the largest builds, all 32 client connections and a second pass through native terrain processing, allow about six minutes after compilation.
+For the largest builds, 16 native and 16 browser protocol connections and a second pass through native terrain processing, allow about six minutes after compilation.
 
 ```powershell
-./scripts/stress-server.ps1 -Scale 4 -Clients 32 -Profile release -ReplayTerrain | Format-Table -Property * -AutoSize
+./scripts/stress-server.ps1 -Scale 4 -Clients 32 -WebClients 16 -Profile release -ReplayTerrain | Format-Table -Property * -AutoSize
 ```
 
 | Option | What it selects |
@@ -23,6 +23,7 @@ For the largest builds, all 32 client connections and a second pass through nati
 | `-Scenario Dedicated` | Build and launch the actual `rustcraft-server` binary twice with a live TNT cascade between launches. |
 | `-Scale 1` through `4` | Default 1. Multiply TNT and piston counts by the square of the scale. Multiply the seeded crowd by the scale. At scale 4, pistons move payloads up to the edge of an observer's eight-chunk view. |
 | `-Clients 2` through `32` | Default 8, matching the dedicated server default. Each client authenticates with a different player key. |
+| `-WebClients 0` through `-Clients` | Assign this many players to the browser WebSocket protocol. The other players use native QUIC. The default is all QUIC. |
 | `-Ticks 1200` | Extend each selected simulation to at least 1,200 ticks. The normal duration is scenario-specific. Clocks run until the last 64 ticks. The TNT and crop fixtures each run one finite workload. |
 | `-Repeat 3` | Start three independent runs. Each recreates the world and all profiles. |
 | `-Profile release` | Use release optimization for tests and the standalone binary. The default is the workspace's optimized `desktop` profile. |
@@ -48,7 +49,7 @@ RUSTCRAFT_STRESS_SCALE=3 RUSTCRAFT_STRESS_CLIENTS=32 \
   cargo test --locked --profile desktop -p rustcraft-net --lib realm::stress::server_mixed -- --ignored --nocapture --test-threads=1
 ```
 
-The other variables are `RUSTCRAFT_STRESS_TICKS` for minimum duration, `RUSTCRAFT_STRESS_STRICT=1` for timing failures and `RUSTCRAFT_STRESS_PROFILE` for the standalone binary. Match the last variable to the Cargo profile when running the standalone test directly. The tests print a `STRESS` JSON line per measurement. Always check the exit status. A partial report can help diagnose a failed run.
+The other variables are `RUSTCRAFT_STRESS_WEB_CLIENTS` for the count using WebSockets, `RUSTCRAFT_STRESS_TICKS` for minimum duration, `RUSTCRAFT_STRESS_STRICT=1` for timing failures and `RUSTCRAFT_STRESS_PROFILE` for the standalone binary. Match the last variable to the Cargo profile when running the standalone test directly. The tests print a `STRESS` JSON line per measurement. Always check the exit status. A partial report can help diagnose a failed run.
 
 ## What runs
 
@@ -67,16 +68,16 @@ The [Meterstick benchmark](https://atlarge-research.com/pdfs/2023-jeickhoff-Mete
 ## Reading the measurements
 
 - **Local** measures `Life::tick_players` and change collection for one stationary player without pacing. It isolates the shared world simulation. Use the [native performance routes](performance.md) to measure rendering.
-- **Server** runs the production `RunningHost` loop and concurrent QUIC clients in one test process. The timer starts before the host takes the simulation lock and ends after the tick and any checkpoint capture. The background write, per-connection frame delivery and test assertions are outside that timer. TPS uses elapsed time between tick starts. Fixture construction and authentication are outside the measurement window.
-- **Client exchange** measures a request through decoding the authoritative reply. It includes the wait for the next 20 Hz tick. Even a healthy server can take slightly over 50 ms to reply. The report pools exchanges across clients and shows the highest number of skipped server ticks for any one client. Patch cells count transmitted block entries, independent of packet framing.
-- **Dedicated** stops the executable shortly after the initiating explosion, checks for remaining TNT, restarts it and rejoins with the same identities. The saved certificate must match. Both processes must exit successfully. This report includes client times and remaining TNT counts. The standalone executable carries no test instrumentation.
+- **Server** runs the production `RunningHost` loop and concurrent clients in one test process. WebSocket sessions use the browser challenge, signature, input and reply formats. They run headlessly without JavaScript, WebAssembly rendering or a TLS proxy. The timer starts before the host takes the simulation lock and ends after the tick and any checkpoint capture. The background write, per-connection frame delivery and test assertions are outside that timer. TPS uses elapsed time between tick starts. Fixture construction and authentication are outside the measurement window.
+- **Client exchange** measures a request through decoding the authoritative reply. It includes the wait for the next 20 Hz tick. Even a healthy server can take slightly over 50 ms to reply. The table pools exchanges across clients and shows the highest number of skipped server ticks for any one client. JSON also breaks down latency by transport under `exchange.quic` and `exchange.websocket`. Patch cells count transmitted block entries, independent of packet framing.
+- **Dedicated** stops the executable shortly after the initiating explosion, checks for remaining TNT, restarts it and rejoins with the same identities. Each transport reconnects with its original player keys. The saved server certificate must match. Both processes must exit successfully. This report includes client times and remaining TNT counts. The standalone executable carries no test instrumentation.
 - **Terrain** starts with an empty client view. It replays one observer's captured patches at their original server ticks, with three terrain updates per tick. The step time includes applying edits, invalidating neighbors and hashing returned vertices and lighting. The test bounds worker jobs and residency and compares the final 289 meshes and their lighting with fresh builds. It measures CPU work without a GPU. Recordings live alongside the report in a `.jsonl.runN` directory. Set `RUSTCRAFT_STRESS_TRACES` to its absolute path to replay it again with `cargo test --locked --profile desktop -p rustcraft-native streaming::replay::recorded_patches -- --ignored --nocapture`.
 
-In the table, `StepP99ms` and `StepMaxMs` refer to simulation ticks or, on a Terrain row, terrain updates. A zero in the Clients column means that route runs offline. `DrainTicks` counts additional ticks after the timed window until the last observer gets a frame with no more terrain patches. The best value is one. The JSON includes timing percentiles, skipped updates and patch counts. Its `checkpoint_bytes` field measures the saved simulation and player state in `level.rcnet`. Terrain files are separate.
+In the table, `StepP99ms` and `StepMaxMs` refer to simulation ticks or, on a Terrain row, terrain updates. Clients counts all connections, including the subset in the Web column. A zero in the Clients column means that route runs offline. `DrainTicks` counts additional ticks after the timed window until the last observer gets a frame with no more terrain patches. The best value is one. The JSON includes timing percentiles, skipped updates and patch counts. Its `checkpoint_bytes` field measures the saved simulation and player state in `level.rcnet`. Terrain files are separate.
 
 Every network run checks monotonic ticks, echoed aim, player movement, peer presence and finite positions. Clients merge the patches into independent voxel worlds. Once changes settle, every edited column must match the reopened server checkpoint. Crash, timeout, incomplete work, invalid state or divergence fails the test. Short tests for overload behavior, persistence and replication also run with the normal workspace tests.
 
-The optional smoothness target requires every measured simulation tick to fit in **50 ms**, at least **19.5 TPS** on the paced host and client exchanges at **75 ms p99** or better with a **150 ms maximum**. All clients must finish receiving terrain patches within **five extra ticks** of the timed host run. Terrain updates target **16.67 ms p99** and **50 ms maximum**. Each route applies the thresholds it can measure. These are engineering goals for loopback. GPU frame rates and WAN latency require separate measurements.
+The optional smoothness target requires every measured simulation tick to fit in **50 ms**, at least **19.5 TPS** on the paced host and client exchanges at **75 ms p99** or better with a **150 ms maximum**. The client thresholds apply to each transport and the pooled sample. All clients must finish receiving terrain patches within **five extra ticks** of the timed host run. Terrain updates target **16.67 ms p99** and **50 ms maximum**. Each route applies the thresholds it can measure. These are engineering goals for loopback. GPU frame rates and WAN latency require separate measurements.
 
 ## Behavior under overload
 
