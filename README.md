@@ -2,6 +2,24 @@
 
 **1.0.0-preview.1** is a native first-person voxel game written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. The preview targets the November 2011 Minecraft Java 1.0 feature set. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
 
+## In this checkout
+
+The current native build includes **Copper Lake**, an animated title scene with an original score. Open **Settings → Audio** to adjust **Music** and **Sound effects** separately. In **Display**, lower **View distance** to four chunks on smaller systems or raise it to twelve in single-player. The default is eight, also the maximum online. **World resolution** can render the 3D scene at 100%, 75% or 50% per axis. Text, inventory and the hotbar always use the full display resolution.
+
+Choose **Character** before entering a world. Select Lantern keeper, Shore scout or Orchard hand. Drag the preview to rotate it or choose **Turn around**. Press **F5** in play to see the same outfit from different angles.
+
+- Drop a 64×32 or 64×64 PNG up to 1 MiB onto the Character screen. The classic layout mirrors the limbs. The square layout supports independent limbs and outer layers. Both use four-pixel arms.
+- To draw your own, select one of the three built-in outfits and choose **Export template**. Choose **Copy path** and paste the path into your file manager. Edit a copy of the PNG, choose **Refresh**, then select the file. Imports and exports preserve existing files.
+- Your profile remembers your selection. On joining a multiplayer game, the host receives the outfit pixels so nearby players can see them. This works without an external account or skin service.
+
+Press **E** in Survival to see your character, equipment, backpack and crafting grid. Right-click a stack to split it or place one item from a held stack.
+
+In Creative, press **E** to browse 265 stacks. Search by name or numeric item ID. Select a hotbar slot and click a stack, then choose **Done**. Middle-click a placed block to pick its inventory form. Hold the secondary mouse button to place at 200 ms intervals. Switching slots stops the repeat. While mining, changing the target or tool starts a new break.
+
+Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two supported spaces or click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
+
+**Compatibility.** Use this build's client and host together (RustCraft protocol 18). Back up older worlds before opening them. Saving newly oriented blocks can make a world unreadable in older builds. The published preview below predates these changes.
+
 ## Play
 
 Download and extract the archive for your computer. Each archive includes the native player, the dedicated game server and the optional discovery service. [Get the preview](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v1.0.0-preview.1)
@@ -32,7 +50,7 @@ Hold the primary mouse button on a log until it breaks and walk over the drop. O
 | Esc | Open the pause menu, release the mouse or save and return to the title |
 
 
-Open **Achievements and statistics** from the pause menu to see a player’s progress. **Settings** includes key bindings, field of view, sound and texture packs. To edit block faces, export the original atlas, save an edited PNG under a new name in the profile’s `texturepacks` directory, and choose **Refresh packs**. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
+Open **Achievements and statistics** from the pause menu to see a player’s progress. Use **Settings → Controls** to change the key bindings. In **Settings → Packs**, export the original atlas, save an edited PNG under a new name in the profile’s `texturepacks` directory, and choose **Refresh packs**. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
 
 Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
 
@@ -119,3 +137,5 @@ cargo test --locked --profile desktop --workspace
 cargo fmt --all --check
 cargo clippy --locked --profile desktop --workspace --all-targets -- -D warnings
 ```
+
+The source tree includes camera, flight and crowd measurements in `docs/v1/lantern.md`. See `docs/v1/performance.md` to repeat them on another GPU.
