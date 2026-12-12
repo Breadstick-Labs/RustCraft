@@ -92,6 +92,20 @@ impl Machines {
         let mut broken = BTreeMap::new();
         let mut rng =
             w.seed() ^ time ^ (p[0] as u64).rotate_left(17) ^ (p[2] as u64).rotate_left(41);
+        // A power-four ray travels about seven cells at most. Thousands of
+        // rays revisit the same cells before this burst writes anything.
+        // Fill lazily to avoid generating terrain behind a wall. Stronger
+        // bursts and large-coordinate rounding can go beyond the cache.
+        let mut cache = [None; 16 * 16 * 16];
+        let mut sample = |cell: Cell| {
+            let [x, y, z] =
+                std::array::from_fn(|i| cell[i].wrapping_sub(p[i]).wrapping_add(8) as usize);
+            if (x | y | z) < 16 {
+                *cache[(y * 16 + z) * 16 + x].get_or_insert_with(|| read(w, cell))
+            } else {
+                read(w, cell)
+            }
+        };
         for x in 0..16 {
             for y in 0..16 {
                 for z in 0..16 {
@@ -107,7 +121,7 @@ impl Machines {
                         f32::from(power) * (0.7 + (rng >> 40) as f32 / 16777216. * 0.6);
                     while energy > 0. {
                         let cell = pos.floor().as_ivec3().to_array();
-                        let block = read(w, cell);
+                        let block = sample(cell);
                         if block != Block::Air {
                             energy -= (resistance(block) + 0.3) * 0.3;
                             if energy > 0. && !block.is_fluid() {
@@ -127,7 +141,7 @@ impl Machines {
                 let delay = 10
                     + (rng ^ u64::from(cell[0].abs_diff(p[0])) ^ u64::from(cell[2].abs_diff(p[2])))
                         % 20;
-                self.fuses.entry(time + delay).or_default().push(cell);
+                self.fuses.entry(time + delay).or_default().push_back(cell);
             }
             self.neighbor_change(offset(cell, [0, 1, 0], 1));
         }

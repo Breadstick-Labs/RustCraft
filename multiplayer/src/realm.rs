@@ -1,5 +1,5 @@
 //! Server-side player sessions, simulation and per-client updates.
-use crate::wire::{Arrival, Dimension, Edit, Frame, Input, Patch, Peer};
+use crate::wire::{Arrival, Dimension, Edit, Frame, Input, Peer};
 use anyhow::{Context, Result, ensure};
 use glam::Vec2;
 use rustcraft_survival::life::{Aim, Command, Explorer, Life, Station};
@@ -11,6 +11,9 @@ mod checkpoint;
 #[cfg(test)]
 mod dimension_tests;
 mod pvp;
+mod replication;
+#[cfg(test)]
+mod stress;
 #[cfg(test)]
 mod wildlife_tests;
 type Id = [u8; 32];
@@ -18,7 +21,7 @@ type Id = [u8; 32];
 pub(crate) struct Baseline {
     skins: [Option<[u8; 32]>; crate::MAX_PEERS],
     dim: Dimension,
-    chunks: HashMap<ChunkPos, u64>,
+    chunks: HashMap<ChunkPos, replication::SentColumn>,
 }
 
 struct Connected {
@@ -57,9 +60,12 @@ pub(crate) struct Realm {
     storage: checkpoint::Storage,
     online: BTreeMap<Id, Connected>,
     offline: BTreeMap<Id, Player>,
+    #[cfg(test)]
+    trial: Option<stress::Trial>,
 }
 
 const VIEW: i32 = 8;
+const PATCHES_PER_FRAME: usize = 4;
 
 fn center(p: &Player) -> ChunkPos {
     ChunkPos::at(p.feet[0].floor() as i32, p.feet[2].floor() as i32)
@@ -387,39 +393,9 @@ impl Realm {
         let p = self.online.get(id).context("Unknown player")?;
         let dim = self.explorers[id].journey.dimension;
         let layer = &self.layers[&dim];
-        if baseline.dim != dim {
-            baseline.dim = dim;
-            baseline.chunks.clear();
-        }
-        let skins = &mut baseline.skins;
-        let baseline = &mut baseline.chunks;
         let c = center(&p.player);
-        baseline.retain(|pos, _| nearby(*pos, c));
-        let mut dirty = Vec::new();
-        for z in c.z - VIEW..=c.z + VIEW {
-            for x in c.x - VIEW..=c.x + VIEW {
-                let pos = ChunkPos { x, z };
-                if let Some(&rev) = layer.revisions.get(&pos)
-                    && baseline.get(&pos) != Some(&rev)
-                {
-                    dirty.push((pos, rev));
-                }
-            }
-        }
-        dirty.sort_by_key(|(p, _)| p.x.abs_diff(c.x) + p.z.abs_diff(c.z));
-        let mut patches = Vec::new();
-        for (pos, rev) in dirty.into_iter().take(4) {
-            patches.push(Patch {
-                x: pos.x,
-                z: pos.z,
-                cells: layer
-                    .world
-                    .column_edits(pos)
-                    .map(|(i, b)| (i, b as u8))
-                    .collect(),
-            });
-            baseline.insert(pos, rev);
-        }
+        let patches = baseline.patches(layer, dim, c);
+        let skins = &mut baseline.skins;
         let peers = self
             .online
             .iter()

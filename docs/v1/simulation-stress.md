@@ -1,0 +1,68 @@
+# Stress testing simulation and multiplayer
+
+From a source checkout, run the full suite with PowerShell 7. It uses temporary worlds, fresh player identities and loopback UDP ports. It does not accept a remote target or open an existing save.
+
+```powershell
+./scripts/stress-server.ps1 -Scale 3 -Clients 32 | Format-Table -AutoSize
+```
+
+Allow about three minutes after compilation for a full scale 3 run. The script prints a table and saves one JSON object per measurement in `target/stress/*.jsonl`. It records the Git revision, dirty flag, OS, profile, run number, seed, scale and player count. Use the same profile, player count and hardware for comparisons. Run one suite at a time.
+
+| Option | What it selects |
+| --- | --- |
+| `-Scenario All` | Default. Seven unpaced local simulations, seven real-time hosts and one dedicated server restart. |
+| `-Scenario Local` or `Server` | Run just the seven local simulations or the seven hosts. Individual build names below select one host. |
+| `-Scenario Dedicated` | Build and launch the actual `rustcraft-server` binary twice with a live TNT cascade between launches. |
+| `-Scale 1`, `2` or `3` | Default 1. Multiply TNT and piston counts by the square of the scale. Multiply the seeded crowd by the scale. |
+| `-Clients 2` through `32` | Default 8, matching the dedicated server default. Each client authenticates with a different player key. |
+| `-Ticks 1200` | Extend each selected simulation to at least 1,200 ticks. The normal duration is scenario-specific. Clocks run until the last 64 ticks. The TNT and crop fixtures each run one finite workload. |
+| `-Repeat 3` | Start three independent runs. Each recreates the world and all profiles. |
+| `-Profile release` | Use release optimization for tests and the standalone binary. The default is the workspace's optimized `desktop` profile. |
+| `-RequireSmooth` | Fail on a timing miss as well as on a functional failure. Leave off on noisy shared runners. |
+
+For a sustained test of the moving machines, run the following.
+
+```powershell
+./scripts/stress-server.ps1 -Scenario Clock -Clients 32 -Scale 3 -Ticks 1200 -Repeat 3
+```
+
+Cargo alone can run the same tests. In Bash, the following command selects the combined workload. Use the filter `realm::stress::` for the full suite or `realm::stress::server_` for the seven hosts.
+
+```sh
+RUSTCRAFT_STRESS_SCALE=3 RUSTCRAFT_STRESS_CLIENTS=32 \
+  cargo test --locked --profile desktop -p rustcraft-net --lib realm::stress::server_mixed -- --ignored --nocapture --test-threads=1
+```
+
+The other variables are `RUSTCRAFT_STRESS_TICKS` for minimum duration, `RUSTCRAFT_STRESS_STRICT=1` for timing failures and `RUSTCRAFT_STRESS_PROFILE` for the standalone binary. Match the last variable to the Cargo profile when running the standalone test directly. The tests print a `STRESS` JSON line per measurement. Always check the exit status. A partial report can help diagnose a failed run.
+
+## What runs
+
+The [Meterstick benchmark](https://atlarge-research.com/pdfs/2023-jeickhoff-Meterstick-ICPE2023.pdf#page=5) measures how Minecraft worlds with TNT, automatic farms and complex machines affect tick variability. The RustCraft tests use original builds with the game's launch-era devices. Seed 9472, Creative observers and disabled structure generation keep the inputs consistent.
+
+| Scenario | Scale 1 → scale 3 | Work and correctness checks |
+| --- | --- | --- |
+| Control | One observation platform | Same connections, jumping and aim changes without a machine. |
+| Burst | 1,024 → 9,216 TNT | Prime a square over two layers of dirt with all fuses due on tick 80. Count every explosion and confirm terrain damage. |
+| Chain | 1,024 → 9,216 TNT | Ignite one block inside four layers of TNT. The remaining explosions must come from chained fuses. |
+| Clock | 384 → 3,456 sticky pistons | Each button starts a loop of four delayed repeaters driving twelve pistons through dust. Every piston must push stone repeatedly and pull it back after the loop is cut. Some pushes cross column boundaries. [Redstone update costs](https://minecraft.wiki/w/Tutorial%3ARedstone_tips) |
+| Harvest | 384 → 3,456 mature stems and upward pistons | Start six ticks before the growth check, then deliver a delayed pulse to lift the fruit. Measure actual melons lifted. There is no hopper or automatic item collection in this fixture. [Piston harvesting designs](https://minecraft.wiki/w/Tutorial%3APumpkin_and_melon_farming) |
+| Spawners | 192 cages and 512 → 1,536 additional zombies | Three enclosed underground floors. Verify one natural cage activation before adding a dense crowd above the natural cap. Clients must see moving creatures and reach the 512-entity view limit. [Stacked mob farms](https://minecraft.wiki/w/Tutorial%3AMob_farm) |
+| Mixed | Same TNT, sticky pistons and crowd together | Stagger fuse deadlines in waves of 100 every four ticks, inspired by [MC-276136](https://mojira.dev/MC-276136). Separate heights keep the explosions from destroying the clocks and crowd. |
+
+## Reading the measurements
+
+- **Local** measures `Life::tick_players` and change collection for one stationary player without pacing. It isolates the shared world simulation. Use the [native performance routes](performance.md) to measure rendering.
+- **Server** runs the production `RunningHost` loop and concurrent QUIC clients in one test process. The timer starts before the host takes the simulation lock and ends after the tick and any checkpoint capture. The background write, per-connection frame delivery and test assertions are outside that timer. TPS uses elapsed time between tick starts. Fixture construction and authentication are outside the measurement window.
+- **Client exchange** measures a request through decoding the authoritative reply. It includes the wait for the next 20 Hz tick. Even a healthy server can take slightly over 50 ms to reply. The report pools exchanges across clients and shows the highest number of skipped server ticks for any one client. Patch cells count transmitted block entries, independent of packet framing.
+- **Dedicated** stops the executable shortly after the initiating explosion, checks for remaining TNT, restarts it and rejoins with the same identities. The saved certificate must match. Both processes must exit successfully. This report includes client times and remaining TNT counts. The standalone executable carries no test instrumentation.
+
+Every network run checks monotonic ticks, echoed aim, player movement, peer presence and finite positions. Clients merge the patches into independent voxel worlds. Once changes settle, every edited column must match the reopened server checkpoint. Crash, timeout, incomplete work, invalid state or divergence fails the test. Short tests for overload behavior, persistence and replication also run with the normal workspace tests.
+
+The optional smoothness target requires every measured simulation tick to fit in **50 ms**, at least **19.5 TPS** on the paced host and client exchanges at **75 ms p99** or better with a **150 ms maximum**. Each route applies the thresholds it can measure. These are engineering goals for loopback. GPU frame rates and WAN latency require separate measurements.
+
+## Behavior under overload
+
+- Up to 64 due TNT fuses fire per simulation tick in deadline and insertion order. Extra fuses stay in the saveable queue. A chain delay starts when its parent actually detonates. A synchronized 9,216-block burst therefore lasts 144 simulation ticks from first to last wave. This intentionally trades simultaneity for responsiveness.
+- A single explosion reuses block reads until it changes terrain. Sunlit fields avoid a full lighting solve when the direct sky already provides maximum light.
+- Repeated environmental wakeups keep the earliest outstanding visit to a cell. This bounds the queue for a fixed-size machine even when the clock outpaces the environment update budget.
+- Each client gets at most four column updates per frame. One slot prioritizes nearby changes. The others favor unseen columns and old revisions. The host remembers up to 512 KiB of sparse edits per connection and sends differences over the ordered stream. Uncached columns fall back to full overlays. Clients can miss intermediate machine states while the server is busy, but must converge after the machine stops.

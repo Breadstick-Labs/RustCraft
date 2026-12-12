@@ -1,12 +1,42 @@
 use rustcraft_voxel::{
     Block, World,
-    machines::{Cell, Machines},
+    machines::{Cell, Effect, Machines},
     vehicles::{Fleet, VehicleKind},
 };
 
 fn place(world: &mut World, machines: &mut Machines, cell: Cell, block: Block, attachment: Cell) {
     world.set(cell[0], cell[1], cell[2], block);
     machines.edit(world, cell, [1., 0., 0.], attachment);
+}
+
+#[test]
+fn overdue_tnt_survives_reload_and_finishes_once_in_ignition_order() {
+    let mut w = World::new(111);
+    let mut m = Machines::default();
+    let mut expected = Vec::new();
+    for i in 0..150 {
+        let p = [i % 15 - 7, 119, i / 15 - 5];
+        place(&mut w, &mut m, p, Block::Tnt, [0, -1, 0]);
+        assert!(m.prime(&mut w, p, u64::from(i >= 140)));
+        expected.push(p);
+    }
+    m.tick(&mut w, 79);
+    assert!(m.take_effects().is_empty());
+    let mut seen = Vec::new();
+    for tick in 80..=83 {
+        m.tick(&mut w, tick);
+        for effect in m.take_effects() {
+            let Effect::Blast(b) = effect else {
+                panic!("unexpected effect")
+            };
+            seen.push(b.at);
+        }
+        if tick == 80 {
+            assert!(!seen.is_empty() && seen.len() < 140);
+            m = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
+        }
+    }
+    assert_eq!(seen, expected);
 }
 
 #[test]

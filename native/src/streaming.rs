@@ -148,8 +148,8 @@ impl TerrainStream {
             }
         }
     }
-    /// Network snapshots replace a whole column, including any of its four
-    /// corners. Both light and corner shading can reach a diagonal neighbor.
+    /// Network edits can touch any corner of the column. Both light and
+    /// corner shading can reach a diagonal neighbor.
     pub fn invalidate_column(&mut self, pos: ChunkPos) {
         self.settled = false;
         self.mark(pos);

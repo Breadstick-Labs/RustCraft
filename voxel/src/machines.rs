@@ -1,11 +1,14 @@
 //! Event-driven redstone and mechanism state. Ordinary terrain carries no circuit allocation.
 use crate::{Block, HEIGHT, World};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 mod blast;
 pub use blast::Blast;
 mod devices;
 pub type Cell = [i32; 3];
+// Share the 50 ms tick with players, circuits and entity effects. Use a
+// deterministic work limit so replay and checkpoint recovery agree.
+const TNT_PER_TICK: usize = 64;
 const NEIGHBORS: [Cell; 6] = [
     [1, 0, 0],
     [-1, 0, 0],
@@ -138,7 +141,7 @@ pub struct Machines {
     nodes: BTreeMap<Cell, Node>,
     dirty: BTreeSet<Cell>,
     due: BTreeMap<u64, BTreeSet<Cell>>,
-    fuses: BTreeMap<u64, Vec<Cell>>,
+    fuses: BTreeMap<u64, VecDeque<Cell>>,
     #[serde(skip)]
     changed: BTreeSet<Cell>,
     #[serde(skip)]
@@ -408,10 +411,20 @@ impl Machines {
         }
     }
     pub fn tick(&mut self, w: &mut World, time: u64) {
-        while let Some((&due, _)) = self.fuses.first_key_value()
-            && due <= time
-        {
-            for p in self.fuses.remove(&due).unwrap() {
+        // Keep overdue fuses in the saved queue, oldest first. Chained fuses
+        // start when their parent actually explodes, even after a backlog.
+        for _ in 0..TNT_PER_TICK {
+            let Some(mut next) = self.fuses.first_entry() else {
+                break;
+            };
+            if *next.key() > time {
+                break;
+            }
+            let p = next.get_mut().pop_front();
+            if next.get().is_empty() {
+                next.remove();
+            }
+            if let Some(p) = p {
                 let blast = self.detonate(w, p, 4, time);
                 self.effects.push(Effect::Blast(blast));
             }

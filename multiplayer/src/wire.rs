@@ -149,6 +149,7 @@ pub struct Peer {
 pub struct Patch {
     pub x: i32,
     pub z: i32,
+    /// Merge these cells into the column. First delivery includes all edits.
     pub cells: Vec<(u16, u8)>,
 }
 #[derive(Debug, Serialize, Deserialize)]

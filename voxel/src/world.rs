@@ -135,6 +135,16 @@ impl World {
         }
         let pos = ChunkPos::at(x, z);
         if !self.light_cache.contains_key(&pos) {
+            // Open-sky crops already have the maximum possible light. Avoid
+            // a nine-column solve for each field on the same growth tick.
+            if sky_strength >= 15 {
+                let column = self.column(pos);
+                if (y as usize..column.occupied_height())
+                    .all(|h| crate::lighting::opacity(column.get(local(x), h, local(z))) == 0)
+                {
+                    return 15;
+                }
+            }
             let column = self.column(pos).clone();
             let ring = [
                 (-1, 0),
@@ -177,3 +187,23 @@ fn local(coord: i32) -> usize {
 }
 #[path = "overlay.rs"]
 mod overlay;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_sky_can_skip_a_light_solve_but_shade_and_emitters_still_count() {
+        let mut w = World::new(9472);
+        let p = [-1, 119, 16];
+        w.set(-1, 120, 16, Block::Glass);
+        assert_eq!(w.light_at(p, 15), 15);
+        assert!(w.light_cache.is_empty());
+        w.set(-1, 120, 16, Block::Stone);
+        assert_eq!(w.light_at(p, 15), 14);
+        assert_eq!(w.light_at(p, 0), 0);
+        w.set(-1, 120, 16, Block::Air);
+        w.set(0, 119, 16, Block::Glowstone);
+        assert_eq!(w.light_at(p, 0), 14);
+    }
+}

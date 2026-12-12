@@ -239,6 +239,8 @@ impl RunningHost {
                 tokio::select! {
                     _ = stopping.changed() => break,
                     _ = timer.tick() => {
+                        #[cfg(test)]
+                        let started = std::time::Instant::now();
                         let mut state = state.lock().await;
                         if state.stop_requested {
                             break;
@@ -258,6 +260,8 @@ impl RunningHost {
                             let checkpoint = state.realm.checkpoint();
                             saving = Some(tokio::task::spawn_blocking(move || checkpoint.write()));
                         }
+                        #[cfg(test)]
+                        state.realm.record_tick(started);
                         tick.send_replace(ticks);
                     }
                     Ok((stream, _)) = async {
@@ -316,6 +320,10 @@ impl RunningHost {
     }
     pub fn console_handle(&self) -> HostConsole {
         HostConsole(self.state.clone())
+    }
+    #[cfg(test)]
+    pub(crate) async fn with_realm<T>(&self, f: impl FnOnce(&mut Realm) -> T) -> T {
+        f(&mut self.state.lock().await.realm)
     }
     pub async fn player_names(&self) -> Vec<String> {
         self.state.lock().await.operators.player_names()

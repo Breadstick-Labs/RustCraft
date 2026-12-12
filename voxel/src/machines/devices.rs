@@ -146,7 +146,7 @@ impl Machines {
         }
         self.nodes.remove(&p);
         self.write(w, p, Block::Air);
-        self.fuses.entry(time + 80).or_default().push(p);
+        self.fuses.entry(time + 80).or_default().push_back(p);
         self.wake(p);
         true
     }

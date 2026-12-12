@@ -214,6 +214,8 @@ impl Realm {
             },
             online: BTreeMap::new(),
             offline: state.players,
+            #[cfg(test)]
+            trial: None,
             explorers: state.explorers,
         })
     }
