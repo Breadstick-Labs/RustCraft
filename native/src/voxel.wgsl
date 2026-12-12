@@ -8,226 +8,383 @@ struct View {
     realm: vec4<f32>,      // dimension, day fraction, moon phase, mining progress
     range_data: vec4<f32>, // view distance, actor interpolation, two reserved values
 };
+
 @group(0) @binding(0) var<uniform> camera: View;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
-@group(0) @binding(3) var items: texture_2d<f32>;
 @group(0) @binding(2) var skins: texture_2d_array<f32>;
+@group(0) @binding(3) var items: texture_2d<f32>;
+
+// Vertex packing in terrain.rs. Bits 9..17 between the tile and flags hold light.
+const TILE_MASK = 511u;
+const VARIANT_TINT = 1u << 18u;
+const MINIATURE = 1u << 19u;
+
 struct Surface {
     @builtin(position) clip: vec4<f32>,
     @location(0) pos: vec3<f32>,
     @location(1) color: vec3<f32>,
     @location(2) @interpolate(flat) tile: u32,
-    @location(3) @interpolate(flat) light:u32,
+    @location(3) @interpolate(flat) light: u32,
     @location(4) face_uv: vec2<f32>,
     @location(5) ambient: f32,
 };
-fn horizon(dir: vec3<f32>) -> vec3<f32> {
-    return mix(vec3(0.75,0.86,0.88),vec3(0.24,0.55,0.79),smoothstep(-0.12,0.78,dir.y));
+
+fn surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface {
+    var out: Surface;
+    out.clip = camera.view_proj * vec4(pos, 1.);
+    // Each cuboid face is two triangles. These coordinates stay on its surface.
+    let k = vertex % 6u;
+    out.face_uv = vec2<f32>(
+        select(0., 1., k == 1u || k == 2u || k == 4u),
+        select(0., 1., k == 2u || k >= 4u),
+    );
+    out.ambient = 1.;
+    out.pos = pos;
+    out.color = color;
+    out.tile = tile & (TILE_MASK | VARIANT_TINT | MINIATURE);
+    out.light = (tile >> 9u) & 511u;
+    return out;
 }
-@vertex fn creature(@builtin(vertex_index) vertex: u32, @location(0) pos: vec3<f32>, @location(1) color: vec3<f32>, @location(3) at: vec3<f32>, @location(4) lighting: u32,
-    @location(2) joint:u32, @location(5) previous:vec3<f32>, @location(6) stride:f32,
-    @location(7) facing:vec2<f32>) -> Surface {
+
+@vertex
+fn creature(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) pos: vec3<f32>,
+    @location(1) color: vec3<f32>,
+    @location(2) joint: u32,
+    @location(3) at: vec3<f32>,
+    @location(4) lighting: u32,
+    @location(5) previous: vec3<f32>,
+    @location(6) stride: f32,
+    @location(7) facing: vec2<f32>,
+) -> Surface {
     let tint = select(color, vec3(0.93, color.gb * 0.33), (lighting & 512u) != 0u);
-    var local=pos;
-    if joint<2u {
-        // The sign of the leg tag pairs opposite corners. Pivot at the hip.
-        let swing=select(-stride,stride,joint==1u);
-        let pivot=select(0.47,0.2726,(lighting & 1024u)!=0u);
-        let z=sign(pos.z)*pivot*0.68;
-        let limb=pos.yz-vec2(pivot,z);
-        local.y=pivot+limb.x*cos(swing)-limb.y*sin(swing);
-        local.z=z+limb.x*sin(swing)+limb.y*cos(swing);
+    var local = pos;
+    if joint < 2u {
+        // Pair opposite legs and pivot at the hip.
+        let swing = select(-stride, stride, joint == 1u);
+        let pivot = select(0.47, 0.2726, (lighting & 1024u) != 0u);
+        let z = sign(pos.z) * pivot * 0.68;
+        let limb = pos.yz - vec2(pivot, z);
+        local.y = pivot + limb.x * cos(swing) - limb.y * sin(swing);
+        local.z = z + limb.x * sin(swing) + limb.y * cos(swing);
     }
-    let rotated=vec3(local.x*facing.y-local.z*facing.x,local.y,local.x*facing.x+local.z*facing.y);
-    let center=mix(previous,at,camera.range_data.y);
+    let rotated = vec3(
+        local.x * facing.y - local.z * facing.x,
+        local.y,
+        local.x * facing.x + local.z * facing.y,
+    );
+    let center = mix(previous, at, camera.range_data.y);
     return surface(vertex, rotated + center, tint, 510u | ((lighting & 511u) << 9u));
 }
+
 // ColumnVertex in terrain.rs. RGB and sunlight/torchlight use one byte each.
 // The height is fixed point, and only the variant bit needs remapping.
-@vertex fn column(@builtin(vertex_index) vertex: u32,
-    @location(0) xz: vec2<f32>, @location(1) rgba: vec4<u32>,
-    @location(2) packed: vec2<u32>) -> Surface {
+@vertex
+fn column(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) xz: vec2<f32>,
+    @location(1) rgba: vec4<u32>,
+    @location(2) packed: vec2<u32>,
+) -> Surface {
     let pos = vec3(xz.x, f32(packed.x) / 256. - 1., xz.y);
-    let tile = (packed.y & 511u) | ((packed.y & 512u) << 9u) | (rgba.a << 9u);
+    let tile = (packed.y & TILE_MASK) | ((packed.y & 512u) << 9u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
     out.ambient = 1. - 0.115 * f32((packed.y >> 10u) & 3u);
     return out;
 }
-@vertex fn actor(@builtin(vertex_index) vertex: u32, @location(0) pos: vec3<f32>, @location(1) color: vec3<f32>, @location(2) tile: u32) -> Surface {
+
+@vertex
+fn actor(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) pos: vec3<f32>,
+    @location(1) color: vec3<f32>,
+    @location(2) tile: u32,
+) -> Surface {
     return surface(vertex, pos, color, tile);
 }
-fn surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface {
-    var out: Surface;
-    out.clip = camera.view_proj * vec4(pos,1.);
-    // Each cuboid face is two triangles; these coordinates stay on its surface.
-    let k = vertex % 6u;
-    out.face_uv = vec2<f32>(select(0.,1., k==1u || k==2u || k==4u), select(0.,1.,k==2u || k>=4u));
-    out.ambient = 1.;
-    out.pos = pos;
-    out.color = color;
-    out.tile=tile & (511u | 262144u | 524288u);
-    out.light=(tile>>9u)&511u;
-    return out;
-}
+
 fn hash(p: vec3<f32>) -> f32 {
     var q = fract(p * 0.1031);
-    q += dot(q,q.yzx+vec3(33.33));
-    return fract((q.x+q.y)*q.z);
+    q += dot(q, q.yzx + vec3(33.33));
+    return fract((q.x + q.y) * q.z);
 }
-@fragment fn material(s: Surface) -> @location(0) vec4<f32> {
-    let normal = normalize(cross(dpdx(s.pos),dpdy(s.pos)));
-    let inside = s.pos + normal*0.001;
-    let view = s.pos-camera.eye.xyz;
-    let dist = length(view);
-    let noise = (hash(floor(inside*8.))-0.5)*0.085*(1.-smoothstep(18.,48.,dist));
-    let mottling = (hash(floor(inside))-0.5)*0.065;
-    var base = s.color*(1.+noise+mottling);
-    // Grass overhang follows the voxel top. Bark varies in vertical strips.
-    let block_id = (s.tile & 511u) / 3u;
-    let fine = floor(inside*8.);
-    if(abs(normal.y)<0.1 && block_id == 2u) {
-        let rim = 0.8+0.12*hash(vec3(fine.x,0.,fine.z));
-        if(fract(inside.y)>rim){base=vec3(0.37,0.50,0.22)*(1.+noise);}
+
+fn horizon(dir: vec3<f32>) -> vec3<f32> {
+    return mix(vec3(0.75, 0.86, 0.88), vec3(0.24, 0.55, 0.79), smoothstep(-0.12, 0.78, dir.y));
+}
+
+fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
+    var uv = vec2(s.pos.x, -s.pos.y);
+    if abs(normal.y) > 0.5 {
+        uv = s.pos.xz;
+    } else if abs(normal.x) > 0.5 {
+        uv = vec2(s.pos.z, -s.pos.y);
     }
-    if(block_id == 17u && abs(normal.y)<0.1) {
-        base*=0.82+0.30*hash(vec3(fine.x,floor(fine.y/5.),fine.z));
+    if (s.tile & MINIATURE) != 0u {
+        uv = clamp(s.face_uv, vec2(0.001), vec2(0.999));
     }
-    let atlas_tile=s.tile&511u;
-    if(atlas_tile < 384u) {
-        var uv = vec2(s.pos.x,-s.pos.y);
-        if(abs(normal.y)>0.5) {uv=s.pos.xz;} else if(abs(normal.x)>0.5) {uv=vec2(s.pos.z,-s.pos.y);}
-        if((s.tile & 524288u)!=0u){uv=clamp(s.face_uv,vec2(0.001),vec2(0.999));}
-        let id=atlas_tile/3u;
-        let tick=camera.realm.y*24000.;
-        if id>=8u && id<=11u {
-            let rate=select(0.32,0.15,id>=10u);
-            let shift=floor(tick*rate)/16.;
-            if abs(normal.y)>0.5 {
-                uv.x+=shift;
-                uv.y+=floor(1.4*sin(floor(uv.x*4.)+shift*2.))/16.;
-            }else if id%2u==0u { uv.y-=shift; }
-        }
-        if id==90u || id==119u {uv.y+=floor(tick*0.22)/16.;}
-        if id==51u {uv.x+=floor(tick*0.5)/16.;}
-        let tile_origin = vec2<i32>(i32(atlas_tile%16u),i32(atlas_tile/16u))*16;
-        let texel = textureLoad(atlas, tile_origin + vec2<i32>(floor(fract(uv)*16.)),0);
-        if texel.a<0.5 && (id==20u || id==30u || id==51u || id==52u || id==106u || id==64u || id==65u || id==71u || id==96u || id==102u || id==6u || id==31u || id==32u || (id>=37u && id<=40u) || id==59u || id==83u || id==104u || id==105u || id==115u) {discard;}
-        let face = select(select(0.78,0.89,abs(normal.z)>0.5),select(0.58,1.,normal.y<0.),abs(normal.y)>0.5);
-        let surface_color=select(texel.rgb*face, s.color*(0.55 + 0.85*dot(texel.rgb,vec3(0.30,0.59,0.11))),(s.tile & 262144u) != 0u);
-        base=mix(base,surface_color*(1.+mottling),texel.a*(1.-smoothstep(36.,95.,dist)));
-        if atlas_tile == 186u && texel.r - texel.b > 0.35 {
-            let coal = hash(vec3(floor(fract(uv) * 16.), floor(tick / 4.)));
-            base *= 0.95 + coal * 0.36;
+
+    // Move water, lava, portals and flames in whole texels.
+    if id >= 8u && id <= 11u {
+        let rate = select(0.32, 0.15, id >= 10u);
+        let shift = floor(tick * rate) / 16.;
+        if abs(normal.y) > 0.5 {
+            uv.x += shift;
+            uv.y += floor(1.4 * sin(floor(uv.x * 4.) + shift * 2.)) / 16.;
+        } else if id % 2u == 0u {
+            uv.y -= shift;
         }
     }
-    if(atlas_tile == 480u) {
-        let pixel = textureLoad(items,vec2<i32>(floor(s.color.xy)),0);
-        if(pixel.a<0.5){discard;}
-        base=pixel.rgb;
+    if id == 90u || id == 119u {
+        uv.y += floor(tick * 0.22) / 16.;
     }
-    if(atlas_tile == 510u) {
-        base = s.color * (0.95 + 0.1 * hash(vec3(floor(s.face_uv * 8.), 0.)));
+    if id == 51u {
+        uv.x += floor(tick * 0.5) / 16.;
     }
-    if(atlas_tile >= 400u && atlas_tile < 434u) {
-        let pixel = textureLoad(skins,vec2<i32>(floor(s.color.xy)),i32(atlas_tile-400u),0);
-        // Only clothing and hat layers can be cut out, even for a remote skin.
-        let uv = s.color.xy;
-        let opaque = (uv.y<16. && uv.x<32.)
-            || (uv.y>=16. && uv.y<32. && uv.x<56.)
-            || (uv.y>=48. && uv.x>=16. && uv.x<48.);
-        if(!opaque && pixel.a<0.5){discard;}
-        base=pixel.rgb*s.color.z;
+    return uv;
+}
+
+fn has_cutout(id: u32) -> bool {
+    return id == 20u || id == 30u || id == 51u || id == 52u || id == 106u
+        || id == 64u || id == 65u || id == 71u || id == 96u || id == 102u
+        || id == 6u || id == 31u || id == 32u || (id >= 37u && id <= 40u)
+        || id == 59u || id == 83u || id == 104u || id == 105u || id == 115u;
+}
+
+fn block_color(
+    s: Surface,
+    normal: vec3<f32>,
+    base: vec3<f32>,
+    mottling: f32,
+    dist: f32,
+) -> vec3<f32> {
+    let tile = s.tile & TILE_MASK;
+    let id = tile / 3u;
+    let tick = camera.realm.y * 24000.;
+    let uv = block_uv(s, normal, id, tick);
+    let origin = vec2<i32>(i32(tile % 16u), i32(tile / 16u)) * 16;
+    let texel = textureLoad(atlas, origin + vec2<i32>(floor(fract(uv) * 16.)), 0);
+    if texel.a < 0.5 && has_cutout(id) {
+        discard;
     }
-    if((s.tile & 524288u)==0u && (atlas_tile < 384u || atlas_tile==509u) && camera.selection.w>0. && all(floor(inside)==camera.selection.xyz)) {
-        let damage = ceil(camera.realm.w*10.)*0.1;
-        if damage > 0. {
-            var uv = fract(inside.xy);
-            if abs(normal.y)>0.5 {uv=fract(inside.xz);} else if abs(normal.x)>0.5 {uv=fract(inside.zy);}
-            let q = floor(uv*32.)/32. - vec2(0.5);
-            let angle = atan2(q.y,q.x);
-            let radius = length(q);
-            let jag = hash(vec3(floor(radius*24.),0.,3.)) * 0.28;
-            let seam = abs(sin(angle * 3. + jag + radius*2.));
-            let branch=abs(sin(angle*7.0-radius*8.0+jag*2.0));
-            let crack=seam*max(radius,0.025)<0.018+damage*0.022;
-            let split=radius>0.1 && branch<damage*0.28 && seam<damage*0.87;
-            if radius<0.08+damage*0.63 && (crack || split){base*=0.22;}
+
+    let face = select(
+        select(0.78, 0.89, abs(normal.z) > 0.5),
+        select(0.58, 1., normal.y < 0.),
+        abs(normal.y) > 0.5,
+    );
+    let color = select(
+        texel.rgb * face,
+        s.color * (0.55 + 0.85 * dot(texel.rgb, vec3(0.30, 0.59, 0.11))),
+        (s.tile & VARIANT_TINT) != 0u,
+    );
+    var result = mix(base, color * (1. + mottling), texel.a * (1. - smoothstep(36., 95., dist)));
+    if tile == 186u && texel.r - texel.b > 0.35 {
+        let coal = hash(vec3(floor(fract(uv) * 16.), floor(tick / 4.)));
+        result *= 0.95 + coal * 0.36;
+    }
+    return result;
+}
+
+fn skin_color(s: Surface, layer: i32) -> vec3<f32> {
+    let uv = s.color.xy;
+    let pixel = textureLoad(skins, vec2<i32>(floor(uv)), layer, 0);
+    // Only clothing and hat layers can be cut out, even for a remote skin.
+    let opaque = (uv.y < 16. && uv.x < 32.)
+        || (uv.y >= 16. && uv.y < 32. && uv.x < 56.)
+        || (uv.y >= 48. && uv.x >= 16. && uv.x < 48.);
+    if !opaque && pixel.a < 0.5 {
+        discard;
+    }
+    return pixel.rgb * s.color.z;
+}
+
+fn selection_color(base: vec3<f32>, inside: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    var result = base;
+    let damage = ceil(camera.realm.w * 10.) * 0.1;
+    if damage > 0. {
+        var uv = fract(inside.xy);
+        if abs(normal.y) > 0.5 {
+            uv = fract(inside.xz);
+        } else if abs(normal.x) > 0.5 {
+            uv = fract(inside.zy);
         }
-        let edge = abs(fract(inside)-0.5);
-        if(max(min(edge.x,edge.y),max(min(edge.x,edge.z),min(edge.y,edge.z)))>0.475){base*=0.55;}
+        let q = floor(uv * 32.) / 32. - vec2(0.5);
+        let angle = atan2(q.y, q.x);
+        let radius = length(q);
+        let jag = hash(vec3(floor(radius * 24.), 0., 3.)) * 0.28;
+        let seam = abs(sin(angle * 3. + jag + radius * 2.));
+        let branch = abs(sin(angle * 7.0 - radius * 8.0 + jag * 2.0));
+        let crack = seam * max(radius, 0.025) < 0.018 + damage * 0.022;
+        let split = radius > 0.1 && branch < damage * 0.28 && seam < damage * 0.87;
+        if radius < 0.08 + damage * 0.63 && (crack || split) {
+            result *= 0.22;
+        }
     }
-    base *= s.ambient;
-    if camera.realm.x>0.5 {
-        let hell=camera.realm.x<1.5;
-        let fog=select(vec3(0.085,0.06,0.12),vec3(0.29,0.085,0.05),hell);
-        let glow=select(f32(s.light&15u)/15.,0.7,s.light>255u);
-        let ambient=select(0.56,0.34,hell);
-        return vec4(mix(base * mix(ambient,1.,glow),fog,smoothstep(20.,select(100.,62.,hell),dist)*0.95),1.);
+    let edge = abs(fract(inside) - 0.5);
+    if max(min(edge.x, edge.y), max(min(edge.x, edge.z), min(edge.y, edge.z))) > 0.475 {
+        result *= 0.55;
     }
+    return result;
+}
+
+fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f32> {
+    if camera.realm.x > 0.5 {
+        let nether = camera.realm.x < 1.5;
+        let fog = select(vec3(0.085, 0.06, 0.12), vec3(0.29, 0.085, 0.05), nether);
+        let glow = select(f32(s.light & 15u) / 15., 0.7, s.light > 255u);
+        let ambient = select(0.56, 0.34, nether);
+        let mist = smoothstep(20., select(100., 62., nether), dist) * 0.95;
+        return vec4(mix(base * mix(ambient, 1., glow), fog, mist), 1.);
+    }
+
     let glow = camera.light.w * clamp(1. - distance(s.pos, camera.light.xyz) / 12., 0., 1.);
     let daylight = camera.eye.w * pow(f32(s.light >> 4u) / 15., 1.65);
     let lamplight = pow(f32(s.light & 15u) / 15., 1.4);
     let warm = vec3(1., 0.855, 0.665);
     let brightness = 0.045 + 0.955 * max(vec3(daylight), warm * lamplight);
-    base *= select(brightness, max(vec3(camera.eye.w), warm * glow), s.light > 255u);
+    let lit = base * select(brightness, max(vec3(camera.eye.w), warm * glow), s.light > 255u);
     let mist = smoothstep(0.49 * camera.range_data.x, 1.04 * camera.range_data.x, dist);
-    return vec4(mix(base, camera.eye.w * horizon(normalize(view)), mist * 0.97), 1.);
+    return vec4(mix(lit, camera.eye.w * horizon(normalize(view)), mist * 0.97), 1.);
 }
-struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
-@vertex fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {
-    let xy = vec2(f32((index<<1u)&2u),f32(index&2u))*2.-1.;
-    return Sky(vec4(xy,1.,1.),xy);
+
+@fragment
+fn material(s: Surface) -> @location(0) vec4<f32> {
+    let normal = normalize(cross(dpdx(s.pos), dpdy(s.pos)));
+    let inside = s.pos + normal * 0.001;
+    let view = s.pos - camera.eye.xyz;
+    let dist = length(view);
+    let fine = floor(inside * 8.);
+    let noise = (hash(fine) - 0.5) * 0.085 * (1. - smoothstep(18., 48., dist));
+    let mottling = (hash(floor(inside)) - 0.5) * 0.065;
+    var base = s.color * (1. + noise + mottling);
+
+    // Grass overhang follows the voxel top. Bark varies in vertical strips.
+    let tile = s.tile & TILE_MASK;
+    let block_id = tile / 3u;
+    if abs(normal.y) < 0.1 && block_id == 2u {
+        let rim = 0.8 + 0.12 * hash(vec3(fine.x, 0., fine.z));
+        if fract(inside.y) > rim {
+            base = vec3(0.37, 0.50, 0.22) * (1. + noise);
+        }
+    }
+    if block_id == 17u && abs(normal.y) < 0.1 {
+        base *= 0.82 + 0.30 * hash(vec3(fine.x, floor(fine.y / 5.), fine.z));
+    }
+
+    if tile < 384u {
+        base = block_color(s, normal, base, mottling, dist);
+    } else if tile == 480u {
+        let pixel = textureLoad(items, vec2<i32>(floor(s.color.xy)), 0);
+        if pixel.a < 0.5 {
+            discard;
+        }
+        base = pixel.rgb;
+    } else if tile == 510u {
+        base = s.color * (0.95 + 0.1 * hash(vec3(floor(s.face_uv * 8.), 0.)));
+    } else if tile >= 400u && tile < 434u {
+        base = skin_color(s, i32(tile - 400u));
+    }
+
+    if (s.tile & MINIATURE) == 0u && (tile < 384u || tile == 509u)
+        && camera.selection.w > 0. && all(floor(inside) == camera.selection.xyz) {
+        base = selection_color(base, inside, normal);
+    }
+    return illuminate(s, base * s.ambient, view, dist);
 }
-@fragment fn sky(s: Sky) -> @location(0) vec4<f32> {
-    let far = camera.inverse_view_proj*vec4(s.coord,0.8,1.);
-    let dir = normalize(far.xyz/far.w-camera.eye.xyz);
-    if camera.realm.x>1.5 {let dust=hash(floor(dir*230.));return vec4(vec3(0.065,0.04,0.095)+dust*dust*0.043,1.);}
-    if camera.realm.x>0.5 {return vec4(mix(vec3(0.3,0.09,0.045),vec3(0.16,0.035,0.035),smoothstep(-0.1,0.8,dir.y)),1.);}
-    let theta=camera.realm.y*6.2831853;
-    let sun=normalize(vec3(cos(theta),sin(theta),0.23));
-    let moon=-sun;
+
+struct Sky {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) coord: vec2<f32>,
+};
+
+@vertex
+fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {
+    let xy = vec2(f32((index << 1u) & 2u), f32(index & 2u)) * 2. - 1.;
+    return Sky(vec4(xy, 1., 1.), xy);
+}
+
+@fragment
+fn sky(s: Sky) -> @location(0) vec4<f32> {
+    let far = camera.inverse_view_proj * vec4(s.coord, 0.8, 1.);
+    let dir = normalize(far.xyz / far.w - camera.eye.xyz);
+    if camera.realm.x > 1.5 {
+        let dust = hash(floor(dir * 230.));
+        return vec4(vec3(0.065, 0.04, 0.095) + dust * dust * 0.043, 1.);
+    }
+    if camera.realm.x > 0.5 {
+        let color = mix(
+            vec3(0.3, 0.09, 0.045),
+            vec3(0.16, 0.035, 0.035),
+            smoothstep(-0.1, 0.8, dir.y),
+        );
+        return vec4(color, 1.);
+    }
+
+    let theta = camera.realm.y * 6.2831853;
+    let sun = normalize(vec3(cos(theta), sin(theta), 0.23));
+    let moon = -sun;
     var rgb = horizon(dir);
-    rgb += vec3(0.3,0.21,0.08)*pow(max(0.,dot(dir,sun)),30.);
-    let dusk=(1.-smoothstep(0.,0.32,abs(sun.y)))*max(0.,1.-abs(dir.y)*3.);
-    rgb=mix(rgb,vec3(0.91,0.43,0.21),dusk*max(0.,dot(dir,sun))*0.76);
-    let basis=normalize(cross(sun,vec3(0.,0.,1.))); let up=cross(basis,sun);
-    let disc=vec2(dot(dir,basis),dot(dir,up));
-    let box=max(abs(disc.x),abs(disc.y));
-    let night=1.-smoothstep(-0.25,0.01,sun.y);
-    let grid=floor(dir*240.);
-    if(dir.y>0.05 && hash(grid)>0.9975){rgb+=vec3(1.)*night;}
-    if(box<0.039 && dot(dir,sun)>0.9 && dir.y>0.){rgb=vec3(1.,0.97,0.83);}
-    if(box<0.031 && dot(dir,moon)>0.9 && dir.y>0.) {
-        let lit=cos(camera.realm.z*0.785398+acos(clamp(disc.x/0.031,-1.,1.)))>0.;
-        rgb=mix(vec3(2.3,2.45,2.65),vec3(0.17,0.23,0.31),select(0.,0.87,lit)*min(1.,camera.realm.z));
+    rgb += vec3(0.3, 0.21, 0.08) * pow(max(0., dot(dir, sun)), 30.);
+    let dusk = (1. - smoothstep(0., 0.32, abs(sun.y))) * max(0., 1. - abs(dir.y) * 3.);
+    rgb = mix(rgb, vec3(0.91, 0.43, 0.21), dusk * max(0., dot(dir, sun)) * 0.76);
+
+    let basis = normalize(cross(sun, vec3(0., 0., 1.)));
+    let up = cross(basis, sun);
+    let disc = vec2(dot(dir, basis), dot(dir, up));
+    let extent = max(abs(disc.x), abs(disc.y));
+    let night = 1. - smoothstep(-0.25, 0.01, sun.y);
+    let grid = floor(dir * 240.);
+    if dir.y > 0.05 && hash(grid) > 0.9975 {
+        rgb += vec3(1.) * night;
     }
-    if(dir.y>0.06){
-        let drift=vec2(300.*camera.realm.y,0.);
-        let uv = floor((camera.eye.xz+drift+dir.xz*(132.-camera.eye.y)/dir.y)/vec2(20.,12.));
-        let clouds = smoothstep(0.43,0.68,hash(vec3(uv,1.))*0.36+hash(vec3(floor(uv/3.),7.))*0.64);
-        rgb=mix(rgb,vec3(0.91,0.94,0.92),clouds*smoothstep(0.08,0.29,dir.y)*0.74);
+    if extent < 0.039 && dot(dir, sun) > 0.9 && dir.y > 0. {
+        rgb = vec3(1., 0.97, 0.83);
     }
-    return vec4(rgb*camera.eye.w,1.);
+    if extent < 0.031 && dot(dir, moon) > 0.9 && dir.y > 0. {
+        let lit = cos(camera.realm.z * 0.785398 + acos(clamp(disc.x / 0.031, -1., 1.))) > 0.;
+        rgb = mix(
+            vec3(2.3, 2.45, 2.65),
+            vec3(0.17, 0.23, 0.31),
+            select(0., 0.87, lit) * min(1., camera.realm.z),
+        );
+    }
+    if dir.y > 0.06 {
+        let drift = vec2(300. * camera.realm.y, 0.);
+        let position = camera.eye.xz + drift + dir.xz * (132. - camera.eye.y) / dir.y;
+        let uv = floor(position / vec2(20., 12.));
+        let density = hash(vec3(uv, 1.)) * 0.36 + hash(vec3(floor(uv / 3.), 7.)) * 0.64;
+        let clouds = smoothstep(0.43, 0.68, density);
+        rgb = mix(rgb, vec3(0.91, 0.94, 0.92), clouds * smoothstep(0.08, 0.29, dir.y) * 0.74);
+    }
+    return vec4(rgb * camera.eye.w, 1.);
 }
 
 struct Contact {
-    @builtin(position) clip:vec4<f32>,
-    @location(0) offset:vec2<f32>,
-    @location(1) opacity:f32,
+    @builtin(position) clip: vec4<f32>,
+    @location(0) offset: vec2<f32>,
+    @location(1) opacity: f32,
 };
-@vertex fn contact_vertex(
-    @builtin(vertex_index) i:u32, @location(0) disc:vec4<f32>,
-    @location(1) prior:vec3<f32>, @location(2) bounds:vec4<f32>
-)->Contact {
-    let center=mix(prior.xy,disc.xy,camera.range_data.y);
-    let corner=vec2(f32(i&1u),f32(i>>1u))*2.-1.;
-    let xz=clamp(center + corner*disc.z,bounds.xy,bounds.zw);
-    let p=vec3(xz.x,prior.z,xz.y);
-    let fade=1.-smoothstep(12.,36.,distance(camera.eye.xyz,p));
-    return Contact(camera.view_proj*vec4(p,1.),(xz-center)/disc.z,disc.w*fade);
+
+@vertex
+fn contact_vertex(
+    @builtin(vertex_index) i: u32,
+    @location(0) disc: vec4<f32>,
+    @location(1) prior: vec3<f32>,
+    @location(2) bounds: vec4<f32>,
+) -> Contact {
+    let center = mix(prior.xy, disc.xy, camera.range_data.y);
+    let corner = vec2(f32(i & 1u), f32(i >> 1u)) * 2. - 1.;
+    let xz = clamp(center + corner * disc.z, bounds.xy, bounds.zw);
+    let p = vec3(xz.x, prior.z, xz.y);
+    let fade = 1. - smoothstep(12., 36., distance(camera.eye.xyz, p));
+    return Contact(camera.view_proj * vec4(p, 1.), (xz - center) / disc.z, disc.w * fade);
 }
-@fragment fn contact_fragment(s:Contact)->@location(0) vec4<f32>{
-    let q=(floor(s.offset*8.)+0.5)/8.;
-    let a=1.-smoothstep(0.06,1.,dot(q,q));
-    return vec4(0.029,0.023,0.064,s.opacity*a);
+
+@fragment
+fn contact_fragment(s: Contact) -> @location(0) vec4<f32> {
+    let q = (floor(s.offset * 8.) + 0.5) / 8.;
+    let a = 1. - smoothstep(0.06, 1., dot(q, q));
+    return vec4(0.029, 0.023, 0.064, s.opacity * a);
 }
