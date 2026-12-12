@@ -12,7 +12,13 @@ test('Worker serves the site, security headers, assets and custom 404', async ({
   expect(missing.status()).toBe(404)
   expect(await missing.text()).toContain('Return to RustCraft')
   expect((await request.get('/.env')).status()).toBe(404)
-  await page.locator('img[src]').evaluateAll(images => Promise.all(images.map(img => img.decode())))
+  // Hidden, lazy thumbnails may remain unloaded until the player scrolls the reel.
+  // Decode each asset independently of the gallery's current layout.
+  await page.locator('img[src]').evaluateAll(images => Promise.all(images.map(img => {
+    const asset = new Image()
+    asset.src = img.src
+    return asset.decode()
+  })))
   await page.evaluate(() => document.fonts.ready)
   expect(errors).toEqual([])
 })
@@ -61,6 +67,26 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command)
   })
 }
+
+test('the viewer loads all five screenshots, including offscreen ones, and wraps', async ({ page }) => {
+  await page.goto('/')
+  const labels = [
+    { src: '/builder.webp', caption: 'Explore the Overworld' },
+    { src: '/cabin.webp', caption: 'Build a shelter' },
+    { src: '/meadow.webp', caption: 'Meet the wildlife' },
+    { src: '/interior.webp', caption: 'Smelt your first ore' },
+    { src: '/outfit.webp', caption: 'Gear up for nightfall' },
+  ]
+  await page.locator('.reel a:visible').first().click()
+  const picture = page.getByRole('dialog').getByRole('img')
+  for (const shot of labels) {
+    await expect(page.locator('#caption')).toHaveText(shot.caption)
+    await expect(picture).toHaveJSProperty('src', new URL(shot.src, page.url()).href)
+    await picture.evaluate(image => image.decode())
+    await page.getByRole('button', { name: 'Next image' }).click()
+  }
+  await expect(page.locator('#caption')).toHaveText(labels[0].caption)
+})
 
 test('Copper Lake score starts only on request and pauses again', async ({ page }) => {
   await page.goto('/')
