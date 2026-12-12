@@ -15,6 +15,7 @@ struct Surface {
     @location(2) @interpolate(flat) tile: u32,
     @location(3) @interpolate(flat) light:u32,
     @location(4) face_uv: vec2<f32>,
+    @location(5) ambient: f32,
 };
 fn horizon(dir: vec3<f32>) -> vec3<f32> {
     return mix(vec3(0.75,0.86,0.88),vec3(0.24,0.55,0.79),smoothstep(-0.12,0.78,dir.y));
@@ -37,7 +38,18 @@ fn horizon(dir: vec3<f32>) -> vec3<f32> {
     let center=mix(previous,at,camera.range_data.y);
     return surface(vertex, rotated + center, tint, 510u | ((lighting & 511u) << 9u));
 }
-@vertex fn terrain(@builtin(vertex_index) vertex: u32, @location(0) pos: vec3<f32>, @location(1) color: vec3<f32>, @location(2) tile: u32) -> Surface {
+// ColumnVertex in terrain.rs. RGB and sunlight/torchlight use one byte each.
+// The height is fixed point, and only the variant bit needs remapping.
+@vertex fn column(@builtin(vertex_index) vertex: u32,
+    @location(0) xz: vec2<f32>, @location(1) rgba: vec4<u32>,
+    @location(2) packed: vec2<u32>) -> Surface {
+    let pos = vec3(xz.x, f32(packed.x) / 256. - 1., xz.y);
+    let tile = (packed.y & 511u) | ((packed.y & 512u) << 9u) | (rgba.a << 9u);
+    var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
+    out.ambient = 1. - 0.115 * f32((packed.y >> 10u) & 3u);
+    return out;
+}
+@vertex fn actor(@builtin(vertex_index) vertex: u32, @location(0) pos: vec3<f32>, @location(1) color: vec3<f32>, @location(2) tile: u32) -> Surface {
     return surface(vertex, pos, color, tile);
 }
 fn surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface {
@@ -46,6 +58,7 @@ fn surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface 
     // Each cuboid face is two triangles; these coordinates stay on its surface.
     let k = vertex % 6u;
     out.face_uv = vec2<f32>(select(0.,1., k==1u || k==2u || k==4u), select(0.,1.,k==2u || k>=4u));
+    out.ambient = 1.;
     out.pos = pos;
     out.color = color;
     out.tile=tile & (511u | 262144u | 524288u);
@@ -66,13 +79,13 @@ fn hash(p: vec3<f32>) -> f32 {
     let mottling = (hash(floor(inside))-0.5)*0.065;
     var base = s.color*(1.+noise+mottling);
     // Grass overhang follows the voxel top. Bark varies in vertical strips.
-    let ratio = s.color.r/max(s.color.g,0.001);
+    let block_id = (s.tile & 511u) / 3u;
     let fine = floor(inside*8.);
-    if(abs(normal.y)<0.1 && abs(ratio-1.529)<0.01) {
+    if(abs(normal.y)<0.1 && block_id == 2u) {
         let rim = 0.8+0.12*hash(vec3(fine.x,0.,fine.z));
         if(fract(inside.y)>rim){base=vec3(0.37,0.50,0.22)*(1.+noise);}
     }
-    if(abs(ratio-1.414)<0.01 && abs(s.color.b/s.color.g-0.586)<0.02 && abs(normal.y)<0.1) {
+    if(block_id == 17u && abs(normal.y)<0.1) {
         base*=0.82+0.30*hash(vec3(fine.x,floor(fine.y/5.),fine.z));
     }
     let atlas_tile=s.tile&511u;
@@ -135,6 +148,7 @@ fn hash(p: vec3<f32>) -> f32 {
         let edge = abs(fract(inside)-0.5);
         if(max(min(edge.x,edge.y),max(min(edge.x,edge.z),min(edge.y,edge.z)))>0.475){base*=0.55;}
     }
+    base *= s.ambient;
     if camera.realm.x>0.5 {
         let hell=camera.realm.x<1.5;
         let fog=select(vec3(0.085,0.06,0.12),vec3(0.29,0.085,0.05),hell);

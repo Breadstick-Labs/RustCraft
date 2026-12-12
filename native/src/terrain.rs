@@ -9,6 +9,37 @@ pub struct Vertex {
     pub tile: u32,
 }
 
+/// Static mesh format. Keep world X and Z at full precision. Heights fit in
+/// 1/256-block steps with one block of margin below the floor for models.
+/// Unlike the moving actor format, no UVs are stored in the color channels.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ColumnVertex {
+    xz: [f32; 2],
+    color_light: [u8; 4],
+    height: u16,
+    material: u16,
+}
+impl ColumnVertex {
+    // See the column vertex entry point in voxel.wgsl.
+    fn new([x, y, z]: [f32; 3], color: [f32; 3], tile: u32, light: u8, occlusion: u8) -> Self {
+        debug_assert!((-1.0..255.0).contains(&y));
+        let [r, g, b] = color.map(|v| (v * 255. + 0.5) as u8);
+        let variant = (tile & VARIANT_TINT) >> 9;
+        Self {
+            xz: [x, z],
+            color_light: [r, g, b, light],
+            height: ((y + 1.) * 256. + 0.5) as u16,
+            material: ((tile & 511) | variant | (u32::from(occlusion) << 10)) as u16,
+        }
+    }
+
+    #[cfg(test)]
+    fn position(self) -> [f32; 3] {
+        [self.xz[0], f32::from(self.height) / 256. - 1., self.xz[1]]
+    }
+}
+
 // Bits 0–8 select the atlas face (511 selects procedural actor colors).
 // Bits 9–17 hold light, and bit 18 retains a variant tint in the same vertex stride.
 // Miniature blocks need object-space UVs even as they move and turn.
@@ -115,22 +146,24 @@ pub(crate) fn plant(b: Block) -> bool {
         6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115
     )
 }
-fn foliage(out: &mut Vec<Vertex>, pos: ChunkPos, p: [i32; 3], block: Block, light: u8) {
+fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block, light: u8) {
     let base = [
         pos.x * WIDTH as i32 + p[0],
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
-    let tile = face_tile(block, 0) | (u32::from(light) << 9);
+    let tile = face_tile(block, 0);
     let color = color(block, 1, true);
     for (a, b) in [(0, 1), (1, 0)] {
         let corners = [[0, 0, a], [1, 0, b], [1, 1, b], [0, 1, a]];
         for i in [0, 1, 2, 3, 3, 2, 1, 0] {
-            out.push(Vertex {
-                pos: std::array::from_fn(|j| (base[j] + corners[i][j]) as f32),
+            out.push(ColumnVertex::new(
+                std::array::from_fn(|j| (base[j] + corners[i][j]) as f32),
                 color,
                 tile,
-            });
+                light,
+                0,
+            ));
         }
     }
 }
@@ -182,19 +215,55 @@ fn model(
         }
     }
 }
+// Lookup per solid face in the plane just outside it. On a straight edge
+// both neighboring faces see the same samples, even across a column border.
+const OCCLUDES: [bool; Block::ALL.len()] = {
+    let mut table = [false; Block::ALL.len()];
+    let mut i = 0;
+    while i < table.len() {
+        let b = Block::ALL[i];
+        table[b as usize] = rustcraft_voxel::lighting::opacity(b) == 15 && b.emission() == 0;
+        i += 1;
+    }
+    table
+};
+fn corner_shades(p: [i32; 3], u: usize, v: usize, read: &impl Fn([i32; 3]) -> Block) -> u8 {
+    let blocked = |du, dv| {
+        let mut at = p;
+        at[u] += du;
+        at[v] += dv;
+        u8::from(OCCLUDES[read(at) as usize])
+    };
+    let (left, right) = (blocked(-1, 0), blocked(1, 0));
+    let (bottom, top) = (blocked(0, -1), blocked(0, 1));
+    let shade = |a, b, du, dv| {
+        if a + b == 2 {
+            3
+        } else {
+            a + b + blocked(du, dv)
+        }
+    };
+    shade(left, bottom, -1, -1)
+        | (shade(right, bottom, 1, -1) << 2)
+        | (shade(right, top, 1, 1) << 4)
+        | (shade(left, top, -1, 1) << 6)
+}
+
 /// Emit four perimeter vertices per face in outward-facing winding order.
 pub fn mesh_column(
     pos: ChunkPos,
     column: &Column,
     neighbors: [Option<&Column>; 8],
-) -> (Vec<Vertex>, Box<[u8]>) {
+) -> (Vec<ColumnVertex>, Box<[u8]>) {
     let size = [WIDTH, column.occupied_height(), WIDTH];
     let read = |p: [i32; 3]| {
         let [x, y, z] = p;
         if !(0..HEIGHT as i32).contains(&y) {
             return Block::Air;
         }
-        let source = if x < 0 {
+        let source = if !(0..WIDTH as i32).contains(&x) && !(0..WIDTH as i32).contains(&z) {
+            neighbors[4 + usize::from(x >= 0) + 2 * usize::from(z >= 0)]
+        } else if x < 0 {
             neighbors[0]
         } else if x >= WIDTH as i32 {
             neighbors[1]
@@ -219,7 +288,7 @@ pub fn mesh_column(
     for axis in 0..3 {
         let u = (axis + 1) % 3;
         let v = (axis + 2) % 3;
-        let mut mask = vec![(Block::Air, 0u8); size[u] * size[v]];
+        let mut mask = vec![(Block::Air, 0u8, 0u8); size[u] * size[v]];
         for positive in [false, true] {
             for plane in 0..size[axis] {
                 for row in 0..size[v] {
@@ -230,14 +299,14 @@ pub fn mesh_column(
                         p[v] = row as i32;
                         let block = column.get(p[0] as usize, p[1] as usize, p[2] as usize);
                         if block == Block::Air {
-                            mask[row * size[u] + col] = (Block::Air, 0);
+                            mask[row * size[u] + col] = (Block::Air, 0, 0);
                             continue;
                         }
                         if plant(block) {
                             if axis == 0 && positive {
                                 foliage(&mut mesh, pos, p, block, field.sample(p));
                             }
-                            mask[row * size[u] + col] = (Block::Air, 0);
+                            mask[row * size[u] + col] = (Block::Air, 0, 0);
                             continue;
                         }
                         let partial = partial_block(block);
@@ -291,12 +360,17 @@ pub fn mesh_column(
                                         if vertex.tile == u32::MAX {
                                             vertex.tile = 509;
                                         }
-                                        vertex.light(light);
-                                        vertex
+                                        ColumnVertex::new(
+                                            vertex.pos,
+                                            vertex.color,
+                                            vertex.tile,
+                                            light,
+                                            0,
+                                        )
                                     }));
                                 }
                             }
-                            mask[row * size[u] + col] = (Block::Air, 0);
+                            mask[row * size[u] + col] = (Block::Air, 0, 0);
                             continue;
                         }
                         p[axis] += if positive { 1 } else { -1 };
@@ -309,12 +383,18 @@ pub fn mesh_column(
                             || (outside == Block::Water && block != Block::Water)
                         {
                             let outside_light = field.sample(p);
+                            let occlusion = if OCCLUDES[block as usize] {
+                                corner_shades(p, u, v, &read)
+                            } else {
+                                0
+                            };
                             (
                                 block,
                                 (outside_light & 0xf0) | (outside_light & 15).max(block.emission()),
+                                occlusion,
                             )
                         } else {
-                            (Block::Air, 0)
+                            (Block::Air, 0, 0)
                         };
                     }
                 }
@@ -322,7 +402,7 @@ pub fn mesh_column(
                     for col in 0..size[u] {
                         let here = row * size[u] + col;
                         let face = mask[here];
-                        let (block, light) = face;
+                        let (block, light, occlusion) = face;
                         if block == Block::Air {
                             continue;
                         }
@@ -339,13 +419,21 @@ pub fn mesh_column(
                             height += 1;
                         }
                         for r in 0..height {
-                            mask[here + r * size[u]..here + r * size[u] + width]
-                                .fill((Block::Air, 0));
+                            mask[here + r * size[u]..here + r * size[u] + width].fill((
+                                Block::Air,
+                                0,
+                                0,
+                            ));
                         }
                         let corners = [[0, 0], [width, 0], [width, height], [0, height]];
+                        // Use the less occluded diagonal. A quarter-turn keeps the
+                        // winding and lets both orientations share the index buffer.
+                        let shade = |i: usize| (occlusion >> (2 * i)) & 3;
+                        let turn = usize::from(shade(0) + shade(2) > shade(1) + shade(3));
                         let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
                         let color = color(block, axis, positive);
-                        for index in indices {
+                        for i in indices {
+                            let index = (i + turn) % 4;
                             let mut p = [0.0; 3];
                             p[axis] = (plane + usize::from(positive)) as f32;
                             p[u] = (col + corners[index][0]) as f32;
@@ -357,11 +445,13 @@ pub fn mesh_column(
                             } else {
                                 0
                             };
-                            mesh.push(Vertex {
-                                pos: p,
+                            mesh.push(ColumnVertex::new(
+                                p,
                                 color,
-                                tile: (u32::from(light) << 9) | face_tile(block, face),
-                            });
+                                face_tile(block, face),
+                                light,
+                                shade(index),
+                            ));
                         }
                     }
                 }
@@ -378,6 +468,51 @@ mod tests {
     use rustcraft_voxel::{Generator, World};
 
     #[test]
+    fn packed_columns_keep_world_precision_light_and_variant() {
+        assert_eq!(std::mem::size_of::<ColumnVertex>(), 16);
+        for y in [-0.125, 0., 9. / 16., 127.8125, 128.] {
+            let pos = [-12345.25, y, 25000.5];
+            let v = ColumnVertex::new(pos, [0., 0.5, 1.], 366 | VARIANT_TINT, 0xea, 3);
+            assert_eq!(v.position(), pos);
+            assert_eq!(v.color_light, [0, 128, 255, 0xea]);
+            assert_eq!(v.material, 366 | 512 | (3 << 10));
+        }
+    }
+
+    #[test]
+    fn ambient_light_uses_diagonal_columns_and_leaves_glass_clear() {
+        let mut w = World::with_generator(9472, Generator::End);
+        let pos = ChunkPos::at(-512, 512);
+        w.set(-512, 123, 512, Block::Stone);
+        let main = w.column(pos).clone();
+        for (block, expected) in [(Block::Stone, 1), (Block::Glass, 0), (Block::Glowstone, 0)] {
+            w.set(-513, 124, 511, block);
+            let mut neighbors = [None; 8];
+            neighbors[4] = Some(w.column(ChunkPos::at(-513, 511)));
+            let (mesh, _) = mesh_column(pos, &main, neighbors);
+            let top = mesh
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .find(|quad| quad.iter().all(|p| p.position()[1] == 124.))
+                .unwrap();
+            for v in top {
+                let corner = v.xz == [-512., 512.];
+                assert_eq!(v.material >> 10, if corner { expected } else { 0 });
+            }
+        }
+    }
+
+    #[test]
+    fn two_walls_close_a_corner_even_with_an_empty_diagonal() {
+        let shades = corner_shades([0; 3], 0, 2, &|at| match at {
+            [-1, 0, 0] | [0, 0, -1] => Block::Stone,
+            _ => Block::Air,
+        });
+        assert_eq!(shades, 0b01_00_01_11);
+    }
+
+    #[test]
     fn indexed_cube_and_slab_keep_both_triangles_facing_outward() {
         let mut world = World::with_generator(9472, Generator::End);
         let pos = ChunkPos::at(-512, 512);
@@ -390,7 +525,7 @@ mod tests {
             assert_eq!(vertices.len(), 6 * 4);
             let center = Vec3::new(-511.5, center_y, 512.5);
             for corners in vertices.as_chunks::<4>().0 {
-                let [a, b, c, d] = corners.map(|v| Vec3::from(v.pos));
+                let [a, b, c, d] = corners.map(|v| Vec3::from(v.position()));
                 assert!((b - a).cross(c - a).dot(a - center) > 0.);
                 assert!((c - a).cross(d - a).dot(a - center) > 0.);
             }

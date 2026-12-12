@@ -52,6 +52,7 @@ impl Phase {
 
 #[derive(Default)]
 struct Samples {
+    previous_eye: Option<glam::Vec3>,
     frames: Vec<f32>,
     travel_blocks: f32,
     min_creature_instances: Option<usize>,
@@ -90,6 +91,12 @@ pub fn percentile(samples: &mut [f32], p: usize) -> f32 {
 }
 
 impl Samples {
+    fn observe_camera(&mut self, eye: glam::Vec3) {
+        if let Some(last) = self.previous_eye.replace(eye) {
+            self.travel_blocks += eye.distance(last);
+        }
+    }
+
     fn finish(mut self, phase: Phase) -> StageReport {
         let elapsed_ms = self.frames.iter().sum();
         StageReport {
@@ -120,7 +127,6 @@ pub struct RoutePose {
 pub struct Benchmark {
     // Zero means no draw. Store count + 1 to measure actual GPU submissions.
     pub drawn: std::sync::Arc<std::sync::atomic::AtomicUsize>,
-    previous_position: Option<glam::Vec3>,
     pub flight: bool,
     pub crowd: bool,
     pub radius: i32,
@@ -154,7 +160,6 @@ impl Benchmark {
             path,
             flight,
             drawn: Default::default(),
-            previous_position: None,
             hardware: serde_json::json!({"adapter":adapter.name,"device_type":format!("{:?}",adapter.device_type),
             "driver":adapter.driver,"driver_info":adapter.driver_info,"backend":format!("{:?}",adapter.backend),
             "os":std::env::consts::OS,"arch":std::env::consts::ARCH,
@@ -170,18 +175,19 @@ impl Benchmark {
         }
     }
 
+    /// Observe the actual camera after scripted motion or flight interpolation.
+    /// A simulation step can move the body before the fixed camera is restored.
+    pub fn observe_camera(&mut self, eye: glam::Vec3) {
+        self.samples.observe_camera(eye);
+    }
+
     pub fn step(
         &mut self,
         size: [u32; 2],
         metrics: Metrics,
         simulation: Duration,
-        feet: [f32; 3],
         instances: usize,
     ) -> io::Result<Option<RoutePose>> {
-        let at = glam::Vec3::from(feet);
-        if let Some(last) = self.previous_position.replace(at) {
-            self.samples.travel_blocks += at.distance(last);
-        }
         self.samples.min_creature_instances = Some(
             self.samples
                 .min_creature_instances
@@ -357,4 +363,20 @@ fn flight_corridor_clears_the_seeded_terrain_in_both_directions() {
     }
     assert!(far > 178.);
     assert!((player.feet[0] - FLIGHT_ORIGIN[0]).abs() < 0.05);
+}
+
+#[test]
+fn distance_counts_rendered_motion_and_reversals_within_one_stage() {
+    let mut stage = Samples::default();
+    let origin = glam::Vec3::from(FLIGHT_ORIGIN);
+    for _ in 0..120 {
+        stage.observe_camera(origin);
+    }
+    assert_eq!(stage.travel_blocks, 0.);
+    stage.observe_camera(origin + glam::Vec3::X * 32.);
+    stage.observe_camera(origin);
+    assert_eq!(stage.travel_blocks, 64.);
+    let mut next = Samples::default();
+    next.observe_camera(origin - glam::Vec3::Y);
+    assert_eq!(next.travel_blocks, 0.);
 }

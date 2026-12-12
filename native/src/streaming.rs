@@ -1,4 +1,4 @@
-use crate::terrain::{Vertex, mesh_column};
+use crate::terrain::{ColumnVertex, mesh_column};
 use crate::workers::Workers;
 use rustcraft_voxel::{ChunkPos, Column, World};
 use std::collections::{HashMap, HashSet};
@@ -39,7 +39,7 @@ enum Job {
 }
 enum Finished {
     Generated(ChunkPos, Column),
-    Meshed(u64, ChunkPos, Vec<Vertex>, Box<[u8]>),
+    Meshed(u64, ChunkPos, Vec<ColumnVertex>, Box<[u8]>),
 }
 fn run(job: Job) -> Finished {
     match job {
@@ -67,7 +67,7 @@ pub struct Metrics {
 
 pub enum MeshUpdate<'a> {
     Remove(ChunkPos),
-    Upload(ChunkPos, &'a [Vertex], Box<[u8]>),
+    Upload(ChunkPos, &'a [ColumnVertex], Box<[u8]>),
 }
 
 pub struct TerrainStream {
@@ -415,4 +415,55 @@ fn smaller_view_evicts_the_outer_ring_without_moving() {
     stream.set_radius(12);
     stream.advance(&mut world, center, |_| {});
     assert_eq!(stream.draw_order().len(), 729);
+}
+
+#[test]
+fn one_worker_recovers_from_rapid_turns_and_range_changes() {
+    use std::time::{Duration, Instant};
+    let mut stream = TerrainStream::new(1);
+    let mut w = World::new(9472);
+    let mut gpu = HashSet::new();
+    let mut advance = |s: &mut TerrainStream, w: &mut World, c: ChunkPos, r: i32| {
+        s.set_radius(r);
+        let mut uploads = 0;
+        s.advance(w, c, |update| match update {
+            MeshUpdate::Remove(p) => {
+                gpu.remove(&p);
+            }
+            MeshUpdate::Upload(p, ..) => {
+                assert!(near(p, c, r));
+                gpu.insert(p);
+                uploads += 1;
+            }
+        });
+        assert!(uploads <= MAX_UPLOADS);
+        assert!(s.metrics.jobs <= 2);
+        assert!(s.metrics.columns <= (2 * r + 3).pow(2) as usize);
+        assert!(gpu.iter().all(|p| near(*p, c, r)));
+        assert_eq!(s.metrics.meshes, gpu.len());
+    };
+    // Do not wait for jobs to complete between recenter requests.
+    for i in 0..72 {
+        let c = ChunkPos {
+            x: if i % 2 == 0 { i } else { -i },
+            z: i % 9 - 4,
+        };
+        advance(&mut stream, &mut w, c, [4, 8, 12][i as usize % 3]);
+    }
+    let start = Instant::now();
+    loop {
+        advance(&mut stream, &mut w, ChunkPos { x: 0, z: 0 }, 4);
+        if stream.settled {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(60));
+        std::thread::yield_now();
+    }
+    let m = stream.metrics;
+    assert_eq!((m.jobs, m.columns, m.meshes), (0, 121, 81));
+    println!(
+        "single-worker recovery_ms={} terrain_bytes={}",
+        start.elapsed().as_millis(),
+        m.mesh_bytes
+    );
 }

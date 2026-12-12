@@ -152,7 +152,7 @@ impl Desktop {
         let mut player = Player::new(seed);
         let flight = benchmark.as_ref().is_some_and(|b| b.flight);
         player.feet[1] += 8.;
-        if flight {
+        if benchmark.is_some() {
             player.feet = crate::benchmark::FLIGHT_ORIGIN;
         }
         player.pitch = -0.22;
@@ -630,6 +630,9 @@ impl Desktop {
         };
         self.scene.set_radius(radius);
         let (eye, look) = self.camera_pose();
+        if let Some(benchmark) = &mut self.benchmark {
+            benchmark.observe_camera(eye);
+        }
         let center = ChunkPos {
             x: (eye.x.floor() as i32).div_euclid(WIDTH as i32),
             z: (eye.z.floor() as i32).div_euclid(WIDTH as i32),
@@ -1318,25 +1321,21 @@ impl eframe::App for Desktop {
                     egui::vec2(1920., 1080.) / ctx.pixels_per_point(),
                 ));
             }
-            match self.benchmark.as_mut().unwrap().step(
-                size,
-                self.scene.metrics,
-                sim,
-                self.player.feet,
-                drawn - 1,
-            ) {
+            match self
+                .benchmark
+                .as_mut()
+                .unwrap()
+                .step(size, self.scene.metrics, sim, drawn - 1)
+            {
                 Ok(Some(pose)) => {
                     if !flight {
-                        self.player.feet = [pose.x, 80., 8.];
+                        self.player.feet = crate::benchmark::FLIGHT_ORIGIN;
+                        self.player.feet[0] = pose.x;
                     }
                     self.player.yaw = pose.yaw;
-                    self.player.pitch = if flight { -0.40 } else { -0.27 };
+                    self.player.pitch = -0.40;
                     if let Some(place) = pose.edit {
-                        let y = if flight {
-                            crate::benchmark::FLIGHT_ORIGIN[1] as i32 - 2
-                        } else {
-                            81
-                        };
+                        let y = crate::benchmark::FLIGHT_ORIGIN[1] as i32 - 2;
                         self.world
                             .set(15, y, 8, if place { Block::Stone } else { Block::Air });
                         self.scene.invalidate(15, 8);
@@ -1422,7 +1421,11 @@ impl eframe::App for Desktop {
                 });
         }
         if let Some(smoke) = &mut self.smoke
-            && smoke.frame(ctx, self.slot.as_ref().map(|_| self.tick))
+            && smoke.frame(
+                ctx,
+                self.slot.as_ref().map(|_| self.tick),
+                self.scene.metrics.meshes >= (2 * self.prefs.view_chunks + 1).pow(2) as usize,
+            )
         {
             self.preview_world(ctx);
         }

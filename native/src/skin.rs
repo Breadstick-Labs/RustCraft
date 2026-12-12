@@ -489,3 +489,53 @@ fn starter_looks_are_distinct_and_have_opaque_bases() {
         assert!(!outfits[..i].contains(im));
     }
 }
+
+#[test]
+fn character_panel_imports_once_and_preserves_the_selection_on_error() {
+    let root = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let mut wardrobe = Wardrobe::new(&ctx, ranger());
+    wardrobe.show(root.path());
+    let mut selected = String::new();
+    let path = root.path().join("Coat.png");
+    outfit("coast").save(&path).unwrap();
+    let input = |path| egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(960., 540.),
+        )),
+        dropped_files: vec![egui::DroppedFile {
+            path: Some(path),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let _ = ctx.run(input(path.clone()), |ctx| {
+        wardrobe.panel(ctx, root.path(), &mut selected);
+    });
+    assert_eq!(selected, "Coat.png");
+    assert_eq!(wardrobe.pixels, outfit("coast"));
+    assert_eq!(fs::read_dir(root.path().join("skins")).unwrap().count(), 1);
+    fs::write(&path, b"corrupt").unwrap();
+    let _ = ctx.run(input(path), |ctx| {
+        wardrobe.panel(ctx, root.path(), &mut selected);
+    });
+    assert!(!wardrobe.notice.is_empty());
+    assert_eq!(selected, "Coat.png");
+    assert_eq!(load(root.path(), &selected).unwrap(), outfit("coast"));
+}
+
+#[test]
+fn skin_limits_reject_oversized_files_and_clear_unused_legacy_hat() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("huge.png");
+    fs::File::create(&file)
+        .unwrap()
+        .set_len(1024 * 1024 + 1)
+        .unwrap();
+    assert!(read(&file).unwrap_err().to_string().contains("MiB"));
+    let opaque = RgbaImage::from_pixel(64, 32, Rgba([50, 90, 10, 255]));
+    let pixels = normalize(opaque).unwrap();
+    assert_eq!(pixels[(45, 12)][3], 0);
+    assert_eq!(pixels[(13, 12)][3], 255);
+}

@@ -1,4 +1,4 @@
-use crate::terrain::Vertex;
+use crate::terrain::{ColumnVertex, Vertex};
 use eframe::{
     egui,
     egui_wgpu::{self, CallbackResources, CallbackTrait, RenderState},
@@ -140,6 +140,7 @@ pub struct TerrainGpu {
     staging: Vec<Instance>,
     quad_indices: wgpu::Buffer,
     terrain: wgpu::RenderPipeline,
+    actors: wgpu::RenderPipeline,
     sky: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
     uniform: wgpu::Buffer,
@@ -296,26 +297,21 @@ impl TerrainGpu {
                 attributes: &instance_attrs,
             },
         ];
-        let build = |sky: bool, creature: bool| {
+        let column_attrs = wgpu::vertex_attr_array![0=>Float32x2,1=>Uint8x4,2=>Uint16x2];
+        let column_layout = [wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<ColumnVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &column_attrs,
+        }];
+        let build = |entry: &str, buffers: &[wgpu::VertexBufferLayout<'_>]| {
+            let sky = entry == "sky_vertex";
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(if sky { "Sky" } else { "Terrain" }),
+                label: Some(entry),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some(if creature {
-                        "creature"
-                    } else if sky {
-                        "sky_vertex"
-                    } else {
-                        "terrain"
-                    }),
-                    buffers: if creature {
-                        &creature_layout
-                    } else if sky {
-                        &[]
-                    } else {
-                        &vertex_layout
-                    },
+                    entry_point: Some(entry),
+                    buffers,
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -358,14 +354,15 @@ impl TerrainGpu {
         Self {
             bursts: Default::default(),
             quad_indices,
-            terrain: build(false, false),
+            terrain: build("column", &column_layout),
+            actors: build("actor", &vertex_layout),
             contacts: crate::contact::Contacts::new(
                 device,
                 &shader,
                 &pipeline_layout,
                 state.target_format,
             ),
-            creatures: build(false, true),
+            creatures: build("creature", &creature_layout),
             staging: Vec::with_capacity(MAX_ACTORS),
             instance_buffer: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Creature transforms"),
@@ -373,7 +370,7 @@ impl TerrainGpu {
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
-            sky: build(true, false),
+            sky: build("sky_vertex", &[]),
             group,
             uniform,
             atlas,
@@ -432,7 +429,7 @@ impl TerrainGpu {
         &mut self,
         device: &wgpu::Device,
         pos: ChunkPos,
-        vertices: &[Vertex],
+        vertices: &[ColumnVertex],
         light: Box<[u8]>,
     ) {
         self.light_fields.insert(pos, light);
@@ -703,11 +700,12 @@ impl CallbackTrait for Landscape {
             }
             first = end;
         }
-        pass.set_pipeline(&gpu.terrain);
         if let Some((buf, count)) = &gpu.avatars {
+            pass.set_pipeline(&gpu.actors);
             pass.set_vertex_buffer(0, buf.slice(..));
             pass.draw(0..*count, 0..1);
         }
+        pass.set_pipeline(&gpu.terrain);
         pass.set_index_buffer(gpu.quad_indices.slice(..), wgpu::IndexFormat::Uint16);
         let frustum = ColumnFrustum::new(self.view);
         for &pos in &gpu.order {
@@ -719,7 +717,7 @@ impl CallbackTrait for Landscape {
             };
             let quads = count / 4;
             for start in (0..quads).step_by(QUADS_PER_BATCH as usize) {
-                let offset = u64::from(start) * 4 * std::mem::size_of::<Vertex>() as u64;
+                let offset = u64::from(start) * 4 * std::mem::size_of::<ColumnVertex>() as u64;
                 pass.set_vertex_buffer(0, buffer.slice(offset..));
                 let batch = (quads - start).min(QUADS_PER_BATCH);
                 pass.draw_indexed(0..batch * 6, 0, 0..1);

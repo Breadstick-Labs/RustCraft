@@ -22,7 +22,7 @@ impl WindowSmoke {
     }
 
     /// Return true once when the smoke test should create its disposable world.
-    pub fn frame(&mut self, ctx: &egui::Context, tick: Option<u32>) -> bool {
+    pub fn frame(&mut self, ctx: &egui::Context, tick: Option<u32>, terrain_ready: bool) -> bool {
         self.frame += 1;
         if let Some(dir) = &self.directory {
             if self.frame == 110 {
@@ -39,7 +39,16 @@ impl WindowSmoke {
             } else {
                 30
             };
-            if tick.is_some_and(|t| t >= capture_tick) && !self.requested_world {
+            // Scenic previews should include the distant terrain. Preserve
+            // short timing windows for scenes with scripted actions.
+            let scenic = matches!(
+                env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref(),
+                Ok("character" | "builder" | "cabin" | "palette" | "interior")
+            );
+            if tick.is_some_and(|t| t >= capture_tick)
+                && !self.requested_world
+                && (!scenic || terrain_ready)
+            {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
                     "explore",
                 )));
