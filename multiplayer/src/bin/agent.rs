@@ -8,6 +8,7 @@ use rustcraft_net::{
     agent::{self, Action},
     client::{AgentClient, Target},
     host::{Config, RunningHost},
+    identity::random_join_code,
 };
 use serde_json::{Value, json};
 use std::{
@@ -28,6 +29,9 @@ struct Options {
     /// Multiplayer host. Reads a private join code from RUSTCRAFT_JOIN_CODE.
     #[arg(long)]
     join: Option<SocketAddr>,
+    /// Verify the server's 64-character hex certificate fingerprint before sending the invite.
+    #[arg(long, requires = "join")]
+    fingerprint: Option<String>,
     /// Player name and default profile selector.
     #[arg(long, default_value = "Agent")]
     name: String,
@@ -59,6 +63,9 @@ impl Session {
             !name.is_empty() && name.len() <= 48 && !name.chars().any(char::is_control),
             "Use a player name of 1 to 48 bytes"
         );
+        if let Some(pin) = &opts.fingerprint {
+            ensure!(!pin.trim().is_empty(), "Enter a server fingerprint");
+        }
         let temporary = opts.temporary.then(tempfile::tempdir).transpose()?;
         let root = if let Some(tmp) = &temporary {
             tmp.path().to_owned()
@@ -93,7 +100,7 @@ impl Session {
                 None,
             )
         } else {
-            let code = hex::encode(rand::random::<[u8; 16]>());
+            let code = random_join_code();
             let host = RunningHost::start(Config {
                 bind: "127.0.0.1:0".parse()?,
                 advertised: None,
@@ -111,7 +118,13 @@ impl Session {
             target.fingerprint = Some(host.fingerprint);
             (target, Some(host))
         };
-        let client = AgentClient::connect(target, name, &root.join("network")).await?;
+        let client = AgentClient::connect_checked(
+            target,
+            name,
+            &root.join("network"),
+            opts.fingerprint.as_deref().unwrap_or_default(),
+        )
+        .await?;
         Ok(Self {
             client,
             host,

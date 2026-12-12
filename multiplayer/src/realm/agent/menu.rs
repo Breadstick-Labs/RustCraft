@@ -1,6 +1,11 @@
 //! A single list drives both the visible inventory and the allowed click targets.
-use super::*;
+use super::{Action, Explorer, Life, Mode, Station, Verb};
+use crate::realm::Layer;
+use anyhow::{Context, Result};
 use rustcraft_survival::{Slot, Stack, creative, labels};
+use rustcraft_voxel::player::Player;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 pub(super) fn journal(actor: &Explorer) -> Value {
     use rustcraft_survival::progress::{GOALS, Goal};
@@ -167,14 +172,8 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
     if palette(actor) {
         let mut result = json!({"screen":"creative","actions":["search","choose","close"]});
         if action.action == Verb::Search {
-            let query = action.text.trim().to_lowercase();
-            let choices: Vec<_> = (0..creative::PALETTE.len())
-                .filter_map(|i| {
-                    let s = creative::stack(i)?;
-                    let name = labels::variant_name(s);
-                    (name.to_lowercase().contains(&query) || s.id.to_string() == query)
-                        .then(|| json!({"index":i+1,"name":name}))
-                })
+            let choices: Vec<_> = creative::search(&action.text)
+                .map(|(i, _, name)| json!({"index":i+1,"name":name}))
                 .collect();
             result["choices"] = json!(choices);
         }
@@ -188,8 +187,10 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
         Station::Table(_) => "table",
         Station::Chest(_) => "chest",
         Station::Brew(_) => {
-            if let Some(b) = &actor.gear.stand {
-                result["brewing_percent"] = json!(100u16.saturating_sub(b.remaining / 4));
+            if let Some(b) = &actor.gear.stand
+                && b.remaining > 0
+            {
+                result["brewing_percent"] = json!(100u16.saturating_sub(b.remaining.div_ceil(4)));
             }
             "brew"
         }

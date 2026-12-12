@@ -74,7 +74,9 @@ For a group, run one server and one process per player. This example reserves ei
 ./rustcraft-agent --name Lin --join 127.0.0.1:45210
 ```
 
-Set `RUSTCRAFT_JOIN_CODE` in the server and client environments for a private game. Use a trusted host on first connection. Later connections check the saved certificate pin. Stop the server with `stop` in its console. The host supports up to 32 total players.
+For a private game, start the server with `--private` and set `RUSTCRAFT_JOIN_CODE` in each agent's environment to the invite from the world's `join-code` file. You can also set the same environment variable on the server instead of using `--private`. Stop the server with `stop` in its console. The host supports up to 32 total players.
+
+To verify a direct connection, get the 64 hex characters after `certificate` in the server startup line through a trusted channel. Add `--fingerprint HEX` alongside `--join` in the command or MCP argument list, replacing `HEX` with that value. The agent checks the certificate before sending the invite. Without this option, make the first connection on a trusted network. A persistent profile remembers the certificate for that address and port. If it changes, confirm the replacement with the host before supplying its new fingerprint. Temporary profiles start with no remembered certificates.
 
 To try a complete group with Python 3.9+ and no external packages, run `python examples/agent_party.py target/desktop --count 8` from the checkout or `python agent_party.py . --count 8` inside a package. It starts a disposable loopback server and independent players, has them walk and turn toward visible trees, verifies a group chat message and shuts everything down. Replace the scout policy with calls to your model.
 
@@ -98,7 +100,7 @@ Omit `action` for ordinary play. All angles are relative, applied once. Controls
 | `forward`, `right` | Each is −1, 0 or 1. Negative moves backward or left. Normal speed is about 4.4 blocks per second. |
 | `jump`, `sneak`, `sprint` | Boolean keys. Jump also swims or ascends in flight. Sneak descends in flight. |
 | `slot` | Select 1–9 before acting. Can also select a destination while the Creative palette is open. |
-| `ticks` | 1–200 for play, mine or use. Default 1 except mine. With no movement, play waits. |
+| `ticks` | 1–200 for play, mine or use. Default 1 except mine. With no movement, play waits, including while a station is open. |
 | `mine`, `attack` | Hold primary while the mining bar is active for up to 200 ticks, or tap primary once. An explicit mine duration keeps holding even after a break. |
 | `use`, `drop` | Use the selected item, place a block or open a station, or drop one selected item. Held placement repeats every four ticks. Held items that need a release receive one afterward. |
 | `inventory`, `close` | Open your pack or Creative palette. Close the current menu to return to play. |
@@ -132,4 +134,4 @@ The boundary is the play interface. A program with unrestricted filesystem, proc
 
 ## Verify a build
 
-Run `cargo test --locked --profile desktop -p rustcraft-net --test agent` for real multiplayer and stdio sessions. Run `cargo test --locked --profile desktop -p rustcraft-net --lib realm::agent` for visibility and inventory boundaries. The packaged service smoke test also connects the shipped text client to the shipped server.
+Run `cargo test --locked --profile desktop -p rustcraft-net --test agent` for real multiplayer and stdio sessions. Run `cargo test --locked --profile desktop -p rustcraft-net --lib realm::agent` for visibility, timing and inventory boundaries. The packaged service smoke test connects the shipped text client to a private server with a verified certificate.

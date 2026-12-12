@@ -36,6 +36,39 @@ async fn play(client: &mut AgentClient, args: Value) -> Result<Value> {
     Ok(serde_json::from_str(&view)?)
 }
 
+#[tokio::test]
+async fn a_text_player_replaces_a_saved_pin_only_after_verifying_the_host() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let cfg = config(tmp.path());
+    let host = RunningHost::start(cfg.clone()).await?;
+    let target = || Target::direct(host.address, cfg.code.clone());
+    let profile = tmp.path().join("player");
+    let pins = profile.join("trusted-hosts");
+    std::fs::create_dir_all(&pins)?;
+    let saved = pins.join(hex::encode(host.address.to_string()));
+    std::fs::write(&saved, [1; 32])?;
+    assert!(
+        AgentClient::connect(target(), "Lin", &profile)
+            .await
+            .is_err()
+    );
+    for pin in ["invalid".to_owned(), hex::encode([2; 32])] {
+        assert!(
+            AgentClient::connect_checked(target(), "Lin", &profile, &pin)
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&saved)?, [1; 32]);
+    }
+    assert!(host.player_names().await.is_empty());
+    let pin = hex::encode(host.fingerprint);
+    let mut client = AgentClient::connect_checked(target(), "Lin", &profile, &pin).await?;
+    assert_eq!(std::fs::read(saved)?, host.fingerprint);
+    assert_eq!(play(&mut client, json!({})).await?["screen"], "play");
+    drop(client);
+    host.shutdown().await
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn harvest_craft_and_store_with_only_relative_aim_and_visible_slots() -> Result<()> {
     let tmp = tempfile::tempdir()?;
@@ -234,6 +267,34 @@ fn json_lines_recover_and_save_on_eof() -> Result<()> {
     assert!(out[..4].iter().all(|v| v["error"].is_string()));
     assert_eq!(out[4]["slot"], 7);
     assert_eq!(cli(&args, "{}\n")?[0]["slot"], 7);
+    Ok(())
+}
+
+#[test]
+fn incomplete_mcp_handshakes_and_notifications_never_start_a_player() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let profile = tmp.path().join("unused");
+    let out = cli(
+        &["--mcp", "--profile", profile.to_str().unwrap()],
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","method":"initialize","id":1,"params":{}}
+{"jsonrpc":"2.0","method":"tools/call","id":2,"params":{"name":"play"}}
+{"jsonrpc":"2.0","method":"initialize","id":3,"params":{"protocolVersion":"unknown","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}
+{"jsonrpc":"2.0","method":"tools/call","id":4,"params":{"name":"play"}}
+{"jsonrpc":"2.0","method":"ping","id":5}
+{"jsonrpc":"2.0","method":"notifications/initialized"}
+{"jsonrpc":"2.0","method":"tools/call","params":{"name":"play"}}
+{"jsonrpc":"2.0","method":"tools/list","id":6}
+"#,
+    )?;
+    assert_eq!(out.len(), 6);
+    assert_eq!(out[0]["error"]["code"], -32602);
+    assert_eq!(out[1]["error"]["code"], -32002);
+    assert_eq!(out[2]["result"]["protocolVersion"], "2025-11-25");
+    assert_eq!(out[3]["error"]["code"], -32002);
+    assert_eq!(out[4]["result"], json!({}));
+    assert_eq!(out[5]["result"]["tools"][0]["name"], "play");
+    assert!(!profile.exists());
     Ok(())
 }
 

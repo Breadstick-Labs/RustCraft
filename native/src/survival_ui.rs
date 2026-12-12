@@ -1,11 +1,10 @@
 mod inventory;
 use eframe::egui::{self, Align2, Color32};
 use rustcraft_survival::{
-    Furnace, Slot, Stack, item,
+    Furnace, Slot, Stack, creative, item,
+    labels::name,
     life::{Command, Explorer, Station},
 };
-
-use rustcraft_survival::labels::{name, variant_name};
 
 fn side(ctx: &egui::Context) -> f32 {
     // Leave room for equipment, three bag rows and the belt in a short window.
@@ -139,17 +138,7 @@ pub struct Palette {
 }
 impl Palette {
     fn refresh(&mut self) {
-        let query = self.query.trim().to_lowercase();
-        self.entries = rustcraft_survival::creative::PALETTE
-            .iter()
-            .enumerate()
-            .filter_map(|(i, _)| {
-                let stack = rustcraft_survival::creative::stack(i)?;
-                let label = variant_name(stack);
-                (label.to_lowercase().contains(&query) || stack.id.to_string() == query)
-                    .then_some((i as u16, stack, label))
-            })
-            .collect();
+        self.entries = creative::search(&self.query).collect();
     }
     fn show(&mut self, ctx: &egui::Context, active: usize) -> Option<Command> {
         let mut cmd = None;

@@ -2,9 +2,12 @@
 use rustcraft_net::agent::{GUIDE, schema};
 use serde_json::{Value, json};
 
-#[derive(Default)]
-pub(super) struct Protocol {
-    initialized: bool,
+#[derive(Default, PartialEq, Eq)]
+pub(super) enum Protocol {
+    #[default]
+    New,
+    AwaitingInitialized,
+    Ready,
 }
 
 pub(super) enum Request {
@@ -35,29 +38,51 @@ impl Protocol {
             Ok(value) => value,
             Err(e) => return Reply(error(Value::Null, -32700, &e)),
         };
-        if request["jsonrpc"] != "2.0" || !request["method"].is_string() {
+        let Some(method) = request["method"].as_str() else {
+            return Reply(error(Value::Null, -32600, "Invalid request"));
+        };
+        if request["jsonrpc"] != "2.0" {
             return Reply(error(Value::Null, -32600, "Invalid request"));
         }
         let Some(id) = request.get("id").cloned() else {
+            if method == "notifications/initialized" && *self == Self::AwaitingInitialized {
+                *self = Self::Ready;
+            }
             return Notification;
         };
         if !(id.is_string() || id.is_i64() || id.is_u64()) {
             return Reply(error(Value::Null, -32600, "Invalid id"));
         }
         let params = &request["params"];
-        let response = match request["method"].as_str().unwrap() {
+        let response = match method {
+            "initialize" if *self != Self::New => {
+                return Reply(error(id, -32600, "Already initialized"));
+            }
             "initialize" => {
+                if !params["protocolVersion"].is_string()
+                    || !params["capabilities"].is_object()
+                    || !params["clientInfo"]["name"].is_string()
+                    || !params["clientInfo"]["version"].is_string()
+                {
+                    return Reply(error(
+                        id,
+                        -32602,
+                        "Expected protocolVersion, capabilities and clientInfo",
+                    ));
+                }
                 let version = params["protocolVersion"]
                     .as_str()
                     .filter(|v| matches!(*v, "2024-11-05" | "2025-03-26" | "2025-06-18"))
                     .unwrap_or("2025-11-25");
-                self.initialized = true;
+                *self = Self::AwaitingInitialized;
                 json!({"protocolVersion":version,"capabilities":{"tools":{}},
                     "serverInfo":{"name":"rustcraft-agent","version":env!("CARGO_PKG_VERSION")},
                     "instructions":GUIDE})
             }
             "ping" => json!({}),
-            _ if !self.initialized => return Reply(error(id, -32002, "Initialize first")),
+            _ if *self != Self::Ready => {
+                return Reply(error(id, -32002, "Complete initialization first"));
+            }
             "tools/list" => {
                 json!({"tools":[{"name":"play","description":GUIDE,"inputSchema":schema()}]})
             }

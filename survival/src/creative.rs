@@ -7,6 +7,18 @@ pub fn stack(index: usize) -> Option<crate::Stack> {
         count: crate::item(id)?.limit,
     })
 }
+
+/// Match the display name or numeric ID, keeping the original palette index.
+pub fn search(query: &str) -> impl Iterator<Item = (u16, crate::Stack, String)> {
+    let query = query.trim().to_lowercase();
+    (0..PALETTE.len()).filter_map(move |i| {
+        let stack = stack(i)?;
+        let label = crate::labels::variant_name(stack);
+        (label.to_lowercase().contains(&query) || stack.id.to_string() == query)
+            .then_some((i as u16, stack, label))
+    })
+}
+
 pub const PALETTE: &[(u16, u16)] = &[
     (4, 0),
     (1, 0),

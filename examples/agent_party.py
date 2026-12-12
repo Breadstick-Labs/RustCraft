@@ -50,13 +50,15 @@ async def party(folder, count, world):
     players = []
     try:
         line = await asyncio.wait_for(host.stdout.readline(), 15)
-        if not line.startswith(b"Game listening on "):
+        startup, separator, fingerprint = line.strip().partition(b" certificate ")
+        if not startup.startswith(b"Game listening on ") or not separator:
             raise RuntimeError("Server failed to start")
-        address = line.split()[3].decode()
+        address = startup.split()[3].decode()
         for i in range(count):
             players.append(await start(
                 folder / ("rustcraft-agent" + suffix), "--join", address,
-                "--name", f"Scout{i+1}", "--temporary", env=env,
+                "--fingerprint", fingerprint.decode(), "--name", f"Scout{i+1}",
+                "--temporary", env=env,
             ))
 
         # Each controller sees only its own responses. Replace this policy with a model.

@@ -1,7 +1,7 @@
 //! Item names shared by the graphical and text inventories.
 use crate::{Stack, item};
 
-pub fn variant_name(s: Stack) -> String {
+pub(crate) fn variant_name(s: Stack) -> String {
     let base = item(s.id).map_or("?", |it| it.name);
     let meta = s.meta as usize & 15;
     let dyes = [
@@ -48,6 +48,7 @@ pub fn variant_name(s: Stack) -> String {
         format!("{prefix} {base}")
     }
 }
+
 pub fn name(stack: Option<Stack>) -> String {
     stack.map_or_else(String::new, |s| {
         let base = item(s.id).map_or("?", |it| it.name);

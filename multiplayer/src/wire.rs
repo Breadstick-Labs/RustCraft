@@ -28,6 +28,19 @@ pub struct Input {
     pub edit: Option<Edit>,
     pub command: Option<rustcraft_survival::life::Command>,
 }
+
+impl Input {
+    /// Release buttons and movement without changing the camera or selected slot.
+    pub(crate) fn released(self) -> Self {
+        Self {
+            yaw: self.yaw,
+            pitch: self.pitch,
+            slot: self.slot,
+            ..Self::default()
+        }
+    }
+}
+
 /// Continuous movement is sampled at the host tick. Action edges keep their original aim and slot.
 #[derive(Default)]
 pub struct InputBuffer {
@@ -48,12 +61,7 @@ impl InputBuffer {
     /// One sample followed by neutral controls, even if the controller stops reading.
     pub(crate) fn pulse(&mut self, sample: Input) {
         self.edges.push_back(sample);
-        self.latest = Input {
-            yaw: sample.yaw,
-            pitch: sample.pitch,
-            slot: sample.slot,
-            ..Input::default()
-        };
+        self.latest = sample.released();
     }
 
     pub fn push(&mut self, sample: Input) {

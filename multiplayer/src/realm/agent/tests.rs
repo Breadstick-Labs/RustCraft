@@ -1,9 +1,10 @@
 use super::*;
+use crate::realm::{Dimension, Layer};
 use rustcraft_survival::{
     Stack,
     life::{Body, Creature},
 };
-use rustcraft_voxel::Block;
+use rustcraft_voxel::{Block, World, player::Player};
 
 fn scene() -> (Layer, Player) {
     let world = World::new(64);
@@ -170,6 +171,78 @@ fn one_press_then_release_even_if_the_controller_disappears() -> Result<()> {
     assert_eq!(neutral.slot, 3);
     assert_eq!(neutral.yaw, press.yaw);
     Ok(())
+}
+
+#[test]
+fn gravity_keeps_running_while_a_controller_thinks_after_a_jump() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "64", None)?;
+    let id = [4; 32];
+    realm.join(id, "Hopper".into(), 1)?;
+    let world = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+    world.set(0, 115, 0, Block::Stone);
+    for y in 116..=121 {
+        world.set(0, y, 0, Block::Air);
+    }
+    realm
+        .online
+        .get_mut(&id)
+        .unwrap()
+        .player
+        .relocate([0.5, 116., 0.5]);
+    realm.step();
+    let jump = Action {
+        jump: true,
+        ..Default::default()
+    };
+    assert!(realm.agent_input(&id, &jump, 0)?);
+    realm.step();
+    assert!(realm.online[&id].player.feet[1] > 116.);
+    for _ in 0..24 {
+        realm.step();
+    }
+    let player = &realm.online[&id].player;
+    assert!(player.grounded(), "stuck in the air at {:?}", player.feet);
+    assert_eq!(realm.explorers[&id].journal.jumps, 1);
+    Ok(())
+}
+
+#[test]
+fn waiting_in_an_open_menu_honors_ticks_without_repeating_inputs() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut realm = Realm::open(root.path(), "64", None)?;
+    let id = [5; 32];
+    realm.join(id, "Ada".into(), 1)?;
+    realm.explorers.get_mut(&id).unwrap().station = Station::Pack;
+    let wait = Action {
+        ticks: Some(20),
+        ..Default::default()
+    };
+    for n in 0..20 {
+        assert!(realm.agent_input(&id, &wait, n)?, "wait ended on tick {n}");
+        realm.step();
+    }
+    assert!(!realm.agent_input(&id, &wait, 20)?);
+    assert_eq!(realm.agent_view(&id, &wait)?["screen"], "inventory");
+    let move_forward = Action { forward: 1, ..wait };
+    assert!(realm.agent_input(&id, &move_forward, 0).is_err());
+    Ok(())
+}
+
+#[test]
+fn the_brewing_progress_bar_appears_only_while_work_is_in_progress() {
+    let mut actor = Explorer::default();
+    actor.station = Station::Brew([0; 3]);
+    actor.gear.stand = Some(Default::default());
+    let life = Life::default();
+    let action = Action::default();
+    let view = menu::panel(&actor, &life, &action);
+    assert!(view.get("brewing_percent").is_none());
+    for (remaining, percent) in [(400, 0), (200, 50), (1, 99)] {
+        actor.gear.stand.as_mut().unwrap().remaining = remaining;
+        let view = menu::panel(&actor, &life, &action);
+        assert_eq!(view["brewing_percent"], percent);
+    }
 }
 
 #[test]

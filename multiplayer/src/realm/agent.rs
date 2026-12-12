@@ -5,8 +5,9 @@ mod sight;
 #[cfg(test)]
 mod tests;
 
-use super::*;
+use super::{Command, Edit, Explorer, Id, Input, Life, Realm, Station};
 use crate::agent::{Action, Verb};
+use anyhow::{Context, Result, ensure};
 use rustcraft_survival::{creative, encounter::Ending, life::combat, placement, progress::Mode};
 use serde_json::{Value, json};
 
@@ -100,9 +101,15 @@ impl Realm {
             if let Some(slot) = a.slot {
                 player.slot = usize::from(slot - 1);
             }
-        } else if !playing(actor)
-            || (a.action == Verb::Mine && a.ticks.is_none() && actor.progress <= 0.)
-        {
+        } else if !playing(actor) {
+            // A neutral wait may span a station's work. Stop held controls as
+            // soon as a menu opens, the player dies or credits begin.
+            return Ok(a.action == Verb::Play
+                && !a.moving()
+                && n < a.ticks()
+                && actor.vitals.health > 0
+                && actor.journey.ending != Ending::Reading);
+        } else if a.action == Verb::Mine && a.ticks.is_none() && actor.progress <= 0. {
             return Ok(false);
         }
         let held = actor.pack.items.belt[player.slot];

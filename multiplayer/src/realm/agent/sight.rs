@@ -1,12 +1,13 @@
 //! A small perspective image, not a map. Only labels that pass a first-surface
 //! test leave the host. Never serialize a world, entity, peer or block state.
-use super::*;
+use crate::realm::Layer;
 use glam::Vec3;
 use rustcraft_survival::{
     dragon::{Dragon, Phase},
     life::{Body, Creature},
 };
-use rustcraft_voxel::Block;
+use rustcraft_voxel::{Block, player::Player};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 const RANGE: f32 = 16.;
