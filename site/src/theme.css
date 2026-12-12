@@ -1,0 +1,181 @@
+@import "tailwindcss" source(none);
+@source "./index.html";
+@source "../public/404.html";
+@source "../public/play.js";
+
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("/fonts/space-grotesk.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: Silkscreen;
+  src: url("/fonts/silkscreen.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url("/fonts/ibm-plex-mono.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+@theme {
+  --font-sans: "Space Grotesk", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", monospace;
+  --font-pixel: Silkscreen, monospace;
+  --color-night: #0c1421;
+  --color-ridge: #142132;
+  --color-copper: #ffac6e;
+  --color-mist: #bac9d9;
+  --color-parchment: #fff6e6;
+  --color-line: #314357;
+}
+@layer base {
+  html { color-scheme: dark; scroll-padding-top: 1.5rem }
+  body { @apply bg-night text-parchment antialiased }
+  svg { @apply shrink-0 size-5 fill-current }
+  :focus-visible { outline: 3px solid #ffe28b; outline-offset: 5px }
+  button { cursor: pointer }
+  h2 { @apply font-bold tracking-tight; font-size: clamp(1.85rem, 3vw, 2.6rem); line-height: 1.15 }
+  header { @apply border-b border-white/10; height: 76px }
+  nav a, .repo { @apply text-[15px] font-semibold hover:text-copper }
+  nav a { @apply text-slate-200 }
+  footer { @apply border-t border-line text-sm text-mist }
+  footer a { @apply font-semibold text-parchment hover:text-copper }
+}
+@layer components {
+  .wrap { width: min(86%, 1240px); margin-inline: auto }
+  .brand img:first-child, footer img { image-rendering: pixelated }
+  .hero { height: clamp(530px, 43vw, 740px); background: #0a1930 }
+  .scenery { @apply absolute inset-0 -z-20 h-full w-full object-cover; object-position: 67% 40% }
+  .hero::before {
+    content: ""; position: absolute; inset: 0; z-index: -1;
+    background: linear-gradient(90deg, #08182bc4 0%, #091a2c61 37%, transparent 62%),
+      linear-gradient(transparent 72%, #0611206b);
+  }
+  .hero::after {
+    content: ""; position: absolute; bottom: -1px; left: 0; right: 0; height: 15px;
+    background: url("/shore.svg") repeat-x bottom;
+  }
+  .hero-copy { width: min(52%, 640px); padding-bottom: .7rem }
+  .eyebrow { @apply font-pixel text-copper text-sm tracking-widest }
+  .version { @apply inline-flex items-center gap-3 hover:text-parchment }
+  .version span { @apply size-2 bg-copper; box-shadow: 0 0 0 3px #fc904e36 }
+  h1 { margin: 18px 0 1.3rem -1.5%; filter: drop-shadow(0 5px 0 #0003) }
+  .hero-copy p {
+    @apply text-slate-100 font-medium;
+    max-width: 27em; font-size: clamp(1.08rem, 1.4vw, 1.34rem); line-height: 1.55;
+    text-wrap: pretty; text-shadow: 0 2px 3px #061629;
+  }
+  .actions { margin-top: 1.9rem }
+  .button {
+    @apply inline-flex items-center justify-center gap-3 px-7 text-[17px] font-bold;
+    min-height: 56px; border: 2px solid; box-shadow: inset 0 3px #ffffff25, inset 0 -4px #0004;
+    clip-path: polygon(0 5px,5px 5px,5px 0,calc(100% - 5px) 0,calc(100% - 5px) 5px,100% 5px,100% calc(100% - 5px),calc(100% - 5px) calc(100% - 5px),calc(100% - 5px) 100%,5px 100%,5px calc(100% - 5px),0 calc(100% - 5px));
+  }
+  .button:hover { filter: brightness(1.12) }
+  .button:active { transform: translateY(2px) }
+  .button:focus-visible { box-shadow: inset 0 0 0 4px #fff }
+  .primary { color: #281a17; border-color: #ffb975 #dc7036 #b34e23; background: #ff9954 }
+  .ghost { @apply border-slate-400/70 bg-night/80 hover:bg-ridge }
+  .systems { @apply mt-6 text-[14px] font-medium text-slate-300 }
+  .systems a { @apply inline-flex items-center gap-2 hover:text-white }
+  .systems svg { @apply size-4 }
+  #music {
+    @apply absolute bottom-11 right-0 flex items-center gap-3 border border-white/30 bg-night/85 px-4 py-3 text-xs font-mono hover:border-copper;
+  }
+  #music[aria-pressed="true"] { @apply border-copper }
+  .gallery { padding-block: clamp(2.5rem, 4vw, 4.5rem) 4.5rem }
+  .controls { @apply text-mist }
+  .square { @apply inline-grid place-items-center size-10 border border-line bg-ridge text-parchment hover:text-copper hover:border-copper }
+  .reel { @apply grid grid-cols-3 gap-5 }
+  .reel a { @apply relative block bg-ridge border-2 border-line hover:border-copper }
+  .reel img { @apply w-full aspect-video object-cover }
+  .reel span { @apply flex items-center justify-between px-4 py-3.5 text-base font-semibold }
+  .reel span::after { content: "↗"; @apply text-mist }
+  dialog { @apply m-auto bg-ridge text-parchment border border-line; width: min(92vw, 140vh) }
+  dialog img { @apply w-full aspect-video }
+  dialog::backdrop { background: #030a13e6 }
+  .band { @apply border-y border-line bg-ridge }
+  .split { @apply grid gap-14 py-20; grid-template-columns: .85fr 1.15fr }
+  .split h2 { @apply mt-3 mb-6 }
+  .split > div:first-child > p:not(.eyebrow), .setup p { @apply text-mist text-[17px] leading-relaxed mb-5 max-w-prose }
+  .split > div:first-child > p.notice { @apply text-parchment text-base }
+  .text-link, .setup a { @apply inline-block font-semibold text-copper underline-offset-4 hover:underline }
+  .downloads a { @apply flex items-center gap-5 border-b border-line bg-night px-6 py-4 font-mono text-sm text-copper hover:bg-[#182c43] }
+  .downloads a:target { @apply border-copper bg-[#1b3048] }
+  .downloads a:focus-visible { z-index: 1; position: relative }
+  .downloads svg:first-child { @apply size-7 text-parchment }
+  .downloads span { @apply grow font-sans text-xl font-semibold text-parchment }
+  .downloads small { @apply block mt-0.5 text-sm font-normal text-mist }
+  .setup code { @apply text-[.9em] text-parchment break-words }
+  .command { @apply flex items-center justify-between gap-2 bg-ridge pl-4 mb-2 border-l-2 border-copper; min-height: 3.4rem }
+  .command + p { @apply mt-5 }
+  .command button { @apply self-stretch min-w-14 flex items-center justify-center text-sm text-copper hover:bg-line }
+  .setup strong { @apply text-parchment }
+}
+@media (width < 1100px) {
+  .wrap { width: 90% }
+  .hero-copy { width: 56% }
+  .button { padding-inline: 1.15rem; font-size: 1rem }
+  .reel { gap: 14px }
+  .reel span { font-size: .94rem }
+  .split { gap: 2rem }
+}
+@media (width < 880px) {
+  header { height: 68px }
+  nav { gap: 1rem }
+  nav a { font-size: 14px }
+  .hero-copy { width: 61% }
+  .hero-copy p { max-width: 23em }
+  .hero::before { background: linear-gradient(90deg, #091525e0, #08192d88 50%, transparent 88%) }
+  .reel { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .split { grid-template-columns: 1fr; padding-block: 3rem }
+}
+@media (width < 740px) {
+  header { height: auto; padding: .75rem 0 }
+  header .wrap { flex-wrap: wrap; row-gap: .65rem }
+  nav { order: 3; width: 100%; justify-content: space-between }
+  .brand img:first-child { width: 34px; height: 34px }
+  .brand img:last-child { width: 124px }
+  .hero { height: auto; padding-top: clamp(200px, 48vw, 350px); background: #0b1a2f }
+  .hero .wrap { position: static; align-items: center }
+  .scenery { object-position: 85% 25%; height: 56% }
+  .hero::before { background: linear-gradient(transparent 22%, #0b1a2f 55%) }
+  .hero-copy { width: 100%; text-align: center; padding-bottom: 3rem }
+  .hero-copy p { margin-inline: auto; text-wrap: balance }
+  h1 { max-width: 420px; margin: .5rem auto 1rem }
+  .version { background: #0b1a2fe6; padding: .35rem .75rem }
+  .actions, .systems { justify-content: center }
+  .actions { margin-top: 1.3rem; gap: .55rem }
+  .button { min-height: 50px; padding-inline: 1rem; gap: .55rem }
+  .systems { gap: 1rem; font-size: 13px; margin-top: 1.3rem }
+  #music { top: 1rem; right: 5%; bottom: auto; padding: .5rem .6rem; gap: .45rem }
+  .gallery { padding-block: 2rem 3rem }
+}
+@media (width < 600px) {
+  .reel { grid-template-columns: 1fr }
+  .controls { gap: .35rem }
+  #current { font-size: .75rem; margin-right: .35rem }
+  .square { width: 36px; height: 36px }
+  .downloads a { padding-inline: .85rem; gap: .8rem; font-size: .75rem }
+  .downloads small { font-size: .8rem }
+  .downloads svg:first-child { width: 1.4rem }
+  .command { font-size: .91rem }
+  footer .wrap { justify-content: center; column-gap: 2rem }
+  footer span { width: 100%; text-align: center; order: 3 }
+}
+@media (width < 410px) {
+  .button { font-size: .91rem; padding-inline: .7rem }
+  .button svg { width: 16px }
+  #current { display: none }
+}
+@media (width < 365px) {
+  .button { width: 100% }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth }
+  .button, .square, .reel a { transition: filter .15s, border-color .15s, transform .15s }
+  .reel a:hover { transform: translateY(-3px) }
+}

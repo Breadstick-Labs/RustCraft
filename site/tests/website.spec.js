@@ -1,0 +1,73 @@
+import { test, expect } from '@playwright/test'
+import { archives, server, sums } from '../../scripts/release.mjs'
+
+test('Worker serves the site, security headers, assets and custom 404', async ({ page, request }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+  const response = await page.goto('/')
+  expect(response.headers()['content-security-policy']).toContain("frame-ancestors 'none'")
+  expect(response.headers()['x-content-type-options']).toBe('nosniff')
+  const missing = await request.get('/no-such-trail')
+  expect(missing.status()).toBe(404)
+  expect(await missing.text()).toContain('Return to RustCraft')
+  expect((await request.get('/.env')).status()).toBe(404)
+  await page.locator('img[src]').evaluateAll(images => Promise.all(images.map(img => img.decode())))
+  await page.evaluate(() => document.fonts.ready)
+  expect(errors).toEqual([])
+})
+
+test('all downloads are from one native release even without scripts', async ({ browser }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false })
+  await page.goto('/')
+  const tag = process.env.RUSTCRAFT_TAG ?? 'v1.0.0-preview.1'
+  const repo = process.env.GITHUB_REPOSITORY ?? 'Breadstick-Labs/RustCraft'
+  const prefix = 'https://github.com/' + repo + '/releases/download/' + tag + '/'
+  const expected = [...archives, sums]
+  if (tag.startsWith('main-')) expected.push(server)
+  const files = await page.locator('a[href*="/releases/download/"]').evaluateAll(links => links.map(a => a.href))
+  expect(files.sort()).toEqual(expected.map(name => prefix + name).sort())
+  await expect(page.locator('.notice')).toHaveCount(process.env.RUSTCRAFT_PRIVATE === 'false' ? 0 : 1)
+  await expect(page.locator('.reel a:visible')).toHaveCount(5)
+  await expect(page.locator('#music')).toBeHidden()
+  await page.close()
+})
+
+for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 3]]) {
+  test('gallery, navigation and clipboard at ' + width, async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    const visible = page.locator('.reel a:visible')
+    await expect(visible).toHaveCount(columns)
+    await page.getByLabel('Next screenshot').click()
+    await expect(visible.first()).toContainText('Build a shelter')
+    await visible.first().click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('ArrowRight')
+    await expect(page.locator('#caption')).toHaveText('Meet the wildlife')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await expect(visible.first()).toBeFocused()
+    await page.getByRole('link', { name: 'Download game' }).click()
+    await expect(page.locator('#windows')).toBeInViewport()
+    await page.getByRole('link', { name: 'Host a server' }).click()
+    const button = page.getByRole('button', { name: /Copy docker compose up/ })
+    await button.click()
+    await expect(button).toHaveText('Copied')
+    const command = await page.locator('.command code').first().textContent()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command)
+  })
+}
+
+test('Copper Lake score starts only on request and pauses again', async ({ page }) => {
+  await page.goto('/')
+  const toggle = page.getByRole('button', { name: 'Copper Lake title music' })
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await toggle.click()
+  await expect.poll(() => page.locator('audio').evaluate(audio => audio.currentTime)).toBeGreaterThan(0)
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+})

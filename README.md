@@ -1,6 +1,8 @@
 # RustCraft
 
-**1.0.0-preview.1** is a native first-person voxel game written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. The preview targets the November 2011 Minecraft Java 1.0 feature set. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
+RustCraft is a native first-person voxel game written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. The preview targets the November 2011 Minecraft Java 1.0 feature set. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
+
+[Download the desktop game](#play) · [Host a world with Docker](#multiplayer) · [Build and release](docs/delivery.md)
 
 ## In this checkout
 
@@ -18,11 +20,11 @@ In Creative, press **E** to browse 265 stacks. Search by name or numeric item ID
 
 Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two supported spaces or click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
-**Compatibility.** Use this build's client and host together (RustCraft protocol 18). Back up older worlds before opening them. Saving newly oriented blocks can make a world unreadable in older builds. The published preview below predates these changes.
+**Compatibility.** Use this build's client and host together (RustCraft protocol 18). Back up older worlds before opening them. Saving newly oriented blocks can make a world unreadable in older builds. The archived 1.0.0-preview.1 predates these changes and uses an older protocol.
 
 ## Play
 
-Download and extract the archive for your computer. Each archive includes the native player, the dedicated game server and the optional discovery service. [Get the preview](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v1.0.0-preview.1)
+Choose a **RustCraft · main** build on [GitHub Releases](https://github.com/Breadstick-Labs/RustCraft/releases). While the repository is private, sign in with an account that has access. Each archive includes the native player, dedicated server, optional directory and server guides. Download the matching `SHA256SUMS.txt`, verify the archive and extract it before playing. The older [1.0.0-preview.1](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v1.0.0-preview.1) remains available separately.
 
 | Computer | Archive | Start the game |
 | --- | --- | --- |
@@ -30,6 +32,8 @@ Download and extract the archive for your computer. Each archive includes the na
 | Mac with Apple silicon | `RustCraft-macos-arm64.tar.gz` | Open `RustCraft.app` |
 | Mac with Intel processor | `RustCraft-macos-x64.tar.gz` | Open `RustCraft.app` |
 | Linux x64 | `RustCraft-linux-x64.tar.gz` | Run `./rustcraft` from the extracted folder |
+
+Check the SHA-256 value with `Get-FileHash <archive>` in PowerShell, `shasum -a 256 <archive>` on macOS or `sha256sum <archive>` on Linux. Replace `<archive>` with the filename above. The Mac app is ad hoc signed and has no Apple notarization. Windows builds have no publisher signature.
 
 Choose **New game**, give your world a name, and enter seed `64` to try the verified first-night route. Choose **Survival**, keep structure generation on for the campaign, and select **Generate world**. The same seed and settings reproduce the initial terrain. Leave the seed empty for a random world. Return to a saved session from **Load world**.
 
@@ -60,11 +64,26 @@ Older side-view saves can still be played with the [archived native island relea
 
 ## Multiplayer
 
-Choose **Host game** for a listen server. Choose **Join game** to browse the LAN or directory, use a private join code, or enter a reachable UDP address. The native client also accepts `--join IP:PORT`. Use separate profile directories for two players on the same machine.
+Choose **Host game** to run a world while you play. Copy the generated invitation before starting and share it privately with friends along with your LAN or VPN address and UDP port. For a world that stays online without the player, use the dedicated server.
 
-Start a dedicated world from the extracted package with `rustcraft-server --world shared-world --seed Highlands --bind 0.0.0.0:45210`. Type `stop` to save and shut down. Restart with the same folder to recover the shared terrain and each player's last position. To start a server using terrain edits from a solo slot, pass `--import PATH_TO_TERRAIN_RCV` on first creation.
+### Start a private server with Docker
 
-For directory discovery, run `rustcraft-directory --bind 0.0.0.0:50051` and supply the service URL with `--directory` and the publicly reachable IP and UDP port with `--advertise` on the game server. Directory lookup and admission use gRPC. Gameplay continues over a direct QUIC connection to the game host. For an internet host behind a router, forward the advertised UDP port.
+Download `compose.yaml` from the **same main release as your player** and save it in an empty folder. If the package is private, [sign in to GitHub Container Registry](docs/server.md#start-with-docker) first. In that folder run the following commands.
+
+```sh
+docker compose up -d --wait
+docker compose exec server cat /data/join-code
+```
+
+From a source checkout, use `docker compose up -d --build --wait` for the first command to build locally. In **Join game**, paste the code into **Private join code**, enter `127.0.0.1:45210` in **Direct IP and UDP port** and choose **Direct connect**. The separate **Join by code** button uses a directory. Run `docker compose down` to save and stop. Keep the same project folder and volume to resume.
+
+Only this computer can connect by default. The [server guide](docs/server.md) covers inviting friends over a private network, administration, backups and troubleshooting. An extracted archive includes the same guide as `Server.md`.
+
+### Run without Docker
+
+Launch `./rustcraft-server --world shared-world --seed Highlands --private` in the extracted folder. On Windows use `.\rustcraft-server.exe`. The invitation is in `shared-world/join-code`. Type `stop` to checkpoint and shut down. Supply `--import PATH_TO_TERRAIN_RCV` on first creation to import terrain edits. A non-loopback bind requires an explicit access choice.
+
+For optional discovery, run `rustcraft-directory --bind 127.0.0.1:50051` locally. Remote directories require TLS. See the [directory guide](discovery/README.md) or `Directory.md` in the archive. Direct gameplay uses QUIC. The client accepts `--join IP:PORT` for open servers. Set different `RUSTCRAFT_DATA_DIR` profiles for multiple clients on one machine.
 
 When starting a dedicated server, use `--difficulty peaceful|easy|normal|hard`, `--spawn-animals true|false`, `--spawn-monsters true|false`, and `--pvp true|false` to change its gameplay rules. Omitted values come from the saved world. New worlds default to Normal with spawning and player combat enabled.
 
@@ -76,7 +95,7 @@ On the dedicated server, type commands into its terminal. Use `op <player>`, `de
 
 For a status dashboard, add `--query` to serve GameSpy4 status over UDP on `127.0.0.1:25565`. Pass `--query <address:port>` for another interface. The challenge and both status formats report the game name, player count and gameplay address. Full status also lists connected names.
 
-To enable an RCON console, put the password in the server process environment variable `RUSTCRAFT_RCON_PASSWORD` and start with `--rcon`. A Source-compatible RCON client can run the console commands over TCP on `127.0.0.1:25575`. The password travels as plaintext in this protocol. For remote administration, keep the loopback listener and connect through an SSH tunnel. The optional `--rcon <address:port>` argument changes the bind address. Both administrative listeners default to off.
+To enable an RCON console, put the password in the server process environment variable `RUSTCRAFT_RCON_PASSWORD` and start with `--rcon`. A Source-compatible RCON client can run the console commands over TCP on `127.0.0.1:25575`. The password travels as plaintext in this protocol. For remote administration, keep the loopback listener and connect through an SSH tunnel. The password must be 12–1024 bytes. The optional `--rcon <address:port>` argument accepts only loopback addresses. Both administrative listeners default to off.
 
 ## Development
 
