@@ -1,8 +1,9 @@
+import { execFileSync, spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { archives, server, stage, sums, verify } from '../../scripts/release.mjs'
 
@@ -60,4 +61,18 @@ test('only a published matching tag with every uploaded checksum can reach the s
       assets: [{ ...assets[0], ...change }, ...assets.slice(1)],
     })),
   ]) assert.throws(() => verify(dir, tag, { ...valid, ...invalid }))
+})
+
+test('the workflow command writes a standalone Compose file and fails on bad remote data', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'rustcraft-stage-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  mkdirSync(join(cwd, 'dist'))
+  writeFileSync(join(cwd, server), compose)
+  for (const name of archives) writeFileSync(join(cwd, 'dist', name), 'fixture')
+  const script = resolve('../scripts/release.mjs')
+  execFileSync(process.execPath, [script, 'stage', image], { cwd })
+  assert.ok(readFileSync(join(cwd, 'dist', server), 'utf8').includes(image))
+  const rejected = spawnSync(process.execPath, [script, 'verify', tag], { cwd, input: '{}' })
+  assert.equal(rejected.status, 1)
+  assert.match(rejected.stderr.toString(), /Expected a published native build/)
 })

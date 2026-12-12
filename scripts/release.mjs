@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 export const archives = [
   'RustCraft-windows-x64.zip',
@@ -58,7 +59,7 @@ export function verify(directory, tag, remote) {
   }
 }
 
-if (import.meta.main) {
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const [command, arg] = process.argv.slice(2)
   if (command === 'stage') stage('dist', readFileSync('compose.yaml', 'utf8'), arg)
   else if (command === 'verify') verify('dist', arg, JSON.parse(readFileSync(0, 'utf8')))
