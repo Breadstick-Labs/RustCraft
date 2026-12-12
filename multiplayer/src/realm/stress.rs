@@ -152,7 +152,7 @@ fn setting(name: &str, default: usize, range: std::ops::RangeInclusive<usize>) -
 }
 
 fn fixture(scenario: Scenario) -> (Layer, Build) {
-    let scale = setting("RUSTCRAFT_STRESS_SCALE", 1, 1..=3);
+    let scale = setting("RUSTCRAFT_STRESS_SCALE", 1, 1..=4);
     let ticks = match scenario {
         Scenario::Chain => 240 + 80 * scale,
         Scenario::Burst => 120 + 60 * scale,

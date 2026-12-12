@@ -31,8 +31,8 @@ fn overdue_tnt_survives_reload_and_finishes_once_in_ignition_order() {
             };
             seen.push(b.at);
         }
+        assert_eq!(seen.len(), expected.len().min((tick as usize - 79) * 64));
         if tick == 80 {
-            assert!(!seen.is_empty() && seen.len() < 140);
             m = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
         }
     }

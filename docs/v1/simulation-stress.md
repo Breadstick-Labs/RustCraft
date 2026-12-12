@@ -8,12 +8,18 @@ From a source checkout, run the full suite with PowerShell 7. It uses temporary 
 
 Allow about three minutes after compilation for a full scale 3 run. The script prints a table and saves one JSON object per measurement in `target/stress/*.jsonl`. It records the Git revision, dirty flag, OS, profile, run number, seed, scale and player count. Use the same profile, player count and hardware for comparisons. Run one suite at a time.
 
+For the largest builds, all 32 client connections and a second pass through native terrain processing, allow about six minutes after compilation.
+
+```powershell
+./scripts/stress-server.ps1 -Scale 4 -Clients 32 -Profile release -ReplayTerrain | Format-Table -AutoSize
+```
+
 | Option | What it selects |
 | --- | --- |
 | `-Scenario All` | Default. Seven unpaced local simulations, seven real-time hosts and one dedicated server restart. |
 | `-Scenario Local` or `Server` | Run just the seven local simulations or the seven hosts. Individual build names below select one host. |
 | `-Scenario Dedicated` | Build and launch the actual `rustcraft-server` binary twice with a live TNT cascade between launches. |
-| `-Scale 1`, `2` or `3` | Default 1. Multiply TNT and piston counts by the square of the scale. Multiply the seeded crowd by the scale. |
+| `-Scale 1` through `4` | Default 1. Multiply TNT and piston counts by the square of the scale. Multiply the seeded crowd by the scale. At scale 4, pistons move payloads up to the edge of an observer's eight-chunk view. |
 | `-Clients 2` through `32` | Default 8, matching the dedicated server default. Each client authenticates with a different player key. |
 | `-Ticks 1200` | Extend each selected simulation to at least 1,200 ticks. The normal duration is scenario-specific. Clocks run until the last 64 ticks. The TNT and crop fixtures each run one finite workload. |
 | `-Repeat 3` | Start three independent runs. Each recreates the world and all profiles. |
@@ -46,14 +52,14 @@ The other variables are `RUSTCRAFT_STRESS_TICKS` for minimum duration, `RUSTCRAF
 
 The [Meterstick benchmark](https://atlarge-research.com/pdfs/2023-jeickhoff-Meterstick-ICPE2023.pdf#page=5) measures how Minecraft worlds with TNT, automatic farms and complex machines affect tick variability. The RustCraft tests use original builds with the game's launch-era devices. Seed 9472, Creative observers and disabled structure generation keep the inputs consistent.
 
-| Scenario | Scale 1 → scale 3 | Work and correctness checks |
+| Scenario | Scale 1 / 2 / 3 / 4 | Work and correctness checks |
 | --- | --- | --- |
 | Control | One observation platform | Same connections, jumping and aim changes without a machine. |
-| Burst | 1,024 → 9,216 TNT | Prime a square over two layers of dirt with all fuses due on tick 80. Count every explosion and confirm terrain damage. |
-| Chain | 1,024 → 9,216 TNT | Ignite one block inside four layers of TNT. The remaining explosions must come from chained fuses. |
-| Clock | 384 → 3,456 sticky pistons | Each button starts a loop of four delayed repeaters driving twelve pistons through dust. Every piston must push stone repeatedly and pull it back after the loop is cut. Some pushes cross column boundaries. [Redstone update costs](https://minecraft.wiki/w/Tutorial%3ARedstone_tips) |
-| Harvest | 384 → 3,456 mature stems and upward pistons | Start six ticks before the growth check, then deliver a delayed pulse to lift the fruit. Measure actual melons lifted. There is no hopper or automatic item collection in this fixture. [Piston harvesting designs](https://minecraft.wiki/w/Tutorial%3APumpkin_and_melon_farming) |
-| Spawners | 192 cages and 512 → 1,536 additional zombies | Three enclosed underground floors. Verify one natural cage activation before adding a dense crowd above the natural cap. Clients must see moving creatures and reach the 512-entity view limit. [Stacked mob farms](https://minecraft.wiki/w/Tutorial%3AMob_farm) |
+| Burst | 1,024 / 4,096 / 9,216 / 16,384 TNT | Prime a square over two layers of dirt with all fuses due on tick 80. Count every explosion and confirm terrain damage. |
+| Chain | 1,024 / 4,096 / 9,216 / 16,384 TNT | Ignite one block inside four layers of TNT. The remaining explosions must come from chained fuses. |
+| Clock | 384 / 1,536 / 3,456 / 6,144 sticky pistons | Each button starts a loop of four delayed repeaters driving twelve pistons through dust. Every piston must push stone repeatedly and pull it back after the loop is cut. Some pushes cross column boundaries. [Redstone update costs](https://minecraft.wiki/w/Tutorial%3ARedstone_tips) |
+| Harvest | 384 / 1,536 / 3,456 / 6,144 mature stems and upward pistons | Start six ticks before the growth check, then deliver a delayed pulse to lift the fruit. Measure actual melons lifted. There is no hopper or automatic item collection in this fixture. [Piston harvesting designs](https://minecraft.wiki/w/Tutorial%3APumpkin_and_melon_farming) |
+| Spawners | 192 cages and 512 / 1,024 / 1,536 / 2,048 additional zombies | Three enclosed underground floors. Verify one natural cage activation before adding a dense crowd above the natural cap. Clients must see moving creatures and reach the 512-entity view limit. [Stacked mob farms](https://minecraft.wiki/w/Tutorial%3AMob_farm) |
 | Mixed | Same TNT, sticky pistons and crowd together | Stagger fuse deadlines in waves of 100 every four ticks, inspired by [MC-276136](https://mojira.dev/MC-276136). Separate heights keep the explosions from destroying the clocks and crowd. |
 
 ## Reading the measurements
@@ -72,7 +78,7 @@ The optional smoothness target requires every measured simulation tick to fit in
 
 ## Behavior under overload
 
-- Up to 64 due TNT fuses fire per simulation tick in deadline and insertion order. Extra fuses stay in the saveable queue. A chain delay starts when its parent actually detonates. A synchronized 9,216-block burst therefore lasts 144 simulation ticks from first to last wave. This intentionally trades simultaneity for responsiveness.
+- Up to 64 due TNT fuses fire per simulation tick in deadline and insertion order. Extra fuses stay in the saveable queue. A chain delay starts when its parent actually detonates. A synchronized burst of 9,216 blocks takes 144 ticks to process. The 16,384-block test takes 256 ticks, or 12.8 seconds at 20 TPS. This intentionally trades simultaneity for responsiveness.
 - A single explosion reuses block reads until it changes terrain. Sunlit fields avoid a full lighting solve when the direct sky already provides maximum light.
 - Repeated environmental wakeups keep the earliest outstanding visit to a cell. This bounds the queue for a fixed-size machine even when the clock outpaces the environment update budget.
 - Each client gets at most four column updates per frame. One slot prioritizes nearby changes. The others favor unseen columns and old revisions. The host remembers up to 512 KiB of sparse edits per connection and sends differences over the ordered stream. Uncached columns fall back to full overlays. Clients can miss intermediate machine states while the server is busy, but must converge after the machine stops.

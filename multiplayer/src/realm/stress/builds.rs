@@ -115,7 +115,9 @@ impl Build {
         }
         for i in -2 * scale..2 * scale {
             for j in -4 * scale..4 * scale {
-                let (x, z) = (16 * i, 8 * j + 2);
+                // Leave space for the first row to push three cells north
+                // without moving its payload outside the observer's view.
+                let (x, z) = (16 * i, (8 * j + 2).max(3 - 16 * VIEW));
                 let mut place = |a: i32, b: i32, h: i32, block: Block, look: [f32; 3]| {
                     let cell = [x + a, Y + h, z + b];
                     if h == 0 {
