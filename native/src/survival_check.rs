@@ -209,6 +209,10 @@ pub fn run() -> Result<()> {
     for _ in 0..204 {
         route.tick();
     }
+    ensure!(
+        route.get(furnace).launch_id() == 62 && route.get(furnace).emission() == 13,
+        "Burning furnace did not light the shelter"
+    );
     route.click(Slot::SmeltResult, false);
     if route.actor.pack.cursor.is_some() {
         let empty = route

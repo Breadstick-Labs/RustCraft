@@ -107,10 +107,14 @@ fn hash(p: vec3<f32>) -> f32 {
         if id==51u {uv.x+=floor(tick*0.5)/16.;}
         let tile_origin = vec2<i32>(i32(atlas_tile%16u),i32(atlas_tile/16u))*16;
         let texel = textureLoad(atlas, tile_origin + vec2<i32>(floor(fract(uv)*16.)),0);
-        if texel.a<0.5 && (id==20u || id==30u || id==51u || id==52u || id==106u || id==64u || id==65u || id==71u || id==102u || id==6u || id==31u || id==32u || (id>=37u && id<=40u) || id==59u || id==83u || id==104u || id==105u || id==115u) {discard;}
+        if texel.a<0.5 && (id==20u || id==30u || id==51u || id==52u || id==106u || id==64u || id==65u || id==71u || id==96u || id==102u || id==6u || id==31u || id==32u || (id>=37u && id<=40u) || id==59u || id==83u || id==104u || id==105u || id==115u) {discard;}
         let face = select(select(0.78,0.89,abs(normal.z)>0.5),select(0.58,1.,normal.y<0.),abs(normal.y)>0.5);
         let surface_color=select(texel.rgb*face, s.color*(0.55 + 0.85*dot(texel.rgb,vec3(0.30,0.59,0.11))),(s.tile & 262144u) != 0u);
         base=mix(base,surface_color*(1.+mottling),texel.a*(1.-smoothstep(36.,95.,dist)));
+        if atlas_tile == 186u && texel.r - texel.b > 0.35 {
+            let coal = hash(vec3(floor(fract(uv) * 16.), floor(tick / 4.)));
+            base *= 0.95 + coal * 0.36;
+        }
     }
     if(atlas_tile == 480u) {
         let pixel = textureLoad(items,vec2<i32>(floor(s.color.xy)),0);
@@ -156,9 +160,14 @@ fn hash(p: vec3<f32>) -> f32 {
         let ambient=select(0.56,0.34,hell);
         return vec4(mix(base * mix(ambient,1.,glow),fog,smoothstep(20.,select(100.,62.,hell),dist)*0.95),1.);
     }
-    let glow=camera.light.w*clamp(1.-distance(s.pos,camera.light.xyz)/12.,0.,1.);let sky_light=f32(s.light>>4u)/15.; let block_light=f32(s.light&15u)/15.;
-    let brightness=0.045+0.955*max(camera.eye.w*pow(sky_light,1.65),pow(block_light,1.4));
-    base*=select(brightness,max(camera.eye.w,glow),s.light>255u);return vec4(mix(base,camera.eye.w*horizon(normalize(view)),smoothstep(0.49*camera.range_data.x,1.04*camera.range_data.x,dist)*0.97),1.);
+    let glow = camera.light.w * clamp(1. - distance(s.pos, camera.light.xyz) / 12., 0., 1.);
+    let daylight = camera.eye.w * pow(f32(s.light >> 4u) / 15., 1.65);
+    let lamplight = pow(f32(s.light & 15u) / 15., 1.4);
+    let warm = vec3(1., 0.855, 0.665);
+    let brightness = 0.045 + 0.955 * max(vec3(daylight), warm * lamplight);
+    base *= select(brightness, max(vec3(camera.eye.w), warm * glow), s.light > 255u);
+    let mist = smoothstep(0.49 * camera.range_data.x, 1.04 * camera.range_data.x, dist);
+    return vec4(mix(base, camera.eye.w * horizon(normalize(view)), mist * 0.97), 1.);
 }
 struct Sky { @builtin(position) pos: vec4<f32>, @location(0) coord: vec2<f32> };
 @vertex fn sky_vertex(@builtin(vertex_index) index: u32) -> Sky {

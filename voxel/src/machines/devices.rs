@@ -65,14 +65,12 @@ impl Machines {
     }
 
     fn movable(b: Block) -> bool {
-        !matches!(b.launch_id(), 64 | 71)
+        !matches!(b.launch_id(), 26 | 61 | 62 | 64 | 71)
             && !matches!(
                 b,
                 Block::Obsidian
                     | Block::Bedrock
                     | Block::Chest
-                    | Block::Furnace
-                    | Block::LitFurnace
                     | Block::Dispenser
                     | Block::Spawner
                     | Block::NoteBlock

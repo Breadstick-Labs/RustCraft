@@ -140,7 +140,7 @@ fn replacement_and_collision_use_the_actual_destination() {
 #[test]
 fn attachments_follow_the_clicked_wall_and_drop_once_when_it_goes_away() {
     use rustcraft_survival::life::Body;
-    for id in [50, 65] {
+    for id in [50, 65, 96] {
         for [x, z] in [[0, -1], [1, 0], [0, 1], [-1, 0]] {
             let mut w = World::new(915);
             let mut life = Life::default();
@@ -162,7 +162,23 @@ fn attachments_follow_the_clicked_wall_and_drop_once_when_it_goes_away() {
             assert_eq!(b.support(), Some([x, 0, z]));
             assert_eq!(b.emission(), if id == 50 { 14 } else { 0 });
             assert_eq!(placement::pick(b), Some(Stack::one(id)));
-            let wall = shape::at(b, [Block::Air; 4], false).parts()[0];
+            let wall = if id == 96 {
+                assert_eq!(shape::at(b, [Block::Air; 4], true).parts()[0].max[1], 3);
+                let toggle = Aim {
+                    hit: Some(([0, 116, 0], [0, 117, 0])),
+                    ..aim
+                };
+                life.act(&mut w, &mut a, toggle, false, Some(Command::Use));
+                life.tick(&mut w, &[aim.feet]);
+                let open = w.get(0, 116, 0);
+                assert!(open.is_open_trapdoor());
+                assert_eq!(open.support(), b.support());
+                assert_eq!(placement::pick(open), Some(Stack::one(96)));
+                life.act(&mut w, &mut a, toggle, false, Some(Command::Use));
+                shape::at(open, [Block::Air; 4], true).parts()[0]
+            } else {
+                shape::at(b, [Block::Air; 4], false).parts()[0]
+            };
             let axis = if x == 0 { 2 } else { 0 };
             if x + z == 1 {
                 assert_eq!(wall.max[axis], 16);
@@ -190,7 +206,7 @@ fn attachments_follow_the_clicked_wall_and_drop_once_when_it_goes_away() {
 
 #[test]
 fn invalid_support_keeps_the_stack() {
-    for id in [65, 324, 330, 50] {
+    for id in [65, 324, 330, 50, 96, 355] {
         let mut w = World::new(915);
         let mut a = Explorer::default();
         let mut life = Life::default();
@@ -272,5 +288,197 @@ fn wooden_doors_keep_their_hinge_through_upper_half_interaction() {
             assert_eq!(placement::pick(upper), Some(Stack::one(324)));
         }
         assert_eq!(w.get(0, 116, -1), closed);
+    }
+}
+
+#[test]
+fn beds_require_two_clear_supported_cells_and_drop_once_from_either_end() {
+    use rustcraft_survival::life::Body;
+    for [x, z] in [[0, -1], [1, 0], [0, 1], [-1, 0]] {
+        let foot = [0, 116, 0];
+        let head = [x, 116, z];
+        let place = Aim {
+            hit: Some(([0, 115, 0], foot)),
+            direction: [x as f32, -0.6, z as f32],
+            ..aim()
+        };
+        for destroy in [foot, head] {
+            let mut life = Life::default();
+            let mut a = Explorer::default();
+            let mut w = World::new(33);
+            w.set(0, 115, 0, Block::Planks);
+            w.set(x, 115, z, Block::Air);
+            a.pack.items.belt[0] = Some(Stack::one(355));
+            for blocked in [false, true] {
+                if blocked {
+                    w.set(x, 115, z, Block::Planks);
+                    w.set(x, 116, z, Block::Bricks);
+                }
+                assert!(
+                    life.act(&mut w, &mut a, place, false, Some(Command::Use))
+                        .changed
+                        .is_none()
+                );
+                assert_eq!(w.get(0, 116, 0), Block::Air);
+                assert_eq!(a.pack.items.belt[0], Some(Stack::one(355)));
+            }
+            w.set(x, 116, z, Block::Air);
+            assert_eq!(
+                life.act(&mut w, &mut a, place, false, Some(Command::Use))
+                    .changed,
+                Some(foot)
+            );
+            assert!(a.pack.items.belt[0].is_none());
+            let base = w.get(0, 116, 0);
+            let pillow = w.get(x, 116, z);
+            assert!(pillow.is_bed_head());
+            assert_eq!(base.bed_partner(foot), Some((head, pillow)));
+            assert_eq!(pillow.bed_partner(head), Some((foot, base)));
+            assert_eq!(placement::pick(pillow), Some(Stack::one(355)));
+            let changes = life.take_changes();
+            assert!(changes.contains(&foot) && changes.contains(&head));
+            life.set_world_time(15_000);
+            let at = Aim {
+                hit: Some((destroy, [destroy[0], 117, destroy[2]])),
+                ..place
+            };
+            life.act(&mut w, &mut a, at, false, Some(Command::Use));
+            assert_eq!(a.bed, Some(head));
+            assert!(!life.night());
+            for _ in 0..12 {
+                life.act(&mut w, &mut a, at, true, None);
+            }
+            assert_eq!(w.get(0, 116, 0), Block::Air);
+            assert_eq!(w.get(x, 116, z), Block::Air);
+            assert_eq!(
+                life.entities
+                    .iter()
+                    .filter(|e| matches!(e.body, Body::Drop(s) if s.id == 355))
+                    .count(),
+                1
+            );
+        }
+    }
+}
+#[test]
+fn paired_beds_survive_a_column_boundary_and_losing_support_preserves_neighbors() {
+    use rustcraft_survival::life::Body;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bunks.rcv");
+    let mut w = World::new(33);
+    for x in -1..=2 {
+        w.set(x, 115, 0, Block::Stone);
+    }
+    w.set(0, 116, 0, Block::BedFootWest);
+    w.set(-1, 116, 0, Block::BedHeadWest);
+    w.set(1, 116, 0, Block::Bed);
+    w.set(2, 116, 0, Block::OpenTrapdoor);
+    w.save(&path).unwrap();
+    let mut w = World::load(&path).unwrap();
+    assert_eq!(w.get(-1, 116, 0), Block::BedHeadWest);
+    let mut life = Life::default();
+    life.change(&mut w, [-1, 115, 0], Block::Air);
+    for _ in 0..5 {
+        life.tick(&mut w, &[aim().feet]);
+    }
+    assert_eq!(w.get(-1, 116, 0), Block::Air);
+    assert_eq!(w.get(0, 116, 0), Block::Air);
+    assert_eq!(
+        life.entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Drop(s) if s.id == 355))
+            .count(),
+        1
+    );
+    assert_eq!(w.get(1, 116, 0), Block::Bed);
+    assert_eq!(w.get(2, 116, 0), Block::OpenTrapdoor);
+    w.set(0, 116, 0, Block::BedFootEast);
+    life.change(&mut w, [0, 116, 0], Block::Air);
+    assert_eq!(w.get(1, 116, 0), Block::Bed);
+}
+#[test]
+fn cracks_follow_the_selected_door_half() {
+    let mut w = World::new(33);
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    w.set(0, 115, -1, Block::Stone);
+    a.pack.items.belt[0] = Some(Stack::one(324));
+    life.act(&mut w, &mut a, aim(), false, Some(Command::Use));
+    for y in [117, 116, 117] {
+        let hit = [0, y, -1];
+        let at = Aim {
+            hit: Some((hit, [0, y, 0])),
+            ..aim()
+        };
+        life.act(&mut w, &mut a, at, true, None);
+        assert_eq!(a.mining_cell(), Some(hit));
+        assert!(a.progress > 0.);
+    }
+}
+
+#[test]
+fn heating_and_cooling_keep_the_furnace_facing_and_leave_its_slots_accessible() {
+    use rustcraft_survival::{
+        Slot,
+        life::{Body, Station},
+    };
+    for [x, z] in [[0, -1], [1, 0], [0, 1], [-1, 0]] {
+        let mut w = World::new(33);
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        w.set(0, 115, -1, Block::Stone);
+        let p = [0, 116, -1];
+        let place = Aim {
+            direction: [x as f32, -0.1, z as f32],
+            ..aim()
+        };
+        a.pack.items.belt[0] = Some(Stack::one(61));
+        life.act(&mut w, &mut a, place, false, Some(Command::Use));
+        let cold = w.get(0, 116, -1);
+        assert_eq!(cold.furnace_front(), Some([-x, 0, -z]));
+        let interact = Aim {
+            hit: Some((p, [0, 117, -1])),
+            ..place
+        };
+        life.act(&mut w, &mut a, interact, false, Some(Command::Use));
+        for (id, slot) in [(17, Slot::SmeltInput), (5, Slot::Fuel)] {
+            a.pack.cursor = Some(Stack::one(id));
+            life.act(
+                &mut w,
+                &mut a,
+                interact,
+                false,
+                Some(Command::Click(slot, false)),
+            );
+            assert!(a.pack.cursor.is_none());
+        }
+        life.take_changes();
+        life.tick(&mut w, &[]);
+        let lit = w.get(0, 116, -1);
+        assert_eq!(lit.emission(), 13);
+        assert_eq!(lit, cold.furnace_state(true));
+        assert!(life.take_changes().contains(&p));
+        assert_eq!(placement::pick(lit), Some(Stack::one(61)));
+        life.act(&mut w, &mut a, interact, false, Some(Command::Close));
+        life.act(&mut w, &mut a, interact, false, Some(Command::Use));
+        assert!(matches!(a.station, Station::Furnace(at) if at == p));
+        // One build is dismantled while cooking. No inventory may linger at the old site.
+        if x == 1 {
+            assert!(life.change(&mut w, p, Block::Air));
+            assert!(life.furnace_at(p).is_none());
+            assert!(
+                life.entities
+                    .iter()
+                    .any(|e| matches!(e.body, Body::Drop(s) if s.id == 17))
+            );
+        } else {
+            let left = life.furnace_at(p).unwrap().burn_left;
+            for _ in 0..left {
+                life.tick(&mut w, &[]);
+            }
+            assert_eq!(w.get(0, 116, -1), cold);
+            assert_eq!(life.furnace_at(p).unwrap().output.unwrap().id, 263);
+            assert!(life.take_changes().contains(&p));
+        }
     }
 }

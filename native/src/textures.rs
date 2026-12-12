@@ -1,6 +1,7 @@
 //! A pack is a 256 × 384 RGBA PNG in the player's texturepacks directory.
 //! Tiles are 16 × 16 pixels. Launch block n owns tiles 3n (side), 3n+1
 //! (top) and 3n+2 (underside), from left to right in rows of sixteen.
+mod workshop;
 use image::{ImageReader, Rgba, RgbaImage};
 use std::{
     fs, io,
@@ -91,13 +92,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [119, 126, 123]
             }
         }
-        5 | 53 | 85 | 107 => {
-            if y.is_multiple_of(5) || (x + (y / 5) * 6).is_multiple_of(16) {
-                [119, 81, 48]
-            } else {
-                [176, 132, 78]
-            }
-        }
+        5 | 53 | 85 | 107 => workshop::plank(x, y),
         24 if y == 0 || y == 13 || y == 15 => [191, 164, 112],
         23 | 29 | 33 => {
             if face == 0 && id == 23 && x.abs_diff(8).max(y.abs_diff(8)) < 4 {
@@ -306,14 +301,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [196, 78, 57]
             }
         }
-        47 if face == 0 => {
-            if y % 8 < 2 {
-                [141, 96, 53]
-            } else {
-                [[145, 62, 48], [71, 105, 119], [177, 132, 73], [86, 114, 72]]
-                    [(grain(6, x / 2, y / 8) % 4) as usize]
-            }
-        }
+        47 if face == 0 => workshop::shelf(x, y),
         49 => {
             if stone_joint {
                 [75, 57, 96]
@@ -338,15 +326,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [142, 84, 48]
             }
         }
-        58 if face == 1 => {
-            if x == 0 || x == 15 || y == 0 || y == 15 {
-                [71, 47, 37]
-            } else if x.is_multiple_of(5) || y.is_multiple_of(5) {
-                [104, 63, 39]
-            } else {
-                [199, 139, 82]
-            }
-        }
+        58 => workshop::table(face, x, y),
         50 => {
             if face == 1 || y < 6 {
                 [255, 226, 113]
@@ -384,26 +364,8 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 return [0; 4];
             }
         }
-        54 | 58 => {
-            if y.is_multiple_of(8) || x.is_multiple_of(8) {
-                [85, 60, 37]
-            } else if id == 54 && face == 0 && x / 3 == 2 && y / 4 == 2 {
-                [197, 174, 109]
-            } else {
-                [161, 117, 69]
-            }
-        }
-        61 | 62 if face == 0 => {
-            if (3..13).contains(&x) && (8..14).contains(&y) {
-                if id == 62 {
-                    [235, 138, 48]
-                } else {
-                    [47, 51, 50]
-                }
-            } else {
-                stone
-            }
-        }
+        54 => workshop::chest(face, x, y),
+        61 | 62 => workshop::furnace(id == 62, face, x, y),
         46 => {
             if (5..11).contains(&x) && (5..11).contains(&y) {
                 [53, 45, 45]
@@ -411,13 +373,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [197, 70, 46]
             }
         }
-        47 | 61 | 62 => {
-            if id == 47 {
-                [162, 114, 65]
-            } else {
-                stone
-            }
-        }
+        47 => workshop::plank(x, y),
         78 | 80 => [224, 235, 234],
         81 => {
             if x % 5 == 1 {
@@ -507,7 +463,9 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         26 => {
             if face == 2 || (face == 0 && y > 12) {
                 [101, 63, 37]
-            } else if (face == 1 && y < 5) || (face == 0 && y == 12) {
+            } else if (face == 1 && (x + y).is_multiple_of(8) && x.is_multiple_of(4))
+                || (face == 0 && y == 12)
+            {
                 [234, 222, 191]
             } else if x == 1 || x == 14 {
                 [133, 33, 42]

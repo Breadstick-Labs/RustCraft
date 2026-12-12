@@ -241,6 +241,28 @@ materials! {
     WallTorchEast = Torch,
     WallTorchSouth = Torch,
     WallTorchWest = Torch,
+    BedFootNorth = Bed,
+    BedHeadNorth = Bed,
+    BedFootEast = Bed,
+    BedHeadEast = Bed,
+    BedFootSouth = Bed,
+    BedHeadSouth = Bed,
+    BedFootWest = Bed,
+    BedHeadWest = Bed,
+    TrapdoorNorth = Trapdoor,
+    OpenTrapdoorNorth = Trapdoor,
+    TrapdoorEast = Trapdoor,
+    OpenTrapdoorEast = Trapdoor,
+    TrapdoorSouth = Trapdoor,
+    OpenTrapdoorSouth = Trapdoor,
+    TrapdoorWest = Trapdoor,
+    OpenTrapdoorWest = Trapdoor,
+    FurnaceNorth = Furnace,
+    LitFurnaceNorth = LitFurnace,
+    FurnaceEast = Furnace,
+    LitFurnaceEast = LitFurnace,
+    FurnaceWest = Furnace,
+    LitFurnaceWest = LitFurnace,
 }
 
 mod orientation;
@@ -386,6 +408,7 @@ impl Block {
             && !matches!(self.launch_id(), 50 | 65)
             && !self.is_open_door()
             && !self.is_open_gate()
+            && !self.is_open_trapdoor()
             && !matches!(
                 self,
                 Self::Air
@@ -426,7 +449,6 @@ impl Block {
                     | Self::Repeater
                     | Self::PoweredRepeater
                     | Self::LitWire
-                    | Self::OpenTrapdoor
                     | Self::ActiveRail
                     | Self::ActiveDetectorRail
                     | Self::OnLever
@@ -448,7 +470,10 @@ impl Block {
             | Self::WallTorchEast
             | Self::WallTorchSouth
             | Self::WallTorchWest => 14,
-            Self::LitFurnace => 13,
+            Self::LitFurnace
+            | Self::LitFurnaceNorth
+            | Self::LitFurnaceEast
+            | Self::LitFurnaceWest => 13,
             Self::NetherPortal => 11,
             Self::GlowingOre | Self::PoweredRepeater => 9,
             Self::RedstoneTorch => 7,

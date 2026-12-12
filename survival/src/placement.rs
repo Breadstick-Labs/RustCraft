@@ -12,13 +12,12 @@ pub fn replaceable(b: Block) -> bool {
 pub struct Target {
     pub hit: (Cell, Cell),
     pub destination: Cell,
-    tall: bool,
+    extra: Option<Cell>,
 }
 impl Target {
     pub fn clear_of(self, player: &Player) -> bool {
-        let [x, y, z] = self.destination;
         !player.overlaps(self.destination.into())
-            && (!self.tall || !player.overlaps([x, y + 1, z].into()))
+            && self.extra.is_none_or(|cell| !player.overlaps(cell.into()))
     }
 }
 /// The host repeats this raycast from the authoritative position. Picking a
@@ -35,10 +34,22 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     }
     let merge =
         material.launch_id() == 44 && building == Some(material) && adjacent == [x, y + 1, z];
+    let destination = if merge { cell } else { adjacent };
+    let extra = match building {
+        Some(Block::WoodDoor | Block::IronDoor) => {
+            let [x, y, z] = destination;
+            Some([x, y + 1, z])
+        }
+        Some(Block::Bed) => Block::Bed
+            .facing(player.forward().into())
+            .bed_partner(destination)
+            .map(|(cell, _)| cell),
+        _ => None,
+    };
     Some(Target {
         hit: (cell, adjacent),
-        destination: if merge { cell } else { adjacent },
-        tall: matches!(building, Some(Block::WoodDoor | Block::IronDoor)),
+        destination,
+        extra,
     })
 }
 
@@ -50,6 +61,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         324 => 64,
         330 => 71,
         354 => 92,
+        379 => 117,
         380 => 118,
         338 => 83,
         1..=122 => stack.id,
@@ -76,7 +88,12 @@ pub(crate) fn prepare(
     {
         return None;
     }
-    if matches!(b.launch_id(), 64 | 71) && !w.get(at[0], at[1] - 1, at[2]).is_solid() {
+    if matches!(b.launch_id(), 26 | 64 | 71) && !w.get(at[0], at[1] - 1, at[2]).is_solid() {
+        return None;
+    }
+    if let Some(([x, y, z], _)) = b.bed_partner(at)
+        && (offset != [0, -1, 0] || !replaceable(w.get(x, y, z)) || !w.get(x, y - 1, z).is_solid())
+    {
         return None;
     }
     Some((b, offset))
@@ -121,6 +138,7 @@ fn block_items_round_trip_and_active_states_pick_inactive_items() {
         (324, 64),
         (330, 71),
         (354, 92),
+        (379, 117),
         (380, 118),
         (338, 83),
     ] {

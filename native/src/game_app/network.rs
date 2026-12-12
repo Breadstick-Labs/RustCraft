@@ -201,9 +201,7 @@ impl Desktop {
                                     self.audio.pending_edit = None;
                                 }
                             }
-                            // Refresh this column and mesh faces touching its four neighbours.
-                            self.scene.invalidate(pos.x * 16, pos.z * 16);
-                            self.scene.invalidate(pos.x * 16 + 15, pos.z * 16 + 15);
+                            self.scene.invalidate_column(pos);
                         }
                     }
                     self.renderer

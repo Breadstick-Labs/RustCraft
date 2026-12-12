@@ -4,7 +4,7 @@ use rustcraft_voxel::{Block, vehicles::VehicleKind as Kind};
 pub fn special(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        27 | 28 | 55 | 63 | 66 | 68 | 69 | 70 | 72 | 75..=77 | 93 | 94 | 96
+        27 | 28 | 55 | 63 | 66 | 68 | 69 | 70 | 72 | 75..=77 | 93 | 94
     )
 }
 pub fn device(
@@ -135,13 +135,6 @@ pub fn device(
             part([0.5, 0.055, 0.5], [0.47, 0.055, 0.47], [0.63; 3]);
             for z in [0.3, 0.7] {
                 part([0.5, 0.20, z], [0.07, 0.10, 0.07], red);
-            }
-        }
-        96 => {
-            if b == Block::OpenTrapdoor {
-                part([0.5, 0.5, 0.07], [0.48, 0.49, 0.07], [0.57, 0.40, 0.21]);
-            } else {
-                part([0.5, 0.07, 0.5], [0.48, 0.07, 0.48], [0.57, 0.40, 0.21]);
             }
         }
         _ => {}

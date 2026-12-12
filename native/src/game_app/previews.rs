@@ -7,8 +7,8 @@ impl Desktop {
         self.create(ctx);
         let selection = std::env::var("RUSTCRAFT_PREVIEW_SCENE").unwrap_or_default();
         let scene = selection.as_str();
-        if scene == "cabin" {
-            self.cabin();
+        if matches!(scene, "cabin" | "interior") {
+            self.cabin(scene == "interior");
         }
         if scene == "palette" {
             self.explorer.mode = rustcraft_survival::progress::Mode::Creative;
@@ -145,7 +145,7 @@ impl Desktop {
                 .clear();
         }
     }
-    fn cabin(&mut self) {
+    fn cabin(&mut self, interior: bool) {
         use rustcraft_voxel::Block::*;
         let [cx, cy, cz] = self.player.feet.map(|v| v.floor() as i32);
         self.life.set_world_time(3300);
@@ -256,6 +256,46 @@ impl Desktop {
             .relocate([cx as f32 + 6.7, cy as f32, cz as f32 + 11.5]);
         self.player.yaw = -0.46;
         self.player.pitch = 0.13;
+        if interior {
+            for (x, y, z, b) in [
+                (-3, 0, -5, Chest),
+                (-3, 0, -2, Bookshelf),
+                (-3, 1, -2, Bookshelf),
+                (-3, 2, -2, Torch),
+                (-1, 0, -5, Planks),
+                (-1, 1, -5, Torch),
+                (1, 0, -5, LitFurnace),
+                (2, 0, -5, CraftingTable),
+                (3, 0, -5, Bookshelf),
+                (3, 1, -5, Torch),
+                (0, 2, -5, Torch.attached([0, 0, -1]).unwrap()),
+                (3, 0, -3, Trapdoor.attached([1, 0, 0]).unwrap()),
+                (3, -1, -3, Ladder.attached([1, 0, 0]).unwrap()),
+                (3, -2, -3, Air),
+            ] {
+                self.world.set(cx + x, cy + y, cz + z, b);
+            }
+            let at = [cx - 2, cy, cz - 4];
+            self.explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(355));
+            let result = self.life.act(
+                &mut self.world,
+                &mut self.explorer,
+                Aim {
+                    feet: [cx as f32, cy as f32, cz as f32 - 2.],
+                    hit: Some(([cx - 2, cy - 1, cz - 4], at)),
+                    ..aim
+                },
+                false,
+                Some(Command::Use),
+            );
+            assert_eq!(result.changed, Some(at));
+            assert!(self.world.get(cx - 2, cy, cz - 5).is_bed_head());
+            self.player
+                .relocate([cx as f32 + 1.25, cy as f32, cz as f32 - 0.55]);
+            self.player.yaw = -0.24;
+            self.player.pitch = -0.21;
+            self.life.set_world_time(10900);
+        }
         self.hide_hud = true;
     }
 }

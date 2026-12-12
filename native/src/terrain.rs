@@ -168,7 +168,7 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
     }
 }
 fn partial_block(b: Block) -> bool {
-    matches!(b.launch_id(),26|34|44|50|53|54|60|64|65|67|71|78|81|85|88|92|101|102|107..=109|111|113|114|116..=118|120)
+    matches!(b.launch_id(),26|34|44|50|53|54|60|64|65|67|71|78|81|85|88|92|96|101|102|107..=109|111|113|114|116..=118|120)
 }
 fn model(
     mesh: &mut Vec<Vertex>,
@@ -191,6 +191,11 @@ fn model(
     for bounds in rustcraft_voxel::shape::at(block, neighbors, false).parts() {
         let a = glam::Vec3::from_array(bounds.min.map(|n| f32::from(n) / 16.));
         let b = glam::Vec3::from_array(bounds.max.map(|n| f32::from(n) / 16.));
+        let material = match (block.launch_id(), bounds.min[1], bounds.max[1]) {
+            (26, 9, _) => Block::Wool,
+            (26, _, 3) => Block::Planks,
+            _ => block,
+        };
         let start = mesh.len();
         crate::avatars::cuboid(
             mesh,
@@ -198,11 +203,11 @@ fn model(
             0.,
             ((a + b) * 0.5).to_array(),
             ((b - a) * 0.5).to_array(),
-            color(block, 1, true),
+            color(material, 1, true),
         );
         for (i, face) in mesh[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
             let tile = face_tile(
-                block,
+                material,
                 match i {
                     2 => 2,
                     3 => 1,
@@ -432,6 +437,17 @@ pub fn mesh_column(
                         let turn = usize::from(shade(0) + shade(2) > shade(1) + shade(3));
                         let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
                         let color = color(block, axis, positive);
+                        let face = if axis == 1 {
+                            if positive { 1 } else { 2 }
+                        } else if block
+                            .furnace_front()
+                            .is_some_and(|front| front[axis] != if positive { 1 } else { -1 })
+                        {
+                            2
+                        } else {
+                            0
+                        };
+                        let tile = face_tile(block, face);
                         for i in indices {
                             let index = (i + turn) % 4;
                             let mut p = [0.0; 3];
@@ -440,18 +456,7 @@ pub fn mesh_column(
                             p[v] = (row + corners[index][1]) as f32;
                             p[0] += pos.x as f32 * WIDTH as f32;
                             p[2] += pos.z as f32 * WIDTH as f32;
-                            let face = if axis == 1 {
-                                if positive { 1 } else { 2 }
-                            } else {
-                                0
-                            };
-                            mesh.push(ColumnVertex::new(
-                                p,
-                                color,
-                                face_tile(block, face),
-                                light,
-                                shade(index),
-                            ));
+                            mesh.push(ColumnVertex::new(p, color, tile, light, shade(index)));
                         }
                     }
                 }
@@ -510,6 +515,26 @@ mod tests {
             _ => Block::Air,
         });
         assert_eq!(shades, 0b01_00_01_11);
+    }
+
+    #[test]
+    fn furnaces_have_one_opening_on_the_side_facing_the_builder() {
+        let mut world = World::with_generator(9472, Generator::End);
+        let p = ChunkPos::at(-512, 512);
+        for look in [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z] {
+            let block = Block::LitFurnace.facing(look.to_array());
+            world.set(-512, 124, 512, block);
+            let (mesh, _) = mesh_column(p, world.column(p), [None; 8]);
+            let fronts = mesh
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|quad| quad[0].material & 511 == 62 * 3)
+                .collect::<Vec<_>>();
+            assert_eq!(fronts.len(), 1);
+            let [a, b, c, _] = fronts[0].map(|v| Vec3::from(v.position()));
+            assert_eq!((b - a).cross(c - a), -look);
+        }
     }
 
     #[test]

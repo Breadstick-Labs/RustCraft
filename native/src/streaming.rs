@@ -137,6 +137,15 @@ impl TerrainStream {
             }
         }
     }
+    /// Network snapshots replace a whole column, including any of its four
+    /// corners. Both light and corner shading can reach a diagonal neighbor.
+    pub fn invalidate_column(&mut self, pos: ChunkPos) {
+        self.settled = false;
+        self.mark(pos);
+        for p in neighbors(pos) {
+            self.mark(p);
+        }
+    }
     fn mark(&mut self, p: ChunkPos) {
         self.pending_mesh.remove(&p);
         if self.resident.contains_key(&p) {
@@ -312,6 +321,19 @@ mod tests {
         );
         assert_eq!(removed.len(), 2);
         assert!(stream.invalid.is_empty());
+    }
+
+    #[test]
+    fn replacing_a_network_column_invalidates_all_four_diagonals() {
+        let mut stream = TerrainStream::new(1);
+        let center = ChunkPos { x: -1, z: 1 };
+        for p in std::iter::once(center).chain(neighbors(center)) {
+            stream.pending_mesh.insert(p, 1);
+            stream.resident.insert(p, 64);
+        }
+        stream.invalidate_column(center);
+        assert_eq!(stream.invalid.len(), 9);
+        assert!(stream.pending_mesh.is_empty());
     }
 
     #[test]

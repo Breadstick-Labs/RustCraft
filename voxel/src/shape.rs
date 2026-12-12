@@ -91,6 +91,16 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     }
     match id {
         0 => {}
+        26 if !collision && block != Block::Bed => {
+            shape.add([0, 3, 0], [16, 9, 16]);
+            let end = if block.is_bed_head() { 0 } else { 13 };
+            for x in [0, 13] {
+                shape.add([x, 0, end], [x + 3, 3, end + 3]);
+            }
+            if block.is_bed_head() {
+                shape.add([2, 9, 1], [14, 10, 6]);
+            }
+        }
         26 => shape.add([0, 0, 0], [16, 9, 16]),
         27 | 28 | 66 => shape.add([0, 0, 0], [16, 2, 16]),
         34 => {
@@ -156,7 +166,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         88 => shape.add([0, 0, 0], [16, 14, 16]),
         92 => shape.add([1, 0, 1], [15, 8, 15]),
         93 | 94 => shape.add([0, 0, 0], [16, 2, 16]),
-        96 if block == Block::OpenTrapdoor => shape.add([0, 0, 0], [16, 16, 3]),
+        96 if block.is_open_trapdoor() => shape.add([0, 0, 0], [16, 16, 3]),
         96 => shape.add([0, 0, 0], [16, 3, 16]),
         107 if collision => shape.add([0, 0, 6], [16, 24, 10]),
         107 => {

@@ -403,6 +403,14 @@ impl Life {
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
+        if old.is_furnace() && !b.is_furnace() {
+            self.spill_furnace(p);
+        }
+        if let Some((other, expected)) = old.bed_partner(p)
+            && at(w, other) == expected
+        {
+            self.environment.set(w, self.time, other, Block::Air);
+        }
         if matches!(old, Block::WallSign | Block::StandingSign) && b != old {
             self.furnishings.signs.remove(&p);
             self.furnishings.attachments.remove(&p);
@@ -508,6 +516,14 @@ impl Life {
             .find(|entry| entry.0 == p)
             .map(|v| &v.1)
     }
+    fn spill_furnace(&mut self, p: Cell) {
+        if let Some(i) = self.furnaces.iter().position(|v| v.0 == p) {
+            let f = self.furnaces.swap_remove(i).1;
+            for s in [f.input, f.fuel, f.output].into_iter().flatten() {
+                self.drop_stack(center(p), s);
+            }
+        }
+    }
     fn forge(&mut self, p: Cell) -> &mut Furnace {
         let i = self
             .furnaces
@@ -577,6 +593,9 @@ impl Life {
             if id == 50 {
                 self.torches.remove(&p);
             }
+            if id == 96 {
+                self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
+            }
             self.drop_stack(center(p), Stack::one(id));
         }
         self.step_machines(w, players);
@@ -596,8 +615,23 @@ impl Life {
         if self.time.is_multiple_of(20) {
             self.alchemy.purge(&self.entities);
         }
-        for (_, f) in &mut self.furnaces {
-            f.tick()
+        for (p, f) in &mut self.furnaces {
+            let burning = f.burn_left > 0;
+            f.tick();
+            let lit = f.burn_left > 0;
+            // Resync old saves on the next loaded tick without pulling a
+            // distant workshop back into the streaming radius every second.
+            if burning != lit
+                || (self.time.is_multiple_of(20)
+                    && w.loaded(rustcraft_voxel::ChunkPos::at(p[0], p[2]))
+                        .is_some())
+            {
+                let old = at(w, *p);
+                let new = old.furnace_state(lit);
+                if old != new {
+                    self.environment.set(w, self.time, *p, new);
+                }
+            }
         }
         if !matches!(
             w.generator(),
@@ -1315,7 +1349,7 @@ impl Life {
                     a.pack.craft_click(slot, right, true, &mut a.journal);
                 }
                 Station::Furnace(p)
-                    if dist(aim.feet, center(p)) <= 36. && at(w, p).launch_id() == 61 =>
+                    if dist(aim.feet, center(p)) <= 36. && at(w, p).is_furnace() =>
                 {
                     let f = self.forge(p);
                     let previous = f.output;
@@ -1347,7 +1381,7 @@ impl Life {
                             a.station = Station::Table(h);
                             return out;
                         }
-                        61 => {
+                        61 | 62 => {
                             a.station = Station::Furnace(h);
                             self.forge(h);
                             return out;
@@ -1359,7 +1393,12 @@ impl Life {
                                         && dist(e.at, center(h)) < 64.
                                 })
                             {
-                                a.bed = Some(h);
+                                a.bed = Some(
+                                    at(w, h)
+                                        .bed_partner(h)
+                                        .filter(|(_, mate)| mate.is_bed_head())
+                                        .map_or(h, |(head, _)| head),
+                                );
                                 self.set_world_time(
                                     self.world_time()
                                         .saturating_sub(self.world_time() % DAY)
@@ -1396,6 +1435,10 @@ impl Life {
                         && self.change(w, p, b)
                     {
                         consume(&mut a.pack.items.belt[aim.slot]);
+                        // Both cells were checked by prepare before consuming one item.
+                        if let Some((head, pillow)) = b.bed_partner(p) {
+                            self.change(w, head, pillow);
+                        }
                         if b == Block::Pumpkin {
                             self.construct_golem(w, p);
                         }
@@ -1425,12 +1468,15 @@ impl Life {
             && matches!(a.station, Station::Closed)
             && let Some((p, _)) = aim.hit
         {
+            // Progress follows the face under the cursor. Door removal still
+            // starts at the lower half, where the hinge state lives.
+            let selected = p;
             let p = if at(w, p).is_upper_door() {
                 [p[0], p[1] - 1, p[2]]
             } else {
                 p
             };
-            let mined_block = at(w, p);
+            let mined_block = at(w, p).furnace_state(false);
             let block = mined_block.launch_id();
             let eye = cell([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]]);
             let underwater = matches!(at(w, eye), Block::Water | Block::FlowingWater)
@@ -1438,9 +1484,11 @@ impl Life {
             if let Some(h) = harvest(block, id, underwater, true) {
                 let n = a
                     .mining
-                    .filter(|(pos, b, tool, _)| *pos == p && *b == mined_block && *tool == id)
+                    .filter(|(pos, b, tool, _)| {
+                        *pos == selected && *b == mined_block && *tool == id
+                    })
                     .map_or(1, |(_, _, _, v)| v.saturating_add(1));
-                a.mining = Some((p, mined_block, id, n));
+                a.mining = Some((selected, mined_block, id, n));
                 let speed = held.map_or(0, |s| s.spells().level(32));
                 let ticks = h.ticks.div_ceil(1 + u16::from(speed).pow(2)).max(1);
                 a.progress = f32::from(n) / f32::from(ticks);
@@ -1527,14 +1575,6 @@ impl Life {
                     }
                     if let Some(s) = harvest {
                         self.drop_stack(center(p), s)
-                    }
-                    if block == 61
-                        && let Some(i) = self.furnaces.iter().position(|v| v.0 == p)
-                    {
-                        let f = self.furnaces.swap_remove(i).1;
-                        for s in [f.input, f.fuel, f.output].into_iter().flatten() {
-                            self.drop_stack(center(p), s)
-                        }
                     }
                     if crate::environment::mix(self.time)
                         .is_multiple_of(1 + u64::from(spells.level(34)))
