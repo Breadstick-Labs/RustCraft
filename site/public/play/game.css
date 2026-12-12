@@ -11,3 +11,11 @@ p { color: #d2dfed; max-width: 36em }
 a { color: #ffac6e; font-weight: bold }
 #capture { position: fixed; top: 12%; left: 50%; transform: translateX(-50%); color: #ffefd8;
   background: #0c1421e0; pointer-events: none; padding: .7rem 1.2rem; border: 1px solid #ffac6e }
+#local-server { display: none }
+@media (min-width: 560px) and (min-height: 640px) {
+  #world[data-screen="join"] ~ #local-server {
+    display: block; position: fixed; bottom: 4%; left: 50%; transform: translateX(-50%);
+    width: max-content; max-width: 90%; padding: .6rem 1rem; color: #ffefd8;
+    background: #0c1421e0; text-align: center; font-size: .9rem; pointer-events: none;
+  }
+}

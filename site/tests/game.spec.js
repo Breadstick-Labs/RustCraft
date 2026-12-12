@@ -145,7 +145,7 @@ test('Creative can look and mine when pointer lock is unavailable', async ({ pag
   expect(saved.terrain.length).toBeGreaterThan(initial.terrain.length)
 })
 
-test('a browser joins a private dedicated server with its invite and receives game frames', async ({ page, context }) => {
+test('a browser joins a private dedicated server with its invite and receives game frames', async ({ page, context, baseURL }) => {
   const executable = '../target/desktop/rustcraft-server'
   test.skip(!existsSync(executable), 'Build the matching desktop server for the multiplayer check')
   const world = mkdtempSync(join(tmpdir(), 'rustcraft-web-'))
@@ -163,11 +163,17 @@ test('a browser joins a private dedicated server with its invite and receives ga
     const code = readFileSync(join(world, 'join-code'), 'utf8').trim()
     let received = 0
     page.on('websocket', socket => socket.on('framereceived', () => { received++ }))
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    // A public page needs permission to reach the test server on loopback.
+    // Headless Chromium cannot show the prompt a player would accept.
+    const origin = new URL(baseURL).origin
+    const permissions = ['clipboard-read', 'clipboard-write']
+    if (origin === 'https://rustcraft.baileymiller.workers.dev') permissions.push('local-network-access')
+    await context.grantPermissions(permissions, { origin })
     await page.goto('/play/')
     await screen(page, 'title')
     await page.mouse.click(640, 411)
     await screen(page, 'join')
+    await expect(page.locator('#local-server')).toBeVisible()
     // Paste through real clipboard events, as a player copying an invite does.
     for (const [y, value] of [[333, 'ws://' + address], [454, code]]) {
       await page.mouse.click(555, y)
@@ -179,6 +185,7 @@ test('a browser joins a private dedicated server with its invite and receives ga
     }
     await page.mouse.click(745, 504)
     await screen(page, 'online')
+    await expect(page.locator('#local-server')).toBeHidden()
     await expect.poll(() => received, { timeout: 15000 }).toBeGreaterThan(10)
     await expectRenderedWorld(page)
     host.stdin.write('list\n')
