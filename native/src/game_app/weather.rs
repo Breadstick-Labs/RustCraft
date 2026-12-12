@@ -55,8 +55,9 @@ impl Desktop {
         let w = viewport.width().max(1.);
         let h = viewport.height().max(1.);
         let count = if weather == Weather::Thunder { 130 } else { 70 };
+        // The physics remainder resets every step and never reaches 17 ms.
+        let t = painter.ctx().input(|input| input.time) as f32;
         for i in 0..count {
-            let t = self.elapsed;
             let x = ((i * 241) as f32
                 + if snow {
                     12. * (t + i as f32).sin()

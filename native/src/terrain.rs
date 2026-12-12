@@ -140,7 +140,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
 }
 
 // Thin cutouts need two diagonals, each visible from both sides.
-pub(crate) fn plant(b: Block) -> bool {
+pub(crate) const fn plant(b: Block) -> bool {
     matches!(
         b.launch_id(),
         6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115
@@ -167,7 +167,7 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
         }
     }
 }
-fn partial_block(b: Block) -> bool {
+const fn partial_block(b: Block) -> bool {
     matches!(b.launch_id(),26|34|44|50|53|54|60|64|65|67|71|78|81|85|88|92|96|101|102|107..=109|111|113|114|116..=118|120)
 }
 fn model(
@@ -254,6 +254,8 @@ fn corner_shades(p: [i32; 3], u: usize, v: usize, read: &impl Fn([i32; 3]) -> Bl
         | (shade(left, top, -1, 1) << 6)
 }
 
+mod visibility;
+
 /// Emit four perimeter vertices per face in outward-facing winding order.
 pub fn mesh_column(
     pos: ChunkPos,
@@ -288,6 +290,7 @@ pub fn mesh_column(
         })
     };
     let field = rustcraft_voxel::lighting::ColumnLight::build(column, neighbors);
+    let visible = visibility::Faces::new(size, &read);
     let mut mesh = Vec::new();
     let mut model_triangles = Vec::new();
     for axis in 0..3 {
@@ -296,168 +299,151 @@ pub fn mesh_column(
         let mut mask = vec![(Block::Air, 0u8, 0u8); size[u] * size[v]];
         for positive in [false, true] {
             for plane in 0..size[axis] {
-                for row in 0..size[v] {
-                    for col in 0..size[u] {
-                        let mut p = [0; 3];
-                        p[axis] = plane as i32;
-                        p[u] = col as i32;
-                        p[v] = row as i32;
-                        let block = column.get(p[0] as usize, p[1] as usize, p[2] as usize);
-                        if block == Block::Air {
-                            mask[row * size[u] + col] = (Block::Air, 0, 0);
-                            continue;
+                let candidates = visible.plane(axis, positive, plane, size[u] * size[v]);
+                for here in candidates.clone() {
+                    let row = here / size[u];
+                    let col = here % size[u];
+                    let mut p = [0; 3];
+                    p[axis] = plane as i32;
+                    p[u] = col as i32;
+                    p[v] = row as i32;
+                    let block = column.get(p[0] as usize, p[1] as usize, p[2] as usize);
+                    if plant(block) {
+                        if axis == 0 && positive {
+                            foliage(&mut mesh, pos, p, block, field.sample(p));
                         }
-                        if plant(block) {
-                            if axis == 0 && positive {
-                                foliage(&mut mesh, pos, p, block, field.sample(p));
-                            }
-                            mask[row * size[u] + col] = (Block::Air, 0, 0);
-                            continue;
-                        }
-                        let partial = partial_block(block);
-                        if partial || crate::machine_art::special(block) {
-                            if axis == 0 && positive {
-                                model_triangles.clear();
-                                if partial {
-                                    model(&mut model_triangles, pos, p, block, &read);
-                                } else {
-                                    crate::machine_art::device(
-                                        &mut model_triangles,
-                                        [
-                                            (pos.x * WIDTH as i32 + p[0]) as f32,
-                                            p[1] as f32,
-                                            (pos.z * WIDTH as i32 + p[2]) as f32,
-                                        ],
-                                        block,
-                                        if block.launch_id() == 66 {
-                                            rustcraft_voxel::vehicles::RailBend::from_neighbors(
-                                                [[1, 0], [-1, 0], [0, 1], [0, -1]].map(
-                                                    |[dx, dz]| {
-                                                        matches!(
-                                                            read([p[0] + dx, p[1], p[2] + dz])
-                                                                .launch_id(),
-                                                            27 | 28 | 66
-                                                        )
-                                                    },
-                                                ),
-                                            )
-                                        } else {
-                                            None
-                                        },
-                                        [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[x, z]| {
-                                            [-1, 0, 1].into_iter().any(|y| {
+                        continue;
+                    }
+                    let partial = partial_block(block);
+                    if partial || crate::machine_art::special(block) {
+                        if axis == 0 && positive {
+                            model_triangles.clear();
+                            if partial {
+                                model(&mut model_triangles, pos, p, block, &read);
+                            } else {
+                                crate::machine_art::device(
+                                    &mut model_triangles,
+                                    [
+                                        (pos.x * WIDTH as i32 + p[0]) as f32,
+                                        p[1] as f32,
+                                        (pos.z * WIDTH as i32 + p[2]) as f32,
+                                    ],
+                                    block,
+                                    if block.launch_id() == 66 {
+                                        rustcraft_voxel::vehicles::RailBend::from_neighbors(
+                                            [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[dx, dz]| {
                                                 matches!(
-                                                    read([p[0] + x, p[1] + y, p[2] + z])
-                                                        .launch_id(),
+                                                    read([p[0] + dx, p[1], p[2] + dz]).launch_id(),
                                                     27 | 28 | 66
                                                 )
-                                            })
-                                        }),
-                                    );
-                                }
-                                let light = field.sample(p);
-                                let (faces, tail) = model_triangles.as_chunks::<6>();
-                                debug_assert!(tail.is_empty());
-                                for face in faces {
-                                    mesh.extend([0, 1, 2, 5].map(|i| {
-                                        let mut vertex = face[i];
-                                        // Procedural devices still receive mining feedback.
-                                        if vertex.tile == u32::MAX {
-                                            vertex.tile = 509;
-                                        }
-                                        ColumnVertex::new(
-                                            vertex.pos,
-                                            vertex.color,
-                                            vertex.tile,
-                                            light,
-                                            0,
+                                            }),
                                         )
-                                    }));
-                                }
+                                    } else {
+                                        None
+                                    },
+                                    [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[x, z]| {
+                                        [-1, 0, 1].into_iter().any(|y| {
+                                            matches!(
+                                                read([p[0] + x, p[1] + y, p[2] + z]).launch_id(),
+                                                27 | 28 | 66
+                                            )
+                                        })
+                                    }),
+                                );
                             }
-                            mask[row * size[u] + col] = (Block::Air, 0, 0);
-                            continue;
+                            let light = field.sample(p);
+                            let (faces, tail) = model_triangles.as_chunks::<6>();
+                            debug_assert!(tail.is_empty());
+                            for face in faces {
+                                mesh.extend([0, 1, 2, 5].map(|i| {
+                                    let mut vertex = face[i];
+                                    // Procedural devices still receive mining feedback.
+                                    if vertex.tile == u32::MAX {
+                                        vertex.tile = 509;
+                                    }
+                                    ColumnVertex::new(
+                                        vertex.pos,
+                                        vertex.color,
+                                        vertex.tile,
+                                        light,
+                                        0,
+                                    )
+                                }));
+                            }
                         }
-                        p[axis] += if positive { 1 } else { -1 };
-                        let outside = read(p);
-                        mask[row * size[u] + col] = if outside == Block::Air
-                            || plant(outside)
-                            || (outside == Block::Glass && block != Block::Glass)
-                            || partial_block(outside)
-                            || crate::machine_art::special(outside)
-                            || (outside == Block::Water && block != Block::Water)
-                        {
-                            let outside_light = field.sample(p);
-                            let occlusion = if OCCLUDES[block as usize] {
-                                corner_shades(p, u, v, &read)
-                            } else {
-                                0
-                            };
-                            (
-                                block,
-                                (outside_light & 0xf0) | (outside_light & 15).max(block.emission()),
-                                occlusion,
-                            )
-                        } else {
-                            (Block::Air, 0, 0)
-                        };
+                        continue;
                     }
-                }
-                for row in 0..size[v] {
-                    for col in 0..size[u] {
-                        let here = row * size[u] + col;
-                        let face = mask[here];
-                        let (block, light, occlusion) = face;
-                        if block == Block::Air {
-                            continue;
-                        }
-                        let mut width = 1;
-                        while col + width < size[u] && mask[here + width] == face {
-                            width += 1;
-                        }
-                        let mut height = 1;
-                        while row + height < size[v]
-                            && mask[here + height * size[u]..here + height * size[u] + width]
-                                .iter()
-                                .all(|&b| b == face)
-                        {
-                            height += 1;
-                        }
-                        for r in 0..height {
-                            mask[here + r * size[u]..here + r * size[u] + width].fill((
-                                Block::Air,
-                                0,
-                                0,
-                            ));
-                        }
-                        let corners = [[0, 0], [width, 0], [width, height], [0, height]];
-                        // Use the less occluded diagonal. A quarter-turn keeps the
-                        // winding and lets both orientations share the index buffer.
-                        let shade = |i: usize| (occlusion >> (2 * i)) & 3;
-                        let turn = usize::from(shade(0) + shade(2) > shade(1) + shade(3));
-                        let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
-                        let color = color(block, axis, positive);
-                        let face = if axis == 1 {
-                            if positive { 1 } else { 2 }
-                        } else if block
-                            .furnace_front()
-                            .is_some_and(|front| front[axis] != if positive { 1 } else { -1 })
-                        {
-                            2
+                    p[axis] += if positive { 1 } else { -1 };
+                    mask[here] = {
+                        let outside_light = field.sample(p);
+                        let occlusion = if OCCLUDES[block as usize] {
+                            corner_shades(p, u, v, &read)
                         } else {
                             0
                         };
-                        let tile = face_tile(block, face);
-                        for i in indices {
-                            let index = (i + turn) % 4;
-                            let mut p = [0.0; 3];
-                            p[axis] = (plane + usize::from(positive)) as f32;
-                            p[u] = (col + corners[index][0]) as f32;
-                            p[v] = (row + corners[index][1]) as f32;
-                            p[0] += pos.x as f32 * WIDTH as f32;
-                            p[2] += pos.z as f32 * WIDTH as f32;
-                            mesh.push(ColumnVertex::new(p, color, tile, light, shade(index)));
-                        }
+                        (
+                            block,
+                            (outside_light & 0xf0) | (outside_light & 15).max(block.emission()),
+                            occlusion,
+                        )
+                    };
+                }
+                // The greedy pass clears each consumed rectangle, so no full
+                // plane clear is needed between these sparse masks.
+                for here in candidates {
+                    let row = here / size[u];
+                    let col = here % size[u];
+                    let face = mask[here];
+                    let (block, light, occlusion) = face;
+                    if block == Block::Air {
+                        continue;
+                    }
+                    let mut width = 1;
+                    while col + width < size[u] && mask[here + width] == face {
+                        width += 1;
+                    }
+                    let mut height = 1;
+                    while row + height < size[v]
+                        && mask[here + height * size[u]..here + height * size[u] + width]
+                            .iter()
+                            .all(|&b| b == face)
+                    {
+                        height += 1;
+                    }
+                    for r in 0..height {
+                        mask[here + r * size[u]..here + r * size[u] + width].fill((
+                            Block::Air,
+                            0,
+                            0,
+                        ));
+                    }
+                    let corners = [[0, 0], [width, 0], [width, height], [0, height]];
+                    // Use the less occluded diagonal. A quarter-turn keeps the
+                    // winding and lets both orientations share the index buffer.
+                    let shade = |i: usize| (occlusion >> (2 * i)) & 3;
+                    let turn = usize::from(shade(0) + shade(2) > shade(1) + shade(3));
+                    let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
+                    let color = color(block, axis, positive);
+                    let face = if axis == 1 {
+                        if positive { 1 } else { 2 }
+                    } else if block
+                        .furnace_front()
+                        .is_some_and(|front| front[axis] != if positive { 1 } else { -1 })
+                    {
+                        2
+                    } else {
+                        0
+                    };
+                    let tile = face_tile(block, face);
+                    for i in indices {
+                        let index = (i + turn) % 4;
+                        let mut p = [0.0; 3];
+                        p[axis] = (plane + usize::from(positive)) as f32;
+                        p[u] = (col + corners[index][0]) as f32;
+                        p[v] = (row + corners[index][1]) as f32;
+                        p[0] += pos.x as f32 * WIDTH as f32;
+                        p[2] += pos.z as f32 * WIDTH as f32;
+                        mesh.push(ColumnVertex::new(p, color, tile, light, shade(index)));
                     }
                 }
             }

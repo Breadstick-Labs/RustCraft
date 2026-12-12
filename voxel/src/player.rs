@@ -63,6 +63,9 @@ impl Player {
             && self.pitch.is_finite()
             && self.slot < 9
     }
+    pub fn grounded(&self) -> bool {
+        self.grounded
+    }
     pub fn eye(&self) -> Vec3 {
         Vec3::from(self.feet) + Vec3::Y * if self.sneaking { 1.50 } else { 1.62 }
     }

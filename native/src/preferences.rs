@@ -19,6 +19,9 @@ pub struct Preferences {
     pub gui_scale: f32,
     pub view_chunks: i32,
     pub world_resolution: u8,
+    pub vsync: bool,
+    pub view_bobbing: bool,
+    pub clouds: bool,
     pub sound: f32,
     pub music: f32,
     pub invert_y: bool,
@@ -87,6 +90,9 @@ impl Default for Preferences {
             gui_scale: 1.,
             view_chunks: crate::streaming::VIEW_DISTANCE,
             world_resolution: 100,
+            vsync: false,
+            view_bobbing: true,
+            clouds: true,
             sound: 0.7,
             music: 0.35,
             invert_y: false,
@@ -267,13 +273,15 @@ impl Preferences {
             "Interface scale",
         ))
         .on_hover_text("Small windows limit magnification so the controls stay in reach.");
-        if ui.ctx().screen_rect().height() >= 420. {
-            ui.add_space(7.);
-            ui.weak(
-                "Reduce view distance to load less terrain. Lower world resolution to draw \
-                 fewer pixels while keeping the interface sharp.",
-            );
-        }
+        ui.horizontal_wrapped(|ui| {
+            ui.checkbox(&mut self.vsync, "VSync (restart to apply)")
+                .on_hover_text(
+                    "Sync to the display to reduce tearing and GPU use. Leave off for maximum FPS.",
+                );
+            ui.checkbox(&mut self.view_bobbing, "Walking motion")
+                .on_hover_text("Gentle first-person camera roll and hand movement while walking.");
+            ui.checkbox(&mut self.clouds, "Clouds");
+        });
     }
 
     fn audio(&mut self, ui: &mut egui::Ui) {
@@ -434,6 +442,11 @@ fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
     let mut prefs = Preferences::load(root.path());
     assert_eq!(prefs.view_chunks, 8);
     assert_eq!(prefs.world_resolution, 100);
+    assert!(!prefs.vsync);
+    assert!(prefs.clouds && prefs.view_bobbing);
+    prefs.clouds = false;
+    prefs.view_bobbing = false;
+    prefs.vsync = true;
     assert!(prefs.skin.is_empty());
     assert_eq!(prefs.music, 0.1);
     prefs.skin = "Dawn.png".into();
@@ -443,6 +456,8 @@ fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
     let restored = Preferences::load(root.path());
     assert_eq!(restored.view_chunks, 12);
     assert_eq!(restored.world_resolution, 75);
+    assert!(restored.vsync);
+    assert!(!restored.clouds && !restored.view_bobbing);
     assert_eq!(restored.skin, "Dawn.png");
 }
 

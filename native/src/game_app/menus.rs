@@ -15,23 +15,33 @@ pub(crate) fn mode_select(ui: &mut egui::Ui, mode: &mut Mode, structures: &mut b
             ui.radio_value(mode, Mode::Hardcore, "Hardcore");
         }
     });
-    if *mode == Mode::Hardcore {
-        ui.label("Hard difficulty. Death ends this world.");
+    if single {
+        ui.label(match mode {
+            Mode::Survival => "Gather supplies, craft tools and manage hunger.",
+            Mode::Creative => "Build freely. Double-tap jump to fly.",
+            Mode::Hardcore => "Hard difficulty. Death ends this world.",
+        });
     }
     ui.checkbox(structures, "Generate structures");
 }
 
 impl Desktop {
     pub(super) fn menu_escape(&mut self, ctx: &egui::Context) {
+        if self.journal.open && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+        {
+            self.journal.open = false;
+            return;
+        }
         if !self.settings_open
             && !self.journal.open
             && matches!(self.menu, Menu::Paused | Menu::New | Menu::Load)
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
         {
-            if matches!(self.menu, Menu::Paused) {
+            if self.rename.take().is_some() {
+                self.error.clear();
+            } else if matches!(self.menu, Menu::Paused) {
                 if !self.saves.leaving {
-                    self.menu = Menu::Play;
-                    self.capture(ctx, true);
+                    self.resume(ctx);
                 }
             } else {
                 self.menu = Menu::Title;
@@ -57,14 +67,20 @@ impl Desktop {
                     }
                 }
                 Menu::Play => self.hud(ctx),
-                Menu::New | Menu::Load | Menu::Paused | Menu::Fallen => self.dialog(ctx),
+                Menu::New | Menu::Load | Menu::Loading | Menu::Paused | Menu::Fallen => {
+                    self.dialog(ctx)
+                }
             }
         }
     }
 
     fn dialog(&mut self, ctx: &egui::Context) {
         let screen = ctx.screen_rect();
-        let max_width = if self.menu == Menu::New { 430. } else { 360. };
+        let max_width = match self.menu {
+            Menu::New => 430.,
+            Menu::Load => 492.,
+            _ => 360.,
+        };
         let height = (screen.height() - 48.).max(100.);
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
             screen,
@@ -92,6 +108,16 @@ impl Desktop {
         match self.menu {
             Menu::New => self.create_world_menu(ui, ctx),
             Menu::Load => self.load_world_menu(ui, ctx),
+            Menu::Loading => {
+                ui.heading("Preparing terrain");
+                if let Some(slot) = &self.slot {
+                    ui.label(&slot.info.name);
+                }
+                ui.add(
+                    egui::ProgressBar::new(self.scene.spawn_progress())
+                        .fill(Color32::from_rgb(219, 138, 75)),
+                );
+            }
             Menu::Fallen => self.fallen_menu(ui),
             Menu::Paused => self.pause_menu(ui, ctx),
             Menu::Title | Menu::Multiplayer | Menu::Play => return,
@@ -102,22 +128,73 @@ impl Desktop {
     }
 
     fn load_world_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        if let Some((index, name)) = &mut self.rename {
+            let (path, summary) = &mut self.available[*index];
+            ui.heading("Rename world");
+            let field = ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
+            let submit = field.lost_focus() && ctx.input(|i| i.key_pressed(Key::Enter));
+            let mut close = false;
+            ui.columns(2, |cols| {
+                if action(&mut cols[0], "Cancel") {
+                    close = true;
+                } else if primary(&mut cols[1], "Save name") || submit {
+                    match Slot::rename(path, name) {
+                        Ok(()) => {
+                            summary.name = name.trim().to_owned();
+                            close = true;
+                        }
+                        Err(e) => self.error = e.to_string(),
+                    }
+                }
+            });
+            if close {
+                self.rename = None;
+                self.error.clear();
+            }
+            return;
+        }
         ui.heading("Saved worlds");
         if self.available.is_empty() {
-            ui.label("No 3D worlds saved yet.");
+            ui.label("Create a world to start exploring.");
+        } else {
+            ui.weak("Most recently saved first");
         }
         let mut selected = None;
-        for (path, label) in &self.available {
-            if action(ui, label) {
-                selected = Some(path.clone());
-            }
+        for (i, (path, summary)) in self.available.iter().enumerate() {
+            ui.horizontal(|ui| {
+                let mut name: String = summary.name.chars().take(28).collect();
+                if name.len() < summary.name.len() {
+                    name.push('…');
+                }
+                let label = format!("{name}\n{}", summary.details);
+                let width = (ui.available_width() - 110.).max(80.);
+                if ui
+                    .add_sized([width, 58.], egui::Button::new(label).wrap())
+                    .on_hover_text(&summary.name)
+                    .clicked()
+                {
+                    selected = Some(path.clone());
+                }
+                if ui.button("Rename").clicked() {
+                    self.rename = Some((i, summary.name.clone()));
+                    self.error.clear();
+                }
+            });
         }
         if let Some(path) = selected {
             self.enter(ctx, Slot::open(path));
         }
-        if action(ui, "Back") {
-            self.menu = Menu::Title;
-        }
+        ui.separator();
+        ui.columns(2, |cols| {
+            if action(&mut cols[0], "Back") {
+                self.menu = Menu::Title;
+                self.error.clear();
+            }
+            if primary(&mut cols[1], "New game") {
+                self.menu = Menu::New;
+                self.error.clear();
+            }
+        });
     }
 
     fn fallen_menu(&mut self, ui: &mut egui::Ui) {
@@ -161,9 +238,15 @@ impl Desktop {
         } else {
             "Game paused"
         });
-        if !self.saves.leaving && primary(ui, "Resume") {
-            self.menu = Menu::Play;
-            self.capture(ctx, true);
+        if self.saves.leaving {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Saving world…");
+            });
+            return;
+        }
+        if primary(ui, "Resume") {
+            self.resume(ctx);
         }
         if action(ui, "Achievements and statistics") {
             self.journal.open = true;
@@ -178,7 +261,7 @@ impl Desktop {
                 self.online.open = false;
                 self.menu = Menu::Title;
             }
-        } else if !self.saves.leaving && action(ui, "Save and return to title") {
+        } else if action(ui, "Save and return to title") {
             self.saves.leaving = true;
             self.save();
         }
@@ -288,23 +371,27 @@ impl Desktop {
         ui.heading("Create world");
         ui.add_space(4.);
         let name = ui.label("World name");
-        ui.add(
-            egui::TextEdit::singleline(&mut self.new_world.name)
-                .desired_width(f32::INFINITY)
-                .margin(egui::Margin::symmetric(9, 6)),
-        )
-        .labelled_by(name.id);
+        let name_field = ui
+            .add(
+                egui::TextEdit::singleline(&mut self.new_world.name)
+                    .desired_width(f32::INFINITY)
+                    .margin(egui::Margin::symmetric(9, 6)),
+            )
+            .labelled_by(name.id);
         let seed = ui.label("Seed (optional)");
-        ui.add(
-            egui::TextEdit::singleline(&mut self.new_world.seed)
-                .desired_width(f32::INFINITY)
-                .margin(egui::Margin::symmetric(9, 6))
-                .hint_text(
-                    egui::RichText::new("Random if left blank")
-                        .color(Color32::from_rgb(180, 193, 181)),
-                ),
-        )
-        .labelled_by(seed.id);
+        let seed_field = ui
+            .add(
+                egui::TextEdit::singleline(&mut self.new_world.seed)
+                    .desired_width(f32::INFINITY)
+                    .margin(egui::Margin::symmetric(9, 6))
+                    .hint_text(
+                        egui::RichText::new("Random if left blank")
+                            .color(Color32::from_rgb(180, 193, 181)),
+                    ),
+            )
+            .labelled_by(seed.id);
+        let submit = (name_field.lost_focus() || seed_field.lost_focus())
+            && ctx.input(|i| i.key_pressed(Key::Enter));
         ui.label("Game mode");
         mode_select(
             ui,
@@ -317,7 +404,7 @@ impl Desktop {
             if action(&mut columns[0], "Back") {
                 self.menu = Menu::Title;
             }
-            if primary(&mut columns[1], "Generate world") {
+            if primary(&mut columns[1], "Generate world") || submit {
                 self.create(ctx);
             }
         });

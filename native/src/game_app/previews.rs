@@ -12,6 +12,19 @@ impl Desktop {
         self.create(ctx);
         let selection = std::env::var("RUSTCRAFT_PREVIEW_SCENE").unwrap_or_default();
         let scene = selection.as_str();
+        if scene == "underwater" {
+            let [x, y, z] = self.player.feet.map(|v| v.floor() as i32);
+            for i in -6..=6 {
+                for j in -10..=3 {
+                    self.world.set(x + i, y - 1, z + j, Block::Sand);
+                    for h in 0..4 {
+                        self.world.set(x + i, y + h, z + j, Block::Water);
+                    }
+                }
+            }
+            self.player.yaw = 0.;
+            self.player.pitch = -0.24;
+        }
         if matches!(scene, "cabin" | "interior") {
             self.cabin(scene == "interior");
         }

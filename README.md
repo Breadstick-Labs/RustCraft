@@ -51,6 +51,7 @@ Hold the primary mouse button on a log until it breaks and walk over the drop. O
 | Double-tap jump / middle click | Toggle Creative flight / select a targeted block in Creative |
 | T or / | Open multiplayer chat or enter a command |
 | F1 / F2 / F3 / F5 | Toggle the HUD / take a screenshot / show frame and terrain statistics / change camera |
+| F11 | Toggle fullscreen |
 | Esc | Open the pause menu, release the mouse or save and return to the title |
 
 
@@ -58,7 +59,9 @@ Open **Achievements and statistics** from the pause menu to see a player’s pro
 
 Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
 
-New worlds live in the profile’s `voxel-worlds` directory. The client saves edits and player position during play, on pause and on exit. Set `RUSTCRAFT_DATA_DIR` for a portable profile. Two running clients cannot write the same world.
+**Load world** lists recent saves first. Choose **Rename** to change a world's display name. New worlds live in the profile’s `voxel-worlds` directory. The client saves edits and player position during play, on pause and on exit. Set `RUSTCRAFT_DATA_DIR` for a portable profile. Two running clients cannot write the same world.
+
+Gameplay requests uncapped frames by default. Enable **Settings → Display → VSync** and restart to reduce tearing and GPU use. **Walking motion** toggles first-person camera roll and hand sway. Press **F3** to check average FPS and the 99th percentile frame time over the last sampling interval. See the [performance guide](docs/v1/performance.md) for repeatable benchmarks.
 
 Older side-view saves can still be played with the [archived native island release](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1). The title screen shows the path when it detects an island save directory. Each game uses its own storage format.
 

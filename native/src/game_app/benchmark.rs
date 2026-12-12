@@ -4,7 +4,7 @@ use super::{
     Desktop,
     play::{PHYSICS_STEP, STEPS_PER_TICK},
 };
-use crate::benchmark::{FLIGHT_ORIGIN, RoutePose};
+use crate::benchmark::{FLIGHT_ORIGIN, Route, RoutePose};
 use eframe::egui;
 use glam::Vec2;
 use rustcraft_voxel::Block;
@@ -42,23 +42,26 @@ impl Desktop {
         }
 
         // Include GPU submission completion in each measured frame interval.
+        let wait_start = Instant::now();
         self.renderer.device.poll(wgpu::Maintain::Wait);
-        let flight = benchmark.flight;
+        let gpu_wait = wait_start.elapsed();
+        let route = benchmark.route;
+        let target = benchmark.framebuffer;
         let movement = benchmark.flight_input();
 
-        let sim = self.measure_simulation(ctx, dt, flight, movement);
+        let sim = self.measure_simulation(ctx, dt, route, movement);
         let actual = ctx.screen_rect().size() * ctx.pixels_per_point();
         let size = [actual.x.round() as u32, actual.y.round() as u32];
-        if size != [1920, 1080] {
+        if size != target {
             ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(
-                egui::vec2(1920., 1080.) / ctx.pixels_per_point(),
+                egui::vec2(target[0] as f32, target[1] as f32) / ctx.pixels_per_point(),
             ));
         }
 
         let benchmark = self.benchmark.as_mut().expect("active benchmark");
-        match benchmark.step(size, self.scene.metrics, sim, drawn - 1) {
+        match benchmark.step(size, self.scene.metrics, gpu_wait, sim, drawn - 1) {
             Ok(Some(pose)) => {
-                self.apply_pose(pose, flight);
+                self.apply_pose(pose, route);
                 true
             }
             done => {
@@ -79,15 +82,30 @@ impl Desktop {
         &mut self,
         ctx: &egui::Context,
         dt: f32,
-        flight: bool,
+        route: Route,
         movement: f32,
     ) -> Duration {
         let start = Instant::now();
+        if route == Route::Walk {
+            let before = self.tick;
+            self.advance_local(
+                ctx,
+                dt,
+                super::input::FrameInput {
+                    walk: Vec2::Y * movement,
+                    ..Default::default()
+                },
+            );
+            return start
+                .elapsed()
+                .checked_div(self.tick.wrapping_sub(before))
+                .unwrap_or_default();
+        }
         self.elapsed += dt.min(0.1);
         let mut steps = 0;
         while self.elapsed >= PHYSICS_STEP {
-            if flight {
-                self.previous_flight_feet = Some(self.player.feet);
+            if route.flies() {
+                self.previous_feet = Some(self.player.feet);
                 self.player
                     .fly(&mut self.world, Vec2::Y * movement, 0., PHYSICS_STEP);
                 self.tick = self.tick.wrapping_add(1);
@@ -105,15 +123,19 @@ impl Desktop {
         start.elapsed().checked_div(steps).unwrap_or_default()
     }
 
-    fn apply_pose(&mut self, pose: RoutePose, flight: bool) {
-        if !flight {
+    fn apply_pose(&mut self, pose: RoutePose, route: Route) {
+        if route == Route::Camera {
             self.player.feet = FLIGHT_ORIGIN;
             self.player.feet[0] = pose.x;
         }
         self.player.yaw = pose.yaw;
-        self.player.pitch = -0.40;
+        self.player.pitch = if route == Route::Walk { -0.13 } else { -0.40 };
         if let Some(place) = pose.edit {
-            let y = FLIGHT_ORIGIN[1] as i32 - 2;
+            let y = if route == Route::Walk {
+                self.player.feet[1].round() as i32
+            } else {
+                FLIGHT_ORIGIN[1] as i32 - 2
+            };
             self.world
                 .set(15, y, 8, if place { Block::Stone } else { Block::Air });
             self.scene.invalidate(15, 8);

@@ -86,14 +86,14 @@ impl Desktop {
         self.slot = Some(slot);
         self.world = world;
         self.reset_scene();
-        self.menu = Menu::Play;
+        self.menu = Menu::Loading;
         self.tick = 0;
         self.elapsed = 0.;
-        self.previous_flight_feet = None;
+        self.last = Instant::now();
         self.saves.last_start = Instant::now();
         self.saves.dirty = false;
         self.error.clear();
-        self.capture(ctx, true);
+        self.capture(ctx, false);
     }
 
     pub(super) fn create(&mut self, ctx: &egui::Context) {

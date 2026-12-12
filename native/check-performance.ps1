@@ -10,6 +10,14 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+function Get-BenchmarkRoute($Report) {
+    # Reports from before the walking route only stored flight and crowd flags.
+    if ($Report.PSObject.Properties['route']) { return $Report.route }
+    if ($Report.moving_creatures) { return 'Crowd' }
+    if ($Report.creative_flight) { return 'Flight' }
+    return 'Camera'
+}
+
 if ($PSCmdlet.ParameterSetName -eq 'Run') {
     $exe = (Get-Item -LiteralPath $Player -ErrorAction Stop).FullName
     if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Specify the player executable.' }
@@ -21,7 +29,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Run') {
 
     # Each name encodes the fixture, radius and repetition or reduced scale.
     $routes = @('crowd-8-1')
-    if ($Suite -ne 'Crowd') { $routes += 'flight-8-1', 'camera-8-1' }
+    if ($Suite -ne 'Crowd') { $routes += 'walk-8-1', 'flight-8-1', 'camera-8-1' }
     if ($Suite -eq 'Full') {
         $routes += 'crowd-4-1', 'crowd-8-2', 'flight-8-2', 'crowd-8-3', 'flight-8-3',
                    'crowd-12-1', 'crowd-4-75', 'crowd-4-50'
@@ -33,6 +41,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Run') {
         $path = Join-Path $output "$route.json"
         $start = [Diagnostics.ProcessStartInfo]::new($exe)
         $start.UseShellExecute = $false
+        $start.Environment['RUSTCRAFT_BENCHMARK_SIZE'] = '1920x1080'
         $start.Environment['RUSTCRAFT_BENCHMARK_CHUNKS'] = $radius
         $start.Environment['RUSTCRAFT_BENCHMARK_SCALE'] = $scale
         $start.ArgumentList.Add($flag)
@@ -52,9 +61,8 @@ if ($PSCmdlet.ParameterSetName -eq 'Run') {
             $client.Dispose()
         }
         $written = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-        $actors = if ($kind -eq 'crowd') { 512 } else { 0 }
         if ($written.view_chunks -ne [int]$radius -or $written.world_resolution_percent -ne [int]$scale -or
-            $written.creative_flight -ne ($kind -ne 'camera') -or $written.moving_creatures -ne $actors) {
+            (Get-BenchmarkRoute $written) -ne $kind) {
             throw "The player did not run the requested $route fixture."
         }
     }
@@ -87,14 +95,24 @@ foreach ($file in $files) {
         ($report.world_pixels -join 'x') -ne (@(1920,1080 | ForEach-Object { $_ * $scale / 100 }) -join 'x')) {
         throw "$name has an unexpected display or world resolution."
     }
-    $flight = $report.creative_flight
+    $kind = Get-BenchmarkRoute $report
     $count = $report.moving_creatures
-    if ($count -notin 0,512 -or ($count -and !$flight)) { throw "$name has an unknown fixture." }
-    $distance = if ($flight) { @(0, 0, 65, 174, 174, 0) } else { @(0, 0, 48, 384, 384, 0) }
+    $actors = if ($kind -eq 'Crowd') { 512 } else { 0 }
+    if ($count -ne $actors -or $report.creative_flight -ne ($kind -in 'Flight','Crowd')) {
+        throw "$name has inconsistent flight or crowd settings."
+    }
+    $distance = switch ($kind) {
+        'Camera' { 0, 0, 48, 384, 384, 0 }
+        'Walk' { 0, 0, 26.4, 70.4, 70.4, 0 }
+        { $_ -in 'Flight','Crowd' } { 0, 0, 65, 174, 174, 0 }
+        default { throw "$name has an unknown fixture." }
+    }
+    # Two outstanding jobs per worker. Older builds used up to four workers.
+    $jobLimit = if ($report.PSObject.Properties['route']) { 12 } else { 8 }
     for ($i = 0; $i -lt $phases.Count; $i++) {
         $s = $report.stages[$i]
         $label = "$name $($s.phase)"
-        if ($s.frames -le 0 -or $s.elapsed_ms -le 0 -or $s.max_jobs -notin 0..8 -or
+        if ($s.frames -le 0 -or $s.elapsed_ms -le 0 -or $s.max_jobs -notin 0..$jobLimit -or
             $s.frame_p50_ms -le 0 -or $s.frame_p95_ms -lt $s.frame_p50_ms -or
             $s.frame_p99_ms -lt $s.frame_p95_ms) {
             throw "$label has invalid samples or exceeded the streaming queue limit."
@@ -106,6 +124,10 @@ foreach ($file in $files) {
         if ([Math]::Abs($s.travel_blocks - $distance[$i]) -gt [Math]::Max(1.0, 0.04 * $distance[$i])) {
             throw "$label travelled $($s.travel_blocks) blocks, expected about $($distance[$i])."
         }
+        if ($kind -eq 'Walk' -and $distance[$i] -gt 0 -and
+            ($s.moving_frames -lt 1 -or $s.moving_frames -ge $s.frames)) {
+            throw "$label has an invalid number of moving frames."
+        }
         if ($count -and ($s.min_creature_instances -ne $count -or $s.max_creature_instances -ne $count)) {
             throw "$label did not submit the full crowd on every frame."
         }
@@ -115,6 +137,7 @@ foreach ($file in $files) {
     if (!$ok) { $overBudget += $name }
     [PSCustomObject]@{
         File = $name
+        Route = $kind
         Radius = $report.view_chunks
         World = $report.world_pixels -join 'x'
         Crowd = $count

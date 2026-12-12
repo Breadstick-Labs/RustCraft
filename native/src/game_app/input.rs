@@ -52,10 +52,31 @@ pub(super) struct PlayInput {
     forward_tap: Option<Instant>,
     double_running: bool,
     last_jump: Option<Instant>,
+    jump_pending: bool,
+    walk_pending: Vec2,
+}
+
+pub(super) fn just_pressed(input: &egui::InputState, key: Key) -> bool {
+    input.events.iter().any(|event| {
+        matches!(event,
+        egui::Event::Key { key: k, pressed: true, repeat: false, .. } if *k == key)
+    })
 }
 
 impl PlayInput {
+    // A press and release can both arrive between two 60 Hz simulation steps.
+    pub fn physics_input(&mut self, walk: Vec2, jump: bool) -> (Vec2, bool) {
+        let tap = std::mem::take(&mut self.walk_pending);
+        let pressed = std::mem::take(&mut self.jump_pending);
+        (if walk == Vec2::ZERO { tap } else { walk }, jump || pressed)
+    }
+
     pub fn reset_pointer(&mut self) {
+        self.jump_pending = false;
+        self.walk_pending = Vec2::ZERO;
+        self.forward_tap = None;
+        self.last_jump = None;
+        self.double_running = false;
         self.wheel_remainder = 0.;
         self.placement = Default::default();
         self.use_pressed = false;
@@ -88,7 +109,7 @@ impl PlayInput {
     }
 
     pub fn update_sprint(&mut self, input: &egui::InputState, forward: Key) {
-        if input.key_pressed(forward) {
+        if just_pressed(input, forward) {
             let now = Instant::now();
             self.double_running = self
                 .forward_tap
@@ -110,6 +131,8 @@ impl PlayInput {
         online: bool,
     ) -> FrameInput {
         if locked(explorer) {
+            self.jump_pending = false;
+            self.walk_pending = Vec2::ZERO;
             self.wheel_remainder = 0.;
             self.weapon_edges.clear();
             self.mine_held = false;
@@ -131,6 +154,16 @@ impl PlayInput {
             .fold(egui::Vec2::ZERO, |a, b| a + b);
 
         let jump_key = prefs.key(Binding::Jump);
+        if !online {
+            let tap = |binding| i32::from(just_pressed(input, prefs.key(binding)));
+            let direction = Vec2::new(
+                (tap(Binding::Right) - tap(Binding::Left)) as f32,
+                (tap(Binding::Forward) - tap(Binding::Back)) as f32,
+            );
+            if direction != Vec2::ZERO {
+                self.walk_pending = direction;
+            }
+        }
         self.action_keys(input, jump_key, explorer, online);
         let selection = self.hotbar(input, slot);
         let selected = selection.unwrap_or(slot);
@@ -154,8 +187,9 @@ impl PlayInput {
         explorer: &mut Explorer,
         online: bool,
     ) {
-        if input.key_pressed(jump) {
+        if just_pressed(input, jump) {
             if !online {
+                self.jump_pending = true;
                 explorer.journal.jumps += 1;
             }
             let now = Instant::now();
@@ -170,7 +204,7 @@ impl PlayInput {
                 self.last_jump = Some(now);
             }
         }
-        if input.key_pressed(Key::Q) {
+        if just_pressed(input, Key::Q) {
             self.command = Some(Command::Toss);
         }
         if input.pointer.button_pressed(egui::PointerButton::Middle) {
@@ -325,6 +359,26 @@ mod tests {
             pressed,
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    #[test]
+    fn quick_taps_survive_until_one_physics_step() {
+        let events = [Key::W, Key::Space]
+            .into_iter()
+            .flat_map(|key| {
+                [true, false].map(|pressed| egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                })
+            })
+            .collect();
+        let (mut input, frame) = sample(events, &mut Explorer::default());
+        assert_eq!(input.physics_input(frame.walk, frame.jump), (Vec2::Y, true));
+        assert_eq!(input.physics_input(Vec2::ZERO, false), (Vec2::ZERO, false));
+        assert_eq!(input.physics_input(Vec2::X, true), (Vec2::X, true));
     }
 
     #[test]

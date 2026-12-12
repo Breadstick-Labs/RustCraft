@@ -10,6 +10,52 @@ use std::{
 pub const SEED: u64 = 9472;
 // Seed 9472 rises to y=118 along the outbound leg.
 pub const FLIGHT_ORIGIN: [f32; 3] = [4., 120., 8.];
+
+pub fn framebuffer() -> [u32; 2] {
+    match std::env::var("RUSTCRAFT_BENCHMARK_SIZE").as_deref() {
+        Ok("854x480") => [854, 480],
+        Ok("1280x720") => [1280, 720],
+        _ => [1920, 1080],
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum Route {
+    Camera,
+    Walk,
+    Flight,
+    Crowd,
+}
+
+impl Route {
+    pub fn parse(flag: &std::ffi::OsStr) -> Option<Self> {
+        match flag.to_str()? {
+            "--benchmark" => Some(Self::Camera),
+            "--benchmark-walk" => Some(Self::Walk),
+            "--benchmark-flight" => Some(Self::Flight),
+            "--benchmark-crowd" => Some(Self::Crowd),
+            _ => None,
+        }
+    }
+
+    pub fn flies(self) -> bool {
+        matches!(self, Self::Flight | Self::Crowd)
+    }
+}
+
+/// A straight, level trail at spawn elevation keeps walking reproducible
+/// without turning off collisions, survival ticks or world streaming.
+pub fn trail(world: &mut rustcraft_voxel::World, y: i32) {
+    use rustcraft_voxel::Block;
+    for x in -12..=80 {
+        for z in 7..=9 {
+            world.set(x, y - 1, z, Block::Planks);
+            for h in y..y + 4 {
+                world.set(x, h, z, Block::Air);
+            }
+        }
+    }
+}
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Phase {
     #[default]
@@ -52,6 +98,9 @@ impl Phase {
 
 #[derive(Default)]
 struct Samples {
+    gpu_wait_max_ms: f32,
+    gpu_wait_over_5_ms: usize,
+    moving_frames: usize,
     previous_eye: Option<glam::Vec3>,
     frames: Vec<f32>,
     travel_blocks: f32,
@@ -66,6 +115,15 @@ struct Samples {
 
 #[derive(Serialize)]
 struct StageReport {
+    gpu_wait_max_ms: f32,
+    gpu_wait_over_5_ms: usize,
+    simulation_max_ms: f32,
+    simulation_over_5_ms: usize,
+    moving_frames: usize,
+    average_fps: f32,
+    over_5_ms: usize,
+    over_16_67_ms: usize,
+    frame_max_ms: f32,
     phase: &'static str,
     travel_blocks: f32,
     min_creature_instances: usize,
@@ -94,12 +152,22 @@ impl Samples {
     fn observe_camera(&mut self, eye: glam::Vec3) {
         if let Some(last) = self.previous_eye.replace(eye) {
             self.travel_blocks += eye.distance(last);
+            self.moving_frames += usize::from(eye != last);
         }
     }
 
     fn finish(mut self, phase: Phase) -> StageReport {
-        let elapsed_ms = self.frames.iter().sum();
+        let elapsed_ms = self.frames.iter().sum::<f32>();
         StageReport {
+            gpu_wait_max_ms: self.gpu_wait_max_ms,
+            gpu_wait_over_5_ms: self.gpu_wait_over_5_ms,
+            simulation_max_ms: self.simulation.iter().copied().fold(0., f32::max),
+            simulation_over_5_ms: self.simulation.iter().filter(|&&ms| ms > 5.).count(),
+            moving_frames: self.moving_frames,
+            average_fps: self.frames.len() as f32 * 1000. / elapsed_ms.max(f32::EPSILON),
+            over_5_ms: self.frames.iter().filter(|&&ms| ms > 5.).count(),
+            over_16_67_ms: self.frames.iter().filter(|&&ms| ms > 1000. / 60.).count(),
+            frame_max_ms: self.frames.iter().copied().fold(0., f32::max),
             phase: phase.name(),
             travel_blocks: self.travel_blocks,
             min_creature_instances: self.min_creature_instances.unwrap_or(0),
@@ -125,10 +193,10 @@ pub struct RoutePose {
 }
 
 pub struct Benchmark {
+    pub framebuffer: [u32; 2],
     // Zero means no draw. Store count + 1 to measure actual GPU submissions.
     pub drawn: std::sync::Arc<std::sync::atomic::AtomicUsize>,
-    pub flight: bool,
-    pub crowd: bool,
+    pub route: Route,
     pub radius: i32,
     pub resolution: u8,
     path: PathBuf,
@@ -149,10 +217,11 @@ impl Benchmark {
     pub fn render_stalled(&self) -> bool {
         self.last.elapsed() > Duration::from_secs(30)
     }
-    pub fn new(path: PathBuf, flight: bool, crowd: bool, adapter: &wgpu::AdapterInfo) -> Self {
+    pub fn new(path: PathBuf, route: Route, adapter: &wgpu::AdapterInfo) -> Self {
         let now = Instant::now();
         Self {
-            crowd,
+            framebuffer: framebuffer(),
+            route,
             resolution: std::env::var("RUSTCRAFT_BENCHMARK_SCALE")
                 .ok()
                 .and_then(|v| v.parse().ok())
@@ -164,7 +233,6 @@ impl Benchmark {
                 .unwrap_or(VIEW_DISTANCE)
                 .clamp(4, 12),
             path,
-            flight,
             drawn: Default::default(),
             hardware: serde_json::json!({"adapter":adapter.name,"device_type":format!("{:?}",adapter.device_type),
             "driver":adapter.driver,"driver_info":adapter.driver_info,"backend":format!("{:?}",adapter.backend),
@@ -191,6 +259,7 @@ impl Benchmark {
         &mut self,
         size: [u32; 2],
         metrics: Metrics,
+        gpu_wait: Duration,
         simulation: Duration,
         instances: usize,
     ) -> io::Result<Option<RoutePose>> {
@@ -205,6 +274,9 @@ impl Benchmark {
         let frame = now.duration_since(self.last);
         self.last = now;
         self.samples.frames.push(frame.as_secs_f32() * 1000.);
+        let wait_ms = gpu_wait.as_secs_f32() * 1000.;
+        self.samples.gpu_wait_max_ms = self.samples.gpu_wait_max_ms.max(wait_ms);
+        self.samples.gpu_wait_over_5_ms += usize::from(wait_ms > 5.);
         if !simulation.is_zero() {
             self.samples
                 .simulation
@@ -236,8 +308,9 @@ impl Benchmark {
                 .push(std::mem::take(&mut self.samples).finish(self.phase));
             let Some(next) = self.phase.next() else {
                 let report = serde_json::json!({
-                    "moving_creatures": if self.crowd { CROWD } else { 0 },
-                    "creative_flight": self.flight,
+                    "route": self.route,
+                    "moving_creatures": if self.route == Route::Crowd { CROWD } else { 0 },
+                    "creative_flight": self.route.flies(),
                     "hardware": self.hardware,
                     "timing": "interval after GPU-completed scene draw",
                     "seed": SEED,
@@ -303,6 +376,21 @@ fn warm_flight_is_moving_and_returns_to_the_start() {
     assert_eq!(input.iter().map(|v| v.abs()).sum::<f32>(), 360.);
     assert_eq!(flight_input(Phase::Idle, 1.), 0.);
     assert_eq!(flight_input(Phase::Edits, 1.), 0.);
+}
+
+#[test]
+fn camera_motion_is_distinct_from_frame_throughput() {
+    let mut samples = Samples::default();
+    for x in [0., 0., 0.25, 0.5] {
+        samples.observe_camera(glam::vec3(x, 80., 0.));
+    }
+    samples.frames.extend([1., 5., 6., 20.]);
+    let stats = samples.finish(Phase::Warm);
+    assert_eq!(stats.frames, 4);
+    assert_eq!(stats.average_fps, 125.);
+    assert_eq!(stats.moving_frames, 2);
+    assert_eq!(stats.travel_blocks, 0.5);
+    assert_eq!((stats.over_5_ms, stats.over_16_67_ms), (2, 1));
 }
 
 // Keep projected density stable even on the return leg. Re-anchor
