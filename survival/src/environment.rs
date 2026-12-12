@@ -111,7 +111,7 @@ pub struct Environment {
     #[serde(skip)]
     changed: BTreeSet<Cell>,
     #[serde(skip)]
-    pub(crate) egg_drops: Vec<Cell>,
+    pub(crate) detached: Vec<(Cell, u16)>,
 }
 impl Environment {
     pub fn wake(&mut self, time: u64, p: Cell) {
@@ -369,7 +369,7 @@ impl Environment {
         }
         if block == Block::DragonEgg && get(w, down) == Block::Torch {
             self.set(w, t, p, Block::Air);
-            self.egg_drops.push(p);
+            self.detached.push((p, 122));
             return;
         }
         if matches!(block, Block::Sand | Block::Gravel | Block::DragonEgg)
@@ -380,22 +380,14 @@ impl Environment {
             self.set(w, t, down, block);
             return;
         }
-        if matches!(
-            block,
-            Block::Torch
-                | Block::Flower
-                | Block::Rose
-                | Block::Sapling
-                | Block::Wheat
-                | Block::PumpkinStem
-                | Block::MelonStem
-        ) {
-            let supported = if block == Block::Torch {
-                SIDES.iter().any(|&d| get(w, add(p, d)).is_solid()) || get(w, down).is_solid()
-            } else {
-                get(w, down).is_solid()
-            };
-            if !supported {
+        if let Some(offset) = block.support() {
+            if !get(w, add(p, offset)).is_solid() && self.set(w, t, p, Block::Air) {
+                self.detached.push((p, block.launch_id()));
+            }
+            return;
+        }
+        if matches!(block.launch_id(), 6 | 37 | 38 | 59 | 104 | 105) {
+            if !get(w, down).is_solid() {
                 self.set(w, t, p, Block::Air);
             }
             return;

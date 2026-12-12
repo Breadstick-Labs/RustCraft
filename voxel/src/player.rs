@@ -99,7 +99,7 @@ impl Player {
             p.z.floor() as i32,
         );
         let wet = matches!(immersed, Block::FlowingWater | Block::Water);
-        let ladder = matches!(immersed, Block::Ladder | Block::Vines);
+        let ladder = matches!(immersed.launch_id(), 65 | 106);
         let web = immersed == Block::Cobweb;
         let can_step = self.grounded && !jump;
         let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).normalize_or_zero()
@@ -244,7 +244,6 @@ impl Player {
             if edge[axis] > 5. {
                 return None;
             }
-            let previous = cell;
             cell[axis] += step[axis];
             edge[axis] += delta[axis];
             let b = world.get(cell.x, cell.y, cell.z);
@@ -252,11 +251,16 @@ impl Player {
                 && (!b.is_fluid() || (bucket && matches!(b, Block::Water | Block::Lava)))
             {
                 let shape = block_shape(world, cell, b, false);
-                if shape
+                // The face hit on a slab or stair can differ from the grid
+                // boundary crossed on the way into its cell.
+                if let Some((_, face)) = shape
                     .parts()
                     .iter()
-                    .any(|s| s.ray(origin - cell.as_vec3(), direction, 5.).is_some())
+                    .filter_map(|s| s.intersection(origin - cell.as_vec3(), direction, 5.))
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
                 {
+                    let mut previous = cell;
+                    previous[face] -= step[face];
                     return Some(Hit { cell, previous });
                 }
             }
@@ -448,4 +452,17 @@ mod tests {
         }
         assert!((p.feet[1] - 100.).abs() < 0.01);
     }
+}
+
+#[test]
+fn lower_slab_top_wins_over_entry_through_empty_side() {
+    let mut w = World::new(42);
+    let mut p = Player::new(42);
+    p.relocate([0.5, 116.98, 0.5]);
+    p.pitch = -0.15;
+    p.yaw = 0.;
+    w.set(0, 118, -1, Block::Slab);
+    let hit = p.target(&mut w).unwrap();
+    assert_eq!(hit.cell, IVec3::new(0, 118, -1));
+    assert_eq!(hit.previous, IVec3::new(0, 119, -1));
 }

@@ -19,6 +19,10 @@ impl Bounds {
         a.cmplt(high).all() && b.cmpgt(low).all()
     }
     pub fn ray(self, origin: Vec3, dir: Vec3, reach: f32) -> Option<f32> {
+        self.intersection(origin, dir, reach).map(|(t, _)| t)
+    }
+    pub(crate) fn intersection(self, origin: Vec3, dir: Vec3, reach: f32) -> Option<(f32, usize)> {
+        let mut face = None;
         let (mut enter, mut exit) = (0f32, reach);
         for i in 0..3 {
             let lo = self.min[i] as f32 / 16.;
@@ -30,20 +34,23 @@ impl Bounds {
             } else {
                 let a = (lo - origin[i]) / dir[i];
                 let b = (hi - origin[i]) / dir[i];
-                enter = enter.max(a.min(b));
+                if a.min(b) > enter || (face.is_none() && a.min(b) == enter) {
+                    face = Some(i);
+                    enter = a.min(b);
+                }
                 exit = exit.min(a.max(b));
                 if exit < enter {
                     return None;
                 }
             }
         }
-        Some(enter)
+        Some((enter, face.unwrap_or(0)))
     }
 }
 
 #[derive(Clone, Copy)]
 pub struct Shape {
-    parts: [Bounds; 5],
+    parts: [Bounds; 9],
     count: usize,
 }
 impl Shape {
@@ -52,7 +59,7 @@ impl Shape {
     }
     fn empty() -> Self {
         Self {
-            parts: [Bounds::FULL; 5],
+            parts: [Bounds::FULL; 9],
             count: 0,
         }
     }
@@ -69,7 +76,7 @@ fn joins(block: Block, neighbor: Block) -> bool {
         neighbor == block || neighbor == Block::Glass || neighbor.is_solid()
     } else {
         neighbor == block
-            || neighbor == Block::FenceGate
+            || neighbor.launch_id() == 107
             || (neighbor.is_solid() && !matches!(neighbor.launch_id(), 20 | 85 | 113))
     }
 }
@@ -91,10 +98,12 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add([6, 0, 6], [10, 12, 10]);
         }
         44 => shape.add([0, 0, 0], [16, 8, 16]),
+        50 if block != Block::Torch => shape.add([6, 4, 0], [10, 15, 4]),
         50 | 75 | 76 => shape.add([6, 0, 6], [10, 11, 10]),
         53 | 67 | 108 | 109 | 114 => {
             shape.add([0, 0, 0], [16, 8, 16]);
-            shape.add([0, 8, 8], [16, 16, 16]);
+            let (lo, hi) = block.stair_half();
+            shape.add(lo, hi);
         }
         54 => shape.add([1, 0, 1], [15, 14, 15]),
         60 => shape.add([0, 0, 0], [16, 15, 16]),
@@ -120,7 +129,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             let linked = neighbors.map(|n| joins(block, n));
             for (i, arm) in linked.iter().enumerate() {
                 if *arm || (!fence && !linked.iter().any(|v| *v)) {
-                    let mut a = [l, if fence && !collision { 5 } else { 0 }, l];
+                    let mut a = [l, 0, l];
                     let mut b = [r, h, r];
                     let axis = if i < 2 { 0 } else { 2 };
                     if i % 2 == 0 {
@@ -130,7 +139,17 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
                         a[axis] = r;
                         b[axis] = 16;
                     }
-                    shape.add(a, b);
+                    if fence && !collision {
+                        a[2 - axis] = 7;
+                        b[2 - axis] = 9;
+                        for height in [5, 12] {
+                            a[1] = height;
+                            b[1] = height + 3;
+                            shape.add(a, b);
+                        }
+                    } else {
+                        shape.add(a, b);
+                    }
                 }
             }
         }
@@ -139,7 +158,21 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         93 | 94 => shape.add([0, 0, 0], [16, 2, 16]),
         96 if block == Block::OpenTrapdoor => shape.add([0, 0, 0], [16, 16, 3]),
         96 => shape.add([0, 0, 0], [16, 3, 16]),
-        107 => shape.add([0, 0, 6], [16, if collision { 24 } else { 16 }, 10]),
+        107 if collision => shape.add([0, 0, 6], [16, 24, 10]),
+        107 => {
+            for x in [0, 13] {
+                shape.add([x, 0, 6], [x + 3, 16, 10]);
+            }
+            if block.is_open_gate() {
+                for x in [0, 13] {
+                    shape.add([x, 4, 0], [x + 3, 14, 6]);
+                }
+            } else {
+                for y in [4, 11] {
+                    shape.add([3, y, 7], [13, y + 3, 9]);
+                }
+            }
+        }
         116 | 120 => shape.add([0, 0, 0], [16, 12, 16]),
         117 => {
             shape.add([1, 0, 1], [15, 2, 15]);
@@ -153,6 +186,14 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add([2, 5, 14], [14, 16, 16]);
         }
         _ => shape.add([0; 3], [16; 3]),
+    }
+    for _ in 0..block.rotation() {
+        for part in &mut shape.parts[..shape.count] {
+            let [x, y, z] = part.min;
+            let [a, b, c] = part.max;
+            part.min = [16 - c, y, x];
+            part.max = [16 - z, b, a];
+        }
     }
     shape
 }
@@ -180,4 +221,23 @@ mod tests {
         assert_eq!(fence.parts()[1].max, [16, 24, 10]);
         assert_eq!(at(Block::Cauldron, [Block::Air; 4], true).parts().len(), 5);
     }
+}
+
+#[test]
+fn boundary_ray_uses_the_intersected_face() {
+    assert_eq!(
+        Bounds::FULL.intersection(Vec3::new(0.5, 1., 0.5), -Vec3::Y, 5.),
+        Some((0., 1))
+    );
+    assert_eq!(
+        Bounds::FULL.intersection(Vec3::new(0.5, 0.5, 0.), Vec3::Z, 5.),
+        Some((0., 2))
+    );
+}
+
+#[test]
+fn four_way_fence_has_two_rails_per_side_and_solid_collision() {
+    let n = [Block::Fence; 4];
+    assert_eq!(at(Block::Fence, n, false).parts().len(), 9);
+    assert_eq!(at(Block::Fence, n, true).parts().len(), 5);
 }

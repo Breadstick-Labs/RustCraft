@@ -77,7 +77,7 @@ pub struct Explorer {
     moving: bool,
     pub bed: Option<Cell>,
     #[serde(skip)]
-    mining: Option<(Cell, u16, u16)>,
+    mining: Option<(Cell, Block, u16, u16)>,
     #[serde(default)]
     pub journey: crate::travel::Journey,
     #[serde(default)]
@@ -306,7 +306,7 @@ fn land_creatures_settle_on_full_and_partial_surfaces() {
 }
 impl Explorer {
     pub fn mining_cell(&self) -> Option<[i32; 3]> {
-        self.mining.map(|(p, _, _)| p)
+        self.mining.map(|(p, ..)| p)
     }
 }
 
@@ -573,8 +573,11 @@ impl Life {
                 }
             }
         }
-        for p in std::mem::take(&mut self.environment.egg_drops) {
-            self.drop_stack(center(p), Stack::one(122));
+        for (p, id) in std::mem::take(&mut self.environment.detached) {
+            if id == 50 {
+                self.torches.remove(&p);
+            }
+            self.drop_stack(center(p), Stack::one(id));
         }
         self.step_machines(w, players);
         self.tick_furnishings(w, players);
@@ -888,7 +891,7 @@ impl Life {
         }
         let feet_on = at(w, [p[0], (feet[1] - 0.06).floor() as i32, p[2]]).is_solid();
         a.falling =
-            descending && !feet_on && !wet && a.mount.is_none() && at(w, p) != Block::Ladder;
+            descending && !feet_on && !wet && a.mount.is_none() && at(w, p).launch_id() != 65;
         let height = a.last_height.unwrap_or(feet[1]).max(feet[1]);
         if feet_on && a.mount.is_none() {
             let fall = (height - feet[1] - 3.).ceil().max(0.) as u8;
@@ -1125,6 +1128,10 @@ impl Life {
         mining: bool,
         cmd: Option<Command>,
     ) -> Outcome {
+        if !mining || !matches!(a.station, Station::Closed) || a.vitals.health == 0 {
+            a.mining = None;
+            a.progress = 0.;
+        }
         if a.weapon.is_some_and(|held| {
             held.slot != aim.slot || a.pack.items.belt[aim.slot].is_none_or(|s| s.id != held.item)
         }) || !matches!(a.station, Station::Closed)
@@ -1160,8 +1167,17 @@ impl Life {
             if mining
                 && matches!(a.station, Station::Closed)
                 && let Some((p, _)) = aim.hit
-                && self.change(w, p, Block::Air)
+                && a.vitals.health > 0
+                && a.journey.ending != crate::encounter::Ending::Reading
             {
+                let p = if at(w, p).is_upper_door() {
+                    [p[0], p[1] - 1, p[2]]
+                } else {
+                    p
+                };
+                if !self.change(w, p, Block::Air) {
+                    return Outcome::default();
+                }
                 self.machines.edit(w, p, aim.direction, [0, -1, 0]);
                 self.torches.remove(&p);
                 return Outcome {
@@ -1355,6 +1371,7 @@ impl Life {
                         _ => {}
                     }
                     if id == 44
+                        && aim.can_place
                         && let Some(held) = held
                         && p[1] == h[1] + 1
                         && p[0] == h[0]
@@ -1367,36 +1384,23 @@ impl Life {
                         out.changed = Some(h);
                         return out;
                     }
-                    let block = match id {
-                        355 => 26,
-                        331 => 55,
-                        356 => 93,
-                        324 => 64,
-                        330 => 71,
-                        1..=122 => id,
-                        _ => 0,
-                    };
-                    if block != 0
-                        && let Some(b) = Block::from_item(block, held.map_or(0, |s| s.meta))
+                    if let Some((b, support)) = held
+                        .and_then(crate::placement::block)
+                        .and_then(|b| crate::placement::prepare(w, b, (h, p), aim.direction))
                         && aim.can_place
-                        && at(w, p) == Block::Air
+                        && crate::placement::replaceable(at(w, p))
                         && (b != Block::Chest || Self::can_pair(w, p))
-                        && (!matches!(block, 64 | 71)
+                        && (!matches!(b.launch_id(), 64 | 71)
                             || (p[1] + 1 < HEIGHT as i32
                                 && at(w, [p[0], p[1] + 1, p[2]]) == Block::Air))
                         && self.change(w, p, b)
                     {
                         consume(&mut a.pack.items.belt[aim.slot]);
-                        if block == 86 {
+                        if b == Block::Pumpkin {
                             self.construct_golem(w, p);
                         }
-                        self.machines.edit(
-                            w,
-                            p,
-                            aim.direction,
-                            std::array::from_fn(|i| h[i] - p[i]),
-                        );
-                        if block == 50 {
+                        self.machines.edit(w, p, aim.direction, support);
+                        if b.launch_id() == 50 {
                             self.torches.insert(p);
                         }
                         out.changed = Some(p);
@@ -1434,9 +1438,9 @@ impl Life {
             if let Some(h) = harvest(block, id, underwater, true) {
                 let n = a
                     .mining
-                    .filter(|(pos, b, _)| *pos == p && *b == block)
-                    .map_or(1, |(_, _, v)| v.saturating_add(1));
-                a.mining = Some((p, block, n));
+                    .filter(|(pos, b, tool, _)| *pos == p && *b == mined_block && *tool == id)
+                    .map_or(1, |(_, _, _, v)| v.saturating_add(1));
+                a.mining = Some((p, mined_block, id, n));
                 let speed = held.map_or(0, |s| s.spells().level(32));
                 let ticks = h.ticks.div_ceil(1 + u16::from(speed).pow(2)).max(1);
                 a.progress = f32::from(n) / f32::from(ticks);

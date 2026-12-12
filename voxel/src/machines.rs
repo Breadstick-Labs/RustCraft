@@ -28,7 +28,7 @@ fn tag(b: Block) -> u16 {
     }
 }
 fn is_device(id: u16) -> bool {
-    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96)
+    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107)
 }
 fn axis(v: [f32; 3]) -> Cell {
     let i = if v[1].abs() > 0.75 {
@@ -212,16 +212,9 @@ impl Machines {
             }
             self.nodes.insert(p, node);
             let top = offset(p, [0, 1, 0], 1);
-            if matches!(b, Block::WoodDoor | Block::IronDoor) && read(w, top) == Block::Air {
-                self.write(
-                    w,
-                    top,
-                    if b == Block::WoodDoor {
-                        Block::UpperWoodDoor
-                    } else {
-                        Block::UpperIronDoor
-                    },
-                );
+            if matches!(b.launch_id(), 64 | 71) && !b.is_upper_door() && read(w, top) == Block::Air
+            {
+                self.write(w, top, b.door_state(true, b.is_open_door()));
             }
         }
         self.wake(p);
@@ -263,7 +256,7 @@ impl Machines {
             p
         };
         let id = tag(read(w, p));
-        if !matches!(id, 25 | 64 | 69 | 77 | 93 | 96) {
+        if !matches!(id, 25 | 64 | 69 | 77 | 93 | 96 | 107) {
             return false;
         }
         let n = self
@@ -562,7 +555,7 @@ impl Machines {
                 self.wake(p);
                 self.transition(w, p, id, next > 0, time);
             }
-            if matches!(id, 64 | 96) {
+            if matches!(id, 64 | 96 | 107) {
                 self.door(w, p, id, manual || next > 0);
             }
         }
