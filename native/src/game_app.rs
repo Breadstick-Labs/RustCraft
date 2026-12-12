@@ -619,7 +619,12 @@ impl Desktop {
             self.menu,
             Menu::Title | Menu::New | Menu::Load | Menu::Multiplayer
         ) {
-            self.lake.paint(ctx);
+            let t = self
+                .smoke
+                .as_ref()
+                .and_then(|s| s.title_seconds())
+                .unwrap_or_else(|| ctx.input(|i| i.time) as f32);
+            self.lake.paint(ctx, t);
             return;
         }
         let area = ctx.screen_rect();
@@ -646,16 +651,17 @@ impl Desktop {
                 &self.renderer.device,
             );
         }
-        let target = matches!(self.menu, Menu::Play)
-            .then(|| {
-                rustcraft_survival::placement::target(
-                    &mut self.world,
-                    &self.player,
-                    self.explorer.pack.items.belt[self.player.slot],
-                )
-            })
-            .flatten()
-            .map(|hit| hit.hit.0);
+        let target = (matches!(self.menu, Menu::Play)
+            && matches!(self.explorer.station, Station::Closed))
+        .then(|| {
+            rustcraft_survival::placement::target(
+                &mut self.world,
+                &self.player,
+                self.explorer.pack.items.belt[self.player.slot],
+            )
+        })
+        .flatten()
+        .map(|hit| hit.hit.0);
         let cb = Landscape {
             benchmark_drawn: self.benchmark.as_ref().map(|b| b.drawn.clone()),
             eye,
@@ -776,9 +782,13 @@ impl Desktop {
                 egui::Order::Foreground,
                 egui::Id::new("aim"),
             ));
-            self.paint_weather(&paint, area);
+            let aiming =
+                matches!(self.explorer.station, Station::Closed) && self.explorer.vitals.health > 0;
+            if aiming {
+                self.paint_weather(&paint, area);
+            }
             let c = area.center();
-            if self.view_mode != 2 {
+            if aiming && self.view_mode != 2 {
                 for d in [egui::vec2(4., 0.), egui::vec2(0., 4.)] {
                     paint.line_segment([c - d, c + d], (2., Color32::from_white_alpha(230)));
                 }
@@ -833,6 +843,7 @@ impl Desktop {
                 &self.explorer,
                 &mut self.player.slot,
                 &mut self.palette,
+                &self.wardrobe,
                 furnace,
                 chest.as_deref(),
             ) {

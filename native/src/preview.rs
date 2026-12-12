@@ -4,6 +4,7 @@ use std::{env, path::PathBuf};
 
 pub struct WindowSmoke {
     frame: u32,
+    title_frames: u32,
     directory: Option<PathBuf>,
     requested_world: bool,
     captured_title: bool,
@@ -14,6 +15,11 @@ impl WindowSmoke {
     pub fn new() -> Self {
         Self {
             frame: 0,
+            title_frames: env::var("RUSTCRAFT_PREVIEW_TITLE_FRAMES")
+                .ok()
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(0)
+                .min(1800),
             directory: env::var_os("RUSTCRAFT_PREVIEW_DIR").map(PathBuf::from),
             requested_world: false,
             captured_title: false,
@@ -21,10 +27,51 @@ impl WindowSmoke {
         }
     }
 
+    // Advance by exactly one frame, independent of PNG compression and display
+    // pacing. Leave time for the UI to finish laying out before frame zero.
+    pub fn title_seconds(&self) -> Option<f32> {
+        (self.title_frames != 0).then(|| self.frame.saturating_sub(9) as f32 / 30.)
+    }
+
     /// Return true once when the smoke test should create its disposable world.
     pub fn frame(&mut self, ctx: &egui::Context, tick: Option<u32>, terrain_ready: bool) -> bool {
         self.frame += 1;
         if let Some(dir) = &self.directory {
+            if self.title_frames > 0 {
+                if self.frame == 10 {
+                    std::fs::create_dir_all(dir).expect("create frame folder");
+                }
+                if (10..10 + self.title_frames).contains(&self.frame) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
+                        self.frame - 10,
+                    )));
+                }
+                let capture = ctx.input(|input| {
+                    input.events.iter().find_map(|event| {
+                        let egui::Event::Screenshot {
+                            user_data, image, ..
+                        } = event
+                        else {
+                            return None;
+                        };
+                        Some((
+                            *user_data.data.as_ref()?.downcast_ref::<u32>()?,
+                            image.clone(),
+                        ))
+                    })
+                });
+                if let Some((index, image)) = capture {
+                    save_png(&dir.join(format!("title-{index:04}.png")), &image);
+                    if index + 1 == self.title_frames {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                }
+                assert!(
+                    self.frame < self.title_frames + 180,
+                    "No title frame received"
+                );
+                return false;
+            }
             if self.frame == 110 {
                 std::fs::create_dir_all(dir).expect("create preview folder");
                 ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
@@ -43,7 +90,13 @@ impl WindowSmoke {
             // short timing windows for scenes with scripted actions.
             let scenic = matches!(
                 env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref(),
-                Ok("character" | "builder" | "cabin" | "palette" | "interior")
+                Ok("character"
+                    | "builder"
+                    | "cabin"
+                    | "palette"
+                    | "interior"
+                    | "inventory"
+                    | "outfit")
             );
             if tick.is_some_and(|t| t >= capture_tick)
                 && !self.requested_world

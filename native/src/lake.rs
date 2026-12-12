@@ -165,12 +165,11 @@ fn landscape() -> ColorImage {
 #[derive(Default)]
 pub struct Lake(Option<TextureHandle>);
 impl Lake {
-    pub fn paint(&mut self, ctx: &egui::Context) {
+    pub fn paint(&mut self, ctx: &egui::Context, t: f32) {
         let tex = self.0.get_or_insert_with(|| {
             ctx.load_texture("Copper Lake", landscape(), egui::TextureOptions::NEAREST)
         });
         let screen = ctx.screen_rect();
-        let t = ctx.input(|i| i.time) as f32;
         let p = ctx.layer_painter(egui::LayerId::background());
         let unit = vec2(
             (screen.width() / 600.).max(screen.height() / 460.),

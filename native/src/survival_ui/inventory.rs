@@ -1,0 +1,312 @@
+//! Survival stations share one bag, carried stack, and hotbar.
+use super::*;
+
+fn crafting(ui: &mut egui::Ui, actor: &Explorer, cmd: &mut Option<Command>) {
+    let table = matches!(actor.station, Station::Table(_));
+    let n = if table { 3 } else { 2 };
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            for row in 0..n {
+                ui.horizontal(|ui| {
+                    for col in 0..n {
+                        let i = row * 3 + col;
+                        grid_button(
+                            ui,
+                            actor.pack.grid.slots[i],
+                            Slot::Grid(i as u8),
+                            false,
+                            cmd,
+                        );
+                    }
+                });
+            }
+        });
+        let side = side(ui.ctx());
+        let (arrow, _) = ui.allocate_exact_size(
+            egui::vec2(0.79 * side, (side + 3.) * n as f32 - 3.),
+            egui::Sense::hover(),
+        );
+        // A pixel arrow is independent of the available UI font glyphs.
+        let unit = (side / 13.).floor().max(1.);
+        for (row, width) in [1., 2., 3., 4., 3., 2., 1.].into_iter().enumerate() {
+            let left = if (2..=4).contains(&row) { -4. } else { 0. };
+            let at = arrow.center() + egui::vec2(left, row as f32 - 3.5) * unit;
+            ui.painter().rect_filled(
+                egui::Rect::from_min_size(at, egui::vec2((width - left) * unit, unit)),
+                0.,
+                Color32::from_rgb(239, 180, 105),
+            );
+        }
+        grid_button(
+            ui,
+            actor.pack.grid.result(table),
+            Slot::CraftResult,
+            false,
+            cmd,
+        );
+    });
+}
+
+fn equipment(
+    ui: &mut egui::Ui,
+    wardrobe: &crate::skin::Wardrobe,
+    actor: &Explorer,
+    cmd: &mut Option<Command>,
+) {
+    let side = side(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            for (i, item) in actor.gear.armor.iter().enumerate() {
+                grid_button(ui, *item, Slot::Armor(i as u8), false, cmd);
+            }
+        });
+        let armor = actor.gear.armor.map(|item| item.map_or(0, |s| s.id));
+        wardrobe.inventory(ui, egui::vec2(3.25 * side, 4. * side + 9.), armor);
+        ui.add_space(side * 0.35);
+        ui.vertical(|ui| {
+            ui.add_space(side * 0.46);
+            ui.label("Crafting");
+            ui.add_space(2.);
+            crafting(ui, actor, cmd);
+        });
+    });
+}
+
+pub(super) fn panel(
+    ctx: &egui::Context,
+    actor: &Explorer,
+    wardrobe: &crate::skin::Wardrobe,
+    active: usize,
+    furnace: Option<&Furnace>,
+    chest: Option<&[Option<Stack>]>,
+) -> Option<Command> {
+    let mut cmd = None;
+    let title = match actor.station {
+        Station::Chest(_) if chest.is_some_and(|slots| slots.len() > 27) => "Large chest",
+        Station::Brew(_) => "Brewing stand",
+        Station::Enchant(_) => "Enchanting table",
+        Station::Chest(_) => "Chest",
+        Station::Pack => "Inventory",
+        Station::Table(_) => "Crafting table",
+        Station::Furnace(_) => "Furnace",
+        _ => unreachable!(),
+    };
+    let size = ctx.screen_rect().size();
+    ctx.layer_painter(egui::LayerId::background()).rect_filled(
+        ctx.screen_rect(),
+        0.,
+        Color32::from_black_alpha(98),
+    );
+    egui::Area::new("inventory_panel".into())
+        .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .movable(false)
+        .show(ctx, |ui| {
+            crate::game_app::menu_frame().show(ui, |ui| {
+                crate::game_app::menu_style(ui);
+                ui.set_width(side(ctx) * 9. + 24.);
+                ui.horizontal(|ui| {
+                    ui.heading(title);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add_sized([68., 30.], egui::Button::new("Done"))
+                            .clicked()
+                        {
+                            cmd = Some(Command::Close);
+                        }
+                    });
+                });
+                ui.separator();
+                ui.spacing_mut().item_spacing = egui::vec2(3., 3.);
+                egui::ScrollArea::vertical()
+                    .max_height((size.y - 150.).max(95.))
+                    .show(ui, |ui| {
+                        if matches!(actor.station, Station::Brew(_)) {
+                            if let Some(b) = &actor.gear.stand {
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.label("Ingredient");
+                                        grid_button(
+                                            ui,
+                                            b.ingredient,
+                                            Slot::Brew(3),
+                                            false,
+                                            &mut cmd,
+                                        );
+                                    });
+                                    for (i, bottle) in b.bottles.iter().enumerate() {
+                                        ui.vertical(|ui| {
+                                            ui.label("Bottle");
+                                            grid_button(
+                                                ui,
+                                                *bottle,
+                                                Slot::Brew(i as u8),
+                                                false,
+                                                &mut cmd,
+                                            );
+                                        });
+                                    }
+                                });
+                                if b.remaining > 0 {
+                                    ui.add(
+                                        egui::ProgressBar::new(1. - f32::from(b.remaining) / 400.)
+                                            .text("Brewing"),
+                                    );
+                                }
+                            }
+                        } else if matches!(actor.station, Station::Enchant(_)) {
+                            ui.label("Pick up equipment, then choose an enchantment cost.");
+                            ui.horizontal(|ui| {
+                                for (i, cost) in actor.gear.offers.iter().enumerate() {
+                                    if ui
+                                        .add_enabled(
+                                            actor.pack.cursor.is_some()
+                                                && actor.gear.levels >= u32::from(*cost),
+                                            egui::Button::new(format!("{cost} levels")),
+                                        )
+                                        .clicked()
+                                    {
+                                        cmd = Some(Command::Enchant(i as u8));
+                                    }
+                                }
+                            });
+                        } else if let Some(chest) = chest {
+                            for (row, slots) in chest.as_chunks::<9>().0.iter().enumerate() {
+                                ui.horizontal(|ui| {
+                                    for (col, slot) in slots.iter().enumerate() {
+                                        grid_button(
+                                            ui,
+                                            *slot,
+                                            Slot::Chest((row * 9 + col) as u8),
+                                            false,
+                                            &mut cmd,
+                                        );
+                                    }
+                                });
+                            }
+                        } else if let Some(f) = furnace {
+                            ui.horizontal(|ui| {
+                                for (label, slot, v) in [
+                                    ("Input", Slot::SmeltInput, f.input),
+                                    ("Fuel", Slot::Fuel, f.fuel),
+                                    ("Result", Slot::SmeltResult, f.output),
+                                ] {
+                                    ui.vertical(|ui| {
+                                        ui.label(label);
+                                        grid_button(ui, v, slot, false, &mut cmd);
+                                    });
+                                }
+                                ui.add(
+                                    egui::ProgressBar::new(f32::from(f.cook_ticks) / 200.)
+                                        .desired_width(90.)
+                                        .text("Smelting"),
+                                );
+                            });
+                        } else if matches!(actor.station, Station::Pack) {
+                            equipment(ui, wardrobe, actor, &mut cmd);
+                        } else {
+                            crafting(ui, actor, &mut cmd);
+                        }
+                        ui.separator();
+                        for (row, slots) in
+                            actor.pack.items.bag.as_chunks::<9>().0.iter().enumerate()
+                        {
+                            ui.horizontal(|ui| {
+                                for (col, s) in slots.iter().enumerate() {
+                                    grid_button(
+                                        ui,
+                                        *s,
+                                        Slot::Bag((row * 9 + col) as u8),
+                                        false,
+                                        &mut cmd,
+                                    );
+                                }
+                            });
+                        }
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            for (i, s) in actor.pack.items.belt.iter().enumerate() {
+                                grid_button(ui, *s, Slot::Belt(i as u8), i == active, &mut cmd);
+                            }
+                        });
+                    });
+                ui.add_space(5.);
+                if actor.pack.cursor.is_some() {
+                    ui.label(name(actor.pack.cursor));
+                } else {
+                    ui.weak("Right-click to split or place one");
+                }
+            });
+        });
+    if let Some(stack) = actor.pack.cursor
+        && let Some(pos) = ctx.pointer_hover_pos()
+    {
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Tooltip,
+            "carried_stack".into(),
+        ));
+        let extent = egui::Vec2::splat(side(ctx) * 0.77);
+        let rect = egui::Rect::from_center_size(pos - egui::vec2(5., 6.), extent);
+        crate::item_art::icon(&painter, rect, stack);
+        if stack.count > 1 {
+            for (delta, color) in [
+                (egui::vec2(1., 1.), Color32::BLACK),
+                (egui::Vec2::ZERO, Color32::WHITE),
+            ] {
+                painter.text(
+                    rect.right_bottom() + delta,
+                    Align2::RIGHT_BOTTOM,
+                    stack.count.to_string(),
+                    egui::FontId::monospace(13.),
+                    color,
+                );
+            }
+        }
+    }
+    cmd
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inventory_projects_the_selected_skin_with_and_without_equipment() {
+        let ctx = egui::Context::default();
+        crate::item_art::install(&ctx, &crate::textures::original());
+        let wardrobe = crate::skin::Wardrobe::new(&ctx, crate::skin::ranger());
+        let mut actor = Explorer::default();
+        actor.station = Station::Pack;
+        actor.pack.grid.slots[0] = Some(Stack::one(17));
+        for size in [egui::vec2(480., 340.), egui::vec2(1280., 720.)] {
+            for equipped in [false, true] {
+                actor.gear.armor =
+                    [306, 307, 300, 301].map(|id| equipped.then_some(Stack::one(id)));
+                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+                let draw = || {
+                    ctx.run(
+                        egui::RawInput {
+                            screen_rect: Some(screen),
+                            events: vec![egui::Event::PointerMoved(screen.center())],
+                            ..Default::default()
+                        },
+                        |ctx| {
+                            assert!(panel(ctx, &actor, &wardrobe, 0, None, None).is_none());
+                        },
+                    )
+                };
+                let _ = draw();
+                let output = draw();
+                let mut count = 0;
+                for shape in &output.shapes {
+                    if let egui::Shape::Mesh(mesh) = &shape.shape
+                        && mesh.texture_id == wardrobe.texture.id()
+                    {
+                        assert!(mesh.vertices.iter().all(|v| screen.contains(v.pos)));
+                        count += mesh.vertices.len();
+                    }
+                }
+                assert!(count >= 48);
+            }
+        }
+    }
+}

@@ -10,6 +10,26 @@ impl Desktop {
         if matches!(scene, "cabin" | "interior") {
             self.cabin(scene == "interior");
         }
+        if matches!(scene, "inventory" | "outfit") {
+            use rustcraft_survival::Stack;
+            self.explorer.station = Station::Pack;
+            if scene == "outfit" {
+                self.explorer.gear.armor = [306, 307, 300, 301].map(|id| Some(Stack::one(id)));
+            }
+            for (i, id) in [58, 4, 20, 5, 50, 107, 45, 260, 17].into_iter().enumerate() {
+                self.explorer.pack.items.belt[i] = Some(Stack {
+                    count: 2 + i as u8 * 3,
+                    ..Stack::one(id)
+                });
+            }
+            for (i, id) in [35, 355, 266, 318, 98, 324, 54, 85, 264, 47, 65, 61, 325, 40]
+                .into_iter()
+                .enumerate()
+            {
+                self.explorer.pack.items.bag[i] = Some(Stack::one(id));
+            }
+            self.explorer.pack.grid.slots[0] = Some(Stack::one(17));
+        }
         if scene == "palette" {
             self.explorer.mode = rustcraft_survival::progress::Mode::Creative;
             self.explorer.station = Station::Pack;
