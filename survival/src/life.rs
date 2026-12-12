@@ -167,6 +167,9 @@ pub struct Life {
     #[serde(default)]
     pub rules: crate::rules::ServerRules,
     pub entities: Vec<Entity>,
+    // Private, authoritative state. Only Entity snapshots travel on the wire.
+    #[serde(default)]
+    brains: std::collections::BTreeMap<u64, wildlife::Brain>,
     #[serde(skip)]
     defeated: Vec<(u64, Entity)>,
     furnaces: Vec<(Cell, Furnace)>,
@@ -252,66 +255,6 @@ fn ground(w: &mut World, x: i32, z: i32) -> Option<i32> {
             && at(w, [x, y, z]) == Block::Air
             && at(w, [x, y + 1, z]) == Block::Air
     })
-}
-fn collision_parts(w: &mut World, [x, y, z]: Cell) -> rustcraft_voxel::shape::Shape {
-    let b = at(w, [x, y, z]);
-    let neighbors = if rustcraft_voxel::shape::connected(b) {
-        [[-1, 0], [1, 0], [0, -1], [0, 1]].map(|[dx, dz]| at(w, [x + dx, y, z + dz]))
-    } else {
-        [Block::Air; 4]
-    };
-    rustcraft_voxel::shape::at(b, neighbors, true)
-}
-fn creature_can_move(w: &mut World, feet: Point) -> bool {
-    let [x, y, z] = cell(feet);
-    let [lx, _, lz] = feet.map(|p| (p - p.floor()) * 16.);
-    (y - 1..=(feet[1] + 1.).floor() as i32).all(|level| {
-        collision_parts(w, [x, level, z]).parts().iter().all(|b| {
-            lx < f32::from(b.min[0])
-                || lx >= f32::from(b.max[0])
-                || lz < f32::from(b.min[2])
-                || lz >= f32::from(b.max[2])
-                || feet[1] >= level as f32 + f32::from(b.max[1]) / 16.
-                || feet[1] + 1. <= level as f32 + f32::from(b.min[1]) / 16.
-        })
-    })
-}
-// Follow the collision surface under a grounded creature, including half slabs.
-fn settle_feet(w: &mut World, feet: Point) -> f32 {
-    let [x, y, z] = cell(feet);
-    let lx = (feet[0] - x as f32) * 16.;
-    let lz = (feet[2] - z as f32) * 16.;
-    let mut next = feet[1] - 0.24;
-    for level in y - 2..=y {
-        for part in collision_parts(w, [x, level, z]).parts() {
-            let top = level as f32 + f32::from(part.max[1]) / 16.;
-            if top <= feet[1] + 0.001
-                && lx >= f32::from(part.min[0])
-                && lx < f32::from(part.max[0])
-                && lz >= f32::from(part.min[2])
-                && lz < f32::from(part.max[2])
-            {
-                next = next.max(top);
-            }
-        }
-    }
-    next
-}
-
-#[test]
-fn land_creatures_settle_on_full_and_partial_surfaces() {
-    let mut w = World::new(7);
-    for (block, height) in [(Block::Stone, 117.), (Block::Slab, 116.5)] {
-        w.set(0, 116, 0, block);
-        let mut feet = [0.5, 118.3, 0.5];
-        for _ in 0..16 {
-            feet[1] = settle_feet(&mut w, feet);
-        }
-        assert_eq!(feet[1], height);
-        assert!(creature_can_move(&mut w, feet));
-        feet[1] -= 0.1;
-        assert!(!creature_can_move(&mut w, feet));
-    }
 }
 impl Explorer {
     pub fn mining_cell(&self) -> Option<[i32; 3]> {
@@ -484,11 +427,50 @@ impl Life {
     fn illuminated(&self, w: &mut World, p: Cell) -> bool {
         w.light_at(p, (self.daylight() * 15.).round() as u8) > 7
     }
+    /// Step a world whose players have positions only, as in headless simulations.
     pub fn tick(&mut self, w: &mut World, players: &[Point]) {
+        let observers: Vec<_> = players
+            .iter()
+            .copied()
+            .map(wildlife::Observer::at)
+            .collect();
+        self.step_world(w, players, &observers);
+    }
+
+    /// Capture player cues once, before any creature or player takes its turn.
+    /// Returns the same positions for placement and collision checks on the host.
+    pub fn tick_players<'a>(
+        &mut self,
+        w: &mut World,
+        players: impl IntoIterator<Item = (&'a Explorer, &'a rustcraft_voxel::player::Player)>,
+    ) -> Vec<Point> {
+        let observers: Vec<_> = players
+            .into_iter()
+            .map(|(actor, player)| wildlife::Observer::new(actor, player))
+            .collect();
+        let positions: Vec<_> = observers.iter().map(|o| o.feet).collect();
+        self.step_world(w, &positions, &observers);
+        positions
+    }
+
+    fn step_world(&mut self, w: &mut World, players: &[Point], observers: &[wildlife::Observer]) {
         self.time = self.time.wrapping_add(1);
         self.blasts.clear();
         self.defeated.retain(|(until, _)| *until > self.time);
-        self.encounter_tick(w, players);
+        let targets;
+        let vulnerable = if w.generator() == rustcraft_voxel::Generator::End
+            && observers.iter().any(|o| !o.vulnerable)
+        {
+            targets = observers
+                .iter()
+                .filter(|o| o.vulnerable)
+                .map(|o| o.feet)
+                .collect::<Vec<_>>();
+            targets.as_slice()
+        } else {
+            players
+        };
+        self.encounter_tick(w, players, vulnerable);
         self.environment
             .tick_phase(w, self.time, self.world_time() % DAY, players);
         if let Some(strike) = self.environment.lightning.filter(|s| s.tick == self.time) {
@@ -533,7 +515,7 @@ impl Life {
                 .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster()));
         }
         self.alchemy.tick(&self.impacts, &mut self.entities);
-        self.nether_fire(w, players);
+        self.nether_impacts(w);
         if self.time.is_multiple_of(20) {
             self.alchemy.purge(&self.entities);
         }
@@ -568,146 +550,7 @@ impl Life {
             let z = p[2] + if h & 2 == 0 { 8 } else { -8 } + ((h >> 16) % 6) as i32;
             self.spawn_local(w, players[(n as usize) % players.len()], x, z, h, n);
         }
-        self.wildlife_step(w, players);
-        let night = self.night();
-        let mut eggs = vec![];
-        let mut blasts = vec![];
-        self.burning.retain(|_, until| *until > self.time);
-        for e in &mut self.entities {
-            if self.burning.contains_key(&e.id) && self.time.is_multiple_of(20) {
-                e.health = e.health.saturating_sub(1);
-            }
-            if let Body::Young(kind) = e.body
-                && kind != Creature::Slime
-                && e.age >= 24_000
-            {
-                e.body = Body::Creature(kind);
-            }
-            e.age = e.age.saturating_add(1);
-            let nearest = players
-                .iter()
-                .min_by(|a, b| dist(**a, e.at).total_cmp(&dist(**b, e.at)));
-            if nearest.is_none_or(|p| dist(*p, e.at) > 64. * 64.) {
-                continue;
-            }
-            if matches!(e.body, Body::Missile { .. } | Body::Thrown { .. }) {
-                continue;
-            }
-            let c = cell(e.at);
-            if matches!(e.body, Body::Creature(Creature::Ghast | Creature::Blaze)) {
-                let dy = (nearest.unwrap()[1] + 3. - e.at[1]).clamp(-0.08, 0.08);
-                if !at(w, cell([e.at[0], e.at[1] + dy + 1., e.at[2]])).is_solid() {
-                    e.at[1] += dy;
-                }
-            } else if matches!(e.body, Body::Creature(_) | Body::Young(_))
-                && !matches!(e.body, Body::Creature(Creature::Squid))
-            {
-                e.at[1] = settle_feet(w, e.at);
-            } else if !at(w, [c[0], c[1] - 1, c[2]]).is_solid()
-                && !(matches!(e.body, Body::Creature(Creature::Squid)) && at(w, c).is_fluid())
-            {
-                e.at[1] -= 0.24;
-            }
-            if let Body::Creature(kind) = e.body {
-                if e.health == 0 {
-                    continue;
-                }
-                let target = nearest.unwrap();
-                if matches!(kind, Creature::Zombie | Creature::Skeleton)
-                    && !night
-                    && self.time.is_multiple_of(20)
-                    && (c[1] + 2..HEIGHT as i32).all(|y| !at(w, [c[0], y, c[2]]).is_solid())
-                {
-                    e.health = e.health.saturating_sub(1);
-                }
-                if kind == Creature::Chicken && e.age.is_multiple_of(7200) {
-                    eggs.push(e.at);
-                }
-                if kind == Creature::Creeper {
-                    let distance = dist(e.at, *target);
-                    let fuse = self.creeper_fuses.entry(e.id).or_default();
-                    let visible = distance < 49.
-                        && (1..8).all(|i| {
-                            let t = i as f32 / 8.;
-                            let point = std::array::from_fn(|d| {
-                                e.at[d] + (target[d] - e.at[d]) * t + if d == 1 { 1. } else { 0. }
-                            });
-                            !at(w, cell(point)).is_solid()
-                        });
-                    if visible && (distance < 9. || *fuse > 0) {
-                        *fuse += 1;
-                        if *fuse == 30 {
-                            e.health = 0;
-                            let power = if self.charged_creepers.contains(&e.id) {
-                                6
-                            } else {
-                                3
-                            };
-                            blasts.push((cell(e.at), power));
-                        }
-                        continue;
-                    }
-                    *fuse = fuse.saturating_sub(1);
-                }
-                {
-                    if matches!(kind, Creature::Wolf) && self.environment.owner.contains_key(&e.id)
-                    {
-                        continue;
-                    }
-                    let aggressive = matches!(
-                        kind,
-                        Creature::Zombie
-                            | Creature::Creeper
-                            | Creature::CaveSpider
-                            | Creature::Silverfish
-                            | Creature::MagmaCube
-                            | Creature::Blaze
-                            | Creature::Slime
-                    ) || (kind == Creature::Enderman
-                        && self
-                            .environment
-                            .angry
-                            .get(&e.id)
-                            .is_some_and(|&t| t > self.time))
-                        || (kind == Creature::Pigman && self.pigman_anger > self.time)
-                        || (kind == Creature::Spider && night);
-                    let phase = crate::environment::mix(e.id ^ (self.time / 100));
-                    let dx = if aggressive {
-                        target[0] - e.at[0]
-                    } else {
-                        (phase % 3) as f32 - 1.
-                    };
-                    let dz = if aggressive {
-                        target[2] - e.at[2]
-                    } else {
-                        ((phase >> 8) % 3) as f32 - 1.
-                    };
-                    let len = dx.hypot(dz).max(1.);
-                    for (axis, d) in [(0, dx), (2, dz)] {
-                        let mut next = e.at;
-                        next[axis] +=
-                            self.alchemy.speed(e.id) * if aggressive { 0.075 } else { 0.025 } * d
-                                / len;
-                        if creature_can_move(w, next) {
-                            e.at = next;
-                        }
-                    }
-                }
-            }
-        }
-        for (p, power) in blasts {
-            let blast = self.machines.detonate(w, p, power, self.time);
-            self.apply_blast(w, blast);
-        }
-        for p in eggs {
-            self.drop_stack(p, Stack::one(344));
-        }
-        self.entities
-            .retain(|e| e.health > 0 && !matches!(e.body,Body::Drop(_) if e.age>=6000));
-        self.charged_creepers
-            .retain(|id| self.entities.iter().any(|e| e.id == *id));
-        self.creeper_fuses
-            .retain(|id, fuse| *fuse > 0 && self.entities.iter().any(|e| e.id == *id));
+        self.wildlife_step(w, observers);
     }
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
         if let Some(line) = self.furnishings.lines.get_mut(&a.owner) {
@@ -760,25 +603,6 @@ impl Life {
         let p = cell(feet);
         self.tick_survival(w, a, feet, p, descending);
         for e in &mut self.entities {
-            if matches!(e.body, Body::Creature(Creature::Wolf))
-                && self.environment.owner.get(&e.id) == Some(&a.owner)
-                && !self.environment.sitting.contains(&e.id)
-            {
-                let d = dist(e.at, feet);
-                if d > 12. && d < 400. {
-                    for axis in [0, 2] {
-                        let mut next = e.at;
-                        next[axis] += (feet[axis] - e.at[axis]) / d.sqrt() * 0.13;
-                        if !at(w, cell(next)).is_solid() {
-                            e.at = next
-                        }
-                    }
-                } else if d >= 400.
-                    && let Some(y) = ground(w, p[0] + 1, p[2])
-                {
-                    e.at = center([p[0] + 1, y, p[2]]);
-                }
-            }
             if (matches!(e.body, Body::Missile { arrow: true, .. })
                 || matches!(e.body, Body::Thrown { item: 262, .. })
                     && !self.throwers.contains_key(&e.id))
@@ -804,24 +628,11 @@ impl Life {
                         e.health = 0;
                     }
                 },
-                Body::Creature(Creature::CaveSpider) if self.time.is_multiple_of(20) => {
-                    a.hurt(2, 0, true);
-                    a.poison = 140;
+                Body::Creature(_) | Body::Young(_) => {
+                    if let Some(brain) = self.brains.get_mut(&e.id) {
+                        brain.contact(w, e, a, feet, self.time, &self.alchemy);
+                    }
                 }
-                Body::Creature(kind)
-                    if self.time.is_multiple_of(20)
-                        && (matches!(kind, Creature::MagmaCube | Creature::Blaze)
-                            || (kind == Creature::Pigman && self.pigman_anger > self.time)) =>
-                {
-                    a.hurt(self.alchemy.attack(e.id, 3), 0, true)
-                }
-                Body::Creature(
-                    Creature::Zombie
-                    | Creature::Spider
-                    | Creature::Silverfish
-                    | Creature::Slime
-                    | Creature::Creeper,
-                ) if self.time.is_multiple_of(20) => a.hurt(3, 0, true),
                 _ => {}
             }
         }
@@ -841,7 +652,10 @@ impl Life {
             .iter()
             .enumerate()
             .filter_map(|(i, e)| {
-                if !matches!(e.body, Body::Creature(_) | Body::Young(Creature::Slime)) {
+                if !matches!(
+                    e.body,
+                    Body::Creature(_) | Body::Young(Creature::Slime | Creature::MagmaCube)
+                ) {
                     return None;
                 }
                 let d = [e.at[0] - eye[0], e.at[1] + 0.65 - eye[1], e.at[2] - eye[2]];
@@ -880,9 +694,6 @@ impl Life {
             }
             _ => {}
         }
-        if matches!(self.entities[i].body, Body::Creature(Creature::Pigman)) {
-            self.pigman_anger = self.time + 600;
-        }
         damage = actor.melee_damage(damage);
         damage = combat::creature_hit(
             &mut self.creature_recovery,
@@ -893,10 +704,8 @@ impl Life {
         if damage == 0 {
             return true;
         }
+        self.alarm(self.entities[i].id, actor.owner, aim.feet);
         let e = &mut self.entities[i];
-        if matches!(e.body, Body::Creature(Creature::Enderman)) {
-            self.environment.angry.insert(e.id, self.time + 800);
-        }
         let knock = spells.level(19);
         {
             let distance = 0.4 + f32::from(knock);
@@ -1076,20 +885,6 @@ impl Life {
                 out.teleport = Some(a.respawn_at_bed_or_spawn(w));
             }
             return out;
-        }
-        let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
-        for e in &self.entities {
-            if matches!(e.body, Body::Creature(Creature::Enderman)) {
-                let d = [e.at[0] - eye[0], e.at[1] + 2.5 - eye[1], e.at[2] - eye[2]];
-                let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
-                if len < 24.
-                    && len > 0.
-                    && d.iter().zip(aim.direction).map(|(v, a)| v * a).sum::<f32>() / len > 0.998
-                    && aim.hit.is_none()
-                {
-                    self.environment.angry.insert(e.id, self.time + 800);
-                }
-            }
         }
         if matches!(a.station, Station::Closed)
             && (self.wield(a, aim, cmd) || self.encounter_act(w, a, aim, cmd))

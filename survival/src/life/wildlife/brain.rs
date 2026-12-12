@@ -1,0 +1,313 @@
+//! Individual goals, short-term memory and reactions to other actors.
+use super::*;
+use navigation::Navigation;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum Goal {
+    Rest,
+    Roam,
+    Forage,
+    Shelter,
+    Gather,
+    Follow,
+    Flee,
+    Sit,
+    Investigate,
+    Pursue,
+    Skirmish,
+    Swim,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(super) enum Focus {
+    Player(u64),
+    Creature(u64),
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(super) struct Plan {
+    pub goal: Goal,
+    pub destination: Point,
+    pub speed: f32,
+    pub stop: f32,
+    pub focus: Option<Focus>,
+    pub until: u64,
+}
+
+impl Plan {
+    pub fn go(goal: Goal, destination: Point, speed: f32) -> Self {
+        Self {
+            goal,
+            destination,
+            speed,
+            stop: 0.12,
+            focus: None,
+            until: u64::MAX,
+        }
+    }
+
+    pub fn wait(goal: Goal, point: Point) -> Self {
+        Self::go(goal, point, 0.)
+    }
+
+    pub fn within(mut self, stop: f32) -> Self {
+        self.stop = stop;
+        self
+    }
+
+    pub fn until(mut self, tick: u64) -> Self {
+        self.until = tick;
+        self
+    }
+
+    pub fn target(mut self, focus: Focus) -> Self {
+        self.focus = Some(focus);
+        self
+    }
+
+    pub fn reached(self, p: Point) -> bool {
+        (p[0] - self.destination[0]).hypot(p[2] - self.destination[2]) <= self.stop
+    }
+
+    pub fn escape(me: Mob, from: Point, speed: f32) -> Self {
+        let dx = me.at[0] - from[0];
+        let dz = me.at[2] - from[2];
+        let length = dx.hypot(dz);
+        let (x, z) = if length > 0.001 {
+            (dx / length, dz / length)
+        } else {
+            (me.id as f32).sin_cos()
+        };
+        Self::go(
+            Goal::Flee,
+            [me.at[0] + x * 6., me.at[1], me.at[2] + z * 6.],
+            speed,
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(super) struct Alarm {
+    pub owner: u64,
+    pub origin: Point,
+    pub until: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(in crate::life) struct Brain {
+    pub(super) kind: Creature,
+    pub(super) home: Point,
+    pub(super) plan: Plan,
+    pub(super) alarm: Option<Alarm>,
+    pub(super) last_seen: Option<(Point, u64)>,
+    pub(super) next_attack: u64,
+    pub(super) next_blink: u64,
+    pub(super) volley: u8,
+    pub(super) next_thought: u64,
+    navigation: Navigation,
+}
+
+impl Brain {
+    pub(super) fn new(me: Mob, now: u64) -> Self {
+        Self {
+            kind: me.kind,
+            home: me.at,
+            plan: Plan::wait(Goal::Rest, me.at).until(now),
+            alarm: None,
+            last_seen: None,
+            next_attack: now + 5 + mix(me.id) % 12,
+            next_blink: now,
+            volley: 0,
+            next_thought: now,
+            navigation: Navigation::default(),
+        }
+    }
+
+    pub(super) fn step(
+        &mut self,
+        w: &mut World,
+        e: &mut Entity,
+        s: &Senses,
+        speed: f32,
+        actions: &mut Vec<Action>,
+        searches: &mut u8,
+    ) {
+        use Creature::*;
+        if self.alarm.is_some_and(|a| a.until <= s.now) {
+            self.alarm = None;
+            self.next_thought = s.now;
+        }
+        // A change at dawn or the end of a legacy anger timer must take
+        // effect before a queued attack, even between normal decision ticks.
+        if matches!(self.kind, Spider | Enderman | Pigman)
+            && !s.me.threat
+            && self.alarm.is_none()
+            && self.plan.focus.is_some()
+        {
+            self.next_thought = s.now;
+        }
+        if self.kind == Wolf && s.sitting != (self.plan.goal == Goal::Sit) {
+            self.next_thought = s.now;
+        }
+        if s.now >= self.next_thought || s.now >= self.plan.until {
+            let plan = match self.kind {
+                Sheep | Cow | Mooshroom | Pig | Chicken => self.farm_animal(w, s),
+                Villager => self.villager(w, s),
+                Wolf => self.wolf(w, s),
+                Squid => self.squid(w, s),
+                SnowGolem => self.golem(w, s),
+                Zombie | Skeleton | Spider | CaveSpider | Creeper | Silverfish | Slime
+                | Enderman | Pigman | MagmaCube | Blaze | Ghast => self.monster(w, s),
+            };
+            if plan.goal != self.plan.goal || dist(plan.destination, self.plan.destination) > 9. {
+                self.navigation.clear_route();
+            }
+            self.plan = plan;
+            self.next_thought = s.now + 4 + (s.draw(w) % 4);
+        }
+
+        if s.now.is_multiple_of(20) {
+            match self.kind {
+                Zombie | Skeleton if s.sunny && terrain::exposed(w, e.at) => {
+                    e.health = e.health.saturating_sub(1);
+                }
+                Squid if !terrain::water(at(w, cell(e.at))) => {
+                    e.health = e.health.saturating_sub(1);
+                }
+                SnowGolem => actions.push(Action::Snow(cell(e.at))),
+                _ => {}
+            }
+        }
+        if e.health == 0 {
+            return;
+        }
+        if self.kind == Chicken && !s.me.young && e.age.is_multiple_of(7200) {
+            actions.push(Action::Egg(e.at));
+        }
+
+        if let Some(place) = self.relocate(w, s) {
+            e.at = place;
+            self.navigation = Navigation::default();
+            self.next_thought = s.now + 1;
+            return;
+        }
+        self.attack(w, s, actions);
+        self.navigation.advance(w, e, s, self.plan, speed, searches);
+    }
+
+    /// Keep a chosen destination while rechecking immediate needs on a shorter clock.
+    pub(super) fn roam(&self, w: &World, s: &Senses, speed: f32, radius: f32) -> Plan {
+        if matches!(self.plan.goal, Goal::Roam | Goal::Rest | Goal::Forage)
+            && self.plan.until > s.now
+        {
+            if self.plan.goal == Goal::Roam && self.plan.reached(s.me.at) {
+                return Plan::wait(Goal::Rest, s.me.at).until(s.now + 16 + s.draw(w) % 36);
+            }
+            return self.plan;
+        }
+        let draw = s.draw(w);
+        let angle = (draw % 360) as f32 * std::f32::consts::PI / 180.;
+        let (x, z) = angle.sin_cos();
+        let mut destination = s.me.at;
+        if dist(destination, self.home) > radius * radius {
+            destination = self.home;
+        } else {
+            let steps = 1.5 + ((draw >> 12) % 45) as f32 / 10.;
+            destination[0] += steps * x;
+            destination[2] += steps * z;
+        }
+        Plan::go(Goal::Roam, destination, speed).until(s.now + 55 + (draw >> 24) % 90)
+    }
+
+    pub(in crate::life) fn contact(
+        &mut self,
+        w: &mut World,
+        e: &Entity,
+        actor: &mut Explorer,
+        feet: Point,
+        now: u64,
+        alchemy: &splash::Alchemy,
+    ) {
+        if now < self.next_attack
+            || !matches!(self.plan.focus, Some(Focus::Player(owner)) if owner == actor.owner)
+            || !clear_line(w, above(e.at, 0.65), above(feet, 0.9))
+        {
+            return;
+        }
+        let damage = match self.kind {
+            Creature::Slime if matches!(e.body, Body::Young(_)) => return,
+            Creature::MagmaCube if matches!(e.body, Body::Young(_)) => 1,
+            Creature::CaveSpider => {
+                actor.poison = 140;
+                2
+            }
+            Creature::Zombie
+            | Creature::Spider
+            | Creature::Pigman
+            | Creature::Blaze
+            | Creature::MagmaCube
+            | Creature::Wolf
+            | Creature::Slime
+            | Creature::Silverfish => 3,
+            Creature::Enderman => 5,
+            _ => return,
+        };
+        actor.hurt(alchemy.attack(e.id, damage), 0, true);
+        self.next_attack = now + 20;
+    }
+}
+
+impl Life {
+    /// The struck individual and nearby members of its own group remember the
+    /// instigator. A distant pack or a second player does not inherit the fight.
+    pub(in crate::life) fn alarm(&mut self, id: u64, owner: u64, origin: Point) {
+        let now = self.time;
+        let night = self.night();
+        let Some(struck) = self
+            .entities
+            .iter()
+            .find(|e| e.id == id)
+            .and_then(|e| Mob::snapshot(e, &self.environment, night, now))
+        else {
+            return;
+        };
+        let (range, duration) = match struck.kind {
+            Creature::Pigman => (16., 600),
+            Creature::Wolf if struck.owner.is_none() => (12., 400),
+            Creature::Silverfish => (12., 240),
+            Creature::Enderman => (0., 800),
+            Creature::Spider => (0., 300),
+            Creature::Pig
+            | Creature::Sheep
+            | Creature::Cow
+            | Creature::Mooshroom
+            | Creature::Chicken
+            | Creature::Villager => (8., 65),
+            _ => return,
+        };
+        for e in &self.entities {
+            if e.health == 0 || (e.id != id && dist(struck.at, e.at) >= range * range) {
+                continue;
+            }
+            let Some(me) = Mob::snapshot(e, &self.environment, night, now) else {
+                continue;
+            };
+            if me.kind != struck.kind || me.owner.is_some() {
+                continue;
+            }
+            let brain = self
+                .brains
+                .entry(e.id)
+                .or_insert_with(|| Brain::new(me, now));
+            brain.alarm = Some(Alarm {
+                owner,
+                origin,
+                until: now + duration,
+            });
+            brain.next_thought = now;
+            if me.kind.monster() || me.kind == Creature::Wolf {
+                self.environment.angry.insert(e.id, now + duration);
+            }
+        }
+    }
+}

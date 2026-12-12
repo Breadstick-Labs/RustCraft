@@ -1,0 +1,209 @@
+//! Continuous movement, with a bounded local path search only on obstruction.
+use super::*;
+use terrain::{fits, floor_here, landing, water};
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub(super) struct Navigation {
+    route: Vec<Point>,
+    retry_at: u64,
+    jump_at: u64,
+    vertical: f32,
+}
+
+impl Navigation {
+    pub(super) fn clear_route(&mut self) {
+        self.route.clear();
+        self.retry_at = 0;
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        w: &mut World,
+        e: &mut Entity,
+        s: &Senses,
+        plan: Plan,
+        speed: f32,
+        searches: &mut u8,
+    ) {
+        let me = s.me;
+        let stride = (plan.speed * speed).min(0.25);
+        if matches!(me.kind, Creature::Blaze | Creature::Ghast | Creature::Squid) {
+            e.at = drift(w, me, plan, stride);
+            return;
+        }
+        let cube = matches!(me.kind, Creature::Slime | Creature::MagmaCube);
+        let ground = floor_here(w, me);
+        if cube && ground.is_some() && self.vertical <= 0. && s.now >= self.jump_at && stride > 0. {
+            let fiery = me.kind == Creature::MagmaCube;
+            self.vertical = if fiery { 0.32 } else { 0.24 };
+            self.jump_at = s.now + if fiery { 28 } else { 20 } + s.draw(w) % 10;
+        }
+        if self.vertical > 0. {
+            let up = above(e.at, self.vertical);
+            if fits(w, me, up) {
+                e.at = up;
+                self.vertical -= 0.04;
+            } else {
+                self.vertical = 0.;
+            }
+        } else {
+            let fall = if me.kind == Creature::Chicken {
+                0.09
+            } else {
+                0.24
+            };
+            e.at[1] = ground.unwrap_or(e.at[1] - fall).max(e.at[1] - fall);
+            self.vertical = 0.;
+        }
+        if e.at[1] < -64. {
+            e.health = 0;
+            return;
+        }
+        if stride == 0. || plan.reached(e.at) || (cube && ground.is_some() && self.vertical == 0.) {
+            return;
+        }
+        if water(at(w, cell(e.at))) {
+            let up = above(e.at, 0.32);
+            if fits(w, me, up) {
+                e.at = up;
+            }
+        }
+        while self
+            .route
+            .last()
+            .is_some_and(|p| horizontal(*p, e.at) <= 0.13)
+        {
+            self.route.pop();
+        }
+        let destination = self.route.last().copied().unwrap_or(plan.destination);
+        let next = towards(e.at, destination, stride);
+        if let Some(place) = walk_step(w, me, e.at, next, cube) {
+            e.at = place;
+            return;
+        }
+        if matches!(me.kind, Creature::Spider | Creature::CaveSpider) && climb(w, me, next) {
+            // When unsupported, overcome this tick's normal settling as well.
+            e.at = above(me.at, 0.14);
+            return;
+        }
+        if s.now >= self.retry_at && *searches > 0 {
+            *searches -= 1;
+            self.route = detour(w, me, plan.destination);
+            let cooldown = if self.route.is_empty() { 24 } else { 12 };
+            self.retry_at = s.now + cooldown + s.draw(w) % 10;
+        }
+    }
+}
+
+fn horizontal(a: Point, b: Point) -> f32 {
+    (a[0] - b[0]).hypot(a[2] - b[2])
+}
+
+fn towards(start: Point, to: Point, stride: f32) -> Point {
+    let scale = (stride / horizontal(start, to).max(0.001)).min(1.);
+    [
+        start[0] + (to[0] - start[0]) * scale,
+        start[1],
+        start[2] + (to[2] - start[2]) * scale,
+    ]
+}
+
+fn walk_step(w: &mut World, me: Mob, start: Point, next: Point, jumping: bool) -> Option<Point> {
+    // Climbers can carry their center across the lip once their front feet
+    // reach the top. Cubes need room to clear their own jump arc.
+    let down = match me.kind {
+        Creature::Spider | Creature::CaveSpider => 3.25,
+        _ if jumping => 2.5,
+        _ => 1.25,
+    };
+    let mut step = landing(w, me, next, down, 1.001)?;
+    if step[1] > start[1] {
+        let rise = step[1] - start[1];
+        if !fits(w, me, above(start, rise)) {
+            return None;
+        }
+    } else if step[1] < start[1] {
+        // Gravity takes over on the next tick. Don't snap down off steps or in mid-hop.
+        step[1] = start[1];
+        if !fits(w, me, step) {
+            return None;
+        }
+    }
+    Some(step)
+}
+
+fn climb(w: &mut World, me: Mob, mut next: Point) -> bool {
+    next[1] = me.at[1];
+    !fits(w, me, next) && fits(w, me, above(me.at, 0.14))
+}
+
+/// Breadth-first expansion on cardinal neighbors keeps corners solid. Stop when
+/// we have made progress toward the goal or exhausted the local search budget.
+/// Return waypoints in reverse order so stepping through the route needs no shifts.
+fn detour(w: &mut World, me: Mob, target: Point) -> Vec<Point> {
+    const LIMIT: usize = 48;
+    let [x, _, z] = cell(me.at);
+    let center = [x as f32 + 0.5, me.at[1], z as f32 + 0.5];
+    let mut queue = Vec::with_capacity(LIMIT);
+    queue.push((center, 0));
+    let mut visited = BTreeSet::from([[x, z]]);
+    let mut head = 0;
+    let mut best = 0;
+    let mut distance = horizontal(center, target);
+    while head < queue.len() && queue.len() < LIMIT {
+        let (here, _) = queue[head];
+        for [dx, dz] in [[1., 0.], [-1., 0.], [0., 1.], [0., -1.]] {
+            let next = [here[0] + dx, here[1], here[2] + dz];
+            let [x, _, z] = cell(next);
+            if !visited.insert([x, z]) {
+                continue;
+            }
+            let Some(place) = landing(w, me, next, 1.25, 1.001) else {
+                continue;
+            };
+            let d = horizontal(place, target);
+            if d < distance {
+                distance = d;
+                best = queue.len();
+            }
+            queue.push((place, head));
+            if queue.len() == LIMIT {
+                break;
+            }
+        }
+        if distance < 0.75 {
+            break;
+        }
+        head += 1;
+    }
+    let mut route = Vec::new();
+    while best != 0 {
+        let (point, parent) = queue[best];
+        route.push(point);
+        best = parent;
+    }
+    if !route.is_empty() && horizontal(me.at, center) > 0.15 {
+        route.push(center);
+    }
+    route
+}
+
+fn drift(w: &mut World, me: Mob, plan: Plan, stride: f32) -> Point {
+    let swimming = me.kind == Creature::Squid;
+    if swimming && !water(at(w, cell(me.at))) {
+        let mut p = me.at;
+        p[1] = floor_here(w, me).unwrap_or(p[1] - 0.24);
+        return p;
+    }
+    let mut p = me.at;
+    let len = dist(p, plan.destination).sqrt().max(0.01);
+    let scale = (stride / len).min(1.);
+    for axis in [1, 0, 2] {
+        let mut next = p;
+        next[axis] += (plan.destination[axis] - me.at[axis]) * scale;
+        if fits(w, me, next) && (!swimming || water(at(w, cell(next)))) {
+            p = next;
+        }
+    }
+    p
+}

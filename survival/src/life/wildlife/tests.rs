@@ -1,0 +1,120 @@
+use super::*;
+fn aim(x: f32) -> Aim {
+    Aim {
+        feet: [x, 100., 0.],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: None,
+        can_place: false,
+    }
+}
+
+#[test]
+fn breeding_and_hostile_loot_are_reachable_through_actor_commands() {
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    let mut w = World::new(39);
+    for x in [0., 2.] {
+        life.entity([x, 101., -2.], Body::Creature(Creature::Cow), 10);
+    }
+    a.pack.items.belt[0] = Some(Stack {
+        id: 296,
+        meta: 0,
+        count: 2,
+    });
+    for x in [0., 2.] {
+        life.act(&mut w, &mut a, aim(x), false, Some(Command::Use));
+    }
+    assert!(
+        life.entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Young(Creature::Cow)))
+    );
+    assert!(a.pack.items.belt[0].is_none());
+    life.entity([5., 101., -2.], Body::Creature(Creature::Enderman), 1);
+    life.act(&mut w, &mut a, aim(5.), false, Some(Command::Attack));
+    assert!(
+        life.entities
+            .iter()
+            .any(|e| matches!(e.body,Body::Drop(s) if s.id==368))
+    );
+}
+
+#[test]
+fn only_the_wolfs_owner_can_change_its_sitting_state() {
+    let mut life = Life::default();
+    let mut w = World::new(9);
+    let mut a = Explorer::default();
+    life.entity([0., 101., -2.], Body::Creature(Creature::Wolf), 10);
+    let id = life.entities[0].id;
+    while !mix(life.time ^ id).is_multiple_of(3) {
+        life.time += 1;
+    }
+    a.pack.items.belt[0] = Some(Stack::one(352));
+    life.act(&mut w, &mut a, aim(0.), false, Some(Command::Use));
+    assert_eq!(life.environment.owner.get(&id), Some(&a.owner));
+    life.act(&mut w, &mut a, aim(0.), false, Some(Command::Use));
+    assert!(life.environment.sitting.contains(&id));
+    life.act(
+        &mut w,
+        &mut Explorer::default(),
+        aim(0.),
+        false,
+        Some(Command::Use),
+    );
+    assert!(life.environment.sitting.contains(&id));
+    life.act(&mut w, &mut a, aim(0.), false, Some(Command::Use));
+    assert!(!life.environment.sitting.contains(&id));
+}
+
+mod animals;
+mod monsters;
+mod simulation;
+
+const Y: i32 = 116;
+
+fn point(x: i32, z: i32) -> Point {
+    [x as f32 + 0.5, Y as f32, z as f32 + 0.5]
+}
+
+fn player(owner: u64, x: i32) -> (Explorer, Player) {
+    let actor = Explorer {
+        owner,
+        ..Default::default()
+    };
+    let mut player = Player::new(7);
+    player.feet = point(x, 0);
+    (actor, player)
+}
+
+fn arena() -> (Life, World) {
+    let mut life = Life::default();
+    life.set_world_time(15_000);
+    life.rules.spawn_animals = false;
+    life.rules.spawn_monsters = false;
+    let mut w = World::new(7);
+    for x in -24..=24 {
+        for z in -10..=10 {
+            w.set(x, Y - 1, z, Block::Stone);
+            for y in Y..=Y + 6 {
+                w.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    (life, w)
+}
+
+fn add(life: &mut Life, kind: Creature, x: i32, z: i32) -> u64 {
+    life.entity(point(x, z), Body::Creature(kind), 20);
+    life.entities.last().unwrap().id
+}
+
+fn mob(life: &Life, id: u64) -> &Entity {
+    life.entities.iter().find(|e| e.id == id).unwrap()
+}
+
+fn ticks(life: &mut Life, w: &mut World, player: Point, count: usize) {
+    for _ in 0..count {
+        life.tick(w, &[player]);
+    }
+}

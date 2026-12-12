@@ -1,0 +1,215 @@
+//! Terrain queries shared by perception, path searches and movement.
+use super::*;
+
+pub(super) fn above(mut p: Point, height: f32) -> Point {
+    p[1] += height;
+    p
+}
+
+pub(super) fn water(block: Block) -> bool {
+    matches!(block, Block::Water | Block::FlowingWater)
+}
+
+pub(super) fn exposed(w: &mut World, feet: Point) -> bool {
+    let [x, y, z] = cell(feet);
+    (y + 2..HEIGHT as i32).all(|level| !w.get(x, level, z).is_solid())
+}
+
+/// Visit every voxel traversed by the sight line, including thin diagonal crossings.
+pub(super) fn clear_line(w: &mut World, start: Point, end: Point) -> bool {
+    let mut p = cell(start);
+    let dest = cell(end);
+    let mut step = [0; 3];
+    let mut edge = [f32::INFINITY; 3];
+    let mut delta = [0.; 3];
+    for axis in 0..3 {
+        let d = end[axis] - start[axis];
+        if p[axis] != dest[axis] {
+            step[axis] = if d > 0. { 1 } else { -1 };
+            let boundary = p[axis] + i32::from(d > 0.);
+            edge[axis] = (boundary as f32 - start[axis]) / d;
+            delta[axis] = d.abs().recip();
+        }
+    }
+    // Every caller has a short perception range, never traverse unloaded paths to remote targets.
+    for _ in 0..128 {
+        if at(w, p).is_solid() {
+            return false;
+        }
+        if p == dest {
+            return true;
+        }
+        let axis = if edge[0] <= edge[1] && edge[0] <= edge[2] {
+            0
+        } else if edge[1] <= edge[2] {
+            1
+        } else {
+            2
+        };
+        p[axis] += step[axis];
+        edge[axis] = if p[axis] == dest[axis] {
+            f32::INFINITY
+        } else {
+            edge[axis] + delta[axis]
+        };
+    }
+    false
+}
+
+impl Mob {
+    pub(super) fn eye_height(self) -> f32 {
+        self.height() * 0.85
+    }
+
+    fn height(self) -> f32 {
+        use Creature::*;
+        let adult = match self.kind {
+            Enderman => 2.7,
+            Zombie | Skeleton | SnowGolem | Villager | Pigman | Ghast => 1.8,
+            Creeper | Blaze => 1.6,
+            Spider | CaveSpider | Silverfish => 0.65,
+            Chicken | Wolf | Squid | Slime | MagmaCube => 0.95,
+            _ => 1.3,
+        };
+        if self.young { adult * 0.58 } else { adult }
+    }
+
+    fn radius(self) -> f32 {
+        use Creature::*;
+        match self.kind {
+            _ if self.young => 0.18,
+            Chicken | CaveSpider | Silverfish => 0.2,
+            Ghast => 0.88,
+            Spider | Slime | MagmaCube => 0.42,
+            _ => 0.29,
+        }
+    }
+}
+
+fn collision_parts(w: &mut World, [x, y, z]: Cell, b: Block) -> rustcraft_voxel::shape::Shape {
+    let neighbors = if rustcraft_voxel::shape::connected(b) {
+        [[-1, 0], [1, 0], [0, -1], [0, 1]].map(|[dx, dz]| at(w, [x + dx, y, z + dz]))
+    } else {
+        [Block::Air; 4]
+    };
+    rustcraft_voxel::shape::at(b, neighbors, true)
+}
+
+/// Highest collision face touching the footprint between the two given heights.
+/// Fences can extend half a block above their own cell.
+pub(super) fn surface(w: &mut World, p: Point, radius: f32, low: f32, high: f32) -> Option<f32> {
+    let [x, _, z] = p;
+    let mut best = None;
+    for ix in (x - radius).floor() as i32..=(x + radius).floor() as i32 {
+        for iz in (z - radius).floor() as i32..=(z + radius).floor() as i32 {
+            for iy in (low.floor() as i32 - 2..=high.floor() as i32).rev() {
+                let b = w.get(ix, iy, iz);
+                if b == Block::Air {
+                    continue;
+                }
+                for part in collision_parts(w, [ix, iy, iz], b).parts() {
+                    let top = iy as f32 + f32::from(part.max[1]) / 16.;
+                    if top < low || top > high || best.is_some_and(|level| level >= top) {
+                        continue;
+                    }
+                    if [(ix, 0), (iz, 2)].into_iter().all(|(n, axis)| {
+                        p[axis] + radius > n as f32 + f32::from(part.min[axis]) / 16.
+                            && p[axis] - radius < n as f32 + f32::from(part.max[axis]) / 16.
+                    }) {
+                        best = Some(top);
+                    }
+                }
+            }
+        }
+    }
+    best
+}
+
+pub(super) fn fits(w: &mut World, me: Mob, p: Point) -> bool {
+    let r = me.radius();
+    let low = [p[0] - r, p[1], p[2] - r];
+    let high = [p[0] + r, p[1] + me.height(), p[2] + r];
+    if high[1] > HEIGHT as f32 {
+        return false;
+    }
+    let [x0, y0, z0] = cell(low);
+    let [x1, y1, z1] = cell(high);
+    for x in x0..=x1 {
+        for z in z0..=z1 {
+            for y in y0 - 1..=y1 {
+                let b = w.get(x, y, z);
+                if b == Block::Air || (y < y0 && !matches!(b.launch_id(), 85 | 107 | 113)) {
+                    continue;
+                }
+                if matches!(
+                    b,
+                    Block::Cactus | Block::Fire | Block::Lava | Block::FlowingLava
+                ) && !matches!(
+                    me.kind,
+                    Creature::Blaze | Creature::Ghast | Creature::MagmaCube
+                ) {
+                    return false;
+                }
+                let base = [x, y, z];
+                if collision_parts(w, base, b).parts().iter().any(|part| {
+                    (0..3).all(|i| {
+                        low[i] < base[i] as f32 + f32::from(part.max[i]) / 16.
+                            && high[i] > base[i] as f32 + f32::from(part.min[i]) / 16.
+                    })
+                }) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// A walkable landing must have support below its center, foot and head clearance,
+/// and a safe surface. The same checks apply to teleports and detours.
+pub(super) fn landing(
+    w: &mut World,
+    me: Mob,
+    mut dest: Point,
+    down: f32,
+    up: f32,
+) -> Option<Point> {
+    let low = dest[1] - down;
+    let high = dest[1] + up;
+    let y = surface(w, dest, me.radius(), low, high)?;
+    surface(w, dest, 0.001, low, high)?;
+    dest[1] = y;
+    let floor = at(w, cell(above(dest, -0.01)));
+    if matches!(
+        floor,
+        Block::Cactus | Block::Fence | Block::NetherFence | Block::FenceGate
+    ) || at(w, cell(dest)).is_fluid()
+        || !fits(w, me, dest)
+    {
+        return None;
+    }
+    Some(dest)
+}
+
+pub(super) fn floor_here(w: &mut World, me: Mob) -> Option<f32> {
+    surface(w, me.at, me.radius(), me.at[1] - 0.3, me.at[1] + 0.001)
+}
+
+#[test]
+fn land_creatures_settle_on_full_and_partial_surfaces() {
+    let mut w = World::new(7);
+    let mut life = Life::default();
+    life.entity([0.5, 118.3, 0.5], Body::Creature(Creature::Pig), 10);
+    let mut pig = Mob::snapshot(&life.entities[0], &life.environment, false, 0).unwrap();
+    for (block, height) in [(Block::Stone, 117.), (Block::Slab, 116.5)] {
+        w.set(0, 116, 0, block);
+        pig.at[1] = 118.3;
+        for _ in 0..16 {
+            pig.at[1] = floor_here(&mut w, pig).unwrap_or(pig.at[1] - 0.24);
+        }
+        assert_eq!(pig.at[1], height);
+        assert!(fits(&mut w, pig, pig.at));
+        pig.at[1] -= 0.1;
+        assert!(!fits(&mut w, pig, pig.at));
+    }
+}
