@@ -1,0 +1,137 @@
+use super::{Checkpoint, Id, Realm};
+use crate::wire::Dimension;
+use anyhow::Result;
+use rustcraft_survival::{Pack, Vitals, life::Station};
+use rustcraft_voxel::{Block, player::Player};
+use std::{collections::BTreeMap, fs};
+
+#[test]
+fn v1_restores_positions_and_starts_life_at_the_saved_tick() -> Result<()> {
+    let id: Id = [9; 32];
+    let player = Player::new(9);
+    let bytes = postcard::to_allocvec(&(1_u8, true, 215_u64, BTreeMap::from([(id, player)])))?;
+    let state = Checkpoint::decode(&bytes)?;
+    assert!(state.generation);
+    assert_eq!(state.players[&id].feet, player.feet);
+    assert_eq!(state.tick, 215);
+    assert_eq!(state.life.time, 215);
+    assert!(state.explorers.is_empty());
+    assert!(state.other_life.is_empty());
+    Ok(())
+}
+
+// Written with the v2 positional Postcard layout and the original first-night crate.
+#[test]
+fn v2_checkpoint_preserves_creatures_drops_and_inventory() {
+    use rustcraft_survival::{
+        Stack,
+        life::{Body, Creature},
+    };
+    let cp =
+        Checkpoint::decode(include_bytes!("../../../tests/fixtures/inhabited-v2.rcnet")).unwrap();
+    assert_eq!(cp.life.time, 23000);
+    assert_eq!(
+        cp.explorers[&[4; 32]].pack.items.belt[0],
+        Some(Stack {
+            id: 5,
+            meta: 0,
+            count: 3
+        })
+    );
+    let [sheep, logs] = cp.life.entities.as_slice() else {
+        panic!("Expected both v2 entities");
+    };
+    assert!(matches!(sheep.body, Body::Creature(Creature::Sheep)));
+    assert_eq!(
+        (sheep.id, sheep.at, sheep.health, sheep.fleece),
+        (207, [12.5, 62., -8.5], 7, 0)
+    );
+    assert!(matches!(
+        logs.body,
+        Body::Drop(Stack {
+            id: 17,
+            meta: 1,
+            count: 4
+        })
+    ));
+    assert_eq!(logs.id, 208);
+}
+
+#[test]
+fn loads_the_previous_postcard_player_and_clock_from_disk_format() {
+    let id: Id = [4; 32];
+    let v2_explorer = (
+        Pack::default(),
+        Vitals::default(),
+        Station::Closed,
+        None::<[i32; 3]>,
+        0_f32,
+    );
+    let explorers = BTreeMap::from([(id, v2_explorer)]);
+    let v2_life = (
+        23000_u64,
+        Vec::<()>::new(),
+        Vec::<()>::new(),
+        Vec::<()>::new(),
+        0_u64,
+    );
+    let old = (
+        2_u8,
+        true,
+        88_u64,
+        BTreeMap::from([(id, Player::new(9))]),
+        explorers,
+        v2_life,
+    );
+    let bytes = postcard::to_allocvec(&old).unwrap();
+    let cp = Checkpoint::decode(&bytes).unwrap();
+    assert!(cp.players.contains_key(&id));
+    assert_eq!(cp.explorers[&id].vitals.health, 20);
+    assert_eq!(cp.life.time, 23000);
+    assert_eq!(cp.version, 3);
+}
+
+#[test]
+fn incomplete_generation_keeps_the_last_committed_world_in_every_dimension() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let folder = dir.path();
+    let mut realm = Realm::open(folder, "Harbor", None)?;
+    realm.tick = 30;
+    for layer in realm.layers.values_mut() {
+        layer.world.set(1, 96, 3, Block::Stone);
+    }
+    realm.checkpoint().write()?;
+    realm.committed();
+    let index = fs::read(folder.join("level.rcnet"))?;
+    assert_eq!(index[0], 3);
+    for name in ["level-a.rcvox", "nether-b.rcvox", "end-b.rcvox"] {
+        assert!(folder.join(name).is_file());
+    }
+
+    // Force the last snapshot to fail after the other two have been written.
+    fs::create_dir(folder.join("end-a.rcvox"))?;
+    realm.tick = 55;
+    for layer in realm.layers.values_mut() {
+        layer.world.set(1, 96, 3, Block::DiamondOre);
+    }
+    assert!(realm.checkpoint().write().is_err());
+    assert!(folder.join("level-b.rcvox").is_file());
+    assert!(folder.join("nether-a.rcvox").is_file());
+    assert_eq!(fs::read(folder.join("level.rcnet"))?, index);
+    drop(realm);
+
+    let mut restored = Realm::open(folder, "Harbor", None)?;
+    assert_eq!(restored.tick, 30);
+    for dim in [Dimension::Overworld, Dimension::Nether, Dimension::End] {
+        let layer = restored.layers.get_mut(&dim).unwrap();
+        assert_eq!(layer.world.get(1, 96, 3), Block::Stone);
+    }
+    Ok(())
+}
+
+#[test]
+fn corrupt_or_unrecognized_checkpoints_do_not_open() {
+    for bytes in [b"".as_slice(), &[1], &[2], &[3], &[4, 0]] {
+        assert!(Checkpoint::decode(bytes).is_err());
+    }
+}

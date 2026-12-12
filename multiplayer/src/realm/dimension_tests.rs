@@ -1,0 +1,400 @@
+//! End-to-end realm behavior across ticks, dimension changes and restarts.
+use super::Realm;
+use crate::wire::{Dimension, Input};
+use anyhow::Result;
+use rustcraft_survival::life::{Command, Station};
+use rustcraft_voxel::{Block, Generator, portals};
+
+#[test]
+fn storm_time_is_shared_by_both_clients_after_the_operator_changes_sunset() -> Result<()> {
+    use rustcraft_survival::environment::{Lightning, Weather};
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "Stormwatch", None)?;
+    let (_, mut first) = realm.join([1; 32], "First".into(), 2)?;
+    let (_, mut second) = realm.join([2; 32], "Second".into(), 2)?;
+    let life = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().life;
+    life.time = 42;
+    life.set_world_time(18000);
+    life.environment.weather = Weather::Thunder;
+    let strike = Lightning {
+        at: [2, 80, 1],
+        tick: 41,
+    };
+    life.environment.lightning = Some(strike);
+    for frame in [
+        realm.frame(&[1; 32], &mut first)?,
+        realm.frame(&[2; 32], &mut second)?,
+    ] {
+        assert_eq!(frame.clock, 18000);
+        assert_eq!(frame.simulation_clock, 42);
+        assert_eq!(frame.weather, Weather::Thunder);
+        assert_eq!(frame.lightning, Some(strike));
+    }
+    Ok(())
+}
+#[test]
+fn host_swims_out_onto_a_bank() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "shore", None)?;
+    let id = [8; 32];
+    let (_, mut cursor) = realm.join(id, "Swimmer".into(), 1)?;
+    let w = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+    for x in -1..=4 {
+        for y in 115..125 {
+            w.set(
+                x,
+                y,
+                0,
+                if y == 115 || (x >= 1 && y <= 119) {
+                    Block::Stone
+                } else if x < 1 && y <= 118 {
+                    Block::Water
+                } else {
+                    Block::Air
+                },
+            );
+        }
+    }
+    realm
+        .online
+        .get_mut(&id)
+        .unwrap()
+        .player
+        .relocate([0.65, 117., 0.5]);
+    for _ in 0..24 {
+        realm.input(
+            &id,
+            Input {
+                jump: true,
+                movement: [0, 1],
+                yaw: std::f32::consts::FRAC_PI_2,
+                ..Default::default()
+            },
+        )?;
+        realm.step();
+    }
+    let feet = realm.frame(&id, &mut cursor)?.player.feet;
+    assert!(feet[0] > 1. && feet[1] >= 119.9, "{feet:?}");
+    Ok(())
+}
+
+#[test]
+fn placed_wall_sign_is_scoped_to_nearby_peers_and_survives_host_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "fieldcraft", None)?;
+    let owner = [3; 32];
+    let visitor = [9; 32];
+    let (_, mut a) = realm.join(owner, "Maker".into(), 2)?;
+    let (_, mut b) = realm.join(visitor, "Reader".into(), 2)?;
+    let feet = [0.5, 119., 0.5];
+    realm.online.get_mut(&owner).unwrap().player.relocate(feet);
+    realm
+        .online
+        .get_mut(&visitor)
+        .unwrap()
+        .player
+        .relocate([96.5, 119., 0.5]);
+    let w = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+    for x in [0, 96] {
+        w.set(x, 118, 0, Block::Stone);
+        for y in 119..=122 {
+            for z in -3..=0 {
+                w.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    w.set(0, 120, -3, Block::Stone);
+    realm.explorers.get_mut(&owner).unwrap().pack.items.belt[0] =
+        Some(rustcraft_survival::Stack::one(323));
+    realm.input(
+        &owner,
+        Input {
+            command: Some(Command::Use),
+            ..Default::default()
+        },
+    )?;
+    realm.step();
+    let p = [0, 120, -2];
+    let frame = realm.frame(&owner, &mut a)?;
+    assert!(matches!(frame.explorer.station, Station::Sign(q) if q == p));
+    assert!(frame.explorer.pack.items.belt[0].is_none());
+    let mut words = ['\0'; 15];
+    words[..4].copy_from_slice(&['P', 'i', 'e', 'r']);
+    realm.input(
+        &owner,
+        Input {
+            command: Some(Command::WriteSign(1, words)),
+            ..Default::default()
+        },
+    )?;
+    realm.step();
+    assert_eq!(
+        realm.frame(&owner, &mut a)?.furnishings.signs[&p][1],
+        "Pier"
+    );
+    assert!(realm.frame(&visitor, &mut b)?.furnishings.signs.is_empty());
+    // A visitor who cannot reach the board has no sign editor or edit authority.
+    realm.input(
+        &visitor,
+        Input {
+            command: Some(Command::WriteSign(0, words)),
+            ..Default::default()
+        },
+    )?;
+    realm.step();
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut restored = Realm::open(dir.path(), "different seed", None)?;
+    let (_, mut cursor) = restored.join(visitor, "Reader".into(), 2)?;
+    restored
+        .online
+        .get_mut(&visitor)
+        .unwrap()
+        .player
+        .relocate(feet);
+    let marks = restored.frame(&visitor, &mut cursor)?.furnishings;
+    assert_eq!(marks.signs[&p], ["", "Pier", "", ""]);
+    assert_eq!(marks.attachments[&p], [0, 120, -3]);
+    Ok(())
+}
+
+#[test]
+fn network_frame_tracks_only_the_block_being_mined() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "cracks", None)?;
+    let id = [5; 32];
+    let (_, mut cursor) = realm.join(id, "Miner".into(), 1)?;
+    realm
+        .online
+        .get_mut(&id)
+        .unwrap()
+        .player
+        .relocate([0.5, 119., 0.5]);
+    let world = &mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world;
+    world.set(0, 118, 0, Block::Stone);
+    for z in -3..=0 {
+        for y in 119..=122 {
+            world.set(0, y, z, Block::Air);
+        }
+    }
+    let cell = [0, 120, -3];
+    world.set(0, 120, -3, Block::Log);
+    realm.input(
+        &id,
+        Input {
+            edit: Some(crate::Edit::Mine(cell)),
+            ..Default::default()
+        },
+    )?;
+    realm.step();
+    let frame = realm.frame(&id, &mut cursor)?;
+    assert_eq!(frame.mining_cell, Some(cell));
+    assert!(frame.explorer.progress > 0.);
+    realm.input(&id, Input::default())?;
+    realm.step();
+    assert_eq!(realm.frame(&id, &mut cursor)?.mining_cell, None);
+    Ok(())
+}
+
+#[test]
+fn end_fight_restarts_and_returns_each_explorer_to_the_original_world() -> Result<()> {
+    use rustcraft_survival::{dragon::Phase, encounter::Ending};
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "End through the looking glass", None)?;
+    let first = [4; 32];
+    let second = [9; 32];
+    let (_, mut a) = realm.join(first, "Aster".into(), 2)?;
+    let (_, mut b) = realm.join(second, "Birch".into(), 2)?;
+    let overworld = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    overworld.world.set(5, 110, 2, Block::Bookshelf);
+    for x in 0..=1 {
+        overworld.world.set(x, 119, 0, Block::EndPortal);
+        overworld.world.set(x, 118, 0, Block::Stone);
+    }
+    realm.online.get_mut(&first).unwrap().player.feet = [0.5, 119., 0.5];
+    realm.online.get_mut(&second).unwrap().player.feet = [1.5, 119., 0.5];
+    realm.step();
+    realm.step();
+    assert_eq!(realm.frame(&first, &mut a)?.generator, Generator::End);
+    assert_eq!(
+        realm
+            .frame(&second, &mut b)?
+            .encounter
+            .dragon
+            .as_ref()
+            .unwrap()
+            .health,
+        200
+    );
+    let boss = realm
+        .layers
+        .get_mut(&Dimension::End)
+        .unwrap()
+        .life
+        .encounter
+        .dragon
+        .as_mut()
+        .unwrap();
+    boss.shatter(2);
+    boss.hit(40, true);
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "different", None)?;
+    let (arrival, mut a) = realm.join(first, "Aster".into(), 2)?;
+    let (_, mut b) = realm.join(second, "Birch".into(), 2)?;
+    assert_eq!(arrival.dimension, Dimension::End);
+    for id in [&first, &second] {
+        let frame = realm.frame(id, &mut b)?;
+        let boss = frame.encounter.dragon.unwrap();
+        assert_eq!(boss.health, 160);
+        assert_eq!(boss.crystals & 4, 0);
+    }
+    for _ in 0..12 {
+        realm.step();
+    }
+    realm
+        .layers
+        .get_mut(&Dimension::End)
+        .unwrap()
+        .life
+        .encounter
+        .dragon
+        .as_mut()
+        .unwrap()
+        .hit(200, true);
+    for _ in 0..201 {
+        realm.step();
+    }
+    let frame = realm.frame(&first, &mut a)?;
+    assert_eq!(frame.encounter.dragon.unwrap().phase, Phase::Finished);
+    let layer = realm.layers.get_mut(&Dimension::End).unwrap();
+    let y = (1..120)
+        .find(|&y| layer.world.get(1, y, 0) == Block::EndPortal)
+        .unwrap();
+    realm.online.get_mut(&first).unwrap().player.feet = [1.5, y as f32, 0.5];
+    realm.step();
+    let returned = realm.frame(&first, &mut a)?;
+    assert_eq!(returned.generator, Generator::Launch);
+    assert_eq!(returned.explorer.journey.ending, Ending::Reading);
+    assert_eq!(realm.frame(&second, &mut b)?.generator, Generator::End);
+    realm.input(
+        &first,
+        Input {
+            command: Some(Command::DismissEnding),
+            ..Default::default()
+        },
+    )?;
+    realm.step();
+    assert_eq!(
+        realm.frame(&first, &mut a)?.explorer.journey.ending,
+        Ending::Seen
+    );
+    assert_eq!(
+        realm
+            .layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .world
+            .get(5, 110, 2),
+        Block::Bookshelf
+    );
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "different", None)?;
+    let (arrival, mut a) = realm.join(first, "Aster".into(), 2)?;
+    assert_eq!(arrival.dimension, Dimension::Overworld);
+    assert_eq!(
+        realm.frame(&first, &mut a)?.explorer.journey.ending,
+        Ending::Seen
+    );
+    assert_eq!(
+        realm.layers[&Dimension::End]
+            .life
+            .encounter
+            .dragon
+            .as_ref()
+            .unwrap()
+            .phase,
+        Phase::Finished
+    );
+    Ok(())
+}
+#[test]
+fn two_players_cross_seam_gate_independently_and_restart() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "paired", None)?;
+    let first = [1; 32];
+    let second = [2; 32];
+    let (_, mut cursor) = realm.join(first, "Traveler".into(), 2)?;
+    let (_, mut other) = realm.join(second, "Builder".into(), 2)?;
+    let src = [-16, 99, 15];
+    let feet = [-15.5, 99., 15.5];
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer
+        .life
+        .gates
+        .push(portals::build_gate(&mut layer.world, src));
+    layer.world.set(-18, 99, 15, Block::DiamondOre);
+    realm.online.get_mut(&first).unwrap().player.feet = feet;
+    realm.online.get_mut(&second).unwrap().player.feet = [-15.5, 99., 14.5];
+    assert_eq!(realm.frame(&first, &mut cursor)?.peers.len(), 1);
+    for _ in 0..80 {
+        realm.step();
+    }
+    let frame = realm.frame(&first, &mut cursor)?;
+    assert_eq!(frame.generator, Generator::Nether);
+    assert!(frame.peers.is_empty());
+    assert!(realm.frame(&second, &mut other)?.peers.is_empty());
+    let nether_feet = frame.player.feet;
+    let layer = realm.layers.get_mut(&Dimension::Nether).unwrap();
+    assert_eq!(
+        layer.world.get(-2, nether_feet[1] as i32, 1),
+        Block::NetherPortal
+    );
+    layer.world.set(1, 100, -1, Block::Bookshelf);
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "another seed", None)?;
+    let (resumed, mut cursor) = realm.join(first, "Traveler".into(), 2)?;
+    assert_eq!(resumed.dimension, Dimension::Nether);
+    assert_eq!(resumed.player.feet, nether_feet);
+    assert_eq!(
+        realm
+            .layers
+            .get_mut(&Dimension::Nether)
+            .unwrap()
+            .world
+            .get(1, 100, -1),
+        Block::Bookshelf
+    );
+    let (_, mut other) = realm.join(second, "Builder".into(), 2)?;
+    for _ in 0..4 {
+        realm.step();
+    }
+    assert_eq!(
+        realm.frame(&first, &mut cursor)?.generator,
+        Generator::Nether
+    );
+    realm.explorers.get_mut(&first).unwrap().vitals.health = 0;
+    realm.input(
+        &first,
+        Input {
+            command: Some(Command::Respawn),
+            ..Default::default()
+        },
+    )?;
+    realm.step();
+    let frame = realm.frame(&first, &mut cursor)?;
+    assert_eq!(frame.explorer.journey.dimension, Dimension::Overworld);
+    assert_eq!(frame.generator, realm.frame(&second, &mut other)?.generator);
+    assert_eq!(
+        realm
+            .layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .world
+            .get(-18, 99, 15),
+        Block::DiamondOre
+    );
+    Ok(())
+}
