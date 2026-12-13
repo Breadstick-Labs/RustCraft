@@ -36,6 +36,8 @@ mod survival_ui;
 mod terrain;
 mod textures;
 mod vital_hud;
+#[cfg(target_os = "windows")]
+mod windows_gpu;
 mod wordmark;
 #[cfg(not(target_arch = "wasm32"))]
 mod workers;
@@ -117,6 +119,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         persist_window: !bench,
         vsync,
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
+            #[cfg(target_os = "windows")]
+            wgpu_setup: windows_gpu::setup(),
             present_mode: if vsync {
                 wgpu::PresentMode::AutoVsync
             } else {
