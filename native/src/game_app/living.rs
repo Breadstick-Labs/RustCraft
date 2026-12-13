@@ -16,7 +16,13 @@ impl Desktop {
             if placed { after } else { before },
             self.prefs.sound,
         );
-        if !placed && !before.is_fluid() {
+        if !placed {
+            self.break_effect(cell, before);
+        }
+    }
+
+    pub(super) fn break_effect(&mut self, cell: [i32; 3], before: Block) {
+        if !before.is_fluid() {
             self.renderer
                 .renderer
                 .write()
