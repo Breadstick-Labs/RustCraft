@@ -2,13 +2,13 @@
 use super::{Desktop, Menu, input};
 use crate::online::Update;
 use eframe::egui;
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 use rustcraft_net::{Arrival, Edit, Frame, Input, MAX_PEERS, Patch, Peer, SKIN_BYTES};
 use rustcraft_survival::{
     Furnace, Stack,
     life::{Explorer, Life},
 };
-use rustcraft_voxel::{Block, ChunkPos, WIDTH, World};
+use rustcraft_voxel::{Block, ChunkPos, WIDTH, World, player::Player};
 use web_time::{Duration, Instant};
 
 /// Server-owned data with no local simulation to query while connected.
@@ -18,6 +18,49 @@ pub(super) struct RemoteView {
     pub chest: Option<Vec<Option<Stack>>>,
     pub mining_cell: Option<[i32; 3]>,
     pub light: Option<[i32; 3]>,
+}
+
+// A column patch may include old edits, fluid updates or a whole machine.
+// Only consider the first block under a swinging peer's sight, and only in
+// resident terrain. A visual effect must never generate missing columns.
+fn observed_swings(
+    world: &mut World,
+    viewer: Player,
+    peers: &[Peer],
+    pending: Option<Edit>,
+) -> Vec<([i32; 3], Block)> {
+    let mut hits = Vec::new();
+    for peer in peers {
+        if peer.swing == 0 || Vec3::from(viewer.feet).distance_squared(peer.feet.into()) > 32. * 32.
+        {
+            continue;
+        }
+        let mut actor = viewer;
+        actor.feet = peer.feet;
+        actor.sneaking = peer.sneak;
+        actor.yaw = peer.yaw;
+        actor.pitch = peer.pitch;
+        let [x, _, z] = actor.eye().floor().as_ivec3().to_array();
+        // Five blocks of reach, plus one neighbor for connected shapes.
+        if ![-6, 6].into_iter().all(|dx| {
+            [-6, 6]
+                .into_iter()
+                .all(|dz| world.loaded(ChunkPos::at(x + dx, z + dz)).is_some())
+        }) {
+            continue;
+        }
+        if let Some(hit) = actor.target(world) {
+            let cell @ [x, y, z] = hit.cell.to_array();
+            if matches!(pending, Some(Edit::Mine(local)) if local == cell) {
+                continue;
+            }
+            let entry = (cell, world.get(x, y, z));
+            if !hits.contains(&entry) {
+                hits.push(entry);
+            }
+        }
+    }
+    hits
 }
 
 fn valid_peer(peer: &Peer) -> bool {
@@ -187,8 +230,27 @@ impl Desktop {
         self.life.environment.lightning = frame.lightning;
         self.player.feet = frame.player.feet;
         self.tick = frame.tick as u32;
+        let swings = if frame.patches.is_empty() {
+            Vec::new()
+        } else {
+            self.audio.pending_edit = self
+                .audio
+                .pending_edit
+                .filter(|(_, sent)| sent.elapsed() <= Duration::from_secs(2));
+            observed_swings(
+                &mut self.world,
+                self.player,
+                &frame.peers,
+                self.audio.pending_edit.map(|(edit, _)| edit),
+            )
+        };
         for patch in frame.patches {
             self.apply_patch(patch);
+        }
+        for (cell @ [x, y, z], before) in swings {
+            if self.world.get(x, y, z) == Block::Air {
+                self.break_effect(cell, before);
+            }
         }
         self.mining_feedback(self.remote.mining_cell);
         let mut peers = frame.peers;
@@ -215,12 +277,12 @@ impl Desktop {
             .collect();
 
         // Play edit audio only when the server confirms a recent local edit.
-        let sound = self.audio.pending_edit.and_then(|(edit, sent)| {
+        let sound = self.audio.pending_edit.and_then(|(edit, _)| {
             let (p, place) = match edit {
                 Edit::Place(p) => (p, true),
                 Edit::Mine(p) => (p, false),
             };
-            if sent.elapsed() > Duration::from_secs(2) || ChunkPos::at(p[0], p[2]) != pos {
+            if ChunkPos::at(p[0], p[2]) != pos {
                 return None;
             }
             Some((p, place, self.world.get(p[0], p[1], p[2])))
@@ -240,9 +302,9 @@ impl Desktop {
     }
 }
 
-#[test]
-fn peer_render_data_allows_default_cached_and_full_skins() {
-    let mut peer = Peer {
+#[cfg(test)]
+fn guest() -> Peer {
+    Peer {
         name: "Guest".into(),
         armor: [0; 4],
         held: None,
@@ -253,7 +315,35 @@ fn peer_render_data_allows_default_cached_and_full_skins() {
         yaw: 0.,
         feet: [0.; 3],
         skin: None,
+    }
+}
+
+#[test]
+fn remote_swing_targets_are_loaded_distinct_and_exclude_the_local_edit() {
+    let mut world = World::new(42);
+    let mut viewer = Player::new(42);
+    viewer.feet = [8.5, 120., 8.5];
+    let mut peer = guest();
+    peer.feet = viewer.feet;
+    peer.swing = 4;
+    let trace = |w: &mut World, p: &Peer, pending| {
+        observed_swings(w, viewer, &[p.clone(), p.clone()], pending)
     };
+    assert!(trace(&mut world, &peer, None).is_empty());
+    assert_eq!(world.loaded_count(), 0);
+    let cell = [8, 121, 5];
+    world.set(8, 121, 5, Block::Log);
+    world.set(8, 121, 4, Block::Stone);
+    assert_eq!(trace(&mut world, &peer, None), [(cell, Block::Log)]);
+    assert!(trace(&mut world, &peer, Some(Edit::Mine(cell))).is_empty());
+    peer.swing = 0;
+    assert!(trace(&mut world, &peer, None).is_empty());
+    assert_eq!(world.loaded_count(), 1);
+}
+
+#[test]
+fn peer_render_data_allows_default_cached_and_full_skins() {
+    let mut peer = guest();
     assert!(valid_peer(&peer));
     peer.skin = Some(Vec::new());
     assert!(valid_peer(&peer));

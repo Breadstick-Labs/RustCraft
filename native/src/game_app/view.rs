@@ -282,6 +282,8 @@ impl Desktop {
                 },
                 self.walking_motion(),
                 area.aspect_ratio(),
+                (self.prefs.view_bobbing && matches!(self.menu, Menu::Play))
+                    .then_some(glam::vec2(self.player.yaw, self.player.pitch)),
             )
         });
         let cb = Landscape {
@@ -312,7 +314,10 @@ impl Desktop {
 
             damage: self.mining_progress(target),
             view: self.view_matrix(eye, look, area.aspect_ratio()),
-            target,
+            target: target.filter(|_| !self.hide_hud).and_then(|cell| {
+                rustcraft_voxel::player::selection_bounds(&mut self.world, cell)
+                    .map(|bounds| (cell, bounds))
+            }),
         };
         ctx.layer_painter(egui::LayerId::background())
             .add(Callback::new_paint_callback(area, cb));

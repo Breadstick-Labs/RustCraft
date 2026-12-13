@@ -67,6 +67,13 @@ impl Shape {
         self.parts[self.count] = Bounds { min, max };
         self.count += 1;
     }
+    pub fn bounds(&self) -> Option<Bounds> {
+        self.parts().iter().copied().reduce(|a, b| Bounds {
+            min: std::array::from_fn(|i| a.min[i].min(b.min[i])),
+            max: std::array::from_fn(|i| a.max[i].max(b.max[i])),
+        })
+    }
+
     pub fn full(&self) -> bool {
         self.parts() == [Bounds::FULL]
     }
@@ -83,6 +90,18 @@ fn joins(block: Block, neighbor: Block) -> bool {
 pub fn connected(b: Block) -> bool {
     matches!(b.launch_id(), 85 | 101 | 102 | 113)
 }
+/// Represent a single unplaced item. Panes and bars are sheets, and
+/// wall attachments are centered until they have a supporting neighbor.
+pub fn item(block: Block) -> Shape {
+    let mut shape = Shape::empty();
+    match block.launch_id() {
+        65 | 101 | 102 => shape.add([0, 0, 7], [16, 16, 9]),
+        50 | 75 | 76 => shape.add([7, 0, 7], [9, 11, 9]),
+        _ => return at(block, [Block::Air; 4], false),
+    }
+    shape
+}
+
 pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     let mut shape = Shape::empty();
     let id = block.launch_id();
@@ -207,6 +226,23 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     }
     shape
 }
+#[test]
+fn single_panes_and_ladders_are_centered_sheets_while_held() {
+    for id in [65, 101, 102] {
+        let block = Block::from_launch_id(id).unwrap();
+        let held = item(block);
+        assert_eq!(held.parts().len(), 1);
+        assert_eq!(
+            held.bounds(),
+            Some(Bounds {
+                min: [0, 0, 7],
+                max: [16, 16, 9]
+            })
+        );
+    }
+    assert_eq!(item(Block::Slab).bounds().unwrap().max[1], 8);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

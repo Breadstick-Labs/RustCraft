@@ -303,7 +303,9 @@ impl Preferences {
                     "Sync to the display to reduce tearing and GPU use. Leave off for maximum FPS.",
                 );
             ui.checkbox(&mut self.view_bobbing, "Walking motion")
-                .on_hover_text("Gentle first-person camera roll and hand movement while walking.");
+                .on_hover_text(
+                    "Gentle camera roll while walking and hand movement as you walk or turn.",
+                );
             ui.checkbox(&mut self.clouds, "Clouds");
         });
     }

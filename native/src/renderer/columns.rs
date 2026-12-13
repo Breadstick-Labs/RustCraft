@@ -85,13 +85,22 @@ impl Columns {
         self.order.clear();
     }
 
-    pub(super) fn light_at(&self, point: [f32; 3]) -> Option<u8> {
+    pub(super) fn light_at(&self, [x, y, z]: [f32; 3]) -> Option<u8> {
+        // Actor origins lie at their feet. Sample above the floor.
+        self.sample([x, y + 0.7, z])
+    }
+
+    pub(super) fn sample(&self, point: [f32; 3]) -> Option<u8> {
         let (pos, cell) = light_cell(point)?;
         Some(self.meshes.get(&pos)?.light[cell])
     }
 
-    pub(super) fn illuminate(&self, vertices: &mut [Vertex], point: [f32; 3]) {
-        if let Some(light) = self.light_at(point) {
+    pub(super) fn illuminate(&self, vertices: &mut [Vertex], [x, y, z]: [f32; 3]) {
+        self.illuminate_at(vertices, [x, y + 0.7, z]);
+    }
+
+    pub(super) fn illuminate_at(&self, vertices: &mut [Vertex], point: [f32; 3]) {
+        if let Some(light) = self.sample(point) {
             for v in vertices {
                 v.light(light);
             }
@@ -123,8 +132,7 @@ impl Columns {
 // Sample just above the actor's feet, using column-local X/Z on either side
 // of the origin. The byte order matches the streamer's light field.
 fn light_cell(point: [f32; 3]) -> Option<(ChunkPos, usize)> {
-    let [x, _, z] = point.map(|n| n.floor() as i32);
-    let y = (point[1] + 0.7).floor() as i32;
+    let [x, y, z] = point.map(|n| n.floor() as i32);
     if !(0..HEIGHT as i32).contains(&y) {
         return None;
     }

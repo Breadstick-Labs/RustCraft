@@ -5,6 +5,7 @@
 mod actors;
 mod camera;
 mod columns;
+mod debris;
 mod motion;
 mod pipeline;
 
@@ -74,7 +75,8 @@ impl TerrainGpu {
         tick: u64,
         impact: Option<[f32; 3]>,
     ) {
-        self.actors.block_effect(cell, block, tick, impact);
+        self.actors
+            .block_effect(debris::Burst::new(cell, block, tick, impact, &self.columns));
     }
 
     pub fn upload_atlas(&self, queue: &wgpu::Queue, pixels: &image::RgbaImage) {
@@ -91,9 +93,9 @@ impl TerrainGpu {
     }
 }
 
-fn upload_mesh(
+fn upload_mesh<T: bytemuck::Pod>(
     mesh: &mut Option<(wgpu::Buffer, u32)>,
-    vertices: &[crate::terrain::Vertex],
+    vertices: &[T],
     device: &wgpu::Device,
     queue: &wgpu::Queue,
 ) {
@@ -133,7 +135,7 @@ pub struct Landscape {
     pub view: Mat4,
     pub eye: Vec3,
     pub damage: f32,
-    pub target: Option<[i32; 3]>,
+    pub target: Option<([i32; 3], rustcraft_voxel::shape::Bounds)>,
 }
 
 impl CallbackTrait for Landscape {
@@ -150,6 +152,8 @@ impl CallbackTrait for Landscape {
         gpu.hand_vertices.clear();
         if let Some(hand) = self.hand {
             hand.vertices(&mut gpu.hand_vertices);
+            gpu.columns
+                .illuminate_at(&mut gpu.hand_vertices, self.eye.to_array());
         }
         upload_mesh(&mut gpu.hand, &gpu.hand_vertices, device, queue);
         let camera = CameraUniform::new(self, gpu.actors.interpolation());
@@ -186,6 +190,10 @@ impl Landscape {
         pass.set_pipeline(&gpu.pipelines.sky);
         pass.draw(0..3, 0..1);
         gpu.actors.contacts.draw(pass);
+        if self.target.is_some() {
+            pass.set_pipeline(&gpu.pipelines.outline);
+            pass.draw(0..12 * 6, 0..1);
+        }
         if let Some((buffer, count)) = &gpu.hand {
             pass.set_pipeline(&gpu.pipelines.hand);
             pass.set_vertex_buffer(0, buffer.slice(..));

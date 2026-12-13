@@ -18,6 +18,8 @@ impl Row {
             Block::Air => return,
             Block::Water => self.water |= bit,
             Block::Glass => self.glass |= bit,
+            // Preserve leaf layers and the trunk behind their cutouts.
+            Block::Leaves | Block::SpruceLeaves | Block::BirchLeaves => {}
             b if plant(b) || partial_block(b) || crate::machine_art::special(b) => {
                 self.models |= bit;
                 return;
@@ -156,6 +158,7 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
                     block != Block::Air
                         && (neighbor == Block::Air
                             || custom(neighbor)
+                            || neighbor.launch_id() == 18
                             || (block != neighbor
                                 && matches!(neighbor, Block::Water | Block::Glass)))
                 });

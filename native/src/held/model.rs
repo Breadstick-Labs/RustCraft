@@ -14,7 +14,7 @@ pub(super) fn append(
     let mut size = scale;
     if let Some(stack) = stack {
         match grip(Some(stack)) {
-            Grip::Block => {
+            Grip::Block | Grip::Panel | Grip::Torch => {
                 avatars::miniature(out, [0.; 3], 0., stack);
                 let plant = rustcraft_voxel::Block::from_item(stack.id, stack.meta)
                     .is_some_and(crate::terrain::plant);

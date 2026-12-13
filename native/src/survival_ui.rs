@@ -1,3 +1,4 @@
+mod belt;
 mod inventory;
 use eframe::egui::{self, Align2, Color32};
 use rustcraft_survival::{
@@ -22,13 +23,6 @@ fn grid_button(
     selected: bool,
     cmd: &mut Option<Command>,
 ) {
-    let label = match (value, index) {
-        (None, Slot::Armor(i)) => {
-            ["Helmet", "Chestplate", "Leggings", "Boots"][i as usize].to_owned()
-        }
-        (None, Slot::CraftResult) => "Crafted item".to_owned(),
-        _ => name(value),
-    };
     let side = side(ui.ctx());
     let (rect, button) = ui.allocate_exact_size(egui::Vec2::splat(side), egui::Sense::click());
     let painter = ui.painter();
@@ -54,6 +48,12 @@ fn grid_button(
         ),
         egui::StrokeKind::Inside,
     );
+    paint_slot(painter, rect, index, value);
+    interact(button, value, index, cmd);
+}
+
+fn paint_slot(painter: &egui::Painter, rect: egui::Rect, index: Slot, value: Option<Stack>) {
+    let side = rect.width();
     if let Some(s) = value {
         crate::item_art::icon(painter, rect.shrink(side * 0.1), s);
         if s.count > 1 {
@@ -63,14 +63,14 @@ fn grid_button(
                 anchor + egui::vec2(1., 1.),
                 Align2::RIGHT_BOTTOM,
                 &n,
-                egui::FontId::monospace((side * 0.4).clamp(10., 12.)),
+                egui::FontId::monospace((side * 0.32).clamp(10., 21.)),
                 Color32::BLACK,
             );
             painter.text(
                 anchor,
                 Align2::RIGHT_BOTTOM,
                 n,
-                egui::FontId::monospace((side * 0.4).clamp(10., 12.)),
+                egui::FontId::monospace((side * 0.32).clamp(10., 21.)),
                 Color32::WHITE,
             );
         }
@@ -103,6 +103,16 @@ fn grid_button(
             Color32::from_rgba_unmultiplied(43, 44, 61, 181),
         );
     }
+}
+
+fn interact(button: egui::Response, value: Option<Stack>, index: Slot, cmd: &mut Option<Command>) {
+    let label = match (value, index) {
+        (None, Slot::Armor(i)) => {
+            ["Helmet", "Chestplate", "Leggings", "Boots"][i as usize].to_owned()
+        }
+        (None, Slot::CraftResult) => "Crafted item".to_owned(),
+        _ => name(value),
+    };
     button.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::WidgetType::Button,
@@ -264,31 +274,7 @@ pub fn hud(
     if matches!(actor.station, Station::Closed)
         || (creative && matches!(actor.station, Station::Pack))
     {
-        egui::Area::new("survival_belt".into())
-            .anchor(Align2::CENTER_BOTTOM, [0., -10.])
-            .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(Color32::from_black_alpha(205))
-                    .inner_margin(6)
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.x = 2.;
-                        if actor.mode != rustcraft_survival::progress::Mode::Creative {
-                            crate::vital_hud::draw(ui, actor);
-                        }
-                        ui.horizontal(|ui| {
-                            if actor.journey.dimension
-                                != rustcraft_survival::travel::Dimension::Overworld
-                            {
-                                ui.label(format!("{:?}", actor.journey.dimension));
-                            }
-                        });
-                        ui.horizontal(|ui| {
-                            for (i, s) in actor.pack.items.belt.iter().enumerate() {
-                                grid_button(ui, *s, Slot::Belt(i as u8), i == *active, &mut cmd);
-                            }
-                        });
-                    });
-            });
+        belt::draw(ctx, actor, *active, &mut cmd);
     }
     if actor.vitals.health == 0 {
         egui::Window::new("You died")

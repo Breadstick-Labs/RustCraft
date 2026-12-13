@@ -224,8 +224,7 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
         c.p.image(icon.texture, c.r, uv(0, 0., 0., 16., 16.), Color32::WHITE);
         return true;
     }
-    for bounds in rustcraft_voxel::shape::at(block, [rustcraft_voxel::Block::Air; 4], false).parts()
-    {
+    for bounds in rustcraft_voxel::shape::item(block).parts() {
         let [x, y, z] = bounds.min.map(f32::from);
         let [a, b, d] = bounds.max.map(f32::from);
         quad(

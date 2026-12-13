@@ -54,6 +54,14 @@ fn grain(id: u32, x: u32, y: u32) -> u32 {
     v = v.wrapping_mul(0x85eb_ca6b);
     v ^ (v >> 13)
 }
+fn soil(x: u32, y: u32, n: u32) -> [u8; 3] {
+    match (grain(3, x / 2, y / 2) % 11, n % 9) {
+        (0, 0..=2) => [134, 119, 103],
+        (1..=3, 2..=5) => [101, 68, 48],
+        (_, 0) => [158, 115, 77],
+        _ => [129, 89, 57],
+    }
+}
 fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
     let n = grain(id, x, y);
     let stone = [126, 131, 128];
@@ -70,19 +78,20 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         2 => {
-            if face == 1 || (face == 0 && y < 3 + grain(1, x / 2, 0) % 4) {
-                grass
+            let lip = 3 + grain(1, x / 2, 0) % 3 + grain(2, x, 0) % 2;
+            if face == 1 || (face == 0 && y < lip) {
+                match (grain(4, x / 2, y / 2) % 8 + n % 3) % 8 {
+                    0 | 1 => [76, 132, 55],
+                    2 => [108, 157, 67],
+                    _ => grass,
+                }
+            } else if face == 0 && y == lip {
+                [95, 71, 42]
             } else {
-                dirt
+                soil(x, y, n)
             }
         }
-        3 | 60 => {
-            if n.is_multiple_of(14) {
-                [154, 123, 78]
-            } else {
-                dirt
-            }
-        }
+        3 | 60 => soil(x, y, n),
         4 | 48 | 67 => {
             if y.is_multiple_of(6) || (x + (y / 6) * 5).is_multiple_of(8) {
                 [68, 75, 74]
@@ -153,10 +162,18 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         18 => {
-            if grain(3, x / 3, y / 2).is_multiple_of(3) {
-                [57, 98, 47]
-            } else {
-                [73, 126, 57]
+            // Offset small clusters on adjacent faces so a canopy has gaps
+            // and overlapping leaves instead of repeated holes in a row.
+            let cluster = grain(18 + face, (x + y % 2) / 3, y / 2);
+            let fleck = grain(30 + face, x, y);
+            if fleck % 7 == 1 || (cluster % 5 == 1 && fleck % 3 != 1) {
+                return [0; 4];
+            }
+            match (cluster % 5, fleck % 5) {
+                (0, _) | (1, 1) => [43, 84, 48],
+                (2, 0..=2) | (3, 4) => [94, 149, 68],
+                (_, 0 | 3) => [54, 102, 50],
+                _ => [73, 126, 57],
             }
         }
         6 | 31 | 32 | 37..=40 | 59 | 83 | 104 | 105 | 115 => {
@@ -206,7 +223,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         20 | 79 | 102 => {
-            if (x + y) % 17 == 1 || x == 0 || y == 0 {
+            if (x + y) % 17 == 1 || x == 0 || x == 15 || y == 0 || y == 15 {
                 [177, 221, 231]
             } else if id != 79 {
                 return [0; 4];
@@ -721,6 +738,19 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn leaves_let_the_canopy_show_through_without_losing_its_silhouette() {
+        for face in 0..3 {
+            let gaps = (0..256)
+                .filter(|i| pixel(18, face, i % 16, i / 16)[3] == 0)
+                .count();
+            assert!(
+                (38..=94).contains(&gaps),
+                "leaf face {face} has {gaps} gaps"
+            );
+        }
+    }
+
     #[test]
     fn installed_atlas_replaces_original_and_guards_dimensions() {
         let folder = tempfile::tempdir().unwrap();
