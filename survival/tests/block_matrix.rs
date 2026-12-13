@@ -6,7 +6,7 @@ use rustcraft_survival::{
     placement,
     progress::Mode,
 };
-use rustcraft_voxel::{Block, World};
+use rustcraft_voxel::{Block, Generator, World};
 
 fn aim(hit: [i32; 3], adjacent: [i32; 3]) -> Aim {
     Aim {
@@ -64,7 +64,7 @@ fn every_registered_state_persists_and_has_a_consistent_pick_result() {
 }
 
 #[test]
-fn every_creative_building_stack_places_picks_and_breaks_without_consumption() {
+fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
     let mut world = World::new(64);
     let mut checked = 0;
     for (index, stack, name) in creative::search("") {
@@ -90,15 +90,34 @@ fn every_creative_building_stack_places_picks_and_breaks_without_consumption() {
         } else {
             [0, 109, 0]
         };
-        let target = aim(support, p);
+        let place = aim(support, p);
+        // Check the rejected action in Survival before Creative's free
+        // placement can mask an accidental decrement.
+        actor.mode = Mode::Survival;
+        let one = Stack { count: 1, ..stack };
+        actor.pack.items.belt[0] = Some(one);
+        for (block, can_place) in [(Block::Stone, true), (Block::Air, false)] {
+            world.set(0, 110, 0, block);
+            let out = life.act(
+                &mut world,
+                &mut actor,
+                Aim { can_place, ..place },
+                false,
+                Some(Command::Use),
+            );
+            assert_eq!(out.changed, None, "Blocked {name}");
+            assert_eq!(world.get(0, 110, 0), block, "Blocked {name}");
+            assert_eq!(actor.pack.items.belt[0], Some(one), "Lost {name}");
+        }
+        actor.mode = Mode::Creative;
         for cmd in [
             Command::Inventory,
             Command::CreativeSlot(index),
             Command::Close,
         ] {
-            life.act(&mut world, &mut actor, target, false, Some(cmd));
+            life.act(&mut world, &mut actor, place, false, Some(cmd));
         }
-        let out = life.act(&mut world, &mut actor, target, false, Some(Command::Use));
+        let out = life.act(&mut world, &mut actor, place, false, Some(Command::Use));
         let placed = world.get(0, 110, 0);
         assert_eq!(out.changed, Some(p), "Use {name}, got {placed:?}");
         assert_eq!(placed.launch_id(), expected.launch_id(), "{name}");
@@ -118,6 +137,12 @@ fn every_creative_building_stack_places_picks_and_breaks_without_consumption() {
         assert_eq!((picked.id, picked.meta), (stack.id, stack.meta), "{name}");
         life.act(&mut world, &mut actor, target, true, Some(Command::Attack));
         assert_eq!(world.get(0, 110, 0), Block::Air, "Break {name}");
+        actor.mode = Mode::Survival;
+        actor.pack.items.belt[0] = Some(one);
+        let out = life.act(&mut world, &mut actor, place, false, Some(Command::Use));
+        assert_eq!(out.changed, Some(p), "Survival use {name}");
+        assert_eq!(world.get(0, 110, 0), placed, "Survival placement {name}");
+        assert_eq!(actor.pack.items.belt[0], None, "Survival cost {name}");
         checked += 1;
     }
     assert!(checked > 100);
@@ -125,6 +150,51 @@ fn every_creative_building_stack_places_picks_and_breaks_without_consumption() {
         "Checked {checked} building stacks out of {} Creative entries",
         creative::PALETTE.len()
     );
+}
+
+#[test]
+fn special_placement_items_use_the_selected_material_and_return_the_right_container() {
+    for (id, support, expected) in [
+        (323, Block::Stone, Block::StandingSign),
+        (295, Block::Farmland, Block::Wheat),
+        (361, Block::Farmland, Block::PumpkinStem),
+        (362, Block::Farmland, Block::MelonStem),
+        (372, Block::SoulSand, Block::NetherWart),
+        (326, Block::Stone, Block::Water),
+        (327, Block::Stone, Block::Lava),
+    ] {
+        for mode in [Mode::Survival, Mode::Creative] {
+            let mut world = World::with_generator(
+                64,
+                if id == 372 {
+                    Generator::Nether
+                } else {
+                    Generator::Launch
+                },
+            );
+            world.set(0, 109, 0, support);
+            world.set(0, 110, 0, Block::Air);
+            let mut life = Life::default();
+            let mut actor = Explorer::default();
+            actor.mode = mode;
+            actor.pack.items.belt[0] = Some(Stack::one(id));
+            let out = life.act(
+                &mut world,
+                &mut actor,
+                aim([0, 109, 0], [0, 110, 0]),
+                false,
+                Some(Command::Use),
+            );
+            assert_eq!(out.changed, Some([0, 110, 0]), "Use {id}");
+            assert_eq!(world.get(0, 110, 0), expected, "Item {id}");
+            let remaining = match (mode, id) {
+                (Mode::Creative, _) => Some(Stack::one(id)),
+                (_, 326 | 327) => Some(Stack::one(325)),
+                _ => None,
+            };
+            assert_eq!(actor.pack.items.belt[0], remaining, "Inventory after {id}");
+        }
+    }
 }
 
 #[test]
