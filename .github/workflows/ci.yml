@@ -39,6 +39,11 @@ jobs:
       - name: Require an increasing stable version for game changes
         if: steps.scope.outputs.site_only != 'true'
         run: git tag --list 'v*' | node scripts/release.mjs check
+      - name: Check the release catalog and milestone links offline
+        if: steps.scope.outputs.site_only != 'true'
+        run: |
+          python3 scripts/roadmap/catalog.py check
+          python3 -m unittest discover -s scripts/roadmap
 
   native:
     name: Package on ${{ matrix.runner }}

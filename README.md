@@ -14,13 +14,17 @@ Choose **Character** before entering a world. Select Lantern keeper, Shore scout
 - On desktop, to draw your own, select one of the three built-in outfits and choose **Export template**. Choose **Copy path** and paste the path into your file manager. Edit a copy of the PNG, choose **Refresh**, then select the file. Imports and exports preserve existing files.
 - Your profile remembers your selection. On joining a multiplayer game, the host receives the outfit pixels so nearby players can see them. This works without an external account or skin service.
 
-Press **E** in Survival to see your character, equipment, backpack and crafting grid. Right-click a stack to split it or place one item from a held stack.
+Press **E** in Survival to see your character, equipment, backpack and crafting grid. Click a stack and its destination or drag it across. Right-click to split a stack or place one item. Hover over a slot and press **1–9** to swap it with a hotbar slot. **Shift-click** moves items between your bag and hotbar, equips armor or transfers items into and out of a station. Click a crafting result to pick it up. Shift-click to craft as many as fit.
 
-In Creative, press **E** to browse 265 stacks. Search by name or numeric item ID. Select a hotbar slot and click a stack, then choose **Done**. Middle-click a placed block to pick its inventory form. Hold the secondary mouse button to place at 200 ms intervals. Switching slots stops the repeat. While mining, cracks spread as you make progress. Changing the block or tool resets progress. Stay on solid ground to work faster. The same grip, swing and held item appear in first person, third person and multiplayer.
+In Creative, press **E** to browse 265 stacks. Search by name or numeric item ID. Click an item and then a hotbar slot, drag a stack to the hotbar, or hover and press **1–9**. Shift-click a catalog item to assign a stack to the selected slot. Shift-click a hotbar slot or drag it back to the catalog to clear it. On a touch screen, select a slot and tap an item. Choose **Done** to return.
+
+Middle-click a block to pick its inventory form in Creative. Hold the secondary mouse button to place at 200 ms intervals. Switching slots stops the repeat. While mining, cracks spread as you make progress. Changing the block or tool resets progress. Stay on solid ground to work faster.
+
+To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at the block itself and right-click or tap **Use**. The block flashes for four seconds. Plain **Flint** (318) is a crafting ingredient.
 
 Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two supported spaces or click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
-**Compatibility.** Use this build's client and host together (RustCraft protocol 19). Back up older worlds before opening them. Saving newly oriented blocks can make a world unreadable in older builds. The archived 1.0.0-preview.1 predates these changes and uses an older protocol.
+**Compatibility.** Use this build's client and host together (RustCraft protocol 20). Older clients do not understand the new inventory actions or moving blocks. Back up older worlds before opening them. Earlier releases cannot resume a saved fall or the new fluid timers.
 
 ## Play with AI agents
 
@@ -43,7 +47,9 @@ For private servers, set `RUSTCRAFT_JOIN_CODE` in the agent's environment. Use `
 
 ## Play
 
-[Play in your browser](https://rustcraft.baileymiller.workers.dev/play/) with WebGPU, a keyboard and a mouse. Choose **New game** for Survival, Creative or Hardcore. Click the scene to capture the pointer and press **Esc** to pause. If the browser declines mouse capture, use the arrow keys or hold **Alt** (Option on Mac) and move the mouse to look around. Use **Save and return to title** before closing the tab. Worlds stay in this browser profile’s IndexedDB on this site. Clearing site data removes them. The browser offers the built-in outfits and textures. Desktop supports local PNGs, texture packs and hosting.
+[Play in your browser](https://rustcraft.baileymiller.workers.dev/play/) with WebGPU. Choose **New game** for Survival, Creative or Hardcore. On iPhone or iPad use Safari 26 or newer. Move with the left stick, drag to look and tap **Mine**, **Use** or **Jump**. See the [touch controls](docs/touch.md) for flying, inventory, chat and rotation.
+
+With a mouse, click the scene to capture the pointer and press **Esc** to pause. If the browser declines mouse capture, use the arrow keys or hold **Alt** (Option on Mac) and move the mouse to look around. Use **Save and return to title** before closing the tab. Worlds stay in this browser profile’s IndexedDB on this site. Clearing site data removes them. The browser offers the built-in outfits and textures. Desktop supports local PNGs, texture packs and hosting.
 
 [Download the latest version](https://rustcraft.baileymiller.workers.dev/#download) or open [GitHub’s latest release](https://github.com/Breadstick-Labs/RustCraft/releases/latest). Each desktop archive includes the player, headless agent, dedicated server, optional directory and guides. Verify the archive against the matching `SHA256SUMS.txt` before extracting it. `RustCraft-web.tar.gz` contains the browser engine used by the website.
 
@@ -92,7 +98,9 @@ On desktop, choose **Host game** to run a world while you play. Copy the generat
 
 ### Start a private server with Docker
 
-The public image is `ghcr.io/breadstick-labs/rustcraft-server:latest` for Linux AMD64 and ARM64. For a server pinned to your game version, save [compose.yaml](https://github.com/Breadstick-Labs/RustCraft/releases/latest/download/compose.yaml) from the matching release in an empty folder. Run these commands there.
+Choose [Pull and run directly](https://rustcraft.baileymiller.workers.dev/#server) for copyable Docker commands or use Compose below. Both routes use the public Linux AMD64 and ARM64 image. Download the [settings template](server.env.example) to change world rules, capacity, access and browser connections. Use `--env-file server.env` with Docker or save it as `.env` beside Compose.
+
+For a server pinned to your game version, save [compose.yaml](https://github.com/Breadstick-Labs/RustCraft/releases/latest/download/compose.yaml) from the matching release in an empty folder. Run these commands there.
 
 ```sh
 docker compose up -d --wait
@@ -101,7 +109,7 @@ docker compose exec server cat /data/join-code
 
 From a source checkout, use `docker compose up -d --build --wait` for the first command to build locally. In **Join game**, paste the code into **Private join code**, enter `127.0.0.1:45210` in **Direct IP and UDP port** and choose **Direct connect**. The separate **Join by code** button uses a directory. Run `docker compose down` to save and stop. Keep the same project folder and volume to resume.
 
-In a browser, open **Join game**, enter `ws://127.0.0.1:45211` and the same invite, then choose **Connect**. Browser players can join a world hosted by a desktop player or dedicated server. Only this computer can connect by default. The [server guide](docs/server.md) covers inviting friends over a private network, administration, backups and troubleshooting. An extracted archive includes the same guide as `Server.md`.
+In a browser on the host computer, open **Join game**, enter `ws://127.0.0.1:45211` and the same invite, then choose **Connect**. On a phone, tablet or another computer use a trusted `wss://` address. Configure the dedicated server with `RUSTCRAFT_WEB_TLS_CERT` and `RUSTCRAFT_WEB_TLS_KEY` or use a TLS reverse proxy. The [server guide](docs/server.md) covers networking, certificates, administration, backups and troubleshooting. Extracted archives include `Server.md` and `server.env.example`.
 
 ### Run without Docker
 
@@ -123,7 +131,7 @@ To enable an RCON console, put the password in the server process environment va
 
 ## Development
 
-The [v1 launch study and roadmap](docs/v1/README.md) documents the historical reference, crafting and content tables, and remaining feature milestones.
+The [release catalog and roadmap](docs/roadmap/README.md) connects version-by-version research to [GitHub milestones](https://github.com/Breadstick-Labs/RustCraft/milestones). The [v1 launch study](docs/v1/README.md) documents the historical reference and crafting and content tables.
 
 ### Install Rust on Windows with WinGet
 
