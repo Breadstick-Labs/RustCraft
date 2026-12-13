@@ -48,7 +48,7 @@ test('all downloads are from one native release even without scripts', async ({ 
   await expect(page.locator('details[open] .command code')).toHaveText([
     'docker compose up -d --wait', 'docker compose exec server cat /data/join-code',
   ])
-  await expect(page.locator('.reel a:visible')).toHaveCount(5)
+  await expect(page.locator('.reel a:visible')).toHaveCount(6)
   await expect(page.locator('#music')).toBeHidden()
   await expect(page.locator('a[href="#music"]')).toBeHidden()
   await page.close()
@@ -115,7 +115,7 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
   })
 }
 
-test('the viewer loads all five screenshots, including offscreen ones, and wraps', async ({ page }) => {
+test('the viewer loads all six screenshots, including offscreen ones, and wraps', async ({ page }) => {
   await page.goto('/')
   const labels = [
     { src: '/builder.webp', caption: 'Explore the Overworld' },
@@ -123,7 +123,9 @@ test('the viewer loads all five screenshots, including offscreen ones, and wraps
     { src: '/meadow.webp', caption: 'Meet the wildlife' },
     { src: '/interior.webp', caption: 'Smelt your first ore' },
     { src: '/outfit.webp', caption: 'Gear up for nightfall' },
+    { src: '/touch.webp', caption: 'Play by touch' },
   ]
+  await expect(page.locator('#current')).toHaveText('01 / 06')
   await page.locator('.reel a:visible').first().click()
   await expect(page.locator('dialog video')).toBeVisible()
   await expect(page.locator('dialog video')).toHaveJSProperty('controls', true)
@@ -132,6 +134,13 @@ test('the viewer loads all five screenshots, including offscreen ones, and wraps
     await expect(page.locator('#caption')).toHaveText(shot.caption)
     await expect(picture).toHaveJSProperty('src', new URL(shot.src, page.url()).href)
     await picture.evaluate(image => image.decode())
+    const thumbnail = page.locator('.reel img[src="' + shot.src + '"]')
+    const [width, height] = await thumbnail.evaluate(img => [
+      Number(img.getAttribute('width')), Number(img.getAttribute('height')),
+    ])
+    await expect(picture).toHaveJSProperty('naturalWidth', width)
+    await expect(picture).toHaveJSProperty('naturalHeight', height)
+    await expect(picture).toHaveAttribute('alt', /\S/)
     await page.getByRole('button', { name: 'Next image' }).click()
   }
   await expect(page.locator('#caption')).toHaveText(labels[0].caption)
