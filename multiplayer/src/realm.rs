@@ -444,6 +444,7 @@ impl Realm {
             generator: layer.world.generator(),
             clock: layer.life.world_time(),
             simulation_clock: layer.life.time,
+            blast_effects: layer.life.blast_effects(p.player.feet),
             notes: layer
                 .life
                 .notes

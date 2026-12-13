@@ -7,6 +7,7 @@ The reference is the public desktop release of **Minecraft Java Edition 1.0.0**,
 | [Creature behavior](mob-behavior.md) | What does each creature do, and how can I check its behavior in solo and multiplayer worlds? |
 | [Copper Lake build and performance](lantern.md) | What changed in the native game since the published preview, and how did the movement and crowd tests perform? |
 | [Held items and block feedback](creative-visuals.md) | How do I check the grip, swing, block selection, break effects and pickup lighting? |
+| [Moving blocks and inventory](moving-blocks.md) | Which timing, save, placement and transfer checks run for the browser and host? |
 | [Simulation and multiplayer stress tests](simulation-stress.md) | How do I load-test TNT, moving redstone machines, farms and a dedicated server with up to 32 players? |
 | [Native preview playtest record](native-candidate.md) | What can I play in RustCraft 1.0.0-preview.1, what does seed 64 demonstrate, and where does launch fidelity remain open? |
 | [Launch catalog](launch-catalog.md) | Which modes, materials, world rules, creatures, machines, interfaces and multiplayer behaviors could a player encounter? |

@@ -159,6 +159,87 @@ fn placed_wall_sign_is_scoped_to_nearby_peers_and_survives_host_restart() -> Res
 }
 
 #[test]
+fn creative_use_reaches_both_clients_and_a_skipped_frame_keeps_the_effect() -> Result<()> {
+    use rustcraft_survival::{creative, life::Body, progress::Mode};
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "Workshop", None)?;
+    let first = [1; 32];
+    let second = [2; 32];
+    let (_, mut builder) = realm.join(first, "Builder".into(), 2)?;
+    let (_, mut viewer) = realm.join(second, "Viewer".into(), 2)?;
+    for (id, x) in [(first, 0.5), (second, 3.5)] {
+        realm.explorers.get_mut(&id).unwrap().mode = Mode::Creative;
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([x, 119., 0.5]);
+    }
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    for x in 0..=3 {
+        layer.world.set(x, 118, 0, Block::Stone);
+        for z in -3..=0 {
+            for y in 119..=122 {
+                layer.world.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    let cell = [0, 120, -3];
+    layer.world.set(0, 120, -3, Block::Tnt);
+    let index = creative::search("259").next().unwrap().0;
+    for cmd in [
+        Command::Inventory,
+        Command::CreativeAssign(index, 2),
+        Command::Close,
+        Command::Use,
+    ] {
+        realm.input(
+            &first,
+            Input {
+                slot: 2,
+                command: Some(cmd),
+                ..Input::default()
+            },
+        )?;
+        realm.step();
+    }
+    for frame in [
+        realm.frame(&first, &mut builder)?,
+        realm.frame(&second, &mut viewer)?,
+    ] {
+        assert!(
+            frame
+                .entities
+                .iter()
+                .any(|e| matches!(e.body, Body::PrimedTnt(80)))
+        );
+        assert!(frame.blast_effects.is_empty());
+    }
+    for _ in 0..83 {
+        realm.step();
+    }
+    let frame = realm.frame(&second, &mut viewer)?;
+    let wire = postcard::to_allocvec(&frame)?;
+    let received: crate::Frame = postcard::from_bytes(&wire)?;
+    assert_eq!(
+        received.blast_effects,
+        [(received.simulation_clock - 3, cell)]
+    );
+    assert!(
+        !received
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::PrimedTnt(_)))
+    );
+    assert_eq!(
+        realm.frame(&first, &mut builder)?.blast_effects,
+        received.blast_effects
+    );
+    Ok(())
+}
+
+#[test]
 fn network_frame_tracks_only_the_block_being_mined() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut realm = Realm::open(dir.path(), "cracks", None)?;

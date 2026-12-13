@@ -19,8 +19,11 @@ pub fn hud(
     if !matches!(held, Some(345 | 347 | 358)) {
         return;
     }
+    let top = 18.;
+    #[cfg(target_arch = "wasm32")]
+    let top = crate::web::hud_top(ctx, top, Some(166.));
     egui::Area::new("navigation-instrument".into())
-        .anchor(Align2::RIGHT_TOP, [-16., 18.])
+        .anchor(Align2::RIGHT_TOP, [-16., top])
         .show(ctx, |ui| {
             egui::Frame::new()
                 .fill(Color32::from_black_alpha(210))

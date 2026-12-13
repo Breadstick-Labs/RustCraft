@@ -172,6 +172,13 @@ impl Machines {
     pub fn signal(&self, p: Cell) -> u8 {
         self.nodes.get(&p).map_or(0, |n| n.signal)
     }
+    /// Render directly from the saved queue, including short chained fuses.
+    pub fn primed(&self, time: u64) -> impl Iterator<Item = (Cell, u8)> + '_ {
+        self.fuses.iter().flat_map(move |(&due, cells)| {
+            let remaining = due.saturating_sub(time).min(80) as u8;
+            cells.iter().map(move |&cell| (cell, remaining))
+        })
+    }
     pub fn take_changes(&mut self) -> impl Iterator<Item = Cell> {
         std::mem::take(&mut self.changed).into_iter()
     }

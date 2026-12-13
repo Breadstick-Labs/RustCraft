@@ -176,6 +176,14 @@ impl Preferences {
         let current = ctx.zoom_factor();
         let size = ctx.screen_rect().size() * current;
         let fit = (size.x / 480.).min(size.y / 340.).max(0.75);
+        // A phone in landscape may lose a third of its height to browser
+        // controls. In portrait keep the large tap targets of narrow menus.
+        #[cfg(target_arch = "wasm32")]
+        let fit = if crate::web::touch_mode() {
+            (size.x / 364.).min(size.y / 376.).max(0.65)
+        } else {
+            fit
+        };
         // Defer slider changes until Done so the thumb never moves out from under the pointer.
         let requested = if editing { current } else { self.gui_scale };
         let zoom = requested.min(fit);

@@ -101,6 +101,30 @@ impl CraftGrid {
         if after.insert(out).is_some() {
             return None;
         }
+        self.consume_ingredients();
+        *inv = after;
+        Some(out)
+    }
+
+    /// Leave the recipe intact unless the entire result fits on the cursor.
+    pub(crate) fn take_result(&mut self, table: bool, cursor: &mut Option<Stack>) -> Option<Stack> {
+        let out = self.result(table)?;
+        let mut stack = out;
+        if let Some(held) = *cursor {
+            if !held.matches(out) {
+                return None;
+            }
+            stack.count = held.count.checked_add(out.count)?;
+        }
+        if !stack.valid() {
+            return None;
+        }
+        self.consume_ingredients();
+        *cursor = Some(stack);
+        Some(out)
+    }
+
+    fn consume_ingredients(&mut self) {
         for slot in &mut self.slots {
             if let Some(ingredient) = take_one(slot)
                 && ingredient.id == 335
@@ -108,7 +132,5 @@ impl CraftGrid {
                 *slot = Some(Stack::one(325));
             }
         }
-        *inv = after;
-        Some(out)
     }
 }

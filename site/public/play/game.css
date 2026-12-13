@@ -1,10 +1,20 @@
 @font-face { font-family: Space; src: url(/fonts/space-grotesk.woff2) }
 * { box-sizing: border-box }
-body { margin: 0; background: #0c1421; color: #fff6e6; font-family: Space, system-ui, sans-serif }
-canvas { position: fixed; inset: 0; width: 100%; height: 100%; outline: 0; touch-action: none }
+body { margin: 0; background: #0c1421; color: #fff6e6; font-family: Space, system-ui, sans-serif;
+  overscroll-behavior: none; --top: env(safe-area-inset-top, 0px); --left: env(safe-area-inset-left, 0px);
+  --bottom: env(safe-area-inset-bottom, 0px); --right: env(safe-area-inset-right, 0px) }
+canvas, #touch {
+  position: fixed; left: var(--left); top: var(--top);
+  width: calc(100% - var(--left) - var(--right));
+  height: calc(100% - var(--top) - var(--bottom));
+  height: calc(100dvh - var(--top) - var(--bottom));
+  outline: 0; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
+/* Keep the browser from zooming into eframe's single-pixel text input. */
+body > input[type=text] { font-size: 16px }
 main { position: fixed; inset: 0; display: grid; justify-items: center; align-content: center;
   padding: 24px; text-align: center; background: linear-gradient(#0c14216b,#0c1421ed), url(/copper-lake.webp) 68% center/cover }
-[hidden] { display: none }
+[hidden] { display: none !important }
 img { max-width: 80vw; height: auto }
 h1 { font-size: 1.35rem; margin: 32px 0 0 }
 p { color: #d2dfed; max-width: 36em }
@@ -12,6 +22,59 @@ a { color: #ffac6e; font-weight: bold }
 #capture { position: fixed; top: 12%; left: 50%; transform: translateX(-50%); color: #ffefd8;
   background: #0c1421e0; pointer-events: none; padding: .7rem 1.2rem; border: 1px solid #ffac6e }
 #local-server { display: none }
+#touch {
+  --side: clamp(54px, 15vmin, 74px);
+  --base: clamp(72px, 15vh, 144px);
+  --edge: clamp(12px, 4vmin, 42px);
+}
+#touch button, #stick, #dismiss-chat {
+  background: #101327a8; color: #fff4da; font: 650 clamp(12px, 2.8vmin, 15px) Space, system-ui, sans-serif;
+  border: 1px solid #ffdca9ad; box-shadow: inset 0 -3px #12111c73, 0 0 0 2px #11121b73;
+  border-radius: 5px; padding: 0; -webkit-tap-highlight-color: transparent; touch-action: none;
+}
+#touch button.pressed, #stick.sprint {
+  background: #91472ee6; border-color: #ffdf9f; box-shadow: inset 0 2px #391e24a1, 0 0 0 2px #11121b73;
+}
+#touch svg { width: 22px; height: 22px; fill: currentColor; fill-rule: evenodd; pointer-events: none }
+#tools, #dismiss-chat {
+  position: fixed; top: calc(var(--top) + 9px); left: 50%; transform: translateX(-50%);
+  display: flex; gap: 6px;
+}
+#tools button { display: grid; place-items: center; width: 46px; height: 44px }
+#world:not([data-screen="online"]) ~ #touch [data-action="chat"],
+#world:not([data-screen="online"]) ~ #dismiss-chat { display: none }
+#dismiss-chat { height: 44px; align-items: center; padding: 0 14px }
+#actions {
+  position: absolute; bottom: var(--base); right: var(--edge);
+  display: grid; grid-template-columns: repeat(2, var(--side)); gap: 8px;
+}
+#actions button {
+  height: var(--side); display: flex; align-items: center; justify-content: center;
+  flex-direction: column; gap: 2px; text-shadow: 0 1px 2px #000;
+}
+#actions svg { color: #ffd297 }
+#stick {
+  position: absolute; bottom: var(--base); left: var(--edge);
+  width: calc(var(--side) * 2 + 8px); aspect-ratio: 1; border-radius: 50%; background: #10132775;
+}
+#stick svg { width: 100%; height: 100%; opacity: .8 }
+#stick span {
+  position: absolute; inset: 31%; border-radius: 50%; pointer-events: none;
+  background: #ffdfaeb3; border: 2px solid #ffebc6; box-shadow: 0 2px 4px #0006;
+}
+#touch-belt { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); display: flex }
+#touch-belt button { flex: 1; border: 0; box-shadow: none; background: transparent }
+@media (max-aspect-ratio: 3/2) {
+  #touch { --base: clamp(92px, 19vh, 154px) }
+}
+/* On tablets the resting block reaches higher. Leave it visible below the
+   action pad while keeping the controls in the lower half of the display. */
+@media (min-width: 600px) and (min-height: 600px) {
+  #touch { --base: clamp(168px, 25dvh, 292px) }
+}
+@media (max-height: 320px) {
+  #touch { --base: 48px; --side: 50px }
+}
 @media (min-width: 560px) and (min-height: 640px) {
   #world[data-screen="join"] ~ #local-server {
     display: block; position: fixed; bottom: 4%; left: 50%; transform: translateX(-50%);

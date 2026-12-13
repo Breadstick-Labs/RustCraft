@@ -16,6 +16,51 @@ fn side(ctx: &egui::Context) -> f32 {
         .clamp(21., 40.)
 }
 
+pub(crate) fn touch() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return crate::web::touch_mode();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+fn slot_sense() -> egui::Sense {
+    if touch() {
+        egui::Sense::click()
+    } else {
+        egui::Sense::click_and_drag()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct DragStack {
+    stack: Stack,
+    source: DragSource,
+}
+
+#[derive(Clone, Copy)]
+enum DragSource {
+    Slot(Slot),
+    Catalog(u16),
+}
+
+fn number(button: &egui::Response) -> Option<u8> {
+    use egui::Key::*;
+    if !button.hovered() || button.ctx.wants_keyboard_input() {
+        return None;
+    }
+    button.ctx.input(|i| {
+        [Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9]
+            .into_iter()
+            .position(|key| {
+                i.events.iter().any(|event| {
+                    matches!(event,
+            egui::Event::Key{key:k,pressed:true,repeat:false,..} if *k==key)
+                })
+            })
+            .map(|i| i as u8)
+    })
+}
+
 fn grid_button(
     ui: &mut egui::Ui,
     value: Option<Stack>,
@@ -24,12 +69,12 @@ fn grid_button(
     cmd: &mut Option<Command>,
 ) {
     let side = side(ui.ctx());
-    let (rect, button) = ui.allocate_exact_size(egui::Vec2::splat(side), egui::Sense::click());
+    let (rect, button) = ui.allocate_exact_size(egui::Vec2::splat(side), slot_sense());
     let painter = ui.painter();
     painter.rect_filled(
         rect,
         2.,
-        if button.hovered() {
+        if button.contains_pointer() {
             Color32::from_rgb(112, 74, 62)
         } else {
             Color32::from_rgb(43, 44, 61)
@@ -136,8 +181,28 @@ fn interact(button: egui::Response, value: Option<Stack>, index: Slot, cmd: &mut
             }
         }
     });
-    if response.clicked() || response.secondary_clicked() {
-        *cmd = Some(Command::Click(index, response.secondary_clicked()));
+    if let Some(stack) = value {
+        response.dnd_set_drag_payload(DragStack {
+            stack,
+            source: DragSource::Slot(index),
+        });
+    }
+    if let Some(payload) = response.dnd_release_payload::<DragStack>() {
+        *cmd = match (payload.source, index) {
+            (DragSource::Slot(from), _) => Some(Command::MoveStack(from, index)),
+            (DragSource::Catalog(i), Slot::Belt(slot)) => Some(Command::CreativeAssign(i, slot)),
+            _ => None,
+        };
+    } else if let Some(key) = number(&response) {
+        *cmd = Some(Command::SwapBelt(index, key));
+    } else if response.clicked() || response.secondary_clicked() {
+        *cmd = Some(if response.ctx.input(|i| i.modifiers.shift) {
+            Command::QuickMove(index)
+        } else if matches!(index, Slot::CraftResult | Slot::SmeltResult) {
+            Command::TakeOutput(index)
+        } else {
+            Command::Click(index, response.secondary_clicked())
+        });
     }
 }
 #[derive(Default)]
@@ -198,10 +263,8 @@ impl Palette {
                                 for (index, stack, label) in
                                     self.entries.iter().skip(row * cols).take(cols)
                                 {
-                                    let (r, response) = ui.allocate_exact_size(
-                                        egui::Vec2::splat(side),
-                                        egui::Sense::click(),
-                                    );
+                                    let (r, response) = ui
+                                        .allocate_exact_size(egui::Vec2::splat(side), slot_sense());
                                     let color = if response.hovered() || response.has_focus() {
                                         Color32::from_rgb(119, 78, 64)
                                     } else {
@@ -220,19 +283,44 @@ impl Palette {
                                             label,
                                         )
                                     });
-                                    if response.on_hover_text(label).clicked() {
-                                        cmd = Some(Command::CreativeSlot(*index));
+                                    let response = response.on_hover_text(label);
+                                    response.dnd_set_drag_payload(DragStack {
+                                        stack: *stack,
+                                        source: DragSource::Catalog(*index),
+                                    });
+                                    if let Some(payload) =
+                                        response.dnd_release_payload::<DragStack>()
+                                        && let DragSource::Slot(slot @ Slot::Belt(_)) =
+                                            payload.source
+                                    {
+                                        cmd = Some(Command::QuickMove(slot));
+                                    } else if let Some(key) = number(&response) {
+                                        cmd = Some(Command::CreativeAssign(*index, key));
+                                    } else if response.clicked() || response.secondary_clicked() {
+                                        cmd = Some(
+                                            if touch() || response.ctx.input(|i| i.modifiers.shift)
+                                            {
+                                                Command::CreativeAssign(*index, active as u8)
+                                            } else {
+                                                Command::CreativePick(
+                                                    *index,
+                                                    response.secondary_clicked(),
+                                                )
+                                            },
+                                        );
                                     }
                                 }
                             });
                         }
                     });
                     ui.add_space(8.);
-                    if compact {
-                        ui.label(format!("Choose a stack for slot {}", active + 1));
+                    if touch() {
+                        ui.label(format!("Tap a stack for slot {}", active + 1));
+                    } else if compact {
+                        ui.label("Click or drag to the hotbar • 1–9 for a stack");
                     } else {
                         ui.label(format!(
-                            "Choose a stack for slot {} or click another hotbar slot.",
+                            "Drag to the hotbar • 1–9 to assign • Shift-click for slot {}",
                             active + 1
                         ));
                     }
@@ -296,10 +384,18 @@ pub fn hud(
     if matches!(actor.station, Station::Pack)
         && actor.mode == rustcraft_survival::progress::Mode::Creative
     {
-        if let Some(Command::Click(Slot::Belt(index), _)) = cmd {
-            *active = index as usize;
+        let action = palette.show(ctx, *active).or(cmd);
+        inventory::carried(ctx, actor.pack.cursor);
+        match action {
+            Some(Command::Click(Slot::Belt(index), _)) if touch() => {
+                *active = index as usize;
+                return None;
+            }
+            Some(Command::CreativeAssign(_, index))
+            | Some(Command::Click(Slot::Belt(index), _)) => *active = index as usize,
+            _ => {}
         }
-        return palette.show(ctx, *active);
+        return action;
     }
     inventory::panel(ctx, actor, wardrobe, *active, furnace, chest)
 }

@@ -241,12 +241,22 @@ pub(super) fn panel(
                     if actor.pack.cursor.is_some() {
                         ui.label(name(actor.pack.cursor));
                     } else {
-                        ui.weak("Right-click to split or place one");
+                        if super::touch() {
+                            ui.weak("Hold to split or place one");
+                        } else {
+                            ui.weak("Right-click to split • Shift-click to move • 1–9 to swap");
+                        }
                     }
                 }
             });
         });
-    if let Some(stack) = actor.pack.cursor
+    carried(ctx, actor.pack.cursor);
+    cmd
+}
+
+pub(super) fn carried(ctx: &egui::Context, cursor: Option<Stack>) {
+    if let Some(stack) =
+        cursor.or_else(|| egui::DragAndDrop::payload::<super::DragStack>(ctx).map(|v| v.stack))
         && let Some(pos) = ctx.pointer_hover_pos()
     {
         let painter = ctx.layer_painter(egui::LayerId::new(
@@ -271,7 +281,6 @@ pub(super) fn panel(
             }
         }
     }
-    cmd
 }
 
 #[cfg(test)]

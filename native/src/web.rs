@@ -4,6 +4,9 @@ pub(crate) mod workers;
 use std::{io, path::PathBuf};
 use wasm_bindgen::prelude::*;
 
+mod touch;
+pub use touch::{hud_top, touch_belt, touch_input, touch_mode};
+
 #[wasm_bindgen(module = "/src/web/platform.js")]
 extern "C" {
     #[wasm_bindgen(catch)]

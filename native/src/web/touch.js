@@ -1,0 +1,166 @@
+// Only gameplay uses the overlay. Menus, scrolling and text input stay on
+// the canvas so egui can handle tap, long press and the system keyboard.
+const pad = document.getElementById('touch')
+const stick = document.getElementById('stick')
+const belt = document.getElementById('touch-belt')
+const dismiss = document.getElementById('dismiss-chat')
+const pick = pad.querySelector('[data-action="pick"]')
+const contacts = new Map()
+const held = new Set()
+const continuous = new Set(['sneak', 'jump', 'mine', 'use'])
+let events = []
+let enabled = matchMedia('(pointer: coarse)').matches
+let sprint = false
+
+export function touch_mode() { return enabled }
+export function toolbar_visible() { return !pad.hidden }
+export function touch_event() { return events.shift() }
+export function touch_sneak() { return held.has('sneak') }
+export function touch_sprint() { return sprint }
+
+// Use the dimensions of the actual Rust-drawn hotbar, including GUI zoom.
+export function touch_belt(width, height, creative) {
+  const w = Math.round(width) + 'px'
+  const h = Math.max(44, Math.round(height)) + 'px'
+  if (belt.style.width !== w) belt.style.width = w
+  if (belt.style.height !== h) belt.style.height = h
+  pick.toggleAttribute('hidden', !creative)
+}
+
+function set(action, down) {
+  if (held.has(action) === down) return
+  if (down) held.add(action)
+  else held.delete(action)
+  if (action !== 'sneak') events.push((down ? '+' : '-') + action)
+}
+
+function walk(x, y) {
+  // Keep the thumb inside the ring even if the finger moves beyond it.
+  const length = Math.hypot(x, y)
+  const travel = 78 / Math.max(1, length)
+  stick.firstElementChild.style.transform = 'translate(' + x * travel + '%, ' + y * travel + '%)'
+  const threshold = Math.max(0.21, length * 0.38)
+  set('left', x < -threshold)
+  set('right', x > threshold)
+  set('forward', y < -threshold)
+  set('back', y > threshold)
+  sprint = y < -0.9 && -y > threshold
+  stick.classList.toggle('sprint', sprint)
+}
+
+function release(id, event) {
+  const contact = contacts.get(id)
+  if (!contact) return
+  const { action, button } = contact
+  contacts.delete(id)
+  if (action === 'walk') walk(0, 0)
+  else if (continuous.has(action)) set(action, false)
+  else if (action && event?.type === 'pointerup' && document.elementFromPoint(event.clientX, event.clientY) === button) {
+    // A swipe starting near Drop or Pause can be cancelled by sliding off.
+    set(action, true)
+    set(action, false)
+    // The overlay consumes touchend. Focus eframe's text input during the
+    // tap so Safari can present the keyboard before the next game frame.
+    if (action === 'chat') document.querySelector('body > input[type=text]')?.focus({ preventScroll: true })
+  }
+  button?.classList.remove('pressed')
+}
+
+function reset() {
+  // Drop unsampled presses but keep releases for controls sampled last frame.
+  events = events.filter(edge => edge[0] === '-')
+  for (const id of contacts.keys()) release(id)
+}
+
+export function showTouch(playing) {
+  reset()
+  pad.hidden = !enabled || !playing
+  dismiss.hidden = !enabled || playing
+}
+
+function consume(event) {
+  if (event.cancelable) event.preventDefault()
+  event.stopImmediatePropagation()
+}
+
+export function installTouch(canvas, delta, onPointer) {
+  for (let i = 1; i <= 9; ++i) {
+    const button = document.createElement('button')
+    button.dataset.action = String(i)
+    button.setAttribute('aria-label', 'Hotbar slot ' + i)
+    belt.append(button)
+  }
+  // Every finger retains its initial role until lifted. In particular, moving
+  // a camera drag across a button must never start mining or place a block.
+  document.addEventListener('pointerdown', event => {
+    const target = event.target
+    if (target !== canvas && target !== dismiss && !pad.contains(target)) return
+    const touch = event.pointerType === 'touch' || event.pointerType === 'pen'
+    const changed = enabled !== touch
+    if (changed) enabled = touch
+    onPointer(event, changed)
+    if (!touch || (pad.hidden && target !== dismiss)) return
+    consume(event)
+    if (target === dismiss) {
+      set('pause', true)
+      set('pause', false)
+      return
+    }
+    if (document.activeElement !== canvas) canvas.focus({ preventScroll: true })
+    const button = target.closest('[data-action]')
+    const action = button?.dataset.action
+    if ([...contacts.values()].some(c => c.action === action)) return
+    const x = event.clientX
+    const y = event.clientY
+    const contact = { action, button, x, y }
+    contacts.set(event.pointerId, contact)
+    pad.setPointerCapture(event.pointerId)
+    button?.classList.add('pressed')
+    if (action === 'walk') {
+      const rect = stick.getBoundingClientRect()
+      contact.radius = rect.width / 2
+      contact.x = rect.left + contact.radius
+      contact.y = rect.top + contact.radius
+      walk((x - contact.x) / contact.radius, (y - contact.y) / contact.radius)
+    } else if (continuous.has(action)) set(action, true)
+  }, true)
+  document.addEventListener('pointermove', event => {
+    const c = contacts.get(event.pointerId)
+    if (!c) return
+    consume(event)
+    const dx = event.clientX - c.x
+    const dy = event.clientY - c.y
+    if (c.action === 'walk') {
+      walk(dx / c.radius, dy / c.radius)
+    } else if (!c.action || c.action === 'mine' || c.action === 'use') {
+      // A sweep across the short side turns about 120° at default sensitivity.
+      const speed = 990 / Math.min(innerWidth, innerHeight)
+      delta[0] += dx * speed
+      delta[1] += dy * speed
+      c.x = event.clientX
+      c.y = event.clientY
+    }
+  }, true)
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    document.addEventListener(type, event => {
+      if (!contacts.has(event.pointerId)) return
+      consume(event)
+      release(event.pointerId, event)
+    }, true)
+  }
+  // eframe listens for legacy touch events on document as well as pointer
+  // events. Preserve the matching touchend for a menu tap (such as Resume)
+  // even if the overlay becomes visible before that finger lifts.
+  let canvasGesture = false
+  for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'contextmenu']) {
+    document.addEventListener(type, event => {
+      if (type === 'touchstart' && event.target === canvas) canvasGesture = !pad.hidden
+      if (pad.contains(event.target) || event.target === dismiss || (event.target === canvas && canvasGesture)) {
+        consume(event)
+      }
+    }, { capture: true, passive: false })
+  }
+  window.addEventListener('blur', reset)
+  window.addEventListener('resize', reset)
+  document.addEventListener('visibilitychange', reset)
+}

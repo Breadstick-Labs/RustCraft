@@ -223,12 +223,14 @@ impl Desktop {
             chest: frame.chest,
             light: frame.light,
         };
+        let previous = self.life.time;
         self.life.time = frame.simulation_clock;
         self.life.set_world_time(frame.clock);
         self.life.notes = frame.notes;
         self.life.environment.weather = frame.weather;
         self.life.environment.lightning = frame.lightning;
         self.player.feet = frame.player.feet;
+        self.blast_feedback(previous, &frame.blast_effects);
         self.tick = frame.tick as u32;
         let swings = if frame.patches.is_empty() {
             Vec::new()

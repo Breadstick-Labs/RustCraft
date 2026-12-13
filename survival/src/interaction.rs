@@ -2,7 +2,7 @@ use crate::{CraftGrid, Furnace, Inventory, Stack, item};
 use serde::{Deserialize, Serialize};
 
 /// The host applies one click against the player's live inventory and the open station.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Slot {
     Belt(u8),
     Bag(u8),

@@ -18,6 +18,16 @@ pub(super) fn draw(
     cmd: &mut Option<Command>,
 ) {
     let side = slot_size(ctx.screen_rect().size());
+    // Give short, wide touch displays finger-sized slots. The palette has
+    // separate height constraints, so retain its existing layout.
+    #[cfg(target_arch = "wasm32")]
+    let side = if crate::web::touch_mode() && matches!(actor.station, Station::Closed) {
+        side.max(42. / ctx.zoom_factor())
+            .min((ctx.screen_rect().width() - 12.) / 9.)
+            .floor()
+    } else {
+        side
+    };
     let width = 9. * side;
     let rim = (side * 0.048).round().max(1.);
     let interactive = matches!(actor.station, Station::Pack);
@@ -36,6 +46,15 @@ pub(super) fn draw(
             }
             ui.add_space(2. * rim);
             let bar = ui.allocate_space(egui::vec2(width, side)).1;
+            #[cfg(target_arch = "wasm32")]
+            if !interactive && crate::web::touch_mode() {
+                let zoom = ctx.zoom_factor();
+                crate::web::touch_belt(
+                    width * zoom,
+                    (side + 2. * rim) * zoom,
+                    actor.mode == Mode::Creative,
+                );
+            }
             let p = ui.painter();
             let edge = Color32::from_black_alpha(226);
             p.rect_stroke(bar.expand(rim), 0., (rim, edge), egui::StrokeKind::Inside);
@@ -49,8 +68,8 @@ pub(super) fn draw(
             for (i, stack) in actor.pack.items.belt.iter().enumerate() {
                 let rect = slot(i);
                 let index = Slot::Belt(i as u8);
-                let button = ui.interact(rect, ui.id().with(i), egui::Sense::click());
-                let hovered = interactive && button.hovered();
+                let button = ui.interact(rect, ui.id().with(i), super::slot_sense());
+                let hovered = interactive && button.contains_pointer();
                 p.rect_stroke(
                     rect,
                     0.,

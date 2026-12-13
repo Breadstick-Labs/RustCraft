@@ -1,0 +1,30 @@
+# Playing RustCraft by touch
+
+Open [Play in browser](https://rustcraft.baileymiller.workers.dev/play/) in a browser with WebGPU and site storage enabled. On an iPhone or iPad, use [Safari 26 or newer](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/). The game needs HTTPS or localhost. If the device cannot start WebGPU, the loading screen links to the desktop game.
+
+Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to bring up the on-screen keyboard. Landscape gives you more room to look around. You can rotate during play.
+
+| Control | How to use it |
+| --- | --- |
+| Left stick | Push to walk, including diagonally. Push all the way forward to sprint when your hunger allows. |
+| Open space | Drag to turn and aim the crosshair. You can move and look at the same time. |
+| **Mine** | Tap to attack or hold to break a block. Drag while holding to adjust your aim. |
+| **Use** | Place the selected block, interact with a station or use an item. Hold to place repeatedly or draw a bow. |
+| **Jump** | Jump or swim up. Double-tap in Creative to toggle flight. Hold while flying to rise. |
+| **Crouch** | Hold to sneak or fly downward. |
+| Bottom row | Tap a slot to select it. |
+| Backpack | Open inventory. In Creative, choose a slot, tap a stack and tap **Done**. In Survival, tap a stack, then its destination. Hold to split a stack or place one. |
+| **Pick** | In Creative, put a copy of the targeted block in the selected slot. |
+| **Drop** | Drop one item from the selected stack. |
+| Speech bubble | In multiplayer, tap to open chat. Use the keyboard’s Return key to send or **Close chat** to cancel. |
+| Pause | Resume, change settings, leave a server or **Save and return to title**. |
+
+For slower devices, try **Settings → Display → World resolution → 50%**. The hotbar and menus stay sharp. **Mouse sensitivity** and **Invert mouse Y** also affect finger drags.
+
+Save and return to the title before closing the tab. Solo worlds stay in the browser profile on this site. Clearing site data removes them.
+
+## Checking a release
+
+Follow the [browser build instructions](delivery.md), then run `npm run test:browser -- tests/game.spec.js` from `site/`. The touch checks use Chromium and WebGPU. They enter worlds, move and look while jumping, cancel touches, use the inventory, place and mine a block, rotate the viewport and check saved state.
+
+For a physical device check, run over HTTPS in Safari, try the seed and search fields with the system keyboard, and turn the device with the backpack open. Check that the hotbar clears the home indicator and that the controls stay inside both sides of the display. Switch apps while holding the stick and confirm movement stops. Resume, save and reopen the world.

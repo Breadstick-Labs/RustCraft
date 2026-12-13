@@ -7,12 +7,23 @@ function failed(message) {
 }
 
 if (!navigator.gpu || !window.isSecureContext) {
-  failed('Use a WebGPU browser with hardware acceleration over HTTPS or localhost.')
+  failed('Use a WebGPU browser with hardware acceleration over HTTPS or localhost. On iPhone or iPad, try Safari 26 or later.')
 } else {
   try {
     const { default: init, start } = await import('./engine/rustcraft.js')
     await init()
     await start(canvas)
+    // Some viewports report CSS pixels in devicePixelContentBoxSize, which
+    // eframe treats as physical pixels. Check after its resize observer runs
+    // so high-density displays keep the menu and its tap targets aligned.
+    new ResizeObserver(([{ contentRect }]) => {
+      const width = Math.round(contentRect.width * devicePixelRatio)
+      const height = Math.round(contentRect.height * devicePixelRatio)
+      if (width && height && (Math.abs(canvas.width - width) > 1 || Math.abs(canvas.height - height) > 1)) {
+        canvas.width = width
+        canvas.height = height
+      }
+    }).observe(canvas)
     panel.hidden = true
     canvas.focus()
   } catch (error) {

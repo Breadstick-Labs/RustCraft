@@ -1,0 +1,230 @@
+use rustcraft_survival::{
+    Slot::*,
+    Stack, creative,
+    life::{Aim, Command, Explorer, Life, Station},
+    progress::Mode,
+};
+use rustcraft_voxel::{Block, World};
+
+struct Session {
+    world: World,
+    life: Life,
+    actor: Explorer,
+    aim: Aim,
+}
+impl Session {
+    fn open(station: Option<Block>) -> Self {
+        let mut game = Self {
+            world: World::new(42),
+            life: Life::default(),
+            actor: Explorer::default(),
+            aim: Aim {
+                feet: [0.5, 110., 2.5],
+                direction: [0., 0., -1.],
+                slot: 0,
+                hit: Some(([0, 110, 0], [0, 110, 1])),
+                can_place: true,
+            },
+        };
+        if let Some(b) = station {
+            game.world.set(0, 110, 0, b);
+            game.world.set(0, 111, 0, Block::Air);
+            game.run(Command::Use);
+        } else {
+            game.run(Command::Inventory);
+        }
+        game
+    }
+    fn run(&mut self, cmd: Command) {
+        self.life
+            .act(&mut self.world, &mut self.actor, self.aim, false, Some(cmd));
+    }
+}
+fn stack(id: u16, count: u8) -> Option<Stack> {
+    Some(Stack {
+        count,
+        ..Stack::one(id)
+    })
+}
+
+#[test]
+fn drag_merge_swaps_and_quick_move_respect_limits_metadata_and_armor() {
+    let mut g = Session::open(None);
+    g.actor.pack.items.bag[0] = stack(35, 27);
+    g.actor.pack.items.belt[2] = stack(35, 60);
+    g.actor.pack.items.belt[3] = Some(Stack {
+        meta: 14,
+        ..Stack::one(35)
+    });
+    g.run(Command::MoveStack(Bag(0), Belt(2)));
+    assert_eq!(g.actor.pack.items.belt[2], stack(35, 64));
+    assert_eq!(g.actor.pack.items.bag[0], stack(35, 23));
+    g.run(Command::SwapBelt(Bag(0), 3));
+    assert_eq!(g.actor.pack.items.bag[0].unwrap().meta, 14);
+    assert_eq!(g.actor.pack.items.belt[3], stack(35, 23));
+    g.run(Command::QuickMove(Belt(3)));
+    assert_eq!(g.actor.pack.items.bag[0].unwrap().meta, 14);
+    assert_eq!(g.actor.pack.items.bag[1], stack(35, 23));
+    g.actor.pack.items.bag[8] = stack(306, 1);
+    g.run(Command::QuickMove(Bag(8)));
+    assert_eq!(g.actor.gear.armor[0], stack(306, 1));
+    let before = g.actor.pack.items.clone();
+    for cmd in [
+        Command::MoveStack(Bag(1), Armor(0)),
+        Command::SwapBelt(Armor(0), 2),
+        Command::MoveStack(Belt(2), Grid(2)),
+        Command::MoveStack(Belt(2), Belt(2)),
+        Command::SwapBelt(Bag(0), u8::MAX),
+        Command::QuickMove(Bag(27)),
+        Command::MoveStack(Bag(1), Chest(0)),
+        Command::CreativeAssign(0, 0),
+        Command::CreativePick(0, false),
+    ] {
+        g.run(cmd);
+    }
+    assert_eq!(g.actor.pack.items, before);
+    assert_eq!(g.actor.pack.cursor, None);
+    assert_eq!(g.actor.gear.armor[0], stack(306, 1));
+}
+
+#[test]
+fn shift_click_merges_across_a_double_chest_and_rechecks_the_real_station() {
+    let mut g = Session::open(Some(Block::Chest));
+    g.world.set(1, 110, 0, Block::Chest);
+    g.world.set(1, 111, 0, Block::Air);
+    g.run(Command::Close);
+    g.run(Command::Use);
+    g.actor.pack.items.belt[0] = stack(1, 17);
+    g.actor.pack.items.bag[8] = stack(1, 55);
+    g.run(Command::MoveStack(Bag(8), Chest(53)));
+    g.run(Command::QuickMove(Belt(0)));
+    let chest = g.life.chest_view([0, 110, 0]).unwrap();
+    assert_eq!(chest[53], stack(1, 64));
+    assert_eq!(chest[0], stack(1, 8));
+    assert_eq!(g.actor.pack.items.belt[0], None);
+    g.actor.pack.items.belt.fill(stack(4, 64));
+    g.actor.pack.items.bag.fill(stack(4, 64));
+    g.actor.pack.items.bag[4] = stack(1, 63);
+    g.run(Command::QuickMove(Chest(0)));
+    assert_eq!(g.actor.pack.items.bag[4], stack(1, 64));
+    assert_eq!(g.life.chest_view([0, 110, 0]).unwrap()[0], stack(1, 7));
+    g.run(Command::QuickMove(Chest(0)));
+    assert_eq!(g.life.chest_view([0, 110, 0]).unwrap()[0], stack(1, 7));
+    g.aim.feet = [0., 110., 20.];
+    g.run(Command::SwapBelt(Chest(0), 0));
+    assert!(matches!(g.actor.station, Station::Closed));
+    assert_eq!(g.life.chest_view([0, 110, 0]).unwrap()[0], stack(1, 7));
+}
+
+#[test]
+fn crafting_can_pick_up_one_recipe_or_bulk_craft_without_losing_remainders() {
+    let mut g = Session::open(None);
+    g.actor.pack.grid.slots[0] = stack(17, 5);
+    g.actor.pack.cursor = stack(5, 61);
+    g.run(Command::TakeOutput(CraftResult));
+    assert_eq!(g.actor.pack.grid.slots[0], stack(17, 5));
+    assert_eq!(g.actor.pack.cursor, stack(5, 61));
+    g.run(Command::Click(Belt(1), false));
+    g.run(Command::TakeOutput(CraftResult));
+    assert_eq!(g.actor.pack.cursor, stack(5, 4));
+    assert_eq!(g.actor.pack.grid.slots[0], stack(17, 4));
+    g.run(Command::QuickMove(CraftResult));
+    assert_eq!(g.actor.pack.items.belt[1], stack(5, 64));
+    assert_eq!(g.actor.pack.items.belt[0], stack(5, 13));
+    assert_eq!(g.actor.pack.grid.slots[0], None);
+    g.run(Command::Close);
+    assert_eq!(g.actor.pack.items.belt[0], stack(5, 17));
+}
+
+#[test]
+fn furnace_routes_fuel_and_ore_and_protects_the_output() {
+    let mut g = Session::open(Some(Block::Furnace));
+    g.actor.pack.items.bag[0] = stack(15, 1);
+    g.actor.pack.items.belt[1] = stack(263, 2);
+    g.run(Command::QuickMove(Bag(0)));
+    g.run(Command::QuickMove(Belt(1)));
+    let f = g.life.furnace_at([0, 110, 0]).unwrap();
+    assert_eq!(f.input, stack(15, 1));
+    assert_eq!(f.fuel, stack(263, 2));
+    for _ in 0..201 {
+        g.life.tick(&mut g.world, &[g.aim.feet]);
+    }
+    g.actor.pack.cursor = stack(4, 1);
+    g.run(Command::TakeOutput(SmeltResult));
+    assert_eq!(g.actor.pack.cursor, stack(4, 1));
+    g.run(Command::Click(Bag(7), false));
+    g.run(Command::TakeOutput(SmeltResult));
+    assert_eq!(g.actor.pack.cursor, stack(265, 1));
+    assert_eq!(g.life.furnace_at([0, 110, 0]).unwrap().output, None);
+}
+
+#[test]
+fn output_drags_and_number_keys_only_consume_what_the_destination_accepts() {
+    let mut g = Session::open(None);
+    g.actor.pack.grid.slots[0] = stack(17, 2);
+    g.actor.pack.items.belt[0] = stack(5, 61);
+    g.actor.pack.items.belt[1] = stack(4, 12);
+    for cmd in [
+        Command::SwapBelt(CraftResult, 0),
+        Command::SwapBelt(CraftResult, 1),
+        Command::SwapBelt(CraftResult, 255),
+        Command::MoveStack(CraftResult, Grid(1)),
+    ] {
+        g.run(cmd);
+    }
+    assert_eq!(g.actor.pack.grid.slots[0], stack(17, 2));
+    assert_eq!(g.actor.pack.items.belt[0], stack(5, 61));
+    assert_eq!(g.actor.pack.items.belt[1], stack(4, 12));
+    g.run(Command::SwapBelt(CraftResult, 2));
+    g.run(Command::MoveStack(CraftResult, Bag(5)));
+    assert_eq!(g.actor.pack.items.belt[2], stack(5, 4));
+    assert_eq!(g.actor.pack.items.bag[5], stack(5, 4));
+    assert_eq!(g.actor.pack.grid.slots[0], None);
+    assert_eq!(g.actor.pack.cursor, None);
+    let mut f = Session::open(Some(Block::Furnace));
+    f.actor.pack.items.bag[3] = stack(15, 2);
+    f.actor.pack.items.belt[1] = stack(263, 1);
+    f.actor.pack.items.belt[3] = stack(265, 63);
+    f.actor.pack.items.belt[4] = stack(4, 3);
+    f.run(Command::QuickMove(Bag(3)));
+    f.run(Command::QuickMove(Belt(1)));
+    for _ in 0..401 {
+        f.life.tick(&mut f.world, &[f.aim.feet]);
+    }
+    f.run(Command::SwapBelt(SmeltResult, 4));
+    assert_eq!(f.actor.pack.items.belt[4], stack(4, 3));
+    f.run(Command::MoveStack(SmeltResult, Belt(3)));
+    assert_eq!(f.actor.pack.items.belt[3], stack(265, 64));
+    assert_eq!(
+        f.life.furnace_at([0, 110, 0]).unwrap().output,
+        stack(265, 1)
+    );
+    f.run(Command::SwapBelt(SmeltResult, 8));
+    assert_eq!(f.actor.pack.items.belt[8], stack(265, 1));
+    assert_eq!(f.life.furnace_at([0, 110, 0]).unwrap().output, None);
+}
+
+#[test]
+fn creative_cursor_and_direct_assignment_have_independent_destinations() {
+    let mut g = Session::open(None);
+    g.actor.mode = Mode::Creative;
+    let wool = creative::search("red wool").next().unwrap().0;
+    g.run(Command::CreativePick(wool, false));
+    g.run(Command::CreativePick(wool, false));
+    assert_eq!(g.actor.pack.cursor.unwrap().count, 2);
+    g.run(Command::CreativePick(wool, true));
+    g.run(Command::Click(Belt(2), false));
+    assert_eq!(g.actor.pack.items.belt[2].unwrap().count, 1);
+    assert_eq!(g.actor.pack.items.belt[2].unwrap().meta, 14);
+    g.run(Command::CreativeAssign(wool, 8));
+    assert_eq!(g.actor.pack.items.belt[8], creative::stack(wool as usize));
+    g.run(Command::CreativeAssign(u16::MAX, 8));
+    g.run(Command::CreativeAssign(wool, u8::MAX));
+    assert_eq!(g.actor.pack.items.belt[8], creative::stack(wool as usize));
+    g.run(Command::QuickMove(Belt(8)));
+    assert_eq!(g.actor.pack.items.belt[8], None);
+    assert!(g.actor.pack.items.bag.iter().all(Option::is_none));
+    g.run(Command::Close);
+    g.run(Command::CreativeAssign(wool, 0));
+    assert_eq!(g.actor.pack.items.belt[0], None);
+}

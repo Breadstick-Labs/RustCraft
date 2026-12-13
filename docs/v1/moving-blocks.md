@@ -1,0 +1,35 @@
+# Moving blocks and inventory checks
+
+RustCraft advances the game world at 20 ticks per second. The numbers below are tuning targets for an active, lightly loaded area. Save the simulation tick with a checkpoint so a clock change or reload cannot skip a delay. A busy area can defer work. Keep those measurements separate from frame rate and browser refresh rate.
+
+## Fluids
+
+Measure a new source over a clear shaft and on a level floor. The lookup references were the [fluid behavior history](https://minecraft.wiki/w/Fluid), [water](https://minecraft.wiki/w/Water_source) and [lava](https://minecraft.wiki/w/Lava). They describe multiple game versions. These are RustCraft’s chosen delays.
+
+| Liquid | Delay per cell | Maximum horizontal reach on the floor |
+| --- | ---: | ---: |
+| Water | 5 ticks, or 0.25 s | 7 cells |
+| Lava in the Overworld or End | 30 ticks, or 1.5 s | 3 cells |
+| Lava in the Nether | 10 ticks, or 0.5 s | 7 cells |
+
+The [scheduled updates](../../survival/src/environment.rs) keep the first deadline for a pending cell. Each step checks the live source again. Read all the due cells before writing changes so a left-to-right scan cannot fill a whole row at once. A floating source spills downward first. When the cell below fills, the source’s side outlets get their own delay. The stream spreads again on reaching a floor.
+
+## Loose blocks
+
+Remove the support under sand, gravel and sand. Each newly unsupported layer waits two ticks before leaving the terrain. A moving block gains 0.04 blocks per tick of downward speed, advances, then keeps 98% of that speed for the next tick. The motion follows the [falling block](https://minecraft.wiki/w/Falling_block) and [entity motion](https://minecraft.wiki/w/Entities) references. Watch the growing gaps. Replacing support during the delay should cancel the fall.
+
+The [simulation](../../survival/src/environment/motion.rs) stores one moving record per detached block. It checks every cell crossed, lands the lower blocks first and pauses far from players. A torch breaks the falling block into a pickup. A checkpoint partway down must leave three recoverable materials. The client interpolates the last fraction of movement each frame.
+
+## Inventory and block interactions
+
+Use the [Creative playthrough](creative-visuals.md) to check grips and the `motion` smoke scene to see a waterfall, moving column and primed game block together. The [Java 1.2.5 launcher entry](https://mcupdate.tumblr.com/post/20471062706/minecraft-125) records the distinct interactions for breaking and using the TNT block, plus furnace transfers and picking a block. In RustCraft the **Use** action with Flint and Steel starts the countdown. Plain Flint stays a crafting ingredient. The host sends nearby players a short history of visual and sound events so a delayed update can still present the result.
+
+Run these checks from the repository root.
+
+```sh
+cargo test --locked --profile desktop -p rustcraft-survival --test block_matrix --test world_motion --test inventory_gestures -- --nocapture
+cargo test --locked --profile desktop -p rustcraft-net --lib creative_use_reaches
+cargo test --locked --profile desktop -p rustcraft-native held::
+```
+
+[Block coverage](../../survival/tests/block_matrix.rs) uses the registry for save/load and pick checks, including states without an inventory form. It separately drives every building stack through Creative selection, placement, picking and breaking. These checks exercise the common actions. Workstation recipes and specialized behaviors need their own tests. See the [browser suite](../../site/tests/game.spec.js) for a Creative countdown through a reload, the [inventory tests](../../survival/tests/inventory_gestures.rs) for full and invalid destinations, and the [stress suite](simulation-stress.md) for shared worlds under load.

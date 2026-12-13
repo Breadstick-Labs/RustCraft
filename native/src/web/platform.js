@@ -1,11 +1,13 @@
 // Browser APIs that need a user gesture or asynchronous database transaction.
 // Game state, rendering and the multiplayer protocol live in Rust.
+import { installTouch, showTouch, touch_mode } from './touch.js'
+
 const canvas = document.getElementById('world')
 const hint = document.getElementById('capture')
 const title = new Audio('/copper-lake.mp3')
 title.loop = true
 title.volume = 0
-let audio, ambient, active = false, musicLevel = 0
+let audio, ambient, active = false, musicLevel = 0, titleLevel = 0
 function unlock() {
   active = true
   if (!audio && window.AudioContext) {
@@ -14,13 +16,15 @@ function unlock() {
     ambient.gain.value = musicLevel
     ambient.connect(audio.destination)
   }
-  if (audio?.state === 'suspended') audio.resume().catch(() => {})
-  if (title.volume > 0 && title.paused) title.play().catch(() => {})
+  if (audio?.state === 'suspended' || audio?.state === 'interrupted') audio.resume().catch(() => {})
+  if (titleLevel > 0 && title.paused) title.play().catch(() => {})
 }
 export function volumes(lake, music) {
   musicLevel = music
   if (ambient) ambient.gain.value = music
-  if (title.volume === lake) return
+  // Some phones reserve media element volume for hardware controls.
+  if (titleLevel === lake) return
+  titleLevel = lake
   title.volume = lake
   if (!lake) title.pause()
   else if (active && title.paused) title.play().catch(() => {})
@@ -39,7 +43,7 @@ let requested = false, lost = false, clicked = false, fallback = false
 const captureHint = hint.textContent
 const delta = [0, 0]
 function unavailable() {
-  if (!requested || document.pointerLockElement === canvas) return
+  if (touch_mode() || !requested || document.pointerLockElement === canvas) return
   // Automatic capture can lose its gesture while terrain loads. Allow a real
   // canvas click before falling back on browsers that decline pointer lock.
   if (clicked || !canvas.requestPointerLock) {
@@ -49,7 +53,7 @@ function unavailable() {
   hint.hidden = false
 }
 function lock() {
-  if (!requested || document.pointerLockElement) return
+  if (touch_mode() || !requested || document.pointerLockElement) return
   if (!canvas.requestPointerLock) return unavailable()
   try {
     canvas.requestPointerLock()?.catch(unavailable)
@@ -57,14 +61,15 @@ function lock() {
     unavailable()
   }
 }
-export function capture(on) {
+export function capture(on, automatic = true) {
   requested = on
   clicked = lost = fallback = false
   delta.fill(0)
+  showTouch(on)
   hint.textContent = captureHint
-  hint.hidden = !on || document.pointerLockElement === canvas
-  if (!on && document.pointerLockElement) document.exitPointerLock()
-  if (on && (navigator.userActivation?.isActive || !canvas.requestPointerLock)) lock()
+  hint.hidden = !on || touch_mode() || document.pointerLockElement === canvas
+  if ((!on || touch_mode()) && document.pointerLockElement === canvas) document.exitPointerLock()
+  if (automatic && on && (navigator.userActivation?.isActive || !canvas.requestPointerLock)) lock()
 }
 export function unlocked_look() { return fallback }
 export function escaped() {
@@ -162,23 +167,29 @@ export async function prepare() {
   document.addEventListener('pointerlockerror', unavailable)
   document.addEventListener('pointerlockchange', () => {
     fallback = false
-    lost = requested && !document.pointerLockElement
+    lost = requested && !touch_mode() && !document.pointerLockElement
     hint.hidden = !lost
   })
   document.addEventListener('mousemove', event => {
-    if (document.pointerLockElement === canvas || (fallback && event.altKey)) {
+    if (!touch_mode() && (document.pointerLockElement === canvas || (fallback && event.altKey))) {
       delta[0] += event.movementX
       delta[1] += event.movementY
     }
   })
-  canvas.addEventListener('pointerdown', event => {
-    unlock()
-    if (requested && !fallback && !document.pointerLockElement) {
+  // A finger or pen grants media activation on release. Listen before the
+  // gameplay overlay consumes the pointer event.
+  document.addEventListener('pointerup', event => {
+    if (event.pointerType !== 'mouse') unlock()
+  }, true)
+  installTouch(canvas, delta, (event, changed) => {
+    if (!touch_mode()) unlock()
+    if (changed) capture(requested, false)
+    if (!touch_mode() && requested && !fallback && !document.pointerLockElement) {
       clicked = true
       event.stopImmediatePropagation()
       lock()
     }
-  }, true)
+  })
   window.addEventListener('keydown', event => {
     unlock()
     if (['F1', 'F2', 'F3', 'F5'].includes(event.key)) event.preventDefault()

@@ -5,7 +5,7 @@ use super::{
     Slot, Stack, Station, World, at, center, consume, dist,
 };
 
-const STATION_REACH_SQUARED: f32 = 6.0 * 6.0;
+pub(super) const STATION_REACH_SQUARED: f32 = 6.0 * 6.0;
 
 impl Life {
     pub fn furnace_at(&self, position: Cell) -> Option<&Furnace> {
@@ -27,7 +27,7 @@ impl Life {
         }
     }
 
-    fn forge(&mut self, position: Cell) -> &mut Furnace {
+    pub(super) fn forge(&mut self, position: Cell) -> &mut Furnace {
         let index = self
             .furnaces
             .iter()
@@ -78,6 +78,14 @@ impl Life {
                 if dist(feet, center(position)) <= STATION_REACH_SQUARED
                     && at(world, position).is_furnace() =>
             {
+                if matches!(slot, Slot::Fuel)
+                    && actor
+                        .pack
+                        .cursor
+                        .is_some_and(|s| !super::transfers::accepts(slot, s))
+                {
+                    return;
+                }
                 let furnace = self.forge(position);
                 let previous = furnace.output;
                 if actor.pack.click(slot, right, false, Some(furnace))

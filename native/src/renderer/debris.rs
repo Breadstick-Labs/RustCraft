@@ -34,6 +34,23 @@ pub(super) struct Burst {
 }
 
 impl Burst {
+    pub fn dust(cell: [i32; 3], tick: u64) -> Self {
+        let mut burst = Self {
+            tick,
+            shards: Vec::with_capacity(64),
+            material: face_tile(Block::Stone, 0) | MINIATURE | (511 << 9),
+            tint: [0.86, 0.82, 0.77],
+        };
+        let origin = Vec3::from(cell.map(|i| i as f32));
+        burst.scatter(origin, Block::Stone, None);
+        for shard in &mut burst.shards {
+            let direction = (shard.start - origin - 0.5).normalize_or_zero();
+            shard.velocity += direction * 0.29 + Vec3::Y * 0.08;
+            shard.size *= 3.6;
+        }
+        burst
+    }
+
     pub fn new(
         cell: [i32; 3],
         block: Block,
@@ -170,6 +187,21 @@ mod tests {
         assert_eq!(impact.shards.len(), 3);
         assert!(impact.shards.iter().all(|s| s.start.to_array() == hit));
         assert_eq!(brighter(0x21, 0x0d), 0x2d);
+    }
+
+    #[test]
+    fn dust_expands_then_clears_before_the_next_second() {
+        let burst = Burst::dust([0; 3], 10);
+        let mut chips = Vec::new();
+        burst.append(&mut chips, 15);
+        assert!(
+            chips
+                .iter()
+                .any(|c| Vec3::from(c.at).distance(Vec3::splat(0.5)) > 2.)
+        );
+        chips.clear();
+        burst.append(&mut chips, 30);
+        assert!(chips.is_empty());
     }
 
     #[test]

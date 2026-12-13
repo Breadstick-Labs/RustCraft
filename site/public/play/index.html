@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Play RustCraft</title>
   <link rel="icon" href="/icon.png">
   <link rel="stylesheet" href="/play/game.css">
@@ -10,12 +10,51 @@
 </head>
 <body>
   <canvas id="world" tabindex="0" aria-label="RustCraft game"></canvas>
+  <div id="touch" role="group" aria-label="Touch controls" hidden>
+    <div id="tools">
+      <button data-action="pack" aria-label="Inventory">
+        <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M5 1h6v2h2v2h2v9h-2v1H3v-1H1V5h2V3h2zM7 3v1h2V3zm-3 4v2h3v1h2V9h3V7zm0 5v1h8v-1z"/></svg>
+      </button>
+      <button data-action="pick" aria-label="Pick block" hidden>Pick</button>
+      <button data-action="drop" aria-label="Drop one item">Drop</button>
+      <button data-action="chat" aria-label="Chat">
+        <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M1 2h14v10H7l-4 3v-3H1zm2 2v6h10V4zM4 6h8v2H4z"/></svg>
+      </button>
+      <button data-action="pause" aria-label="Pause">
+        <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 2h4v12H3zm6 0h4v12H9z"/></svg>
+      </button>
+    </div>
+    <div id="stick" data-action="walk" role="group" aria-label="Drag to walk. Push all the way forward to sprint.">
+      <span></span>
+      <svg aria-hidden="true" viewBox="0 0 100 100"><path d="M50 6l8 8H42zm0 88l8-8H42zM6 50l8-8v16zm88 0l-8-8v16z"/></svg>
+    </div>
+    <div id="actions">
+      <button data-action="mine" aria-label="Mine or attack">
+        <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 1h7v1h2V1h2v2h-1v2h1v2h1v6h-2v-3h-1V8h-2V7H9v2H7v2H5v2H3v2H1v-3h2v-2h2V8h2V6h1V5H6V4H3V3H1V2h2z"/></svg>
+        Mine
+      </button>
+      <button data-action="use" aria-label="Use or place">
+        <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 1l7 3-7 3-7-3zM1 5.5L7.25 8v7L1 12zM15 5.5L8.75 8v7L15 12z"/></svg>
+        Use
+      </button>
+      <button data-action="sneak" aria-label="Crouch or descend">
+        <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6 2h4v6h4L8 14 2 8h4z"/></svg>
+        Crouch
+      </button>
+      <button data-action="jump" aria-label="Jump or swim">
+        <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M6 14h4V8h4L8 2 2 8h4z"/></svg>
+        Jump
+      </button>
+    </div>
+    <div id="touch-belt" role="group" aria-label="Hotbar"></div>
+  </div>
+  <button id="dismiss-chat" hidden>Close chat</button>
   <div id="capture" hidden>Click to look around · Esc to pause</div>
   <aside id="local-server">For a server on this computer, allow local network access in your browser’s site settings.</aside>
   <main>
     <img src="/wordmark.svg" width="405" height="70" alt="RustCraft">
     <h1 role="status">Loading RustCraft…</h1>
-    <p>Use a mouse and keyboard. Solo worlds save in this browser.</p>
+    <p>Drag to look and use the stick to walk, or play with a mouse and keyboard. Solo worlds save in this browser.</p>
     <a href="/#download">Download the desktop game</a>
   </main>
 </body>

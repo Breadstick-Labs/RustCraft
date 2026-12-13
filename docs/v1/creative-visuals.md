@@ -12,6 +12,32 @@ Use these checks after changing the camera, item art or mining animation. The sa
 
 ## Repeat a capture
 
+For a fixed Creative camera, set `RUSTCRAFT_PREVIEW_SCENE` to `hand-<item ID>` or `hand-<item ID>-<variant>`. Use `hand-0` for an empty hand and `hand-35-14` for red wool. This runs the regular renderer in a disposable world. For example, to capture a pickaxe from PowerShell, run the following from the repository root.
+
+```powershell
+cargo build --locked --profile desktop -p rustcraft-native
+$env:RUSTCRAFT_PREVIEW_SCENE = 'hand-278'
+$env:RUSTCRAFT_PREVIEW_DIR = Join-Path $PWD 'target/visual-check/hand-278'
+./target/desktop/rustcraft-native.exe --window-smoke
+```
+
 Run the [native smoke scenes](lantern.md#repeating-the-checks) with `pickaxe`, `empty`, `builder`, `grip`, `mining` and `outfit`. Use the [mining loop](../../site/ARTWORK.md#mining-clip) to check the whole swing. Compare the first contact, the last intact frame and the first frames of debris.
+
+## First-person review for 1.1
+
+The comparison used Java Edition 1.0.0 Creative at 854 × 480 and RustCraft at 1280 × 720. Start at rest, let the equip motion settle, and measure each visible silhouette from the top and left edges of the game area. Round to a few percent of viewport width or height. Ignore the hotbar. The two numbers can describe different corners.
+
+| Held object | Reference left / top | What to check in RustCraft |
+| --- | --- | --- |
+| Empty hand | 71% / 70% | Sleeve widens toward the bottom. The hand leaves the center open. |
+| Stone and log | 65% / 73% | Look down onto a shallow top face. Both side faces extend offscreen. |
+| Slab | 66% / 87% | Its base stays aligned with the cube on the palm. |
+| Torch | 82% / 75% | The lit end leans slightly to the left. |
+| Rose | 80% / 70% | Measure the petals, excluding transparent texture margins. |
+| Apple | 76% / 52% | Stem and leaf show above the fruit. The bottom and right are cropped. |
+| Diamond pickaxe | 77% / 54% | The colored head is readable at rest. Its outer end crosses the right edge. |
+| Iron shovel | 81% / 49% | The spade extends higher than the pickaxe. |
+
+New players start looking level. Look lag affects the wrist, leaving the camera and picking ray in sync. The tests in [held.rs](../../native/src/held.rs) exercise these silhouettes, tool wear, the swing and the whole Creative palette at portrait, tablet, desktop and ultrawide sizes. Repeat the visual pass after changing the art. Projection tests alone cannot assess color, texture direction or how the grip feels in motion.
 
 The visual reference was a playthrough of Java Edition 1.0.0 Creative. It informed framing, movement and how impacts read in motion. RustCraft renders its own models, procedural sprites, texture atlas and effects. The playthrough supplies no game files or artwork.
