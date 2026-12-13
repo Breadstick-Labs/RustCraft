@@ -1,6 +1,6 @@
 # Copper Lake
 
-The site uses the game icon from `native/assets/icon.png`. In-game images come from the native player's `--window-smoke` scenes. See [capture instructions](../docs/v1/lantern.md#repeating-the-checks).
+The site uses the game icon from `native/assets/icon.png`. The gallery uses the native player's [smoke scenes](../docs/v1/lantern.md#repeating-the-checks) and an in-game screenshot from the [browser player](https://rustcraft.baileymiller.workers.dev/play/).
 
 ## Soundtrack
 
@@ -38,7 +38,7 @@ The cover is original promotional artwork, separate from the gameplay screenshot
 
 ## Mining clip
 
-The first gallery tile plays eight seconds of RustCraft gameplay. The player turns, mines stone and diamond ore with an iron pickaxe, and looks back over the hills. The simulation runs at 20 ticks per second and the native renderer captures 240 frames at 30 fps. The still image is the first frame encoded as WebP. The muted clip shares the page’s music control. Reduced motion keeps the still.
+The first gallery tile plays eight seconds of RustCraft gameplay from the [1.1.1 Windows release](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v1.1.1). The player turns, mines stone and diamond ore with an iron pickaxe, and looks back over the hills. The simulation runs at 20 ticks per second and the native renderer captures 240 frames at 30 fps. The still image is the first frame encoded as WebP. The muted clip shares the page’s music control. Reduced motion keeps the still.
 
 From the repository root on a machine with a graphical session and FFmpeg built with libvpx, run the following commands.
 
@@ -47,6 +47,16 @@ cargo build --locked --profile desktop -p rustcraft-native
 RUSTCRAFT_PREVIEW_SCENE=demo RUSTCRAFT_PREVIEW_DIR=target/frames \
   target/desktop/rustcraft-native --window-smoke
 ffmpeg -framerate 30 -i target/frames/game-%04d.png -vf scale=1280:720:flags=lanczos \
-  -pix_fmt yuv420p -c:v libvpx-vp9 -b:v 0 -crf 31 -threads 6 -row-mt 1 \
+  -pix_fmt yuv420p -c:v libvpx-vp9 -b:v 0 -crf 38 -threads 6 -row-mt 1 \
   -deadline good -cpu-used 3 -an site/public/overworld.webm
+ffmpeg -i target/frames/game-0000.png -frames:v 1 -c:v libwebp -compression_level 6 \
+  -quality 93 site/public/builder.webp
 ```
+
+## Inventory and touch controls
+
+For [Gear up for nightfall](public/outfit.webp), repeat the capture with `RUSTCRAFT_PREVIEW_SCENE=outfit` and a separate preview directory. Use its `explore.png` to show the desktop inventory shortcuts. The 1.1.1 Windows player rendered both desktop stills at 1280 × 720.
+
+For [Play by touch](public/touch.webp), open the 1.1.1 browser player in Chromium with touch emulation. Create a Creative world with seed `64`, equip the hotbar and double-tap **Jump**. Hold the second tap to fly above the trees. Turn toward the sun and select the crafting table. Capture the viewport in landscape at 896 × 504 CSS pixels and device scale 2. This gives a 1792 × 1008 screenshot with the [touch controls](../docs/touch.md) visible.
+
+Use the WebP command above for both screenshots with the corresponding input and output paths. Check the gallery at phone and desktop widths with `npm run test:browser -- tests/website.spec.js` from `site/`.
