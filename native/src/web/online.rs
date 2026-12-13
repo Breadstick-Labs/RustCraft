@@ -125,10 +125,19 @@ impl Connection {
 
     fn receive(&mut self) -> Result<Option<Update>> {
         let Some(data) = self.inbox.borrow_mut().pop_front() else {
-            ensure!(
-                self.socket.ready_state() < WebSocket::CLOSING,
-                "Disconnected. Check the server URL and WebSocket support."
-            );
+            if self.socket.ready_state() >= WebSocket::CLOSING {
+                if matches!(self.phase, Phase::Challenge(..)) {
+                    if self.socket.url().starts_with("wss:") {
+                        bail!(
+                            "WSS connection failed. Check the hostname, trusted TLS certificate, port and WebSocket upgrade."
+                        );
+                    }
+                    bail!(
+                        "Cannot reach the local server. Check the browser port and allow local network access."
+                    );
+                }
+                bail!("Disconnected from the server.");
+            }
             ensure!(
                 self.last.elapsed() < Duration::from_secs(15),
                 "Server timed out"

@@ -3,7 +3,7 @@ mod rcon;
 
 use anyhow::{Context, Result, ensure};
 use rustcraft_net::host::RunningHost;
-use std::net::SocketAddr;
+use std::{net::SocketAddr, path::Path};
 use tokio::net::{TcpListener, UdpSocket};
 
 /// Both listeners are opt-in; gameplay identity keys and join codes remain private.
@@ -12,7 +12,11 @@ pub struct Services {
     rcon: Option<(TcpListener, String)>,
 }
 impl Services {
-    pub async fn bind(query: Option<SocketAddr>, rcon: Option<SocketAddr>) -> Result<Self> {
+    pub async fn bind(
+        query: Option<SocketAddr>,
+        rcon: Option<SocketAddr>,
+        password_file: Option<&Path>,
+    ) -> Result<Self> {
         let query = match query {
             Some(address) => Some(
                 UdpSocket::bind(address)
@@ -27,8 +31,16 @@ impl Services {
                     address.ip().is_loopback(),
                     "RCON sends credentials in plaintext. Bind to loopback and use an SSH tunnel."
                 );
-                let secret = std::env::var("RUSTCRAFT_RCON_PASSWORD")
-                    .context("Set RUSTCRAFT_RCON_PASSWORD to enable RCON")?;
+                let secret = if let Some(file) = password_file {
+                    ensure!(
+                        std::env::var_os("RUSTCRAFT_RCON_PASSWORD").is_none(),
+                        "Choose a single source for the RCON password"
+                    );
+                    super::read_secret(file)?
+                } else {
+                    std::env::var("RUSTCRAFT_RCON_PASSWORD")
+                        .context("Set RUSTCRAFT_RCON_PASSWORD or RUSTCRAFT_RCON_PASSWORD_FILE to enable RCON")?
+                };
                 ensure!(
                     (12..=1024).contains(&secret.len()) && !secret.contains('\0'),
                     "RCON requires a password of 12 to 1024 bytes"

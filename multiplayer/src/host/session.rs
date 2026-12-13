@@ -2,7 +2,7 @@
 //! admission transaction and the per-tick state updates need exclusive access.
 mod agent;
 
-use super::{Config, GameHost, link::Link};
+use super::{BrowserConfig, Config, GameHost, link::Link};
 use crate::{
     identity,
     operators::Id,
@@ -153,12 +153,13 @@ pub(super) async fn serve(
 
 pub(super) async fn web(
     stream: tokio::net::TcpStream,
+    browser: BrowserConfig,
     state: Arc<Mutex<GameHost>>,
     occ: Arc<AtomicU32>,
     tick: watch::Receiver<u64>,
 ) -> Result<()> {
     let addr = stream.peer_addr()?.ip();
-    let mut link = time::timeout(Duration::from_secs(5), Link::browser(stream)).await??;
+    let mut link = time::timeout(Duration::from_secs(5), Link::browser(stream, browser)).await??;
     let nonce: [u8; 32] = rand::random();
     time::timeout(WRITE_TIMEOUT, link.send(&nonce)).await??;
     play(link, addr, &wire::web_proof(&nonce), state, occ, tick).await

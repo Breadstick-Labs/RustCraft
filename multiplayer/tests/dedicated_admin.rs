@@ -1,19 +1,14 @@
 use anyhow::{Context, Result};
 use std::{
-    io::{BufRead, BufReader, Read, Write},
+    io::{Read, Write},
     net::{SocketAddr, TcpStream, UdpSocket},
-    process::{Child, Command, Stdio},
-    sync::mpsc,
     time::Duration,
 };
 
-struct Server(Child);
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
+#[path = "support/server.rs"]
+mod server;
+use server::Server;
+
 fn rcon(socket: &mut TcpStream, id: i32, kind: i32, body: &str) -> Result<(i32, i32, String)> {
     let mut frame = Vec::new();
     for n in [10 + body.len() as i32, id, kind] {
@@ -36,10 +31,31 @@ fn rcon(socket: &mut TcpStream, id: i32, kind: i32, body: &str) -> Result<(i32, 
 }
 #[test]
 fn packaged_server_reports_status_and_authenticates_network_console() -> Result<()> {
+    exercise_admin(false)
+}
+
+#[test]
+fn environment_and_mounted_password_enable_the_same_admin_services() -> Result<()> {
+    exercise_admin(true)
+}
+
+fn exercise_admin(from_env: bool) -> Result<()> {
     let world = tempfile::tempdir()?;
     let secret = format!("test-{:016x}", rand::random::<u64>());
-    let mut child = Server(
-        Command::new(env!("CARGO_BIN_EXE_rustcraft-server"))
+    let mut command = Server::command();
+    if from_env {
+        let password_file = world.path().join("rcon-password");
+        std::fs::write(&password_file, format!("{secret}\n"))?;
+        command
+            .env("RUSTCRAFT_WORLD", world.path())
+            .env("RUSTCRAFT_BIND", "127.0.0.1:0")
+            .env("RUSTCRAFT_QUERY", "127.0.0.1:0")
+            .env("RUSTCRAFT_RCON", "127.0.0.1:0")
+            .env("RUSTCRAFT_NO_LAN", "true")
+            .env("RUSTCRAFT_NAME", "Test garden")
+            .env("RUSTCRAFT_RCON_PASSWORD_FILE", password_file);
+    } else {
+        command
             .args([
                 "--bind",
                 "127.0.0.1:0",
@@ -53,20 +69,9 @@ fn packaged_server_reports_status_and_authenticates_network_console() -> Result<
                 "--world",
             ])
             .arg(world.path())
-            .env("RUSTCRAFT_RCON_PASSWORD", &secret)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .spawn()?,
-    );
-    let output = child.0.stdout.take().context("server output")?;
-    let (send, lines) = mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(output).lines().map_while(Result::ok) {
-            if send.send(line).is_err() {
-                break;
-            }
-        }
-    });
+            .env("RUSTCRAFT_RCON_PASSWORD", &secret);
+    }
+    let (mut child, lines) = Server::spawn(&mut command)?;
     let (mut query, mut remote, mut game) = (None, None, None);
     while query.is_none() || remote.is_none() || game.is_none() {
         let line = lines.recv_timeout(Duration::from_secs(10))?;
@@ -140,11 +145,7 @@ fn packaged_server_reports_status_and_authenticates_network_console() -> Result<
             .2
             .contains("Stopping")
     );
-    let end = std::time::Instant::now() + Duration::from_secs(12);
-    while child.0.try_wait()?.is_none() {
-        anyhow::ensure!(std::time::Instant::now() < end, "server shutdown timed out");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    child.wait_until_stopped()?;
     assert!(world.path().join("level.rcnet").exists());
     Ok(())
 }

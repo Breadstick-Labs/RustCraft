@@ -1,86 +1,199 @@
 mod admin;
-use anyhow::{Result, ensure};
-use clap::Parser;
-use rustcraft_net::host::{Config, RunningHost};
-use std::{io::BufRead, net::SocketAddr, path::PathBuf};
+use anyhow::{Context, Result, ensure};
+use clap::{Parser, ValueEnum};
+use rustcraft_net::host::{BrowserConfig, Config, RunningHost, StartupPermissions};
+use std::{
+    io::BufRead,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+};
 use tokio::sync::mpsc;
+
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+enum Access {
+    Private,
+    Public,
+}
+
+// An explicit "off" also works when the container image enables a listener.
+#[derive(Clone, Copy)]
+struct Listener(Option<SocketAddr>);
+
+impl std::str::FromStr for Listener {
+    type Err = &'static str;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        if value == "off" {
+            Ok(Self(None))
+        } else {
+            value
+                .parse()
+                .map(|addr| Self(Some(addr)))
+                .map_err(|_| "Expected IP:PORT or off")
+        }
+    }
+}
+
+fn read_secret(path: &Path) -> Result<String> {
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("Reading secret file {}", path.display()))?;
+    Ok(text.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+fn player_key(value: &str) -> Result<[u8; 32], &'static str> {
+    let mut key = [0; 32];
+    hex::decode_to_slice(value.trim(), &mut key)
+        .map_err(|_| "Expected the full 64-character player identity key from list")?;
+    Ok(key)
+}
 
 #[derive(Parser)]
 #[command(
     name = "rustcraft-server",
     version,
-    about = "Host a persistent 3D multiplayer world over QUIC"
+    about = "Host a persistent 3D multiplayer world over QUIC and optional WebSockets"
 )]
 struct Options {
     /// UDP address. Choose --private, --public or a code to serve remote players.
-    #[arg(long, default_value = "127.0.0.1:45210")]
+    #[arg(long, env = "RUSTCRAFT_BIND", default_value = "127.0.0.1:45210")]
     bind: SocketAddr,
-    /// Optional browser WebSocket listener. Use a TLS reverse proxy for remote play.
-    #[arg(long, num_args=0..=1, default_missing_value="127.0.0.1:45211")]
-    web: Option<SocketAddr>,
+    /// Browser address or off. For WSS supply both TLS files or use a TLS reverse proxy.
+    #[arg(long, env = "RUSTCRAFT_WEB", num_args=0..=1, default_value="off", default_missing_value="127.0.0.1:45211")]
+    web: Listener,
+    /// PEM certificate chain for WSS, server certificate first.
+    #[arg(long, env = "RUSTCRAFT_WEB_TLS_CERT", requires = "web_tls_key")]
+    web_tls_cert: Option<PathBuf>,
+    /// Matching unencrypted PEM private key for WSS.
+    #[arg(long, env = "RUSTCRAFT_WEB_TLS_KEY", requires = "web_tls_cert")]
+    web_tls_key: Option<PathBuf>,
+    /// Additional HTTPS origins serving the game page, separated by commas.
+    #[arg(
+        long = "web-origin",
+        env = "RUSTCRAFT_WEB_ORIGINS",
+        value_delimiter = ','
+    )]
+    web_origins: Vec<String>,
     /// Check the local game socket against the certificate stored in --world, then exit.
     #[arg(long)]
     health_check: bool,
-    #[arg(long)]
+    #[arg(long, env = "RUSTCRAFT_ADVERTISE")]
     advertise: Option<SocketAddr>,
     #[arg(long, env = "RUSTCRAFT_DIRECTORY")]
     directory: Option<String>,
-    #[arg(long, default_value = "My world")]
+    #[arg(long, env = "RUSTCRAFT_NAME", default_value = "My world")]
     name: String,
-    #[arg(long, default_value = "Expedition")]
+    #[arg(long, env = "RUSTCRAFT_SEED", default_value = "Expedition")]
     seed: String,
-    #[arg(long, default_value = "world")]
+    #[arg(long, env = "RUSTCRAFT_WORLD", default_value = "world")]
     world: PathBuf,
-    #[arg(long)]
+    #[arg(long, env = "RUSTCRAFT_IMPORT")]
     import: Option<PathBuf>,
-    #[arg(long, default_value_t = 8)]
+    #[arg(long, env = "RUSTCRAFT_CAPACITY", default_value_t = 8)]
     capacity: u32,
+    /// Default access policy. The --private and --public flags take precedence.
+    #[arg(long, env = "RUSTCRAFT_ACCESS", value_enum)]
+    access: Option<Access>,
     /// Generate and reuse a random invite in the world's join-code file.
-    #[arg(long, conflicts_with_all = ["public", "code"])]
+    #[arg(long, conflicts_with_all = ["public", "code", "code_file"])]
     private: bool,
     /// Explicitly allow remote connections without a join code.
-    #[arg(long, conflicts_with = "code")]
+    #[arg(long, conflicts_with_all = ["code", "code_file"])]
     public: bool,
     /// Shared invite. Prefer --private or the environment over command-line secrets.
     #[arg(long, env = "RUSTCRAFT_JOIN_CODE", hide_env_values = true)]
     code: Option<String>,
-    #[arg(long)]
+    /// Read a supplied invite from a secret file instead of an environment value.
+    #[arg(long, env = "RUSTCRAFT_JOIN_CODE_FILE", conflicts_with = "code")]
+    code_file: Option<PathBuf>,
+    /// Override the saved whitelist mode for this process.
+    #[arg(long, env = "RUSTCRAFT_WHITELIST", action=clap::ArgAction::Set)]
+    whitelist: Option<bool>,
+    /// Extra allowed identities, separated by commas. Use full keys from list.
+    #[arg(long, env = "RUSTCRAFT_ALLOWED_KEYS", value_delimiter = ',', value_parser = player_key)]
+    allowed_keys: Vec<[u8; 32]>,
+    /// Extra operators, separated by commas. Use full keys from list.
+    #[arg(long, env = "RUSTCRAFT_OPERATOR_KEYS", value_delimiter = ',', value_parser = player_key)]
+    operator_keys: Vec<[u8; 32]>,
+    /// Additional banned identities, separated by commas. Bans take priority.
+    #[arg(long, env = "RUSTCRAFT_BANNED_KEYS", value_delimiter = ',', value_parser = player_key)]
+    banned_keys: Vec<[u8; 32]>,
+    #[arg(long, env = "RUSTCRAFT_NO_LAN")]
     no_lan: bool,
     /// Start new worlds in Creative mode.
-    #[arg(long)]
+    #[arg(long, env = "RUSTCRAFT_CREATIVE")]
     creative: bool,
     /// Generate new worlds without structure features.
-    #[arg(long)]
+    #[arg(long, env = "RUSTCRAFT_NO_STRUCTURES")]
     no_structures: bool,
-    #[arg(long,value_parser=["peaceful","easy","normal","hard"])]
+    #[arg(long, env = "RUSTCRAFT_DIFFICULTY", value_parser=["peaceful","easy","normal","hard"])]
     difficulty: Option<String>,
-    #[arg(long,action=clap::ArgAction::Set)]
+    #[arg(long, env = "RUSTCRAFT_SPAWN_ANIMALS", action=clap::ArgAction::Set)]
     spawn_animals: Option<bool>,
-    #[arg(long,action=clap::ArgAction::Set)]
+    #[arg(long, env = "RUSTCRAFT_SPAWN_MONSTERS", action=clap::ArgAction::Set)]
     spawn_monsters: Option<bool>,
-    #[arg(long,action=clap::ArgAction::Set)]
+    #[arg(long, env = "RUSTCRAFT_PVP", action=clap::ArgAction::Set)]
     pvp: Option<bool>,
-    /// Enable the UDP challenge/status endpoint, optionally at ADDRESS:PORT.
-    #[arg(long, num_args=0..=1,default_missing_value="127.0.0.1:25565")]
-    query: Option<SocketAddr>,
+    /// UDP challenge/status endpoint or off.
+    #[arg(long, env = "RUSTCRAFT_QUERY", num_args=0..=1, default_value="off", default_missing_value="127.0.0.1:25565")]
+    query: Listener,
     /// Enable the loopback TCP console. Set RUSTCRAFT_RCON_PASSWORD for authentication.
-    #[arg(long,num_args=0..=1,default_missing_value="127.0.0.1:25575")]
-    rcon: Option<SocketAddr>,
+    #[arg(long, env = "RUSTCRAFT_RCON", num_args=0..=1, default_value="off", default_missing_value="127.0.0.1:25575")]
+    rcon: Listener,
+    /// Read the RCON password from a mounted secret file.
+    #[arg(long, env = "RUSTCRAFT_RCON_PASSWORD_FILE")]
+    rcon_password_file: Option<PathBuf>,
 }
 
 impl Options {
-    fn join_code(&self) -> Result<String> {
-        if self.private {
-            return rustcraft_net::identity::private_join_code(&self.world);
+    fn browser(&self) -> Result<Option<BrowserConfig>> {
+        let Some(addr) = self.web.0 else {
+            ensure!(
+                self.web_tls_cert.is_none() && self.web_origins.is_empty(),
+                "Set RUSTCRAFT_WEB or --web to use browser TLS or custom origins"
+            );
+            return Ok(None);
+        };
+        let mut web = BrowserConfig::new(addr).with_origins(self.web_origins.clone())?;
+        if let (Some(cert), Some(key)) = (&self.web_tls_cert, &self.web_tls_key) {
+            web = web.with_tls(cert, key)?;
         }
-        let code = self.code.as_deref().unwrap_or_default();
+        Ok(Some(web))
+    }
+
+    fn join_code(&self) -> Result<(String, bool)> {
+        let access = if self.private {
+            Some(Access::Private)
+        } else if self.public {
+            Some(Access::Public)
+        } else {
+            self.access
+        };
+        if self.code.is_some() || self.code_file.is_some() {
+            ensure!(
+                access != Some(Access::Public),
+                "A public server cannot also require a join code"
+            );
+            let code = match &self.code_file {
+                Some(path) => read_secret(path)?,
+                None => self.code.clone().unwrap_or_default(),
+            };
+            ensure!(
+                !code.is_empty(),
+                "Choose --private or provide a nonempty join code"
+            );
+            return Ok((code, false));
+        }
+        if access == Some(Access::Private) {
+            return Ok((
+                rustcraft_net::identity::private_join_code(&self.world)?,
+                true,
+            ));
+        }
         ensure!(
-            (self.bind.ip().is_loopback() && self.web.is_none_or(|addr| addr.ip().is_loopback()))
-                || self.public
-                || !code.is_empty(),
+            (self.bind.ip().is_loopback() && self.web.0.is_none_or(|addr| addr.ip().is_loopback()))
+                || access == Some(Access::Public),
             "Choose --private, set RUSTCRAFT_JOIN_CODE or explicitly allow open access with --public"
         );
-        Ok(code.to_owned())
+        Ok((String::new(), false))
     }
 }
 async fn quit(host: &RunningHost) {
@@ -122,8 +235,10 @@ async fn main() -> Result<()> {
     if o.health_check {
         return rustcraft_net::client::check_local(o.bind, &o.world).await;
     }
-    let code = o.join_code()?;
-    let services = admin::Services::bind(o.query, o.rcon).await?;
+    let browser = o.browser()?;
+    let (code, generated) = o.join_code()?;
+    let services =
+        admin::Services::bind(o.query.0, o.rcon.0, o.rcon_password_file.as_deref()).await?;
     let mode = if o.creative {
         rustcraft_survival::progress::Mode::Creative
     } else {
@@ -141,7 +256,7 @@ async fn main() -> Result<()> {
         spawn_monsters: o.spawn_monsters,
         pvp: o.pvp,
     };
-    let host = RunningHost::start_with_web(
+    let host = RunningHost::start_with_permissions(
         Config {
             bind: o.bind,
             advertised: o.advertise,
@@ -150,7 +265,6 @@ async fn main() -> Result<()> {
             seed: o.seed,
             folder: o.world,
             import: o.import,
-
             capacity: o.capacity,
             code,
             lan: !o.no_lan && !o.bind.ip().is_loopback(),
@@ -158,7 +272,13 @@ async fn main() -> Result<()> {
         mode,
         !o.no_structures,
         rules,
-        o.web,
+        browser,
+        StartupPermissions {
+            whitelist: o.whitelist,
+            allowed: o.allowed_keys.into_iter().collect(),
+            operators: o.operator_keys.into_iter().collect(),
+            banned: o.banned_keys.into_iter().collect(),
+        },
     )
     .await?;
     println!(
@@ -167,9 +287,13 @@ async fn main() -> Result<()> {
         hex::encode(host.fingerprint)
     );
     if let Some(web) = host.web_address {
-        println!("Browser WebSocket listening on {web}");
+        if o.web_tls_cert.is_some() {
+            println!("Browser WSS listening on {web} (TLS)");
+        } else {
+            println!("Browser WebSocket listening on {web}");
+        }
     }
-    if o.private {
+    if generated {
         println!("Private game. Read the join-code file in the world folder to invite players.");
     }
     println!("Type help for server commands. Type stop to save and shut down.");

@@ -9,11 +9,51 @@ use std::{fs, process::Command};
 
 fn server() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rustcraft-server"));
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("RUSTCRAFT_") {
+            command.env_remove(name);
+        }
+    }
     command
-        .env_remove("RUSTCRAFT_JOIN_CODE")
-        .env_remove("RUSTCRAFT_DIRECTORY")
-        .env_remove("RUSTCRAFT_RCON_PASSWORD");
-    command
+}
+
+#[test]
+fn invalid_environment_never_opens_a_listener_or_exposes_secrets() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let secret = "sample-env-credential";
+    for (key, value, expected) in [
+        ("RUSTCRAFT_WEB_TLS_CERT", "missing.pem", "--web-tls-key"),
+        ("RUSTCRAFT_WEB_TLS_KEY", "missing.key", "--web-tls-cert"),
+        (
+            "RUSTCRAFT_WEB_ORIGINS",
+            "https://play.example.org",
+            "Set RUSTCRAFT_WEB",
+        ),
+        (
+            "RUSTCRAFT_ACCESS",
+            "public",
+            "cannot also require a join code",
+        ),
+        ("RUSTCRAFT_JOIN_CODE_FILE", "secret", "cannot be used with"),
+        ("RUSTCRAFT_WEB", "yes", "IP:PORT or off"),
+        ("RUSTCRAFT_OPERATOR_KEYS", "Visitor", "full 64-character"),
+        ("RUSTCRAFT_ALLOWED_KEYS", "", "full 64-character"),
+        ("RUSTCRAFT_BANNED_KEYS", "abcd", "full 64-character"),
+    ] {
+        let result = server()
+            .env("RUSTCRAFT_WORLD", dir.path())
+            .env("RUSTCRAFT_CAPACITY", "0") // Protect the test from starting a server on regressions.
+            .env("RUSTCRAFT_JOIN_CODE", secret)
+            .env(key, value)
+            .output()?;
+        assert!(!result.status.success());
+        let stderr = String::from_utf8(result.stderr)?;
+        assert!(!stderr.contains(secret));
+        assert!(stderr.contains(expected), "{key} produced {stderr}");
+        assert!(result.stdout.is_empty());
+    }
+    assert!(!dir.path().join("host.key").exists());
+    Ok(())
 }
 
 #[test]

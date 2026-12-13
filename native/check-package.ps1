@@ -31,7 +31,7 @@ try {
             }
         }
     }
-    foreach ($file in 'README.md', 'Directory.md', 'Server.md', 'Agents.md', 'agent_party.py') {
+    foreach ($file in 'README.md', 'Directory.md', 'Server.md', 'server.env.example', 'Agents.md', 'agent_party.py') {
         if (!(Test-Path -LiteralPath (Join-Path $unpacked $file) -PathType Leaf)) {
             throw "Missing packaged file $file"
         }

@@ -7,6 +7,7 @@ test('Worker serves the site, security headers, assets and custom 404', async ({
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
   const response = await page.goto('/')
   expect(response.headers()['content-security-policy']).toContain("frame-ancestors 'none'")
+  expect(response.headers()['content-security-policy']).toContain("connect-src 'self' wss: ws://127.0.0.1:*")
   expect(response.headers()['x-content-type-options']).toBe('nosniff')
   const missing = await request.get('/no-such-trail')
   expect(missing.status()).toBe(404)
@@ -35,10 +36,36 @@ test('all downloads are from one native release even without scripts', async ({ 
   const files = await page.locator('a[href*="/releases/download/"]').evaluateAll(links => links.map(a => a.href))
   expect(files.sort()).toEqual(expected.map(name => prefix + name).sort())
   await expect(page.locator('.notice')).toHaveCount(process.env.RUSTCRAFT_PRIVATE === 'true' ? 1 : 0)
+  const image = 'ghcr.io/' + repo.split('/')[0].toLowerCase() + '/rustcraft-server:' + tag.slice(1)
+  await expect(page.locator('details[open] summary')).toHaveText('Pull and run directly')
+  await expect(page.locator('details[open] .command code')).toHaveText([
+    'docker pull ' + image,
+    'docker run -dit --name rustcraft --stop-timeout 45 -v rustcraft-world:/data -p 127.0.0.1:45210:45210/udp -p 127.0.0.1:45211:45211/tcp ' + image,
+    'docker exec rustcraft cat /data/join-code',
+  ])
+  await page.getByText('Use Docker Compose', { exact: true }).click()
+  await expect(page.getByRole('link', { name: 'compose.yaml' })).toBeVisible()
+  await expect(page.locator('details[open] .command code')).toHaveText([
+    'docker compose up -d --wait', 'docker compose exec server cat /data/join-code',
+  ])
   await expect(page.locator('.reel a:visible')).toHaveCount(5)
   await expect(page.locator('#music')).toBeHidden()
   await expect(page.locator('a[href="#music"]')).toBeHidden()
   await page.close()
+})
+
+test('server settings download provides safe defaults and the WSS options', async ({ page, request }) => {
+  await page.goto('/#server')
+  const template = page.getByRole('link', { name: /Settings template/ })
+  await expect(template).toHaveAttribute('download', 'server.env')
+  const settings = await request.get(await template.getAttribute('href'))
+  expect(settings.ok()).toBeTruthy()
+  const text = await settings.text()
+  expect(text.match(/^RUSTCRAFT_.*$/gm)).toEqual(['RUSTCRAFT_NAME=My world', 'RUSTCRAFT_CAPACITY=8'])
+  expect(text).toContain('# RUSTCRAFT_WEB_TLS_CERT=/config/fullchain.pem')
+  expect(text).toContain('# RUSTCRAFT_WEB_TLS_KEY=/config/privkey.pem')
+  expect(text).toContain('# RUSTCRAFT_JOIN_CODE_FILE=/config/invite')
+  await expect(page.locator('#server .join')).toContainText('ws://127.0.0.1:45211')
 })
 
 for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 3]]) {
@@ -69,11 +96,22 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
     await page.getByRole('link', { name: 'Download game' }).click()
     await expect(page.locator('#windows')).toBeInViewport()
     await page.getByRole('link', { name: 'Host a server' }).click()
+    const run = page.getByRole('button', { name: /Copy docker run/ })
+    const settings = page.getByRole('checkbox', { name: /Load settings from server.env/ })
+    await settings.check()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await expect(run).toHaveAccessibleName(/--env-file server.env ghcr.io/)
+    await run.click()
+    await expect(run).toHaveText('Copied')
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await page.locator('.command code').nth(1).textContent())
+    await settings.uncheck()
+    await expect(page.locator('#run-command code')).not.toContainText('--env-file')
+    await page.getByText('Use Docker Compose', { exact: true }).press('Enter')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     const button = page.getByRole('button', { name: /Copy docker compose up/ })
     await button.click()
     await expect(button).toHaveText('Copied')
-    const command = await page.locator('.command code').first().textContent()
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command)
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('docker compose up -d --wait')
   })
 }
 

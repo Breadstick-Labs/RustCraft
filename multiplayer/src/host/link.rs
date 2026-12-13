@@ -1,10 +1,16 @@
-//! One authenticated game session, two transports. The dedicated host can
-//! terminate WebSockets on a private interface behind a TLS reverse proxy.
+//! Native QUIC and browser WebSockets share the same authentication and world.
+//! A browser listener uses either WS behind a proxy or WSS with its own key.
 use crate::wire::{self, MAX_FRAME, SKIN_BYTES};
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::{SinkExt, StreamExt};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use serde::{Serialize, de::DeserializeOwned};
-use tokio::net::TcpStream;
+use std::{net::SocketAddr, path::Path, sync::Arc};
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    net::TcpStream,
+};
+use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::{
     WebSocketStream, accept_hdr_async_with_config,
     tungstenite::{
@@ -17,9 +23,85 @@ use tokio_tungstenite::{
 
 const MAX_HELLO: usize = 2048 + SKIN_BYTES;
 
+#[derive(Clone)]
+pub struct BrowserConfig {
+    pub(super) address: SocketAddr,
+    tls: Option<TlsAcceptor>,
+    extra_origins: Arc<[String]>,
+}
+
+impl BrowserConfig {
+    pub fn new(address: SocketAddr) -> Self {
+        Self {
+            address,
+            tls: None,
+            extra_origins: Arc::default(),
+        }
+    }
+
+    /// Load a browser-trusted certificate chain and matching private key once,
+    /// before binding. The separate self-signed QUIC identity stays private.
+    pub fn with_tls(mut self, cert: &Path, key: &Path) -> Result<Self> {
+        let chain = CertificateDer::pem_file_iter(cert)
+            .context("Opening the browser certificate chain")?
+            .collect::<Result<Vec<_>, _>>()
+            .context("Reading the browser certificate chain")?;
+        ensure!(
+            !chain.is_empty(),
+            "Expected a PEM browser certificate chain"
+        );
+        let key = PrivateKeyDer::from_pem_file(key)
+            .context("Reading the browser TLS private key (unencrypted PEM)")?;
+        #[expect(
+            deprecated,
+            reason = "Use the same ring provider as the QUIC transport"
+        )]
+        let provider = rustls::crypto::ring::default_provider();
+        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
+            .with_safe_default_protocol_versions()?
+            .with_no_client_auth()
+            .with_single_cert(chain, key)
+            .context("Checking the browser certificate and private key")?;
+        self.tls = Some(TlsAcceptor::from(Arc::new(tls)));
+        Ok(self)
+    }
+
+    /// Allow an additional self-hosted game frontend. A WebSocket Origin
+    /// identifies the web *page*, independently of the server's WSS hostname.
+    pub fn with_origins(mut self, mut origins: Vec<String>) -> Result<Self> {
+        for origin in &mut origins {
+            let url = origin.trim().trim_end_matches('/');
+            let uri = url
+                .parse::<http::Uri>()
+                .context("Invalid browser game origin")?;
+            ensure!(
+                uri.scheme_str() == Some("https")
+                    && uri.authority().is_some_and(|a| {
+                        !a.as_str().contains(['@', '*'])
+                            && !a.host().is_empty()
+                            && !a.as_str().ends_with(':')
+                    })
+                    && uri.path() == "/"
+                    && uri.query().is_none()
+                    && !url.contains('#'),
+                "Use an exact HTTPS origin such as https://play.example.org"
+            );
+            *origin = url.to_ascii_lowercase();
+            if let Some(default_port) = origin.strip_suffix(":443") {
+                *origin = default_port.to_owned();
+            }
+        }
+        self.extra_origins = origins.into();
+        Ok(self)
+    }
+}
+
+pub(super) trait BrowserStream: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> BrowserStream for T {}
+
 pub(super) enum Link {
     Native(quinn::Connection, quinn::SendStream, quinn::RecvStream),
-    Web(Box<WebSocketStream<TcpStream>>),
+    Web(Box<WebSocketStream<Box<dyn BrowserStream>>>),
 }
 
 fn allowed(origin: &str) -> bool {
@@ -36,8 +118,17 @@ fn allowed(origin: &str) -> bool {
 }
 
 impl Link {
-    pub(super) async fn browser(stream: TcpStream) -> Result<Self> {
+    pub(super) async fn browser(stream: TcpStream, browser: BrowserConfig) -> Result<Self> {
         stream.set_nodelay(true)?;
+        let stream: Box<dyn BrowserStream> = match browser.tls {
+            Some(acceptor) => Box::new(
+                acceptor
+                    .accept(stream)
+                    .await
+                    .context("Browser TLS handshake failed")?,
+            ),
+            None => Box::new(stream),
+        };
         let config = WebSocketConfig::default()
             .max_frame_size(Some(MAX_HELLO))
             .max_message_size(Some(MAX_HELLO))
@@ -46,11 +137,12 @@ impl Link {
         let socket = accept_hdr_async_with_config(
             stream,
             |request: &Request, response: Response| {
-                if request
-                    .headers()
-                    .get("Origin")
+                let mut origins = request.headers().get_all("Origin").iter();
+                if origins
+                    .next()
                     .and_then(|v| v.to_str().ok())
-                    .is_some_and(allowed)
+                    .is_some_and(|v| allowed(v) || browser.extra_origins.iter().any(|o| o == v))
+                    && origins.next().is_none()
                 {
                     Ok(response)
                 } else {
@@ -112,4 +204,19 @@ fn browser_origins_are_exact() {
     assert!(!allowed(
         "https://rustcraft.baileymiller.workers.dev.example.com"
     ));
+    for forbidden in [
+        "http://play.example.org",
+        "https://*.example.org",
+        "https://user@play.example.org",
+        "https://play.example.org/game",
+        "https://play.example.org?query",
+        "https://play.example.org#fragment",
+        "null",
+    ] {
+        let browser = BrowserConfig::new("127.0.0.1:0".parse().unwrap());
+        assert!(
+            browser.with_origins(vec![forbidden.into()]).is_err(),
+            "{forbidden}"
+        );
+    }
 }

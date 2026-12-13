@@ -1,12 +1,46 @@
 services:
   server:
     image: ${RUSTCRAFT_IMAGE:-ghcr.io/breadstick-labs/rustcraft-server:main}
-    command: ["--web", "0.0.0.0:45211"]
+    # Set these in .env beside this file. Unset rules keep saved world values.
+    environment:
+      RUSTCRAFT_WORLD: "${RUSTCRAFT_WORLD:-/data}"
+      RUSTCRAFT_NAME:
+      RUSTCRAFT_SEED:
+      RUSTCRAFT_IMPORT:
+      RUSTCRAFT_CAPACITY:
+      RUSTCRAFT_CREATIVE:
+      RUSTCRAFT_NO_STRUCTURES:
+      RUSTCRAFT_DIFFICULTY:
+      RUSTCRAFT_SPAWN_ANIMALS:
+      RUSTCRAFT_SPAWN_MONSTERS:
+      RUSTCRAFT_PVP:
+      RUSTCRAFT_ACCESS: "${RUSTCRAFT_ACCESS:-private}"
+      RUSTCRAFT_JOIN_CODE:
+      RUSTCRAFT_JOIN_CODE_FILE:
+      RUSTCRAFT_WHITELIST:
+      RUSTCRAFT_ALLOWED_KEYS:
+      RUSTCRAFT_OPERATOR_KEYS:
+      RUSTCRAFT_BANNED_KEYS:
+      RUSTCRAFT_NO_LAN: "${RUSTCRAFT_NO_LAN:-true}"
+      RUSTCRAFT_ADVERTISE:
+      RUSTCRAFT_DIRECTORY:
+      RUSTCRAFT_BIND: "${RUSTCRAFT_BIND:-0.0.0.0:45210}"
+      RUSTCRAFT_WEB: "${RUSTCRAFT_WEB:-0.0.0.0:45211}"
+      RUSTCRAFT_WEB_TLS_CERT:
+      RUSTCRAFT_WEB_TLS_KEY:
+      RUSTCRAFT_WEB_ORIGINS:
+      RUSTCRAFT_QUERY:
+      RUSTCRAFT_RCON:
+      RUSTCRAFT_RCON_PASSWORD:
+      RUSTCRAFT_RCON_PASSWORD_FILE:
     ports:
       - "${RUSTCRAFT_BIND_IP:-127.0.0.1}:${RUSTCRAFT_PORT:-45210}:45210/udp"
-      - "127.0.0.1:${RUSTCRAFT_WEB_PORT:-45211}:45211/tcp"
+      - "${RUSTCRAFT_WEB_BIND_IP:-127.0.0.1}:${RUSTCRAFT_WEB_PORT:-45211}:45211/tcp"
+      # Query stays off unless enabled above. Reserve only a random local port by default.
+      - "${RUSTCRAFT_QUERY_BIND_IP:-127.0.0.1}:${RUSTCRAFT_QUERY_PORT:-0}:25565/udp"
     volumes:
       - world:/data
+      - "${RUSTCRAFT_CONFIG_DIR:-server-config}:/config:ro"
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -18,3 +52,4 @@ services:
 
 volumes:
   world:
+  server-config:

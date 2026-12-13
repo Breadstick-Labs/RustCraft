@@ -61,7 +61,20 @@ async fn main() -> Result<()> {
             let (_b, _) = Client::connect(target(), "Scout", &scout).await?;
             ensure!(a.exchange(input).await?.peers.len() == 1);
         }
-        _ => anyhow::bail!("Expected play or restore"),
+        "configured" => {
+            let (mut player, arrival) =
+                Client::connect(target(), "Builder", &dir.join("builder")).await?;
+            ensure!(arrival.seed == 64);
+            ensure!(arrival.generator == rustcraft_voxel::Generator::LaunchWilderness);
+            let frame = player.exchange(Input::default()).await?;
+            ensure!(frame.explorer.mode == rustcraft_survival::progress::Mode::Creative);
+            let rejection = Client::connect(target(), "Extra", &dir.join("extra"))
+                .await
+                .err()
+                .context("Configured player limit was ignored")?;
+            ensure!(rejection.to_string().contains("full"), "{rejection}");
+        }
+        _ => anyhow::bail!("Expected play, restore or configured"),
     }
     Ok(())
 }
