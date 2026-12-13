@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import re
 import sys
 import unittest
@@ -275,6 +276,20 @@ class Catalog(unittest.TestCase):
         self.assertEqual(patches.count("[RustCraft check]"), 2)
         with patch.object(catalog, "documents", return_value=[]):
             self.assertEqual(self.search("--edition", "Wii U", "--text", "crash"), "")
+
+    def test_offline_explorer(self):
+        page = catalog.explorer()
+        data = json.loads(page.split('<script type="application/json" id="data">')[1].split("</script>")[0])
+        self.assertEqual([s["issue"] for s in data["stages"]], [str(i) for i in range(47, 53)])
+        rows = data["rows"]
+        self.assertEqual(len([r for r in rows if r.get("gap")]), 26)
+        self.assertEqual(len([r for r in rows if not r.get("gap")]), 2084)
+        cases = [r for r in rows if r.get("stage")]
+        self.assertEqual(len(cases), 763)
+        self.assertTrue(all(r["summary"] and r["check"] for r in cases))
+        self.assertTrue(any("Flow" in r.get("fluids", "") for r in cases))
+        self.assertTrue(any("Dinnerbone" in r.get("summary", "") for r in rows))
+        self.assertNotIn("<!--DATA-->", page)
 
     def test_historical_development_lookup(self):
         rows = {r["version"]: r for r in self.rows if r["channel"] == "historical"}

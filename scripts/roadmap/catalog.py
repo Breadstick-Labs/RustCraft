@@ -448,18 +448,56 @@ def verify(rows, builds):
     print(f"Unique ticket labels {len({t for r in rows + platforms for t in r['tickets'].split()})}")
 
 
-def find(args):
-    docs = dict(documents()) if args.text else None
-    reviewed = observations(args.topic) if args.topic in STUDIES else {}
+def search_rows(include_platforms=True):
+    """Reuse the same editorial summaries in the command line and browser views."""
     summaries = {(v, url): (summary, check) for _, v, url, summary, check, _ in release_rows()}
     for channel in early.TABLES:
         summaries.update({(v, url): (f"{summary} ({author})", "") for v, url, author, summary in early.rows(channel)})
+    for row in read_csv(INDEX):
+        key = row["version"], row["source"]
+        if key in summaries:
+            row["summary"], row["check"] = summaries[key]
+        yield row
+    if include_platforms:
+        yield from platform_rows()
+
+
+def explorer():
+    """Render one portable page without fetching or embedding the original articles."""
+    stages = json.loads((DOCS / "milestones.json").read_text(encoding="utf-8"))
+    roadmap = (DOCS / "README.md").read_text(encoding="utf-8")
+    issues = re.findall(r"\[Tracking issue #(\d+)\]", roadmap)
+    require(len(issues) == len(stages), "Check milestone issue links")
+    for stage, issue in zip(stages, issues):
+        del stage["issues"]
+        stage["description"] = stage["description"].partition(" [Research")[0]
+        stage["issue"] = issue
+    studies = {topic: observations(topic) for topic in STUDIES}
+    rows = list(search_rows())
+    for row in rows:
+        row.pop("digest", None)
+        for topic, study in studies.items():
+            key = row["version"], row["source"]
+            if key in study:
+                row[topic] = " · ".join(study[key])
+    for build in read_csv(BUILDS):
+        if build["coverage"] == "metadata":
+            rows.append(dict(edition="Java", version=build["version"], channel=build["type"],
+                             source=build["metadata"], gap=build["timestamp"][:10], topics="", tickets=""))
+    require(all(r["source"].startswith("https://") for r in rows), "Expected HTTPS links in export")
+    # Prevent text inside a JSON string from closing the script element.
+    data = json.dumps(dict(stages=stages, rows=rows), separators=(",", ":")).replace("<", "\\u003c")
+    template = Path(__file__).with_name("explorer.html").read_text(encoding="utf-8")
+    require(template.count("<!--DATA-->") == 1, "Check explorer template")
+    return template.replace("<!--DATA-->", data)
+
+
+def find(args):
+    docs = dict(documents()) if args.text else None
+    reviewed = observations(args.topic) if args.topic in STUDIES else {}
     if args.area:
         require(reviewed, f"--area requires a topic study: {', '.join(STUDIES)}")
-    rows = read_csv(INDEX)
-    if docs is None and not args.area:
-        rows.extend(platform_rows())
-    for row in rows:
+    for row in search_rows(include_platforms=docs is None and not args.area):
         if not row["stage"] and not args.include_development:
             continue
         if args.edition and row["edition"] != args.edition:
@@ -493,17 +531,17 @@ def find(args):
         if observation:
             print(f"  [{area}] {observation}")
         if args.summary:
-            summary, check = summaries.get(key, (row.get("summary"), row.get("check")))
-            if summary:
-                print("  " + summary)
-            if check:
-                print("  [RustCraft check] " + check)
+            if row.get("summary"):
+                print("  " + row["summary"])
+            if row.get("check"):
+                print("  [RustCraft check] " + row["check"])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("build", help="regenerate CSV files from the downloaded sources")
+    actions.add_parser("export", help="create dist/release-explorer.html for offline browsing")
     check = actions.add_parser("check", help="validate the checked-in tables offline")
     check.add_argument("--cache", action="store_true", help="also reproduce the CSV files from the archive cache")
     search = actions.add_parser("find", help="search local metadata and print direct source links")
@@ -520,6 +558,12 @@ def main():
     args = parser.parse_args()
     if args.action == "find":
         find(args)
+    elif args.action == "export":
+        verify(read_csv(INDEX), read_csv(BUILDS))
+        path = DOCS.parents[1] / "dist" / "release-explorer.html"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(explorer(), encoding="utf-8", newline="\n")
+        print(f"Open {path} in a browser")
     elif args.action == "check" and not args.cache:
         verify(read_csv(INDEX), read_csv(BUILDS))
     else:

@@ -1,0 +1,239 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>RustCraft · Release explorer</title><style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0d1722;--line:#334352;--gold:#ffb77a;--light:#fcf4df;--gray:#b9cbd8;--aqua:#88e0cc}
+body{margin:0;color:var(--light);background:var(--bg);font:16px/1.52 system-ui,sans-serif}
+main{margin:auto;max-width:1420px;padding:clamp(16px,2vw,26px) clamp(16px,4vw,62px)}
+a{color:var(--aqua);text-underline-offset:.2em;text-decoration-thickness:1px}
+a:hover{color:var(--light)}
+button,input,select{font:inherit;border:1px solid #475b69;border-radius:4px;background:#172635;color:inherit;height:46px;padding:8px 12px;min-width:0;max-width:100%}
+:focus-visible{outline:3px solid var(--gold);outline-offset:4px}
+button{cursor:pointer}
+button:enabled:hover{border-color:var(--gold)}
+button:disabled{opacity:.4;cursor:auto}
+nav,footer,#status{display:flex;align-items:center;gap:12px 26px;flex-wrap:wrap}
+nav,footer,.eyebrow,.meta,label span,#count{font:600 13px/1.5 ui-monospace,monospace;letter-spacing:.045em}
+nav strong{margin-right:auto;color:var(--gold)}
+h1{font-size:clamp(34px,4.5vw,54px);line-height:1.07;letter-spacing:-.046em;margin:24px 0 8px}
+p{margin:0;color:var(--gray)}
+header p{max-width:88ch}
+header{margin-bottom:18px}
+#scopes{display:flex;flex-wrap:wrap;gap:10px}
+#scopes button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#1b2025;font-weight:700}
+#filters{display:grid;gap:16px;grid-template-columns:2fr 1fr 1fr 1.2fr auto;align-items:end;padding:16px 0}
+label{min-width:0}
+label span{display:block;color:var(--gray);margin-bottom:6px}
+input,select{width:100%}
+#notice{border-left:3px solid var(--aqua);padding:7px 14px;background:#142533;font-size:15px}
+#notice p{margin:4px 0}
+#notice a{margin-right:18px}
+#status{justify-content:space-between;margin:12px 0}
+#count{color:var(--gold)}
+.step{display:flex;gap:8px}
+.step button{height:40px;font-size:14px}
+article,.heading{display:grid;gap:20px;grid-template-columns:minmax(0,1.14fr) minmax(0,2.9fr) minmax(0,2fr) minmax(0,1.33fr);align-items:start;padding:20px 12px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+article:nth-child(even){background:#101d2a}
+h2{font-size:18px;line-height:1.25;margin:0 0 5px}
+article a{font-size:14px}
+article p{color:#e6edf2}
+article mark{background:var(--gold);color:#1b2025}
+article small{display:block;margin-top:6px;font-size:14px;color:var(--gray)}
+.meta,summary{color:var(--gold)}
+.meta{text-transform:uppercase;margin-bottom:6px}
+summary{cursor:pointer;font-size:14px}
+details{margin-top:10px}
+details p{font:13px/1.65 ui-monospace,monospace;max-height:10em;overflow:auto;margin-top:6px}
+.heading{font-size:14px;color:var(--gray);padding:13px 12px}
+.bottom{justify-content:flex-end;display:flex;margin:20px 0}
+footer{padding-top:24px;border-top:1px solid var(--line);color:var(--gray)}
+@media(max-width:1020px){#filters{grid-template-columns:1fr 1fr 1fr auto}
+label:first-child{grid-column:1/-1}
+.heading{display:none}
+article{grid-template-columns:1fr 2.8fr;gap:12px 26px}
+article>div:nth-child(3){grid-column:2}
+article>div:last-child{grid-row:2;grid-column:1}
+}
+@media(max-width:610px){#filters{grid-template-columns:1fr 1fr;gap:12px}
+article{display:flex;flex-direction:column;padding:20px 6px;gap:12px}
+article>div{width:100%}
+article>div:nth-child(3) p:before{content:"RustCraft check · ";font-weight:bold;color:var(--gold)}
+#scopes button{flex-grow:1;font-size:14px}
+nav strong{width:100%}
+h1{margin-top:16px}
+header p,#notice{font-size:14px}
+#scopes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+#scopes button{height:auto;line-height:1.4;padding:6px 4px}
+#scopes button span{display:block}
+nav{gap:10px 15px}
+}
+</style></head><body><main>
+<nav><strong>RUSTCRAFT &nbsp;/&nbsp; ROADMAP</strong><a href="https://github.com/Breadstick-Labs/RustCraft/milestones">Milestones ↗</a><a href="https://github.com/Breadstick-Labs/RustCraft/tree/main/docs/roadmap">Research ↗</a><a href="https://github.com/Breadstick-Labs/RustCraft/blob/main/docs/roadmap/sources.md">Coverage ↗</a></nav>
+<header><h1>Release explorer</h1><p>Find a Minecraft change and follow the proposed RustCraft test to its GitHub milestone.</p></header>
+<div id="scopes" role="group" aria-label="Coverage"><button data-scope="release">Checks</button><button data-scope="article">All records</button><button data-scope="gap">Java gaps</button></div>
+<div id="filters">
+<label><span>SEARCH</span><input type="search" id="q" placeholder="Water, 1.2.5, MC-280480…" autocomplete="off"></label>
+<label><span>EDITION</span><select id="edition"><option value="">All editions</option></select></label>
+<label><span>TOPIC</span><select id="topic"><option value="">All topics</option></select></label>
+<label><span>MILESTONE</span><select id="stage"><option value="">All stages</option></select></label>
+<button id="clear">Reset</button></div>
+<div id="notice"></div>
+<noscript>Enable JavaScript to search the embedded index. The research and milestone links above also work on their own.</noscript>
+<div id="status"><div id="count" role="status"></div><div class="step"><button class="prev">← Previous</button><button class="next">Next →</button></div></div>
+<div class="heading"><span>Edition &amp; version</span><span>What changed</span><span>RustCraft check</span><span>Follow-up</span></div>
+<section id="results" aria-label="Results"></section>
+<div class="bottom"><div class="step"><button class="prev">← Previous</button><button class="next">Next →</button></div></div>
+<footer><span>The index works offline. Source and GitHub links open online.</span><a href="https://github.com/Breadstick-Labs/RustCraft/blob/main/docs/roadmap/fluids.md">Water and lava ↗</a><a href="https://github.com/Breadstick-Labs/RustCraft/blob/main/docs/roadmap/falling.md">Falling blocks ↗</a></footer>
+</main>
+<script type="application/json" id="data"><!--DATA--></script>
+<script>
+'use strict'
+const get = id => document.getElementById(id)
+const all = selector => document.querySelectorAll(selector)
+const { rows, stages } = JSON.parse(get('data').textContent)
+const github = 'https://github.com/Breadstick-Labs/RustCraft/'
+const pageSize = 20
+const scopes = {
+  release: rows.filter(row => row.stage),
+  article: rows.filter(row => !row.gap),
+  gap: rows.filter(row => row.gap)
+}
+let scope = 'release'
+let offset = 0
+
+function add(parent, tag, text, className) {
+  const node = document.createElement(tag)
+  if (text) node.textContent = text
+  if (className) node.className = className
+  parent.append(node)
+  return node
+}
+
+function link(parent, text, url) {
+  const anchor = add(parent, 'a', text + ' ↗')
+  anchor.href = url
+  anchor.rel = 'noopener noreferrer'
+  anchor.target = '_blank'
+}
+
+function notice(stage) {
+  const box = get('notice')
+  box.replaceChildren()
+  if (stage) {
+    const number = Number(stage.slice(1))
+    const info = stages[number - 1]
+    add(box, 'b', info.title)
+    add(box, 'p', info.description)
+    link(box, 'Milestone ' + number, github + 'milestone/' + number)
+    link(box, 'Acceptance checks #' + info.issue, github + 'issues/' + info.issue)
+  } else if (scope === 'gap') {
+    add(box, 'p', 'The launcher lists these development builds. No matching release note surfaced in the indexed archives. The links open build metadata.')
+  } else if (scope === 'article') {
+    add(box, 'p', 'Includes previews, snapshots, announcements and support entries. A ticket may appear in several builds. Search the indexed labels and summaries here. For the full text, open the source.')
+  } else {
+    add(box, 'p', 'Use =1.2.5 for an exact version. Tags cover the full article or console patch. Early mobile tags use the summary.')
+    link(box, 'Early mobile coverage', github + 'blob/main/docs/roadmap/early-mobile.md')
+    link(box, 'Console coverage', github + 'blob/main/docs/roadmap/console.md')
+  }
+}
+
+function show(row, topic, ticket) {
+  const card = add(get('results'), 'article')
+  const first = add(card, 'div')
+  const description = add(card, 'div')
+  const test = add(card, 'div')
+  const next = add(card, 'div')
+  add(first, 'div', row.edition, 'meta')
+  add(first, 'h2', row.version)
+  link(first, row.gap ? 'Build metadata' : 'Source', row.source)
+  if (row.date || row.evidence) add(first, 'small', row.date || row.evidence)
+  const fallback = row.gap ? 'Launcher entry from ' + row.gap : 'Source indexed in ' + row.channel + '.'
+  add(description, 'p', row.summary || fallback)
+  for (const key of ['fluids', 'gravity']) {
+    if (row[key] && (!topic || topic === key)) add(description, 'small', row[key])
+  }
+  if (row.topics) add(description, 'small', row.topics.replaceAll(' ', ' · '))
+  if (row.tickets) {
+    if (ticket) add(description, 'mark', ticket)
+    const details = add(description, 'details')
+    add(details, 'summary', 'Ticket references (' + row.tickets.split(' ').length + ')')
+    add(details, 'p', row.tickets)
+  }
+  if (row.stage) {
+    const number = Number(row.stage.slice(1))
+    const info = stages[number - 1]
+    add(test, 'p', row.check)
+    link(next, info.title, github + 'milestone/' + number)
+    add(next, 'br')
+    link(next, 'Issue #' + info.issue, github + 'issues/' + info.issue)
+  } else {
+    add(test, 'small', row.gap ? 'No matching notes' : 'No release assignment')
+    add(next, 'small', row.channel)
+  }
+}
+
+function draw() {
+  const query = get('q').value.toLowerCase().trim()
+  const topic = get('topic').value
+  const edition = get('edition').value
+  const stage = get('stage').value
+  const ticket = /^(?:mc(?:pe|api|l|ce)?|realms|bds)-\d+$/.test(query) ? query.toUpperCase() : ''
+  const selected = scopes[scope].filter(row => {
+    if (edition && row.edition !== edition) return false
+    if (stage && row.stage !== stage) return false
+    if (topic && !row.topics.split(' ').includes(topic)) return false
+    if (ticket) return row.tickets.split(' ').includes(ticket)
+    if (query.startsWith('=')) return row.version.toLowerCase() === query.slice(1).trim()
+    return row.search.includes(query)
+  })
+  notice(stage)
+  for (const b of all('[data-scope]')) b.setAttribute('aria-pressed', b.dataset.scope === scope)
+  for (const id of ['edition', 'topic', 'stage']) get(id).disabled = scope === 'gap'
+  const limit = Math.min(offset + pageSize, selected.length)
+  get('count').textContent = selected.length
+    ? (offset + 1) + '–' + limit + ' of ' + selected.length.toLocaleString('en-US') + (selected.length === 1 ? ' record' : ' records')
+    : 'No matches. Try a shorter phrase or reset the filters.'
+  for (const b of all('.prev')) b.disabled = !offset
+  for (const b of all('.next')) b.disabled = limit >= selected.length
+  get('results').replaceChildren()
+  for (const row of selected.slice(offset, limit)) show(row, topic, ticket)
+}
+
+function reset(to, keepSearch) {
+  scope = to
+  if (!keepSearch) get('q').value = ''
+  for (const id of ['edition', 'topic', 'stage']) get(id).value = ''
+  offset = 0
+  draw()
+}
+
+for (const row of rows) {
+  const { source, ...fields } = row
+  row.search = Object.values(fields).join(' ').toLowerCase()
+}
+for (const edition of new Set(rows.map(row => row.edition))) get('edition').add(new Option(edition, edition))
+const topics = new Set(rows.flatMap(row => row.topics.split(' ')))
+for (const topic of [...topics].sort().filter(Boolean)) {
+  get('topic').add(new Option(topic[0].toUpperCase() + topic.slice(1), topic))
+}
+stages.forEach((stage, i) => get('stage').add(new Option(stage.title, 'R' + (i + 1))))
+for (const b of all('[data-scope]')) {
+  add(b, 'span', ' ' + scopes[b.dataset.scope].length.toLocaleString('en-US'))
+  b.onclick = () => reset(b.dataset.scope, true)
+}
+get('clear').onclick = () => reset('release', false)
+get('filters').oninput = () => {
+  offset = 0
+  draw()
+}
+for (const b of all('.prev,.next')) {
+  b.onclick = () => {
+    offset += b.classList.contains('prev') ? -pageSize : pageSize
+    draw()
+    get('status').scrollIntoView({ block: 'start' })
+  }
+}
+draw()
+</script>
+</body>
+</html>
