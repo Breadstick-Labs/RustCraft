@@ -422,6 +422,56 @@ test.describe('touch controls', () => {
     expect([...items.belt, ...items.bag].filter(Boolean)).toEqual([{ id: 58, meta: 0, count: 1 }])
   })
 
+  test('Creative uses the time between taps even if both arrive before the next frame', async ({ page, context }) => {
+    await page.setViewportSize({ width: 390, height: 700 })
+    await page.addInitScript(() => {
+      const request = window.requestAnimationFrame.bind(window)
+      window.requestAnimationFrame = callback => request(function draw(time) {
+        if (window.holdFrame) request(draw)
+        else callback(time)
+      })
+    })
+    await page.goto('/play/')
+    await screen(page, 'title')
+    await page.touchscreen.tap(194, 277)
+    await screen(page, 'new')
+    await page.touchscreen.tap(125, 383)
+    await frames(page)
+    await page.touchscreen.tap(275, 503)
+    await screen(page, 'solo')
+    await expect(page.getByRole('button', { name: 'Pick block' })).toBeVisible()
+    const session = await context.newCDPSession(page)
+    const jump = await page.getByRole('button', { name: 'Jump or swim' }).boundingBox()
+    const point = { x: jump.x + jump.width / 2, y: jump.y + jump.height / 2 }
+    const pair = async gap => {
+      // Deliver two complete taps to the overlay during one delayed frame.
+      // Set the input timestamps explicitly so the GPU speed cannot affect the gap.
+      await page.evaluate(() => { window.holdFrame = true })
+      const start = Date.now() / 1000 - 0.6
+      try {
+        for (const delay of [0, gap]) {
+          const timestamp = start + delay
+          await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point], timestamp })
+          await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: timestamp + 0.05 })
+        }
+      } finally {
+        await page.evaluate(() => { window.holdFrame = false })
+      }
+      await frames(page, 6)
+      await page.getByRole('button', { name: 'Pause' }).tap()
+      await screen(page, 'paused')
+      await page.touchscreen.tap(195, 442)
+      await screen(page, 'title')
+      return (await savedWorld(page)).info.explorer.flying
+    }
+    expect(await pair(0.48)).toBe(false)
+    await page.touchscreen.tap(194, 329)
+    await screen(page, 'load')
+    await page.touchscreen.tap(130, 348)
+    await screen(page, 'solo')
+    expect(await pair(0.18)).toBe(true)
+  })
+
   test('Survival inventory and the ninth slot stay reachable across phone and tablet rotations', async ({ page }) => {
     await page.setViewportSize({ width: 810, height: 304 })
     await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
