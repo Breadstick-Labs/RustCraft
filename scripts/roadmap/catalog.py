@@ -541,7 +541,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("build", help="regenerate CSV files from the downloaded sources")
-    actions.add_parser("export", help="create dist/release-explorer.html for offline browsing")
+    actions.add_parser("export", help="create target/release-explorer.html for offline browsing")
     check = actions.add_parser("check", help="validate the checked-in tables offline")
     check.add_argument("--cache", action="store_true", help="also reproduce the CSV files from the archive cache")
     search = actions.add_parser("find", help="search local metadata and print direct source links")
@@ -560,7 +560,8 @@ def main():
         find(args)
     elif args.action == "export":
         verify(read_csv(INDEX), read_csv(BUILDS))
-        path = DOCS.parents[1] / "dist" / "release-explorer.html"
+        # dist/ is reserved for the exact set of signed-off release assets.
+        path = DOCS.parents[1] / "target" / "release-explorer.html"
         path.parent.mkdir(exist_ok=True)
         path.write_text(explorer(), encoding="utf-8", newline="\n")
         print(f"Open {path} in a browser")

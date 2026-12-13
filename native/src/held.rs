@@ -408,6 +408,11 @@ mod tests {
                 }
             }
             let (min, max) = projected_extents(&mesh, aspect);
+            println!(
+                "Item {id} at rest, left {:.2}%, top {:.2}%",
+                min.x * 100.,
+                min.y * 100.
+            );
             assert!(
                 (min.x - x).abs() < 0.065 && (min.y - y).abs() < 0.085 && max.y > 1.,
                 "item {id}: {min:?}..{max:?}"

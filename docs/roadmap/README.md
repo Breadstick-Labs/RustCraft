@@ -78,7 +78,7 @@ The [catalog CSV](catalog.csv) covers all 1,149 articles in the four [Feedback a
 
 Run from the repository root with Python 3.10 or newer. The lookup combines the checked-in CSV files and Markdown tables offline.
 
-For a browser view, run `python scripts/roadmap/catalog.py export` and open `dist/release-explorer.html` locally. Filter by edition, topic or milestone, then follow a check to its GitHub issue. The page includes the reviewed summaries, source links and list of missing Java notes. It works without a server. Going to a source or GitHub requires a connection.
+For a browser view, run `python scripts/roadmap/catalog.py export` and open `target/release-explorer.html` locally. Filter by edition, topic or milestone, then follow a check to its GitHub issue. The page includes the reviewed summaries, source links and list of missing Java notes. It works without a server. Going to a source or GitHub requires a connection.
 
 For command-line searches, try the following queries.
 

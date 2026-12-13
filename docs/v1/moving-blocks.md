@@ -38,4 +38,6 @@ cargo test --locked --profile desktop -p rustcraft-native held::
 
 [Block coverage](../../survival/tests/block_matrix.rs) uses the registry for save/load and pick checks, including states without an inventory form. It separately drives every building stack through Creative selection, placement, picking and breaking. In Survival, an obstructed placement must preserve the last item and a successful one must consume it. Separate checks cover seeds, signs and filled buckets.
 
+The 1.1.1 run covered 243 saved states and 122 standard building stacks among 265 Creative entries. The counts come from the registry at test time. The rest of the palette includes tools, ingredients and items with special placement rules.
+
 These checks exercise common actions. Workstation recipes and specialized behaviors need their own tests. See the [browser suite](../../site/tests/game.spec.js) for a Creative countdown through a reload, the [inventory tests](../../survival/tests/inventory_gestures.rs) for full and invalid destinations, and the [stress suite](simulation-stress.md) for shared worlds under load.
