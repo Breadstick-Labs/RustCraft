@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import archives
 import catalog
+import early
 
 
 class Archives(unittest.TestCase):
@@ -108,6 +109,67 @@ class Archives(unittest.TestCase):
             archives.preserved_posts("mojang")
 
 
+class HistoricalNotices(unittest.TestCase):
+    def test_original_blog_excludes_replies_and_other_updates(self):
+        url = early.ARCHIVE + "20160912193531/http://notch.tumblr.com/post/2389820531/minecraft-beta"
+        post = ('<article data-post-id="2389820531"><section><div class="post-content">'
+                '<h2>Beta 1.0</h2><p>Test detail</p></div></section>'
+                '<footer>Not a change</footer></article>')
+        other = post.replace("2389820531", "42").replace("Test detail", "Other")
+        self.assertEqual(early.parse(url, other + post)["body"], "Beta 1.0\nTest detail")
+        with self.assertRaisesRegex(ValueError, "blog entry"):
+            early.parse(url, other)
+        self.assertTrue(early.identifies_build("a1.2.0", "The Halloween Update"))
+        self.assertTrue(early.identifies_build("b1.0_01", "Beta 1.0_01."))
+        self.assertFalse(early.identifies_build("b1.0", "Beta 1.0_01"))
+        self.assertFalse(early.identifies_build("a1.2.2a", "Alpha v1.2.2"))
+        self.assertFalse(early.identifies_build("a1.2.3", "Patch 1.2.30"))
+
+    def test_publisher_byline_and_text(self):
+        url = early.ARCHIVE + "20140131052758/https://mojang.com/2014/01/minecraft-snapshot-14w04a/"
+        header = "<title>Weekly notice</title><h1>Test</h1>By <b>Author</b> on Friday"
+        for tag in ('div class="format_text entry-content"', 'article class="single-post post-content"'):
+            page = f'{header}<{tag}><p>One &amp; two</p><li>MC-7</li></{tag.split()[0]}>Outside'
+            post = early.parse(url, page)
+            self.assertEqual(post["author"], "Author")
+            self.assertEqual(post["body"], "One & two\nMC-7")
+            with self.assertRaisesRegex(ValueError, "byline"):
+                early.parse(url, page.replace("By ", ""))
+            with self.assertRaisesRegex(ValueError, "Unexpected"):
+                early.parse(url.replace("mojang.com", "invalid.example"), page)
+        self.assertTrue(early.SETUP.match("Server: https://example.invalid/binary.jar"))
+        self.assertFalse(early.SETUP.match("Server changes affect saved worlds"))
+
+    def test_developer_post_matches_id_and_author(self):
+        url = early.ARCHIVE + "20190710043135/https://twitter.com/Dinnerbone/status/403884836429234176"
+        tag = '<div data-tweet-id="403884836429234176" data-screen-name="Dinnerbone">'
+        other = '<div data-tweet-id="1"><p class="tweet-text">Other message</p></div>'
+        page = other + tag + '<p class="tweet-text">A short update</p></div>' + other
+        self.assertEqual(early.parse(url, page)["body"], "A short update")
+        for invalid in (tag + other, page.replace("Dinnerbone", "Somebody"), other):
+            with self.assertRaisesRegex(ValueError, "developer"):
+                early.parse(url, invalid)
+
+    def test_publisher_feed_uses_only_the_identified_item(self):
+        url = early.ARCHIVE + "20170511104218" + early.MINECRAFT
+        link, title = early.FEEDS[url]
+        other = "<item><link>other</link><title>Older</title><description>MC-7</description></item>"
+        item = f"<item><link>{link}</link><title>{title}</title><description>A notice</description></item>"
+        feed = f"<rss><channel>{other}{item}</channel></rss>"
+        self.assertEqual(early.parse(url, feed)["body"], "A notice")
+        for invalid in (feed.replace(title, "Newer build"), feed.replace(item, ""), feed.replace(item, item * 2)):
+            with self.assertRaisesRegex(ValueError, "RSS"):
+                early.parse(url, invalid)
+
+    def test_two_sections_in_an_archived_region_page(self):
+        page = ("<h2>Changes in 1.13.2-pre1</h2><p>MC-1</p>"
+                "<h2>Changes in 1.13.2-pre2</h2><p>MC-2</p><h2>Get the snapshot</h2>"
+                "<div>Geschreven door</div><p>Author</p><div>Gepubliceerd</div>")
+        self.assertEqual(early.parse(early.PRE2, page)["body"], "MC-2")
+        with self.assertRaisesRegex(ValueError, "section"):
+            early.parse(early.PRE2, page.replace("pre2", "pre1"))
+
+
 class Catalog(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -120,14 +182,14 @@ class Catalog(unittest.TestCase):
         self.assertEqual(Counter(r["edition"] for r in self.rows if r["stage"]),
                          {"Java": 105, "Pocket": 28, "Bedrock": 211, "3DS": 9})
         self.assertEqual(Counter(r["coverage"] for r in self.builds),
-                         {"release": 104, "development": 569, "metadata": 259})
+                         {"release": 104, "development": 802, "metadata": 26})
         counts = {c: len({r["source"] for r in self.rows if r["channel"] == c}) for c in catalog.CHANNELS}
         self.assertEqual(counts, {"releases": 277, "snapshots": 403, "previews": 468, "archive": 1,
                                   "news": 7, "supplement": 39, "development": 43, "legacy": 47,
-                                  "mojang": 7, "developer": 2})
-        self.assertEqual(len({t for r in self.rows for t in r["tickets"].split()}), 17343)
-        self.assertEqual(len(self.rows), 1441)
-        self.assertEqual(len({r["source"] for r in self.rows}), 1294)
+                                  "mojang": 7, "developer": 2, "historical": 122, "alpha-beta": 22})
+        self.assertEqual(len({t for r in self.rows for t in r["tickets"].split()}), 19384)
+        self.assertEqual(len(self.rows), 1674)
+        self.assertEqual(len({r["source"] for r in self.rows}), 1438)
         self.assertEqual(sum(1 for r in self.rows if r["channel"] == "mojang" and r["stage"]), 12)
         self.assertEqual(sum(1 for r in self.rows if r["channel"] == "legacy" and r["stage"]), 34)
         self.assertEqual(len([r for r in self.rows if r["edition"] == "Bedrock" and r["stage"]
@@ -146,10 +208,11 @@ class Catalog(unittest.TestCase):
 
     def test_milestone_links_and_counts(self):
         roadmap = (catalog.DOCS / "README.md").read_text(encoding="utf-8")
+        rows = self.rows + list(catalog.platform_rows())
         for n in range(1, 7):
             self.assertIn(f"https://github.com/Breadstick-Labs/RustCraft/milestone/{n})", roadmap)
             self.assertIn(f"https://github.com/Breadstick-Labs/RustCraft/issues/{46+n})", roadmap)
-            count = sum(r["stage"] == f"R{n}" for r in self.rows)
+            count = sum(r["stage"] == f"R{n}" for r in rows)
             self.assertRegex(roadmap, rf"\(#r{n}\) \|[^\n]* \| {count} \|")
         for doc in catalog.DOCS.glob("*.md"):
             for link in re.findall(r"\]\(([^)]*)\)", doc.read_text(encoding="utf-8")):
@@ -184,6 +247,66 @@ class Catalog(unittest.TestCase):
         self.assertIn("1.21.70.23 previews", self.search("--ticket", "mcpe-190308", "--include-development"))
         with self.assertRaisesRegex(ValueError, "--area"):
             self.search("--topic", "held", "--area", "Flow")
+
+    def test_console_and_early_mobile_sources(self):
+        rows = list(catalog.platform_rows())
+        self.assertEqual(Counter(r["channel"] for r in rows), {"mobile": 43, "console": 367})
+        self.assertEqual(len({r["source"] for r in rows if r["channel"] == "mobile"}), 41)
+        self.assertEqual(len({t for r in rows for t in r["tickets"].split()}), 161)
+        self.assertEqual(len({(r["edition"], r["version"], r["source"]) for r in self.rows + rows}), 2084)
+        self.assertEqual(sum(bool(r["stage"]) for r in self.rows + rows), 763)
+        labels = {f"R{i}" for i in range(1, 7)}
+        with self.assertRaisesRegex(ValueError, "Duplicate platform"):
+            catalog.verify_platforms(rows + [rows[-1]], labels)
+        with self.assertRaisesRegex(ValueError, "patch heading"):
+            catalog.verify_platforms([dict(rows[-1], version="888")], labels)
+
+    def test_platform_lookup(self):
+        mobile = self.search("--edition", "Pocket", "--version", "0.6.0", "--topic", "gravity", "--summary")
+        self.assertIn("Pocket 0.6.0 R3", mobile)
+        self.assertIn("Remove support", mobile)
+        self.assertIn("Flint and Steel", self.search("--edition", "Pocket", "--topic", "explosions", "--summary"))
+        self.assertIn("(Rollout)", self.search("--edition", "Pocket", "--version", "0.1.0"))
+        self.assertIn("Xbox 360 TU50", self.search("--ticket", "mcce-4227"))
+        self.assertIn("PS3 1.10 ", self.search("--edition", "PS3", "--version", "1.10"))
+        patches = self.search("--edition", "Wii U", "--version", "24", "--summary")
+        self.assertIn("2017-06-27", patches)
+        self.assertIn("2017-06-29", patches)
+        self.assertEqual(patches.count("[RustCraft check]"), 2)
+        with patch.object(catalog, "documents", return_value=[]):
+            self.assertEqual(self.search("--edition", "Wii U", "--text", "crash"), "")
+
+    def test_historical_development_lookup(self):
+        rows = {r["version"]: r for r in self.rows if r["channel"] == "historical"}
+        self.assertEqual(len(rows), 210)
+        self.assertTrue(all(not r["stage"] and r["edition"] == "Java" for r in rows.values()))
+        gaps = {b["version"] for b in self.builds if b["type"] == "snapshot" and b["coverage"] == "metadata"}
+        self.assertEqual(gaps, {"13w38b", "13w47b"})
+        self.assertEqual(rows["1.13.2-pre2"]["source"], early.PRE2)
+        self.assertIn("MC-137229", rows["1.13.2-pre2"]["tickets"])
+        self.assertNotIn("MC-134115", rows["1.13.2-pre2"]["tickets"])
+        self.assertIn("MC-11607", rows["1.7.6-pre2"]["tickets"])
+        for version in ("1.12-pre1", "1.12.2-pre1"):
+            self.assertIn(rows[version]["source"], early.FEEDS)
+            self.assertIn("Announcement only", self.search("--version", version, "--include-development", "--summary"))
+        self.assertEqual(self.search("--version", "14w04b"), "")
+        result = self.search("--version", "14w04b", "--include-development", "--ticket", "MC-45470", "--summary")
+        self.assertIn("14w04b historical", result)
+        self.assertIn("Dinnerbone", result)
+
+    def test_early_java_builds_exclude_context_only_links(self):
+        rows = {r["version"]: r for r in self.rows if r["channel"] == "alpha-beta"}
+        self.assertEqual(len(rows), 23)
+        self.assertEqual(rows["a1.2.1"]["source"], rows["a1.2.1_01"]["source"])
+        self.assertIn("c0.0.11a", rows)
+        self.assertNotIn("a1.2.2a", rows)
+        self.assertNotIn("b1.3_01", rows)
+        self.assertEqual(Counter(b["type"] for b in self.builds if b["coverage"] == "metadata"),
+                         {"old_alpha": 21, "old_beta": 3, "snapshot": 2})
+        self.assertEqual(self.search("--version", "b1.8.1"), "")
+        result = self.search("--version", "b1.8.1", "--include-development", "--summary")
+        self.assertIn("Shift", result)
+        self.assertIn("Notch", result)
 
     def test_cached_phrase_detects_source_drift(self):
         target = next(r for r in self.rows if r["edition"] == "Java" and r["version"] == "1.14.4")

@@ -10,6 +10,8 @@ Each version links to the original article. The adjacent columns separate change
 
 ## Early mobile
 
+See [earlier store listings and developer notices](early-mobile.md) for the period before 0.15.2.
+
 | Version and source | What changed | RustCraft check | Stage |
 | --- | --- | --- | --- |
 | [0.15.2](https://feedback.minecraft.net/hc/en-us/articles/360004168771) | The 0.15.2 update adapts interface sizes and fixes an Android crash. | Try both phone orientations. | [R1](README.md#r1) |

@@ -6,6 +6,8 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import early
+
 CACHE = Path(__file__).resolve().parent / ".cache"
 FEEDBACK_API = "https://feedback.minecraft.net/api/v2/help_center/"
 SECTIONS = {
@@ -263,6 +265,7 @@ def refresh(missing_only=False):
         (CACHE / f"{name}.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         count = len(data) if isinstance(data, list) else len(data.get("entries", data.get("versions", [data])))
         print(f"{name}: {count}", flush=True)
+    early.refresh(CACHE, fetch, missing_only)
 
 
 if __name__ == "__main__":
