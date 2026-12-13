@@ -210,6 +210,7 @@ pub struct Palette {
     query: String,
     pub typing: bool,
     entries: Vec<(u16, Stack, String)>,
+    tap: inventory::Tap,
 }
 impl Palette {
     fn refresh(&mut self) {
@@ -359,6 +360,9 @@ pub fn hud(
 ) -> Option<Command> {
     let mut cmd = None;
     let creative = actor.mode == rustcraft_survival::progress::Mode::Creative;
+    if !touch() || matches!(actor.station, Station::Closed) || actor.vitals.health == 0 {
+        palette.tap = inventory::Tap::Stack;
+    }
     if matches!(actor.station, Station::Closed)
         || (creative && matches!(actor.station, Station::Pack))
     {
@@ -397,5 +401,13 @@ pub fn hud(
         }
         return action;
     }
-    inventory::panel(ctx, actor, wardrobe, *active, furnace, chest)
+    inventory::panel(
+        ctx,
+        actor,
+        wardrobe,
+        *active,
+        furnace,
+        chest,
+        touch().then_some(&mut palette.tap),
+    )
 }

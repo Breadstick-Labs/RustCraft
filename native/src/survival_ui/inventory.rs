@@ -1,6 +1,66 @@
 //! Survival stations share one bag, carried stack, and hotbar.
 use super::*;
 
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Tap {
+    #[default]
+    Stack,
+    Single,
+    Quick,
+}
+
+impl Tap {
+    // Use exactly the same host-validated operations as mouse and keyboard.
+    fn command(self, cmd: Command) -> Command {
+        match (self, cmd) {
+            (Self::Single, Command::Click(slot, _)) => Command::Click(slot, true),
+            (Self::Quick, Command::Click(slot, false) | Command::TakeOutput(slot)) => {
+                Command::QuickMove(slot)
+            }
+            (_, cmd) => cmd,
+        }
+    }
+
+    fn controls(&mut self, ui: &mut egui::Ui, carrying: bool) {
+        if carrying && *self == Self::Quick {
+            *self = Self::Stack;
+        }
+        let width = (ui.available_width() - 6.) / 3.;
+        let short = width < 62.;
+        let height = if ui.ctx().screen_rect().height() < 520. {
+            30.
+        } else {
+            38.
+        };
+        ui.spacing_mut().button_padding = egui::vec2(2., 3.);
+        for (mode, label) in [
+            (Self::Stack, "Stack"),
+            (
+                Self::Single,
+                if !carrying {
+                    "Split"
+                } else if short {
+                    "One"
+                } else {
+                    "Place 1"
+                },
+            ),
+            (Self::Quick, "Quick"),
+        ] {
+            let button =
+                egui::Button::new(egui::RichText::new(label).size(if short { 14. } else { 16. }))
+                    .min_size(egui::vec2(width, height))
+                    .selected(*self == mode);
+            if ui
+                .add_enabled(!carrying || mode != Self::Quick, button)
+                .clicked()
+            {
+                *self = mode;
+            }
+        }
+    }
+}
+
 fn crafting(ui: &mut egui::Ui, actor: &Explorer, cmd: &mut Option<Command>) {
     let table = matches!(actor.station, Station::Table(_));
     let n = if table { 3 } else { 2 };
@@ -85,6 +145,7 @@ pub(super) fn panel(
     active: usize,
     furnace: Option<&Furnace>,
     chest: Option<&[Option<Stack>]>,
+    mut tap: Option<&mut Tap>,
 ) -> Option<Command> {
     let mut cmd = None;
     let title = match actor.station {
@@ -112,8 +173,18 @@ pub(super) fn panel(
             frame.show(ui, |ui| {
                 crate::game_app::menu_style(ui);
                 ui.set_width(side(ctx) * 9. + 24.);
+                let pack = matches!(actor.station, Station::Pack);
                 ui.horizontal(|ui| {
-                    ui.heading(title);
+                    if pack && let Some(mode) = tap.as_deref_mut() {
+                        // Reuse the title row to leave every slot in reach on a short screen.
+                        ui.spacing_mut().item_spacing.x = 3.;
+                        ui.horizontal(|ui| {
+                            ui.set_width(ui.available_width() - 71.);
+                            mode.controls(ui, actor.pack.cursor.is_some());
+                        });
+                    } else {
+                        ui.heading(title);
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
                             .add_sized([68., 30.], egui::Button::new("Done"))
@@ -125,6 +196,9 @@ pub(super) fn panel(
                 });
                 ui.separator();
                 ui.spacing_mut().item_spacing = egui::vec2(3., 3.);
+                if !pack && let Some(mode) = tap.as_deref_mut() {
+                    ui.horizontal(|ui| mode.controls(ui, actor.pack.cursor.is_some()));
+                }
                 let grid = |ui: &mut egui::Ui| {
                     if matches!(actor.station, Station::Brew(_)) {
                         if let Some(b) = &actor.gear.stand {
@@ -229,29 +303,38 @@ pub(super) fn panel(
                 };
                 // The pack already fits. A scrolling parent can retain a smaller
                 // clip rectangle after a resize and hide the last inventory row.
-                if matches!(actor.station, Station::Pack) {
+                if pack {
                     ui.scope(grid);
                 } else {
+                    let tools = if tap.is_none() {
+                        0.
+                    } else if compact {
+                        33.
+                    } else {
+                        41.
+                    };
                     egui::ScrollArea::vertical()
-                        .max_height((size.y - if compact { 88. } else { 150. }).max(95.))
+                        .max_height((size.y - tools - if compact { 88. } else { 150. }).max(95.))
                         .show(ui, grid);
                 }
                 if size.y >= 400. {
                     ui.add_space(5.);
                     if actor.pack.cursor.is_some() {
                         ui.label(name(actor.pack.cursor));
+                    } else if let Some(mode) = tap.as_deref() {
+                        ui.weak(match mode {
+                            Tap::Stack => "Tap to move • Hold to split",
+                            Tap::Single => "Take half • Place one per tap",
+                            Tap::Quick => "Transfer stacks • Take all results",
+                        });
                     } else {
-                        if super::touch() {
-                            ui.weak("Hold to split or place one");
-                        } else {
-                            ui.weak("Right-click to split • Shift-click to move • 1–9 to swap");
-                        }
+                        ui.weak("Right-click to split • Shift-click to move • 1–9 to swap");
                     }
                 }
             });
         });
     carried(ctx, actor.pack.cursor);
-    cmd
+    cmd.map(|c| tap.map_or(Tap::Stack, |mode| *mode).command(c))
 }
 
 pub(super) fn carried(ctx: &egui::Context, cursor: Option<Stack>) {
@@ -288,6 +371,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn touch_stack_split_and_quick_preserve_hold_and_output_behavior() {
+        let from = Slot::Bag(5);
+        let tap = Command::Click(from, false);
+        let hold = Command::Click(from, true);
+        assert!(matches!(
+            Tap::Stack.command(tap),
+            Command::Click(Slot::Bag(5), false)
+        ));
+        assert!(matches!(
+            Tap::Single.command(tap),
+            Command::Click(Slot::Bag(5), true)
+        ));
+        assert!(matches!(
+            Tap::Quick.command(tap),
+            Command::QuickMove(Slot::Bag(5))
+        ));
+        for mode in [Tap::Stack, Tap::Single, Tap::Quick] {
+            assert!(matches!(
+                mode.command(hold),
+                Command::Click(Slot::Bag(5), true)
+            ));
+            assert!(matches!(mode.command(Command::Close), Command::Close));
+        }
+        for slot in [Slot::CraftResult, Slot::SmeltResult] {
+            let take = Command::TakeOutput(slot);
+            assert!(matches!(Tap::Single.command(take), Command::TakeOutput(s) if s == slot));
+            assert!(matches!(Tap::Quick.command(take), Command::QuickMove(s) if s == slot));
+        }
+    }
+
+    #[test]
     fn inventory_projects_the_selected_skin_with_and_without_equipment() {
         let ctx = egui::Context::default();
         crate::item_art::install(&ctx, &crate::textures::original());
@@ -296,6 +410,10 @@ mod tests {
         actor.station = Station::Pack;
         actor.pack.grid.slots[0] = Some(Stack::one(17));
         for size in [
+            egui::vec2(810., 304.),
+            egui::vec2(320., 568.),
+            egui::vec2(390., 700.),
+            egui::vec2(1024., 768.),
             egui::vec2(480., 340.),
             egui::vec2(568., 365.),
             egui::vec2(622., 391.),
@@ -309,7 +427,7 @@ mod tests {
             egui::vec2(1280., 720.),
             egui::vec2(480., 340.),
         ] {
-            for equipped in [false, true] {
+            for (equipped, touch) in [(false, false), (true, false), (false, true), (true, true)] {
                 actor.gear.armor =
                     [306, 307, 300, 301].map(|id| equipped.then_some(Stack::one(id)));
                 let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
@@ -321,7 +439,19 @@ mod tests {
                             ..Default::default()
                         },
                         |ctx| {
-                            assert!(panel(ctx, &actor, &wardrobe, 0, None, None).is_none());
+                            let mut mode = Tap::Single;
+                            assert!(
+                                panel(
+                                    ctx,
+                                    &actor,
+                                    &wardrobe,
+                                    0,
+                                    None,
+                                    None,
+                                    touch.then_some(&mut mode)
+                                )
+                                .is_none()
+                            );
                         },
                     )
                 };

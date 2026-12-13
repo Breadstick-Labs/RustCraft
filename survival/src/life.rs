@@ -13,6 +13,7 @@ mod legacy;
 mod loot;
 mod mechanisms;
 mod mining;
+mod pickups;
 mod player;
 mod splash;
 mod storage;
@@ -191,6 +192,9 @@ pub struct Life {
     #[serde(default)]
     pub rules: crate::rules::ServerRules,
     pub entities: Vec<Entity>,
+    // Only the host advances loose items. Clients see their ordinary positions.
+    #[serde(default)]
+    pickups: pickups::Motions,
     // Private, authoritative state. Only Entity snapshots travel on the wire.
     #[serde(default)]
     brains: std::collections::BTreeMap<u64, wildlife::Brain>,
@@ -675,23 +679,23 @@ impl Life {
                 a.hurt(4, 4, true);
                 e.health = 0;
             }
-            if dist(feet, e.at) > 2.3 {
-                continue;
-            }
             match e.body {
-                Body::Drop(s) if e.age >= 10 => match a.pack.items.insert(s) {
-                    Some(left) => {
-                        if left.count < s.count {
-                            a.journal.picked_up(s.id);
+                Body::Drop(s) if self.pickups.can_collect(e, feet) => {
+                    match a.pack.items.insert(s) {
+                        Some(left) => {
+                            if left.count < s.count {
+                                a.journal.picked_up(s.id);
+                            }
+                            e.body = Body::Drop(left);
                         }
-                        e.body = Body::Drop(left);
+                        None => {
+                            a.journal.picked_up(s.id);
+                            e.health = 0;
+                            self.pickups.remove(e.id);
+                        }
                     }
-                    None => {
-                        a.journal.picked_up(s.id);
-                        e.health = 0;
-                    }
-                },
-                Body::Creature(_) | Body::Young(_) => {
+                }
+                Body::Creature(_) | Body::Young(_) if dist(feet, e.at) <= 2.3 => {
                     if let Some(brain) = self.brains.get_mut(&e.id) {
                         brain.contact(w, e, a, feet, self.time, &self.alchemy);
                     }

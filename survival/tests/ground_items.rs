@@ -1,0 +1,195 @@
+use rustcraft_survival::{
+    Stack,
+    life::{Aim, Body, Command, Explorer, Life, Point},
+};
+use rustcraft_voxel::{Block, World};
+
+const FEET: Point = [0.5, 110., 0.5];
+
+fn field() -> (World, Life, Explorer) {
+    let mut world = World::new(64);
+    for x in -2..=2 {
+        for z in -5..=2 {
+            world.set(x, 109, z, Block::Stone);
+            for y in 110..=114 {
+                world.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    (world, Life::default(), Explorer::default())
+}
+
+fn toss(world: &mut World, life: &mut Life, actor: &mut Explorer, feet: Point, direction: Point) {
+    actor.pack.items.belt[0] = Some(Stack::one(17));
+    life.act(
+        world,
+        actor,
+        Aim {
+            feet,
+            direction,
+            slot: 0,
+            hit: None,
+            can_place: false,
+        },
+        false,
+        Some(Command::Toss),
+    );
+    assert!(actor.pack.items.belt[0].is_none());
+}
+
+fn advance(world: &mut World, life: &mut Life, actor: &mut Explorer, feet: Point, ticks: usize) {
+    for _ in 0..ticks {
+        life.tick(world, &[feet]);
+        life.tick_actor(world, actor, feet, false);
+    }
+}
+
+fn log(life: &Life) -> Point {
+    life.entities
+        .iter()
+        .find(|e| matches!(e.body, Body::Drop(s) if s.id == 17))
+        .expect("Expected a dropped log")
+        .at
+}
+
+#[test]
+fn a_log_on_top_of_an_adjacent_stump_is_reachable_at_chest_height() {
+    let (mut world, mut life, mut actor) = field();
+    world.set(0, 110, -1, Block::Log);
+    life.drop_stack([0.5, 111.3, -0.5], Stack::one(17));
+    advance(&mut world, &mut life, &mut actor, FEET, 9);
+    assert!(actor.pack.items.belt[0].is_none());
+    advance(&mut world, &mut life, &mut actor, FEET, 1);
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(17)));
+}
+
+#[test]
+fn a_toss_while_looking_down_stays_out_of_the_pack() {
+    let (mut world, mut life, mut actor) = field();
+    toss(&mut world, &mut life, &mut actor, FEET, [0., -0.6, -0.8]);
+    advance(&mut world, &mut life, &mut actor, FEET, 15);
+    assert!(
+        actor.pack.items.belt[0].is_none(),
+        "Drop immediately returned the item"
+    );
+    assert!(log(&life)[1] >= 110.);
+}
+
+#[test]
+fn a_wall_stops_a_toss_before_it_reaches_the_far_side() {
+    let (mut world, mut life, mut actor) = field();
+    for y in 110..=113 {
+        world.set(0, y, -1, Block::Stone);
+    }
+    let feet = [0.5, 110., 0.31];
+    toss(&mut world, &mut life, &mut actor, feet, [0., 0., -1.]);
+    assert!(
+        log(&life)[2] >= 0.,
+        "Item crossed the wall on the first frame"
+    );
+    advance(&mut world, &mut life, &mut actor, feet, 20);
+    assert_eq!(log(&life), [0.5, 110., 0.125]);
+    advance(&mut world, &mut life, &mut actor, feet, 19);
+    assert!(actor.pack.items.belt[0].is_none());
+    advance(&mut world, &mut life, &mut actor, feet, 1);
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(17)));
+}
+
+#[test]
+fn another_player_can_collect_a_saved_toss_once_when_the_delay_expires() {
+    let (mut world, mut life, mut sender) = field();
+    let mut receiver = Explorer::default();
+    let destination = [0.5, 110., -2.5];
+    toss(&mut world, &mut life, &mut sender, FEET, [0., 0., -1.]);
+    advance(&mut world, &mut life, &mut sender, FEET, 3);
+    let before = log(&life);
+    assert!(before[1] > 111.25 && before[2] < FEET[2]);
+    let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    advance(&mut world, &mut life, &mut receiver, destination, 36);
+    assert_eq!(log(&life)[1], 110.);
+    assert!(log(&life)[2] < -1.5);
+    assert!(receiver.pack.items.belt[0].is_none());
+    advance(&mut world, &mut life, &mut receiver, destination, 1);
+    life.tick_actor(&mut world, &mut sender, destination, false);
+    assert_eq!(receiver.pack.items.belt[0], Some(Stack::one(17)));
+    assert!(sender.pack.items.belt[0].is_none());
+    assert!(
+        !life
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Drop(_)))
+    );
+}
+
+#[test]
+fn an_old_drop_lands_on_a_half_slab_then_falls_when_support_is_removed() {
+    let (mut world, mut life, mut actor) = field();
+    world.set(-1, 110, -3, Block::Slab);
+    life.drop_stack([-0.5, 113.3, -2.5], Stack::one(17));
+    let mut legacy = serde_json::to_value(&life).unwrap();
+    legacy.as_object_mut().unwrap().remove("pickups");
+    let mut life: Life = serde_json::from_value(legacy).unwrap();
+    advance(&mut world, &mut life, &mut actor, FEET, 18);
+    assert_eq!(log(&life), [-0.5, 110.5, -2.5]);
+    world.set(-1, 110, -3, Block::Air);
+    advance(&mut world, &mut life, &mut actor, FEET, 8);
+    assert_eq!(log(&life), [-0.5, 110., -2.5]);
+}
+
+#[test]
+fn a_partial_pickup_leaves_the_rest_for_the_next_player() {
+    let (mut world, mut life, mut actor) = field();
+    let logs = |count| {
+        Some(Stack {
+            count,
+            ..Stack::one(17)
+        })
+    };
+    actor.pack.items.belt.fill(logs(64));
+    actor.pack.items.bag.fill(logs(64));
+    actor.pack.items.belt[2] = logs(62);
+    life.drop_stack(FEET, logs(5).unwrap());
+    advance(&mut world, &mut life, &mut actor, FEET, 10);
+    assert_eq!(actor.pack.items.belt[2], logs(64));
+    let mut other = Explorer::default();
+    life.tick_actor(&mut world, &mut other, FEET, false);
+    assert_eq!(other.pack.items.belt[0], logs(3));
+    assert!(
+        !life
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Drop(_)))
+    );
+}
+
+#[test]
+fn the_pickup_volume_uses_body_height_but_does_not_reach_the_next_floor() {
+    use rustcraft_voxel::player::can_collect;
+    assert!(can_collect(FEET, [1.8, 111.6, -0.8]));
+    assert!(!can_collect(FEET, [0.5, 109., 0.5]));
+    assert!(!can_collect(FEET, [0.5, 112.5, 0.5]));
+    assert!(!can_collect(FEET, [1.99, 111.3, 0.5]));
+}
+
+#[test]
+fn a_slightly_low_drop_stays_on_the_floor_and_slides_across_a_seam() {
+    let (mut world, _, _) = field();
+    let mut at = [0.1, 109.99999, -0.5];
+    let mut velocity = [-0.2, -0.04, 0.];
+    rustcraft_voxel::player::move_pickup(&mut world, &mut at, &mut velocity);
+    assert_eq!(at, [-0.1, 110., -0.5]);
+    assert_eq!(velocity, [-0.2, 0., 0.]);
+}
+
+#[test]
+fn a_toss_clips_to_the_ceiling_and_the_connected_arm_of_a_thin_pane() {
+    let (mut world, _, _) = field();
+    world.set(-1, 112, 0, Block::Stone);
+    world.set(-1, 111, -1, Block::GlassPane);
+    world.set(0, 111, -1, Block::GlassPane);
+    let mut at = [-0.125, 111.625, 0.25];
+    let mut velocity = [0., 0.35, -0.9];
+    rustcraft_voxel::player::move_pickup(&mut world, &mut at, &mut velocity);
+    assert_eq!(at, [-0.125, 111.75, -0.3125]);
+    assert_eq!(velocity, [0.; 3]);
+}

@@ -1,5 +1,5 @@
-//! Interpolate consecutive creature snapshots. The shader reads one instance
-//! per creature and shares geometry across all instances of the same model.
+//! Interpolate consecutive creature and item snapshots. Creatures share
+//! geometry across instances. Loose items only need the previous position.
 use glam::{Vec2, Vec3};
 
 #[repr(C)]
@@ -22,6 +22,23 @@ pub(super) struct Motion {
 }
 
 impl Motion {
+    fn new(at: [f32; 3], health: u8) -> Self {
+        Self {
+            at,
+            health,
+            flash_until: 0,
+            heading: Vec2::Y,
+            phase: 0.,
+        }
+    }
+
+    pub fn pickup(previous: Option<Self>, at: [f32; 3]) -> (Self, [f32; 3]) {
+        let last = previous
+            .filter(|p| Vec3::from(at).distance_squared(Vec3::from(p.at)) <= 4.)
+            .map_or(at, |p| p.at);
+        (Self::new(at, 1), last)
+    }
+
     pub fn sample(
         previous: Option<Self>,
         at: [f32; 3],
@@ -29,13 +46,7 @@ impl Motion {
         time: u64,
         light: u32,
     ) -> (Self, Instance) {
-        let last = previous.unwrap_or(Self {
-            at,
-            health,
-            flash_until: 0,
-            heading: Vec2::Y,
-            phase: 0.,
-        });
+        let last = previous.unwrap_or_else(|| Self::new(at, health));
         let delta = Vec3::from(at) - Vec3::from(last.at);
         let warp = delta.length_squared() > 4.;
         let travel = Vec2::new(delta.x, -delta.z);
@@ -74,6 +85,18 @@ impl Motion {
         };
         (motion, instance)
     }
+}
+
+#[test]
+fn pickups_interpolate_tosses_without_flying_in_from_stale_positions() {
+    let hand = [0.5, 70.25, 0.5];
+    let toss = [0.5, 70.31, 0.25];
+    let (item, prior) = Motion::pickup(None, hand);
+    assert_eq!(prior, hand);
+    let (item, prior) = Motion::pickup(Some(item), toss);
+    assert_eq!(prior, hand);
+    let elsewhere = [0.5, 63., 1.5];
+    assert_eq!(Motion::pickup(Some(item), elsewhere).1, elsewhere);
 }
 
 #[test]

@@ -49,12 +49,9 @@ impl Life {
                         consume(&mut a.pack.items.belt[aim.slot]);
                     }
                     s.count = 1;
-                    let mut dest = aim.feet;
-                    dest[1] += 1.;
-                    for i in 0..3 {
-                        dest[i] += aim.direction[i] * 1.35;
-                    }
-                    self.drop_stack(dest, s);
+                    let [x, y, z] = aim.feet;
+                    self.drop_stack([x, y + 1.25, z], s);
+                    self.pickups.toss(self.next_id, aim.direction);
                 }
             }
             Command::PickBlock if free => {

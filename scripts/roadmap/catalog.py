@@ -8,23 +8,32 @@ import io
 import json
 import re
 from collections import Counter
+from datetime import date
 from pathlib import Path
 from urllib.parse import unquote
 
 import archives
+import early
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "roadmap"
 FEEDBACK = "https://feedback.minecraft.net/hc/en-us/articles/"
 INDEX = DOCS / "catalog.csv"
 BUILDS = DOCS / "java-builds.csv"
+CONSOLES = ("Xbox 360", "Xbox One", "PS3", "PS4", "Vita", "Wii U", "Switch")
 STUDIES = {"gravity": "falling.md", "fluids": "fluids.md"}
 CHANNELS = ("releases", "snapshots", "previews", "archive", "news", "supplement", "development", "legacy",
-            *archives.PRESERVED)
+            *archives.PRESERVED, *early.TABLES)
 FIELDS = ("edition", "version", "channel", "stage", "source", "topics", "tickets", "digest")
 TICKET = re.compile(r"\b(?:MC(?:PE|API|L)?|BDS|REALMS)-\d+\b", re.I)
 ROW = re.compile(
-    r"\| \[([\d.]+)\]\((https://[^)]+)\) \| ([^|]+) \| [^|]+ \| "
-    r"\[R(\d+)\]\(README\.md#r\4\) \|"
+    r"\| \[([\d.]+)\]\((https://[^)]+)\) \| ([^|]+) \| ([^|]+) \| "
+    r"\[R(\d+)\]\(README\.md#r\5\) \|"
+)
+MOBILE = re.compile(
+    r"\| \[(0\.\d+\.\d+(?:\.\d+)?)\]\((https://web\.archive\.org/web/\d{14}(?:if_)?/"
+    r"https?://(?:(?:www\.)?mojang\.com|itunes\.apple\.com|play\.google\.com|twitter\.com)/[^)]+)\) "
+    r"\| (Store|Listing|Rollout|Family|Mojang|Feed|Developer) \| ([^|]+) \| ([^|]+) \| "
+    r"\[R(\d+)\]\(README\.md#r\6\) \|"
 )
 # These tags identify text to inspect, including known issues and experimental changes.
 TERMS = {
@@ -86,8 +95,22 @@ def release_rows():
             if line.startswith("| ["):
                 match = ROW.fullmatch(line)
                 require(match, f"Malformed {filename} row at line {number}")
-                version, url, summary, stage = match.groups()
-                yield edition, version, url, summary, f"R{stage}"
+                version, url, summary, check, stage = match.groups()
+                yield edition, version, url, summary, check, f"R{stage}"
+
+
+def platform_rows():
+    """Manually reviewed tables with per-patch links, outside the full-text cache."""
+    for line in (DOCS / "early-mobile.md").read_text(encoding="utf-8").splitlines():
+        if line.startswith("| ["):
+            match = MOBILE.fullmatch(line)
+            require(match, f"Malformed early-mobile.md row {line}")
+            version, url, evidence, summary, check, stage = match.groups()
+            topics = " ".join(key for key, pattern in PATTERNS.items() if pattern.search(summary))
+            yield dict(edition="Pocket", version=version, source=url, stage=f"R{stage}", channel="mobile",
+                       evidence=evidence, summary=summary, check=check, topics=topics, tickets="")
+    for row in read_csv(DOCS / "console.csv"):
+        yield dict(row, channel="console")
 
 
 def observations(topic):
@@ -180,7 +203,8 @@ def snapshot_versions(article):
 def documents():
     """Yield source URL, channel, edition, version, and raw body exactly once per source."""
     for channel in CHANNELS:
-        for article in archives.read(channel):
+        sources = early.articles(archives.CACHE, channel) if channel in early.TABLES else archives.read(channel)
+        for article in sources:
             url = FEEDBACK + str(article["id"]) if "id" in article else article["html_url"]
             body = article["body"]
             require(body, f"No article content at {url}")
@@ -200,6 +224,8 @@ def documents():
                 edition, versions = "Java", archives.ARTICLES[url.removeprefix(archives.NEWS)]
             elif channel in archives.PRESERVED:
                 edition, versions = "Java", archives.PRESERVED[channel][url.removeprefix(archives.WAYBACK)]
+            elif channel in early.TABLES:
+                edition, versions = "Java", article["versions"]
             else:
                 title = article["title"]
                 edition = "Java" if "Java" in title else "3DS" if "3DS" in title else "Bedrock"
@@ -232,7 +258,7 @@ def build():
     docs = dict(documents())
     rows = []
     covered = set()
-    for edition, version, url, _, stage in release_rows():
+    for edition, version, url, _, _, stage in release_rows():
         require(url in docs, f"Unrecognized release source {url}")
         channel, expected_edition, versions, body = docs[url]
         require(edition == expected_edition, f"Edition mismatch at {url}")
@@ -329,6 +355,41 @@ def verify_sources():
     print(f"Reviewed {len(canonical)} sitemap article paths and {len(alternatives)} alternate paths")
 
 
+def verify_platforms(platforms, labels):
+    guide = (DOCS / "console.md").read_text(encoding="utf-8")
+    seen = set()
+    for row in platforms:
+        edition, version, url = row["edition"], row["version"], row["source"]
+        require(row["summary"] and row["check"] and row["stage"] in labels, f"Check case for {url}")
+        require(set(row["topics"].split()) <= TERMS.keys(), f"Unknown platform topic at {url}")
+        key = edition, version, row.get("date", "")
+        require(key not in seen, f"Duplicate platform entry {key}")
+        seen.add(key)
+        if row["channel"] == "mobile":
+            continue
+        base, _, heading = url.partition("#:~:text=")
+        require(edition in CONSOLES and base.startswith("https://www.minecraftforum.net/forums/")
+                and f"[{edition}]({base})" in guide, f"Check developer log for {edition} {version}")
+        prefix = {"Xbox 360": "TU", "Xbox One": "CU"}.get(edition, "")
+        number = version.removeprefix(prefix)
+        require(version.startswith(prefix) and re.fullmatch(r"\d+(?:\.\d+)?", number)
+                and re.search(rf"(?<![\d.]){re.escape(number)}(?![\d.])", unquote(heading)),
+                f"Check patch heading at {url}")
+        require(all(re.fullmatch(r"MCCE-\d+", ticket) for ticket in row["tickets"].split()),
+                f"Check console ticket at {url}")
+        if row["date"]:
+            date.fromisoformat(row["date"])
+        else:
+            require(edition == "Xbox 360" and version in {"TU2", "TU3", "TU4", "TU5"}, f"Missing date at {url}")
+    consoles = [r for r in platforms if r["channel"] == "console"]
+    for edition in CONSOLES:
+        count = sum(r["edition"] == edition for r in consoles)
+        require(re.search(rf"\| \[{edition}\]\([^)]+\) \| {count} \|", guide), f"Check {edition} count")
+    for label in labels:
+        count = sum(r["stage"] == label for r in consoles)
+        require(f"| [{label}](README.md#{label.lower()}) | {count} |" in guide, f"Check console {label} count")
+
+
 def verify(rows, builds):
     stages = json.loads((DOCS / "milestones.json").read_text(encoding="utf-8"))
     labels = {f"R{i}" for i in range(1, len(stages) + 1)}
@@ -339,7 +400,7 @@ def verify(rows, builds):
     require({r["stage"] for r in rows if r["stage"]} == labels, "Stage references disagree")
     keys = {(r["edition"], r["version"], r["source"]) for r in rows}
     require(len(keys) == len(rows), "Repeated version and source")
-    published = [(e, v, url, s) for e, v, url, _, s in release_rows()]
+    published = [(e, v, url, s) for e, v, url, _, _, s in release_rows()]
     indexed = [(r["edition"], r["version"], r["source"], r["stage"]) for r in rows if r["stage"]]
     require(published == indexed and len(set(published)) == len(published), "Release tables and CSV disagree")
     for topic in STUDIES:
@@ -348,6 +409,7 @@ def verify(rows, builds):
         require(reviewed == tagged, f"Review {topic} entries: {reviewed ^ tagged}")
     origins = {c: FEEDBACK for c in archives.SECTIONS}
     origins.update({c: archives.WAYBACK for c in archives.PRESERVED})
+    origins.update({c: early.ARCHIVE for c in early.TABLES})
     origins.update(news=archives.NEWS, legacy=archives.LEGACY_NEWS,
                    development=archives.NEWS, supplement=archives.LAUNCHER + "v2/")
     for row in rows:
@@ -360,6 +422,14 @@ def verify(rows, builds):
     java = {v for e, v, _, _ in indexed if e == "Java"}
     require(java == (release_ids - {"1.7.3"}) | {"1.0.1", "1.5"}, "Java release roster differs from manifest")
     require(len({b["version"] for b in builds}) == len(builds), "Duplicate launcher build")
+    for channel, (table, kinds) in early.TABLES.items():
+        historic = [(v, url) for v, url, _, _ in early.rows(channel)]
+        indexed_history = [(r["version"], r["source"]) for r in rows if r["channel"] == channel]
+        require(Counter(historic) == Counter(indexed_history), f"{table.name} differs from CSV")
+        require({v for v, _ in historic} <= {b["version"] for b in builds if b["type"] in kinds},
+                f"Check {channel} identifiers against launcher metadata")
+        require(all(r["edition"] == "Java" and not r["stage"] for r in rows if r["channel"] == channel),
+                "Archived test builds cannot receive release assignments")
     development = {r["version"] for r in rows if r["edition"] == "Java" and not r["stage"]}
     for build in builds:
         version = build["version"]
@@ -368,21 +438,66 @@ def verify(rows, builds):
         metadata = re.fullmatch(r"https://piston-meta.mojang.com/v1/packages/[a-f0-9]{40}/([^/]+)\.json",
                                 build["metadata"])
         require(metadata and unquote(metadata[1]) == version, f"Invalid metadata link for {version}")
-    stats = Counter(r["edition"] for r in rows if r["stage"])
+    platforms = list(platform_rows())
+    verify_platforms(platforms, labels)
+    stats = Counter(r["edition"] for r in rows + platforms if r["stage"])
     archives_seen = Counter({c: len({r["source"] for r in rows if r["channel"] == c}) for c in CHANNELS})
-    print(f"Release rows {len(indexed)} {dict(stats)}")
+    print(f"Release and platform rows {sum(stats.values())} {dict(stats)}")
     print(f"Articles {dict(archives_seen)}")
     print(f"Java builds {len(builds)} {dict(Counter(b['coverage'] for b in builds))}")
-    print(f"Unique ticket labels {len({t for r in rows for t in r['tickets'].split()})}")
+    print(f"Unique ticket labels {len({t for r in rows + platforms for t in r['tickets'].split()})}")
+
+
+def search_rows(include_platforms=True):
+    """Reuse the same editorial summaries in the command line and browser views."""
+    summaries = {(v, url): (summary, check) for _, v, url, summary, check, _ in release_rows()}
+    for channel in early.TABLES:
+        summaries.update({(v, url): (f"{summary} ({author})", "") for v, url, author, summary in early.rows(channel)})
+    for row in read_csv(INDEX):
+        key = row["version"], row["source"]
+        if key in summaries:
+            row["summary"], row["check"] = summaries[key]
+        yield row
+    if include_platforms:
+        yield from platform_rows()
+
+
+def explorer():
+    """Render one portable page without fetching or embedding the original articles."""
+    stages = json.loads((DOCS / "milestones.json").read_text(encoding="utf-8"))
+    roadmap = (DOCS / "README.md").read_text(encoding="utf-8")
+    issues = re.findall(r"\[Tracking issue #(\d+)\]", roadmap)
+    require(len(issues) == len(stages), "Check milestone issue links")
+    for stage, issue in zip(stages, issues):
+        del stage["issues"]
+        stage["description"] = stage["description"].partition(" [Research")[0]
+        stage["issue"] = issue
+    studies = {topic: observations(topic) for topic in STUDIES}
+    rows = list(search_rows())
+    for row in rows:
+        row.pop("digest", None)
+        for topic, study in studies.items():
+            key = row["version"], row["source"]
+            if key in study:
+                row[topic] = " · ".join(study[key])
+    for build in read_csv(BUILDS):
+        if build["coverage"] == "metadata":
+            rows.append(dict(edition="Java", version=build["version"], channel=build["type"],
+                             source=build["metadata"], gap=build["timestamp"][:10], topics="", tickets=""))
+    require(all(r["source"].startswith("https://") for r in rows), "Expected HTTPS links in export")
+    # Prevent text inside a JSON string from closing the script element.
+    data = json.dumps(dict(stages=stages, rows=rows), separators=(",", ":")).replace("<", "\\u003c")
+    template = Path(__file__).with_name("explorer.html").read_text(encoding="utf-8")
+    require(template.count("<!--DATA-->") == 1, "Check explorer template")
+    return template.replace("<!--DATA-->", data)
 
 
 def find(args):
     docs = dict(documents()) if args.text else None
     reviewed = observations(args.topic) if args.topic in STUDIES else {}
-    summaries = {(v, url): summary for _, v, url, summary, _ in release_rows()}
     if args.area:
         require(reviewed, f"--area requires a topic study: {', '.join(STUDIES)}")
-    for row in read_csv(INDEX):
+    for row in search_rows(include_platforms=docs is None and not args.area):
         if not row["stage"] and not args.include_development:
             continue
         if args.edition and row["edition"] != args.edition:
@@ -409,33 +524,47 @@ def find(args):
             if not matches:
                 continue
             suffix = " fragments " + ", ".join(matches)
+        context = row.get("date") or row.get("evidence")
+        if context:
+            suffix += f" ({context})"
         print(f"{row['edition']} {row['version']} {row['stage'] or row['channel']} {url}{suffix}")
         if observation:
             print(f"  [{area}] {observation}")
-        elif args.summary and key in summaries:
-            print("  " + summaries[key])
+        if args.summary:
+            if row.get("summary"):
+                print("  " + row["summary"])
+            if row.get("check"):
+                print("  [RustCraft check] " + row["check"])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("build", help="regenerate CSV files from the downloaded sources")
+    actions.add_parser("export", help="create target/release-explorer.html for offline browsing")
     check = actions.add_parser("check", help="validate the checked-in tables offline")
     check.add_argument("--cache", action="store_true", help="also reproduce the CSV files from the archive cache")
     search = actions.add_parser("find", help="search local metadata and print direct source links")
-    search.add_argument("--edition", choices=["Java", "Pocket", "Bedrock", "3DS"])
+    search.add_argument("--edition", choices=["Java", "Pocket", "Bedrock", "3DS", *CONSOLES])
     search.add_argument("--version")
     search.add_argument("--topic", choices=TERMS)
     search.add_argument("--area", help="narrow a reviewed fluids or gravity study, e.g. Flow")
-    search.add_argument("--summary", action="store_true", help="also show the editorial release summary")
+    search.add_argument("--summary", action="store_true", help="also show reviewed summaries where available")
     search.add_argument("--ticket")
     search.add_argument("--stage")
     search.add_argument("--include-development", action="store_true",
                         help="include test builds, supporting pages and secondary announcements")
-    search.add_argument("--text", help="literal phrase in cached publisher text, ignoring case")
+    search.add_argument("--text", help="literal phrase in cached articles only, excluding early mobile and console")
     args = parser.parse_args()
     if args.action == "find":
         find(args)
+    elif args.action == "export":
+        verify(read_csv(INDEX), read_csv(BUILDS))
+        # dist/ is reserved for the exact set of signed-off release assets.
+        path = DOCS.parents[1] / "target" / "release-explorer.html"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(explorer(), encoding="utf-8", newline="\n")
+        print(f"Open {path} in a browser")
     elif args.action == "check" and not args.cache:
         verify(read_csv(INDEX), read_csv(BUILDS))
     else:

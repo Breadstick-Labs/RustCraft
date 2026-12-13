@@ -15,6 +15,8 @@ struct View {
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var skins: texture_2d_array<f32>;
 @group(0) @binding(3) var items: texture_2d<f32>;
+// One displacement per moving entity. Count matches MAX_ACTORS in actors.rs.
+@group(0) @binding(4) var<uniform> offsets: array<vec4<f32>, 512>;
 
 // Vertex packing in terrain.rs. Bits 9..17 between the tile and flags hold light.
 const TILE_MASK = 511u;
@@ -104,9 +106,10 @@ fn actor(
     @location(2) tile: u32,
 ) -> Surface {
     var at = pos;
-    if (tile & MINIATURE) != 0u && (tile & TILE_MASK) < 384u {
-        let descent = f32(tile >> 20u) / 1024.;
-        at.y += descent * (1. - camera.range_data.y);
+    // Indices start at one. A solid-color vertex may have all bits set.
+    let index = tile >> 20u;
+    if index > 0u && index <= 512u {
+        at += offsets[index - 1u].xyz * (1. - camera.range_data.y);
     }
     return surface(vertex, at, color, tile);
 }

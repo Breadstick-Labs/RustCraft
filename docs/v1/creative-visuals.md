@@ -25,19 +25,30 @@ Run the [native smoke scenes](lantern.md#repeating-the-checks) with `pickaxe`, `
 
 ## First-person review for 1.1
 
-The comparison used Java Edition 1.0.0 Creative at 854 × 480 and RustCraft at 1280 × 720. Start at rest, let the equip motion settle, and measure each visible silhouette from the top and left edges of the game area. Round to a few percent of viewport width or height. Ignore the hotbar. The two numbers can describe different corners.
+The comparison used two Creative worlds in Java Edition 1.0.0 and 26.4 at 854 × 480 and a fixed camera in RustCraft at 1280 × 720. Let the equip motion settle, then check the leftmost and highest points of the grip. Count from the left and top of the viewport, ignoring the hotbar. The two numbers can describe different corners.
 
-| Held object | Reference left / top | What to check in RustCraft |
-| --- | --- | --- |
-| Empty hand | 71% / 70% | Sleeve widens toward the bottom. The hand leaves the center open. |
-| Stone and log | 65% / 73% | Look down onto a shallow top face. Both side faces extend offscreen. |
-| Slab | 66% / 87% | Its base stays aligned with the cube on the palm. |
-| Torch | 82% / 75% | The lit end leans slightly to the left. |
-| Rose | 80% / 70% | Measure the petals, excluding transparent texture margins. |
-| Apple | 76% / 52% | Stem and leaf show above the fruit. The bottom and right are cropped. |
-| Diamond pickaxe | 77% / 54% | The colored head is readable at rest. Its outer end crosses the right edge. |
-| Iron shovel | 81% / 49% | The spade extends higher than the pickaxe. |
+The Java values are visual estimates. The RustCraft values come from projecting the models at rest, rounded to the nearest percent. Clipping and transparent texels can shift the visible edge by a few percent. The flower measurement uses the opaque part of its texture.
+
+| Held object | Java 1.0.0 | Java 26.4 | RustCraft | What to check in RustCraft |
+| --- | --- | --- | --- | --- |
+| Empty hand | 71% / 70% | 71% / 70% | 69% / 71% | Sleeve widens toward the bottom. The hand leaves the center open. |
+| Stone | 65% / 73% | 65% / 73% | 65% / 73% | Look down onto a shallow top face. Both side faces extend offscreen. |
+| Log | 65% / 73% | 65% / 74% | 65% / 73% | The end grain stays visible. |
+| Slab | 66% / 87% | 67% / 87% | 65% / 89% | Its base stays aligned with the cube on the palm. |
+| Torch | 82% / 75% | 84% / 75% | 83% / 75% | The lit end leans slightly to the left. |
+| Red flower | 80% / 70% | 81% / 69% | 80% / 76% | The flower sits lower. Check the petals against the horizon. |
+| Apple | 76% / 52% | 77% / 52% | 75% / 53% | Stem and leaf show above the fruit. The bottom and right are cropped. |
+| Diamond pickaxe | 77% / 54% | 79% / 52% | 73% / 56% | The colored head sits farther left and its outer end crosses the right edge. |
+| Iron shovel | 81% / 49% | 83% / 47% | 78% / 47% | The spade extends higher than the pickaxe. |
+
+The 26.4 pass used Normal field of view, an oak slab and a poppy. Compare the shape of those last two with the stone slab and rose. The hotbar partly covers the slab. Both Java versions agree most closely on the camera, empty hand and full blocks. Tool heads vary more, so check that each remains easy to identify during a swing.
+
+Recompute the RustCraft column with the following command.
+
+```sh
+cargo test --locked --profile desktop -p rustcraft-native resting_grips_have_distinct_readable_silhouettes -- --nocapture
+```
 
 New players start looking level. Look lag affects the wrist, leaving the camera and picking ray in sync. The tests in [held.rs](../../native/src/held.rs) exercise these silhouettes, tool wear, the swing and the whole Creative palette at portrait, tablet, desktop and ultrawide sizes. Repeat the visual pass after changing the art. Projection tests alone cannot assess color, texture direction or how the grip feels in motion.
 
-The visual reference was a playthrough of Java Edition 1.0.0 Creative. It informed framing, movement and how impacts read in motion. RustCraft renders its own models, procedural sprites, texture atlas and effects. The playthrough supplies no game files or artwork.
+The Creative playthroughs informed framing, movement and how impacts read in motion. RustCraft renders its own models, procedural sprites, texture atlas and effects. The comparisons use no game files or artwork from Java Edition.

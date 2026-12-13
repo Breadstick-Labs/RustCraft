@@ -11,12 +11,19 @@ const continuous = new Set(['sneak', 'jump', 'mine', 'use'])
 let events = []
 let enabled = matchMedia('(pointer: coarse)').matches
 let sprint = false
+let lastJump, jumpPair
 
 export function touch_mode() { return enabled }
 export function toolbar_visible() { return !pad.hidden }
 export function touch_event() { return events.shift() }
 export function touch_sneak() { return held.has('sneak') }
 export function touch_sprint() { return sprint }
+// Undefined leaves physical keyboard timing to the desktop controls.
+export function touch_jump_pair() {
+  const pair = jumpPair
+  jumpPair = undefined
+  return pair
+}
 
 // Use the dimensions of the actual Rust-drawn hotbar, including GUI zoom.
 export function touch_belt(width, height, creative) {
@@ -53,6 +60,10 @@ function release(id, event) {
   if (!contact) return
   const { action, button } = contact
   contacts.delete(id)
+  if (action === 'jump' && event?.type !== 'pointerup') {
+    lastJump = undefined
+    if (jumpPair !== undefined) jumpPair = false
+  }
   if (action === 'walk') walk(0, 0)
   else if (continuous.has(action)) set(action, false)
   else if (action && event?.type === 'pointerup' && document.elementFromPoint(event.clientX, event.clientY) === button) {
@@ -70,6 +81,7 @@ function reset() {
   // Drop unsampled presses but keep releases for controls sampled last frame.
   events = events.filter(edge => edge[0] === '-')
   for (const id of contacts.keys()) release(id)
+  lastJump = jumpPair = undefined
 }
 
 export function showTouch(playing) {
@@ -122,7 +134,17 @@ export function installTouch(canvas, delta, onPointer) {
       contact.x = rect.left + contact.radius
       contact.y = rect.top + contact.radius
       walk((x - contact.x) / contact.radius, (y - contact.y) / contact.radius)
-    } else if (continuous.has(action)) set(action, true)
+    } else if (continuous.has(action)) {
+      if (action === 'jump') {
+        // Both taps can arrive before a single WebGPU frame. Measure them
+        // when they happened, even if the browser delivers them in a batch.
+        const elapsed = event.timeStamp - lastJump
+        const pair = elapsed >= 0 && elapsed < 320
+        jumpPair = jumpPair || pair
+        lastJump = pair ? undefined : event.timeStamp
+      }
+      set(action, true)
+    }
   }, true)
   document.addEventListener('pointermove', event => {
     const c = contacts.get(event.pointerId)

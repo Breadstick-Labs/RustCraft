@@ -206,6 +206,20 @@ impl PlayInput {
         }
     }
 
+    fn double_jump(&mut self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(pair) = crate::web::touch_jump_pair() {
+            self.last_jump = None;
+            return pair;
+        }
+        let now = Instant::now();
+        let pair = self
+            .last_jump
+            .is_some_and(|prev| now.duration_since(prev) < Duration::from_millis(320));
+        self.last_jump = (!pair).then_some(now);
+        pair
+    }
+
     fn action_keys(
         &mut self,
         input: &egui::InputState,
@@ -218,16 +232,8 @@ impl PlayInput {
                 self.jump_pending = true;
                 explorer.journal.jumps += 1;
             }
-            let now = Instant::now();
-            if explorer.mode == Mode::Creative
-                && self
-                    .last_jump
-                    .is_some_and(|prev| now.duration_since(prev) < Duration::from_millis(320))
-            {
+            if self.double_jump() && explorer.mode == Mode::Creative {
                 self.command = Some(Command::ToggleFlight);
-                self.last_jump = None;
-            } else {
-                self.last_jump = Some(now);
             }
         }
         if just_pressed(input, Key::Q) {
@@ -385,6 +391,19 @@ mod tests {
             pressed,
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    #[test]
+    fn keyboard_flight_consumes_pairs_and_resets_between_screens() {
+        let mut input = PlayInput::default();
+        assert!(!input.double_jump());
+        assert!(input.double_jump());
+        assert!(!input.double_jump());
+        input.reset_pointer();
+        assert!(!input.double_jump());
+        input.last_jump = Some(Instant::now() - Duration::from_secs(1));
+        assert!(!input.double_jump());
+        assert!(input.double_jump());
     }
 
     #[test]
