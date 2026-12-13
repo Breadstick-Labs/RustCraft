@@ -357,6 +357,10 @@ test.describe('touch controls', () => {
   })
 
   test('a phone can collect a log at a stump and craft a table using Stack, Split and Quick', async ({ page, context }) => {
+    // This full trip through mining, pickup and crafting needs over 150
+    // rendered frames at 2× density. Keep the minimum holds and the 30 s
+    // screen checks intact on software WebGPU runners.
+    test.slow()
     await page.setViewportSize({ width: 390, height: 700 })
     await page.goto('/play/')
     const tap = async (x, y) => {
