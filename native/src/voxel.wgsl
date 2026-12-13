@@ -281,20 +281,27 @@ fn selection_color(base: vec3<f32>, inside: vec3<f32>, normal: vec3<f32>) -> vec
     return result;
 }
 
+// Start with an edge parallel to X and rotate it onto Y or Z. Static
+// swizzles also work on DirectX FXC, which rejects indexed vector writes.
+fn edge_corner(axis: u32, corner: vec3<f32>) -> vec3<f32> {
+    if axis == 1u { return corner.zxy; }
+    if axis == 2u { return corner.yzx; }
+    return corner;
+}
+
 // Twelve depth-tested strips. Offset after projection so the line keeps
 // its width at arm's length and across the room, including around cutouts.
 @vertex
 fn outline_vertex(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
     let edge = vertex / 6u;
     let axis = edge / 4u;
-    var corner = vec3(0.);
-    corner[(axis + 1u) % 3u] = f32(edge & 1u);
-    corner[(axis + 2u) % 3u] = f32((edge >> 1u) & 1u);
+    let sides = vec2(f32(edge & 1u), f32((edge >> 1u) & 1u));
+    let start = edge_corner(axis, vec3(0., sides));
+    let finish = edge_corner(axis, vec3(1., sides));
     let low = camera.box_min.xyz - 0.002;
     let high = camera.box_max.xyz + 0.002;
-    var a = camera.view_proj * vec4(mix(low, high, corner), 1.);
-    corner[axis] = 1.;
-    var b = camera.view_proj * vec4(mix(low, high, corner), 1.);
+    var a = camera.view_proj * vec4(mix(low, high, start), 1.);
+    var b = camera.view_proj * vec4(mix(low, high, finish), 1.);
     // Clip segments that straddle the eye before taking the perspective divide.
     if a.w < 0.05 && b.w < 0.05 {
         return vec4(0., 0., -1., 1.);
