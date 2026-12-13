@@ -1,0 +1,101 @@
+//! The in-world belt scales independently from inventory grids. The same
+//! hit rectangles remain clickable while the Creative palette is open.
+use super::{Align2, Color32, Command, Explorer, Slot, Station, egui, interact, paint_slot};
+use rustcraft_survival::{progress::Mode, travel::Dimension};
+
+fn slot_size(screen: egui::Vec2) -> f32 {
+    (screen.y * 0.078)
+        .clamp(24., 76.)
+        .min((screen.x - 12.) / 9.)
+        .floor()
+        .max(1.)
+}
+
+pub(super) fn draw(
+    ctx: &egui::Context,
+    actor: &Explorer,
+    active: usize,
+    cmd: &mut Option<Command>,
+) {
+    let side = slot_size(ctx.screen_rect().size());
+    let width = 9. * side;
+    let rim = (side * 0.048).round().max(1.);
+    let interactive = matches!(actor.station, Station::Pack);
+    egui::Area::new("survival_belt".into())
+        .movable(false)
+        .interactable(interactive)
+        .anchor(Align2::CENTER_BOTTOM, [0., 0.])
+        .show(ctx, |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+            if actor.journey.dimension != Dimension::Overworld {
+                ui.label(format!("{:?}", actor.journey.dimension));
+            }
+            if actor.mode != Mode::Creative {
+                crate::vital_hud::draw(ui, actor);
+            }
+            ui.add_space(2. * rim);
+            let bar = ui.allocate_space(egui::vec2(width, side)).1;
+            let p = ui.painter();
+            let edge = Color32::from_black_alpha(226);
+            p.rect_stroke(bar.expand(rim), 0., (rim, edge), egui::StrokeKind::Inside);
+            p.rect_filled(bar, 0., Color32::from_rgba_unmultiplied(22, 24, 32, 166));
+            let slot = |i: usize| {
+                egui::Rect::from_min_size(
+                    bar.min + egui::vec2(i as f32 * side, 0.),
+                    egui::Vec2::splat(side),
+                )
+            };
+            for (i, stack) in actor.pack.items.belt.iter().enumerate() {
+                let rect = slot(i);
+                let index = Slot::Belt(i as u8);
+                let button = ui.interact(rect, ui.id().with(i), egui::Sense::click());
+                let hovered = interactive && button.hovered();
+                p.rect_stroke(
+                    rect,
+                    0.,
+                    (rim * 0.5, Color32::from_white_alpha(85)),
+                    egui::StrokeKind::Inside,
+                );
+                if hovered {
+                    p.rect_filled(rect.shrink(rim / 2.), 0., Color32::from_white_alpha(48));
+                }
+                paint_slot(p, rect, index, *stack);
+                if interactive {
+                    interact(button, *stack, index, cmd);
+                }
+            }
+            // Draw the raised edge last so adjacent slots never occlude it.
+            let selected = slot(active).expand(rim);
+            p.rect_stroke(
+                selected.expand(rim),
+                0.,
+                (rim, edge),
+                egui::StrokeKind::Inside,
+            );
+            p.rect_stroke(
+                selected,
+                0.,
+                (rim * 1.6, Color32::from_rgb(216, 150, 83)),
+                egui::StrokeKind::Inside,
+            );
+            let [a, b, c] = [
+                selected.left_bottom(),
+                selected.left_top(),
+                selected.right_top(),
+            ];
+            let glint = (rim, Color32::from_rgb(255, 235, 184));
+            p.line_segment([a, b], glint);
+            p.line_segment([b, c], glint);
+            ui.add_space(2. * rim);
+        });
+}
+
+#[test]
+fn belt_fits_short_and_narrow_windows() {
+    for [w, h] in [[320., 480.], [800., 400.], [1280., 720.], [2560., 1440.]] {
+        let side = slot_size(egui::vec2(w, h));
+        assert!(side * 9. + 12. <= w);
+        assert!((24. ..=76.).contains(&side));
+    }
+}

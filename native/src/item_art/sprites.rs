@@ -31,22 +31,27 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
                 let [ox, oy] = origin(s);
                 let mut canvas = Sprite([[None; 16]; 16]);
                 draw(&mut canvas, s);
+                let bevel = tool(s.id).is_some();
                 for j in 0..16 {
                     for i in 0..16 {
-                        let mut pixel = canvas.0[j][i];
-                        if pixel.is_none()
-                            && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                        let pixel = canvas.0[j][i].or_else(|| {
+                            [(1, 0), (-1, 0), (0, 1), (0, -1)]
                                 .into_iter()
-                                .any(|(dx, dy)| {
-                                    canvas
+                                .find_map(|(dx, dy)| {
+                                    let color = canvas
                                         .0
-                                        .get(j.wrapping_add_signed(dy))
-                                        .and_then(|r| r.get(i.wrapping_add_signed(dx)))
-                                        .is_some_and(Option::is_some)
+                                        .get(j.wrapping_add_signed(dy))?
+                                        .get(i.wrapping_add_signed(dx))?
+                                        .as_ref()?;
+                                    // Extruded edges face the player on the downswing.
+                                    // Keep the wood and metal distinguishable there.
+                                    Some(if bevel {
+                                        shade(*color, 113)
+                                    } else {
+                                        [36, 29, 39]
+                                    })
                                 })
-                        {
-                            pixel = Some([36, 29, 39]);
-                        }
+                        });
                         if let Some([r, g, b]) = pixel {
                             sheet[(ox + i as u32, oy + j as u32)] = image::Rgba([r, g, b, 255]);
                         }
@@ -169,42 +174,43 @@ fn tool(id: u16) -> Option<(Tool, Rgb)> {
     Some((shape, material))
 }
 fn draw_tool(c: &mut Sprite, t: Tool, rgb: Rgb) {
-    c.line([2., 14.], [11., 5.], 2.7, shade(WOOD, 145));
-    c.line([3., 13.], [11., 5.], 1.4, WOOD);
+    c.line([2., 14.], [11., 5.], 2., shade(WOOD, 203));
+    c.line([2., 14.], [11., 5.], 1.3, [185, 131, 73]);
     match t {
         Tool::Pick => {
-            c.poly(
-                &[
-                    [2., 3.],
-                    [6., 1.],
-                    [10., 2.],
-                    [14., 6.],
-                    [15., 10.],
-                    [13., 14.],
-                    [12., 9.],
-                    [7., 4.],
-                ],
-                shade(rgb, 156),
-            );
-            // Bright upper bevel, inset socket and two tapering tips.
-            c.poly(
-                &[
-                    [2., 3.],
-                    [6., 1.],
-                    [10., 2.],
-                    [14., 6.],
-                    [15., 10.],
-                    [13., 13.],
-                    [13., 8.],
-                    [8., 3.],
-                ],
-                rgb,
-            );
-            let edge = rgb.map(|v| v.saturating_add(45));
-            c.rect([5., 1.], [8., 2.], edge);
-            c.rect([9., 2.], [11., 3.], edge);
-            c.rect([13., 6.], [14., 8.], edge);
-            c.rect([10., 4.], [12., 6.], shade(rgb, 124));
+            // A shallow forged head with a bright bevel on both tips and a
+            // recessed collar where the wooden shaft comes through.
+            let dark = shade(rgb, 152);
+            let highlight = rgb.map(|v| v.saturating_add(41));
+            for (i, (top, bottom)) in [
+                (3, 4),
+                (2, 4),
+                (2, 4),
+                (2, 4),
+                (2, 5),
+                (2, 5),
+                (3, 6),
+                (4, 7),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                for y in top..bottom {
+                    let x = i + 2;
+                    let metal = if y == bottom - 1 && y != top {
+                        dark
+                    } else if y == top && (2..=4).contains(&i) {
+                        highlight
+                    } else {
+                        rgb
+                    };
+                    c.0[y][x] = Some(metal);
+                    c.0[15 - x][15 - y] = Some(metal);
+                }
+            }
+            c.rect([9., 3.], [12., 6.], dark);
+            c.rect([9., 3.], [11., 5.], rgb);
+            c.rect([11., 4.], [13., 6.], rgb);
             c.rect([11., 4.], [12., 5.], WOOD);
         }
         Tool::Axe => c.poly(

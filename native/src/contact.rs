@@ -71,6 +71,22 @@ fn project(out: &mut Vec<Patch>, world: &World, [x, y, z]: [f32; 3], prev: [f32;
     }
 }
 
+// Pickups can spawn halfway up a mined cell. Use the surface directly
+// under their center, never a higher adjacent block touched by the shadow.
+// Leave falling items alone until they are within half a block of landing.
+fn pickup_base([x, y, z]: [f32; 3], surfaces: &[Patch]) -> f32 {
+    surfaces
+        .iter()
+        .filter_map(|s| {
+            let [left, back, right, front] = s.clip;
+            let top = s.previous_and_top[2];
+            ((left..right).contains(&x) && (back..front).contains(&z) && y - top <= 0.5)
+                .then_some(top)
+        })
+        .reduce(f32::max)
+        .unwrap_or(y)
+}
+
 pub struct Contacts {
     pipeline: wgpu::RenderPipeline,
     patches: Vec<Patch>,
@@ -138,6 +154,11 @@ impl Contacts {
     pub fn add(&mut self, world: &World, at: [f32; 3], prior: [f32; 3], radius: f32) {
         project(&mut self.patches, world, at, prior, radius);
     }
+    pub fn pickup(&mut self, world: &World, at: [f32; 3]) -> [f32; 3] {
+        let start = self.patches.len();
+        self.add(world, at, at, 0.19);
+        [at[0], pickup_base(at, &self.patches[start..]), at[2]]
+    }
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if self.patches.is_empty() {
             return;
@@ -179,6 +200,9 @@ fn clips_to_slab_and_ground_without_generating_columns() {
     assert_eq!(out[0].clip[2], out[1].clip[0]);
     assert_eq!(out[1].previous_and_top[2], 116.5);
     assert!(out[1].disc[3] < out[0].disc[3]);
+    assert_eq!(pickup_base(at, &out), 116.5);
+    assert_eq!(pickup_base([-0.05, 117.5, 0.55], &out), 117.);
+    assert_eq!(pickup_base([-0.05, 117.8, 0.55], &out), 117.8);
     out.clear();
     project(&mut out, &world, [0., 121., 0.], at, 0.4);
     assert!(out.is_empty());

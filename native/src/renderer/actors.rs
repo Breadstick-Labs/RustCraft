@@ -5,6 +5,7 @@ use web_time::Instant;
 use super::{
     ActorFrame,
     columns::Columns,
+    debris::{Burst, Chip},
     motion::{Instance, Motion},
     pipeline::{Bindings, Pipelines},
 };
@@ -13,7 +14,6 @@ use crate::{
     contact::Contacts,
     terrain::Vertex,
 };
-use glam::Vec3;
 use rustcraft_net::MAX_PEERS;
 use rustcraft_survival::life::{Body, Creature, Entity};
 use std::{
@@ -48,56 +48,11 @@ impl Herd {
     }
 }
 
-struct Burst {
-    impact: Option<[f32; 3]>,
-    cell: [i32; 3],
-    color: [f32; 3],
-    tick: u64,
-}
-
-impl Burst {
-    fn append(&self, out: &mut Vec<Vertex>, tick: u64) {
-        let t = tick.saturating_sub(self.tick) as f32 * 0.05;
-        if let Some(point) = self.impact {
-            for i in 0..4 {
-                let a = (self.tick % 19) as f32 + 2.4 * i as f32;
-                let drift = Vec3::new(a.cos(), 0., a.sin()) * (0.08 + t * 0.8);
-                let pos =
-                    Vec3::from(point) + drift + Vec3::Y * (t * (1.1 + a.cos() * 0.6) - 6. * t * t);
-                let half = (0.028 - 0.062 * t).max(0.003);
-                crate::avatars::cuboid(
-                    out,
-                    pos.to_array(),
-                    a + t * 6.,
-                    [0.; 3],
-                    [half; 3],
-                    self.color,
-                );
-            }
-            return;
-        }
-        let center = Vec3::from(self.cell.map(|v| v as f32 + 0.5));
-        for i in 0..12 {
-            let angle = i as f32 * 2.4;
-            let radius = 0.18 + t * (0.9 + 0.37 * (i % 3) as f32);
-            let y = (i % 4) as f32 * 0.13 - 0.16 + 1.7 * t - 7.2 * t * t;
-            let pos = center + Vec3::new(angle.cos() * radius, y, angle.sin() * radius);
-            let half = (0.054 - t * 0.105).max(0.005);
-            crate::avatars::cuboid(
-                out,
-                pos.to_array(),
-                angle + t * 4.,
-                [0.; 3],
-                [half; 3],
-                self.color,
-            );
-        }
-    }
-}
-
 pub(super) struct Actors {
     pub contacts: Contacts,
     bursts: VecDeque<Burst>,
+    chips: Vec<Chip>,
+    chip_buffer: Option<(wgpu::Buffer, u32)>,
     gait: [Option<([f32; 3], f32)>; MAX_PEERS + 1],
     sampled: Instant,
     motion: HashMap<u64, Motion>,
@@ -116,6 +71,8 @@ impl Actors {
         Self {
             contacts,
             bursts: VecDeque::new(),
+            chips: Vec::new(),
+            chip_buffer: None,
             gait: [None; MAX_PEERS + 1],
             sampled: Instant::now(),
             motion: HashMap::new(),
@@ -138,22 +95,11 @@ impl Actors {
         (self.sampled.elapsed().as_secs_f32() * 20.).min(1.)
     }
 
-    pub fn block_effect(
-        &mut self,
-        cell: [i32; 3],
-        block: rustcraft_voxel::Block,
-        tick: u64,
-        impact: Option<[f32; 3]>,
-    ) {
+    pub fn block_effect(&mut self, burst: Burst) {
         if self.bursts.len() == 6 {
             self.bursts.pop_front();
         }
-        self.bursts.push_back(Burst {
-            impact,
-            cell,
-            tick,
-            color: crate::terrain::color(block, 1, true),
-        });
+        self.bursts.push_back(burst);
     }
 
     pub fn update(
@@ -171,7 +117,12 @@ impl Actors {
         self.append_entities(&mut vertices, device, columns, &frame);
         self.sampled = Instant::now();
         self.upload_instances(queue);
-        self.append_bursts(&mut vertices, columns, frame.tick);
+        self.chips.clear();
+        self.bursts.retain(|b| b.active(frame.tick));
+        for burst in &self.bursts {
+            burst.append(&mut self.chips, frame.tick);
+        }
+        super::upload_mesh(&mut self.chip_buffer, &self.chips, device, queue);
         self.contacts.upload(device, queue);
         crate::ending::mesh(&mut vertices, frame.encounter, frame.world.seed());
         crate::field_art::mesh(&mut vertices, frame.furnishings, frame.tick, |out, p| {
@@ -241,16 +192,17 @@ impl Actors {
             }
             let start = vertices.len();
             if let Body::Drop(stack) = entity.body {
-                self.contacts.add(frame.world, entity.at, entity.at, 0.19);
+                let mut pos = self.contacts.pickup(frame.world, entity.at);
                 let phase = (frame.tick % 200) as f32 * std::f32::consts::TAU / 100.
                     + (entity.id % 31) as f32;
-                let mut pos = entity.at;
-                pos[1] += 0.22 + 0.055 * (phase * 2.).sin();
+                pos[1] += 0.27 + 0.055 * (phase * 2.).sin();
                 avatars::miniature(vertices, pos, phase, stack);
+                // Actor-height sampling can hit the solid log above a pickup.
+                columns.illuminate_at(&mut vertices[start..], pos);
             } else {
                 avatars::append_entity(vertices, entity);
+                columns.illuminate(&mut vertices[start..], entity.at);
             }
-            columns.illuminate(&mut vertices[start..], entity.at);
         }
     }
 
@@ -306,15 +258,6 @@ impl Actors {
         }
     }
 
-    fn append_bursts(&mut self, vertices: &mut Vec<Vertex>, columns: &Columns, tick: u64) {
-        self.bursts.retain(|b| tick.saturating_sub(b.tick) < 9);
-        for burst in &self.bursts {
-            let start = vertices.len();
-            burst.append(vertices, tick);
-            columns.illuminate(&mut vertices[start..], burst.cell.map(|v| v as f32));
-        }
-    }
-
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) -> usize {
         pass.set_pipeline(&pipelines.creatures);
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
@@ -329,6 +272,11 @@ impl Actors {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..*count, 0..1);
         }
+        if let Some((buffer, count)) = &self.chip_buffer {
+            pass.set_pipeline(&pipelines.chips);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..6, 0..*count);
+        }
         self.staging.len()
     }
 
@@ -336,6 +284,8 @@ impl Actors {
         self.contacts.clear();
         self.creature_models.clear();
         self.bursts.clear();
+        self.chips.clear();
+        self.chip_buffer = None;
         self.gait.fill(None);
         self.dynamic_mesh = None;
         self.motion.clear();

@@ -81,12 +81,21 @@ impl Desktop {
         }
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
-            for d in [egui::vec2(4., 0.), egui::vec2(0., 4.)] {
-                paint.line_segment([c - d, c + d], (2., Color32::from_white_alpha(230)));
+            let unit = (area.height() / 290.).clamp(1.5, 3.5);
+            let arm = unit * 8.;
+            // A quiet dark keyline keeps the sight readable on snow, clouds
+            // and bright ore as well as against shaded block faces.
+            for (pad, color) in [
+                (1., Color32::from_black_alpha(166)),
+                (0., Color32::from_white_alpha(236)),
+            ] {
+                for size in [egui::vec2(arm, unit), egui::vec2(unit, arm)] {
+                    paint.rect_filled(egui::Rect::from_center_size(c, size).expand(pad), 0., color);
+                }
             }
         }
         if let Some(charge) = self.explorer.weapon_pose {
-            let left = c + egui::vec2(-10., 11.);
+            let left = c + egui::vec2(-10., (area.height() / 72.).clamp(6., 14.) + 6.);
             let right = left + egui::vec2(20., 0.);
             paint.line_segment([left, right], (3., Color32::BLACK));
             let (width, color) = match charge {

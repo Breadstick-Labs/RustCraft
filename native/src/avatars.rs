@@ -151,7 +151,7 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
     use rustcraft_voxel::{Block, shape};
     let block = Block::from_item(s.id, s.meta).filter(|_| s.id > 0);
     if let Some(b) = block.filter(|&b| !crate::terrain::plant(b)) {
-        let shape = shape::at(b, [Block::Air; 4], false);
+        let shape = shape::item(b);
         let height = shape
             .parts()
             .iter()
@@ -205,12 +205,13 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
     });
     for side in [1., -1.] {
         for (a, b) in [(0., 0.), (1., 0.), (1., 1.), (0., 0.), (1., 1.), (0., 1.)] {
-            let pos = Vec3::from(at) + right * (a - 0.5) * side + Vec3::Y * (0.5 - b) * 0.41;
+            let pos = Vec3::from(at) + right * (a - 0.5) * side + Vec3::Y * (b - 0.5) * 0.41;
             out.push(Vertex {
                 pos: pos.to_array(),
-                color: block.map_or([u + 0.01 + a * 15.98, v + 0.01 + b * 15.98, 1.], |b| {
-                    crate::terrain::color(b, 1, true)
-                }),
+                color: block.map_or(
+                    [u + 0.01 + a * 15.98, v + 0.01 + (1. - b) * 15.98, 1.],
+                    |b| crate::terrain::color(b, 1, true),
+                ),
                 tile: tile | (511 << 9),
             });
         }
@@ -221,6 +222,19 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
 fn miniatures_keep_block_shapes_and_item_atlas_coordinates() {
     use rustcraft_survival::Stack;
     let mut v = vec![];
+    // Face UVs in the shader count up from the bottom. Item sheet rows
+    // count down from the top. Both types must put the stem at the bottom.
+    for id in [38, 260] {
+        miniature(&mut v, [0.; 3], 0., Stack::one(id));
+        assert_eq!(v.len(), 12);
+        for face in v.as_chunks::<6>().0 {
+            assert!(face[0].pos[1] < face[2].pos[1]);
+            if id == 260 {
+                assert!(face[0].color[1] > face[2].color[1]);
+            }
+        }
+        v.clear();
+    }
     miniature(&mut v, [0.; 3], 0., Stack::one(53));
     assert_eq!(v.len(), 72);
     v.clear();

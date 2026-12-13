@@ -354,6 +354,13 @@ pub fn surface_distance(
         .min_by(f32::total_cmp)
 }
 
+/// Use the same connected neighbors as the picking ray for the focus box.
+pub fn selection_bounds(w: &mut World, cell: [i32; 3]) -> Option<crate::shape::Bounds> {
+    let [x, y, z] = cell;
+    let block = w.get(x, y, z);
+    block_shape(w, cell.into(), block, false).bounds()
+}
+
 fn block_shape(w: &mut World, p: IVec3, block: Block, collision: bool) -> crate::shape::Shape {
     let [x, y, z] = p.to_array();
     let neighbors = if crate::shape::connected(block) {

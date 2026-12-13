@@ -14,6 +14,8 @@ enum Grip {
     Tool,
     Bow,
     Block,
+    Torch,
+    Panel,
     Item,
 }
 
@@ -24,8 +26,14 @@ fn grip(stack: Option<Stack>) -> Grip {
         Some(s) if matches!(s.id, 256..=258 | 262 | 267..=280 | 283..=286 | 290..=294 | 346 | 352 | 369) => {
             Grip::Tool
         }
-        Some(s) if rustcraft_voxel::Block::from_item(s.id, s.meta).is_some() => Grip::Block,
-        _ => Grip::Item,
+        Some(s) => match rustcraft_voxel::Block::from_item(s.id, s.meta) {
+            Some(b) if matches!(b.launch_id(), 50 | 75 | 76) => Grip::Torch,
+            Some(b) if crate::terrain::plant(b) || matches!(b.launch_id(), 65 | 101 | 102) => {
+                Grip::Panel
+            }
+            Some(_) => Grip::Block,
+            None => Grip::Item,
+        },
     }
 }
 
@@ -35,10 +43,30 @@ fn grip(stack: Option<Stack>) -> Grip {
 pub struct Equip {
     visible: Option<Stack>,
     last: Option<Instant>,
+    look: Option<Vec2>,
     lift: f32,
 }
 
 impl Equip {
+    // The wrist follows turns a little later than the view. Never smooth
+    // the camera or the ray used to select blocks. Forget the old direction
+    // on a pause, world change or when view bobbing is turned off.
+    fn follow(&mut self, look: Option<Vec2>, dt: f32) -> Vec2 {
+        let previous = self.look;
+        self.look = look;
+        let (Some(last), Some(current)) = (previous, look) else {
+            return Vec2::ZERO;
+        };
+        if dt > 0.4 {
+            return Vec2::ZERO;
+        }
+        let mut delta = last - current;
+        delta.x = (delta.x + PI).rem_euclid(TAU) - PI;
+        let lag = delta.clamp_length_max(0.22) * (-14. * dt).exp();
+        self.look = Some(current + lag);
+        lag * Vec2::new(10., 13.)
+    }
+
     pub fn view(
         &mut self,
         stack: Option<Stack>,
@@ -46,6 +74,7 @@ impl Equip {
         swing: f32,
         sway: Vec2,
         aspect: f32,
+        look: Option<Vec2>,
     ) -> Hand {
         let now = Instant::now();
         let dt = self
@@ -77,7 +106,7 @@ impl Equip {
             stack: self.visible,
             pose: pose.filter(|_| self.visible.map(key) == stack.map(key)),
             swing,
-            sway,
+            sway: sway + self.follow(look, dt),
             aspect,
             lower: 1. - self.lift,
         }
@@ -98,77 +127,118 @@ fn arc(swing: f32) -> f32 {
     (PI * swing.clamp(0., 1.).sqrt()).sin().max(0.)
 }
 
-impl Hand {
-    pub fn vertices(self, out: &mut Vec<Vertex>) {
-        let grip = grip(self.stack);
-        let strike = arc(self.swing);
-        let recover = (TAU * self.swing.sqrt()).sin();
-        let press = (PI * self.swing).sin();
-        // The camera sees 30 texels vertically at the wrist. Keep the grip
-        // inside portrait windows without stretching the model.
-        let aspect = self.aspect.min(2.25);
-        let narrow = aspect.clamp(0.55, 1.);
-        let mut center = Vec3::new(8.25 * aspect, -14.6, -24.);
-        let mut roll = -0.34;
-        let mut yaw = 0.48;
-        let mut pitch = -0.08;
-        let scale = match grip {
-            Grip::Arm => {
-                center += Vec3::new(-1., 9., 0.);
-                roll = 0.55;
-                pitch = 0.08;
-                yaw = -0.87;
-                1.65
+/// The mesh origin is the wrist. Keep the grip in camera space so the shaft
+/// foreshortens as the hand reaches out, including on very wide monitors.
+#[derive(Clone, Copy)]
+struct Pose {
+    wrist: Vec3,
+    rotation: Quat,
+    size: f32,
+}
+
+impl Pose {
+    fn new(at: [f32; 3], [roll, yaw, pitch]: [f32; 3], size: f32) -> Self {
+        Self {
+            wrist: Vec3::from(at),
+            rotation: Quat::from_rotation_z(roll)
+                * Quat::from_rotation_y(yaw)
+                * Quat::from_rotation_x(pitch),
+            size,
+        }
+    }
+
+    fn rest(grip: Grip, pose: Option<u8>) -> Self {
+        match (grip, pose) {
+            // The near edge of the sleeve runs off the bottom. The palm is
+            // farther away than the elbow, even when the hand is at rest.
+            (Grip::Arm, _) => Self::new([14.83, -7.75, -24.], [0.92, -0.95, -1.23], 1.42),
+            (Grip::Tool, Some(0)) => Self::new([11., -11., -24.], [1.14, -0.32, 0.15], 1.12),
+            (Grip::Tool, _) => Self::new([20.25, -16.75, -24.], [-0.51, 0.31, -0.12], 1.30),
+            (Grip::Block, _) => Self::new([16.9, -15.95, -24.], [0.02, -0.75, -0.03], 0.78),
+            (Grip::Torch, _) => Self::new([20.4, -13.5, -24.], [0.40, -0.52, -0.12], 1.22),
+            (Grip::Panel, _) => Self::new([20.2, -12.7, -24.], [0.25, 0.18, -0.31], 1.06),
+            (Grip::Item, _) => Self::new([21.7, -12., -24.], [0.33, 0.32, -0.22], 1.21),
+            (Grip::Bow, None) => Self::new([17., -13., -24.], [0.22, -0.38, 0.], 1.18),
+            (Grip::Bow, Some(ticks)) => {
+                let draw = f32::from(ticks.saturating_sub(1).min(20)) / 20.;
+                Self::new(
+                    [4., -4. + draw * 2., -24. - draw * 3.],
+                    [0.07, -1.08, 0.],
+                    1.,
+                )
             }
-            Grip::Tool => {
-                if self.pose == Some(0) {
-                    center += Vec3::new(-4., 4., 0.);
-                    roll = 1.14;
-                    yaw = -0.32;
-                    pitch = 0.15;
-                }
-                1.12
+        }
+    }
+
+    fn swing(&mut self, grip: Grip, progress: f32) -> f32 {
+        let t = progress.clamp(0., 1.);
+        if t == 0. || t == 1. {
+            return 0.;
+        }
+        // Lift first, turn the narrow edge toward the viewer at contact,
+        // then dip below the resting line on the way back. Keep one physical
+        // model size throughout. Only perspective changes the apparent size.
+        let phase = t + 0.85 * t * (1. - t);
+        let reach = (PI * phase).sin();
+        let lift = (TAU * phase).sin();
+        let (center, turn, height) = match grip {
+            Grip::Arm => ([4.7, -3.1, -32.], [1.48, -0.95, -1.14], 3.4),
+            Grip::Tool => ([7., -12.6, -36.], [0.58, 1.40, 0.08], 4.25),
+            Grip::Block => ([7.2, -13.2, -37.], [0.22, 0.18, -0.66], 4.2),
+            Grip::Item | Grip::Panel | Grip::Torch => {
+                ([7.6, -10.1, -38.], [0.78, 1.16, -0.91], 4.1)
             }
-            Grip::Bow => {
-                center.y += 4.;
-                roll = 0.22;
-                yaw = -0.38;
-                if let Some(ticks) = self.pose {
-                    let draw = f32::from(ticks.saturating_sub(1)) / 20.;
-                    center = Vec3::new(4. * narrow, -4. + draw * 2., -24. - draw * 3.);
-                    yaw = -1.08;
-                    roll = 0.07;
-                }
-                1.
-            }
-            Grip::Block => {
-                center.y += 3.4;
-                yaw = -0.98;
-                roll = 0.;
-                pitch = 0.05;
-                0.64
-            }
-            Grip::Item => {
-                center.y += 3.9;
-                roll = -0.18;
-                0.69
-            }
+            Grip::Bow => ([7., -9.4, -34.], [0.74, -0.16, -0.7], 3.5),
         };
-        center.x += self.sway.x * 0.45 - (5.4 * strike + 2.2 * press) * narrow;
-        center.y += self.sway.y * 0.28 + 1.6 * recover + 4.2 * strike - self.lower * 18.;
-        center.z -= 3.5 * press;
-        let bend =
-            Quat::from_rotation_z(roll + strike * if grip == Grip::Arm { -0.4 } else { 1.1 })
-                * Quat::from_rotation_y(yaw - strike * 0.65)
-                * Quat::from_rotation_x(pitch - press * 0.84);
-        model::append(out, self.stack, self.pose, center, bend, scale * narrow);
+        let contact = Self::new(center, turn, self.size);
+        self.wrist = self.wrist.lerp(contact.wrist, reach);
+        self.rotation = self.rotation.slerp(contact.rotation, reach);
+        self.wrist.y += height * lift;
+        reach
+    }
+}
+
+impl Hand {
+    fn transform(self) -> Pose {
+        let grip = grip(self.stack);
+        let mut pose = Pose::rest(grip, self.pose);
+        let reach = pose.swing(grip, self.swing);
+        // Keep the outside edge anchored to the viewport at rest. During a
+        // strike the target stays at the center at every aspect ratio.
+        let wide = self.aspect.max(0.1) / (16. / 9.);
+        let compact = wide.min(1.);
+        let depth = -pose.wrist.z;
+        let anchor = if grip == Grip::Bow && self.pose.is_some() {
+            0.
+        } else {
+            1. - reach
+        };
+        pose.wrist.x += self.sway.x * 0.55;
+        pose.wrist.y += self.sway.y * 0.34;
+        pose.wrist.x = pose.wrist.x * compact + depth * (wide - 1.).max(0.) / 1.8 * anchor;
+        pose.wrist.y = pose.wrist.y * compact - depth * 0.5 * (1. - compact) * anchor;
+        pose.size *= compact;
+        pose.wrist.y -= self.lower * depth;
+        pose
+    }
+
+    pub fn vertices(self, out: &mut Vec<Vertex>) {
+        let pose = self.transform();
+        model::append(
+            out,
+            self.stack,
+            self.pose,
+            pose.wrist,
+            pose.rotation,
+            pose.size,
+        );
     }
 }
 
 pub fn arm_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
     let swing = 1. - f32::from(p.swing.min(6)) / 6.;
     let resting = if p.held.is_some() {
-        0.38 + 0.5 * stride
+        0.30 + 0.5 * stride
     } else {
         stride
     };
@@ -186,34 +256,31 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, arm: f32, crouch: 
     let Some(stack) = p.held else { return };
     let body = Quat::from_rotation_y(-p.yaw);
     let bend = Quat::from_rotation_x(arm);
-    let (offset, tilt, size) = match grip(Some(stack)) {
-        Grip::Tool => (1.15, -0.94, 0.83),
-        Grip::Bow => (2.25, -1.42, 0.86),
-        Grip::Block => (3.95, -0.36, 0.39),
-        _ => (2.4, -0.7, 0.52),
+    // Distance is from the arm's center to the grip. Lift is along the
+    // model's own axis, so a stem or torch handle stays inside the fist.
+    let (offset, lift, tilt, yaw, size) = match grip(Some(stack)) {
+        Grip::Tool => (0.85, 0., -1.39, 1.42, 0.84),
+        Grip::Bow => (1.7, 0., -1.44, -1.30, 0.86),
+        Grip::Block => (4.3, 0., -0.30, 0.60, 0.36),
+        Grip::Torch => (2.05, 2.4, -0.64, -0.36, 0.64),
+        Grip::Panel => (2.6, 1.85, -0.78, 0.43, 0.43),
+        Grip::Item => (2.6, 0.75, -0.91, 0.42, 0.4),
+        Grip::Arm => return,
     };
-    let wrist = Vec3::new(6., 23. - crouch, 0.) + bend * Vec3::new(0., -9.55, -offset);
+    let wrist = Vec3::new(6., 23. - crouch, 0.) + bend * Vec3::new(0., -9.3, -offset);
     let scale = 1.8 / 32.;
     let center = Vec3::from(p.feet) + body * wrist * scale;
-    let guard = if p.weapon_pose == Some(0) {
-        0.89
-    } else {
-        -0.22
-    };
+    let guard = if p.weapon_pose == Some(0) { 0.89 } else { 0.06 };
     let orientation = body
-        * Quat::from_rotation_z(guard)
         * bend
+        * Quat::from_rotation_z(guard)
         * Quat::from_rotation_x(tilt)
-        * Quat::from_rotation_y(if grip(Some(stack)) == Grip::Block {
-            0.15
-        } else {
-            -0.66
-        });
+        * Quat::from_rotation_y(yaw);
     model::append(
         out,
         Some(stack),
         p.weapon_pose,
-        center,
+        center + orientation * Vec3::Y * lift * scale,
         orientation,
         scale * size,
     );
@@ -226,7 +293,7 @@ mod tests {
     fn model(stack: Option<Stack>, swing: f32, aspect: f32) -> Vec<Vertex> {
         let mut vertices = Vec::new();
         Equip::default()
-            .view(stack, None, swing, Vec2::ZERO, aspect)
+            .view(stack, None, swing, Vec2::ZERO, aspect, None)
             .vertices(&mut vertices);
         vertices
     }
@@ -267,13 +334,135 @@ mod tests {
         }
     }
 
+    fn projected_extents(vertices: &[Vertex], aspect: f32) -> (Vec2, Vec2) {
+        let mut low = Vec2::splat(f32::INFINITY);
+        let mut high = -low;
+        for v in vertices {
+            let [x, y, z] = v.pos;
+            assert!(z < -3. && Vec3::from(v.pos).is_finite());
+            let screen = Vec2::splat(0.5) + Vec2::new(x / aspect, -y) * (0.8 / -z);
+            low = low.min(screen);
+            high = high.max(screen);
+        }
+        (low, high)
+    }
+
+    #[test]
+    fn creative_palette_stays_in_the_frame_without_covering_the_sight() {
+        for (_, stack, name) in rustcraft_survival::creative::search("") {
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let mesh = model(Some(stack), 0., aspect);
+                let (lo, hi) = projected_extents(&mesh, aspect);
+                assert!(
+                    lo.x > 0.55 && lo.x < 0.99 && lo.y < 0.99 && hi.y > 0.1,
+                    "{name} at {aspect}: {lo:?}..{hi:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pick_is_cropped_at_rest_and_foreshortened_on_contact() {
+        let aspect = 16. / 9.;
+        let pick = Some(Stack::one(278));
+        let bounds = |t| projected_extents(&model(pick, t, aspect), aspect);
+        let (lo, hi) = bounds(0.);
+        assert!((0.70..0.83).contains(&lo.x) && (0.43..0.63).contains(&lo.y));
+        assert!(hi.x > 1. && hi.y > 1.);
+        let (hit_min, hit_max) = bounds(0.30);
+        assert!(hit_min.x < 0.51 && hit_max.x > 0.56 && hit_max.x < 0.77);
+        assert!(hit_max.x - hit_min.x < (hi.x - lo.x) * 0.8);
+        let (block, _) = projected_extents(&model(Some(Stack::one(1)), 0., aspect), aspect);
+        assert!((0.68..0.78).contains(&block.y));
+    }
+
+    #[test]
+    fn action_stays_at_the_sight_on_portrait_and_wide_displays() {
+        for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9., 32. / 9.] {
+            for (id, action, swing) in [(278, None, 0.3), (261, Some(21), 0.)] {
+                let mut vertices = vec![];
+                Equip::default()
+                    .view(
+                        Some(Stack::one(id)),
+                        action,
+                        swing,
+                        Vec2::ZERO,
+                        aspect,
+                        None,
+                    )
+                    .vertices(&mut vertices);
+                let (lo, hi) = projected_extents(&vertices, aspect);
+                assert!(
+                    lo.x < 0.56 && hi.x > 0.5 && lo.y < 0.55 && hi.y > 0.5,
+                    "{id} at {aspect}: {lo:?}..{hi:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn third_person_objects_are_visible_in_front_of_the_fist() {
+        for id in [38, 44, 50, 102, 260, 264, 278] {
+            let peer = rustcraft_net::Peer {
+                held: Some(Stack::one(id)),
+                feet: [0.; 3],
+                armor: [0; 4],
+                yaw: 0.,
+                pitch: 0.,
+                swing: 0,
+                weapon_pose: None,
+                sneak: false,
+                name: String::new(),
+                skin: None,
+            };
+            let mut mesh = vec![];
+            let arm = arm_angles(&peer, 0.).0;
+            attach(&mut mesh, &peer, arm, 0.);
+            let mut low = Vec3::splat(f32::INFINITY);
+            let mut high = -low;
+            for v in &mesh {
+                let p = Vec3::from(v.pos) * (32. / 1.8);
+                low = low.min(p);
+                high = high.max(p);
+            }
+            // The front of the sleeve is just under five model units out.
+            assert!(
+                low.z < -5. && high.y - low.y > 2.5,
+                "item {id}: {low:?}..{high:?}"
+            );
+            let mut crouched = vec![];
+            attach(&mut crouched, &peer, arm, 2.);
+            for (standing, ducking) in mesh.iter().zip(crouched) {
+                let delta = Vec3::from(standing.pos) - Vec3::from(ducking.pos);
+                assert!(delta.abs_diff_eq(Vec3::Y * (1.8 / 16.), 0.0001));
+            }
+        }
+    }
+
+    #[test]
+    fn wrist_lag_wraps_settles_and_resets() {
+        let mut equip = Equip::default();
+        let start = Some(Vec2::new(PI - 0.02, 0.));
+        let turn = Some(Vec2::new(-PI + 0.02, 0.05));
+        assert_eq!(equip.follow(start, 1.), Vec2::ZERO);
+        let lag = equip.follow(turn, 0.01);
+        assert!((-0.4..-0.3).contains(&lag.x) && lag.y < 0.);
+        for _ in 0..60 {
+            equip.follow(turn, 0.01);
+        }
+        assert!(equip.follow(turn, 0.01).length() < 0.001);
+        assert_eq!(equip.follow(start, 0.5), Vec2::ZERO);
+        assert_eq!(equip.follow(None, 0.01), Vec2::ZERO);
+        assert_eq!(equip.follow(turn, 0.01), Vec2::ZERO);
+    }
+
     #[test]
     fn wear_does_not_lower_the_equipped_tool() {
         let mut equip = Equip::default();
         let mut pick = Stack::one(274);
-        equip.view(Some(pick), None, 0., Vec2::ZERO, 1.);
+        equip.view(Some(pick), None, 0., Vec2::ZERO, 1., None);
         pick.meta = 1;
-        let hand = equip.view(Some(pick), None, 0.4, Vec2::ZERO, 1.);
+        let hand = equip.view(Some(pick), None, 0.4, Vec2::ZERO, 1., None);
         assert_eq!(hand.lower, 0.);
     }
 }

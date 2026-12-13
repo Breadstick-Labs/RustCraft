@@ -7,6 +7,8 @@ struct View {
     light: vec4<f32>,      // source center, presence
     realm: vec4<f32>,      // dimension, day fraction, moon phase, mining progress
     range_data: vec4<f32>, // view distance, actor interpolation, camera medium, clouds
+    box_min: vec4<f32>,    // picking bounds in world space
+    box_max: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: View;
@@ -104,6 +106,30 @@ fn actor(
     return surface(vertex, pos, color, tile);
 }
 
+// Each particle is one instance. Orient its quad toward the camera, retaining
+// world-space depth and sampling a small patch of the active texture pack.
+@vertex
+fn chip(
+    @builtin(vertex_index) vertex: u32,
+    @location(0) at: vec3<f32>,
+    @location(1) step: vec3<f32>,
+    @location(2) tint: vec3<f32>,
+    @location(3) tile: u32,
+    @location(4) size: f32,
+    @location(5) quadrant: u32,
+) -> Surface {
+    let center = at + step * camera.range_data.y;
+    var out = surface(vertex, center, tint, tile);
+    let rows = transpose(camera.view_proj);
+    let right = normalize(rows[0].xyz);
+    let up = normalize(rows[1].xyz);
+    let xy = (out.face_uv - 0.5) * size * smoothstep(0.14, 0.52, out.clip.w);
+    out.pos = center + right * xy.x + up * xy.y;
+    out.clip = camera.view_proj * vec4(out.pos, 1.);
+    out.face_uv = (vec2<f32>(f32(quadrant % 4u), f32(quadrant / 4u)) + out.face_uv) * 0.25;
+    return out;
+}
+
 fn hash(p: vec3<f32>) -> f32 {
     var q = fract(p * 0.1031);
     q += dot(q, q.yzx + vec3(33.33));
@@ -162,10 +188,16 @@ fn block_color(
     let tile = s.tile & TILE_MASK;
     let id = tile / 3u;
     let tick = camera.realm.y * 24000.;
-    let uv = block_uv(s, normal, id, tick);
+    var uv = block_uv(s, normal, id, tick);
+    if id == 18u && (s.tile & MINIATURE) == 0u {
+        let cell = floor(s.pos + normal * 0.001);
+        uv += fract(vec2(dot(cell, vec3(5., 3., 9.)), dot(cell, vec3(7., 11., 3.))) / 16.);
+    }
     let origin = vec2<i32>(i32(tile % 16u), i32(tile / 16u)) * 16;
     let texel = textureLoad(atlas, origin + vec2<i32>(floor(fract(uv) * 16.)), 0);
-    if texel.a < 0.5 && has_cutout(id) {
+    // Fill gaps with the material color in distant foliage. Subpixel
+    // alpha testing there produces a distracting shimmer while walking.
+    if texel.a < 0.5 && (has_cutout(id) || (id == 18u && dist < 32.)) {
         discard;
     }
 
@@ -213,35 +245,80 @@ fn selection_color(base: vec3<f32>, inside: vec3<f32>, normal: vec3<f32>) -> vec
         // Original fracture map. Each nibble is the first of ten damage
         // stages at which that texel appears. Zero stays intact.
         let rows = array<vec2<u32>, 16>(
-            vec2(0x000800a0u, 0x00000900u),
-            vec2(0x00007090u, 0x00008000u),
-            vec2(0x0a000670u, 0x00007009u),
-            vec2(0x00900560u, 0x00085008u),
-            vec2(0x00880500u, 0x00750060u),
-            vec2(0x90007340u, 0x05406500u),
-            vec2(0x08765320u, 0x2340000au),
-            vec2(0x00000211u, 0x12000090u),
-            vec2(0x00004311u, 0x23346700u),
-            vec2(0x00880031u, 0x30000089u),
-            vec2(0x09000042u, 0x59000000u),
-            vec2(0xa0000640u, 0x06700000u),
-            vec2(0x00009650u, 0x00080089u),
-            vec2(0x00080060u, 0x00007700u),
-            vec2(0x00600007u, 0x00000800u),
-            vec2(0x07000000u, 0x80000090u),
+            vec2(0x00008000u, 0x000a0000u),
+            vec2(0x90000700u, 0x00090000u),
+            vec2(0x08900070u, 0x00700000u),
+            vec2(0x00770006u, 0x0680000au),
+            vec2(0x00006505u, 0x50000090u),
+            vec2(0x09000043u, 0x50000750u),
+            vec2(0x00890002u, 0x10044500u),
+            vec2(0x00076501u, 0x23400067u),
+            vec2(0x00a00032u, 0x10000000u),
+            vec2(0x09000400u, 0x23000090u),
+            vec2(0x80056000u, 0x04507800u),
+            vec2(0x00705000u, 0x00556000u),
+            vec2(0x08006000u, 0x06700700u),
+            vec2(0x90007000u, 0x70060070u),
+            vec2(0x00090808u, 0x00007080u),
+            vec2(0x00000090u, 0x0000a000u),
         );
         let pixel = vec2<u32>(floor(uv * 16.));
         let word = rows[pixel.y][pixel.x / 8u];
         let age = (word >> (4u * (7u - pixel.x % 8u))) & 15u;
+        // Fresh fissures deepen as the block gives way. A thin lip of
+        // lighter material alongside the split preserves the surface grain.
         if age > 0u && age <= stage {
-            result *= select(0.19, 0.37, age == stage);
+            let depth = min(1., f32(stage - age) * 0.32);
+            result *= mix(0.53, 0.22, depth);
+        } else if pixel.y > 0u {
+            let below = rows[pixel.y - 1u][pixel.x / 8u];
+            let edge = (below >> (4u * (7u - pixel.x % 8u))) & 15u;
+            if edge > 0u && edge <= stage {
+                result *= 1.14;
+            }
         }
     }
-    let edge = abs(fract(inside) - 0.5);
-    if max(min(edge.x, edge.y), max(min(edge.x, edge.z), min(edge.y, edge.z))) > 0.475 {
-        result *= 0.55;
-    }
     return result;
+}
+
+// Twelve depth-tested strips. Offset after projection so the line keeps
+// its width at arm's length and across the room, including around cutouts.
+@vertex
+fn outline_vertex(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
+    let edge = vertex / 6u;
+    let axis = edge / 4u;
+    var corner = vec3(0.);
+    corner[(axis + 1u) % 3u] = f32(edge & 1u);
+    corner[(axis + 2u) % 3u] = f32((edge >> 1u) & 1u);
+    let low = camera.box_min.xyz - 0.002;
+    let high = camera.box_max.xyz + 0.002;
+    var a = camera.view_proj * vec4(mix(low, high, corner), 1.);
+    corner[axis] = 1.;
+    var b = camera.view_proj * vec4(mix(low, high, corner), 1.);
+    // Clip segments that straddle the eye before taking the perspective divide.
+    if a.w < 0.05 && b.w < 0.05 {
+        return vec4(0., 0., -1., 1.);
+    }
+    if a.w < 0.05 {
+        a = mix(a, b, (0.05 - a.w) / (b.w - a.w));
+    } else if b.w < 0.05 {
+        b = mix(b, a, (0.05 - b.w) / (a.w - b.w));
+    }
+    let rows = transpose(camera.view_proj);
+    let aspect = vec2(length(rows[1].xyz) / length(rows[0].xyz), 1.);
+    let dir = (b.xy / b.w - a.xy / a.w) * aspect;
+    let tangent = dir / max(0.00001, length(dir));
+    let k = vertex % 6u;
+    let end = k == 1u || k == 2u || k == 4u;
+    let side = select(-1., 1., k == 2u || k >= 4u);
+    let p = select(a, b, end);
+    let offset = select(-tangent, tangent, end) + side * vec2(-tangent.y, tangent.x);
+    return vec4(p.xy + offset * 0.0026 * p.w / aspect, p.zw);
+}
+
+@fragment
+fn outline_fragment() -> @location(0) vec4<f32> {
+    return vec4(0.025, 0.02, 0.035, 0.56);
 }
 
 fn fluid_haze() -> vec3<f32> {
@@ -301,10 +378,14 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     } else if tile == 400u {
         base = skin_color(s, 0);
     }
-    let lamp = camera.light.w * clamp(1. - distance(camera.eye.xyz, camera.light.xyz) / 12., 0., 1.);
-    let ambient = select(max(camera.eye.w, 0.42), 0.74, camera.realm.x > 0.5);
-    let shade = 0.82 + 0.18 * max(0., dot(-normal, normalize(vec3(-0.25, 0.55, 0.8))));
-    return vec4(base * shade * max(ambient, lamp), 1.);
+    // The item is in camera space. Use light at the player's eyes, with a
+    // soft floor for legibility in deep caves.
+    let sky = select(f32(s.light >> 4u) / 15., 1., s.light > 255u);
+    let torch = select(f32(s.light & 15u) / 15., 0., s.light > 255u);
+    let day = select(0.22 + 0.78 * camera.eye.w * pow(sky, 1.45), 0.64, camera.realm.x > 0.5);
+    let ambient = max(vec3(day), vec3(1., 0.87, 0.7) * pow(torch, 1.25));
+    let shade = 0.74 + 0.26 * max(0., dot(-normal, normalize(vec3(-0.25, 0.55, 0.8))));
+    return vec4(base * shade * ambient, 1.);
 }
 
 @fragment
@@ -346,7 +427,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
     }
 
     if (s.tile & MINIATURE) == 0u && (tile < 384u || tile == 509u)
-        && camera.selection.w > 0. && all(floor(inside) == camera.selection.xyz) {
+        && camera.realm.w > 0. && camera.selection.w > 0. && all(floor(inside) == camera.selection.xyz) {
         base = selection_color(base, inside, normal);
     }
     return illuminate(s, base * s.ambient, view, dist);

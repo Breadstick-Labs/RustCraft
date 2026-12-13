@@ -1,7 +1,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use rustcraft_survival::life::Explorer;
 
-fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool) {
+fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool, scale: f32) {
     let shape: &[[f32; 2]] = if heart {
         &[
             [0., 2.],
@@ -33,8 +33,11 @@ fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool) {
         ]
     };
     for i in 0..10u8 {
-        let at = origin + egui::vec2(f32::from(i) * 14., 0.);
-        let polygon: Vec<_> = shape.iter().map(|[x, y]| at + egui::vec2(*x, *y)).collect();
+        let at = origin + egui::vec2(f32::from(i) * 14. * scale, 0.);
+        let polygon: Vec<_> = shape
+            .iter()
+            .map(|[x, y]| at + egui::vec2(*x, *y) * scale)
+            .collect();
         let filled = value.saturating_sub(i * 2).min(2);
         p.add(egui::Shape::convex_polygon(
             polygon.clone(),
@@ -49,7 +52,7 @@ fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool) {
             };
             let clip = Rect::from_min_size(
                 at - Vec2::splat(1.),
-                egui::vec2(if filled == 1 { 7. } else { 16. }, 15.),
+                egui::vec2(if filled == 1 { 7. } else { 16. }, 15.) * scale,
             );
             let pen = p.with_clip_rect(p.clip_rect().intersect(clip));
             pen.add(egui::Shape::convex_polygon(
@@ -63,7 +66,7 @@ fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool) {
                 egui::vec2(8., 3.)
             };
             pen.rect_filled(
-                Rect::from_min_size(at + a, egui::vec2(2.4, 1.3)),
+                Rect::from_min_size(at + a * scale, egui::vec2(2.4, 1.3) * scale),
                 0.,
                 Color32::from_rgb(248, 213, 161),
             );
@@ -71,17 +74,37 @@ fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool) {
     }
 }
 pub fn draw(ui: &mut egui::Ui, actor: &Explorer) {
-    let width = ui.available_width().clamp(304., 374.);
+    let width = ui.available_width();
+    let scale = width / 348.;
     let armor = actor.gear.armor.iter().flatten().count();
     let extra = actor.vitals.air < 300 || armor > 0;
     let (r, response) = ui.allocate_exact_size(
-        egui::vec2(width, if extra { 41. } else { 31. }),
+        egui::vec2(
+            width,
+            if extra {
+                15. + 22. * scale
+            } else {
+                4. + 22. * scale
+            },
+        ),
         egui::Sense::hover(),
     );
     let p = ui.painter();
     let y = r.top() + if extra { 12. } else { 2. };
-    meter(p, egui::pos2(r.left() + 2., y), actor.vitals.health, true);
-    meter(p, egui::pos2(r.right() - 140., y), actor.vitals.food, false);
+    meter(
+        p,
+        egui::pos2(r.left() + 2., y),
+        actor.vitals.health,
+        true,
+        scale,
+    );
+    meter(
+        p,
+        egui::pos2(r.right() - 140. * scale, y),
+        actor.vitals.food,
+        false,
+        scale,
+    );
     if extra {
         if armor > 0 {
             p.text(
@@ -108,7 +131,8 @@ pub fn draw(ui: &mut egui::Ui, actor: &Explorer) {
         egui::pos2(r.left(), r.bottom() - 7.),
         egui::pos2(r.right(), r.bottom() - 2.),
     );
-    p.rect_filled(track, 0., Color32::from_rgb(25, 34, 31));
+    p.rect_filled(track.expand(1.), 0., Color32::from_black_alpha(212));
+    p.rect_filled(track, 0., Color32::from_rgb(40, 48, 43));
     let ratio = (actor.gear.progress as f32 / (7 + actor.gear.levels.saturating_mul(7) / 2) as f32)
         .clamp(0., 1.);
     p.rect_filled(
