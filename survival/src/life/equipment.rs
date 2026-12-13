@@ -153,7 +153,7 @@ fn shelves(w: &mut World, [x, y, z]: Cell) -> u8 {
     count.min(30)
 }
 impl Life {
-    fn stand(&mut self, p: Cell) -> &mut BrewingStand {
+    pub(super) fn stand(&mut self, p: Cell) -> &mut BrewingStand {
         let index = self
             .brewing
             .iter()
@@ -291,7 +291,7 @@ impl Life {
             if let Some(dest) = a.gear.armor.get_mut(usize::from(i))
                 && a.pack
                     .cursor
-                    .is_none_or(|s| (298..318).contains(&s.id) && (s.id - 298) % 4 == u16::from(i))
+                    .is_none_or(|s| super::transfers::accepts(Slot::Armor(i), s))
             {
                 Pack::transfer(&mut a.pack.cursor, dest, right);
             }
@@ -307,7 +307,13 @@ impl Life {
                         0..=2 if a.pack.cursor.is_none_or(|s| s.id == 373) => {
                             &mut b.bottles[index as usize]
                         }
-                        3 => &mut b.ingredient,
+                        3 if a
+                            .pack
+                            .cursor
+                            .is_none_or(|stack| super::transfers::accepts(s, stack)) =>
+                        {
+                            &mut b.ingredient
+                        }
                         _ => return true,
                     };
                     let before = *target;
@@ -368,6 +374,15 @@ impl Life {
                 return true;
             }
             match (held.map(|s| s.id), block) {
+                // Using the target takes priority over placing fire on its
+                // adjacent face, even if that space is occupied.
+                (Some(259), Block::Tnt) => {
+                    if self.machines.prime(w, h, self.time) {
+                        wear_tool(&mut a.pack.items.belt[slot], 1);
+                        out.changed = Some(h);
+                    }
+                    return true;
+                }
                 (Some(259), _) => {
                     if block == Block::Obsidian
                         && w.generator() != Generator::End

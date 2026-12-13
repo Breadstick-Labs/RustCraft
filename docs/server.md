@@ -1,10 +1,12 @@
 # Host a private RustCraft world
 
-Use the game and server from the same release. Native clients use UDP. Browser clients use a WebSocket connection to the same world. Private worlds share one invite. Friends can connect directly without a directory, account or browser session.
+Use the game and server from the same release. Desktop and browser players share one world and one private invite.
+
+[Run Docker directly](#pull-and-run-directly) · [Use Compose](#start-with-docker) · [Change settings](#server-settings) · [Join from a browser](#join-from-the-browser) · [Back up a world](#keep-and-manage-your-world)
 
 ## Start with Docker
 
-Use current Docker Desktop or Docker Engine 28+ with the Compose plugin and Linux containers. Older engines have a [loopback publishing caveat](https://docs.docker.com/engine/network/port-publishing/). Choose one route.
+Use current Docker Desktop or Docker Engine 28+ with the Compose plugin and Linux containers. Older engines have a [loopback publishing caveat](https://docs.docker.com/engine/network/port-publishing/). Choose one route. Compose and direct Docker commands use separate named volumes by default.
 
 **From source.** In the repository root, run the command below. Compose builds the server locally from the locked Rust workspace. No GitHub package access or local Rust installation is required.
 
@@ -32,25 +34,114 @@ The first launch generates a random 32-character code and a host key. The health
 
 ## Pull and run directly
 
-Docker selects Linux AMD64 or ARM64 automatically. The example keeps the server on this computer, enables the browser port and saves the world to a named volume. Replace `latest` with the matching version, for example `1.0.0`, to stay on that release.
+Open a terminal and run each command on its own line. Docker selects Linux AMD64 or ARM64 automatically. The [website](https://rustcraft.baileymiller.workers.dev/#server) shows the same commands pinned to the current game version. Use its version tag in place of `latest` to stay on that release.
 
 ```sh
 docker pull ghcr.io/breadstick-labs/rustcraft-server:latest
-docker run -dit --name rustcraft --mount source=rustcraft-world,target=/data \
-  -p 127.0.0.1:45210:45210/udp -p 127.0.0.1:45211:45211/tcp \
-  ghcr.io/breadstick-labs/rustcraft-server:latest --web 0.0.0.0:45211
+docker run -dit --name rustcraft --stop-timeout 45 -v rustcraft-world:/data -p 127.0.0.1:45210:45210/udp -p 127.0.0.1:45211:45211/tcp ghcr.io/breadstick-labs/rustcraft-server:latest
+docker ps
+```
+
+When the container shows **healthy**, read your private invite.
+
+```sh
 docker exec rustcraft cat /data/join-code
 ```
 
-Read the invite after startup. Use `docker stop -t 45 rustcraft` and `docker start rustcraft` to stop and resume the same container.
+Use `docker stop rustcraft` and `docker start rustcraft` to stop and resume. The named volume `rustcraft-world` keeps the world and host identity. Back it up before upgrading. Use `docker attach rustcraft` for the server console.
+
+## Server settings
+
+Download the [settings template](https://rustcraft.baileymiller.workers.dev/server.env.example) or copy `server.env.example` from this checkout. Uncomment the settings you want to change. For example, this file starts a six-player Creative world with a fixed seed and disables player combat.
+
+```dotenv
+RUSTCRAFT_NAME=Highlands
+RUSTCRAFT_CAPACITY=6
+RUSTCRAFT_CREATIVE=true
+RUSTCRAFT_SEED=64
+RUSTCRAFT_PVP=false
+```
+
+- **Compose** reads [environment variables](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/) from the shell or `.env` beside `compose.yaml`. Run `docker compose up -d --wait` after editing. The shell takes precedence.
+- **Docker run** accepts `--env-file server.env` or individual options such as `-e RUSTCRAFT_CAPACITY=6` **before** the image name. To change settings later, stop the container, confirm the world is in the named volume, back it up, remove the stopped container with `docker rm rustcraft` and repeat the run command with the same volume. Restarting an existing container keeps its old environment.
+- **Packaged server** reads the process environment. Use `rustcraft-server --help` to see corresponding command-line flags. Explicit flags take precedence. The packaged binary defaults to `world`, a loopback UDP socket and no browser listener. The table gives Docker defaults.
+
+| Variable | Setting |
+| --- | --- |
+| `RUSTCRAFT_NAME`, `RUSTCRAFT_CAPACITY` | Display name (1–64 bytes, default `My world`) and player limit (1–32, default `8`). |
+| `RUSTCRAFT_WORLD` | World folder. Use `/data` or a subfolder such as `/data/coast` for persistence. Adjust the invite and backup paths to match. |
+| `RUSTCRAFT_SEED`, `RUSTCRAFT_CREATIVE`, `RUSTCRAFT_NO_STRUCTURES` | New worlds only. Defaults are `Expedition`, `false` and `false`. Existing worlds keep their seed, mode and generator. |
+| `RUSTCRAFT_IMPORT` | Path to an existing terrain file inside the container. On first creation it supplies the seed and generator. |
+| `RUSTCRAFT_DIFFICULTY` | `peaceful`, `easy`, `normal` or `hard`. Defaults to the saved rule, or normal on a new world. |
+| `RUSTCRAFT_SPAWN_ANIMALS`, `RUSTCRAFT_SPAWN_MONSTERS`, `RUSTCRAFT_PVP` | `true` or `false`. Omitted values keep the saved rules. All three start enabled on new worlds. |
+| `RUSTCRAFT_ACCESS` | `private` generates or reuses the invite unless you supply one. `public` allows anyone with network access to join without an invite. |
+| `RUSTCRAFT_JOIN_CODE_FILE` or `RUSTCRAFT_JOIN_CODE` | Optional supplied invite, 8–64 visible ASCII characters without spaces. Choose one source. Read it from there instead of the generated `join-code` file. Public access rejects supplied invites. |
+| `RUSTCRAFT_WHITELIST` | Override the saved whitelist mode for this run. Set `true` to admit only allowed players and operators, or `false` to turn off that restriction. |
+| `RUSTCRAFT_ALLOWED_KEYS`, `RUSTCRAFT_OPERATOR_KEYS`, `RUSTCRAFT_BANNED_KEYS` | Extra allowed players, server operators and banned players. Use comma-separated public identity keys. Bans always take precedence. |
+| `RUSTCRAFT_NO_LAN` | Docker defaults to `true`. LAN announcements require an open server and a network that carries local broadcasts. |
+| `RUSTCRAFT_DIRECTORY`, `RUSTCRAFT_ADVERTISE` | Optional directory URL and reachable desktop IP and UDP port. For a remote directory, use HTTPS. Advertise the published address. |
+| `RUSTCRAFT_BIND` | UDP listener inside the container, default `0.0.0.0:45210`. |
+| `RUSTCRAFT_WEB` | Browser listener inside the container, default `0.0.0.0:45211`. Set `off` to disable browser joins. |
+| `RUSTCRAFT_WEB_TLS_CERT`, `RUSTCRAFT_WEB_TLS_KEY` | Supply both PEM paths for [direct WSS](#join-from-the-browser). Omit both for local WS or a reverse proxy. |
+| `RUSTCRAFT_WEB_ORIGINS` | Additional trusted HTTPS origins serving the game page, separated by commas. Include a nonstandard port if needed. Paths, credentials and wildcards are rejected. |
+| `RUSTCRAFT_QUERY` | UDP status listener, default `off`. To publish it with Compose, set `0.0.0.0:25565` and choose `RUSTCRAFT_QUERY_PORT`. Full status includes player names. |
+| `RUSTCRAFT_RCON` | TCP console, default `off`. Accepts loopback only, e.g. `127.0.0.1:25575`. In Docker this is inside the container. Use the attached console for host administration. |
+| `RUSTCRAFT_RCON_PASSWORD_FILE` or `RUSTCRAFT_RCON_PASSWORD` | Required for RCON, 12–1024 bytes. Choose one source. |
+
+### Manage players by identity
+
+Start privately, let a trusted player join, then type `list` in the server console. Confirm the 64-character public identity key with its owner. Display names can be reused. Enter the verified key in `RUSTCRAFT_ALLOWED_KEYS` before setting `RUSTCRAFT_WHITELIST=true`. Reserve `RUSTCRAFT_OPERATOR_KEYS` for trusted administrators. Operators can grant permissions, change the world and stop the server.
+
+The three key lists add roles for this run only. They leave the saved permissions intact. A saved ban still blocks a startup operator, and a startup ban still blocks a saved operator. To remove a role supplied by the environment, remove its key there and recreate the container. Console commands can manage other identities. If the player also has a saved role, remove it separately in the console. Everyone still needs the invite on a private server.
+
+### Compose ports and files
+
+Use the following host settings with Compose. Keep the internal port numbers above for Compose. With `docker run`, change the corresponding `-p` or `-v` arguments instead.
+
+| Host settings | Default |
+| --- | --- |
+| `RUSTCRAFT_BIND_IP`, `RUSTCRAFT_PORT` | `127.0.0.1:45210` for desktop UDP. |
+| `RUSTCRAFT_WEB_BIND_IP`, `RUSTCRAFT_WEB_PORT` | `127.0.0.1:45211` for browsers over TCP. Leave it local unless the listener has TLS. |
+| `RUSTCRAFT_QUERY_BIND_IP`, `RUSTCRAFT_QUERY_PORT` | Loopback and a random host port. The server only answers after you enable `RUSTCRAFT_QUERY`. |
+| `RUSTCRAFT_CONFIG_DIR` | Optional dedicated host folder mounted read-only at `/config`, for example `./server-config`. Defaults to an empty Docker volume. |
+
+Prefer mounted secret files. People with Docker access can inspect environment values. Make files readable by container user 10001 and keep the folder out of source control. For a direct run, add `-v /absolute/path/to/server-config:/config:ro` before the image name. Supply only the files this server needs.
 
 ## Join from the browser
 
 Launch [RustCraft for the web](https://rustcraft.baileymiller.workers.dev/play/), select **Join game**, and enter a name, server URL and private invite. Choose **Connect**. A browser can play solo or join multiplayer. Use a desktop or dedicated server to host.
 
-- **On the server computer**, use `ws://127.0.0.1:45211`. Compose enables this endpoint automatically. Set `RUSTCRAFT_WEB_PORT` to change the host port. The standalone server enables it with `--web 127.0.0.1:45211`. In the desktop game use **Host game → Server settings → Allow browser players on this computer**.
-- **For remote browsers**, configure a TLS reverse proxy on the server computer. Route a hostname with a trusted certificate to `127.0.0.1:45211`, preserve the browser’s Origin header and allow WebSocket upgrades. Give players the `wss://` URL and share the invite separately. For example, a Caddy site for a hostname you control can use the directive `reverse_proxy 127.0.0.1:45211`. Keep the unencrypted TCP listener private.
-- **Identity and access** use the same server permissions, bans and invite checks as desktop. Browser player keys are specific to the site, browser profile and WebSocket origin. Clearing site data or changing that origin creates a different identity. The server accepts web clients from the published RustCraft site or local development origins. Native directory discovery and hosting are available on desktop.
+**On the server computer**, use `ws://127.0.0.1:45211` and grant local network access if prompted. Docker enables this endpoint automatically. The standalone server enables it with `--web 127.0.0.1:45211`. In the desktop game use **Host game → Server settings → Allow browser players on this computer**.
+
+**On another device**, including a phone or tablet, `127.0.0.1` refers to that device. Use a [secure WebSocket](https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API/Writing_WebSocket_client_applications) URL for the host. Choose one TLS setup and share the invite privately.
+
+### Use a reverse proxy
+
+Keep the default local browser port. Route a hostname you control through a TLS reverse proxy on the server computer. Preserve the browser’s `Origin` and allow WebSocket upgrades. For instance, [Caddy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy) can use this site block once DNS and network access are configured.
+
+```caddyfile
+game.example.org {
+    reverse_proxy 127.0.0.1:45211
+}
+```
+
+Players enter `wss://game.example.org`. Only the proxy terminates TLS in this setup.
+
+### Serve WSS directly
+
+Place the certificate chain (server certificate first) and matching unencrypted PEM private key in the dedicated config folder. Use a certificate trusted by the players' browsers for the hostname they enter. Set the following in `.env`, replacing the sample IP with a reachable address on your server.
+
+```dotenv
+RUSTCRAFT_CONFIG_DIR=./server-config
+RUSTCRAFT_WEB_TLS_CERT=/config/fullchain.pem
+RUSTCRAFT_WEB_TLS_KEY=/config/privkey.pem
+RUSTCRAFT_WEB_BIND_IP=192.168.1.25
+RUSTCRAFT_WEB_PORT=45211
+```
+
+Run `docker compose up -d --wait` and look for **Browser WSS listening** in `docker compose logs server`. Players enter `wss://game.example.org:45211` if that hostname resolves to the published IP. The browser port now requires TLS for all connections. Restart the server after replacing certificates. The desktop QUIC certificate remains separate.
+
+**Identity and access** use the same server permissions, bans and invite checks as desktop. Browser player keys are specific to the site, browser profile and WebSocket origin. Clearing site data or changing that origin creates a different identity. The published RustCraft site and local development origins work by default. If you host the web game yourself, set `RUSTCRAFT_WEB_ORIGINS=https://play.example.org` using the origin of the page the players open.
 
 ## Invite another computer
 
@@ -74,7 +165,7 @@ If a certificate changes, RustCraft blocks reconnection until you confirm the re
 - **Back up** — Run `docker compose stop server`, then `docker compose cp server:/data ./rustcraft-backup` with a new backup path. Protect this folder as a secret. Start again with `docker compose up -d --wait`. Back up before upgrading both client and server together.
 - **Rotate a leaked invite** — Run `docker compose exec server rm /data/join-code`, then `docker compose up -d --force-recreate --wait`. Recreating the container ends old sessions and generates a fresh code while retaining the world and certificate. Read the new invite using the command above.
 - **Administer** — Run `docker compose attach server` and type `list`, `save-all` or `help`. To restrict future joins, use `whitelist add PLAYER_KEY` for each trusted player before `whitelist on`. Confirm public identity keys from `list` with their owners. Display names can be reused. Grant `op PLAYER_KEY` only to people you trust to administer the world. Type `stop` to save and exit.
-- **Customize** — Under `services.server` in the Compose file, edit the existing arguments, for example `command: ["--web", "0.0.0.0:45211", "--seed", "Highlands", "--capacity", "6", "--pvp", "false"]`. Run `docker compose up -d --wait` to apply it. Seed, `--creative` and `--no-structures` apply to new worlds. The default capacity is eight, with a maximum of 32.
+- **Customize** — Change the [server settings](#server-settings) in `.env` and run `docker compose up -d --wait`.
 
 ## Run the packaged server directly
 
@@ -94,6 +185,7 @@ Use `--help` for additional settings. Type `stop` in the server console to save.
 | --- | --- |
 | Image pull denied | Try `docker pull ghcr.io/breadstick-labs/rustcraft-server:latest` and check registry connectivity. A downloaded release Compose file belongs in a separate folder from the source override. |
 | Port already in use | Change `RUSTCRAFT_PORT` (UDP) or `RUSTCRAFT_WEB_PORT` (TCP) in `.env` and restart with `docker compose up -d --wait`. |
+| WSS fails | Check the browser hostname, trusted certificate chain and published TCP port. A log line saying **Browser WebSocket listening** means plain WS. Put a TLS proxy in front of it or configure both PEM files. A 403 during upgrade can mean that the game page’s origin is missing or untrusted. |
 | Join times out | Verify `docker compose ps` reports healthy. Check the published host IP, UDP port and firewall. Other machines cannot reach your loopback address. |
 | Invite rejected | Copy the current invite exactly and use **Direct connect**. After six failed attempts from one IP, wait one minute. |
 | Already connected or incompatible | Give each player a unique profile and use the matching client release. |

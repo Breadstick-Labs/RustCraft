@@ -1,5 +1,6 @@
 //! Exercise browser and native transports against one real authority.
-use anyhow::Result;
+use anyhow::{Context, Result};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::SigningKey;
 use rustcraft_net::{
     Frame, Hello, Input, PROTOCOL, Request, Welcome,
@@ -7,11 +8,17 @@ use rustcraft_net::{
     host::{Config, RunningHost},
     web_proof,
 };
-use tokio_tungstenite::connect_async;
+use std::{fs, io::Write, net::SocketAddr, sync::Arc, time::Duration};
+use tokio::net::TcpStream;
+use tokio_rustls::TlsConnector;
+use tokio_tungstenite::{client_async, connect_async, tungstenite::client::IntoClientRequest};
 
 #[path = "support/browser.rs"]
 mod browser;
 use browser::Browser;
+#[path = "support/server.rs"]
+mod server;
+use server::Server;
 
 async fn join(url: &str, key: &SigningKey, code: &str) -> Result<(Browser, Welcome)> {
     browser::join(url, key, "Browser", code).await
@@ -90,4 +97,153 @@ async fn one_world_shares_invites_chat_permissions_and_players() -> Result<()> {
     assert!(frame(&mut web, "old session").await.is_err());
     assert_eq!(frame(&mut replacement, "new session").await?.peers.len(), 1);
     host.shutdown().await
+}
+
+fn pem(label: &str, data: &[u8]) -> String {
+    format!(
+        "-----BEGIN {label}-----\n{}\n-----END {label}-----\n",
+        STANDARD.encode(data)
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dedicated_wss_checks_tls_origin_invite_and_world_settings() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let world = dir.path().join("world");
+    let chain = dir.path().join("chain.pem");
+    let key = dir.path().join("server.pem");
+    let invite = dir.path().join("invite");
+    let code = "test-invite-1234";
+    let id = SigningKey::from_bytes(&[9; 32]);
+    let second = SigningKey::from_bytes(&[8; 32]);
+    let banned = SigningKey::from_bytes(&[7; 32]);
+    let public = |key: &SigningKey| hex::encode(key.verifying_key().to_bytes());
+    let rcgen::CertifiedKey { cert, key_pair } =
+        rcgen::generate_simple_self_signed(vec!["localhost".into()])?;
+    fs::write(&chain, pem("CERTIFICATE", cert.der()))?;
+    fs::write(&key, pem("PRIVATE KEY", &key_pair.serialize_der()))?;
+    fs::write(&invite, format!("{code}\r\n"))?;
+    let (mut process, output) = Server::spawn(
+        Server::command()
+            .env("RUSTCRAFT_BIND", "127.0.0.1:0")
+            .env("RUSTCRAFT_WEB", "127.0.0.1:0")
+            .env("RUSTCRAFT_WEB_TLS_CERT", &chain)
+            .env("RUSTCRAFT_WEB_TLS_KEY", &key)
+            .env(
+                "RUSTCRAFT_WEB_ORIGINS",
+                "https://play.example.org:443/,https://second.example.org:8443",
+            )
+            .env("RUSTCRAFT_ACCESS", "private")
+            .env("RUSTCRAFT_JOIN_CODE_FILE", &invite)
+            .env("RUSTCRAFT_WHITELIST", "true")
+            .env("RUSTCRAFT_OPERATOR_KEYS", public(&id))
+            .env(
+                "RUSTCRAFT_ALLOWED_KEYS",
+                format!("{}, {}", public(&second), public(&banned)),
+            )
+            .env("RUSTCRAFT_BANNED_KEYS", public(&banned))
+            .env("RUSTCRAFT_WORLD", &world)
+            .env("RUSTCRAFT_CAPACITY", "1")
+            .env("RUSTCRAFT_SEED", "42")
+            .args(["--seed", "64"])
+            .env("RUSTCRAFT_CREATIVE", "true")
+            .env("RUSTCRAFT_NO_STRUCTURES", "true")
+            .env("RUSTCRAFT_NO_LAN", "true")
+            .env("RUSTCRAFT_DIFFICULTY", "easy")
+            .env("RUSTCRAFT_SPAWN_ANIMALS", "false")
+            .env("RUSTCRAFT_SPAWN_MONSTERS", "false")
+            .env("RUSTCRAFT_PVP", "false"),
+    )?;
+    let addr: SocketAddr = loop {
+        let line = output.recv_timeout(Duration::from_secs(10))?;
+        assert!(!line.contains(code));
+        if let Some(info) = line.strip_prefix("Browser WSS listening on ") {
+            break info
+                .split_whitespace()
+                .next()
+                .context("missing WSS port")?
+                .parse()?;
+        }
+    };
+    assert!(!world.join("join-code").exists());
+    assert!(connect_async(format!("ws://{addr}")).await.is_err());
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(cert.der().clone())?;
+    #[expect(deprecated, reason = "Match the server's ring TLS provider")]
+    let provider = rustls::crypto::ring::default_provider();
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let connector = TlsConnector::from(Arc::new(config));
+    let connect = async |origin: &str| {
+        let socket = connector
+            .connect("localhost".try_into()?, TcpStream::connect(addr).await?)
+            .await?;
+        let mut request = format!("wss://localhost:{}/game", addr.port()).into_client_request()?;
+        request.headers_mut().insert("Origin", origin.parse()?);
+        let (web, _) = client_async(request, socket).await?;
+        anyhow::Ok(web)
+    };
+    assert!(connect("https://play.example.org.fake").await.is_err());
+    let bad = connect("https://second.example.org:8443").await?;
+    let (_, rejected) = browser::authenticate(bad, &id, "Guest", "wrong-code").await?;
+    assert!(matches!(rejected, Welcome::Rejected(_)));
+    let denied = connect("https://play.example.org").await?;
+    let (_, denied) = browser::authenticate(denied, &banned, "Guest", code).await?;
+    assert!(matches!(denied, Welcome::Rejected(reason) if reason.contains("banned")));
+    let unknown = connect("https://play.example.org").await?;
+    let (_, denied) =
+        browser::authenticate(unknown, &SigningKey::from_bytes(&[6; 32]), "Guest", code).await?;
+    assert!(matches!(denied, Welcome::Rejected(reason) if reason.contains("invitation")));
+    let good = connect("https://play.example.org").await?;
+    let (mut web, welcome) = browser::authenticate(good, &id, "Guest", code).await?;
+    let Welcome::Ready(arrival) = welcome else {
+        panic!("WSS join failed")
+    };
+    assert_eq!(arrival.seed, 64);
+    assert_eq!(
+        arrival.generator,
+        rustcraft_voxel::Generator::LaunchWilderness
+    );
+    let frame = browser::exchange(
+        &mut web,
+        Request {
+            input: Input::default(),
+            chat: Some("/save-all".into()),
+        },
+    )
+    .await?;
+    assert_eq!(
+        frame.explorer.mode,
+        rustcraft_survival::progress::Mode::Creative
+    );
+    assert!(
+        frame
+            .chat
+            .iter()
+            .any(|line| line.contains("World save requested"))
+    );
+    let extra = connect("https://rustcraft.baileymiller.workers.dev").await?;
+    let (_, full) = browser::authenticate(extra, &second, "Second", code).await?;
+    assert!(matches!(full, Welcome::Rejected(message) if message.contains("full")));
+    process
+        .0
+        .stdin
+        .take()
+        .context("missing command input")?
+        .write_all(b"stop\n")?;
+    process.wait_until_stopped()?;
+    for line in output {
+        assert!(!line.contains(code));
+    }
+    let save = fs::read(world.join("level.rcnet"))?;
+    let saved: serde_json::Value = serde_json::from_slice(&save[1..])?;
+    assert_eq!(
+        saved["life"]["rules"],
+        serde_json::json!({
+            "difficulty": "Easy", "spawn_animals": false, "spawn_monsters": false, "pvp": false
+        })
+    );
+    Ok(())
 }

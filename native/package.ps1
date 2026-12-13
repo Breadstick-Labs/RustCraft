@@ -32,6 +32,7 @@ try {
     }
     Copy-Item -LiteralPath README.md -Destination $staging
     Copy-Item -LiteralPath docs/server.md -Destination (Join-Path $staging 'Server.md')
+    Copy-Item -LiteralPath server.env.example -Destination (Join-Path $staging 'server.env.example')
     Copy-Item -LiteralPath docs/agents.md -Destination (Join-Path $staging 'Agents.md')
     Copy-Item -LiteralPath examples/agent_party.py -Destination $staging
     Copy-Item -LiteralPath discovery/README.md -Destination (Join-Path $staging 'Directory.md')

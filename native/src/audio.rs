@@ -15,6 +15,8 @@ enum Cue {
     Timber,
     Crunch,
     Glass,
+    Ignite,
+    Blast,
     Button,
     Place,
     Hurt,
@@ -51,6 +53,8 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Timber => (146., 0.37, 0.078),
         Cue::Crunch => (93., 0.94, 0.055),
         Cue::Glass => (1320., 0.24, 0.11),
+        Cue::Ignite => (860., 0.84, 0.17),
+        Cue::Blast => (62., 0.54, 0.26),
         Cue::Button => (392., 0.13, 0.039),
         Cue::Place => (122., 0.45, 0.051),
         Cue::Hurt => (78., 0.19, 0.12),
@@ -64,7 +68,13 @@ fn render(t: Tone) -> Vec<f32> {
             let n = (state >> 8) as f32 / 8388608. - 1.;
             let time = i as f32 / RATE;
             let env = (1. - (-time * 720.).exp()) * (-time / decay).exp();
-            ((TAU * pitch * time).sin() * (1. - noise) + noise * n) * env * t.gain * 0.3
+            let phase = if matches!(t.cue, Cue::Blast) {
+                // A quick initial crack settling into a low rumble.
+                TAU * pitch * (time + 0.045 * (1. - (-30. * time).exp()))
+            } else {
+                TAU * pitch * time
+            };
+            (phase.sin() * (1. - noise) + noise * n) * env * t.gain * 0.3
         })
         .collect()
 }
@@ -232,6 +242,12 @@ impl Audio {
             _ => Cue::Dig,
         };
         self.play(cue, if placed { 0.8 * gain } else { gain });
+    }
+    pub fn ignite(&mut self, gain: f32) {
+        self.play(Cue::Ignite, gain * 0.65);
+    }
+    pub fn blast(&mut self, gain: f32) {
+        self.play(Cue::Blast, gain);
     }
     pub fn update(&mut self, feet: [f32; 3], explorer: &Explorer, sound: f32, music: f32) {
         let now = Instant::now();

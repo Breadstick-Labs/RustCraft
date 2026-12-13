@@ -73,7 +73,9 @@ fn sprite(stack: Stack) -> &'static [Vertex] {
                 });
             }
         };
-        let half = Vec3::Z * 0.55;
+        // A thick extrusion at the edge of the frustum hides the painted
+        // face behind its own bevel. Keep a visible rim during the swing.
+        let half = Vec3::Z * if tool { 0.32 } else { 0.38 };
         for y in 0..16 {
             for x in 0..16 {
                 let Some(rgb) = sample(x, y) else { continue };

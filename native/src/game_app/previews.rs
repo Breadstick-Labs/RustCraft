@@ -12,6 +12,23 @@ impl Desktop {
         self.create(ctx);
         let selection = std::env::var("RUSTCRAFT_PREVIEW_SCENE").unwrap_or_default();
         let scene = selection.as_str();
+        // Capture any palette item against the same horizon, in the same
+        // slot, with the real player camera and Creative HUD. Zero is empty.
+        if let Some(id) = scene.strip_prefix("hand-") {
+            let (id, meta) = id.split_once('-').unwrap_or((id, "0"));
+            let id = id.parse::<u16>().expect("item ID");
+            let meta = meta.parse::<u16>().expect("item variant");
+            self.explorer.mode = rustcraft_survival::progress::Mode::Creative;
+            self.player.slot = 0;
+            self.player.pitch = 0.;
+            self.explorer.pack.items.belt[0] = (id != 0).then(|| {
+                let index = rustcraft_survival::creative::PALETTE
+                    .iter()
+                    .position(|&pair| pair == (id, meta))
+                    .expect("Creative item");
+                rustcraft_survival::creative::stack(index).unwrap()
+            });
+        }
         if scene == "underwater" {
             let [x, y, z] = self.player.feet.map(|v| v.floor() as i32);
             for i in -6..=6 {
@@ -24,6 +41,57 @@ impl Desktop {
             }
             self.player.yaw = 0.;
             self.player.pitch = -0.24;
+        }
+        if scene == "motion" {
+            // A single frame can catch all three transitions. Let the real
+            // environment and machine ticks advance after removing support.
+            let [x, y, z] = self.player.feet.map(|n| n.floor() as i32);
+            self.player
+                .relocate([x as f32 + 0.5, y as f32, z as f32 + 0.5]);
+            self.player.yaw = 0.;
+            self.player.pitch = 0.14;
+            self.explorer.mode = rustcraft_survival::progress::Mode::Creative;
+            for i in -6..=6 {
+                for j in -8..=0 {
+                    for h in -1..=7 {
+                        self.world.set(
+                            x + i,
+                            y + h,
+                            z + j,
+                            if h < 0 { Block::Grass } else { Block::Air },
+                        );
+                    }
+                }
+            }
+            for (h, material) in [
+                (3, Block::Stone),
+                (4, Block::Sand),
+                (5, Block::Gravel),
+                (6, Block::Sand),
+            ] {
+                self.world.set(x, y + h, z - 6, material);
+            }
+            self.life
+                .change(&mut self.world, [x, y + 3, z - 6], Block::Air);
+            self.life
+                .change(&mut self.world, [x - 3, y + 4, z - 6], Block::Water);
+            let target = [x + 2, y, z - 3];
+            self.world.set(x + 2, y, z - 3, Block::Tnt);
+            self.explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(259));
+            self.life.act(
+                &mut self.world,
+                &mut self.explorer,
+                Aim {
+                    feet: self.player.feet,
+                    direction: [0.53, -0.28, -0.8],
+                    slot: 0,
+                    can_place: true,
+                    hit: Some((target, [x + 2, y, z - 2])),
+                },
+                false,
+                Some(Command::Use),
+            );
+            self.reset_scene();
         }
         if matches!(scene, "cabin" | "interior") {
             self.cabin(scene == "interior");

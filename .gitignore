@@ -11,6 +11,11 @@ host.key
 player.key
 join-code
 /.env
+/server.env
+/server-config/
+# Headless Chromium writes GPU diagnostics here during browser tests on Windows.
+/debug.log
+/site/debug.log
 /shared-world/
 /rustcraft-backup*/
 # A server world or a local profile may live outside the default directory.

@@ -6,6 +6,33 @@ use rustcraft_survival::life::{Aim, Command};
 use rustcraft_voxel::Block;
 
 impl Desktop {
+    pub(super) fn blast_feedback(&mut self, previous: u64, effects: &[(u64, [i32; 3])]) {
+        let mut volume = 0_f32;
+        // Network snapshots overlap. Present each event only on the first
+        // frame past its tick, with one sound for simultaneous events.
+        for &(tick, cell) in effects.iter().take(32) {
+            if tick <= previous || tick > self.life.time || self.life.time - tick >= 10 {
+                continue;
+            }
+            let at = glam::Vec3::from(cell.map(|n| n as f32 + 0.5));
+            let distance = at.distance(self.player.feet.into());
+            if distance >= 48. {
+                continue;
+            }
+            volume = volume.max(1. - distance / 48.);
+            self.renderer
+                .renderer
+                .write()
+                .callback_resources
+                .get_mut::<TerrainGpu>()
+                .expect("GPU initialized")
+                .blast_effect(cell, self.life.time);
+        }
+        if volume > 0. {
+            self.audio.blast(self.prefs.sound * volume);
+        }
+    }
+
     pub(super) fn edit_feedback(&mut self, cell: [i32; 3], before: Block, after: Block) {
         if before == after {
             return;
@@ -96,6 +123,12 @@ impl Desktop {
             .tick_players(&mut self.world, [(&self.explorer, &self.player)]);
         self.life
             .tick_actor(&mut self.world, &mut self.explorer, p, moving);
+        if !self.life.blasts().is_empty() {
+            self.blast_feedback(
+                self.life.time.saturating_sub(1),
+                &self.life.blast_effects(p),
+            );
+        }
         let hit = rustcraft_survival::placement::target(
             &mut self.world,
             &self.player,
@@ -131,7 +164,11 @@ impl Desktop {
             } else {
                 Block::Air
             };
-            self.edit_feedback(q, before, after);
+            if before == Block::Tnt && after == Block::Air && matches!(cmd, Some(Command::Use)) {
+                self.audio.ignite(self.prefs.sound);
+            } else {
+                self.edit_feedback(q, before, after);
+            }
             self.scene.invalidate(q[0], q[2]);
         }
         if let Some(q) = result.teleport {

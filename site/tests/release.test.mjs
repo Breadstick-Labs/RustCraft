@@ -12,6 +12,23 @@ const tag = workspaceTag()
 const image = 'ghcr.io/breadstick-labs/rustcraft-server@sha256:' + 'a'.repeat(64)
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
 
+test('Compose, the downloadable template and server guide cover every server env setting', () => {
+  const cli = readFileSync('../multiplayer/src/bin/server.rs', 'utf8')
+  const settings = Array.from(cli.matchAll(/env\s*=\s*"(RUSTCRAFT_\w+)"/g), match => match[1])
+  // The console password is intentionally read by the listener, outside the CLI.
+  settings.push('RUSTCRAFT_RCON_PASSWORD')
+  const passed = Array.from(compose.matchAll(/^      (RUSTCRAFT_\w+):/gm), match => match[1])
+  assert.deepEqual(passed.sort(), settings.sort())
+  const template = readFileSync('../server.env.example', 'utf8')
+  const guide = readFileSync('../docs/server.md', 'utf8')
+  const variables = new Set(compose.match(/RUSTCRAFT_\w+/g))
+  variables.delete('RUSTCRAFT_IMAGE') // Release builds pin a digest.
+  for (const name of variables) {
+    assert.match(template, new RegExp('\\b' + name + '\\b'))
+    assert.ok(guide.includes('`' + name + '`'), 'Undocumented setting ' + name)
+  }
+})
+
 function files(t) {
   const dir = mkdtempSync(join(tmpdir(), 'rustcraft-release-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

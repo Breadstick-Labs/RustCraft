@@ -9,6 +9,8 @@ use rustcraft_voxel::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+mod motion;
+
 pub(crate) fn get(w: &mut World, [x, y, z]: Cell) -> Block {
     w.get(x, y, z)
 }
@@ -181,6 +183,14 @@ pub struct Environment {
     pub(crate) sitting: BTreeSet<u64>,
     pub(crate) angry: BTreeMap<u64, u64>,
     pending: Updates,
+    #[serde(default)]
+    water: Updates,
+    #[serde(default)]
+    lava: Updates,
+    #[serde(default)]
+    gravity: Updates,
+    #[serde(default)]
+    falling: Vec<motion::Falling>,
     #[serde(with = "entries")]
     flow: BTreeMap<Cell, u8>,
     #[serde(with = "entries")]
@@ -281,6 +291,8 @@ impl Environment {
         if players.is_empty() {
             return;
         }
+        self.tick_gravity(w, t, players);
+        self.tick_fluids(w, t, players);
         if overworld && self.weather == Weather::Thunder {
             let roll = mix(w.seed() ^ t);
             if roll.is_multiple_of(960) {
@@ -296,9 +308,7 @@ impl Environment {
             let Some(p) = self.pending.pop(t) else {
                 break;
             };
-            if players.iter().any(|pos| {
-                (p[0] as f32 - pos[0]).abs() < 144. && (p[2] as f32 - pos[2]).abs() < 144.
-            }) {
+            if motion::nearby(players, p) {
                 self.update(w, t, p);
             } else {
                 self.pending.schedule(t + 100, p);
@@ -446,17 +456,10 @@ impl Environment {
             self.burn(w, t, p);
             return;
         }
-        if block == Block::DragonEgg && get(w, down) == Block::Torch {
-            self.set(w, t, p, Block::Air);
-            self.detached.push((p, 122));
-            return;
-        }
-        if matches!(block, Block::Sand | Block::Gravel | Block::DragonEgg)
-            && p[1] > 0
-            && (get(w, down) == Block::Air || get(w, down).is_fluid())
-        {
-            self.set(w, t, p, Block::Air);
-            self.set(w, t, down, block);
+        if motion::loose(block) {
+            if p[1] > 0 && motion::unsupported(get(w, down)) {
+                self.gravity.schedule(t + 1, p);
+            }
             return;
         }
         if let Some((other, expected)) = block.bed_partner(p) {
@@ -483,10 +486,38 @@ impl Environment {
         if block != Block::Air && !block.is_fluid() {
             return;
         }
-        let source = match block {
+        // One tick has passed since the edit. Keep slow updates independent
+        // of attachment checks, so a busy neighbor can't speed up the flow.
+        let (queue, delay) = match Self::source(w, p, block) {
+            Some(Block::Water) => (&mut self.water, 5),
+            Some(Block::Lava) if w.generator() == rustcraft_voxel::Generator::Nether => {
+                (&mut self.lava, 10)
+            }
+            Some(Block::Lava) => (&mut self.lava, 30),
+            _ => return,
+        };
+        let due = t + delay - 1;
+        queue.schedule(due, p);
+        // The block below may just have filled. Its direct neighbors do not
+        // include the four outlets beside this source or waterfall.
+        if block.is_fluid() {
+            for d in SIDES {
+                let q = add(p, d);
+                if matches!(
+                    get(w, q),
+                    Block::Air | Block::FlowingWater | Block::FlowingLava
+                ) {
+                    queue.schedule(due, q);
+                }
+            }
+        }
+    }
+
+    fn source(w: &mut World, p: Cell, block: Block) -> Option<Block> {
+        Some(match block {
             Block::Water | Block::FlowingWater => Block::Water,
             Block::Lava | Block::FlowingLava => Block::Lava,
-            _ => {
+            Block::Air => {
                 let up = get(w, add(p, [0, 1, 0]));
                 if matches!(up, Block::Lava | Block::FlowingLava) {
                     Block::Lava
@@ -502,10 +533,56 @@ impl Environment {
                 {
                     Block::Lava
                 } else {
-                    return;
+                    return None;
                 }
             }
-        };
+            _ => return None,
+        })
+    }
+
+    fn tick_fluids(&mut self, w: &mut World, t: u64, players: &[Point]) {
+        // Evaluate against the same terrain before committing. Otherwise, a
+        // row of already awake cells can fill in one tick in coordinate order.
+        let mut changes = Vec::new();
+        for source in [Block::Water, Block::Lava] {
+            for _ in 0..96 {
+                let queue = if source == Block::Water {
+                    &mut self.water
+                } else {
+                    &mut self.lava
+                };
+                let Some(p) = queue.pop(t) else { break };
+                if !motion::nearby(players, p) {
+                    queue.schedule(t + 100, p);
+                    continue;
+                }
+                let block = get(w, p);
+                if Self::source(w, p, block) == Some(source)
+                    && let Some(change) = self.flow_change(w, p, block, source)
+                {
+                    changes.push((p, change));
+                }
+            }
+        }
+        for (p, (material, level)) in changes {
+            let changed = self.set(w, t, p, material);
+            if let Some(level) = level
+                && self.flow.insert(p, level) != Some(level)
+                && !changed
+            {
+                self.wake(t, p);
+            }
+        }
+    }
+
+    fn flow_change(
+        &self,
+        w: &mut World,
+        p: Cell,
+        block: Block,
+        source: Block,
+    ) -> Option<(Block, Option<u8>)> {
+        let down = add(p, [0, -1, 0]);
         let flowing = if source == Block::Water {
             Block::FlowingWater
         } else {
@@ -518,20 +595,17 @@ impl Environment {
                 .chain([[0, 1, 0]])
                 .any(|d| matches!(get(w, add(p, d)), Block::Water | Block::FlowingWater))
         {
-            self.set(
-                w,
-                t,
-                p,
+            return Some((
                 if block == Block::Lava {
                     Block::Obsidian
                 } else {
                     Block::Cobblestone
                 },
-            );
-            return;
+                None,
+            ));
         }
         if block == source {
-            return;
+            return None;
         }
         let above = get(w, add(p, [0, 1, 0]));
         let level = if above == source || above == flowing {
@@ -544,7 +618,9 @@ impl Environment {
                 let b = get(w, q);
                 if b == source {
                     nsource += 1;
-                    best = 0;
+                    if get(w, add(q, [0, -1, 0])) != Block::Air {
+                        best = 0;
+                    }
                 } else if b == flowing
                     && !matches!(
                         get(w, add(q, [0, -1, 0])),
@@ -558,19 +634,22 @@ impl Environment {
                 && source == Block::Water
                 && (get(w, down).is_solid() || get(w, down) == Block::Water)
             {
-                self.set(w, t, p, Block::Water);
-                return;
+                return Some((Block::Water, None));
             }
-            let new = best + if source == Block::Water { 1 } else { 2 };
+            let new = best
+                + if source == Block::Water || w.generator() == rustcraft_voxel::Generator::Nether {
+                    1
+                } else {
+                    2
+                };
             (new < 8).then_some(new)
         };
         if let Some(level) = level {
-            let changed = self.set(w, t, p, flowing);
-            if self.flow.insert(p, level) != Some(level) && !changed {
-                self.wake(t, p);
-            }
+            Some((flowing, Some(level)))
         } else if block == flowing {
-            self.set(w, t, p, Block::Air);
+            Some((Block::Air, None))
+        } else {
+            None
         }
     }
 }

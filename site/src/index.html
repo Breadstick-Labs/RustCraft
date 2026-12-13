@@ -48,6 +48,7 @@
             <a href="#windows"><svg aria-hidden="true"><use href="/icons.svg#windows"/></svg>Windows</a>
             <a href="#mac"><svg aria-hidden="true"><use href="/icons.svg#apple"/></svg>macOS</a>
             <a href="#linux"><svg aria-hidden="true"><use href="/icons.svg#linux"/></svg>Linux</a>
+            {{touch}}
             <a href="#server" class="host-link"><svg aria-hidden="true"><use href="/icons.svg#server"/></svg>Host a server</a>
           </div>
         </div>
@@ -150,16 +151,41 @@
       <div>
         <p class="eyebrow">Multiplayer</p>
         <h2>Host a server</h2>
-        <p>On desktop, choose <strong>Host game</strong> to play while your game is open. For a private world that stays up after you leave, use Docker Compose.</p>
-        <a href="{{guide}}" class="text-link">Server setup and backups ↗</a>
+        <p>For a quick session on desktop, choose <strong>Host game</strong>. To keep a private world online after you quit, run the dedicated server with Docker.</p>
+        <p>{{login}}</p>
+        <div class="flex flex-wrap gap-x-6 gap-y-2">
+          <a class="text-link" href="/server.env.example" download="server.env">Settings template ↓</a>
+          <a class="text-link" href="{{guide}}#server-settings">Settings and backups ↗</a>
+        </div>
       </div>
-      <div class="setup">
-        <p>{{setup}} {{login}}</p>
-        <div class="command"><code>{{start}}</code></div>
-        <div class="command"><code>docker compose exec server cat /data/join-code</code></div>
-        <p>On the host computer, choose <strong>Join game</strong> and paste your private code. Use <code>127.0.0.1:45210</code> on desktop or <code>ws://127.0.0.1:45211</code> in the browser. If prompted, allow local network access to connect to your server.</p>
-        <p>Only this computer can connect by default. Follow the <a href="{{guide}}#join-from-the-browser">browser setup guide</a> to give friends a secure <code>wss://</code> address.</p>
-        <p>Use <code>docker compose down</code> to stop and keep the world.</p>
+      <div class="setup methods">
+        <details name="server-setup" open>
+          <summary>Pull and run directly</summary>
+          <p>Open a terminal and run each command in order. Docker keeps your saves in the <code>rustcraft-world</code> volume.</p>
+          <div class="command"><code>docker pull {{image}}</code></div>
+          <label id="use-settings" hidden><input type="checkbox">Load settings from <code>server.env</code></label>
+          <noscript><p>To use the settings template, add <code>--env-file server.env</code> before the image name in the next command.</p></noscript>
+          <div class="command" id="run-command"><code>docker run -dit <span>--name rustcraft</span> <span>--stop-timeout 45</span> <span>-v rustcraft-world:/data</span> <span>-p 127.0.0.1:45210:45210/udp</span> <span>-p 127.0.0.1:45211:45211/tcp</span> <span id="env-option"></span>{{image}}</code></div>
+          <p>When <code>docker ps</code> shows <strong>healthy</strong>, read your private join code.</p>
+          <div class="command"><code>docker exec rustcraft cat /data/join-code</code></div>
+          <p>Stop with <code>docker stop rustcraft</code> and resume with <code>docker start rustcraft</code>.</p>
+        </details>
+        <details name="server-setup">
+          <summary>Use Docker Compose</summary>
+          <p>Save <a href="{{compose}}">compose.yaml</a> in an empty folder and open a terminal there. To customize the server, save the settings template as <code>.env</code> in that folder first.</p>
+          <div class="command"><code>docker compose up -d --wait</code></div>
+          <div class="command"><code>docker compose exec server cat /data/join-code</code></div>
+          <p>Stop with <code>docker compose down</code>. Run the first command again in the same folder to resume or apply settings.</p>
+        </details>
+      </div>
+      <div class="setup join">
+        <h3>Join on this computer</h3>
+        <p>Choose <strong>Join game</strong> and paste your private code. Allow local network access if prompted.</p>
+        <dl>
+          <dt>Desktop</dt><dd><code>127.0.0.1:45210</code></dd>
+          <dt>Browser</dt><dd><code>ws://127.0.0.1:45211</code></dd>
+        </dl>
+        <p>Playing on another device? <a href="{{guide}}#invite-another-computer">Invite a desktop player</a> or <a href="{{guide}}#join-from-the-browser">set up a secure <code>wss://</code> address</a> for browsers.</p>
       </div>
     </section>
   </main>

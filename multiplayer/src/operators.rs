@@ -19,6 +19,16 @@ struct Permissions {
     invite_only: bool,
 }
 
+/// Extra startup roles are never written into a world's saved permissions.
+/// A ban from either source takes precedence over every other role.
+#[derive(Default)]
+pub struct StartupPermissions {
+    pub operators: BTreeSet<Id>,
+    pub banned: BTreeSet<Id>,
+    pub allowed: BTreeSet<Id>,
+    pub whitelist: Option<bool>,
+}
+
 pub(crate) enum Action {
     None,
     Save,
@@ -38,11 +48,12 @@ struct Session {
 pub(crate) struct Operators {
     path: PathBuf,
     permissions: Permissions,
+    startup: StartupPermissions,
     sessions: BTreeMap<Id, Session>,
 }
 
 impl Operators {
-    pub fn open(folder: &Path) -> Result<Self> {
+    pub fn open(folder: &Path, startup: StartupPermissions) -> Result<Self> {
         let path = folder.join("operators.rcnet");
         let permissions = if path.try_exists()? {
             postcard::from_bytes(&fs::read(&path)?).context("Invalid server permissions file")?
@@ -52,18 +63,26 @@ impl Operators {
         Ok(Self {
             path,
             permissions,
+            startup,
             sessions: BTreeMap::new(),
         })
     }
+    fn is_operator(&self, id: &Id) -> bool {
+        self.permissions.operators.contains(id) || self.startup.operators.contains(id)
+    }
     pub fn admit(&self, id: &Id) -> Result<()> {
         ensure!(
-            !self.permissions.banned.contains(id),
+            !self.permissions.banned.contains(id) && !self.startup.banned.contains(id),
             "This identity is banned"
         );
         ensure!(
-            !self.permissions.invite_only
+            !self
+                .startup
+                .whitelist
+                .unwrap_or(self.permissions.invite_only)
                 || self.permissions.allowed.contains(id)
-                || self.permissions.operators.contains(id),
+                || self.startup.allowed.contains(id)
+                || self.is_operator(id),
             "This server requires an invitation"
         );
         Ok(())
@@ -163,7 +182,7 @@ impl Operators {
         };
         let (verb, rest) = command.split_once(' ').unwrap_or((command, ""));
         let rest = rest.trim();
-        let admin = source.is_none_or(|id| self.permissions.operators.contains(&id));
+        let admin = source.is_none_or(|id| self.is_operator(&id));
         let line = |s: String| Ok((Action::None, s));
         match verb.to_ascii_lowercase().as_str() {
             "help" | "?" => line(if admin { "help, list, tell, me, say, op, deop, ban, pardon, whitelist, give, tp, kick, time, save-all, stop" } else { "help, list, tell, me" }.into()),
@@ -202,6 +221,13 @@ impl Operators {
             "op" | "deop" | "ban" | "pardon" | "kick" => {
                 let id = self.target(rest)?;
                 let verb = verb.to_ascii_lowercase();
+                match verb.as_str() {
+                    "op" | "deop" if self.startup.operators.contains(&id) =>
+                        bail!("This operator is set by RUSTCRAFT_OPERATOR_KEYS"),
+                    "ban" | "pardon" if self.startup.banned.contains(&id) =>
+                        bail!("This ban is set by RUSTCRAFT_BANNED_KEYS"),
+                    _ => {}
+                }
                 if verb != "kick" {
                     self.update(|p| { match verb.as_str() {
                         "op" => p.operators.insert(id), "deop" => p.operators.remove(&id),
@@ -213,12 +239,16 @@ impl Operators {
             "whitelist" | "allowlist" => {
                 let (op, query) = rest.split_once(' ').unwrap_or((rest,""));
                 match op {
-                    "on" | "off" => self.update(|p| p.invite_only = op == "on")?,
+                    "on" | "off" => {
+                        ensure!(self.startup.whitelist.is_none(), "Whitelist mode is set by RUSTCRAFT_WHITELIST");
+                        self.update(|p| p.invite_only = op == "on")?;
+                    }
                     "add" | "remove" => {
                         let id = self.target(query)?;
+                        ensure!(!self.startup.allowed.contains(&id), "This player is set by RUSTCRAFT_ALLOWED_KEYS");
                         self.update(|p| {if op == "add" { p.allowed.insert(id); } else { p.allowed.remove(&id); }})?;
                     }
-                    "list" => return line(self.permissions.allowed.iter().map(hex::encode).collect::<Vec<_>>().join(" ")),
+                    "list" => return line(self.permissions.allowed.union(&self.startup.allowed).map(hex::encode).collect::<Vec<_>>().join(" ")),
                     _ => bail!("Use /whitelist on, off, list, add or remove"),
                 }
                 line("Updated server allowlist".into())
@@ -231,10 +261,61 @@ impl Operators {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_grants_are_temporary_and_never_bypass_bans() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let saved_ban = [1; 32];
+        let saved_op = [2; 32];
+        let startup_op = [3; 32];
+        let startup_allowed = [4; 32];
+        let unrelated = [5; 32];
+        let command = |verb: &str, id: Id| format!("{verb} {}", hex::encode(id));
+        let mut ops = Operators::open(root.path(), Default::default())?;
+        ops.run(None, &command("ban", saved_ban), 0)?;
+        ops.run(None, &command("op", saved_op), 0)?;
+
+        let startup = StartupPermissions {
+            operators: [saved_ban, startup_op].into(),
+            banned: [saved_op].into(),
+            allowed: [saved_ban, startup_allowed].into(),
+            whitelist: Some(true),
+        };
+        let mut ops = Operators::open(root.path(), startup)?;
+        for id in [saved_ban, saved_op, unrelated] {
+            assert!(ops.admit(&id).is_err());
+        }
+        ops.admit(&startup_op)?;
+        ops.admit(&startup_allowed)?;
+        ops.joined(startup_op, "Scout".into());
+        ops.joined(startup_allowed, "Guest".into());
+        assert!(ops.run(Some(startup_allowed), "/save-all", 0).is_err());
+        ops.run(Some(startup_op), "/save-all", 0)?;
+        for action in [
+            command("deop", startup_op),
+            command("pardon", saved_op),
+            command("whitelist remove", startup_allowed),
+            "whitelist off".into(),
+        ] {
+            assert!(ops.run(None, &action, 0).is_err());
+        }
+        // A console edit to a different key must not serialize the overrides.
+        ops.run(None, &command("whitelist add", unrelated), 0)?;
+        let ops = Operators::open(root.path(), Default::default())?;
+        assert!(!ops.permissions.invite_only);
+        assert_eq!(ops.permissions.operators, [saved_op].into());
+        assert_eq!(ops.permissions.allowed, [unrelated].into());
+        assert_eq!(ops.permissions.banned, [saved_ban].into());
+        assert!(!ops.is_operator(&startup_op));
+        ops.admit(&saved_op)?;
+        assert!(ops.admit(&saved_ban).is_err());
+        Ok(())
+    }
+
     #[test]
     fn signed_roles_persist_and_private_chat_stays_private() {
         let root = tempfile::tempdir().unwrap();
-        let mut ops = Operators::open(root.path()).unwrap();
+        let mut ops = Operators::open(root.path(), Default::default()).unwrap();
         let (a, b, c) = ([1; 32], [2; 32], [3; 32]);
         for (id, name) in [(a, "Miner"), (b, "Scout"), (c, "Guide")] {
             ops.joined(id, name.into());
@@ -249,7 +330,7 @@ mod tests {
         ops.run(None, "op Miner", 2).unwrap();
         ops.run(Some(a), "/ban Scout", 3).unwrap();
         ops.run(None, "whitelist on", 4).unwrap();
-        ops = Operators::open(root.path()).unwrap();
+        ops = Operators::open(root.path(), Default::default()).unwrap();
         assert!(ops.admit(&a).is_ok());
         assert!(ops.admit(&b).is_err());
         assert!(ops.admit(&c).is_err());

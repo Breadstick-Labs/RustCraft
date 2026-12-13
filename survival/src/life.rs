@@ -16,6 +16,7 @@ mod mining;
 mod player;
 mod splash;
 mod storage;
+mod transfers;
 mod wildlife;
 
 pub use legacy::{LegacyExplorer, LegacyLife};
@@ -53,6 +54,12 @@ pub enum Command {
     ToggleFlight,
     ReleaseWeapon,
     CancelWeapon,
+    QuickMove(Slot),
+    MoveStack(Slot, Slot),
+    SwapBelt(Slot, u8),
+    TakeOutput(Slot),
+    CreativePick(u16, bool),
+    CreativeAssign(u16, u8),
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
@@ -135,11 +142,24 @@ pub enum Body {
     Drop(Stack),
     Creature(Creature),
     Young(Creature),
-    Missile { velocity: Point, arrow: bool },
+    Missile {
+        velocity: Point,
+        arrow: bool,
+    },
     Vehicle(rustcraft_voxel::vehicles::VehicleKind, f32),
-    Thrown { velocity: Point, item: u16 },
+    Thrown {
+        velocity: Point,
+        item: u16,
+    },
     SaddledPig,
     ChargedCreeper,
+    /// Render-only views. The simulation keeps these out of the creature,
+    /// pickup, and projectile lists.
+    FallingBlock {
+        id: u16,
+        descent: u16,
+    },
+    PrimedTnt(u8),
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entity {
@@ -199,6 +219,10 @@ pub struct Life {
     pub impacts: Vec<Impact>,
     #[serde(skip)]
     blasts: Vec<rustcraft_voxel::machines::Blast>,
+    // The simulation resolves damage once. Keep a short window of locations
+    // for spectators whose next network frame skips the exact tick.
+    #[serde(skip)]
+    recent_blasts: std::collections::VecDeque<(u64, Cell)>,
     #[serde(default)]
     charged_creepers: std::collections::BTreeSet<u64>,
     #[serde(default)]
@@ -287,6 +311,13 @@ impl Life {
     /// Explosions resolved during the last simulation tick, including chained TNT.
     pub fn blasts(&self) -> &[rustcraft_voxel::machines::Blast] {
         &self.blasts
+    }
+    pub fn blast_effects(&self, feet: Point) -> Vec<(u64, Cell)> {
+        self.recent_blasts
+            .iter()
+            .copied()
+            .filter(|&(_, cell)| dist(feet, center(cell)) < 48. * 48.)
+            .collect()
     }
 
     pub fn wake(&mut self, p: Cell) {
@@ -377,7 +408,29 @@ impl Life {
         self.entity(at, Body::Drop(s), 1)
     }
     pub fn visible(&self, feet: Point) -> Vec<Entity> {
-        self.entities
+        // A removed block must not vanish mid-fall or mid-countdown when
+        // a busy farm has already filled the snapshot with loose items.
+        let moving = self
+            .machines
+            .primed(self.time)
+            .map(|(p, ticks)| (p.map(|v| v as f32 + 0.5), Body::PrimedTnt(ticks)))
+            .chain(
+                self.environment
+                    .falling_blocks()
+                    .map(|(at, id, descent)| (at, Body::FallingBlock { id, descent })),
+            )
+            .filter(|(at, _)| dist(*at, feet) < 96. * 96.)
+            .enumerate()
+            .map(|(index, (at, body))| Entity {
+                fleece: 0,
+                id: u64::MAX - index as u64,
+                at,
+                body,
+                health: 1,
+                age: 0,
+            });
+        let residents = self
+            .entities
             .iter()
             .chain(self.defeated.iter().map(|(_, e)| e))
             .filter(|e| dist(e.at, feet) < 96. * 96.)
@@ -404,9 +457,8 @@ impl Life {
                         health: 1,
                         age: 0,
                     }),
-            )
-            .take(512)
-            .collect()
+            );
+        moving.chain(residents).take(512).collect()
     }
 
     pub fn depart(&mut self, actor: &mut Explorer, feet: Point) {
@@ -465,6 +517,8 @@ impl Life {
     fn step_world(&mut self, w: &mut World, players: &[Point], observers: &[wildlife::Observer]) {
         self.time = self.time.wrapping_add(1);
         self.blasts.clear();
+        self.recent_blasts
+            .retain(|(tick, _)| self.time.saturating_sub(*tick) < 10);
         self.defeated.retain(|(until, _)| *until > self.time);
         let targets;
         let vulnerable = if w.generator() == rustcraft_voxel::Generator::End
@@ -813,6 +867,11 @@ impl Life {
         {
             a.reset_mining();
             return out;
+        }
+        if let Some(cmd) = cmd
+            && self.transfer_action(w, a, aim.feet, cmd)
+        {
+            return Outcome::default();
         }
         if a.mode == crate::progress::Mode::Creative {
             match cmd {

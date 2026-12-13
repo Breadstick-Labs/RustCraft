@@ -27,7 +27,7 @@ impl Stride {
         } else {
             0.
         };
-        self.phase = (self.phase + travel * 2.) % std::f32::consts::TAU;
+        self.phase = (self.phase + travel * 2.35) % std::f32::consts::TAU;
         self.weight += ((travel * 13.).min(1.) - self.weight) * 0.22;
         self.previous = self.current;
         self.current = glam::vec2(self.phase.sin(), (self.phase * 2.).cos()) * self.weight;

@@ -333,6 +333,22 @@ pub fn append_entity(vertices: &mut Vec<Vertex>, e: &rustcraft_survival::life::E
             );
         }
         Body::Vehicle(kind, yaw) => crate::machine_art::vehicle(vertices, e.at, yaw, kind),
+        Body::FallingBlock { .. } | Body::PrimedTnt(_) => {
+            let (id, flash) = match e.body {
+                Body::FallingBlock { id, .. } => (id, false),
+                Body::PrimedTnt(ticks) => (46, (ticks / 5) % 2 == 0),
+                _ => unreachable!(),
+            };
+            let start = vertices.len();
+            miniature(vertices, [0.; 3], 0., rustcraft_survival::Stack::one(id));
+            for vertex in &mut vertices[start..] {
+                vertex.pos = (Vec3::from(e.at) + Vec3::from(vertex.pos) * (0.98 / 0.28)).to_array();
+                if flash {
+                    vertex.tile = u32::MAX;
+                    vertex.color = [1., 0.93, 0.78];
+                }
+            }
+        }
         Body::Drop(s) => miniature(vertices, [e.at[0], e.at[1] + 0.2, e.at[2]], 0.6, s),
 
         Body::Creature(_) | Body::Young(_) | Body::SaddledPig | Body::ChargedCreeper => {

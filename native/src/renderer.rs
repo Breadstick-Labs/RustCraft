@@ -78,6 +78,9 @@ impl TerrainGpu {
         self.actors
             .block_effect(debris::Burst::new(cell, block, tick, impact, &self.columns));
     }
+    pub fn blast_effect(&mut self, cell: [i32; 3], tick: u64) {
+        self.actors.block_effect(debris::Burst::dust(cell, tick));
+    }
 
     pub fn upload_atlas(&self, queue: &wgpu::Queue, pixels: &image::RgbaImage) {
         crate::textures::upload(queue, &self.bindings.atlas, pixels);

@@ -15,6 +15,7 @@ const assets = github + '/releases/download/' + tag + '/'
 const engine = '../target/web'
 const playable = existsSync(engine + '/rustcraft_bg.wasm')
 const fields = {
+  touch: playable ? '<a href="' + github + '/blob/' + tag + '/docs/touch.md">iPhone &amp; iPad controls</a>' : '',
   play: playable ? '<a href="/play/" class="button ghost"><svg aria-hidden="true"><use href="/icons.svg#play"/></svg>Play in browser</a>' : '',
   github,
   release: github + '/releases/tag/' + tag,
@@ -26,9 +27,9 @@ const fields = {
   intel: assets + archives[2],
   linux: assets + archives[3],
   guide: github + '/blob/' + tag + '/docs/server.md',
-  setup: 'Save <a href="' + assets + server + '">compose.yaml</a> in an empty folder and open a terminal there. It pins the server to version ' + tag.slice(1) + '.',
+  image: 'ghcr.io/' + repo.split('/')[0].toLowerCase() + '/rustcraft-server:' + tag.slice(1),
+  compose: assets + server,
   login: restricted ? 'Sign in to <code>ghcr.io</code> with package read access.' : 'The image is public. Docker can pull it without a GitHub account.',
-  start: 'docker compose up -d --wait',
 }
 const page = readFileSync('src/index.html', 'utf8').replace(/{{(\w+)}}/g, (_, field) => {
   if (!Object.hasOwn(fields, field)) throw Error('Unknown site field ' + field)
@@ -40,6 +41,7 @@ cpSync('public', 'dist', { recursive: true })
 if (playable) cpSync(engine, 'dist/play/engine', { recursive: true })
 else rmSync('dist/play', { recursive: true, force: true })
 copyFileSync('../native/assets/icon.png', 'dist/icon.png')
+copyFileSync('../server.env.example', 'dist/server.env.example')
 mkdirSync('dist/fonts')
 for (const [pkg, name, weight] of [
   ['@fontsource-variable', 'space-grotesk', 'wght'],

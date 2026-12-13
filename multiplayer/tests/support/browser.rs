@@ -3,7 +3,10 @@ use crate::{Frame, Hello, PROTOCOL, Request, Welcome, web_proof};
 use anyhow::{Context, Result};
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
-use tokio::net::TcpStream;
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    net::TcpStream,
+};
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream, connect_async,
     tungstenite::{Message, client::IntoClientRequest},
@@ -22,7 +25,16 @@ pub(crate) async fn join(
         "Origin",
         "https://rustcraft.baileymiller.workers.dev".parse()?,
     );
-    let (mut socket, _) = connect_async(request).await?;
+    let (socket, _) = connect_async(request).await?;
+    authenticate(socket, key, name, code).await
+}
+
+pub(crate) async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
+    mut socket: WebSocketStream<S>,
+    key: &SigningKey,
+    name: &str,
+    code: &str,
+) -> Result<(WebSocketStream<S>, Welcome)> {
     let nonce = socket
         .next()
         .await
@@ -51,7 +63,10 @@ pub(crate) async fn join(
     Ok((socket, postcard::from_bytes(&welcome)?))
 }
 
-pub(crate) async fn exchange(web: &mut Browser, req: Request) -> Result<Frame> {
+pub(crate) async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
+    web: &mut WebSocketStream<S>,
+    req: Request,
+) -> Result<Frame> {
     web.send(Message::Binary(postcard::to_allocvec(&req)?.into()))
         .await?;
     let msg = web.next().await.context("missing frame")??;

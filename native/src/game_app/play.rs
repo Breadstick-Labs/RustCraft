@@ -96,7 +96,7 @@ impl Desktop {
                 && !matches!(self.explorer.station, Station::Sign(_)))
                 || (open && i.key_pressed(Key::Escape))
         }) {
-            self.input.command = Some(if open {
+            self.input.inventory_action(if open {
                 Command::Close
             } else {
                 Command::Inventory

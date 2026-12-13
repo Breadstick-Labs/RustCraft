@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 19;
+pub const PROTOCOL: u32 = 20;
 // A distinct handshake prevents an older host from sending a full world to a text client.
 #[cfg(not(target_arch = "wasm32"))]
 pub const AGENT_PROTOCOL: u32 = PROTOCOL | (1 << 31);
@@ -167,6 +167,7 @@ pub struct Frame {
     pub entities: Vec<rustcraft_survival::life::Entity>,
     pub clock: u64,
     pub simulation_clock: u64,
+    pub blast_effects: Vec<(u64, [i32; 3])>,
     pub notes: Vec<rustcraft_voxel::machines::Note>,
     pub light: Option<[i32; 3]>,
     pub furnace: Option<rustcraft_survival::Furnace>,

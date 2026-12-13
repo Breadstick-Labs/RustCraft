@@ -78,6 +78,8 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
                 (if arrow { "Arrow" } else { "Projectile" }.into(), 0., 0.1)
             }
             Body::Thrown { .. } => ("Thrown item".into(), 0., 0.1),
+            Body::FallingBlock { id, .. } => (format!("Falling block {id}"), 0., 0.49),
+            Body::PrimedTnt(_) => ("Primed TNT".into(), 0., 0.49),
         };
         add(label, e.at, height, radius);
     }

@@ -3,7 +3,7 @@ import test from 'node:test'
 import { verifyPage, verifyEngine } from '../scripts/verify-deployment.mjs'
 
 const headers = {
-  'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'none'; connect-src 'self' wss: ws://127.0.0.1:*; frame-ancestors 'none'",
   'x-content-type-options': 'nosniff',
 }
 const current = '<a href="/releases/download/current/compose.yaml">Server</a>'
@@ -21,6 +21,9 @@ test('publication fails if a required security header is missing', async () => {
     incomplete.delete(name)
     await assert.rejects(verifyPage(new Response(current, { headers: incomplete }), current), /security headers/)
   }
+  const blocked = new Headers(headers)
+  blocked.set('content-security-policy', "default-src 'none'; connect-src 'self'; frame-ancestors 'none'")
+  await assert.rejects(verifyPage(new Response(current, { headers: blocked }), current), /security headers/)
 })
 
 test('deployment verifies the actual WebAssembly binary and its content type', async () => {

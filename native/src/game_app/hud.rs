@@ -81,6 +81,24 @@ impl Desktop {
         }
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
+            if let Some(held) = self.explorer.pack.items.belt[self.player.slot]
+                && matches!(held.id, 259 | 318)
+                && let Some(hit) = self.player.target(&mut self.world)
+                && self.world.get(hit.cell.x, hit.cell.y, hit.cell.z) == rustcraft_voxel::Block::Tnt
+            {
+                let hint = if held.id == 318 {
+                    "TNT needs Flint and Steel"
+                } else if crate::survival_ui::touch() {
+                    "Tap Use to light TNT"
+                } else {
+                    "Right-click to light TNT"
+                };
+                let font = egui::FontId::proportional(14.);
+                let label = paint.layout_no_wrap(hint.into(), font, Color32::WHITE);
+                let rect = egui::Rect::from_center_size(c + egui::vec2(0., 36.), label.size());
+                paint.rect_filled(rect.expand(5.), 3., Color32::from_black_alpha(180));
+                paint.galley(rect.min, label, Color32::WHITE);
+            }
             let unit = (area.height() / 290.).clamp(1.5, 3.5);
             let arm = unit * 8.;
             // A quiet dark keyline keeps the sight readable on snow, clouds
@@ -146,7 +164,7 @@ impl Desktop {
             furnace,
             chest,
         ) {
-            self.input.command = Some(cmd);
+            self.input.inventory_action(cmd);
         }
     }
 

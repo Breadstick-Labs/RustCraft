@@ -257,22 +257,39 @@ updateTimeline()
 music.hidden = false
 document.querySelector('a[href="#music"]').hidden = false
 
+const copyIcon = '<svg aria-hidden="true"><use href="/icons.svg#copy"/></svg>'
 for (const row of document.querySelectorAll('.command')) {
   if (!navigator.clipboard) break
-  const code = row.querySelector('code').textContent
+  const code = row.querySelector('code')
   const button = document.createElement('button')
-  const icon = '<svg aria-hidden="true"><use href="/icons.svg#copy"/></svg>'
-  button.innerHTML = icon
-  button.setAttribute('aria-label', 'Copy ' + code)
+  button.innerHTML = copyIcon
+  button.setAttribute('aria-label', 'Copy ' + code.textContent)
   button.setAttribute('aria-live', 'polite')
   button.addEventListener('click', async () => {
+    const selection = code.textContent
     try {
-      await navigator.clipboard.writeText(code)
-      button.textContent = 'Copied'
+      await navigator.clipboard.writeText(selection)
+      if (selection === code.textContent) button.textContent = 'Copied'
     } catch {
       button.textContent = 'Select text'
     }
-    setTimeout(() => { button.innerHTML = icon }, 1900)
+    setTimeout(() => { button.innerHTML = copyIcon }, 1900)
   })
   row.append(button)
 }
+
+// Keep the visible command and clipboard in sync without reading any user files.
+const useSettings = document.querySelector('#use-settings input')
+const runCommand = document.querySelector('#run-command')
+function updateRunCommand() {
+  document.querySelector('#env-option').textContent = useSettings.checked ? '--env-file server.env ' : ''
+  const command = runCommand.querySelector('code').textContent
+  const copy = runCommand.querySelector('button')
+  if (copy) {
+    copy.innerHTML = copyIcon
+    copy.setAttribute('aria-label', 'Copy ' + command)
+  }
+}
+useSettings.addEventListener('change', updateRunCommand)
+updateRunCommand()
+useSettings.parentElement.hidden = false

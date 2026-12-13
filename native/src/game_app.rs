@@ -248,9 +248,14 @@ impl Desktop {
 }
 
 impl eframe::App for Desktop {
+    #[cfg(target_arch = "wasm32")]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        crate::web::touch_input(ctx, input, &self.prefs);
+    }
+
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        // Enlarged text needs to follow window resizes, even after leaving Settings.
-        if self.prefs.gui_scale > 1. || self.settings_open {
+        // Refit the interface on rotation, including after closing Settings.
+        if cfg!(target_arch = "wasm32") || self.prefs.gui_scale > 1. || self.settings_open {
             self.prefs.apply_scale(ctx, self.settings_open);
         }
 

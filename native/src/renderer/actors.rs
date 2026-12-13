@@ -201,7 +201,16 @@ impl Actors {
                 columns.illuminate_at(&mut vertices[start..], pos);
             } else {
                 avatars::append_entity(vertices, entity);
-                columns.illuminate(&mut vertices[start..], entity.at);
+                if let Body::FallingBlock { descent, .. } = entity.body {
+                    columns.illuminate_at(&mut vertices[start..], entity.at);
+                    // Bits 20..31 are free after lighting. Reuse the actor
+                    // interpolation clock for motion between world ticks.
+                    for v in &mut vertices[start..] {
+                        v.tile |= u32::from(descent.min(2048)) << 20;
+                    }
+                } else {
+                    columns.illuminate(&mut vertices[start..], entity.at);
+                }
             }
         }
     }

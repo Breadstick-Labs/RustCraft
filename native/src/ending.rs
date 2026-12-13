@@ -166,8 +166,11 @@ pub fn boss_bar(ctx: &egui::Context, dragon: Option<&Dragon>) {
     let Some(d) = dragon.filter(|d| d.phase != Phase::Finished) else {
         return;
     };
+    let top = 18.;
+    #[cfg(target_arch = "wasm32")]
+    let top = crate::web::hud_top(ctx, top, None);
     egui::Area::new("end-dragon-health".into())
-        .anchor(egui::Align2::CENTER_TOP, [0., 18.])
+        .anchor(egui::Align2::CENTER_TOP, [0., top])
         .show(ctx, |ui| {
             ui.set_width(280.);
             ui.add(

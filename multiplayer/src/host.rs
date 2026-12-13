@@ -1,6 +1,9 @@
 mod link;
 mod session;
 
+pub use crate::operators::StartupPermissions;
+pub use link::BrowserConfig;
+
 use crate::{
     identity::HostKey,
     lan,
@@ -134,11 +137,33 @@ impl RunningHost {
         rules: RuleOptions,
         web: Option<SocketAddr>,
     ) -> Result<Self> {
+        Self::start_with_permissions(
+            cfg,
+            mode,
+            structures,
+            rules,
+            web.map(BrowserConfig::new),
+            Default::default(),
+        )
+        .await
+    }
+
+    pub async fn start_with_permissions(
+        cfg: Config,
+        mode: rustcraft_survival::progress::Mode,
+        structures: bool,
+        rules: RuleOptions,
+        web: Option<BrowserConfig>,
+        permissions: StartupPermissions,
+    ) -> Result<Self> {
         let listener = match web {
-            Some(addr) => Some(tokio::net::TcpListener::bind(addr).await?),
+            Some(web) => Some((tokio::net::TcpListener::bind(web.address).await?, web)),
             None => None,
         };
-        let web_address = listener.as_ref().map(|tcp| tcp.local_addr()).transpose()?;
+        let web_address = listener
+            .as_ref()
+            .map(|(tcp, _)| tcp.local_addr())
+            .transpose()?;
         ensure!(
             mode != rustcraft_survival::progress::Mode::Hardcore,
             "Hardcore worlds are single-player"
@@ -201,7 +226,7 @@ impl RunningHost {
         let address = endpoint.local_addr()?;
         let (stop, mut stopping) = watch::channel(false);
         let state = Arc::new(Mutex::new(GameHost {
-            operators: Operators::open(&cfg.folder)?,
+            operators: Operators::open(&cfg.folder, permissions)?,
             connections: Default::default(),
             save_requested: false,
             stop_requested: false,
@@ -264,9 +289,9 @@ impl RunningHost {
                         state.realm.record_tick(started);
                         tick.send_replace(ticks);
                     }
-                    Ok((stream, _)) = async {
+                    Ok((stream, browser)) = async {
                         match &listener {
-                            Some(tcp) => tcp.accept().await,
+                            Some((tcp, web)) => tcp.accept().await.map(|(stream, _)| (stream, web.clone())),
                             None => std::future::pending().await,
                         }
                     }, if tasks.len() < max_tasks => {
@@ -274,7 +299,7 @@ impl RunningHost {
                         let occupancy = occupancy.clone();
                         let tick = tick.subscribe();
                         tasks.spawn(async move {
-                            if let Err(error) = session::web(stream, state, occupancy, tick).await {
+                            if let Err(error) = session::web(stream, browser, state, occupancy, tick).await {
                                 eprintln!("Browser connection ended: {error}");
                             }
                         });

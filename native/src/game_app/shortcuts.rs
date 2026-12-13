@@ -35,8 +35,11 @@ impl Desktop {
             && start.elapsed().as_secs() < 4
             && !self.hide_hud
         {
+            let top = 12.;
+            #[cfg(target_arch = "wasm32")]
+            let top = crate::web::hud_top(ctx, top, Some(310.));
             egui::Area::new("player_feedback".into())
-                .anchor(egui::Align2::RIGHT_TOP, [-12., 12.])
+                .anchor(egui::Align2::RIGHT_TOP, [-12., top])
                 .show(ctx, |ui| {
                     egui::Frame::new()
                         .fill(Color32::from_black_alpha(215))

@@ -231,6 +231,10 @@ impl Life {
             }
             self.wake(p);
         }
+        if self.recent_blasts.len() == 32 {
+            self.recent_blasts.pop_front();
+        }
+        self.recent_blasts.push_back((self.time, blast.at));
         self.blasts.push(blast);
     }
 
@@ -584,10 +588,6 @@ impl Life {
             {
                 consume(hand);
             }
-            return true;
-        }
-        if held == 259 && self.machines.prime(w, h, self.time) {
-            wear_tool(hand, 1);
             return true;
         }
         if let Some(s) = *hand

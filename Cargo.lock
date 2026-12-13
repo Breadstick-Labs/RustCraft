@@ -3347,11 +3347,11 @@ dependencies = [
 
 [[package]]
 name = "rustcraft"
-version = "1.0.2"
+version = "1.1.0"
 
 [[package]]
 name = "rustcraft-discovery"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "hex",
  "hmac",
@@ -3369,7 +3369,7 @@ dependencies = [
 
 [[package]]
 name = "rustcraft-native"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -3404,9 +3404,10 @@ dependencies = [
 
 [[package]]
 name = "rustcraft-net"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "anyhow",
+ "base64",
  "clap",
  "directories",
  "ed25519-dalek",
@@ -3428,12 +3429,13 @@ dependencies = [
  "subtle",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "tokio-tungstenite",
 ]
 
 [[package]]
 name = "rustcraft-survival"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "rustcraft-voxel",
  "serde",
@@ -3443,7 +3445,7 @@ dependencies = [
 
 [[package]]
 name = "rustcraft-voxel"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "glam",
  "serde",

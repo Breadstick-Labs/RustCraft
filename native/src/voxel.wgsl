@@ -103,7 +103,12 @@ fn actor(
     @location(1) color: vec3<f32>,
     @location(2) tile: u32,
 ) -> Surface {
-    return surface(vertex, pos, color, tile);
+    var at = pos;
+    if (tile & MINIATURE) != 0u && (tile & TILE_MASK) < 384u {
+        let descent = f32(tile >> 20u) / 1024.;
+        at.y += descent * (1. - camera.range_data.y);
+    }
+    return surface(vertex, at, color, tile);
 }
 
 // Each particle is one instance. Orient its quad toward the camera, retaining

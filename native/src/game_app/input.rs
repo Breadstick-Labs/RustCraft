@@ -39,6 +39,7 @@ pub(super) struct FrameInput {
 #[derive(Default)]
 pub(super) struct PlayInput {
     pub command: Option<Command>,
+    inventory: VecDeque<Command>,
     pub mine_held: bool,
     pub last_dig: Option<([i32; 3], u64)>,
     swing: Option<Instant>,
@@ -100,20 +101,34 @@ impl PlayInput {
 
     pub fn reset_commands(&mut self) {
         self.command = None;
+        self.inventory.clear();
         self.weapon_edges.clear();
     }
 
     pub fn cancel_weapon(&mut self) {
+        self.inventory.clear();
         self.weapon_edges.clear();
         self.command = Some(Command::CancelWeapon);
     }
 
     /// Preserve press/release order when several input frames fit into one tick.
     pub fn next_command(&mut self) -> Option<Command> {
-        self.command
-            .take()
+        self.inventory
+            .pop_front()
+            .or_else(|| self.command.take())
             .or_else(|| self.weapon_edges.pop_front())
             .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use))
+    }
+
+    pub fn inventory_action(&mut self, cmd: Command) {
+        // A quick click-click or click-close sequence can straddle a single
+        // world tick. Preserve its order on both local and remote hosts.
+        if self.inventory.len() < 16
+            || matches!(cmd, Command::Close)
+                && !matches!(self.inventory.back(), Some(Command::Close))
+        {
+            self.inventory.push_back(cmd);
+        }
     }
 
     pub fn update_sprint(&mut self, input: &egui::InputState, forward: Key) {
@@ -440,6 +455,24 @@ mod tests {
         assert!(matches!(input.next_command(), Some(Command::Use)));
         assert!(matches!(input.next_command(), Some(Command::ReleaseWeapon)));
         assert!(matches!(input.next_command(), Some(Command::Use)));
+        assert!(input.next_command().is_none());
+    }
+
+    #[test]
+    fn inventory_clicks_stay_in_order_when_closed_between_ticks() {
+        let mut input = PlayInput::default();
+        input.inventory_action(Command::CreativePick(12, false));
+        input.inventory_action(Command::Click(rustcraft_survival::Slot::Belt(3), false));
+        input.inventory_action(Command::Close);
+        assert!(matches!(
+            input.next_command(),
+            Some(Command::CreativePick(12, false))
+        ));
+        assert!(matches!(
+            input.next_command(),
+            Some(Command::Click(rustcraft_survival::Slot::Belt(3), false))
+        ));
+        assert!(matches!(input.next_command(), Some(Command::Close)));
         assert!(input.next_command().is_none());
     }
 

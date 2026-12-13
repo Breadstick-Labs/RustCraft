@@ -73,15 +73,19 @@ impl Desktop {
                             ui.label(text);
                         }
                         if self.chat.open {
-                            let response = ui.add(
+                            // Keep the keyboard on the text field from the very first
+                            // frame, including a touch-opened chat on mobile Safari.
+                            let field = ui.id().with("message");
+                            if !was_open {
+                                ui.memory_mut(|memory| memory.request_focus(field));
+                            }
+                            ui.add(
                                 egui::TextEdit::singleline(&mut self.chat.draft)
+                                    .id(field)
                                     .desired_width(ui.available_width())
                                     .hint_text("Message or /help")
                                     .char_limit(256),
                             );
-                            if !was_open {
-                                response.request_focus();
-                            }
                             submit = was_open && ctx.input(|i| i.key_pressed(Key::Enter));
                             close = was_open && ctx.input(|i| i.key_pressed(Key::Escape));
                         }

@@ -19,7 +19,14 @@ USER 10001:10001
 WORKDIR /data
 VOLUME ["/data"]
 EXPOSE 45210/udp 45211/tcp
+# Let Compose, docker run -e and the packaged binary use the same settings.
+# Keep the entrypoint argument-free so command-line overrides still work.
+ENV RUSTCRAFT_WORLD=/data \
+    RUSTCRAFT_BIND=0.0.0.0:45210 \
+    RUSTCRAFT_WEB=0.0.0.0:45211 \
+    RUSTCRAFT_ACCESS=private \
+    RUSTCRAFT_NO_LAN=true
 STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=15s --timeout=6s --start-period=10s --start-interval=1s --retries=3 \
-    CMD ["rustcraft-server", "--world", "/data", "--health-check"]
-ENTRYPOINT ["rustcraft-server", "--world", "/data", "--private", "--bind", "0.0.0.0:45210", "--no-lan"]
+    CMD ["rustcraft-server", "--health-check"]
+ENTRYPOINT ["rustcraft-server"]

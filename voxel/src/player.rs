@@ -41,7 +41,7 @@ impl Player {
         Self {
             feet: [x as f32 + 0.5, y as f32, z as f32 + 0.5],
             yaw: 0.53,
-            pitch: -0.13,
+            pitch: 0.,
             slot: 0,
             velocity: 0.,
             grounded: false,

@@ -45,8 +45,8 @@ async function screen(page, name) {
 
 // Check the composited page, not just the simulation's current menu. Crop
 // out both the pointer-lock hint and the hotbar to sample the game world.
-async function expectRenderedWorld(page) {
-  const frame = await page.screenshot({ clip: { x: 80, y: 160, width: 1120, height: 400 } })
+async function expectRenderedWorld(page, clip = { x: 80, y: 160, width: 1120, height: 400 }) {
+  const frame = await page.screenshot({ clip })
   const colors = await page.evaluate(async base64 => {
     const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
     const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
@@ -89,6 +89,7 @@ test('solo world saves a changed hotbar and reloads into playable terrain', asyn
   await screen(page, 'new')
   await page.mouse.click(750, 493)
   await screen(page, 'solo')
+  await expect(page.locator('#touch')).toBeHidden()
   await expectRenderedWorld(page)
   expect((await savedWorld(page)).info.player.slot).toBe(0)
   await page.keyboard.press('3')
@@ -145,8 +146,252 @@ test('Creative can look and mine when pointer lock is unavailable', async ({ pag
   expect(saved.terrain.length).toBeGreaterThan(initial.terrain.length)
 })
 
-test('a browser joins a private dedicated server with its invite and receives game frames', async ({ page, context, baseURL }) => {
-  const executable = '../target/desktop/rustcraft-server'
+test('Creative drag, number keys and Shift-click assign distinct stacks before closing', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(544, 404)
+  await frames(page)
+  await page.mouse.click(750, 496)
+  await screen(page, 'solo')
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+
+  // Drag cobblestone from the catalog into the third hotbar slot.
+  await page.mouse.move(433, 209)
+  await frames(page)
+  await page.mouse.down()
+  await page.mouse.move(435, 230, { steps: 3 })
+  await frames(page)
+  await page.mouse.move(528, 686, { steps: 8 })
+  await frames(page)
+  await page.mouse.up()
+  // Assign diamond ore to slot 7, then select an empty slot and Shift-click
+  // stone. Immediately close to exercise the inventory command queue.
+  await page.mouse.move(533, 209)
+  await frames(page)
+  await page.keyboard.press('7')
+  await frames(page) // let egui sample the key while the ore is still hovered
+  await page.mouse.click(864, 686)
+  await frames(page)
+  await page.keyboard.down('Shift')
+  await page.mouse.click(483, 209)
+  await page.keyboard.up('Shift')
+  await page.keyboard.press('e')
+  await screen(page, 'solo')
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await page.mouse.click(640, 450)
+  await screen(page, 'title')
+  const { info } = await savedWorld(page)
+  expect(info.player.slot).toBe(8)
+  expect(info.explorer.pack.cursor).toBeNull()
+  expect(info.explorer.pack.items.belt.map(stack => stack && [stack.id, stack.count])).toEqual([
+    null, null, [4, 64], null, null, null, [56, 64], null, [1, 64],
+  ])
+})
+
+test('Creative can use Flint and Steel on TNT and resume a single countdown', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(544, 404)
+  await frames(page)
+  await page.mouse.click(568, 346)
+  await page.keyboard.type('64')
+  await frames(page)
+  await page.mouse.click(750, 496)
+  await screen(page, 'solo')
+  const initial = await savedWorld(page)
+  expect(initial.info.player.pitch).toBe(0)
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  for (const [id, x] of [['46', 416], ['259', 472]]) {
+    await page.mouse.click(564, 166)
+    await page.keyboard.press('Control+a')
+    await page.keyboard.type(id)
+    await frames(page)
+    await page.mouse.click(433, 209)
+    await frames(page)
+    await page.mouse.click(x, 686)
+    await frames(page)
+  }
+  await page.mouse.click(640, 535)
+  await screen(page, 'solo')
+  await page.mouse.move(640, 48)
+  await page.keyboard.down('Alt')
+  await page.mouse.move(640, 455, { steps: 4 })
+  await page.keyboard.up('Alt')
+  for (const key of ['1', '2']) {
+    await page.keyboard.press(key)
+    await frames(page, 5)
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 7)
+  }
+  const save = async () => {
+    await page.keyboard.press('Escape')
+    await screen(page, 'paused')
+    await page.mouse.click(640, 450)
+    await screen(page, 'title')
+    return savedWorld(page)
+  }
+  const primed = await save()
+  expect(primed.info.explorer.pack.items.belt.slice(0, 2).map(s => s?.id)).toEqual([46, 259])
+  const pending = Object.entries(primed.info.life.machines.fuses)
+  expect(pending).toHaveLength(1)
+  expect(pending[0][1]).toHaveLength(1)
+  const due = Number(pending[0][0])
+  expect(due - primed.info.life.time).toBeGreaterThan(0)
+  expect(due - primed.info.life.time).toBeLessThanOrEqual(80)
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  await page.mouse.click(552, 354)
+  await screen(page, 'solo')
+  // The game limits catch-up after a slow frame. Allow at least 80 frames
+  // as well as four seconds of simulation on fast displays.
+  await Promise.all([frames(page, 85), page.waitForTimeout(4300)])
+  await expectRenderedWorld(page)
+  const finished = await save()
+  expect(finished.info.life.time).toBeGreaterThanOrEqual(due)
+  expect(finished.info.life.machines.fuses).toEqual({})
+  expect(finished.terrain).not.toBe(primed.terrain)
+})
+
+test.describe('touch controls', () => {
+  test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+
+  test('a phone can build and mine, then move, look and jump together without mouse capture', async ({ page, context }) => {
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.setViewportSize({ width: 844, height: 390 })
+    await page.addInitScript(() => {
+      Element.prototype.requestPointerLock = () => { window.triedToLock = true }
+    })
+    await page.goto('/play/')
+    const tap = async (x, y) => {
+      await page.touchscreen.tap(x, y)
+      await frames(page)
+    }
+    const control = action => page.locator('#touch [data-action="' + action + '"]')
+    await screen(page, 'title')
+    await tap(422, 144)
+    await screen(page, 'new')
+    await tap(322, 237) // Creative
+    await tap(340, 177)
+    await page.keyboard.insertText('64') // text supplied by the on-screen keyboard
+    await frames(page)
+    await tap(530, 335)
+    await screen(page, 'solo')
+    await expect(page.locator('#capture')).toBeHidden()
+    // The center excludes the stick, action buttons and toolbar.
+    await expectRenderedWorld(page, { x: 170, y: 80, width: 500, height: 240 })
+    const initial = await savedWorld(page)
+    expect(initial.info.explorer.mode).toBe('Creative')
+    await control('3').tap()
+    await frames(page)
+    await control('pack').tap()
+    await screen(page, 'inventory')
+    await expect(page.locator('#touch')).toBeHidden()
+    await tap(218, 123) // first stack
+    await tap(430, 295) // Done
+    await screen(page, 'solo')
+
+    // Dispatch real simultaneous touches. Playwright's touchscreen.tap alone
+    // cannot hold the stick and a button while dragging another finger.
+    const session = await context.newCDPSession(page)
+    const touch = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
+    await touch('touchStart', { x: 420, y: 90 })
+    await touch('touchMove', { x: 435, y: 247 })
+    await touch('touchEnd')
+    await frames(page)
+    await control('use').tap()
+    await frames(page, 6)
+    const save = async () => {
+      await control('pause').tap()
+      await screen(page, 'paused')
+      await tap(420, 281)
+      await screen(page, 'title')
+      return savedWorld(page)
+    }
+    const placed = await save()
+    expect(placed.info.player.slot).toBe(2)
+    expect(placed.info.player.pitch).toBeLessThan(initial.info.player.pitch - 0.5)
+    const held = placed.info.explorer.pack.items.belt[2]
+    expect(placed.info.explorer.journal.used[held.id]).toBe(1)
+    expect(placed.terrain.length).toBeGreaterThan(initial.terrain.length)
+    await tap(420, 179)
+    await screen(page, 'load')
+    await tap(362, 196)
+    await screen(page, 'solo')
+    await control('mine').tap()
+    await frames(page, 6)
+    const stick = { id: 1, x: 79, y: 213 }
+    const look = { id: 2, x: 451, y: 105 }
+    const jump = { id: 3, x: 795, y: 292 }
+    await touch('touchStart', stick, look, jump)
+    await touch('touchMove', { ...stick, y: 183 }, { ...look, x: 515 }, jump)
+    await expect(control('walk')).toHaveClass(/sprint/)
+    await expect(control('jump')).toHaveClass(/pressed/)
+    await frames(page, 6)
+    await touch('touchCancel')
+    await expect(page.locator('#touch .pressed, #touch .sprint')).toHaveCount(0)
+    const moved = await save()
+    expect(moved.terrain).not.toBe(placed.terrain)
+    expect(moved.info.player.yaw).toBeGreaterThan(placed.info.player.yaw + 0.1)
+    expect(moved.info.explorer.journal.travel_cm).toBeGreaterThan(0)
+    expect(moved.info.explorer.journal.jumps).toBe(1)
+    expect(await page.evaluate(() => window.triedToLock)).toBeFalsy()
+    expect(errors).toEqual([])
+  })
+
+  test('Survival inventory and the ninth slot stay reachable across phone and tablet rotations', async ({ page }) => {
+    await page.setViewportSize({ width: 810, height: 304 })
+    await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
+    await page.goto('/play/')
+    await screen(page, 'title')
+    await page.touchscreen.tap(405, 107)
+    await screen(page, 'new')
+    await page.touchscreen.tap(493, 263)
+    await screen(page, 'solo')
+    await expect(page.getByRole('button', { name: 'Pick block' })).toBeHidden()
+    for (const [width, height] of [[390, 700], [1024, 768]]) {
+      await page.setViewportSize({ width, height })
+      await frames(page, 6)
+      const canvas = page.locator('#world')
+      await expect(canvas).toHaveJSProperty('width', width * 2)
+      await expect(canvas).toHaveJSProperty('height', height * 2)
+      const last = page.getByRole('button', { name: 'Hotbar slot 9' })
+      await expect(last).toBeInViewport({ ratio: 0.99 })
+      await last.tap()
+      await frames(page)
+      await page.getByRole('button', { name: 'Inventory' }).tap()
+      await screen(page, 'inventory')
+      await page.touchscreen.tap(width === 390 ? 320 : 667, 180)
+      await screen(page, 'solo')
+    }
+    // Switch from the tablet to a connected mouse and back during play.
+    await page.mouse.click(512, 384)
+    await expect(page.locator('#touch')).toBeHidden()
+    await expect(page.locator('#capture')).toContainText('arrow keys')
+    await page.touchscreen.tap(512, 384)
+    await expect(page.locator('#touch')).toBeVisible()
+    await expect(page.locator('#capture')).toBeHidden()
+    await page.setViewportSize({ width: 810, height: 304 })
+    await frames(page, 6)
+    await page.getByRole('button', { name: 'Pause' }).tap()
+    await screen(page, 'paused')
+    await page.touchscreen.tap(401, 222)
+    await screen(page, 'title')
+    expect((await savedWorld(page)).info.player.slot).toBe(8)
+  })
+})
+
+const hybridTest = test.extend({ hasTouch: true })
+hybridTest('a browser joins a private dedicated server with its invite and receives game frames', async ({ page, context, baseURL }) => {
+  const executable = '../target/desktop/rustcraft-server' + (process.platform === 'win32' ? '.exe' : '')
   test.skip(!existsSync(executable), 'Build the matching desktop server for the multiplayer check')
   const world = mkdtempSync(join(tmpdir(), 'rustcraft-web-'))
   const host = spawn(executable, [
@@ -192,6 +437,32 @@ test('a browser joins a private dedicated server with its invite and receives ga
     await expect.poll(() => output).toContain('Explorer')
     await page.keyboard.press('e')
     await screen(page, 'inventory')
+    await page.keyboard.press('e')
+    await screen(page, 'online')
+    await page.touchscreen.tap(640, 360)
+    const chat = page.getByRole('button', { name: 'Chat', exact: true })
+    // Safari needs keyboard focus during the tap, retained through the
+    // first frame. A later asynchronous focus can leave the keyboard down.
+    await page.evaluate(() => {
+      window.chatFocus = []
+      window.addEventListener('touchend', () => window.chatFocus.push(document.activeElement.tagName),
+        { once: true, capture: true })
+      document.querySelector('canvas').addEventListener('focus', () => window.chatFocus.push('CANVAS'), { once: true })
+    })
+    await chat.tap()
+    const close = page.getByRole('button', { name: 'Close chat' })
+    await expect(close).toBeVisible()
+    await frames(page)
+    await expect(page.locator('input[type=text]')).toBeFocused()
+    expect(await page.evaluate(() => window.chatFocus)).toEqual(['INPUT'])
+    await close.tap()
+    await expect(chat).toBeVisible()
+    await chat.tap()
+    await expect(close).toBeVisible()
+    await page.keyboard.insertText('/help')
+    await frames(page)
+    await page.keyboard.press('Enter')
+    await expect(chat).toBeVisible()
     expect(errors).toEqual([])
   } finally {
     if (host.exitCode === null) {
