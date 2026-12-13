@@ -304,10 +304,7 @@ impl Life {
                     mobs.push((index, mob));
                 }
             } else if matches!(e.body, Body::Drop(_)) && active(e.at, players) {
-                let [x, y, z] = cell(e.at);
-                if !at(w, [x, y - 1, z]).is_solid() {
-                    e.at[1] -= 0.24;
-                }
+                self.pickups.advance(w, e);
             }
         }
 
@@ -315,6 +312,7 @@ impl Life {
     }
 
     fn prune_memories(&mut self) {
+        self.pickups.prune(&self.entities);
         let living: BTreeSet<_> = self
             .entities
             .iter()

@@ -22,12 +22,16 @@ The [simulation](../../survival/src/environment/motion.rs) stores one moving rec
 
 ## Inventory and block interactions
 
+In Survival, mine the second log of a tree and walk up to the remaining stump. A loose item can enter your pack from chest height after half a second. Press **Q** or tap **Drop** to throw one item toward a friend. A thrown item has a two-second pickup delay for everyone. Walk out of reach before the delay expires to leave it behind. If the receiving pack has room for only part of the stack, the rest stays in the world. Both timings use the [item pickup reference](https://minecraft.wiki/w/Item_%28entity%29).
+
+Check the [ground-item route](../../survival/tests/ground_items.rs) with a wall in front of the player, a half slab under a pickup and a save made while an item is airborne. The host tracks the motion and pickup delay across saves. A client draws between successive positions, including the last step down to the ground.
+
 Use the [Creative playthrough](creative-visuals.md) to check grips and the `motion` smoke scene to see a waterfall, moving column and primed game block together. The [Java 1.2.5 launcher entry](https://mcupdate.tumblr.com/post/20471062706/minecraft-125) records the distinct interactions for breaking and using the TNT block, plus furnace transfers and picking a block. In RustCraft the **Use** action with Flint and Steel starts the countdown. Plain Flint stays a crafting ingredient. The host sends nearby players a short history of visual and sound events so a delayed update can still present the result.
 
 Run these checks from the repository root.
 
 ```sh
-cargo test --locked --profile desktop -p rustcraft-survival --test block_matrix --test world_motion --test inventory_gestures -- --nocapture
+cargo test --locked --profile desktop -p rustcraft-survival --test block_matrix --test world_motion --test inventory_gestures --test ground_items -- --nocapture
 cargo test --locked --profile desktop -p rustcraft-net --lib creative_use_reaches
 cargo test --locked --profile desktop -p rustcraft-native held::
 ```

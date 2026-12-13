@@ -60,6 +60,11 @@ impl Route {
         }
         ensure!(self.get(p) == Block::Air, "Failed to mine {p:?}");
         self.act(None, false);
+        if self.feet == [x as f32 + 0.5, (y + 1) as f32, z as f32 + 0.5] {
+            // The route skips walking physics. Descend with the shaft so
+            // the next pickup isn't on a different floor from our feet.
+            self.waypoint(p);
+        }
         for _ in 0..12 {
             self.tick();
         }
@@ -131,7 +136,7 @@ pub fn run() -> Result<()> {
                 let surface = climate::surface(seed, x.into(), z.into()).height;
                 for y in surface..=surface + 2 {
                     if (surface - 65).abs() <= 2 && route.get([x, y, z]) == Block::Log {
-                        logs.push([x, y, z]);
+                        logs.push(([x, y, z], surface + 1));
                         if logs.len() == 6 {
                             break 'trees;
                         }
@@ -141,10 +146,25 @@ pub fn run() -> Result<()> {
         }
     }
     ensure!(logs.len() == 6, "Seeded route has no nearby forest");
-    for p in logs {
-        route.waypoint([p[0] + 1, p[1], p[2]]);
+    for (p, ground) in logs {
+        // Stay on the ground while mining successive logs in one tree.
+        route.waypoint([p[0] + 1, ground, p[2]]);
         route.mine(p)?;
     }
+    ensure!(
+        route
+            .actor
+            .pack
+            .items
+            .belt
+            .iter()
+            .flatten()
+            .filter(|stack| stack.id == 17)
+            .map(|stack| stack.count as usize)
+            .sum::<usize>()
+            == 6,
+        "Collect all six logs before leaving the forest"
+    );
     route.act(Some(Command::Inventory), false);
     for _ in 0..4 {
         route.craft(&[(0, 17)], 5)?;

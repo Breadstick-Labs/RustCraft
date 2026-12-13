@@ -1,6 +1,10 @@
+mod pickup;
+
 use crate::{Block, World, spawn};
 use glam::{IVec3, Mat4, Vec2, Vec3};
+pub use pickup::{can_collect, move_pickup};
 use serde::{Deserialize, Serialize};
+
 const HALF: f32 = 0.29;
 const HEIGHT: f32 = 1.8;
 pub const BUILD: [Block; 7] = [

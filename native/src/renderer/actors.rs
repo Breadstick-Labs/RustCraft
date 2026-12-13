@@ -22,7 +22,17 @@ use std::{
 };
 use wgpu::util::DeviceExt;
 
-const MAX_ACTORS: usize = 512;
+pub(super) const MAX_ACTORS: usize = 512;
+
+/// The upper 12 bits are free after lighting. Store a one-based index so a
+/// whole item can move between snapshots without growing every vertex.
+fn interpolate(vertices: &mut [Vertex], offsets: &mut Vec<[f32; 4]>, [x, y, z]: [f32; 3]) {
+    offsets.push([x, y, z, 0.]);
+    let index = (offsets.len() as u32) << 20;
+    for v in vertices {
+        v.tile = (v.tile & 0xfffff) | index;
+    }
+}
 
 struct Herd {
     model: wgpu::Buffer,
@@ -57,6 +67,7 @@ pub(super) struct Actors {
     sampled: Instant,
     motion: HashMap<u64, Motion>,
     previous_motion: HashMap<u64, Motion>,
+    offsets: Vec<[f32; 4]>,
 
     instance_buffer: wgpu::Buffer,
     staging: Vec<Instance>,
@@ -77,6 +88,7 @@ impl Actors {
             sampled: Instant::now(),
             motion: HashMap::new(),
             previous_motion: HashMap::new(),
+            offsets: Vec::new(),
             staging: Vec::with_capacity(MAX_ACTORS),
             instance_buffer: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Creature transforms"),
@@ -114,7 +126,11 @@ impl Actors {
         let mut vertices = std::mem::take(&mut self.actor_vertices);
         vertices.clear();
         self.append_peers(&mut vertices, queue, bindings, columns, &frame);
+        self.offsets.clear();
         self.append_entities(&mut vertices, device, columns, &frame);
+        if !self.offsets.is_empty() {
+            queue.write_buffer(&bindings.offsets, 0, bytemuck::cast_slice(&self.offsets));
+        }
         self.sampled = Instant::now();
         self.upload_instances(queue);
         self.chips.clear();
@@ -192,22 +208,31 @@ impl Actors {
             }
             let start = vertices.len();
             if let Body::Drop(stack) = entity.body {
-                let mut pos = self.contacts.pickup(frame.world, entity.at);
+                let mut pos = entity.at;
                 let phase = (frame.tick % 200) as f32 * std::f32::consts::TAU / 100.
                     + (entity.id % 31) as f32;
                 pos[1] += 0.27 + 0.055 * (phase * 2.).sin();
+                let (motion, prior) =
+                    Motion::pickup(self.previous_motion.get(&entity.id).copied(), pos);
+                self.motion.insert(entity.id, motion);
+                self.contacts.add(frame.world, entity.at, prior, 0.19);
                 avatars::miniature(vertices, pos, phase, stack);
                 // Actor-height sampling can hit the solid log above a pickup.
                 columns.illuminate_at(&mut vertices[start..], pos);
+                interpolate(
+                    &mut vertices[start..],
+                    &mut self.offsets,
+                    std::array::from_fn(|i| prior[i] - pos[i]),
+                );
             } else {
                 avatars::append_entity(vertices, entity);
                 if let Body::FallingBlock { descent, .. } = entity.body {
                     columns.illuminate_at(&mut vertices[start..], entity.at);
-                    // Bits 20..31 are free after lighting. Reuse the actor
-                    // interpolation clock for motion between world ticks.
-                    for v in &mut vertices[start..] {
-                        v.tile |= u32::from(descent.min(2048)) << 20;
-                    }
+                    interpolate(
+                        &mut vertices[start..],
+                        &mut self.offsets,
+                        [0., f32::from(descent.min(2048)) / 1024., 0.],
+                    );
                 } else {
                     columns.illuminate(&mut vertices[start..], entity.at);
                 }
@@ -299,7 +324,32 @@ impl Actors {
         self.dynamic_mesh = None;
         self.motion.clear();
         self.previous_motion.clear();
+        self.offsets.clear();
         self.actor_vertices = Vec::new();
         self.staging.clear();
+    }
+}
+
+#[test]
+fn motion_indices_preserve_sprite_and_block_lighting_in_a_full_snapshot() {
+    let mut offsets = Vec::new();
+    for i in 1..=MAX_ACTORS {
+        let material = if i % 2 == 0 {
+            480
+        } else {
+            crate::terrain::MINIATURE | 12
+        };
+        let tile = material | (185 << 9);
+        let mut vertices = [Vertex {
+            pos: [0.; 3],
+            color: [1.; 3],
+            tile,
+        }; 6];
+        interpolate(&mut vertices, &mut offsets, [0.125, -0.06, 0.25]);
+        for v in vertices {
+            assert_eq!(v.tile & 0xfffff, tile);
+            assert_eq!((v.tile >> 20) as usize, i);
+        }
+        assert_eq!(offsets[i - 1], [0.125, -0.06, 0.25, 0.]);
     }
 }

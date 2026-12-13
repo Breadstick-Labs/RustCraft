@@ -250,6 +250,19 @@ impl Desktop {
 impl eframe::App for Desktop {
     #[cfg(target_arch = "wasm32")]
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        // A touch hold must span a rendered frame past the threshold.
+        // Leave extra margin on phones when drawing the world behind a pack.
+        let inventory = !matches!(
+            self.explorer.station,
+            rustcraft_survival::life::Station::Closed
+        );
+        ctx.options_mut(|o| {
+            o.input_options.max_click_duration = if inventory && crate::web::touch_mode() {
+                0.4
+            } else {
+                0.8 // egui's normal desktop and menu threshold
+            };
+        });
         crate::web::touch_input(ctx, input, &self.prefs);
     }
 

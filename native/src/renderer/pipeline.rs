@@ -1,5 +1,5 @@
 //! GPU resource creation. Bindings and vertex locations mirror voxel.wgsl.
-use super::{camera::CameraUniform, debris::Chip, motion::Instance};
+use super::{actors::MAX_ACTORS, camera::CameraUniform, debris::Chip, motion::Instance};
 use crate::{
     contact::Contacts,
     terrain::{ColumnVertex, Vertex},
@@ -10,6 +10,7 @@ use wgpu::util::DeviceExt;
 pub(super) struct Bindings {
     pub group: wgpu::BindGroup,
     pub uniform: wgpu::Buffer,
+    pub offsets: wgpu::Buffer,
     pub atlas: wgpu::Texture,
     skins: wgpu::Texture,
 }
@@ -36,6 +37,12 @@ impl Bindings {
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Camera"),
             size: std::mem::size_of::<CameraUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let offsets = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Loose item and block motion"),
+            size: std::mem::size_of::<[[f32; 4]; MAX_ACTORS]>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -94,6 +101,16 @@ impl Bindings {
                 texture_binding(1, wgpu::TextureViewDimension::D2),
                 texture_binding(2, wgpu::TextureViewDimension::D2Array),
                 texture_binding(3, wgpu::TextureViewDimension::D2),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
             ],
         });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -116,6 +133,10 @@ impl Bindings {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(&items_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: offsets.as_entire_binding(),
+                },
             ],
         });
 
@@ -123,6 +144,7 @@ impl Bindings {
             Self {
                 group,
                 uniform,
+                offsets,
                 atlas,
                 skins,
             },

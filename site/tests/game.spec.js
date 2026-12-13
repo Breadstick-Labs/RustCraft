@@ -309,6 +309,8 @@ test.describe('touch controls', () => {
     await frames(page)
     await control('use').tap()
     await frames(page, 6)
+    await control('drop').tap()
+    await frames(page, 4)
     const save = async () => {
       await control('pause').tap()
       await screen(page, 'paused')
@@ -321,6 +323,12 @@ test.describe('touch controls', () => {
     expect(placed.info.player.pitch).toBeLessThan(initial.info.player.pitch - 0.5)
     const held = placed.info.explorer.pack.items.belt[2]
     expect(placed.info.explorer.journal.used[held.id]).toBe(1)
+    const drops = placed.info.life.entities.filter(e => e.body.Drop?.id === held.id)
+    expect(drops).toHaveLength(1)
+    expect(drops[0].body.Drop.count).toBe(1)
+    expect(held.count).toBe(64)
+    // A throw saved before its pickup delay expires must stay a throw on reload.
+    if (drops[0].age < 40) expect(placed.info.life.pickups[drops[0].id].tossed).toBe(true)
     expect(placed.terrain.length).toBeGreaterThan(initial.terrain.length)
     await tap(420, 179)
     await screen(page, 'load')
@@ -339,12 +347,75 @@ test.describe('touch controls', () => {
     await touch('touchCancel')
     await expect(page.locator('#touch .pressed, #touch .sprint')).toHaveCount(0)
     const moved = await save()
+    expect(moved.info.life.entities.some(e => e.id === drops[0].id && e.body.Drop?.id === held.id)).toBe(true)
     expect(moved.terrain).not.toBe(placed.terrain)
     expect(moved.info.player.yaw).toBeGreaterThan(placed.info.player.yaw + 0.1)
     expect(moved.info.explorer.journal.travel_cm).toBeGreaterThan(0)
     expect(moved.info.explorer.journal.jumps).toBe(1)
     expect(await page.evaluate(() => window.triedToLock)).toBeFalsy()
     expect(errors).toEqual([])
+  })
+
+  test('a phone can collect a log at a stump and craft a table using Stack, Split and Quick', async ({ page, context }) => {
+    await page.setViewportSize({ width: 390, height: 700 })
+    await page.goto('/play/')
+    const tap = async (x, y) => {
+      await page.touchscreen.tap(x, y)
+      await frames(page, 4)
+    }
+    const session = await context.newCDPSession(page)
+    const touch = (type, ...touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const hold = async (x, y, ms, minimumFrames) => {
+      await touch('touchStart', { x, y })
+      await Promise.all([frames(page, minimumFrames), page.waitForTimeout(ms)])
+      await touch('touchEnd')
+      await frames(page, 4)
+    }
+    await screen(page, 'title')
+    await tap(194, 277)
+    await screen(page, 'new')
+    await tap(114, 325)
+    await page.keyboard.insertText('64')
+    await frames(page)
+    await tap(275, 503)
+    await screen(page, 'solo')
+    await touch('touchStart', { x: 191, y: 256 })
+    await touch('touchMove', { x: 162, y: 267 })
+    await touch('touchEnd')
+    await frames(page, 4)
+    // Aim just above the stump. Walk to the trunk without jumping.
+    await hold(269, 470, 3650, 46)
+    await hold(78, 461, 620, 10)
+    await frames(page, 16)
+    await page.getByRole('button', { name: 'Inventory' }).tap()
+    await screen(page, 'inventory')
+    await tap(248, 176) // Quick to the bag and back to the hotbar
+    await tap(51, 495)
+    await tap(51, 377)
+    await tap(78, 176) // Stack
+    await tap(51, 495)
+    await tap(208, 266)
+    await tap(310, 285) // Carry four planks
+    await hold(209, 266, 850, 6) // Hold to place just one
+    await tap(159, 175) // Place 1 for the remaining three
+    await tap(245, 266)
+    await tap(209, 300)
+    await tap(245, 300)
+    await tap(248, 176) // Quick craft the result directly into storage
+    await tap(310, 285)
+    await tap(322, 179)
+    await screen(page, 'solo')
+    await page.getByRole('button', { name: 'Pause' }).tap()
+    await screen(page, 'paused')
+    await tap(195, 442)
+    await screen(page, 'title')
+    const { info } = await savedWorld(page)
+    const { items, cursor, grid } = info.explorer.pack
+    expect(info.explorer.mode).toBe('Survival')
+    expect(info.explorer.journal.jumps).toBe(0)
+    expect(cursor).toBeNull()
+    expect(grid.slots.filter(Boolean)).toEqual([])
+    expect([...items.belt, ...items.bag].filter(Boolean)).toEqual([{ id: 58, meta: 0, count: 1 }])
   })
 
   test('Survival inventory and the ninth slot stay reachable across phone and tablet rotations', async ({ page }) => {
