@@ -1,0 +1,220 @@
+//! Opt-in, real-clock load tests. No fixture hooks are compiled into a game server.
+use super::*;
+use crate::{
+    client::{Client, Target},
+    host::{Config, RunningHost},
+};
+use rustcraft_survival::progress::Mode;
+use rustcraft_voxel::Block;
+use std::time::{Duration, Instant};
+
+mod builds;
+mod clients;
+use builds::{Build, Scenario};
+
+const SEED: u64 = 9472;
+const BUDGET: Duration = Duration::from_millis(50);
+
+#[test]
+fn restart_mid_burst_resumes_fuses_clocks_and_crowd() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm =
+        Realm::open_with_rules(dir.path(), &SEED.to_string(), None, Mode::Creative, false)?;
+    realm.join([1; 32], "Builder".into(), 1)?;
+    realm.install(Build::prepare(Scenario::Mixed, 1, 240));
+    let mut build = realm.trial.take().unwrap().build;
+    for tick in 1..=build.ticks {
+        realm.step();
+        build.observe(realm.layers.get_mut(&Dimension::Overworld).unwrap(), tick);
+        if tick == 80 {
+            assert!(build.work.blasts > 0 && build.work.blasts < 100);
+            realm.checkpoint().write()?;
+            drop(realm);
+            realm = Realm::open(dir.path(), "ignored", None)?;
+            let (arrival, mut baseline) = realm.join([1; 32], "Builder".into(), 1)?;
+            assert_eq!(arrival.tick, 80);
+            assert_eq!(realm.frame(&[1; 32], &mut baseline)?.entities.len(), 512);
+        }
+    }
+    build.verify(&mut realm.layers.get_mut(&Dimension::Overworld).unwrap().world);
+    Ok(())
+}
+
+#[test]
+fn clocks_cannot_starve_first_delivery_or_subsequent_distant_edits() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "Clocks", None)?;
+    let id = [1; 32];
+    let (_, mut baseline) = realm.join(id, "Observer".into(), 1)?;
+    for (round, pass) in [Block::Stone, Block::Air].into_iter().enumerate() {
+        let mut received = false;
+        for tick in 0..3 {
+            let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+            for (x, z) in (-1..=1).flat_map(|z| (0..=6).map(move |x| (x, z))) {
+                layer.revision += 1;
+                layer.revisions.insert(ChunkPos { x, z }, layer.revision);
+                let block = if (round + tick) % 2 == 0 {
+                    Block::LitWire
+                } else {
+                    Block::RedstoneWire
+                };
+                layer.world.set(x * 16, 119, z * 16, block);
+            }
+            if tick == 0 {
+                layer.revision += 1;
+                layer
+                    .revisions
+                    .insert(ChunkPos { x: 8, z: 0 }, layer.revision);
+                layer.world.set(128, 119, 0, pass);
+            }
+            let frame = realm.frame(&id, &mut baseline)?;
+            assert!(frame.patches.len() <= PATCHES_PER_FRAME);
+            assert_eq!((frame.patches[0].x, frame.patches[0].z), (0, 0));
+            received |= frame
+                .patches
+                .iter()
+                .any(|p| p.x == 8 && p.cells[0].1 == pass as u8);
+        }
+        assert!(received, "distant edit starved");
+    }
+    Ok(())
+}
+
+pub(super) struct Trial {
+    build: Build,
+    samples: Vec<Duration>,
+    first: Option<Instant>,
+    wall: Duration,
+}
+
+impl Realm {
+    fn install(&mut self, (layer, build): (Layer, Build)) -> u64 {
+        assert_eq!(
+            self.layers[&Dimension::Overworld].world.seed(),
+            layer.world.seed()
+        );
+        for c in self.online.values_mut() {
+            c.player.relocate([0.5, (build.floor() + 1) as f32, 0.5]);
+        }
+        self.layers.insert(Dimension::Overworld, layer);
+        self.trial = Some(Trial {
+            build,
+            samples: vec![],
+            first: None,
+            wall: Duration::ZERO,
+        });
+        self.tick
+    }
+
+    pub(crate) fn record_tick(&mut self, started: Instant) {
+        let Some(t) = &mut self.trial else { return };
+        if t.samples.len() < t.build.ticks {
+            t.samples.push(started.elapsed());
+            t.wall = started.duration_since(*t.first.get_or_insert(started));
+            t.build.observe(
+                self.layers.get_mut(&Dimension::Overworld).unwrap(),
+                t.samples.len(),
+            );
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+struct Timing {
+    samples: usize,
+    p50_ms: f64,
+    p95_ms: f64,
+    p99_ms: f64,
+    max_ms: f64,
+    over_50_ms: usize,
+}
+
+fn timing(values: &mut [Duration]) -> Timing {
+    values.sort_unstable();
+    let n = values.len();
+    let percentile = |p: usize| values[(n * p).div_ceil(100) - 1].as_micros() as f64 / 1000.;
+    Timing {
+        samples: n,
+        p50_ms: percentile(50),
+        p95_ms: percentile(95),
+        p99_ms: percentile(99),
+        max_ms: percentile(100),
+        over_50_ms: values.iter().filter(|&&d| d > BUDGET).count(),
+    }
+}
+
+fn setting(name: &str, default: usize, range: std::ops::RangeInclusive<usize>) -> usize {
+    let n = std::env::var(name).map_or(default, |v| {
+        v.parse().unwrap_or_else(|_| panic!("invalid {name}"))
+    });
+    assert!(range.contains(&n), "{name} must be in {range:?}");
+    n
+}
+
+fn fixture(scenario: Scenario) -> (Layer, Build) {
+    let scale = setting("RUSTCRAFT_STRESS_SCALE", 1, 1..=4);
+    let ticks = match scenario {
+        Scenario::Chain => 240 + 80 * scale,
+        Scenario::Burst => 120 + 60 * scale,
+        Scenario::Mixed => 200 + 4 * (1024 * scale * scale / 100),
+        _ => 200,
+    };
+    Build::prepare(
+        scenario,
+        scale as i32,
+        setting("RUSTCRAFT_STRESS_TICKS", ticks, 1..=72000).max(ticks),
+    )
+}
+
+#[test]
+#[ignore = "unpaced single-player simulation baseline"]
+fn local() -> Result<()> {
+    use Scenario::*;
+    for scenario in [Control, Burst, Chain, Clock, Harvest, Spawners, Mixed] {
+        let dir = tempfile::tempdir()?;
+        let mut realm =
+            Realm::open_with_rules(dir.path(), &SEED.to_string(), None, Mode::Creative, false)?;
+        let id = [1; 32];
+        realm.join(id, "Builder".into(), 1)?;
+        realm.install(fixture(scenario));
+        let mut trial = realm.trial.take().unwrap();
+        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+        let explorer = &realm.explorers[&id];
+        let player = &realm.online[&id].player;
+        for tick in 1..=trial.build.ticks {
+            let start = Instant::now();
+            layer
+                .life
+                .tick_players(&mut layer.world, [(explorer, player)]);
+            layer.life.take_changes();
+            trial.samples.push(start.elapsed());
+            trial.build.observe(layer, tick);
+        }
+        let stats = timing(&mut trial.samples);
+        let smooth = stats.over_50_ms == 0;
+        let result = serde_json::json!({
+            "scenario": scenario, "clients": 0, "scale":trial.build.scale, "seed":SEED, "work":trial.build.work,
+            "tick": stats, "smooth":smooth
+        });
+        trial.build.verify(&mut layer.world);
+        println!("STRESS {result}");
+        if setting("RUSTCRAFT_STRESS_STRICT", 0, 0..=1) == 1 {
+            ensure!(smooth, "missed local simulation target");
+        }
+    }
+    Ok(())
+}
+
+macro_rules! multiplayer {
+    ($($test:ident => $scenario:ident),+) => {
+        $(
+            #[tokio::test(flavor="multi_thread", worker_threads=4)]
+            #[ignore = "real-time multiplayer stress run"]
+            async fn $test() -> Result<()> {
+                clients::run(Scenario::$scenario).await
+            }
+        )+
+    };
+}
+multiplayer!(server_control => Control, server_burst => Burst, server_chain => Chain,
+    server_clock => Clock, server_harvest => Harvest, server_spawners => Spawners, server_mixed => Mixed);

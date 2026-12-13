@@ -7,7 +7,7 @@ use rustcraft_voxel::{
     climate::{self, Biome},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub(crate) fn get(w: &mut World, [x, y, z]: Cell) -> Block {
     w.get(x, y, z)
@@ -113,6 +113,65 @@ impl Lightning {
             })
     }
 }
+/// Updates inspect the current block and its neighbors when they run. A piston
+/// clock can wake the same cell many times before it reaches the front of the
+/// queue. Keep its earliest visit, without postponing it on each new pulse.
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(transparent)]
+struct Updates {
+    due: BTreeSet<(u64, Cell)>,
+    #[serde(skip)]
+    scheduled: HashMap<Cell, u64>,
+}
+
+impl Updates {
+    fn schedule(&mut self, time: u64, p: Cell) {
+        if let Some(&old) = self.scheduled.get(&p) {
+            if old <= time {
+                return;
+            }
+            self.due.remove(&(old, p));
+        }
+        self.scheduled.insert(p, time);
+        self.due.insert((time, p));
+    }
+
+    fn pop(&mut self, now: u64) -> Option<Cell> {
+        if self.due.first()?.0 > now {
+            return None;
+        }
+        let (_, p) = self.due.pop_first()?;
+        self.scheduled.remove(&p);
+        Some(p)
+    }
+}
+
+impl<'de> Deserialize<'de> for Updates {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        // Preserve the original sequence format. Collapse duplicate wakeups
+        // as they arrive so loading a long-running clock doesn't first need
+        // enough memory for the entire obsolete queue.
+        struct Pending;
+        impl<'de> serde::de::Visitor<'de> for Pending {
+            type Value = Updates;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a sequence of scheduled block updates")
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Updates, A::Error> {
+                let mut updates = Updates::default();
+                while let Some((time, p)) = seq.next_element()? {
+                    updates.schedule(time, p);
+                }
+                Ok(updates)
+            }
+        }
+        d.deserialize_seq(Pending)
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Environment {
     pub(crate) love: BTreeMap<u64, u64>,
@@ -121,7 +180,7 @@ pub struct Environment {
     pub(crate) owner: BTreeMap<u64, u64>,
     pub(crate) sitting: BTreeSet<u64>,
     pub(crate) angry: BTreeMap<u64, u64>,
-    pending: BTreeSet<(u64, Cell)>,
+    pending: Updates,
     #[serde(with = "entries")]
     flow: BTreeMap<Cell, u8>,
     #[serde(with = "entries")]
@@ -142,7 +201,7 @@ impl Environment {
         for offset in ADJ.into_iter().chain([[0, 0, 0]]) {
             let cell = add(p, offset);
             if (0..HEIGHT as i32).contains(&cell[1]) {
-                self.pending.insert((time + 1, cell));
+                self.pending.schedule(time + 1, cell);
             }
         }
     }
@@ -234,19 +293,15 @@ impl Environment {
             }
         }
         for _ in 0..96 {
-            let Some(&(due, p)) = self.pending.first() else {
+            let Some(p) = self.pending.pop(t) else {
                 break;
             };
-            if due > t {
-                break;
-            }
-            self.pending.pop_first();
             if players.iter().any(|pos| {
                 (p[0] as f32 - pos[0]).abs() < 144. && (p[2] as f32 - pos[2]).abs() < 144.
             }) {
                 self.update(w, t, p);
             } else {
-                self.pending.insert((t + 100, p));
+                self.pending.schedule(t + 100, p);
             }
         }
         if overworld && t.is_multiple_of(40) {
@@ -381,7 +436,7 @@ impl Environment {
                 );
             }
         }
-        self.pending.insert((t + 30 + r % 10, p));
+        self.pending.schedule(t + 30 + r % 10, p);
     }
 
     fn update(&mut self, w: &mut World, t: u64, p: Cell) {
@@ -530,6 +585,39 @@ pub(crate) fn mix(mut x: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn repeated_machine_wakes_are_bounded_and_keep_the_first_deadline() {
+        let mut env = Environment::default();
+        let p = [2, 90, -4];
+        for t in 1..=10_000 {
+            env.wake(t, p);
+        }
+        assert_eq!(env.pending.due.len(), 7);
+        assert_eq!(env.pending.scheduled.len(), 7);
+        assert_eq!(env.pending.pop(1), None);
+        for _ in 0..7 {
+            assert!(env.pending.pop(2).is_some());
+        }
+        assert!(env.pending.scheduled.is_empty());
+        env.wake(10_001, p);
+        assert_eq!(env.pending.due.len(), 7);
+    }
+
+    #[test]
+    fn old_queued_updates_reload_in_order_and_an_earlier_wake_wins() {
+        let a = [0, 80, -1];
+        let b = [1, 80, -1];
+        let old = BTreeSet::from([(20, a), (20, b), (37, a)]);
+        let mut updates: Updates =
+            serde_json::from_slice(&serde_json::to_vec(&old).unwrap()).unwrap();
+        updates.schedule(7, b);
+        assert_eq!(updates.pop(7), Some(b));
+        assert_eq!(updates.pop(19), None);
+        assert_eq!(updates.pop(20), Some(a));
+        assert_eq!(updates.pop(100), None);
+        assert!(updates.scheduled.is_empty());
+    }
+
     #[test]
     fn lightning_strikes_the_surface_and_changes_a_pig_and_exposed_player() {
         use crate::life::{Body, Creature, Explorer, Life};

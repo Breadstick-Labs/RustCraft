@@ -284,6 +284,11 @@ fn consume(slot: &mut Option<Stack>) {
 }
 
 impl Life {
+    /// Explosions resolved during the last simulation tick, including chained TNT.
+    pub fn blasts(&self) -> &[rustcraft_voxel::machines::Blast] {
+        &self.blasts
+    }
+
     pub fn wake(&mut self, p: Cell) {
         self.environment.wake(self.time, p)
     }

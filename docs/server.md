@@ -100,3 +100,5 @@ Use `--help` for additional settings. Type `stop` in the server console to save.
 | World appears empty | Check the project folder and `docker volume ls` before creating or deleting anything. |
 
 Developers can run `./scripts/check-server-container.sh` from a source checkout with Rust and Docker to exercise a disposable, isolated world. The check uses two real game clients, tests authorization and shared chat, then recreates the container and verifies the saved player state, identity and invite.
+
+For repeatable TNT, redstone, farm and full-capacity multiplayer tests, see the [simulation stress guide](v1/simulation-stress.md). The suite uses temporary worlds and includes a dedicated server restart during a TNT chain reaction.

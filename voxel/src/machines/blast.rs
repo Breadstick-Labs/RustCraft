@@ -85,6 +85,25 @@ impl Blast {
     }
 }
 
+// The direction cube is identical for every explosion. Preserve the ray
+// order because each step through the list consumes one random sample.
+static STEPS: std::sync::LazyLock<Vec<glam::Vec3A>> = std::sync::LazyLock::new(|| {
+    let mut steps = Vec::with_capacity(16 * 16 * 16 - 14 * 14 * 14);
+    for x in 0..16 {
+        for y in 0..16 {
+            for z in 0..16 {
+                if [x, y, z].iter().all(|n| (1..15).contains(n)) {
+                    continue;
+                }
+                let direction =
+                    glam::Vec3::new(x as f32, y as f32, z as f32) / 7.5 - glam::Vec3::ONE;
+                steps.push(glam::Vec3A::from(direction.normalize() * 0.3));
+            }
+        }
+    }
+    steps
+});
+
 impl Machines {
     /// Sample the surface of the launch simulation's 16³ direction cube.
     /// All rays see the original terrain before any affected block is changed.
@@ -92,32 +111,36 @@ impl Machines {
         let mut broken = BTreeMap::new();
         let mut rng =
             w.seed() ^ time ^ (p[0] as u64).rotate_left(17) ^ (p[2] as u64).rotate_left(41);
-        for x in 0..16 {
-            for y in 0..16 {
-                for z in 0..16 {
-                    if [x, y, z].iter().all(|n| (1..15).contains(n)) {
-                        continue;
-                    }
-                    let direction =
-                        glam::Vec3::new(x as f32, y as f32, z as f32) / 7.5 - glam::Vec3::ONE;
-                    let step = direction.normalize() * 0.3;
-                    let mut pos = glam::Vec3::from_array(p.map(|n| n as f32 + 0.5));
-                    rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
-                    let mut energy =
-                        f32::from(power) * (0.7 + (rng >> 40) as f32 / 16777216. * 0.6);
-                    while energy > 0. {
-                        let cell = pos.floor().as_ivec3().to_array();
-                        let block = read(w, cell);
-                        if block != Block::Air {
-                            energy -= (resistance(block) + 0.3) * 0.3;
-                            if energy > 0. && !block.is_fluid() {
-                                broken.insert(cell, block);
-                            }
-                        }
-                        energy -= 0.225;
-                        pos += step;
+        // A power-four ray travels about seven cells at most. Thousands of
+        // rays revisit the same cells before this burst writes anything.
+        // Fill lazily to avoid generating terrain behind a wall. Stronger
+        // bursts and large-coordinate rounding can go beyond the cache.
+        let mut cache = [None; 16 * 16 * 16];
+        let mut sample = |cell: Cell| {
+            let [x, y, z] =
+                std::array::from_fn(|i| cell[i].wrapping_sub(p[i]).wrapping_add(8) as usize);
+            if (x | y | z) < 16 {
+                *cache[(y * 16 + z) * 16 + x].get_or_insert_with(|| read(w, cell))
+            } else {
+                read(w, cell)
+            }
+        };
+        let center = glam::Vec3A::from_array(p.map(|n| n as f32 + 0.5));
+        for &step in STEPS.iter() {
+            let mut pos = center;
+            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let mut energy = f32::from(power) * (0.7 + (rng >> 40) as f32 / 16777216. * 0.6);
+            while energy > 0. {
+                let cell = pos.floor().as_ivec3().to_array();
+                let block = sample(cell);
+                if block != Block::Air {
+                    energy -= (resistance(block) + 0.3) * 0.3;
+                    if energy > 0. && !block.is_fluid() {
+                        broken.insert(cell, block);
                     }
                 }
+                energy -= 0.225;
+                pos += step;
             }
         }
         for (&cell, &block) in &broken {
@@ -127,7 +150,7 @@ impl Machines {
                 let delay = 10
                     + (rng ^ u64::from(cell[0].abs_diff(p[0])) ^ u64::from(cell[2].abs_diff(p[2])))
                         % 20;
-                self.fuses.entry(time + delay).or_default().push(cell);
+                self.fuses.entry(time + delay).or_default().push_back(cell);
             }
             self.neighbor_change(offset(cell, [0, 1, 0], 1));
         }

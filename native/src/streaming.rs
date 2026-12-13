@@ -3,6 +3,9 @@ use crate::workers::Workers;
 use rustcraft_voxel::{ChunkPos, Column, World};
 use std::collections::{HashMap, HashSet};
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod replay;
+
 pub const VIEW_DISTANCE: i32 = 8;
 const MAX_UPLOADS: usize = 8;
 const UPLOAD_BUDGET: std::time::Duration = std::time::Duration::from_micros(750);
@@ -148,8 +151,8 @@ impl TerrainStream {
             }
         }
     }
-    /// Network snapshots replace a whole column, including any of its four
-    /// corners. Both light and corner shading can reach a diagonal neighbor.
+    /// Network edits can touch any corner of the column. Both light and
+    /// corner shading can reach a diagonal neighbor.
     pub fn invalidate_column(&mut self, pos: ChunkPos) {
         self.settled = false;
         self.mark(pos);

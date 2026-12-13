@@ -1,65 +1,31 @@
 //! Exercise browser and native transports against one real authority.
-use anyhow::{Context, Result};
-use ed25519_dalek::{Signer, SigningKey};
-use futures_util::{SinkExt, StreamExt};
+use anyhow::Result;
+use ed25519_dalek::SigningKey;
 use rustcraft_net::{
     Frame, Hello, Input, PROTOCOL, Request, Welcome,
     client::{Client, Target},
     host::{Config, RunningHost},
     web_proof,
 };
-use tokio::net::TcpStream;
-use tokio_tungstenite::{
-    MaybeTlsStream, WebSocketStream, connect_async,
-    tungstenite::{Message, client::IntoClientRequest},
-};
+use tokio_tungstenite::connect_async;
 
-type Browser = WebSocketStream<MaybeTlsStream<TcpStream>>;
+#[path = "support/browser.rs"]
+mod browser;
+use browser::Browser;
 
 async fn join(url: &str, key: &SigningKey, code: &str) -> Result<(Browser, Welcome)> {
-    let mut request = url.into_client_request()?;
-    request.headers_mut().insert(
-        "Origin",
-        "https://rustcraft.baileymiller.workers.dev".parse()?,
-    );
-    let (mut socket, _) = connect_async(request).await?;
-    let nonce = socket
-        .next()
-        .await
-        .context("missing challenge")??
-        .into_data();
-    let hello = Hello {
-        protocol: PROTOCOL,
-        name: "Browser".into(),
-        key: key.verifying_key().to_bytes(),
-        signature: key
-            .sign(&web_proof(nonce.as_ref().try_into()?))
-            .to_bytes()
-            .to_vec(),
-        ticket: vec![],
-        code: code.into(),
-        skin: vec![],
-    };
-    socket
-        .send(Message::Binary(postcard::to_allocvec(&hello)?.into()))
-        .await?;
-    let welcome = socket
-        .next()
-        .await
-        .context("missing admission")??
-        .into_data();
-    Ok((socket, postcard::from_bytes(&welcome)?))
+    browser::join(url, key, "Browser", code).await
 }
 
 async fn frame(web: &mut Browser, text: &str) -> Result<Frame> {
-    let req = Request {
-        input: Input::default(),
-        chat: Some(text.into()),
-    };
-    web.send(Message::Binary(postcard::to_allocvec(&req)?.into()))
-        .await?;
-    let msg = web.next().await.context("missing frame")??;
-    Ok(postcard::from_bytes(&msg.into_data())?)
+    browser::exchange(
+        web,
+        Request {
+            input: Input::default(),
+            chat: Some(text.into()),
+        },
+    )
+    .await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
