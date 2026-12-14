@@ -653,6 +653,7 @@ impl Life {
         if a.mode == crate::progress::Mode::Creative {
             a.vitals = Vitals::default();
             a.poison = 0;
+            self.collect_drops(a, feet);
             return;
         }
         if let Some(damage) = self.blasts.iter().map(|burst| burst.damage(w, feet)).max()
@@ -694,34 +695,42 @@ impl Life {
                 a.hurt(4, 4, true);
                 e.health = 0;
             }
-            match e.body {
-                Body::Drop(s) if self.pickups.can_collect(e, feet) => {
-                    match a.pack.items.insert(s) {
-                        Some(left) => {
-                            if left.count < s.count {
-                                a.journal.picked_up(s.id);
-                            }
-                            e.body = Body::Drop(left);
-                        }
-                        None => {
-                            a.journal.picked_up(s.id);
-                            e.health = 0;
-                            self.pickups.remove(e.id);
-                        }
-                    }
-                }
-                Body::Creature(_) | Body::Young(_) if dist(feet, e.at) <= 2.3 => {
-                    if let Some(brain) = self.brains.get_mut(&e.id) {
-                        brain.contact(w, e, a, feet, self.time, &self.alchemy);
-                    }
-                }
-                _ => {}
+            if matches!(e.body, Body::Creature(_) | Body::Young(_))
+                && dist(feet, e.at) <= 2.3
+                && let Some(brain) = self.brains.get_mut(&e.id)
+            {
+                brain.contact(w, e, a, feet, self.time, &self.alchemy);
             }
         }
-        self.entities.retain(|e| e.health > 0);
+        self.collect_drops(a, feet);
         if a.vitals.health == 0 {
             self.drop_on_death(a, feet);
         }
+    }
+
+    fn collect_drops(&mut self, a: &mut Explorer, feet: Point) {
+        self.entities.retain_mut(|e| {
+            if e.health == 0 {
+                return false;
+            }
+            let Body::Drop(stack) = e.body else {
+                return true;
+            };
+            if !self.pickups.can_collect(e, feet) {
+                return true;
+            }
+            let left = a.pack.items.insert(stack);
+            if left != Some(stack) {
+                a.journal.picked_up(stack.id);
+            }
+            if let Some(left) = left {
+                e.body = Body::Drop(left);
+                true
+            } else {
+                self.pickups.remove(e.id);
+                false
+            }
+        });
     }
 
     fn attack(

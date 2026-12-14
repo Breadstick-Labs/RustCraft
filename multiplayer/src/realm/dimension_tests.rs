@@ -159,6 +159,57 @@ fn placed_wall_sign_is_scoped_to_nearby_peers_and_survives_host_restart() -> Res
 }
 
 #[test]
+fn a_creative_pickup_updates_the_collectors_pack_and_both_views() -> Result<()> {
+    use rustcraft_survival::{Stack, life::Body, progress::Mode};
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "Harvest", None)?;
+    let collector = [1; 32];
+    let viewer = [2; 32];
+    let (_, mut a) = realm.join(collector, "Builder".into(), 2)?;
+    let (_, mut b) = realm.join(viewer, "Viewer".into(), 2)?;
+    realm.explorers.get_mut(&collector).unwrap().mode = Mode::Creative;
+    let feet = [0.5, 119., 0.5];
+    realm
+        .online
+        .get_mut(&collector)
+        .unwrap()
+        .player
+        .relocate(feet);
+    realm
+        .online
+        .get_mut(&viewer)
+        .unwrap()
+        .player
+        .relocate([3.5, 119., 0.5]);
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    for x in [0, 3] {
+        layer.world.set(x, 118, 0, Block::Stone);
+        for y in 119..=121 {
+            layer.world.set(x, y, 0, Block::Air);
+        }
+    }
+    let cane = Stack::one(338);
+    layer.life.drop_stack(feet, cane);
+    let visible = |frame: &crate::Frame| {
+        frame
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Drop(s) if s == cane))
+    };
+    for _ in 0..9 {
+        realm.step();
+    }
+    assert!(visible(&realm.frame(&viewer, &mut b)?));
+    realm.step();
+    let collected = realm.frame(&collector, &mut a)?;
+    let observed = realm.frame(&viewer, &mut b)?;
+    assert_eq!(collected.explorer.pack.items.belt[0], Some(cane));
+    assert!(observed.explorer.pack.items.belt[0].is_none());
+    assert!(!visible(&collected) && !visible(&observed));
+    Ok(())
+}
+
+#[test]
 fn creative_use_reaches_both_clients_and_a_skipped_frame_keeps_the_effect() -> Result<()> {
     use rustcraft_survival::{creative, life::Body, progress::Mode};
     let dir = tempfile::tempdir()?;

@@ -26,6 +26,8 @@ Press **E** in Survival to see your character, equipment, backpack and crafting 
 
 In Creative, press **E** to browse 270 stacks. Search by name or numeric item ID. Click an item and then a hotbar slot, drag a stack to the hotbar, or hover and press **1–9**. Shift-click a catalog item to assign a stack to the selected slot. Shift-click a hotbar slot or drag it back to the catalog to clear it. On a touch screen, select a slot and tap an item. Choose **Done** to return.
 
+Press **Q** or tap **Drop** to toss one item. Walk over it after two seconds to pick it up in any mode. Creative keeps the original stack, so a recovered item may go into another slot. Anything that won't fit stays on the ground.
+
 Middle-click a block to pick its inventory form in Creative. Hold the secondary mouse button to place at 200 ms intervals. Switching slots stops the repeat. While mining, cracks spread as you make progress. Changing the block or tool resets progress. Stay on solid ground to work faster.
 
 To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at the block itself and right-click or tap **Use**. The block flashes for four seconds. Plain **Flint** (318) is a crafting ingredient.

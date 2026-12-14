@@ -1,6 +1,7 @@
 use rustcraft_survival::{
     Stack,
     life::{Aim, Body, Command, Explorer, Life, Point},
+    progress::{Goal, Mode},
 };
 use rustcraft_voxel::{Block, World};
 
@@ -21,6 +22,17 @@ fn field() -> (World, Life, Explorer) {
 
 fn toss(world: &mut World, life: &mut Life, actor: &mut Explorer, feet: Point, direction: Point) {
     actor.pack.items.belt[0] = Some(Stack::one(17));
+    toss_held(world, life, actor, feet, direction);
+    assert!(actor.pack.items.belt[0].is_none());
+}
+
+fn toss_held(
+    world: &mut World,
+    life: &mut Life,
+    actor: &mut Explorer,
+    feet: Point,
+    direction: Point,
+) {
     life.act(
         world,
         actor,
@@ -34,7 +46,6 @@ fn toss(world: &mut World, life: &mut Life, actor: &mut Explorer, feet: Point, d
         false,
         Some(Command::Toss),
     );
-    assert!(actor.pack.items.belt[0].is_none());
 }
 
 fn advance(world: &mut World, life: &mut Life, actor: &mut Explorer, feet: Point, ticks: usize) {
@@ -73,6 +84,31 @@ fn a_toss_while_looking_down_stays_out_of_the_pack() {
         "Drop immediately returned the item"
     );
     assert!(log(&life)[1] >= 110.);
+}
+
+#[test]
+fn creative_keeps_the_held_stack_and_can_recover_a_toss_after_two_seconds() {
+    let (mut world, mut life, mut actor) = field();
+    actor.mode = Mode::Creative;
+    let full = Some(Stack {
+        count: 64,
+        ..Stack::one(17)
+    });
+    actor.pack.items.belt[0] = full;
+    toss_held(&mut world, &mut life, &mut actor, FEET, [0., -1., 0.]);
+    assert_eq!(actor.pack.items.belt[0], full);
+    advance(&mut world, &mut life, &mut actor, FEET, 39);
+    assert!(actor.pack.items.belt[1].is_none());
+    assert_eq!(log(&life)[1], 110.);
+    advance(&mut world, &mut life, &mut actor, FEET, 1);
+    assert_eq!(actor.pack.items.belt[0], full);
+    assert_eq!(actor.pack.items.belt[1], Some(Stack::one(17)));
+    assert!(
+        !life
+            .entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Drop(_)))
+    );
 }
 
 #[test]
@@ -138,7 +174,15 @@ fn an_old_drop_lands_on_a_half_slab_then_falls_when_support_is_removed() {
 
 #[test]
 fn a_partial_pickup_leaves_the_rest_for_the_next_player() {
+    for mode in [Mode::Survival, Mode::Hardcore, Mode::Creative] {
+        check_partial_pickup(mode);
+    }
+}
+
+fn check_partial_pickup(mode: Mode) {
     let (mut world, mut life, mut actor) = field();
+    actor.mode = mode;
+    actor.journal.award(Goal::Pack);
     let logs = |count| {
         Some(Stack {
             count,
@@ -147,10 +191,14 @@ fn a_partial_pickup_leaves_the_rest_for_the_next_player() {
     };
     actor.pack.items.belt.fill(logs(64));
     actor.pack.items.bag.fill(logs(64));
-    actor.pack.items.belt[2] = logs(62);
     life.drop_stack(FEET, logs(5).unwrap());
     advance(&mut world, &mut life, &mut actor, FEET, 10);
-    assert_eq!(actor.pack.items.belt[2], logs(64));
+    assert_eq!(log(&life), FEET);
+    assert!(!actor.journal.has(Goal::Wood));
+    actor.pack.items.belt[2] = logs(62);
+    advance(&mut world, &mut life, &mut actor, FEET, 1);
+    assert_eq!(actor.pack.items.belt[2], logs(64), "{mode:?}");
+    assert!(actor.journal.has(Goal::Wood));
     let mut other = Explorer::default();
     life.tick_actor(&mut world, &mut other, FEET, false);
     assert_eq!(other.pack.items.belt[0], logs(3));
