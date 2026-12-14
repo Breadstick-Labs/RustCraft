@@ -10,6 +10,7 @@ if (!navigator.gpu || !window.isSecureContext) {
   failed('Use a WebGPU browser with hardware acceleration over HTTPS or localhost. On iPhone or iPad, try Safari 26 or later.')
 } else {
   try {
+    panel.querySelector('h1').textContent = 'Loading RustCraft…'
     const { default: init, start } = await import('./engine/rustcraft.js')
     await init()
     await start(canvas)

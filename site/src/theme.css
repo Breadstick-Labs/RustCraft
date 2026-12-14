@@ -48,11 +48,25 @@
   .wrap { width: min(86%, 1240px); margin-inline: auto }
   .brand img:first-child, footer img { image-rendering: pixelated }
   .hero { height: clamp(530px, 43vw, 740px); background: #0a1930 }
-  .scenery { @apply absolute inset-0 -z-20 h-full w-full object-cover; object-position: 67% 40% }
+  .scenery { @apply absolute inset-0 -z-20 overflow-hidden pointer-events-none }
+  .scenery img, .scenery video {
+    @apply absolute inset-0 h-full w-full object-cover;
+    object-position: 67% 48%;
+  }
+  .scenery video { opacity: 0 }
+  .scenery video.showing { opacity: 1 }
+  /* Native H.264 players may present a later frame first. */
+  .scenery video.showing[src$=".mp4"] { transition: opacity .14s ease-out }
+  #film-toggle {
+    position: absolute; right: clamp(1rem, 3vw, 3rem); bottom: 2rem;
+    width: 44px; height: 44px;
+    background: #0c1421cc; border-color: #bac9d98c;
+  }
+  #film-toggle:hover { color: var(--color-copper); border-color: currentColor }
   .hero::before {
     content: ""; position: absolute; inset: 0; z-index: -1;
-    background: linear-gradient(90deg, #08182bc4 0%, #091a2c61 37%, transparent 62%),
-      linear-gradient(transparent 72%, #0611206b);
+    background: linear-gradient(90deg, #08182bf2 0%, #091a2cc0 35%, #091a2c78 48%, transparent 61%),
+      linear-gradient(transparent 66%, #06112080);
   }
   .hero::after {
     content: ""; position: absolute; bottom: -1px; left: 0; right: 0; height: 15px;
@@ -81,7 +95,7 @@
   .button:focus-visible { box-shadow: inset 0 0 0 4px #fff }
   .primary { color: #281a17; border-color: #ffb975 #dc7036 #b34e23; background: #ff9954 }
   .ghost { @apply border-slate-400/70 bg-night/80 hover:bg-ridge }
-  .systems { @apply mt-6 text-[14px] font-medium text-slate-300 }
+  .systems { @apply mt-6 text-[14px] font-medium text-slate-300; text-shadow: 0 1px 3px #061629 }
   .systems a { @apply inline-flex items-center gap-2 hover:text-white }
   .systems svg { @apply size-4 }
   .host-link { color: #ffb67d }
@@ -189,9 +203,17 @@
   .command button { @apply self-stretch min-w-14 flex items-center justify-center text-sm text-copper hover:bg-line }
   .setup strong { @apply text-parchment }
 }
+/* Limit the vertical crop on ultrawide displays. */
+@media (width > 1920px) {
+  .scenery, .hero::before {
+    margin-inline: auto; max-width: 2048px;
+    mask-image: linear-gradient(90deg, transparent, black 14% 88%, transparent);
+  }
+  #film-toggle { right: max(3vw, 50% - 900px) }
+}
 @media (width < 1100px) {
   .wrap { width: 90% }
-  .hero-copy { width: 56% }
+  .hero-copy { width: 52% }
   .button { padding-inline: 1.15rem; font-size: 1rem }
   .reel { gap: 14px }
   .reel span { font-size: .94rem }
@@ -201,12 +223,18 @@
   header { height: 68px }
   nav { gap: 1rem }
   nav a { font-size: 14px }
-  .hero-copy { width: 61% }
   .hero-copy p { max-width: 23em }
   .hero::before { background: linear-gradient(90deg, #091525e0, #08192d88 50%, transparent 88%) }
   .reel { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .split { grid-template-columns: 1fr; padding-block: 3rem }
   .methods { grid-column: 1; grid-row: auto }
+}
+@media (740px <= width < 960px) {
+  .scenery img, .scenery video { object-position: 40% 48% }
+  .hero-copy { width: 54% }
+  .hero-copy p { font-size: 1rem; max-width: 22em }
+  .hero .button { padding-inline: .625rem; gap: .5rem }
+  .actions { gap: .55rem }
 }
 @media (width < 740px) {
   header { height: auto; padding: .75rem 0 }
@@ -216,8 +244,14 @@
   .brand img:last-child { width: 124px }
   .hero { height: auto; padding-top: clamp(200px, 48vw, 350px); background: #0b1a2f }
   .hero .wrap { position: static; align-items: center }
-  .scenery { object-position: 85% 25%; height: 56% }
-  .hero::before { background: linear-gradient(transparent 22%, #0b1a2f 55%) }
+  .scenery { height: clamp(255px, 62vw, 420px) }
+  .scenery img, .scenery video { object-position: 78% 50% }
+  .scenery::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(transparent 58%, #0b1a2f);
+  }
+  .hero::before { background: none }
+  #film-toggle { top: 1rem; bottom: auto }
   .hero-copy { width: 100%; text-align: center; padding-bottom: 3rem }
   .hero-copy p { margin-inline: auto; text-wrap: balance }
   h1 { max-width: 420px; margin: .5rem auto 1rem }
@@ -264,28 +298,4 @@
   .reel a:hover { transform: translateY(-3px) }
 }
 
-/* Copper Lake's lights follow the score. Keep the player’s motion preference. */
-@media (prefers-reduced-motion: no-preference) {
-  .fireflies { position: absolute; inset: 0; overflow: hidden; pointer-events: none }
-  .fireflies i {
-    position: absolute; top: 80%; left: 57%; width: 4px; height: 4px; opacity: 0;
-    background: #ffefaa; box-shadow: 0 0 9px 2px #ffc576;
-    animation: float-light 7s ease-in-out infinite paused;
-  }
-  .fireflies i:nth-child(2) { left: 68%; top: 76%; animation-delay: -3s }
-  .fireflies i:nth-child(3) { left: 76%; top: 86%; animation-delay: -5s }
-  .fireflies i:nth-child(4) { left: 87%; top: 67%; animation-delay: -2s }
-  .fireflies i:nth-child(5) { left: 94%; top: 72%; animation-delay: -6s }
-  .fireflies i:nth-child(6) { left: 63%; top: 89%; animation-delay: -1s }
-  .playing .fireflies i { animation-play-state: running }
-  @media (width < 740px) {
-    .fireflies { height: clamp(200px, 48vw, 350px) }
-  }
-}
-@keyframes float-light {
-  0% { opacity: 0; transform: translate(0, 0) }
-  35% { opacity: .85; transform: translate(-15px, -19px) }
-  70% { opacity: .45; transform: translate(5px, -37px) }
-  100% { opacity: 0; transform: translate(-6px, -60px) }
-}
 @keyframes spin { to { transform: rotate(1turn) } }

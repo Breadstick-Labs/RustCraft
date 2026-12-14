@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { archives, server, sums, tagPattern, workspaceTag } from '../../scripts/release.mjs'
+import { metadata } from './metadata.mjs'
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)))
 const repo = process.env.GITHUB_REPOSITORY ?? 'Breadstick-Labs/RustCraft'
@@ -14,7 +15,9 @@ const github = 'https://github.com/' + repo
 const assets = github + '/releases/download/' + tag + '/'
 const engine = '../target/web'
 const playable = existsSync(engine + '/rustcraft_bg.wasm')
+const meta = metadata({ version: tag.slice(1), playable, github, site: process.env.RUSTCRAFT_SITE_URL })
 const fields = {
+  metadata: meta.home,
   touch: playable ? '<a href="' + github + '/blob/' + tag + '/docs/touch.md">iPhone &amp; iPad controls</a>' : '',
   play: playable ? '<a href="/play/" class="button ghost"><svg aria-hidden="true"><use href="/icons.svg#play"/></svg>Play in browser</a>' : '',
   github,
@@ -39,8 +42,13 @@ const page = readFileSync('src/index.html', 'utf8').replace(/{{(\w+)}}/g, (_, fi
 
 rmSync('dist', { recursive: true, force: true })
 cpSync('public', 'dist', { recursive: true })
-if (playable) cpSync(engine, 'dist/play/engine', { recursive: true })
-else rmSync('dist/play', { recursive: true, force: true })
+if (playable) {
+  cpSync(engine, 'dist/play/engine', { recursive: true })
+  const launch = readFileSync('public/play/index.html', 'utf8').replace('{{metadata}}', () => meta.play)
+  writeFileSync('dist/play/index.html', launch)
+} else rmSync('dist/play', { recursive: true, force: true })
+writeFileSync('dist/robots.txt', meta.robots)
+writeFileSync('dist/sitemap.xml', meta.sitemap)
 copyFileSync('../native/assets/icon.png', 'dist/icon.png')
 copyFileSync('../docs/millwater.jpg', 'dist/millwater.jpg')
 copyFileSync('../server.env.example', 'dist/server.env.example')

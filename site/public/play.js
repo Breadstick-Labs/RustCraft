@@ -71,7 +71,6 @@ const status = music.querySelector('[role=status]')
 const record = music.querySelector('.record')
 let selected = sides[0]
 let loading
-const hero = document.querySelector('.hero')
 const activation = new AbortController()
 // The reel and full-size viewer share one muted recording. Keep the
 // screenshot available when motion is disabled or video playback fails.
@@ -86,6 +85,7 @@ function syncMovie() {
     return
   }
   if (!movie.paused) return
+  if (!movie.src) movie.src = movie.dataset.src
   movie.play().then(() => {
     if (!motion.matches) movie.hidden = false
   }).catch(() => { movie.hidden = true })
@@ -94,7 +94,7 @@ motion.addEventListener('change', syncMovie)
 
 // A manual transport action always takes priority over automatic playback.
 function activate(event) {
-  if (!event.isTrusted || event.target.closest?.('#music button, #music input') || event.repeat ||
+  if (!event.isTrusted || event.target.closest?.('#film-toggle, #music button, #music input') || event.repeat ||
       event.ctrlKey || event.metaKey || event.altKey ||
       ['Control', 'Shift', 'Alt', 'Meta', 'Escape'].includes(event.key)) return
   if (event.type === 'pointerdown' && event.pointerType !== 'mouse') return
@@ -126,7 +126,6 @@ function updatePlayback() {
   const active = loading || (!audio.paused && !audio.error)
   const playing = !audio.paused && !audio.error && audio.readyState >= audio.HAVE_FUTURE_DATA
   music.classList.toggle('playing', playing)
-  hero.classList.toggle('playing', playing)
   if (playing) activation.abort()
   syncMovie()
   play.querySelector('span').textContent = loading ? 'Cancel' : active ? 'Pause' : 'Play'
