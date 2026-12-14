@@ -83,7 +83,7 @@ Hold the primary mouse button on a log until it breaks and walk over the drop. O
 | T or / | Open multiplayer chat or enter a command |
 | F1 / F2 / F3 / F5 | Toggle the HUD / take a screenshot / show frame and terrain statistics / change camera |
 | F11 | Toggle fullscreen |
-| Esc | Open the pause menu, release the mouse or save and return to the title |
+| Esc | Open the pause menu, view or copy the world seed, release the mouse or save and return to the title |
 
 
 Open **Achievements and statistics** from the pause menu to see a player’s progress. Use **Settings → Controls** to change the key bindings. In **Settings → Packs**, export the original atlas, save an edited PNG under a new name in the profile’s `texturepacks` directory, and choose **Refresh packs**. Dedicated hosts can start a fresh Creative world with `--creative` and disable structure generation with `--no-structures`.
