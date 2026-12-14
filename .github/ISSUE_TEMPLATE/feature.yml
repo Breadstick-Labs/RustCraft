@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest a gameplay, accessibility, server or website improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search existing issues first. This report is public. Remove secrets and private data. [Report vulnerabilities privately](https://github.com/Breadstick-Labs/RustCraft/security/advisories/new).
+  - type: textarea
+    id: problem
+    attributes:
+      label: "What would you like to do?"
+      description: "Describe the problem and who encounters it."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "How should it work?"
+      description: "Walk through an example from a player or server operator perspective."
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: "Alternatives and trade-offs"
+      description: "Mention workarounds or effects on existing worlds."
+    validations:
+      required: false

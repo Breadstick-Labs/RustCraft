@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a crash, broken behavior or save problem.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search existing issues first. This report is public. Remove secrets and private data. [Report vulnerabilities privately](https://github.com/Breadstick-Labs/RustCraft/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: "Game version or commit and platform"
+      description: "Include OS, browser or server version and whether you play solo or online."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce"
+      description: "Start from the title screen if possible. Include seed and coordinates when relevant."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected behavior"
+      description: "What should have happened?"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: "Actual behavior"
+      description: "What happened instead? How often does it happen?"
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: "Logs or screenshots"
+      description: "Attach a short, redacted excerpt or screenshot."
+    validations:
+      required: false

@@ -1,0 +1,28 @@
+# Contributing to RustCraft
+
+You can help by reproducing a bug, answering a player's question, improving setup instructions or submitting a fix.
+
+## Report a problem or suggest a change
+
+[Search existing issues](https://github.com/Breadstick-Labs/RustCraft/issues?q=is%3Aissue) first, including closed reports. If you find a match, add any new details there. Otherwise [choose a bug report, feature request or support question](https://github.com/Breadstick-Labs/RustCraft/issues/new/choose). Keep each thread focused on one topic.
+
+For world-specific bugs, back up your save before testing. Mention whether a fresh world with the same seed behaves differently. Remove tokens, private addresses and player information from logs and screenshots. [Report vulnerabilities privately](SECURITY.md).
+
+## Submit a pull request
+
+1. For larger changes, discuss the approach in an issue first. Check [help wanted](https://github.com/Breadstick-Labs/RustCraft/labels/help%20wanted) for ideas.
+2. Fork the repository and create a branch from the latest `main`. Follow the [README](README.md) for platform setup.
+3. Keep the patch focused. Add a regression test for a fix where practical. Leave local saves, logs and generated builds out of commits.
+4. Run checks for the affected area. For Rust changes, use the pinned toolchain from the repository root.
+
+```sh
+cargo fmt --all --check
+cargo clippy --locked --profile desktop --workspace --all-targets -- -D warnings
+cargo test --locked --profile desktop --workspace
+```
+
+For the website, run `npm ci` and `npm run check` inside `site/` with Node 24. For community forms and guides, preview the Markdown and verify links and form fields.
+
+CI requires a higher workspace version for game changes. Coordinate the version with maintainers and keep Cargo.toml and Cargo.lock in sync. Community forms and guides can ship independently.
+
+Open a pull request against `main`. Link the issue, describe what you tested and flag any checks you couldn't run. For changes to saves or multiplayer, explain how you checked existing worlds or client and server compatibility.

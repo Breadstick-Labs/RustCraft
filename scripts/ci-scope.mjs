@@ -3,17 +3,25 @@ import { appendFileSync, readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { packages, server, sums, tagPattern } from './release.mjs'
 
-const outsideSite = ':(exclude)site/**'
+// These paths affect neither the shipped game nor the deployed site.
+// Keep the scope detector and its regression tests independently maintainable.
+const maintenance = [
+  '.github/ISSUE_TEMPLATE/**', '.github/PULL_REQUEST_TEMPLATE.md',
+  'CONTRIBUTING.md', 'SECURITY.md', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs',
+]
+const outsideSite = [':(exclude)site/**', ...maintenance.map(path => ':(exclude)' + path)]
 
 // Diff the complete trees. A move across the site boundary must count on both sides.
-function changed(range, path) {
-  const result = spawnSync('git', ['diff', '--quiet', '--no-renames', range, '--', path])
+function changed(range, ...paths) {
+  const result = spawnSync('git', ['diff', '--quiet', '--no-renames', range, '--', ...paths])
   if (result.status === 0 || result.status === 1) return result.status === 1
   throw Error('Could not compare commits')
 }
 
-function siteOnly(range) {
-  return changed(range, 'site/') && !changed(range, outsideSite)
+function scopeOfDiff(range) {
+  if (changed(range, ...outsideSite)) return 'game'
+  if (changed(range, 'site/', ':(exclude)site/tests/ci-scope.test.mjs')) return 'site'
+  return changed(range, ...maintenance) ? 'maintenance' : 'game'
 }
 
 function reusableTag(before, api) {
@@ -25,7 +33,7 @@ function reusableTag(before, api) {
   // A superseded or failed game build must still ship, even if this push only edits the site.
   if (sha !== release.target_commitish ||
       spawnSync('git', ['merge-base', '--is-ancestor', sha, before]).status !== 0 ||
-      changed(sha + '..' + before, outsideSite)) return
+      changed(sha + '..' + before, ...outsideSite)) return
 
   const files = [...packages, server, sums]
   if (assets.length !== files.length || !files.every(name => assets.some(asset =>
@@ -40,14 +48,17 @@ function reusableTag(before, api) {
 export function scope(event, payload, api) {
   if (event === 'pull_request') {
     const { base, head } = payload.pull_request
-    return { siteOnly: siteOnly(base.sha + '...' + head.sha) }
+    return { siteOnly: scopeOfDiff(base.sha + '...' + head.sha) !== 'game' }
   }
   if (event === 'workflow_dispatch' && payload.ref === 'refs/heads/main') {
     const tag = reusableTag('HEAD', api)
     if (tag) return { siteOnly: true, tag }
   }
-  if (event === 'push' && payload.ref === 'refs/heads/main' && !payload.forced && !payload.created &&
-      siteOnly(payload.before + '..' + payload.after)) {
+  if (event === 'push' && payload.ref === 'refs/heads/main' && !payload.forced && !payload.created) {
+    const kind = scopeOfDiff(payload.before + '..' + payload.after)
+    // The workflow runs verification without publishing when site_only has no tag.
+    if (kind === 'maintenance') return { siteOnly: true }
+    if (kind !== 'site') return { siteOnly: false }
     const tag = reusableTag(payload.before, api)
     if (tag) return { siteOnly: true, tag }
   }
@@ -69,6 +80,6 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   } catch (error) {
     console.warn('Could not establish website-only scope. Running full CI.', error.message)
   }
-  console.log(result.siteOnly ? 'Website only' : 'Full CI', result.tag ?? '')
+  console.log(result.siteOnly ? 'Website and tooling checks' : 'Full CI', result.tag ?? '')
   appendFileSync(GITHUB_OUTPUT, `site_only=${result.siteOnly}\ntag=${result.tag ?? ''}\n`)
 }
