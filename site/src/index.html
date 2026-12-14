@@ -4,11 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d1522">
-  <meta name="description" content="Download RustCraft, a voxel survival game for Windows, macOS, Linux and WebGPU browsers. Build a world solo or host a private Docker server.">
-  <title>RustCraft · A voxel survival game</title>
-  <link rel="icon" href="/icon.png">
+  {{metadata}}
   <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/hero.js"></script>
   <script type="module" src="/play.js"></script>
 </head>
 <body id="top">
@@ -33,13 +32,19 @@
   </header>
   <main>
     <section id="game" class="hero relative isolate">
-      <img class="scenery" width="1942" height="809" alt="" fetchpriority="high" src="/copper-lake.webp">
-      <div class="fireflies" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="scenery" aria-hidden="true">
+        <picture>
+          <source media="(min-width: 1440px)" srcset="/hero/before-nightfall-1080.webp">
+          <source media="(min-width: 740px)" srcset="/hero/before-nightfall-720.webp">
+          <img width="960" height="540" alt="" fetchpriority="high" src="/hero/before-nightfall-540.webp">
+        </picture>
+        <video muted playsinline loop preload="none" disablepictureinpicture></video>
+      </div>
       <div class="wrap relative flex h-full flex-col justify-center">
         <div class="hero-copy">
           <a class="eyebrow version" href="{{release}}"><span></span>{{version}}</a>
           <h1><img src="/wordmark.svg" width="810" height="140" alt="RustCraft"></h1>
-          <p>Carve a home into the mountains, lay rails across the valley and survive the night in a voxel world of your own.</p>
+          <p>Build a home, explore deep mines and survive the night in a voxel world of your own. Play solo or with friends.</p>
           <div class="actions flex flex-wrap items-center gap-4">
             <a href="#download" class="button primary"><svg aria-hidden="true"><use href="/icons.svg#download"/></svg>Download game</a>
             {{play}}
@@ -53,6 +58,9 @@
           </div>
         </div>
       </div>
+      <button id="film-toggle" class="square" type="button" aria-label="Pause background video" hidden>
+        <svg aria-hidden="true"><use href="/icons.svg#pause"/></svg>
+      </button>
     </section>
     <section id="music" aria-labelledby="soundtrack" hidden>
       <div class="wrap player">
@@ -106,9 +114,9 @@
         </div>
       </div>
       <div class="reel" aria-label="Gameplay screenshots">
-        <a href="/builder.webp" id="demo"><img width="1280" height="720" src="/builder.webp" alt="Looking out over the hills with an iron pickaxe"><video hidden muted playsinline loop preload="none" width="1280" height="720" src="/overworld.webm" aria-label="Mining for diamond ore"></video><span>Explore the Overworld</span></a>
-        <a href="/cabin.webp"><img width="2560" height="1440" src="/cabin.webp" alt="Timber cottage with a brick roof and fenced garden"><span>Build a shelter</span></a>
-        <a href="/meadow.webp"><img width="2560" height="1440" src="/meadow.webp" alt="A pig, chicken, cow and sheep in a meadow"><span>Meet the wildlife</span></a>
+        <a href="/builder.webp" id="demo"><img width="1280" height="720" src="/builder.webp" loading="lazy" alt="Looking out over the hills with an iron pickaxe"><video hidden muted playsinline loop preload="none" width="1280" height="720" data-src="/overworld.webm" aria-label="Mining for diamond ore"></video><span>Explore the Overworld</span></a>
+        <a href="/cabin.webp"><img width="2560" height="1440" src="/cabin.webp" loading="lazy" alt="Timber cottage with a brick roof and fenced garden"><span>Build a shelter</span></a>
+        <a href="/meadow.webp"><img width="2560" height="1440" src="/meadow.webp" loading="lazy" alt="A pig, chicken, cow and sheep in a meadow"><span>Meet the wildlife</span></a>
         <a href="/millwater.jpg"><img width="1280" height="720" src="/millwater.jpg" loading="lazy" alt="Lit plank bridge leading to a sheaf and two seals in the stone hall"><span>Cross Millwater Reach</span></a>
         <a href="/interior.webp"><img width="2560" height="1440" src="/interior.webp" loading="lazy" alt="Lit furnace beside a chest and a bed"><span>Smelt your first ore</span></a>
         <a href="/outfit.webp"><img width="1280" height="720" src="/outfit.webp" loading="lazy" alt="Survival inventory, armor and crafting grid"><span>Gear up for nightfall</span></a>
@@ -195,9 +203,12 @@
   <footer>
     <div class="wrap flex flex-wrap items-center justify-between gap-5 py-8">
       <a class="flex items-center gap-3" href="#top"><img width="36" height="36" src="/icon.png" alt="">RustCraft</a>
-      <span>Breadstick Labs</span>
+      <span>By Breadstick Labs</span>
+      <a href="/license.txt" rel="license">Noncommercial license</a>
+      <a href="{{github}}/blob/main/CONTRIBUTING.md">Contribute</a>
       <a href="{{github}}">View on GitHub ↗</a>
     </div>
+    <p class="wrap pb-8 text-center">Inspired by Minecraft. RustCraft is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft.</p>
   </footer>
 </body>
 </html>
