@@ -66,6 +66,8 @@ Check the SHA-256 value with `Get-FileHash <archive>` in PowerShell, `shasum -a 
 
 On Windows, the game prefers DirectX 12 among graphics adapters of the same class and keeps other supported backends available. An explicit `WGPU_BACKEND` setting overrides that choice. If a previous version closes before the title appears, try `$env:WGPU_BACKEND='dx12'` and then `.\RustCraft.exe` in the same PowerShell window.
 
+On Linux, if 1.1.1 or 1.2.0 reports “Parent device is lost” before the title appears, try `WGPU_BACKEND=gl ./rustcraft` from the extracted folder. This selects OpenGL for one launch. See the [Vulkan check](docs/v1/performance.md#linux-vulkan-startup) for details.
+
 Choose **New game**, give your world a name, and enter seed `64` to try the verified first-night route. Choose **Survival**, keep structure generation on for the campaign, and select **Generate world**. The same seed and settings reproduce the initial terrain. Leave the seed empty for a random world. Return to a saved session from **Load world**.
 
 Hold the primary mouse button on a log until it breaks and walk over the drop. Open inventory with **E**, turn the log into planks, and use four planks to make a crafting table. Place and use the table to craft a pickaxe. Mine cobblestone, build a furnace, smelt charcoal and make torches for your shelter. Day and night span 20 minutes. [First-night walkthrough and seed landmarks](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md#try-the-first-night)

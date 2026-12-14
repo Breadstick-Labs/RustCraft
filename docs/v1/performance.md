@@ -14,6 +14,18 @@ Up to six workers generate terrain and build greedy meshes. The queue holds at m
 
 **World resolution** controls only the 3D scene. At 100% it renders directly to the framebuffer. At 75% or 50% it renders into a smaller color and depth target and scales up before drawing the interface. At 1920×1080 the lower settings render 1440×810 and 960×540. These reduce the number of shaded pixels. They leave terrain generation, simulation and the full-resolution UI intact.
 
+## Linux Vulkan startup
+
+On Ubuntu 24.04 with Mesa 25.2.8's software Vulkan driver, the 1.1.1 and 1.2.0 clients can stop at startup with “Parent device is lost”. Run `WGPU_BACKEND=gl ./rustcraft` from the extracted folder to select OpenGL for one launch. The server and world files are unaffected.
+
+The mining overlay looks up two rows in the same fracture pattern. Naga 24 can accept that WGSL and still emit an undefined pointer in the Vulkan shader. Keep the pattern in addressable storage. On Linux or Windows with `spirv-val` from SPIRV-Tools on `PATH`, check every voxel entry point without a display.
+
+```sh
+cargo test --locked --profile desktop -p rustcraft-native voxel_shaders -- --include-ignored
+```
+
+For an end-to-end check, run `WGPU_BACKEND=vulkan ./rustcraft --window-smoke` on a Linux display with the Vulkan validation layer enabled. Check that the window test exits successfully without a validation error. Run `native/check-peers.ps1` with the same backend to exercise two clients against a local server.
+
 ## Physical GPU route
 
 F3 reports application frame intervals over roughly one second. The benchmark additionally waits for the GPU to complete each submission. Neither counts physical monitor refreshes. For the same world resolution at different window sizes, set `RUSTCRAFT_BENCHMARK_SIZE` to `854x480`, `1280x720` or the default `1920x1080`. Verify the actual framebuffer size in the report.

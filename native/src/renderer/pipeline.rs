@@ -178,16 +178,65 @@ impl Bindings {
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
-#[test]
-fn voxel_shaders_validate_without_a_display() {
+fn validated_voxel_shader() -> (wgpu::naga::Module, wgpu::naga::valid::ModuleInfo) {
     use wgpu::naga::{
         front::wgsl,
         valid::{Capabilities, ValidationFlags, Validator},
     };
     let shader = wgsl::parse_str(include_str!("../voxel.wgsl")).unwrap();
-    Validator::new(ValidationFlags::all(), Capabilities::empty())
+    let info = Validator::new(ValidationFlags::all(), Capabilities::empty())
         .validate(&shader)
         .unwrap();
+    (shader, info)
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn voxel_shaders_validate_without_a_display() {
+    validated_voxel_shader();
+}
+
+// The WGSL validator cannot see mistakes introduced by the SPIR-V writer.
+// Check each pipeline separately, as the Vulkan backend does at startup.
+#[cfg(all(test, any(target_os = "linux", target_os = "windows")))]
+#[test]
+#[ignore = "requires spirv-val from SPIRV-Tools"]
+fn voxel_shaders_validate_as_vulkan_spirv() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    use wgpu::naga::{
+        back::spv,
+        proc::{BoundsCheckPolicies, BoundsCheckPolicy},
+    };
+
+    let (shader, info) = validated_voxel_shader();
+    let options = spv::Options {
+        flags: spv::WriterFlags::LABEL_VARYINGS | spv::WriterFlags::FORCE_POINT_SIZE,
+        bounds_check_policies: BoundsCheckPolicies {
+            index: BoundsCheckPolicy::Restrict,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    for entry in &shader.entry_points {
+        let pipeline = spv::PipelineOptions {
+            entry_point: entry.name.clone(),
+            shader_stage: entry.stage,
+        };
+        let words = spv::write_vec(&shader, &info, &options, Some(&pipeline)).unwrap();
+        let bytes: Vec<_> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+        let mut child = Command::new("spirv-val")
+            .args(["--target-env", "vulkan1.0", "-"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("install SPIRV-Tools and put spirv-val on PATH");
+        child.stdin.take().unwrap().write_all(&bytes).unwrap();
+        assert!(
+            child.wait().unwrap().success(),
+            "invalid SPIR-V for {}",
+            entry.name
+        );
+    }
 }
 
 pub(super) struct Pipelines {
