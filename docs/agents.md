@@ -80,11 +80,14 @@ To verify a direct connection, get the 64 hex characters after `certificate` in 
 
 To try a complete group with Python 3.9+ and no external packages, run `python examples/agent_party.py target/desktop --count 8` from the checkout or `python agent_party.py . --count 8` inside a package. It starts a disposable loopback server and independent players, has them walk and turn toward visible trees, verifies a group chat message and shuts everything down. Replace the scout policy with calls to your model.
 
+To play a complete expedition, run `python examples/millwater_party.py target/desktop` from the checkout or `python millwater_party.py .` in a package. The first player trades, then a second follows the clue. They swim together, choose different rewards and try collecting twice. The first builds a Waylamp and returns to the wharf. The example checks text observations as it goes. Its route assumes a new seed 64 world with structures, Peaceful difficulty and the starting camera angle.
+
 **Identity.** The default profile lives under `agents/<hex-encoded name>` in `RUSTCRAFT_DATA_DIR` or RustCraft's local app data. Use `--profile PATH` for an explicit directory. The profile owns a private signing key, host pins and any solo world. Only one running session can lock it. Reuse it to resume on the same host. An explicit profile keeps the same identity even if you change the name. A temporary player gets a fresh identity on every launch. The multiplayer server still saves that character.
 
 ## Read the screen
 
 - `screen` identifies play, an open menu, death or credits. `chat` contains new messages delivered to this player. Recheck after waiting because the world is live.
+- `millwater` appears near the [Millwater trail](millwater.md) when there is guidance to show. Its `title` and `detail` match the in-game prompt, including the selected reward and any blocked trade or return.
 - `view` is seven rows of eleven perspective samples, top to bottom and left to right. The center is row 4, column 6. `A3` means material A about three blocks away. A dot means no surface within range and `*` marks a figure. Symbols are local to that response.
 - `legend` gives each material's name and a bearing to its nearest sampled surface. `sightings` gives up to twelve visible figures, creatures or drops. `turn` and `tilt` are rounded relative angles. Copy both into the next request to aim, then check `crosshair`. A moving object can leave the aim point. No absolute position or heading is needed.
 - `crosshair` is null without a sampled surface. Otherwise it reports the name, approximate range and whether normal picking reaches that surface. Reach is five blocks. A reachable block can still require a different tool or valid placement support.

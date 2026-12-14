@@ -30,11 +30,27 @@ try {
         if ($env:RUSTCRAFT_BUILD_SHA -notmatch '^[a-f0-9]{40}$') { throw 'Invalid build revision.' }
         Set-Content -LiteralPath (Join-Path $staging 'Revision.txt') -Value $env:RUSTCRAFT_BUILD_SHA -Encoding ascii
     }
-    Copy-Item -LiteralPath README.md -Destination $staging
-    Copy-Item -LiteralPath docs/server.md -Destination (Join-Path $staging 'Server.md')
+    # Keep navigation between the bundled guides usable offline. The archives
+    # are flat and most of the source tree is only available online.
+    foreach ($guide in @{
+        'README.md' = 'README.md'
+        'Millwater.md' = 'docs/millwater.md'
+        'Agents.md' = 'docs/agents.md'
+        'Server.md' = 'docs/server.md'
+    }.GetEnumerator()) {
+        $text = Get-Content -Raw -LiteralPath $guide.Value
+        $docs = "https://github.com/Breadstick-Labs/RustCraft/blob/v$version/docs/"
+        $text = $text.Replace('](docs/millwater.md)', '](Millwater.md)').Replace('](millwater.md)', '](Millwater.md)')
+        $text = $text.Replace('](docs/server.md)', '](Server.md)').Replace('](server.md)', '](Server.md)')
+        $text = $text.Replace('](../README.md#', '](README.md#').Replace('](discovery/README.md)', '](Directory.md)')
+        $text = $text.Replace('](docs/agents.md)', '](Agents.md)').Replace('](examples/agent_party.py)', '](agent_party.py)')
+        $text = $text.Replace('](docs/', "]($docs").Replace('](roadmap/', "]($($docs)roadmap/")
+        $text = $text.Replace('](v1/', "]($($docs)v1/")
+        Set-Content -LiteralPath (Join-Path $staging $guide.Key) -Value $text -Encoding utf8NoBOM -NoNewline
+    }
+    Copy-Item -LiteralPath docs/millwater.jpg -Destination $staging
     Copy-Item -LiteralPath server.env.example -Destination (Join-Path $staging 'server.env.example')
-    Copy-Item -LiteralPath docs/agents.md -Destination (Join-Path $staging 'Agents.md')
-    Copy-Item -LiteralPath examples/agent_party.py -Destination $staging
+    Copy-Item -LiteralPath examples/agent_party.py, examples/millwater_party.py -Destination $staging
     Copy-Item -LiteralPath discovery/README.md -Destination (Join-Path $staging 'Directory.md')
     switch -Wildcard ($Platform) {
         'windows-*' {

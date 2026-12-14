@@ -2,6 +2,7 @@
 *.rustcraft binary
 *.faultglass binary
 *.png binary
+*.jpg binary
 *.ico binary
 *.icns binary
 *.webp binary

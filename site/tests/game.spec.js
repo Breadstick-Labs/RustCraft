@@ -10,9 +10,11 @@ const live = process.env.RUSTCRAFT_TEST_URL
 const cert = process.env.RUSTCRAFT_TEST_WSS_CERT
 const key = process.env.RUSTCRAFT_TEST_WSS_KEY
 if (!!cert !== !!key) throw new Error('Supply both test WSS certificate and key')
-// Trust only this test server's public key in the disposable Chromium process.
-const pin = cert && createHash('sha256').update(new X509Certificate(readFileSync(cert))
-  .publicKey.export({ type: 'spki', format: 'der' })).digest('base64')
+// Normal certificate validation is the default. A disposable, self-signed
+// test server can opt in to trusting its exact key in this browser process.
+const pin = cert && process.env.RUSTCRAFT_TEST_WSS_PIN === '1' &&
+  createHash('sha256').update(new X509Certificate(readFileSync(cert))
+    .publicKey.export({ type: 'spki', format: 'der' })).digest('base64')
 test.skip(!live && !existsSync('dist/play/engine/rustcraft_bg.wasm'), 'Build the browser engine first')
 test.use({
   viewport: { width: 1280, height: 720 },

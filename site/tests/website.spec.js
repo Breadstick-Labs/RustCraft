@@ -33,6 +33,9 @@ test('all downloads are from one native release even without scripts', async ({ 
   const expected = [...archives, sums, server]
   await expect(page.locator('.version')).toHaveText('Version ' + tag.slice(1))
   await expect(page.locator('.version')).toHaveAttribute('href', 'https://github.com/' + repo + '/releases/tag/' + tag)
+  await expect(page.getByRole('link', { name: /Explore Millwater Reach/ })).toHaveAttribute(
+    'href', 'https://github.com/' + repo + '/blob/' + tag + '/docs/millwater.md',
+  )
   const files = await page.locator('a[href*="/releases/download/"]').evaluateAll(links => links.map(a => a.href))
   expect(files.sort()).toEqual(expected.map(name => prefix + name).sort())
   await expect(page.locator('.notice')).toHaveCount(process.env.RUSTCRAFT_PRIVATE === 'true' ? 1 : 0)
@@ -48,7 +51,7 @@ test('all downloads are from one native release even without scripts', async ({ 
   await expect(page.locator('details[open] .command code')).toHaveText([
     'docker compose up -d --wait', 'docker compose exec server cat /data/join-code',
   ])
-  await expect(page.locator('.reel a:visible')).toHaveCount(6)
+  await expect(page.locator('.reel a:visible')).toHaveCount(7)
   await expect(page.locator('#music')).toBeHidden()
   await expect(page.locator('a[href="#music"]')).toBeHidden()
   await page.close()
@@ -115,17 +118,18 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
   })
 }
 
-test('the viewer loads all six screenshots, including offscreen ones, and wraps', async ({ page }) => {
+test('the viewer loads all seven screenshots, including offscreen ones, and wraps', async ({ page }) => {
   await page.goto('/')
   const labels = [
     { src: '/builder.webp', caption: 'Explore the Overworld' },
     { src: '/cabin.webp', caption: 'Build a shelter' },
     { src: '/meadow.webp', caption: 'Meet the wildlife' },
+    { src: '/millwater.jpg', caption: 'Cross Millwater Reach' },
     { src: '/interior.webp', caption: 'Smelt your first ore' },
     { src: '/outfit.webp', caption: 'Gear up for nightfall' },
     { src: '/touch.webp', caption: 'Play by touch' },
   ]
-  await expect(page.locator('#current')).toHaveText('01 / 06')
+  await expect(page.locator('#current')).toHaveText('01 / 07')
   await page.locator('.reel a:visible').first().click()
   await expect(page.locator('dialog video')).toBeVisible()
   await expect(page.locator('dialog video')).toHaveJSProperty('controls', true)

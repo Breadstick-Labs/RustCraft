@@ -31,10 +31,25 @@ try {
             }
         }
     }
-    foreach ($file in 'README.md', 'Directory.md', 'Server.md', 'server.env.example', 'Agents.md', 'agent_party.py') {
+    foreach ($file in 'README.md', 'Millwater.md', 'millwater.jpg', 'Directory.md', 'Server.md', 'server.env.example', 'Agents.md', 'agent_party.py', 'millwater_party.py') {
         if (!(Test-Path -LiteralPath (Join-Path $unpacked $file) -PathType Leaf)) {
             throw "Missing packaged file $file"
         }
+    }
+    foreach ($file in Get-ChildItem -LiteralPath $unpacked -Filter '*.md' -File) {
+        $text = Get-Content -Raw -LiteralPath $file.FullName
+        foreach ($link in [regex]::Matches($text, '\]\(([^)\s#]+)(?:#[^)\s]*)?\)')) {
+            $target = $link.Groups[1].Value
+            if ($target -match '^[a-z][a-z0-9+.-]*:') { continue }
+            if (!(Test-Path -LiteralPath (Join-Path $unpacked $target) -PathType Leaf)) {
+                throw "Broken relative link in $($file.Name) to $target"
+            }
+        }
+    }
+    $readme = Get-Content -Raw -LiteralPath (Join-Path $unpacked 'README.md')
+    $guide = Get-Content -Raw -LiteralPath (Join-Path $unpacked 'Millwater.md')
+    if (!$readme.Contains('](Millwater.md)') -or !$guide.Contains('](Server.md)')) {
+        throw 'Broken offline links between the readme, expedition and server guides.'
     }
     $version = Get-Content -LiteralPath (Join-Path $unpacked 'Version.txt')
     $metadata = cargo metadata --locked --no-deps --format-version 1 --manifest-path "$PSScriptRoot/Cargo.toml" | ConvertFrom-Json
