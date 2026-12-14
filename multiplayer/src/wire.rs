@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 20;
+pub const PROTOCOL: u32 = 21;
 // A distinct handshake prevents an older host from sending a full world to a text client.
 #[cfg(not(target_arch = "wasm32"))]
 pub const AGENT_PROTOCOL: u32 = PROTOCOL | (1 << 31);
@@ -150,7 +150,7 @@ pub struct Patch {
     pub x: i32,
     pub z: i32,
     /// Merge these cells into the column. First delivery includes all edits.
-    pub cells: Vec<(u16, u8)>,
+    pub cells: Vec<(u16, u16)>,
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Frame {

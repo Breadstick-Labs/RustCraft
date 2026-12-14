@@ -5,6 +5,7 @@ impl Machines {
         let toggle = |high, low| if on { high } else { low };
         let b = match id {
             55 => toggle(Block::LitWire, Block::RedstoneWire),
+            123 => Block::tideglass(self.signal(p)),
             69 => toggle(Block::OnLever, Block::Lever),
             70 => toggle(Block::DownStonePlate, Block::StonePlate),
             72 => toggle(Block::DownWoodPlate, Block::WoodPlate),

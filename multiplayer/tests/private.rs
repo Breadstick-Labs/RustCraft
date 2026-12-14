@@ -41,12 +41,9 @@ async fn imported_voxels_are_shared_and_private_direct_access_is_throttled() -> 
     ensure!(frame.peers[0].skin.as_ref() == Some(&skin));
     let next = owner_client.exchange(Input::default()).await?;
     ensure!(next.peers[0].skin.as_ref().is_some_and(Vec::is_empty));
-    ensure!(
-        frame
-            .patches
-            .iter()
-            .any(|c| c.x == 0 && c.z == 0 && c.cells.contains(&(100 * 256 + 17, Block::Log as u8)))
-    );
+    ensure!(frame.patches.iter().any(|c| c.x == 0
+        && c.z == 0
+        && c.cells.contains(&(100 * 256 + 17, Block::Log.state_id()))));
     let other = folder.path().join("other");
     let reject = Client::connect(direct(), "Other", &other)
         .await

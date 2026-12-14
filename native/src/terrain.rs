@@ -55,7 +55,7 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
         return material * 3 + face;
     }
     (u32::from(block.launch_id()) * 3 + face)
-        | if block.variant() != 0 {
+        | if block.variant() != 0 || block.launch_id() == 123 {
             VARIANT_TINT
         } else {
             0
@@ -87,6 +87,14 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         Block::Leaves => [0.24, 0.45, 0.19],
         Block::Air => [0.0; 3],
         _ => match block.launch_id() {
+            123 => {
+                let strength = f32::from(block.emission()) / 15.;
+                [
+                    0.18 + strength * 0.42,
+                    0.34 + strength * 0.65,
+                    0.41 + strength * 0.45,
+                ]
+            }
             4 | 48 => [0.41, 0.45, 0.44],
             5 | 53 | 85 => [0.69, 0.50, 0.28],
             58 if axis == 1 => [0.64, 0.43, 0.18],

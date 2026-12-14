@@ -16,6 +16,8 @@ mod replication;
 mod stress;
 #[cfg(test)]
 mod wildlife_tests;
+#[cfg(test)]
+mod workshop_tests;
 type Id = [u8; 32];
 #[derive(Default)]
 pub(crate) struct Baseline {

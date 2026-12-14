@@ -21,7 +21,7 @@ struct Observation {
     tick: u64,
     x: i32,
     y: i32,
-    cell: u8,
+    cell: u16,
     peers: usize,
     dirt: u8,
 }
@@ -102,7 +102,7 @@ fn client_process() -> Result<()> {
                     tick: frame.tick,
                     x: (p.feet[0] * 100.) as i32,
                     y: (p.feet[1] * 100.) as i32,
-                    cell: world.get(x, y, 0) as u8,
+                    cell: world.get(x, y, 0).state_id(),
                     peers: frame.peers.len(),
                     dirt: frame
                         .explorer
@@ -329,7 +329,7 @@ fn two_players_continue_through_directory_outage_and_host_restart() -> Result<()
     let x = 1;
     ensure!(a.send("idle", x, y)?.peers == 1);
     ensure!(
-        b.send("place", 2, y)?.cell == Block::Air as u8,
+        b.send("place", 2, y)?.cell == Block::Air.state_id(),
         "empty inventory placed a block"
     );
     for _ in 0..30 {
@@ -355,7 +355,7 @@ fn two_players_continue_through_directory_outage_and_host_restart() -> Result<()
         "a contested drop must reach exactly one pack"
     );
     let winner = if first > 0 { &mut a } else { &mut b };
-    ensure!(winner.send("place", x, y)?.cell == Block::Dirt as u8);
+    ensure!(winner.send("place", x, y)?.cell == Block::Dirt.state_id());
     a.send("walk", x, y)?;
     // Jump the single obstruction and cross the chunk seam.
     for _ in 0..98 {
@@ -384,7 +384,7 @@ fn two_players_continue_through_directory_outage_and_host_restart() -> Result<()
     ensure!(
         ra.tick >= last_a.tick
             && rb.tick >= last_b.tick
-            && a.send("idle", x, y)?.cell == Block::Dirt as u8
+            && a.send("idle", x, y)?.cell == Block::Dirt.state_id()
     );
     a.stop("quit")?;
     b.stop("quit")?;

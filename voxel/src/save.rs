@@ -8,10 +8,11 @@ use std::{
 };
 
 const MAGIC: &[u8; 8] = b"RCVOXEL\0";
-const FORMAT: u16 = 1;
+const FORMAT: u16 = 2;
+const LEGACY_STATES: u16 = 243;
 
 const HEADER: u64 = 28;
-const RECORD: u64 = 11;
+const RECORD: usize = 12;
 const CHECKSUM: u64 = 32;
 
 #[derive(Clone)]
@@ -48,7 +49,7 @@ impl Snapshot {
                 write(&pos.x.to_le_bytes())?;
                 write(&pos.z.to_le_bytes())?;
                 write(&index.to_le_bytes())?;
-                write(&[*block as u8])?;
+                write(&block.state_id().to_le_bytes())?;
             }
         }
         out.write_all(&digest.finalize())?;
@@ -90,13 +91,15 @@ impl World {
 fn decode(mut reader: impl Read, size: u64) -> io::Result<World> {
     let mut header = [0u8; HEADER as usize];
     reader.read_exact(&mut header)?;
-    if &header[0..8] != MAGIC || header[8..10] != FORMAT.to_le_bytes() {
+    let format = u16::from_le_bytes(header[8..10].try_into().unwrap());
+    if &header[0..8] != MAGIC || !matches!(format, 1 | FORMAT) {
         return Err(invalid("unknown voxel world format or generator"));
     }
+    let size_per_edit = if format == 1 { RECORD - 1 } else { RECORD };
     let seed = u64::from_le_bytes(header[12..20].try_into().unwrap());
     let count = u64::from_le_bytes(header[20..28].try_into().unwrap());
     if count
-        .checked_mul(RECORD)
+        .checked_mul(size_per_edit as u64)
         .and_then(|n| n.checked_add(HEADER + CHECKSUM))
         != Some(size)
     {
@@ -110,20 +113,22 @@ fn decode(mut reader: impl Read, size: u64) -> io::Result<World> {
     let mut digest = Sha256::new();
     digest.update(header);
     for _ in 0..count {
-        let mut record = [0u8; RECORD as usize];
-        reader.read_exact(&mut record)?;
-        digest.update(record);
+        let mut record = [0u8; RECORD];
+        reader.read_exact(&mut record[..size_per_edit])?;
+        digest.update(&record[..size_per_edit]);
         let pos = ChunkPos {
             x: i32::from_le_bytes(record[0..4].try_into().unwrap()),
             z: i32::from_le_bytes(record[4..8].try_into().unwrap()),
         };
         let index = u16::from_le_bytes(record[8..10].try_into().unwrap());
-        let block = Block::ALL
-            .get(usize::from(record[10]))
-            .ok_or_else(|| invalid("unknown voxel block"))?;
+        let state = u16::from_le_bytes([record[10], record[11]]);
+        if format == 1 && state >= LEGACY_STATES {
+            return Err(invalid("unknown legacy block"));
+        }
+        let block = Block::from_state_id(state).ok_or_else(|| invalid("unknown voxel block"))?;
         if usize::from(index) >= WIDTH * WIDTH * HEIGHT
             || Arc::make_mut(edits.entry(pos).or_default())
-                .insert(index, *block)
+                .insert(index, block)
                 .is_some()
         {
             return Err(invalid("invalid or duplicate voxel edit"));

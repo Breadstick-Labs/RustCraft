@@ -45,7 +45,17 @@ pub fn load(root: &Path, name: &str) -> io::Result<RgbaImage> {
             "The texture atlas must be 256 × 384 pixels",
         ));
     }
-    Ok(reader()?.decode().map_err(io::Error::other)?.to_rgba8())
+    let mut atlas = reader()?.decode().map_err(io::Error::other)?.to_rgba8();
+    // Old packs end with unused transparent tiles. Fill only missing faces.
+    for tile in (123 * 3)..384 {
+        let (x, y) = (tile % 16 * 16, tile / 16 * 16);
+        if (0..256).all(|i| atlas[(x + i % 16, y + i / 16)][3] == 0) {
+            for i in 0..256 {
+                atlas[(x + i % 16, y + i / 16)] = Rgba(pixel(tile / 3, tile % 3, i % 16, i / 16));
+            }
+        }
+    }
+    Ok(atlas)
 }
 fn grain(id: u32, x: u32, y: u32) -> u32 {
     let mut v =
@@ -674,6 +684,21 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [196, 190, 129]
             }
         }
+        123 => {
+            // Frosted lens, cut metal rim and three etched wave marks.
+            let rim = x.min(15 - x).min(y.min(15 - y));
+            if rim == 0 || rim == 2 {
+                [37, 60, 67]
+            } else if rim == 1 {
+                [189, 139, 77]
+            } else if face == 2 {
+                [62, 84, 91]
+            } else if (y + u32::from(x % 6 < 3)).is_multiple_of(3) && (4..12).contains(&x) {
+                [218, 251, 255]
+            } else {
+                [69, 158, 164]
+            }
+        }
         122 => {
             if (x + y * 3) % 9 == 1 && n.is_multiple_of(3) {
                 [133, 71, 177]
@@ -769,7 +794,8 @@ mod tests {
 #[test]
 fn original_atlas_covers_every_registered_block_face() {
     let art = original();
-    for id in 1..=122 {
+    for block in &rustcraft_voxel::Block::ALL[1..] {
+        let id = u32::from(block.launch_id());
         for face in 0..3 {
             let tile = id * 3 + face;
             let (x, y) = (tile % 16 * 16, tile / 16 * 16);

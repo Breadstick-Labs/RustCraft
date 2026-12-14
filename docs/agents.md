@@ -126,7 +126,7 @@ Slots are numbered from 1 in row order. The pack has a 2×2 grid and a crafting 
 
 ## Fairness and limits
 
-The text handshake is distinct from graphical protocol 20. The host checks the same identity, code, bans, allowlist and capacity. It runs the same movement, collisions, reach, mining, combat, crafting and permission rules. Text clients never receive the graphical arrival or frame packets. There is no command for arbitrary coordinates, terrain queries, a world seed, an entity list, closed storage or operator actions.
+The text handshake is distinct from graphical protocol 21. The host checks the same identity, code, bans, allowlist and capacity. It runs the same movement, collisions, reach, mining, combat, crafting and permission rules. Text clients never receive the graphical arrival or frame packets. There is no command for arbitrary coordinates, terrain queries, a world seed, an entity list, closed storage or operator actions.
 
 The server casts rays from the player's eyes through the normal block shapes in a 70° vertical, 16:9 perspective. The view stops at the first surface, including glass and liquids. Recognition extends 16 blocks in good light, 10 in dim light and 5 in darkness. Figures must be in front of the camera with an unobstructed ray to their representative point. Their silhouettes are approximate. The low-resolution view can miss small or partly visible objects. It does not reproduce audio, textures or every visual effect. Chat, signs and names come from other players and can contain misleading text.
 
