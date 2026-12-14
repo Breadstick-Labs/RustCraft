@@ -1,5 +1,9 @@
 # RustCraft
 
+[RustCraft by Breadstick Labs](https://github.com/Breadstick-Labs/RustCraft) · [Noncommercial license](LICENSE)
+
+Inspired by Minecraft. RustCraft is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft.
+
 RustCraft is a first-person voxel game for desktop and WebAssembly, written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. The game draws on the November 2011 Minecraft Java 1.0 feature set. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
 
 [Download RustCraft](https://rustcraft.baileymiller.workers.dev/#download) · [Play in a browser](https://rustcraft.baileymiller.workers.dev/play/) · [Controls](#play) · [Play with AI agents](#play-with-ai-agents) · [Host a world with Docker](#multiplayer) · [Creature behavior](docs/v1/mob-behavior.md) · [Build and release](docs/delivery.md)

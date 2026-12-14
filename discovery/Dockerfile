@@ -9,6 +9,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /src/target/release/rustcraft-directory /usr/local/bin/rustcraft-directory
+COPY LICENSE /usr/share/doc/rustcraft/LICENSE
 USER 65532:65532
 ENV RUSTCRAFT_DIRECTORY_BIND=0.0.0.0:50051
 EXPOSE 50051/tcp

@@ -31,9 +31,17 @@ try {
             }
         }
     }
-    foreach ($file in 'README.md', 'Millwater.md', 'millwater.jpg', 'Farming.md', 'harvest.png', 'Directory.md', 'Server.md', 'server.env.example', 'Agents.md', 'agent_party.py', 'millwater_party.py') {
+    foreach ($file in 'LICENSE', 'README.md', 'Millwater.md', 'millwater.jpg', 'Farming.md', 'harvest.png', 'Directory.md', 'Server.md', 'server.env.example', 'Agents.md', 'agent_party.py', 'millwater_party.py') {
         if (!(Test-Path -LiteralPath (Join-Path $unpacked $file) -PathType Leaf)) {
             throw "Missing packaged file $file"
+        }
+    }
+    $expectedLicense = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $PSScriptRoot '../LICENSE')).Hash
+    $licenses = @('LICENSE')
+    if ($IsMacOS) { $licenses += 'RustCraft.app/Contents/Resources/LICENSE' }
+    foreach ($file in $licenses) {
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $unpacked $file)).Hash -ne $expectedLicense) {
+            throw "Incorrect license in $file."
         }
     }
     foreach ($file in Get-ChildItem -LiteralPath $unpacked -Filter '*.md' -File) {
@@ -49,6 +57,10 @@ try {
     $readme = Get-Content -Raw -LiteralPath (Join-Path $unpacked 'README.md')
     $guide = Get-Content -Raw -LiteralPath (Join-Path $unpacked 'Millwater.md')
     $farming = Get-Content -Raw -LiteralPath (Join-Path $unpacked 'Farming.md')
+    if (!$readme.Contains('](LICENSE)') -or
+        !$readme.Contains('[RustCraft by Breadstick Labs](https://github.com/Breadstick-Labs/RustCraft)')) {
+        throw 'Missing project credit or license link in the packaged readme.'
+    }
     if (!$readme.Contains('](Millwater.md)') -or !$guide.Contains('](Server.md)') -or
         !$readme.Contains('](Farming.md)') -or !$farming.Contains('](harvest.png)')) {
         throw 'Broken offline links between the readme, player guides and server guide.'

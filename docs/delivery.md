@@ -53,7 +53,7 @@ On `main`, site changes, retries and manual runs can reuse GitHub’s latest sta
 | GitHub | Combine both server architectures. Pin the digest in a standalone `compose.yaml`, pull without credentials and wait for a healthy server with a private invite. Stage four native archives, `RustCraft-web.tar.gz`, Compose and `SHA256SUMS.txt` in a draft. Compare uploaded sizes and SHA-256 digests. Promote the tested image under the version, `main` and `latest`, publish the stable release and check GitHub’s latest release again. |
 | Cloudflare | Rebuild against that release, verify the downloaded web engine archive and deploy the static assets with both secrets configured. With `RUSTCRAFT_SITE_URL` set, compare live home and game HTML, security headers and WebAssembly bytes to the build. Superseded commits skip deployment. |
 
-The player archives carry `Version.txt` and `Revision.txt`. Match clients and servers by release. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
+The player archives carry `Version.txt` and `Revision.txt`. Each desktop and web archive includes the project `LICENSE`. The macOS app also has a copy under `Contents/Resources`. Both container images include it at `/usr/share/doc/rustcraft/LICENSE`. Match clients and servers by release. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
 
 The workflow uses [standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and is subject to the account’s Actions billing settings.
 
