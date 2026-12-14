@@ -188,7 +188,13 @@ async fn dedicated_wss_checks_tls_origin_invite_and_world_settings() -> Result<(
     assert!(connect("https://play.example.org.fake").await.is_err());
     let bad = connect("https://second.example.org:8443").await?;
     let (_, rejected) = browser::authenticate(bad, &id, "Guest", "wrong-code").await?;
-    assert!(matches!(rejected, Welcome::Rejected(_)));
+    assert!(matches!(rejected, Welcome::Rejected(message) if message.contains("current invite")));
+    let old = connect("https://play.example.org").await?;
+    let (_, rejected) =
+        browser::authenticate_version(old, &id, "Guest", code, PROTOCOL - 1).await?;
+    assert!(
+        matches!(rejected, Welcome::Rejected(message) if message.contains(env!("CARGO_PKG_VERSION")))
+    );
     let denied = connect("https://play.example.org").await?;
     let (_, denied) = browser::authenticate(denied, &banned, "Guest", code).await?;
     assert!(matches!(denied, Welcome::Rejected(reason) if reason.contains("banned")));

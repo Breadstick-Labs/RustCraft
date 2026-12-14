@@ -19,6 +19,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) mod backup;
 #[cfg(test)]
 mod tests;
 
@@ -26,6 +27,7 @@ const VERSION: u8 = 3;
 const INDEX: &str = "level.rcnet";
 
 pub(super) struct Storage {
+    pub(super) resumed: bool,
     folder: PathBuf,
     generation: bool,
     _lock: File,
@@ -157,6 +159,11 @@ fn load_or_create(
         let path = world_file(folder, state.generation, Dimension::Overworld);
         return Ok((World::load(&path)?, state));
     }
+    ensure!(
+        !world_file(folder, true, Dimension::Overworld).try_exists()?
+            && !world_file(folder, false, Dimension::Overworld).try_exists()?,
+        "World has terrain but no level.rcnet. Restore a complete backup into a new folder."
+    );
     let world = match import {
         Some(path) => World::load(path)?,
         None => {
@@ -185,16 +192,19 @@ impl Realm {
         structures: bool,
     ) -> Result<Self> {
         let lock = lock_world(folder)?;
+        let resumed = folder.join(INDEX).try_exists()?;
         let (world, mut state) = load_or_create(folder, seed, import, mode, structures)?;
         let seed = world.seed();
         let mut layers = BTreeMap::new();
         layers.insert(Dimension::Overworld, Layer::new(world, state.life));
         for dim in [Dimension::Nether, Dimension::End] {
             let (world, life) = if let Some(life) = state.other_life.remove(&dim) {
-                (
-                    World::load(&world_file(folder, state.generation, dim))?,
-                    life,
-                )
+                let world = World::load(&world_file(folder, state.generation, dim))?;
+                ensure!(
+                    world.seed() == seed && world.generator() == dim.generator(),
+                    "Mismatched dimension in checkpoint"
+                );
+                (world, life)
             } else {
                 (
                     World::with_generator(seed, dim.generator()),
@@ -208,6 +218,7 @@ impl Realm {
             layers,
             tick: state.tick,
             storage: Storage {
+                resumed,
                 generation: state.generation,
                 folder: folder.into(),
                 _lock: lock,

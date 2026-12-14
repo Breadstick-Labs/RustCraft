@@ -7,7 +7,7 @@ use rustcraft_voxel::{ChunkPos, World, player::Player};
 use std::collections::{BTreeMap, HashMap};
 
 mod agent;
-mod checkpoint;
+pub(crate) mod checkpoint;
 #[cfg(test)]
 mod dimension_tests;
 mod pvp;
@@ -76,6 +76,17 @@ fn nearby(a: ChunkPos, b: ChunkPos) -> bool {
 }
 
 impl Realm {
+    pub fn settings(&self) -> crate::host::WorldSettings {
+        let layer = &self.layers[&Dimension::Overworld];
+        crate::host::WorldSettings {
+            seed: layer.world.seed(),
+            generator: layer.world.generator(),
+            mode: self.mode,
+            rules: layer.life.rules,
+            resumed: self.storage.resumed,
+        }
+    }
+
     pub fn give(&mut self, id: Id, item: u16, count: u8) -> Result<String> {
         ensure!(self.online.contains_key(&id), "Player is offline");
         let pack = &mut self

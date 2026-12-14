@@ -167,6 +167,31 @@ If a certificate changes, RustCraft blocks reconnection until you confirm the re
 - **Administer** — Run `docker compose attach server` and type `list`, `save-all` or `help`. To restrict future joins, use `whitelist add PLAYER_KEY` for each trusted player before `whitelist on`. Confirm public identity keys from `list` with their owners. Display names can be reused. Grant `op PLAYER_KEY` only to people you trust to administer the world. Type `stop` to save and exit.
 - **Customize** — Change the [server settings](#server-settings) in `.env` and run `docker compose up -d --wait`.
 
+### Verify and restore a private backup
+
+Stop the server first. A backup contains the active terrain generation, all three dimensions in use, rules, inventories, host key, saved permissions and the generated invite if present. Keep the folder private. Back up your deployment configuration, TLS keys, externally supplied invite and each player's local profile separately. Run the following from the packaged server directory, using a fresh name for each output.
+
+```sh
+./rustcraft-server --world shared-world --backup-to coast-backup
+./rustcraft-server --restore-from coast-backup --world coast-recovered
+./rustcraft-server --world coast-recovered --private --no-lan
+```
+
+With Compose and the default world folder, the following commands keep the original in place. Copy the backup off the volume before relying on it. To import an off-volume copy, put the complete folder, including `rustcraft-backup.json`, under `/data` with read access for user 10001.
+
+```sh
+docker compose stop server
+docker compose run --rm --no-deps server --backup-to /data/coast-backup
+docker compose cp server:/data/coast-backup ./coast-backup
+docker compose run --rm --no-deps server --restore-from /data/coast-backup --world /data/coast-recovered
+```
+
+Set `RUSTCRAFT_WORLD=/data/coast-recovered` in `.env` and run `docker compose up -d --wait`. Use the original profiles to compare inventories, edits and permissions. To go back, stop the server and restore the previous world setting. For an older plain folder copy, use it as the stopped `--world` source of `--backup-to` first.
+
+Restore checks the SHA-256 manifest, loads the staged copy offline and refuses an existing destination. A missing file, unsupported format or interrupted copy leaves the original world available. Use backups from a trusted source. The checksums detect damage and cannot authenticate a sender.
+
+At startup the **World** and **Rules** lines show effective gameplay values. `saved` means the checkpoint supplied the value, `import` means the imported terrain supplied it, `override` means a command-line or environment setting applied, and `default` means the server filled it in. Seed, generator and mode stay with the world. Rule overrides persist at the next checkpoint. Capacity applies to the current process.
+
 ## Run the packaged server directly
 
 In the extracted game folder, run the server below. On Windows use `.\rustcraft-server.exe` as the executable.

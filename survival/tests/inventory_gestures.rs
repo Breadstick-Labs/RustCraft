@@ -15,7 +15,7 @@ struct Session {
 impl Session {
     fn open(station: Option<Block>) -> Self {
         let mut game = Self {
-            world: World::new(42),
+            world: World::new(64),
             life: Life::default(),
             actor: Explorer::default(),
             aim: Aim {
@@ -45,6 +45,75 @@ fn stack(id: u16, count: u8) -> Option<Stack> {
         count,
         ..Stack::one(id)
     })
+}
+
+#[test]
+fn full_pack_conserves_every_stack_across_chest_swaps_close_and_reload() {
+    use rustcraft_survival::life::Body;
+    let mut g = Session::open(Some(Block::Chest));
+    let inventory = &mut g.actor.pack.items;
+    inventory.belt.fill(stack(4, 64));
+    inventory.bag.fill(stack(4, 64));
+    inventory.belt[0] = stack(5, 27);
+    inventory.bag[0] = stack(5, 62);
+    let totals = |g: &Session| {
+        let pack = &g.actor.pack;
+        let mut counts = std::collections::BTreeMap::new();
+        let mut add = |s: Stack| {
+            assert!(s.valid());
+            *counts.entry((s.id, s.meta)).or_insert(0u32) += u32::from(s.count);
+        };
+        for s in pack
+            .items
+            .belt
+            .iter()
+            .chain(&pack.items.bag)
+            .chain(&pack.grid.slots)
+            .chain(&g.actor.gear.armor)
+            .chain([&pack.cursor])
+            .chain(&g.life.chest_view([0, 110, 0]).unwrap())
+            .flatten()
+        {
+            add(*s);
+        }
+        for entity in g.life.visible(g.aim.feet) {
+            if let Body::Drop(s) = entity.body {
+                add(s)
+            }
+        }
+        counts
+    };
+    let before = totals(&g);
+    for (cmd, cursor) in [
+        (Command::Click(Belt(0), true), stack(5, 14)),
+        (Command::Click(Chest(12), true), stack(5, 13)),
+        (Command::Click(Bag(0), false), stack(5, 11)),
+        (Command::Click(Bag(1), false), stack(4, 64)),
+        (Command::Close, None),
+    ] {
+        g.run(cmd);
+        assert_eq!(g.actor.pack.cursor, cursor);
+        assert_eq!(totals(&g), before);
+    }
+    let mut terrain = Vec::new();
+    g.world.snapshot().write_to(&mut terrain).unwrap();
+    g.world = World::from_bytes(&terrain).unwrap();
+    (g.actor, g.life) =
+        serde_json::from_slice(&serde_json::to_vec(&(&g.actor, &g.life)).unwrap()).unwrap();
+    assert_eq!(totals(&g), before);
+    assert_eq!(g.life.chest_view([0, 110, 0]).unwrap()[12], stack(5, 1));
+    assert!(
+        g.life
+            .visible(g.aim.feet)
+            .iter()
+            .any(|e| matches!(e.body, Body::Drop(s) if Some(s) == stack(4,64)))
+    );
+    g.run(Command::Inventory);
+    g.run(Command::Click(Bag(1), false));
+    g.run(Command::Click(Armor(1), false));
+    assert_eq!(g.actor.gear.armor[1], None);
+    assert_eq!(g.actor.pack.cursor, stack(5, 11));
+    assert_eq!(totals(&g), before);
 }
 
 #[test]

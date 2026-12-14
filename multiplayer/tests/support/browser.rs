@@ -30,10 +30,20 @@ pub(crate) async fn join(
 }
 
 pub(crate) async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
+    socket: WebSocketStream<S>,
+    key: &SigningKey,
+    name: &str,
+    code: &str,
+) -> Result<(WebSocketStream<S>, Welcome)> {
+    authenticate_version(socket, key, name, code, PROTOCOL).await
+}
+
+pub(crate) async fn authenticate_version<S: AsyncRead + AsyncWrite + Unpin>(
     mut socket: WebSocketStream<S>,
     key: &SigningKey,
     name: &str,
     code: &str,
+    protocol: u32,
 ) -> Result<(WebSocketStream<S>, Welcome)> {
     let nonce = socket
         .next()
@@ -41,7 +51,7 @@ pub(crate) async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
         .context("missing challenge")??
         .into_data();
     let hello = Hello {
-        protocol: PROTOCOL,
+        protocol,
         name: name.into(),
         key: key.verifying_key().to_bytes(),
         signature: key

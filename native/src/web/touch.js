@@ -12,6 +12,13 @@ let events = []
 let enabled = matchMedia('(pointer: coarse)').matches
 let sprint = false
 let lastJump, jumpPair
+let cancelledUse = false
+
+export function touch_cancel_use() {
+  const cancelled = cancelledUse
+  cancelledUse = false
+  return cancelled
+}
 
 export function touch_mode() { return enabled }
 export function toolbar_visible() { return !pad.hidden }
@@ -60,6 +67,16 @@ function release(id, event) {
   if (!contact) return
   const { action, button } = contact
   contacts.delete(id)
+  if (event?.type !== 'pointerup') {
+    // Cancellation before the next render must not turn into a quick tap.
+    // Still release sampled inputs so egui cannot leave a button held.
+    const controls = action === 'walk' ? ['forward', 'back', 'left', 'right'] : [action]
+    for (const control of controls) {
+      const index = events.lastIndexOf('+' + control)
+      if (index !== -1 && held.has(control)) events.splice(index, 1)
+    }
+    if (action === 'use') cancelledUse = true
+  }
   if (action === 'jump' && event?.type !== 'pointerup') {
     lastJump = undefined
     if (jumpPair !== undefined) jumpPair = false
@@ -182,7 +199,11 @@ export function installTouch(canvas, delta, onPointer) {
       }
     }, { capture: true, passive: false })
   }
-  window.addEventListener('blur', reset)
-  window.addEventListener('resize', reset)
-  document.addEventListener('visibilitychange', reset)
+  const interrupt = () => {
+    delta.fill(0)
+    reset()
+  }
+  window.addEventListener('blur', interrupt)
+  window.addEventListener('resize', interrupt)
+  document.addEventListener('visibilitychange', interrupt)
 }
