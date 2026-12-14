@@ -34,7 +34,7 @@ The first launch generates a random 32-character code and a host key. The health
 
 ## Pull and run directly
 
-Open a terminal and run each command on its own line. Docker selects Linux AMD64 or ARM64 automatically. The [website](https://rustcraft.baileymiller.workers.dev/#server) shows the same commands pinned to the current game version. Use its version tag in place of `latest` to stay on that release.
+Open a terminal and run each command on its own line. Docker selects Linux AMD64 or ARM64 automatically. The [website](https://rustcraft.breadsticklabs.com/#server) shows the same commands pinned to the current game version. Use its version tag in place of `latest` to stay on that release.
 
 ```sh
 docker pull ghcr.io/breadstick-labs/rustcraft-server:latest
@@ -52,7 +52,7 @@ Use `docker stop rustcraft` and `docker start rustcraft` to stop and resume. The
 
 ## Server settings
 
-Download the [settings template](https://rustcraft.baileymiller.workers.dev/server.env.example) or copy `server.env.example` from this checkout. Uncomment the settings you want to change. For example, this file starts a six-player Creative world with a fixed seed and disables player combat.
+Download the [settings template](https://rustcraft.breadsticklabs.com/server.env.example) or copy `server.env.example` from this checkout. Uncomment the settings you want to change. For example, this file starts a six-player Creative world with a fixed seed and disables player combat.
 
 ```dotenv
 RUSTCRAFT_NAME=Highlands
@@ -109,7 +109,7 @@ Prefer mounted secret files. People with Docker access can inspect environment v
 
 ## Join from the browser
 
-Launch [RustCraft for the web](https://rustcraft.baileymiller.workers.dev/play/), select **Join game**, and enter a name, server URL and private invite. Choose **Connect**. A browser can play solo or join multiplayer. Use a desktop or dedicated server to host.
+Launch [RustCraft for the web](https://rustcraft.breadsticklabs.com/play/), select **Join game**, and enter a name, server URL and private invite. Choose **Connect**. A browser can play solo or join multiplayer. Use a desktop or dedicated server to host.
 
 **On the server computer**, use `ws://127.0.0.1:45211` and grant local network access if prompted. Docker enables this endpoint automatically. The standalone server enables it with `--web 127.0.0.1:45211`. In the desktop game use **Host game → Server settings → Allow browser players on this computer**.
 

@@ -227,7 +227,7 @@ async fn dedicated_wss_checks_tls_origin_invite_and_world_settings() -> Result<(
             .iter()
             .any(|line| line.contains("World save requested"))
     );
-    let extra = connect("https://rustcraft.baileymiller.workers.dev").await?;
+    let extra = connect("https://rustcraft.breadsticklabs.com").await?;
     let (_, full) = browser::authenticate(extra, &second, "Second", code).await?;
     assert!(matches!(full, Welcome::Rejected(message) if message.contains("full")));
     process

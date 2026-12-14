@@ -105,7 +105,7 @@ pub(super) enum Link {
 }
 
 fn allowed(origin: &str) -> bool {
-    if origin == "https://rustcraft.baileymiller.workers.dev" {
+    if origin == "https://rustcraft.breadsticklabs.com" {
         return true;
     }
     origin.parse::<http::Uri>().is_ok_and(|url| {
@@ -196,14 +196,12 @@ impl Link {
 fn browser_origins_are_exact() {
     assert!(allowed("http://127.0.0.1:8793"));
     assert!(allowed("http://localhost:8080"));
-    assert!(allowed("https://rustcraft.baileymiller.workers.dev"));
+    assert!(allowed("https://rustcraft.breadsticklabs.com"));
     assert!(!allowed("null"));
     assert!(!allowed("http://other@localhost:8765"));
     assert!(!allowed("https://localhost/not-an-origin"));
     assert!(!allowed("https://localhost.example.com"));
-    assert!(!allowed(
-        "https://rustcraft.baileymiller.workers.dev.example.com"
-    ));
+    assert!(!allowed("https://rustcraft.breadsticklabs.com.example.com"));
     for forbidden in [
         "http://play.example.org",
         "https://*.example.org",

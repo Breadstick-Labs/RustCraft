@@ -70,7 +70,7 @@ if [[ -s "docs/releases/$version.md" ]]; then
 fi
 cat > release-notes.md <<EOF
 <!-- rustcraft-release:$GITHUB_SHA -->
-[Play in a WebGPU browser](https://rustcraft.baileymiller.workers.dev/play/) or download RustCraft $version for your desktop. Browser worlds are stored on this device. Browsers can join a compatible server and cannot host games.
+[Play in a WebGPU browser](https://rustcraft.breadsticklabs.com/play/) or download RustCraft $version for your desktop. Browser worlds are stored on this device. Browsers can join a compatible server and cannot host games.
 
 $highlights
 

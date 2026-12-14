@@ -21,10 +21,9 @@ pub(crate) async fn join(
     code: &str,
 ) -> Result<(Browser, Welcome)> {
     let mut request = url.into_client_request()?;
-    request.headers_mut().insert(
-        "Origin",
-        "https://rustcraft.baileymiller.workers.dev".parse()?,
-    );
+    request
+        .headers_mut()
+        .insert("Origin", "https://rustcraft.breadsticklabs.com".parse()?);
     let (socket, _) = connect_async(request).await?;
     authenticate(socket, key, name, code).await
 }

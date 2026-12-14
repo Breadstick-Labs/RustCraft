@@ -6,7 +6,7 @@ Inspired by Minecraft. RustCraft is not an official Minecraft product and is not
 
 RustCraft is a first-person voxel game for desktop and WebAssembly, written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. The game draws on the November 2011 Minecraft Java 1.0 feature set. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
 
-[Download RustCraft](https://rustcraft.baileymiller.workers.dev/#download) · [Play in a browser](https://rustcraft.baileymiller.workers.dev/play/) · [Controls](#play) · [Play with AI agents](#play-with-ai-agents) · [Host a world with Docker](#multiplayer) · [Creature behavior](docs/v1/mob-behavior.md) · [Build and release](docs/delivery.md)
+[Download RustCraft](https://rustcraft.breadsticklabs.com/#download) · [Play in a browser](https://rustcraft.breadsticklabs.com/play/) · [Controls](#play) · [Play with AI agents](#play-with-ai-agents) · [Host a world with Docker](#multiplayer) · [Creature behavior](docs/v1/mob-behavior.md) · [Build and release](docs/delivery.md)
 
 ## In this checkout
 
@@ -57,11 +57,11 @@ For private servers, set `RUSTCRAFT_JOIN_CODE` in the agent's environment. Use `
 
 ## Play
 
-[Play in your browser](https://rustcraft.baileymiller.workers.dev/play/) with WebGPU. Choose **New game** for Survival, Creative or Hardcore. On iPhone or iPad use Safari 26 or newer. Move with the left stick, drag to look and tap **Mine**, **Use** or **Jump**. See the [touch controls](docs/touch.md) for flying, inventory, chat and rotation.
+[Play in your browser](https://rustcraft.breadsticklabs.com/play/) with WebGPU. Choose **New game** for Survival, Creative or Hardcore. On iPhone or iPad use Safari 26 or newer. Move with the left stick, drag to look and tap **Mine**, **Use** or **Jump**. See the [touch controls](docs/touch.md) for flying, inventory, chat and rotation.
 
 With a mouse, click the scene to capture the pointer and press **Esc** to pause. If the browser declines mouse capture, use the arrow keys or hold **Alt** (Option on Mac) and move the mouse to look around. Use **Save and return to title** before closing the tab. Worlds stay in this browser profile’s IndexedDB on this site. Clearing site data removes them. The browser offers the built-in outfits and textures. Desktop supports local PNGs, texture packs and hosting.
 
-[Download the latest version](https://rustcraft.baileymiller.workers.dev/#download) or open [GitHub’s latest release](https://github.com/Breadstick-Labs/RustCraft/releases/latest). Each desktop archive includes the player, headless agent, dedicated server, optional directory and guides. Verify the archive against the matching `SHA256SUMS.txt` before extracting it. `RustCraft-web.tar.gz` contains the browser engine used by the website.
+[Download the latest version](https://rustcraft.breadsticklabs.com/#download) or open [GitHub’s latest release](https://github.com/Breadstick-Labs/RustCraft/releases/latest). Each desktop archive includes the player, headless agent, dedicated server, optional directory and guides. Verify the archive against the matching `SHA256SUMS.txt` before extracting it. `RustCraft-web.tar.gz` contains the browser engine used by the website.
 
 | Computer | Archive | Start the game |
 | --- | --- | --- |
@@ -110,7 +110,7 @@ On desktop, choose **Host game** to run a world while you play. Copy the generat
 
 ### Start a private server with Docker
 
-Choose [Pull and run directly](https://rustcraft.baileymiller.workers.dev/#server) for copyable Docker commands or use Compose below. Both routes use the public Linux AMD64 and ARM64 image. Download the [settings template](server.env.example) to change world rules, capacity, access and browser connections. Use `--env-file server.env` with Docker or save it as `.env` beside Compose.
+Choose [Pull and run directly](https://rustcraft.breadsticklabs.com/#server) for copyable Docker commands or use Compose below. Both routes use the public Linux AMD64 and ARM64 image. Download the [settings template](server.env.example) to change world rules, capacity, access and browser connections. Use `--env-file server.env` with Docker or save it as `.env` beside Compose.
 
 For a server pinned to your game version, save [compose.yaml](https://github.com/Breadstick-Labs/RustCraft/releases/latest/download/compose.yaml) from the matching release in an empty folder. Run these commands there.
 
