@@ -268,6 +268,8 @@ materials! {
     Tideglass = 123 => [Tideglass1, Tideglass2, Tideglass3, Tideglass4, Tideglass5,
         Tideglass6, Tideglass7, Tideglass8, Tideglass9, Tideglass10, Tideglass11,
         Tideglass12, Tideglass13, Tideglass14, Tideglass15],
+    Sunreed = 124 => [],
+    MillCounter = 125 => [],
 }
 
 mod orientation;
@@ -459,6 +461,7 @@ impl Block {
                     | Self::Lever
                     | Self::StoneButton
                     | Self::SugarCane
+                    | Self::Sunreed
                     | Self::Cobweb
                     | Self::RedstoneTorch
                     | Self::UnlitRedstoneTorch

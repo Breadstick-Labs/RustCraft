@@ -151,7 +151,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
 pub(crate) const fn plant(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115
+        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124
     )
 }
 fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block, light: u8) {

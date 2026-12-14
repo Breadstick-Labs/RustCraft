@@ -12,6 +12,8 @@ pub fn deck(seed: u64) -> i32 {
 }
 
 pub const COUNTER: [i32; 2] = [26, -2];
+pub const REEDS: std::ops::RangeInclusive<i32> = 21..=29;
+pub const FIELD: i32 = -8;
 pub const LANDING: [i32; 2] = [48, 0];
 pub const HALL: [i32; 2] = [72, 0];
 
@@ -267,7 +269,20 @@ fn wharf(x: i32, z: i32, h: i32, put: &mut impl FnMut(i32, Block)) {
     if (30..=32).contains(&x) && z.abs() <= 5 {
         put(h, Planks);
     }
-    if (21..=29).contains(&x) && z == -9 {
+    if [x, z] == COUNTER {
+        put(h + 1, MillCounter);
+    }
+    if REEDS.contains(&x) && z == FIELD {
+        put(h, Clay);
+        put(h + 1, Sunreed);
+    }
+    if (21..=30).contains(&x)
+        && (5..=11).contains(&z)
+        && (matches!(x, 21 | 30) || matches!(z, 5 | 11))
+    {
+        put(h + 1, if x == 26 && z == 5 { FenceGate } else { Fence });
+    }
+    if REEDS.contains(&x) && z == FIELD - 1 {
         put(h, Water);
         put(h - 1, Clay);
     }

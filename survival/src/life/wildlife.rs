@@ -115,6 +115,7 @@ struct Senses<'a> {
     sunny: bool,
     sitting: bool,
     ridden: bool,
+    work: Option<Point>,
 }
 
 impl Senses<'_> {
@@ -229,6 +230,10 @@ impl Life {
                 night,
                 sunny,
                 sitting: self.environment.sitting.contains(&me.id),
+                work: self
+                    .mill
+                    .as_ref()
+                    .and_then(|mill| mill.destination(me.id, me.at)),
                 ridden: self.saddles.get(&me.id).is_some_and(|seat| {
                     seat.is_some_and(|(_, last)| now.saturating_sub(last) <= 5)
                 }),

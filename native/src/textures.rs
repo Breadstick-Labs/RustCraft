@@ -684,6 +684,47 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [196, 190, 129]
             }
         }
+        124 => {
+            // Three seed heads above bent, broad leaves.
+            let blade = x.abs_diff(7) + y.abs_diff(15);
+            if matches!((x, y), (2..=4, 4..=7) | (6..=8, 1..=5) | (11..=13, 3..=6)) {
+                if (x + y) % 3 == 0 {
+                    [252, 239, 157]
+                } else {
+                    [241, 165, 43]
+                }
+            } else if (x == 7 && y >= 6) || (x == 3 && y >= 8) || (x == 12 && y >= 7) {
+                [194, 177, 64]
+            } else if y >= 8 && (6..=9).contains(&blade) {
+                [107, 158, 53]
+            } else if y >= 11 && (2..=5).contains(&blade) {
+                [68, 121, 49]
+            } else {
+                return [0; 4];
+            }
+        }
+        125 => {
+            // A sheaf and a tied band on a painted wood panel.
+            let edge = x.min(15 - x).min(y.min(15 - y));
+            let dx = x.abs_diff(7);
+            if edge == 0 {
+                [74, 43, 31]
+            } else if edge == 1 {
+                [184, 116, 54]
+            } else if face == 2 {
+                [124, 81, 47]
+            } else if (9..=10).contains(&y) && dx <= 3 {
+                [239, 96, 58]
+            } else if (3..=12).contains(&y)
+                && (dx == 0 || dx == y.abs_diff(9) / 2 + 1 || (y == 5 && dx <= 3))
+            {
+                [255, 214, 106]
+            } else if x.is_multiple_of(4) {
+                [16, 58, 63]
+            } else {
+                [28, 93, 97]
+            }
+        }
         123 => {
             // Frosted lens, cut metal rim and three etched wave marks.
             let rim = x.min(15 - x).min(y.min(15 - y));

@@ -183,7 +183,7 @@ fn has_cutout(id: u32) -> bool {
     return id == 20u || id == 30u || id == 51u || id == 52u || id == 106u
         || id == 64u || id == 65u || id == 71u || id == 96u || id == 102u
         || id == 6u || id == 31u || id == 32u || (id >= 37u && id <= 40u)
-        || id == 59u || id == 83u || id == 104u || id == 105u || id == 115u;
+        || id == 59u || id == 83u || id == 104u || id == 105u || id == 115u || id == 124u;
 }
 
 fn block_color(
