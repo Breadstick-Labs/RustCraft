@@ -9,9 +9,6 @@ use crate::{
 use rustcraft_survival::life::Body;
 use rustcraft_voxel::Block;
 
-#[path = "../../tests/support/browser.rs"]
-mod browser;
-
 const NEAR: [f32; 3] = [0.5, 110., 0.5];
 const LAMP: [i32; 3] = [1, 110, 4];
 const SOURCE: [i32; 3] = [-2, 110, 1];

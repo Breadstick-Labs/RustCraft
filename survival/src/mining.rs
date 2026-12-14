@@ -154,6 +154,7 @@ pub(crate) fn digging(
         123 => (8, Tool::Pick, 0, 123),
         124 => (0, Tool::Hand, 0, 124),
         125 => (12, Tool::Axe, 0, 125),
+        126 | 127 => (8, Tool::Hand, 0, block),
         116 => (50, Tool::Pick, 1, 116),
         117 => (5, Tool::Pick, 1, 379),
         _ => return None,

@@ -16,6 +16,9 @@ pub const REEDS: std::ops::RangeInclusive<i32> = 21..=29;
 pub const FIELD: i32 = -8;
 pub const LANDING: [i32; 2] = [48, 0];
 pub const HALL: [i32; 2] = [72, 0];
+pub const TIDE: [i32; 2] = [72, -2];
+pub const SUN: [i32; 2] = [72, 2];
+pub const COFFER: [i32; 2] = [74, 0];
 
 struct Reach {
     seed: u64,
@@ -260,10 +263,18 @@ fn wharf(x: i32, z: i32, h: i32, put: &mut impl FnMut(i32, Block)) {
                 put(h + y, Log);
             }
         }
-        let roof = 5 + (3 - (z + 1).abs()).max(0) / 2;
-        put(h + roof, if x == 21 || x == 30 { Log } else { WoodenSlab });
+        let ridge = (-2..=-1).contains(&z);
+        let beam = matches!(x, 21 | 22 | 29 | 30);
+        // Continuous rafters tie the ridge and the posts to both eaves.
+        put(h + 5, if beam { Log } else { Planks });
+        if (-3..=0).contains(&z) {
+            put(h + 6, if ridge { Log } else { WoodenSlab });
+        }
         if matches!(x, 23 | 28) && z == -1 {
-            put(h + roof - 1, Glowstone);
+            put(h + 4, Glowstone);
+        }
+        if matches!(x, 22 | 29) && matches!(z, -3 | 1) {
+            put(h + 4, Planks);
         }
     }
     if (30..=32).contains(&x) && z.abs() <= 5 {
@@ -292,7 +303,27 @@ fn cavern(x: i32, z: i32, h: i32, grain: u64, put: &mut impl FnMut(i32, Block)) 
     // Two steps down into the stream. The roof presses down for four
     // flooded cells, then lifts over a sheltered landing with air above it.
     if x < 40 {
-        if z.abs() <= 2 {
+        // The visible arch continues below the waterline. The chevron
+        // above it points down to the three submerged swimming lanes.
+        if x == 39 {
+            match z.abs() {
+                2 => {
+                    for dy in -1..=3 {
+                        put(h + dy, if dy == 2 { Glowstone } else { StoneBricks });
+                    }
+                }
+                1 => {
+                    put(h + 3, LapisBlock);
+                    put(h + 4, StoneBricks);
+                }
+                0 => {
+                    put(h + 2, Glowstone);
+                    put(h + 4, StoneBricks);
+                }
+                _ => {}
+            }
+        }
+        if z.abs() <= 2 && !(x == 39 && z.abs() == 2) {
             put(h - 2, Clay);
             put(h - 1, if x == 33 { StoneBricks } else { Water });
             put(h, Water);
@@ -323,10 +354,7 @@ fn cavern(x: i32, z: i32, h: i32, grain: u64, put: &mut impl FnMut(i32, Block)) 
     let floor = match x {
         40..=45 => -2,
         46 => -1,
-        47..=51 => 0,
-        52..=54 => -1,
         55..=61 if z.abs() > 1 => -4,
-        55..=61 => -1,
         _ => 0,
     };
     for dy in -5..=height + 1 {
@@ -373,6 +401,37 @@ fn cavern(x: i32, z: i32, h: i32, grain: u64, put: &mut impl FnMut(i32, Block)) 
                         MossyStoneBricks
                     },
                 );
+            }
+            // An arch backs the tide seal. Short rays surround the sun.
+            // The middle counter repeats the sheaf from the trading post.
+            match [x, z] {
+                TIDE | SUN | COFFER => {
+                    let fixture = match [x, z] {
+                        TIDE => TideSeal,
+                        SUN => SunSeal,
+                        _ => HallCoffer,
+                    };
+                    put(h, StoneBricks);
+                    put(h + 1, fixture);
+                }
+                [73, -3..=-1] => {
+                    if z != -2 {
+                        for y in 1..=3 {
+                            put(h + y, LapisBlock);
+                        }
+                    }
+                    put(h + 4, if z == -2 { Glowstone } else { StoneBricks });
+                }
+                [73, 1..=3] => {
+                    if z == 2 {
+                        for y in 1..=5 {
+                            put(h + y, if y == 3 { Glowstone } else { Sandstone });
+                        }
+                    } else {
+                        put(h + 3, Sandstone);
+                    }
+                }
+                _ => {}
             }
             if matches!(x, 67 | 75) && z.abs() == 4 {
                 for y in 1..=8 {

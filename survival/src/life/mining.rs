@@ -44,6 +44,10 @@ impl Life {
         };
         let creative = actor.mode == crate::progress::Mode::Creative;
         let mined_block = at(world, position).furnace_state(false);
+        if mined_block.is_hall_fixture() {
+            actor.reset_mining();
+            return;
+        }
         if creative {
             actor.reset_mining();
             if mined_block != Block::Air && self.change(world, position, Block::Air) {

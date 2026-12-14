@@ -684,11 +684,40 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [196, 190, 129]
             }
         }
+        126 | 127 => {
+            let rim = x.min(15 - x).min(y.min(15 - y));
+            let dx = (x * 2).abs_diff(15) / 2;
+            let dy = (y * 2).abs_diff(15) / 2;
+            let brass = [217, 155, 70];
+            if rim == 0 {
+                [49, 46, 51]
+            } else if rim == 1 && (dx.min(dy) < 2 || dx.min(dy) >= 5) {
+                brass
+            } else if face == 2 {
+                [82, 65, 63]
+            } else if id == 126 {
+                if (y >= 6 && dx == 4) || (y < 6 && y == 2 + dx) || (y == 12 && dx <= 4) {
+                    [211, 255, 245]
+                } else if dx + dy <= 2 {
+                    [70, 246, 225]
+                } else if dx == 5 || y == 3 + dx {
+                    [22, 64, 94]
+                } else {
+                    [31, 123, 152]
+                }
+            } else if dx * dx + dy * dy <= 5 || dx == 0 || dy == 0 || (dx == dy && dx <= 4) {
+                [255, 249, 185]
+            } else if dx * dx + dy * dy < 20 {
+                [255, 159, 43]
+            } else {
+                [171, 65, 35]
+            }
+        }
         124 => {
             // Three seed heads above bent, broad leaves.
             let blade = x.abs_diff(7) + y.abs_diff(15);
             if matches!((x, y), (2..=4, 4..=7) | (6..=8, 1..=5) | (11..=13, 3..=6)) {
-                if (x + y) % 3 == 0 {
+                if (x + y).is_multiple_of(3) {
                     [252, 239, 157]
                 } else {
                     [241, 165, 43]

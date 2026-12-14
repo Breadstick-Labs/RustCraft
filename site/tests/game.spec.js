@@ -445,6 +445,33 @@ test.describe('touch controls', () => {
     expect(cursor).toBeNull()
     expect(grid.slots.filter(Boolean)).toEqual([])
     expect([...items.belt, ...items.bag].filter(Boolean)).toEqual([{ id: 58, meta: 0, count: 1 }])
+
+    // Reopen the same save. Turn back toward the spawn clearing and place
+    // the table. A second Use on that face must open the station.
+    await tap(194, 329)
+    await screen(page, 'load')
+    await tap(130, 348)
+    await screen(page, 'solo')
+    for (let i = 0; i < 2; i++) {
+      await touch('touchStart', { x: 64, y: 214 })
+      await touch('touchMove', { x: 324, y: 253 })
+      await touch('touchEnd')
+      await frames(page, 4)
+    }
+    const use = page.locator('#touch [data-action="use"]')
+    await use.tap()
+    await frames(page, 6)
+    await use.tap()
+    await screen(page, 'inventory')
+    await page.keyboard.press('e')
+    await screen(page, 'solo')
+    await page.getByRole('button', { name: 'Pause' }).tap()
+    await screen(page, 'paused')
+    await tap(195, 442)
+    await screen(page, 'title')
+    const after = (await savedWorld(page)).info.explorer
+    expect(after.journal.used[58]).toBe(1)
+    expect([...after.pack.items.belt, ...after.pack.items.bag].filter(Boolean)).toEqual([])
   })
 
   test('Creative uses the time between taps even if both arrive before the next frame', async ({ page, context }) => {
@@ -525,8 +552,16 @@ test.describe('touch controls', () => {
       await expect(last).toBeInViewport({ ratio: 0.99 })
       await last.tap()
       await frames(page)
-      await page.getByRole('button', { name: 'Inventory' }).tap()
+      // A menu opened while the stick is down must release movement.
+      const stick = await page.locator('#touch [data-action=walk]').boundingBox()
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchStart', touchPoints: [{ x: stick.x + stick.width / 2, y: stick.y + 8 }],
+      })
+      await frames(page, 3)
+      await page.keyboard.press('e')
       await screen(page, 'inventory')
+      await expect(page.locator('#touch .pressed')).toHaveCount(0)
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       await page.touchscreen.tap(width === 390 ? 320 : 667, 180)
       await screen(page, 'solo')
     }

@@ -16,6 +16,8 @@
 !multiplayer/src/**/*.rs
 !survival/Cargo.toml
 !survival/build.rs
+!survival/content.csv
+!survival/recipes.csv
 !survival/src/**/*.rs
 !voxel/Cargo.toml
 !voxel/src/**/*.rs

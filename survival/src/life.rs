@@ -18,6 +18,7 @@ mod pickups;
 mod player;
 mod splash;
 mod storage;
+pub mod trail;
 mod transfers;
 mod wildlife;
 
@@ -66,7 +67,7 @@ pub enum Command {
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
     #[serde(default)]
-    pub trail: mill::Trail,
+    pub trail: trail::Trail,
     #[serde(skip)]
     pub jump_held: bool,
     #[serde(default)]
@@ -658,7 +659,7 @@ impl Life {
         if a.journey.ending == crate::encounter::Ending::Reading {
             return;
         }
-        self.visit_mill(w, a);
+        self.visit_mill(w, a, feet);
         self.encounter_actor(a, feet);
         if self
             .environment

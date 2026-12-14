@@ -1,5 +1,6 @@
 //! One working wharf per Millwater world. A basket on the counter is shared
 //! by all players. A new one requires a real trip from the reeds to the desk.
+use super::trail::Notice;
 use super::{Aim, Body, Cell, Creature, Explorer, Life, Point, Stack, World, at, dist};
 use crate::progress::Mode;
 use rustcraft_voxel::{
@@ -8,7 +9,7 @@ use rustcraft_voxel::{
 };
 use serde::{Deserialize, Serialize};
 
-const REED: u16 = 124;
+pub(super) const REED: u16 = 124;
 const BREAD: u16 = 297;
 const BREAK: u64 = 100;
 const LEG_LIMIT: u64 = 200;
@@ -24,29 +25,6 @@ pub enum Status {
     Blocked,
     Sleeping,
     Unstaffed,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum Notice {
-    NeedReeds,
-    Empty,
-    Full,
-    Sold,
-    WrongDesk,
-}
-
-/// Only the local player's instructions travel with their inventory.
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
-pub struct Trail {
-    pub status: Status,
-    pub lead: bool,
-    pub notice: Option<(Notice, u64)>,
-}
-
-impl Trail {
-    fn tell(&mut self, notice: Notice, time: u64) {
-        self.notice = Some((notice, time + 70));
-    }
 }
 
 /// An appointment reserves a *destination*, never a crop or a payment.
@@ -268,18 +246,6 @@ impl Life {
         self.mill = Some(mill);
     }
 
-    pub(super) fn visit_mill(&self, w: &World, a: &mut Explorer) {
-        if a.trail.notice.is_some_and(|(_, until)| until <= self.time) {
-            a.trail.notice = None;
-        }
-        if w.generator() == Generator::Millwater
-            && let Some(mill) = &self.mill
-        {
-            a.trail.lead |= mill.last_buyer.is_some();
-            a.trail.status = mill.status;
-        }
-    }
-
     pub(super) fn use_counter(
         &mut self,
         w: &mut World,
@@ -330,7 +296,7 @@ impl Life {
         mill.last_buyer = Some(a.owner);
         mill.status = Status::Waiting;
         mill.retry = mill.clock + BREAK;
-        a.trail.lead = true;
+        a.trail.share_clue();
         a.trail.status = mill.status;
         a.trail.tell(Notice::Sold, self.time);
         true

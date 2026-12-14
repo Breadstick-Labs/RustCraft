@@ -111,7 +111,8 @@ impl Life {
     ) -> bool {
         let item_id = held.map_or(0, |stack| stack.id);
         if let Some((target, _)) = aim.hit
-            && self.use_counter(world, actor, aim, target)
+            && (self.use_counter(world, actor, aim, target)
+                || self.use_hall(world, actor, aim, target, out))
         {
             return true;
         }

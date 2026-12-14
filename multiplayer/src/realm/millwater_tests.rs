@@ -89,7 +89,7 @@ const B: [u8; 32] = [42; 32];
 const OVER: Dimension = Dimension::Overworld;
 
 fn contest(realm: &mut Realm) -> anyhow::Result<[u8; 32]> {
-    use rustcraft_survival::life::{Command, mill::Notice};
+    use rustcraft_survival::life::{Command, trail::Notice};
     let mut before = Vec::new();
     for id in [A, B] {
         before.push((id, realm.explorers[&id].pack.items.clone()));
@@ -214,7 +214,7 @@ fn one_basket_per_race_and_a_mid_delivery_checkpoint_preserves_the_wharf() -> an
     drop(realm);
     let mut realm = Realm::open(folder.path(), "different", None)?;
     let (_, mut view) = realm.join(other, "Returning".into(), 2)?;
-    assert!(realm.frame(&other, &mut view)?.explorer.trail.lead);
+    assert!(realm.frame(&other, &mut view)?.explorer.trail.has_lead());
     realm.join(winner, "Buyer".into(), 2)?;
     assert_eq!(realm.layers[&OVER].life.mill.as_ref(), Some(&mill));
     for (id, at, fleece, health) in subjects {
@@ -243,5 +243,144 @@ fn one_basket_per_race_and_a_mid_delivery_checkpoint_preserves_the_wharf() -> an
     }
     println!("Basket delivered on tick {}", realm.tick);
     contest(&mut realm)?;
+    Ok(())
+}
+
+fn follow_inlet(realm: &mut Realm, id: [u8; 32]) -> anyhow::Result<()> {
+    use rustcraft_survival::life::trail::Stage;
+    let start = realm.tick;
+    let mut jump = false;
+    let mut air = 300;
+    for _ in 0..640 {
+        let before = realm.online[&id].player.feet[0];
+        realm.input(
+            &id,
+            crate::Input {
+                movement: [0, 1],
+                yaw: std::f32::consts::FRAC_PI_2,
+                jump,
+                ..Default::default()
+            },
+        )?;
+        realm.step();
+        let x = realm.online[&id].player.feet[0];
+        air = air.min(realm.explorers[&id].vitals.air);
+        jump = x - before < 0.01 && !(39.0..45.0).contains(&x);
+        if x >= 71.3 {
+            realm.input(&id, crate::Input::default())?;
+            realm.step();
+            assert!((1..300).contains(&air));
+            assert_eq!(realm.explorers[&id].trail.stage, Stage::Landed);
+            println!(
+                "Owner {} reached the hall in {} ticks, minimum air {air}",
+                id[0],
+                realm.tick - start
+            );
+            return Ok(());
+        }
+    }
+    panic!("stopped at {:?}", realm.online[&id].player.feet)
+}
+
+fn use_at(realm: &mut Realm, id: [u8; 32], [x, z]: [i32; 2]) -> anyhow::Result<()> {
+    let eye = realm.online[&id].player.eye();
+    let dx = x as f32 + 0.5 - eye.x;
+    let dz = z as f32 + 0.5 - eye.z;
+    let dy = millwater::deck(64) as f32 + 1.5 - eye.y;
+    realm.input(
+        &id,
+        crate::Input {
+            yaw: dx.atan2(-dz),
+            pitch: dy.atan2(dx.hypot(dz)),
+            command: Some(rustcraft_survival::life::Command::Use),
+            ..Default::default()
+        },
+    )?;
+    realm.step();
+    Ok(())
+}
+
+#[test]
+fn a_late_traveler_can_choose_the_other_seal_after_two_reconnections() -> anyhow::Result<()> {
+    use millwater::{COFFER, COUNTER, SUN, TIDE};
+    use rustcraft_survival::{
+        Stack,
+        life::trail::{Reward, Stage},
+    };
+    let folder = tempfile::tempdir()?;
+    let mut realm = Realm::open(folder.path(), "64", None)?;
+    realm
+        .layers
+        .get_mut(&OVER)
+        .unwrap()
+        .life
+        .rules
+        .spawn_monsters = false;
+    realm.join(A, "Hiker".into(), 2)?;
+    realm.online.get_mut(&A).unwrap().player.relocate([
+        26.5,
+        (millwater::deck(64) + 1) as f32,
+        0.5,
+    ]);
+    realm.explorers.get_mut(&A).unwrap().pack.items.belt[0] = Some(Stack {
+        id: 124,
+        count: 2,
+        meta: 0,
+    });
+    use_at(&mut realm, A, COUNTER)?;
+    follow_inlet(&mut realm, A)?;
+    use_at(&mut realm, A, TIDE)?;
+    assert_eq!(
+        realm.explorers[&A].trail.stage,
+        Stage::Chosen(Reward::Waylamp)
+    );
+    realm.leave(&A);
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(folder.path(), "fresh", None)?;
+    let (_, mut a) = realm.join(A, "Returning".into(), 2)?;
+    let (_, mut b) = realm.join(B, "Hiker".into(), 2)?;
+    realm.step();
+    assert_eq!(realm.frame(&B, &mut b)?.explorer.trail.stage, Stage::Clue);
+    assert_eq!(
+        realm.frame(&A, &mut a)?.explorer.trail.stage,
+        Stage::Chosen(Reward::Waylamp)
+    );
+    use_at(&mut realm, A, COFFER)?;
+    let received = realm.frame(&A, &mut a)?.explorer;
+    assert_eq!(received.trail.stage, Stage::Claimed(Reward::Waylamp));
+    assert_eq!(received.pack.items.belt[1], Some(Stack::one(126)));
+    realm.leave(&A);
+    follow_inlet(&mut realm, B)?;
+    use_at(&mut realm, B, SUN)?;
+    realm.leave(&B);
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(folder.path(), "fresh", None)?;
+    let (_, mut a) = realm.join(A, "Hiker".into(), 2)?;
+    let (_, mut b) = realm.join(B, "Returning".into(), 2)?;
+    for _ in 0..3 {
+        use_at(&mut realm, A, COFFER)?;
+        use_at(&mut realm, B, COFFER)?;
+    }
+    let other = realm.frame(&B, &mut b)?.explorer;
+    assert_eq!(other.trail.stage, Stage::Claimed(Reward::Dayglass));
+    assert_eq!(
+        other.pack.items.belt[0],
+        Some(Stack {
+            id: 127,
+            count: 4,
+            meta: 0
+        })
+    );
+    assert_eq!(other.pack.items.belt.iter().flatten().count(), 1);
+    use_at(&mut realm, A, SUN)?;
+    let home = realm.frame(&A, &mut a)?;
+    assert_eq!(home.explorer.pack.items, received.pack.items);
+    assert!(home.player.feet[0] < 33.);
+    assert_eq!(
+        realm.layers[&OVER].life.mill.as_ref().unwrap().last_buyer,
+        Some(received.owner)
+    );
     Ok(())
 }

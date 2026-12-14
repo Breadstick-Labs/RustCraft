@@ -66,7 +66,8 @@ impl Machines {
     }
 
     fn movable(b: Block) -> bool {
-        !matches!(b.launch_id(), 26 | 61 | 62 | 64 | 71)
+        !b.is_hall_fixture()
+            && !matches!(b.launch_id(), 26 | 61 | 62 | 64 | 71)
             && !matches!(
                 b,
                 Block::Obsidian

@@ -269,7 +269,9 @@ materials! {
         Tideglass6, Tideglass7, Tideglass8, Tideglass9, Tideglass10, Tideglass11,
         Tideglass12, Tideglass13, Tideglass14, Tideglass15],
     Sunreed = 124 => [],
-    MillCounter = 125 => [],
+    MillCounter = 125 => [HallCoffer],
+    Waylamp = 126 => [TideSeal],
+    Dayglass = 127 => [SunSeal],
 }
 
 mod orientation;
@@ -417,6 +419,10 @@ impl Block {
             .position(|b| *b == self)
             .unwrap_or(0) as u8
     }
+    /// Built into the hall. Picking one in Creative gives the portable item.
+    pub const fn is_hall_fixture(self) -> bool {
+        matches!(self, Self::TideSeal | Self::SunSeal | Self::HallCoffer)
+    }
     pub fn is_fluid(self) -> bool {
         matches!(
             self,
@@ -483,6 +489,8 @@ impl Block {
             return (self.state_id() - Self::Tideglass.state_id()) as u8;
         }
         match self {
+            Self::Dayglass | Self::SunSeal | Self::TideSeal => 15,
+            Self::Waylamp | Self::HallCoffer => 12,
             Self::Fire
             | Self::Lava
             | Self::FlowingLava

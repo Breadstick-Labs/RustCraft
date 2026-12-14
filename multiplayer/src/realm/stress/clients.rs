@@ -4,8 +4,7 @@ use rustcraft_survival::life::Body;
 use std::{io::Write, net::SocketAddr, path::Path};
 use tokio::{task::JoinSet, time::timeout};
 
-#[path = "../../../tests/support/browser.rs"]
-mod browser;
+use crate::realm::browser;
 mod dedicated;
 
 #[derive(Clone, Copy)]

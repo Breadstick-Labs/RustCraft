@@ -70,7 +70,7 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
     for (index, stack, name) in creative::search("") {
         assert!(stack.valid(), "{name}");
         let Some(expected) = placement::block(stack) else {
-            assert!(stack.id > 125, "Unmapped building stack {name}");
+            assert!(stack.id > 127, "Unmapped building stack {name}");
             continue;
         };
         let mut life = Life::default();

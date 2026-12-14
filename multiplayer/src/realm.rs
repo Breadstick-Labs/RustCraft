@@ -7,6 +7,9 @@ use rustcraft_voxel::{ChunkPos, World, player::Player};
 use std::collections::{BTreeMap, HashMap};
 
 mod agent;
+#[cfg(test)]
+#[path = "../tests/support/browser.rs"]
+mod browser;
 pub(crate) mod checkpoint;
 #[cfg(test)]
 mod dimension_tests;
