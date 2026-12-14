@@ -298,7 +298,7 @@ pub fn mesh_column(
         })
     };
     let field = rustcraft_voxel::lighting::ColumnLight::build(column, neighbors);
-    let visible = visibility::Faces::new(size, &read);
+    let visible = visibility::Faces::new(size, column, &read);
     let mut mesh = Vec::new();
     let mut model_triangles = Vec::new();
     for axis in 0..3 {

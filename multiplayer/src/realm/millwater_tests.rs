@@ -54,7 +54,26 @@ fn reverse_traversal_preserves_signed_borders_water_lighting_and_landmarks() {
         (4, -1),
     ]
     .map(|(x, z)| ChunkPos { x, z });
-    for seed in [64, 9472, u64::MAX, 0] {
+    // Freeze the released generator, including the lit seam at each border.
+    // A new layout needs a new generation ID so unvisited old chunks agree.
+    for (seed, expected) in [
+        (
+            64,
+            "78db9d7e71b9d8fb2020b1202520c3dc556cc79764a267bfdd4ac0c533671942",
+        ),
+        (
+            9472,
+            "3d00f3b33ea641a218abb62f0c24cec5beed3a16c4607a573d31dbce47447906",
+        ),
+        (
+            u64::MAX,
+            "f17cf68040e2c14265ec20b84606080e8452000c952b4a18349f7ec2386c1206",
+        ),
+        (
+            0,
+            "1882974794353c421c4f097deacbb8ee0f1a41367ca3eb779f377030406928ad",
+        ),
+    ] {
         let mut world = World::new(seed);
         let first: BTreeMap<_, _> = positions
             .iter()
@@ -75,7 +94,9 @@ fn reverse_traversal_preserves_signed_borders_water_lighting_and_landmarks() {
         for hash in first.values() {
             combined.update(hash);
         }
-        println!("seed {seed}: {:x}", combined.finalize());
+        let hash = hex::encode(combined.finalize());
+        assert_eq!(hash, expected, "seed {seed}");
+        println!("seed {seed}: {hash}");
         let h = millwater::deck(seed);
         assert_eq!(world.get(42, h, 0), Block::Water);
         assert_eq!(world.get(42, h + 1, 0), Block::Stone);
