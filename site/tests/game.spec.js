@@ -4,7 +4,7 @@ import { once } from 'node:events'
 import { X509Certificate, createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
 const live = process.env.RUSTCRAFT_TEST_URL
 const cert = process.env.RUSTCRAFT_TEST_WSS_CERT
@@ -587,6 +587,8 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
   const executable = '../target/desktop/rustcraft-server' + (process.platform === 'win32' ? '.exe' : '')
   test.skip(!existsSync(executable), 'Build the matching desktop server for the multiplayer check')
   const world = mkdtempSync(join(tmpdir(), 'rustcraft-web-'))
+  const workshop = process.env.RUSTCRAFT_TEST_WORKSHOP
+  if (workshop) cpSync(workshop, world, { recursive: true })
   const host = spawn(executable, [
     '--world', world, '--bind', '127.0.0.1:0', '--web', '127.0.0.1:0', '--no-lan', '--private',
     ...(cert ? ['--web-tls-cert', cert, '--web-tls-key', key] : []),
@@ -600,8 +602,17 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     await expect.poll(() => output).toContain(cert ? 'Browser WSS listening' : 'Browser WebSocket listening')
     const address = output.match(/Browser (?:WebSocket|WSS) listening on (127\.0\.0\.1:\d+)/)[1]
     const code = readFileSync(join(world, 'join-code'), 'utf8').trim()
+    const endpoint = (cert ? 'wss://' : 'ws://') + address
     let received = 0
-    page.on('websocket', socket => socket.on('framereceived', () => { received++ }))
+    const packets = []
+    page.on('websocket', socket => {
+      if (new URL(socket.url()).origin !== endpoint) return
+      socket.on('framereceived', ({ payload }) => {
+        received++
+        // Skip the challenge and welcome. Keep only host game frames.
+        if (workshop && received > 2) packets.push(Array.from(payload))
+      })
+    })
     // A public page needs permission to reach the test server on loopback.
     // Headless Chromium cannot show the prompt a player would accept.
     const origin = new URL(baseURL).origin
@@ -610,11 +621,17 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     await context.grantPermissions(permissions, { origin })
     await page.goto('/play/')
     await screen(page, 'title')
+    if (workshop) {
+      // This disposable fixture already has a player facing the circuit.
+      await page.evaluate(({ endpoint, seed }) => {
+        localStorage.setItem('rustcraft/player/' + endpoint, seed)
+      }, { endpoint, seed: Buffer.alloc(32, 42).toString('base64') })
+    }
     await page.mouse.click(640, 411)
     await screen(page, 'join')
     await expect(page.locator('#local-server')).toBeVisible()
     // Paste through real clipboard events, as a player copying an invite does.
-    for (const [y, value] of [[333, (cert ? 'wss://' : 'ws://') + address], [454, code]]) {
+    for (const [y, value] of [[333, endpoint], [454, code]]) {
       await page.mouse.click(555, y)
       await frames(page)
       await page.keyboard.press('ControlOrMeta+a')
@@ -627,6 +644,12 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     await expect(page.locator('#local-server')).toBeHidden()
     await expect.poll(() => received, { timeout: 15000 }).toBeGreaterThan(10)
     await expectRenderedWorld(page)
+    if (workshop) {
+      // Let the 20 Hz host advance beyond tick 100 even on a slow renderer.
+      await page.waitForTimeout(4100)
+      await expectRenderedWorld(page)
+      writeFileSync(join(workshop, 'frames.json'), JSON.stringify(packets), { flag: 'wx' })
+    }
     host.stdin.write('list\n')
     await expect.poll(() => output).toContain('Explorer')
     await page.keyboard.press('e')

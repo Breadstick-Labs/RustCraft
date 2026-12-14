@@ -155,6 +155,7 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
         name: "Gauge".into(),
         lan: false,
     };
+    let key = ed25519_dalek::SigningKey::from_bytes(&[42; 32]);
     let host = RunningHost::start(config.clone()).await?;
     host.with_realm(|realm| {
         let mut layer = workshop();
@@ -162,6 +163,13 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
             layer.world.unload(ChunkPos { x: 0, z: 0 });
             assert_eq!(tick(&mut layer), expected[&time]);
         }
+        // Give the returning browser player a view across the test platform.
+        let mut observer = Player::in_world(&layer.world);
+        observer.relocate([-2.5, 110., 6.5]);
+        observer.pitch = -0.31;
+        realm
+            .offline
+            .insert(key.verifying_key().to_bytes(), observer);
         realm.layers.insert(Dimension::Overworld, layer);
     })
     .await;
@@ -180,7 +188,6 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
     )
     .await?;
     let url = format!("ws://{}", host.web_address.unwrap());
-    let key = ed25519_dalek::SigningKey::from_bytes(&[42; 32]);
     let ((mut web, welcome), (mut native, arrival)) = tokio::try_join!(
         browser::join(&url, &key, "Browser", ""),
         Client::connect(
@@ -212,5 +219,50 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
         }
     }
     assert!(saw_lit);
-    host.shutdown().await
+    host.shutdown().await?;
+    if std::env::var_os("RUSTCRAFT_WORKSHOP_BROWSER").is_some() {
+        let folder = root.path().join("chromium");
+        restore_world(&backup, &folder)?;
+        let map = World::with_generator(arrival.seed, arrival.generator);
+        check_browser(&folder, map, &expected)?;
+    }
+    Ok(())
+}
+
+// Optional release check. Replay only frames received by the actual WebAssembly
+// client. It can sample fewer than 20 frames per second on software graphics.
+fn check_browser(
+    folder: &std::path::Path,
+    mut map: World,
+    expected: &BTreeMap<u64, Observation>,
+) -> Result<()> {
+    let status = std::process::Command::new("node")
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../site"))
+        .args([
+            "node_modules/@playwright/test/cli.js",
+            "test",
+            "game.spec.js",
+            "-g",
+            "private dedicated",
+        ])
+        .env("RUSTCRAFT_TEST_WORKSHOP", folder)
+        .status()?;
+    ensure!(
+        status.success(),
+        "Browser did not complete the workshop run"
+    );
+    let messages: Vec<Vec<u8>> =
+        serde_json::from_reader(std::fs::File::open(folder.join("frames.json"))?)?;
+    let mut ticks = Vec::new();
+    let mut saw_motion = false;
+    for bytes in &messages {
+        let frame: Frame = postcard::from_bytes(bytes)?;
+        let time = replay(&mut map, frame, expected);
+        let view = &expected[&time.min(140)];
+        saw_motion |= view.lamp == Block::Tideglass15 && view.falling > 0;
+        ticks.push(time);
+    }
+    println!("Chromium observed ticks {ticks:?}");
+    ensure!(saw_motion && ticks.last().is_some_and(|&t| t >= 100));
+    Ok(())
 }

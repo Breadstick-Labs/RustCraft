@@ -147,6 +147,28 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     rgb.map(|c| c * shade)
 }
 
+#[test]
+fn tideglass_keeps_sixteen_distinct_tints_in_the_packed_column_mesh() {
+    for face in 0..3 {
+        let mut previous = 0;
+        for power in 0..=15 {
+            let b = Block::tideglass(power);
+            let vertex = ColumnVertex::new(
+                [0.; 3],
+                color(b, face as usize, true),
+                face_tile(b, face),
+                b.emission(),
+                0,
+            );
+            assert_eq!(u32::from(vertex.material & 511), 123 * 3 + face);
+            assert_ne!(vertex.material & 512, 0, "missing variant tint");
+            assert_eq!(vertex.color_light[3], power);
+            assert!(vertex.color_light[1] > previous, "power={power}");
+            previous = vertex.color_light[1];
+        }
+    }
+}
+
 // Thin cutouts need two diagonals, each visible from both sides.
 pub(crate) const fn plant(b: Block) -> bool {
     matches!(

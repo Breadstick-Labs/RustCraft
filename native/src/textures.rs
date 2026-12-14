@@ -847,6 +847,33 @@ mod tests {
     }
 
     #[test]
+    fn legacy_packs_get_only_the_missing_millwater_faces() {
+        let folder = tempfile::tempdir().unwrap();
+        let packs = folder.path().join("texturepacks");
+        fs::create_dir(&packs).unwrap();
+        let mut art = original();
+        let mut expected = art.clone();
+        for tile in 123 * 3..384 {
+            let (x, y) = (tile % 16 * 16, tile / 16 * 16);
+            for i in 0..256 {
+                art[(x + i % 16, y + i / 16)] = Rgba([0; 4]);
+            }
+        }
+        // Keep a custom face with one painted pixel and transparent gaps.
+        for image in [&mut art, &mut expected] {
+            for y in 368..384 {
+                for x in 240..256 {
+                    image[(x, y)] = Rgba([0; 4]);
+                }
+            }
+            image[(241, 369)] = Rgba([1, 2, 3, 255]);
+            image[(5, 25)] = Rgba([9, 7, 5, 255]);
+        }
+        art.save(packs.join("Legacy.png")).unwrap();
+        assert_eq!(load(folder.path(), "Legacy.png").unwrap(), expected);
+    }
+
+    #[test]
     fn installed_atlas_replaces_original_and_guards_dimensions() {
         let folder = tempfile::tempdir().unwrap();
         let packs = folder.path().join("texturepacks");
