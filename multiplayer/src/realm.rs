@@ -10,6 +10,8 @@ mod agent;
 pub(crate) mod checkpoint;
 #[cfg(test)]
 mod dimension_tests;
+#[cfg(test)]
+mod millwater_tests;
 mod pvp;
 mod replication;
 #[cfg(test)]

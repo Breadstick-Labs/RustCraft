@@ -23,6 +23,7 @@ pub use world::World;
 pub mod lighting;
 pub mod machines;
 pub mod maps;
+pub mod millwater;
 pub mod player;
 pub mod shape;
 pub mod vehicles;

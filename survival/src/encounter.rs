@@ -96,7 +96,7 @@ impl Life {
         if players.is_empty() {
             return;
         }
-        if w.generator() == Generator::Launch && self.encounter.portal.is_none() {
+        if w.generator().structures() && self.encounter.portal.is_none() {
             self.encounter.portal = Some(PortalEyes::generated(w.seed()));
         }
         if w.generator() == Generator::End {
@@ -259,7 +259,7 @@ impl Life {
                         }
                         InsertResult::Added => {}
                     }
-                } else if w.generator() == Generator::Launch && self.encounter.eyes.len() < 64 {
+                } else if w.generator().structures() && self.encounter.eyes.len() < 64 {
                     self.encounter.sequence = self.encounter.sequence.wrapping_add(1);
                     self.encounter.eyes.push(FlyingEye::throw(
                         w.seed(),

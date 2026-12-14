@@ -168,7 +168,7 @@ fn load_or_create(
         Some(path) => World::load(path)?,
         None => {
             let generator = if structures {
-                Generator::Launch
+                Generator::CURRENT
             } else {
                 Generator::LaunchWilderness
             };

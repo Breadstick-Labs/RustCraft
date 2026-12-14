@@ -2,10 +2,7 @@ use crate::{
     Stack,
     life::{Cell, Point},
 };
-use rustcraft_voxel::{
-    Block, HEIGHT, World,
-    climate::{self, Biome},
-};
+use rustcraft_voxel::{Block, HEIGHT, World, climate::Biome};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -71,7 +68,7 @@ impl Weather {
             return None;
         }
         let [x, y, z] = feet.map(|n| n.floor() as i32);
-        let biome = climate::surface(world.seed(), x.into(), z.into()).biome;
+        let biome = world.surface(x, z).biome;
         if biome == Biome::Desert
             || (y.saturating_add(2)..HEIGHT as i32).any(|h| world.get(x, h, z).is_solid())
         {
@@ -299,7 +296,7 @@ impl Environment {
                 let at = players[((roll >> 16) as usize) % players.len()];
                 let x = at[0].floor() as i32 + ((roll >> 24) % 65) as i32 - 32;
                 let z = at[2].floor() as i32 + ((roll >> 40) % 65) as i32 - 32;
-                if climate::surface(w.seed(), x.into(), z.into()).biome != Biome::Desert {
+                if w.surface(x, z).biome != Biome::Desert {
                     self.strike(w, t, x, z);
                 }
             }
@@ -320,7 +317,7 @@ impl Environment {
                 let [x, _, z] = player.map(|v| v.floor() as i32);
                 let x = x + (random % 25) as i32 - 12;
                 let z = z + ((random >> 16) % 25) as i32 - 12;
-                let surface = climate::surface(w.seed(), x.into(), z.into());
+                let surface = w.surface(x, z);
                 if let Some(y) = (0..HEIGHT as i32).rev().find(|&y| {
                     let b = w.get(x, y, z);
                     b.is_solid() || b.is_fluid()
@@ -703,7 +700,7 @@ mod tests {
         let mut w = World::new(7);
         let seed = w.seed();
         let x = (0..256)
-            .find(|&x| climate::surface(seed, x, 0).biome != Biome::Desert)
+            .find(|&x| rustcraft_voxel::climate::surface(seed, x, 0).biome != Biome::Desert)
             .unwrap() as i32;
         let t = (1..20000)
             .find(|t| mix(seed ^ *t).is_multiple_of(960))

@@ -1,5 +1,5 @@
 use super::*;
-use rustcraft_voxel::climate::{self, Biome};
+use rustcraft_voxel::climate::Biome;
 
 impl Creature {
     pub fn monster(self) -> bool {
@@ -45,7 +45,7 @@ impl Life {
         if self.entities.len() >= 256 {
             return;
         }
-        let s = climate::surface(w.seed(), x.into(), z.into());
+        let s = w.surface(x, z);
         let y_at = feet[1].floor() as i32;
         let in_cave = y_at < s.height - 5;
         let water = (43..=62).rev().find(|&y| at(w, [x, y, z]) == Block::Water);

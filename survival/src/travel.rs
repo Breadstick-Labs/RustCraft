@@ -18,7 +18,7 @@ impl Dimension {
     }
     pub fn generator(self) -> Generator {
         match self {
-            Self::Overworld => Generator::Launch,
+            Self::Overworld => Generator::CURRENT,
             Self::Nether => Generator::Nether,
             Self::End => Generator::End,
         }
