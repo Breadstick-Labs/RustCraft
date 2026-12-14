@@ -17,7 +17,7 @@ Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to 
 | **Pick** | In Creative, put a copy of the targeted block in the selected slot. |
 | **Drop** | Toss one item from the selected stack. In Survival anyone can pick it up after two seconds. |
 | Speech bubble | In multiplayer, tap to open chat. Use the keyboard’s Return key to send or **Close chat** to cancel. |
-| Pause | Resume, change settings, leave a server or **Save and return to title**. |
+| Pause | View or copy the world seed, resume, change settings, leave a server or **Save and return to title**. |
 
 ### Moving items in Survival
 

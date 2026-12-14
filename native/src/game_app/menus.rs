@@ -7,6 +7,26 @@ use crate::slots::{self, Slot};
 use eframe::egui::{self, Color32, Key};
 use rustcraft_survival::progress::Mode;
 
+fn seed_text(seed: u64) -> String {
+    // New game parses signed decimals. Preserve all 64 bits, even for random or named seeds.
+    (seed as i64).to_string()
+}
+
+#[test]
+fn displayed_seed_recreates_the_world() {
+    use rustcraft_voxel::seed_from_text;
+    for seed in [
+        0,
+        64,
+        i64::MAX as u64,
+        1 << 63,
+        u64::MAX,
+        seed_from_text("Highlands"),
+    ] {
+        assert_eq!(seed_from_text(&seed_text(seed)), seed);
+    }
+}
+
 pub(crate) fn mode_select(ui: &mut egui::Ui, mode: &mut Mode, structures: &mut bool, single: bool) {
     ui.horizontal_wrapped(|ui| {
         ui.radio_value(mode, Mode::Survival, "Survival");
@@ -240,6 +260,7 @@ impl Desktop {
     }
 
     fn pause_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.spacing_mut().item_spacing.y = 4.;
         ui.heading(if self.online.playing {
             "Multiplayer menu"
         } else {
@@ -252,6 +273,15 @@ impl Desktop {
             });
             return;
         }
+        let seed = seed_text(self.world.seed());
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().button_padding = egui::vec2(8., 3.);
+            ui.label("World seed");
+            ui.label(egui::RichText::new(&seed).monospace().size(15.));
+            if ui.button("Copy").clicked() {
+                ctx.copy_text(seed);
+            }
+        });
         if primary(ui, "Resume") {
             self.resume(ctx);
         }

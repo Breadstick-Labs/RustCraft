@@ -149,6 +149,12 @@ test('Creative can look and mine when pointer lock is unavailable', async ({ pag
   await frames(page)
   await page.keyboard.press('Escape')
   await screen(page, 'paused')
+  // Verify the in-game copy action without changing the user's clipboard.
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async text => { window.copiedSeed = text }
+  })
+  await page.mouse.click(600, 295)
+  await expect.poll(() => page.evaluate(() => window.copiedSeed)).toBe('64')
   await page.mouse.click(640, 450)
   await screen(page, 'title')
   const saved = await savedWorld(page)
