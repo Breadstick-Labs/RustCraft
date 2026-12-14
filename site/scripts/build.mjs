@@ -44,6 +44,7 @@ else rmSync('dist/play', { recursive: true, force: true })
 copyFileSync('../native/assets/icon.png', 'dist/icon.png')
 copyFileSync('../docs/millwater.jpg', 'dist/millwater.jpg')
 copyFileSync('../server.env.example', 'dist/server.env.example')
+copyFileSync('../LICENSE', 'dist/license.txt')
 mkdirSync('dist/fonts')
 for (const [pkg, name, weight] of [
   ['@fontsource-variable', 'space-grotesk', 'wght'],
