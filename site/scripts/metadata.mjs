@@ -18,7 +18,7 @@ function escapeHTML(value) {
   return value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
 }
 
-export function metadata({ version, playable, github, site = 'https://rustcraft.baileymiller.workers.dev' }) {
+export function metadata({ version, playable, github, site = 'https://rustcraft.breadsticklabs.com' }) {
   const { origin } = new URL(site)
   if (!/^https:\/\/[a-z0-9.-]+$/.test(origin) || (site !== origin && site !== origin + '/')) {
     throw Error('RUSTCRAFT_SITE_URL must be a public HTTPS origin without a path')

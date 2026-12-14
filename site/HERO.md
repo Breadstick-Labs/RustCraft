@@ -1,6 +1,6 @@
 # Before Nightfall
 
-The [RustCraft homepage](https://rustcraft.baileymiller.workers.dev/) uses a 24-second silent loop. Two explorers start on a ridge, gather timber, build a lakeside home and cross a gorge to a torchlit gate. The homepage supplies its own copy, controls and contrast gradient.
+The [RustCraft homepage](https://rustcraft.breadsticklabs.com/) uses a 24-second silent loop. Two explorers start on a ridge, gather timber, build a lakeside home and cross a gorge to a torchlit gate. The homepage supplies its own copy, controls and contrast gradient.
 
 The site ships the encoded files in [public/hero](public/hero/) and the link images in [public/share](public/share/). A normal website build needs Node 24 and the locked dependencies. It can use these files without Rust, Python, FFmpeg or the source master.
 
@@ -60,7 +60,7 @@ Each WebP comes from **frame zero of its encoded WebM**. The encoder converts th
 
 The [build](scripts/build.mjs) writes [metadata](scripts/metadata.mjs) into the original HTML. The homepage and browser player have separate titles, descriptions, canonical URLs, Open Graph and X large-image cards, and Schema.org data for the site, page and game. The sitemap contains only built pages. `robots.txt` links to it. The custom error page is marked `noindex`.
 
-The production origin defaults to `https://rustcraft.baileymiller.workers.dev`. If the public host changes, set `RUSTCRAFT_SITE_URL` to the HTTPS origin at build time and check that it agrees with the deployment. Keep preview assets on public, directly accessible URLs.
+The production origin defaults to `https://rustcraft.breadsticklabs.com`. If the public host changes, set `RUSTCRAFT_SITE_URL` to the HTTPS origin at build time and check that it agrees with the deployment. Keep preview assets on public, directly accessible URLs.
 
 [render-share.mjs](scripts/render-share.mjs) extracts two 1200 × 630 JPEGs from the committed 1080p WebM. The [home card](public/share/rustcraft-sunrise.jpg) uses frame 43. The [play card](public/share/rustcraft-cabin.jpg) uses frame 395. Both players fit in the central square for compact thumbnails. Put titles in HTML so they stay readable. When replacing a card, change the filename and update its alt text in the metadata. Social clients can keep their own cached copy.
 

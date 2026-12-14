@@ -625,7 +625,7 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     // Headless Chromium cannot show the prompt a player would accept.
     const origin = new URL(baseURL).origin
     const permissions = ['clipboard-read', 'clipboard-write']
-    if (origin === 'https://rustcraft.baileymiller.workers.dev') permissions.push('local-network-access')
+    if (origin === 'https://rustcraft.breadsticklabs.com') permissions.push('local-network-access')
     await context.grantPermissions(permissions, { origin })
     await page.goto('/play/')
     await screen(page, 'title')

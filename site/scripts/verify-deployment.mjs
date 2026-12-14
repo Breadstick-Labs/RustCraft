@@ -21,8 +21,8 @@ export async function verifyEngine(response, expected) {
 }
 
 async function checkDeployment(site) {
-  if (!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\/?$/.test(site)) {
-    throw Error('Set RUSTCRAFT_SITE_URL to the public workers.dev origin')
+  if (!/^https:\/\/rustcraft\.breadsticklabs\.com\/?$/.test(site)) {
+    throw Error('Set RUSTCRAFT_SITE_URL to the RustCraft production origin')
   }
   const expected = await readFile('dist/index.html', 'utf8')
   const settings = await readFile('dist/server.env.example', 'utf8')
