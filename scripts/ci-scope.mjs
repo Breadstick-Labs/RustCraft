@@ -7,9 +7,9 @@ import { packages, server, sums, tagPattern } from './release.mjs'
 // Keep the scope detector and its regression tests independently maintainable.
 const maintenance = [
   '.github/ISSUE_TEMPLATE/**', '.github/PULL_REQUEST_TEMPLATE.md',
-  'CONTRIBUTING.md', 'SECURITY.md', 'LICENSE', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs',
+  'CONTRIBUTING.md', 'SECURITY.md', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs',
 ]
-const outsideSite = [':(exclude)site/**', ...maintenance.map(path => ':(exclude)' + path)]
+const outsideSite = [':(exclude)site/**', ':(exclude)LICENSE', ...maintenance.map(path => ':(exclude)' + path)]
 
 // Diff the complete trees. A move across the site boundary must count on both sides.
 function changed(range, ...paths) {
@@ -20,7 +20,7 @@ function changed(range, ...paths) {
 
 function scopeOfDiff(range) {
   if (changed(range, ...outsideSite)) return 'game'
-  if (changed(range, 'site/', ':(exclude)site/tests/ci-scope.test.mjs')) return 'site'
+  if (changed(range, 'site/', 'LICENSE', ':(exclude)site/tests/ci-scope.test.mjs')) return 'site'
   return changed(range, ...maintenance) ? 'maintenance' : 'game'
 }
 

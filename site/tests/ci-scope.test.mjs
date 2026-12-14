@@ -69,7 +69,8 @@ test('site pushes reuse a promoted native build only when all game changes shipp
   writeFileSync('SECURITY.md', 'guide')
   writeFileSync('site/index.html', 'update')
   const before = commit()
-  writeFileSync('site/style.css', 'body {}')
+  // The website serves the license, so license-only pushes must redeploy it.
+  writeFileSync('LICENSE', 'terms')
   const push = { ref: 'refs/heads/main', before, after: commit() }
   const full = { siteOnly: false }
   assert.deepEqual(scope('push', push, api), { siteOnly: true, tag })
@@ -97,7 +98,6 @@ test('community changes verify without publishing and never hide game changes', 
   mkdirSync('.github/ISSUE_TEMPLATE', { recursive: true })
   writeFileSync('.github/ISSUE_TEMPLATE/bug.yml', 'bug')
   writeFileSync('CONTRIBUTING.md', 'guide')
-  writeFileSync('LICENSE', 'terms')
   const after = commit()
   const push = { ref: 'refs/heads/main', before, after }
   assert.deepEqual(scope('push', push, () => assert.fail('unexpected release lookup')), { siteOnly: true })
