@@ -97,6 +97,7 @@ test('community changes verify without publishing and never hide game changes', 
   mkdirSync('.github/ISSUE_TEMPLATE', { recursive: true })
   writeFileSync('.github/ISSUE_TEMPLATE/bug.yml', 'bug')
   writeFileSync('CONTRIBUTING.md', 'guide')
+  writeFileSync('LICENSE', 'terms')
   const after = commit()
   const push = { ref: 'refs/heads/main', before, after }
   assert.deepEqual(scope('push', push, () => assert.fail('unexpected release lookup')), { siteOnly: true })

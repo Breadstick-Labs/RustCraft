@@ -7,7 +7,7 @@ import { packages, server, sums, tagPattern } from './release.mjs'
 // Keep the scope detector and its regression tests independently maintainable.
 const maintenance = [
   '.github/ISSUE_TEMPLATE/**', '.github/PULL_REQUEST_TEMPLATE.md',
-  'CONTRIBUTING.md', 'SECURITY.md', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs',
+  'CONTRIBUTING.md', 'SECURITY.md', 'LICENSE', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs',
 ]
 const outsideSite = [':(exclude)site/**', ...maintenance.map(path => ':(exclude)' + path)]
 
