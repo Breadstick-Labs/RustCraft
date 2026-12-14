@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import { workspaceTag } from '../../scripts/release.mjs'
 
-const origin = new URL(process.env.RUSTCRAFT_SITE_URL || 'https://rustcraft.baileymiller.workers.dev').origin
+const origin = new URL(process.env.RUSTCRAFT_SITE_URL || 'https://rustcraft.breadsticklabs.com').origin
 const paths = ['/']
 if (process.env.RUSTCRAFT_TEST_URL || existsSync('dist/play/engine/rustcraft_bg.wasm')) paths.push('/play/')
 

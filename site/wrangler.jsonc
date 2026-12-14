@@ -1,10 +1,18 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "rustcraft",
+  "main": "traffic.mjs",
+  "d1_databases": [{
+    "binding": "TRAFFIC",
+    "database_name": "rustcraft-traffic",
+    "database_id": "c8e920a7-3bf2-4b60-8c36-6c7a046fc9a4"
+  }],
   "compatibility_date": "2026-12-01",
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": false,
   "assets": {
+    "binding": "ASSETS",
+    "run_worker_first": ["/", "/play/"],
     "directory": "./dist",
     "not_found_handling": "404-page"
   }

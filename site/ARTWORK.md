@@ -4,7 +4,7 @@
 
 The [hero production guide](HERO.md) covers the in-engine shoot, the three WebM encodes, frame-zero WebP posters, the H.264 fallback and link previews. The home page uses the sunrise shot for sharing. The browser player uses the cabin.
 
-The site uses the game icon from `native/assets/icon.png`. The gallery uses the native player's [smoke scenes](../docs/v1/lantern.md#repeating-the-checks) and an in-game screenshot from the [browser player](https://rustcraft.baileymiller.workers.dev/play/).
+The site uses the game icon from `native/assets/icon.png`. The gallery uses the native player's [smoke scenes](../docs/v1/lantern.md#repeating-the-checks) and an in-game screenshot from the [browser player](https://rustcraft.breadsticklabs.com/play/).
 
 The gallery's `millwater.jpg` comes from [the seed 64 Survival replay](scripts/trace-millwater.mjs). Copy `08-landing.jpg` from its output directory to `docs/millwater.jpg` for the site and offline guide. This 1280 × 720 still hides the browser's pointer lock fallback message and keeps the in-game objective, crosshair, inventory and lighting. The accompanying PNG records the test view with the fallback message.
 
