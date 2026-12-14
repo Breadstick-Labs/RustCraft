@@ -192,6 +192,7 @@ fn voxel_shaders_validate_without_a_display() {
 
 pub(super) struct Pipelines {
     pub terrain: wgpu::RenderPipeline,
+    pub water: wgpu::RenderPipeline,
     pub actors: wgpu::RenderPipeline,
     pub chips: wgpu::RenderPipeline,
     pub hand: wgpu::RenderPipeline,
@@ -246,12 +247,13 @@ impl Pipelines {
         let build = |entry: &str, buffers: &[wgpu::VertexBufferLayout<'_>]| {
             let sky = entry == "sky_vertex";
             let outline = entry == "outline_vertex";
+            let water = entry == "water";
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some(entry),
+                    entry_point: Some(if water { "column" } else { entry }),
                     buffers,
                     compilation_options: Default::default(),
                 },
@@ -266,7 +268,7 @@ impl Pipelines {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: state.target_format,
-                        blend: outline.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend: (outline || water).then_some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -280,7 +282,7 @@ impl Pipelines {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: wgpu::TextureFormat::Depth24Plus,
-                    depth_write_enabled: !sky && !outline,
+                    depth_write_enabled: !sky && !outline && !water,
                     depth_compare: wgpu::CompareFunction::LessEqual,
                     stencil: Default::default(),
                     bias: Default::default(),
@@ -293,6 +295,7 @@ impl Pipelines {
 
         let pipelines = Self {
             terrain: build("column", &column_layout),
+            water: build("water", &column_layout),
             actors: build("actor", &vertex_layout),
             chips: build("chip", &chip_layout),
             hand: build("hand", &vertex_layout),

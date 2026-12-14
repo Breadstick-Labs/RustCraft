@@ -1,6 +1,6 @@
 //! Player-specific work that runs after the shared world tick.
 use super::{
-    Block, Cell, Difficulty, Explorer, Life, Point, Ride, Station, Vitals, World, at, cell, dist,
+    Block, Cell, Difficulty, Explorer, Life, Point, Ride, Station, Vitals, World, at, dist,
 };
 
 impl Life {
@@ -55,10 +55,10 @@ impl Life {
         position: Cell,
         descending: bool,
     ) {
-        let eye = cell([feet[0], feet[1] + 1.62, feet[2]]);
+        let eye = [feet[0], feet[1] + 1.62, feet[2]];
         let material = at(world, position).launch_id();
-        let wet = matches!(material, 8 | 9);
-        let submerged = matches!(at(world, eye).launch_id(), 8 | 9);
+        let wet = world.medium(feet).is_water();
+        let submerged = world.medium(eye).is_water();
         let lava = matches!(material, 10 | 11);
         let before_air = actor.vitals.air;
         let fireproof = actor
@@ -110,7 +110,7 @@ impl Life {
             && actor.mount.is_none()
             && at(world, position).launch_id() != 65;
         let height = actor.last_height.unwrap_or(feet[1]).max(feet[1]);
-        if grounded && actor.mount.is_none() {
+        if grounded && !wet && actor.mount.is_none() {
             let fall = (height - feet[1] - 3.).ceil().max(0.) as u8;
             if fall > 0 {
                 actor.hurt(fall, 2, false)

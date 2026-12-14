@@ -6,7 +6,7 @@ use super::{
 };
 use crate::progress::Mode;
 use rustcraft_voxel::{
-    Block, Generator,
+    Block,
     millwater::{self, COFFER, SUN, TIDE},
 };
 use serde::{Deserialize, Serialize};
@@ -92,8 +92,8 @@ impl Trail {
             return;
         }
         let h = millwater::deck(w.seed());
-        let eye = w.get(x, y, z);
-        let wet = matches!(eye, Block::Water | Block::FlowingWater);
+        let eye = w.medium([feet[0], feet[1] + 1.62, feet[2]]);
+        let wet = eye.is_water();
         // Credit the two ends of the submerged opening in order. Digging
         // straight down to the hall does not count as crossing the inlet.
         self.stage = match (self.stage, x) {
@@ -137,7 +137,7 @@ impl Life {
         if a.trail.notice.is_some_and(|(_, until)| until <= self.time) {
             a.trail.notice = None;
         }
-        if w.generator() != Generator::Millwater {
+        if !w.generator().has_millwater() {
             return;
         }
         if let Some(mill) = &self.mill {
@@ -171,7 +171,7 @@ impl Life {
     ) -> bool {
         use Stage::*;
         let b = at(w, target);
-        if w.generator() != Generator::Millwater {
+        if !w.generator().has_millwater() {
             return false;
         }
         if b == Block::Waylamp {
@@ -223,7 +223,7 @@ pub type Hint = (&'static str, &'static str);
 impl Explorer {
     pub fn millwater_hint(&self, world: &World, feet: Point, target: Block) -> Option<Hint> {
         use Stage::*;
-        if world.generator() != Generator::Millwater {
+        if !world.generator().has_millwater() {
             return None;
         }
         if let Some((notice, _)) = self.trail.notice {

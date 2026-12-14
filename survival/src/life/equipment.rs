@@ -408,7 +408,7 @@ impl Life {
                     }
                     return true;
                 }
-                (Some(374), Block::Water | Block::FlowingWater) => {
+                (Some(374), block) if block.is_water() => {
                     consume(&mut a.pack.items.belt[slot]);
                     if let Some(s) = a.pack.items.insert(Stack::one(373)) {
                         self.drop_stack(aim.feet, s);
@@ -421,10 +421,6 @@ impl Life {
                     self.environment.plant(w, self.time, p, Block::NetherWart);
                     consume(&mut a.pack.items.belt[slot]);
                     out.changed = Some(p);
-                    return true;
-                }
-                (Some(326), _) if w.generator() == Generator::Nether => {
-                    a.pack.items.belt[slot] = Some(Stack::one(325));
                     return true;
                 }
                 (_, bed)

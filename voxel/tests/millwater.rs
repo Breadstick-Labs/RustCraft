@@ -1,12 +1,69 @@
 use rustcraft_voxel::{Block, ChunkPos, Generator, HEIGHT, WIDTH, World, millwater};
 
 #[test]
+fn riverbanks_adds_harvestable_cane_without_rewriting_older_shores() {
+    for (new, old) in [
+        (Generator::Riverbanks, Generator::Millwater),
+        (Generator::RiverbanksWilderness, Generator::LaunchWilderness),
+    ] {
+        let seed = 64;
+        let mut w = World::with_generator(seed, new);
+        let mut roots = Vec::new();
+        for z in -4..=4 {
+            for x in -4..=4 {
+                let pos = ChunkPos { x, z };
+                let before = old.column(seed, pos);
+                let after = w.column(pos);
+                for y in 0..HEIGHT {
+                    for lz in 0..WIDTH {
+                        for lx in 0..WIDTH {
+                            let old = before.get(lx, y, lz);
+                            assert_ne!(old, Block::SugarCane, "old shores must stay unchanged");
+                            let b = after.get(lx, y, lz);
+                            if b == old {
+                                continue;
+                            }
+                            assert_eq!((old, b), (Block::Air, Block::SugarCane));
+                            let substrate = after.get(lx, y - 1, lz);
+                            if substrate != Block::SugarCane {
+                                assert!(matches!(
+                                    substrate,
+                                    Block::Grass | Block::Dirt | Block::Sand | Block::Mycelium
+                                ));
+                                roots.push([16 * x + lx as i32, y as i32, 16 * z + lz as i32]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // A repeatable Survival start, including worlds without structures.
+        assert!(roots.contains(&[14, 63, -47]));
+        assert_eq!(w.get(143, 75, -34), Block::Cactus);
+        assert_eq!(w.get(143, 74, -34), Block::Sand);
+        if new.has_millwater() {
+            assert!(roots.contains(&[33, 66, -13]));
+        }
+        for [x, y, z] in roots {
+            assert!(
+                [[1, 0], [-1, 0], [0, 1], [0, -1]]
+                    .into_iter()
+                    .any(|[dx, dz]| w.get(x + dx, y - 1, z + dz).is_water())
+            );
+            assert_ne!(w.get(x, y + 3, z), Block::SugarCane);
+        }
+    }
+}
+
+#[test]
 fn reopening_old_terrain_never_upgrades_even_unvisited_chunks() {
     for generator in [
         Generator::Preview,
         Generator::Launch,
         Generator::LaunchWilderness,
         Generator::Millwater,
+        Generator::Riverbanks,
+        Generator::RiverbanksWilderness,
     ] {
         let mut world = World::with_generator(64, generator);
         world.set(-5, 110, 7, Block::Tideglass15);
@@ -27,7 +84,7 @@ fn reopening_old_terrain_never_upgrades_even_unvisited_chunks() {
                 }
             }
         }
-        if generator != Generator::Millwater {
+        if !generator.has_millwater() {
             assert_eq!(
                 reopened.surface(36, 0).biome,
                 rustcraft_voxel::climate::surface(64, 36, 0).biome

@@ -92,6 +92,7 @@ impl Checkpoint {
                 state.generation = old.generation;
                 state.tick = old.tick;
                 state.players = old.players;
+                state.life = Life::legacy();
                 state.life.time = old.tick;
                 Ok(state)
             }
@@ -170,12 +171,16 @@ fn load_or_create(
             let generator = if structures {
                 Generator::CURRENT
             } else {
-                Generator::LaunchWilderness
+                Generator::WILDERNESS
             };
             World::with_generator(seed_from_text(seed), generator)
         }
     };
-    Ok((world, Checkpoint::new(mode)))
+    let mut state = Checkpoint::new(mode);
+    if import.is_some() && world.generator().legacy_overworld() {
+        state.life = Life::legacy();
+    }
+    Ok((world, state))
 }
 
 impl Realm {

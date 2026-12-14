@@ -209,7 +209,7 @@ pub struct Life {
     furnaces: Vec<(Cell, Furnace)>,
     torches: std::collections::BTreeSet<Cell>,
     next_id: u64,
-    #[serde(default)]
+    #[serde(default = "crate::environment::Environment::legacy")]
     pub environment: crate::environment::Environment,
     #[serde(default)]
     pub machines: rustcraft_voxel::machines::Machines,
@@ -566,16 +566,9 @@ impl Life {
                 }
             }
         }
-        for (p, id) in std::mem::take(&mut self.environment.detached) {
-            if id == 50 {
-                self.torches.remove(&p);
-            }
-            if id == 96 {
-                self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
-            }
-            self.drop_stack(center(p), Stack::one(id));
-        }
+        self.release_detached(w);
         self.step_machines(w, players);
+        self.release_detached(w);
         self.tick_furnishings(w, players);
         for (_, stand) in &mut self.brewing {
             stand.tick();
@@ -625,6 +618,20 @@ impl Life {
         }
         self.tick_mill(w, players);
         self.wildlife_step(w, observers);
+    }
+    fn release_detached(&mut self, w: &mut World) {
+        for (p, stack) in std::mem::take(&mut self.environment.detached) {
+            if stack.id == 50 {
+                self.torches.remove(&p);
+            }
+            if matches!(stack.id, 69 | 76 | 77 | 96 | 331 | 356) {
+                self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
+            }
+            self.drop_stack(center(p), stack);
+            if stack.id == 81 {
+                self.pickups.deflect_cactus(w, self.next_id, p);
+            }
+        }
     }
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
         if let Some(line) = self.furnishings.lines.get_mut(&a.owner) {

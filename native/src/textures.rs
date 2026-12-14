@@ -214,19 +214,40 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 }
                 39 | 40 if stem && y > 10 => [198, 173, 132],
                 37 | 38 | 104 | 105 if (stem && y >= 6) || (y >= 9 && y == 10 + d) => green,
-                31 | 32 | 59 | 115 if y > grain(id, x / 3, 3) % 9 + 3 && (x + y / 5) % 4 < 2 => {
-                    match id {
-                        32 => [139, 99, 53],
-                        59 => [198, 164, 67],
-                        115 => [154, 44, 47],
-                        _ => green,
+                31 | 32 | 115 if y > grain(id, x / 3, 3) % 9 + 3 && (x + y / 5) % 4 < 2 => match id
+                {
+                    32 => [139, 99, 53],
+                    115 => [154, 44, 47],
+                    _ => green,
+                },
+                // The bottom two rows are visible from the first crop stage.
+                // The ears only appear as the plant grows through the tile.
+                59 => {
+                    let top = [3, 1, 4, 2][(x / 4) as usize];
+                    let side = x % 4;
+                    if y < top {
+                        return [0; 4];
+                    }
+                    match (side, y - top) {
+                        (1, 0..=5) | (2, 1 | 3 | 5) => [245, 200, 80],
+                        (0, 2 | 4) | (2, 2 | 4) => [192, 123, 41],
+                        (1, _) => [173, 134, 42],
+                        (0, 8 | 12) | (2, 7 | 11) | (3, 6 | 10) => [208, 163, 53],
+                        _ => return [0; 4],
                     }
                 }
-                83 if x % 5 < 3 => {
-                    if y.is_multiple_of(6) {
-                        leaf
-                    } else {
-                        [150, 192, 86]
+                83 => {
+                    // Stagger the nodes on three parallel stalks. Narrow
+                    // highlights keep the cuttings readable from either side.
+                    let joint = (y + 3 * (x / 5)) % 8;
+                    match (x % 5, joint) {
+                        (1..=3, 0) => [63, 112, 45],
+                        (1..=3, 1) => [180, 210, 100],
+                        (1, _) => [91, 145, 59],
+                        (2, _) => [156, 195, 86],
+                        (3, _) => [128, 168, 70],
+                        (0, 6) | (4, 7) if x < 15 => leaf,
+                        _ => return [0; 4],
                     }
                 }
                 _ => return [0; 4],
@@ -402,13 +423,22 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         }
         47 => workshop::plank(x, y),
         78 | 80 => [224, 235, 234],
-        81 => {
-            if x % 5 == 1 {
-                [55, 99, 49]
+        81 if face != 0 => {
+            let radius = x.abs_diff(8) + y.abs_diff(8);
+            if radius < 5 {
+                [145, 177, 81]
+            } else if radius < 8 {
+                [87, 137, 55]
             } else {
-                [84, 144, 62]
+                [51, 102, 57]
             }
         }
+        81 => match (x % 4, (y + x / 4 * 2) % 8) {
+            (1, 4) => [207, 193, 121],
+            (0, _) | (1, 5) => [48, 95, 45],
+            (1, _) => [103, 154, 67],
+            _ => [74, 129, 62],
+        },
         88 => {
             if grain(88, x / 3, y / 3).is_multiple_of(4) {
                 [79, 55, 45]

@@ -149,6 +149,42 @@ impl Life {
         self.notes.retain(|n| self.time.saturating_sub(n.tick) < 10);
         for event in self.machines.take_effects() {
             match event {
+                Effect::PistonDisplaced {
+                    at,
+                    block,
+                    direction,
+                } => {
+                    self.environment
+                        .piston_displaced(w, self.time, at, block, direction);
+                }
+                Effect::Dispense {
+                    at,
+                    item: id @ 325..=327,
+                    direction,
+                    ..
+                } if direction != [0; 3] => {
+                    let dispenser = std::array::from_fn(|i| at[i] - direction[i]);
+                    if let Some(result) = self.use_bucket(w, at, id) {
+                        let limit = crate::item(result).map_or(1, |d| d.limit);
+                        if !self.machines.load_dispenser(w, dispenser, result, 0, limit) {
+                            self.drop_stack(center(at), Stack::one(result));
+                        }
+                    } else {
+                        // A blocked nozzle must leave the failed bucket
+                        // somewhere the player can actually pick it up.
+                        let eject = [
+                            at,
+                            [dispenser[0], dispenser[1] + 1, dispenser[2]],
+                            std::array::from_fn(|i| dispenser[i] - direction[i]),
+                        ]
+                        .into_iter()
+                        .find(|q| {
+                            (0..HEIGHT as i32).contains(&q[1]) && !super::at(w, *q).is_solid()
+                        })
+                        .unwrap_or(dispenser);
+                        self.drop_stack(center(eject), Stack::one(id));
+                    }
+                }
                 Effect::Dispense {
                     at,
                     item: item @ (262 | 332 | 344),

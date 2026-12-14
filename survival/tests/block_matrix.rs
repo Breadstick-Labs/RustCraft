@@ -84,6 +84,15 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
             }
         }
         let p = [0, 110, 0];
+        match expected {
+            Block::Cactus => {
+                world.set(0, 109, 0, Block::Sand);
+            }
+            Block::SugarCane => {
+                world.set(1, 109, 0, Block::Water);
+            }
+            _ => {}
+        }
         let support = if matches!(expected.launch_id(), 65 | 96) {
             world.set(0, 110, -1, Block::Stone);
             [0, 110, -1]
@@ -156,7 +165,7 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
 fn special_placement_items_use_the_selected_material_and_return_the_right_container() {
     for (id, support, expected) in [
         (323, Block::Stone, Block::StandingSign),
-        (295, Block::Farmland, Block::Wheat),
+        (295, Block::Farmland, Block::Wheat0),
         (361, Block::Farmland, Block::PumpkinStem),
         (362, Block::Farmland, Block::MelonStem),
         (372, Block::SoulSand, Block::NetherWart),

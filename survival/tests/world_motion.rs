@@ -42,7 +42,7 @@ fn waterfall_advances_one_cell_every_five_ticks_then_drains() {
             assert_eq!(
                 world.get(15, 114 - n, 1),
                 if n * 5 <= t {
-                    Block::FlowingWater
+                    Block::FallingWater
                 } else {
                     Block::Air
                 },
@@ -76,7 +76,7 @@ fn an_open_source_falls_first_then_spreads_beside_the_source_and_at_the_floor() 
         assert_eq!(
             world.get(15, 112, 1),
             if tick >= 5 {
-                Block::FlowingWater
+                Block::FallingWater
             } else {
                 Block::Air
             }
@@ -157,7 +157,11 @@ fn floor_spread_obeys_range_speed_and_chunk_edges() {
             for sign in [-1, 1] {
                 for n in 1..=reach + 1 {
                     let expected = if n <= reach && n * delay <= t {
-                        flowing
+                        if source == Block::Water {
+                            Block::water(n as u8)
+                        } else {
+                            flowing
+                        }
                     } else {
                         Block::Air
                     };

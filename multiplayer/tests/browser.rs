@@ -208,10 +208,7 @@ async fn dedicated_wss_checks_tls_origin_invite_and_world_settings() -> Result<(
         panic!("WSS join failed")
     };
     assert_eq!(arrival.seed, 64);
-    assert_eq!(
-        arrival.generator,
-        rustcraft_voxel::Generator::LaunchWilderness
-    );
+    assert_eq!(arrival.generator, rustcraft_voxel::Generator::WILDERNESS);
     let frame = browser::exchange(
         &mut web,
         Request {

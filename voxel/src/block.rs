@@ -1,15 +1,15 @@
 //! Material IDs in the on-disk voxel format are append-only. Launch IDs are also
 //! carried here so item stacks, crafting recipes and drops share one vocabulary.
 macro_rules! materials {
-    (Air = 0, $($name:ident = $launch:literal),+; $($state:ident = $base:ident),+; $($extra:ident = $id:literal => [$($level:ident),*]),+ $(,)?) => {
+    (Air = 0, $($name:ident = $launch:literal),+; $($state:ident = $base:ident),+; $($extra:ident = $id:literal => [$($level:ident),*]),+; $($new:ident = $origin:ident),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
         #[repr(u16)]
-        pub enum Block { #[default] Air, $($name),+, $($state),+, $($extra, $($level,)* )+ }
+        pub enum Block { #[default] Air, $($name),+, $($state),+, $($extra, $($level,)* )+ $($new),+ }
 
         impl Block {
-            pub const ALL: &'static [Self] = &[Self::Air, $(Self::$name),+, $(Self::$state),+, $(Self::$extra, $(Self::$level,)* )+];
+            pub const ALL: &'static [Self] = &[Self::Air, $(Self::$name),+, $(Self::$state),+, $(Self::$extra, $(Self::$level,)* )+ $(Self::$new),+];
             pub const fn launch_id(self) -> u16 {
-                match self { Self::Air => 0, $(Self::$name => $launch),+, $(Self::$state => Self::$base.launch_id()),+, $(Self::$extra $(| Self::$level)* => $id,)+ }
+                match self { Self::Air => 0, $(Self::$name => $launch),+, $(Self::$state => Self::$base.launch_id()),+, $(Self::$extra $(| Self::$level)* => $id,)+ $(Self::$new => Self::$origin.launch_id()),+ }
             }
             pub const fn from_launch_id(id: u16) -> Option<Self> {
                 match id { 0 => Some(Self::Air), $($launch => Some(Self::$name),)+ $($id => Some(Self::$extra),)+ _ => None }
@@ -271,7 +271,46 @@ materials! {
     Sunreed = 124 => [],
     MillCounter = 125 => [HallCoffer],
     Waylamp = 126 => [TideSeal],
-    Dayglass = 127 => [SunSeal],
+    Dayglass = 127 => [SunSeal];
+
+    // Keep every 1.2 state ID stable. The original FlowingWater is the first step.
+    WaterFlow2 = FlowingWater,
+    WaterFlow3 = FlowingWater,
+    WaterFlow4 = FlowingWater,
+    WaterFlow5 = FlowingWater,
+    WaterFlow6 = FlowingWater,
+    WaterFlow7 = FlowingWater,
+    FallingWater = FlowingWater,
+    PlacedLeaves = Leaves,
+    PlacedSpruceLeaves = Leaves,
+    PlacedBirchLeaves = Leaves,
+    Wheat0 = Wheat,
+    Wheat1 = Wheat,
+    Wheat2 = Wheat,
+    Wheat3 = Wheat,
+    Wheat4 = Wheat,
+    Wheat5 = Wheat,
+    Wheat6 = Wheat,
+    // Six-axis devices use the same order as machines::NEIGHBORS. The
+    // unqualified states from earlier saves have no stored visual direction.
+    DispenserEast = Dispenser,
+    DispenserWest = Dispenser,
+    DispenserUp = Dispenser,
+    DispenserDown = Dispenser,
+    DispenserSouth = Dispenser,
+    DispenserNorth = Dispenser,
+    StickyPistonEast = StickyPiston,
+    StickyPistonWest = StickyPiston,
+    StickyPistonUp = StickyPiston,
+    StickyPistonDown = StickyPiston,
+    StickyPistonSouth = StickyPiston,
+    StickyPistonNorth = StickyPiston,
+    PistonEast = Piston,
+    PistonWest = Piston,
+    PistonUp = Piston,
+    PistonDown = Piston,
+    PistonSouth = Piston,
+    PistonNorth = Piston,
 }
 
 mod orientation;
@@ -332,7 +371,10 @@ impl Block {
             _ => None,
         }
     }
-    pub fn facing(self, [x, _, z]: [f32; 3]) -> Self {
+    pub fn facing(self, [x, y, z]: [f32; 3]) -> Self {
+        if let Some(device) = self.aimed_device([x, y, z]) {
+            return device;
+        }
         // Quarter turns from north, clockwise when viewed from above.
         let turn = if x.abs() > z.abs() {
             if x > 0. { 1 } else { 3 }
@@ -414,6 +456,11 @@ impl Block {
         }
     }
     pub fn variant(self) -> u8 {
+        match self {
+            Self::PlacedSpruceLeaves => return 1,
+            Self::PlacedBirchLeaves => return 2,
+            _ => {}
+        }
         Self::variants(self.launch_id())
             .iter()
             .position(|b| *b == self)
@@ -423,15 +470,48 @@ impl Block {
     pub const fn is_hall_fixture(self) -> bool {
         matches!(self, Self::TideSeal | Self::SunSeal | Self::HallCoffer)
     }
-    pub fn is_fluid(self) -> bool {
-        matches!(
-            self,
-            Self::Water | Self::FlowingWater | Self::Lava | Self::FlowingLava
-        )
+    pub const fn placed(self) -> Self {
+        match self {
+            Self::Leaves => Self::PlacedLeaves,
+            Self::SpruceLeaves => Self::PlacedSpruceLeaves,
+            Self::BirchLeaves => Self::PlacedBirchLeaves,
+            b => b,
+        }
+    }
+    pub const fn natural_leaves(self) -> bool {
+        matches!(self, Self::Leaves | Self::SpruceLeaves | Self::BirchLeaves)
+    }
+    /// The original wheat state remains ripe, including generated fields.
+    pub const fn wheat(age: u8) -> Self {
+        [
+            Self::Wheat0,
+            Self::Wheat1,
+            Self::Wheat2,
+            Self::Wheat3,
+            Self::Wheat4,
+            Self::Wheat5,
+            Self::Wheat6,
+            Self::Wheat,
+        ][age as usize]
+    }
+    pub const fn wheat_age(self) -> Option<u8> {
+        match self {
+            Self::Wheat => Some(7),
+            b if b.launch_id() == 59 => Some((b.state_id() - Self::Wheat0.state_id()) as u8),
+            _ => None,
+        }
+    }
+    pub const fn ticks_as_plant(self) -> bool {
+        self.natural_leaves()
+            || matches!(self.launch_id(), 6 | 81 | 83)
+            || matches!(self.wheat_age(), Some(0..=6))
+    }
+    pub const fn is_fluid(self) -> bool {
+        matches!(self.launch_id(), 8..=11)
     }
     pub fn is_solid(self) -> bool {
         !self.is_fluid()
-            && !matches!(self.launch_id(), 50 | 65)
+            && !matches!(self.launch_id(), 50 | 59 | 65)
             && !self.is_open_door()
             && !self.is_open_gate()
             && !self.is_open_trapdoor()
@@ -451,7 +531,6 @@ impl Block {
                     | Self::BrownMushroom
                     | Self::RedMushroom
                     | Self::RedstoneWire
-                    | Self::Wheat
                     | Self::Rail
                     | Self::PoweredRail
                     | Self::DetectorRail

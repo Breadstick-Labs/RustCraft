@@ -64,7 +64,16 @@ impl From<LegacyLife> for Life {
             furnaces: v.furnaces,
             torches: v.torches,
             next_id: v.next_id,
-            ..Default::default()
+            ..Self::legacy()
+        }
+    }
+}
+
+impl Life {
+    pub fn legacy() -> Self {
+        Self {
+            environment: crate::environment::Environment::legacy(),
+            ..Self::default()
         }
     }
 }

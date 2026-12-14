@@ -1,0 +1,745 @@
+//! End-to-end tests use ordinary host ticks, including the pickup sweep,
+//! redstone pulses, the five-tick water delay and persisted terrain edits.
+use rustcraft_survival::{
+    Stack,
+    life::{Aim, Body, Command, Explorer, Life},
+};
+use rustcraft_voxel::{Block, Generator, World};
+
+const NEAR: [f32; 3] = [15.5, 111., 3.5];
+
+fn advance(life: &mut Life, w: &mut World, ticks: usize) {
+    for _ in 0..ticks {
+        life.tick(w, &[NEAR]);
+        life.take_changes();
+    }
+}
+
+fn channel() -> (World, Life) {
+    let mut w = World::new(64);
+    let mut life = Life::default();
+    life.rules.spawn_animals = false;
+    life.rules.spawn_monsters = false;
+    for x in 10..=21 {
+        for z in -1..=1 {
+            for y in 109..=113 {
+                let wall = y == 109 || (y == 110 && (z != 0 || x == 11 || x == 20));
+                w.set(x, y, z, if wall { Block::Stone } else { Block::Air });
+            }
+        }
+    }
+    (w, life)
+}
+
+fn drops(life: &Life, id: u16) -> Vec<[f32; 3]> {
+    life.entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(stack) if stack.id == id => Some(e.at),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn two_dispenser_pulses_harvest_a_cross_chunk_field_and_recover_the_source() {
+    let (mut w, mut life) = channel();
+    let device = [11, 110, 0];
+    let button = [10, 110, 0];
+    for (p, b) in [(device, Block::Dispenser), (button, Block::StoneButton)] {
+        life.change(&mut w, p, b);
+        life.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+    }
+    let mut farmer = Explorer::default();
+    farmer.pack.items.belt[0] = Some(Stack::one(326));
+    let aim = Aim {
+        feet: [11.5, 111., 2.5],
+        direction: [0., -0.5, -0.866],
+        slot: 0,
+        hit: Some((device, [11, 110, 1])),
+        can_place: true,
+    };
+    life.act(&mut w, &mut farmer, aim, false, Some(Command::Use));
+    assert!(farmer.pack.items.belt[0].is_none());
+    for x in 13..=19 {
+        w.set(x, 109, 0, Block::Farmland);
+        assert!(life.environment.plant(&mut w, 0, [x, 110, 0], Block::Wheat));
+        if x % 2 == 1 {
+            assert!(life.environment.fertilize(&mut w, [x, 110, 0]));
+        }
+    }
+    assert!(life.machines.interact(&mut w, button, 0));
+    advance(&mut life, &mut w, 4);
+    assert_eq!(w.get(12, 110, 0), Block::Air);
+    advance(&mut life, &mut w, 1);
+    assert_eq!(w.get(12, 110, 0), Block::Water);
+    advance(&mut life, &mut w, 37);
+    for x in 13..=19 {
+        assert_eq!(w.get(x, 109, 0), Block::Farmland);
+        assert_eq!(w.get(x, 110, 0), Block::water((x - 12) as u8));
+    }
+    assert_eq!(drops(&life, 295).len(), 7);
+    assert_eq!(drops(&life, 296).len(), 4);
+    // Pause with the current still carrying the earliest drops. Rejoin with
+    // the saved velocities, growth states, and empty bucket in the dispenser.
+    let mut bytes = vec![];
+    w.snapshot().write_to(&mut bytes).unwrap();
+    let mut w = World::from_bytes(&bytes).unwrap();
+    let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    advance(&mut life, &mut w, 150);
+    for id in [295, 296] {
+        for pos in drops(&life, id) {
+            assert!((19.8..20.).contains(&pos[0]), "drop {id} stuck at {pos:?}");
+        }
+    }
+    assert!(life.machines.interact(&mut w, button, life.time));
+    advance(&mut life, &mut w, 100);
+    assert!((12..=19).all(|x| w.get(x, 110, 0) == Block::Air));
+    assert_eq!(drops(&life, 295).len(), 7);
+    assert_eq!(drops(&life, 296).len(), 4);
+    assert!(drops(&life, 325).is_empty() && drops(&life, 326).is_empty());
+    assert!(life.machines.interact(&mut w, button, life.time));
+    advance(&mut life, &mut w, 5);
+    assert_eq!(w.get(12, 110, 0), Block::Water);
+}
+
+#[test]
+fn a_loose_stack_sinks_in_a_pool_and_a_falling_block_settles_at_the_bottom() {
+    let (mut w, mut life) = channel();
+    for x in 12..=19 {
+        for y in 110..=111 {
+            for z in [-1, 1] {
+                w.set(x, y, z, Block::Stone);
+            }
+            w.set(x, y, 0, Block::Water);
+        }
+    }
+    for x in [11, 20] {
+        w.set(x, 111, 0, Block::Stone);
+    }
+    life.drop_stack([15.5, 112., 0.5], Stack::one(4));
+    life.change(&mut w, [17, 112, 0], Block::Gravel);
+    advance(&mut life, &mut w, 60);
+    assert_eq!(drops(&life, 4), [[15.5, 110., 0.5]]);
+    assert_eq!(w.get(17, 110, 0), Block::Gravel);
+    assert!(drops(&life, 13).is_empty());
+}
+
+#[test]
+fn the_last_shallow_cell_pushes_an_item_onto_dry_ground_but_no_farther() {
+    let (mut w, mut life) = channel();
+    w.set(20, 110, 0, Block::Air);
+    life.change(&mut w, [12, 110, 0], Block::Water);
+    advance(&mut life, &mut w, 60);
+    assert_eq!(w.get(19, 110, 0), Block::WaterFlow7);
+    assert_eq!(w.get(20, 110, 0), Block::Air);
+    life.drop_stack([19.3, 110., 0.5], Stack::one(1));
+    life.drop_stack([20.5, 110., 0.5], Stack::one(3));
+    advance(&mut life, &mut w, 60);
+    assert!((20.0..20.3).contains(&drops(&life, 1)[0][0]));
+    assert_eq!(drops(&life, 3), [[20.5, 110., 0.5]]);
+}
+
+#[test]
+fn torch_and_wire_wash_off_once_but_a_sign_holds_the_water_back() {
+    let (mut w, mut life) = channel();
+    w.set(13, 110, 0, Block::Torch);
+    w.set(14, 110, 0, Block::RedstoneWire);
+    w.set(15, 110, 0, Block::StandingSign);
+    life.machines
+        .edit(&mut w, [14, 110, 0], [1., 0., 0.], [0, -1, 0]);
+    life.change(&mut w, [12, 110, 0], Block::Water);
+    advance(&mut life, &mut w, 100);
+    assert_eq!(w.get(14, 110, 0), Block::WaterFlow2);
+    assert_eq!(w.get(15, 110, 0), Block::StandingSign);
+    assert_eq!(w.get(16, 110, 0), Block::Air);
+    assert_eq!(drops(&life, 50).len(), 1);
+    assert_eq!(drops(&life, 331).len(), 1);
+}
+
+#[test]
+fn a_step_renews_the_range_and_carries_the_harvest_onto_a_second_terrace() {
+    let (mut w, mut life) = channel();
+    for x in 19..=27 {
+        for z in -1..=1 {
+            w.set(x, 108, z, Block::Stone);
+            w.set(
+                x,
+                109,
+                z,
+                if z == 0 && x < 27 {
+                    Block::Air
+                } else {
+                    Block::Stone
+                },
+            );
+            w.set(x, 110, z, Block::Air);
+        }
+    }
+    life.change(&mut w, [12, 110, 0], Block::Water);
+    advance(&mut life, &mut w, 100);
+    assert_eq!(w.get(19, 110, 0), Block::WaterFlow7);
+    assert_eq!(w.get(19, 109, 0), Block::FallingWater);
+    for x in 20..=26 {
+        assert_eq!(w.get(x, 110, 0), Block::Air);
+        assert_eq!(w.get(x, 109, 0), Block::water((x - 19) as u8));
+    }
+    life.drop_stack([12.5, 112., 0.5], Stack::one(338));
+    advance(&mut life, &mut w, 290);
+    let [x, y, _] = drops(&life, 338)[0];
+    assert!(x > 26.75 && y == 109., "stuck on the step at {x} {y}");
+    life.change(&mut w, [12, 110, 0], Block::Air);
+    advance(&mut life, &mut w, 160);
+    for x in 12..=26 {
+        for y in 109..=110 {
+            assert!(!w.get(x, y, 0).is_water(), "still wet at {x} {y}");
+        }
+    }
+}
+
+#[test]
+fn water_chooses_the_closest_open_drop_and_splits_on_a_tie() {
+    for (left, right, expected) in [
+        (2, 4, [true, false]),
+        (4, 2, [false, true]),
+        (3, 3, [true, true]),
+        (5, 6, [true, false]),
+        (6, 7, [true, true]),
+    ] {
+        let (mut w, mut life) = channel();
+        for x in 7..=23 {
+            for z in -1..=1 {
+                w.set(x, 108, z, Block::Stone);
+                w.set(
+                    x,
+                    109,
+                    z,
+                    if z == 0 && (x == 15 - left || x == 15 + right) {
+                        Block::Air
+                    } else {
+                        Block::Stone
+                    },
+                );
+                w.set(x, 110, z, if z == 0 { Block::Air } else { Block::Stone });
+            }
+        }
+        life.change(&mut w, [15, 110, 0], Block::Water);
+        advance(&mut life, &mut w, 5);
+        let wet = [14, 16].map(|x| w.get(x, 110, 0).is_water());
+        assert_eq!(wet, expected, "left {left}, right {right}");
+    }
+}
+
+#[test]
+fn only_traversable_paths_count_toward_the_nearest_drop() {
+    let (mut w, mut life) = channel();
+    w.set(14, 109, 0, Block::Air);
+    w.set(14, 110, 0, Block::StandingSign);
+    w.set(18, 109, 0, Block::Air);
+    w.set(18, 108, 0, Block::Stone);
+    life.change(&mut w, [15, 110, 0], Block::Water);
+    advance(&mut life, &mut w, 25);
+    assert_eq!(w.get(18, 109, 0), Block::FallingWater);
+    assert_eq!(w.get(14, 110, 0), Block::StandingSign);
+    assert_eq!(w.get(14, 109, 0), Block::Air);
+}
+
+#[test]
+fn a_sticky_piston_harvests_a_cane_tip_into_a_stream_and_the_root_regrows() {
+    let (mut w, mut life) = channel();
+    let piston = [15, 112, -2];
+    let button = [15, 112, -3];
+    life.change(&mut w, [12, 110, 0], Block::Water);
+    advance(&mut life, &mut w, 45);
+    for (p, b) in [
+        ([15, 110, -1], Block::Grass),
+        ([15, 111, -1], Block::SugarCane),
+        ([15, 112, -1], Block::SugarCane),
+        ([15, 111, -3], Block::Stone),
+        (piston, Block::StickyPiston),
+        (button, Block::StoneButton),
+    ] {
+        life.change(&mut w, p, b);
+        life.machines.edit(&mut w, p, [0., 0., 1.], [0, -1, 0]);
+    }
+    assert!(life.machines.interact(&mut w, button, life.time));
+    advance(&mut life, &mut w, 5);
+    assert_eq!(w.get(15, 112, -1), Block::PistonHead);
+    assert_eq!(w.get(15, 112, 0), Block::Air);
+    assert_eq!(drops(&life, 338).len(), 1);
+    advance(&mut life, &mut w, 110);
+    assert_eq!(w.get(15, 112, -1), Block::Air);
+    assert_eq!(w.get(15, 111, -1), Block::SugarCane);
+    assert!((19.75..20.).contains(&drops(&life, 338)[0][0]));
+    for t in life.time + 1..=100_000 {
+        life.environment.tick_phase(&mut w, t, 6000, &[NEAR]);
+    }
+    assert_eq!(w.get(15, 112, -1), Block::SugarCane);
+    assert_eq!(w.get(15, 113, -1), Block::SugarCane);
+    assert_eq!(w.get(15, 114, -1), Block::Air);
+}
+
+#[test]
+fn a_piston_can_cut_off_irrigation_without_pulling_water_on_retraction() {
+    let (mut w, mut life) = channel();
+    let lever = [10, 110, 0];
+    for (p, b) in [
+        ([12, 110, 0], Block::Water),
+        ([12, 110, 1], Block::Dirt),
+        ([12, 111, 1], Block::SugarCane),
+        ([11, 110, 0], Block::StickyPiston),
+        (lever, Block::Lever),
+    ] {
+        life.change(&mut w, p, b);
+        life.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+    }
+    assert!(life.machines.interact(&mut w, lever, life.time));
+    advance(&mut life, &mut w, 8);
+    assert_eq!(w.get(12, 110, 0), Block::PistonHead);
+    assert_eq!(w.get(12, 111, 1), Block::Air);
+    assert_eq!(drops(&life, 338).len(), 1);
+    life.change(&mut w, [13, 110, 0], Block::Water);
+    assert!(life.machines.interact(&mut w, lever, life.time));
+    advance(&mut life, &mut w, 3);
+    assert_eq!(w.get(13, 110, 0), Block::Water);
+    assert_eq!(w.get(12, 110, 0), Block::Air);
+}
+
+#[test]
+fn a_cactus_tip_grows_into_a_fence_and_falls_into_the_collection_channel() {
+    let (mut w, mut life) = channel();
+    life.change(&mut w, [12, 110, 0], Block::Water);
+    advance(&mut life, &mut w, 45);
+    life.change(&mut w, [15, 110, 1], Block::Sand);
+    life.change(&mut w, [15, 111, 1], Block::Cactus);
+    life.change(&mut w, [15, 112, 2], Block::Fence);
+    // Wait for an actual random selection to finish the new segment.
+    while life.time < 100_000 && w.get(15, 112, 1) == Block::Air {
+        life.time += 1;
+        life.environment
+            .tick_phase(&mut w, life.time, 6000, &[NEAR]);
+    }
+    assert_eq!(w.get(15, 112, 1), Block::Cactus);
+    advance(&mut life, &mut w, 125);
+    assert_eq!(w.get(15, 111, 1), Block::Cactus);
+    assert_eq!(w.get(15, 112, 1), Block::Air);
+    assert_eq!(w.get(15, 112, 2), Block::Fence);
+    let collected = drops(&life, 81);
+    assert_eq!(collected.len(), 1);
+    let [x, y, z] = collected[0];
+    assert!(
+        x > 19.75 && y == 110. && (0.0..1.0).contains(&z),
+        "missed channel at {x} {y} {z}"
+    );
+}
+
+#[test]
+fn an_ice_bed_carries_the_drop_across_a_sign_into_the_next_stream() {
+    for ice in [false, true] {
+        let (mut w, mut life) = channel();
+        for x in 12..=29 {
+            w.set(x, 109, 0, if ice { Block::Ice } else { Block::Stone });
+            for z in -1..=1 {
+                w.set(
+                    x,
+                    110,
+                    z,
+                    if z == 0 && x < 29 {
+                        Block::Air
+                    } else {
+                        Block::Stone
+                    },
+                );
+            }
+        }
+        w.set(20, 110, 0, Block::StandingSign);
+        life.change(&mut w, [12, 110, 0], Block::Water);
+        life.change(&mut w, [21, 110, 0], Block::Water);
+        advance(&mut life, &mut w, 70);
+        life.drop_stack([13.5, 110., 0.5], Stack::one(3));
+        advance(&mut life, &mut w, 170);
+        let x = drops(&life, 3)[0][0];
+        assert!(
+            if ice {
+                x > 28.75
+            } else {
+                (20.0..20.3).contains(&x)
+            },
+            "ice {ice}, x={x}"
+        );
+    }
+}
+
+#[test]
+fn a_stream_lifts_a_drop_over_the_farmland_lip_but_cannot_cross_a_wall() {
+    for direction in [-1, 1] {
+        let (mut w, mut life) = channel();
+        let (source, end) = if direction > 0 { (12, 19) } else { (19, 12) };
+        w.set(15, 109, 0, Block::Farmland);
+        life.change(&mut w, [source, 110, 0], Block::Water);
+        advance(&mut life, &mut w, 50);
+        life.drop_stack([15.5, 110.2, 0.5], Stack::one(296));
+        advance(&mut life, &mut w, 130);
+        let [x, y, _] = drops(&life, 296)[0];
+        assert_eq!(x, end as f32 + 0.5 + direction as f32 * 0.375);
+        assert_eq!(y, 110.);
+    }
+}
+
+#[test]
+fn renewable_water_requires_two_sources_and_support() {
+    for (floor, expected) in [
+        (Block::Stone, true),
+        (Block::Water, true),
+        (Block::Air, false),
+    ] {
+        let (mut w, mut life) = channel();
+        w.set(13, 109, 0, floor);
+        life.change(&mut w, [12, 110, 0], Block::Water);
+        advance(&mut life, &mut w, 5);
+        assert_eq!(w.get(13, 110, 0), Block::FlowingWater);
+        life.change(&mut w, [14, 110, 0], Block::Water);
+        advance(&mut life, &mut w, 5);
+        assert_eq!(w.get(13, 110, 0) == Block::Water, expected);
+    }
+}
+
+#[test]
+fn a_lava_source_and_a_stream_cool_differently_from_an_overhead_pour() {
+    for (lava, product) in [
+        (Block::Lava, Block::Obsidian),
+        (Block::FlowingLava, Block::Cobblestone),
+    ] {
+        let (mut w, mut life) = channel();
+        life.change(&mut w, [12, 110, 0], Block::Water);
+        life.change(&mut w, [13, 110, 0], lava);
+        advance(&mut life, &mut w, 36);
+        assert_eq!(w.get(12, 110, 0), Block::Water);
+        assert_eq!(w.get(13, 110, 0), product);
+    }
+    for water in [Block::Water, Block::WaterFlow6] {
+        let (mut w, mut life) = channel();
+        life.change(&mut w, [12, 110, 0], water);
+        life.change(&mut w, [12, 111, 0], Block::Lava);
+        advance(&mut life, &mut w, 6);
+        assert_eq!(w.get(12, 110, 0), Block::Stone);
+        assert_eq!(w.get(12, 111, 0), Block::Lava);
+    }
+}
+
+#[test]
+fn cutting_the_supply_never_refills_the_intake_or_rewets_the_field() {
+    let (mut w, mut life) = channel();
+    life.change(&mut w, [12, 110, 0], Block::Water);
+    advance(&mut life, &mut w, 55);
+    assert_eq!(w.get(19, 110, 0), Block::WaterFlow7);
+    life.change(&mut w, [12, 110, 0], Block::Air);
+    let mut dry = [false; 8];
+    dry[0] = true;
+    for _ in 0..60 {
+        advance(&mut life, &mut w, 1);
+        for (i, was_dry) in dry.iter_mut().enumerate() {
+            let b = w.get(12 + i as i32, 110, 0);
+            if *was_dry {
+                assert_eq!(b, Block::Air, "rewet cell {i} at tick {}", life.time);
+            }
+            *was_dry = b == Block::Air;
+        }
+    }
+    assert!(dry.into_iter().all(|b| b));
+}
+
+#[test]
+fn a_live_branch_replaces_the_cut_supply_across_the_center_of_the_channel() {
+    let (mut w, mut life) = channel();
+    for x in [12, 19] {
+        life.change(&mut w, [x, 110, 0], Block::Water);
+    }
+    advance(&mut life, &mut w, 55);
+    assert_eq!(w.get(13, 110, 0), Block::FlowingWater);
+    life.change(&mut w, [12, 110, 0], Block::Air);
+    advance(&mut life, &mut w, 60);
+    for x in 12..=19 {
+        assert_eq!(w.get(x, 110, 0), Block::water((19 - x) as u8));
+    }
+}
+
+#[test]
+fn supported_cane_holds_back_a_flood_and_drops_once_when_its_own_ditch_drains() {
+    let (mut w, mut life) = channel();
+    for (p, b) in [
+        ([15, 109, 0], Block::Dirt),
+        ([15, 109, -1], Block::Water),
+        ([15, 108, -1], Block::Stone),
+        ([15, 109, -2], Block::Stone),
+        ([15, 110, 0], Block::SugarCane),
+        ([12, 110, 0], Block::Water),
+    ] {
+        life.change(&mut w, p, b);
+    }
+    advance(&mut life, &mut w, 50);
+    assert_eq!(w.get(15, 110, 0), Block::SugarCane);
+    assert_eq!(w.get(16, 110, 0), Block::Air);
+    assert!(drops(&life, 338).is_empty());
+    life.change(&mut w, [15, 109, -1], Block::Air);
+    advance(&mut life, &mut w, 110);
+    assert_eq!(w.get(15, 110, 0), Block::WaterFlow3);
+    assert_eq!(drops(&life, 338).len(), 1);
+    assert!(drops(&life, 338)[0][0] > 19.75);
+}
+
+#[test]
+fn failed_bucket_pulses_eject_the_original_item_and_breaking_never_pours_it() {
+    // Empty buckets cannot collect a stream. Solid targets bar a pour.
+    for (bucket, target) in [
+        (325, Block::WaterFlow7),
+        (326, Block::Stone),
+        (327, Block::Stone),
+    ] {
+        let (mut w, mut life) = channel();
+        let device = [11, 110, 0];
+        let button = [10, 110, 0];
+        for (p, b) in [(device, Block::Dispenser), (button, Block::StoneButton)] {
+            life.change(&mut w, p, b);
+            life.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+        }
+        assert!(life.machines.load_dispenser(&mut w, device, bucket, 0, 1));
+        assert!(life.machines.interact(&mut w, button, 0));
+        advance(&mut life, &mut w, 4);
+        w.set(12, 110, 0, target);
+        advance(&mut life, &mut w, 1);
+        assert_eq!(w.get(12, 110, 0), target);
+        let items = drops(&life, bucket);
+        assert_eq!(items.len(), 1);
+        let [x, y, z] = items[0].map(|v| v.floor() as i32);
+        assert!(
+            !w.get(x, y, z).is_solid(),
+            "bucket clipped into wall at {items:?}"
+        );
+        assert!(life.machines.load_dispenser(&mut w, device, 326, 0, 1));
+        life.change(&mut w, device, Block::Air);
+        life.machines.edit(&mut w, device, [1., 0., 0.], [0, -1, 0]);
+        advance(&mut life, &mut w, 1);
+        assert_eq!(drops(&life, 326).len(), 1 + usize::from(bucket == 326));
+        assert_eq!(w.get(11, 110, 0), Block::Air);
+    }
+}
+
+#[test]
+fn nether_dispenser_keeps_an_empty_bucket_without_creating_water() {
+    let mut w = World::with_generator(64, Generator::Nether);
+    let mut life = Life::default();
+    let device = [11, 110, 0];
+    let button = [10, 110, 0];
+    for x in 9..=13 {
+        for y in 110..=112 {
+            w.set(x, y, 0, Block::Air);
+        }
+        w.set(x, 109, 0, Block::Stone);
+    }
+    for (p, b) in [(device, Block::Dispenser), (button, Block::StoneButton)] {
+        life.change(&mut w, p, b);
+        life.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+    }
+    assert!(life.machines.load_dispenser(&mut w, device, 326, 0, 1));
+    assert!(life.machines.interact(&mut w, button, 0));
+    advance(&mut life, &mut w, 6);
+    assert_eq!(w.get(12, 110, 0), Block::Air);
+    assert!(drops(&life, 325).is_empty());
+    life.change(&mut w, device, Block::Air);
+    life.machines.edit(&mut w, device, [1., 0., 0.], [0, -1, 0]);
+    advance(&mut life, &mut w, 1);
+    assert_eq!(drops(&life, 325).len(), 1);
+    assert!(drops(&life, 326).is_empty());
+}
+
+#[test]
+fn flooding_breaks_stems_and_preserves_the_fruit_beside_the_row() {
+    let (mut w, mut life) = channel();
+    for (x, stem, fruit) in [
+        (14, Block::MelonStem, Block::Melon),
+        (15, Block::PumpkinStem, Block::Pumpkin),
+    ] {
+        w.set(x, 109, 0, Block::Farmland);
+        w.set(x, 110, -1, fruit);
+        assert!(life.environment.plant(&mut w, 0, [x, 110, 0], stem));
+        assert!(life.environment.fertilize(&mut w, [x, 110, 0]));
+    }
+    life.change(&mut w, [12, 110, 0], Block::Water);
+    advance(&mut life, &mut w, 190);
+    for (x, seed, fruit) in [(14, 362, Block::Melon), (15, 361, Block::Pumpkin)] {
+        assert!(w.get(x, 110, 0).is_water());
+        assert_eq!(w.get(x, 110, -1), fruit);
+        assert_eq!(drops(&life, seed).len(), 1);
+        assert!(drops(&life, seed)[0][0] > 19.75);
+    }
+    life.change(&mut w, [12, 110, 0], Block::Air);
+    advance(&mut life, &mut w, 110);
+    assert!(!life.environment.fertilize(&mut w, [14, 110, 0]));
+    assert!(!life.environment.fertilize(&mut w, [15, 110, 0]));
+}
+
+#[test]
+fn a_short_pulse_survives_a_reload_and_retriggering_during_the_delay_is_ignored() {
+    let (mut w, mut life) = channel();
+    let lever = [10, 110, 0];
+    let device = [11, 110, 0];
+    for (p, b) in [(lever, Block::Lever), (device, Block::Dispenser)] {
+        life.change(&mut w, p, b);
+        life.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+    }
+    assert!(life.machines.load_dispenser(&mut w, device, 326, 0, 1));
+    for _ in 0..4 {
+        assert!(life.machines.interact(&mut w, lever, life.time));
+        advance(&mut life, &mut w, 1);
+    }
+    assert_eq!(w.get(12, 110, 0), Block::Air);
+    let mut bytes = Vec::new();
+    w.snapshot().write_to(&mut bytes).unwrap();
+    let mut w = World::from_bytes(&bytes).unwrap();
+    let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert_eq!(w.get(11, 110, 0).device_front(), Some([1, 0, 0]));
+    advance(&mut life, &mut w, 1);
+    assert_eq!(w.get(12, 110, 0), Block::Water);
+    advance(&mut life, &mut w, 10);
+    assert_eq!(w.get(12, 110, 0), Block::Water);
+    assert!(life.machines.interact(&mut w, lever, life.time));
+    advance(&mut life, &mut w, 5);
+    assert_eq!(w.get(12, 110, 0), Block::Air);
+}
+
+#[test]
+fn a_moving_harvest_keeps_its_despawn_clock() {
+    let (mut w, mut life) = channel();
+    life.drop_stack([14.5, 110., 0.5], Stack::one(338));
+    advance(&mut life, &mut w, 5980);
+    life.change(&mut w, [12, 110, 0], Block::Water);
+    advance(&mut life, &mut w, 19);
+    assert!(drops(&life, 338)[0][0] > 14.5);
+    advance(&mut life, &mut w, 1);
+    assert!(drops(&life, 338).is_empty());
+}
+
+// Exercise the field guide using a real placement ray for every action.
+// Only the empty trough, supplies and player's position are fixtures.
+#[test]
+fn a_survival_player_can_build_pulse_collect_and_replant_the_guide_row() {
+    use rustcraft_voxel::player::Player;
+    fn use_at(
+        w: &mut World,
+        life: &mut Life,
+        farmer: &mut Explorer,
+        feet: [f32; 3],
+        point: [f32; 3],
+        slot: usize,
+    ) {
+        let mut player = Player::in_world(w);
+        player.relocate(feet);
+        let eye = player.eye().to_array();
+        let [dx, dy, dz] = std::array::from_fn(|i| point[i] - eye[i]);
+        player.yaw = dx.atan2(-dz);
+        player.pitch = dy.atan2(dx.hypot(dz));
+        let hand = farmer.pack.items.belt[slot];
+        let target = rustcraft_survival::placement::target(w, &player, hand).expect("within reach");
+        let aim = Aim {
+            feet,
+            slot,
+            direction: player.forward().into(),
+            hit: Some(target.hit),
+            can_place: target.clear_of(&player),
+        };
+        life.act_from(w, farmer, aim, false, Some(Command::Use), Some(&player));
+    }
+
+    let (mut w, mut life) = channel();
+    let mut farmer = Explorer::default();
+    w.set(9, 109, 0, Block::Stone);
+    w.set(11, 110, 0, Block::Air);
+    for x in 13..=19 {
+        w.set(x, 109, 0, Block::Dirt);
+    }
+    for (slot, id, count, meta) in [
+        (0, 23, 1, 0),
+        (1, 77, 1, 0),
+        (2, 326, 1, 0),
+        (3, 290, 1, 0),
+        (4, 295, 7, 0),
+        (5, 351, 7, 15),
+    ] {
+        farmer.pack.items.belt[slot] = Some(Stack { id, count, meta });
+    }
+    let behind = [9.5, 110., 0.5];
+    use_at(&mut w, &mut life, &mut farmer, behind, [11.5, 110., 0.5], 0);
+    assert_eq!(w.get(11, 110, 0).device_front(), Some([1, 0, 0]));
+    use_at(&mut w, &mut life, &mut farmer, behind, [10.5, 110., 0.5], 1);
+    assert_eq!(w.get(10, 110, 0), Block::StoneButton);
+    use_at(
+        &mut w,
+        &mut life,
+        &mut farmer,
+        [11.5, 111., 1.5],
+        [11.5, 110.5, 0.5],
+        2,
+    );
+    assert!(farmer.pack.items.belt[2].is_none());
+    for x in 13..=19 {
+        let center = x as f32 + 0.5;
+        let bank = [center, 111., 1.5];
+        use_at(&mut w, &mut life, &mut farmer, bank, [center, 110., 0.5], 3);
+        assert_eq!(w.get(x, 109, 0), Block::Farmland);
+        use_at(
+            &mut w,
+            &mut life,
+            &mut farmer,
+            bank,
+            [center, 109.9375, 0.5],
+            4,
+        );
+        assert_eq!(w.get(x, 110, 0), Block::Wheat0);
+        use_at(
+            &mut w,
+            &mut life,
+            &mut farmer,
+            bank,
+            [center, 110.04, 0.5],
+            5,
+        );
+        assert_eq!(w.get(x, 110, 0), Block::Wheat);
+    }
+    let button = [10.5, 110.06, 0.5];
+    use_at(&mut w, &mut life, &mut farmer, behind, button, 6);
+    advance(&mut life, &mut w, 200);
+    assert_eq!(w.get(19, 110, 0), Block::WaterFlow7);
+    use_at(&mut w, &mut life, &mut farmer, behind, button, 6);
+    advance(&mut life, &mut w, 100);
+    assert!((12..=19).all(|x| w.get(x, 110, 0) == Block::Air));
+    life.tick_actor(&mut w, &mut farmer, [19.5, 109.9375, 0.5], false);
+    for id in [295, 296] {
+        assert!(
+            farmer
+                .pack
+                .items
+                .belt
+                .iter()
+                .flatten()
+                .any(|s| s.id == id && s.count == 7)
+        );
+        assert!(drops(&life, id).is_empty());
+    }
+    let slot = farmer
+        .pack
+        .items
+        .belt
+        .iter()
+        .position(|s| s.is_some_and(|s| s.id == 295))
+        .unwrap();
+    use_at(
+        &mut w,
+        &mut life,
+        &mut farmer,
+        [19.5, 111., 1.5],
+        [19.5, 109.9375, 0.5],
+        slot,
+    );
+    assert_eq!(w.get(19, 110, 0), Block::Wheat0);
+}

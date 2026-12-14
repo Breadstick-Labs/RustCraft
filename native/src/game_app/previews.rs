@@ -8,10 +8,11 @@ use rustcraft_voxel::Block;
 impl Desktop {
     pub(super) fn preview_world(&mut self, ctx: &egui::Context) {
         self.wardrobe.open = false;
-        self.new_world.seed = "Native smoke".into();
-        self.create(ctx);
         let selection = std::env::var("RUSTCRAFT_PREVIEW_SCENE").unwrap_or_default();
         let scene = selection.as_str();
+        let farm = matches!(scene, "irrigation" | "irrigation-side" | "wheat");
+        self.new_world.seed = if farm { "64" } else { "Native smoke" }.into();
+        self.create(ctx);
         // Capture any palette item against the same horizon, in the same
         // slot, with the real player camera and Creative HUD. Zero is empty.
         if let Some(id) = scene.strip_prefix("hand-") {
@@ -41,6 +42,10 @@ impl Desktop {
             }
             self.player.yaw = 0.;
             self.player.pitch = -0.24;
+        }
+        if farm {
+            self.irrigation(scene);
+            self.reset_scene();
         }
         if scene == "motion" {
             // A single frame can catch all three transitions. Let the real
@@ -330,6 +335,110 @@ impl Desktop {
             self.input.command = Some(Command::Attack);
         }
         self.advance_local(ctx, 1. / 30., Default::default());
+    }
+
+    /// Flood two real rows across the x=0 seam. Both the waterline and the
+    /// harvested items in the screenshot come from the normal simulation.
+    fn irrigation(&mut self, scene: &str) {
+        use rustcraft_voxel::Block::*;
+        let profile = scene == "irrigation-side";
+        let y = self.player.feet[1].floor().min(110.) as i32;
+        self.life.set_world_time(3300);
+        self.explorer.mode = rustcraft_survival::progress::Mode::Creative;
+        self.hide_hud = true;
+        self.player.relocate([3.7, y as f32 + 2., 1.5]);
+        self.player.yaw = -0.53;
+        self.player.pitch = -0.36;
+        for z in -12..=3 {
+            for x in -11..=10 {
+                self.world
+                    .set(x, y - 1, z, if z >= -3 { Grass } else { Dirt });
+                self.world.set(x, y, z, if z >= -3 { Air } else { Grass });
+                for h in 1..=8 {
+                    self.world.set(x, y + h, z, Air);
+                }
+            }
+        }
+        if profile {
+            self.player.relocate([0.8, y as f32, 1.1]);
+            self.player.yaw = -0.12;
+            self.player.pitch = -0.16;
+        } else {
+            self.world.set(3, y, 1, Planks);
+            self.world.set(3, y + 1, 1, Planks);
+        }
+        if scene == "wheat" {
+            self.player.relocate([0.4, y as f32, 0.6]);
+            self.player.yaw = -0.06;
+            self.player.pitch = -0.21;
+            for x in -4..=3 {
+                self.world.set(x, y - 1, -5, Water);
+                self.world.set(x, y, -5, Air);
+                for z in [-4, -6, -7] {
+                    self.world.set(x, y - 1, z, Farmland);
+                    self.world.set(x, y, z, Block::wheat((x + 4) as u8));
+                }
+            }
+            return;
+        }
+        for z in [-5, -4] {
+            let device = [-5, y, z];
+            let button = [-6, y, z];
+            for (p, b) in [(device, Dispenser), (button, StoneButton)] {
+                self.life.change(&mut self.world, p, b);
+                self.life
+                    .machines
+                    .edit(&mut self.world, p, [1., 0., 0.], [0, -1, 0]);
+            }
+            self.life
+                .machines
+                .load_dispenser(&mut self.world, device, 326, 0, 1);
+            for x in -4..=4 {
+                self.world.set(x, y, z, Air);
+                self.world.set(
+                    x,
+                    y - 1,
+                    z,
+                    if (-3..=3).contains(&x) {
+                        Farmland
+                    } else {
+                        Planks
+                    },
+                );
+                if (-3..=3).contains(&x) {
+                    let p = [x, y, z];
+                    self.life
+                        .environment
+                        .plant(&mut self.world, self.life.time, p, Wheat);
+                    self.life.environment.fertilize(&mut self.world, p);
+                }
+            }
+            self.life
+                .machines
+                .interact(&mut self.world, button, self.life.time);
+        }
+        for x in -5..=5 {
+            self.world.set(x, y, -3, if profile { Glass } else { Slab });
+        }
+        // The rear irrigation ditch keeps the cane alive when the field drains.
+        for x in -4..=3 {
+            self.world.set(x, y, -7, Water);
+        }
+        for (x, height) in [(-4, 2), (-3, 3), (-1, 1), (0, 2), (2, 2), (3, 3)] {
+            for h in 1..=height {
+                self.world.set(x, y + h, -6, SugarCane);
+            }
+        }
+        for (x, height) in [(-6, 2), (0, 3), (4, 2), (6, 1)] {
+            self.world.set(x, y, -8, Sand);
+            for h in 1..=height {
+                self.world.set(x, y + h, -8, Cactus);
+            }
+        }
+        for _ in 0..45 {
+            self.life.tick(&mut self.world, &[self.player.feet]);
+            self.life.take_changes();
+        }
     }
 
     fn cabin(&mut self, interior: bool) {

@@ -65,15 +65,19 @@ impl Machines {
         }
     }
 
+    fn displaced(b: Block) -> bool {
+        b.is_fluid() || matches!(b.launch_id(), 6 | 18 | 59 | 81 | 83 | 104 | 105 | 115)
+    }
+
     fn movable(b: Block) -> bool {
-        !b.is_hall_fixture()
-            && !matches!(b.launch_id(), 26 | 61 | 62 | 64 | 71)
+        !Self::displaced(b)
+            && !b.is_hall_fixture()
+            && !matches!(b.launch_id(), 23 | 26 | 61 | 62 | 64 | 71)
             && !matches!(
                 b,
                 Block::Obsidian
                     | Block::Bedrock
                     | Block::Chest
-                    | Block::Dispenser
                     | Block::Spawner
                     | Block::NoteBlock
                     | Block::Jukebox
@@ -112,7 +116,18 @@ impl Machines {
                     return;
                 }
                 let block = read(w, q);
-                if block == Block::Air || block.is_fluid() {
+                if block == Block::Air {
+                    break;
+                }
+                // This is the terminus of a successful push. Plants break
+                // here even with a wall beyond them. A sticky retraction
+                // must never pull a stalk or a water source back with it.
+                if Self::displaced(block) {
+                    self.effects.push(Effect::PistonDisplaced {
+                        at: q,
+                        block,
+                        direction: d,
+                    });
                     break;
                 }
                 if n == 12

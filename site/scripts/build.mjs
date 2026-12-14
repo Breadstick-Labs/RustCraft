@@ -29,6 +29,7 @@ const fields = {
   silicon: assets + archives[1],
   intel: assets + archives[2],
   linux: assets + archives[3],
+  farming: github + '/blob/' + tag + '/docs/farming.md',
   expedition: github + '/blob/' + tag + '/docs/millwater.md',
   guide: github + '/blob/' + tag + '/docs/server.md',
   image: 'ghcr.io/' + repo.split('/')[0].toLowerCase() + '/rustcraft-server:' + tag.slice(1),
@@ -50,6 +51,7 @@ if (playable) {
 writeFileSync('dist/robots.txt', meta.robots)
 writeFileSync('dist/sitemap.xml', meta.sitemap)
 copyFileSync('../native/assets/icon.png', 'dist/icon.png')
+copyFileSync('../docs/harvest.png', 'dist/harvest.png')
 copyFileSync('../docs/millwater.jpg', 'dist/millwater.jpg')
 copyFileSync('../server.env.example', 'dist/server.env.example')
 copyFileSync('../LICENSE', 'dist/license.txt')

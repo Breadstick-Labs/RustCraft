@@ -6,6 +6,8 @@ RustCraft is a first-person voxel game for desktop and WebAssembly, written in R
 
 ## In this checkout
 
+Try [a flood harvester](docs/farming.md) in **RustCraft 1.3**. Grow sugar cane and cactus, cut down a tree and watch its leaves fall, or send a stream across a row of golden wheat. A second pulse returns the water to the dispenser. Open **Pause** to see or copy your world seed.
+
 Follow the paired posts to [Millwater Reach](docs/millwater.md) in a new Survival world with structures enabled. Trade Sunreed for bread, swim through the flooded arch and bring home a reusable Waylamp or four Dayglass lights. Friends can join after the first trade and choose their own rewards. Try seed **64**.
 
 The game includes **Copper Lake**, an animated title scene with an original score. Open **Settings → Audio** to adjust **Music** and **Sound effects** separately. In **Display**, lower **View distance** to four chunks on smaller systems or raise it to twelve in single-player. The default is eight, also the maximum online. **World resolution** can render the 3D scene at 100%, 75% or 50% per axis. Text, inventory and the hotbar always use the full display resolution.
@@ -26,7 +28,7 @@ To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at 
 
 Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two supported spaces or click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
-**Compatibility.** Use matching 1.2 clients and hosts (protocol 21). [Back up your world](docs/server.md) before upgrading. The game reads previous terrain files and preserves their generator. Saving upgrades block states to 16 bits. Earlier releases cannot read that format.
+**Compatibility.** Use matching 1.3 clients and hosts (graphical protocol 22). [Back up your world](docs/server.md) before upgrading. Existing worlds keep their original terrain, including unexplored shores. Only new worlds generate wild sugar cane. New saves can contain block states that earlier releases cannot read.
 
 ## Play with AI agents
 

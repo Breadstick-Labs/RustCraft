@@ -26,7 +26,7 @@ pub use browser::{islands, list};
 pub struct Info {
     #[serde(default)]
     checkpoint: Option<bool>,
-    #[serde(default)]
+    #[serde(default = "rustcraft_survival::life::Life::legacy")]
     pub life: rustcraft_survival::life::Life,
     #[serde(default)]
     pub explorer: rustcraft_survival::life::Explorer,
@@ -167,7 +167,7 @@ impl Slot {
             if structures {
                 rustcraft_voxel::Generator::CURRENT
             } else {
-                rustcraft_voxel::Generator::LaunchWilderness
+                rustcraft_voxel::Generator::WILDERNESS
             },
         );
         let mut explorer = rustcraft_survival::life::Explorer::default();
@@ -331,10 +331,7 @@ mod modes {
         let dir = tempfile::tempdir()?;
         let (mut slot, world) =
             Slot::create_with_rules(dir.path(), "Hardcore".into(), 19, Mode::Hardcore, false)?;
-        assert_eq!(
-            world.generator(),
-            rustcraft_voxel::Generator::LaunchWilderness
-        );
+        assert_eq!(world.generator(), rustcraft_voxel::Generator::WILDERNESS);
         slot.info.explorer.journal.award(Goal::Pack);
         slot.save(&world)?;
         slot.mark_fallen()?;

@@ -97,7 +97,10 @@ impl WindowSmoke {
             // short timing windows for scenes with scripted actions.
             let scenic = matches!(
                 env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref(),
-                Ok("character"
+                Ok("irrigation"
+                    | "irrigation-side"
+                    | "wheat"
+                    | "character"
                     | "builder"
                     | "cabin"
                     | "palette"

@@ -20,9 +20,9 @@ const SHAPES: [Shape; Block::ALL.len()] = {
     while i < table.len() {
         table[i] = match Block::ALL[i] {
             Block::Air => Shape::Air,
-            Block::Water => Shape::Water,
+            b if b.is_water() => Shape::Water,
             Block::Glass => Shape::Glass,
-            Block::Leaves | Block::SpruceLeaves | Block::BirchLeaves => Shape::Leaves,
+            b if b.launch_id() == 18 => Shape::Leaves,
             b if plant(b) || partial_block(b) || crate::machine_art::special(b) => Shape::Model,
             _ => Shape::Solid,
         };
@@ -210,8 +210,8 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
                         && (neighbor == Block::Air
                             || custom(neighbor)
                             || neighbor.launch_id() == 18
-                            || (block != neighbor
-                                && matches!(neighbor, Block::Water | Block::Glass)))
+                            || (neighbor.is_water() && !block.is_water())
+                            || (neighbor == Block::Glass && block != neighbor))
                 });
                 assert!(faces.plane(axis, positive, plane, area).eq(expected));
             }

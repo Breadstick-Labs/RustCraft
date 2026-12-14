@@ -33,6 +33,9 @@ fn removing_a_wall_exposes_water_and_loose_sand_falls_across_tick_boundaries() {
             }
         }
     }
+    // Cap the back of the raised trough. Otherwise the nearer spillway
+    // at x=12 diverts all the water away from the wall we are testing.
+    w.set(14, 111, 1, Block::Stone);
     w.set(15, 111, 1, Block::Water);
     w.set(16, 111, 1, Block::Stone);
     w.set(17, 113, 1, Block::Sand);
@@ -98,7 +101,7 @@ fn shared_chest_transactions_and_seed_to_wheat_work_via_player_actions() {
     assert_eq!(w.get(1, 111, 2), Block::Farmland);
     a.pack.items.belt[0] = Some(Stack::one(295));
     l.act(&mut w, &mut a, target, false, Some(Command::Use));
-    assert_eq!(w.get(1, 112, 2), Block::Wheat);
+    assert_eq!(w.get(1, 112, 2), Block::Wheat0);
     a.pack.items.belt[0] = Some(Stack {
         id: 351,
         meta: 15,

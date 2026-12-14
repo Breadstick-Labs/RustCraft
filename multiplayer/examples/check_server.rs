@@ -65,7 +65,7 @@ async fn main() -> Result<()> {
             let (mut player, arrival) =
                 Client::connect(target(), "Builder", &dir.join("builder")).await?;
             ensure!(arrival.seed == 64);
-            ensure!(arrival.generator == rustcraft_voxel::Generator::LaunchWilderness);
+            ensure!(arrival.generator == rustcraft_voxel::Generator::WILDERNESS);
             let frame = player.exchange(Input::default()).await?;
             ensure!(frame.explorer.mode == rustcraft_survival::progress::Mode::Creative);
             let rejection = Client::connect(target(), "Extra", &dir.join("extra"))

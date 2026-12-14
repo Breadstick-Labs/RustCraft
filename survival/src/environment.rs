@@ -6,7 +6,12 @@ use rustcraft_voxel::{Block, HEIGHT, World, climate::Biome};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+mod fluids;
 mod motion;
+mod plants;
+pub(crate) use fluids::washable;
+pub(crate) use plants::leaf_drops;
+pub(crate) use plants::plant_supported;
 
 pub(crate) fn get(w: &mut World, [x, y, z]: Cell) -> Block {
     w.get(x, y, z)
@@ -190,6 +195,10 @@ pub struct Environment {
     falling: Vec<motion::Falling>,
     #[serde(with = "entries")]
     flow: BTreeMap<Cell, u8>,
+    #[serde(default = "legacy_world")]
+    migrate_1_2: bool,
+    #[serde(default, with = "entries")]
+    growth: BTreeMap<Cell, u8>,
     #[serde(with = "entries")]
     crops: BTreeMap<Cell, u8>,
     #[serde(with = "entries")]
@@ -200,10 +209,25 @@ pub struct Environment {
     pub lightning: Option<Lightning>,
     #[serde(skip)]
     changed: BTreeSet<Cell>,
-    #[serde(skip)]
-    pub(crate) detached: Vec<(Cell, u16)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) detached: Vec<(Cell, Stack)>,
 }
+
+// Newly created environments default to false. Old checkpoints lack this field.
+fn legacy_world() -> bool {
+    true
+}
+
 impl Environment {
+    /// An old slot without a simulation or an imported pre-Riverbanks
+    /// terrain file can only identify foliage placed by its edit records.
+    pub(crate) fn legacy() -> Self {
+        Self {
+            migrate_1_2: true,
+            ..Self::default()
+        }
+    }
+
     pub fn wake(&mut self, time: u64, p: Cell) {
         for offset in ADJ.into_iter().chain([[0, 0, 0]]) {
             let cell = add(p, offset);
@@ -219,16 +243,21 @@ impl Environment {
         std::mem::take(&mut self.changed).into_iter().collect()
     }
     pub fn set(&mut self, w: &mut World, t: u64, p: Cell, b: Block) -> bool {
+        let old = get(w, p);
         if w.set(p[0], p[1], p[2], b) {
             self.changed.insert(p);
             self.wake(t, p);
-            if !matches!(b, Block::FlowingWater | Block::FlowingLava) {
+            if b.is_water() && washable(old) {
+                self.harvest(t, p, old, p);
+            }
+            if old.is_water() && !b.is_water() {
+                self.check_cane(w, t, p);
+            }
+            if b != Block::FlowingLava {
                 self.flow.remove(&p);
             }
-            if !matches!(
-                b,
-                Block::Wheat | Block::PumpkinStem | Block::MelonStem | Block::NetherWart
-            ) {
+            self.growth.remove(&p);
+            if !matches!(b, Block::PumpkinStem | Block::MelonStem | Block::NetherWart) {
                 self.crops.remove(&p);
             }
             true
@@ -236,17 +265,27 @@ impl Environment {
             false
         }
     }
-    pub fn mature(&self, p: Cell) -> bool {
-        self.crops.get(&p).copied().unwrap_or(7) >= 7
+    pub(crate) fn mature(&self, p: Cell, block: Block) -> bool {
+        block
+            .wheat_age()
+            .or_else(|| self.crops.get(&p).copied())
+            .unwrap_or(7)
+            >= 7
     }
     pub fn plant(&mut self, w: &mut World, t: u64, p: Cell, crop: Block) -> bool {
+        if crop == Block::Wheat {
+            return self.set(w, t, p, Block::Wheat0);
+        }
         if !self.set(w, t, p, crop) {
             return false;
         }
         self.crops.insert(p, 0);
         true
     }
-    pub fn fertilize(&mut self, p: Cell) -> bool {
+    pub fn fertilize(&mut self, w: &mut World, p: Cell) -> bool {
+        if matches!(get(w, p).wheat_age(), Some(0..=6)) {
+            return self.ripen(w, p, 7);
+        }
         if let Some(stage) = self.crops.get_mut(&p)
             && *stage < 7
         {
@@ -259,6 +298,9 @@ impl Environment {
         self.tick_phase(w, t, t % 24_000, players);
     }
     pub fn tick_phase(&mut self, w: &mut World, t: u64, hour: u64, players: &[Point]) {
+        if self.migrate_1_2 {
+            self.upgrade_states(w);
+        }
         let overworld = crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld;
         if overworld && t >= self.until {
             let random = mix(w.seed() ^ t);
@@ -290,6 +332,7 @@ impl Environment {
         }
         self.tick_gravity(w, t, players);
         self.tick_fluids(w, t, players);
+        self.tick_plants(w, t, hour, players);
         if overworld && self.weather == Weather::Thunder {
             let roll = mix(w.seed() ^ t);
             if roll.is_multiple_of(960) {
@@ -451,7 +494,6 @@ impl Environment {
         let down = add(p, [0, -1, 0]);
         if block == Block::Fire {
             self.burn(w, t, p);
-            return;
         }
         if motion::loose(block) {
             if p[1] > 0 && motion::unsupported(get(w, down)) {
@@ -464,190 +506,21 @@ impl Environment {
                 self.set(w, t, p, Block::Air);
             } else if !get(w, down).is_solid() && self.set(w, t, p, Block::Air) {
                 self.set(w, t, other, Block::Air);
-                self.detached.push((p, 355));
+                self.detached.push((p, Stack::one(355)));
             }
             return;
         }
-        if let Some(offset) = block.support() {
-            if !get(w, add(p, offset)).is_solid() && self.set(w, t, p, Block::Air) {
-                self.detached.push((p, block.launch_id()));
-            }
-            return;
-        }
-        if matches!(block.launch_id(), 6 | 37 | 38 | 59 | 104 | 105) {
-            if !get(w, down).is_solid() {
-                self.set(w, t, p, Block::Air);
-            }
-            return;
-        }
-        if block != Block::Air && !block.is_fluid() {
-            return;
-        }
-        // One tick has passed since the edit. Keep slow updates independent
-        // of attachment checks, so a busy neighbor can't speed up the flow.
-        let (queue, delay) = match Self::source(w, p, block) {
-            Some(Block::Water) => (&mut self.water, 5),
-            Some(Block::Lava) if w.generator() == rustcraft_voxel::Generator::Nether => {
-                (&mut self.lava, 10)
-            }
-            Some(Block::Lava) => (&mut self.lava, 30),
-            _ => return,
-        };
-        let due = t + delay - 1;
-        queue.schedule(due, p);
-        // The block below may just have filled. Its direct neighbors do not
-        // include the four outlets beside this source or waterfall.
-        if block.is_fluid() {
-            for d in SIDES {
-                let q = add(p, d);
-                if matches!(
-                    get(w, q),
-                    Block::Air | Block::FlowingWater | Block::FlowingLava
-                ) {
-                    queue.schedule(due, q);
-                }
-            }
-        }
-    }
-
-    fn source(w: &mut World, p: Cell, block: Block) -> Option<Block> {
-        Some(match block {
-            Block::Water | Block::FlowingWater => Block::Water,
-            Block::Lava | Block::FlowingLava => Block::Lava,
-            Block::Air => {
-                let up = get(w, add(p, [0, 1, 0]));
-                if matches!(up, Block::Lava | Block::FlowingLava) {
-                    Block::Lava
-                } else if matches!(up, Block::Water | Block::FlowingWater)
-                    || SIDES
-                        .iter()
-                        .any(|&d| matches!(get(w, add(p, d)), Block::Water | Block::FlowingWater))
-                {
-                    Block::Water
-                } else if SIDES
-                    .iter()
-                    .any(|&d| matches!(get(w, add(p, d)), Block::Lava | Block::FlowingLava))
-                {
-                    Block::Lava
-                } else {
-                    return None;
-                }
-            }
-            _ => return None,
-        })
-    }
-
-    fn tick_fluids(&mut self, w: &mut World, t: u64, players: &[Point]) {
-        // Evaluate against the same terrain before committing. Otherwise, a
-        // row of already awake cells can fill in one tick in coordinate order.
-        let mut changes = Vec::new();
-        for source in [Block::Water, Block::Lava] {
-            for _ in 0..96 {
-                let queue = if source == Block::Water {
-                    &mut self.water
-                } else {
-                    &mut self.lava
-                };
-                let Some(p) = queue.pop(t) else { break };
-                if !motion::nearby(players, p) {
-                    queue.schedule(t + 100, p);
-                    continue;
-                }
-                let block = get(w, p);
-                if Self::source(w, p, block) == Some(source)
-                    && let Some(change) = self.flow_change(w, p, block, source)
-                {
-                    changes.push((p, change));
-                }
-            }
-        }
-        for (p, (material, level)) in changes {
-            let changed = self.set(w, t, p, material);
-            if let Some(level) = level
-                && self.flow.insert(p, level) != Some(level)
-                && !changed
-            {
-                self.wake(t, p);
-            }
-        }
-    }
-
-    fn flow_change(
-        &self,
-        w: &mut World,
-        p: Cell,
-        block: Block,
-        source: Block,
-    ) -> Option<(Block, Option<u8>)> {
-        let down = add(p, [0, -1, 0]);
-        let flowing = if source == Block::Water {
-            Block::FlowingWater
-        } else {
-            Block::FlowingLava
-        };
-        if source == Block::Lava
-            && block.is_fluid()
-            && SIDES
-                .into_iter()
-                .chain([[0, 1, 0]])
-                .any(|d| matches!(get(w, add(p, d)), Block::Water | Block::FlowingWater))
+        if let Some(offset) = block.support()
+            && !get(w, add(p, offset)).is_solid()
+            && self.set(w, t, p, Block::Air)
         {
-            return Some((
-                if block == Block::Lava {
-                    Block::Obsidian
-                } else {
-                    Block::Cobblestone
-                },
-                None,
-            ));
+            self.detached.push((p, Stack::one(block.launch_id())));
         }
-        if block == source {
-            return None;
+        if !plant_supported(w, p, block) {
+            self.uproot(w, t, p, block);
+            return;
         }
-        let above = get(w, add(p, [0, 1, 0]));
-        let level = if above == source || above == flowing {
-            Some(8)
-        } else {
-            let mut nsource = 0;
-            let mut best = 8;
-            for d in SIDES {
-                let q = add(p, d);
-                let b = get(w, q);
-                if b == source {
-                    nsource += 1;
-                    if get(w, add(q, [0, -1, 0])) != Block::Air {
-                        best = 0;
-                    }
-                } else if b == flowing
-                    && !matches!(
-                        get(w, add(q, [0, -1, 0])),
-                        Block::Air | Block::FlowingWater | Block::FlowingLava
-                    )
-                {
-                    best = best.min(self.flow.get(&q).copied().unwrap_or(7) % 8);
-                }
-            }
-            if nsource >= 2
-                && source == Block::Water
-                && (get(w, down).is_solid() || get(w, down) == Block::Water)
-            {
-                return Some((Block::Water, None));
-            }
-            let new = best
-                + if source == Block::Water || w.generator() == rustcraft_voxel::Generator::Nether {
-                    1
-                } else {
-                    2
-                };
-            (new < 8).then_some(new)
-        };
-        if let Some(level) = level {
-            Some((flowing, Some(level)))
-        } else if block == flowing {
-            Some((Block::Air, None))
-        } else {
-            None
-        }
+        self.schedule_fluid(w, t, p, block);
     }
 }
 pub(crate) fn mix(mut x: u64) -> u64 {
@@ -777,11 +650,14 @@ mod tests {
             assert!(env.plant(&mut w, 0, [x, y, z], Block::Wheat));
         }
         w.set(1, 86, 0, Block::Glowstone);
-        for n in 1..=120 {
-            env.tick(&mut w, n * 240, &[[0.5, 85., 0.5]]);
+        for t in 1..=300_000 {
+            env.tick_plants(&mut w, t, 6000, &[[0.5, 85., 0.5]]);
+            if get(&mut w, fields[0]) == Block::Wheat {
+                break;
+            }
         }
-        assert!(env.mature(fields[0]));
-        assert_eq!(env.crops[&fields[1]], 0);
+        assert_eq!(get(&mut w, fields[0]), Block::Wheat);
+        assert_eq!(get(&mut w, fields[1]), Block::Wheat0);
     }
     #[test]
     fn flint_and_steel_ignites_wood_through_player_use() {

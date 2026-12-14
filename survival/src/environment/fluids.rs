@@ -1,0 +1,345 @@
+//! Delayed, host-authoritative fluids. Resolve one wave against unchanged
+//! terrain before applying it so scan order cannot affect speed or branching.
+use super::*;
+use std::collections::VecDeque;
+
+/// Only fragile blocks can be harvested by a flood. Signs, doors, reeds,
+/// rails, ladders and permanent structures still hold back a stream.
+pub(crate) fn washable(b: Block) -> bool {
+    matches!(b.launch_id(),
+        6 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 69 | 75..=78 | 93 | 94 | 104..=106 | 115
+    )
+}
+
+/// Score all four exits together. The first step and four further steps
+/// fit inside an 11x11 square. Equal-distance paths may share an exit or
+/// rejoin before the drop, so propagate a bit for each possible first step.
+fn water_exits(w: &mut World, origin: Cell) -> u8 {
+    const RANGE: i32 = 5;
+    const SPAN: usize = (2 * RANGE + 1) as usize;
+    let index =
+        |p: Cell| (p[0] - origin[0] + RANGE) as usize + SPAN * (p[2] - origin[2] + RANGE) as usize;
+    let mut seen = [(u8::MAX, 0u8); SPAN * SPAN];
+    seen[index(origin)].0 = 0;
+    let mut queue = VecDeque::from([origin]);
+    let mut closest = u8::MAX;
+    let mut exits = 0;
+    while let Some(p) = queue.pop_front() {
+        let (depth, paths) = seen[index(p)];
+        if depth > closest {
+            break;
+        }
+        if depth > 0 {
+            let below = get(w, add(p, [0, -1, 0]));
+            if below == Block::Air || below.is_water() || washable(below) {
+                exits |= paths;
+                closest = depth;
+            }
+        }
+        if depth == RANGE as u8 || depth >= closest {
+            continue;
+        }
+        for (i, d) in SIDES.iter().enumerate() {
+            let q = add(p, *d);
+            let entry = &mut seen[index(q)];
+            let via = if depth == 0 { 1 << i } else { paths };
+            if entry.0 == depth + 1 {
+                entry.1 |= via;
+            } else if entry.0 == u8::MAX {
+                let block = get(w, q);
+                if matches!(block.launch_id(), 0 | 8) || washable(block) {
+                    *entry = (depth + 1, via);
+                    queue.push_back(q);
+                }
+            }
+        }
+    }
+    if exits == 0 { 0b1111 } else { exits }
+}
+
+/// A wave sees an immutable water map, so neighboring cells can share the
+/// results of both the downhill search and the upstream supply check.
+#[derive(Default)]
+struct WaterPaths {
+    exits: HashMap<Cell, u8>,
+    supplied: HashMap<Cell, bool>,
+}
+
+impl WaterPaths {
+    /// Do not let a receding stream fill the very hole that cut its supply.
+    /// Follow strictly decreasing levels, at most seven edges, to a live
+    /// source or waterfall. Another independently fed arm can still take over.
+    fn fed(&mut self, w: &mut World, p: Cell, level: u8) -> bool {
+        match level {
+            0 => return true,
+            8 => return get(w, add(p, [0, 1, 0])).is_water(),
+            _ => {}
+        }
+        if let Some(&fed) = self.supplied.get(&p) {
+            return fed;
+        }
+        let fed = SIDES.into_iter().any(|d| {
+            let q = add(p, d);
+            get(w, q)
+                .water_level()
+                .is_some_and(|up| up % 8 < level && self.fed(w, q, up))
+        });
+        self.supplied.insert(p, fed);
+        fed
+    }
+}
+
+impl Environment {
+    pub(super) fn check_cane(&mut self, w: &mut World, t: u64, p: Cell) {
+        // Cane roots sit one level above the four possible irrigation cells.
+        for d in SIDES {
+            let q = add(add(p, d), [0, 1, 0]);
+            if get(w, q) == Block::SugarCane {
+                self.pending.schedule(t + 1, q);
+            }
+        }
+    }
+
+    /// A piston writes its head or the last pushed block directly. Harvest
+    /// into the free space in front of that face, then forget the old stage.
+    pub(crate) fn piston_displaced(&mut self, w: &mut World, t: u64, p: Cell, b: Block, d: Cell) {
+        if b.is_water() {
+            self.check_cane(w, t, p);
+        } else if !b.is_fluid() {
+            let outlet = add(p, d);
+            let dest = if get(w, outlet).is_solid() { p } else { outlet };
+            if b.launch_id() == 18 {
+                self.detached
+                    .extend(leaf_drops(w.seed(), t, p, b).map(|s| (dest, s)));
+            } else {
+                self.harvest(t, p, b, dest);
+            }
+        }
+        self.flow.remove(&p);
+        self.growth.remove(&p);
+        self.crops.remove(&p);
+    }
+
+    pub(super) fn uproot(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
+        self.harvest(t, p, b, p);
+        self.set(w, t, p, Block::Air);
+    }
+
+    /// Capture maturity before replacing the plant and clearing its stage.
+    /// Floods and support loss pass through the same host-side pickup queue.
+    pub(super) fn harvest(&mut self, t: u64, p: Cell, b: Block, dest: Cell) {
+        if b == Block::Wheat {
+            self.detached.push((dest, Stack::one(296)));
+        }
+        if let Some(mut stack) =
+            crate::mining::harvest(b.launch_id(), 0, false, true).and_then(|info| info.drop)
+        {
+            if b == Block::NetherWart && self.mature(p, b) {
+                stack.count = 2 + (mix(t) % 3) as u8;
+            }
+            if stack.id == b.launch_id() {
+                stack.meta = b.variant().into();
+            }
+            self.detached.push((dest, stack));
+        }
+    }
+
+    pub(super) fn schedule_fluid(&mut self, w: &mut World, t: u64, p: Cell, block: Block) {
+        // One tick has passed since the edit. Keep slow updates independent
+        // of attachment checks, so a busy neighbor can't speed up the flow.
+        let (queue, delay) = match Self::source(w, p, block) {
+            Some(Block::Water) => (&mut self.water, 5),
+            Some(Block::Lava) if w.generator() == rustcraft_voxel::Generator::Nether => {
+                (&mut self.lava, 10)
+            }
+            Some(Block::Lava) => (&mut self.lava, 30),
+            _ => return,
+        };
+        let due = t + delay - 1;
+        queue.schedule(due, p);
+        // The block below may just have filled. Its direct neighbors do not
+        // include the four outlets beside this source or waterfall.
+        if block.is_fluid() {
+            for d in SIDES {
+                let q = add(p, d);
+                let b = get(w, q);
+                if matches!(b.launch_id(), 0 | 8 | 10) || washable(b) {
+                    queue.schedule(due, q);
+                }
+            }
+        }
+    }
+
+    fn source(w: &mut World, p: Cell, block: Block) -> Option<Block> {
+        Some(match block {
+            b if b.is_water() => Block::Water,
+            Block::Lava | Block::FlowingLava => Block::Lava,
+            b if b == Block::Air || washable(b) => {
+                let up = get(w, add(p, [0, 1, 0]));
+                if b == Block::Air && matches!(up, Block::Lava | Block::FlowingLava) {
+                    Block::Lava
+                } else if up.is_water() || SIDES.iter().any(|&d| get(w, add(p, d)).is_water()) {
+                    Block::Water
+                } else if b == Block::Air
+                    && SIDES
+                        .iter()
+                        .any(|&d| matches!(get(w, add(p, d)), Block::Lava | Block::FlowingLava))
+                {
+                    Block::Lava
+                } else {
+                    return None;
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    pub(super) fn tick_fluids(&mut self, w: &mut World, t: u64, players: &[Point]) {
+        // Evaluate against the same terrain before committing. Otherwise, a
+        // row of already awake cells can fill in one tick in coordinate order.
+        let mut changes = Vec::new();
+        let mut paths = WaterPaths::default();
+        for source in [Block::Water, Block::Lava] {
+            for _ in 0..96 {
+                let queue = if source == Block::Water {
+                    &mut self.water
+                } else {
+                    &mut self.lava
+                };
+                let Some(p) = queue.pop(t) else { break };
+                if !motion::nearby(players, p) {
+                    queue.schedule(t + 100, p);
+                    continue;
+                }
+                let block = get(w, p);
+                if Self::source(w, p, block) == Some(source)
+                    && let Some(change) = self.flow_change(w, p, block, source, &mut paths)
+                {
+                    changes.push((p, change));
+                }
+            }
+        }
+        for (p, (material, level)) in changes {
+            let changed = self.set(w, t, p, material);
+            if let Some(level) = level
+                && self.flow.insert(p, level) != Some(level)
+                && !changed
+            {
+                self.wake(t, p);
+            }
+        }
+    }
+
+    fn flow_change(
+        &self,
+        w: &mut World,
+        p: Cell,
+        block: Block,
+        source: Block,
+        paths: &mut WaterPaths,
+    ) -> Option<(Block, Option<u8>)> {
+        let down = add(p, [0, -1, 0]);
+        let water = source == Block::Water;
+        let flowing = |b: Block| b.launch_id() == if water { 8 } else { 10 };
+        if source == Block::Lava
+            && block.is_fluid()
+            && SIDES
+                .into_iter()
+                .chain([[0, 1, 0]])
+                .any(|d| get(w, add(p, d)).is_water())
+        {
+            return Some((
+                if block == Block::Lava {
+                    Block::Obsidian
+                } else {
+                    Block::Cobblestone
+                },
+                None,
+            ));
+        }
+        let above = get(w, add(p, [0, 1, 0]));
+        if block.is_water() && matches!(above, Block::Lava | Block::FlowingLava) {
+            // Lava entering from overhead hardens the receiving water cell.
+            return Some((Block::Stone, None));
+        }
+        if block == source {
+            return None;
+        }
+        let level = if above == source || flowing(above) {
+            Some(8)
+        } else {
+            let mut nsource = 0;
+            let mut best = 8;
+            for (i, d) in SIDES.into_iter().enumerate() {
+                let q = add(p, d);
+                let b = get(w, q);
+                if b == source {
+                    nsource += 1;
+                } else if !flowing(b) {
+                    continue;
+                }
+                let below = get(w, add(q, [0, -1, 0]));
+                if below == Block::Air
+                    || water && washable(below)
+                    || b != source && matches!(below.launch_id(), 8 | 10)
+                {
+                    continue;
+                }
+                let step = if b == source {
+                    0
+                } else {
+                    b.water_level()
+                        .or_else(|| self.flow.get(&q).copied())
+                        .unwrap_or(7)
+                        % 8
+                };
+                if step >= best || step >= 7 {
+                    continue;
+                }
+                // Existing downhill flow can recede one step per wave. Only
+                // new or reversing flow has to prove it can draw from above.
+                if water
+                    && b != Block::Water
+                    && block.water_level().is_none_or(|old| step >= old)
+                    && !paths.fed(w, q, b.water_level().unwrap())
+                {
+                    continue;
+                }
+                // SIDES lists opposite directions in pairs. The exit from
+                // q toward p is the reverse of the search direction.
+                if water
+                    && !block.is_water()
+                    && *paths.exits.entry(q).or_insert_with(|| water_exits(w, q)) & (1 << (i ^ 1))
+                        == 0
+                {
+                    continue;
+                }
+                best = step;
+            }
+            if nsource >= 2
+                && source == Block::Water
+                && (get(w, down).is_solid() || get(w, down) == Block::Water)
+            {
+                return Some((Block::Water, None));
+            }
+            let new = best
+                + if source == Block::Water || w.generator() == rustcraft_voxel::Generator::Nether {
+                    1
+                } else {
+                    2
+                };
+            (new < 8).then_some(new)
+        };
+        if let Some(level) = level {
+            if water {
+                Some((Block::water(level), None))
+            } else {
+                Some((Block::FlowingLava, Some(level)))
+            }
+        } else if flowing(block) {
+            Some((Block::Air, None))
+        } else {
+            None
+        }
+    }
+}

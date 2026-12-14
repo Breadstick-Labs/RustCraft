@@ -15,10 +15,20 @@ const HALF_WIDTH: i32 = 5;
 const HALF_HEIGHT: i32 = 3;
 
 fn material(block: Block) -> String {
+    // Color is visible to graphical players. Give a farmer the same cue
+    // without exposing age counters or hidden growth progress.
+    if let Some(age) = block.wheat_age() {
+        return if age == 7 {
+            "Ripe wheat"
+        } else {
+            "Growing wheat"
+        }
+        .into();
+    }
     // Collapse orientation, machine internals and visual lookalikes.
     let visible = match block {
         Block::InfestedStone => Block::Stone,
-        Block::FlowingWater => Block::Water,
+        b if b.is_water() => Block::Water,
         Block::FlowingLava => Block::Lava,
         Block::PoweredRepeater => Block::Repeater,
         _ => Block::from_launch_id(block.launch_id()).unwrap_or(block),
@@ -236,4 +246,15 @@ pub(super) fn view<'a>(
         view["boss_percent"] = json!(dragon.health / 2);
     }
     view
+}
+
+#[test]
+fn visible_harvest_cues_never_leak_hidden_growth_or_machine_state() {
+    for age in 0..7 {
+        assert_eq!(material(Block::wheat(age)), "Growing wheat");
+    }
+    assert_eq!(material(Block::Wheat), "Ripe wheat");
+    assert_eq!(material(Block::WaterFlow7), "Water");
+    assert_eq!(material(Block::PlacedLeaves), "Leaves");
+    assert_eq!(material(Block::DispenserDown), "Dispenser");
 }

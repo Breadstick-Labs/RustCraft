@@ -104,12 +104,8 @@ impl Player {
     ) {
         let p = Vec3::from(self.feet);
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
-        let immersed = world.get(
-            p.x.floor() as i32,
-            (p.y + 0.5).floor() as i32,
-            p.z.floor() as i32,
-        );
-        let wet = matches!(immersed, Block::FlowingWater | Block::Water);
+        let immersed = world.medium([p.x, p.y + 0.5, p.z]);
+        let wet = immersed.is_water();
         let ladder = matches!(immersed.launch_id(), 65 | 106);
         let web = immersed == Block::Cobweb;
         let can_step = self.grounded && !jump;
@@ -170,6 +166,9 @@ impl Player {
                     delta.z = 0.;
                 }
             }
+        }
+        if let Some(current) = world.water_current(self.feet, 0.5) {
+            delta += Vec3::from(current) * (1.39 * dt);
         }
         self.move_by(world, p, delta, can_step);
     }
@@ -282,25 +281,20 @@ impl Player {
             }
             check_eye = false;
             let b = world.get(cell.x, cell.y, cell.z);
-            if b != Block::Air
-                && (matches!(ray, Ray::Sight)
-                    || !b.is_fluid()
-                    || (matches!(ray, Ray::Pick { bucket: true })
-                        && matches!(b, Block::Water | Block::Lava)))
-            {
-                let shape = block_shape(world, cell, b, false);
-                // The face hit on a slab or stair can differ from the grid
-                // boundary crossed on the way into its cell.
-                if let Some((distance, face)) = shape
-                    .parts()
-                    .iter()
-                    .filter_map(|s| s.intersection(origin - cell.as_vec3(), direction, range))
-                    .min_by(|a, b| a.0.total_cmp(&b.0))
-                {
-                    let mut previous = cell;
-                    previous[face] -= step[face];
-                    return Some((Hit { cell, previous }, distance));
+            let targetable = match ray {
+                Ray::Sight => true,
+                Ray::Pick { bucket } => {
+                    !b.is_fluid() || bucket && matches!(b, Block::Water | Block::Lava)
                 }
+            };
+            if b != Block::Air
+                && targetable
+                && let Some((distance, face)) =
+                    ray_hit(world, cell, b, origin - cell.as_vec3(), direction, range)
+            {
+                let mut previous = cell;
+                previous[face] -= step[face];
+                return Some((Hit { cell, previous }, distance));
             }
         }
     }
@@ -351,11 +345,36 @@ pub fn surface_distance(
 ) -> Option<f32> {
     let p = IVec3::from_array(cell);
     let b = w.get(p.x, p.y, p.z);
-    block_shape(w, p, b, false)
+    ray_hit(
+        w,
+        p,
+        b,
+        Vec3::from(origin) - p.as_vec3(),
+        Vec3::from(dir),
+        5.,
+    )
+    .map(|(distance, _)| distance)
+}
+
+// The surface of a partial block can be behind the boundary crossed on
+// entering its cell. The distance query and the primary ray must agree.
+fn ray_hit(
+    w: &mut World,
+    cell: IVec3,
+    b: Block,
+    local: Vec3,
+    dir: Vec3,
+    range: f32,
+) -> Option<(f32, usize)> {
+    if b.is_water() {
+        let corners = crate::water::corners(cell.to_array(), |[x, y, z]| w.get(x, y, z));
+        return crate::water::intersection(corners, local, dir, range);
+    }
+    block_shape(w, cell, b, false)
         .parts()
         .iter()
-        .filter_map(|part| part.ray(Vec3::from(origin) - p.as_vec3(), Vec3::from(dir), 5.))
-        .min_by(f32::total_cmp)
+        .filter_map(|part| part.intersection(local, dir, range))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
 }
 
 /// Use the same connected neighbors as the picking ray for the focus box.

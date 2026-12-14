@@ -31,7 +31,7 @@ try {
             }
         }
     }
-    foreach ($file in 'README.md', 'Millwater.md', 'millwater.jpg', 'Directory.md', 'Server.md', 'server.env.example', 'Agents.md', 'agent_party.py', 'millwater_party.py') {
+    foreach ($file in 'README.md', 'Millwater.md', 'millwater.jpg', 'Farming.md', 'harvest.png', 'Directory.md', 'Server.md', 'server.env.example', 'Agents.md', 'agent_party.py', 'millwater_party.py') {
         if (!(Test-Path -LiteralPath (Join-Path $unpacked $file) -PathType Leaf)) {
             throw "Missing packaged file $file"
         }
@@ -48,8 +48,10 @@ try {
     }
     $readme = Get-Content -Raw -LiteralPath (Join-Path $unpacked 'README.md')
     $guide = Get-Content -Raw -LiteralPath (Join-Path $unpacked 'Millwater.md')
-    if (!$readme.Contains('](Millwater.md)') -or !$guide.Contains('](Server.md)')) {
-        throw 'Broken offline links between the readme, expedition and server guides.'
+    $farming = Get-Content -Raw -LiteralPath (Join-Path $unpacked 'Farming.md')
+    if (!$readme.Contains('](Millwater.md)') -or !$guide.Contains('](Server.md)') -or
+        !$readme.Contains('](Farming.md)') -or !$farming.Contains('](harvest.png)')) {
+        throw 'Broken offline links between the readme, player guides and server guide.'
     }
     $version = Get-Content -LiteralPath (Join-Path $unpacked 'Version.txt')
     $metadata = cargo metadata --locked --no-deps --format-version 1 --manifest-path "$PSScriptRoot/Cargo.toml" | ConvertFrom-Json

@@ -20,6 +20,31 @@ fn v1_restores_positions_and_starts_life_at_the_saved_tick() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn importing_an_old_build_protects_its_leaf_edits_without_regenerating_terrain() -> Result<()> {
+    use rustcraft_voxel::{Generator, World};
+    let dir = tempfile::tempdir()?;
+    let source = dir.path().join("import.rcvox");
+    let mut old = World::with_generator(83, Generator::Millwater);
+    old.set(-32, 115, 0, Block::SpruceLeaves);
+    old.save(&source)?;
+    let world = dir.path().join("imported");
+    let mut realm = Realm::open(&world, "different", Some(&source))?;
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    assert_eq!(layer.world.generator(), Generator::Millwater);
+    layer.life.tick(&mut layer.world, &[[0., 115., 0.]]);
+    assert_eq!(layer.world.get(-32, 115, 0), Block::PlacedSpruceLeaves);
+    layer.world.set(-33, 115, 0, Block::SpruceLeaves);
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut reopened = Realm::open(&world, "again", None)?;
+    let layer = reopened.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.tick(&mut layer.world, &[]);
+    assert_eq!(layer.world.get(-32, 115, 0), Block::PlacedSpruceLeaves);
+    assert_eq!(layer.world.get(-33, 115, 0), Block::SpruceLeaves);
+    Ok(())
+}
+
 // Written with the v2 positional Postcard layout and the original first-night crate.
 #[test]
 fn v2_checkpoint_preserves_creatures_drops_and_inventory() {

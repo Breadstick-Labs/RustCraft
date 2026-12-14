@@ -187,7 +187,10 @@ impl Fleet {
     ) -> Option<u64> {
         let b = w.get(p[0], p[1], p[2]);
         let y = match kind {
-            VehicleKind::Boat if matches!(b.launch_id(), 8 | 9) => 0.85,
+            VehicleKind::Boat if b.is_water() => {
+                let surface = w.water_surface(p.map(|n| n as f32 + 0.5));
+                (surface - p[1] as f32 - 0.04).max(0.01)
+            }
             VehicleKind::Boat => return None,
             _ if rail(b) => 0.14,
             _ => return None,
@@ -330,10 +333,11 @@ impl Fleet {
             }
             let p = cell(v.view.at);
             if v.view.kind == VehicleKind::Boat {
+                let flow = w.water_current(v.view.at, 0.).unwrap_or_default();
                 let dest = [
-                    v.view.at[0] + v.dir[0] * v.speed,
+                    v.view.at[0] + v.dir[0] * v.speed + flow[0] * 0.07,
                     v.view.at[1],
-                    v.view.at[2] + v.dir[1] * v.speed,
+                    v.view.at[2] + v.dir[1] * v.speed + flow[2] * 0.07,
                 ];
                 let q = cell(dest);
                 let surface = (p[1] - 1..=p[1] + 1)
@@ -341,7 +345,8 @@ impl Fleet {
                     .find(|&y| matches!(w.get(q[0], y, q[2]).launch_id(), 8 | 9));
                 if let Some(y) = surface {
                     if !w.get(q[0], y + 1, q[2]).is_solid() {
-                        v.view.at = [dest[0], y as f32 + 0.85, dest[2]];
+                        let surface = w.water_surface([dest[0], y as f32, dest[2]]);
+                        v.view.at = [dest[0], (surface - 0.04).max(y as f32 + 0.01), dest[2]];
                     }
                     v.speed *= 0.975;
                 } else {

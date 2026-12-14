@@ -2,6 +2,28 @@ use super::*;
 use crate::environment::mix;
 
 impl Life {
+    /// Return the container left after a successful pour or source pickup.
+    /// Hands and powered dispensers must agree on what can be collected.
+    pub(super) fn use_bucket(&mut self, w: &mut World, p: Cell, id: u16) -> Option<u16> {
+        if !(0..HEIGHT as i32).contains(&p[1]) {
+            return None;
+        }
+        let old = at(w, p);
+        let (next, result) = match id {
+            325 if old == Block::Water => (Block::Air, 326),
+            325 if old == Block::Lava => (Block::Air, 327),
+            326 if old == Block::Air || old.is_fluid() || crate::environment::washable(old) => {
+                if w.generator() == rustcraft_voxel::Generator::Nether {
+                    return Some(325);
+                }
+                (Block::Water, 325)
+            }
+            327 if old == Block::Air || old.is_fluid() => (Block::Lava, 325),
+            _ => return None,
+        };
+        self.change(w, p, next).then_some(result)
+    }
+
     pub(super) fn farm_use(
         &mut self,
         w: &mut World,
@@ -39,22 +61,21 @@ impl Life {
         }
         if id == 351
             && a.pack.items.belt[aim.slot].is_some_and(|s| s.meta == 15)
-            && self.environment.fertilize(h)
+            && (self.environment.fertilize(w, h)
+                || self.environment.grow_tree(w, self.time, h, soil))
         {
             consume(&mut a.pack.items.belt[aim.slot]);
+            if matches!(soil.launch_id(), 6 | 59) {
+                out.changed = Some(h);
+            }
             return true;
         }
-        if id == 325 && matches!(soil, Block::Water | Block::Lava) {
-            self.change(w, h, Block::Air);
-            a.pack.items.belt[aim.slot] =
-                Some(Stack::one(if soil == Block::Water { 326 } else { 327 }));
-            out.changed = Some(h);
-            return true;
-        }
-        if matches!(id, 326 | 327) && (at(w, p) == Block::Air || at(w, p).is_fluid()) {
-            self.change(w, p, if id == 326 { Block::Water } else { Block::Lava });
-            a.pack.items.belt[aim.slot] = Some(Stack::one(325));
-            out.changed = Some(p);
+        let bucket_at = if id == 325 { h } else { p };
+        if matches!(id, 325..=327)
+            && let Some(result) = self.use_bucket(w, bucket_at, id)
+        {
+            a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+            out.changed = Some(bucket_at);
             return true;
         }
         false
