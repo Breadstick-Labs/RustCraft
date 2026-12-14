@@ -1,6 +1,7 @@
 /target/
 /.codex/
 /.worktrees/
+__pycache__/
 *.rustcraft
 *.faultglass
 !tests/fixtures/*.faultglass

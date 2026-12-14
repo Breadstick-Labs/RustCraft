@@ -364,7 +364,7 @@ fn end_fight_restarts_and_returns_each_explorer_to_the_original_world() -> Resul
     realm.online.get_mut(&first).unwrap().player.feet = [1.5, y as f32, 0.5];
     realm.step();
     let returned = realm.frame(&first, &mut a)?;
-    assert_eq!(returned.generator, Generator::Launch);
+    assert_eq!(returned.generator, Generator::CURRENT);
     assert_eq!(returned.explorer.journey.ending, Ending::Reading);
     assert_eq!(realm.frame(&second, &mut b)?.generator, Generator::End);
     realm.input(

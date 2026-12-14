@@ -165,7 +165,7 @@ impl Slot {
         let world = World::with_generator(
             seed,
             if structures {
-                rustcraft_voxel::Generator::Launch
+                rustcraft_voxel::Generator::CURRENT
             } else {
                 rustcraft_voxel::Generator::LaunchWilderness
             },

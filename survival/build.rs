@@ -16,11 +16,28 @@ fn main() {
     let base = Path::new("../docs/v1/reference");
     let content = base.join("content.csv");
     let recipes = base.join("recipes.csv");
-    for path in [&content, &recipes] {
+    let additions = Path::new("content.csv");
+    let workshop = Path::new("recipes.csv");
+    for path in [content.as_path(), recipes.as_path(), additions, workshop] {
         println!("cargo:rerun-if-changed={}", path.display());
     }
     generated.push_str("pub static ITEMS: &[ItemDef] = &[\n");
-    for line in fs::read_to_string(content).unwrap().lines().skip(1) {
+    let launch = fs::read_to_string(content).unwrap();
+    let extra = fs::read_to_string(additions).unwrap();
+    let mut definitions: Vec<_> = launch
+        .lines()
+        .skip(1)
+        .chain(extra.lines().skip(1))
+        .collect();
+    let id = |line: &&str| line.split_once(',').unwrap().0.parse::<u16>().unwrap();
+    definitions.sort_by_key(id);
+    assert!(
+        definitions
+            .windows(2)
+            .all(|rows| id(&rows[0]) < id(&rows[1])),
+        "Duplicate item ID"
+    );
+    for line in definitions {
         let cols: [&str; 7] = line.split(',').collect::<Vec<_>>().try_into().unwrap();
         let [id, name, _, _, limit, wear, fuel] = cols;
         writeln!(
@@ -31,7 +48,13 @@ fn main() {
     }
     generated.push_str("];\npub static RECIPES: &[Recipe] = &[\n");
     let mut furnace = String::from("pub static SMELTING: &[(u16, Stack)] = &[\n");
-    for line in fs::read_to_string(recipes).unwrap().lines().skip(1) {
+    let extra = fs::read_to_string(workshop).unwrap();
+    for line in fs::read_to_string(recipes)
+        .unwrap()
+        .lines()
+        .skip(1)
+        .chain(extra.lines().skip(1))
+    {
         let [_, kind, width, height, raw_output, _, raw_inputs, _]: [&str; 8] =
             line.split(',').collect::<Vec<_>>().try_into().unwrap();
         let (id, meta, count) = token(raw_output);

@@ -23,17 +23,35 @@ impl ChunkPos {
 #[derive(Clone)]
 enum Section {
     Uniform(Block),
+    // Most generated sections only use the first 256 entries. Keep those
+    // at one byte per voxel, even in worlds that also contain wider states.
+    Compact(Arc<[u8; SECTION_VOLUME]>),
     Dense(Arc<[Block; SECTION_VOLUME]>),
 }
 
 impl Section {
+    #[inline]
+    fn get(&self, index: usize) -> Block {
+        match self {
+            Self::Uniform(fill) => *fill,
+            Self::Compact(ids) => Block::ALL[usize::from(ids[index])],
+            Self::Dense(cells) => cells[index],
+        }
+    }
+
     fn cells_mut(&mut self) -> &mut [Block; SECTION_VOLUME] {
-        if let Self::Uniform(fill) = self {
-            *self = Self::Dense(Arc::new([*fill; SECTION_VOLUME]));
+        match self {
+            Self::Uniform(fill) => *self = Self::Dense(Arc::new([*fill; SECTION_VOLUME])),
+            Self::Compact(ids) => {
+                *self = Self::Dense(Arc::new(std::array::from_fn(|i| {
+                    Block::ALL[usize::from(ids[i])]
+                })));
+            }
+            Self::Dense(cells) => return Arc::make_mut(cells),
         }
         match self {
             Self::Dense(cells) => Arc::make_mut(cells),
-            Self::Uniform(_) => unreachable!(),
+            _ => unreachable!(),
         }
     }
 }
@@ -58,26 +76,31 @@ impl Column {
             .map_or(0, |last| (last + 1) * WIDTH)
     }
 
-    /// Read a horizontal run with a single section lookup.
-    pub(crate) fn row(&self, y: usize, z: usize) -> [Block; WIDTH] {
+    /// Read one property per block with a single section lookup. Compact
+    /// rows index the table directly, without first decoding sixteen blocks.
+    #[inline]
+    pub fn map_row<T: Copy>(
+        &self,
+        y: usize,
+        z: usize,
+        table: &[T; Block::ALL.len()],
+    ) -> [T; WIDTH] {
+        assert!(y < HEIGHT && z < WIDTH);
+        let start = (y % WIDTH * WIDTH + z) * WIDTH;
         match &self.sections[y / WIDTH] {
-            Section::Uniform(b) => [*b; WIDTH],
-            Section::Dense(cells) => {
-                let start = (y % WIDTH * WIDTH + z) * WIDTH;
-                cells[start..start + WIDTH].try_into().unwrap()
-            }
+            Section::Uniform(b) => [table[*b as usize]; WIDTH],
+            Section::Compact(ids) => std::array::from_fn(|i| table[usize::from(ids[start + i])]),
+            Section::Dense(cells) => std::array::from_fn(|i| table[cells[start + i] as usize]),
         }
     }
 
     /// Local coordinates. Outside the column the result is air.
+    #[inline]
     pub fn get(&self, x: usize, y: usize, z: usize) -> Block {
         if x >= WIDTH || y >= HEIGHT || z >= WIDTH {
             return Block::Air;
         }
-        match &self.sections[y / WIDTH] {
-            Section::Uniform(block) => *block,
-            Section::Dense(cells) => cells[(y % WIDTH * WIDTH + z) * WIDTH + x],
-        }
+        self.sections[y / WIDTH].get((y % WIDTH * WIDTH + z) * WIDTH + x)
     }
 
     /// Generate one vertical run, taking writable ownership once per section.
@@ -99,24 +122,69 @@ impl Column {
     pub(crate) fn set(&mut self, x: usize, y: usize, z: usize, block: Block) -> bool {
         let section = &mut self.sections[y / WIDTH];
         let index = (y % WIDTH * WIDTH + z) * WIDTH + x;
-        let current = match section {
-            Section::Uniform(fill) => *fill,
-            Section::Dense(cells) => cells[index],
-        };
-        if current == block {
+        if section.get(index) == block {
             return false;
         }
-        section.cells_mut()[index] = block;
+        if let Section::Compact(ids) = section
+            && let Ok(id) = u8::try_from(block.state_id())
+        {
+            Arc::make_mut(ids)[index] = id;
+        } else {
+            section.cells_mut()[index] = block;
+        }
         true
     }
 
     pub(crate) fn compact(&mut self) {
         for section in &mut self.sections {
-            if let Section::Dense(cells) = section
-                && cells.iter().all(|b| *b == cells[0])
-            {
-                *section = Section::Uniform(cells[0]);
+            match section {
+                Section::Dense(cells) if cells.iter().all(|b| *b == cells[0]) => {
+                    *section = Section::Uniform(cells[0]);
+                }
+                Section::Compact(ids) if ids.iter().all(|id| *id == ids[0]) => {
+                    *section = Section::Uniform(Block::ALL[usize::from(ids[0])]);
+                }
+                Section::Dense(cells) if cells.iter().all(|b| b.state_id() <= u8::MAX.into()) => {
+                    *section = Section::Compact(Arc::new(std::array::from_fn(|i| {
+                        cells[i].state_id() as u8
+                    })));
+                }
+                _ => {}
             }
         }
     }
+}
+
+#[test]
+fn compact_sections_promote_without_truncating_or_changing_a_snapshot() {
+    let mut col = Column::empty();
+    for id in 0..=255 {
+        col.set(id % WIDTH, 31, id / WIDTH, Block::ALL[id]);
+    }
+    col.compact();
+    assert!(matches!(col.sections[1], Section::Compact(_)));
+    let states = std::array::from_fn(|i| Block::ALL[i]);
+    let old = col.clone();
+    assert!(col.set(1, 31, 0, Block::Water));
+    assert!(matches!(col.sections[1], Section::Compact(_)));
+    assert!(col.set(0, 30, 0, Block::ALL[256]));
+    col.compact();
+    assert!(matches!(col.sections[1], Section::Dense(_)));
+    assert_eq!(old.get(0, 30, 0), Block::Air);
+    assert_eq!(col.get(0, 30, 0), Block::ALL[256]);
+    for id in 0..=255 {
+        let (x, z) = (id % WIDTH, id / WIDTH);
+        assert_eq!(old.map_row(31, z, &states)[x], Block::ALL[id]);
+        assert_eq!(
+            col.map_row(31, z, &states)[x],
+            if id == 1 {
+                Block::Water
+            } else {
+                Block::ALL[id]
+            }
+        );
+    }
+    col.set(0, 30, 0, Block::Air);
+    col.compact();
+    assert!(matches!(col.sections[1], Section::Compact(_)));
 }

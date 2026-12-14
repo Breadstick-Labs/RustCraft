@@ -6,6 +6,8 @@ Start with a first shelter on a phone, then bring a second player into the same 
 
 ## Delivery path
 
+**RustCraft 1.2** brings the six stages together in [Millwater Reach](../millwater.md). See the [release checks and timings](millwater-checks.md) for what changed, how to replay each scenario and which device checks still need a physical run.
+
 These are proposed player outcomes. The [launch study](../v1/README.md) remains the reference for existing 1.0 worlds. Historical changes supply regression cases and design questions. Keep new world rules explicit, preserve earlier saves and develop original RustCraft content. The release numbers below belong to the sources. They do not reserve future RustCraft version numbers.
 
 | Stage | Depends on | Acceptance evidence | Release rows |
@@ -33,7 +35,7 @@ The row counts show how many source examples point to each stage. A whole update
 
 ### R3
 
-**Extend materials and machines.** Use R2’s recovered world to test a registry with more than 255 states. The [current block registry](../../voxel/src/block.rs) and [voxel save format](../../voxel/src/save.rs) use byte identifiers. Preserve old IDs before extending the format. Exercise a new workshop component, a cross-chunk channel and a falling stack through a restart. Measure host ticks and visible client frames separately. [Fluid observations](fluids.md) · [Sand and gravel](falling.md) · [Stress guide](../v1/simulation-stress.md)
+**Extend materials and machines.** Use R2’s recovered world to test a registry with more than 255 states. The [block registry](../../voxel/src/block.rs) and [voxel save format](../../voxel/src/save.rs) now support 16-bit identifiers and preserve the original byte values. Exercise a new workshop component, a cross-chunk channel and a falling stack through a restart. Measure host ticks and visible client frames separately. [Fluid observations](fluids.md) · [Sand and gravel](falling.md) · [Stress guide](../v1/simulation-stress.md)
 
 [Milestone 3](https://github.com/Breadstick-Labs/RustCraft/milestone/3) · [Tracking issue #49](https://github.com/Breadstick-Labs/RustCraft/issues/49)
 

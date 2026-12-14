@@ -31,7 +31,7 @@ fn tag(b: Block) -> u16 {
     }
 }
 fn is_device(id: u16) -> bool {
-    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107)
+    matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123)
 }
 fn axis(v: [f32; 3]) -> Cell {
     let i = if v[1].abs() > 0.75 {
@@ -66,7 +66,11 @@ impl Node {
             id: tag(b),
             facing: [0, 0, 1],
             attachment: [0, -1, 0],
-            signal: 0,
+            signal: if b.launch_id() == 123 {
+                b.emission()
+            } else {
+                0
+            },
             setting: 0,
             manual: false,
             pending: None,
@@ -465,6 +469,7 @@ impl Machines {
             }
             let desired = match id {
                 55 => self.dust(w, p),
+                123 => self.adjacent(w, p),
                 64 | 71 => {
                     if self.adjacent(w, p) > 0 || self.adjacent(w, offset(p, [0, 1, 0], 1)) > 0 {
                         15

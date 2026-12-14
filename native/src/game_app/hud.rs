@@ -57,11 +57,26 @@ impl Desktop {
             return;
         }
         self.inscription.reset();
-        if let Some(hit) = self.player.target(&mut self.world)
+        let target = self.player.target(&mut self.world);
+        if let Some(hit) = &target
             && let Some(lines) = self.furnishings.signs.get(&hit.cell.to_array())
             && lines.iter().any(|s| !s.is_empty())
         {
             crate::field_art::read_sign(ctx, lines);
+        } else if matches!(self.explorer.station, Station::Closed)
+            && self.explorer.vitals.health > 0
+            && !self.explorer.pack.items.belt[self.player.slot]
+                .is_some_and(|s| matches!(s.id, 345 | 347 | 358))
+        {
+            let block = target.map_or(rustcraft_voxel::Block::Air, |hit| {
+                self.world.get(hit.cell.x, hit.cell.y, hit.cell.z)
+            });
+            if let Some(hint) = self
+                .explorer
+                .millwater_hint(&self.world, self.player.feet, block)
+            {
+                trail_panel(ctx, hint);
+            }
         }
 
         self.aim_overlay(ctx);
@@ -200,4 +215,56 @@ impl Desktop {
             self.frame_stats = Default::default();
         }
     }
+}
+
+/// Paint directly so the clue never steals mouse capture or a finger drag.
+fn trail_panel(ctx: &egui::Context, (title, detail): rustcraft_survival::life::trail::Hint) {
+    let area = ctx.screen_rect();
+    let top = 14.;
+    #[cfg(target_arch = "wasm32")]
+    let top = crate::web::hud_top(ctx, top, None);
+    let zoom = ctx.zoom_factor();
+    let font = if area.width() * zoom < 480. || area.height() * zoom < 450. {
+        14.
+    } else {
+        16.
+    };
+    let p = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("millwater"),
+    ));
+    let accent = Color32::from_rgb(255, 211, 126);
+    let label = |s: &str, color| {
+        let mut size = font / zoom;
+        let mut l = p.layout_no_wrap(s.into(), egui::FontId::proportional(size), color);
+        let max = (area.width() - 50. / zoom).max(1.);
+        if l.size().x > max {
+            size *= max / l.size().x;
+            l = p.layout_no_wrap(s.into(), egui::FontId::proportional(size), color);
+        }
+        l
+    };
+    let heading = label(title, accent);
+    let text = label(detail, Color32::WHITE);
+    let mid = area.center().x;
+    let height = heading.size().y + text.size().y + 15. / zoom;
+    let width = heading.size().x.max(text.size().x) + 28. / zoom;
+    let origin = egui::pos2(mid - width / 2., area.top() + top);
+    let r = egui::Rect::from_min_size(origin, egui::vec2(width, height));
+    p.rect_filled(r, 4., Color32::from_rgba_unmultiplied(13, 27, 32, 228));
+    p.line_segment(
+        [
+            r.left_top() + egui::vec2(6., 0.),
+            r.right_top() - egui::vec2(6., 0.),
+        ],
+        (1.5 / zoom, accent),
+    );
+    let y = r.top() + 6. / zoom;
+    let y2 = y + heading.size().y + 2. / zoom;
+    p.galley(egui::pos2(mid - heading.size().x / 2., y), heading, accent);
+    p.galley(
+        egui::pos2(mid - text.size().x / 2., y2),
+        text,
+        Color32::WHITE,
+    );
 }

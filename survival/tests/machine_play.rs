@@ -240,3 +240,80 @@ fn saddle_equips_a_pig_and_its_rider_follows_the_animals_own_route() {
         Some([pig[0], pig[1] + 1., pig[2]])
     );
 }
+
+#[test]
+fn tideglass_crafts_places_tracks_each_level_and_breaks_into_one_unpowered_lamp() {
+    use rustcraft_survival::{CraftGrid, life::Body, placement};
+    let mut grid = CraftGrid::default();
+    for (i, id) in [(0, 20), (1, 20), (3, 331), (4, 5)] {
+        grid.slots[i] = Some(Stack::one(id));
+    }
+    let mut w = World::new(64);
+    let mut life = Life::default();
+    let mut player = Explorer::default();
+    let lamp = Stack::one(123);
+    assert_eq!(grid.collect(false, &mut player.pack.items), Some(lamp));
+    w.set(16, Y - 1, 0, Block::Stone);
+    let pos = [16, Y, 0];
+    let target = aim([16, Y - 1, 0], pos);
+    assert_eq!(
+        life.act(&mut w, &mut player, target, false, Some(Command::Use))
+            .changed,
+        Some(pos)
+    );
+    assert_eq!(player.pack.items.belt[0], None);
+    for level in 0..=15 {
+        let b = Block::tideglass(level);
+        assert_eq!(b.emission(), level);
+        assert_eq!(placement::pick(b), Some(lamp));
+        assert!(rustcraft_voxel::shape::at(b, [Block::Air; 4], true).full());
+    }
+    for x in 12..16 {
+        w.set(x, Y - 1, 0, Block::Stone);
+        w.set(
+            x,
+            Y,
+            0,
+            if x == 12 {
+                Block::Lever
+            } else {
+                Block::RedstoneWire
+            },
+        );
+        life.machines
+            .edit(&mut w, [x, Y, 0], [1., 0., 0.], [0, -1, 0]);
+    }
+    life.machines.interact(&mut w, [12, Y, 0], 0);
+    life.tick(&mut w, &[target.feet]);
+    assert_eq!(w.get(16, Y, 0), Block::Tideglass13);
+    assert_eq!(w.light_at([16, Y + 1, 0], 0), 12);
+    let hit = aim(pos, [16, Y, 1]);
+    for _ in 0..64 {
+        if life
+            .act(&mut w, &mut player, hit, true, None)
+            .changed
+            .is_some()
+        {
+            break;
+        }
+    }
+    assert_eq!(w.get(16, Y, 0), Block::Air);
+    assert_eq!(life.machines.signal(pos), 0);
+    let drops: Vec<_> = life
+        .entities
+        .iter()
+        .filter_map(|e| {
+            if let Body::Drop(s) = e.body {
+                Some(s)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(drops, [lamp]);
+    for _ in 0..25 {
+        life.tick(&mut w, &[[16.5, Y as f32, 0.5]]);
+        life.tick_actor(&mut w, &mut player, [16.5, Y as f32, 0.5], false);
+    }
+    assert_eq!(player.pack.items.belt[0], Some(lamp));
+}

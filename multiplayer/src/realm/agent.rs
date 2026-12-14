@@ -171,6 +171,14 @@ impl Realm {
             let held = actor.pack.items.belt[player.slot].map(|s| s.id);
             let mut view = sight::view(layer, player, peers, held);
             menu::instrument(&mut view, layer, player, actor, held);
+            let block = player
+                .target(&mut layer.world)
+                .map_or(rustcraft_voxel::Block::Air, |hit| {
+                    layer.world.get(hit.cell.x, hit.cell.y, hit.cell.z)
+                });
+            if let Some((title, detail)) = actor.millwater_hint(&layer.world, player.feet, block) {
+                view["millwater"] = json!({"title":title, "detail":detail});
+            }
             view["screen"] = json!("play");
             if actor.progress > 0. {
                 view["mining_percent"] = json!((100. * actor.progress) as u8);

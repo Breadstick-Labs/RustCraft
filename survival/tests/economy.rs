@@ -9,8 +9,8 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 }
 
 #[test]
-fn launch_recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 174);
+fn recipe_book_matches_player_actions() {
+    assert_eq!(RECIPES.len(), 176);
     for recipe in RECIPES {
         let mut grid = CraftGrid::default();
         let width = usize::from(recipe.width);

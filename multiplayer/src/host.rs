@@ -102,11 +102,22 @@ impl RuleOptions {
         }
     }
 }
+/// Effective values after loading a checkpoint and applying startup overrides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorldSettings {
+    pub seed: u64,
+    pub generator: rustcraft_voxel::Generator,
+    pub mode: rustcraft_survival::progress::Mode,
+    pub rules: rustcraft_survival::rules::ServerRules,
+    pub resumed: bool,
+}
+
 pub struct RunningHost {
     state: Arc<Mutex<GameHost>>,
     pub address: SocketAddr,
     pub web_address: Option<SocketAddr>,
     pub fingerprint: [u8; 32],
+    pub settings: WorldSettings,
     stop: watch::Sender<bool>,
     task: Option<JoinHandle<Result<()>>>,
 }
@@ -202,6 +213,7 @@ impl RunningHost {
             structures,
         )?;
         realm.configure(rules);
+        let settings = realm.settings();
         let keys = HostKey::open(&cfg.folder)?;
         let ticket_key = cfg
             .directory
@@ -336,6 +348,7 @@ impl RunningHost {
         });
         Ok(Self {
             address,
+            settings,
             web_address,
             fingerprint,
             stop,

@@ -18,7 +18,7 @@ pub struct World {
 
 impl World {
     pub fn new(seed: u64) -> Self {
-        Self::with_generator(seed, crate::Generator::Launch)
+        Self::with_generator(seed, crate::Generator::CURRENT)
     }
     pub fn with_generator(seed: u64, generator: crate::Generator) -> Self {
         Self {
@@ -32,6 +32,15 @@ impl World {
 
     pub fn generator(&self) -> crate::Generator {
         self.generator
+    }
+
+    pub fn surface(&self, x: i32, z: i32) -> crate::climate::Surface {
+        let old = crate::climate::surface(self.seed, x.into(), z.into());
+        if self.generator == crate::Generator::Millwater {
+            crate::millwater::surface(self.seed, x, z, old)
+        } else {
+            old
+        }
     }
 
     pub fn seed(&self) -> u64 {

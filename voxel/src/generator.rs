@@ -8,9 +8,15 @@ pub enum Generator {
     LaunchWilderness = 5,
     Nether = 3,
     End = 4,
+    Millwater = 6,
 }
 
 impl Generator {
+    /// Selecting a generator is a creation decision. Saves always use from_version.
+    pub const CURRENT: Self = Self::Millwater;
+    pub const fn structures(self) -> bool {
+        matches!(self, Self::Launch | Self::Millwater)
+    }
     pub fn from_version(v: u16) -> Option<Self> {
         match v {
             1 => Some(Self::Preview),
@@ -18,6 +24,7 @@ impl Generator {
             5 => Some(Self::LaunchWilderness),
             3 => Some(Self::Nether),
             4 => Some(Self::End),
+            6 => Some(Self::Millwater),
             _ => None,
         }
     }
@@ -25,6 +32,7 @@ impl Generator {
         match self {
             Self::Preview => Column::preview(seed, pos),
             Self::Launch => launch_column(seed, pos),
+            Self::Millwater => crate::millwater::column(seed, pos),
             Self::LaunchWilderness => crate::launch_terrain::column(seed, pos, false),
             Self::Nether => crate::realms::nether_column(seed, pos),
             Self::End => crate::realms::end_column(seed, pos),
@@ -38,7 +46,7 @@ impl Generator {
             }
             Self::End => crate::realms::END_ARRIVAL,
             Self::Preview => generation::preview_spawn(seed),
-            Self::Launch | Self::LaunchWilderness => {
+            Self::Launch | Self::LaunchWilderness | Self::Millwater => {
                 [0, climate::surface(seed, 0, 0).height + 1, 0]
             }
         }
@@ -46,11 +54,11 @@ impl Generator {
 }
 
 pub fn spawn(seed: u64) -> [i32; 3] {
-    Generator::Launch.spawn(seed)
+    Generator::CURRENT.spawn(seed)
 }
 
 impl Column {
     pub fn generate(seed: u64, pos: ChunkPos) -> Self {
-        Generator::Launch.column(seed, pos)
+        Generator::CURRENT.column(seed, pos)
     }
 }

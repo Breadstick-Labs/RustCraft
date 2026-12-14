@@ -64,10 +64,15 @@ node scripts/release.mjs stage "${image}@$digest"
   docker compose exec -T server test -s /data/join-code
 )
 (cd dist && sha256sum --check SHA256SUMS.txt)
+highlights=""
+if [[ -s "docs/releases/$version.md" ]]; then
+  highlights=$(cat "docs/releases/$version.md")
+fi
 cat > release-notes.md <<EOF
 <!-- rustcraft-release:$GITHUB_SHA -->
 [Play in a WebGPU browser](https://rustcraft.baileymiller.workers.dev/play/) or download RustCraft $version for your desktop. Browser worlds are stored on this device. Browsers can join a compatible server and cannot host games.
 
+$highlights
 
 Download and extract the archive for your computer. The player, dedicated server and optional directory are included. Use matching client and server builds. Back up existing worlds before upgrading.
 

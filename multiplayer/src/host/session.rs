@@ -66,7 +66,9 @@ impl Admissions {
         if !identity::secret_matches(&hello.code, &self.code) {
             ensure!(self.failures.len() < 4096, "Too many unsuccessful joins");
             self.failures.entry(addr).or_insert((now, 0)).1 += 1;
-            anyhow::bail!("A valid join code is required");
+            anyhow::bail!(
+                "A valid join code is required. Ask the host for the current invite and paste it again."
+            );
         }
         Ok(())
     }
@@ -79,7 +81,8 @@ fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
     );
     ensure!(
         h.protocol == PROTOCOL || native && h.protocol == wire::AGENT_PROTOCOL,
-        "Incompatible game protocol"
+        "Incompatible game protocol. Use RustCraft {} on both the client and server.",
+        env!("CARGO_PKG_VERSION")
     );
     ensure!(
         !h.name.trim().is_empty() && h.name.len() <= 48 && !h.name.chars().any(char::is_control),

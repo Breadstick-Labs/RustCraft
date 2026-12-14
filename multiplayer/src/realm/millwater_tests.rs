@@ -1,0 +1,407 @@
+use super::{Dimension, Realm};
+use rustcraft_voxel::{
+    Block, ChunkPos, Generator, HEIGHT, WIDTH, World, lighting::ColumnLight, millwater,
+};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+
+fn digest(world: &mut World, pos: ChunkPos) -> [u8; 32] {
+    let center = world.column(pos).clone();
+    let ring = [
+        (-1, 0),
+        (1, 0),
+        (0, -1),
+        (0, 1),
+        (-1, -1),
+        (1, -1),
+        (-1, 1),
+        (1, 1),
+    ]
+    .map(|(dx, dz)| {
+        world
+            .column(ChunkPos {
+                x: pos.x + dx,
+                z: pos.z + dz,
+            })
+            .clone()
+    });
+    let light = ColumnLight::build(&center, ring.each_ref().map(Some));
+    let mut hash = Sha256::new();
+    for y in 0..HEIGHT {
+        for z in 0..WIDTH {
+            for x in 0..WIDTH {
+                hash.update(center.get(x, y, z).state_id().to_le_bytes());
+            }
+        }
+    }
+    hash.update(light.center());
+    hash.finalize().into()
+}
+
+#[test]
+fn reverse_traversal_preserves_signed_borders_water_lighting_and_landmarks() {
+    let positions = [
+        (-1, -1),
+        (0, 0),
+        (1, -1),
+        (1, 0),
+        (2, -2),
+        (2, -1),
+        (2, 0),
+        (2, 1),
+        (3, 0),
+        (4, 0),
+        (4, -1),
+    ]
+    .map(|(x, z)| ChunkPos { x, z });
+    // Freeze the released generator, including the lit seam at each border.
+    // A new layout needs a new generation ID so unvisited old chunks agree.
+    for (seed, expected) in [
+        (
+            64,
+            "78db9d7e71b9d8fb2020b1202520c3dc556cc79764a267bfdd4ac0c533671942",
+        ),
+        (
+            9472,
+            "3d00f3b33ea641a218abb62f0c24cec5beed3a16c4607a573d31dbce47447906",
+        ),
+        (
+            u64::MAX,
+            "f17cf68040e2c14265ec20b84606080e8452000c952b4a18349f7ec2386c1206",
+        ),
+        (
+            0,
+            "1882974794353c421c4f097deacbb8ee0f1a41367ca3eb779f377030406928ad",
+        ),
+    ] {
+        let mut world = World::new(seed);
+        let first: BTreeMap<_, _> = positions
+            .iter()
+            .map(|&p| (p, digest(&mut world, p)))
+            .collect();
+        let folder = tempfile::tempdir().unwrap();
+        let mut host = Realm::open(folder.path(), &(seed as i64).to_string(), None).unwrap();
+        let (arrival, _) = host.join([6; 32], "Hiker".into(), 2).unwrap();
+        assert_eq!(
+            (arrival.seed, arrival.generator),
+            (seed, Generator::Millwater)
+        );
+        let reverse = &mut host.layers.get_mut(&Dimension::Overworld).unwrap().world;
+        for p in positions.into_iter().rev() {
+            assert_eq!(digest(reverse, p), first[&p], "seed={seed} {p:?}");
+        }
+        let mut combined = Sha256::new();
+        for hash in first.values() {
+            combined.update(hash);
+        }
+        let hash = hex::encode(combined.finalize());
+        assert_eq!(hash, expected, "seed {seed}");
+        println!("seed {seed}: {hash}");
+        let h = millwater::deck(seed);
+        assert_eq!(world.get(42, h, 0), Block::Water);
+        assert_eq!(world.get(42, h + 1, 0), Block::Stone);
+        assert_eq!(world.get(71, h + 2, 0), Block::Air);
+        assert!(world.light_at([72, h + 2, 0], 0) > 0);
+    }
+}
+
+const A: [u8; 32] = [11; 32];
+const B: [u8; 32] = [42; 32];
+const OVER: Dimension = Dimension::Overworld;
+
+fn contest(realm: &mut Realm) -> anyhow::Result<[u8; 32]> {
+    use rustcraft_survival::life::{Command, trail::Notice};
+    let mut before = Vec::new();
+    for id in [A, B] {
+        before.push((id, realm.explorers[&id].pack.items.clone()));
+        realm.input(
+            &id,
+            crate::Input {
+                pitch: -0.51,
+                command: Some(Command::Use),
+                ..Default::default()
+            },
+        )?;
+    }
+    // Both edges have arrived before the next simulation tick.
+    realm.step();
+    let mill = realm.layers[&OVER].life.mill.as_ref().unwrap();
+    let mut winners = Vec::new();
+    for (id, mut items) in before {
+        let a = &realm.explorers[&id];
+        if mill.last_buyer == Some(a.owner) {
+            items.belt[0].as_mut().unwrap().count -= 2;
+            assert!(
+                items
+                    .insert(rustcraft_survival::Stack {
+                        id: 297,
+                        count: 2,
+                        meta: 0
+                    })
+                    .is_none()
+            );
+            winners.push(id);
+            assert!(matches!(a.trail.notice, Some((Notice::Sold, _))));
+        } else {
+            assert!(matches!(a.trail.notice, Some((Notice::Empty, _))));
+        }
+        assert_eq!(items, a.pack.items);
+    }
+    assert_eq!(winners.len(), 1);
+    assert_eq!(mill.stock, 0);
+    Ok(winners[0])
+}
+
+#[test]
+fn one_basket_per_race_and_a_mid_delivery_checkpoint_preserves_the_wharf() -> anyhow::Result<()> {
+    use rustcraft_survival::{Stack, life::mill::Status};
+    let folder = tempfile::tempdir()?;
+    let mut realm = Realm::open(folder.path(), "64", None)?;
+    realm
+        .layers
+        .get_mut(&OVER)
+        .unwrap()
+        .life
+        .rules
+        .spawn_monsters = false;
+    let y = (millwater::deck(64) + 1) as f32;
+    for id in [A, B] {
+        realm.join(id, format!("Owner{}", id[0]), 2)?;
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([26.5, y, 0.5]);
+        realm.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(Stack {
+            id: 124,
+            count: 6,
+            meta: 0,
+        });
+    }
+    let winner = contest(&mut realm)?;
+    let other = if winner == A { B } else { A };
+    let inventories = [A, B].map(|id| realm.explorers[&id].pack.items.clone());
+    realm.leave(&winner);
+    for _ in 0..320 {
+        realm.step();
+        if realm.layers[&OVER].life.mill.as_ref().unwrap().carrying {
+            break;
+        }
+    }
+    let mill = realm.layers[&OVER].life.mill.clone().unwrap();
+    assert!(
+        mill.carrying && mill.status == Status::Returning,
+        "{mill:?}"
+    );
+    assert!(mill.appointment.is_some() && mill.herd.iter().all(Option::is_some));
+    let subjects = mill
+        .herd
+        .into_iter()
+        .chain([mill.trader])
+        .flatten()
+        .map(|id| {
+            let e = realm.layers[&OVER]
+                .life
+                .entities
+                .iter()
+                .find(|e| e.id == id)
+                .unwrap();
+            (id, e.at, e.fleece, e.health)
+        })
+        .collect::<Vec<_>>();
+    println!(
+        "Loaded basket on tick {}, appointment {:?}",
+        realm.tick, mill.appointment
+    );
+    let elsewhere = [960.5, 119., -512.5];
+    realm
+        .online
+        .get_mut(&other)
+        .unwrap()
+        .player
+        .relocate(elsewhere);
+    for _ in 0..60 {
+        realm.step();
+    }
+    assert!(
+        realm.layers[&OVER]
+            .world
+            .loaded(ChunkPos::at(26, -2))
+            .is_none()
+    );
+    realm.leave(&other);
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(folder.path(), "different", None)?;
+    let (_, mut view) = realm.join(other, "Returning".into(), 2)?;
+    assert!(realm.frame(&other, &mut view)?.explorer.trail.has_lead());
+    realm.join(winner, "Buyer".into(), 2)?;
+    assert_eq!(realm.layers[&OVER].life.mill.as_ref(), Some(&mill));
+    for (id, at, fleece, health) in subjects {
+        let e = realm.layers[&OVER]
+            .life
+            .entities
+            .iter()
+            .find(|e| e.id == id)
+            .unwrap();
+        assert_eq!((e.at, e.fleece, e.health), (at, fleece, health));
+    }
+    for (id, items) in [A, B].into_iter().zip(inventories) {
+        assert_eq!(items, realm.explorers[&id].pack.items);
+    }
+    realm
+        .online
+        .get_mut(&other)
+        .unwrap()
+        .player
+        .relocate([26.5, y, 0.5]);
+    for _ in 0..200 {
+        realm.step();
+        if realm.layers[&OVER].life.mill.as_ref().unwrap().stock == 1 {
+            break;
+        }
+    }
+    println!("Basket delivered on tick {}", realm.tick);
+    contest(&mut realm)?;
+    Ok(())
+}
+
+fn follow_inlet(realm: &mut Realm, id: [u8; 32]) -> anyhow::Result<()> {
+    use rustcraft_survival::life::trail::Stage;
+    let start = realm.tick;
+    let mut jump = false;
+    let mut air = 300;
+    for _ in 0..640 {
+        let before = realm.online[&id].player.feet[0];
+        realm.input(
+            &id,
+            crate::Input {
+                movement: [0, 1],
+                yaw: std::f32::consts::FRAC_PI_2,
+                jump,
+                ..Default::default()
+            },
+        )?;
+        realm.step();
+        let x = realm.online[&id].player.feet[0];
+        air = air.min(realm.explorers[&id].vitals.air);
+        jump = x - before < 0.01 && !(39.0..45.0).contains(&x);
+        if x >= 71.3 {
+            realm.input(&id, crate::Input::default())?;
+            realm.step();
+            assert!((1..300).contains(&air));
+            assert_eq!(realm.explorers[&id].trail.stage, Stage::Landed);
+            println!(
+                "Owner {} reached the hall in {} ticks, minimum air {air}",
+                id[0],
+                realm.tick - start
+            );
+            return Ok(());
+        }
+    }
+    panic!("stopped at {:?}", realm.online[&id].player.feet)
+}
+
+fn use_at(realm: &mut Realm, id: [u8; 32], [x, z]: [i32; 2]) -> anyhow::Result<()> {
+    let eye = realm.online[&id].player.eye();
+    let dx = x as f32 + 0.5 - eye.x;
+    let dz = z as f32 + 0.5 - eye.z;
+    let dy = millwater::deck(64) as f32 + 1.5 - eye.y;
+    realm.input(
+        &id,
+        crate::Input {
+            yaw: dx.atan2(-dz),
+            pitch: dy.atan2(dx.hypot(dz)),
+            command: Some(rustcraft_survival::life::Command::Use),
+            ..Default::default()
+        },
+    )?;
+    realm.step();
+    Ok(())
+}
+
+#[test]
+fn a_late_traveler_can_choose_the_other_seal_after_two_reconnections() -> anyhow::Result<()> {
+    use millwater::{COFFER, COUNTER, SUN, TIDE};
+    use rustcraft_survival::{
+        Stack,
+        life::trail::{Reward, Stage},
+    };
+    let folder = tempfile::tempdir()?;
+    let mut realm = Realm::open(folder.path(), "64", None)?;
+    realm
+        .layers
+        .get_mut(&OVER)
+        .unwrap()
+        .life
+        .rules
+        .spawn_monsters = false;
+    realm.join(A, "Hiker".into(), 2)?;
+    realm.online.get_mut(&A).unwrap().player.relocate([
+        26.5,
+        (millwater::deck(64) + 1) as f32,
+        0.5,
+    ]);
+    realm.explorers.get_mut(&A).unwrap().pack.items.belt[0] = Some(Stack {
+        id: 124,
+        count: 2,
+        meta: 0,
+    });
+    use_at(&mut realm, A, COUNTER)?;
+    follow_inlet(&mut realm, A)?;
+    use_at(&mut realm, A, TIDE)?;
+    assert_eq!(
+        realm.explorers[&A].trail.stage,
+        Stage::Chosen(Reward::Waylamp)
+    );
+    realm.leave(&A);
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(folder.path(), "fresh", None)?;
+    let (_, mut a) = realm.join(A, "Returning".into(), 2)?;
+    let (_, mut b) = realm.join(B, "Hiker".into(), 2)?;
+    realm.step();
+    assert_eq!(realm.frame(&B, &mut b)?.explorer.trail.stage, Stage::Clue);
+    assert_eq!(
+        realm.frame(&A, &mut a)?.explorer.trail.stage,
+        Stage::Chosen(Reward::Waylamp)
+    );
+    use_at(&mut realm, A, COFFER)?;
+    let received = realm.frame(&A, &mut a)?.explorer;
+    assert_eq!(received.trail.stage, Stage::Claimed(Reward::Waylamp));
+    assert_eq!(received.pack.items.belt[1], Some(Stack::one(126)));
+    realm.leave(&A);
+    follow_inlet(&mut realm, B)?;
+    use_at(&mut realm, B, SUN)?;
+    realm.leave(&B);
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(folder.path(), "fresh", None)?;
+    let (_, mut a) = realm.join(A, "Hiker".into(), 2)?;
+    let (_, mut b) = realm.join(B, "Returning".into(), 2)?;
+    for _ in 0..3 {
+        use_at(&mut realm, A, COFFER)?;
+        use_at(&mut realm, B, COFFER)?;
+    }
+    let other = realm.frame(&B, &mut b)?.explorer;
+    assert_eq!(other.trail.stage, Stage::Claimed(Reward::Dayglass));
+    assert_eq!(
+        other.pack.items.belt[0],
+        Some(Stack {
+            id: 127,
+            count: 4,
+            meta: 0
+        })
+    );
+    assert_eq!(other.pack.items.belt.iter().flatten().count(), 1);
+    use_at(&mut realm, A, SUN)?;
+    let home = realm.frame(&A, &mut a)?;
+    assert_eq!(home.explorer.pack.items, received.pack.items);
+    assert!(home.player.feet[0] < 33.);
+    assert_eq!(
+        realm.layers[&OVER].life.mill.as_ref().unwrap().last_buyer,
+        Some(received.owner)
+    );
+    Ok(())
+}

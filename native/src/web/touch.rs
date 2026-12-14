@@ -12,6 +12,7 @@ extern "C" {
     fn touch_sneak() -> bool;
     fn touch_sprint() -> bool;
     pub fn touch_jump_pair() -> Option<bool>;
+    pub fn touch_cancel_use() -> bool;
     fn toolbar_visible() -> bool;
 }
 

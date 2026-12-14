@@ -1,6 +1,35 @@
 //! Cull 16 blocks at once before shading. Each row includes one cell on
 //! either side, so the same bit operations handle interior and border faces.
-use super::{Block, WIDTH, partial_block, plant};
+use super::{Block, Column, WIDTH, partial_block, plant};
+
+#[derive(Clone, Copy)]
+enum Shape {
+    Air,
+    Water,
+    Glass,
+    Leaves,
+    Model,
+    Solid,
+}
+
+// Decode the visibility rules once. Draw jobs can then read a whole
+// interior row with one section lookup, including byte-packed sections.
+const SHAPES: [Shape; Block::ALL.len()] = {
+    let mut table = [Shape::Air; Block::ALL.len()];
+    let mut i = 0;
+    while i < table.len() {
+        table[i] = match Block::ALL[i] {
+            Block::Air => Shape::Air,
+            Block::Water => Shape::Water,
+            Block::Glass => Shape::Glass,
+            Block::Leaves | Block::SpruceLeaves | Block::BirchLeaves => Shape::Leaves,
+            b if plant(b) || partial_block(b) || crate::machine_art::special(b) => Shape::Model,
+            _ => Shape::Solid,
+        };
+        i += 1;
+    }
+    table
+};
 
 #[derive(Clone, Copy, Default)]
 struct Row {
@@ -12,19 +41,19 @@ struct Row {
 }
 
 impl Row {
-    fn insert(&mut self, index: usize, block: Block) {
+    fn insert(&mut self, index: usize, shape: Shape) {
         let bit = 1 << index;
-        match block {
-            Block::Air => return,
-            Block::Water => self.water |= bit,
-            Block::Glass => self.glass |= bit,
+        match shape {
+            Shape::Air => return,
+            Shape::Water => self.water |= bit,
+            Shape::Glass => self.glass |= bit,
             // Preserve leaf layers and the trunk behind their cutouts.
-            Block::Leaves | Block::SpruceLeaves | Block::BirchLeaves => {}
-            b if plant(b) || partial_block(b) || crate::machine_art::special(b) => {
+            Shape::Leaves => {}
+            Shape::Model => {
                 self.models |= bit;
                 return;
             }
-            _ => self.opaque |= bit,
+            Shape::Solid => self.opaque |= bit,
         }
         self.cubes |= bit;
     }
@@ -47,7 +76,7 @@ pub(super) struct Faces {
 }
 
 impl Faces {
-    pub fn new(size: [usize; 3], read: &impl Fn([i32; 3]) -> Block) -> Self {
+    pub fn new(size: [usize; 3], column: &Column, read: &impl Fn([i32; 3]) -> Block) -> Self {
         let height = size[1];
         let volume = WIDTH * WIDTH * height;
         let mut bits = vec![0; 6 * volume / 64];
@@ -55,8 +84,21 @@ impl Faces {
         for y in 1..=height {
             for z in 0..STRIDE {
                 let row = &mut rows[y * STRIDE + z];
-                for x in 0..STRIDE {
-                    row.insert(x, read([x as i32 - 1, y as i32 - 1, z as i32 - 1]));
+                let border = |x| SHAPES[read([x, y as i32 - 1, z as i32 - 1]) as usize];
+                if z == 0 || z == STRIDE - 1 {
+                    for x in 0..STRIDE {
+                        row.insert(x, border(x as i32 - 1));
+                    }
+                } else {
+                    row.insert(0, border(-1));
+                    for (x, shape) in column
+                        .map_row(y - 1, z - 1, &SHAPES)
+                        .into_iter()
+                        .enumerate()
+                    {
+                        row.insert(x + 1, shape);
+                    }
+                    row.insert(WIDTH + 1, border(WIDTH as i32));
                 }
             }
         }
@@ -136,7 +178,16 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
             _ => Block::ALL[(n / 11) % Block::ALL.len()],
         }
     };
-    let faces = Faces::new(size, &read);
+    let mut world = rustcraft_voxel::World::new(64);
+    for y in 0..48 {
+        for z in 0..WIDTH as i32 {
+            for x in 0..WIDTH as i32 {
+                world.set(x, y, z, read([x, y, z]));
+            }
+        }
+    }
+    let column = world.column(super::ChunkPos { x: 0, z: 0 });
+    let faces = Faces::new(size, column, &read);
     let custom = |b| plant(b) || partial_block(b) || crate::machine_art::special(b);
     for axis in 0..3 {
         let u = (axis + 1) % 3;

@@ -1,6 +1,7 @@
 """Launch a disposable multiplayer game and 2–32 text players. Python 3.9+, no packages."""
 import argparse
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import os
 from pathlib import Path
@@ -39,13 +40,15 @@ async def close(process):
         raise RuntimeError(f"Process exited with {code}")
 
 
-async def party(folder, count, world):
+@asynccontextmanager
+async def server(folder, count, world, *options):
     suffix = ".exe" if os.name == "nt" else ""
-    env = dict(os.environ, RUSTCRAFT_JOIN_CODE=secrets.token_hex(16))
-    env.pop("RUSTCRAFT_DIRECTORY", None)
+    # Keep a real host's settings and credentials out of this temporary game.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("RUSTCRAFT_")}
+    env["RUSTCRAFT_JOIN_CODE"] = secrets.token_hex(16)
     host = await start(
         folder / ("rustcraft-server" + suffix), "--world", world, "--bind",
-        "127.0.0.1:0", "--no-lan", "--seed", "64", "--capacity", str(count), env=env,
+        "127.0.0.1:0", "--no-lan", "--seed", "64", "--capacity", str(count), *options, env=env,
     )
     players = []
     try:
@@ -54,12 +57,29 @@ async def party(folder, count, world):
         if not startup.startswith(b"Game listening on ") or not separator:
             raise RuntimeError("Server failed to start")
         address = startup.split()[3].decode()
-        for i in range(count):
-            players.append(await start(
+
+        async def join(name):
+            player = await start(
                 folder / ("rustcraft-agent" + suffix), "--join", address,
-                "--fingerprint", fingerprint.decode(), "--name", f"Scout{i+1}",
+                "--fingerprint", fingerprint.decode(), "--name", name,
                 "--temporary", env=env,
-            ))
+            )
+            players.append(player)
+            return player
+
+        yield join
+    finally:
+        try:
+            await asyncio.gather(*(close(p) for p in players))
+        finally:
+            if host.returncode is None:
+                host.stdin.write(b"stop\n")
+            await close(host)
+
+
+async def party(folder, count, world):
+    async with server(folder, count, world) as join:
+        players = [await join(f"Scout{i+1}") for i in range(count)]
 
         # Each controller sees only its own responses. Replace this policy with a model.
         await asyncio.gather(*(play(p) for p in players))
@@ -83,13 +103,6 @@ async def party(folder, count, world):
         if not all("<Scout1> Regroup" in view["chat"] for view in others):
             raise RuntimeError("A player missed the group message")
         print(f"All {count} players shared one game.")
-    finally:
-        try:
-            await asyncio.gather(*(close(p) for p in players))
-        finally:
-            if host.returncode is None:
-                host.stdin.write(b"stop\n")
-            await close(host)
 
 
 if __name__ == "__main__":

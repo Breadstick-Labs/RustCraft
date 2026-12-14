@@ -55,7 +55,7 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
         return material * 3 + face;
     }
     (u32::from(block.launch_id()) * 3 + face)
-        | if block.variant() != 0 {
+        | if block.variant() != 0 || block.launch_id() == 123 {
             VARIANT_TINT
         } else {
             0
@@ -87,6 +87,14 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         Block::Leaves => [0.24, 0.45, 0.19],
         Block::Air => [0.0; 3],
         _ => match block.launch_id() {
+            123 => {
+                let strength = f32::from(block.emission()) / 15.;
+                [
+                    0.18 + strength * 0.42,
+                    0.34 + strength * 0.65,
+                    0.41 + strength * 0.45,
+                ]
+            }
             4 | 48 => [0.41, 0.45, 0.44],
             5 | 53 | 85 => [0.69, 0.50, 0.28],
             58 if axis == 1 => [0.64, 0.43, 0.18],
@@ -139,11 +147,33 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     rgb.map(|c| c * shade)
 }
 
+#[test]
+fn tideglass_keeps_sixteen_distinct_tints_in_the_packed_column_mesh() {
+    for face in 0..3 {
+        let mut previous = 0;
+        for power in 0..=15 {
+            let b = Block::tideglass(power);
+            let vertex = ColumnVertex::new(
+                [0.; 3],
+                color(b, face as usize, true),
+                face_tile(b, face),
+                b.emission(),
+                0,
+            );
+            assert_eq!(u32::from(vertex.material & 511), 123 * 3 + face);
+            assert_ne!(vertex.material & 512, 0, "missing variant tint");
+            assert_eq!(vertex.color_light[3], power);
+            assert!(vertex.color_light[1] > previous, "power={power}");
+            previous = vertex.color_light[1];
+        }
+    }
+}
+
 // Thin cutouts need two diagonals, each visible from both sides.
 pub(crate) const fn plant(b: Block) -> bool {
     matches!(
         b.launch_id(),
-        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115
+        6 | 30..=32 | 37..=40 | 51 | 59 | 83 | 104..=106 | 115 | 124
     )
 }
 fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block, light: u8) {
@@ -290,7 +320,7 @@ pub fn mesh_column(
         })
     };
     let field = rustcraft_voxel::lighting::ColumnLight::build(column, neighbors);
-    let visible = visibility::Faces::new(size, &read);
+    let visible = visibility::Faces::new(size, column, &read);
     let mut mesh = Vec::new();
     let mut model_triangles = Vec::new();
     for axis in 0..3 {

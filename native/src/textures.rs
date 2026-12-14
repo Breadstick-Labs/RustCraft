@@ -45,7 +45,17 @@ pub fn load(root: &Path, name: &str) -> io::Result<RgbaImage> {
             "The texture atlas must be 256 × 384 pixels",
         ));
     }
-    Ok(reader()?.decode().map_err(io::Error::other)?.to_rgba8())
+    let mut atlas = reader()?.decode().map_err(io::Error::other)?.to_rgba8();
+    // Old packs end with unused transparent tiles. Fill only missing faces.
+    for tile in (123 * 3)..384 {
+        let (x, y) = (tile % 16 * 16, tile / 16 * 16);
+        if (0..256).all(|i| atlas[(x + i % 16, y + i / 16)][3] == 0) {
+            for i in 0..256 {
+                atlas[(x + i % 16, y + i / 16)] = Rgba(pixel(tile / 3, tile % 3, i % 16, i / 16));
+            }
+        }
+    }
+    Ok(atlas)
 }
 fn grain(id: u32, x: u32, y: u32) -> u32 {
     let mut v =
@@ -674,6 +684,91 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [196, 190, 129]
             }
         }
+        126 | 127 => {
+            let rim = x.min(15 - x).min(y.min(15 - y));
+            let dx = (x * 2).abs_diff(15) / 2;
+            let dy = (y * 2).abs_diff(15) / 2;
+            let brass = [217, 155, 70];
+            if rim == 0 {
+                [49, 46, 51]
+            } else if rim == 1 && (dx.min(dy) < 2 || dx.min(dy) >= 5) {
+                brass
+            } else if face == 2 {
+                [82, 65, 63]
+            } else if id == 126 {
+                if (y >= 6 && dx == 4) || (y < 6 && y == 2 + dx) || (y == 12 && dx <= 4) {
+                    [211, 255, 245]
+                } else if dx + dy <= 2 {
+                    [70, 246, 225]
+                } else if dx == 5 || y == 3 + dx {
+                    [22, 64, 94]
+                } else {
+                    [31, 123, 152]
+                }
+            } else if dx * dx + dy * dy <= 5 || dx == 0 || dy == 0 || (dx == dy && dx <= 4) {
+                [255, 249, 185]
+            } else if dx * dx + dy * dy < 20 {
+                [255, 159, 43]
+            } else {
+                [171, 65, 35]
+            }
+        }
+        124 => {
+            // Three seed heads above bent, broad leaves.
+            let blade = x.abs_diff(7) + y.abs_diff(15);
+            if matches!((x, y), (2..=4, 4..=7) | (6..=8, 1..=5) | (11..=13, 3..=6)) {
+                if (x + y).is_multiple_of(3) {
+                    [252, 239, 157]
+                } else {
+                    [241, 165, 43]
+                }
+            } else if (x == 7 && y >= 6) || (x == 3 && y >= 8) || (x == 12 && y >= 7) {
+                [194, 177, 64]
+            } else if y >= 8 && (6..=9).contains(&blade) {
+                [107, 158, 53]
+            } else if y >= 11 && (2..=5).contains(&blade) {
+                [68, 121, 49]
+            } else {
+                return [0; 4];
+            }
+        }
+        125 => {
+            // A sheaf and a tied band on a painted wood panel.
+            let edge = x.min(15 - x).min(y.min(15 - y));
+            let dx = x.abs_diff(7);
+            if edge == 0 {
+                [74, 43, 31]
+            } else if edge == 1 {
+                [184, 116, 54]
+            } else if face == 2 {
+                [124, 81, 47]
+            } else if (9..=10).contains(&y) && dx <= 3 {
+                [239, 96, 58]
+            } else if (3..=12).contains(&y)
+                && (dx == 0 || dx == y.abs_diff(9) / 2 + 1 || (y == 5 && dx <= 3))
+            {
+                [255, 214, 106]
+            } else if x.is_multiple_of(4) {
+                [16, 58, 63]
+            } else {
+                [28, 93, 97]
+            }
+        }
+        123 => {
+            // Frosted lens, cut metal rim and three etched wave marks.
+            let rim = x.min(15 - x).min(y.min(15 - y));
+            if rim == 0 || rim == 2 {
+                [37, 60, 67]
+            } else if rim == 1 {
+                [189, 139, 77]
+            } else if face == 2 {
+                [62, 84, 91]
+            } else if (y + u32::from(x % 6 < 3)).is_multiple_of(3) && (4..12).contains(&x) {
+                [218, 251, 255]
+            } else {
+                [69, 158, 164]
+            }
+        }
         122 => {
             if (x + y * 3) % 9 == 1 && n.is_multiple_of(3) {
                 [133, 71, 177]
@@ -752,6 +847,33 @@ mod tests {
     }
 
     #[test]
+    fn legacy_packs_get_only_the_missing_millwater_faces() {
+        let folder = tempfile::tempdir().unwrap();
+        let packs = folder.path().join("texturepacks");
+        fs::create_dir(&packs).unwrap();
+        let mut art = original();
+        let mut expected = art.clone();
+        for tile in 123 * 3..384 {
+            let (x, y) = (tile % 16 * 16, tile / 16 * 16);
+            for i in 0..256 {
+                art[(x + i % 16, y + i / 16)] = Rgba([0; 4]);
+            }
+        }
+        // Keep a custom face with one painted pixel and transparent gaps.
+        for image in [&mut art, &mut expected] {
+            for y in 368..384 {
+                for x in 240..256 {
+                    image[(x, y)] = Rgba([0; 4]);
+                }
+            }
+            image[(241, 369)] = Rgba([1, 2, 3, 255]);
+            image[(5, 25)] = Rgba([9, 7, 5, 255]);
+        }
+        art.save(packs.join("Legacy.png")).unwrap();
+        assert_eq!(load(folder.path(), "Legacy.png").unwrap(), expected);
+    }
+
+    #[test]
     fn installed_atlas_replaces_original_and_guards_dimensions() {
         let folder = tempfile::tempdir().unwrap();
         let packs = folder.path().join("texturepacks");
@@ -769,7 +891,8 @@ mod tests {
 #[test]
 fn original_atlas_covers_every_registered_block_face() {
     let art = original();
-    for id in 1..=122 {
+    for block in &rustcraft_voxel::Block::ALL[1..] {
+        let id = u32::from(block.launch_id());
         for face in 0..3 {
             let tile = id * 3 + face;
             let (x, y) = (tile % 16 * 16, tile / 16 * 16);

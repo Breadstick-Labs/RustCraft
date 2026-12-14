@@ -1,11 +1,20 @@
 import { test, expect } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { X509Certificate, createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 
 const live = process.env.RUSTCRAFT_TEST_URL
+const cert = process.env.RUSTCRAFT_TEST_WSS_CERT
+const key = process.env.RUSTCRAFT_TEST_WSS_KEY
+if (!!cert !== !!key) throw new Error('Supply both test WSS certificate and key')
+// Normal certificate validation is the default. A disposable, self-signed
+// test server can opt in to trusting its exact key in this browser process.
+const pin = cert && process.env.RUSTCRAFT_TEST_WSS_PIN === '1' &&
+  createHash('sha256').update(new X509Certificate(readFileSync(cert))
+    .publicKey.export({ type: 'spki', format: 'der' })).digest('base64')
 test.skip(!live && !existsSync('dist/play/engine/rustcraft_bg.wasm'), 'Build the browser engine first')
 test.use({
   viewport: { width: 1280, height: 720 },
@@ -14,6 +23,7 @@ test.use({
     // same software backend. Otherwise a game can run behind a blank page.
     args: [
       '--enable-unsafe-webgpu', '--enable-unsafe-swiftshader', '--use-angle=swiftshader',
+      ...(pin ? ['--ignore-certificate-errors-spki-list=' + pin] : []),
       ...(process.platform === 'linux' ? [
         '--enable-features=Vulkan,SkiaGraphite', '--enable-skia-graphite',
         '--skia-graphite-backend=dawn-vulkan',
@@ -307,6 +317,23 @@ test.describe('touch controls', () => {
     await touch('touchMove', { x: 435, y: 247 })
     await touch('touchEnd')
     await frames(page)
+    // Lose capture before a WebGPU frame can sample Use. The next deliberate
+    // tap must still be the only placement in the saved journal.
+    await page.evaluate(() => {
+      const use = document.querySelector('#touch [data-action=use]')
+      const pad = document.querySelector('#touch')
+      const capture = pad.setPointerCapture
+      pad.setPointerCapture = () => {}
+      try {
+        for (const type of ['pointerdown', 'pointercancel']) {
+          use.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: 71 }))
+        }
+      } finally {
+        pad.setPointerCapture = capture
+      }
+    })
+    await frames(page, 4)
+    await expect(control('use')).not.toHaveClass(/pressed/)
     await control('use').tap()
     await frames(page, 6)
     await control('drop').tap()
@@ -420,6 +447,33 @@ test.describe('touch controls', () => {
     expect(cursor).toBeNull()
     expect(grid.slots.filter(Boolean)).toEqual([])
     expect([...items.belt, ...items.bag].filter(Boolean)).toEqual([{ id: 58, meta: 0, count: 1 }])
+
+    // Reopen the same save. Turn back toward the spawn clearing and place
+    // the table. A second Use on that face must open the station.
+    await tap(194, 329)
+    await screen(page, 'load')
+    await tap(130, 348)
+    await screen(page, 'solo')
+    for (let i = 0; i < 2; i++) {
+      await touch('touchStart', { x: 64, y: 214 })
+      await touch('touchMove', { x: 324, y: 253 })
+      await touch('touchEnd')
+      await frames(page, 4)
+    }
+    const use = page.locator('#touch [data-action="use"]')
+    await use.tap()
+    await frames(page, 6)
+    await use.tap()
+    await screen(page, 'inventory')
+    await page.keyboard.press('e')
+    await screen(page, 'solo')
+    await page.getByRole('button', { name: 'Pause' }).tap()
+    await screen(page, 'paused')
+    await tap(195, 442)
+    await screen(page, 'title')
+    const after = (await savedWorld(page)).info.explorer
+    expect(after.journal.used[58]).toBe(1)
+    expect([...after.pack.items.belt, ...after.pack.items.bag].filter(Boolean)).toEqual([])
   })
 
   test('Creative uses the time between taps even if both arrive before the next frame', async ({ page, context }) => {
@@ -472,7 +526,7 @@ test.describe('touch controls', () => {
     expect(await pair(0.18)).toBe(true)
   })
 
-  test('Survival inventory and the ninth slot stay reachable across phone and tablet rotations', async ({ page }) => {
+  test('Survival inventory and the ninth slot stay reachable across phone and tablet rotations', async ({ page, context }) => {
     await page.setViewportSize({ width: 810, height: 304 })
     await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
     await page.goto('/play/')
@@ -482,9 +536,17 @@ test.describe('touch controls', () => {
     await page.touchscreen.tap(493, 263)
     await screen(page, 'solo')
     await expect(page.getByRole('button', { name: 'Pick block' })).toBeHidden()
+    const session = await context.newCDPSession(page)
     for (const [width, height] of [[390, 700], [1024, 768]]) {
+      const mine = await page.locator('#touch [data-action=mine]').boundingBox()
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchStart', touchPoints: [{ x: mine.x + mine.width / 2, y: mine.y + mine.height / 2 }],
+      })
+      await expect(page.locator('#touch [data-action=mine]')).toHaveClass(/pressed/)
       await page.setViewportSize({ width, height })
       await frames(page, 6)
+      await expect(page.locator('#touch .pressed')).toHaveCount(0)
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       const canvas = page.locator('#world')
       await expect(canvas).toHaveJSProperty('width', width * 2)
       await expect(canvas).toHaveJSProperty('height', height * 2)
@@ -492,8 +554,16 @@ test.describe('touch controls', () => {
       await expect(last).toBeInViewport({ ratio: 0.99 })
       await last.tap()
       await frames(page)
-      await page.getByRole('button', { name: 'Inventory' }).tap()
+      // A menu opened while the stick is down must release movement.
+      const stick = await page.locator('#touch [data-action=walk]').boundingBox()
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchStart', touchPoints: [{ x: stick.x + stick.width / 2, y: stick.y + 8 }],
+      })
+      await frames(page, 3)
+      await page.keyboard.press('e')
       await screen(page, 'inventory')
+      await expect(page.locator('#touch .pressed')).toHaveCount(0)
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       await page.touchscreen.tap(width === 390 ? 320 : 667, 180)
       await screen(page, 'solo')
     }
@@ -519,8 +589,11 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
   const executable = '../target/desktop/rustcraft-server' + (process.platform === 'win32' ? '.exe' : '')
   test.skip(!existsSync(executable), 'Build the matching desktop server for the multiplayer check')
   const world = mkdtempSync(join(tmpdir(), 'rustcraft-web-'))
+  const workshop = process.env.RUSTCRAFT_TEST_WORKSHOP
+  if (workshop) cpSync(workshop, world, { recursive: true })
   const host = spawn(executable, [
     '--world', world, '--bind', '127.0.0.1:0', '--web', '127.0.0.1:0', '--no-lan', '--private',
+    ...(cert ? ['--web-tls-cert', cert, '--web-tls-key', key] : []),
   ])
   let output = ''
   host.stdout.on('data', bytes => { output += bytes })
@@ -528,11 +601,20 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   try {
-    await expect.poll(() => output).toContain('Browser WebSocket listening')
-    const address = output.match(/Browser WebSocket listening on (127\.0\.0\.1:\d+)/)[1]
+    await expect.poll(() => output).toContain(cert ? 'Browser WSS listening' : 'Browser WebSocket listening')
+    const address = output.match(/Browser (?:WebSocket|WSS) listening on (127\.0\.0\.1:\d+)/)[1]
     const code = readFileSync(join(world, 'join-code'), 'utf8').trim()
+    const endpoint = (cert ? 'wss://' : 'ws://') + address
     let received = 0
-    page.on('websocket', socket => socket.on('framereceived', () => { received++ }))
+    const packets = []
+    page.on('websocket', socket => {
+      if (new URL(socket.url()).origin !== endpoint) return
+      socket.on('framereceived', ({ payload }) => {
+        received++
+        // Skip the challenge and welcome. Keep only host game frames.
+        if (workshop && received > 2) packets.push(Array.from(payload))
+      })
+    })
     // A public page needs permission to reach the test server on loopback.
     // Headless Chromium cannot show the prompt a player would accept.
     const origin = new URL(baseURL).origin
@@ -541,11 +623,17 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     await context.grantPermissions(permissions, { origin })
     await page.goto('/play/')
     await screen(page, 'title')
+    if (workshop) {
+      // This disposable fixture already has a player facing the circuit.
+      await page.evaluate(({ endpoint, seed }) => {
+        localStorage.setItem('rustcraft/player/' + endpoint, seed)
+      }, { endpoint, seed: Buffer.alloc(32, 42).toString('base64') })
+    }
     await page.mouse.click(640, 411)
     await screen(page, 'join')
     await expect(page.locator('#local-server')).toBeVisible()
     // Paste through real clipboard events, as a player copying an invite does.
-    for (const [y, value] of [[333, 'ws://' + address], [454, code]]) {
+    for (const [y, value] of [[333, endpoint], [454, code]]) {
       await page.mouse.click(555, y)
       await frames(page)
       await page.keyboard.press('ControlOrMeta+a')
@@ -558,6 +646,12 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
     await expect(page.locator('#local-server')).toBeHidden()
     await expect.poll(() => received, { timeout: 15000 }).toBeGreaterThan(10)
     await expectRenderedWorld(page)
+    if (workshop) {
+      // Let the 20 Hz host advance beyond tick 100 even on a slow renderer.
+      await page.waitForTimeout(4100)
+      await expectRenderedWorld(page)
+      writeFileSync(join(workshop, 'frames.json'), JSON.stringify(packets), { flag: 'wx' })
+    }
     host.stdin.write('list\n')
     await expect.poll(() => output).toContain('Explorer')
     await page.keyboard.press('e')

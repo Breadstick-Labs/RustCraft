@@ -12,11 +12,13 @@ mod interactions;
 mod legacy;
 mod loot;
 mod mechanisms;
+pub mod mill;
 mod mining;
 mod pickups;
 mod player;
 mod splash;
 mod storage;
+pub mod trail;
 mod transfers;
 mod wildlife;
 
@@ -64,6 +66,8 @@ pub enum Command {
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
+    #[serde(default)]
+    pub trail: trail::Trail,
     #[serde(skip)]
     pub jump_held: bool,
     #[serde(default)]
@@ -174,6 +178,8 @@ pub struct Entity {
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Life {
+    #[serde(default)]
+    pub mill: Option<mill::Mill>,
     #[serde(default)]
     pub encounter: crate::encounter::Encounter,
     #[serde(default)]
@@ -617,6 +623,7 @@ impl Life {
             let z = p[2] + if h & 2 == 0 { 8 } else { -8 } + ((h >> 16) % 6) as i32;
             self.spawn_local(w, players[(n as usize) % players.len()], x, z, h, n);
         }
+        self.tick_mill(w, players);
         self.wildlife_step(w, observers);
     }
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
@@ -652,6 +659,7 @@ impl Life {
         if a.journey.ending == crate::encounter::Ending::Reading {
             return;
         }
+        self.visit_mill(w, a, feet);
         self.encounter_actor(a, feet);
         if self
             .environment

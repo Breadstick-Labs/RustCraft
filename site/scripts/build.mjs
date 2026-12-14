@@ -26,6 +26,7 @@ const fields = {
   silicon: assets + archives[1],
   intel: assets + archives[2],
   linux: assets + archives[3],
+  expedition: github + '/blob/' + tag + '/docs/millwater.md',
   guide: github + '/blob/' + tag + '/docs/server.md',
   image: 'ghcr.io/' + repo.split('/')[0].toLowerCase() + '/rustcraft-server:' + tag.slice(1),
   compose: assets + server,
@@ -41,6 +42,7 @@ cpSync('public', 'dist', { recursive: true })
 if (playable) cpSync(engine, 'dist/play/engine', { recursive: true })
 else rmSync('dist/play', { recursive: true, force: true })
 copyFileSync('../native/assets/icon.png', 'dist/icon.png')
+copyFileSync('../docs/millwater.jpg', 'dist/millwater.jpg')
 copyFileSync('../server.env.example', 'dist/server.env.example')
 mkdirSync('dist/fonts')
 for (const [pkg, name, weight] of [

@@ -44,7 +44,8 @@ pub const fn opacity(b: Block) -> u8 {
         | 102
         | 104..=109
         | 111
-        | 113..=120 => 0,
+        | 113..=120
+        | 124 => 0,
         _ => 15,
     }
 }
@@ -100,10 +101,10 @@ impl ColumnLight {
                 let Some(column) = column else { continue };
                 for y in (0..top).rev() {
                     let start = (y + 1) * PLANE + row_start;
-                    let blocks = column.row(y, z);
+                    let optics = column.map_row(y, z, &OPTICS);
                     for x in xs.clone() {
                         let i = start + x;
-                        let properties = OPTICS[blocks[x] as usize];
+                        let properties = optics[x];
                         let absorb = properties >> 4;
                         let emission = properties & 15;
                         attenuation[i] = absorb.max(1);

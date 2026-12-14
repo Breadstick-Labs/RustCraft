@@ -31,6 +31,10 @@ git tag --list 'v*' | node scripts/release.mjs check
 
 The release job creates the tag at the tested commit. A retry can resume a matching draft for that commit. Published archives are never replaced. A fix to a shipped game goes in a new version. The same number appears in the desktop packages, registry, website and latest GitHub release.
 
+To keep build minutes down, group related features for the same version in one pull request. Run the relevant local checks before opening it. A push to an open pull request runs Gate again, and merging a game change into `main` starts the full platform build and publication workflow.
+
+For a release with player-facing changes, add a short `docs/releases/MAJOR.MINOR.PATCH.md` using the workspace version. The publishing script includes it in the release notes above the download instructions. Use absolute links to files at the release tag. Explain any save or network compatibility changes before players upgrade.
+
 ## Website-only changes
 
 Keep changes entirely under `site/` to skip native builds, server tests and release publication. The [change detector](../scripts/ci-scope.mjs) compares the whole pull request from its merge base or the entire push to `main`. Moving a file into or out of `site/` counts as a mixed change.

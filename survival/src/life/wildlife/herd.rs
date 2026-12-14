@@ -22,7 +22,9 @@ impl Brain {
             return Plan::go(Goal::Follow, parent.at, 0.095).within(1.25);
         }
         if !s.ridden
-            && let Some(player) = s.visible_player(w, 9., |p| p.held == 296)
+            && let Some(player) = s.visible_player(w, 9., |p| {
+                p.held == 296 || (me.kind == Sheep && p.held == 124)
+            })
         {
             return Plan::go(Goal::Follow, player.feet, 0.085).within(1.6);
         }
@@ -110,6 +112,9 @@ impl Brain {
             return Plan::go(Goal::Shelter, self.home, 0.08)
                 .within(0.5)
                 .until(s.now + 55);
+        }
+        if let Some(point) = s.work {
+            return Plan::go(Goal::Gather, point, 0.085).within(0.2);
         }
         self.group(s, 4.)
             .unwrap_or_else(|| self.roam(w, s, 0.048, 8.))

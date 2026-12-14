@@ -91,17 +91,20 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         _ => [138, 144, 136],
     }
 }
+const STATES: usize = rustcraft_voxel::Block::ALL.len();
+// Two faces per state. Keep the independent item sprite sheet at 16 by 16.
+const ICON_HEIGHT: usize = (STATES * 2).div_ceil(16) * 16;
 struct Icons {
     items: egui::TextureHandle,
     atlas: egui::TextureHandle,
-    visible: [bool; 256],
+    visible: [bool; STATES],
 }
-// Bake two faces for every material byte, including variants. This is only
+// Bake two faces for every block state, including variants. This is only
 // done on pack changes. Shared tile indices keep slabs and stair faces in sync.
-fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; 256]) {
+fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) {
     use rustcraft_voxel::Block;
-    let mut out = image::RgbaImage::new(256, 512);
-    let mut visible = [false; 256];
+    let mut out = image::RgbaImage::new(256, ICON_HEIGHT as u32);
+    let mut visible = [false; STATES];
     for &block in Block::ALL {
         let id = block as usize;
         let mut available = true;
@@ -135,7 +138,7 @@ pub fn install(ctx: &egui::Context, pixels: &image::RgbaImage) {
     let (pixels, visible) = icon_pixels(pixels);
     let atlas = ctx.load_texture(
         "Inventory faces",
-        egui::ColorImage::from_rgba_unmultiplied([256, 512], pixels.as_raw()),
+        egui::ColorImage::from_rgba_unmultiplied([256, ICON_HEIGHT], pixels.as_raw()),
         egui::TextureOptions::NEAREST,
     );
     let items = ctx.load_texture(
@@ -182,9 +185,9 @@ impl BlockIcon {
         Rect::from_min_size(
             egui::pos2(
                 ((tile % 16 * 16) as f32 + x + 0.05) / 256.,
-                ((tile / 16 * 16) as f32 + y + 0.05) / 512.,
+                ((tile / 16 * 16) as f32 + y + 0.05) / ICON_HEIGHT as f32,
             ),
-            egui::vec2((w - 0.1) / 256., (h - 0.1) / 512.),
+            egui::vec2((w - 0.1) / 256., (h - 0.1) / ICON_HEIGHT as f32),
         )
     }
 }

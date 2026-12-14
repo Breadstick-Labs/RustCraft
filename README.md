@@ -6,6 +6,8 @@ RustCraft is a first-person voxel game for desktop and WebAssembly, written in R
 
 ## In this checkout
 
+Follow the paired posts to [Millwater Reach](docs/millwater.md) in a new Survival world with structures enabled. Trade Sunreed for bread, swim through the flooded arch and bring home a reusable Waylamp or four Dayglass lights. Friends can join after the first trade and choose their own rewards. Try seed **64**.
+
 The game includes **Copper Lake**, an animated title scene with an original score. Open **Settings → Audio** to adjust **Music** and **Sound effects** separately. In **Display**, lower **View distance** to four chunks on smaller systems or raise it to twelve in single-player. The default is eight, also the maximum online. **World resolution** can render the 3D scene at 100%, 75% or 50% per axis. Text, inventory and the hotbar always use the full display resolution.
 
 Choose **Character** before entering a world. Select Lantern keeper, Shore scout or Orchard hand. Drag the preview to rotate it or choose **Turn around**. Press **F5** in play to see the same outfit from different angles.
@@ -16,7 +18,7 @@ Choose **Character** before entering a world. Select Lantern keeper, Shore scout
 
 Press **E** in Survival to see your character, equipment, backpack and crafting grid. Click a stack and its destination or drag it across. Right-click to split a stack or place one item. Hover over a slot and press **1–9** to swap it with a hotbar slot. **Shift-click** moves items between your bag and hotbar, equips armor or transfers items into and out of a station. Click a crafting result to pick it up. Shift-click to craft as many as fit.
 
-In Creative, press **E** to browse 265 stacks. Search by name or numeric item ID. Click an item and then a hotbar slot, drag a stack to the hotbar, or hover and press **1–9**. Shift-click a catalog item to assign a stack to the selected slot. Shift-click a hotbar slot or drag it back to the catalog to clear it. On a touch screen, select a slot and tap an item. Choose **Done** to return.
+In Creative, press **E** to browse 270 stacks. Search by name or numeric item ID. Click an item and then a hotbar slot, drag a stack to the hotbar, or hover and press **1–9**. Shift-click a catalog item to assign a stack to the selected slot. Shift-click a hotbar slot or drag it back to the catalog to clear it. On a touch screen, select a slot and tap an item. Choose **Done** to return.
 
 Middle-click a block to pick its inventory form in Creative. Hold the secondary mouse button to place at 200 ms intervals. Switching slots stops the repeat. While mining, cracks spread as you make progress. Changing the block or tool resets progress. Stay on solid ground to work faster.
 
@@ -24,7 +26,7 @@ To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at 
 
 Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two supported spaces or click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
-**Compatibility.** Use this build's client and host together (RustCraft protocol 20). Older clients do not understand the new inventory actions or moving blocks. Back up older worlds before opening them. Earlier releases cannot resume a saved fall or the new fluid timers.
+**Compatibility.** Use matching 1.2 clients and hosts (protocol 21). [Back up your world](docs/server.md) before upgrading. The game reads previous terrain files and preserves their generator. Saving upgrades block states to 16 bits. Earlier releases cannot read that format.
 
 ## Play with AI agents
 

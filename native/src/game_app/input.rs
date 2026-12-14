@@ -154,12 +154,8 @@ impl PlayInput {
         online: bool,
     ) -> FrameInput {
         if locked(explorer) {
-            self.jump_pending = false;
-            self.walk_pending = Vec2::ZERO;
-            self.wheel_remainder = 0.;
+            self.reset_pointer();
             self.weapon_edges.clear();
-            self.mine_held = false;
-            self.placement = Default::default();
             return FrameInput::default();
         }
         let down = |binding| i32::from(input.key_down(prefs.key(binding)));
@@ -195,6 +191,10 @@ impl PlayInput {
         let selected = selection.unwrap_or(slot);
         if selected != slot {
             self.weapon_edges.clear();
+            // A previous frame may have queued Use between simulation ticks.
+            // Only a fresh press may use the newly selected stack.
+            self.use_pressed = false;
+            self.placement = Default::default();
         }
         let edit = self.pointer_edit(input, explorer, selected);
         FrameInput {
@@ -291,7 +291,20 @@ impl PlayInput {
     ) -> Option<EditIntent> {
         let held = explorer.pack.items.belt[slot];
         let holdable = held.is_some_and(|stack| combat::holdable(stack.id));
+        #[cfg(target_arch = "wasm32")]
+        let cancelled = crate::web::touch_cancel_use();
+        #[cfg(not(target_arch = "wasm32"))]
+        let cancelled = false;
+        if cancelled {
+            self.use_pressed = false;
+            self.placement = Default::default();
+            self.weapon_edges.clear();
+            if holdable {
+                self.weapon_edges.push_back(Command::CancelWeapon);
+            }
+        }
         if holdable {
+            let mut ignore_release = cancelled;
             for event in &input.events {
                 if let egui::Event::PointerButton {
                     button: egui::PointerButton::Secondary,
@@ -299,6 +312,11 @@ impl PlayInput {
                     ..
                 } = event
                 {
+                    if !pressed && ignore_release {
+                        ignore_release = false;
+                        continue;
+                    }
+                    ignore_release = false;
                     self.weapon_edges.push_back(if *pressed {
                         Command::Use
                     } else {
@@ -496,9 +514,34 @@ mod tests {
     }
 
     #[test]
+    fn changing_slot_before_the_next_tick_discards_pending_use() {
+        let mut explorer = Explorer::default();
+        explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(4));
+        explorer.pack.items.belt[1] = Some(rustcraft_survival::Stack::one(5));
+        let (mut input, _) = sample(vec![secondary(true)], &mut explorer);
+        let ctx = egui::Context::default();
+        ctx.begin_pass(egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: Key::Num2,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }],
+            ..Default::default()
+        });
+        let frame =
+            ctx.input(|i| input.sample(i, &Preferences::default(), &mut explorer, 0, false));
+        let _ = ctx.end_pass();
+        assert_eq!(frame.slot, Some(1));
+        assert!(input.next_command().is_none());
+    }
+
+    #[test]
     fn opening_a_station_cancels_continuous_input_and_keeps_the_close_action() {
         let mut input = PlayInput {
             command: Some(Command::Close),
+            use_pressed: true,
             mine_held: true,
             weapon_edges: VecDeque::from([Command::Use]),
             wheel_remainder: 0.7,

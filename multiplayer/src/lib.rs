@@ -12,6 +12,8 @@ pub mod lan;
 mod operators;
 #[cfg(not(target_arch = "wasm32"))]
 mod realm;
+#[cfg(not(target_arch = "wasm32"))]
+pub use realm::checkpoint::backup::{backup_world, restore_world};
 mod wire;
 pub use wire::{
     Arrival, Dimension, Edit, Frame, Input, InputBuffer, MAX_PEERS, PROTOCOL, Patch, Peer,

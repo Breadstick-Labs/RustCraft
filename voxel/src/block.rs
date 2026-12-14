@@ -1,18 +1,18 @@
 //! Material IDs in the on-disk voxel format are append-only. Launch IDs are also
 //! carried here so item stacks, crafting recipes and drops share one vocabulary.
 macro_rules! materials {
-    (Air = 0, $($name:ident = $launch:literal),+; $($state:ident = $base:ident),+ $(,)?) => {
+    (Air = 0, $($name:ident = $launch:literal),+; $($state:ident = $base:ident),+; $($extra:ident = $id:literal => [$($level:ident),*]),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-        #[repr(u8)]
-        pub enum Block { #[default] Air, $($name),+, $($state),+ }
+        #[repr(u16)]
+        pub enum Block { #[default] Air, $($name),+, $($state),+, $($extra, $($level,)* )+ }
 
         impl Block {
-            pub const ALL: &'static [Self] = &[Self::Air, $(Self::$name),+, $(Self::$state),+];
+            pub const ALL: &'static [Self] = &[Self::Air, $(Self::$name),+, $(Self::$state),+, $(Self::$extra, $(Self::$level,)* )+];
             pub const fn launch_id(self) -> u16 {
-                match self { Self::Air => 0, $(Self::$name => $launch),+, $(Self::$state => Self::$base.launch_id()),+ }
+                match self { Self::Air => 0, $(Self::$name => $launch),+, $(Self::$state => Self::$base.launch_id()),+, $(Self::$extra $(| Self::$level)* => $id,)+ }
             }
             pub const fn from_launch_id(id: u16) -> Option<Self> {
-                match id { 0 => Some(Self::Air), $($launch => Some(Self::$name),)+ _ => None }
+                match id { 0 => Some(Self::Air), $($launch => Some(Self::$name),)+ $($id => Some(Self::$extra),)+ _ => None }
             }
         }
     };
@@ -262,12 +262,34 @@ materials! {
     FurnaceEast = Furnace,
     LitFurnaceEast = LitFurnace,
     FurnaceWest = Furnace,
-    LitFurnaceWest = LitFurnace,
+    LitFurnaceWest = LitFurnace;
+
+    // New materials and their technical states go after the whole v1 registry.
+    Tideglass = 123 => [Tideglass1, Tideglass2, Tideglass3, Tideglass4, Tideglass5,
+        Tideglass6, Tideglass7, Tideglass8, Tideglass9, Tideglass10, Tideglass11,
+        Tideglass12, Tideglass13, Tideglass14, Tideglass15],
+    Sunreed = 124 => [],
+    MillCounter = 125 => [HallCoffer],
+    Waylamp = 126 => [TideSeal],
+    Dayglass = 127 => [SunSeal],
 }
 
 mod orientation;
 impl Block {
-    // Column bytes encode orientation, item metadata only encodes material.
+    /// Stable registry index for saves and network overlays. Item IDs are separate.
+    pub const fn state_id(self) -> u16 {
+        self as u16
+    }
+    pub fn from_state_id(id: u16) -> Option<Self> {
+        Self::ALL.get(usize::from(id)).copied()
+    }
+
+    pub const fn tideglass(level: u8) -> Self {
+        assert!(level <= 15);
+        Self::ALL[Self::Tideglass as usize + level as usize]
+    }
+
+    // Cell states encode orientation, item metadata only encodes material.
     const STAIRS: [[Self; 4]; 5] = [
         [
             Self::WoodStairs,
@@ -397,6 +419,10 @@ impl Block {
             .position(|b| *b == self)
             .unwrap_or(0) as u8
     }
+    /// Built into the hall. Picking one in Creative gives the portable item.
+    pub const fn is_hall_fixture(self) -> bool {
+        matches!(self, Self::TideSeal | Self::SunSeal | Self::HallCoffer)
+    }
     pub fn is_fluid(self) -> bool {
         matches!(
             self,
@@ -441,6 +467,7 @@ impl Block {
                     | Self::Lever
                     | Self::StoneButton
                     | Self::SugarCane
+                    | Self::Sunreed
                     | Self::Cobweb
                     | Self::RedstoneTorch
                     | Self::UnlitRedstoneTorch
@@ -458,7 +485,12 @@ impl Block {
             )
     }
     pub const fn emission(self) -> u8 {
+        if self.launch_id() == 123 {
+            return (self.state_id() - Self::Tideglass.state_id()) as u8;
+        }
         match self {
+            Self::Dayglass | Self::SunSeal | Self::TideSeal => 15,
+            Self::Waylamp | Self::HallCoffer => 12,
             Self::Fire
             | Self::Lava
             | Self::FlowingLava
@@ -489,6 +521,6 @@ fn launch_registry_roundtrips_and_preserves_voxel_save_ids() {
     for i in 0..=122 {
         assert_eq!(Block::from_launch_id(i).unwrap().launch_id(), i);
     }
-    assert_eq!(Block::CoalOre as u8, 10);
+    assert_eq!(Block::CoalOre.state_id(), 10);
     assert_eq!(Block::ALL[5], Block::Water);
 }

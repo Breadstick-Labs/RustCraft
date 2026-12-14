@@ -1,6 +1,6 @@
 mod admin;
 use anyhow::{Context, Result, ensure};
-use clap::{Parser, ValueEnum};
+use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum, parser::ValueSource};
 use rustcraft_net::host::{BrowserConfig, Config, RunningHost, StartupPermissions};
 use std::{
     io::BufRead,
@@ -85,6 +85,12 @@ struct Options {
     seed: String,
     #[arg(long, env = "RUSTCRAFT_WORLD", default_value = "world")]
     world: PathBuf,
+    /// Export a stopped world into a new backup folder and exit.
+    #[arg(long, conflicts_with_all = ["restore_from", "health_check"])]
+    backup_to: Option<PathBuf>,
+    /// Verify a backup and restore it into a new --world folder, then exit.
+    #[arg(long, conflicts_with = "health_check", requires = "world")]
+    restore_from: Option<PathBuf>,
     #[arg(long, env = "RUSTCRAFT_IMPORT")]
     import: Option<PathBuf>,
     #[arg(long, env = "RUSTCRAFT_CAPACITY", default_value_t = 8)]
@@ -229,9 +235,69 @@ async fn quit(host: &RunningHost) {
     let terminate = std::future::pending::<()>();
     tokio::select! {_=console=>{},_=tokio::signal::ctrl_c()=>{},_=terminate=>{}}
 }
+// Only print the effective numeric seed and nonsecret gameplay rules.
+// An explicit value equal to the default still counts as an override.
+fn print_settings(host: &RunningHost, matches: &clap::ArgMatches, capacity: u32) {
+    let settings = host.settings;
+    let source = |key| match matches.value_source(key) {
+        Some(ValueSource::EnvVariable | ValueSource::CommandLine) => "override",
+        _ => "default",
+    };
+    let creation = |key| {
+        if settings.resumed {
+            "saved"
+        } else if key != "creative" && matches.contains_id("import") {
+            "import"
+        } else {
+            source(key)
+        }
+    };
+    let rule = |key| {
+        if settings.resumed && source(key) == "default" {
+            "saved"
+        } else {
+            source(key)
+        }
+    };
+    let rules = settings.rules;
+    println!(
+        "World seed={} ({}) generator={:?} ({}) mode={:?} ({}) capacity={} ({})",
+        settings.seed,
+        creation("seed"),
+        settings.generator,
+        creation("no_structures"),
+        settings.mode,
+        creation("creative"),
+        capacity,
+        source("capacity"),
+    );
+    println!(
+        "Rules difficulty={:?} ({}) spawn_animals={} ({}) spawn_monsters={} ({}) pvp={} ({})",
+        rules.difficulty,
+        rule("difficulty"),
+        rules.spawn_animals,
+        rule("spawn_animals"),
+        rules.spawn_monsters,
+        rule("spawn_monsters"),
+        rules.pvp,
+        rule("pvp"),
+    );
+}
+
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
-    let o = Options::parse();
+    let matches = Options::command().get_matches();
+    let o = Options::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    if let Some(path) = o.backup_to {
+        rustcraft_net::backup_world(&o.world, &path)?;
+        println!("Backup verified. Keep the backup private. It includes the server identity.");
+        return Ok(());
+    }
+    if let Some(path) = o.restore_from {
+        rustcraft_net::restore_world(&path, &o.world)?;
+        println!("Restored and verified world. Start the server with this world folder.");
+        return Ok(());
+    }
     if o.health_check {
         return rustcraft_net::client::check_local(o.bind, &o.world).await;
     }
@@ -293,6 +359,7 @@ async fn main() -> Result<()> {
             println!("Browser WebSocket listening on {web}");
         }
     }
+    print_settings(&host, &matches, o.capacity);
     if generated {
         println!("Private game. Read the join-code file in the world folder to invite players.");
     }

@@ -16,11 +16,11 @@ const EXTRA_COLUMN_CUTOFF: usize = 4096;
 #[derive(Default)]
 pub(super) struct SentColumn {
     revision: u64,
-    cells: Box<[(u16, u8)]>,
+    cells: Box<[(u16, u16)]>,
 }
 
 impl SentColumn {
-    fn update(&mut self, current: Vec<(u16, u8)>, remaining: &mut usize) -> Vec<(u16, u8)> {
+    fn update(&mut self, current: Vec<(u16, u16)>, remaining: &mut usize) -> Vec<(u16, u16)> {
         *remaining += self.cells.len();
         if current.len() > *remaining {
             self.cells = Box::default();
@@ -82,7 +82,7 @@ impl Baseline {
             let edits: Vec<_> = layer
                 .world
                 .column_edits(pos)
-                .map(|(i, b)| (i, b as u8))
+                .map(|(i, b)| (i, b.state_id()))
                 .collect();
             scanned += edits.len();
             let sent = self.chunks.entry(pos).or_default();
@@ -123,8 +123,8 @@ mod tests {
         assert_eq!(
             a.patches(&layer, dim, pos)[0].cells,
             [
-                (119 * 256, Block::Stone as u8),
-                (119 * 256 + 2, Block::Air as u8)
+                (119 * 256, Block::Stone.state_id()),
+                (119 * 256 + 2, Block::Air.state_id())
             ]
         );
         assert_eq!(b.patches(&layer, dim, pos)[0].cells.len(), 3);

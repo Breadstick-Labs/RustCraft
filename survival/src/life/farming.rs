@@ -187,7 +187,8 @@ impl Life {
                 | Creature::Chicken
                 | Creature::Pig,
                 296,
-            ) => {
+            )
+            | (Creature::Sheep, 124) => {
                 if self
                     .environment
                     .cooldown

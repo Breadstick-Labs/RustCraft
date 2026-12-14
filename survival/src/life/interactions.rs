@@ -110,6 +110,12 @@ impl Life {
         out: &mut Outcome,
     ) -> bool {
         let item_id = held.map_or(0, |stack| stack.id);
+        if let Some((target, _)) = aim.hit
+            && (self.use_counter(world, actor, aim, target)
+                || self.use_hall(world, actor, aim, target, out))
+        {
+            return true;
+        }
         if self.pet_use(actor, aim, item_id) {
             return true;
         }
