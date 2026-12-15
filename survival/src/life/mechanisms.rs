@@ -186,7 +186,10 @@ impl Life {
                 );
             }
         }
-        self.fleet.tick(w, &mut self.machines, players, self.time);
+        self.fleet
+            .tick_with_pads(w, &mut self.machines, players, self.time, |w, p| {
+                self.environment.uproot(w, self.time, p, Block::LilyPad)
+            });
         self.machines
             .tick_with_actors(w, self.time, players, |w, stroke| {
                 wildlife::push_entities(&mut self.entities, &self.environment, self.time, w, stroke)
@@ -514,16 +517,7 @@ impl Life {
         aim: Aim,
         player: Option<&rustcraft_voxel::player::Player>,
     ) -> bool {
-        let eye = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
-            p.eye().to_array()
-        });
-        let reach = aim
-            .hit
-            .and_then(|(cell, _)| {
-                rustcraft_voxel::player::surface_distance(w, cell, eye, aim.direction)
-            })
-            .unwrap_or(5.)
-            .min(5.);
+        let (eye, reach) = craft_ray(w, aim, player);
         let Some(v) = self.fleet.target(eye, aim.direction, reach) else {
             return false;
         };
@@ -540,6 +534,61 @@ impl Life {
         true
     }
 
+    /// A peer may remove the vehicle after this passenger's own tick.
+    pub fn validate_ride(&self, a: &mut Explorer) {
+        if let Some(Ride::Craft(ticket)) = a.mount
+            && self.fleet.rider_kind(ticket).is_none()
+        {
+            a.mount = None;
+        }
+    }
+
+    // A sustained action like eating owns the command for longer than
+    // the ticket timeout. Keep the seat and the rider in sync meanwhile.
+    pub(super) fn follow_boat(&mut self, a: &Explorer, aim: Aim) -> Option<Point> {
+        if let Some(Ride::Craft(ticket)) = a.mount
+            && self.fleet.rider_kind(ticket) == Some(VehicleKind::Boat)
+        {
+            self.fleet.steer(ticket, aim.direction, a.moving, self.time)
+        } else {
+            None
+        }
+    }
+
+    /// A boat in front of a station owns the press. In particular, Use
+    /// to leave the boat must not drink or spend whatever is in hand.
+    pub(super) fn boat_use(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        aim: Aim,
+        player: Option<&rustcraft_voxel::player::Player>,
+    ) -> Option<Outcome> {
+        if let Some(Ride::Craft(ticket)) = a.mount {
+            let exit = self.fleet.boat_exit(w, ticket, aim.direction)?;
+            self.fleet.dismount(ticket);
+            a.mount = None;
+            return Some(Outcome {
+                teleport: Some(exit),
+                ..Default::default()
+            });
+        }
+        if a.mount.is_some() || self.fleet.views().next().is_none() {
+            return None;
+        }
+        let (eye, reach) = craft_ray(w, aim, player);
+        let v = self.fleet.target(eye, aim.direction, reach)?;
+        if v.kind != VehicleKind::Boat {
+            return None;
+        }
+        let mut out = Outcome::default();
+        if let Some((ticket, seat)) = self.fleet.board_boat(w, v.id, self.time) {
+            a.mount = Some(Ride::Craft(ticket));
+            out.teleport = Some(seat);
+        }
+        Some(out)
+    }
+
     pub(super) fn travel(
         &mut self,
         w: &mut World,
@@ -547,6 +596,7 @@ impl Life {
         aim: Aim,
         cmd: Option<Command>,
         out: &mut Outcome,
+        player: Option<&rustcraft_voxel::player::Player>,
     ) -> bool {
         if let Some(destination) = self.arrivals.remove(&a.owner) {
             if let Some(ride) = a.mount.take() {
@@ -591,11 +641,11 @@ impl Life {
         if !matches!(cmd, Some(Command::Use | Command::Attack)) {
             return false;
         }
-        let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
-        let reach = aim
-            .hit
-            .map_or(5., |(p, _)| (dist(eye, center(p)).sqrt() + 0.4).min(5.));
         if matches!(cmd, Some(Command::Attack)) {
+            let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
+            let reach = aim
+                .hit
+                .map_or(5., |(p, _)| (dist(eye, center(p)).sqrt() + 0.4).min(5.));
             for e in &mut self.entities {
                 if let Body::Thrown { velocity, item: 51 } = &mut e.body {
                     let delta: Point = std::array::from_fn(|i| e.at[i] - eye[i]);
@@ -615,6 +665,7 @@ impl Life {
             }
         }
         let hand = &mut a.pack.items.belt[aim.slot];
+        let (eye, reach) = craft_ray(w, aim, player);
         if let Some(v) = self.fleet.target(eye, aim.direction, reach) {
             if matches!(cmd, Some(Command::Attack)) {
                 for (id, meta, count) in self.fleet.break_vehicle(v.id) {
@@ -622,7 +673,9 @@ impl Life {
                 }
             } else {
                 match v.kind {
-                    VehicleKind::Boat | VehicleKind::Cart => {
+                    // Boat boarding ran before the background station.
+                    VehicleKind::Boat => {}
+                    VehicleKind::Cart => {
                         a.mount = self.fleet.board(v.id, self.time).map(Ride::Craft);
                     }
                     // Coal and charcoal were handled before station use.
@@ -659,25 +712,25 @@ impl Life {
             return true;
         }
         let Some((h, p)) = aim.hit else {
-            // Source water does not block the ordinary mining ray.
-            if hand.is_some_and(|s| s.id == 333) {
-                for i in 1..=20 {
-                    let q = cell(std::array::from_fn(|axis| {
-                        eye[axis] + aim.direction[axis] * i as f32 * 0.25
-                    }));
-                    if self
-                        .fleet
-                        .launch(w, VehicleKind::Boat, q, aim.direction)
-                        .is_some()
-                    {
-                        consume(hand);
-                        return true;
-                    }
-                }
-            }
             return false;
         };
         let held = hand.map_or(0, |s| s.id);
+        if held == 333 {
+            // Only launch on the surface seen by the player, never the
+            // neighboring cell behind a hit or under another passenger.
+            if aim.can_place
+                && hand.is_some_and(|s| s.meta == 0 && s.valid())
+                && at(w, h).is_water()
+                && rustcraft_voxel::player::surface_distance(w, h, eye, aim.direction).is_some()
+                && self
+                    .fleet
+                    .launch(w, VehicleKind::Boat, h, aim.direction)
+                    .is_some()
+            {
+                consume(hand);
+            }
+            return true;
+        }
         if let Some(kind) = VehicleKind::from_item(held) {
             if self
                 .fleet
@@ -691,6 +744,24 @@ impl Life {
         }
         self.machines.interact(w, h, self.time)
     }
+}
+
+fn craft_ray(
+    w: &mut World,
+    aim: Aim,
+    player: Option<&rustcraft_voxel::player::Player>,
+) -> (Point, f32) {
+    let eye = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
+        p.eye().to_array()
+    });
+    let reach = aim
+        .hit
+        .and_then(|(cell, _)| {
+            rustcraft_voxel::player::surface_distance(w, cell, eye, aim.direction)
+        })
+        .unwrap_or(5.)
+        .min(5.);
+    (eye, reach)
 }
 
 #[cfg(test)]

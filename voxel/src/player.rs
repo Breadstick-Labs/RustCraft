@@ -354,6 +354,13 @@ impl Player {
             .map(|(hit, _)| hit)
     }
 
+    /// The first visible surface, including moving water. The caller
+    /// decides whether the particular surface can support a craft or item.
+    pub fn target_surface(&self, world: &mut World) -> Option<Hit> {
+        self.trace(world, self.forward(), 5., Ray::Sight)
+            .map(|(hit, _)| hit)
+    }
+
     /// First visible surface along a unit vector, including fluids and the
     /// eye cell. Uses the same partial-block shapes as picking and rendering.
     pub fn sight(&self, world: &mut World, direction: Vec3, range: f32) -> Option<(IVec3, f32)> {
@@ -558,7 +565,12 @@ pub fn selection_bounds(w: &mut World, cell: [i32; 3]) -> Option<crate::shape::B
     block_shape(w, cell.into(), block, false).bounds()
 }
 
-fn block_shape(w: &mut World, p: IVec3, block: Block, collision: bool) -> crate::shape::Shape {
+pub(crate) fn block_shape(
+    w: &mut World,
+    p: IVec3,
+    block: Block,
+    collision: bool,
+) -> crate::shape::Shape {
     shape_from(|x, y, z| w.get(x, y, z), p, block, collision)
 }
 fn shape_from(

@@ -27,6 +27,8 @@ mod replication;
 #[cfg(test)]
 mod rest_tests;
 #[cfg(test)]
+mod shore_tests;
+#[cfg(test)]
 mod stand_tests;
 #[cfg(test)]
 mod storage_tests;
@@ -223,11 +225,15 @@ impl Realm {
     pub fn leave(&mut self, id: &Id) {
         if let Some(p) = self.online.remove(id) {
             let actor = self.explorers.entry(*id).or_default();
-            self.layers
-                .get_mut(&actor.journey.dimension)
-                .unwrap()
-                .life
-                .close(actor, p.player.feet);
+            let life = &mut self.layers.get_mut(&actor.journey.dimension).unwrap().life;
+            if let Some(rustcraft_survival::life::Ride::Craft(ticket)) = actor.mount
+                && life.fleet.rider_kind(ticket)
+                    == Some(rustcraft_voxel::vehicles::VehicleKind::Boat)
+            {
+                life.fleet.dismount(ticket);
+                actor.mount = None;
+            }
+            life.close(actor, p.player.feet);
             self.offline.insert(*id, p.player);
         }
     }
@@ -366,6 +372,7 @@ impl Realm {
                 if let Some(feet) = actor.take_wake_position() {
                     player.relocate(feet);
                 }
+                layer.life.validate_ride(actor);
                 // A later player can seal a lid or remove another player's
                 // station in this tick. Close that view before sending frames.
                 layer

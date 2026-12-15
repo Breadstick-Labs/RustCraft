@@ -10,6 +10,7 @@ mod environment;
 mod food;
 mod goals;
 mod growth;
+mod shore;
 mod workshop;
 
 use serde::Serialize;

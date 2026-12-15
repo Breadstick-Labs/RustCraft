@@ -4,6 +4,8 @@ use crate::{
     machines::{Cell, Machines},
 };
 use serde::{Deserialize, Serialize};
+mod boat;
+pub use boat::boat_position;
 type Point = [f32; 3];
 const CARDINAL: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 fn rail(b: Block) -> bool {
@@ -189,18 +191,23 @@ impl Fleet {
         p: Cell,
         look: Point,
     ) -> Option<u64> {
-        let b = w.get(p[0], p[1], p[2]);
-        let y = match kind {
-            VehicleKind::Boat if b.is_water() => {
-                let surface = w.water_surface(p.map(|n| n as f32 + 0.5));
-                (surface - p[1] as f32 - 0.04).max(0.01)
-            }
-            VehicleKind::Boat => return None,
-            _ if rail(b) => 0.14,
-            _ => return None,
+        let at = if kind == VehicleKind::Boat {
+            let at = boat_position(w, p);
+            boat::room(w, at, false)?;
+            at
+        } else if rail(w.get(p[0], p[1], p[2])) {
+            [p[0] as f32 + 0.5, p[1] as f32 + 0.14, p[2] as f32 + 0.5]
+        } else {
+            return None;
         };
-        let at = [p[0] as f32 + 0.5, p[1] as f32 + y, p[2] as f32 + 0.5];
-        if self.crafts.len() >= 1024 || self.views().any(|v| d2(v.at, at) < 0.65) {
+        if self.crafts.len() >= 1024
+            || self.views().any(|v| {
+                d2(v.at, at) < 0.65
+                    || kind == VehicleKind::Boat
+                        && v.kind == VehicleKind::Boat
+                        && boat::close(v.at, at)
+            })
+        {
             return None;
         }
         self.next = self.next.checked_add(1)?;
@@ -248,7 +255,9 @@ impl Fleet {
         self.next = self.next.checked_add(1)?;
         v.rider = Some(self.next);
         v.last_ridden = time;
-        v.speed = v.speed.max(0.065);
+        if v.view.kind == VehicleKind::Cart {
+            v.speed = v.speed.max(0.065);
+        }
         v.rider
     }
     pub fn rider_kind(&self, ticket: u64) -> Option<VehicleKind> {
@@ -333,6 +342,26 @@ impl Fleet {
         v.cargo
     }
     pub fn tick(&mut self, w: &mut World, m: &mut Machines, players: &[Point], time: u64) {
+        self.tick_with_pads(w, m, players, time, |w, [x, y, z]| {
+            w.set(x, y, z, Block::Air);
+        });
+    }
+
+    /// The survival layer supplies ordinary plant harvesting. Standalone
+    /// fleet simulations can advance the world without an item inventory.
+    pub fn tick_with_pads(
+        &mut self,
+        w: &mut World,
+        m: &mut Machines,
+        players: &[Point],
+        time: u64,
+        mut uproot: impl FnMut(&mut World, Cell),
+    ) {
+        let mut boats: Vec<_> = self
+            .views()
+            .filter(|v| v.kind == VehicleKind::Boat)
+            .map(|v| (v.id, v.at))
+            .collect();
         // Only occupied chunks are simulated. Coordinates and motion persist on eviction.
         let mut pushers = vec![];
         for v in &mut self.crafts {
@@ -344,25 +373,7 @@ impl Fleet {
             }
             let p = cell(v.view.at);
             if v.view.kind == VehicleKind::Boat {
-                let flow = w.water_current(v.view.at, 0.).unwrap_or_default();
-                let dest = [
-                    v.view.at[0] + v.dir[0] * v.speed + flow[0] * 0.07,
-                    v.view.at[1],
-                    v.view.at[2] + v.dir[1] * v.speed + flow[2] * 0.07,
-                ];
-                let q = cell(dest);
-                let surface = (p[1] - 1..=p[1] + 1)
-                    .rev()
-                    .find(|&y| matches!(w.get(q[0], y, q[2]).launch_id(), 8 | 9));
-                if let Some(y) = surface {
-                    if !w.get(q[0], y + 1, q[2]).is_solid() {
-                        let surface = w.water_surface([dest[0], y as f32, dest[2]]);
-                        v.view.at = [dest[0], (surface - 0.04).max(y as f32 + 0.01), dest[2]];
-                    }
-                    v.speed *= 0.975;
-                } else {
-                    v.speed = 0.;
-                }
+                v.sail(w, &mut boats, &mut uproot);
             } else {
                 let level = (p[1] - 1..=p[1] + 1).find(|&y| rail(w.get(p[0], y, p[2])));
                 let Some(y) = level else {

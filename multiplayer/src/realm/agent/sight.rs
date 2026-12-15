@@ -204,10 +204,12 @@ pub(super) fn view<'a>(
             let block = world.get(cell.x, cell.y, cell.z);
             let name = material(block);
             if x == 0 && y == 0 {
-                let bucket = matches!(held, Some(325 | 374));
-                let reachable = player
-                    .target_with_bucket(world, bucket)
-                    .is_some_and(|h| h.cell == cell);
+                let reachable = rustcraft_survival::placement::target(
+                    world,
+                    player,
+                    held.map(rustcraft_survival::Stack::one),
+                )
+                .is_some_and(|h| h.hit.0 == cell.to_array());
                 crosshair =
                     json!({"name":name,"range":distance.round() as u8,"reachable":reachable});
                 // Expose only readings that also appear on the graphical HUD.

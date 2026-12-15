@@ -736,6 +736,7 @@ impl Life {
         motion: Descent,
     ) {
         self.validate_station(w, a, feet);
+        self.validate_ride(a);
         if let Some(line) = self.furnishings.lines.get_mut(&a.owner) {
             line.hand = [feet[0], feet[1] + 1.25, feet[2]];
             if dist(line.hand, line.float) > 32. * 32. || a.vitals.health == 0 {
@@ -1061,14 +1062,17 @@ impl Life {
             }
             a.reset_mining();
             return Outcome {
-                teleport: a.take_wake_position(),
+                teleport: a.take_wake_position().or_else(|| self.follow_boat(a, aim)),
                 ..Default::default()
             };
         }
         if active && matches!(cmd, Some(Command::Eat)) {
             a.start_meal(aim.slot, self.time);
             a.reset_mining();
-            return Outcome::default();
+            return Outcome {
+                teleport: self.follow_boat(a, aim),
+                ..Default::default()
+            };
         }
         // An animal in front of an interactive block gets the first
         // opportunity to handle a fresh press, including a failed feed.
@@ -1084,6 +1088,13 @@ impl Life {
                 a.pack.items.belt[aim.slot] = original;
             }
             return Outcome::default();
+        }
+        if active
+            && matches!(cmd, Some(Command::Use))
+            && !self.arrivals.contains_key(&a.owner)
+            && let Some(out) = self.boat_use(w, a, aim, player)
+        {
+            return out;
         }
         if active
             && matches!(cmd, Some(Command::Use))
@@ -1179,7 +1190,7 @@ impl Life {
         {
             return out;
         }
-        if matches!(a.station, Station::Closed) && self.travel(w, a, aim, cmd, &mut out) {
+        if matches!(a.station, Station::Closed) && self.travel(w, a, aim, cmd, &mut out, player) {
             return out;
         }
         match cmd {

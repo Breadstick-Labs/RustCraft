@@ -450,10 +450,29 @@ impl Life {
                     }
                     return true;
                 }
-                (Some(374), block) if block.is_water() => {
-                    consume(&mut a.pack.items.belt[slot]);
-                    if let Some(s) = a.pack.items.insert(Stack::one(373)) {
-                        self.drop_stack(aim.feet, s);
+                (Some(374), Block::Water) => {
+                    let items = &mut a.pack.items;
+                    let water = Stack::one(373);
+                    if let Some(glass) = held.filter(|s| s.valid() && s.meta == 0) {
+                        if a.mode == crate::progress::Mode::Creative {
+                            // Keep the glass selected. Do not overwrite the
+                            // filled bottle on restoration or flood a full bag.
+                            if !items
+                                .belt
+                                .iter()
+                                .chain(&items.bag)
+                                .any(|s| *s == Some(water))
+                            {
+                                items.insert(water);
+                            }
+                        } else if glass.count == 1 {
+                            items.belt[slot] = Some(water);
+                        } else {
+                            consume(&mut items.belt[slot]);
+                            if let Some(s) = items.insert(water) {
+                                self.drop_stack(aim.feet, s);
+                            }
+                        }
                     }
                     return true;
                 }

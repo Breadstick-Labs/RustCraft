@@ -173,6 +173,11 @@ impl Life {
         // the actual destination after giving stations first use. A saved
         // crop block is also a seed and cannot bypass the initial age.
         let material = crate::placement::block(held)?;
+        if material == Block::LilyPad
+            && (!held.valid() || held.meta != 0 || self.fleet.boat_over(target))
+        {
+            return None;
+        }
         if matches!(
             material,
             Block::Wheat0 | Block::PumpkinStem | Block::MelonStem | Block::NetherWart

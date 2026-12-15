@@ -13,9 +13,13 @@ pub struct Target {
     pub hit: (Cell, Cell),
     pub destination: Cell,
     extra: Option<Cell>,
+    boat_top: Option<f32>,
 }
 impl Target {
     pub fn clear_of(self, player: &Player) -> bool {
+        if self.boat_top.is_some_and(|top| player.feet[1] >= top) {
+            return true;
+        }
         !player.overlaps(self.destination.into())
             && self.extra.is_none_or(|cell| !player.overlaps(cell.into()))
     }
@@ -23,8 +27,13 @@ impl Target {
 /// The host repeats this raycast from the authoritative position. Picking a
 /// slab's top can change the cell being filled without changing the hit face.
 pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Target> {
-    let ray =
-        player.target_with_bucket(w, held.is_some_and(|s| matches!(s.id, 111 | 325 | 374)))?;
+    // A visible current must not let a player reach a different source
+    // behind it. Ordinary building and mining still see through fluids.
+    let ray = if held.is_some_and(|s| matches!(s.id, 111 | 325 | 333 | 374)) {
+        player.target_surface(w)
+    } else {
+        player.target(w)
+    }?;
     let cell = ray.cell.to_array();
     let [x, y, z] = cell;
     let mut adjacent = ray.previous.to_array();
@@ -37,8 +46,16 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     }
     let merge =
         material.launch_id() == 44 && building == Some(material) && adjacent == [x, y + 1, z];
-    let destination = if merge { cell } else { adjacent };
+
+    let boat_top = (held.is_some_and(|s| s.id == 333) && material.is_water())
+        .then(|| rustcraft_voxel::vehicles::boat_position(w, cell)[1] + 0.4);
+    let destination = if merge || boat_top.is_some() {
+        cell
+    } else {
+        adjacent
+    };
     let extra = match building {
+        _ if boat_top.is_some() => Some([x, y + 1, z]),
         Some(Block::WoodDoor | Block::IronDoor) => {
             let [x, y, z] = destination;
             Some([x, y + 1, z])
@@ -53,6 +70,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         hit: (cell, adjacent),
         destination,
         extra,
+        boat_top,
     })
 }
 

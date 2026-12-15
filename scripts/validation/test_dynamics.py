@@ -1,0 +1,51 @@
+"""Negative controls for movement and contact probes."""
+from itertools import product
+from unittest import TestCase
+from unittest.mock import patch
+
+import dynamics
+
+
+class Shore(TestCase):
+    def test_empty_missing_or_unexpected_lanes_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "shore_ray coverage"):
+            dynamics.validate_shore({})
+        rays = {"/".join(map(str, args)): {} for args in product(
+            ["Creative", "Survival"], ["low", "bank", "high"],
+            ["Air", "Lava", "Water", "FlowingWater", "WaterFlow7", "FallingWater", "Ice"],
+            range(1, 7), [325, 333, 1, 111, 374])}
+        lanes = {}
+        for floor, hazard, restored in product(
+                ["SoulSand", "Stone"], ["clear", "pad", "stone", "roof", "lava", "boat"], ["true", "false"]):
+            count = int(hazard == "pad")
+            x = 16.9 if hazard in ("clear", "pad") else 3.5
+            lanes[f"{floor}/{hazard}/{restored}"] = dict(
+                mounted=True, health=20, pads=count, edits=count, rest=12, ticks=60, x=x)
+        cases = dict(shore_ray=rays, boat_lane=lanes)
+        with patch.object(dynamics, "validate_shore_ray") as visit:
+            dynamics.validate_shore(cases)
+            self.assertEqual(visit.call_count, 1260)
+            for key, field, bad in [
+                ("Stone/pad/true", "pads", 0), ("SoulSand/clear/true", "mounted", False),
+                ("Stone/roof/false", "x", 16.8), ("Stone/boat/true", "x", 3.2),
+            ]:
+                with patch.dict(lanes[key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                    dynamics.validate_shore(cases)
+            del lanes["Stone/lava/true"]
+            with self.assertRaisesRegex(ValueError, "Stone/lava/true"):
+                dynamics.validate_shore(cases)
+
+    def test_the_front_surface_decides_consumption_and_support(self):
+        base = dict(hit=[4, 99, 4], boat=None, support=9, edit=None, water_bottles=0)
+        for key, before, after in [
+            ("Survival/high/Water/6/325", dict(held=326, support=0, edit=[4, 99, 4]), dict(held=325)),
+            ("Creative/bank/Water/5/374", dict(held=374, water_bottles=1), dict(water_bottles=0)),
+            ("Survival/low/Ice/1/111", dict(held=111, support=79), dict(edit=[4, 100, 4])),
+            ("Survival/low/Water/2/333", dict(held=333), dict(boat=[4.5, 99.9, 4.5])),
+            ("Survival/bank/WaterFlow7/1/333", dict(held=0, support=8, hit=[4, 99, 3],
+                                                    boat=[4.5, 99.08, 3.5]), dict(boat=[4.5, 99.08, 4.5])),
+            ("Survival/high/FlowingWater/3/374", dict(held=374, support=8), dict(water_bottles=1)),
+        ]:
+            dynamics.validate_shore_ray(key, base | before)
+            with self.assertRaises(ValueError):
+                dynamics.validate_shore_ray(key, base | before | after)

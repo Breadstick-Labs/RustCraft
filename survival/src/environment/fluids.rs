@@ -111,7 +111,7 @@ impl Environment {
         self.crops.remove(&p);
     }
 
-    pub(super) fn uproot(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
+    pub(crate) fn uproot(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
         if b != Block::Air && get(w, p) == b {
             self.harvest(w.seed(), t, p, b);
             self.set(w, t, p, Block::Air);

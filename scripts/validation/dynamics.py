@@ -1,0 +1,73 @@
+"""Checks for events that depend on surface contact and world updates."""
+from itertools import product
+from math import isfinite
+
+from checks import expect, require
+
+
+def combinations(*dimensions):
+    return ("/".join(map(str, parts)) for parts in product(*dimensions))
+
+
+SHORE = {"Water": 9, "FlowingWater": 8, "WaterFlow7": 8, "FallingWater": 8,
+         "Ice": 79, "Lava": 11, "Air": 0}
+
+
+def validate_shore(cases):
+    rays = cases.get("shore_ray", {})
+    require("shore_ray", rays.keys(),
+            combinations(("Survival", "Creative"), ("bank", "low", "high"),
+                         SHORE, range(1, 7), (111, 333, 325, 374, 1)))
+    for key, row in rays.items():
+        validate_shore_ray(key, row)
+    lanes = cases.get("boat_lane", {})
+    require("boat_lane", lanes.keys(),
+            combinations(("Stone", "SoulSand"), ("clear", "pad", "stone", "roof", "boat", "lava"),
+                         ("false", "true")))
+    for key, row in lanes.items():
+        floor, hazard, saved = key.split("/")
+        pad = int(hazard == "pad")
+        expect(row, f"boat_lane/{key}", rest=12, ticks=60, pads=pad, edits=pad, health=20, mounted=True)
+        x = row.get("x")
+        open_water = hazard in ("clear", "pad")
+        if (type(x) not in (float, int) or not isfinite(x)
+                or not (16 < x < 18 if open_water else 3 < x < 4)):
+            raise ValueError(f"boat_lane/{key}/x travel outside the lane")
+        if saved == "true":
+            other = lanes[f"{floor}/{hazard}/false"].get("x")
+            if type(other) not in (float, int) or abs(other - x) > 0.001:
+                raise ValueError(f"boat_lane/{key}/x changed across the checkpoint")
+
+
+def validate_shore_ray(key, row):
+    mode, pose, surface, _, token = key.split("/")
+    item = int(token)
+    label = f"shore_ray/{key}"
+    free = mode == "Creative"
+    material = SHORE[surface]
+    z = 3 if pose == "bank" and surface == "WaterFlow7" else 4
+    if item != 1 and material:
+        expect(row, label, hit=[4, 99, z])
+    pad = item == 111 and material in (9, 79) and pose != "low"
+    boat = item == 333 and material in (8, 9) and (pose != "low" or surface == "WaterFlow7")
+    scoop = item == 325 and material in (9, 11)
+    filled = item == 374 and material == 9
+    held = item
+    if not free:
+        if filled:
+            held = 373
+        elif scoop:
+            held = 326 if material == 9 else 327
+        elif pad or boat or (item == 1 and row["edit"] is not None):
+            held = 0
+    expect(row, label, held=held, water_bottles=int(filled))
+    if item != 1:
+        edit = [4, 99, 4] if scoop else [4, 100, 4] if pad else None
+        expect(row, label, edit=edit, support=0 if scoop else material)
+    if not boat:
+        expect(row, label, boat=None)
+    else:
+        at = row.get("boat")
+        if (not isinstance(at, list) or len(at) != 3 or at[0] != 4.5 or at[2] != z + 0.5
+                or type(at[1]) not in (int, float) or not 99 <= at[1] < 100):
+            raise ValueError(f"{label}/boat did not float at the targeted cell")
