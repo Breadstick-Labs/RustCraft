@@ -1,7 +1,11 @@
 //! In-world overlays, active stations and frame statistics.
 use super::{Desktop, Menu, theme::panel, view::ViewMode};
 use eframe::egui::{self, Color32, Key};
-use rustcraft_survival::life::{Command, Station};
+use rustcraft_survival::{
+    Stack, labels,
+    life::{Command, Station},
+};
+use rustcraft_voxel::Block;
 
 #[derive(Default)]
 pub(super) struct FrameStats {
@@ -36,7 +40,7 @@ fn fps_counts_elapsed_time_including_slow_frames() {
 }
 
 impl Desktop {
-    pub(super) fn hud(&mut self, ctx: &egui::Context) {
+    pub(super) fn hud(&mut self, ctx: &egui::Context, target: Option<[i32; 3]>) {
         if self.explorer.journey.ending == rustcraft_survival::encounter::Ending::Reading {
             if crate::ending::credits(ctx) {
                 self.input.command = Some(Command::DismissEnding);
@@ -57,9 +61,12 @@ impl Desktop {
             return;
         }
         self.inscription.reset();
-        let target = self.player.target(&mut self.world);
-        if let Some(hit) = &target
-            && let Some(lines) = self.furnishings.signs.get(&hit.cell.to_array())
+        // Use the exact cell submitted for the selection outline, including
+        // the different liquid-picking rules while holding a bucket.
+        let block = target.map_or(Block::Air, |[x, y, z]| self.world.get(x, y, z));
+        let mut clue = false;
+        if let Some(cell) = &target
+            && let Some(lines) = self.furnishings.signs.get(cell)
             && lines.iter().any(|s| !s.is_empty())
         {
             crate::field_art::read_sign(ctx, lines);
@@ -67,23 +74,19 @@ impl Desktop {
             && self.explorer.vitals.health > 0
             && !self.explorer.pack.items.belt[self.player.slot]
                 .is_some_and(|s| matches!(s.id, 345 | 347 | 358))
-        {
-            let block = target.map_or(rustcraft_voxel::Block::Air, |hit| {
-                self.world.get(hit.cell.x, hit.cell.y, hit.cell.z)
-            });
-            if let Some(hint) = self
+            && let Some(hint) = self
                 .explorer
                 .millwater_hint(&self.world, self.player.feet, block)
-            {
-                trail_panel(ctx, hint);
-            }
+        {
+            trail_panel(ctx, hint);
+            clue = true;
         }
 
-        self.aim_overlay(ctx);
+        self.aim_overlay(ctx, block, clue);
         self.inventory_hud(ctx);
     }
 
-    fn aim_overlay(&mut self, ctx: &egui::Context) {
+    fn aim_overlay(&mut self, ctx: &egui::Context, block: Block, clue: bool) {
         let area = ctx.screen_rect();
         let paint = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
@@ -96,10 +99,12 @@ impl Desktop {
         }
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
+            if let Some((stack, name)) = material(block) {
+                target_label(&paint, stack, name, clue || self.encounter.dragon.is_some());
+            }
             if let Some(held) = self.explorer.pack.items.belt[self.player.slot]
                 && matches!(held.id, 259 | 318)
-                && let Some(hit) = self.player.target(&mut self.world)
-                && self.world.get(hit.cell.x, hit.cell.y, hit.cell.z) == rustcraft_voxel::Block::Tnt
+                && block == Block::Tnt
             {
                 let hint = if held.id == 318 {
                     "TNT needs Flint and Steel"
@@ -267,4 +272,85 @@ fn trail_panel(ctx: &egui::Context, (title, detail): rustcraft_survival::life::t
         text,
         Color32::WHITE,
     );
+}
+
+fn material(block: Block) -> Option<(Stack, String)> {
+    // Preserve visible material variants without revealing hidden states.
+    let block = match block {
+        Block::Air => return None,
+        Block::InfestedStone => Block::Stone,
+        b if b.is_water() => Block::Water,
+        Block::FlowingLava => Block::Lava,
+        _ => block,
+    };
+    let icon = Stack {
+        id: block.launch_id(),
+        meta: u64::from(block.variant()),
+        count: 1,
+    };
+    let label = match block {
+        Block::Water => "Water".into(),
+        Block::Lava => "Lava".into(),
+        b if b.wheat_age() == Some(7) => "Ripe wheat".into(),
+        b if b.wheat_age().is_some() => "Growing wheat".into(),
+        _ => labels::name(Some(icon)),
+    };
+    Some((icon, label))
+}
+
+fn target_label(paint: &egui::Painter, icon: Stack, name: String, occupied: bool) {
+    let ctx = paint.ctx();
+    let area = ctx.screen_rect();
+    let zoom = ctx.zoom_factor();
+    let top = 14.;
+    #[cfg(target_arch = "wasm32")]
+    let top = crate::web::hud_top(ctx, top, None);
+    // Keep the sight line clear. A trail clue or boss bar takes priority at the top.
+    let y = if occupied {
+        area.center().y - 42. / zoom
+    } else {
+        top + 16. / zoom
+    };
+    let font = egui::FontId::proportional(16. / zoom);
+    let cream = Color32::from_rgb(255, 241, 216);
+    let text = paint.layout_no_wrap(name, font, cream);
+    let center = egui::pos2(area.center().x, y);
+    let rect =
+        egui::Rect::from_center_size(center, egui::vec2(text.size().x + 49. / zoom, 32. / zoom));
+    paint.rect_filled(rect, 3., Color32::from_rgba_unmultiplied(22, 24, 32, 220));
+    paint.rect_stroke(
+        rect,
+        3.,
+        (1. / zoom, Color32::from_rgb(165, 113, 80)),
+        egui::StrokeKind::Inside,
+    );
+    let at = rect.left_center();
+    crate::item_art::icon(
+        paint,
+        egui::Rect::from_center_size(
+            at + egui::vec2(18. / zoom, 0.),
+            egui::Vec2::splat(22. / zoom),
+        ),
+        icon,
+    );
+    paint.galley(
+        at + egui::vec2(36. / zoom, -text.size().y / 2.),
+        text,
+        cream,
+    );
+}
+
+#[test]
+fn crosshair_names_cover_material_variants_without_leaking_hidden_state() {
+    assert_eq!(material(Block::Air), None);
+    let label = |b| material(b).unwrap().1;
+    assert_eq!(label(Block::InfestedStone), "Stone");
+    assert_eq!(label(Block::Cactus), "Cactus");
+    assert_eq!(label(Block::from_item(35, 14).unwrap()), "Red Wool");
+    assert_eq!(label(Block::wheat(1)), "Growing wheat");
+    assert_eq!(label(Block::wheat(7)), "Ripe wheat");
+    for &block in &Block::ALL[1..] {
+        let text = label(block);
+        assert!(!text.is_empty() && !text.contains('?'), "{block:?}");
+    }
 }
