@@ -450,3 +450,76 @@ fn a_shared_cake_needs_a_floor_and_never_drops_extra_servings() {
     assert_eq!(w.get(0, 116, 1), Block::Air);
     assert!(life.entities.is_empty());
 }
+
+// Wear in the catalog is the highest damage value an item can hold.
+// Measure the final use separately so current and historical references can
+// distinguish that value from how many points actually break the stack.
+#[test]
+fn durable_items_reach_the_last_point_and_repair_in_both_grids() {
+    for def in ITEMS.iter().filter(|def| def.wear > 0) {
+        assert_eq!(def.limit, 1);
+        let fresh = Stack::one(def.id);
+        let mut slot = Some(fresh);
+        let mut points = 0u16;
+        while let Some(stack) = slot {
+            assert_eq!(stack.id, def.id);
+            assert_eq!(stack.damage(), points, "{}", def.name);
+            assert!(points <= def.wear, "{}", def.name);
+            if points == def.wear {
+                slot = serde_json::from_slice(&serde_json::to_vec(&slot).unwrap()).unwrap();
+            }
+            crate::wear_tool(&mut slot, 1);
+            points += 1;
+        }
+        assert_eq!(points, def.wear + 1);
+
+        // Two different wear values make the order of the slots observable.
+        let mut a = Some(fresh);
+        let mut b = Some(fresh);
+        crate::wear_tool(&mut a, def.wear);
+        crate::wear_tool(&mut b, def.wear - 1);
+        let mut grid = CraftGrid::default();
+        let mut layouts = 0;
+        let mut personal = 0;
+        let mut damage = None;
+        for first in 0..9 {
+            for second in (0..9).filter(|&i| i != first) {
+                grid.slots[first] = a;
+                grid.slots[second] = b;
+                let original = grid.slots;
+                let portable = [first, second].iter().all(|i| [0, 1, 3, 4].contains(i));
+                let repaired = grid.result(true).expect("valid pair");
+                assert_eq!(repaired.id, def.id);
+                assert_eq!(repaired.count, 1);
+                assert_eq!(repaired.meta, u64::from(def.wear - 1 - def.wear / 10));
+                assert_eq!(grid.result(false), portable.then_some(repaired));
+                let mut pack = Inventory {
+                    belt: [Some(fresh); 9],
+                    bag: [Some(fresh); 27],
+                };
+                let before = pack.clone();
+                assert_eq!(grid.collect(!portable, &mut pack), None);
+                assert_eq!(before, pack);
+                assert_eq!(grid.slots, original);
+                pack.belt[8] = None;
+                assert_eq!(grid.collect(!portable, &mut pack), Some(repaired));
+                assert_eq!(pack.belt[8], Some(repaired));
+                assert_eq!(grid.slots, [None; 9]);
+                damage = Some(repaired.damage());
+                layouts += 1;
+                personal += usize::from(portable);
+            }
+        }
+        grid.slots[0] = a;
+        grid.slots[4] = Some(fresh);
+        assert_eq!(grid.result(false), Some(fresh), "{} over-repair", def.name);
+        grid.slots[3] = b;
+        assert_eq!(grid.result(true), None, "{} third item", def.name);
+        record(
+            "wear",
+            def.id,
+            json!({"name":def.name,"points_to_break":points,
+            "layouts":layouts,"personal":personal,"repaired_damage":damage}),
+        );
+    }
+}

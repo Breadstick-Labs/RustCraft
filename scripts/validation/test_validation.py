@@ -193,6 +193,25 @@ class Evidence(unittest.TestCase):
         self.assertIsNone(reference.health("Small 5 HP"))
         self.assertIsNone(reference.number("4–5"))
 
+    def test_wear_counts_the_breaking_point_and_ranks_need_a_specific_level(self):
+        self.db.executescript("""
+            INSERT INTO node VALUES (3,'enchantment:2','enchantment','Shine',NULL,'{}'),
+                (4,'wiki:Shine','wiki','Shine','https://minecraft.wiki/w/Shine?oldid=1','{}');
+            INSERT INTO edge VALUES (3,'related_page',4);
+            INSERT INTO property VALUES (4,'Maximum level','III'),(2,'Durability','JE : 30 BE : 31');
+        """)
+        links = reference.linked_pages(self.db)
+        cases = {"state": {}, "item": {}, "health": {}, "encounter": {},
+                 "wear": {"9": {"points_to_break": 31}}, "enchantment": {"2": {"ranks": [1, 2, 3]}}}
+        checks = list(reference.properties(cases, links))
+        self.assertEqual([(c["field"], c["status"], c["expected"]) for c in checks],
+                         [("points_to_break", "different", 30), ("maximum rank", "match", 3)])
+        links["enchantment:2"]["attrs"]["Maximum level"] = "1"
+        self.assertEqual(list(reference.properties(cases, links))[-1]["expected"], 1)
+        links["item:9"]["attrs"]["Durability"] = "25–35"
+        links["enchantment:2"]["attrs"]["Maximum level"] = "III or IV"
+        self.assertEqual([c["status"] for c in reference.properties(cases, links)], ["unknown", "unknown"])
+
     def test_labeled_forms_and_conditional_light_need_the_correct_case(self):
         self.assertEqual(reference.health("Wild: 6 HP Tamed: 18 HP", "wild"), 6)
         self.assertIsNone(reference.health("Wild: 6 HP Tamed: 18 HP"))

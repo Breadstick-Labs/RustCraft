@@ -102,7 +102,7 @@ def linked_pages(db):
         SELECT src.key, dst.key, dst.title, dst.url, p.name, p.value
         FROM node src JOIN edge e ON e.src=src.id
         JOIN node dst ON dst.id=e.dst LEFT JOIN property p ON p.node=dst.id
-        WHERE src.kind IN ('item','entity','state','variant') AND e.rel='related_page' AND dst.kind='wiki'
+        WHERE src.kind IN ('item','entity','state','variant','enchantment') AND e.rel='related_page' AND dst.kind='wiki'
     """):
         page = links.setdefault(source, {"key": target, "title": title, "url": url, "attrs": {}})
         if page["key"] != target:
@@ -225,6 +225,24 @@ def properties(cases, links):
             continue
         stack = capacity(java_value(page["attrs"].get("Stackable", "")))
         yield measurement("item", key, "limit", item["limit"], stack, page["url"])
+
+    for key, sample in cases.get("wear", {}).items():
+        page = links.get(f"item:{key}")
+        if page:
+            text = java_value(page["attrs"].get("Durability", ""))
+            limit = int(text) if re.fullmatch(r"[1-9][0-9]{0,4}", text) else None
+            yield measurement("wear", key, "points_to_break", sample["points_to_break"], limit, page["url"],
+                              reason="Single points of wear from fresh to broken. The current Java table "
+                                     "counts uses. RustCraft retains the older last use at maximum damage.")
+
+    for key, sample in cases.get("enchantment", {}).items():
+        page = links.get(f"enchantment:{key}")
+        if page:
+            text = java_value(page["attrs"].get("Maximum level", ""))
+            levels = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5}
+            level = int(text) if re.fullmatch(r"[1-9][0-9]?", text) else levels.get(text)
+            yield measurement("enchantment", key, "maximum rank", max(sample["ranks"]), level,
+                              page["url"], reason="Highest rank obtained in the seeded equipment trials.")
 
     for group in ("health", "encounter"):
         for key, creature in cases[group].items():

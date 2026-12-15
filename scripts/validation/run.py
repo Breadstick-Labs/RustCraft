@@ -201,6 +201,12 @@ def validate(cases):
     items = [*rows(CATALOG / "content.csv"), *rows(ROOT / "survival/content.csv")]
     require("items", cases["item"].keys(), (row["id"] for row in items))
     require("fuel", cases["fuel"].keys(), (row["id"] for row in items if int(row["fuel_ticks"])))
+    damaged = [r for r in items if int(r["max_damage_value"]) > 0]
+    require("wear", cases["wear"].keys(), (r["id"] for r in damaged))
+    for row in damaged:
+        key = row["id"]
+        expect(cases["wear"][key], f"wear/{key}", points_to_break=int(row["max_damage_value"])+1,
+               layouts=perm(9, 2), personal=perm(4, 2))
     require("materials", (s["material"] for s in cases["state"].values() if s["base"]),
             [0] + [int(row["id"]) for row in items if row["block_key"]])
     require("tools", cases["tools"].keys(), (row["id"] for row in items if row["block_key"]))
