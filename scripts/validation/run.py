@@ -126,6 +126,7 @@ def validate_samples(cases):
         "mount": ("RedstoneWire Repeater StonePlate WoodPlate PoweredRail DetectorRail Rail "
                   "Lever StoneButton RedstoneTorch WoodDoor IronDoor"),
         "encounter": "Dragon",
+        "flood": "RedstoneWire RedstoneTorch Repeater Lever StoneButton",
     }
     for group, keys in groups.items():
         require(group, cases.get(group, {}).keys(), keys.split())
@@ -134,6 +135,17 @@ def validate_samples(cases):
             (f"{kind}/{level}" for kind in materials.split() for level in (0, 3)))
     require("ice", cases["ice"].keys(),
             (f"{world}/{floor}" for world in ("Uplands", "Nether") for floor in ("Stone", "Water", "Air")))
+
+    sides = ("north", "east", "south", "west")
+    require("flow", cases["flow"].keys(),
+            (f"{world}/{fluid}/{side}" for world in ("Uplands", "Nether", "End")
+             for fluid in ("Water", "Lava") if (world, fluid) != ("Nether", "Water") for side in sides))
+    require("cooling", cases["cooling"].keys(),
+            (f"{lava}/{side}" for lava in ("Lava", "FlowingLava") for side in (*sides, "above", "below")))
+    require("spring", cases["spring"].keys(),
+            (f"{fluid}/{floor}/{mask}" for fluid in ("Water", "Lava")
+             for floor in ("Stone", "Air", "Water") if (fluid, floor) != ("Lava", "Water")
+             for mask in range(1, 16)))
 
 
 def validate(cases):
