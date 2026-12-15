@@ -216,7 +216,12 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
     }
 }
 const fn partial_block(b: Block) -> bool {
-    matches!(b.launch_id(),26|34|44|50|53|54|60|64|65|67|71|78|81|85|88|92|96|101|102|107..=109|111|113|114|116..=118|120)
+    rustcraft_voxel::shape::layer_height(b).is_some()
+        || matches!(
+            b.launch_id(),
+            26 | 34 | 50 | 53 | 54 | 64 | 65 | 67 | 71 | 81 | 85 | 92 | 96 | 101 | 102 | 107
+                ..=109 | 111 | 113 | 114 | 117 | 118
+        )
 }
 mod models;
 
@@ -351,7 +356,16 @@ pub fn mesh_column(
                         continue;
                     }
                     if partial_block(block) {
-                        if axis == 0 && positive {
+                        if axis == 1 && positive {
+                            debug_assert!(rustcraft_voxel::shape::layer_height(block).is_some());
+                            let light = if OCCLUDES[block as usize] {
+                                p[1] += 1;
+                                models::surface_light(p, axis, &field, &read)
+                            } else {
+                                field.sample(p)
+                            };
+                            mask[here] = (block, light, 0);
+                        } else if axis == 0 && positive {
                             models::append(&mut mesh, pos, p, block, &read, &field);
                         }
                         continue;
@@ -511,8 +525,12 @@ pub fn mesh_column(
                         p[axis] = (plane + usize::from(positive)) as f32;
                         p[u] = (col + corners[index][0]) as f32;
                         p[v] = (row + corners[index][1]) as f32;
-                        if block == Block::Water && axis == 1 && positive {
-                            p[1] = plane as f32 + water::SOURCE_HEIGHT;
+                        if axis == 1 && positive {
+                            if block == Block::Water {
+                                p[1] = plane as f32 + water::SOURCE_HEIGHT;
+                            } else if let Some(h) = rustcraft_voxel::shape::layer_height(block) {
+                                p[1] = plane as f32 + f32::from(h) / 16.;
+                            }
                         }
                         p[0] += pos.x as f32 * WIDTH as f32;
                         p[2] += pos.z as f32 * WIDTH as f32;

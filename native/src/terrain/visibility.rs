@@ -1,6 +1,7 @@
 //! Cull 16 blocks at once before shading. Each row includes one cell on
 //! either side, so the same bit operations handle interior and border faces.
 use super::{Block, Column, WIDTH, partial_block, plant};
+use rustcraft_voxel::shape::layer_height;
 
 #[derive(Clone, Copy)]
 enum Shape {
@@ -9,6 +10,7 @@ enum Shape {
     Glass,
     Leaves,
     Model,
+    Layer,
     Solid,
 }
 
@@ -23,6 +25,7 @@ const SHAPES: [Shape; Block::ALL.len()] = {
             b if b.is_water() => Shape::Water,
             Block::Glass => Shape::Glass,
             b if b.launch_id() == 18 => Shape::Leaves,
+            b if layer_height(b).is_some() => Shape::Layer,
             b if plant(b) || partial_block(b) || crate::machine_art::special(b) => Shape::Model,
             _ => Shape::Solid,
         };
@@ -42,6 +45,7 @@ struct Row {
     water: u32,
     glass: u32,
     models: u32,
+    layers: u32,
 }
 
 impl Row {
@@ -53,7 +57,10 @@ impl Row {
             Shape::Glass => self.glass |= bit,
             // Preserve leaf layers and the trunk behind their cutouts.
             Shape::Leaves => {}
-            Shape::Model => {
+            Shape::Layer | Shape::Model => {
+                if matches!(shape, Shape::Layer) {
+                    self.layers |= bit;
+                }
                 self.models |= bit;
                 return;
             }
@@ -114,7 +121,11 @@ impl Faces {
                     row.exposed(row, u32::BITS - 1),
                     row.exposed(row, 1) | row.models,
                     row.exposed(rows[i - STRIDE], 0),
-                    row.exposed(rows[i + STRIDE], 0),
+                    // A flat layer covers the cube underneath, while a
+                    // recessed water surface can still show through the gap.
+                    // Its own top always sits below the cell above it.
+                    (row.exposed(rows[i + STRIDE], 0) & (!rows[i + STRIDE].layers | row.water))
+                        | row.layers,
                     row.exposed(rows[i - 1], 0),
                     row.exposed(rows[i + 1], 0),
                 ];
@@ -206,10 +217,18 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
                     p[v] = (i / size[u]) as i32;
                     let block = read(p);
                     if custom(block) {
-                        return axis == 0 && positive;
+                        return positive
+                            && (axis == 0 || axis == 1 && layer_height(block).is_some());
                     }
                     p[axis] += if positive { 1 } else { -1 };
                     let neighbor = read(p);
+                    if axis == 1
+                        && positive
+                        && !block.is_water()
+                        && layer_height(neighbor).is_some()
+                    {
+                        return false;
+                    }
                     block != Block::Air
                         && (neighbor == Block::Air
                             || custom(neighbor)

@@ -81,6 +81,10 @@ pub(super) fn append(
         for axis in 0..3 {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             for positive in [false, true] {
+                // Flat, full-width tops go through the greedy terrain pass.
+                if axis == 1 && positive && shape::layer_height(block).is_some() {
+                    continue;
+                }
                 let mut outside = p;
                 outside[axis] += if positive { 1 } else { -1 };
                 let plane = if positive {
@@ -178,6 +182,43 @@ mod tests {
                 .fold(f32::INFINITY, f32::min),
             -513.
         );
+    }
+
+    #[test]
+    fn full_width_layers_merge_at_their_pick_height_without_a_buried_floor() {
+        for (block, top) in [
+            (Block::SnowLayer, 1. / 16.),
+            (Block::Slab, 0.5),
+            (Block::Farmland, 15. / 16.),
+        ] {
+            let mut world = World::with_generator(64, Generator::End);
+            let pos = ChunkPos::at(-516, 514);
+            for x in -516..=-514 {
+                for z in 514..=516 {
+                    world.set(x, 121, z, Block::Grass);
+                    world.set(x, 122, z, block);
+                }
+            }
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let planes = |y: f32| {
+                mesh.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|quad| quad.iter().all(|v| v.position()[1] == y))
+                    .count()
+            };
+            assert_eq!(planes(122.), 0, "{block:?} interior");
+            assert_eq!(planes(122. + top), 1, "{block:?} top");
+            world.set(-515, 122, 515, Block::Air);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let floor = mesh
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|q| q.iter().all(|v| v.position()[1] == 122.))
+                .count();
+            assert_eq!(floor, 1, "{block:?} exposes only the missing cell");
+        }
     }
 
     #[test]
