@@ -70,6 +70,10 @@ fn observed_swings(
 fn valid_peer(peer: &Peer) -> bool {
     !peer.name.is_empty()
         && peer.swing <= 6
+        && peer
+            .gesture
+            .meal_tick
+            .is_none_or(|tick| u64::from(tick) <= rustcraft_survival::life::MEAL_TICKS)
         && peer.weapon_pose.is_none_or(|pose| pose <= 21)
         && peer.pitch.is_finite()
         && peer.yaw.is_finite()
@@ -117,13 +121,25 @@ impl Desktop {
         jump: bool,
         edit: Option<input::EditIntent>,
     ) {
+        let command = self.input.next_command();
+        // A place packet without a command is itself a fresh Use in the
+        // protocol. Never turn a deferred press or a repeat into two uses.
+        let edit = edit.filter(|intent| {
+            *intent != input::EditIntent::Use
+                || matches!(
+                    command,
+                    Some(
+                        rustcraft_survival::life::Command::Use
+                            | rustcraft_survival::life::Command::RepeatUse
+                    )
+                )
+        });
         let edit = edit.and_then(|intent| {
             self.aimed_block().map(|hit| match intent {
                 input::EditIntent::Mine => Edit::Mine(hit.hit.0),
                 input::EditIntent::Use => Edit::Place(hit.destination),
             })
         });
-        let command = self.input.next_command();
         if let Some(edit) = edit {
             self.audio.pending_edit = Some((edit, Instant::now()));
         }
@@ -261,6 +277,7 @@ impl Desktop {
         self.life.environment.weather = frame.weather;
         self.life.environment.lightning = frame.lightning;
         self.player.feet = frame.player.feet;
+        self.action_sounds(previous, &frame.peers);
         self.blast_feedback(previous, &frame.blast_effects);
         self.tick = frame.tick as u32;
         let swings = if frame.patches.is_empty() {
@@ -354,6 +371,7 @@ impl Desktop {
 #[cfg(test)]
 fn guest() -> Peer {
     Peer {
+        gesture: Default::default(),
         name: "Guest".into(),
         armor: [0; 4],
         held: None,

@@ -923,6 +923,24 @@ async function saveAndLeave(page) {
 }
 
 test('hold to eat cooked chicken while starving, even on the first pointer capture', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Observe the original PCM buffers as they reach Web Audio. Keep playback
+    // intact and distinguish the short bite from the longer finish.
+    const start = AudioBufferSourceNode.prototype.start
+    window.mealCues = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const sample = this.buffer
+      if (sample?.sampleRate === 24000 &&
+          (Math.abs(sample.length - 4080) <= 1 || Math.abs(sample.length - 9120) <= 1)) {
+        const pcm = sample.getChannelData(0)
+        window.mealCues.push({
+          kind: sample.length < 5000 ? 'bite' : 'finish',
+          peak: pcm.reduce((m, v) => Math.max(m, Math.abs(v)), 0),
+        })
+      }
+      return start.apply(this, args)
+    }
+  })
   await survivalFixture(page, info => {
     info.explorer.pack.items.belt[0] = { id: 366, count: 1, meta: 0 }
     info.explorer.vitals.food = 0
@@ -939,6 +957,10 @@ test('hold to eat cooked chicken while starving, even on the first pointer captu
   await page.mouse.up({ button: 'right' })
   await frames(page, 4)
   await page.screenshot({ path: test.info().outputPath('satisfied.png') })
+  const cues = await page.evaluate(() => window.mealCues)
+  expect(cues.map(c => c.kind)).toEqual(['bite', 'bite', 'bite', 'finish'])
+  expect(cues.every(c => c.peak > 0 && c.peak < 1)).toBe(true)
+  expect(new Set(cues.slice(0, 3).map(c => c.peak)).size).toBe(3)
   await saveAndLeave(page)
   const { info } = await savedWorld(page)
   expect(info.explorer.vitals.food).toBe(6)

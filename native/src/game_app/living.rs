@@ -6,6 +6,29 @@ use rustcraft_survival::life::{Aim, Command};
 use rustcraft_voxel::Block;
 
 impl Desktop {
+    pub(super) fn action_sounds(&mut self, previous: u64, peers: &[rustcraft_net::Peer]) {
+        if !matches!(self.menu, Menu::Play) || self.benchmark.is_some() || self.smoke.is_some() {
+            return;
+        }
+        let now = self.life.time;
+        let gain = self.prefs.sound;
+        let feet = self.player.feet;
+        self.chime
+            .update(&mut self.audio, &self.life.notes, now, feet, gain);
+        self.audio.gesture(
+            self.explorer.interaction.gesture(now),
+            previous,
+            now,
+            0.,
+            gain,
+        );
+        for peer in peers {
+            let distance = glam::Vec3::from(feet).distance(peer.feet.into());
+            self.audio
+                .gesture(peer.gesture, previous, now, distance, gain);
+        }
+    }
+
     pub(super) fn blast_feedback(&mut self, previous: u64, effects: &[(u64, [i32; 3])]) {
         let mut volume = 0_f32;
         // Network snapshots overlap. Present each event only on the first
@@ -214,6 +237,7 @@ impl Desktop {
         }
         self.encounter = self.life.encounter.view(self.player.feet);
         self.furnishings = self.life.furnishings.view(p);
+        self.action_sounds(self.life.time.saturating_sub(1), &[]);
         self.mining_feedback(self.explorer.mining_cell());
         let avatar = self.self_avatar();
 

@@ -47,6 +47,8 @@ pub(super) struct PlayInput {
     pub sprint: bool,
     use_edges: VecDeque<Command>,
     use_pressed: bool,
+    repeat_placement: bool,
+    meal_buttons: u8,
     wheel_remainder: f32,
     placement: RepeatPlacement,
     forward_tap: Option<Instant>,
@@ -78,6 +80,11 @@ impl PlayInput {
         self.last_jump = None;
         self.double_running = false;
         self.wheel_remainder = 0.;
+        self.descend = false;
+        self.sprint = false;
+        self.meal_buttons = 0;
+        self.repeat_placement = false;
+        self.use_edges.clear();
         self.placement = Default::default();
         self.use_pressed = false;
         self.mine_held = false;
@@ -105,7 +112,8 @@ impl PlayInput {
         self.use_edges.clear();
     }
 
-    pub fn cancel_weapon(&mut self) {
+    pub fn cancel_use(&mut self) {
+        self.reset_pointer();
         self.inventory.clear();
         self.use_edges.clear();
         self.command = Some(Command::CancelWeapon);
@@ -118,6 +126,7 @@ impl PlayInput {
             .or_else(|| self.command.take())
             .or_else(|| self.use_edges.pop_front())
             .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use))
+            .or_else(|| std::mem::take(&mut self.repeat_placement).then_some(Command::RepeatUse))
     }
 
     pub fn inventory_action(&mut self, cmd: Command) {
@@ -155,7 +164,6 @@ impl PlayInput {
     ) -> FrameInput {
         if locked(explorer) {
             self.reset_pointer();
-            self.use_edges.clear();
             return FrameInput::default();
         }
         let down = |binding| i32::from(input.key_down(prefs.key(binding)));
@@ -191,6 +199,8 @@ impl PlayInput {
         let selected = selection.unwrap_or(slot);
         if selected != slot {
             self.use_edges.clear();
+            self.meal_buttons = 0;
+            self.repeat_placement = false;
             if explorer.interaction.eating() && self.command.is_none() {
                 self.command = Some(Command::EndMeal);
             }
@@ -312,6 +322,8 @@ impl PlayInput {
         #[cfg(not(target_arch = "wasm32"))]
         let cancelled = false;
         if cancelled {
+            self.meal_buttons = 0;
+            self.repeat_placement = false;
             self.use_pressed = false;
             self.placement = Default::default();
             self.use_edges.clear();
@@ -322,14 +334,15 @@ impl PlayInput {
         if meal {
             // A click that begins and ends between ticks must still release.
             // F can eat directly while the crosshair is over a station or pet.
-            let mut ignore_release = cancelled;
+            // Holding two physical controls describes one use. Repeating a
+            // press cannot restart the timer, or feed a second animal.
             for event in &input.events {
-                let (pressed, start) = match event {
+                let (pressed, button, start) = match event {
                     egui::Event::PointerButton {
                         button: egui::PointerButton::Secondary,
                         pressed,
                         ..
-                    } => (*pressed, Command::Use),
+                    } => (*pressed, 1, Command::Use),
                     egui::Event::Key {
                         key: Key::F,
                         pressed,
@@ -337,18 +350,24 @@ impl PlayInput {
                         modifiers,
                         ..
                     } if prefs.eat_shortcut() && (!*pressed || !modifiers.command) => {
-                        (*pressed, Command::Eat)
+                        (*pressed, 2, Command::Eat)
                     }
                     _ => continue,
                 };
-                if !pressed && ignore_release {
-                    ignore_release = false;
-                    continue;
+                if pressed {
+                    if self.meal_buttons == 0 {
+                        self.use_edges.push_back(start);
+                    }
+                    self.meal_buttons |= button;
+                } else if self.meal_buttons & button != 0 {
+                    self.meal_buttons &= !button;
+                    if self.meal_buttons == 0 {
+                        self.use_edges.push_back(Command::EndMeal);
+                    }
                 }
-                ignore_release = false;
-                self.use_edges
-                    .push_back(if pressed { start } else { Command::EndMeal });
             }
+        } else {
+            self.meal_buttons = 0;
         }
         if holdable {
             let mut ignore_release = cancelled;
@@ -377,7 +396,8 @@ impl PlayInput {
         let pointer = &input.pointer;
         self.mine_held = pointer.primary_down() || pointer.primary_pressed();
         let pressed = !self.mine_held && !holdable && !meal && pointer.secondary_pressed();
-        let repeatable = held.and_then(placement::block).is_some();
+        let repeatable =
+            !explorer.interaction.resting() && held.and_then(placement::block).is_some();
         let repeat = self.placement.repeat(
             now,
             slot,
@@ -388,7 +408,8 @@ impl PlayInput {
         if using || pointer.primary_pressed() && self.swing_progress() >= 0.5 {
             self.swing = Some(now);
         }
-        self.use_pressed |= using;
+        self.use_pressed |= pressed;
+        self.repeat_placement = !self.use_pressed && (self.repeat_placement || repeat);
         if using {
             Some(EditIntent::Use)
         } else if self.mine_held {
@@ -449,6 +470,72 @@ mod tests {
             pressed,
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    fn f_key(pressed: bool) -> egui::Event {
+        egui::Event::Key {
+            key: Key::F,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Default::default(),
+        }
+    }
+
+    #[test]
+    fn one_hold_survives_overlapping_food_buttons_and_ends_on_last_release() {
+        let mut explorer = Explorer::default();
+        explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(366));
+        for (press, expected_key) in [
+            (vec![secondary(true), f_key(true)], false),
+            (vec![f_key(true), secondary(true)], true),
+        ] {
+            let mut events = press;
+            events.extend([
+                secondary(false),
+                secondary(false),
+                f_key(false),
+                f_key(false),
+            ]);
+            let (mut input, _) = sample(events, &mut explorer);
+            let first = input.next_command();
+            assert!(matches!(
+                (first, expected_key),
+                (Some(Command::Eat), true) | (Some(Command::Use), false)
+            ));
+            assert!(matches!(input.next_command(), Some(Command::EndMeal)));
+            assert!(input.next_command().is_none());
+        }
+    }
+
+    #[test]
+    fn chat_or_pause_drops_unsampled_meals_and_releases_flight_controls() {
+        let mut explorer = Explorer::default();
+        explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(366));
+        let (mut input, _) = sample(vec![secondary(true)], &mut explorer);
+        input.sprint = true;
+        input.descend = true;
+        input.cancel_use();
+        assert!(!input.sprint && !input.descend);
+        assert_eq!(input.meal_buttons, 0);
+        assert!(matches!(input.next_command(), Some(Command::CancelWeapon)));
+        assert!(input.next_command().is_none());
+    }
+
+    #[test]
+    fn a_held_block_cannot_repeat_use_in_a_bed() {
+        let mut explorer = Explorer::default();
+        explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(4));
+        explorer.interaction.activity = rustcraft_survival::life::Activity::Resting {
+            head: [0, 1, 2],
+            started: 1,
+            health: 20,
+            day: 0,
+        };
+        let (mut input, _) = sample(vec![secondary(true)], &mut explorer);
+        assert!(matches!(input.next_command(), Some(Command::Use)));
+        assert!(input.placement.0.is_none());
+        assert!(input.next_command().is_none());
     }
 
     #[test]

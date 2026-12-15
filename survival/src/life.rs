@@ -5,7 +5,9 @@ use rustcraft_voxel::{Block, HEIGHT, World};
 use serde::{Deserialize, Serialize};
 
 mod activity;
+mod gesture;
 pub use activity::{Activity, Feedback, Interaction, MEAL_TICKS, REST_TICKS, consumable};
+pub use gesture::{ActionSound, Gesture};
 pub mod combat;
 pub mod equipment;
 mod farming;
@@ -70,6 +72,7 @@ pub enum Command {
     Spread(Spread),
     Eat,
     EndMeal,
+    RepeatUse,
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {

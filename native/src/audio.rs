@@ -2,7 +2,9 @@
 //! run off the render thread. A missing output device leaves the game playable.
 #[cfg(not(target_arch = "wasm32"))]
 use rodio::{OutputStreamBuilder, Source, buffer::SamplesBuffer};
-use rustcraft_survival::life::Explorer;
+mod interaction;
+use rustcraft_survival::life::{ActionSound, Explorer};
+use rustcraft_voxel::machines::Note;
 use std::f32::consts::TAU;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::mpsc::{self, SyncSender};
@@ -23,6 +25,8 @@ enum Cue {
     Water,
     Music,
     Title,
+    Action(ActionSound),
+    Note(Note),
 }
 struct Tone {
     cue: Cue,
@@ -59,6 +63,8 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Place => (122., 0.45, 0.051),
         Cue::Hurt => (78., 0.19, 0.12),
         Cue::Water => (420., 0.77, 0.09),
+        Cue::Action(sound) => return interaction::render(t, sound),
+        Cue::Note(note) => return crate::chime::voice(note, t.gain),
         Cue::Music | Cue::Title => unreachable!(),
     };
     let mut state = t.variant.wrapping_mul(991).wrapping_add(1);
@@ -261,6 +267,9 @@ impl Audio {
         }
         self.title = gain > 0.;
     }
+    pub fn note(&mut self, note: Note, gain: f32) {
+        self.play(Cue::Note(note), gain);
+    }
     pub fn click(&mut self, gain: f32) {
         self.play(Cue::Button, gain * 0.55);
     }
@@ -348,4 +357,39 @@ fn title_only_starts_once_and_live_music_fades_between_screens() {
     assert!(rx.try_recv().is_err());
     audio.pause();
     assert_eq!(audio.ambient.gain(), 0.);
+}
+
+#[test]
+fn muted_or_repeated_notes_never_open_a_second_stream_or_replay() {
+    use rustcraft_voxel::machines::{Instrument, Note};
+    let (tx, rx) = mpsc::sync_channel(4);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    let mut chime = crate::chime::Chime::default();
+    let a = Note {
+        at: [0; 3],
+        tick: 7,
+        pitch: 12,
+        instrument: Instrument::Harp,
+    };
+    let b = Note {
+        tick: 8,
+        pitch: 24,
+        instrument: Instrument::Bass,
+        ..a
+    };
+    let c = Note {
+        tick: 8,
+        at: [32, 0, 0],
+        ..a
+    };
+    for (now, gain) in [(7, 0.), (8, 0.5), (9, 1.), (20, 1.)] {
+        chime.update(&mut audio, &[a, b, c], now, [0.5; 3], gain);
+    }
+    let played = rx.try_recv().unwrap();
+    assert!(matches!(played.cue, Cue::Note(n) if n==b));
+    assert_eq!(played.gain, 0.1);
+    assert!(rx.try_recv().is_err());
 }

@@ -347,6 +347,7 @@ fn explorer(stack: Stack, controls: Controls) -> Peer {
         armor[usize::from((stack.id - 298) % 4)] = stack.id;
     }
     Peer {
+        gesture: Default::default(),
         name: String::new(),
         feet: FEET.to_array(),
         yaw: 0.,

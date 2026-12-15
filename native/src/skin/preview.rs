@@ -54,6 +54,7 @@ impl Wardrobe {
     ) {
         use glam::{Quat, Vec3};
         let peer = rustcraft_net::Peer {
+            gesture: Default::default(),
             name: String::new(),
             skin: None,
             feet: [0., -0.9, 0.],

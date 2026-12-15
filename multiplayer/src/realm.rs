@@ -398,6 +398,7 @@ impl Realm {
             .take(crate::MAX_PEERS)
             .enumerate()
             .map(|(i, (key, v))| Peer {
+                gesture: self.explorers[key].interaction.gesture(layer.life.time),
                 armor: self.explorers[key]
                     .gear
                     .armor

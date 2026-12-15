@@ -27,6 +27,9 @@ impl Desktop {
             && matches!(self.explorer.station, Station::Closed)
             && ctx.input(|i| i.key_pressed(Key::T) || i.key_pressed(Key::Slash))
         {
+            // Chat stops sampling key and pointer releases. Cancel on the host
+            // even if the reply acknowledging a meal hasn't arrived yet.
+            self.input.cancel_use();
             self.chat.open = true;
             self.chat.draft = if ctx.input(|i| i.key_pressed(Key::Slash)) {
                 "/".into()

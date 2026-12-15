@@ -57,6 +57,11 @@ pub enum Feedback {
     Interrupted,
     Morning,
     Rested,
+    Grew,
+    Tamed,
+    Taming,
+    NotOwner,
+    WolfFull,
 }
 
 /// Sent to the controlling client only. A loaded save has no held buttons.
@@ -229,7 +234,7 @@ impl Life {
                     || block.launch_id() != 26
                     || block.bed_partner(head).is_some_and(|(p, b)| at(w, p) != b)
                     || !self.safe_to_rest(head)
-                    || !matches!(cmd, None | Some(Command::EndMeal))
+                    || !matches!(cmd, None | Some(Command::EndMeal | Command::RepeatUse))
                 {
                     a.interaction.tell(Feedback::Interrupted, self.time);
                     return mining || matches!(cmd, Some(Command::Use | Command::Attack));

@@ -94,6 +94,7 @@ fn camera_tracks_substeps_and_snaps_on_large_movements() {
 impl Desktop {
     /// The streamer and GPU caches refer to the same world and dimension.
     pub(super) fn reset_scene(&mut self) {
+        self.chime = Default::default();
         self.previous_feet = None;
         self.remote = Default::default();
         self.stride = Default::default();
@@ -131,6 +132,7 @@ impl Desktop {
 
     pub(super) fn self_avatar(&self) -> Option<Peer> {
         (self.view_mode != ViewMode::FirstPerson).then(|| Peer {
+            gesture: self.explorer.interaction.gesture(self.life.time),
             name: String::new(),
             skin: None,
             armor: self

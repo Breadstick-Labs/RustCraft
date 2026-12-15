@@ -10,6 +10,8 @@ impl Explorer {
             && self.mount.is_none()
             && !self.flying
             && self.weapon.is_none()
+            && !self.interaction.eating()
+            && !self.interaction.resting()
             && self.vitals.sprint_allowed()
             && matches!(self.station, Station::Closed)
     }
@@ -112,7 +114,10 @@ impl Life {
                 } else if let Some(remaining) = at(w, h).cake_slices() {
                     // Eating a serving takes priority over using the held item.
                     if a.vitals.food < 20 && self.change(w, h, Block::cake(remaining - 1)) {
+                        let before = a.vitals.food;
                         a.vitals.eat(2, 0.1);
+                        a.interaction
+                            .tell(Feedback::Ate(354, a.vitals.food - before), self.time);
                         out.changed = Some(h);
                     }
                 } else if at(w, h) == Block::Jukebox {

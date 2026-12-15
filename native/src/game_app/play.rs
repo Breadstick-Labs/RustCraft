@@ -44,6 +44,8 @@ impl Desktop {
         }
         self.input.descend = ctx.input(|i| i.modifiers.shift);
         if self.online.playing && self.chat_controls(ctx) {
+            self.input.descend = false;
+            self.input.sprint = false;
             self.send_network_input(Vec2::ZERO, false, None);
             return;
         }
@@ -123,7 +125,7 @@ impl Desktop {
         self.menu = Menu::Paused;
         self.previous_feet = None;
         self.palette.cancel_drag();
-        self.input.cancel_weapon();
+        self.input.cancel_use();
         self.capture(ctx, false);
     }
 

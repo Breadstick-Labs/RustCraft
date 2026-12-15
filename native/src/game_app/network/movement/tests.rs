@@ -514,3 +514,37 @@ fn locked_controls_and_warps_use_the_host_position() {
         player.feet
     );
 }
+
+#[test]
+fn hunger_and_held_meals_use_the_same_speed_when_predicting_and_stepping() {
+    use rustcraft_survival::life::Activity;
+    for (food, eating, sprint, factor) in [
+        (0, false, false, 1.),
+        (6, false, false, 1.),
+        (7, false, true, 1.3),
+        (19, true, false, 0.2),
+    ] {
+        let (mut world, mut player, mut input) = runway();
+        let mut actor = Explorer::default();
+        actor.vitals.food = food;
+        input.sprint = true;
+        if eating {
+            actor.interaction.activity = Activity::Eating {
+                started: 5,
+                slot: 0,
+                item: 366,
+            };
+        }
+        let start = player.feet[2];
+        let expected = preview(player, input, &actor, &mut world).expect("resident terrain");
+        assert_eq!(
+            input.step_player(&mut world, &mut player, &actor),
+            Some(sprint)
+        );
+        assert_eq!(player.feet, expected.feet);
+        assert!(
+            (start - player.feet[2] - 4.4 * factor / 20.).abs() < 1e-5,
+            "{food}"
+        );
+    }
+}

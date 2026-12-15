@@ -168,8 +168,6 @@ impl Desktop {
         } else {
             local_chest.as_deref()
         };
-        self.chime
-            .update(&self.life.notes, self.life.time, self.player.feet);
         crate::navigation::hud(
             ctx,
             &self.explorer,

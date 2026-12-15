@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::io::AsyncReadExt;
 
-// Protocol 24 can receive partially served cakes in terrain patches.
+// Protocol 24 includes interaction state, public gestures and partially served cakes.
 pub const PROTOCOL: u32 = 24;
 // A distinct handshake prevents an older host from sending a full world to a text client.
 #[cfg(not(target_arch = "wasm32"))]
@@ -133,6 +133,7 @@ pub enum Welcome {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Peer {
+    pub gesture: rustcraft_survival::life::Gesture,
     pub armor: [u16; 4],
     pub held: Option<rustcraft_survival::Stack>,
     /// Ticks remaining in the six-tick hand animation.

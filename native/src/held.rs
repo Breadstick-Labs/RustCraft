@@ -280,6 +280,12 @@ pub fn arm_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
     } else {
         stride
     };
+    if let Some(tick) = p.gesture.meal_tick {
+        let t = f32::from(tick) / rustcraft_survival::life::MEAL_TICKS as f32;
+        let lift = (t * 5.).min((1. - t) * 6.).clamp(0., 1.);
+        let angle = 1.91 + p.pitch * 0.34 + 0.13 * (TAU * 4. * t).cos();
+        return (resting + (angle - resting) * lift, -stride);
+    }
     let right = resting + arc(swing) * (1.6 + p.pitch * 0.7) - 0.36 * (swing * PI).sin();
     match p.weapon_pose {
         Some(0) => (1.2 + p.pitch * 0.45, -stride * 0.4),
@@ -493,6 +499,7 @@ mod tests {
     fn third_person_objects_are_visible_in_front_of_the_fist() {
         for id in [38, 44, 50, 102, 260, 264, 278] {
             let peer = rustcraft_net::Peer {
+                gesture: Default::default(),
                 held: Some(Stack::one(id)),
                 feet: [0.; 3],
                 armor: [0; 4],
