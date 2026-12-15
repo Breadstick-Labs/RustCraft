@@ -163,7 +163,22 @@ def validate(cases):
         raise ValueError("registry and checked-in content sizes disagree")
 
     validate_content(cases, items, recipes)
-    species = [int(r["id"]) for r in rows(CATALOG / "world-registry.csv")
+    goals = list(rows(CATALOG / "achievements.csv"))
+    require("goal", cases["goal"].keys(), (row["goal_key"] for row in goals))
+    for row in goals:
+        key = row["goal_key"]
+        expect(cases["goal"][key], f"goal/{key}", parent=row["prerequisite_key"] or None,
+               cell=[int(row["map_column"]), int(row["map_row"])], saved=True)
+
+    world = list(rows(CATALOG / "world-registry.csv"))
+    spells = [r for r in world if r["registry"] == "enchantment"]
+    require("enchantment", cases["enchantment"].keys(), (r["id"] for r in spells))
+    for row in spells:
+        key = row["id"]
+        expect(cases["enchantment"][key], f"enchantment/{key}", name=row["reference_name"],
+               ranks=list(range(int(row["min_level"]), int(row["max_level"]) + 1)))
+
+    species = [int(r["id"]) for r in world
                if r["registry"] == "entity" and r["launch_role"] == "reachable mob type"]
     encounter = [entry["entity"] for entry in cases["encounter"].values()]
     for group in ("mob", "loot", "health"):
