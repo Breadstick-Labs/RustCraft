@@ -67,6 +67,28 @@ fn append_standing(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
             Vec3::ZERO
         };
         let bend = glam::Quat::from_rotation_x(angle);
+        if origin == [40, 16] && p.gesture.meal_tick.is_some() {
+            let elbow = offset + Vec3::new(6., 23., 0.) - bend * Vec3::Y * 5.;
+            let forearm = crate::held::forearm(p, angle);
+            // Two six-texel sections keep the original sleeve and skin.
+            // Reuse the original end caps at the new elbow joint.
+            for (upper, part) in [(true, bend), (false, forearm)] {
+                let start = vertices.len();
+                let mid = if upper { 3. } else { -3. };
+                skin_box(vertices, layer, [4., 6., 4.], origin, outer, |v| {
+                    Vec3::from(p.feet) + rotation * (elbow + part * (v + Vec3::Y * mid)) * scale
+                });
+                if !upper {
+                    for v in &mut vertices[start..] {
+                        let base = if v.color[1] >= 32. { 32. } else { 16. };
+                        if v.color[1] >= base + 4. {
+                            v.color[1] += 6.;
+                        }
+                    }
+                }
+            }
+            continue;
+        }
         skin_box(vertices, layer, size, origin, outer, |local| {
             Vec3::from(p.feet)
                 + rotation * (offset + joint + bend * (Vec3::from(center) + local - joint)) * scale

@@ -175,10 +175,7 @@ impl Pose {
     }
 
     fn eat(&mut self, progress: f32) -> f32 {
-        let t = progress.clamp(0., 1.);
-        let lift = (t * 5.).min((1. - t) * 6.).clamp(0., 1.);
-        let weight = lift * lift * (3. - 2. * lift);
-        let bite = (TAU * 4. * t).cos();
+        let (weight, bite) = bite_motion(progress);
         let mouth = Self::new(
             [4.5, -12.8 + 0.85 * bite, -18.5 + 0.6 * bite],
             [0.67 - 0.08 * bite, -0.08, -0.34],
@@ -263,7 +260,10 @@ impl Hand {
                     .is_some_and(crate::machine_art::special)
         });
         let edge = if fixture { 1. / 1.6 } else { 0.5 };
-        pose.wrist.y = pose.wrist.y * compact - depth * edge * (1. - compact) * anchor;
+        // A bite slides inward but keeps contact with the lower edge. If
+        // its Y anchor also slides to zero, the food floats in portrait.
+        let bottom = if self.meal.is_some() { 1. } else { anchor };
+        pose.wrist.y = pose.wrist.y * compact - depth * edge * (1. - compact) * bottom;
         pose.size *= compact;
         pose.wrist.y -= self.lower * depth;
         pose
@@ -282,6 +282,24 @@ impl Hand {
     }
 }
 
+fn bite_motion(progress: f32) -> (f32, f32) {
+    let t = progress.clamp(0., 1.);
+    let lift = (t * 5.).min((1. - t) * 6.).clamp(0., 1.);
+    (lift * lift * (3. - 2. * lift), (TAU * 4. * t).cos())
+}
+
+fn meal_motion(p: &rustcraft_net::Peer) -> (f32, f32) {
+    let tick = p.gesture.meal_tick.unwrap_or(0);
+    bite_motion(f32::from(tick) / rustcraft_survival::life::MEAL_TICKS as f32)
+}
+
+/// During a bite the forearm pivots toward the mouth. Use this same
+/// rotation for the sleeve and grip so they stay together through a turn.
+pub(super) fn forearm(p: &rustcraft_net::Peer, upper: f32) -> Quat {
+    let (lift, bite) = meal_motion(p);
+    Quat::from_rotation_y(0.46 * lift) * Quat::from_rotation_x(upper + (1.74 + 0.08 * bite) * lift)
+}
+
 pub fn arm_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
     let swing = 1. - f32::from(p.swing.min(6)) / 6.;
     let resting = if p.held.is_some() {
@@ -289,10 +307,9 @@ pub fn arm_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
     } else {
         stride
     };
-    if let Some(tick) = p.gesture.meal_tick {
-        let t = f32::from(tick) / rustcraft_survival::life::MEAL_TICKS as f32;
-        let lift = (t * 5.).min((1. - t) * 6.).clamp(0., 1.);
-        let angle = 1.91 + p.pitch * 0.34 + 0.13 * (TAU * 4. * t).cos();
+    if p.gesture.meal_tick.is_some() {
+        let (lift, bite) = meal_motion(p);
+        let angle = 0.57 + p.pitch.clamp(-0.8, 0.8) * 0.12 + 0.043 * bite;
         return (resting + (angle - resting) * lift, -stride);
     }
     let right = resting + arc(swing) * (1.6 + p.pitch * 0.7) - 0.36 * (swing * PI).sin();
@@ -320,15 +337,31 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, arm: f32, crouch: 
         Grip::Item => (2.6, 0.75, -0.91, 0.42, 0.4),
         Grip::Arm => return,
     };
-    let wrist = Vec3::new(6., 23. - crouch, 0.) + bend * Vec3::new(0., -9.3, -offset);
-    let scale = 1.8 / 32.;
-    let center = Vec3::from(p.feet) + body * wrist * scale;
+    let mut wrist = Vec3::new(6., 23. - crouch, 0.) + bend * Vec3::new(0., -9.3, -offset);
     let guard = if p.weapon_pose == Some(0) { 0.89 } else { 0.06 };
-    let orientation = body
-        * bend
+    let mut orientation = bend
         * Quat::from_rotation_z(guard)
         * Quat::from_rotation_x(tilt)
         * Quat::from_rotation_y(yaw);
+    if p.gesture.meal_tick.is_some() {
+        let (weight, bite) = meal_motion(p);
+        let lower = forearm(p, arm);
+        let elbow = Vec3::new(6., 23. - crouch, 0.) - bend * Vec3::Y * 5.;
+        let contact = elbow - lower * Vec3::Y * 4.3;
+        wrist = contact
+            + (-lower * Vec3::Z * offset).lerp(Vec3::new(-2.65, 0.90 - 0.16 * bite, -1.58), weight);
+        let face = if stack.id == 335 {
+            Quat::from_rotation_y(0.28)
+                * Quat::from_rotation_x(0.37 + 0.22 * bite)
+                * Quat::from_rotation_z(0.18)
+        } else {
+            Quat::from_rotation_y(0.24) * Quat::from_rotation_z(0.25 + 0.10 * bite)
+        };
+        orientation = orientation.slerp(face, weight);
+    }
+    let scale = 1.8 / 32.;
+    let center = Vec3::from(p.feet) + body * wrist * scale;
+    let orientation = body * orientation;
     model::append(
         out,
         Some(stack),
@@ -426,6 +459,82 @@ mod tests {
                     lo.x > 0.55 && lo.y < 0.98 && hi.max_element() >= 1.,
                     "{id} at {aspect}: {lo:?}..{hi:?}"
                 );
+            }
+        }
+    }
+
+    const MEALS: [u16; 17] = [
+        260, 282, 297, 319, 320, 322, 335, 349, 350, 357, 360, 363, 364, 365, 366, 367, 375,
+    ];
+
+    #[test]
+    fn a_bite_stays_connected_to_the_view_and_leaves_the_sight_clear() {
+        for id in MEALS {
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let held = Some(Stack::one(id));
+                let mut equip = Equip::default();
+                let hand = equip.view(held, None, 0., Vec2::ZERO, aspect, None);
+                for tick in 0..=32 {
+                    let mut mesh = Vec::new();
+                    hand.eating(id, tick as f32 / 32.).vertices(&mut mesh);
+                    let (lo, hi) = projected_extents(&mesh, aspect);
+                    assert!(
+                        hi.max_element() >= 1. && lo.x < 1. && lo.y < 1.,
+                        "detached {id} {aspect} {tick}: {lo:?}..{hi:?}"
+                    );
+                    assert!(
+                        lo.y > 0.49 || lo.x > 0.53,
+                        "obscured center {id} {aspect} {tick}: {lo:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn peers_raise_a_visible_serving_to_the_mouth_below_the_eyes() {
+        for id in MEALS {
+            for pitch in [-0.7, 0., 0.7] {
+                for tick in [8, 12, 16, 20, 24] {
+                    let peer = rustcraft_net::Peer {
+                        gesture: rustcraft_survival::life::Gesture {
+                            meal_tick: Some(tick),
+                            ..Default::default()
+                        },
+                        held: Some(Stack::one(id)),
+                        feet: [3., 19., -1.],
+                        armor: [0; 4],
+                        yaw: 0.8,
+                        pitch,
+                        swing: 0,
+                        weapon_pose: None,
+                        sneak: true,
+                        name: String::new(),
+                        skin: None,
+                    };
+                    let right = arm_angles(&peer, 0.3).0;
+                    let mut mesh = vec![];
+                    attach(&mut mesh, &peer, right, 2.);
+                    let mut low = Vec3::splat(f32::INFINITY);
+                    let mut high = -low;
+                    for v in mesh {
+                        let local = Quat::from_rotation_y(peer.yaw)
+                            * (Vec3::from(v.pos) - Vec3::from(peer.feet))
+                            * (32. / 1.8)
+                            + Vec3::Y * 2.;
+                        low = low.min(local);
+                        high = high.max(local);
+                    }
+                    let mid = (low + high) * 0.5;
+                    assert!(
+                        (0.3..3.8).contains(&mid.x) && (22.0..25.6).contains(&mid.y) && mid.z < -5.,
+                        "meal displaced {id} {pitch} {tick}: {mid:?}"
+                    );
+                    assert!(
+                        high.y < 28.1 && high.y - low.y > 2.0 && high.x - low.x > 2.0,
+                        "meal covers eyes or is edge-on {id} {pitch} {tick}: {low:?}..{high:?}"
+                    );
+                }
             }
         }
     }
