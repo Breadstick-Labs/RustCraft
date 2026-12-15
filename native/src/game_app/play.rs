@@ -119,6 +119,7 @@ impl Desktop {
     pub(super) fn pause(&mut self, ctx: &egui::Context) {
         self.menu = Menu::Paused;
         self.previous_feet = None;
+        self.palette.cancel_drag();
         self.input.cancel_weapon();
         self.capture(ctx, false);
     }

@@ -1,5 +1,6 @@
 mod belt;
 mod inventory;
+mod sweep;
 use eframe::egui::{self, Align2, Color32};
 use rustcraft_survival::{
     Furnace, Slot, Stack, creative, item,
@@ -66,7 +67,7 @@ fn grid_button(
     value: Option<Stack>,
     index: Slot,
     selected: bool,
-    cmd: &mut Option<Command>,
+    grid: &mut sweep::Grid,
 ) {
     let side = side(ui.ctx());
     let (rect, button) = ui.allocate_exact_size(egui::Vec2::splat(side), slot_sense());
@@ -94,7 +95,9 @@ fn grid_button(
         egui::StrokeKind::Inside,
     );
     paint_slot(painter, rect, index, value);
-    interact(button, value, index, cmd);
+    grid.slots
+        .push((index, rect.intersect(ui.clip_rect()), value));
+    interact(button, value, index, &mut grid.cmd);
 }
 
 fn paint_slot(painter: &egui::Painter, rect: egui::Rect, index: Slot, value: Option<Stack>) {
@@ -181,7 +184,9 @@ fn interact(button: egui::Response, value: Option<Stack>, index: Slot, cmd: &mut
             }
         }
     });
-    if let Some(stack) = value {
+    if let Some(stack) = value
+        && response.drag_started_by(egui::PointerButton::Primary)
+    {
         response.dnd_set_drag_payload(DragStack {
             stack,
             source: DragSource::Slot(index),
@@ -210,9 +215,13 @@ pub struct Palette {
     query: String,
     pub typing: bool,
     entries: Vec<(u16, Stack, String)>,
-    tap: inventory::Tap,
+    panel: inventory::Panel,
 }
 impl Palette {
+    pub fn cancel_drag(&mut self) {
+        self.panel.drag = None;
+    }
+
     fn refresh(&mut self) {
         self.entries = creative::search(&self.query).collect();
     }
@@ -360,8 +369,8 @@ pub fn hud(
 ) -> Option<Command> {
     let mut cmd = None;
     let creative = actor.mode == rustcraft_survival::progress::Mode::Creative;
-    if !touch() || matches!(actor.station, Station::Closed) || actor.vitals.health == 0 {
-        palette.tap = inventory::Tap::Stack;
+    if matches!(actor.station, Station::Closed) || actor.vitals.health == 0 {
+        palette.panel = Default::default();
     }
     if matches!(actor.station, Station::Closed)
         || (creative && matches!(actor.station, Station::Pack))
@@ -401,6 +410,7 @@ pub fn hud(
         }
         return action;
     }
+    palette.panel.touch = touch();
     inventory::panel(
         ctx,
         actor,
@@ -408,6 +418,6 @@ pub fn hud(
         *active,
         furnace,
         chest,
-        touch().then_some(&mut palette.tap),
+        &mut palette.panel,
     )
 }

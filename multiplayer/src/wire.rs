@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 22;
+pub const PROTOCOL: u32 = 23;
 // A distinct handshake prevents an older host from sending a full world to a text client.
 #[cfg(not(target_arch = "wasm32"))]
 pub const AGENT_PROTOCOL: u32 = PROTOCOL | (1 << 31);

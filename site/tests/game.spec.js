@@ -148,6 +148,85 @@ test('browser wheel notches step the hotbar once and ignore inventory scrolling'
   await expect.poll(async () => (await savedWorld(page)).info.player.slot).toBe(1)
 })
 
+test('right-drag crosses slots once and crafts with the carried stack', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(750, 493)
+  await screen(page, 'solo')
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await page.mouse.click(640, 450)
+  await screen(page, 'title')
+
+  // Equip a disposable browser save so this test is independent of the
+  // harvesting route. Reload through the normal IndexedDB reader.
+  await page.evaluate(async () => {
+    const db = await new Promise(resolve => {
+      const open = indexedDB.open('rustcraft')
+      open.onsuccess = () => resolve(open.result)
+    })
+    const tx = db.transaction('worlds', 'readwrite')
+    const store = tx.objectStore('worlds')
+    const rows = store.getAll()
+    rows.onsuccess = () => {
+      const row = rows.result[0]
+      const data = JSON.parse(row.data)
+      data.info.explorer.pack.items.belt[0] = { id: 5, count: 16, meta: 0 }
+      store.put({ ...row, data: JSON.stringify(data) })
+    }
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve
+      tx.onabort = () => reject(tx.error)
+    })
+    db.close()
+  })
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  await page.mouse.click(552, 354)
+  await screen(page, 'solo')
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  const click = async (x, y) => {
+    await page.mouse.move(x, y)
+    await frames(page, 2)
+    await page.mouse.click(x, y)
+    await frames(page, 4)
+  }
+  const spread = async ([x, y], ...rest) => {
+    await page.mouse.move(x, y)
+    await frames(page, 2)
+    await page.mouse.down({ button: 'right' })
+    // Deliver each turn separately. The five-slot row is crossed in one
+    // mousemove in each direction, without an event at the middle cells.
+    for (const point of rest) {
+      await page.mouse.move(...point)
+      await frames(page, 2)
+    }
+    await page.mouse.up({ button: 'right' })
+    await frames(page, 4)
+  }
+  await click(468, 528)
+  await spread([658, 254], [700, 254], [700, 297], [658, 297], [658, 254])
+  await spread([468, 393], [640, 393], [468, 393])
+  await click(468, 528) // Stow the seven remaining planks.
+  await click(778, 277) // Take the table.
+  await click(511, 528)
+  await page.keyboard.press('e')
+  await screen(page, 'solo')
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await expect.poll(async () => (await savedWorld(page)).info.explorer.pack.items.belt[1]?.id).toBe(58)
+  const { items, grid, cursor } = (await savedWorld(page)).info.explorer.pack
+  expect(cursor).toBeNull()
+  expect(grid.slots.filter(Boolean)).toEqual([])
+  expect(items.belt[0]).toEqual({ id: 5, count: 7, meta: 0 })
+  expect(items.bag.filter(Boolean)).toEqual(Array(5).fill({ id: 5, count: 1, meta: 0 }))
+})
+
 test('Creative can look and mine when pointer lock is unavailable', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
   await page.goto('/play/')

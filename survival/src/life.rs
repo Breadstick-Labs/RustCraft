@@ -23,6 +23,7 @@ mod transfers;
 mod wildlife;
 
 pub use legacy::{LegacyExplorer, LegacyLife};
+pub use transfers::Spread;
 
 pub type Cell = [i32; 3];
 pub type Point = [f32; 3];
@@ -63,6 +64,7 @@ pub enum Command {
     TakeOutput(Slot),
     CreativePick(u16, bool),
     CreativeAssign(u16, u8),
+    Spread(Spread),
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {

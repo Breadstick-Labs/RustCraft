@@ -61,7 +61,7 @@ impl Tap {
     }
 }
 
-fn crafting(ui: &mut egui::Ui, actor: &Explorer, cmd: &mut Option<Command>) {
+fn crafting(ui: &mut egui::Ui, actor: &Explorer, actions: &mut sweep::Grid) {
     let table = matches!(actor.station, Station::Table(_));
     let n = if table { 3 } else { 2 };
     ui.horizontal(|ui| {
@@ -75,7 +75,7 @@ fn crafting(ui: &mut egui::Ui, actor: &Explorer, cmd: &mut Option<Command>) {
                             actor.pack.grid.slots[i],
                             Slot::Grid(i as u8),
                             false,
-                            cmd,
+                            actions,
                         );
                     }
                 });
@@ -102,7 +102,7 @@ fn crafting(ui: &mut egui::Ui, actor: &Explorer, cmd: &mut Option<Command>) {
             actor.pack.grid.result(table),
             Slot::CraftResult,
             false,
-            cmd,
+            actions,
         );
     });
 }
@@ -112,13 +112,13 @@ fn equipment(
     wardrobe: &crate::skin::Wardrobe,
     actor: &Explorer,
     active: usize,
-    cmd: &mut Option<Command>,
+    actions: &mut sweep::Grid,
 ) {
     let side = side(ui.ctx());
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             for (i, item) in actor.gear.armor.iter().enumerate() {
-                grid_button(ui, *item, Slot::Armor(i as u8), false, cmd);
+                grid_button(ui, *item, Slot::Armor(i as u8), false, actions);
             }
         });
         let armor = actor.gear.armor.map(|item| item.map_or(0, |s| s.id));
@@ -133,9 +133,16 @@ fn equipment(
             ui.add_space(side * 0.46);
             ui.label("Crafting");
             ui.add_space(2.);
-            crafting(ui, actor, cmd);
+            crafting(ui, actor, actions);
         });
     });
+}
+
+#[derive(Default)]
+pub(super) struct Panel {
+    pub touch: bool,
+    pub drag: Option<sweep::Drag>,
+    tap: Tap,
 }
 
 pub(super) fn panel(
@@ -145,9 +152,10 @@ pub(super) fn panel(
     active: usize,
     furnace: Option<&Furnace>,
     chest: Option<&[Option<Stack>]>,
-    mut tap: Option<&mut Tap>,
+    panel: &mut Panel,
 ) -> Option<Command> {
-    let mut cmd = None;
+    let mut tap = panel.touch.then_some(&mut panel.tap);
+    let mut actions = sweep::Grid::default();
     let title = match actor.station {
         Station::Chest(_) if chest.is_some_and(|slots| slots.len() > 27) => "Large chest",
         Station::Brew(_) => "Brewing stand",
@@ -190,7 +198,7 @@ pub(super) fn panel(
                             .add_sized([68., 30.], egui::Button::new("Done"))
                             .clicked()
                         {
-                            cmd = Some(Command::Close);
+                            actions.cmd = Some(Command::Close);
                         }
                     });
                 });
@@ -205,7 +213,13 @@ pub(super) fn panel(
                             ui.horizontal(|ui| {
                                 ui.vertical(|ui| {
                                     ui.label("Ingredient");
-                                    grid_button(ui, b.ingredient, Slot::Brew(3), false, &mut cmd);
+                                    grid_button(
+                                        ui,
+                                        b.ingredient,
+                                        Slot::Brew(3),
+                                        false,
+                                        &mut actions,
+                                    );
                                 });
                                 for (i, bottle) in b.bottles.iter().enumerate() {
                                     ui.vertical(|ui| {
@@ -215,7 +229,7 @@ pub(super) fn panel(
                                             *bottle,
                                             Slot::Brew(i as u8),
                                             false,
-                                            &mut cmd,
+                                            &mut actions,
                                         );
                                     });
                                 }
@@ -239,7 +253,7 @@ pub(super) fn panel(
                                     )
                                     .clicked()
                                 {
-                                    cmd = Some(Command::Enchant(i as u8));
+                                    actions.cmd = Some(Command::Enchant(i as u8));
                                 }
                             }
                         });
@@ -252,7 +266,7 @@ pub(super) fn panel(
                                         *slot,
                                         Slot::Chest((row * 9 + col) as u8),
                                         false,
-                                        &mut cmd,
+                                        &mut actions,
                                     );
                                 }
                             });
@@ -266,7 +280,7 @@ pub(super) fn panel(
                             ] {
                                 ui.vertical(|ui| {
                                     ui.label(label);
-                                    grid_button(ui, v, slot, false, &mut cmd);
+                                    grid_button(ui, v, slot, false, &mut actions);
                                 });
                             }
                             ui.add(
@@ -276,9 +290,9 @@ pub(super) fn panel(
                             );
                         });
                     } else if matches!(actor.station, Station::Pack) {
-                        equipment(ui, wardrobe, actor, active, &mut cmd);
+                        equipment(ui, wardrobe, actor, active, &mut actions);
                     } else {
-                        crafting(ui, actor, &mut cmd);
+                        crafting(ui, actor, &mut actions);
                     }
                     ui.separator();
                     for (row, slots) in actor.pack.items.bag.as_chunks::<9>().0.iter().enumerate() {
@@ -289,7 +303,7 @@ pub(super) fn panel(
                                     *s,
                                     Slot::Bag((row * 9 + col) as u8),
                                     false,
-                                    &mut cmd,
+                                    &mut actions,
                                 );
                             }
                         });
@@ -297,7 +311,7 @@ pub(super) fn panel(
                     ui.separator();
                     ui.horizontal(|ui| {
                         for (i, s) in actor.pack.items.belt.iter().enumerate() {
-                            grid_button(ui, *s, Slot::Belt(i as u8), i == active, &mut cmd);
+                            grid_button(ui, *s, Slot::Belt(i as u8), i == active, &mut actions);
                         }
                     });
                 };
@@ -328,13 +342,21 @@ pub(super) fn panel(
                             Tap::Quick => "Transfer stacks • Take all results",
                         });
                     } else {
-                        ui.weak("Right-click to split • Shift-click to move • 1–9 to swap");
+                        let help = if ui.available_width() < 355. {
+                            "Right-drag to spread • Shift-click to move"
+                        } else {
+                            "Right-drag to spread • Shift-click to move • 1–9 to swap"
+                        };
+                        ui.weak(egui::RichText::new(help).size(13.));
                     }
                 }
             });
         });
-    carried(ctx, actor.pack.cursor);
-    cmd.map(|c| tap.map_or(Tap::Stack, |mode| *mode).command(c))
+    let preview = actions.update(ctx, actor.pack.cursor, &mut panel.drag);
+    carried(ctx, preview);
+    actions
+        .cmd
+        .map(|c| tap.map_or(Tap::Stack, |mode| *mode).command(c))
 }
 
 pub(super) fn carried(ctx: &egui::Context, cursor: Option<Stack>) {
@@ -439,18 +461,13 @@ mod tests {
                             ..Default::default()
                         },
                         |ctx| {
-                            let mut mode = Tap::Single;
+                            let mut state = Panel {
+                                touch,
+                                tap: Tap::Single,
+                                ..Default::default()
+                            };
                             assert!(
-                                panel(
-                                    ctx,
-                                    &actor,
-                                    &wardrobe,
-                                    0,
-                                    None,
-                                    None,
-                                    touch.then_some(&mut mode)
-                                )
-                                .is_none()
+                                panel(ctx, &actor, &wardrobe, 0, None, None, &mut state).is_none()
                             );
                         },
                     )
