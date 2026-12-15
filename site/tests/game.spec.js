@@ -211,6 +211,17 @@ test('right-drag crosses slots once and crafts with the carried stack', async ({
   }
   await click(468, 528)
   await spread([658, 254], [700, 254], [700, 297], [658, 297], [658, 254])
+  // The guide must leave the live grid and cursor alone. Typing the
+  // inventory key inside a search must not dismiss the station.
+  await click(711, 163) // Recipes
+  await click(512, 163)
+  await page.keyboard.type('pickaxe')
+  await screen(page, 'inventory')
+  await click(553, 210) // Wooden pickaxe
+  await click(598, 350) // Stick
+  await click(436, 110) // Back to the pickaxe
+  await page.keyboard.press('Escape')
+  await screen(page, 'inventory')
   await spread([468, 393], [640, 393], [468, 393])
   await click(468, 528) // Stow the seven remaining planks.
   await click(778, 277) // Take the table.

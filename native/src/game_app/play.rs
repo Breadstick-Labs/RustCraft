@@ -90,6 +90,9 @@ impl Desktop {
         if !open {
             self.palette.typing = false;
         }
+        if open && ctx.input(|i| i.key_pressed(Key::Escape)) && self.palette.close_guide() {
+            return;
+        }
         if ctx.input(|i| {
             (input::just_pressed(i, self.prefs.key(Binding::Inventory))
                 && !self.palette.typing

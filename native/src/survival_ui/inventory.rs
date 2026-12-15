@@ -61,6 +61,20 @@ impl Tap {
     }
 }
 
+pub(super) fn craft_arrow(ui: &egui::Ui, center: egui::Pos2, side: f32) {
+    // A pixel arrow is independent of the available UI font glyphs.
+    let unit = (side / 13.).floor().max(1.);
+    for (row, width) in [1., 2., 3., 4., 3., 2., 1.].into_iter().enumerate() {
+        let left = if (2..=4).contains(&row) { -4. } else { 0. };
+        let at = center + egui::vec2(left, row as f32 - 3.5) * unit;
+        ui.painter().rect_filled(
+            egui::Rect::from_min_size(at, egui::vec2((width - left) * unit, unit)),
+            0.,
+            Color32::from_rgb(239, 180, 105),
+        );
+    }
+}
+
 fn crafting(ui: &mut egui::Ui, actor: &Explorer, actions: &mut sweep::Grid) {
     let table = matches!(actor.station, Station::Table(_));
     let n = if table { 3 } else { 2 };
@@ -86,17 +100,7 @@ fn crafting(ui: &mut egui::Ui, actor: &Explorer, actions: &mut sweep::Grid) {
             egui::vec2(0.79 * side, (side + 3.) * n as f32 - 3.),
             egui::Sense::hover(),
         );
-        // A pixel arrow is independent of the available UI font glyphs.
-        let unit = (side / 13.).floor().max(1.);
-        for (row, width) in [1., 2., 3., 4., 3., 2., 1.].into_iter().enumerate() {
-            let left = if (2..=4).contains(&row) { -4. } else { 0. };
-            let at = arrow.center() + egui::vec2(left, row as f32 - 3.5) * unit;
-            ui.painter().rect_filled(
-                egui::Rect::from_min_size(at, egui::vec2((width - left) * unit, unit)),
-                0.,
-                Color32::from_rgb(239, 180, 105),
-            );
-        }
+        craft_arrow(ui, arrow.center(), side);
         grid_button(
             ui,
             actor.pack.grid.result(table),
@@ -107,12 +111,30 @@ fn crafting(ui: &mut egui::Ui, actor: &Explorer, actions: &mut sweep::Grid) {
     });
 }
 
+pub(super) fn recipes(ui: &mut egui::Ui) -> bool {
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding = egui::vec2(5., 2.);
+        ui.add_sized(
+            [74., 26.],
+            egui::Button::new(
+                egui::RichText::new("Recipes")
+                    .size(15.)
+                    .color(Color32::from_rgb(255, 211, 136)),
+            ),
+        )
+        .clicked()
+    })
+    .inner
+}
+
 fn equipment(
     ui: &mut egui::Ui,
     wardrobe: &crate::skin::Wardrobe,
     actor: &Explorer,
     active: usize,
     actions: &mut sweep::Grid,
+    guide: &mut Option<guide::Guide>,
+    touch: bool,
 ) {
     let side = side(ui.ctx());
     ui.horizontal(|ui| {
@@ -130,8 +152,15 @@ fn equipment(
         );
         ui.add_space(side * 0.35);
         ui.vertical(|ui| {
-            ui.add_space(side * 0.46);
-            ui.label("Crafting");
+            if touch {
+                ui.add_space((side * 0.46 - 6.).max(0.));
+                if recipes(ui) {
+                    *guide = Some(guide::Guide::new());
+                }
+            } else {
+                ui.add_space(side * 0.46);
+                ui.label("Crafting");
+            }
             ui.add_space(2.);
             crafting(ui, actor, actions);
         });
@@ -141,6 +170,7 @@ fn equipment(
 #[derive(Default)]
 pub(super) struct Panel {
     pub touch: bool,
+    pub guide: Option<guide::Guide>,
     pub drag: Option<sweep::Drag>,
     tap: Tap,
 }
@@ -182,6 +212,7 @@ pub(super) fn panel(
                 crate::game_app::menu_style(ui);
                 ui.set_width(side(ctx) * 9. + 24.);
                 let pack = matches!(actor.station, Station::Pack);
+                let table = matches!(actor.station, Station::Table(_));
                 ui.horizontal(|ui| {
                     if pack && let Some(mode) = tap.as_deref_mut() {
                         // Reuse the title row to leave every slot in reach on a short screen.
@@ -191,7 +222,13 @@ pub(super) fn panel(
                             mode.controls(ui, actor.pack.cursor.is_some());
                         });
                     } else {
-                        ui.heading(title);
+                        if (pack || table) && ui.available_width() < 350. {
+                            ui.label(
+                                egui::RichText::new(if pack { "Pack" } else { "Table" }).size(18.),
+                            );
+                        } else {
+                            ui.heading(title);
+                        }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
@@ -199,6 +236,9 @@ pub(super) fn panel(
                             .clicked()
                         {
                             actions.cmd = Some(Command::Close);
+                        }
+                        if (table || pack && !panel.touch) && recipes(ui) {
+                            panel.guide = Some(guide::Guide::new());
                         }
                     });
                 });
@@ -290,7 +330,15 @@ pub(super) fn panel(
                             );
                         });
                     } else if matches!(actor.station, Station::Pack) {
-                        equipment(ui, wardrobe, actor, active, &mut actions);
+                        equipment(
+                            ui,
+                            wardrobe,
+                            actor,
+                            active,
+                            &mut actions,
+                            &mut panel.guide,
+                            panel.touch,
+                        );
                     } else {
                         crafting(ui, actor, &mut actions);
                     }

@@ -1,4 +1,6 @@
 mod belt;
+mod catalog;
+mod guide;
 mod inventory;
 mod sweep;
 use eframe::egui::{self, Align2, Color32};
@@ -222,6 +224,14 @@ impl Palette {
         self.panel.drag = None;
     }
 
+    pub fn close_guide(&mut self) -> bool {
+        if self.panel.guide.take().is_some() {
+            self.typing = false;
+            return true;
+        }
+        false
+    }
+
     fn refresh(&mut self) {
         self.entries = creative::search(&self.query).collect();
     }
@@ -239,7 +249,18 @@ impl Palette {
                 frame.show(ui, |ui| {
                     ui.set_width(width);
                     crate::game_app::menu_style(ui);
-                    ui.heading("Creative inventory");
+                    ui.horizontal(|ui| {
+                        ui.heading(if width < 365. {
+                            "Creative"
+                        } else {
+                            "Creative inventory"
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if inventory::recipes(ui) {
+                                self.panel.guide = Some(guide::Guide::new());
+                            }
+                        });
+                    });
                     let input = ui.add(
                         egui::TextEdit::singleline(&mut self.query)
                             .hint_text("Find a block or item")
@@ -371,6 +392,14 @@ pub fn hud(
     let creative = actor.mode == rustcraft_survival::progress::Mode::Creative;
     if matches!(actor.station, Station::Closed) || actor.vitals.health == 0 {
         palette.panel = Default::default();
+    }
+    if let Some(guide) = &mut palette.panel.guide {
+        if guide.show(ctx, actor) {
+            palette.close_guide();
+        } else {
+            palette.typing = guide.typing;
+        }
+        return None;
     }
     if matches!(actor.station, Station::Closed)
         || (creative && matches!(actor.station, Station::Pack))
