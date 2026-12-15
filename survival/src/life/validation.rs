@@ -1,6 +1,7 @@
 //! Damage and healing meet at both command and world-tick boundaries.
 mod arrival;
 mod exit;
+mod sites;
 use super::*;
 use crate::{
     alchemy::{Effect, dose},
@@ -142,6 +143,7 @@ fn every_fatal_route_settles_once_before_a_checkpoint() {
                             at: cell(AIM.feet),
                             power: 3,
                             broken: Default::default(),
+                            site_chests: Default::default(),
                         },
                     );
                     life.tick_actor(&mut w, &mut actor, AIM.feet, false);
@@ -394,6 +396,7 @@ fn an_uncredited_death_on_the_last_burn_tick_keeps_the_saddle_and_cooked_drop_on
             at: cell(AIM.feet),
             power: 3,
             broken: Default::default(),
+            site_chests: Default::default(),
         },
     );
     assert_eq!(life.entities[0].health, 0);

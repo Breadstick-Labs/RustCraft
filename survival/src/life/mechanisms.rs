@@ -294,6 +294,11 @@ impl Life {
         for entity in &mut self.entities {
             entity.health = entity.health.saturating_sub(blast.damage(w, entity.at));
         }
+        // A removed generated chest can have contents before its first
+        // open. The world already contains the removal edit at this point.
+        for (&p, &source) in &blast.site_chests {
+            self.prepare_chest(w.seed(), p, Some(source));
+        }
         for (&p, &block) in &blast.broken {
             if super::storage::has_station_data(block) {
                 self.reconcile_cell(w, p);

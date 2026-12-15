@@ -108,6 +108,20 @@ impl World {
             .get(local(x), y as usize, local(z))
     }
 
+    /// An explicit Chest override is a replacement even if the generated
+    /// cell was also a chest. A write to another cell never changes its source.
+    pub fn chest_source(&mut self, p: [i32; 3]) -> Option<crate::ChestSource> {
+        let [x, y, z] = p;
+        if !self.generator.structures()
+            || !(0..HEIGHT as i32).contains(&y)
+            || self.edited_block(p).is_some()
+        {
+            return None;
+        }
+        self.column(ChunkPos::at(x, z))
+            .chest_source(local(x), y as usize, local(z))
+    }
+
     /// Check a persisted override without loading or generating its column.
     pub fn edited_block(&self, [x, y, z]: [i32; 3]) -> Option<Block> {
         if !(0..HEIGHT as i32).contains(&y) {

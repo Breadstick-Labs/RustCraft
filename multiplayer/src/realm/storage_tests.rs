@@ -182,3 +182,105 @@ fn second_peer_breaking_a_half_closes_the_first_peers_view_before_the_frame() ->
 }
 
 mod furnaces;
+
+#[test]
+fn two_generated_halves_share_one_loot_view_across_restarts() -> Result<()> {
+    // A mine and a dungeon meet on a column boundary. Approach from +X
+    // so each peer targets a different lid using the server's block picker.
+    let dir = tempfile::tempdir()?;
+    let mut game = Realm::open(dir.path(), "17884", None)?;
+    let layer = game.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    for z in [207, 208] {
+        assert_eq!(layer.world.get(47, 22, z), Block::Chest);
+        layer.world.set(47, 21, z, Block::Stone);
+        layer.world.set(47, 23, z, Block::Air);
+        for x in 48..=51 {
+            for y in 20..=24 {
+                layer
+                    .world
+                    .set(x, y, z, if y == 20 { Block::Stone } else { Block::Air });
+            }
+        }
+    }
+    let reader = |r: &Realm, id| -> Result<Frame> {
+        let frame = r.frame(&id, &mut Baseline::default())?;
+        Ok(postcard::from_bytes(&postcard::to_allocvec(&frame)?)?)
+    };
+    let both = |r: &mut Realm, command| -> Result<()> {
+        for id in [READER, BUILDER] {
+            r.input(
+                &id,
+                Input {
+                    yaw: 1.5 * std::f32::consts::PI,
+                    command: Some(command),
+                    ..Default::default()
+                },
+            )?;
+        }
+        r.step();
+        Ok(())
+    };
+    let restart = |game: Realm| -> Result<(Realm, Vec<Option<Stack>>)> {
+        game.checkpoint().write()?;
+        drop(game);
+        let mut game = Realm::open(dir.path(), "ignored", None)?;
+        for (id, z, name) in [(READER, 207, "Reader"), (BUILDER, 208, "Builder")] {
+            game.join(id, name.into(), 2)?;
+            game.online
+                .get_mut(&id)
+                .unwrap()
+                .player
+                .relocate([50.5, 21., z as f32 + 0.5]);
+        }
+        both(&mut game, Command::Use)?;
+        let reader_view = reader(&game, READER)?;
+        let builder_view = reader(&game, BUILDER)?;
+        assert!(matches!(
+            reader_view.explorer.station,
+            Station::Chest([47, 22, 207])
+        ));
+        assert!(matches!(
+            builder_view.explorer.station,
+            Station::Chest([47, 22, 208])
+        ));
+        let slots = reader_view.chest.unwrap();
+        assert_eq!(slots.len(), 54);
+        assert_eq!(builder_view.chest.as_ref(), Some(&slots));
+        Ok((game, slots))
+    };
+    let inventory = |r: &Realm, slots: &[Option<Stack>]| {
+        let mut totals = BTreeMap::new();
+        let held = [READER, BUILDER].into_iter().flat_map(|id| {
+            let items = &r.explorers[&id].pack.items;
+            items.belt.iter().chain(&items.bag)
+        });
+        for stack in slots.iter().chain(held).flatten() {
+            *totals.entry((stack.id, stack.meta)).or_insert(0u32) += u32::from(stack.count);
+        }
+        totals
+    };
+    let (mut game, mut slots) = restart(game)?;
+    let original = inventory(&game, &slots);
+    for base in [0, 27] {
+        let i = base
+            + slots[base..base + 27]
+                .iter()
+                .position(Option::is_some)
+                .unwrap();
+        both(&mut game, Command::QuickMove(Slot::Chest(i as u8)))?;
+        slots[i] = None;
+        for id in [READER, BUILDER] {
+            assert_eq!(reader(&game, id)?.chest.as_ref(), Some(&slots));
+        }
+        assert_eq!(inventory(&game, &slots), original);
+    }
+    both(&mut game, Command::Close)?;
+    game.leave(&READER);
+    game.leave(&BUILDER);
+    let (reopened, saved) = restart(game)?;
+    assert_eq!(saved, slots);
+    assert_eq!(inventory(&reopened, &saved), original);
+    Ok(())
+}

@@ -1,4 +1,4 @@
-use crate::Block;
+use crate::{Block, ChestSource};
 use std::sync::Arc;
 
 pub const WIDTH: usize = 16;
@@ -62,6 +62,9 @@ pub struct Column {
     // Number of blocks needing random ticks per 16³ section. Keeping
     // this beside the voxels covers generation, replayed edits and machines.
     plants: [u16; HEIGHT / WIDTH],
+    // A single optional pointer per column. Sources are rebuilt by the
+    // saved generator, while item stacks live in the simulation save.
+    chests: Option<Arc<Vec<(u16, ChestSource)>>>,
 }
 
 fn ticks(block: Block) -> u16 {
@@ -73,6 +76,7 @@ impl Column {
         Self {
             sections: std::array::from_fn(|_| Section::Uniform(Block::Air)),
             plants: [0; HEIGHT / WIDTH],
+            chests: None,
         }
     }
 
@@ -137,12 +141,35 @@ impl Column {
         }
     }
 
+    pub(crate) fn place_chest(&mut self, x: usize, y: usize, z: usize, source: ChestSource) {
+        self.set(x, y, z, Block::Chest);
+        let slots = Arc::make_mut(self.chests.get_or_insert_with(Arc::default));
+        let key = ((y * WIDTH + z) * WIDTH + x) as u16;
+        // An overlapping room can put a second chest in the same cell.
+        slots.retain(|&(at, _)| at != key);
+        slots.push((key, source));
+    }
+
+    pub(crate) fn chest_source(&self, x: usize, y: usize, z: usize) -> Option<ChestSource> {
+        let key = ((y * WIDTH + z) * WIDTH + x) as u16;
+        self.chests
+            .as_ref()?
+            .iter()
+            .find_map(|&(at, source)| (at == key).then_some(source))
+    }
+
     pub(crate) fn set(&mut self, x: usize, y: usize, z: usize, block: Block) -> bool {
         let section = &mut self.sections[y / WIDTH];
         let index = (y % WIDTH * WIDTH + z) * WIDTH + x;
         let old = section.get(index);
         if old == block {
             return false;
+        }
+        if old == Block::Chest
+            && let Some(slots) = &mut self.chests
+        {
+            let key = ((y * WIDTH + z) * WIDTH + x) as u16;
+            Arc::make_mut(slots).retain(|&(at, _)| at != key);
         }
         self.plants[y / WIDTH] = self.plants[y / WIDTH] - ticks(old) + ticks(block);
         if let Section::Compact(ids) = section

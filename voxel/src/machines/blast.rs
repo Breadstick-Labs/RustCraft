@@ -9,6 +9,8 @@ pub struct Blast {
     pub at: Cell,
     pub power: u8,
     pub broken: BTreeMap<Cell, Block>,
+    /// Original structure cells only. Their inventories may still be lazy.
+    pub site_chests: BTreeMap<Cell, crate::ChestSource>,
 }
 
 /// Read from yy.k[id].a((ia)null) in the verified Java 1.0 client.
@@ -146,7 +148,13 @@ impl Machines {
                 pos += step;
             }
         }
+        let mut site_chests = BTreeMap::new();
         for (&cell, &block) in &broken {
+            if block == Block::Chest
+                && let Some(source) = w.chest_source(cell)
+            {
+                site_chests.insert(cell, source);
+            }
             self.write(w, cell, Block::Air);
             self.edit(w, cell, [0., 0., 1.], [0, -1, 0]);
             if block == Block::Tnt {
@@ -161,6 +169,7 @@ impl Machines {
             at: p,
             power,
             broken,
+            site_chests,
         }
     }
 }

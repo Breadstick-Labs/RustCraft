@@ -1,0 +1,378 @@
+//! Exercise actual structure cells. Keep assertions about stacks separate
+//! from the materials around a cache or the route used to reach it.
+use super::*;
+use crate::environment::Chest;
+use rustcraft_voxel::{ChestSource, ChunkPos};
+
+const SITES: [(u64, Cell, ChestSource); 3] = [
+    (77, [-2401, 38, 2684], ChestSource::Dungeon),
+    (7, [4720, 39, 4736], ChestSource::Mine),
+    (
+        3144300456010380447,
+        [-385, 25, 702],
+        ChestSource::Stronghold,
+    ),
+];
+
+fn restart(w: &mut World, life: &mut Life) {
+    let mut data = vec![];
+    w.snapshot().write_to(&mut data).unwrap();
+    *w = World::from_bytes(&data).unwrap();
+    *life = reload(life);
+}
+
+fn pristine(w: &mut World, p: Cell) -> Chest {
+    let mut control = Life::default();
+    assert!(control.open_storage(w, p));
+    *control.chest(p).unwrap()
+}
+
+fn aim([x, y, z]: Cell) -> Aim {
+    Aim {
+        feet: [x as f32 + 0.5, y as f32 - 1., z as f32 + 3.5],
+        hit: Some(([x, y, z], [x, y, z + 1])),
+        ..AIM
+    }
+}
+
+fn command(life: &mut Life, w: &mut World, a: &mut Explorer, p: Cell, c: Command) {
+    life.act(w, a, aim(p), false, Some(c));
+}
+
+#[test]
+fn first_open_uses_the_saved_generator_and_keeps_existing_inventories() {
+    for generator in [
+        Generator::Launch,
+        Generator::Millwater,
+        Generator::Riverbanks,
+        Generator::Uplands,
+    ] {
+        for (seed, p, source) in SITES {
+            let mut w = World::with_generator(seed, generator);
+            let [x, y, z] = p;
+            assert_eq!(w.chest_source(p), Some(source));
+            let expected = pristine(&mut w, p);
+            // Fixed slots from these unedited seeds guard the original
+            // pools, quantities and coordinate-dependent roll sequence.
+            let baseline: &[(usize, u16, u8)] = match source {
+                ChestSource::Dungeon => &[(8, 287, 2), (15, 331, 3), (25, 329, 1)],
+                ChestSource::Mine => &[(1, 265, 5), (6, 66, 8), (15, 266, 2), (18, 265, 4)],
+                ChestSource::Stronghold => &[(2, 265, 1), (16, 260, 2), (20, 266, 1), (26, 297, 1)],
+            };
+            let stacks = expected.iter().flatten().count();
+            assert_eq!(stacks, baseline.len());
+            for &(slot, id, count) in baseline {
+                assert_eq!(
+                    expected[slot],
+                    Some(Stack {
+                        count,
+                        ..Stack::one(id)
+                    })
+                );
+            }
+            for b in [
+                Block::Planks,
+                Block::MossyCobblestone,
+                Block::StoneBricks,
+                Block::Air,
+            ] {
+                let mut life = Life::legacy();
+                w.set(x, y - 1, z, b);
+                w.unload(ChunkPos::at(x, z));
+                restart(&mut w, &mut life);
+                assert_eq!(w.generator(), generator);
+                assert_eq!(w.chest_source(p), Some(source));
+                assert!(life.open_storage(&mut w, p));
+                assert_eq!(life.chest(p), Some(&expected));
+                // Cached legacy data is authoritative, even when the
+                // original stacks were rolled by a different build.
+                let mut old = [None; 27];
+                old[6] = Some(Stack::one(4));
+                life.environment.chests.insert(p, old);
+                restart(&mut w, &mut life);
+                assert!(life.open_storage(&mut w, p));
+                assert_eq!(life.chest(p), Some(&old));
+            }
+            record(
+                "site_source",
+                format!("{generator:?}/{source:?}"),
+                json!({"floors":4,"stacks":stacks,"preserved":true}),
+            );
+        }
+    }
+}
+
+#[test]
+fn both_lids_must_be_clear_before_either_inventory_exists() {
+    for (seed, p, source) in SITES {
+        for (side, dx, dz) in [
+            ("west", -1, 0),
+            ("east", 1, 0),
+            ("north", 0, -1),
+            ("south", 0, 1),
+        ] {
+            for first in ["site", "placed"] {
+                let (mut w, mut life, mut a) =
+                    (World::new(seed), Life::default(), Explorer::default());
+                let loot = pristine(&mut w, p);
+                let [x, y, z] = p;
+                let q = [x + dx, y, z + dz];
+                w.set(q[0], y, q[2], Block::Air);
+                let below = [q[0], y - 1, q[2]];
+                w.set(q[0], y - 1, q[2], Block::Stone);
+                a.pack.items.belt[0] = Some(Stack::one(54));
+                let place = Aim {
+                    hit: Some((below, q)),
+                    can_place: true,
+                    ..aim(q)
+                };
+                assert_eq!(
+                    life.act(&mut w, &mut a, place, false, Some(Command::Use))
+                        .changed,
+                    Some(q)
+                );
+                assert!(a.pack.items.belt[0].is_none());
+                w.set(x, y - 1, z, Block::Air);
+                w.set(q[0], y + 1, q[2], Block::Air);
+                let (clicked, far) = if first == "site" { (p, q) } else { (q, p) };
+                w.set(far[0], y + 1, far[2], Block::Stone);
+                restart(&mut w, &mut life);
+                command(&mut life, &mut w, &mut a, clicked, Command::Use);
+                assert!(matches!(a.station, Station::Closed));
+                assert!(life.chest(p).is_none() && life.chest(q).is_none());
+                w.set(far[0], y + 1, far[2], Block::Glass);
+                command(&mut life, &mut w, &mut a, clicked, Command::Use);
+                assert!(matches!(a.station,Station::Chest(at) if at==clicked));
+                let base = if p < q { 0 } else { 27 };
+                let mut slots = vec![None; 54];
+                slots[base..base + 27].copy_from_slice(&loot);
+                for at in [p, q] {
+                    assert_eq!(life.chest_view(at).unwrap(), slots);
+                }
+                let index = slots.iter().position(Option::is_some).unwrap();
+                w.set(far[0], y + 1, far[2], Block::Stone);
+                command(
+                    &mut life,
+                    &mut w,
+                    &mut a,
+                    clicked,
+                    Command::QuickMove(Slot::Chest(index as u8)),
+                );
+                assert!(matches!(a.station, Station::Closed));
+                assert_eq!(life.chest_view(p).unwrap(), slots);
+                assert!(life.change(&mut w, q, Block::Air));
+                w.set(x, y + 1, z, Block::Air);
+                restart(&mut w, &mut life);
+                assert!(life.open_storage(&mut w, p));
+                assert_eq!(life.chest_view(p).unwrap(), loot);
+                assert!(life.entities.is_empty());
+                record(
+                    "site_pair",
+                    format!("{source:?}/{side}/{first}"),
+                    json!({"offset":base,"slots":slots.len(),"remaining":life.chest_view(p).unwrap().len()}),
+                );
+            }
+        }
+    }
+}
+
+fn stacks(life: &Life) -> Vec<Stack> {
+    let mut v: Vec<_> = life
+        .entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(s) => Some(s),
+            _ => None,
+        })
+        .collect();
+    v.sort_unstable_by_key(|s| (s.id, s.meta, s.count));
+    v
+}
+
+#[test]
+fn destroying_a_chest_before_or_after_opening_spills_only_its_remaining_contents() {
+    for (seed, p, source) in SITES {
+        for action in ["mine", "world"] {
+            for state in ["sealed", "partial", "empty", "replacement"] {
+                let (mut w, mut life) = (World::new(seed), Life::default());
+                let mut expected = pristine(&mut w, p);
+                let [x, y, z] = p;
+                w.set(x, y - 1, z, Block::Stone);
+                match state {
+                    "partial" | "empty" => {
+                        assert!(life.open_storage(&mut w, p));
+                        let index = expected.iter().position(Option::is_some).unwrap();
+                        expected[index] = None;
+                        if state == "empty" {
+                            expected.fill(None);
+                        }
+                        life.environment.chests.insert(p, expected);
+                    }
+                    "replacement" => {
+                        // Persisted terrain with a Chest override but no
+                        // cached inventory must never generate new loot.
+                        w.set(x, y, z, Block::Air);
+                        w.set(x, y, z, Block::Chest);
+                        expected.fill(None);
+                    }
+                    _ => {}
+                }
+                w.set(x, y + 1, z, Block::Stone);
+                restart(&mut w, &mut life);
+                assert!(!life.open_storage(&mut w, p));
+                if action == "mine" {
+                    let mut a = Explorer::default();
+                    for _ in 0..200 {
+                        if life.act(&mut w, &mut a, aim(p), true, None).changed == Some(p) {
+                            break;
+                        }
+                    }
+                } else {
+                    let removal = life.machines.detonate(&mut w, p, 4, 0);
+                    life.apply_blast(&mut w, removal);
+                }
+                assert_eq!(at(&mut w, p), Block::Air);
+                assert!(life.chest(p).is_none());
+                let mut contents: Vec<_> = expected.into_iter().flatten().collect();
+                let spilled = contents.len();
+                if action == "mine" {
+                    contents.push(Stack::one(54));
+                }
+                contents.sort_unstable_by_key(|s| (s.id, s.meta, s.count));
+                assert_eq!(stacks(&life), contents);
+                restart(&mut w, &mut life);
+                life.reconcile_cell(&mut w, p);
+                assert!(life.change(&mut w, p, Block::Chest));
+                w.set(x, y + 1, z, Block::Air);
+                restart(&mut w, &mut life);
+                assert_eq!(w.chest_source(p), None);
+                assert!(life.open_storage(&mut w, p));
+                assert_eq!(life.chest(p), Some(&[None; 27]));
+                assert_eq!(stacks(&life), contents);
+                record(
+                    "site_removal",
+                    format!("{source:?}/{action}/{state}"),
+                    json!({"spilled":spilled,"drops":contents.len(),"replacement":0}),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn structure_overlap_preserves_the_author_of_each_surviving_chest() {
+    // At one seam a gallery roof replaces the dungeon floor. Elsewhere
+    // a gallery writes over the chest or two rooms share a wall.
+    for (case, seed, p, source) in [
+        ("floor", 15901, [31, 38, 33], Some(ChestSource::Dungeon)),
+        ("overwrite", 17451, [128, 39, 78], Some(ChestSource::Mine)),
+        ("corridor", 98, [48, 23, 72], None),
+        ("north", 17884, [47, 22, 207], Some(ChestSource::Mine)),
+        ("south", 17884, [47, 22, 208], Some(ChestSource::Dungeon)),
+    ] {
+        let mut w = World::new(seed);
+        let [x, y, z] = p;
+        assert_eq!(w.chest_source(p), source);
+        if case == "floor" {
+            assert_eq!(w.get(x, y - 1, z), Block::Planks);
+        }
+        let mut life = Life::default();
+        w.set(x, y - 1, z, Block::Air);
+        restart(&mut w, &mut life);
+        let slots = if let Some(source) = source {
+            assert!(life.open_storage(&mut w, p));
+            let mut expected = Life::default();
+            expected.prepare_chest(seed, p, Some(source));
+            assert_eq!(life.chest(p), expected.chest(p));
+            let len = life.chest_view(p).unwrap().len();
+            assert_eq!(len, if seed == 17884 { 54 } else { 27 });
+            len
+        } else {
+            assert_ne!(at(&mut w, p), Block::Chest);
+            assert!(!life.open_storage(&mut w, p));
+            assert!(life.chest(p).is_none());
+            0
+        };
+        record("site_overlap", case, json!({"slots":slots,"seed":seed}));
+    }
+}
+
+#[test]
+fn ambiguous_legacy_rows_cannot_be_opened_from_an_endpoint() {
+    let (seed, p, _) = SITES[0];
+    let [x, y, z] = p;
+    let mut w = World::new(seed);
+    let mut life = Life::default();
+    for dx in [-1, 1] {
+        w.set(x + dx, y, z, Block::Chest);
+        w.set(x + dx, y + 1, z, Block::Air);
+    }
+    restart(&mut w, &mut life);
+    for dx in -1..=1 {
+        assert!(!life.open_storage(&mut w, [x + dx, y, z]));
+        assert!(life.environment.chests.is_empty());
+    }
+    assert!(life.change(&mut w, [x + 1, y, z], Block::Air));
+    assert!(life.open_storage(&mut w, p));
+    assert_eq!(life.chest_view(p).unwrap().len(), 54);
+}
+
+#[test]
+fn removing_one_locked_generated_half_preserves_the_other_unopened() {
+    for (first, other) in [(207, 208), (208, 207)] {
+        let mut w = World::new(17884);
+        let mut life = Life::default();
+        let p = [47, 22, first];
+        let q = [47, 22, other];
+        let mut spilled: Vec<_> = pristine(&mut w, p).into_iter().flatten().collect();
+        spilled.sort_unstable_by_key(|s| (s.id, s.meta, s.count));
+        let kept = pristine(&mut w, q);
+        w.set(47, 23, first, Block::Stone);
+        assert!(!life.open_storage(&mut w, q));
+        assert!(life.change(&mut w, p, Block::Air));
+        assert_eq!(stacks(&life), spilled);
+        assert!(life.chest(q).is_none());
+        restart(&mut w, &mut life);
+        assert!(life.open_storage(&mut w, q));
+        assert_eq!(life.chest_view(q).unwrap(), kept);
+        assert_eq!(stacks(&life), spilled);
+    }
+}
+
+#[test]
+fn nearby_generated_chests_spill_at_their_own_cells_only() {
+    // These rooms intersect but the two chests are separated by one cell.
+    // One terrain update removes both. Replacing one must not suppress or
+    // duplicate the inventory at the other position.
+    let seed = 15134388120368328942;
+    let first = [4555, 18, 4925];
+    let other = [4555, 18, 4927];
+    for replace in [false, true] {
+        let (mut w, mut life) = (World::new(seed), Life::default());
+        let first_loot = pristine(&mut w, first);
+        let other_loot = pristine(&mut w, other);
+        if replace {
+            w.set(4555, 18, 4925, Block::Air);
+            w.set(4555, 18, 4925, Block::Chest);
+        }
+        let removal = life.machines.detonate(&mut w, first, 4, 0);
+        life.apply_blast(&mut w, removal);
+        restart(&mut w, &mut life);
+        for (p, contents) in [
+            (first, if replace { [None; 27] } else { first_loot }),
+            (other, other_loot),
+        ] {
+            assert_eq!(at(&mut w, p), Block::Air);
+            assert!(life.chest(p).is_none());
+            let actual: Vec<_> = life
+                .entities
+                .iter()
+                .filter_map(|e| match e.body {
+                    Body::Drop(s) if cell(e.at) == p => Some(s),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(actual, contents.into_iter().flatten().collect::<Vec<_>>());
+        }
+    }
+}

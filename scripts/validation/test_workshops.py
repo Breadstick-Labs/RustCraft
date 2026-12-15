@@ -63,6 +63,36 @@ class Workshops(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Creative/16384"):
             workshops.validate_bottle_use(cases)
 
+    def test_first_open_and_removal_keep_the_original_loot_once(self):
+        cases = {name: {} for name in ("site_source", "site_pair", "site_overlap", "site_removal")}
+        for source, count in [("Dungeon", 3), ("Mine", 4), ("Stronghold", 4)]:
+            for gen in ["Launch", "Millwater", "Riverbanks", "Uplands"]:
+                cases["site_source"][f"{gen}/{source}"] = dict(floors=4, preserved=True, stacks=count)
+            for side, start in [("west", 27), ("east", 0), ("north", 27), ("south", 0)]:
+                for half in ["site", "placed"]:
+                    cases["site_pair"][f"{source}/{side}/{half}"] = dict(slots=54, remaining=27, offset=start)
+            for reason, block in [("mine", 1), ("world", 0)]:
+                for kind, n in [("sealed", count), ("partial", count - 1), ("empty", 0), ("replacement", 0)]:
+                    cases["site_removal"][f"{source}/{reason}/{kind}"] = dict(
+                        spilled=n, drops=n + block, replacement=0)
+        for name, seed, size in [("floor", 15901, 27), ("overwrite", 17451, 27), ("corridor", 98, 0),
+                                  ("north", 17884, 54), ("south", 17884, 54)]:
+            cases["site_overlap"][name] = dict(seed=seed, slots=size)
+        workshops.validate_generated_chests(cases)
+        for group, key, field, bad in [
+            ("site_source", "Uplands/Dungeon", "preserved", False),
+            ("site_pair", "Mine/south/site", "offset", 27),
+            ("site_removal", "Dungeon/world/sealed", "spilled", 0),
+            ("site_removal", "Mine/mine/partial", "drops", 5),
+            ("site_removal", "Stronghold/mine/replacement", "replacement", 1),
+            ("site_overlap", "south", "slots", 27),
+        ]:
+            with patch.dict(cases[group][key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                workshops.validate_generated_chests(cases)
+        del cases["site_pair"]["Mine/north/placed"]
+        with self.assertRaisesRegex(ValueError, "Mine/north/placed"):
+            workshops.validate_generated_chests(cases)
+
     def test_stand_same_tick_interruption_and_one_recipient(self):
         cases = {"brew_edit": {}, "brew_pickup": {},
                  "bottle": {"0": {"dose": None}, "8194": {"dose": {"ticks": 3600}}},

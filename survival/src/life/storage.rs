@@ -1,5 +1,6 @@
 use super::*;
 use crate::environment::{Chest, mix};
+use rustcraft_voxel::ChestSource;
 use std::collections::BTreeMap;
 
 mod removal;
@@ -9,14 +10,10 @@ fn adjacent([x, y, z]: Cell) -> [Cell; 4] {
     [[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1]]
 }
 
-// Structure chests use the existing floor material to select the room's spoils.
-fn initial_contents(w: &mut World, [x, y, z]: Cell) -> Chest {
+fn initial_contents(seed: u64, [x, y, z]: Cell, source: ChestSource) -> Chest {
     let mut chest = [None; 27];
-    if w.edited_block([x, y, z]).is_some() {
-        return chest;
-    }
-    let loot: &[(u16, u8)] = match w.get(x, y - 1, z) {
-        Block::MossyCobblestone | Block::Cobblestone => &[
+    let loot: &[(u16, u8)] = match source {
+        ChestSource::Dungeon => &[
             (329, 1),
             (265, 4),
             (297, 1),
@@ -28,7 +25,7 @@ fn initial_contents(w: &mut World, [x, y, z]: Cell) -> Chest {
             (2256, 1),
             (341, 1),
         ],
-        Block::Planks => &[
+        ChestSource::Mine => &[
             (265, 5),
             (266, 3),
             (331, 8),
@@ -41,7 +38,7 @@ fn initial_contents(w: &mut World, [x, y, z]: Cell) -> Chest {
             (361, 4),
             (362, 4),
         ],
-        _ => &[
+        ChestSource::Stronghold => &[
             (267, 1),
             (265, 5),
             (266, 3),
@@ -52,10 +49,8 @@ fn initial_contents(w: &mut World, [x, y, z]: Cell) -> Chest {
             (368, 1),
         ],
     };
-    let mut r = mix(w.seed()
-        ^ mix(x as u64)
-        ^ mix(y as u64).rotate_left(17)
-        ^ mix(z as u64).rotate_left(33));
+    let mut r =
+        mix(seed ^ mix(x as u64) ^ mix(y as u64).rotate_left(17) ^ mix(z as u64).rotate_left(33));
     for _ in 0..(2 + r % 4) {
         r = mix(r.wrapping_add(1));
         let (id, max) = loot[(r % loot.len() as u64) as usize];
@@ -132,10 +127,15 @@ impl Life {
     }
 
     pub(super) fn prepare_storage(&mut self, w: &mut World, p: Cell) {
+        self.prepare_chest(w.seed(), p, w.chest_source(p));
+    }
+
+    pub(super) fn prepare_chest(&mut self, seed: u64, p: Cell, source: Option<ChestSource>) {
+        // Previously opened inventories, including emptied ones, are final.
         self.environment
             .chests
             .entry(p)
-            .or_insert_with(|| initial_contents(w, p));
+            .or_insert_with(|| source.map_or([None; 27], |kind| initial_contents(seed, p, kind)));
     }
 
     fn accessible_halves(&mut self, w: &mut World, p: Cell) -> Option<[Option<Cell>; 2]> {
@@ -152,6 +152,21 @@ impl Life {
                 mate = Some(n);
             } else if self.environment.chests.contains_key(&n) {
                 self.reconcile_cell(w, n);
+            }
+        }
+        // Older saves can have three touching chests. Neither endpoint
+        // may claim the middle one or expose a different numbered view.
+        if let Some(other) = mate {
+            for n in adjacent(other) {
+                if n == p {
+                    continue;
+                }
+                if at(w, n) == Block::Chest {
+                    return None;
+                }
+                if self.environment.chests.contains_key(&n) {
+                    self.reconcile_cell(w, n);
+                }
             }
         }
         let cells = pair(p, mate);

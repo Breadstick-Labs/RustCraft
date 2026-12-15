@@ -89,3 +89,29 @@ def validate_bottle_use(cases):
         expect(row, f"bottle_use/{key}", meta=meta, mode=mode, held=held, sounds=cues,
                health=expected_health, thrown=int(splash), ticks=0 if splash else 32,
                cancelled=0 if splash else 31, finished=0 if splash else 2)
+
+
+def validate_generated_chests(cases):
+    sources = {"Dungeon": 3, "Mine": 4, "Stronghold": 4}
+    require("site_source", cases.get("site_source", {}).keys(),
+            (f"{gen}/{kind}" for gen in "Launch Millwater Riverbanks Uplands".split() for kind in sources))
+    for key, row in cases["site_source"].items():
+        expect(row, f"site_source/{key}", floors=4, preserved=True, stacks=sources[key.split("/")[1]])
+    require("site_pair", cases.get("site_pair", {}).keys(),
+            (f"{kind}/{side}/{click}" for kind in sources for side in "west east north south".split()
+             for click in ("site", "placed")))
+    for key, row in cases["site_pair"].items():
+        offset = 27 if key.split("/")[1] in ("west", "north") else 0
+        expect(row, f"site_pair/{key}", slots=54, remaining=27, offset=offset)
+    require("site_removal", cases.get("site_removal", {}).keys(),
+            (f"{kind}/{action}/{state}" for kind in sources for action in ("mine", "world")
+             for state in ("sealed", "partial", "empty", "replacement")))
+    for key, row in cases["site_removal"].items():
+        kind, action, state = key.split("/")
+        loose = {"sealed": sources[kind], "partial": sources[kind] - 1}.get(state, 0)
+        expect(row, f"site_removal/{key}", spilled=loose, drops=loose + int(action == "mine"), replacement=0)
+    overlaps = {"floor": (15901, 27), "overwrite": (17451, 27), "corridor": (98, 0),
+                "north": (17884, 54), "south": (17884, 54)}
+    require("site_overlap", cases.get("site_overlap", {}).keys(), overlaps.keys())
+    for key, (seed, slots) in overlaps.items():
+        expect(cases["site_overlap"][key], f"site_overlap/{key}", seed=seed, slots=slots)

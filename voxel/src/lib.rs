@@ -8,7 +8,7 @@ pub mod realms;
 mod sites;
 mod uplands;
 pub use launch_terrain::launch_column;
-pub use sites::strongholds;
+pub use sites::{ChestSource, strongholds};
 mod column;
 mod generation;
 mod save;
