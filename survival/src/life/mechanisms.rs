@@ -139,7 +139,7 @@ impl Life {
                     w,
                     cell(e.at),
                     false,
-                    matches!(e.body, Body::Drop(_)),
+                    !matches!(e.body, Body::Creature(_) | Body::Young(_)),
                     self.time,
                 );
             }

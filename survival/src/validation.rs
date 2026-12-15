@@ -1,0 +1,13 @@
+//! Exercise the live simulation. Assertions run under ordinary cargo test.
+//! The optional report consumes one record per completed case.
+mod circuits;
+
+use serde::Serialize;
+use std::fmt::Display;
+
+pub(crate) fn record(group: &str, case: impl Display, facts: impl Serialize) {
+    if std::env::var_os("RUSTCRAFT_REPORT").is_some() {
+        let row = serde_json::json!({"group":group,"case":case.to_string(),"facts":facts});
+        println!("RC_CASE {row}");
+    }
+}

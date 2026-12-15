@@ -43,3 +43,6 @@ pub fn item(id: u16) -> Option<&'static ItemDef> {
 pub mod alchemy;
 pub mod enchant;
 pub mod travel;
+
+#[cfg(test)]
+mod validation;

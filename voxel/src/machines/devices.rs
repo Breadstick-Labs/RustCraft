@@ -14,12 +14,8 @@ impl Machines {
             27 => toggle(Block::ActiveRail, Block::PoweredRail),
             76 => toggle(Block::RedstoneTorch, Block::UnlitRedstoneTorch),
             93 => toggle(Block::PoweredRepeater, Block::Repeater),
-            71 => {
+            64 | 71 | 96 | 107 => {
                 self.door(w, p, id, on);
-                return;
-            }
-            29 | 33 => {
-                self.piston(w, p, on);
                 return;
             }
             25 if on => {
@@ -66,13 +62,18 @@ impl Machines {
     }
 
     fn displaced(b: Block) -> bool {
-        b.is_fluid() || matches!(b.launch_id(), 6 | 18 | 59 | 81 | 83 | 104 | 105 | 115)
+        b.is_fluid()
+            || matches!(b.launch_id(), 6 | 18 | 31 | 32 | 37..=40 | 59 | 81 | 83 | 104..=106 | 111 | 115 | 124)
     }
 
-    fn movable(b: Block) -> bool {
+    fn movable(&self, p: Cell, b: Block) -> bool {
         !Self::displaced(b)
+            && !self
+                .nodes
+                .get(&p)
+                .is_some_and(|v| matches!(v.id, 29 | 33) && v.signal != 0)
             && !b.is_hall_fixture()
-            && !matches!(b.launch_id(), 23 | 26 | 61 | 62 | 64 | 71)
+            && !matches!(b.launch_id(), 23 | 26 | 61..=64 | 68 | 71 | 90)
             && !matches!(
                 b,
                 Block::Obsidian
@@ -105,7 +106,7 @@ impl Machines {
         self.wake(to);
     }
 
-    fn piston(&mut self, w: &mut World, p: Cell, on: bool) {
+    pub(super) fn piston(&mut self, w: &mut World, p: Cell, on: bool) -> bool {
         let d = self.nodes[&p].facing;
         let head = offset(p, d, 1);
         if on {
@@ -113,7 +114,7 @@ impl Machines {
             loop {
                 let q = offset(head, d, n);
                 if !(0..HEIGHT as i32).contains(&q[1]) {
-                    return;
+                    return false;
                 }
                 let block = read(w, q);
                 if block == Block::Air {
@@ -130,14 +131,8 @@ impl Machines {
                     });
                     break;
                 }
-                if n == 12
-                    || !Self::movable(block)
-                    || self
-                        .nodes
-                        .get(&q)
-                        .is_some_and(|v| matches!(v.id, 29 | 33) && v.signal != 0)
-                {
-                    return;
+                if n == 12 || !self.movable(q, block) {
+                    return false;
                 }
                 n += 1;
             }
@@ -150,12 +145,13 @@ impl Machines {
             self.write(w, head, Block::Air);
             if self.nodes[&p].id == 29 {
                 let from = offset(head, d, 1);
-                if Self::movable(read(w, from)) {
+                if self.movable(from, read(w, from)) {
                     self.shift(w, from, head);
                 }
             }
         }
         self.wake(head);
+        true
     }
     pub fn prime(&mut self, w: &mut World, p: Cell, time: u64) -> bool {
         if read(w, p) != Block::Tnt {

@@ -80,6 +80,18 @@ struct Node {
     torch_switches: Vec<u64>,
 }
 impl Node {
+    /// Neighbor that receives a strong signal and can pass it on.
+    fn strong_target(&self, p: Cell) -> Option<Cell> {
+        let d = match self.id {
+            69 | 77 => self.attachment,
+            70 | 72 | 28 => [0, -1, 0],
+            76 => [0, 1, 0],
+            93 => self.facing,
+            _ => return None,
+        };
+        Some(offset(p, d, 1))
+    }
+
     fn new(b: Block) -> Self {
         Self {
             id: tag(b),
@@ -216,6 +228,11 @@ impl Machines {
     pub fn edit(&mut self, w: &mut World, p: Cell, look: [f32; 3], support: Cell) {
         let b = read(w, p);
         if let Some(old) = self.nodes.remove(&p) {
+            if old.signal > 0
+                && let Some(support) = old.strong_target(p)
+            {
+                self.wake(support);
+            }
             if matches!(old.id, 64 | 71) {
                 let top = offset(p, [0, 1, 0], 1);
                 if read(w, top).is_upper_door() {
@@ -266,6 +283,10 @@ impl Machines {
         if self.nodes.contains_key(&p) {
             self.dirty.insert(p);
         }
+        let strong = self
+            .nodes
+            .get(&p)
+            .and_then(|source| source.strong_target(p));
         for d in NEIGHBORS {
             let q = offset(p, d, 1);
             if self.nodes.contains_key(&q) {
@@ -276,15 +297,7 @@ impl Machines {
                 if let Some(node) = self.nodes.get(&r) {
                     // A piston checks quasi-power only after a neighbouring update.
                     // Attached switches also notify the neighbours of their support.
-                    if matches!(node.id, 29 | 33)
-                        && r != p
-                        && !self.nodes.get(&p).is_some_and(|source| match source.id {
-                            69 | 70 | 72 | 77 | 28 => offset(p, source.attachment, 1) == q,
-                            76 => offset(p, [0, 1, 0], 1) == q,
-                            93 => offset(p, source.facing, 1) == q,
-                            _ => false,
-                        })
-                    {
+                    if matches!(node.id, 29 | 33) && r != p && strong != Some(q) {
                         continue;
                     }
                     self.dirty.insert(r);
@@ -298,7 +311,8 @@ impl Machines {
         } else {
             p
         };
-        let id = tag(read(w, p));
+        let block = read(w, p);
+        let id = tag(block);
         if !matches!(id, 25 | 64 | 69 | 77 | 93 | 96 | 107) {
             return false;
         }
@@ -314,6 +328,13 @@ impl Machines {
                     pitch: n.setting,
                 });
             }
+            // A hand action changes the door itself. It lasts until the
+            // next power edge, even if the current input is held high.
+            64 | 96 | 107 => {
+                let open = block.is_open_door() || block.is_open_trapdoor() || block.is_open_gate();
+                self.door(w, p, id, !open);
+            }
+            77 if n.manual => return true,
             77 => {
                 n.manual = true;
                 n.pending = Some((time + 20, 0));
@@ -353,11 +374,11 @@ impl Machines {
         n.magazine.push((id, meta, 1));
         true
     }
-    pub fn contact(&mut self, w: &mut World, p: Cell, cart: bool, item: bool, time: u64) {
+    pub fn contact(&mut self, w: &mut World, p: Cell, cart: bool, loose: bool, time: u64) {
         let b = read(w, p);
         if !match tag(b) {
             28 => cart,
-            70 => !item && !cart,
+            70 => !loose && !cart,
             72 => true,
             _ => false,
         } {
@@ -387,25 +408,27 @@ impl Machines {
     }
     fn power(&self, w: &mut World, q: Cell, p: Cell) -> u8 {
         let mut best = self.source(q, p);
-        if best > 0 || !read(w, q).is_solid() || self.nodes.contains_key(&q) {
+        if best > 0 || self.nodes.contains_key(&q) {
             return best;
+        }
+        // Only full, opaque supports relay strong power. Collision alone
+        // also includes glass, leaves and open-sided structures.
+        let support = read(w, q);
+        if !support.is_solid()
+            || crate::lighting::opacity(support) < 15
+            || !crate::shape::at(support, [Block::Air; 4], true).full()
+        {
+            return 0;
         }
         for d in NEIGHBORS {
             let r = offset(q, d, 1);
             if r == p {
                 continue;
             }
-            if let Some(n) = self.nodes.get(&r) {
-                let strong = match n.id {
-                    69 | 77 => offset(r, n.attachment, 1) == q,
-                    70 | 72 | 28 => d == [0, 1, 0],
-                    76 => q == offset(r, [0, 1, 0], 1),
-                    93 => q == offset(r, n.facing, 1),
-                    _ => false,
-                };
-                if strong {
-                    best = best.max(n.signal);
-                }
+            if let Some(n) = self.nodes.get(&r)
+                && n.strong_target(r) == Some(q)
+            {
+                best = best.max(n.signal);
             }
         }
         best
@@ -603,6 +626,12 @@ impl Machines {
                 next = 0;
             }
             if next != prev {
+                // A blocked stroke doesn't extend a head. Leave the piston
+                // retracted so a later neighbor edit can retry it, without
+                // scheduling a busy loop or retracting someone else's head.
+                if matches!(id, 29 | 33) && !self.piston(w, p, next > 0) {
+                    continue;
+                }
                 let node = self.nodes.get_mut(&p).unwrap();
                 node.signal = next;
                 if id == 76 && next == 0 {
@@ -618,9 +647,6 @@ impl Machines {
                 if id != 23 {
                     self.transition(w, p, id, next > 0, time);
                 }
-            }
-            if matches!(id, 64 | 96 | 107) {
-                self.door(w, p, id, manual || next > 0);
             }
         }
     }
