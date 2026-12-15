@@ -1,0 +1,87 @@
+# RustCraft behavior checks
+
+A passing run tells you which interactions the game exercised on this checkout. A reference check answers a narrower question, such as how many ticks elapsed before water crossed a chunk seam. Neither count establishes a percentage of game parity.
+
+## Run the checks
+
+Use the [pinned Rust toolchain](../README.md#development) and Python 3.10 or newer from the repository root.
+
+```sh
+python3 -m unittest discover -s scripts/validation
+python3 scripts/validation/run.py
+```
+
+On Windows, use `python` in place of `python3`. The runner uses the Python standard library and Cargo's locked desktop profile. Cargo needs the workspace dependencies on the first build. The tests and report run without a game installation, network service or wiki download.
+
+Open `target/validation/report/index.html` in a browser. Search a name, item ID, direction or field, then expand a case to see its observations. Select a group such as `circuit` or `loot` to narrow the results. The companion `report.json` contains the same data. Both files are local build output. Running the command again replaces them.
+
+The Rust probes also run in `cargo test --locked --profile desktop --workspace`. The Python runner checks coverage independently against live registries, checked-in [content tables](v1/reference/README.md) and explicit scenario lists. Missing and duplicate identities fail even if a total looks right. A failed simulation, coverage check or reference load produces an **Incomplete run** with any available observations and a nonzero exit code. The failed run has no comparison score.
+
+## What 1.5.0 exercises
+
+| Area | Checks | Limits |
+| --- | --- | --- |
+| Blocks | Every serialized state, all 16 horizontal neighbor masks for selection and collision, light, picking, a held mining action and a sticky piston stroke. Each registered block material also gets a bare hand, shears and five tiers of four tools. | A single state in isolation cannot stand in for a whole structure. Separate tests cover doors, attachments and shared cake. |
+| Circuits | Eight inputs, thirteen receivers and four horizontal directions across chunk seams. Probes follow release edges, repeater delays, inverters, transmission through supports, cart contact and strokes in six directions. Mounted parts are checked after a wall falls or a piston moves the floor. | The 416 source and receiver cases cover direct arrangements. They do not enumerate arbitrary circuits or simultaneous update orders. |
+| Water and lava | Cross a seam in each direction, reload before the first wave, check every arrival and remove the source. Check floor material, all nonempty arrangements of adjacent sources, cooling and flooded controls. | The lanes have a flat floor. The Nether cases use lava. |
+| Creatures | Every registered ordinary species gets a health and behavior check, including target choice, blocked sight, a reopened path, Peaceful mode and 256 seeded loot trials. The dragon has a separate encounter check. | A sample can reveal an impossible result. It cannot establish an exact probability distribution. |
+| Inventory and recipes | Every item, all distinct placements for every recipe, both crafting grids, full destinations, returned containers, fuels and furnace conversions. The runner independently counts arrangements, accounting for symmetry and repeated ingredients. | A wildcard ingredient uses a representative metadata value. Repairing and dynamic crafting rules need their own cases. |
+| Survival | Food, timed conditions, brewing transitions, enchantment ranks, goal prerequisites, grazing, breeding and ownership. | Each case names a particular setup. A goal dependency check alone cannot prove an entire playthrough. |
+
+## Compare local references
+
+A local SQLite graph and a separate file of manually reviewed expectations are optional. Keep them, their source material and generated reports outside version control. The public tests use synthetic fixtures. To generate the comparison without a review file, omit `--reviews`.
+
+```sh
+python3 scripts/validation/run.py --graph /path/to/graph.sqlite --reviews /path/to/reviews.json
+```
+
+The report shows the tested Git revision and flags a graph indexed from a different commit. The graph is opened read-only. Source links open a revision in a new tab only when selected. No comparison fetches a page.
+
+**All cases** counts completed simulation records. **Matches**, **Different**, **Unknown** and **Stale reviews** count individual measurements. A case can have several measurements and appear under several filters. A comparison can describe one property shared by many variants. **Simulation only** counts cases without an external check, including original RustCraft mechanics.
+
+- **Page property** compares a linked material, item or creature form. An explicit state or subtype mapping takes precedence over its parent. Missing or ambiguous values stay unknown.
+- **Breaking time** uses an unmodified Java time column with a known tool family. Seconds must convert to whole 20 Hz ticks.
+- **Recipe diagram** checks a unique quantity in an acquisition table. The runner accepts Java and unmarked rows, excludes historical examples and other editions, preserves internal gaps and treats mirroring explicitly. A different layout rule can appear separately. An article shared by several colors only supports a family-level comparison.
+- **Reviewed section** compares a field against an independently recorded expectation at one revision and section. A missing section or changed revision makes the review stale.
+
+The [project reference](v1/README.md) describes the launch era. Current article tables can describe later rules. Check the revision and scope before treating a difference as a bug. One historical trial and one current trial can legitimately disagree. With `--strict`, differences and stale reviews return a failing status **after** writing the comparison. Unknown values and simulation-only cases remain visible and never count as matches.
+
+### Graph and review format
+
+The reader uses `node`, `edge`, `property`, `section`, `alias` and `meta` tables. See [the reader](../scripts/validation/reference.py) and its [synthetic SQLite tests](../scripts/validation/test_validation.py) for exact lookups. A `related_page` edge maps a key such as `item:9`, `variant:9:1`, `state:TileEast` or `entity:7` to a single page. Diagram records need a station, input and output alternatives, layout, acquisition section and edition scope. An older graph without scope information cannot support a recipe match.
+
+Each element of the optional JSON array identifies one observation by group, case and dotted field path. For example, this synthetic fixture checks an output count.
+
+```json
+[
+  {
+    "group": "craft",
+    "case": "8",
+    "field": "output.count",
+    "expected": 3,
+    "page": "wiki:Tile",
+    "anchor": "Making",
+    "revision": 7,
+    "scope": "A single batch using an unmodified tile."
+  }
+]
+```
+
+Read the source before choosing an expectation. Deriving it from the observed result makes the comparison circular. The runner rejects duplicate reviews, absent observations and null expectations. A stale review needs a fresh reading of the source.
+
+## Replay the shared workshop
+
+The restored workshop test compares solo, WebSocket and native observations, including the pulse on the Tideglass gauge. Follow the [browser build instructions](delivery.md#check-a-release-locally) to compile the WebAssembly client and server, refresh the site assets and install Playwright Chromium. Initialize the [local traffic table](../site/TRAFFIC.md) once to keep the test server log clear. Then run the hosted browser check from the repository root.
+
+```sh
+RUSTCRAFT_WORKSHOP_BROWSER=1 cargo test --locked --profile desktop -p rustcraft-net --lib recovered_workshop
+```
+
+These captures use the same camera in the workshop. The earlier build shows a whole cake. The 1.5 client restores three servings and shows the gauge reading when aimed at the block.
+
+| 1.4.0 | 1.5.0 |
+| --- | --- |
+| ![Workshop before the signal readout](validation/workshop-1.4.png) | ![Restored workshop with the Tideglass reading and a half cake](validation/workshop-1.5.png) |
+
+For [load testing](v1/simulation-stress.md) use `scripts/stress-server.ps1`. For world upgrades use [the upgrade check](../scripts/check-world-upgrade.mjs) with the old server and matching client, the candidate server and matching client, and the source version family from `1.1` through `1.4`. It creates a temporary world, tests restoration and a restart, then checks the untouched original with its old client.

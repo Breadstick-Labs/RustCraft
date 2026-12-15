@@ -14,6 +14,8 @@ Start a **RustCraft 1.5** world with seed **64** and [explore the Uplands](docs/
 
 Share a cake with friends. Each serving restores two hunger points, and aiming at the cake shows how many slices remain. Aim at Tideglass to see the exact signal strength in a circuit.
 
+Watch the belt for Hunger after eating raw chicken or rotten flesh. Drink milk to clear active effects. Feed an injured tame wolf meat to help it recover, or bring shorn sheep to grass so their wool can grow back.
+
 Try [a flood harvester](docs/farming.md). Grow sugar cane and cactus, cut down a tree and watch its leaves fall, or send a stream across a row of golden wheat. A second pulse returns the water to the dispenser. Open **Pause** to see or copy your world seed.
 
 Follow the paired posts to [Millwater Reach](docs/millwater.md) in a new Survival world with structures enabled. Trade Sunreed for bread, swim through the flooded arch and bring home a reusable Waylamp or four Dayglass lights. Friends can join after the first trade and choose their own rewards. Try seed **64**.
@@ -40,7 +42,7 @@ To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at 
 
 Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two supported spaces or click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
-**Compatibility.** Use matching 1.5 clients, agents and hosts (graphical protocol 24). [Back up your world](docs/server.md) before upgrading. Existing worlds keep their original terrain, even in unexplored areas. Start a new world for the Uplands landscape. Older builds cannot read the new generator IDs.
+**Compatibility.** Use matching 1.5 clients, agents and hosts (graphical protocol 24). [Back up your world](docs/server.md) before upgrading. Existing worlds keep their original terrain, even in unexplored areas. Start a new world for the Uplands landscape. Builds before 1.4 cannot read Uplands terrain. Builds before 1.5 cannot read saves containing a partly eaten cake or an active Hunger effect.
 
 ## Play with AI agents
 
@@ -217,5 +219,7 @@ cargo test --locked --profile desktop --workspace
 cargo fmt --all --check
 cargo clippy --locked --profile desktop --workspace --all-targets -- -D warnings
 ```
+
+Run `python3 scripts/validation/run.py` to exercise blocks, creatures, circuits, crafting and survival. Open `target/validation/report/index.html` to explore the results. The [behavior guide](docs/validation.md) explains how to compare a local reference and replay the shared workshop.
 
 The source tree includes camera, flight and crowd measurements in `docs/v1/lantern.md`. See `docs/v1/performance.md` to repeat them on another GPU.
