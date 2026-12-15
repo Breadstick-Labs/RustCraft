@@ -403,6 +403,47 @@ fn a_missed_input_tick_corrects_gradually_without_restarting_a_reversal() {
 }
 
 #[test]
+fn reversing_during_a_long_gap_cannot_accelerate_the_return_to_the_host() {
+    for flying in [false, true] {
+        let (mut world, mut host, walk) = runway();
+        let mut actor = Explorer::default();
+        actor.mode = Mode::Creative;
+        actor.flying = flying;
+        let start = Instant::now();
+        let mut motion = Motion::default();
+        motion.receive(start, 0, host, 0, &actor, &mut world);
+        motion.sent(start, walk, None, &actor, &mut world);
+        let reverse = Input {
+            movement: [0, -1],
+            ..walk
+        };
+        let turn = start + TICK_DURATION * 5;
+        motion.sent(turn, reverse, Some(turn), &actor, &mut world);
+        for _ in 0..5 {
+            walk.step_player(&mut world, &mut host, &actor);
+        }
+        let now = turn + Duration::from_millis(16);
+        let mut previous = motion.position(now).unwrap();
+        motion.receive(now, 5, host, 1, &actor, &mut world);
+        reverse.step_player(&mut world, &mut host, &actor);
+        motion.receive(now, 6, host, 0, &actor, &mut world);
+        let speed = if flying { 10.9 } else { 4.4 };
+        for draw in 1..=48 {
+            let at = now + Duration::from_secs_f64(draw as f64 / 120.);
+            let shown = motion.position(at).unwrap();
+            let distance = previous.distance(shown);
+            assert!(
+                distance <= 1.05 * speed / 120. + 0.00001,
+                "at draw {draw}, camera speed was {}",
+                distance * 120.
+            );
+            previous = shown;
+        }
+        assert_eq!(previous.to_array(), host.feet);
+    }
+}
+
+#[test]
 fn movement_checks_collisions_and_does_not_generate_missing_terrain() {
     let (mut world, player, input) = runway();
     let actor = Explorer::default();

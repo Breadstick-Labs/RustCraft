@@ -7,6 +7,8 @@ use rustcraft_voxel::{ChunkPos, World, player::Player};
 use std::collections::VecDeque;
 use web_time::Instant;
 
+const MAX_RECOVERY_TICKS: f32 = (2 * crate::connection::MAX_PENDING) as f32;
+
 struct Sample {
     input: Input,
     expected: Option<Player>,
@@ -37,7 +39,7 @@ impl Travel {
         let stride = (gap / 4.).clamp(self.stride, self.stride * 1.05);
         // Even a tiny partial step into a wall must converge within two
         // input windows after the destination stops changing.
-        let distance = stride.max(gap / (2 * crate::connection::MAX_PENDING) as f32) * ticks;
+        let distance = stride.max(gap / MAX_RECOVERY_TICKS) * ticks;
         self.from + delta.clamp_length_max(distance)
     }
 }
@@ -49,18 +51,27 @@ struct Path {
     from_y: f32,
     to: Player,
     correction: Vec3,
+    correction_seconds: f32,
     corrected: Instant,
+}
+
+fn correction_seconds(delta: Vec3, stride: f32) -> f32 {
+    let tick = TICK_DURATION.as_secs_f32();
+    let base = (delta.length() * 1.5 / 8.).clamp(3. * tick, 5. * tick);
+    if stride == 0. {
+        return base;
+    }
+    // Smoothstep peaks at 1.5 times its average speed. Give a correction
+    // opposing a turn enough time to stay within the sampled stride.
+    // Fix the duration on receipt so another turn can't retime it mid-step.
+    let horizontal = 1.5 * tick * delta.xz().length() / stride;
+    base.max(horizontal.min(MAX_RECOVERY_TICKS * tick))
 }
 
 impl Path {
     fn residual(&self, now: Instant) -> Vec3 {
         let age = now.saturating_duration_since(self.corrected);
-        // Ease in and out so a late correction doesn't start or stop abruptly.
-        // Give larger errors more time, but bound the interval. Otherwise
-        // successive missed ticks can keep pushing recovery further away.
-        let tick = TICK_DURATION.as_secs_f32();
-        let duration = (self.correction.length() * 1.5 / 8.).clamp(3. * tick, 5. * tick);
-        let t = (age.as_secs_f32() / duration).min(1.);
+        let t = (age.as_secs_f32() / self.correction_seconds).min(1.);
         self.correction * (1. - t * t * (3. - 2. * t))
     }
 
@@ -188,6 +199,7 @@ impl Motion {
             to: end,
             corrected: now,
             correction: Vec3::ZERO,
+            correction_seconds: TICK_DURATION.as_secs_f32(),
         };
         let Some(path) = &mut self.path else {
             self.path = Some(reset(to));
@@ -217,6 +229,7 @@ impl Motion {
                     }
                 }
                 path.correction = remaining;
+                path.correction_seconds = correction_seconds(remaining, path.travel.stride);
                 path.corrected = now;
                 path.from_y += shift.y;
             }
