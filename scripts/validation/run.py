@@ -183,10 +183,10 @@ def validate(cases):
     species = [int(r["id"]) for r in world
                if r["registry"] == "entity" and r["launch_role"] == "reachable mob type"]
     encounter = [entry["entity"] for entry in cases["encounter"].values()]
-    for group in ("mob", "loot", "health"):
+    for group in ("mob", "loot", "health", "sight"):
         require(group, [s["entity"] for s in cases[group].values()] + encounter, species)
     for name, facts in cases["mob"].items():
-        if any(cases[group][name]["entity"] != facts["entity"] for group in ("loot", "health")):
+        if any(cases[group][name]["entity"] != facts["entity"] for group in ("loot", "health","sight")):
             raise ValueError(f"species mismatch for {name}")
 
     inputs = (28, 55, 69, 70, 72, 76, 77, 93)

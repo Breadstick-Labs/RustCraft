@@ -57,6 +57,78 @@ fn starting_health_is_consistent_for_every_species() {
     }
 }
 
+fn pursues_at_night(kind: Creature) -> bool {
+    matches!(
+        kind,
+        Zombie
+            | Spider
+            | Creeper
+            | Skeleton
+            | CaveSpider
+            | Silverfish
+            | Slime
+            | Blaze
+            | Ghast
+            | MagmaCube
+    )
+}
+
+#[test]
+fn fresh_sight_and_daylight_are_distinct_from_remembering_a_player() {
+    for &kind in SPECIES {
+        let (mut life, mut w) = arena();
+        let (actor, avatar) = player(70, 6);
+        life.spawn_creature(point(0, 0), kind);
+        let id = life.entities[0].id;
+        let mut day = reload(&life);
+        let targets = |l: &Life| matches!(l.brains[&id].plan.focus, Some(Focus::Player(70)));
+        let wall = |world: &mut World, material| {
+            for y in Y..=Y + 6 {
+                for z in -4..=4 {
+                    world.set(3, y, z, material);
+                }
+            }
+        };
+        wall(&mut w, Block::Stone);
+        let mut blocked = false;
+        for _ in 0..12 {
+            life.tick_players(&mut w, [(&actor, &avatar)]);
+            blocked |= targets(&life);
+        }
+        assert!(!blocked, "{kind:?} saw a new player through stone");
+        wall(&mut w, Block::Air);
+        for _ in 0..9 {
+            life.tick_players(&mut w, [(&actor, &avatar)]);
+        }
+        let after_open = targets(&life);
+        let hunter = pursues_at_night(kind);
+        assert_eq!(after_open, hunter, "{kind:?} at night after removal");
+
+        day.set_world_time(1000);
+        let before = mob(&day, id).health;
+        for _ in 0..20 {
+            day.tick_players(&mut w, [(&actor, &avatar)]);
+        }
+        let daylight = targets(&day);
+        let lost = before - mob(&day, id).health;
+        assert_eq!(daylight, hunter && kind != Spider, "{kind:?} in sun");
+        assert_eq!(
+            lost,
+            u8::from(matches!(kind, Zombie | Skeleton | Squid)),
+            "{kind:?} under open sky on dry land"
+        );
+        record(
+            "sight",
+            format!("{kind:?}"),
+            json!({
+                "entity":expected(kind).0,"target_behind_stone":blocked,
+                "target_after_removal":after_open,"target_in_daylight":daylight,
+                "lost_health_in_sun_on_land":lost
+            }),
+        );
+    }
+}
+
 #[test]
 fn attention_changes_with_the_player_and_survives_a_checkpoint() {
     for &kind in SPECIES {
@@ -85,19 +157,7 @@ fn attention_changes_with_the_player_and_survives_a_checkpoint() {
             "{kind:?} replay"
         );
         let pursuit = targets(&life);
-        let expected_pursuit = matches!(
-            kind,
-            Zombie
-                | Spider
-                | Creeper
-                | Skeleton
-                | CaveSpider
-                | Silverfish
-                | Slime
-                | Blaze
-                | Ghast
-                | MagmaCube
-        );
+        let expected_pursuit = pursues_at_night(kind);
         assert_eq!(pursuit, expected_pursuit, "{kind:?} night");
         let decision = format!("{:?}", life.brains[&id].plan.goal);
         for state in ["creative", "fallen", "ending"] {
