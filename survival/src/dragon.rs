@@ -1,4 +1,5 @@
 //! Server-owned flight, healing crystals and the one-time End exit.
+mod exit;
 use rustcraft_voxel::{Block, World, realms::pillars};
 use serde::{Deserialize, Serialize};
 
@@ -169,13 +170,20 @@ impl Dragon {
         }
         self.age = self.age.wrapping_add(1);
         if let Phase::Dying(t) = self.phase {
-            self.position[1] += 0.08;
-            if t == 199 {
-                let pos = make_exit(world, &mut out.changes);
-                out.experience = Some((pos, 20_000));
-                self.phase = Phase::Finished;
-            } else {
+            if t < 200 {
+                self.position[1] += 0.08;
+            }
+            if t < 199 {
                 self.phase = Phase::Dying(t + 1);
+            } else if t == 199 || self.age.is_multiple_of(20) {
+                if let Some(pos) = exit::build(world, players, &mut out.changes) {
+                    out.experience = Some((pos, 20_000));
+                    self.phase = Phase::Finished;
+                } else {
+                    // Even an entirely obstructed island must not destroy
+                    // storage. Retry once per second until a site is free.
+                    self.phase = Phase::Dying(200);
+                }
             }
             return out;
         }
@@ -227,44 +235,6 @@ impl Dragon {
     }
 }
 
-/// The launch exit fountain first appears after the fight. An intact egg survives re-entry.
-fn make_exit(world: &mut World, changed: &mut Vec<[i32; 3]>) -> [f32; 3] {
-    let y = (0..120)
-        .rev()
-        .find(|&y| world.get(0, y, 0) == Block::EndStone)
-        .unwrap_or(64)
-        + 1;
-    let mut set = |x, y, z, b| {
-        if world.set(x, y, z, b) {
-            changed.push([x, y, z]);
-        }
-    };
-    for x in -3..=3 {
-        for z in -3..=3 {
-            let d = x * x + z * z;
-            if d > 12 {
-                continue;
-            }
-            set(x, y - 1, z, Block::Bedrock);
-            set(
-                x,
-                y,
-                z,
-                if d < 7 {
-                    Block::EndPortal
-                } else {
-                    Block::Bedrock
-                },
-            );
-        }
-    }
-    for dy in 0..4 {
-        set(0, y + dy, 0, Block::Bedrock);
-    }
-    set(0, y + 4, 0, Block::DragonEgg);
-    [0.5, y as f32 + 1., 0.5]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,15 +277,20 @@ mod tests {
             d.tick(&mut world, &[[0., 65., 0.]]);
         }
         assert!(d.hit(200, true));
-        let mut xp = 0;
+        let mut rewards = Vec::new();
         for _ in 0..400 {
-            xp += d
-                .tick(&mut world, &[[0., 65., 0.]])
-                .experience
-                .map_or(0, |x| x.1);
+            if let Some(reward) = d.tick(&mut world, &[[0., 65., 0.]]).experience {
+                rewards.push(reward);
+            }
         }
+        assert_eq!(rewards.len(), 1);
+        let ([x, y, z], xp) = rewards[0];
         assert_eq!(xp, 20000);
         assert_eq!(d.phase, Phase::Finished);
-        assert!((50..100).any(|y| world.get(0, y, 0) == Block::DragonEgg));
+        assert!((50.0..100.0).contains(&y));
+        assert_eq!(
+            world.get(x.floor() as i32, y as i32 + 3, z.floor() as i32),
+            Block::DragonEgg
+        );
     }
 }

@@ -141,7 +141,12 @@ impl Life {
                 .enumerate()
                 .filter_map(|(i, p)| (shattered & (1 << i) != 0).then_some(p))
                 .collect();
-            let outcome = dragon.tick(w, targets);
+            let observers = if matches!(dragon.phase, crate::dragon::Phase::Dying(_)) {
+                players
+            } else {
+                targets
+            };
+            let outcome = dragon.tick(w, observers);
             for cell in outcome.changes {
                 self.reconcile_cell(w, cell);
                 self.environment.mark(cell);

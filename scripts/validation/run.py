@@ -195,6 +195,17 @@ def validate_travel(cases):
     for key, row in cases["arrival"].items():
         expect(row, f"arrival/{key}", floor=25, changes={"hole": 1, "missing": 25}.get(key, 0),
                health=20, grounded=True)
+    layouts = "normal hollow low roof ring overhang alone workshop tower"
+    require("exit", cases.get("exit", {}).keys(),
+            (f"{seed}/{layout}" for seed in (0, 1, 8, 15) for layout in layouts.split()))
+    for key, row in cases["exit"].items():
+        expect(row, f"exit/{key}", portal=20, floor=37, xp=20000, cells=78, repeat=False)
+    require("return", cases.get("return", {}).keys(),
+            (f"{n}/{died}" for n in range(10) for died in ("true", "false")))
+    for key, row in cases["return"].items():
+        count, died = key.split("/")
+        expect(row, f"return/{key}", first=count == "9", readings=1, completed=True,
+               deaths=int(died == "true"))
     require("gate_break", cases.get("gate_break", {}).keys(),
             (f"{axis}/{hole}" for axis in "xz" for hole in range(7)))
     for key, row in cases["gate_break"].items():

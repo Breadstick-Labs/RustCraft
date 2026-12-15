@@ -1,5 +1,6 @@
 //! Damage and healing meet at both command and world-tick boundaries.
 mod arrival;
+mod exit;
 use super::*;
 use crate::{
     alchemy::{Effect, dose},

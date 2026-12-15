@@ -39,6 +39,10 @@ pub struct Journey {
     pub ending: crate::encounter::Ending,
     charge: u8,
     cooldown: u16,
+    // Transient cause of the same-tick transfer. Death also returns home,
+    // and the persisted ending flag only controls the first showing.
+    #[serde(skip)]
+    crossed_exit: bool,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Travel {
@@ -49,6 +53,7 @@ pub struct Travel {
 impl Journey {
     pub fn teleported(&mut self, dimension: Dimension) {
         self.dimension = dimension;
+        self.crossed_exit = false;
         self.charge = 0;
         self.cooldown = 10;
     }
@@ -90,6 +95,7 @@ impl Journey {
             }
         };
         let return_home = self.dimension == Dimension::End;
+        self.crossed_exit = return_home;
         if return_home && self.ending == crate::encounter::Ending::Unseen {
             self.ending = crate::encounter::Ending::Reading;
         }
@@ -105,6 +111,7 @@ impl Journey {
 }
 impl Life {
     pub fn arrive(&mut self, world: &mut World, a: &mut Explorer, t: Travel) -> Point {
+        let crossed_exit = std::mem::take(&mut a.journey.crossed_exit);
         match t.dest {
             Dimension::Nether => {
                 a.journal.award(crate::progress::Goal::Nether);
@@ -112,9 +119,7 @@ impl Life {
             Dimension::End => {
                 a.journal.award(crate::progress::Goal::End);
             }
-            Dimension::Overworld
-                if t.return_home && a.journey.ending == crate::encounter::Ending::Reading =>
-            {
+            Dimension::Overworld if t.return_home && crossed_exit => {
                 a.journal.award(crate::progress::Goal::Dragon);
             }
             _ => {}

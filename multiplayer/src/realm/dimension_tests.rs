@@ -508,6 +508,23 @@ fn end_fight_restarts_and_returns_each_explorer_to_the_original_world() -> Resul
         .as_mut()
         .unwrap()
         .hit(200, true);
+    // Both players have returned to a saved fight. A builder places a
+    // roof around the center shaft during the last phase.
+    let layer = realm.layers.get_mut(&Dimension::End).unwrap();
+    let roof = (1..120)
+        .rev()
+        .find(|&y| layer.world.get(0, y, 0) == Block::EndStone)
+        .unwrap()
+        + 2;
+    for x in -3..=3 {
+        for z in -3..=3 {
+            if (x, z) != (0, 0) {
+                layer
+                    .life
+                    .change(&mut layer.world, [x, roof, z], Block::Obsidian);
+            }
+        }
+    }
     for _ in 0..201 {
         realm.step();
     }
@@ -517,6 +534,11 @@ fn end_fight_restarts_and_returns_each_explorer_to_the_original_world() -> Resul
     let y = (1..120)
         .find(|&y| layer.world.get(1, y, 0) == Block::EndPortal)
         .unwrap();
+    assert!(y > roof);
+    assert_eq!(layer.world.get(1, roof, 0), Block::Obsidian);
+    for dy in 1..=2 {
+        assert_eq!(layer.world.get(1, y + dy, 0), Block::Air);
+    }
     realm.online.get_mut(&first).unwrap().player.feet = [1.5, y as f32, 0.5];
     realm.step();
     let returned = realm.frame(&first, &mut a)?;
