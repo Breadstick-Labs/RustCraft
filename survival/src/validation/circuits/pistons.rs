@@ -271,3 +271,47 @@ fn displaced_controls_drop_once_without_resetting_the_device_at_the_outlet() {
         );
     }
 }
+
+#[test]
+fn removing_an_extended_piston_frees_the_cell_for_a_waiting_piston() {
+    use Block::*;
+    let shared = [16, 116, 0];
+    let first = [16, 116, -1];
+    let second = [15, 116, 0];
+    let a = [16, 116, -2];
+    let b = [14, 116, 0];
+    for owner in [Piston, StickyPiston] {
+        for waiting in [Piston, StickyPiston] {
+            let key = format!("{owner:?}/{waiting:?}");
+            let mut w = World::new(12);
+            let mut m = Machines::default();
+            place(&mut w, &mut m, first, owner, [0, 0, 1]);
+            place(&mut w, &mut m, second, waiting, EAST);
+            place(&mut w, &mut m, a, Lever, EAST);
+            place(&mut w, &mut m, b, Lever, EAST);
+            assert!(m.interact(&mut w, a, 0));
+            m.tick(&mut w, 0);
+            assert!(m.interact(&mut w, b, 1));
+            m.tick(&mut w, 1);
+            assert_eq!([m.signal(first), m.signal(second)], [15, 0], "{key}");
+            assert_eq!(read(&mut w, shared), PistonHead);
+            resume(&mut m);
+            place(&mut w, &mut m, first, Air, EAST);
+            assert_eq!(read(&mut w, shared), Air);
+            m.tick(&mut w, 2);
+            let retry = m.signal(second);
+            assert_eq!(retry, 15, "{key} stayed blocked");
+            assert_eq!(read(&mut w, shared), PistonHead);
+            assert!(m.interact(&mut w, b, 3));
+            m.tick(&mut w, 3);
+            assert_eq!(read(&mut w, shared), Air);
+            assert!(m.take_effects().is_empty(), "{key}");
+            record(
+                "crossing",
+                key,
+                json!({"material":owner.launch_id(),"receiver":waiting.launch_id(),
+                                      "signal_after_removal":retry}),
+            );
+        }
+    }
+}

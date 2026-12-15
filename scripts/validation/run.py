@@ -169,6 +169,12 @@ def validate_samples(cases):
     require("moving_mount", cases["moving_mount"].keys(),
             (f"{mover}/{part}" for mover in ("Piston", "StickyPiston", "Sand", "Gravel")
              for part in ("Lever", "StoneButton", "RedstoneTorch")))
+    pistons = ("Piston", "StickyPiston")
+    require("pair", cases["pair"].keys(),
+            (f"{piston}/{part}/{half}" for piston in pistons
+             for part in ("WoodDoor", "IronDoor", "Bed") for half in (0, 1)))
+    require("crossing", cases["crossing"].keys(),
+            (f"{owner}/{other}" for owner in pistons for other in pistons))
     sides = ("north", "east", "south", "west")
     require("flow", cases["flow"].keys(),
             (f"{world}/{fluid}/{side}" for world in ("Uplands", "Nether", "End")

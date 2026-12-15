@@ -274,12 +274,16 @@ impl Machines {
                 let top = offset(p, [0, 1, 0], 1);
                 if read(w, top).is_upper_door() {
                     self.write(w, top, Block::Air);
+                    // A piston beside the upper half is two cells from the
+                    // lower one. It only retries on a direct neighbor change.
+                    self.wake(top);
                 }
             }
             if matches!(old.id, 29 | 33) && old.signal != 0 {
                 let head = offset(p, old.facing, 1);
                 if read(w, head) == Block::PistonHead {
                     self.write(w, head, Block::Air);
+                    self.wake(head);
                 }
             }
             for (item, meta, count) in old.magazine {

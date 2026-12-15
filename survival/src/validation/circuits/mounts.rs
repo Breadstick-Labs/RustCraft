@@ -289,3 +289,106 @@ fn moving_a_floor_frees_its_part_even_with_a_solid_replacement() {
         }
     }
 }
+
+#[test]
+fn a_powered_stroke_against_either_half_retries_after_the_pair_is_removed() {
+    use Block::*;
+    let first = [15, 115, 0];
+    let floor = [15, 114, 0];
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("pair.rcv");
+    for (block, item) in [(WoodDoor, 324), (IronDoor, 330), (Bed, 355)] {
+        for piston in [Piston, StickyPiston] {
+            for half in 0..2 {
+                let key = format!("{piston:?}/{block:?}/{half}");
+                let (mut w, mut life) = (World::new(311), Life::default());
+                life.rules.spawn_animals = false;
+                life.rules.spawn_monsters = false;
+                for x in 14..=17 {
+                    for z in -2..=1 {
+                        w.set(x, 114, z, Stone);
+                        w.set(x, 115, z, Air);
+                        w.set(x, 116, z, Air);
+                    }
+                }
+                assert_eq!(put(&mut life, &mut w, item, floor, first), None, "{key}");
+                let second = if block == Bed {
+                    [16, 115, 0]
+                } else {
+                    [15, 116, 0]
+                };
+                let pair = [first, second];
+                let original = pair.map(|p| read(&mut w, p));
+                assert_eq!(
+                    original.map(Block::launch_id),
+                    [block.launch_id(); 2],
+                    "{key}"
+                );
+                let [x, y, z] = pair[half];
+                let switch = [x, y, z - 2];
+                w.set(x, y - 1, z - 2, Stone);
+                place(&mut w, &mut life.machines, [x, y, z - 1], piston, [0, 0, 1]);
+                place(&mut w, &mut life.machines, switch, Lever, EAST);
+                assert!(life.machines.interact(&mut w, switch, 0));
+                let step = |w: &mut World, life: &mut Life| {
+                    for _ in 0..6 {
+                        // A nearby observer keeps the support and pickup simulation active.
+                        life.tick(w, &[[18.5, 115., 0.5]]);
+                        life.take_changes();
+                    }
+                };
+                step(&mut w, &mut life);
+                let intact = pair.map(|p| read(&mut w, p)) == original;
+                assert!(intact, "{key} split on contact");
+                assert!(life.entities.is_empty(), "{key} unexpected pickup");
+                w.save(&path).unwrap();
+                let mut w = World::load(&path).unwrap();
+                let mut life: Life =
+                    serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+                step(&mut w, &mut life);
+                assert_eq!(
+                    pair.map(|p| read(&mut w, p)),
+                    original,
+                    "{key} after reload"
+                );
+                // Take the support away with the circuit still powered.
+                let support = if block == Bed && half == 1 {
+                    [16, 114, 0]
+                } else {
+                    floor
+                };
+                assert!(life.change(&mut w, support, Air));
+                step(&mut w, &mut life);
+                let extended = read(&mut w, pair[half]) == PistonHead;
+                assert!(
+                    extended,
+                    "{key} never retried. Pair {:?}, source {:?} {} piston {:?} {}",
+                    pair.map(|p| read(&mut w, p)),
+                    read(&mut w, switch),
+                    life.machines.signal(switch),
+                    w.get(x, y, z - 1),
+                    life.machines.signal([x, y, z - 1])
+                );
+                assert_eq!(read(&mut w, pair[1 - half]), Air, "{key} orphan");
+                assert!(life.machines.interact(&mut w, switch, life.time));
+                step(&mut w, &mut life);
+                assert_eq!(pair.map(|p| read(&mut w, p)), [Air; 2], "{key} release");
+                let drops: Vec<_> = life
+                    .entities
+                    .iter()
+                    .filter_map(|entity| match entity.body {
+                        Body::Drop(stack) => Some(stack),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(drops, [Stack::one(item)], "{key} expected one item");
+                record(
+                    "pair",
+                    key,
+                    json!({"material":block.launch_id(), "source":piston.launch_id(),
+                    "half":half, "intact_on_contact":intact, "extended_after_removal":extended, "drops":drops}),
+                );
+            }
+        }
+    }
+}
