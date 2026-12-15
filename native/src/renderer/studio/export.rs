@@ -36,8 +36,15 @@ pub(super) fn run(
     let states = export_states(&ctx, &mut stage, dir)?;
     for state in &states[1..] {
         ensure!(
-            state["sha256"] != states[0]["sha256"],
+            ["day", "reverse", "night"]
+                .iter()
+                .any(|&view| state["sha256"][view] != states[0]["sha256"][view]),
             "Invisible placed state {}",
+            state["name"]
+        );
+        ensure!(
+            state["sha256"]["underside"] != states[0]["sha256"]["underside"],
+            "Invisible underside for {}",
             state["name"]
         );
     }
@@ -76,6 +83,7 @@ pub(super) fn run(
     let manifest = json!({
         "format": 1, "version": env!("CARGO_PKG_VERSION"), "adapter": info.name,
         "counts": {"items": items.len(), "night": night.len(), "states": states.len(),
+            "undersides": states.len(),
             "meals": items.iter().filter(|row| row.get("meal").is_some()).count()},
         "files": files, "tile_sha256":tiles,"terrain_sha256": hex::encode(Sha256::digest(pixels.as_raw())),
         "sprites_sha256": hex::encode(Sha256::digest(item_art::sprite_sheet().as_raw())),
@@ -377,14 +385,15 @@ fn export_states(
     stage: &mut Stage,
     dir: &Path,
 ) -> Result<Vec<serde_json::Value>> {
-    const W: u32 = 448;
+    const W: u32 = 596;
+    const COLS: u32 = 3;
     let state = stage.state.clone();
-    let targets = std::array::from_fn::<_, 3, _>(|_| Target::new(&state, [144, 128]));
-    let output = Readback::new(&state, [W, HEIGHT]);
+    let targets = std::array::from_fn::<_, 4, _>(|_| Target::new(&state, [144, 128]));
+    let output = Readback::new(&state, [W.next_multiple_of(64), HEIGHT]);
     let mut records = vec![];
-    for (index, batch) in Block::ALL.chunks(40).enumerate() {
+    for (index, batch) in Block::ALL.chunks(COLS as usize * 10).enumerate() {
         let sheet = format!("states-{:02}.png", index + 1);
-        let mut pixels = RgbaImage::new(4 * W, batch.len().div_ceil(4) as u32 * HEIGHT);
+        let mut pixels = RgbaImage::new(COLS * W, (batch.len() as u32).div_ceil(COLS) * HEIGHT);
         for (i, &b) in batch.iter().enumerate() {
             let name = format!("{b:?}");
             for (k, target) in targets.iter().enumerate() {
@@ -396,6 +405,7 @@ fn export_states(
                         state: Some(b),
                         yaw: if k == 1 { std::f32::consts::PI } else { 0. },
                         night: k == 2,
+                        underside: k == 3,
                         ..Default::default()
                     },
                 );
@@ -403,7 +413,7 @@ fn export_states(
             let card = output.paint(ctx, &state, |ctx| {
                 let p = ctx.layer_painter(egui::LayerId::background());
                 p.rect_filled(
-                    ctx.screen_rect().shrink(1.),
+                    Rect::from_min_size(pos2(0., 0.), vec2(W as f32, HEIGHT as f32)).shrink(1.),
                     4.,
                     Color32::from_rgb(24, 31, 39),
                 );
@@ -425,14 +435,16 @@ fn export_states(
                     );
                 }
             })?;
-            let x = i as u32 % 4 * W;
-            let y = i as u32 / 4 * HEIGHT;
-            imageops::replace(&mut pixels, &card, x.into(), y.into());
+            let x = i as u32 % COLS * W;
+            let y = i as u32 / COLS * HEIGHT;
+            let visible = imageops::crop_imm(&card, 0, 0, W, HEIGHT);
+            imageops::replace(&mut pixels, &*visible, x.into(), y.into());
             records.push(json!({
                 "key": b.state_id().to_string(), "name": name, "item_id": b.launch_id(),
                 "tiles": catalog::Tiles::new(None,Some(b)),
                 "sheet": sheet, "rect": [x, y, W, HEIGHT],
-                "sha256": hashes(&card, &["day", "reverse", "night"], &[4, 152, 300, 444]),
+                // Keep the existing three pixel windows stable for old baselines.
+                "sha256": hashes(&card, &["day", "reverse", "night", "underside"], &[4, 152, 300, 444, 592]),
             }));
         }
         pixels.save(dir.join(&sheet))?;

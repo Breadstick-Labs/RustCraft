@@ -78,7 +78,7 @@ el('machine').textContent = 'RustCraft ' + data.version + ' · ' + data.device;
 const changes = r => ['Changed', 'Added', 'Removed'].includes(r.status);
 const total = g => data.rows.filter(r => r.group === g && r.new).length;
 el('summary').textContent = total('items') + ' stacks in two lighting conditions · ' + total('states') +
-  ' block states seen from two sides and at night' + (data.comparison ? ' · ' + data.rows.filter(changes).length + ' changed views' : '') +
+  ' block states' + (data.comparison ? ' · ' + data.rows.filter(changes).length + ' changed views' : '') +
   (data.sources.length ? ' · Changed atlas ' + data.sources.join(' and ') : '') +
   (data.mixed ? ' · Different GPU or backend. Check for driver differences.' : '');
 if (data.comparison) {filter.value = 'changed'; group.value = '';}
@@ -96,7 +96,8 @@ function append(parent, tag, text) {
 function tiles(row) {
   const result = [];
   if (row?.tiles?.sprite != null) result.push(['Sprite', 'sprite:' + row.tiles.sprite]);
-  row?.tiles?.terrain?.forEach((id,i) => result.push([['Side','Top','Base'][i], 'terrain:' + id]));
+  const roles = row?.tiles?.roles ?? ['Side','Top','Base'];
+  row?.tiles?.terrain?.forEach((id,i) => result.push([roles[i], 'terrain:' + id]));
   [...new Set(row?.tiles?.variant)].forEach(id => result.push(['Variant', 'variant:' + id]));
   return result;
 }
@@ -172,7 +173,8 @@ function addGrips(parent, row, meal = null) {
 }
 function card(parent, row, label, state) {
   const [x,y,w,h] = row.rect;
-  const coverage = state ? 'Day · Reverse · Night' : row.hand_pixels + ' visible pixels in hand crop';
+  const views = 'Day · Reverse · Night' + (row.columns === 3 ? ' · Underside' : '');
+  const coverage = state ? views : row.hand_pixels + ' visible pixels in hand crop';
   const legend = append(parent, 'span', label + ' · ' + coverage + ' · ');
   legend.className = 'label';
   if (row.grip_pixels) {
@@ -198,7 +200,7 @@ function card(parent, row, label, state) {
   const img = append(crop, 'img', '');
   img.alt = row.name + ' ' + label;
   img.src = row.sheet;
-  img.style.width = state ? '400%' : '200%';
+  img.style.width = row.columns * 100 + '%';
   img.style.left = (-100*x/w) + '%';
   img.style.top = (-100*y/h) + '%';
   addGrips(parent, row);

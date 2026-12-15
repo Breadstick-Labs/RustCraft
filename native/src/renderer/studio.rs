@@ -26,7 +26,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [16:9|4:3|9:16|21:9|explorer [meal]]]";
+const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [underside | (16:9|4:3|9:16|21:9|explorer) [meal]]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -117,16 +117,19 @@ struct Preview<'a> {
     view: View,
     ratio: usize,
     meal: bool,
+    underside: bool,
 }
 
 impl<'a> Preview<'a> {
     fn parse(key: &'a std::ffi::OsStr, options: &[OsString]) -> Result<Self, &'static str> {
         let meal = matches!(options, [_, action] if action == "meal");
+        let underside = matches!(options, [view] if view == "underside");
         if options.len() > 1 && !meal {
             return Err(USAGE);
         }
         let (view, ratio) = match options.first() {
             None => (View::Model, 0),
+            Some(_) if underside => (View::Model, 0),
             Some(s) if s == "explorer" => (View::Explorer, 0),
             Some(s) => (
                 View::Hand,
@@ -141,6 +144,7 @@ impl<'a> Preview<'a> {
             view,
             ratio,
             meal,
+            underside,
         })
     }
 }
@@ -157,9 +161,14 @@ struct Controls {
     pose: Option<u8>,
     state: Option<Block>,
     grip: bool,
+    underside: bool,
 }
 
 impl Controls {
+    fn stage_y(self) -> i32 {
+        if self.underside { Y + 8 } else { Y }
+    }
+
     fn hand(self, stack: Stack, aspect: f32) -> held::Hand {
         let hand = held::Equip::default().view(
             Some(stack),
@@ -188,7 +197,7 @@ struct Stage {
     gpu: TerrainGpu,
     world: World,
     display: Columns,
-    placed: Option<Block>,
+    placed: Option<(Block, i32)>,
 }
 
 fn mesh(state: &RenderState, world: &World, columns: &mut Columns) {
@@ -223,13 +232,13 @@ impl Stage {
         }
     }
 
-    fn place(&mut self, block: Block) {
-        if self.placed == Some(block) {
+    fn place(&mut self, block: Block, y: i32) {
+        if self.placed == Some((block, y)) {
             return;
         }
-        self.placed = Some(block);
+        self.placed = Some((block, y));
         // Mesh both halves together, then leave the floor clear for pickups.
-        let at = [8, Y, 8];
+        let at = [8, y, 8];
         let support = match block.launch_id() {
             59 | 104 | 105 => Block::Farmland,
             81 => Block::Sand,
@@ -237,8 +246,12 @@ impl Stage {
             115 => Block::SoulSand,
             _ => Block::Grass,
         };
-        self.world.set(8, Y - 1, 8, support);
-        self.world.set(8, Y, 8, block);
+        // In underside mode the air below the block lets the game's
+        // mesher emit its lower faces, including downward devices.
+        if y == Y {
+            self.world.set(8, Y - 1, 8, support);
+        }
+        self.world.set(8, y, 8, block);
         if matches!(block.launch_id(), 64 | 71) {
             rustcraft_voxel::machines::Machines::default().edit(
                 &mut self.world,
@@ -255,8 +268,8 @@ impl Stage {
         if let Some(([x, y, z], _)) = bed {
             self.world.set(x, y, z, Block::Air);
         }
-        self.world.set(8, Y, 8, Block::Air);
-        self.world.set(8, Y + 1, 8, Block::Air);
+        self.world.set(8, y, 8, Block::Air);
+        self.world.set(8, y + 1, 8, Block::Air);
         self.world.set(8, Y - 1, 8, Block::Grass);
     }
 
@@ -274,7 +287,7 @@ impl Stage {
         let showcase = view == View::Model && !controls.grip;
         let placed = showcase && block.is_some();
         if let Some(b) = block.filter(|_| placed) {
-            self.place(b);
+            self.place(b, controls.stage_y());
             std::mem::swap(&mut self.gpu.columns, &mut self.display);
         }
         let state = &self.state;
@@ -292,11 +305,12 @@ impl Stage {
         // The terrain reserves cells for signs. The board, post and
         // inscription are supplied by the world's furnishings instead.
         if placed && matches!(block, Some(Block::StandingSign | Block::WallSign)) {
-            let at = [8, Y, 8];
+            let y = controls.stage_y();
+            let at = [8, y, 8];
             let support = if block == Some(Block::WallSign) {
-                [8, Y, 7]
+                [8, y, 7]
             } else {
-                [8, Y - 1, 8]
+                [8, y - 1, 8]
             };
             life.furnishings.attachments.insert(at, support);
             life.furnishings.signs.insert(at, Default::default());
@@ -421,7 +435,7 @@ fn explorer(stack: Stack, controls: Controls) -> Peer {
 }
 
 fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> (Vec3, Mat4) {
-    let (mut focus, distance, yaw, pitch) = match view {
+    let (mut focus, distance, yaw, mut pitch) = match view {
         View::Model => (FEET + Vec3::Y * 0.47, 2.85, 0.62, 0.45),
         View::Drop => (FEET + Vec3::Y * 0.25, 0.91, -0.32, 0.38),
         View::Explorer => (FEET + Vec3::Y * 0.92, 3.5, 2.65, 0.14),
@@ -431,6 +445,10 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
     if view == View::Model
         && let Some(b) = block
     {
+        focus.y += (controls.stage_y() - Y) as f32;
+        if controls.underside {
+            pitch = -0.98;
+        }
         if matches!(b.launch_id(), 64 | 71) && !b.is_upper_door() {
             focus.y += 0.5;
             distance = 4.1;
@@ -441,7 +459,8 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         }
     }
     let hand = view == View::Hand;
-    let pitch = (pitch + controls.pitch).clamp(0.025, 1.55);
+    let low = if pitch < 0. { -1.55 } else { 0.025 };
+    let pitch = (pitch + controls.pitch).clamp(low, 1.55);
     let orbit = Quat::from_rotation_y(yaw + controls.yaw) * Quat::from_rotation_x(-pitch);
     let eye = focus + orbit * Vec3::Z * distance / aspect.min(1.);
     let fov = if hand {

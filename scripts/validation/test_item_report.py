@@ -91,6 +91,29 @@ class ItemReportTests(unittest.TestCase):
         self.assertEqual(self.check(self.notes), 1)
         self.assertIn("Visible", (self.new / "index.html").read_text(encoding="utf-8"))
 
+    def test_four_view_state_cards_compare_to_both_generations(self):
+        file = "states-01.png"
+        header = (self.new / file).read_bytes()[:16] + struct.pack(">II", 3*596, 168)
+        (self.new / file).write_bytes(header)
+        self.manifest["files"][file] = hashlib.sha256(header).hexdigest()
+        self.manifest["counts"]["undersides"] = 2
+        for i, row in enumerate(self.manifest["states"]):
+            row["rect"] = [i*596, 0, 596, 168]
+            row["sha256"]["underside"] = str(i)*64
+        self.assertEqual(self.check(), 0)
+        (self.old / file).write_bytes(header)
+        (self.old / "catalog.json").write_bytes((self.new / "catalog.json").read_bytes())
+        hashes = self.manifest["states"][1]["sha256"]
+        hashes["underside"] = "7"*64
+        self.assertEqual(self.check(), 1)
+        self.assertIn('"panes": ["underside"]', (self.new / "index.html").read_text(encoding="utf-8"))
+        del hashes["underside"]
+        with self.assertRaisesRegex(ValueError, "Incomplete fingerprints"):
+            self.check()
+        self.manifest["counts"]["undersides"] = 1
+        with self.assertRaisesRegex(ValueError, "Incomplete underside catalog"):
+            self.check()
+
     def test_blank_hand_adapter_and_atlas_changes_fail_a_check(self):
         for obj, key, value in [(self.manifest["night"][0], "hand_pixels", 0),
                                 (self.manifest, "adapter", "another device"),

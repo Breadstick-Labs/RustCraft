@@ -122,6 +122,13 @@ impl Studio {
     pub(super) fn preview(&mut self, preview: Preview<'_>) -> anyhow::Result<()> {
         self.focus_key(preview.key)?;
         self.selected = preview.view;
+        if preview.underside {
+            anyhow::ensure!(
+                self.items[self.current].block.is_some(),
+                "An underside preview needs a placed block"
+            );
+            self.controls.underside = true;
+        }
         if preview.view == View::Hand {
             self.inspect_hand(preview.ratio);
         }
@@ -177,6 +184,7 @@ impl Studio {
             }
             self.controls.state = None;
             self.controls.grip = false;
+            self.controls.underside &= self.items[index].block.is_some();
         }
     }
 
@@ -366,13 +374,21 @@ impl Studio {
             });
         }
         if let Some(b) = self.controls.state.or(entry.block)
-            && let Some(tiles) = catalog::Tiles::new(None, Some(b)).terrain
+            && let catalog::Tiles {
+                terrain: Some(tiles),
+                roles,
+                variant,
+                ..
+            } = catalog::Tiles::new(None, Some(b))
         {
             if entry.tiles.sprite.is_some() {
                 ui.small("Placed terrain");
             }
             ui.horizontal(|ui| {
-                for (tile, label) in tiles.into_iter().zip(["Side", "Top", "Base"]) {
+                for (tile, label) in tiles
+                    .into_iter()
+                    .zip(roles.unwrap_or(["Side", "Top", "Base"]))
+                {
                     ui.vertical(|ui| {
                         if tile_image(ui, &self.atlas, tile, 56., "terrain") {
                             lookup = Some(format!("terrain:{tile}"));
@@ -385,7 +401,7 @@ impl Studio {
             if terrain::face_tile(b, 0) & terrain::VARIANT_TINT != 0 {
                 ui.small("Color tint applied in game");
             }
-            if let Some(faces) = catalog::Tiles::new(None, Some(b)).variant {
+            if let Some(faces) = variant {
                 ui.small("Variant art used in game");
                 ui.horizontal(|ui| {
                     for tile in faces
@@ -440,6 +456,15 @@ impl Studio {
                 self.controls.grip = false;
             }
             ui.small("Overrides placement, keeps the stack");
+            if ui
+                .checkbox(&mut self.controls.underside, "Inspect underside  ·  U")
+                .on_hover_text("Lift the placed model above the floor and look up at its base.")
+                .changed()
+            {
+                self.selected = View::Model;
+                self.controls.grip = false;
+                self.controls.pitch = 0.;
+            }
         }
         if (entry.block.is_some() || VehicleKind::from_item(stack.id).is_some() || stack.id == 321)
             && ui
@@ -447,6 +472,7 @@ impl Studio {
                 .changed()
         {
             self.selected = View::Model;
+            self.controls.underside = false;
         }
         heading(ui, "STACK DATA");
         egui::Grid::new("values")
@@ -684,6 +710,12 @@ impl Studio {
                 if i.key_pressed(Key::R) {
                     self.reset();
                 }
+                if i.key_pressed(Key::U) && self.items[self.current].block.is_some() {
+                    self.controls.underside = !self.controls.underside;
+                    self.controls.grip = false;
+                    self.controls.pitch = 0.;
+                    self.selected = View::Model;
+                }
             });
         }
         if self.playing {
@@ -848,6 +880,7 @@ mod tests {
                 view: View::Hand,
                 ratio: 2,
                 meal: true,
+                underside: false,
             })
             .unwrap();
         frame(&mut studio, vec![]);
@@ -865,7 +898,8 @@ mod tests {
                     key: "1:0",
                     view: View::Hand,
                     ratio: 2,
-                    meal: true
+                    meal: true,
+                    underside: false,
                 })
                 .is_err()
         );
@@ -877,6 +911,23 @@ mod tests {
         assert_eq!(studio.selected, View::Model);
         press(&mut studio, Key::Escape, egui::Modifiers::NONE);
         assert!(studio.query.is_empty());
+        studio.focus_key("#286").unwrap();
+        frame(&mut studio, vec![]);
+        let placed = studio.controls.state.unwrap();
+        assert_eq!(studio.stage.placed, Some((placed, Y)));
+        press(&mut studio, Key::U, egui::Modifiers::NONE);
+        assert!(studio.controls.underside && !studio.controls.grip);
+        assert_eq!(
+            studio.stage.placed,
+            Some((placed, studio.controls.stage_y()))
+        );
+        press(&mut studio, Key::U, egui::Modifiers::NONE);
+        assert_eq!(studio.stage.placed, Some((placed, Y)));
+        assert!(
+            studio
+                .preview(Preview::parse(&OsString::from("260:0"), &["underside".into()]).unwrap())
+                .is_err()
+        );
         let atlas = studio.atlas.id();
         press(&mut studio, Key::F5, egui::Modifiers::NONE);
         assert_eq!(studio.atlas.id(), atlas);

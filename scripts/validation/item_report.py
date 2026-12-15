@@ -120,6 +120,14 @@ def read_export(folder, root):
         rows = {}
         cells = set()
         states = group == "states"
+        panes, layout = PANES, (896, 2)
+        if states:
+            panes, layout = BLOCK_PANES, (448, 4)
+            if "undersides" in data["counts"]:
+                if data["counts"]["undersides"] != len(data[group]):
+                    raise ValueError("Incomplete underside catalog")
+                panes, layout = BLOCK_PANES | {"underside"}, (596, 3)
+        card_width, columns = layout
         prefix = "sheet" if group == "items" else group
         for row in data[group]:
             key = row["key"]
@@ -132,11 +140,12 @@ def read_export(folder, root):
             x, y, w, h = row["rect"]
             cell = name, x, y
             if (not all(type(n) is int for n in row["rect"]) or cell in cells
-                    or (w, h) != (448 if states else 896, 168) or width != 1792
+                    or (w, h) != (card_width, 168) or width != card_width * columns
                     or x % w or y % h or x < 0 or y < 0 or x+w > width or y+h > height):
                 raise ValueError(f"Invalid rectangle for {group} {key}")
             cells.add(cell)
-            if set(row["sha256"]) != (BLOCK_PANES if states else PANES) or not all(
+            row["columns"] = columns
+            if set(row["sha256"]) != panes or not all(
                 re.fullmatch("[0-9a-f]{64}", digest) for digest in row["sha256"].values()
             ):
                 raise ValueError(f"Incomplete fingerprints for {group} {key}")
@@ -193,7 +202,9 @@ def compare(current, baseline=None):
             elif not new:
                 status = "Removed"
             else:
-                names = [p for p, digest in new["sha256"].items() if digest != old["sha256"][p]]
+                # Older baselines have no underside. Compare the original
+                # windows and flag a lost pane when going the other way.
+                names = [p for p, digest in old["sha256"].items() if digest != new["sha256"].get(p)]
                 for key_name in ("name", "creative", "item_id"):
                     if old.get(key_name) != new.get(key_name):
                         names.append(key_name)
@@ -211,7 +222,7 @@ def compare(current, baseline=None):
                                      or any(k in a and k in b and a[k].get(pane) != b[k].get(pane)
                                             for k in ("pixels", "gap")))
                 if "tile_sha256" in baseline and "tile_sha256" in current and (
-                    old["tiles"] != new["tiles"] or any(
+                    list(tile_keys(old)) != list(tile_keys(new)) or any(
                         baseline["tile_sha256"][t] != current["tile_sha256"][t] for t in tile_keys(new)
                     )
                 ):

@@ -50,6 +50,37 @@ fn preview_options_reject_unsupported_cameras_and_actions() {
     assert_eq!(parse("explorer", "meal").unwrap().view, View::Explorer);
     assert!(parse("portrait", "meal").is_err());
     assert!(parse("9:16", "unknown").is_err());
+    assert!(parse("underside", "meal").is_err());
+    assert!(
+        Preview::parse(&key, &["underside".into()])
+            .unwrap()
+            .underside
+    );
+}
+
+#[test]
+fn underside_camera_clears_the_grass_and_only_moves_the_placed_model() {
+    let normal = Controls::default();
+    let under = Controls {
+        underside: true,
+        ..normal
+    };
+    for &block in Block::ALL {
+        for aspect in [9. / 16., 1., 16. / 9.] {
+            let (eye, matrix) = camera(View::Model, Some(block), aspect, under);
+            assert!(matrix.inverse().is_finite());
+            assert!(
+                eye.y > Y as f32 && eye.y < under.stage_y() as f32,
+                "{block:?}"
+            );
+            for view in [View::Drop, View::Hand, View::Explorer] {
+                assert_eq!(
+                    camera(view, Some(block), aspect, under),
+                    camera(view, Some(block), aspect, normal)
+                );
+            }
+        }
+    }
 }
 
 #[test]

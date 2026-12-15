@@ -23,6 +23,8 @@ pub(super) struct Tiles {
     pub sprite: Option<u32>,
     pub terrain: Option<[u32; 3]>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub roles: Option<[&'static str; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub variant: Option<[u32; 3]>,
 }
 
@@ -36,6 +38,16 @@ impl Tiles {
             terrain: block
                 .filter(|&b| b != Block::Air)
                 .map(|b| [0, 1, 2].map(|face| terrain::source_tile(b, face) & 511)),
+            // Source slots rotate with the assigned face. For instance a
+            // downward piston uses its second texture on the underside.
+            roles: block.and_then(|b| match b.launch_id() {
+                23 => Some(["Outlet", "Lid", "Shell"]),
+                29 | 33 => Some(["Band", "Cap", "Back"]),
+                54 | 61 | 62 | 86 | 91 | 95 => Some(["Front", "Top", "Body"]),
+                64 | 71 if b.is_upper_door() => Some(["Upper", "Upper", "Edge"]),
+                64 | 71 => Some(["Lower", "Upper", "Edge"]),
+                _ => None,
+            }),
             variant: block.and_then(|b| {
                 let slot = crate::textures::variants::index(b, 0)?;
                 Some(if terrain::plant(b) {
