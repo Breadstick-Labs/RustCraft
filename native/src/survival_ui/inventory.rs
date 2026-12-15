@@ -172,6 +172,7 @@ pub(super) struct Panel {
     pub touch: bool,
     pub guide: Option<guide::Guide>,
     pub drag: Option<sweep::Drag>,
+    pub press: Option<sweep::Press>,
     tap: Tap,
 }
 
@@ -403,6 +404,12 @@ pub(super) fn panel(
             });
         });
     let preview = actions.update(ctx, actor.pack.cursor, &mut panel.drag);
+    if !panel.touch {
+        actions.check_press(ctx, actor, &mut panel.press);
+        if panel.press.is_none() {
+            panel.drag = None;
+        }
+    }
     carried(ctx, preview);
     actions
         .cmd
@@ -554,3 +561,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod gestures;

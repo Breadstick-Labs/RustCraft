@@ -93,6 +93,28 @@ class Workshops(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Mine/north/placed"):
             workshops.validate_generated_chests(cases)
 
+    def test_each_result_requires_a_complete_batch_and_a_place_to_put_it(self):
+        cases = {"craft_gesture": {}}
+        for panel in ("table", "pack"):
+            for method, sizes in [
+                ("quick", [0, 0, 4, 8]), ("click", [0, 0, 4, 4]), ("secondary", [0, 0, 4, 4]),
+                ("number", [0, 0, 0, 4]), ("drag", [0, 0, 0, 4]), ("cursor", [0, 0, 0, 4]),
+            ]:
+                for room, amount in zip(("full", "short", "split", "double"), sizes, strict=True):
+                    cases["craft_gesture"][f"{panel}/{method}/{room}"] = dict(
+                        made=amount, recovered=amount, logs=3 - amount // 4)
+        workshops.validate_craft_gestures(cases)
+        for key, field, bad in [
+            ("pack/number/split", "made", 2), ("table/click/double", "made", 8),
+            ("table/quick/double", "logs", 2), ("table/secondary/split", "recovered", 0),
+            ("pack/drag/full", "logs", 2), ("pack/cursor/short", "made", 4),
+        ]:
+            with patch.dict(cases["craft_gesture"][key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                workshops.validate_craft_gestures(cases)
+        del cases["craft_gesture"]["table/drag/short"]
+        with self.assertRaisesRegex(ValueError, "table/drag/short"):
+            workshops.validate_craft_gestures(cases)
+
     def test_stand_same_tick_interruption_and_one_recipient(self):
         cases = {"brew_edit": {}, "brew_pickup": {},
                  "bottle": {"0": {"dose": None}, "8194": {"dose": {"ticks": 3600}}},

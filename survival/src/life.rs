@@ -43,7 +43,7 @@ pub type Cell = [i32; 3];
 pub type Point = [f32; 3];
 pub const DAY: u64 = 24_000;
 
-#[derive(Default, Clone, Debug, Serialize, Deserialize)]
+#[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Station {
     #[default]
     Closed,
@@ -1002,6 +1002,12 @@ impl Life {
             return self.dead_action(w, a, aim.feet, cmd);
         }
         if !self.validate_station(w, a, aim.feet) {
+            return Outcome::default();
+        }
+        if a.mode == crate::progress::Mode::Creative
+            && matches!(a.station, Station::Pack)
+            && cmd.is_some_and(|c| !transfers::on_palette(c))
+        {
             return Outcome::default();
         }
         if aim.slot >= a.pack.items.belt.len() {

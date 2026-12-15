@@ -227,6 +227,7 @@ pub struct Palette {
 impl Palette {
     pub fn cancel_drag(&mut self) {
         self.panel.drag = None;
+        self.panel.press = None;
     }
 
     pub fn close_guide(&mut self) -> bool {
@@ -395,6 +396,16 @@ pub fn hud(
 ) -> Option<Command> {
     let mut cmd = None;
     let creative = actor.mode == rustcraft_survival::progress::Mode::Creative;
+    if matches!(actor.station, Station::Closed)
+        || actor.vitals.health == 0
+        || palette.panel.guide.is_some()
+        || creative && matches!(actor.station, Station::Pack) && palette.panel.press.is_some()
+    {
+        palette.cancel_drag();
+        if egui::DragAndDrop::has_payload_of_type::<DragStack>(ctx) {
+            egui::DragAndDrop::clear_payload(ctx);
+        }
+    }
     if matches!(actor.station, Station::Closed) || actor.vitals.health == 0 {
         palette.panel = Default::default();
     }

@@ -203,7 +203,9 @@ impl Life {
         let near = |p| dist(feet, center(p)) <= super::interactions::STATION_REACH_SQUARED;
         let valid = match actor.station {
             Station::Closed | Station::Pack => true,
-            Station::Table(p) => near(p) && at(w, p).launch_id() == 58,
+            Station::Table(p) => {
+                near(p) && at(w, p).launch_id() == 58 && self.valid_window(actor, [Some(p), None])
+            }
             Station::Enchant(p) => {
                 let valid = near(p)
                     && at(w, p) == Block::EnchantingTable

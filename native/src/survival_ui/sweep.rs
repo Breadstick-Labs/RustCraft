@@ -12,6 +12,30 @@ pub(super) struct Grid {
     pub slots: Vec<Cell>,
 }
 
+// egui can report a click after a cancelled sweep, and its drag payload
+// survives a lost pointer. Keep the press bound to the original inventory.
+pub(super) struct Press {
+    button: PointerButton,
+    station: Station,
+    slot: Slot,
+    original: Option<Stack>,
+    cursor: Option<Stack>,
+    ingredients: Option<[Option<Stack>; 9]>,
+}
+
+impl Press {
+    fn current(&self, actor: &Explorer, slots: &[Cell]) -> bool {
+        self.station == actor.station
+            && self.cursor == actor.pack.cursor
+            && slots.iter().any(|&(s, rect, item)| {
+                s == self.slot && rect.is_positive() && item == self.original
+            })
+            && self
+                .ingredients
+                .is_none_or(|grid| grid == actor.pack.grid.slots)
+    }
+}
+
 pub(super) struct Drag {
     last: Pos2,
     held: Stack,
@@ -59,6 +83,84 @@ impl Drag {
 }
 
 impl Grid {
+    pub fn check_press(
+        &mut self,
+        ctx: &egui::Context,
+        actor: &Explorer,
+        press: &mut Option<Press>,
+    ) {
+        if press
+            .as_ref()
+            .is_some_and(|p| !p.current(actor, &self.slots))
+        {
+            *press = None;
+        }
+        let mut release = None;
+        ctx.input(|input| {
+            if !input.focused {
+                *press = None;
+                return;
+            }
+            for event in &input.events {
+                match *event {
+                    Event::PointerButton {
+                        button,
+                        pos,
+                        pressed: true,
+                        ..
+                    } => {
+                        // A second button interrupts a drag. Releasing either
+                        // button must never drop the original item.
+                        if press.take().is_none()
+                            && let Some(&(slot, _, original)) =
+                                self.slots.iter().find(|(_, rect, _)| rect.contains(pos))
+                        {
+                            *press = Some(Press {
+                                button,
+                                slot,
+                                original,
+                                station: actor.station.clone(),
+                                cursor: actor.pack.cursor,
+                                ingredients: (slot == Slot::CraftResult)
+                                    .then_some(actor.pack.grid.slots),
+                            });
+                        }
+                    }
+                    Event::PointerButton {
+                        button,
+                        pressed: false,
+                        ..
+                    } => {
+                        release = press
+                            .take()
+                            .filter(|p| p.button == button)
+                            .map(|p| (button, p.slot));
+                    }
+                    Event::PointerGone | Event::WindowFocused(false) => *press = None,
+                    _ => {}
+                }
+            }
+        });
+        let valid = match self.cmd {
+            Some(Command::MoveStack(from, _)) => release == Some((PointerButton::Primary, from)),
+            Some(Command::Spread(_)) => matches!(release, Some((PointerButton::Secondary, _))),
+            Some(
+                Command::Click(slot, _) | Command::TakeOutput(slot) | Command::QuickMove(slot),
+            ) => {
+                // Keyboard and accessibility clicks have no pointer release.
+                !ctx.input(|i| i.pointer.any_released())
+                    || release.is_some_and(|(_, src)| src == slot)
+            }
+            _ => true,
+        };
+        if !valid {
+            self.cmd = None;
+        }
+        if press.is_none() && egui::DragAndDrop::has_payload_of_type::<DragStack>(ctx) {
+            egui::DragAndDrop::clear_payload(ctx);
+        }
+    }
+
     pub fn update(
         &mut self,
         ctx: &egui::Context,

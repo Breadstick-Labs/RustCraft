@@ -115,3 +115,22 @@ def validate_generated_chests(cases):
     require("site_overlap", cases.get("site_overlap", {}).keys(), overlaps.keys())
     for key, (seed, slots) in overlaps.items():
         expect(cases["site_overlap"][key], f"site_overlap/{key}", seed=seed, slots=slots)
+
+
+def validate_craft_gestures(cases):
+    actions = ("quick", "cursor", "drag", "number", "click", "secondary")
+    layouts = ("full", "short", "split", "double")
+    rows = cases.get("craft_gesture", {})
+    require("craft_gesture", rows.keys(),
+            (f"{panel}/{action}/{room}" for panel in ("pack", "table")
+             for action in actions for room in layouts))
+    for key, row in rows.items():
+        _, action, room = key.split("/")
+        # Four planks must fit together. A direct destination cannot spill
+        # into another stack. Only quick move repeats the recipe.
+        made = 0
+        if room == "split" and action in ("quick", "click", "secondary"):
+            made = 4
+        if room == "double":
+            made = 8 if action == "quick" else 4
+        expect(row, f"craft_gesture/{key}", made=made, logs=3 - made // 4, recovered=made)

@@ -52,6 +52,19 @@ enum Output {
     Slot(Slot),
 }
 
+// Only the belt is visible alongside the Creative catalog. A late
+// transfer from the table must not move items into an invisible grid.
+pub(super) fn on_palette(cmd: Command) -> bool {
+    match cmd {
+        Command::Click(s, _) | Command::QuickMove(s) | Command::SwapBelt(s, _) => {
+            matches!(s, Slot::Belt(_))
+        }
+        Command::MoveStack(from, to) => matches!((from, to), (Slot::Belt(_), Slot::Belt(_))),
+        Command::TakeOutput(_) | Command::Spread(_) => false,
+        _ => true,
+    }
+}
+
 pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
     match slot {
         Slot::Armor(i) => (298..318).contains(&stack.id) && (stack.id - 298) % 4 == u16::from(i),

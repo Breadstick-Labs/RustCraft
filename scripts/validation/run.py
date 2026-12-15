@@ -375,6 +375,7 @@ def validate_samples(cases):
     validate_travel(cases)
     validate_transactions(cases)
     validate_landings(cases)
+    workshops.validate_craft_gestures(cases)
     workshops.validate_generated_chests(cases)
     workshops.validate_brewing_visits(cases)
     workshops.validate_bottle_use(cases)
