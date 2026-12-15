@@ -1,3 +1,4 @@
+mod landing;
 use crate::life::{Cell, Explorer, Life, Point};
 use rustcraft_voxel::{Block, Generator, World, portals};
 use serde::{Deserialize, Serialize};
@@ -63,7 +64,9 @@ impl Journey {
             return None;
         }
         let dest = match b {
-            Block::NetherPortal if self.dimension != Dimension::End => {
+            Block::NetherPortal
+                if self.dimension != Dimension::End && portals::active_at(w, [x, y, z]) =>
+            {
                 self.charge = self.charge.saturating_add(1);
                 if self.charge < 80 {
                     return None;
@@ -116,52 +119,12 @@ impl Life {
             }
             _ => {}
         }
-        let goal = match t.dest {
-            Dimension::End => rustcraft_voxel::realms::END_ARRIVAL,
-            Dimension::Overworld if t.return_home => {
-                a.mount = None;
-                a.reset_fall();
-                return a.home_position(world);
-            }
-            dest => {
-                let target = portals::scale_nether(t.from, dest == Dimension::Nether);
-                let distance = |p: Cell| {
-                    p.into_iter()
-                        .zip(target)
-                        .map(|(a, b)| i64::from(a.abs_diff(b)).pow(2))
-                        .sum::<i64>()
-                };
-                let found = self
-                    .gates
-                    .iter()
-                    .copied()
-                    .filter(|p| {
-                        p[0].abs_diff(target[0]) <= 128
-                            && p[2].abs_diff(target[2]) <= 128
-                            && world.get(p[0], p[1], p[2]) == Block::NetherPortal
-                    })
-                    .min_by_key(|p| distance(*p));
-                found.unwrap_or_else(|| {
-                    let mut best = target;
-                    best[1] = best[1].clamp(5, 119);
-                    if let Some(y) = (4..120)
-                        .filter(|&y| {
-                            world.get(best[0], y - 1, best[2]).is_solid()
-                                && world.get(best[0], y, best[2]) == Block::Air
-                                && world.get(best[0], y + 1, best[2]) == Block::Air
-                        })
-                        .min_by_key(|y| y.abs_diff(best[1]))
-                    {
-                        best[1] = y;
-                    }
-                    let gate = portals::build_gate(world, best);
-                    self.gates.push(gate);
-                    gate
-                })
-            }
-        };
         a.mount = None;
         a.reset_fall();
-        [goal[0] as f32 + 0.5, goal[1] as f32, goal[2] as f32 + 0.5]
+        match t.dest {
+            Dimension::End => self.end_landing(world),
+            Dimension::Overworld if t.return_home => a.home_position(world),
+            dest => self.linked_landing(world, t.from, dest == Dimension::Nether),
+        }
     }
 }

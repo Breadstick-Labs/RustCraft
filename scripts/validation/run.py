@@ -189,6 +189,26 @@ def validate_signals(cases):
             expect(row, f"wire_resume/{key}", remaining_item=35, remaining_count=1)
 
 
+def validate_travel(cases):
+    landing = "intact hole missing chest furnace column covered water fire low_ceiling"
+    require("arrival", cases.get("arrival", {}).keys(), landing.split())
+    for key, row in cases["arrival"].items():
+        expect(row, f"arrival/{key}", floor=25, changes={"hole": 1, "missing": 25}.get(key, 0),
+               health=20, grounded=True)
+    require("gate_break", cases.get("gate_break", {}).keys(),
+            (f"{axis}/{hole}" for axis in "xz" for hole in range(7)))
+    for key, row in cases["gate_break"].items():
+        expect(row, f"gate_break/{key}", published=6, remaining=0, traveled=False, registered=0)
+    require("gate_site", cases.get("gate_site", {}).keys(),
+            (f"{dest}/{block}/{d}" for dest in ("Overworld","Nether")
+             for block in "Chest Furnace Bedrock Planks Obsidian Air".split() for d in (0,128,129)))
+    for key, row in cases["gate_site"].items():
+        _, block, distance = key.split("/")
+        expect(row, f"gate_site/{key}", reused=distance=="128", restored=True)
+        if block != "Air":
+            expect(row, f"gate_site/{key}", retained=True)
+
+
 def validate_samples(cases):
     # The registry cannot express these fixtures. Keep the sampled cases
     # explicit so an accidentally skipped test cannot shrink a green report.
@@ -219,6 +239,7 @@ def validate_samples(cases):
         require(group, cases.get(group, {}).keys(), keys.split())
     validate_families(cases.get("family", {}))
     validate_signals(cases)
+    validate_travel(cases)
     hours = {"Clear": (12522,12523,23477,23478), "Rain": (12001,12002,23998,23999),
              "Thunder": (0,6000,18000)}
     require("sleep", cases["sleep"].keys(),

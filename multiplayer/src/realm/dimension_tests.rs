@@ -1,4 +1,5 @@
 //! End-to-end realm behavior across ticks, dimension changes and restarts.
+mod arrival;
 use super::Realm;
 use crate::wire::{Dimension, Input};
 use anyhow::Result;

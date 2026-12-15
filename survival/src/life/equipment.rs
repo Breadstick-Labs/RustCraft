@@ -388,10 +388,10 @@ impl Life {
                         if !self.gates.contains(&origin) {
                             self.gates.push(origin);
                         }
-                        for dx in -2..=2 {
-                            for dz in -2..=2 {
-                                self.environment
-                                    .mark([origin[0] + dx, origin[1], origin[2] + dz]);
+                        if let Some(field) = portals::active_field(w, origin) {
+                            for cell in field {
+                                self.environment.mark(cell);
+                                self.environment.wake(self.time, cell);
                             }
                         }
                         wear_tool(&mut a.pack.items.belt[slot], 1);

@@ -354,7 +354,7 @@ impl Life {
             // Roll unopened structure loot while the generator still owns this cell.
             self.prepare_storage(w, p);
         }
-        let broken = b != Block::Obsidian && !self.gates.is_empty() && old == Block::Obsidian;
+        let broken = !self.gates.is_empty() && matches!(old, Block::Obsidian | Block::NetherPortal);
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
@@ -377,12 +377,14 @@ impl Life {
                 if (0..3).any(|axis| origin[axis].abs_diff(p[axis]) > 3) {
                     return true;
                 }
-                let removed = rustcraft_voxel::portals::extinguish(w, origin);
-                let valid = removed.is_empty();
-                for cell in removed {
-                    self.environment.mark(cell);
+                if rustcraft_voxel::portals::active_field(w, origin).is_some() {
+                    return true;
                 }
-                valid
+                for cell in rustcraft_voxel::portals::extinguish(w, origin) {
+                    self.environment.mark(cell);
+                    self.environment.wake(self.time, cell);
+                }
+                false
             });
         }
         true
