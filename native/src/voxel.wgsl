@@ -215,7 +215,8 @@ fn block_color(
     let texel = textureLoad(atlas, origin + vec2<i32>(floor(fract(uv) * 16.)), 0);
     // Fill gaps with the material color in distant foliage. Subpixel
     // alpha testing there produces a distracting shimmer while walking.
-    if texel.a < 0.5 && (has_cutout(id) || (id == 18u && dist < 32.)) {
+    let variant_plant = tile >= 384u && tile < 388u;
+    if texel.a < 0.5 && (has_cutout(id) || variant_plant || (id == 18u && dist < 32.)) {
         discard;
     }
 
@@ -398,7 +399,7 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     let normal = normalize(cross(dpdx(s.pos), dpdy(s.pos)));
     let tile = s.tile & TILE_MASK;
     var base = s.color;
-    if tile < 384u {
+    if tile < 400u {
         base = block_color(s, normal, base, 0., 0.);
     } else if tile == 400u {
         base = skin_color(s, 0);
@@ -437,7 +438,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         base *= 0.82 + 0.30 * hash(vec3(fine.x, floor(fine.y / 5.), fine.z));
     }
 
-    if tile < 384u {
+    if tile < 400u {
         base = block_color(s, normal, base, mottling, dist);
     } else if tile == 480u {
         let pixel = textureLoad(items, vec2<i32>(floor(s.color.xy)), 0);
@@ -451,7 +452,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         base = skin_color(s, i32(tile - 400u));
     }
 
-    if (s.tile & MINIATURE) == 0u && (tile < 384u || tile == 509u)
+    if (s.tile & MINIATURE) == 0u && (tile < 400u || tile == 509u)
         && camera.realm.w > 0. && camera.selection.w > 0. && all(floor(inside) == camera.selection.xyz) {
         base = selection_color(base, inside, normal);
     }

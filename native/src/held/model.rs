@@ -19,6 +19,18 @@ pub(crate) fn append(
                 let plant = rustcraft_voxel::Block::from_item(stack.id, stack.meta)
                     .is_some_and(crate::terrain::plant);
                 size *= 16. / if plant { 0.41 } else { 0.28 };
+                // Grip short plants at the stem. Their source planes include
+                // transparent space above the top of the plant in the world.
+                let lift = match (stack.id, stack.meta) {
+                    (31, 1) | (39 | 40, _) => 4.,
+                    (31 | 32 | 104 | 105 | 115, _) => 2.5,
+                    _ => 0.,
+                };
+                if lift != 0. {
+                    for v in &mut out[start..] {
+                        v.pos[1] += lift * (0.41 / 16.);
+                    }
+                }
             }
             Grip::Bow => bow(out, pose),
             _ => out.extend_from_slice(sprite(stack)),
@@ -97,6 +109,55 @@ fn sprite(stack: Stack) -> &'static [Vertex] {
         }
         out
     })
+}
+
+#[test]
+fn short_plants_keep_painted_texels_inside_the_resting_frame() {
+    use super::Equip;
+    use glam::Vec2;
+    let atlas = crate::textures::original();
+    let variants = crate::textures::variants::row(&atlas);
+    for id in [31, 32, 39, 40, 104, 105, 115] {
+        for meta in 0..if id == 31 { 3 } else { 1 } {
+            let stack = Stack {
+                meta,
+                ..Stack::one(id)
+            };
+            for aspect in [16. / 9., 4. / 3., 9. / 16., 21. / 9.] {
+                let mut mesh = Vec::new();
+                Equip::default()
+                    .view(Some(stack), None, 0., Vec2::ZERO, aspect, None)
+                    .vertices(&mut mesh);
+                let tile = mesh[0].tile & 511;
+                let (image, row) = if tile >= crate::textures::variants::START {
+                    (&variants, 0)
+                } else {
+                    (&atlas, tile / 16)
+                };
+                let start = Vec3::from(mesh[5].pos);
+                let across = (Vec3::from(mesh[2].pos) - start) / 16.;
+                let down = (Vec3::from(mesh[0].pos) - start) / 16.;
+                let mut visible = 0;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        if image[(tile % 16 * 16 + x, row * 16 + y)][3] < 128 {
+                            continue;
+                        }
+                        let p = start + across * (x as f32 + 0.5) + down * (y as f32 + 0.5);
+                        let screen =
+                            Vec2::splat(0.5) + Vec2::new(p.x / aspect, -p.y) * (0.8 / -p.z);
+                        if screen.cmpge(Vec2::splat(0.5)).all() && screen.cmplt(Vec2::ONE).all() {
+                            visible += 1;
+                        }
+                    }
+                }
+                assert!(
+                    visible >= 8,
+                    "{id}:{meta} at {aspect} has only {visible} visible texels"
+                );
+            }
+        }
+    }
 }
 
 fn bow(out: &mut Vec<Vertex>, pose: Option<u8>) {

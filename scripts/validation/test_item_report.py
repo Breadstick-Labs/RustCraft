@@ -128,6 +128,21 @@ class ItemReportTests(unittest.TestCase):
         html = (self.new / "index.html").read_text(encoding="utf-8")
         self.assertEqual(html.count('"panes": ["source"]'), 5)
 
+    def test_variant_row_is_optional_for_old_baselines_and_checked_when_present(self):
+        data = self.manifest
+        data["variants_sha256"] = "c"*64
+        data["tile_sha256"].update({f"variant:{i}": "e"*64 for i in range(16)})
+        data["items"][0]["tiles"]["variant"] = [2, 2, 2]
+        with self.assertRaisesRegex(ValueError, "Missing variants"):
+            self.check()
+        (self.new / "variants.png").write_bytes((self.new / "terrain.png").read_bytes())
+        data["files"]["variants.png"] = data["files"]["terrain.png"]
+        self.assertEqual(self.check(), 1)
+        self.assertIn('"panes": ["source"]', (self.new / "index.html").read_text(encoding="utf-8"))
+        data["items"][0]["tiles"]["variant"] = [16, 16, 16]
+        with self.assertRaisesRegex(ValueError, "Invalid source tiles"):
+            self.check()
+
     def test_portrait_visibility_is_separate_from_the_card_crop(self):
         self.manifest["items"][0]["grip_pixels"]["9:16"] = 0
         self.assertEqual(self.check(), 1)

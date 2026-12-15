@@ -42,6 +42,8 @@ pub(super) fn run(
         );
     }
     pixels.save(dir.join("terrain.png"))?;
+    let variants = textures::variants::row(pixels);
+    variants.save(dir.join("variants.png"))?;
     item_art::sprite_sheet().save(dir.join("sprites.png"))?;
     drop(stage);
     snapshot(&ctx, &state, pixels, pack, None)?.save(dir.join("studio.png"))?;
@@ -55,7 +57,11 @@ pub(super) fn run(
         }
     }
     let mut tiles = std::collections::BTreeMap::new();
-    for (name, sheet) in [("terrain", pixels), ("sprite", item_art::sprite_sheet())] {
+    for (name, sheet) in [
+        ("terrain", pixels),
+        ("sprite", item_art::sprite_sheet()),
+        ("variant", &variants),
+    ] {
         let columns = sheet.width() / 16;
         for i in 0..(sheet.height() / 16) * columns {
             let tile =
@@ -72,6 +78,7 @@ pub(super) fn run(
         "counts": {"items": items.len(), "night": night.len(), "states": states.len()},
         "files": files, "tile_sha256":tiles,"terrain_sha256": hex::encode(Sha256::digest(pixels.as_raw())),
         "sprites_sha256": hex::encode(Sha256::digest(item_art::sprite_sheet().as_raw())),
+        "variants_sha256": hex::encode(Sha256::digest(variants.as_raw())),
         "backend": format!("{:?}", info.backend), "items": items, "night": night, "states": states,
     });
     fs::write(

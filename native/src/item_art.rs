@@ -105,12 +105,18 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     use rustcraft_voxel::Block;
     let mut out = image::RgbaImage::new(256, ICON_HEIGHT as u32);
     let mut visible = [false; STATES];
+    let variants = crate::textures::variants::row(pixels);
     for &block in Block::ALL {
         let id = block as usize;
         let mut available = true;
         for face in 0..2 {
             let packed = crate::terrain::face_tile(block, face);
-            let src = packed & 511;
+            let tile = packed & 511;
+            let (pixels, src) = if tile >= crate::textures::variants::START {
+                (&variants, tile - crate::textures::variants::START)
+            } else {
+                (pixels, tile)
+            };
             let dest = id as u32 * 2 + face;
             let tint = crate::terrain::color(block, 1, true);
             let mut painted = false;
@@ -119,11 +125,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                     let mut pixel = pixels[(src % 16 * 16 + x, src / 16 * 16 + y)];
                     painted |= pixel[3] != 0;
                     if packed & crate::terrain::VARIANT_TINT != 0 {
-                        let luma =
-                            0.3 * pixel[0] as f32 + 0.59 * pixel[1] as f32 + 0.11 * pixel[2] as f32;
-                        for i in 0..3 {
-                            pixel[i] = (tint[i] * (140. + 0.85 * luma)) as u8;
-                        }
+                        pixel = crate::textures::variants::tint(pixel, tint);
                     }
                     out[(dest % 16 * 16 + x, dest / 16 * 16 + y)] = pixel;
                 }
@@ -203,10 +205,7 @@ pub(crate) fn block_icon(ctx: &egui::Context, block: rustcraft_voxel::Block) -> 
 
 fn textured(c: &Canvas<'_>, s: Stack) -> bool {
     // Thin mechanisms have dedicated inventory silhouettes.
-    if matches!(
-        s.id,
-        27 | 28 | 50 | 65 | 66 | 69 | 70 | 72 | 75..=77 | 96 | 106
-    ) {
+    if matches!(s.id, 27 | 28 | 50 | 65 | 66 | 69 | 70 | 72 | 75..=77 | 96) {
         return false;
     }
     let Some(block) = rustcraft_voxel::Block::from_item(s.id, s.meta) else {

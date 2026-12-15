@@ -22,6 +22,8 @@ pub(super) struct Entry {
 pub(super) struct Tiles {
     pub sprite: Option<u32>,
     pub terrain: Option<[u32; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant: Option<[u32; 3]>,
 }
 
 impl Tiles {
@@ -33,7 +35,15 @@ impl Tiles {
             }),
             terrain: block
                 .filter(|&b| b != Block::Air)
-                .map(|b| [0, 1, 2].map(|face| terrain::face_tile(b, face) & 511)),
+                .map(|b| [0, 1, 2].map(|face| terrain::source_tile(b, face) & 511)),
+            variant: block.and_then(|b| {
+                let slot = crate::textures::variants::index(b, 0)?;
+                Some(if terrain::plant(b) {
+                    [slot; 3]
+                } else {
+                    [slot, slot + 1, slot + 2]
+                })
+            }),
         }
     }
 
@@ -42,6 +52,9 @@ impl Tiles {
             Some(("sprite", n)) => self.sprite.is_some_and(|tile| n.parse() == Ok(tile)),
             Some(("terrain", n)) => self
                 .terrain
+                .is_some_and(|tiles| n.parse::<u32>().is_ok_and(|tile| tiles.contains(&tile))),
+            Some(("variant", n)) => self
+                .variant
                 .is_some_and(|tiles| n.parse::<u32>().is_ok_and(|tile| tiles.contains(&tile))),
             _ => false,
         }
@@ -164,6 +177,8 @@ mod tests {
         assert_eq!(find("terrain:105").len(), 16);
         assert!(find("terrain:78").contains(&"355:0"));
         assert_eq!(find("sprite:22"), ["278:0"]);
+        assert_eq!(find("variant:3"), ["31:2"]);
+        assert_eq!(find("variant:15"), ["98:2"]);
         for entry in entries {
             assert!(entry.tiles.sprite.is_some() || entry.tiles.terrain.is_some());
             if let Some(tile) = entry.tiles.sprite {

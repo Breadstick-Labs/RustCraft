@@ -39,7 +39,7 @@ footer span {margin-right:auto}
 <section><h1>Item Studio</h1><small><span id="machine"></span> · <a href="terrain.png">Terrain</a> · <a href="sprites.png">Sprites</a> · <a href="studio.png">Viewer</a></small></section>
 <small id="summary"></small>
 <nav>
-<input id="search" type="search" placeholder="Name, ID, ID:meta, #state or tile" aria-label="Search catalog" title="Try terrain:135 or sprite:22 to find all uses of a tile">
+<input id="search" type="search" placeholder="Name, ID, ID:meta, #state or tile" aria-label="Search catalog" title="Try terrain:135, sprite:22 or variant:3 to find all uses of a tile">
 <select id="group" aria-label="View">
 <option value="items">Items · Day</option><option value="night">Items · Night</option>
 <option value="states">Block states</option><option value="">All views</option>
@@ -92,6 +92,7 @@ function tiles(row) {
   const result = [];
   if (row?.tiles?.sprite != null) result.push(['Sprite', 'sprite:' + row.tiles.sprite]);
   row?.tiles?.terrain?.forEach((id,i) => result.push([['Side','Top','Base'][i], 'terrain:' + id]));
+  [...new Set(row?.tiles?.variant)].forEach(id => result.push(['Variant', 'variant:' + id]));
   return result;
 }
 function addSources(parent, row) {
@@ -116,7 +117,8 @@ function addSources(parent, row) {
       tile.className = 'tile';
       const img = append(tile, 'img', '');
       img.alt = key;
-      img.src = new URL(atlas === 'terrain' ? 'terrain.png' : 'sprites.png', new URL(row.sheet, location.href)).href;
+      const file = {terrain:'terrain.png', sprite:'sprites.png', variant:'variants.png'}[atlas];
+      img.src = new URL(file, new URL(row.sheet, location.href)).href;
       img.style.width = '1600%';
       img.style.left = -(id % 16)*100 + '%';
       img.style.top = -Math.floor(id / 16)*100 + '%';
@@ -168,7 +170,7 @@ function show() {
         !Object.values(r.new?.grip_pixels || {}).includes(0)) return false;
     if (filter.value === 'low' && r.new?.hand_pixels === undefined) return false;
     if (q.startsWith('#')) return q === caseKey(r);
-    if (/^(terrain|sprite):\d+$/.test(q)) {
+    if (/^(terrain|sprite|variant):\d+$/.test(q)) {
       return [...tiles(r.new), ...tiles(r.old)].some(([,key]) => key === q);
     }
     if (/^\d+(:\d+)?$/.test(q)) return item.key === q || item.key.split(':')[0] === q;

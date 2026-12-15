@@ -1,6 +1,8 @@
 //! A pack is a 256 × 384 RGBA PNG in the player's texturepacks directory.
 //! Tiles are 16 × 16 pixels. Launch block n owns tiles 3n (side), 3n+1
 //! (top) and 3n+2 (underside), from left to right in rows of sixteen.
+mod plants;
+pub(crate) mod variants;
 mod workshop;
 use image::{ImageReader, Rgba, RgbaImage};
 use std::{
@@ -189,14 +191,18 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 _ => [73, 126, 57],
             }
         }
-        6 | 31 | 32 | 37..=40 | 59 | 83 | 104 | 105 | 115 => {
+        6 | 31 | 32 | 39 | 40 | 51 | 104..=106 | 115 => {
+            let Some(rgb) = plants::pixel(id, 0, x, y) else {
+                return [0; 4];
+            };
+            rgb
+        }
+        37 | 38 | 59 | 83 => {
             let d = x.abs_diff(7);
             let stem = (7..=8).contains(&x);
             let green = [94, 151, 56];
             let leaf = [70, 126, 45];
             match id {
-                6 if y < 11 && d <= 2 + y / 3 && n % 9 != 1 => leaf,
-                6 if stem && y > 6 => [109, 76, 48],
                 37 | 38 if d <= 3 && y.abs_diff(6) + d < 5 => {
                     if d < 2 && y.abs_diff(6) < 2 {
                         [255, 213, 73]
@@ -206,23 +212,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                         [208, 58, 51]
                     }
                 }
-                39 | 40 if (7..=10).contains(&y) && d <= y - 5 => {
-                    if id == 39 {
-                        [138, 84, 56]
-                    } else if n % 5 == 1 {
-                        [248, 231, 205]
-                    } else {
-                        [199, 51, 43]
-                    }
-                }
-                39 | 40 if stem && y > 10 => [198, 173, 132],
-                37 | 38 | 104 | 105 if (stem && y >= 6) || (y >= 9 && y == 10 + d) => green,
-                31 | 32 | 115 if y > grain(id, x / 3, 3) % 9 + 3 && (x + y / 5) % 4 < 2 => match id
-                {
-                    32 => [139, 99, 53],
-                    115 => [154, 44, 47],
-                    _ => green,
-                },
+                37 | 38 if (stem && y >= 6) || (y >= 9 && y == 10 + d) => green,
                 // The bottom two rows are visible from the first crop stage.
                 // The ears only appear as the plant grows through the tile.
                 59 => {
@@ -567,17 +557,6 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [168, 116, 67]
             }
         }
-        51 => {
-            let tip = grain(51, x / 2, 0) % 11;
-            if y < tip {
-                return [0; 4];
-            }
-            if y >= tip + 5 {
-                [255, 212, 67]
-            } else {
-                [252, 104, 22]
-            }
-        }
         52 => {
             if x.is_multiple_of(5) || y.is_multiple_of(5) {
                 [52, 63, 75]
@@ -678,13 +657,6 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [140, 151, 150]
             } else {
                 [79, 87, 88]
-            }
-        }
-        106 => {
-            if (x + grain(106, y / 3, 2) % 3) % 5 < 2 || n.is_multiple_of(7) {
-                [74, 126, 43]
-            } else {
-                return [0; 4];
             }
         }
         117 => {
@@ -818,6 +790,10 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         }
         _ => return [0; 4],
     };
+    finish(rgb, n)
+}
+
+fn finish(rgb: [u8; 3], n: u32) -> [u8; 4] {
     let offset = (n % 21) as i16 - 10;
     [
         (rgb[0] as i16 + offset).clamp(0, 255) as u8,
@@ -835,7 +811,7 @@ pub fn original() -> RgbaImage {
 pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("RustCraft block faces"),
-        size: extent(),
+        size: extent(HEIGHT + 16),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -844,10 +820,10 @@ pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
         view_formats: &[],
     })
 }
-const fn extent() -> wgpu::Extent3d {
+const fn extent(height: u32) -> wgpu::Extent3d {
     wgpu::Extent3d {
         width: WIDTH,
-        height: HEIGHT,
+        height,
         depth_or_array_layers: 1,
     }
 }
@@ -860,7 +836,19 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
             bytes_per_row: Some(WIDTH * 4),
             rows_per_image: Some(HEIGHT),
         },
-        extent(),
+        extent(HEIGHT),
+    );
+    let mut destination = texture.as_image_copy();
+    destination.origin.y = HEIGHT;
+    queue.write_texture(
+        destination,
+        variants::row(pixels).as_raw(),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(WIDTH * 4),
+            rows_per_image: None,
+        },
+        extent(16),
     );
 }
 #[cfg(test)]

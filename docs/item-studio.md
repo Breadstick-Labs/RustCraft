@@ -49,7 +49,9 @@ Open `target/studio/baseline/index.html` in a browser. No web server or external
 
 Expand **Source tiles** to see the assigned sprite and terrain faces. Click a tile to find its other uses or enter `sprite:22` or `terrain:135` in either search field. The latter includes bricks and both kinds of brick slabs. Shared material assignments can include faces that are hidden, tinted or replaced by procedural details. A **source** change marks an edit to an assigned tile or a change in the mapping, even when the printed angle hides that face.
 
-The export includes the viewer snapshot, both atlases and three sets of contact sheets. Each item card shows slots, enlarged icon, placement or model, ground pickup, the lower-right quarter of a 448 × 252 first-person frame, and an explorer. Night uses the same camera positions. State cards show the day view, the opposite view and night. `catalog.json` lists stable keys, source hashes, render adapter, sheet names, rectangles, per-pane pixel hashes and first-person coverage. Keep generated evidence under `target/` or another local scratch directory.
+The viewer also indexes 16 derived faces in `variants.png`, a 256 × 16 strip. Try `variant:3` for the fern or `variant:15` for the base of cracked stone bricks. The game uses the detailed variant when its source face matches the built-in art. If a pack changes that face, the variant inherits the pack's pixels and transparency with a material tint. The pack format remains a single 256 × 384 PNG.
+
+The export includes the viewer snapshot, the atlases and three sets of contact sheets. Each item card shows slots, enlarged icon, placement or model, ground pickup, the lower-right quarter of a 448 × 252 first-person frame, and an explorer. Night uses the same camera positions. State cards show the day view, the opposite view and night. `catalog.json` lists stable keys, source hashes, render adapter, sheet names, rectangles, per-pane pixel hashes and first-person coverage. Keep generated evidence under `target/` or another local scratch directory.
 
 ## Compare a change
 

@@ -51,6 +51,15 @@ pub(crate) const MINIATURE: u32 = 1 << 19;
 pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 
 pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
+    if let Some(i) = crate::textures::variants::index(block, face) {
+        return crate::textures::variants::START + i;
+    }
+    source_tile(block, face)
+}
+
+// A pack assigns faces to the base material. Some variants use an
+// additional row of pixels prepared when the pack is selected.
+pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if block.is_upper_door() && face == 0 {
         return u32::from(block.launch_id()) * 3 + 1;
     }

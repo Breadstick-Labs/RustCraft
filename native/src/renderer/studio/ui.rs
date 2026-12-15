@@ -35,6 +35,7 @@ pub(super) struct Studio {
     stage: Stage,
     targets: [(Target, egui::TextureId); 4],
     atlas: egui::TextureHandle,
+    variants: egui::TextureHandle,
     sprites: egui::TextureHandle,
     pack: Option<PathBuf>,
     pack_message: Option<Result<String, String>>,
@@ -85,6 +86,7 @@ impl Studio {
             targets,
             sprites: source(ctx, "Sprite source", item_art::sprite_sheet()),
             atlas: source(ctx, "Terrain source", pixels),
+            variants: source(ctx, "Variant art", &textures::variants::row(pixels)),
             pack,
             pack_message: None,
             items: catalog::items(),
@@ -139,6 +141,7 @@ impl Studio {
                     .upload_atlas(&self.stage.state.queue, &pixels);
                 item_art::install(ctx, &pixels);
                 self.atlas = source(ctx, "Terrain source", &pixels);
+                self.variants = source(ctx, "Variant art", &textures::variants::row(&pixels));
                 self.rendered = None;
                 Ok("Reloaded".to_owned())
             }
@@ -359,6 +362,22 @@ impl Studio {
             });
             if terrain::face_tile(b, 0) & terrain::VARIANT_TINT != 0 {
                 ui.small("Color tint applied in game");
+            }
+            if let Some(faces) = catalog::Tiles::new(None, Some(b)).variant {
+                ui.small("Variant art used in game");
+                ui.horizontal(|ui| {
+                    for tile in faces
+                        .into_iter()
+                        .take(if terrain::plant(b) { 1 } else { 3 })
+                    {
+                        ui.vertical(|ui| {
+                            if tile_image(ui, &self.variants, tile, 56., "variant") {
+                                lookup = Some(format!("variant:{tile}"));
+                            }
+                            ui.monospace(format!("{tile}"));
+                        });
+                    }
+                });
             }
         }
         if let Some(query) = lookup {

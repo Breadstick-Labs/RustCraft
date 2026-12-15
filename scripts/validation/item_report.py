@@ -31,6 +31,8 @@ def tile_keys(row):
         yield f'sprite:{assigned["sprite"]}'
     for tile in assigned["terrain"] or ():
         yield f"terrain:{tile}"
+    for tile in assigned.get("variant", ()):
+        yield f"variant:{tile}"
 
 
 def read_export(folder, root):
@@ -40,6 +42,10 @@ def read_export(folder, root):
     if "tile_sha256" in data:
         expected = {f"{atlas}:{i}" for atlas, size in (("terrain", 384), ("sprite", 256))
                     for i in range(size)}
+        if "variants_sha256" in data:
+            expected.update(f"variant:{i}" for i in range(16))
+            if "variants.png" not in data["files"]:
+                raise ValueError("Missing variants.png")
         if set(data["tile_sha256"]) != expected or not all(
                 re.fullmatch("[0-9a-f]{64}", digest) for digest in data["tile_sha256"].values()):
             raise ValueError("Incomplete atlas fingerprints")
@@ -48,7 +54,7 @@ def read_export(folder, root):
         if name not in data["files"]:
             raise ValueError(f"Missing {name}")
     for name, expected in data["files"].items():
-        if not re.fullmatch(r"(?:(?:sheet|states|night)-[0-9]+|terrain|sprites|studio)\.png", name):
+        if not re.fullmatch(r"(?:(?:sheet|states|night)-[0-9]+|terrain|sprites|variants|studio)\.png", name):
             raise ValueError(f"Invalid sheet name {name}")
         raw = (folder / name).read_bytes()
         if (raw[:8] != b"\x89PNG\r\n\x1a\n" or raw[12:16] != b"IHDR"
@@ -92,6 +98,7 @@ def read_export(folder, root):
                 refs = set(tile_keys(row))
                 faces = row["tiles"]["terrain"]
                 if (not refs <= data["tile_sha256"].keys() or (not refs and key != "0")
+                        or ("variant" in row["tiles"] and (faces is None or len(row["tiles"]["variant"]) != 3))
                         or (faces is not None and len(faces) != 3)):
                     raise ValueError(f"Invalid source tiles for {group} {key}")
             row["sheet"] = local_url(folder / name, root)
@@ -184,8 +191,8 @@ def build(folder, baseline=None, check=False, notes=None):
     )
     if mixed:
         print("Different GPU or backend. Pixel comparisons may include driver differences.", file=sys.stderr)
-    sources = [s for s in ("terrain", "sprites") if previous is not None
-               and current[s + "_sha256"] != previous[s + "_sha256"]]
+    sources = [s for s in ("terrain", "sprites", "variants") if previous is not None
+               and current.get(s + "_sha256") != previous.get(s + "_sha256")]
     if sources:
         print("Atlas changes", ", ".join(sources))
     payload = dict(notes=observations, sources=sources, rows=rows, mixed=mixed, comparison=previous is not None,
