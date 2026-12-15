@@ -25,3 +25,43 @@ def validate_furnace_credit(cases):
         merge = key in ("quick", "spread")
         expect(row, f"smelt_swap/{key}", pairs=289, prior_ticks=199, rejected=272 if merge else 0,
                kept=17 if merge else 23, reset=0 if merge else 266)
+
+
+def validate_brewing_visits(cases):
+    for group, source, gestures in [
+        ("brew_edit", "brew", "extra swap remove reagent restore_bottle restore_reagent"),
+        ("brew_pickup", "bottle", "click quick forward reverse number internal full"),
+    ]:
+        require(group, cases.get(group, {}).keys(),
+                (f"{key}/{gesture}" for key in cases[source] for gesture in gestures.split()))
+
+    for key, row in cases["brew_pickup"].items():
+        meta, op = key.split("/")
+        owned = op not in ("internal", "full")
+        has_effect = cases["bottle"][meta]["dose"] is not None
+        expect(row, f"brew_pickup/{key}", owned=int(owned), awarded=owned and has_effect,
+               observer=False)
+
+    # A last-tick atomic exchange can continue. An empty slot followed by
+    # refilling it is two gestures and interrupts the timer.
+    alternates = {}
+    for facts in cases["brew"].values():
+        alternates.setdefault(facts["ingredient"], set()).add(facts["input"])
+    for key, row in cases["brew_edit"].items():
+        source, ingredient, op = key.split("/")
+        initial = int(source)
+        reagent = int(ingredient)
+        output = cases["brew"][f"{source}/{ingredient}"]["output"]
+        replacement = row["replacement"]
+        choices = alternates[reagent] - {initial}
+        if type(replacement) is not int or replacement not in (choices or {initial}):
+            raise ValueError(f"brew_edit/{key} invalid replacement")
+        other = cases["brew"][f"{replacement}/{ingredient}"]["output"]
+        continued = op in ("extra", "swap")
+        left = None if continued else reagent
+        if op == "reagent":
+            left = 331 if reagent == 348 else 348
+        first = dict(extra=output, swap=other, remove=None, reagent=initial,
+                     restore_bottle=replacement, restore_reagent=initial)[op]
+        expect(row, f"brew_edit/{key}", bottles=[first, None, other if op == "extra" else None],
+               ingredient=left, viewers=2, immediate=int(continued), remaining=0)

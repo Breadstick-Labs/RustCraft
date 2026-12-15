@@ -25,6 +25,8 @@ mod replication;
 #[cfg(test)]
 mod rest_tests;
 #[cfg(test)]
+mod stand_tests;
+#[cfg(test)]
 mod storage_tests;
 #[cfg(test)]
 mod stress;

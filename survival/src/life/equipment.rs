@@ -120,6 +120,25 @@ impl Gear {
     }
 }
 impl Explorer {
+    pub(super) fn brew_edited(&mut self, stand: &mut BrewingStand) {
+        stand.contents_changed();
+        // validate_station captured the live contents before this command.
+        // Count withdrawals, including a reverse swap and duplicate doses.
+        // Rearranging the stand itself gives no player a potion.
+        let copies = |b: &BrewingStand, stack: Stack| {
+            b.bottles.iter().filter(|s| **s == Some(stack)).count()
+        };
+        if let Some(before) = &self.gear.stand
+            && before.bottles.iter().flatten().any(|&s| {
+                crate::alchemy::bottle_meta(s).and_then(dose).is_some()
+                    && copies(before, s) > copies(stand, s)
+            })
+        {
+            self.journal.award(crate::progress::Goal::Potion);
+        }
+        self.gear.stand = Some(stand.clone());
+    }
+
     /// A repeated contact during hurt recovery can only apply damage in excess
     /// of the previous hit. Durability is taken from each equipped piece once.
     pub fn hurt(&mut self, damage: u8, protection: u8, physical: bool) {
@@ -249,11 +268,6 @@ impl Life {
         }
         let fireproof = a.gear.active(Effect::FireResistance).is_some();
         age_effects(&mut a.gear.effects);
-        // A view refresh must never create a stand after another player removes it.
-        a.gear.stand = match a.station {
-            Station::Brew(p) => self.brewing.iter().find(|v| v.0 == p).map(|v| v.1.clone()),
-            _ => None,
-        };
         if !creative && !fireproof {
             for hit in &self.impacts {
                 if !self.rules.pvp && hit.owner.is_some_and(|owner| owner != a.owner) {
@@ -323,38 +337,26 @@ impl Life {
             return true;
         }
         match (&a.station, cmd) {
-            (Station::Brew(p), Some(Command::Click(s, right)))
-                if dist(aim.feet, center(*p)) <= 36. && at(w, *p) == Block::BrewingStand =>
-            {
+            (Station::Brew(p), Some(Command::Click(s, right))) => {
                 let b = self.stand(*p);
                 if let Slot::Brew(index) = s {
+                    if a.pack
+                        .cursor
+                        .is_some_and(|stack| !super::transfers::accepts(s, stack))
+                    {
+                        return true;
+                    }
                     let target = match index {
-                        0..=2 if a.pack.cursor.is_none_or(|s| s.id == 373) => {
-                            &mut b.bottles[index as usize]
-                        }
-                        3 if a
-                            .pack
-                            .cursor
-                            .is_none_or(|stack| super::transfers::accepts(s, stack)) =>
-                        {
-                            &mut b.ingredient
-                        }
+                        0..=2 => &mut b.bottles[usize::from(index)],
+                        3 => &mut b.ingredient,
                         _ => return true,
                     };
-                    let before = *target;
-                    if Pack::transfer(&mut a.pack.cursor, target, right)
-                        && index < 3
-                        && before.is_some_and(|s| {
-                            s.id == 373 && crate::alchemy::dose(s.meta as u16).is_some()
-                        })
-                        && a.pack.cursor.is_some_and(|s| Some(s) == before)
-                    {
-                        a.journal.award(crate::progress::Goal::Potion);
+                    if Pack::transfer(&mut a.pack.cursor, target, right) {
+                        a.brew_edited(b);
                     }
                 } else if matches!(s, Slot::Bag(_) | Slot::Belt(_)) {
                     a.pack.click(s, right, false, None);
                 }
-                a.gear.stand = Some(b.clone());
                 return true;
             }
             // validate_station checked both the table identity and current
@@ -399,8 +401,10 @@ impl Life {
         if let Some((h, p)) = aim.hit {
             let block = at(w, h);
             if block == Block::BrewingStand {
-                a.station = Station::Brew(h);
-                a.gear.stand = Some(self.stand(h).clone());
+                if dist(aim.feet, center(h)) <= super::interactions::STATION_REACH_SQUARED {
+                    self.stand(h);
+                    a.station = Station::Brew(h);
+                }
                 return true;
             }
             if block == Block::EnchantingTable {

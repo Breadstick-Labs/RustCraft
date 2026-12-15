@@ -55,8 +55,9 @@ enum Output {
 pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
     match slot {
         Slot::Armor(i) => (298..318).contains(&stack.id) && (stack.id - 298) % 4 == u16::from(i),
-        Slot::Brew(0..=2) => stack.id == 373,
-        Slot::Brew(3) => stack.id != 373,
+        Slot::Brew(0..=2) => crate::alchemy::bottle_meta(stack).is_some(),
+        Slot::Brew(3) => crate::alchemy::ingredient(stack),
+        Slot::Brew(_) => false,
         Slot::Fuel => item(stack.id).is_some_and(|def| def.fuel > 0),
         Slot::CraftResult | Slot::SmeltResult => false,
         _ => true,
@@ -138,7 +139,7 @@ impl Life {
         }
         match actor.station {
             Station::Furnace(p) => self.forge(p).input_changed(previous),
-            Station::Brew(p) => actor.gear.stand = Some(self.stand(p).clone()),
+            Station::Brew(p) => actor.brew_edited(self.stand(p)),
             _ => {}
         }
         true
@@ -175,7 +176,6 @@ impl Life {
         let Some(mut source) = self.slot(actor, from).copied() else {
             return;
         };
-        let original = source;
         let Some(target) = self.slot(actor, to) else {
             return;
         };
@@ -190,12 +190,6 @@ impl Life {
         // Both slots were resolved on this tick. No other player can change
         // the station during this command.
         *self.slot(actor, from).unwrap() = source;
-        if matches!(from, Slot::Brew(0..=2))
-            && source != original
-            && original.is_some_and(|s| crate::alchemy::dose(s.meta as u16).is_some())
-        {
-            actor.journal.award(crate::progress::Goal::Potion);
-        }
     }
 
     fn output(&mut self, actor: &mut Explorer, slot: Slot, destination: Output) {
@@ -279,12 +273,6 @@ impl Life {
         let mut carried = Some(stack);
         if !matches!(from, Slot::Belt(_) | Slot::Bag(_)) {
             carried = actor.pack.items.insert(stack);
-            if matches!(from, Slot::Brew(0..=2))
-                && carried != Some(stack)
-                && crate::alchemy::dose(stack.meta as u16).is_some()
-            {
-                actor.journal.award(crate::progress::Goal::Potion);
-            }
         } else {
             let mut targets = Vec::new();
             match actor.station {
@@ -301,8 +289,11 @@ impl Life {
                     targets.push(Slot::SmeltInput)
                 }
                 Station::Furnace(_) if accepts(Slot::Fuel, stack) => targets.push(Slot::Fuel),
-                Station::Brew(_) if stack.id == 373 => targets.extend((0..3).map(Slot::Brew)),
-                Station::Brew(_) => targets.push(Slot::Brew(3)),
+                Station::Brew(_) if accepts(Slot::Brew(0), stack) => {
+                    targets.extend((0..3).map(Slot::Brew))
+                }
+                Station::Brew(_) if accepts(Slot::Brew(3), stack) => targets.push(Slot::Brew(3)),
+                Station::Brew(_) => return,
                 _ if matches!(from, Slot::Bag(_)) => targets.extend((0..9).map(Slot::Belt)),
                 _ => targets.extend((0..27).map(Slot::Bag)),
             }

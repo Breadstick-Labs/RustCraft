@@ -207,3 +207,5 @@ fn creative_and_survival_see_the_same_stand_without_clicking() {
         );
     }
 }
+
+mod stand;

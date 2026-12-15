@@ -35,3 +35,31 @@ class Workshops(unittest.TestCase):
         del grabs["right/64"]
         with self.assertRaisesRegex(ValueError, "right/64"):
             workshops.validate_furnace_credit(cases)
+
+    def test_stand_same_tick_interruption_and_one_recipient(self):
+        cases = {"brew_edit": {}, "brew_pickup": {},
+                 "bottle": {"0": {"dose": None}, "8194": {"dose": {"ticks": 3600}}},
+                 "brew": {"0/372": dict(input=0, ingredient=372, output=16)}}
+        for op, first, last, left, remaining in [
+            ("extra", 16, 16, None, 1), ("swap", 16, None, None, 1),
+            ("remove", None, None, 372, 0), ("reagent", 0, None, 348, 0),
+            ("restore_bottle", 0, None, 372, 0), ("restore_reagent", 0, None, 372, 0),
+        ]:
+            cases["brew_edit"][f"0/372/{op}"] = dict(
+                bottles=[first, None, last], ingredient=left, viewers=2, immediate=remaining,
+                remaining=0, replacement=0)
+        for meta in ("0", "8194"):
+            for op in ("click", "quick", "forward", "reverse", "number", "internal", "full"):
+                owned = op not in ("internal", "full")
+                cases["brew_pickup"][f"{meta}/{op}"] = dict(
+                    owned=int(owned), awarded=owned and meta == "8194", observer=False)
+        workshops.validate_brewing_visits(cases)
+        for group, key, field, wrong in [
+            ("brew_edit", "0/372/restore_bottle", "immediate", 1),
+            ("brew_edit", "0/372/extra", "replacement", 99),
+            ("brew_pickup", "8194/forward", "observer", True),
+            ("brew_pickup", "0/number", "awarded", True),
+            ("brew_pickup", "8194/internal", "awarded", True)
+        ]:
+            with patch.dict(cases[group][key], {field: wrong}), self.assertRaisesRegex(ValueError, field):
+                workshops.validate_brewing_visits(cases)

@@ -100,6 +100,21 @@ pub fn mix(bottle: u16, ingredient: u16) -> Option<u16> {
     Some(launch::BREWS[i].2)
 }
 
+/// The stand accepts all registered bases as well as bottles with a dose.
+/// Saved metadata is wider than a recipe key. Never truncate it to fit.
+pub(crate) fn bottle_meta(s: Stack) -> Option<u16> {
+    if s.id != 373 || s.count != 1 {
+        return None;
+    }
+    let meta = u16::try_from(s.meta).ok()?;
+    launch::EFFECTS.binary_search_by_key(&meta, |b| b.0).ok()?;
+    Some(meta)
+}
+
+pub(crate) fn ingredient(s: Stack) -> bool {
+    s.meta == 0 && s.valid() && launch::BREWS.iter().any(|&(_, id, _)| id == s.id)
+}
+
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 pub struct BrewingStand {
     pub bottles: [Option<Stack>; 3],
@@ -109,13 +124,36 @@ pub struct BrewingStand {
 }
 
 impl BrewingStand {
+    fn products(&self) -> (Option<u16>, [Option<u16>; 3]) {
+        let reagent = self
+            .ingredient
+            .filter(|s| s.meta == 0 && s.valid())
+            .map(|s| s.id);
+        let products = self
+            .bottles
+            .map(|stack| mix(bottle_meta(stack?)?, reagent?));
+        (reagent, products)
+    }
+
+    /// An atomic compatible swap keeps the batch. Two separate gestures
+    /// cannot carry work across a missing reagent or an empty stand, even
+    /// when both arrive in one host tick.
+    pub(crate) fn contents_changed(&mut self) {
+        if self.remaining > 0 {
+            let (reagent, products) = self.products();
+            if self.active_ingredient != reagent || products.iter().all(Option::is_none) {
+                self.remaining = 0;
+            }
+        }
+    }
+
     pub fn tick(&mut self) {
-        let reagent = self.ingredient.filter(|s| s.count > 0).map(|s| s.id);
-        let products = self.bottles.map(|stack| {
-            stack
-                .filter(|s| s.id == 373 && s.count == 1)
-                .and_then(|s| mix(s.meta as u16, reagent?))
-        });
+        // An interrupted batch retains its ingredient identity until the
+        // cancellation tick. A replacement can start on the following step.
+        if self.remaining == 0 && self.active_ingredient.take().is_some() {
+            return;
+        }
+        let (reagent, products) = self.products();
         if products.iter().all(Option::is_none)
             || (self.remaining > 0 && self.active_ingredient != reagent)
         {

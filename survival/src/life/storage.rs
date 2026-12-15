@@ -210,10 +210,17 @@ impl Life {
                     })
             }
             Station::Brew(p) => {
-                near(p)
+                // A later player may have edited the stand after this
+                // viewer ticked. Refresh again before sending their frame.
+                if near(p)
                     && at(w, p) == Block::BrewingStand
-                    && self.brewing.iter().any(|v| v.0 == p)
-                    && self.valid_window(actor, [Some(p), None])
+                    && let Some((_, stand)) = self.brewing.iter().find(|v| v.0 == p)
+                {
+                    actor.gear.stand = Some(stand.clone());
+                    self.valid_window(actor, [Some(p), None])
+                } else {
+                    false
+                }
             }
             Station::Furnace(p) => {
                 near(p)
