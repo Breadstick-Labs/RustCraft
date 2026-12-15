@@ -37,7 +37,9 @@ impl Furnace {
                 self.cook_ticks = 0;
                 return;
             }
-            take_one(&mut self.fuel);
+            if take_one(&mut self.fuel).is_some_and(|s| s.id == 327) {
+                self.fuel = Some(Stack::one(325));
+            }
             self.burn_left = duration;
         }
         self.cook_ticks += 1;

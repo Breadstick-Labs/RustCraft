@@ -1,0 +1,300 @@
+use super::record;
+use crate::{
+    CraftGrid, Furnace, ITEMS, Inventory, RECIPES, Recipe, SMELTING, Stack,
+    alchemy::{Dose, Effect},
+    item,
+    life::{Aim, Command, Explorer, Life},
+    progress::Mode,
+};
+use rustcraft_voxel::World;
+use serde_json::json;
+
+#[test]
+fn each_item_stacks_to_its_limit_and_returns_excess_without_loss() {
+    for def in ITEMS {
+        let one = Stack::one(def.id);
+        let full = Stack {
+            count: def.limit,
+            ..one
+        };
+        assert!(full.valid(), "{}", def.name);
+        let mut pack = Inventory {
+            belt: [Some(full); 9],
+            bag: [Some(full); 27],
+        };
+        let before = pack.clone();
+        assert_eq!(pack.insert(one), Some(one));
+        assert_eq!(pack, before);
+        if def.limit > 1 {
+            pack.bag[26].as_mut().unwrap().count -= 1;
+            assert_eq!(pack.insert(Stack { count: 2, ..one }), Some(one));
+            assert_eq!(pack, before);
+        }
+        pack.belt[0] = None;
+        assert!(pack.insert(full).is_none());
+        assert_eq!(pack, before);
+        let bytes = serde_json::to_vec(&pack).unwrap();
+        assert_eq!(serde_json::from_slice::<Inventory>(&bytes).unwrap(), pack);
+        record(
+            "item",
+            def.id,
+            json!({"name":def.name,"limit":def.limit,"durability":def.wear,"fuel":def.fuel}),
+        );
+    }
+}
+
+fn exercise(recipe: &Recipe, indexes: impl Iterator<Item = usize>) -> bool {
+    let mut grid = CraftGrid::default();
+    for (&(id, meta), index) in recipe.inputs.iter().zip(indexes) {
+        if id != 0 {
+            grid.slots[index] = Some(Stack {
+                meta: meta.max(0) as u64,
+                ..Stack::one(id)
+            });
+        }
+    }
+    let out = recipe.output;
+    assert!(out.valid());
+    assert_eq!(grid.result(true), Some(out), "{:?}", grid.slots);
+    let portable = [2, 5, 6, 7, 8].into_iter().all(|i| grid.slots[i].is_none());
+    assert_eq!(grid.result(false), portable.then_some(out));
+    let original = grid.slots;
+    let full = Stack {
+        count: item(out.id).unwrap().limit,
+        ..out
+    };
+    let mut cursor = Some(full);
+    assert_eq!(grid.take_result(true, &mut cursor), None);
+    assert_eq!(cursor, Some(full));
+    assert_eq!(grid.slots, original);
+    let mut pack = Inventory {
+        belt: [Some(full); 9],
+        bag: [Some(full); 27],
+    };
+    let before = pack.clone();
+    assert_eq!(grid.collect(true, &mut pack), None);
+    assert_eq!(grid.slots, original);
+    assert_eq!(pack, before);
+    pack.bag[26] = None;
+    assert_eq!(grid.collect(!portable, &mut pack), Some(out));
+    assert_eq!(pack.bag[26], Some(out));
+    for (left, ingredient) in grid.slots.into_iter().zip(original) {
+        assert_eq!(
+            left,
+            ingredient.filter(|s| s.id == 335).map(|_| Stack::one(325))
+        );
+    }
+    portable
+}
+
+#[test]
+fn all_recipes_handle_offset_mirror_and_a_blocked_destination() {
+    for (i, r) in RECIPES.iter().enumerate() {
+        let (w, h) = (usize::from(r.width), usize::from(r.height));
+        let mut layouts = 0;
+        let mut personal = 0;
+        if w == 0 {
+            // Start in the four pack slots and cycle through the table.
+            let order = [0, 1, 3, 4, 2, 5, 6, 7, 8];
+            for offset in 0..9 {
+                personal += usize::from(exercise(r, (0..9).map(|i| order[(i + offset) % 9])));
+                layouts += 1;
+            }
+        } else {
+            for x in 0..=3 - w {
+                for y in 0..=3 - h {
+                    for mirror in [false, true] {
+                        let cells = (0..w * h).map(|j| {
+                            let column = if mirror { w - 1 - j % w } else { j % w };
+                            3 * (y + j / w) + x + column
+                        });
+                        personal += usize::from(exercise(r, cells));
+                        layouts += 1;
+                    }
+                }
+            }
+        }
+        let fits = if w == 0 {
+            r.inputs.len() <= 4
+        } else {
+            w <= 2 && h <= 2
+        };
+        assert_eq!(personal > 0, fits, "recipe {i}");
+        record(
+            "craft",
+            i,
+            json!({"output":r.output,"layouts":layouts,"personal":personal,"width":w,"height":h,"inputs":r.inputs}),
+        );
+    }
+}
+
+#[test]
+fn every_smelting_recipe_handles_a_full_slot_and_restart_midway() {
+    for &(input, output) in SMELTING {
+        let full = Stack {
+            count: item(output.id).unwrap().limit,
+            ..output
+        };
+        let mut f = Furnace {
+            input: Some(Stack::one(input)),
+            fuel: Some(Stack::one(263)),
+            output: Some(full),
+            ..Default::default()
+        };
+        f.tick();
+        assert_eq!((f.burn_left, f.cook_ticks), (0, 0));
+        assert_eq!(f.fuel, Some(Stack::one(263)));
+        assert_eq!(f.output.take(), Some(full));
+        for tick in 1..=200 {
+            f.tick();
+            if tick == 137 {
+                f = serde_json::from_slice(&serde_json::to_vec(&f).unwrap()).unwrap();
+            }
+            if tick < 200 {
+                assert_eq!(f.cook_ticks, tick);
+                assert!(f.output.is_none());
+                assert_eq!(f.input, Some(Stack::one(input)));
+            }
+        }
+        assert_eq!(f.output, Some(output));
+        assert!(f.input.is_none() && f.fuel.is_none());
+        assert_eq!(f.cook_ticks, 0);
+        record("smelt", input, json!({"output":f.output,"ticks":200}));
+    }
+}
+
+#[test]
+fn the_furnace_accepts_only_fuel_and_returns_a_reusable_container() {
+    for def in ITEMS {
+        let mut f = Furnace {
+            input: Some(Stack::one(12)),
+            fuel: Some(Stack::one(def.id)),
+            ..Default::default()
+        };
+        f.tick();
+        assert_eq!(f.burn_left, def.fuel, "{}", def.name);
+        let left = match (def.id, def.fuel) {
+            (_, 0) => Some(Stack::one(def.id)),
+            (327, _) => Some(Stack::one(325)),
+            _ => None,
+        };
+        assert_eq!(f.fuel, left, "{}", def.name);
+        if f.burn_left > 0 {
+            f = serde_json::from_slice(&serde_json::to_vec(&f).unwrap()).unwrap();
+            f.tick();
+            assert_eq!(f.fuel, left);
+            assert_eq!(f.burn_left, def.fuel - 1);
+            record(
+                "fuel",
+                def.id,
+                json!({"burn_ticks":def.fuel,"container":f.fuel}),
+            );
+        }
+    }
+}
+
+#[test]
+fn stew_and_milk_keep_their_containers_even_in_a_full_pack() {
+    let mut w = World::new(14);
+    let mut life = Life::default();
+    let aim = Aim {
+        feet: [0.5, 115., 0.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: None,
+        can_place: false,
+    };
+    for (item, empty) in [(282, 281), (335, 325)] {
+        for mode in [Mode::Survival, Mode::Creative] {
+            let mut actor = Explorer::default();
+            actor.mode = mode;
+            actor.vitals.food = 10;
+            actor.poison = 140;
+            for effect in [Effect::Speed, Effect::Poison] {
+                actor.gear.effects.push(Dose {
+                    effect,
+                    ticks: 60,
+                    amplifier: 0,
+                    splash: false,
+                });
+            }
+            let stack = Some(Stack {
+                count: 64,
+                ..Stack::one(1)
+            });
+            actor.pack.items = Inventory {
+                belt: [stack; 9],
+                bag: [stack; 27],
+            };
+            actor.pack.items.belt[0] = Some(Stack::one(item));
+            life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+            let held = if mode == Mode::Creative { item } else { empty };
+            assert_eq!(
+                actor.pack.items.belt[0],
+                Some(Stack::one(held)),
+                "item {item}"
+            );
+            assert_eq!(actor.vitals.food, if item == 282 { 16 } else { 10 });
+            assert_eq!(actor.gear.effects.is_empty(), item == 335);
+            assert_eq!(actor.poison == 0, item == 335);
+            assert!(life.entities.is_empty());
+            record(
+                "container",
+                format!("{item}/{mode:?}"),
+                json!({"item":item,"after":held}),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_reloaded_furnace_releases_the_empty_bucket_while_the_fire_keeps_burning() {
+    use crate::Slot;
+    use rustcraft_voxel::Block;
+    let mut world = World::new(58);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    let at = [15, 115, 0];
+    let aim = Aim {
+        feet: [15.5, 115., 2.5],
+        direction: [0., -0.5, -0.866],
+        slot: 0,
+        hit: Some((at, [15, 115, 1])),
+        can_place: false,
+    };
+    world.set(15, 115, 0, Block::Furnace);
+    life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
+    for (slot, id) in [(Slot::SmeltInput, 12), (Slot::Fuel, 327)] {
+        actor.pack.cursor = Some(Stack::one(id));
+        life.act(
+            &mut world,
+            &mut actor,
+            aim,
+            false,
+            Some(Command::Click(slot, false)),
+        );
+        assert!(actor.pack.cursor.is_none());
+    }
+    life.tick(&mut world, &[]);
+    life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    life.act(
+        &mut world,
+        &mut actor,
+        aim,
+        false,
+        Some(Command::Click(Slot::Fuel, false)),
+    );
+    assert_eq!(actor.pack.cursor.take(), Some(Stack::one(325)));
+    for _ in 1..200 {
+        life.tick(&mut world, &[]);
+    }
+    let furnace = life.furnace_at(at).unwrap();
+    assert_eq!(furnace.output, Some(Stack::one(20)));
+    assert!(furnace.fuel.is_none());
+    assert_eq!(furnace.burn_left, 19_801);
+    record(
+        "container",
+        "furnace",
+        json!({"item":327,"after":325,"burn_left":furnace.burn_left}),
+    );
+}

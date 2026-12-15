@@ -2,6 +2,7 @@
 //! The optional report consumes one record per completed case.
 mod blocks;
 mod circuits;
+mod workshop;
 
 use serde::Serialize;
 use std::fmt::Display;
