@@ -130,13 +130,14 @@ function addSources(parent, row) {
     }
   };
 }
-const gap = row => Math.max(0, ...Object.values(row?.grip_gap || {}));
+const largestGap = gaps => Math.max(0, ...Object.values(gaps || {}));
+const gap = row => Math.max(largestGap(row?.grip_gap), largestGap(row?.meal?.gap));
 function addGrips(parent, row, meal = null) {
   if (!row.grip_sheet) return;
   const details = append(parent, 'details', '');
-  const pixels = gap(row);
-  append(details, 'summary', meal ? 'Meal pose · Tick ' + meal.tick + ' · First person and explorer' :
-    'Full hand frames' + (pixels ? ' · Largest gap ' + pixels + ' px' : ''));
+  const pixels = largestGap(meal ? meal.gap : row.grip_gap);
+  const title = meal ? 'Meal pose · Tick ' + meal.tick + ' · First person and explorer' : 'Full hand frames';
+  append(details, 'summary', title + (pixels ? ' · Largest gap ' + pixels + ' px' : ''));
   details.ontoggle = () => {
     if (!details.open || details.querySelector('.grips')) return;
     const list = append(details, 'div', '');
@@ -149,9 +150,10 @@ function addGrips(parent, row, meal = null) {
     const layers = meal ? [[meal.sheet, meal.row]] : [['grip-bg.png', 0], [row.grip_sheet, row.grip_row]];
     let x = 0;
     for (const [ratio, [w,h]] of frames) {
-      const edge = row.grip_gap[ratio];
-      const caption = meal ? (ratio === 'Explorer' ? ratio : ratio + ' · ' + meal.pixels[ratio] + ' px') :
-        ratio + ' · ' + (edge === null ? 'Invisible' : (edge ? edge + ' px gap' : 'At edge'));
+      const edge = meal ? meal.gap?.[ratio] : row.grip_gap[ratio];
+      let caption = ratio;
+      if (meal && ratio !== 'Explorer') caption += ' · ' + meal.pixels[ratio] + ' px';
+      if (edge !== undefined) caption += ' · ' + (edge === null ? 'Invisible' : (edge ? edge + ' px gap' : 'At edge'));
       const cell = append(list, 'div', caption);
       const crop = append(cell, 'figure', '');
       crop.style.width = w + 'px';

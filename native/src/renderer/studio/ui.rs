@@ -856,6 +856,9 @@ mod tests {
         press(&mut studio, Key::Space, egui::Modifiers::NONE);
         frame(&mut studio, vec![]);
         assert_ne!(studio.controls.meal, Some(0.5));
+        let progress = studio.controls.meal;
+        studio.focus_key("335:0").unwrap();
+        assert_eq!(studio.controls.meal, progress);
         assert!(
             studio
                 .preview(Preview {

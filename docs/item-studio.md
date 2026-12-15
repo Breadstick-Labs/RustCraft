@@ -51,7 +51,7 @@ python3 scripts/validation/item_report.py target/studio/baseline
 
 Open `target/studio/baseline/index.html` in a browser. No web server or external resources are needed. Click a case heading for a direct link. Back restores the current filters and page. Zoom enlarges a row for pixel inspection.
 
-Use the **Meal poses** filter and expand the meal under a day card. The export captures the midpoint of the game's meal action in all four ratios plus the explorer view, each with its own fingerprint. The optional `meal` argument captures this same instant in a single preview. Foods and milk use the live consumable list.
+Use the **Meal poses** filter and expand the meal under a day card. The export captures the midpoint of the game's meal action in all four ratios plus the explorer view, each with its own fingerprint. The optional `meal` argument captures this same instant in a single preview. Foods and milk use the live consumable list. The **Gap at frame edge** filter checks both the resting grip and the active bite or sip. Expand either set of frames for the distance at each aspect ratio.
 
 Expand **Source tiles** to see the assigned sprite and terrain faces. Click a tile to find its other uses or enter `sprite:22` or `terrain:135` in either search field. The latter includes bricks and both kinds of brick slabs. Shared material assignments can include faces that are hidden, tinted or replaced by procedural details. A **source** change marks an edit to an assigned tile or a change in the mapping, even when the printed angle hides that face.
 

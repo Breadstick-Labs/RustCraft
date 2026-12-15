@@ -75,11 +75,16 @@ def validate_meal(row, sheets, cells):
     cells.add((name, index))
     if (type(meal["tick"]) is not int or meal["tick"] <= 0
             or meal["pixels"].keys() != HAND_FRAMES.keys()
+            or ("gap" in meal and meal["gap"].keys() != HAND_FRAMES.keys())
             or set(meal["sha256"]) != {*HAND_FRAMES, "explorer"}
             or not all(re.fullmatch("[0-9a-f]{64}", d) for d in meal["sha256"].values())):
         raise ValueError(f"Incomplete meal frames for {key}")
     for ratio, (width, height) in HAND_FRAMES.items():
         count = meal["pixels"][ratio]
+        if "gap" in meal:
+            gap = meal["gap"][ratio]
+            if type(gap) is not int or not 0 <= gap < min(width, height):
+                raise ValueError(f"Invalid meal gap for {key} at {ratio}")
         if (type(count) is not int or not 0 < count <= width * height
                 or meal["sha256"][ratio] == row["grip_sha256"][ratio]):
             raise ValueError(f"Missing meal pose for {key} at {ratio}")
@@ -202,7 +207,9 @@ def compare(current, baseline=None):
                         names.append("meal")
                     elif a:
                         names.extend("meal " + pane for pane in (*HAND_FRAMES, "explorer")
-                                     if a["sha256"][pane] != b["sha256"][pane])
+                                     if a["sha256"][pane] != b["sha256"][pane]
+                                     or any(k in a and k in b and a[k].get(pane) != b[k].get(pane)
+                                            for k in ("pixels", "gap")))
                 if "tile_sha256" in baseline and "tile_sha256" in current and (
                     old["tiles"] != new["tiles"] or any(
                         baseline["tile_sha256"][t] != current["tile_sha256"][t] for t in tile_keys(new)

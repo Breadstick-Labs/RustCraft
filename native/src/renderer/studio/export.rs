@@ -291,13 +291,14 @@ fn inspect_grips(
             for (i, frame) in frames(&scene).iter_mut().enumerate() {
                 let ratio = HAND_FRAMES[i].0;
                 meal["sha256"][ratio] = json!(hex::encode(Sha256::digest(frame.as_raw())));
-                let count = isolate_grip(frame, &empty[i]).0;
+                let (count, gap) = isolate_grip(frame, &empty[i]);
                 ensure!(
                     count > 0 && meal["sha256"][ratio] != record["grip_sha256"][ratio],
                     "Missing meal pose for {} at {ratio}",
                     entry.key
                 );
                 meal["pixels"][ratio] = json!(count);
+                meal["gap"][ratio] = json!(gap);
             }
             record["meal"] = meal;
         }

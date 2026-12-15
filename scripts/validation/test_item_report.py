@@ -206,6 +206,18 @@ class ItemReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete meal catalog"):
             self.check()
 
+    def test_meal_gaps_support_older_exports_and_reject_missing_cameras(self):
+        self.full_frames(meals=True)
+        meal = self.manifest["items"][0]["meal"]
+        meal["gap"] = dict.fromkeys(report.HAND_FRAMES, 0)
+        self.assertEqual(self.check(), 0)
+        meal["gap"]["9:16"] = 144
+        with self.assertRaisesRegex(ValueError, "Invalid meal gap"):
+            self.check()
+        del meal["gap"]["9:16"]
+        with self.assertRaisesRegex(ValueError, "Incomplete meal frames"):
+            self.check()
+
     def test_missing_or_damaged_sheet(self):
         sheet = self.new / "night-01.png"
         sheet.write_bytes(sheet.read_bytes() + b"damage")
