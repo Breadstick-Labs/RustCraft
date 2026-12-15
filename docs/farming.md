@@ -1,14 +1,14 @@
 # Fields and flowing water
 
-Try **seed 64** in a new RustCraft 1.3 Survival world. Press **F3** on a keyboard to read your X, Y and Z coordinates. Open **Pause** to check or copy the seed.
+Try **seed 64** in a new RustCraft 1.4 Survival world. Press **F3** on a keyboard to read your X, Y and Z coordinates. Open **Pause** to check or copy the seed.
 
 | Look for | X, Y, Z | What to take |
 | --- | --- | --- |
-| Sugar cane by the shore | 14, 63, −47 | Take the upper section and leave a root for next time. |
+| Sugar cane by the shore | 53, 63, 39 | Take the upper section and leave a root for next time. |
 | Sugar cane near [Millwater Reach](millwater.md) | 33, 66, −13 | This patch needs structures enabled. The miller still trades for Sunreed. |
-| Cactus on sand | 143, 75, −34 | Bring sand with the cutting if you plan to plant it at home. |
+| Cactus on sand | −23, 77, 161 | Bring sand with the cutting if you plan to plant it at home. |
 
-The shore and desert coordinates work with structures on or off. Older worlds keep their original terrain, even in places you have never visited. They get no new wild cane or extra source of cuttings.
+The shore and desert coordinates work with structures on or off. If you created your world in **1.3**, use **14, 63, −47** for cane and **143, 75, −34** for cactus. Millwater’s patch stays in the same place. Earlier worlds keep their original terrain, even in places you have never visited. Worlds created before 1.3 have no wild cane.
 
 ## Grow another row
 

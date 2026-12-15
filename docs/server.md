@@ -1,6 +1,6 @@
 # Host a private RustCraft world
 
-Use the game and server from the same release. Desktop and browser players share one world and one private invite.
+Use the game, server and any agents from the same release. RustCraft 1.4 uses graphical protocol 23. The desktop updater replaces only the game client. Update the host and agents separately. Desktop and browser players share one world and one private invite.
 
 [Run Docker directly](#pull-and-run-directly) · [Use Compose](#start-with-docker) · [Change settings](#server-settings) · [Join from a browser](#join-from-the-browser) · [Back up a world](#keep-and-manage-your-world)
 
@@ -113,7 +113,7 @@ Launch [RustCraft for the web](https://rustcraft.breadsticklabs.com/play/), sele
 
 **On the server computer**, use `ws://127.0.0.1:45211` and grant local network access if prompted. Docker enables this endpoint automatically. The standalone server enables it with `--web 127.0.0.1:45211`. In the desktop game use **Host game → Server settings → Allow browser players on this computer**.
 
-**Upgrading a server from 1.2.1 or earlier?** Version 1.3.0 trusts `https://rustcraft.breadsticklabs.com` by default. If an older server returns 403 “Unknown game origin”, set `RUSTCRAFT_WEB_ORIGINS=https://rustcraft.breadsticklabs.com` and restart the server. If you already trust other origins, append the new origin to the comma-separated list. With Compose, update `.env` and run `docker compose up -d --wait` to apply the change. This workaround only fixes the origin check for a matching client. Version 1.3 uses protocol 22, so upgrade older servers before connecting with a 1.3 client.
+**Upgrading a server from 1.2.1 or earlier?** Version 1.3.0 trusts `https://rustcraft.breadsticklabs.com` by default. If an older server returns 403 “Unknown game origin”, set `RUSTCRAFT_WEB_ORIGINS=https://rustcraft.breadsticklabs.com` and restart the server. If you already trust other origins, append the new origin to the comma-separated list. With Compose, update `.env` and run `docker compose up -d --wait` to apply the change. This workaround only fixes the origin check for a matching client. A 1.3 host uses protocol 22 and needs an upgrade before it can accept a 1.4 client.
 
 **On another device**, including a phone or tablet, `127.0.0.1` refers to that device. Use a [secure WebSocket](https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API/Writing_WebSocket_client_applications) URL for the host. Choose one TLS setup and share the invite privately.
 
