@@ -310,7 +310,7 @@ mod tests {
             .iter()
             .find_map(|shape| {
                 if let egui::Shape::Text(text) = &shape.shape
-                    && text.galley.text().contains(label)
+                    && text.galley.text().starts_with(label)
                 {
                     let rect = text.visual_bounding_rect();
                     assert!(shape.clip_rect.contains_rect(rect), "Clipped {label}");
@@ -365,7 +365,14 @@ mod tests {
         assert!(!ui.open && ui.task.is_none());
         frame(&mut ui, &ctx, vec![]);
         let title = frame(&mut ui, &ctx, vec![]);
-        click(&mut ui, &ctx, button(&title, "Update available"));
+        click(
+            &mut ui,
+            &ctx,
+            button(
+                &title,
+                &format!("RustCraft {VERSION}   ·   Update available"),
+            ),
+        );
         assert!(ui.open && matches!(ui.state, State::Available(_)));
         ui.state = State::Ready(archive);
         frame(&mut ui, &ctx, vec![]);
