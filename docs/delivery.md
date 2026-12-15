@@ -79,6 +79,16 @@ The player archives carry `Version.txt` and `Revision.txt`. Each desktop and web
 
 The workflow uses [standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and is subject to the account’s Actions billing settings.
 
+## Desktop updates
+
+The [native updater](../native/src/updates.rs) reads the [latest public GitHub release](https://api.github.com/repos/Breadstick-Labs/RustCraft/releases/latest) over HTTPS. Every stable release must include all four archives in [the release allowlist](../scripts/release.mjs). The client matches its own OS and CPU architecture, checks for a strictly newer stable version and constructs the same tagged download link as the website. It sends no GitHub credentials, world data or player identifiers. The title screen stays usable if GitHub is offline or rate-limits the request.
+
+Only a player request downloads the archive. The updater checks its exact size and SHA-256 against GitHub’s asset metadata before reading any entries. The release job compares that digest with the archive used to produce `SHA256SUMS.txt`. This checks integrity and relies on the repository and GitHub for trust. It does not authenticate the publisher independently.
+
+**Install and restart** stages only the expected packaged client files beside the running copy. Keep the filenames and Mac bundle layout in [package.ps1](../native/package.ps1) and [the updater](../native/src/updates/package.rs) in sync. Check the archive’s `Version.txt` and the staged executable’s `--version` before replacing anything. Linux and macOS exchange the file or bundle atomically. Windows renames the running executable and lets the restarted client remove it after exit. A failed launch request restores the previous copy. An unsupported layout or read-only installation needs a manual download.
+
+For [publisher signing](https://github.com/Breadstick-Labs/RustCraft/issues/60), sign and verify the final platform payloads before computing archive digests. Require verification in the release job before publication and on the client **before running the staged executable**, including its version probe. Keep the existing archive checks and manual downloads.
+
 ## Check a release locally
 
 Git, the pinned Rust toolchain, PowerShell 7, Node.js 24 and Docker with Compose are required for the complete set of checks. Use the [development instructions](../README.md#development) to install the platform dependencies. From the repository root, substitute the native platform for `macos-arm64` below. Other values are `macos-x64`, `linux-x64` and `windows-x64`.
@@ -90,8 +100,11 @@ cargo test --locked --profile desktop --workspace
 cargo build --locked --release --workspace
 pwsh -File native/package.ps1 -Profile release -Platform macos-arm64
 pwsh -File native/check-package.ps1 -Platform macos-arm64 -Graphical
+cargo test --locked --profile desktop -p rustcraft-native updates::install::tests::local_package -- --ignored --exact --nocapture
 ./scripts/check-server-container.sh
 ```
+
+The update test runs a disposable client from a temporary folder, forces a failed restart, verifies rollback and then installs and smoke-tests the package in `dist/`. Windows CI runs it with every native build. To check all four current public downloads without running them, use `cargo test --locked --profile desktop -p rustcraft-native updates::release::tests::published_clients -- --ignored --exact --nocapture`.
 
 Omit `-Graphical` on headless machines. The container script uses a disposable Compose project and a loopback port. It removes its own test saves. The [server guide](server.md) describes normal hosting and backups.
 

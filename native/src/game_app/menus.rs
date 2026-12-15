@@ -332,6 +332,10 @@ impl Desktop {
     }
 
     fn home(&mut self, ctx: &egui::Context) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.updates.title(ctx) {
+            return;
+        }
         let screen = ctx.screen_rect();
         let width = (screen.width() - 32.)
             .clamp(155., 608.)
@@ -361,6 +365,7 @@ impl Desktop {
             });
         if !compact {
             let p = ctx.layer_painter(egui::LayerId::background());
+            #[cfg(target_arch = "wasm32")]
             p.text(
                 screen.left_bottom() + egui::vec2(18., -15.),
                 egui::Align2::LEFT_BOTTOM,

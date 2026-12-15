@@ -98,6 +98,12 @@ Open **Achievements and statistics** from the pause menu to see a player’s pro
 
 Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
 
+### Update the desktop game
+
+If you’re playing 1.3.0 or earlier, [download the latest release](https://rustcraft.breadsticklabs.com/#download) once. From 1.3.1 onward, RustCraft checks GitHub Releases in the background at launch. Choose **Download and verify** to fetch the matching build, then **Install and restart** on the title screen. **Later** lets you keep playing. Click the version button at the bottom left to return or check again. Quitting discards an uninstalled download.
+
+Back up your worlds before upgrading. Only the client changes. Your worlds, settings, server tools and guides stay in place. The title screen shows the installed client version. The archive’s `Version.txt` still describes the original download. For updated tools, a renamed or read-only installation, or a failed check, use the [manual download](https://rustcraft.breadsticklabs.com/#download). You can keep playing offline.
+
 ### Desktop world folders
 
 Choose **Open world** to see your most recent saves first. Use **Browse** to select a folder on another drive or **Use profile** to return to the original `voxel-worlds` folder. Choose **Rename** to change a world’s display name.

@@ -58,6 +58,8 @@ impl Menu {
 }
 
 pub struct Desktop {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) updates: crate::updates::Updates,
     root: PathBuf,
     prefs: crate::preferences::Preferences,
     wardrobe: crate::skin::Wardrobe,
@@ -172,6 +174,8 @@ impl Desktop {
         theme::configure_theme(&cc.egui_ctx);
         prefs.apply_scale(&cc.egui_ctx, false);
         Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            updates: Default::default(),
             root,
             prefs,
             wardrobe,
