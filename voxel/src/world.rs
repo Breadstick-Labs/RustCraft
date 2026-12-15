@@ -35,7 +35,7 @@ impl World {
     }
 
     pub fn surface(&self, x: i32, z: i32) -> crate::climate::Surface {
-        let old = crate::climate::surface(self.seed, x.into(), z.into());
+        let old = self.generator.base_surface(self.seed, x.into(), z.into());
         if self.generator.has_millwater() {
             crate::millwater::surface(self.seed, x, z, old)
         } else {

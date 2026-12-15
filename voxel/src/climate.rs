@@ -13,6 +13,9 @@ pub enum Biome {
     IcePlains,
     MushroomIsland,
     MushroomShore,
+    BirchGrove,
+    SandstoneBluffs,
+    HighPeaks,
 }
 
 #[derive(Clone, Copy)]

@@ -74,13 +74,15 @@ impl Weather {
         }
         let [x, y, z] = feet.map(|n| n.floor() as i32);
         let biome = world.surface(x, z).biome;
-        if biome == Biome::Desert
+        if matches!(biome, Biome::Desert | Biome::SandstoneBluffs)
             || (y.saturating_add(2)..HEIGHT as i32).any(|h| world.get(x, h, z).is_solid())
         {
             return None;
         }
         Some(match biome {
-            Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga => Precipitation::Snow,
+            Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga | Biome::HighPeaks => {
+                Precipitation::Snow
+            }
             _ => Precipitation::Rain,
         })
     }
@@ -339,7 +341,10 @@ impl Environment {
                 let at = players[((roll >> 16) as usize) % players.len()];
                 let x = at[0].floor() as i32 + ((roll >> 24) % 65) as i32 - 32;
                 let z = at[2].floor() as i32 + ((roll >> 40) % 65) as i32 - 32;
-                if w.surface(x, z).biome != Biome::Desert {
+                if !matches!(
+                    w.surface(x, z).biome,
+                    Biome::Desert | Biome::SandstoneBluffs
+                ) {
                     self.strike(w, t, x, z);
                 }
             }
@@ -417,7 +422,10 @@ impl Environment {
         let above = add(p, [0, 1, 0]);
         let cover = get(w, above);
         let base = get(w, p);
-        let cold = matches!(biome, Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga);
+        let cold = matches!(
+            biome,
+            Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga | Biome::HighPeaks
+        );
 
         if cover != Block::Air {
             return;
@@ -573,8 +581,13 @@ mod tests {
         let mut w = World::new(7);
         let seed = w.seed();
         let x = (0..256)
-            .find(|&x| rustcraft_voxel::climate::surface(seed, x, 0).biome != Biome::Desert)
-            .unwrap() as i32;
+            .find(|&x| {
+                !matches!(
+                    w.surface(x, 0).biome,
+                    Biome::Desert | Biome::SandstoneBluffs
+                )
+            })
+            .unwrap();
         let t = (1..20000)
             .find(|t| mix(seed ^ *t).is_multiple_of(960))
             .unwrap();

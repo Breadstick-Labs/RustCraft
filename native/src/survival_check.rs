@@ -6,7 +6,7 @@ use rustcraft_survival::{
     Slot,
     life::{Aim, Command, Explorer, Life, Station},
 };
-use rustcraft_voxel::{Block, World, climate};
+use rustcraft_voxel::{Block, World};
 
 type Cell = [i32; 3];
 struct Route {
@@ -133,7 +133,7 @@ pub fn run() -> Result<()> {
                 if x.abs().max(z.abs()) != radius {
                     continue;
                 }
-                let surface = climate::surface(seed, x.into(), z.into()).height;
+                let surface = route.world.surface(x, z).height;
                 for y in surface..=surface + 2 {
                     if (surface - 65).abs() <= 2 && route.get([x, y, z]) == Block::Log {
                         logs.push(([x, y, z], surface + 1));
