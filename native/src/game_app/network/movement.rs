@@ -93,18 +93,38 @@ impl Motion {
         Some(path.position(now))
     }
 
-    pub fn sent(&mut self, at: Instant, input: Input, actor: &Explorer, world: &mut World) {
+    pub fn sent(
+        &mut self,
+        at: Instant,
+        input: Input,
+        turned: Option<Instant>,
+        actor: &Explorer,
+        world: &mut World,
+    ) {
         let expected = self.path.as_mut().and_then(|path| {
             let next = preview(path.to, input, actor, world)?;
             let old = Vec3::from(path.to.feet);
-            let stride = old.xz().distance(Vec3::from(next.feet).xz());
+            let goal = Vec3::from(next.feet).xz();
+            let stride = old.xz().distance(goal);
             // A timer can fire just after a draw that already displayed
             // the previous endpoint. Don't backdate motion into that draw.
-            let at = at.max(path.drawn).max(path.travel.at);
+            let earliest = path.drawn.max(path.travel.at);
+            let at = at.max(earliest);
             if stride > 0. {
+                // A turn may have waited for a free slot. Begin at the key
+                // change, never before the latest draw. Spread a shortened
+                // first step over the remaining time to avoid a pause.
+                let start = turned.unwrap_or(at).clamp(earliest, at);
+                let from = path.position(start).xz();
+                let stride = if turned.is_some() {
+                    let ticks = 1. + (at - start).div_duration_f32(TICK_DURATION);
+                    stride.min(from.distance(goal) / ticks)
+                } else {
+                    stride
+                };
                 path.travel = Travel {
-                    at,
-                    from: path.position(at).xz(),
+                    at: start,
+                    from,
                     stride,
                 };
             }

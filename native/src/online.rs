@@ -142,10 +142,12 @@ impl Connection {
                             _ = interrupt.notified() => {},
                         }
                         let now = Instant::now();
-                        let input = shared.lock().expect("input mutex").sample(now, deadline);
-                        if let Some(input) = input {
-                            requests.send(input, outgoing.try_recv().ok()).await?;
-                            events.send(pace.sent(now, input)).await?;
+                        let sample = shared.lock().expect("input mutex").sample(now, deadline);
+                        if let Some(sample) = sample {
+                            requests
+                                .send(sample.input, outgoing.try_recv().ok())
+                                .await?;
+                            events.send(pace.sent(now, sample)).await?;
                         }
                     };
                     let pending = pace.acknowledge(Instant::now(), Some(requests.rtt()))?;

@@ -162,11 +162,13 @@ impl Desktop {
                     self.menu = Menu::Multiplayer;
                 }
                 Update::Welcome(arrival) => self.join_world(ctx, arrival),
-                Update::Sent(at, input) => {
-                    self.remote
-                        .motion
-                        .sent(at, input, &self.explorer, &mut self.world);
-                }
+                Update::Sent(at, sample) => self.remote.motion.sent(
+                    at,
+                    sample.input,
+                    sample.turned,
+                    &self.explorer,
+                    &mut self.world,
+                ),
                 Update::Frame(frame, pending) => {
                     if self.world.generator() != frame.generator {
                         self.world = World::with_generator(self.world.seed(), frame.generator);

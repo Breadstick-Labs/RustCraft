@@ -6,7 +6,7 @@ use web_time::{Duration, Instant};
 
 pub enum Update {
     Welcome(Arrival),
-    Sent(Instant, Input),
+    Sent(Instant, SampledInput),
     Frame(Box<Frame>, usize),
     #[cfg(not(target_arch = "wasm32"))]
     Info(String),
@@ -16,6 +16,13 @@ pub enum Update {
 // At most 400 ms of inputs even if the connection goes silent.
 pub const MAX_PENDING: usize = 8;
 
+/// Render timing stays local. Only the original input goes over the wire.
+#[derive(Default)]
+pub struct SampledInput {
+    pub input: Input,
+    pub turned: Option<Instant>,
+}
+
 /// Movement changes can wake the sender between ticks. Keep action edges
 /// in their original buffer and coalesce changes while awaiting a reply.
 #[derive(Default)]
@@ -23,25 +30,33 @@ pub struct Controls {
     input: InputBuffer,
     last_sent: [i8; 2],
     latest: [i8; 2],
+    turned: Option<Instant>,
 }
 impl Controls {
     pub fn push(&mut self, input: Input) -> bool {
         let wake = self.latest != input.movement && self.last_sent != input.movement;
-        self.latest = input.movement;
+        if self.latest != input.movement {
+            self.turned =
+                (wake && self.last_sent != [0, 0] && input.movement != [0, 0]).then(Instant::now);
+            self.latest = input.movement;
+        }
         self.input.push(input);
         wake
     }
 
-    pub fn sample(&mut self, now: Instant, deadline: Instant) -> Option<Input> {
+    pub fn sample(&mut self, now: Instant, deadline: Instant) -> Option<SampledInput> {
         if now < deadline && self.last_sent == self.latest {
             return None;
         }
         self.last_sent = self.latest;
         // A queued action owns its original aim and slot, but must not
         // resurrect a direction that the player has already released.
-        Some(Input {
-            movement: self.latest,
-            ..self.input.sample()
+        Some(SampledInput {
+            input: Input {
+                movement: self.latest,
+                ..self.input.sample()
+            },
+            turned: self.turned.take(),
         })
     }
 }
@@ -73,13 +88,14 @@ impl Pace {
         (self.sent.len() < self.limit).then_some(self.next)
     }
 
-    pub fn sent(&mut self, now: Instant, input: Input) -> Update {
+    pub fn sent(&mut self, now: Instant, sample: SampledInput) -> Update {
         // Keep the clock across small timer delays. Never issue a burst of
         // old controls to catch up after a stalled connection or paused tab.
         if now.saturating_duration_since(self.next) >= TICK_DURATION {
             self.next = now;
         }
         let at = self.next.min(now);
+        let input = sample.input;
         let moving = input.movement != [0, 0] || input.jump || input.descend;
         if moving {
             self.next = at;
@@ -91,7 +107,7 @@ impl Pace {
         self.moving = moving;
         self.next += TICK_DURATION;
         self.sent.push_back(now);
-        Update::Sent(at, input)
+        Update::Sent(at, sample)
     }
 
     pub fn acknowledge(&mut self, now: Instant, rtt: Option<Duration>) -> anyhow::Result<usize> {
@@ -147,7 +163,7 @@ mod tests {
 
     fn send(pace: &mut Pace, now: Instant) {
         assert!(pace.deadline().is_some_and(|t| t <= now));
-        pace.sent(now, Input::default());
+        pace.sent(now, SampledInput::default());
     }
 
     #[test]
@@ -169,13 +185,15 @@ mod tests {
             ..right
         }));
         assert!(!controls.push(right));
-        assert!(controls.sample(now, deadline).unwrap().command.is_some());
+        let pressed = controls.sample(now, deadline).unwrap();
+        assert!(pressed.turned.is_none());
+        assert!(pressed.input.command.is_some());
         assert!(controls.sample(now, deadline).is_none());
         assert!(controls.push(left));
-        assert_eq!(
-            controls.sample(now, deadline).unwrap().movement,
-            left.movement
-        );
+        assert!(!controls.push(left));
+        let reversed = controls.sample(now, deadline).unwrap();
+        assert!(reversed.turned.is_some());
+        assert_eq!(reversed.input.movement, left.movement);
         // A wake-up can arrive after the player has already changed back.
         assert!(controls.push(right));
         assert!(!controls.push(left));
@@ -187,16 +205,13 @@ mod tests {
         }));
         assert!(controls.push(Input::default()));
         let stop = controls.sample(now, deadline).unwrap();
-        assert_eq!(stop.movement, [0, 0]);
-        assert!(stop.command.is_some());
-        assert_eq!(stop.yaw, 1.5);
-        assert!(
-            controls
-                .sample(deadline, deadline)
-                .unwrap()
-                .command
-                .is_none()
-        );
+        assert!(stop.turned.is_none());
+        assert_eq!(stop.input.movement, [0, 0]);
+        assert!(stop.input.command.is_some());
+        assert_eq!(stop.input.yaw, 1.5);
+        let idle = controls.sample(deadline, deadline).unwrap();
+        assert!(idle.turned.is_none());
+        assert!(idle.input.command.is_none());
     }
 
     #[test]
@@ -222,9 +237,9 @@ mod tests {
             .unwrap();
         let deadline = pace.deadline().unwrap();
         assert!(deadline > resumed);
-        let input = controls.sample(resumed, deadline).unwrap();
-        assert_eq!(input.movement, walk.movement);
-        pace.sent(resumed, input);
+        let sample = controls.sample(resumed, deadline).unwrap();
+        assert_eq!(sample.input.movement, walk.movement);
+        pace.sent(resumed, sample);
         assert!(pace.deadline().is_none());
         assert_eq!(pace.next, resumed + TICK_DURATION);
     }

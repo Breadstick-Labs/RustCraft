@@ -189,13 +189,14 @@ impl Connection {
         let now = Instant::now();
         if let Phase::Play(pace) = &mut self.phase
             && let Some(deadline) = pace.deadline()
-            && let Some(input) = self.input.sample(now, deadline)
+            && let Some(sample) = self.input.sample(now, deadline)
         {
-            updates.push(pace.sent(now, input));
-            self.send(&postcard::to_allocvec(&Request {
-                input,
+            let packet = postcard::to_allocvec(&Request {
+                input: sample.input,
                 chat: self.chat.borrow_mut().pop_front(),
-            })?)?;
+            })?;
+            updates.push(pace.sent(now, sample));
+            self.send(&packet)?;
         }
         Ok(updates)
     }
