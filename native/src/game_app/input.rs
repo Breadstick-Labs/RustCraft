@@ -264,7 +264,7 @@ impl PlayInput {
             self.wheel_remainder = 0.;
             return number;
         }
-        let mut lines = 0.;
+        let mut selected = slot;
         for event in &input.events {
             if let egui::Event::MouseWheel {
                 unit,
@@ -274,13 +274,24 @@ impl PlayInput {
                 && !modifiers.command
                 && !modifiers.ctrl
             {
-                lines += match unit {
+                let motion = match unit {
                     egui::MouseWheelUnit::Point => delta.y / 40.,
                     egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => delta.y,
                 };
+                // A browser notch can report 100+ pixels or several lines. Normalize
+                // each event separately so two notches in one frame still count twice.
+                if motion.is_finite() && motion != 0. {
+                    if motion.signum() != self.wheel_remainder.signum() || motion.abs() >= 1. {
+                        self.wheel_remainder = 0.;
+                    }
+                    self.wheel_remainder += motion.clamp(-1., 1.);
+                    let step = self.wheel_remainder.trunc();
+                    self.wheel_remainder -= step;
+                    selected = (selected as i32 - step as i32).rem_euclid(9) as usize;
+                }
             }
         }
-        wheel_slot(slot, &mut self.wheel_remainder, lines)
+        (selected != slot).then_some(selected)
     }
 
     fn pointer_edit(
@@ -350,13 +361,6 @@ impl PlayInput {
             None
         }
     }
-}
-
-fn wheel_slot(slot: usize, remainder: &mut f32, lines: f32) -> Option<usize> {
-    *remainder += lines;
-    let steps = remainder.trunc();
-    *remainder -= steps;
-    (steps != 0.).then(|| (slot as i32 - (steps % 9.) as i32).rem_euclid(9) as usize)
 }
 
 #[derive(Default)]
@@ -580,10 +584,43 @@ mod tests {
         assert!(!r.repeat(at(1500), 2, false, true));
     }
     #[test]
-    fn wheel_wraps_and_accumulates_trackpad_motion() {
-        let mut remainder = 0.;
-        assert_eq!(wheel_slot(0, &mut remainder, 0.75), None);
-        assert_eq!(wheel_slot(0, &mut remainder, 0.25), Some(8));
-        assert_eq!(wheel_slot(8, &mut remainder, -2.), Some(1));
+    fn wheel_steps_once_per_notch_and_accumulates_small_movements() {
+        use egui::MouseWheelUnit::{Line, Page, Point};
+        let mut input = PlayInput::default();
+        let wheel = |unit, y| egui::Event::MouseWheel {
+            unit,
+            delta: egui::vec2(0., y),
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut scroll = |slot, events| {
+            let ctx = egui::Context::default();
+            ctx.begin_pass(egui::RawInput {
+                events,
+                focused: true,
+                ..Default::default()
+            });
+            ctx.input(|i| input.hotbar(i, slot))
+        };
+        for event in [
+            wheel(Point, -100.),
+            wheel(Point, -120.),
+            wheel(Line, -3.),
+            wheel(Page, -1.),
+        ] {
+            assert_eq!(scroll(8, vec![event]), Some(0));
+        }
+        assert_eq!(
+            scroll(0, vec![wheel(Point, 120.), wheel(Line, 3.)]),
+            Some(7)
+        );
+        assert_eq!(scroll(0, vec![wheel(Point, 30.)]), None);
+        assert_eq!(scroll(0, vec![wheel(Point, -30.)]), None);
+        assert_eq!(scroll(0, vec![wheel(Point, -10.)]), Some(1));
+        assert_eq!(scroll(0, vec![wheel(Line, 0.9), wheel(Line, 3.)]), Some(8));
+        assert_eq!(scroll(8, vec![wheel(Line, 0.2)]), None);
+        assert_eq!(
+            scroll(8, vec![wheel(Point, f32::NAN), wheel(Point, -100.)]),
+            Some(0)
+        );
     }
 }

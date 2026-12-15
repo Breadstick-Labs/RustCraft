@@ -122,6 +122,32 @@ test('solo world saves a changed hotbar and reloads into playable terrain', asyn
   expect(errors).toEqual([])
 })
 
+test('browser wheel notches step the hotbar once and ignore inventory scrolling', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(750, 493)
+  await screen(page, 'solo')
+  const wheel = (deltaY, deltaMode = 0) => page.locator('#world').evaluate((canvas, init) => {
+    canvas.dispatchEvent(new WheelEvent('wheel', { ...init, bubbles: true, cancelable: true }))
+  }, { deltaY, deltaMode })
+  await wheel(-120) // Slot 1 wraps to 9.
+  await frames(page)
+  await wheel(3, 1) // Three lines are one notch.
+  await wheel(100)
+  await frames(page)
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  await wheel(120)
+  await frames(page)
+  await page.keyboard.press('e')
+  await screen(page, 'solo')
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await expect.poll(async () => (await savedWorld(page)).info.player.slot).toBe(1)
+})
+
 test('Creative can look and mine when pointer lock is unavailable', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
   await page.goto('/play/')
