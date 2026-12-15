@@ -15,6 +15,7 @@ enum Filter {
     All,
     Armor,
     Blocks,
+    States,
     Items,
     Creative,
     Meals,
@@ -25,6 +26,7 @@ impl Filter {
     fn includes(self, entry: &Entry) -> bool {
         match self {
             Self::All => true,
+            Self::States => false, // Serialized states have their own list.
             Self::Armor => entry.tiles.worn.is_some(),
             Self::Blocks => entry.stack.id < 256,
             Self::Items => entry.stack.id >= 256,
@@ -45,6 +47,7 @@ pub(super) struct Studio {
     pack: Option<PathBuf>,
     pack_message: Option<Result<String, String>>,
     items: Vec<Entry>,
+    states: Vec<catalog::State>,
     query: String,
     filter: Filter,
     current: usize,
@@ -52,7 +55,7 @@ pub(super) struct Studio {
     selected: View,
     hand_frame: usize,
     controls: Controls,
-    rendered: Option<(usize, Controls)>,
+    rendered: Option<(Option<usize>, Controls)>,
     playing: bool,
     elapsed: f32,
 }
@@ -86,6 +89,7 @@ impl Studio {
                 },
             )
         });
+        let items = catalog::items();
         Self {
             stage,
             wardrobe: skin::Wardrobe::new(ctx, skin::ranger()),
@@ -95,7 +99,8 @@ impl Studio {
             variants: source(ctx, "Variant art", &textures::variants::row(pixels)),
             pack,
             pack_message: None,
-            items: catalog::items(),
+            states: catalog::states(&items),
+            items,
             query: String::new(),
             filter: Filter::All,
             current: 0,
@@ -110,22 +115,50 @@ impl Studio {
     }
 
     pub(super) fn focus_key(&mut self, key: &str) -> anyhow::Result<()> {
-        let Some(index) = self
-            .items
-            .iter()
-            .position(|entry| entry.key == key || (key.starts_with('#') && entry.matches(key)))
-        else {
+        if let Some(state) = catalog::state_query(key) {
+            self.filter = Filter::States;
+            self.select_state(state);
+        } else if let Some(index) = self.items.iter().position(|e| e.key == key) {
+            self.filter = Filter::All;
+            self.select(index);
+            self.controls.state = None;
+        } else {
             anyhow::bail!("Unknown stack or state {key}. Use ID:meta or #state.")
-        };
-        self.select(index);
-        self.controls.state = catalog::state_query(key);
+        }
+        self.query.clear();
         self.scroll = true;
         Ok(())
+    }
+
+    fn select_state(&mut self, state: Block) {
+        // Air is a control with no corresponding stack. Keep the last
+        // stack index for returning to the regular catalog.
+        if let Some(i) = self.states[state as usize].item {
+            self.select(i);
+        } else {
+            self.controls.meal = None;
+            self.controls.pose = None;
+            self.controls.armor_set = false;
+        }
+        self.controls.state = Some(state);
+        self.controls.grip = false;
+        if !self.controls.neighbors.supports(state) {
+            self.controls.neighbors = Neighbors::Solo;
+        }
+        self.selected = View::Model;
+    }
+
+    fn air_control(&self) -> bool {
+        self.filter == Filter::States && self.controls.state == Some(Block::Air)
     }
 
     pub(super) fn preview(&mut self, preview: Preview<'_>) -> anyhow::Result<()> {
         self.focus_key(preview.key)?;
         self.selected = preview.view;
+        anyhow::ensure!(
+            !self.air_control() || preview.view == View::Model,
+            "Air is an empty stage"
+        );
         anyhow::ensure!(
             !preview.armor_set || self.items[self.current].tiles.worn.is_some(),
             "A matching set needs a piece of armor"
@@ -144,7 +177,10 @@ impl Studio {
         self.controls.neighbors = preview.neighbors;
         if preview.underside {
             anyhow::ensure!(
-                self.items[self.current].block.is_some(),
+                self.controls
+                    .state
+                    .or(self.items[self.current].block)
+                    .is_some(),
                 "An underside preview needs a placed block"
             );
             self.controls.underside = true;
@@ -239,6 +275,7 @@ impl Studio {
         let filters = [
             (Filter::All, "All entries"),
             (Filter::Blocks, "Blocks"),
+            (Filter::States, "Placed states"),
             (Filter::Items, "Items"),
             (Filter::Armor, "Wearable armor"),
             (Filter::Creative, "Creative palette"),
@@ -246,6 +283,9 @@ impl Studio {
             (Filter::Extra, "Outside Creative"),
         ];
         let previous = self.filter;
+        if search.changed() && self.query.trim().starts_with('#') {
+            self.filter = Filter::States;
+        }
         egui::ComboBox::from_id_salt("scope")
             .width(ui.available_width())
             .selected_text(filters.iter().find(|f| f.0 == self.filter).unwrap().1)
@@ -254,25 +294,50 @@ impl Studio {
                     ui.selectable_value(&mut self.filter, filter, name);
                 }
             });
+        if previous == Filter::States && self.filter != Filter::States {
+            self.controls.state = None;
+            if self.query.trim().starts_with('#') {
+                self.query.clear();
+            }
+        }
         let query = self.query.trim().to_lowercase();
-        let rows: Vec<_> = self
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| self.filter.includes(entry) && entry.matches(&query))
-            .map(|(i, _)| i)
-            .collect();
+        let states = self.filter == Filter::States;
+        let (rows, current): (Vec<usize>, _) = if states {
+            let current = self
+                .controls
+                .state
+                .or_else(|| self.items[self.current].placed());
+            (
+                self.states
+                    .iter()
+                    .filter(|row| row.matches(&query, &self.items))
+                    .map(|row| row.block as usize)
+                    .collect(),
+                current.unwrap_or(Block::Air) as usize,
+            )
+        } else {
+            (
+                self.items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, entry)| self.filter.includes(entry) && entry.matches(&query))
+                    .map(|(i, _)| i)
+                    .collect(),
+                self.current,
+            )
+        };
         if rows.is_empty() {
             ui.add_space(10.);
-            ui.label("No matching items");
+            ui.label("No matching entries");
             if ui.button("Clear filters").clicked() {
                 self.query.clear();
                 self.filter = Filter::All;
+                self.controls.state = None;
             }
             return false;
         }
         self.scroll |= search.changed() || previous != self.filter;
-        let mut index = rows.iter().position(|&i| i == self.current).unwrap_or(0);
+        let mut index = rows.iter().position(|&i| i == current).unwrap_or(0);
         if !ui.ctx().wants_keyboard_input() {
             let (prev, next) = ui.input(|i| {
                 (
@@ -309,7 +374,17 @@ impl Studio {
         }
         list.show_rows(ui, row_height, rows.len(), |ui, range| {
             for row in range {
-                let item = &self.items[rows[row]];
+                let (item, name, key) = if states {
+                    let state = &self.states[rows[row]];
+                    (
+                        state.item.map(|i| &self.items[i]),
+                        &state.name,
+                        &state.caption,
+                    )
+                } else {
+                    let entry = &self.items[rows[row]];
+                    (Some(entry), &entry.name, &entry.key)
+                };
                 let (rect, response) =
                     ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click());
                 if response.clicked() {
@@ -319,41 +394,49 @@ impl Studio {
                 if row == index || response.hovered() {
                     p.rect_filled(rect, 4., if row == index { SELECTED } else { INK });
                 }
-                item_art::icon(
-                    &p,
-                    Rect::from_min_size(rect.min + vec2(5., 4.), vec2(32., 32.)),
-                    item.stack,
-                );
+                if let Some(item) = item {
+                    item_art::icon(
+                        &p,
+                        Rect::from_min_size(rect.min + vec2(5., 4.), vec2(32., 32.)),
+                        item.stack,
+                    );
+                }
                 let at = rect.min + vec2(46., 3.);
                 p.text(
                     at,
                     Align2::LEFT_TOP,
-                    &item.name,
+                    name,
                     FontId::proportional(14.),
                     Color32::WHITE,
                 );
                 p.text(
                     at + vec2(0., 18.),
                     Align2::LEFT_TOP,
-                    &item.key,
+                    key,
                     FontId::monospace(12.),
                     if row == index { MINT } else { SOFT },
                 );
-                response.on_hover_text(&item.name);
+                response.on_hover_text(name);
             }
         });
-        self.select(rows[index]);
-        if (search.changed() || previous != self.filter)
-            && let Some(state) = catalog::state_query(&query)
-        {
-            self.controls.state = Some(state);
-            self.controls.grip = false;
-            self.selected = View::Model;
+        if states {
+            let block = self.states[rows[index]].block;
+            if self.controls.state != Some(block) || previous != self.filter || search.changed() {
+                self.select_state(block);
+            }
+        } else {
+            self.select(rows[index]);
         }
         true
     }
 
     fn inspect(&mut self, ui: &mut Ui) {
+        if self.air_control() {
+            heading(ui, "EMPTY STAGE");
+            ui.label("Air has no item stack. Use this view as the reference for an empty scene.");
+            ui.checkbox(&mut self.controls.underside, "Inspect underside  ·  U");
+            return;
+        }
         let entry = &self.items[self.current];
         let stack = entry.stack;
         let def = rustcraft_survival::item(stack.id).unwrap();
@@ -466,43 +549,55 @@ impl Studio {
             }
         }
         if let Some(query) = lookup {
-            self.filter = Filter::All;
+            if self.filter != Filter::States {
+                self.filter = Filter::All;
+            }
             self.query = query;
             self.scroll = true;
             ui.ctx().request_repaint();
         }
         if let Some(b) = entry.block {
             heading(ui, "PLACED STATE");
-            let old = self.controls.state;
-            egui::ComboBox::from_id_salt("block-state")
-                .selected_text(self.controls.state.map_or_else(
-                    || format!("Auto · {b:?}"),
-                    |s| format!("#{} {s:?}", s.state_id()),
-                ))
-                .width(ui.available_width())
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.controls.state, None, "Automatic");
-                    ui.selectable_value(
-                        &mut self.controls.state,
-                        Some(Block::Air),
-                        "#0 Air · empty stage",
-                    );
-                    for &state in Block::ALL
-                        .iter()
-                        .filter(|state| state.launch_id() == b.launch_id())
-                    {
+            if self.filter == Filter::States {
+                ui.label(format!("{:?}", self.controls.state.unwrap_or(b)));
+                if ui.button("Browse material stack").clicked() {
+                    self.filter = Filter::All;
+                    self.query.clear();
+                    self.controls.state = None;
+                    self.scroll = true;
+                }
+            } else {
+                let old = self.controls.state;
+                egui::ComboBox::from_id_salt("block-state")
+                    .selected_text(self.controls.state.map_or_else(
+                        || format!("Auto · {b:?}"),
+                        |s| format!("#{} {s:?}", s.state_id()),
+                    ))
+                    .width(ui.available_width())
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.controls.state, None, "Automatic");
                         ui.selectable_value(
                             &mut self.controls.state,
-                            Some(state),
-                            format!("#{} {state:?}", state.state_id()),
+                            Some(Block::Air),
+                            "#0 Air · empty stage",
                         );
-                    }
-                });
-            if old != self.controls.state {
-                self.selected = View::Model;
-                self.controls.grip = false;
+                        for &state in Block::ALL
+                            .iter()
+                            .filter(|state| state.launch_id() == b.launch_id())
+                        {
+                            ui.selectable_value(
+                                &mut self.controls.state,
+                                Some(state),
+                                format!("#{} {state:?}", state.state_id()),
+                            );
+                        }
+                    });
+                if old != self.controls.state {
+                    self.selected = View::Model;
+                    self.controls.grip = false;
+                }
+                ui.small("Overrides placement, keeps the stack");
             }
-            ui.small("Overrides placement, keeps the stack");
             let active = self.controls.state.unwrap_or(b);
             if !self.controls.neighbors.supports(active) {
                 self.controls.neighbors = Neighbors::Solo;
@@ -641,14 +736,31 @@ impl Studio {
 
     fn show_view(&mut self, ui: &mut Ui) {
         let entry = &self.items[self.current];
-        ui.horizontal(|ui| {
-            ui.heading(RichText::new(&entry.name).size(22.).strong());
-            if ui
-                .link(RichText::new(&entry.key).monospace().color(MINT))
-                .on_hover_text("Copy ID:meta")
-                .clicked()
+        let state = self.controls.state.or_else(|| entry.placed());
+        let item_index = (!self.air_control()).then_some(self.current);
+        ui.horizontal_wrapped(|ui| {
+            let name = if self.filter == Filter::States
+                && let Some(b) = state
             {
-                ui.ctx().copy_text(entry.key.clone());
+                &self.states[b as usize].name
+            } else {
+                &entry.name
+            };
+            ui.heading(RichText::new(name).size(22.).strong());
+            let key = |ui: &mut Ui, text: &str, help| {
+                if ui
+                    .link(RichText::new(text).monospace().color(MINT))
+                    .on_hover_text(help)
+                    .clicked()
+                {
+                    ui.ctx().copy_text(text.to_owned());
+                }
+            };
+            if item_index.is_some() {
+                key(ui, &entry.key, "Copy ID:meta");
+            }
+            if let Some(b) = state {
+                key(ui, &format!("#{}", b.state_id()), "Copy serialized state");
             }
         });
         ui.horizontal(|ui| {
@@ -697,16 +809,16 @@ impl Studio {
         if response.double_clicked() {
             self.reset();
         }
-        if self.rendered != Some((self.current, self.controls)) {
+        if self.rendered != Some((item_index, self.controls)) {
             for (view, target) in VIEWS.into_iter().zip(&self.targets) {
                 self.stage.render(
                     &target.0,
-                    Some(&self.items[self.current]),
+                    item_index.map(|i| &self.items[i]),
                     view,
                     self.controls,
                 );
             }
-            self.rendered = Some((self.current, self.controls));
+            self.rendered = Some((item_index, self.controls));
         }
         let preview = |ui: &Ui, view: View, rect: Rect| {
             let (target, id) = &self.targets[view as usize];
@@ -746,7 +858,9 @@ impl Studio {
                 p.text(
                     rect.center_bottom() - vec2(0., 7.),
                     Align2::CENTER_BOTTOM,
-                    if view == View::Model && self.controls.grip {
+                    if view == View::Model && item_index.is_none() {
+                        "Empty stage"
+                    } else if view == View::Model && self.controls.grip {
                         "Grip model"
                     } else {
                         view.label(&self.items[self.current])
@@ -768,7 +882,13 @@ impl Studio {
 
     fn reset(&mut self) {
         self.playing = false;
-        self.controls = Controls::default();
+        self.controls = Controls {
+            state: self
+                .controls
+                .state
+                .filter(|_| self.filter == Filter::States),
+            ..Controls::default()
+        };
         self.elapsed = 0.;
     }
 
@@ -806,7 +926,9 @@ impl Studio {
                 if i.key_pressed(Key::R) {
                     self.reset();
                 }
-                if i.key_pressed(Key::U) && self.items[self.current].block.is_some() {
+                if i.key_pressed(Key::U)
+                    && (self.filter == Filter::States || self.items[self.current].block.is_some())
+                {
                     self.controls.underside = !self.controls.underside;
                     self.controls.grip = false;
                     self.controls.pitch = 0.;
@@ -1063,6 +1185,31 @@ mod tests {
                 .preview(Preview::parse(&OsString::from("260:0"), &["underside".into()]).unwrap())
                 .is_err()
         );
+        studio.focus_key("#0").unwrap();
+        frame(&mut studio, vec![]);
+        assert!(studio.air_control());
+        assert_eq!(studio.stage.placed, Some((Block::Air, Y, Neighbors::Solo)));
+        assert!(studio.rendered.unwrap().0.is_none());
+        press(&mut studio, Key::ArrowLeft, egui::Modifiers::NONE);
+        assert_eq!(studio.controls.state.as_ref(), Block::ALL.last());
+        press(&mut studio, Key::ArrowRight, egui::Modifiers::NONE);
+        assert!(studio.air_control());
+        press(&mut studio, Key::ArrowRight, egui::Modifiers::NONE);
+        assert_eq!(studio.controls.state, Some(Block::Stone));
+        assert_eq!(studio.items[studio.current].key, "1:0");
+        studio.focus_key("#138").unwrap();
+        press(&mut studio, Key::R, egui::Modifiers::NONE);
+        assert_eq!(studio.controls.state, Some(Block::MagentaWool));
+        assert_eq!(studio.items[studio.current].key, "35:2");
+        studio.query = "cake".into();
+        frame(&mut studio, vec![]);
+        assert_eq!(studio.controls.state, Some(Block::Cake));
+        press(&mut studio, Key::ArrowDown, egui::Modifiers::NONE);
+        assert_eq!(studio.controls.state, Some(Block::CakeOne));
+        assert_eq!(studio.items[studio.current].key, "92:0");
+        studio.focus_key("355:0").unwrap();
+        assert_eq!(studio.controls.state, None);
+        assert!(studio.filter == Filter::All);
         let atlas = studio.atlas.id();
         press(&mut studio, Key::F5, egui::Modifiers::NONE);
         assert_eq!(studio.atlas.id(), atlas);

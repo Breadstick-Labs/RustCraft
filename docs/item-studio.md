@@ -10,7 +10,9 @@ The viewer runs on a small in-memory world. It never selects a gameplay profile,
 
 ## Inspect a case
 
-Search by name, decimal item ID (`35`), exact stack (`35:9`) or serialized block state (`#301`). The default scope includes items outside the Creative palette. Click the key beside the heading to copy it.
+Search by name, decimal item ID (`35`), exact stack (`35:9`) or serialized block state (`#301`). The default scope includes items outside the Creative palette. Click either key beside the heading to copy the stack or state ID.
+
+Select **Placed states** to browse the serialized registry, or type `#` followed by a state number to enter that list. Clear the search to step through orientations, fill levels and growth stages with the arrow keys. In this scope a bare number also selects a state. Search for an exact material such as `35:2` to see just the matching variant. The other views show that material stack. **Browse material stack** returns to the item list. `#0` shows the empty stage and has no inventory stack.
 
 | Control | Action |
 | --- | --- |
@@ -48,6 +50,7 @@ The following commands assume the feature-enabled binary from the first step. On
 ```sh
 target/desktop/rustcraft-native --item-studio preview 355:0 target/bed.png
 target/desktop/rustcraft-native --item-studio preview '#301' target/slice.png
+target/desktop/rustcraft-native --item-studio preview '#0' target/empty.png
 target/desktop/rustcraft-native --item-studio preview 32:0 target/portrait.png 9:16
 target/desktop/rustcraft-native --item-studio preview 260:0 target/bite.png 9:16 meal
 target/desktop/rustcraft-native --item-studio preview 335:0 target/sip.png explorer meal

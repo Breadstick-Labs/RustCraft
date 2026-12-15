@@ -81,6 +81,16 @@ impl Tiles {
 }
 
 impl Entry {
+    pub fn placed(&self) -> Option<Block> {
+        self.block.map(|block| {
+            if block == Block::Bed {
+                block.facing([0., 0., -1.])
+            } else {
+                block.placed()
+            }
+        })
+    }
+
     pub fn matches(&self, query: &str) -> bool {
         if query.starts_with('#') {
             state_query(query).is_some_and(|state| {
@@ -108,6 +118,62 @@ impl Entry {
 
 pub(super) fn state_query(query: &str) -> Option<Block> {
     Block::from_state_id(query.strip_prefix('#')?.parse().ok()?)
+}
+
+// The serialized state order is unrelated to item ID order. Keep the
+// exact material stack alongside each state, including its variant.
+pub(super) struct State {
+    pub block: Block,
+    pub item: Option<usize>,
+    pub name: String,
+    pub caption: String,
+    tiles: Tiles,
+    search: String,
+}
+
+impl State {
+    pub fn matches(&self, query: &str, items: &[Entry]) -> bool {
+        if query.starts_with('#') {
+            state_query(query) == Some(self.block)
+        } else if let Ok(id) = query.parse::<u16>() {
+            self.block.state_id() == id
+        } else if query.contains(':') {
+            self.tiles.matches(query) || self.item.is_some_and(|i| items[i].key == query)
+        } else {
+            query
+                .split_whitespace()
+                .all(|word| self.search.contains(word))
+        }
+    }
+}
+
+pub(super) fn states(items: &[Entry]) -> Vec<State> {
+    Block::ALL
+        .iter()
+        .map(|&block| {
+            let name = format!("{block:?}");
+            let mut caption = format!("#{}", block.state_id());
+            let mut search = name.to_lowercase();
+            let item = (block != Block::Air).then(|| {
+                let key = (block.launch_id(), u64::from(block.variant()));
+                let i = items
+                    .binary_search_by_key(&key, |e| (e.stack.id, e.stack.meta))
+                    .expect("each state has a material stack");
+                caption.push_str(&format!("  ·  {}", items[i].key));
+                search.push(' ');
+                search.push_str(&items[i].search);
+                i
+            });
+            State {
+                block,
+                item,
+                name,
+                caption,
+                search,
+                tiles: Tiles::new(None, Some(block)),
+            }
+        })
+        .collect()
 }
 
 pub(super) fn cargo(stack: Stack) -> Option<Block> {
@@ -180,6 +246,34 @@ pub(super) fn items() -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn state_rows_keep_the_serialized_id_and_exact_variant_separate() {
+        let entries = items();
+        let rows = states(&entries);
+        for (id, row) in rows.iter().enumerate() {
+            assert_eq!(row.block.state_id() as usize, id);
+            assert!(row.matches(&format!("#{id}"), &entries));
+            if row.block == Block::Air {
+                assert!(row.item.is_none());
+            } else {
+                let item = &entries[row.item.unwrap()];
+                assert!(row.matches(&item.key, &entries));
+                assert!(item.matches(&format!("#{id}")));
+            }
+        }
+        let find = |query| {
+            rows.iter()
+                .filter(|s| s.matches(query, &entries))
+                .map(|s| s.block)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(find("35:2"), [Block::MagentaWool]);
+        assert_eq!(find("cake one"), [Block::CakeOne]);
+        assert_eq!(find("301"), [Block::CakeOne]);
+        assert_eq!(find("variant:3"), [Block::Fern]);
+        assert_eq!(find("terrain:105").len(), 16);
+    }
 
     #[test]
     fn source_lookup_includes_placed_materials_and_all_variants() {

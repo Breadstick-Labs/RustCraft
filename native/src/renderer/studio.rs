@@ -350,15 +350,7 @@ impl Stage {
 
     fn render(&mut self, image: &Target, entry: Option<&Entry>, view: View, controls: Controls) {
         let stack = entry.map(|e| e.stack);
-        let block = controls.state.or_else(|| {
-            entry?.block.map(|b| {
-                if b == Block::Bed {
-                    b.facing([0., 0., -1.])
-                } else {
-                    b.placed()
-                }
-            })
-        });
+        let block = controls.state.or_else(|| entry?.placed());
         let showcase = view == View::Model && !controls.grip;
         let placed = showcase && block.is_some();
         if let Some(b) = block.filter(|_| placed) {
