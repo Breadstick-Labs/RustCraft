@@ -1,0 +1,394 @@
+//! Each adult gets its own arena. Keep the expectations separate from
+//! spawn and AI dispatch so adding a species requires an explicit decision.
+use super::*;
+use crate::{progress::Mode, validation::record};
+use Creature::*;
+use brain::Focus;
+use serde_json::json;
+
+const SPECIES: &[Creature] = &[
+    Zombie, Sheep, Cow, Pig, Chicken, Mooshroom, Spider, Creeper, Wolf, Squid, Villager, SnowGolem,
+    Skeleton, CaveSpider, Silverfish, Slime, Enderman, Blaze, Ghast, Pigman, MagmaCube,
+];
+
+// ID in the world registry, starting health, possible ordinary drops.
+// Split creatures have a separate outcome before their smaller forms drop anything.
+fn expected(kind: Creature) -> (u16, u8, &'static [u16]) {
+    match kind {
+        Zombie => (54, 20, &[367]),
+        Sheep => (91, 8, &[35]),
+        Cow => (92, 10, &[334, 363]),
+        Pig => (90, 10, &[319]),
+        Chicken => (93, 4, &[288, 365]),
+        Mooshroom => (96, 10, &[334, 363]),
+        Spider => (52, 16, &[287]),
+        Creeper => (50, 20, &[289]),
+        Wolf => (95, 8, &[]),
+        Squid => (94, 10, &[351]),
+        Villager => (120, 20, &[]),
+        SnowGolem => (97, 4, &[332]),
+        Skeleton => (51, 20, &[262, 352]),
+        CaveSpider => (59, 12, &[375]),
+        Silverfish => (60, 8, &[]),
+        Slime => (55, 16, &[]),
+        Enderman => (58, 40, &[368]),
+        Blaze => (61, 20, &[369]),
+        Ghast => (56, 10, &[370]),
+        Pigman => (57, 20, &[371]),
+        MagmaCube => (62, 16, &[]),
+    }
+}
+
+fn reload(life: &Life) -> Life {
+    serde_json::from_slice(&serde_json::to_vec(life).unwrap()).unwrap()
+}
+
+#[test]
+fn starting_health_is_consistent_for_every_species() {
+    for (index, &kind) in SPECIES.iter().enumerate() {
+        assert_eq!(index, kind as usize, "{kind:?} missing or reordered");
+        let (entity, health, _) = expected(kind);
+        assert_eq!(kind.max_hp(), health, "{kind:?}");
+        record(
+            "health",
+            format!("{kind:?}"),
+            json!({"entity":entity,"health":kind.max_hp()}),
+        );
+    }
+}
+
+#[test]
+fn attention_changes_with_the_player_and_survives_a_checkpoint() {
+    for &kind in SPECIES {
+        let (mut life, mut w) = arena();
+        let (mut actor, player) = player(70, 6);
+        actor.mode = Mode::Creative;
+        life.spawn_creature(point(0, 0), kind);
+        let id = life.entities[0].id;
+        let targets = |life: &Life| matches!(life.brains[&id].plan.focus, Some(Focus::Player(70)));
+        for _ in 0..8 {
+            life.tick_players(&mut w, [(&actor, &player)]);
+            assert!(!targets(&life), "{kind:?} pursued Creative");
+        }
+        actor.mode = Mode::Survival;
+        let mut replay = reload(&life);
+        let mut snapshot = Vec::new();
+        w.snapshot().write_to(&mut snapshot).unwrap();
+        let mut other = World::from_bytes(&snapshot).unwrap();
+        for _ in 0..9 {
+            life.tick_players(&mut w, [(&actor, &player)]);
+            replay.tick_players(&mut other, [(&actor, &player)]);
+        }
+        assert_eq!(
+            serde_json::to_vec(&life).unwrap(),
+            serde_json::to_vec(&replay).unwrap(),
+            "{kind:?} replay"
+        );
+        let pursuit = targets(&life);
+        let expected_pursuit = matches!(
+            kind,
+            Zombie
+                | Spider
+                | Creeper
+                | Skeleton
+                | CaveSpider
+                | Silverfish
+                | Slime
+                | Blaze
+                | Ghast
+                | MagmaCube
+        );
+        assert_eq!(pursuit, expected_pursuit, "{kind:?} night");
+        let decision = format!("{:?}", life.brains[&id].plan.goal);
+        for state in ["creative", "fallen", "ending"] {
+            let mut branch = reload(&life);
+            let (mut observer, avatar) = super::player(70, 6);
+            match state {
+                "creative" => observer.mode = Mode::Creative,
+                "fallen" => observer.vitals.health = 0,
+                _ => observer.journey.ending = crate::encounter::Ending::Reading,
+            }
+            for _ in 0..9 {
+                branch.tick_players(&mut w, [(&observer, &avatar)]);
+            }
+            assert!(!targets(&branch), "{kind:?} kept targeting {state}");
+        }
+        life.rules.difficulty = Difficulty::Peaceful;
+        life.tick_players(&mut w, [(&actor, &player)]);
+        let present = life.entities.iter().any(|e| e.id == id);
+        assert_eq!(
+            present,
+            matches!(
+                kind,
+                Sheep | Cow | Pig | Chicken | Mooshroom | Wolf | Squid | Villager | SnowGolem
+            ),
+            "{kind:?} peaceful"
+        );
+        record(
+            "mob",
+            format!("{kind:?}"),
+            json!({"entity":expected(kind).0,"night_goal":decision,
+            "targets_survival_at_night":pursuit,"kept_in_peaceful":present,"replay":true}),
+        );
+    }
+}
+
+#[test]
+fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
+    let (_, mut w) = arena();
+    for &kind in SPECIES {
+        let (entity, _, items) = expected(kind);
+        let mut seen = BTreeSet::new();
+        for time in 0..64 {
+            let mut life = Life::default();
+            life.time = time;
+            life.entity(point(0, 0), Body::Creature(kind), 1);
+            let mut actor = Explorer::default();
+            let aim = Aim {
+                feet: point(0, 2),
+                direction: [0., -0.5, -0.8660254],
+                ..aim(0.)
+            };
+            life.act(&mut w, &mut actor, aim, false, Some(Command::Attack));
+            assert_eq!(actor.journal.kills, 1, "{kind:?}");
+            let mut offspring = 0;
+            for e in &life.entities {
+                match e.body {
+                    Body::Drop(stack) => {
+                        assert!(stack.valid());
+                        seen.insert(stack.id);
+                    }
+                    Body::Young(small) if kind == small => offspring += 1,
+                    other => panic!("{kind:?} left {other:?}"),
+                }
+            }
+            assert_eq!(
+                offspring,
+                if matches!(kind, Slime | MagmaCube) {
+                    2
+                } else {
+                    0
+                },
+                "{kind:?}"
+            );
+        }
+        assert_eq!(seen.iter().copied().collect::<Vec<_>>(), items, "{kind:?}");
+        record(
+            "loot",
+            format!("{kind:?}"),
+            json!({"entity":entity,"items":seen,"samples":64}),
+        );
+    }
+}
+
+#[test]
+fn dragon_crystals_and_the_single_exit_reward_survive_reloading() {
+    use crate::dragon::{Dragon, Phase};
+    let mut w = World::with_generator(63, Generator::End);
+    let mut dragon = Dragon::new(w.seed());
+    let health = dragon.health;
+    let crystals = dragon.crystals.count_ones();
+    assert_eq!((health, crystals), (200, 10));
+    for i in 0..10 {
+        assert!(dragon.shatter(i));
+        assert!(!dragon.shatter(i));
+    }
+    assert!(dragon.hit(health, true));
+    let mut rewards = vec![];
+    for tick in 1..=220 {
+        if [1, 100, 200, 201].contains(&tick) {
+            dragon = serde_json::from_slice(&serde_json::to_vec(&dragon).unwrap()).unwrap();
+        }
+        let step = dragon.tick(&mut w, &[point(0, 0)]);
+        if let Some((_, xp)) = step.experience {
+            assert!(!step.changes.is_empty());
+            rewards.push((tick, xp));
+        }
+    }
+    assert_eq!(dragon.phase, Phase::Finished);
+    assert_eq!(rewards, [(200, 20_000)]);
+    record(
+        "encounter",
+        "Dragon",
+        json!({"entity":63,"health":health,"crystals":crystals,"rewards":rewards}),
+    );
+}
+
+fn near(x: i32) -> Aim {
+    Aim {
+        feet: point(x, 2),
+        direction: [0., -0.5, -0.8660254],
+        ..aim(0.)
+    }
+}
+
+#[test]
+fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
+    for (kind, food) in [
+        (Sheep, 296),
+        (Sheep, 124),
+        (Cow, 296),
+        (Chicken, 296),
+        (Mooshroom, 296),
+        (Pig, 296),
+    ] {
+        let (mut life, mut w) = arena();
+        let (mut farmer, _) = player(1, 0);
+        for x in [0, 3] {
+            life.entity(point(x, 0), Body::Creature(kind), kind.max_hp());
+            if kind == Sheep {
+                farmer.pack.items.belt[0] = Some(Stack {
+                    meta: 1,
+                    ..Stack::one(351)
+                });
+                life.act(&mut w, &mut farmer, near(x), false, Some(Command::Use));
+                assert!(farmer.pack.items.belt[0].is_none());
+            }
+        }
+        farmer.pack.items.belt[0] = Some(Stack {
+            count: 3,
+            ..Stack::one(food)
+        });
+        for x in [0, 0, 3, 3] {
+            life.act(&mut w, &mut farmer, near(x), false, Some(Command::Use));
+            life = reload(&life);
+        }
+        assert_eq!(farmer.pack.items.belt[0], Some(Stack::one(food)));
+        assert_eq!(life.entities.len(), 3);
+        let child = life.entities[2].clone();
+        assert!(matches!(child.body,Body::Young(k) if k==kind));
+        assert_eq!(child.health, expected(kind).1, "{kind:?}");
+        assert_eq!(child.fleece, if kind == Sheep { 14 } else { 0 }, "{kind:?}");
+        let mut preview = Life::default();
+        preview.creature_loot(&child, 0);
+        assert!(preview.entities.is_empty(), "{kind:?} young");
+        life.entities[2].age = DAY as u32;
+        life.tick(&mut w, &[point(10, 0)]);
+        assert!(matches!(mob(&life,child.id).body,Body::Creature(k) if k==kind));
+        record(
+            "family",
+            format!("{kind:?}/{food}"),
+            json!({"entity":expected(kind).0,"food":food,
+            "health":child.health,"fleece":child.fleece}),
+        );
+    }
+}
+
+#[test]
+fn shorn_sheep_need_a_complete_graze_and_keep_their_dye() {
+    for floor in [Block::Grass, Block::Stone] {
+        let (mut life, mut w) = arena();
+        let (mut farmer, _) = player(1, 0);
+        w.set(0, Y - 1, 0, floor);
+        let id = add(&mut life, Sheep, 0, 0);
+        farmer.pack.items.belt[0] = Some(Stack {
+            meta: 1,
+            ..Stack::one(351)
+        });
+        life.act(&mut w, &mut farmer, near(0), false, Some(Command::Use));
+        farmer.pack.items.belt[0] = Some(Stack::one(359));
+        life.act(&mut w, &mut farmer, near(0), false, Some(Command::Use));
+        ticks(&mut life, &mut w, point(9, 0), 12);
+        assert_eq!(mob(&life, id).fleece, 30);
+        life = reload(&life);
+        ticks(&mut life, &mut w, point(9, 0), 55);
+        let regrown = floor == Block::Grass;
+        assert_eq!(
+            mob(&life, id).fleece,
+            if regrown { 14 } else { 30 },
+            "{floor:?}"
+        );
+        assert_eq!(life.environment.shorn.contains(&id), !regrown);
+        assert_eq!(w.get(0, Y - 1, 0), floor);
+        if regrown {
+            life.act(&mut w, &mut farmer, near(0), false, Some(Command::Use));
+            assert_eq!(farmer.pack.items.belt[0].unwrap().damage(), 2);
+            assert_eq!(
+                life.entities
+                    .iter()
+                    .filter(|e| matches!(
+                        e.body,
+                        Body::Drop(Stack {
+                            id: 35,
+                            meta: 14,
+                            ..
+                        })
+                    ))
+                    .count(),
+                2
+            );
+        }
+        record(
+            "husbandry",
+            format!("sheep/{floor:?}"),
+            json!({"entity":91,"regrown":regrown}),
+        );
+    }
+}
+
+#[test]
+fn a_wounded_tame_wolf_accepts_food_only_from_its_owner() {
+    let (mut life, mut w) = arena();
+    let (mut owner, _) = player(7, 0);
+    let (mut guest, _) = player(4, 0);
+    life.entity(point(0, 0), Body::Creature(Wolf), 8);
+    let id = life.entities[0].id;
+    while !mix(life.time ^ id).is_multiple_of(3) {
+        life.time += 1;
+    }
+    owner.pack.items.belt[0] = Some(Stack::one(352));
+    life.act(&mut w, &mut owner, near(0), false, Some(Command::Use));
+    assert_eq!(life.environment.owner.get(&id), Some(&7));
+    assert_eq!(mob(&life, id).health, 20);
+    life.act(&mut w, &mut owner, near(0), false, Some(Command::Use));
+    life.entities[0].health = 10;
+    life = reload(&life);
+    guest.pack.items.belt[0] = Some(Stack::one(364));
+    life.act(&mut w, &mut guest, near(0), false, Some(Command::Use));
+    assert_eq!(mob(&life, id).health, 10);
+    assert_eq!(guest.pack.items.belt[0], Some(Stack::one(364)));
+    owner.pack.items.belt[0] = Some(Stack {
+        count: 3,
+        ..Stack::one(364)
+    });
+    for health in [18, 20, 20] {
+        life.act(&mut w, &mut owner, near(0), false, Some(Command::Use));
+        assert_eq!(mob(&life, id).health, health);
+        assert!(life.environment.sitting.contains(&id));
+    }
+    assert_eq!(owner.pack.items.belt[0], Some(Stack::one(364)));
+    record(
+        "husbandry",
+        "wolf",
+        json!({"entity":95,"tamed_health":mob(&life,id).health,"owner_only":true}),
+    );
+}
+
+#[test]
+fn saddles_are_recovered_once_when_a_pig_is_lost() {
+    let (mut life, mut w) = arena();
+    let (mut actor, _) = player(7, 0);
+    life.entity(point(0, 0), Body::Creature(Pig), 1);
+    actor.pack.items.belt[0] = Some(Stack::one(329));
+    life.act(&mut w, &mut actor, near(0), false, Some(Command::Use));
+    assert!(actor.pack.items.belt[0].is_none());
+    life = reload(&life);
+    life.act(&mut w, &mut actor, near(0), false, Some(Command::Attack));
+    life.tick(&mut w, &[point(12, 0)]);
+    assert!(life.saddles.is_empty());
+    assert_eq!(
+        life.entities
+            .iter()
+            .filter(|e| matches!(
+                e.body,
+                Body::Drop(Stack {
+                    id: 329,
+                    count: 1,
+                    ..
+                })
+            ))
+            .count(),
+        1
+    );
+    record("husbandry", "saddle", json!({"entity":90,"recovered":1}));
+}

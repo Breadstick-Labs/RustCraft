@@ -553,7 +553,7 @@ impl Life {
                 match entity.body {
                     Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) => {
                         entity.body = Body::Creature(Creature::Pigman);
-                        entity.health = 20;
+                        entity.health = Creature::Pigman.max_hp();
                     }
                     Body::Creature(Creature::Creeper) => {
                         self.charged_creepers.insert(entity.id);

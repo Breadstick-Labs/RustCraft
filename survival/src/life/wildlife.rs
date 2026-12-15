@@ -267,6 +267,18 @@ impl Life {
                 }
             }
             brain.step(w, e, &senses, speed, &mut actions, &mut searches);
+            // Use the saved forage deadline. Fleeing, being led away or
+            // losing the grass interrupts the graze without altering terrain.
+            if me.kind == Creature::Sheep
+                && brain.plan.goal == Goal::Forage
+                && brain.plan.until == now + 1
+                && brain.plan.reached(e.at)
+            {
+                let [x, y, z] = cell(e.at);
+                if w.get(x, y - 1, z) == Block::Grass && self.environment.shorn.remove(&me.id) {
+                    e.fleece &= 15;
+                }
+            }
         }
         self.resolve_actions(w, actions);
         self.entities

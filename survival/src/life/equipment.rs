@@ -199,11 +199,7 @@ impl Life {
                 matches!(e.body,Body::Creature(c) if c==k) && dist(e.at, center([x, y, z])) < 36.
             })
         {
-            self.entity(
-                center([x, y, z]),
-                Body::Creature(k),
-                if k == Creature::Ghast { 10 } else { 20 },
-            );
+            self.spawn_creature(center([x, y, z]), k);
         }
     }
     pub(super) fn tick_effects(&mut self, a: &mut Explorer, feet: Point) {

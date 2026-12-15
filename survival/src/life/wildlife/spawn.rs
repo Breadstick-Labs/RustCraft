@@ -22,17 +22,28 @@ impl Creature {
                 | Self::Enderman
         )
     }
-    fn max_hp(self) -> u8 {
+    pub(crate) fn max_hp(self) -> u8 {
         match self {
             Self::Enderman => 40,
-            Self::Skeleton | Self::Zombie | Self::Creeper | Self::Villager => 20,
-            Self::Spider => 16,
+            Self::Skeleton
+            | Self::Zombie
+            | Self::Creeper
+            | Self::Villager
+            | Self::Blaze
+            | Self::Pigman => 20,
+            Self::Spider | Self::Slime | Self::MagmaCube => 16,
+            Self::CaveSpider => 12,
+            Self::Cow | Self::Mooshroom | Self::Pig | Self::Squid | Self::Ghast => 10,
+            Self::Sheep | Self::Wolf | Self::Silverfish => 8,
             Self::Chicken | Self::SnowGolem => 4,
-            _ => 10,
         }
     }
 }
 impl Life {
+    pub(crate) fn spawn_creature(&mut self, at: Point, kind: Creature) {
+        self.entity(at, Body::Creature(kind), kind.max_hp());
+    }
+
     pub(in crate::life) fn spawn_local(
         &mut self,
         w: &mut World,
@@ -128,7 +139,7 @@ impl Life {
                 self.rules.spawn_animals
             };
             if enabled && close < 3 && (!kind.hostile() || !self.illuminated(w, p)) {
-                self.entity(center(p), Body::Creature(kind), kind.max_hp());
+                self.spawn_creature(center(p), kind);
             }
         }
         // Only reachable spawners around an active explorer are simulated.
@@ -168,7 +179,7 @@ impl Life {
                                 .count()
                                 < 4
                         {
-                            self.entity(center(p), Body::Creature(kind), kind.max_hp());
+                            self.spawn_creature(center(p), kind);
                         }
                         return;
                     }
@@ -183,11 +194,7 @@ impl Life {
             for yy in y - 2..=y {
                 self.change(w, [x, yy, z], Block::Air);
             }
-            self.entity(
-                center([x, y - 2, z]),
-                Body::Creature(Creature::SnowGolem),
-                4,
-            );
+            self.spawn_creature(center([x, y - 2, z]), Creature::SnowGolem);
         }
     }
 }

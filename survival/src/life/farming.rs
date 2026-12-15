@@ -1,6 +1,8 @@
 use super::*;
 use crate::environment::mix;
 
+const TAMED_WOLF_HEALTH: u8 = 20;
+
 impl Life {
     /// Return the container left after a successful pour or source pickup.
     /// Hands and powered dispensers must agree on what can be collected.
@@ -88,7 +90,7 @@ impl Life {
             .iter()
             .enumerate()
             .filter_map(|(i, e)| {
-                if !matches!(e.body, Body::Creature(_)) {
+                if e.health == 0 || !matches!(e.body, Body::Creature(_)) {
                     return None;
                 }
                 let d = [e.at[0] - eye[0], e.at[1] + 0.7 - eye[1], e.at[2] - eye[2]];
@@ -138,9 +140,22 @@ impl Life {
                     if a.owner == 0 {
                         a.owner = mix(self.time ^ id ^ 49311).max(1)
                     }
+                    self.entities[i].health = TAMED_WOLF_HEALTH;
                     self.environment.owner.insert(id, a.owner);
                     self.environment.angry.remove(&id);
                     self.brains.remove(&id);
+                }
+                true
+            }
+            (Creature::Wolf, 319 | 320 | 363..=366)
+                if self.environment.owner.get(&id) == Some(&a.owner) =>
+            {
+                if self.entities[i].health < TAMED_WOLF_HEALTH
+                    && let Some((points, _)) = burnable_food(held)
+                {
+                    self.entities[i].health =
+                        (self.entities[i].health + points).min(TAMED_WOLF_HEALTH);
+                    consume(&mut a.pack.items.belt[aim.slot]);
                 }
                 true
             }
@@ -232,6 +247,7 @@ impl Life {
                     .iter()
                     .find(|e| {
                         e.id != id
+                            && e.health > 0
                             && matches!(e.body,Body::Creature(k) if k==kind)
                             && dist(at, e.at) <= 64.
                             && self
@@ -240,8 +256,8 @@ impl Life {
                                 .get(&e.id)
                                 .is_some_and(|&until| until > self.time)
                     })
-                    .map(|e| (e.id, e.at));
-                if let Some((other, pos)) = mate {
+                    .map(|e| (e.id, e.at, e.fleece));
+                if let Some((other, pos, fleece)) = mate {
                     self.environment.love.remove(&other);
                     for k in [id, other] {
                         self.environment.cooldown.insert(k, self.time + 6000);
@@ -249,8 +265,18 @@ impl Life {
                     self.entity(
                         std::array::from_fn(|d| (at[d] + pos[d]) * 0.5),
                         Body::Young(kind),
-                        8,
+                        kind.max_hp(),
                     );
+                    if kind == Creature::Sheep {
+                        // Either parent can pass on the color. The shorn
+                        // flag belongs to the adult and is never inherited.
+                        let color = if mix(id ^ other ^ self.time) & 1 == 0 {
+                            self.entities[i].fleece
+                        } else {
+                            fleece
+                        };
+                        self.entities.last_mut().unwrap().fleece = color & 15;
+                    }
                 } else {
                     self.environment.love.insert(id, self.time + 600);
                 }

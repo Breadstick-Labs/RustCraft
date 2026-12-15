@@ -51,8 +51,12 @@ impl Life {
             Body::Creature(Creature::Chicken) => 365,
             Body::Creature(Creature::Spider) => 287,
             Body::Creature(Creature::Creeper) => 289,
-            _ => 367,
+            Body::Creature(Creature::Zombie) => 367,
+            _ => return,
         };
+        if matches!(e.body, Body::Creature(Creature::Pig)) && self.saddles.remove(&e.id).is_some() {
+            self.drop_stack(e.at, Stack::one(329));
+        }
         if matches!(e.body, Body::Creature(Creature::Cow | Creature::Mooshroom)) {
             self.drop_stack(e.at, Stack::one(334));
         }

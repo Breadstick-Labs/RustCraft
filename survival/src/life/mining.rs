@@ -1,5 +1,5 @@
 //! Server and solo mining share progress, tool wear and drop rules.
-use super::{Aim, Block, Body, Cell, Creature, Explorer, Life, Outcome, Stack, World, at, center};
+use super::{Aim, Block, Cell, Creature, Explorer, Life, Outcome, Stack, World, at, center};
 use crate::{contact_wear, enchant::Enchantments, mining::digging, wear_tool};
 
 #[derive(Debug, Clone, Copy)]
@@ -110,7 +110,7 @@ impl Life {
         actor.break_delay = 6;
         *actor.journal.mined.entry(block).or_default() += 1;
         if block == 97 {
-            self.entity(center(position), Body::Creature(Creature::Silverfish), 8);
+            self.spawn_creature(center(position), Creature::Silverfish);
         }
         if block == 59 && mature {
             self.drop_stack(center(position), Stack::one(296));

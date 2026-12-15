@@ -70,6 +70,7 @@ fn only_the_wolfs_owner_can_change_its_sitting_state() {
 mod animals;
 mod monsters;
 mod simulation;
+mod validation;
 
 const Y: i32 = 116;
 

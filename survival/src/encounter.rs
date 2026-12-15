@@ -121,10 +121,9 @@ impl Life {
                     .count()
                     < 12
                 {
-                    self.entity(
+                    self.spawn_creature(
                         [x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5],
-                        Body::Creature(Creature::Enderman),
-                        40,
+                        Creature::Enderman,
                     );
                 }
             }
