@@ -283,18 +283,18 @@ def validate_landings(cases):
                "StonePlate": 0}
     require("touchdown", cases.get("touchdown", {}).keys(),
             (f"{floor}/{height}/{steps}" for floor in heights
-             for height in (48, 49, 160) for steps in (1, 3)))
+             for height in (48, 49, 63, 64, 127, 128, 160) for steps in (1, 3)))
     for key, row in cases["touchdown"].items():
         floor, height, _ = key.split("/")
         divisor = 32 if floor.startswith("Bed") else 16
-        loss = max(0, (int(height) + divisor - 1) // divisor - 3)
+        loss = max(0, int(height) // divisor - 3)
         expect(row, f"touchdown/{key}", health=20 - loss, saved=True, height16=heights[floor])
     require("fall_break", cases.get("fall_break", {}).keys(),
             (f"{block}/{band}/{steps}" for block in ("Ladder", "Vines", "Cobweb", "Water")
              for band in ("gap", "low", "all") for steps in (1, 3)))
     for key, row in cases["fall_break"].items():
         block, band, _ = key.split("/")
-        health = 15 if block in ("Ladder", "Vines") else 16
+        health = 16 if block in ("Ladder", "Vines") else 17
         expect(row, f"fall_break/{key}", health=health if band == "gap" else 20, saved=True)
     require("body_contact", cases.get("body_contact", {}).keys(),
             (f"{floor}/{contact}" for floor in ("Stone", "SoulSand", "Farmland", "Slab")
@@ -315,7 +315,7 @@ def validate_landings(cases):
     require("slide_exit", cases.get("slide_exit", {}).keys(),
             (f"{rung}/{exit}" for rung in ("Ladder", "Vines") for exit in ("release", "broken", "side")))
     for key, row in cases["slide_exit"].items():
-        expect(row, f"slide_exit/{key}", held=20, health=15 if key.endswith("/release") else 12)
+        expect(row, f"slide_exit/{key}", held=20, health=16 if key.endswith("/release") else 13)
     require("touchdown_exit", cases.get("touchdown_exit", {}).keys(),
             (f"{kind}/{save}" for kind in ("snow", "jump") for save in ("true", "false")))
     for key, row in cases["touchdown_exit"].items():

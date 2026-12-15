@@ -123,7 +123,9 @@ impl Life {
             && (!stopped || motion.touchdown.is_some())
         {
             let distance = (peak - y) * if bed { 0.5 } else { 1. };
-            let damage = (distance - 3.).ceil().max(0.) as u8;
+            // A fraction of the first block beyond the safe distance is
+            // not a full health point. Measure from the actual surface.
+            let damage = (distance - 3.).floor().max(0.) as u8;
             if actor.interaction.resting() {
                 actor.pending_fall = actor.pending_fall.max(damage);
             } else if damage > 0 {

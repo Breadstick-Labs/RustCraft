@@ -114,7 +114,7 @@ fn fractional_floor_damage_is_once_at_the_physical_contact_even_across_a_save() 
         (StonePlate, 0),
     ] {
         let y = Y as f32 + height as f32 / 16.;
-        for distance in [48, 49, 160] {
+        for distance in [48, 49, 63, 64, 127, 128, 160] {
             for steps in [1, 3] {
                 let start = y + distance as f32 / 16.;
                 let expected = descend(floor, start, Air, "", steps, false);
@@ -125,7 +125,10 @@ fn fractional_floor_damage_is_once_at_the_physical_contact_even_across_a_save() 
                 let loss = match (distance, bed) {
                     (160, true) => 2,
                     (160, false) => 7,
-                    (49, false) => 1,
+                    (128, true) => 1,
+                    (128, false) => 5,
+                    (127, false) => 4,
+                    (64, false) => 1,
                     _ => 0,
                 };
                 assert_eq!(expected.hp, 20 - loss, "{floor:?} {distance} {steps}");
@@ -276,7 +279,7 @@ fn a_slide_can_pause_then_resume_or_turn_into_a_new_fall() {
                 assert!(duration < 80);
             }
             assert_eq!(p.feet[1], 89.);
-            assert_eq!(a.vitals.health, if exit == "release" { 15 } else { 12 });
+            assert_eq!(a.vitals.health, if exit == "release" { 16 } else { 13 });
             record(
                 "slide_exit",
                 format!("{rung:?}/{exit}"),
