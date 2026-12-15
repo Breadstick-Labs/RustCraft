@@ -182,10 +182,11 @@ impl Life {
         if block == Block::Wheat {
             self.drop_stack(center(dest), Stack::one(296));
         }
-        let base = if block == Block::Cobweb {
-            Some(Stack::one(287))
-        } else {
-            crate::mining::harvest(block.launch_id(), 0, false, true).and_then(|h| h.drop)
+        let base = match block.launch_id() {
+            // Displacement recovers these even when a bare hand cannot.
+            30 => Some(Stack::one(287)),
+            70 => Some(Stack::one(70)),
+            id => crate::mining::harvest(id, 0, false, true).and_then(|h| h.drop),
         };
         if let Some(stack) = self.mined_drop(w.seed(), p, block, mature, Default::default(), base) {
             self.drop_stack(center(dest), stack);

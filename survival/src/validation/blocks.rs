@@ -12,7 +12,7 @@ fn tool(id: u16) -> u16 {
     match id {
         18 | 30 | 35 | 106 => 359,
         2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110 => 277,
-        5 | 17 | 47 | 53 | 54 | 58 | 64 | 85 | 86 | 103 | 107 => 279,
+        5 | 17 | 47 | 53 | 54 | 58 | 64 | 72 | 85 | 86 | 96 | 103 | 107 => 279,
         _ => 278,
     }
 }
@@ -386,6 +386,7 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 61
             | 62
             | 67
+            | 70
             | 71
             | 87
             | 98
@@ -427,6 +428,22 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             if name != "gold" {
                 assert!(best <= previous, "{b:?} {name} progression");
                 previous = best;
+            }
+        }
+        // These families used to fall through to a hand-only control
+        // or inherit the hardness of a different staircase material.
+        let timing = match b {
+            Block::StonePlate => Some(("pick", [50, 8, 4, 3, 2, 2])),
+            Block::WoodPlate => Some(("axe", [15, 8, 4, 3, 2, 2])),
+            Block::Trapdoor => Some(("axe", [90, 45, 23, 15, 12, 8])),
+            Block::StoneBrickStairs => Some(("pick", [150, 23, 12, 8, 6, 4])),
+            _ => None,
+        };
+        if let Some((preferred, expected)) = timing {
+            assert_eq!(times["hand"], expected[0], "{b:?} by hand");
+            for ((grade, _), ticks) in grades.iter().zip(&expected[1..]) {
+                let tool = format!("{grade}_{preferred}");
+                assert_eq!(times[&tool], *ticks, "{b:?} with {tool}");
             }
         }
         record(
