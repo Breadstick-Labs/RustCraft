@@ -95,6 +95,19 @@ impl Machines {
 
     fn shift(&mut self, w: &mut World, from: Cell, to: Cell) {
         let b = read(w, from);
+        // A piston head or another block may occupy the same support
+        // immediately. The control belongs to the old face, not its replacement.
+        for at in self.mounted_on(w, from) {
+            let block = read(w, at);
+            self.remove_node(at);
+            self.write(w, at, Block::Air);
+            self.wake(at);
+            self.effects.push(Effect::PistonDisplaced {
+                at,
+                block,
+                direction: [0; 3],
+            });
+        }
         self.write(w, to, b);
         self.write(w, from, Block::Air);
         self.nodes.remove(&to);

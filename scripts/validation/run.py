@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+from math import factorial, perm, prod
 import os
 from pathlib import Path
 import sqlite3
@@ -105,6 +106,23 @@ def validate_content(cases, items, recipes):
         index += 1
 
 
+def validate_layouts(craft):
+    # Count distinct grids independently from the simulation's slot walk.
+    for key, sample in craft.items():
+        w, h = sample["width"], sample["height"]
+        inputs = list(map(tuple, sample["inputs"]))
+        if w == h == 0:
+            copies = prod(factorial(n) for n in Counter(inputs).values())
+            sizes = [perm(n, len(inputs)) // copies for n in (9, 4)]
+        else:
+            if not (1 <= w <= 3 and 1 <= h <= 3 and len(inputs) == w * h):
+                raise ValueError(f"invalid dimensions for craft/{key}")
+            mirrored = [item for row in range(h) for item in reversed(inputs[row*w:(row+1)*w])]
+            faces = 1 if mirrored == inputs else 2
+            sizes = [(n + 1 - w) * (n + 1 - h) * faces for n in (3, 2)]
+        expect(sample, f"craft/{key}", layouts=sizes[0], personal=sizes[1])
+
+
 def validate_samples(cases):
     # The registry cannot express these fixtures. Keep the sampled cases
     # explicit so an accidentally skipped test cannot shrink a green report.
@@ -136,6 +154,9 @@ def validate_samples(cases):
     require("ice", cases["ice"].keys(),
             (f"{world}/{floor}" for world in ("Uplands", "Nether") for floor in ("Stone", "Water", "Air")))
 
+    require("moving_mount", cases["moving_mount"].keys(),
+            (f"{mover}/{part}" for mover in ("Piston", "StickyPiston", "Sand", "Gravel")
+             for part in ("Lever", "StoneButton", "RedstoneTorch")))
     sides = ("north", "east", "south", "west")
     require("flow", cases["flow"].keys(),
             (f"{world}/{fluid}/{side}" for world in ("Uplands", "Nether", "End")
@@ -180,6 +201,7 @@ def validate(cases):
         raise ValueError("registry and checked-in content sizes disagree")
 
     validate_content(cases, items, recipes)
+    validate_layouts(cases["craft"])
     goals = list(rows(CATALOG / "achievements.csv"))
     require("goal", cases["goal"].keys(), (row["goal_key"] for row in goals))
     for row in goals:

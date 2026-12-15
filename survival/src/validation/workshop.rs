@@ -87,6 +87,27 @@ fn exercise(recipe: &Recipe, indexes: impl Iterator<Item = usize>) -> bool {
     portable
 }
 
+// Enumerate each distinct placement. Equal ingredients can trade places
+// without changing a grid, so give later copies increasing slot numbers.
+fn distribute(r: &Recipe, slots: &mut Vec<usize>, visit: &mut impl FnMut(&[usize])) {
+    let i = slots.len();
+    if i == r.inputs.len() {
+        visit(slots);
+        return;
+    }
+    let start = r.inputs[..i]
+        .iter()
+        .rposition(|item| *item == r.inputs[i])
+        .map_or(0, |last| slots[last] + 1);
+    for slot in start..9 {
+        if !slots.contains(&slot) {
+            slots.push(slot);
+            distribute(r, slots, visit);
+            slots.pop();
+        }
+    }
+}
+
 #[test]
 fn all_recipes_handle_offset_mirror_and_a_blocked_destination() {
     for (i, r) in RECIPES.iter().enumerate() {
@@ -94,16 +115,21 @@ fn all_recipes_handle_offset_mirror_and_a_blocked_destination() {
         let mut layouts = 0;
         let mut personal = 0;
         if w == 0 {
-            // Start in the four pack slots and cycle through the table.
-            let order = [0, 1, 3, 4, 2, 5, 6, 7, 8];
-            for offset in 0..9 {
-                personal += usize::from(exercise(r, (0..9).map(|i| order[(i + offset) % 9])));
+            distribute(r, &mut Vec::new(), &mut |cells| {
+                personal += usize::from(exercise(r, cells.iter().copied()));
                 layouts += 1;
-            }
+            });
         } else {
+            let symmetric = r
+                .inputs
+                .chunks_exact(w)
+                .all(|row| row.iter().eq(row.iter().rev()));
             for x in 0..=3 - w {
                 for y in 0..=3 - h {
                     for mirror in [false, true] {
+                        if mirror && symmetric {
+                            continue;
+                        }
                         let cells = (0..w * h).map(|j| {
                             let column = if mirror { w - 1 - j % w } else { j % w };
                             3 * (y + j / w) + x + column

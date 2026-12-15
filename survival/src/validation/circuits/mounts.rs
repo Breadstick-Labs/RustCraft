@@ -135,3 +135,83 @@ fn floor_parts_cannot_be_placed_over_air_by_clicking_a_side() {
         assert_eq!(w.get(16, 115, 0), Block::Air);
     }
 }
+
+#[test]
+fn moving_a_support_releases_a_live_wall_control_across_the_chunk_seam() {
+    use Block::*;
+    let part = [16, 115, 0];
+    let gauge = [17, 115, 0];
+    let support = [15, 115, 0];
+    let floor = [15, 114, 0];
+    let switch = [15, 115, -2];
+    for mover in [Piston, StickyPiston, Sand, Gravel] {
+        for (control, item) in [(Lever, 69), (StoneButton, 77), (RedstoneTorch, 76)] {
+            let key = format!("{mover:?}/{control:?}");
+            let mut w = World::new(451);
+            let mut life = Life::default();
+            life.rules.spawn_animals = false;
+            life.rules.spawn_monsters = false;
+            for z in -2..=1 {
+                w.set(15, 114, z, Stone);
+                w.set(15, 115, z, Air);
+            }
+            w.set(15, 113, 0, Stone);
+            w.set(16, 115, 0, Air);
+            let falls = matches!(mover, Sand | Gravel);
+            w.set(15, 115, 0, if falls { mover } else { Stone });
+            if !falls {
+                place(&mut w, &mut life.machines, [15, 115, -1], mover, [0, 0, 1]);
+                place(&mut w, &mut life.machines, switch, Lever, EAST);
+            }
+            place(&mut w, &mut life.machines, gauge, Tideglass, EAST);
+            assert_eq!(put(&mut life, &mut w, item, support, part), None, "{key}");
+            if control != RedstoneTorch {
+                assert!(life.machines.interact(&mut w, part, 0));
+            }
+            for _ in 0..4 {
+                life.tick(&mut w, &[[16.5, 115., 3.5]]);
+                life.take_changes();
+            }
+            let before = read(&mut w, gauge).emission();
+            assert_eq!(before, 15, "{key} initial power");
+            if falls {
+                assert!(life.change(&mut w, floor, Air));
+            } else {
+                assert!(life.machines.interact(&mut w, switch, life.time));
+            }
+            life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            for _ in 0..24 {
+                life.tick(&mut w, &[[16.5, 115., 3.5]]);
+                life.take_changes();
+            }
+            if falls {
+                assert_eq!(read(&mut w, floor), mover, "{key} landing");
+                assert_eq!(read(&mut w, support), Air);
+            } else {
+                assert_eq!(read(&mut w, support), PistonHead, "{key} extension");
+                assert_eq!(w.get(15, 115, 1), Stone);
+            }
+            assert_eq!(read(&mut w, part), Air, "{key} orphan control");
+            let after = read(&mut w, gauge).emission();
+            assert_eq!(after, 0, "{key} stuck output");
+            assert_eq!(life.machines.signal(part), 0, "{key}");
+            let drops: Vec<_> = life
+                .entities
+                .iter()
+                .filter_map(|e| {
+                    if let Body::Drop(s) = e.body {
+                        Some(s)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            assert_eq!(drops, [Stack::one(item)], "{key}");
+            record(
+                "moving_mount",
+                key,
+                json!({"material":control.launch_id(),"mover":mover.launch_id(),"before":before,"after":after,"drops":drops}),
+            );
+        }
+    }
+}

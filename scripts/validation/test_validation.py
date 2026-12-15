@@ -47,6 +47,20 @@ class Probes(unittest.TestCase):
             with patch.dict(facts, {field: None}), self.assertRaisesRegex(ValueError, field):
                 run.validate_content(cases, items, rows)
 
+    def test_layout_count_distinguishes_mirrors_and_repeated_ingredients(self):
+        a, b = [8, 0], [1, -1]
+        for w, h, cells, layouts, personal in (
+            (2, 1, [a, a], 6, 2),
+            (2, 1, [a, b], 12, 4),
+            (3, 2, [b, a, b, a, b, a], 2, 0),
+            (0, 0, [a, b, a], 252, 12),
+            (0, 0, [a, b, a, b], 756, 6),
+        ):
+            row = dict(inputs=cells, width=w, height=h, layouts=layouts, personal=personal)
+            run.validate_layouts({"0": row})
+            with self.assertRaisesRegex(ValueError, "layouts"):
+                run.validate_layouts({"0": row | {"layouts": layouts + 1}})
+
     def test_untrusted_text_is_data_in_the_offline_view(self):
         sample = {"raw": "</script><script>void(0)</script>"}
         with tempfile.TemporaryDirectory() as folder, patch.object(run, "OUTPUT", Path(folder)):
@@ -147,6 +161,8 @@ class Evidence(unittest.TestCase):
         self.assertIsNone(reference.capacity("Yes (8), except at night"))
         props = {"Luminous": "Yes (12) (when active)"}
         self.assertEqual(reference.emission(props, "LitFurnace"), 12)
+        self.assertEqual(reference.emission(props, "LitFurnaceNorth"), 12)
+        self.assertIsNone(reference.emission(props, "LitFurnaceStorm"))
         self.assertEqual(reference.emission(props, "Furnace"), 0)
         self.assertIsNone(reference.emission(props, "Unknown"))
         self.assertIsNone(reference.emission(props | {"Luminance": "No"}, "LitFurnace"))
@@ -197,12 +213,66 @@ class Evidence(unittest.TestCase):
         self.assertFalse(reference.shapeless_match(["A", "A"], [{"A"}, {"B"}]))
         self.assertFalse(reference.shapeless_match(["A"], [{"A"}, {"A"}]))
 
+    def test_linked_subtype_does_not_replace_the_wildcard(self):
+        self.db.executescript("""
+            INSERT INTO node VALUES (3,'variant:9:1','variant','Red Tile',NULL,'{}'),
+                (4,'wiki:Red_Tile','wiki','Red Tile','https://minecraft.wiki/w/Red_Tile?oldid=8','{}');
+            INSERT INTO edge VALUES (3,'related_page',4);
+        """)
+        links = reference.linked_pages(self.db)
+        self.assertEqual(reference.material_page(links, 9, 1)["title"], "Red Tile")
+        self.assertEqual(reference.material_page(links, 9, 0)["title"], "Tile")
+        self.assertEqual(reference.material_page(links, 9, -1)["title"], "Tile")
+        self.assertIsNone(reference.material_page(links, 7))
+
+    def test_variant_requires_a_direct_link_for_state_properties(self):
+        links = reference.linked_pages(self.db)
+        sample = {"base": False, "name": "TileEast", "material": 9, "hardness": 1.25,
+                  "light": 0, "instrument": "Harp"}
+        cases = {"state": {"1": sample}, "item": {}, "health": {}, "encounter": {}}
+        self.assertFalse(list(reference.properties(cases, links)))
+        links["state:TileEast"] = links["item:9"]
+        result = list(reference.properties(cases, links))
+        self.assertEqual([r["status"] for r in result], ["match", "unknown", "unknown"])
+        self.assertTrue(all(r["basis"] == "Page property" for r in result))
+
+    def test_single_slot_and_changed_layout_are_distinct_cases(self):
+        links = reference.linked_pages(self.db)
+        sample = self.case["craft"]["8"]
+        diagram = {"station": "Crafting Table", "outputs": [[["Tile", 3, None]]], "shapeless": True,
+                   "scope": "unmarked", "section": "Obtaining / Crafting"}
+        for n in (1, 2):
+            sample["inputs"] = [[9, 0]] * n
+            diagram["inputs"] = [[["Tile", 1, None]]] * n + [[]] * (9 - n)
+            self.db.execute("INSERT INTO node(key,kind,url,details) VALUES (?,'diagram','',?)",
+                            (f"diagram:Tile:{n}", json.dumps(diagram)))
+            result = list(reference.recipes(self.db, self.case, links))
+            self.assertEqual(result[-1]["status"], "match")
+            self.assertEqual(len(result), n)
+            if n > 1:
+                self.assertEqual(result[0]["status"], "different")
+                self.assertTrue(result[0]["expected"])
+                self.assertFalse(result[0]["observed"])
+
+    def test_diagrams_exclude_other_editions_examples_and_legacy_unscoped_rows(self):
+        diagram = {"station": "Crafting Table", "section": "Obtaining / Crafting"}
+        self.assertFalse(reference.current_diagram(diagram, "craft"))
+        for scope in ("other", "unknown", "java", "unmarked"):
+            row = diagram | {"scope": scope}
+            self.assertEqual(reference.current_diagram(row, "craft"), scope in ("java", "unmarked"))
+            for section in ("History / Java Edition", "Usage / Crafting ingredient", "Overview"):
+                self.assertFalse(reference.current_diagram(row | {"section": section}, "craft"))
+        furnace = {"scope": "java", "station": "Furnace", "section": "Obtaining / Smelting"}
+        self.assertTrue(reference.current_diagram(furnace, "smelt"))
+        self.assertFalse(reference.current_diagram(furnace, "craft"))
+
     def test_recipe_uses_layout_and_unique_output_on_the_linked_page(self):
         links = reference.linked_pages(self.db)
         for count, status in ((3, "match"), (4, "unknown")):
             diagram = {"inputs": [[["Tile", 1, None]]] + [[]] * 8,
                        "outputs": [[["Tile", count, None]]],
-                       "shapeless": False, "station": "Crafting Table"}
+                       "shapeless": False, "station": "Crafting Table",
+                       "scope": "java", "section": "Obtaining / Crafting"}
             self.db.execute("INSERT INTO node(key,kind,url,details) VALUES (?,'diagram','',?)",
                             (f"diagram:Tile:{count}", json.dumps(diagram)))
             check, = reference.recipes(self.db, self.case, links)

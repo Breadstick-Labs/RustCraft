@@ -332,16 +332,7 @@ impl Life {
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
-        if old.is_solid() && !b.is_solid() {
-            for q in self.machines.mounted_on(w, p) {
-                if let Some(stack) = crate::placement::pick(at(w, q))
-                    && self.environment.set(w, self.time, q, Block::Air)
-                {
-                    self.machines.edit(w, q, [0.; 3], [0, -1, 0]);
-                    self.drop_stack(center(q), stack);
-                }
-            }
-        }
+        self.release_mounts(w);
         if old.is_furnace() && !b.is_furnace() {
             self.spill_furnace(p);
         }
@@ -619,7 +610,20 @@ impl Life {
         self.tick_mill(w, players);
         self.wildlife_step(w, observers);
     }
+    fn release_mounts(&mut self, w: &mut World) {
+        for p in std::mem::take(&mut self.environment.lost_supports) {
+            for q in self.machines.mounted_on(w, p) {
+                if let Some(stack) = crate::placement::pick(at(w, q))
+                    && self.environment.set(w, self.time, q, Block::Air)
+                {
+                    self.machines.edit(w, q, [0.; 3], [0, -1, 0]);
+                    self.drop_stack(center(q), stack);
+                }
+            }
+        }
+    }
     fn release_detached(&mut self, w: &mut World) {
+        self.release_mounts(w);
         for (p, stack) in std::mem::take(&mut self.environment.detached) {
             if stack.id == 50 {
                 self.torches.remove(&p);

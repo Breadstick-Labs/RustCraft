@@ -57,9 +57,12 @@ def emission(fields, state):
         pairs = {"active": {"Furnace": False, "LitFurnace": True},
                  "lit": {"RedstoneOre": False, "GlowingOre": True,
                          "UnlitRedstoneTorch": False, "RedstoneTorch": True}}
-        active = pairs[conditional[2]].get(state)
+        # Facing changes a furnace's orientation, not its burning state.
+        base = re.sub(r"(?<=Furnace)(?:East|North|South|West)$", "", state)
+        active = pairs[conditional[2]].get(base)
         return None if active is None else amount(conditional[1]) if active else 0
-    if state == "Cake" and re.fullmatch(r"With a candle : Yes \([0-9]+\) when lit Otherwise : No", text):
+    if (re.fullmatch(r"Cake(?:One|Two|Three|Four|Five)?", state)
+            and re.fullmatch(r"With a candle : Yes \([0-9]+\) when lit Otherwise : No", text)):
         return 0
     return amount(text)
 
@@ -99,7 +102,7 @@ def linked_pages(db):
         SELECT src.key, dst.key, dst.title, dst.url, p.name, p.value
         FROM node src JOIN edge e ON e.src=src.id
         JOIN node dst ON dst.id=e.dst LEFT JOIN property p ON p.node=dst.id
-        WHERE src.kind IN ('item','entity') AND e.rel='related_page' AND dst.kind='wiki'
+        WHERE src.kind IN ('item','entity','state','variant') AND e.rel='related_page' AND dst.kind='wiki'
     """):
         page = links.setdefault(source, {"key": target, "title": title, "url": url, "attrs": {}})
         if page["key"] != target:
@@ -178,11 +181,20 @@ def breaking(db, cases, links):
                               reason="Java breaking time in 20 Hz ticks. No enchantments or penalties.")
 
 
+def material_page(links, item, meta=None):
+    # A wildcard requests the family, never an arbitrary first subtype.
+    if meta is not None and meta >= 0:
+        specific = links.get(f"variant:{item}:{meta}")
+        if specific:
+            return specific
+    return links.get(f"item:{item}")
+
+
 def properties(cases, links):
     for key, state in cases["state"].items():
-        if not state["base"]:
-            continue
-        page = links.get(f"item:{state['material']}")
+        page = links.get("state:" + state["name"])
+        if not page and state["base"]:
+            page = material_page(links, state["material"], state.get("variant"))
         if not page:
             continue
         fields = page["attrs"]
@@ -191,6 +203,9 @@ def properties(cases, links):
             ("light", emission(fields, state["name"])),
             ("instrument", instrument(java_value(fields.get("Note block instrument", "")))),
         ]:
+            # Air is never a mining target or a supporting instrument.
+            if state["material"] == 0 and field != "light":
+                continue
             observed = state[field]
             if field == "hardness" and observed is None:
                 if expected == -1 and cases["harvest"][key]["ticks"] is None:
@@ -198,7 +213,8 @@ def properties(cases, links):
                     expected = "unbreakable"
                 else:
                     expected = None
-            yield measurement("state", key, field, observed, expected, page["url"])
+            scope = None if state["base"] else "Property of the material linked to this block state."
+            yield measurement("state", key, field, observed, expected, page["url"], reason=scope)
 
     # Technical blocks can share a page with their portable counterparts.
     technical = {s["material"] for s in cases["state"].values() if s["base"]
@@ -316,9 +332,24 @@ def shaped_match(inputs, width, slots):
     return False
 
 
+def current_diagram(diagram, group):
+    # Limit the comparison to acquisition tables. A recipe shown as a
+    # historical example, a different edition or a use can have other rules.
+    if diagram.get("scope") not in ("java", "unmarked"):
+        return False
+    allowed = {
+        "craft": ("Crafting Table", ("Crafting", "Crafting dye")),
+        "smelt": ("Furnace", ("Smelting", "Cooking", "Smelting or blasting")),
+    }
+    station, topics = allowed[group]
+    section = diagram.get("section", "")
+    return (diagram["station"] == station
+            and any(section == "Obtaining / " + topic for topic in topics))
+
+
 def recipes(db, cases, links):
-    # Compare families and occupied positions only. Historical metadata
-    # encodes many variants which share the same article.
+    # Metadata can select distinct articles. Where several variants share
+    # a page the diagram supports only a family-level comparison.
     aliases = dict(db.execute("SELECT a.name,n.key FROM alias a JOIN node n ON n.id=a.node"))
 
     def page(option):
@@ -334,35 +365,52 @@ def recipes(db, cases, links):
     for group in ("craft", "smelt"):
         for key, case in cases[group].items():
             output = case["output"]
-            target = links.get(f"item:{output['id']}")
+            target = material_page(links, output["id"], output.get("meta"))
             if not target:
                 continue
-            ids = [i for i, _ in case["inputs"]] if group == "craft" else [int(key)]
-            ingredients = [links.get(f"item:{i}", {}).get("key", "?") if i else None for i in ids]
-            matches = {}
+            inputs = case["inputs"] if group == "craft" else [(int(key), -1)]
+            ingredients = [(material_page(links, i, meta) or {}).get("key", "?") if i else None
+                           for i, meta in inputs]
+            occupied = [name for name in ingredients if name]
+            matches, other_layout = {}, {}
             for url, raw in diagrams[target["key"]]:
                 diagram = json.loads(raw)
-                station = "Crafting Table" if group == "craft" else "Furnace"
-                if diagram["station"] != station:
+                if not current_diagram(diagram, group):
                     continue
                 slots = [{page(choice) if str(choice[1]) == "1" else "multiple" for choice in slot}
                          for slot in diagram["inputs"]]
+                candidates = matches
                 if group == "smelt":
-                    fits = slots and ingredients[0] in slots[0]
-                elif diagram["shapeless"]:
-                    fits = not case["width"] and shapeless_match(ingredients, [s for s in slots if s])
-                else:
-                    fits = case["width"] and shaped_match(ingredients, case["width"], slots)
-                if fits:
-                    for results in diagram["outputs"]:
-                        for option in results:
-                            if page(option) == target["key"] and str(option[1]).isdigit():
-                                matches[int(option[1])] = url
+                    if not slots or ingredients[0] not in slots[0]:
+                        continue
+                elif len(occupied) == 1 or diagram["shapeless"] or not case["width"]:
+                    # A single ingredient works anywhere. With multiple
+                    # ingredients, distinguish a different layout rule.
+                    if not shapeless_match(occupied, [s for s in slots if s]):
+                        continue
+                    if len(occupied) > 1 and diagram["shapeless"] != (case["width"] == 0):
+                        candidates = other_layout
+                elif not shaped_match(ingredients, case["width"], slots):
+                    continue
+                for results in diagram["outputs"]:
+                    for option in results:
+                        if page(option) == target["key"] and str(option[1]).isdigit():
+                            candidates[int(option[1])] = (url, diagram["shapeless"], diagram["scope"])
+            if not matches and other_layout:
+                source, shapeless, _ = next(iter(other_layout.values()))
+                yield measurement(group, key, "shapeless", case["width"] == 0, shapeless, source,
+                                  basis="Recipe diagram",
+                                  reason="Same material families but a different grid requirement.")
+                matches = other_layout
+                reason = "Quantity for the same materials under a different grid requirement."
+            else:
+                reason = "Matched layout and material pages. A shared page cannot verify a color or subtype."
             if len(matches) == 1:
-                count, url = next(iter(matches.items()))
-                reason = "Matched material families and layout. Variant metadata excluded."
+                count, (url, _, scope) = next(iter(matches.items()))
+                if scope == "unmarked":
+                    reason += " This row has no edition label."
             else:
                 count, url = None, target["url"]
-                reason = "No unique diagram for the measured ingredient layout"
+                reason = "No unique output count for these ingredients in an eligible acquisition diagram."
             yield measurement(group, key, "output count", output["count"], count, url,
                               basis="Recipe diagram", reason=reason)

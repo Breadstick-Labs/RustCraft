@@ -169,12 +169,17 @@ for (const group of Object.keys(cases).sort()) {
     if (!comparisons.length) badges.unchecked=1;
     const ids=[];
     if (["fuel","smelt","item","food","meal_effect","tools"].includes(group)) ids.push("item:"+key);
-    if (facts.output?.id) ids.push("item:"+facts.output.id);
+    const material=(id,meta)=>reference?.pages["variant:"+id+":"+meta]?"variant:"+id+":"+meta:"item:"+id;
+    if (facts.output?.id) ids.push(material(facts.output.id,facts.output.meta));
     for (const input of facts.ingredients||[]) ids.push("item:"+input);
-    if (group==="craft") for (const [input] of facts.inputs) if (input) ids.push("item:"+input);
+    if (group==="craft") for (const [input,meta] of facts.inputs) if (input) ids.push(material(input,meta));
     for (const k of ["material","source","receiver","item","ingredient","food"]) if (facts[k]) ids.push("item:"+facts[k]);
     if (facts.entity) ids.push("entity:"+facts.entity);
-    const pages=Array.from(new Set(ids)).map(id=>reference?.pages[id]).filter(Boolean);
+    const direct="state:"+facts.name;
+    if (["state","harvest","piston"].includes(group) && reference?.pages[direct]) {
+      ids.splice(0,ids.length,direct,"item:"+facts.material);
+    }
+    const pages=Array.from(new Map(ids.map(id=>reference?.pages[id]).filter(Boolean).map(p=>[p.url,p])).values());
     const words=[name,group,key,facts.name,...ids,...pages.map(p=>p.title),...comparisons.flatMap(c=>[c.field,c.reason,c.basis])].join(" ").toLowerCase();
     rows.push({group,key,name,facts,badges,comparisons,pages,words});
   }

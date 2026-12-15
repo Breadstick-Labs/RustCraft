@@ -213,6 +213,9 @@ pub struct Environment {
     changed: BTreeSet<Cell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) detached: Vec<(Cell, Stack)>,
+    // Controls keep their mounting face in the machine registry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) lost_supports: Vec<Cell>,
 }
 
 // Newly created environments default to false. Old checkpoints lack this field.
@@ -249,6 +252,9 @@ impl Environment {
         if w.set(p[0], p[1], p[2], b) {
             self.changed.insert(p);
             self.wake(t, p);
+            if old.is_solid() && !b.is_solid() {
+                self.lost_supports.push(p);
+            }
             if b.is_water() && washable(old) {
                 self.harvest(t, p, old);
             }
