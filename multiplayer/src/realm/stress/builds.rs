@@ -164,6 +164,10 @@ impl Build {
                 }
                 for a in x + 3..=x + 14 {
                     if farm {
+                        // At high scales some tiles intersect a hill. Clear the
+                        // growth and pickup cells before planting the row.
+                        w.set(a, Y + 2, z, Block::Air);
+                        w.set(a, Y + 3, z, Block::Air);
                         w.set(a, Y + 1, z + 1, Block::Farmland);
                         let stem = [a, Y + 2, z + 1];
                         assert!(life.environment.plant(w, life.time, stem, Block::MelonStem));
