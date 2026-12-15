@@ -412,14 +412,6 @@ impl Life {
                     }
                     return true;
                 }
-                (Some(372), Block::SoulSand)
-                    if w.generator() == Generator::Nether && at(w, p) == Block::Air =>
-                {
-                    self.environment.plant(w, self.time, p, Block::NetherWart);
-                    consume(&mut a.pack.items.belt[slot]);
-                    out.changed = Some(p);
-                    return true;
-                }
                 (_, bed)
                     if bed.launch_id() == 26
                         && matches!(w.generator(), Generator::Nether | Generator::End) =>

@@ -125,11 +125,12 @@ impl Realm {
             } else {
                 return Ok(false);
             };
-        } else if a.action == Verb::Use
+        } else if n > 0
+            && a.action == Verb::Use
             && n.is_multiple_of(4)
             && held.and_then(placement::block).is_some()
         {
-            cmd = Some(Command::Use);
+            cmd = Some(Command::RepeatUse);
         }
         let mut input = Input {
             yaw: player.yaw,

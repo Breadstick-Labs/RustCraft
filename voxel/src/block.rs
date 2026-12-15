@@ -532,7 +532,10 @@ impl Block {
     }
     pub const fn ticks_as_plant(self) -> bool {
         self.natural_leaves()
-            || matches!(self.launch_id(), 6 | 81 | 83)
+            || matches!(
+                self.launch_id(),
+                6 | 39 | 40 | 60 | 81 | 83 | 104..=106 | 115
+            )
             || matches!(self.wheat_age(), Some(0..=6))
     }
     pub const fn is_fluid(self) -> bool {

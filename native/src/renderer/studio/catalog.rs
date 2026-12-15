@@ -124,16 +124,12 @@ pub(super) fn items() -> Vec<Entry> {
         .map(|(id, meta)| {
             let stack = Stack { id, meta, count: 1 };
             let def = item(id).expect("unregistered content");
-            // Vehicles and framed art use actor models. Planting, pouring and
-            // signing bypass the standard placement table.
+            // Vehicles and framed art use actor models. Pouring and signing
+            // bypass the standard placement table.
             let block = placement::block(stack).or(match id {
-                295 => Some(Block::Wheat0),
                 323 => Some(Block::StandingSign),
                 326 => Some(Block::Water),
                 327 => Some(Block::Lava),
-                361 => Some(Block::PumpkinStem),
-                362 => Some(Block::MelonStem),
-                372 => Some(Block::NetherWart),
                 _ => None,
             });
             let key = format!("{id}:{meta}");

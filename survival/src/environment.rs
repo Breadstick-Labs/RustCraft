@@ -273,9 +273,7 @@ impl Environment {
                 self.flow.remove(&p);
             }
             self.growth.remove(&p);
-            if !matches!(b, Block::PumpkinStem | Block::MelonStem | Block::NetherWart) {
-                self.crops.remove(&p);
-            }
+            self.crops.remove(&p);
             true
         } else {
             false
@@ -289,7 +287,20 @@ impl Environment {
             .min(7)
     }
     pub fn plant(&mut self, w: &mut World, t: u64, p: Cell, crop: Block) -> bool {
-        if crop == Block::Wheat {
+        if !matches!(
+            crop,
+            Block::Wheat
+                | Block::Wheat0
+                | Block::PumpkinStem
+                | Block::MelonStem
+                | Block::NetherWart
+        ) || !(1..HEIGHT as i32).contains(&p[1])
+            || !matches!(get(w, p), Block::Air | Block::Fire)
+            || !plant_supported(w, p, crop)
+        {
+            return false;
+        }
+        if matches!(crop, Block::Wheat | Block::Wheat0) {
             return self.set(w, t, p, Block::Wheat0);
         }
         if !self.set(w, t, p, crop) {
@@ -299,10 +310,15 @@ impl Environment {
         true
     }
     pub fn fertilize(&mut self, w: &mut World, p: Cell) -> bool {
-        if matches!(get(w, p).wheat_age(), Some(0..=6)) {
+        let b = get(w, p);
+        if !plant_supported(w, p, b) {
+            return false;
+        }
+        if matches!(b.wheat_age(), Some(0..=6)) {
             return self.ripen(w, p, 7);
         }
-        if let Some(stage) = self.crops.get_mut(&p)
+        if matches!(b, Block::PumpkinStem | Block::MelonStem)
+            && let Some(stage) = self.crops.get_mut(&p)
             && *stage < 7
         {
             *stage = 7;
@@ -388,48 +404,6 @@ impl Environment {
                 }
             }
         }
-        if t.is_multiple_of(240) {
-            let mut fruits = vec![];
-            for (&p, stage) in &mut self.crops {
-                if !players
-                    .iter()
-                    .any(|a| (p[0] as f32 - a[0]).abs() < 128. && (p[2] as f32 - a[2]).abs() < 128.)
-                {
-                    continue;
-                }
-                if !mix(t ^ (p[0] as u64) ^ (p[2] as u64).rotate_left(17)).is_multiple_of(4) {
-                    continue;
-                }
-                if get(w, p) == Block::NetherWart {
-                    *stage = stage.saturating_add(1).min(7);
-                    continue;
-                }
-                let sky = if overworld {
-                    (self.weather.daylight(hour) * 15.).round() as u8
-                } else {
-                    0
-                };
-                if w.light_at(add(p, [0, 1, 0]), sky) < 9 {
-                    continue;
-                }
-                if *stage < 7 {
-                    *stage += 1;
-                    continue;
-                }
-                let fruit = match get(w, p) {
-                    Block::PumpkinStem => Block::Pumpkin,
-                    Block::MelonStem => Block::Melon,
-                    _ => continue,
-                };
-                let dest = add(p, SIDES[(t as usize / 240) % 4]);
-                if get(w, dest) == Block::Air && get(w, add(dest, [0, -1, 0])).is_solid() {
-                    fruits.push((dest, fruit));
-                }
-            }
-            for (p, b) in fruits {
-                self.set(w, t, p, b);
-            }
-        }
     }
 
     fn surface_weather(&mut self, w: &mut World, t: u64, hour: u64, p: Cell, biome: Biome) {
@@ -513,6 +487,14 @@ impl Environment {
 
     fn update(&mut self, w: &mut World, t: u64, p: Cell) {
         let block = get(w, p);
+        // Machine writes wake neighbors too, but can bypass set. Discard
+        // counters left at a vacated position after the stroke.
+        if !matches!(block.launch_id(), 6 | 60 | 81 | 83) {
+            self.growth.remove(&p);
+        }
+        if !matches!(block.launch_id(), 104 | 105 | 115) {
+            self.crops.remove(&p);
+        }
         let down = add(p, [0, -1, 0]);
         if block == Block::Fire {
             self.burn(w, t, p);
@@ -521,6 +503,10 @@ impl Environment {
             if p[1] > 0 && motion::unsupported(get(w, down)) {
                 self.gravity.schedule(t + 1, p);
             }
+            return;
+        }
+        if block == Block::Farmland && get(w, add(p, [0, 1, 0])).is_solid() {
+            self.set(w, t, p, Block::Dirt);
             return;
         }
         if block.cake_slices().is_some() && !get(w, down).is_solid() {

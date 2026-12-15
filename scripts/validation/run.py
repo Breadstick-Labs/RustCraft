@@ -288,6 +288,12 @@ def validate(cases):
     validate_health(cases)
     registry = cases["registry"]["live"]
     require("serving", cases["serving"].keys(), map(str, range(1, 7)))
+    require("plant", cases.get("plant", {}).keys(),
+            (f"{world}/{item}" for world in ("surface", "nether", "end")
+             for item in (59, 104, 105, 115, 295, 361, 362, 372)))
+    for key, facts in cases["plant"].items():
+        expect(facts, f"plant/{key}", trials=16, edits=3, spent=3, age=0)
+
     for group in ("state", "harvest", "piston", "transmission"):
         require(group, cases[group].keys(), map(str, range(registry["states"])))
     for key, state in cases["state"].items():

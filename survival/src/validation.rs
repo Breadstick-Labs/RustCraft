@@ -6,6 +6,7 @@ mod duration;
 mod environment;
 mod food;
 mod goals;
+mod growth;
 mod workshop;
 
 use serde::Serialize;

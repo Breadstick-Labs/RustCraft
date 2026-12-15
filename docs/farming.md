@@ -17,6 +17,14 @@ The shore and desert coordinates work with structures on or off. If you created 
 - Both plants need air above the tip. They grow up to three blocks tall, even at night. Leave the base when cutting. Bone meal has no effect on either plant.
 - Stay nearby. Each new section takes 16 random growth checks, averaging about **18 minutes** at normal game speed. Some plants take longer. A second player beside the same field doesn't speed it up.
 
+## Plant a field
+
+Till bare grass or dirt from above or from the side. Aim at the top face or a wall beside the empty planting space. Wheat, pumpkin and melon need farmland. A dry, empty plot eventually turns back to dirt. A planted plot stays tilled through a dry spell.
+
+Give each pumpkin or melon stem good light and leave space beside it over dirt, grass, mycelium or farmland. Harvest the fruit to let that stem produce again. Fruit growing on tilled ground packs it back into dirt. Bone meal ripens wheat and stems in one use. A ripe stem still needs time and room for its fruit.
+
+Nether wart needs soul sand and grows even in darkness in any dimension. Bone meal has no effect. Stay nearby while the plants grow. A harvest takes about 34 minutes on average and the wait varies by plant.
+
 ## Build a flood harvester
 
 ![Two dispensers send water over wheat beds. Loose grain and seeds travel toward the wooden landing. A separate ditch waters the cane behind the field.](harvest.png)

@@ -51,29 +51,16 @@ impl Life {
         out: &mut Outcome,
     ) -> bool {
         let soil = at(w, h);
+        let above = [h[0], h[1] + 1, h[2]];
         if (290..=294).contains(&id)
             && matches!(soil, Block::Grass | Block::Dirt)
-            && at(w, [h[0], h[1] + 1, h[2]]) == Block::Air
+            && p[1] >= h[1]
+            && above[1] < HEIGHT as i32
+            && at(w, above) == Block::Air
+            && self.change(w, h, Block::Farmland)
         {
-            self.change(w, h, Block::Farmland);
             wear_tool(&mut a.pack.items.belt[aim.slot], 1);
             out.changed = Some(h);
-            return true;
-        }
-        if matches!(id, 295 | 361 | 362)
-            && soil == Block::Farmland
-            && p == [h[0], h[1] + 1, h[2]]
-            && at(w, p) == Block::Air
-        {
-            let crop = match id {
-                295 => Block::Wheat,
-                361 => Block::PumpkinStem,
-                _ => Block::MelonStem,
-            };
-            if self.environment.plant(w, self.time, p, crop) {
-                consume(&mut a.pack.items.belt[aim.slot]);
-                out.changed = Some(p);
-            }
             return true;
         }
         if id == 351
@@ -82,9 +69,7 @@ impl Life {
                 || self.environment.grow_tree(w, self.time, h, soil))
         {
             consume(&mut a.pack.items.belt[aim.slot]);
-            if matches!(soil.launch_id(), 6 | 59) {
-                out.changed = Some(h);
-            }
+            out.changed = Some(h);
             return true;
         }
         let bucket_at = if id == 325 { h } else { p };

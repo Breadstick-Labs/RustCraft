@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 /// rails, ladders and permanent structures still hold back a stream.
 pub(crate) fn washable(b: Block) -> bool {
     matches!(b.launch_id(),
-        6 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 69 | 75..=78 | 93 | 94 | 104..=106 | 115
+        6 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 69 | 75..=78 | 93 | 94 | 104..=106 | 111 | 115
     )
 }
 
@@ -112,8 +112,10 @@ impl Environment {
     }
 
     pub(super) fn uproot(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
-        self.harvest(w.seed(), t, p, b);
-        self.set(w, t, p, Block::Air);
+        if b != Block::Air && get(w, p) == b {
+            self.harvest(w.seed(), t, p, b);
+            self.set(w, t, p, Block::Air);
+        }
     }
 
     /// Capture maturity before replacing the plant and clearing its stage.

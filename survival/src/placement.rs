@@ -23,13 +23,16 @@ impl Target {
 /// The host repeats this raycast from the authoritative position. Picking a
 /// slab's top can change the cell being filled without changing the hit face.
 pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Target> {
-    let ray = player.target_with_bucket(w, held.is_some_and(|s| matches!(s.id, 325 | 374)))?;
+    let ray =
+        player.target_with_bucket(w, held.is_some_and(|s| matches!(s.id, 111 | 325 | 374)))?;
     let cell = ray.cell.to_array();
     let [x, y, z] = cell;
     let mut adjacent = ray.previous.to_array();
     let material = w.get(x, y, z);
     let building = held.and_then(block);
-    if building.is_some() && replaceable(material) {
+    if building == Some(Block::LilyPad) && matches!(material, Block::Water | Block::Ice) {
+        adjacent = [x, y + 1, z];
+    } else if building.is_some() && replaceable(material) {
         adjacent = cell;
     }
     let merge =
@@ -55,6 +58,10 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
 
 pub fn block(stack: Stack) -> Option<Block> {
     let id = match stack.id {
+        59 | 295 => return Some(Block::Wheat0),
+        361 => 104,
+        362 => 105,
+        372 => 115,
         355 => 26,
         331 => 55,
         356 => 93,
@@ -77,6 +84,13 @@ pub(crate) fn prepare(
     (hit, at): (Cell, Cell),
     direction: [f32; 3],
 ) -> Option<(Block, Cell)> {
+    if !(0..rustcraft_voxel::HEIGHT as i32).contains(&at[1])
+        || matches!(b.launch_id(), 59 | 104 | 105 | 115)
+        || (b == Block::LilyPad
+            && (at != [hit[0], hit[1] + 1, hit[2]] || w.get(at[0], at[1], at[2]) != Block::Air))
+    {
+        return None;
+    }
     let offset = if hit == at {
         [0, -1, 0]
     } else {
@@ -142,6 +156,10 @@ pub fn pick(block: Block) -> Option<Stack> {
 #[test]
 fn block_items_round_trip_and_active_states_pick_inactive_items() {
     for (item, id) in [
+        (295, 59),
+        (361, 104),
+        (362, 105),
+        (372, 115),
         (355, 26),
         (331, 55),
         (356, 93),

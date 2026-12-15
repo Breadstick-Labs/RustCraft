@@ -112,11 +112,6 @@ impl Build {
     // twenty-tick button press. Twelve dust cells drive twelve sticky pistons.
     fn rows(&mut self, w: &mut World, life: &mut Life, scale: i32) {
         let farm = self.scenario == Scenario::Harvest;
-        if farm {
-            // At tick 720 the growth direction is -Z. The first pulse
-            // arrives *after* that tick, breaking the newly grown melons.
-            life.time = 714;
-        }
         for i in -2 * scale..2 * scale {
             for j in -4 * scale..4 * scale {
                 // Leave space for the first row to push three cells north
@@ -164,9 +159,11 @@ impl Build {
                 }
                 for a in x + 3..=x + 14 {
                     if farm {
-                        // At high scales some tiles intersect a hill. Clear the
-                        // growth and pickup cells before planting the row.
-                        w.set(a, Y + 2, z, Block::Air);
+                        // These pistons aren't soil. Preload a quarter of the row
+                        // for a reproducible pulse, independent of growth timing.
+                        let load = if a % 4 == 0 { Block::Melon } else { Block::Air };
+                        w.set(a, Y + 2, z, load);
+                        w.set(a, Y + 2, z + 1, Block::Air);
                         w.set(a, Y + 3, z, Block::Air);
                         w.set(a, Y + 1, z + 1, Block::Farmland);
                         let stem = [a, Y + 2, z + 1];
@@ -319,7 +316,7 @@ impl Build {
                     .iter()
                     .all(|&(_, extended, n)| n == 1 && !extended)
             );
-            assert!(stats.melons_harvested > stats.pistons / 10);
+            assert_eq!(stats.melons_harvested * 4, stats.pistons);
         }
         if self.crowd > 0 {
             assert_eq!(stats.spawned, 1, "expected a single occupied cage exit");

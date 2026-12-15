@@ -1,0 +1,241 @@
+use super::*;
+use Block::*;
+use rustcraft_voxel::Generator;
+
+const ROOT: Cell = [15, 110, 0];
+
+fn reload(w: &mut World, env: &mut Environment) {
+    let mut bytes = Vec::new();
+    w.snapshot().write_to(&mut bytes).unwrap();
+    *w = World::from_bytes(&bytes).unwrap();
+    *env = serde_json::from_slice(&serde_json::to_vec(env).unwrap()).unwrap();
+}
+
+#[test]
+fn wart_uses_three_local_growth_rolls_independent_of_roof_player_count_and_reload() {
+    let p = [3, 116, 9];
+    let sample = |roof, players: &[Point], resume| {
+        let mut w = World::with_generator(25, Generator::End);
+        let mut env = Environment::default();
+        w.set(3, 115, 9, SoulSand);
+        w.set(3, 117, 9, roof);
+        assert!(env.plant(&mut w, 0, p, NetherWart));
+        let mut stages = vec![];
+        let mut age = 0;
+        for t in 1..=4000 {
+            env.tick_plants(&mut w, t, 18000, players);
+            let next = env.crop_age(p, NetherWart);
+            if next != age {
+                stages.push((t, next));
+                age = next;
+            }
+            if resume && t == 1000 {
+                reload(&mut w, &mut env);
+            }
+        }
+        stages
+    };
+    let near = [3.5, 116., 8.5];
+    let steps = sample(Air, &[near], false);
+    assert_eq!(steps.iter().map(|v| v.1).collect::<Vec<_>>(), [2, 4, 7]);
+    assert_eq!(sample(Stone, &[near, near], true), steps);
+    assert!(sample(Stone, &[[136., 116., 8.]], false).is_empty());
+}
+
+#[test]
+fn an_old_wart_counter_cannot_duplicate_its_yield_under_a_flood_and_support_loss() {
+    for old in 0..=7 {
+        let mut w = World::with_generator(25, Generator::End);
+        let mut env = Environment::default();
+        w.set(15, 109, 0, SoulSand);
+        assert!(env.plant(&mut w, 0, ROOT, NetherWart));
+        env.crops.insert(ROOT, old);
+        reload(&mut w, &mut env);
+        assert!(!env.fertilize(&mut w, ROOT));
+        assert_eq!(env.crop_age(ROOT, NetherWart), old);
+        let t = (1..=300)
+            .find(|&t| roll(w.seed(), t, ROOT).is_multiple_of(10))
+            .unwrap();
+        env.plant_tick(&mut w, t, 0, ROOT);
+        let age = env.crop_age(ROOT, NetherWart);
+        assert_eq!(age, [2, 2, 4, 4, 7, 7, 7, 7][usize::from(old)]);
+        env.set(&mut w, t, [15, 109, 0], Stone);
+        if old % 2 == 0 {
+            env.set(&mut w, t, ROOT, Water);
+        }
+        env.update(&mut w, t + 1, ROOT);
+        env.uproot(&mut w, t + 1, ROOT, NetherWart);
+        assert!(env.crops.is_empty());
+        assert_eq!(env.detached.len(), 1);
+        let (cell, stack) = env.detached[0];
+        assert_eq!((cell, stack.id), (ROOT, 372));
+        assert!(if age == 7 {
+            (2..=4).contains(&stack.count)
+        } else {
+            stack.count == 1
+        });
+        assert_eq!(get(&mut w, ROOT), if old % 2 == 0 { Water } else { Air });
+        env.set(&mut w, t + 2, ROOT, Air);
+        w.set(15, 109, 0, SoulSand);
+        assert!(env.plant(&mut w, t + 3, ROOT, NetherWart));
+        assert_eq!(env.crop_age(ROOT, NetherWart), 0);
+    }
+}
+
+#[test]
+fn stems_respond_to_irrigation_light_and_any_matching_adjacent_fruit() {
+    for (stem, fruit) in [(PumpkinStem, Pumpkin), (MelonStem, Melon)] {
+        let mut w = World::with_generator(25, Generator::End);
+        let mut env = Environment::default();
+        w.set(15, 109, 0, Farmland);
+        assert!(env.plant(&mut w, 0, ROOT, stem));
+        assert_eq!(crop_chance(&mut w, &env, ROOT), 13);
+        w.set(19, 109, 4, Water);
+        assert_eq!(crop_chance(&mut w, &env, ROOT), 7);
+        w.set(16, 110, 1, stem);
+        assert_eq!(crop_chance(&mut w, &env, ROOT), 13);
+        w.set(16, 110, 1, Air);
+        w.set(21, 110, 0, Torch);
+        assert_eq!(w.light_at(ROOT, 0), 8);
+        for t in 1..=100 {
+            env.plant_tick(&mut w, t, 0, ROOT);
+        }
+        assert_eq!(env.crop_age(ROOT, stem), 0);
+        w.set(20, 110, 0, Torch);
+        assert_eq!(w.light_at(ROOT, 0), 9);
+        w.set(16, 109, 0, Stone);
+        let mut next = 0;
+        for t in 101..=300 {
+            env.plant_tick(&mut w, t, 0, ROOT);
+            let age = env.crop_age(ROOT, stem);
+            assert!(age == next || age == next + 1);
+            next = age;
+        }
+        assert_eq!(next, 7);
+        assert_eq!(w.get(16, 110, 0), Air);
+        w.set(16, 109, 0, Farmland);
+        w.set(15, 110, -1, fruit);
+        reload(&mut w, &mut env);
+        for t in 301..=500 {
+            env.plant_tick(&mut w, t, 0, ROOT);
+        }
+        assert_eq!(w.get(16, 110, 0), Air);
+        w.set(15, 110, -1, Air);
+        for t in 501..=900 {
+            env.plant_tick(&mut w, t, 0, ROOT);
+        }
+        assert_eq!(w.get(16, 110, 0), fruit);
+        env.update(&mut w, 901, [16, 109, 0]);
+        assert_eq!(w.get(16, 109, 0), Dirt);
+        assert_eq!(w.get(15, 109, 0), Farmland);
+        assert_eq!(env.crop_age(ROOT, stem), 7);
+    }
+}
+
+#[test]
+fn wet_ground_dries_over_seven_checks_and_only_fallow_dry_ground_reverts() {
+    let mut w = World::with_generator(31, Generator::End);
+    let mut env = Environment::default();
+    let soil = [15, 109, 0];
+    w.set(15, 109, 0, Farmland);
+    w.set(19, 109, 4, WaterFlow7);
+    assert!(env.plant(&mut w, 0, ROOT, Wheat));
+    env.plant_tick(&mut w, 1, 0, soil);
+    w.set(19, 109, 4, Air);
+    reload(&mut w, &mut env);
+    for n in (1..=7).rev() {
+        assert_eq!(env.growth[&soil], n);
+        assert_eq!(crop_chance(&mut w, &env, ROOT), 7);
+        env.plant_tick(&mut w, 9 - u64::from(n), 0, soil);
+        assert_eq!(get(&mut w, soil), Farmland);
+    }
+    assert_eq!(crop_chance(&mut w, &env, ROOT), 13);
+    for plant in [Wheat0, Wheat, PumpkinStem, MelonStem] {
+        w.set(15, 110, 0, plant);
+        env.plant_tick(&mut w, 9, 0, soil);
+        assert_eq!(get(&mut w, soil), Farmland);
+    }
+    w.set(15, 110, 0, Air);
+    env.plant_tick(&mut w, 10, 0, soil);
+    assert_eq!(get(&mut w, soil), Dirt);
+    assert!(env.growth.is_empty());
+}
+
+#[test]
+fn saplings_reserve_headroom_before_mutating_the_ground_and_crossing_a_seam() {
+    for (sapling, log, radius, clearance) in [
+        (Sapling, Log, 1, 5),
+        (SpruceSapling, SpruceLog, 2, 6),
+        (BirchSapling, BirchLog, 1, 6),
+    ] {
+        let mut w = World::with_generator(46, Generator::End);
+        let mut env = Environment::default();
+        let y = HEIGHT as i32 - clearance;
+        w.set(15, y - 1, 0, Grass);
+        w.set(15, y, 0, sapling);
+        assert!(!env.grow_tree(&mut w, 0, [15, y, 0], sapling));
+        w.set(15, 109, 0, Mycelium);
+        assert!(!env.grow_tree(&mut w, 0, ROOT, sapling));
+        w.set(15, 110, 0, sapling);
+        w.set(15 + radius, 111, radius, Glass);
+        assert!(!env.grow_tree(&mut w, 0, ROOT, sapling));
+        assert_eq!(w.get(15, 109, 0), Mycelium);
+        assert!(env.take_changes().is_empty());
+        w.set(15 + radius, 111, radius, Air);
+        assert!(env.grow_tree(&mut w, 0, ROOT, sapling));
+        assert_eq!(w.get(15, 109, 0), Dirt);
+        assert_eq!(get(&mut w, ROOT), log);
+        assert!(env.take_changes().iter().any(|q| q[0] >= 16));
+    }
+}
+
+#[test]
+fn mushrooms_obey_light_soil_and_a_local_density_limit_for_each_kind() {
+    let mut env = Environment::default();
+    let mut w = World::new(46);
+    w.set(15, 109, 0, Stone);
+    assert!(!plant_supported(&mut w, ROOT, RedMushroom));
+    let mut dark = World::with_generator(46, Generator::End);
+    dark.set(15, 109, 0, Slab);
+    assert!(!plant_supported(&mut dark, ROOT, BrownMushroom));
+    dark.set(15, 109, 0, Stone);
+    dark.set(17, 110, 0, Torch);
+    assert!(plant_supported(&mut dark, ROOT, BrownMushroom));
+    dark.set(16, 110, 0, Torch);
+    assert!(!plant_supported(&mut dark, ROOT, BrownMushroom));
+
+    for x in 13..=17 {
+        for z in -2..=2 {
+            w.set(x, 109, z, Mycelium);
+        }
+    }
+    w.set(15, 110, 0, RedMushroom);
+    assert!(plant_supported(&mut w, ROOT, RedMushroom));
+    for t in 1..=3000 {
+        env.plant_tick(&mut w, t, 0, ROOT);
+    }
+    assert!(crowded(&mut w, ROOT, RedMushroom));
+    assert!(!crowded(&mut w, ROOT, BrownMushroom));
+    assert_eq!(env.take_changes().len(), 4);
+}
+
+#[test]
+fn a_hanging_vine_can_extend_but_loses_each_unbacked_section_once() {
+    let mut w = World::with_generator(11, Generator::End);
+    let mut env = Environment::default();
+    w.set(16, 110, 0, Slab);
+    assert!(!plant_supported(&mut w, ROOT, Vines));
+    w.set(16, 110, 0, Stone);
+    w.set(15, 110, 0, Vines);
+    for t in 1..=300 {
+        env.plant_tick(&mut w, t, 0, ROOT);
+    }
+    assert_eq!(w.get(15, 109, 0), Vines);
+    let base = [15, 109, 0];
+    env.set(&mut w, 301, [16, 110, 0], Air);
+    env.update(&mut w, 302, ROOT);
+    env.update(&mut w, 303, base);
+    assert_eq!(get(&mut w, ROOT), Air);
+    assert_eq!(get(&mut w, base), Air);
+    assert!(env.detached.is_empty());
+}

@@ -170,6 +170,17 @@ impl Life {
         (target, position): (Cell, Cell),
         held: Stack,
     ) -> Option<Cell> {
+        // A seed may target a wall beside the bed. Validate the soil at
+        // the actual destination after giving stations first use. A saved
+        // crop block is also a seed and cannot bypass the initial age.
+        let material = crate::placement::block(held)?;
+        if matches!(
+            material,
+            Block::Wheat0 | Block::PumpkinStem | Block::MelonStem | Block::NetherWart
+        ) {
+            return (aim.can_place && self.environment.plant(world, self.time, position, material))
+                .then_some(position);
+        }
         if held.id == 44
             && aim.can_place
             && position[1] == target[1] + 1
@@ -181,9 +192,9 @@ impl Life {
         {
             return Some(target);
         }
-        if let Some((block, support)) = crate::placement::block(held).and_then(|block| {
-            crate::placement::prepare(world, block, (target, position), aim.direction)
-        }) && aim.can_place
+        if let Some((block, support)) =
+            crate::placement::prepare(world, material, (target, position), aim.direction)
+            && aim.can_place
             && crate::placement::replaceable(at(world, position))
             && (block != Block::Chest || Self::can_pair(world, position))
             && (!matches!(block.launch_id(), 64 | 71)

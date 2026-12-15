@@ -85,15 +85,27 @@ fn every_building_stack_handles_obstruction_and_placement_in_both_modes() {
         }
         let p = [0, 110, 0];
         match expected {
+            Block::Wheat0 | Block::MelonStem | Block::PumpkinStem => {
+                world.set(0, 109, 0, Block::Farmland);
+            }
+            Block::NetherWart => {
+                world.set(0, 109, 0, Block::SoulSand);
+            }
             Block::Cactus => {
                 world.set(0, 109, 0, Block::Sand);
             }
             Block::SugarCane => {
                 world.set(1, 109, 0, Block::Water);
             }
+            Block::LilyPad => {
+                world.set(0, 109, 0, Block::Water);
+            }
+            Block::BrownMushroom | Block::RedMushroom => {
+                world.set(0, 109, 0, Block::Mycelium);
+            }
             _ => {}
         }
-        let support = if matches!(expected.launch_id(), 65 | 96) {
+        let support = if matches!(expected.launch_id(), 65 | 96 | 106) {
             world.set(0, 110, -1, Block::Stone);
             [0, 110, -1]
         } else {
