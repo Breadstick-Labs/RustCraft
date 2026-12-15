@@ -218,56 +218,8 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
 const fn partial_block(b: Block) -> bool {
     matches!(b.launch_id(),26|34|44|50|53|54|60|64|65|67|71|78|81|85|88|92|96|101|102|107..=109|111|113|114|116..=118|120)
 }
-fn model(
-    mesh: &mut Vec<Vertex>,
-    pos: ChunkPos,
-    p: [i32; 3],
-    block: Block,
-    read: &impl Fn([i32; 3]) -> Block,
-) {
-    let [x, y, z] = p;
-    let neighbors = if rustcraft_voxel::shape::connected(block) {
-        [
-            read([x - 1, y, z]),
-            read([x + 1, y, z]),
-            read([x, y, z - 1]),
-            read([x, y, z + 1]),
-        ]
-    } else {
-        [Block::Air; 4]
-    };
-    for bounds in rustcraft_voxel::shape::at(block, neighbors, false).parts() {
-        let a = glam::Vec3::from_array(bounds.min.map(|n| f32::from(n) / 16.));
-        let b = glam::Vec3::from_array(bounds.max.map(|n| f32::from(n) / 16.));
-        let material = match (block.launch_id(), bounds.min[1], bounds.max[1]) {
-            (26, 9, _) => Block::Wool,
-            (26, _, 3) => Block::Planks,
-            _ => block,
-        };
-        let start = mesh.len();
-        crate::avatars::cuboid(
-            mesh,
-            [(pos.x * 16 + x) as f32, y as f32, (pos.z * 16 + z) as f32],
-            0.,
-            ((a + b) * 0.5).to_array(),
-            ((b - a) * 0.5).to_array(),
-            color(material, 1, true),
-        );
-        for (i, face) in mesh[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
-            let tile = face_tile(
-                material,
-                match i {
-                    2 => 2,
-                    3 => 1,
-                    _ => 0,
-                },
-            );
-            for vertex in face {
-                vertex.tile = tile;
-            }
-        }
-    }
-}
+mod models;
+
 // Lookup per solid face in the plane just outside it. On a straight edge
 // both neighboring faces see the same samples, even across a column border.
 const OCCLUDES: [bool; Block::ALL.len()] = {
@@ -398,57 +350,48 @@ pub fn mesh_column(
                         }
                         continue;
                     }
-                    let partial = partial_block(block);
-                    if partial || crate::machine_art::special(block) {
+                    if partial_block(block) {
+                        if axis == 0 && positive {
+                            models::append(&mut mesh, pos, p, block, &read, &field);
+                        }
+                        continue;
+                    }
+                    if crate::machine_art::special(block) {
                         if axis == 0 && positive {
                             model_triangles.clear();
-                            if partial {
-                                model(&mut model_triangles, pos, p, block, &read);
-                            } else {
-                                crate::machine_art::device(
-                                    &mut model_triangles,
-                                    [
-                                        (pos.x * WIDTH as i32 + p[0]) as f32,
-                                        p[1] as f32,
-                                        (pos.z * WIDTH as i32 + p[2]) as f32,
-                                    ],
-                                    block,
-                                    if block.launch_id() == 66 {
-                                        rustcraft_voxel::vehicles::RailBend::from_neighbors(
-                                            [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[dx, dz]| {
-                                                matches!(
-                                                    read([p[0] + dx, p[1], p[2] + dz]).launch_id(),
-                                                    27 | 28 | 66
-                                                )
-                                            }),
-                                        )
-                                    } else {
-                                        None
-                                    },
-                                    [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[x, z]| {
-                                        [-1, 0, 1].into_iter().any(|y| {
+                            crate::machine_art::device(
+                                &mut model_triangles,
+                                [
+                                    (pos.x * WIDTH as i32 + p[0]) as f32,
+                                    p[1] as f32,
+                                    (pos.z * WIDTH as i32 + p[2]) as f32,
+                                ],
+                                block,
+                                if block.launch_id() == 66 {
+                                    rustcraft_voxel::vehicles::RailBend::from_neighbors(
+                                        [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[dx, dz]| {
                                             matches!(
-                                                read([p[0] + x, p[1] + y, p[2] + z]).launch_id(),
+                                                read([p[0] + dx, p[1], p[2] + dz]).launch_id(),
                                                 27 | 28 | 66
                                             )
-                                        })
-                                    }),
-                                );
-                            }
+                                        }),
+                                    )
+                                } else {
+                                    None
+                                },
+                                [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[x, z]| {
+                                    [-1, 0, 1].into_iter().any(|y| {
+                                        matches!(
+                                            read([p[0] + x, p[1] + y, p[2] + z]).launch_id(),
+                                            27 | 28 | 66
+                                        )
+                                    })
+                                }),
+                            );
                             let light = field.sample(p);
                             let (faces, tail) = model_triangles.as_chunks::<6>();
                             debug_assert!(tail.is_empty());
-                            for (i, face) in faces.iter().enumerate() {
-                                // Opaque shapes can be completely dark inside. Sample
-                                // the air against each cuboid face, so inset surfaces
-                                // and their mining cracks remain visible in daylight.
-                                let light = if partial && OCCLUDES[block as usize] {
-                                    let mut outside = p;
-                                    outside[(i / 2) % 3] += if i % 2 == 0 { -1 } else { 1 };
-                                    field.sample(outside)
-                                } else {
-                                    light
-                                };
+                            for face in faces {
                                 mesh.extend([0, 1, 2, 5].map(|i| {
                                     let mut vertex = face[i];
                                     // Procedural devices still receive mining feedback.
@@ -489,7 +432,7 @@ pub fn mesh_column(
                     }
                     p[axis] += if positive { 1 } else { -1 };
                     mask[here] = {
-                        let outside_light = field.sample(p);
+                        let outside_light = models::surface_light(p, axis, &field, &read);
                         let occlusion = if OCCLUDES[block as usize] {
                             corner_shades(p, u, v, &read)
                         } else {

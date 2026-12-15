@@ -31,6 +31,10 @@ const SHAPES: [Shape; Block::ALL.len()] = {
     table
 };
 
+pub(super) fn solid(block: Block) -> bool {
+    matches!(SHAPES[block as usize], Shape::Solid)
+}
+
 #[derive(Clone, Copy, Default)]
 struct Row {
     cubes: u32,
