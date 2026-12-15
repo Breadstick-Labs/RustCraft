@@ -37,6 +37,8 @@ mod survival_check;
 mod survival_ui;
 mod terrain;
 mod textures;
+#[cfg(not(target_arch = "wasm32"))]
+mod updates;
 mod vital_hud;
 #[cfg(target_os = "windows")]
 mod windows_gpu;
@@ -151,6 +153,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 benchmark_path,
                 bench.then_some(done_tx),
             );
+            if !window && !bench && !connect.is_some_and(|(_, probe)| probe) {
+                game.updates.start();
+            }
             if let Some((address, probe)) = connect {
                 game.direct(address, probe);
             }

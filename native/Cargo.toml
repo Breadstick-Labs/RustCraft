@@ -28,6 +28,18 @@ tokio = {version = "1", features = ["rt-multi-thread","sync","time"]}
 directories = "6"
 rfd = "0.18"
 fs2 = "0.4"
+flate2 = "1"
+hex = "0.4"
+same-file = "1"
+semver = "1"
+sha2 = "0.10"
+tar = { version = "0.4.47", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 uuid = { version = "1", features = ["js"] }
