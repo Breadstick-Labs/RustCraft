@@ -52,6 +52,7 @@ footer span {margin-right:auto}
 <option value="blank">Invisible in hand</option><option value="low">Lowest hand coverage</option>
 <option value="gap">Gap at frame edge</option>
 <option value="meals">Meal poses</option>
+<option value="connections">Connected blocks</option>
 </select>
 <select id="verdict" aria-label="Review notes" hidden><option value="">All assessments</option><option value="missing">Unreviewed</option></select>
 </nav>
@@ -171,6 +172,29 @@ function addGrips(parent, row, meal = null) {
     }
   };
 }
+function addConnections(parent, row) {
+  const details = append(parent, 'details', '');
+  append(details, 'summary', 'Connected views');
+  details.ontoggle = () => {
+    if (!details.open || details.querySelector('.grips')) return;
+    const list = append(details, 'div', '');
+    list.className = 'grips';
+    const panes = [['row-x','Row along X'],['row-z','Row along Z'],['corner','Corner'],['cross','Four-way']];
+    for (const [i, [name, label]] of panes.entries()) {
+      if (!row.connections.sha256[name]) continue;
+      const cell = append(list, 'div', label);
+      const crop = append(cell, 'figure', '');
+      crop.style.width = '256px';
+      crop.style.aspectRatio = '4/3';
+      const img = append(crop, 'img', '');
+      img.alt = row.name + ' · ' + label;
+      img.src = new URL('connections.png', new URL(row.sheet, location.href)).href;
+      img.style.width = '400%';
+      img.style.left = -100*i + '%';
+      img.style.top = -100*row.connections.row + '%';
+    }
+  };
+}
 function card(parent, row, label, state) {
   const [x,y,w,h] = row.rect;
   const views = 'Day · Reverse · Night' + (row.columns === 3 ? ' · Underside' : '');
@@ -205,6 +229,7 @@ function card(parent, row, label, state) {
   img.style.top = (-100*y/h) + '%';
   addGrips(parent, row);
   if (row.meal) addGrips(parent, row, row.meal);
+  if (row.connections) addConnections(parent, row);
   addSources(parent, row);
 }
 function show() {
@@ -220,6 +245,7 @@ function show() {
     if (filter.value === 'low' && r.new?.hand_pixels === undefined) return false;
     if (filter.value === 'gap' && !gap(r.new)) return false;
     if (filter.value === 'meals' && !r.new?.meal) return false;
+    if (filter.value === 'connections' && !r.new?.connections && !r.old?.connections) return false;
     if (q.startsWith('#')) return q === caseKey(r);
     if (/^(terrain|sprite|variant):\d+$/.test(q)) {
       return [...tiles(r.new), ...tiles(r.old)].some(([,key]) => key === q);
@@ -282,7 +308,13 @@ function browse(index) {
   history.replaceState(null, '', '#' + params);
   show();
 }
-for (const field of [search, group, filter, verdict]) field.oninput = () => browse(0);
+for (const field of [search, group, filter, verdict]) field.oninput = () => {
+  if (field === filter) {
+    if (filter.value === 'connections' || filter.value.startsWith('pane-connection ')) group.value = 'states';
+    if (['meals','low','gap'].includes(filter.value) || filter.value.startsWith('pane-meal ')) group.value = 'items';
+  }
+  browse(0);
+};
 el('prev').onclick = () => browse(page-1);
 el('next').onclick = () => browse(page+1);
 openCase();

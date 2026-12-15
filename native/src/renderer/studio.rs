@@ -26,7 +26,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [underside | (16:9|4:3|9:16|21:9|explorer) [meal]]]";
+const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [underside | row-x | row-z | corner | cross | (16:9|4:3|9:16|21:9|explorer) [meal]]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -112,24 +112,87 @@ impl View {
     }
 }
 
+// Supply real neighboring cells to the terrain pass. Isolated placement is
+// still the default so every existing state card keeps its original camera.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Neighbors {
+    #[default]
+    Solo,
+    RowX,
+    RowZ,
+    Corner,
+    Cross,
+}
+
+impl Neighbors {
+    const PATTERNS: [Self; 4] = [Self::RowX, Self::RowZ, Self::Corner, Self::Cross];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Solo => "solo",
+            Self::RowX => "row-x",
+            Self::RowZ => "row-z",
+            Self::Corner => "corner",
+            Self::Cross => "cross",
+        }
+    }
+
+    fn offsets(self) -> &'static [[i32; 2]] {
+        match self {
+            Self::Solo => &[],
+            Self::RowX => &[[-1, 0], [1, 0]],
+            Self::RowZ => &[[0, -1], [0, 1]],
+            Self::Corner => &[[-1, 0], [0, -1]],
+            Self::Cross => &[[-1, 0], [1, 0], [0, -1], [0, 1]],
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Solo => "Isolated",
+            Self::RowX => "Row along X",
+            Self::RowZ => "Row along Z",
+            Self::Corner => "Corner",
+            Self::Cross => "Four-way",
+        }
+    }
+
+    fn supports(self, block: Block) -> bool {
+        if rustcraft_voxel::shape::connected(block) {
+            return true;
+        }
+        match self {
+            Self::Solo => true,
+            Self::RowX | Self::RowZ => matches!(block.launch_id(), 27 | 28 | 66),
+            Self::Corner => block.launch_id() == 66,
+            Self::Cross => false,
+        }
+    }
+}
+
 struct Preview<'a> {
     key: &'a str,
     view: View,
     ratio: usize,
     meal: bool,
     underside: bool,
+    neighbors: Neighbors,
 }
 
 impl<'a> Preview<'a> {
     fn parse(key: &'a std::ffi::OsStr, options: &[OsString]) -> Result<Self, &'static str> {
         let meal = matches!(options, [_, action] if action == "meal");
         let underside = matches!(options, [view] if view == "underside");
+        let neighbors = Neighbors::PATTERNS
+            .into_iter()
+            .find(|p| matches!(options, [view] if view == p.name()))
+            .unwrap_or_default();
         if options.len() > 1 && !meal {
             return Err(USAGE);
         }
         let (view, ratio) = match options.first() {
             None => (View::Model, 0),
-            Some(_) if underside => (View::Model, 0),
+            Some(_) if underside || neighbors != Neighbors::Solo => (View::Model, 0),
             Some(s) if s == "explorer" => (View::Explorer, 0),
             Some(s) => (
                 View::Hand,
@@ -145,6 +208,7 @@ impl<'a> Preview<'a> {
             ratio,
             meal,
             underside,
+            neighbors,
         })
     }
 }
@@ -162,6 +226,7 @@ struct Controls {
     state: Option<Block>,
     grip: bool,
     underside: bool,
+    neighbors: Neighbors,
 }
 
 impl Controls {
@@ -197,7 +262,7 @@ struct Stage {
     gpu: TerrainGpu,
     world: World,
     display: Columns,
-    placed: Option<(Block, i32)>,
+    placed: Option<(Block, i32, Neighbors)>,
 }
 
 fn mesh(state: &RenderState, world: &World, columns: &mut Columns) {
@@ -232,11 +297,11 @@ impl Stage {
         }
     }
 
-    fn place(&mut self, block: Block, y: i32) {
-        if self.placed == Some((block, y)) {
+    fn place(&mut self, block: Block, y: i32, neighbors: Neighbors) {
+        if self.placed == Some((block, y, neighbors)) {
             return;
         }
-        self.placed = Some((block, y));
+        self.placed = Some((block, y, neighbors));
         // Mesh both halves together, then leave the floor clear for pickups.
         let at = [8, y, 8];
         let support = match block.launch_id() {
@@ -264,7 +329,13 @@ impl Stage {
         if let Some(([x, y, z], other)) = bed {
             self.world.set(x, y, z, other);
         }
+        for &[x, z] in neighbors.offsets() {
+            self.world.set(8 + x, y, 8 + z, block);
+        }
         mesh(&self.state, &self.world, &mut self.display);
+        for &[x, z] in neighbors.offsets() {
+            self.world.set(8 + x, y, 8 + z, Block::Air);
+        }
         if let Some(([x, y, z], _)) = bed {
             self.world.set(x, y, z, Block::Air);
         }
@@ -287,7 +358,8 @@ impl Stage {
         let showcase = view == View::Model && !controls.grip;
         let placed = showcase && block.is_some();
         if let Some(b) = block.filter(|_| placed) {
-            self.place(b, controls.stage_y());
+            debug_assert!(controls.neighbors.supports(b));
+            self.place(b, controls.stage_y(), controls.neighbors);
             std::mem::swap(&mut self.gpu.columns, &mut self.display);
         }
         let state = &self.state;
@@ -448,6 +520,14 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         focus.y += (controls.stage_y() - Y) as f32;
         if controls.underside {
             pitch = -0.98;
+        }
+        if controls.neighbors != Neighbors::Solo {
+            focus.y -= if matches!(b.launch_id(), 27 | 28 | 66) {
+                0.4
+            } else {
+                0.
+            };
+            distance = 5.1;
         }
         if matches!(b.launch_id(), 64 | 71) && !b.is_upper_door() {
             focus.y += 0.5;

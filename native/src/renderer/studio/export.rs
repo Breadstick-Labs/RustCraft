@@ -33,7 +33,8 @@ pub(super) fn run(
     let mut items = export_items(&ctx, &mut stage, dir, false)?;
     inspect_grips(&ctx, &mut stage, &mut items, dir)?;
     let night = export_items(&ctx, &mut stage, dir, true)?;
-    let states = export_states(&ctx, &mut stage, dir)?;
+    let mut states = export_states(&ctx, &mut stage, dir)?;
+    let connected = export_connections(&ctx, &mut stage, dir, &mut states)?;
     for state in &states[1..] {
         ensure!(
             ["day", "reverse", "night"]
@@ -83,7 +84,7 @@ pub(super) fn run(
     let manifest = json!({
         "format": 1, "version": env!("CARGO_PKG_VERSION"), "adapter": info.name,
         "counts": {"items": items.len(), "night": night.len(), "states": states.len(),
-            "undersides": states.len(),
+            "undersides": states.len(), "connections": connected,
             "meals": items.iter().filter(|row| row.get("meal").is_some()).count()},
         "files": files, "tile_sha256":tiles,"terrain_sha256": hex::encode(Sha256::digest(pixels.as_raw())),
         "sprites_sha256": hex::encode(Sha256::digest(item_art::sprite_sheet().as_raw())),
@@ -454,6 +455,78 @@ fn export_states(
         state.renderer.write().free_texture(&id);
     }
     Ok(records)
+}
+
+// A separate sheet keeps each serialized state's four original views
+// comparable to earlier exports. Only render paths that the engine joins.
+fn export_connections(
+    ctx: &egui::Context,
+    stage: &mut Stage,
+    dir: &Path,
+    states: &mut [serde_json::Value],
+) -> Result<usize> {
+    const SIZE: [u32; 2] = [256, 192];
+    let [width, height] = SIZE;
+    let count = Block::ALL
+        .iter()
+        .filter(|&&b| Neighbors::RowX.supports(b))
+        .count();
+    if count == 0 {
+        return Ok(0);
+    }
+    let mut sheet = RgbaImage::new(
+        width * Neighbors::PATTERNS.len() as u32,
+        height * count as u32,
+    );
+    let state = stage.state.clone();
+    let (target, id) = Target::new(&state, SIZE);
+    let output = Readback::new(&state, SIZE);
+    let mut row = 0;
+    for (&b, record) in Block::ALL.iter().zip(states) {
+        if !Neighbors::RowX.supports(b) {
+            continue;
+        }
+        let mut digests = std::collections::BTreeMap::new();
+        for (col, neighbors) in Neighbors::PATTERNS.into_iter().enumerate() {
+            if !neighbors.supports(b) {
+                continue;
+            }
+            stage.render(
+                &target,
+                None,
+                View::Model,
+                Controls {
+                    state: Some(b),
+                    neighbors,
+                    ..Default::default()
+                },
+            );
+            let frame = output.paint(ctx, &state, |ctx| {
+                let p = ctx.layer_painter(egui::LayerId::background());
+                p.image(
+                    id,
+                    ctx.screen_rect(),
+                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                    Color32::WHITE,
+                );
+            })?;
+            imageops::replace(
+                &mut sheet,
+                &frame,
+                i64::from(width) * col as i64,
+                i64::from(height) * row,
+            );
+            digests.insert(
+                neighbors.name(),
+                hex::encode(Sha256::digest(frame.as_raw())),
+            );
+        }
+        record["connections"] = json!({"row": row, "sha256": digests});
+        row += 1;
+    }
+    state.renderer.write().free_texture(&id);
+    sheet.save(dir.join("connections.png"))?;
+    Ok(count)
 }
 
 fn paint_card(ctx: &egui::Context, entry: &Entry, images: [egui::TextureId; 4]) {

@@ -122,6 +122,17 @@ impl Studio {
     pub(super) fn preview(&mut self, preview: Preview<'_>) -> anyhow::Result<()> {
         self.focus_key(preview.key)?;
         self.selected = preview.view;
+        if preview.neighbors != Neighbors::Solo {
+            anyhow::ensure!(
+                self.controls
+                    .state
+                    .or(self.items[self.current].block)
+                    .is_some_and(|b| preview.neighbors.supports(b)),
+                "This block does not support {} connections",
+                preview.neighbors.name()
+            );
+        }
+        self.controls.neighbors = preview.neighbors;
         if preview.underside {
             anyhow::ensure!(
                 self.items[self.current].block.is_some(),
@@ -185,6 +196,12 @@ impl Studio {
             self.controls.state = None;
             self.controls.grip = false;
             self.controls.underside &= self.items[index].block.is_some();
+            if !self.items[index]
+                .block
+                .is_some_and(|b| self.controls.neighbors.supports(b))
+            {
+                self.controls.neighbors = Neighbors::Solo;
+            }
         }
     }
 
@@ -464,6 +481,31 @@ impl Studio {
                 self.controls.grip = false;
             }
             ui.small("Overrides placement, keeps the stack");
+            let active = self.controls.state.unwrap_or(b);
+            if !self.controls.neighbors.supports(active) {
+                self.controls.neighbors = Neighbors::Solo;
+            }
+            if Neighbors::RowX.supports(active) {
+                let old = self.controls.neighbors;
+                egui::ComboBox::from_id_salt("neighbors")
+                    .width(ui.available_width())
+                    .selected_text(format!("Connections · {}", old.label()))
+                    .show_ui(ui, |ui| {
+                        for pattern in std::iter::once(Neighbors::Solo).chain(Neighbors::PATTERNS) {
+                            if pattern.supports(active) {
+                                ui.selectable_value(
+                                    &mut self.controls.neighbors,
+                                    pattern,
+                                    pattern.label(),
+                                );
+                            }
+                        }
+                    });
+                if old != self.controls.neighbors {
+                    self.controls.grip = false;
+                    self.selected = View::Model;
+                }
+            }
             if ui
                 .checkbox(&mut self.controls.underside, "Inspect underside  ·  U")
                 .on_hover_text("Lift the placed model above the floor and look up at its base.")
@@ -889,6 +931,7 @@ mod tests {
                 ratio: 2,
                 meal: true,
                 underside: false,
+                neighbors: Neighbors::Solo,
             })
             .unwrap();
         frame(&mut studio, vec![]);
@@ -908,6 +951,7 @@ mod tests {
                     ratio: 2,
                     meal: true,
                     underside: false,
+                    neighbors: Neighbors::Solo,
                 })
                 .is_err()
         );
@@ -922,15 +966,33 @@ mod tests {
         studio.focus_key("#286").unwrap();
         frame(&mut studio, vec![]);
         let placed = studio.controls.state.unwrap();
-        assert_eq!(studio.stage.placed, Some((placed, Y)));
+        assert_eq!(studio.stage.placed, Some((placed, Y, Neighbors::Solo)));
         press(&mut studio, Key::U, egui::Modifiers::NONE);
         assert!(studio.controls.underside && !studio.controls.grip);
         assert_eq!(
             studio.stage.placed,
-            Some((placed, studio.controls.stage_y()))
+            Some((placed, studio.controls.stage_y(), Neighbors::Solo))
         );
         press(&mut studio, Key::U, egui::Modifiers::NONE);
-        assert_eq!(studio.stage.placed, Some((placed, Y)));
+        assert_eq!(studio.stage.placed, Some((placed, Y, Neighbors::Solo)));
+        for option in ["corner", "cross", "row-z", "row-x"] {
+            let key = OsString::from("#85");
+            let preview = Preview::parse(&key, &[option.into()]).unwrap();
+            let neighbors = preview.neighbors;
+            studio.preview(preview).unwrap();
+            frame(&mut studio, vec![]);
+            assert_eq!(studio.stage.placed, Some((Block::Fence, Y, neighbors)));
+            for &[x, z] in Neighbors::Cross.offsets() {
+                assert_eq!(studio.stage.world.get(8 + x, Y, 8 + z), Block::Air);
+            }
+        }
+        studio.focus_key("#1").unwrap();
+        assert_eq!(studio.controls.neighbors, Neighbors::Solo);
+        assert!(
+            studio
+                .preview(Preview::parse(&OsString::from("#27"), &["corner".into()]).unwrap())
+                .is_err()
+        );
         assert!(
             studio
                 .preview(Preview::parse(&OsString::from("260:0"), &["underside".into()]).unwrap())

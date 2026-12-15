@@ -90,6 +90,25 @@ def validate_meal(row, sheets, cells):
             raise ValueError(f"Missing meal pose for {key} at {ratio}")
 
 
+def validate_connections(data, sheets):
+    count = data["counts"].get("connections", 0)
+    rows = [row["connections"] for row in data["states"].values() if "connections" in row]
+    if (type(count) is not int or count != len(rows)
+            or (count and sheets.get("connections.png") != (4 * 256, count * 192))
+            or (not count and "connections.png" in sheets)):
+        raise ValueError("Incomplete connection catalog")
+    seen = set()
+    layouts = [{"row-x", "row-z"}, {"row-x", "row-z", "corner"},
+               {"row-x", "row-z", "corner", "cross"}]
+    for record in rows:
+        i, panes = record["row"], record["sha256"]
+        if (type(i) is not int or not 0 <= i < count or i in seen
+                or set(panes) not in layouts
+                or not all(re.fullmatch("[0-9a-f]{64}", digest) for digest in panes.values())):
+            raise ValueError("Invalid connection frames")
+        seen.add(i)
+
+
 def read_export(folder, root):
     data = json.loads((folder / "catalog.json").read_text(encoding="utf-8"))
     if data["format"] != 1:
@@ -109,7 +128,7 @@ def read_export(folder, root):
         if name not in data["files"]:
             raise ValueError(f"Missing {name}")
     for name, expected in data["files"].items():
-        if not re.fullmatch(r"(?:(?:sheet|states|night|grip|meal)-[0-9]+|grip-bg|terrain|sprites|variants|studio)\.png", name):
+        if not re.fullmatch(r"(?:(?:sheet|states|night|grip|meal)-[0-9]+|grip-bg|terrain|sprites|variants|studio|connections)\.png", name):
             raise ValueError(f"Invalid sheet name {name}")
         raw = (folder / name).read_bytes()
         if (raw[:8] != b"\x89PNG\r\n\x1a\n" or raw[12:16] != b"IHDR"
@@ -159,6 +178,8 @@ def read_export(folder, root):
                 ):
                     raise ValueError(f"Invalid full-frame coverage for {key}")
             validate_grips(row, sheets, cells)
+            if not states and "connections" in row:
+                raise ValueError(f"Unexpected connections for {group} {key}")
             if "meal" in row:
                 if group != "items" or "grip_sheet" not in row:
                     raise ValueError(f"Invalid meal entry for {key}")
@@ -185,6 +206,7 @@ def read_export(folder, root):
         raise ValueError("Incomplete meal catalog")
     if set(data["states"]) != {str(i) for i in range(len(data["states"]))}:
         raise ValueError("Incomplete state IDs")
+    validate_connections(data, sheets)
     return data
 
 
@@ -205,6 +227,11 @@ def compare(current, baseline=None):
                 # Older baselines have no underside. Compare the original
                 # windows and flag a lost pane when going the other way.
                 names = [p for p, digest in old["sha256"].items() if digest != new["sha256"].get(p)]
+                if "connections" in baseline["counts"] and group == "states":
+                    a = old.get("connections", {}).get("sha256", {})
+                    b = new.get("connections", {}).get("sha256", {})
+                    names.extend("connection " + p for p in sorted(a.keys() | b.keys())
+                                 if a.get(p) != b.get(p))
                 for key_name in ("name", "creative", "item_id"):
                     if old.get(key_name) != new.get(key_name):
                         names.append(key_name)

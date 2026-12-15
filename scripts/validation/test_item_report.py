@@ -91,6 +91,34 @@ class ItemReportTests(unittest.TestCase):
         self.assertEqual(self.check(self.notes), 1)
         self.assertIn("Visible", (self.new / "index.html").read_text(encoding="utf-8"))
 
+    def test_connected_views_compare_only_when_available_and_flag_lost_views(self):
+        name = "connections.png"
+        header = (self.new / "states-01.png").read_bytes()[:16] + struct.pack(">II", 1024, 192)
+        (self.new / name).write_bytes(header)
+        self.manifest["files"][name] = hashlib.sha256(header).hexdigest()
+        self.manifest["counts"]["connections"] = 1
+        panes = {"row-x": "3"*64, "row-z": "4"*64, "corner": "5"*64}
+        record = self.manifest["states"][1]["connections"] = {"row": 0, "sha256": panes}
+        self.assertEqual(self.check(), 0)
+        (self.old / name).write_bytes(header)
+        (self.old / "catalog.json").write_bytes((self.new / "catalog.json").read_bytes())
+        self.assertEqual(self.check(), 0)
+        panes["corner"] = "9"*64
+        self.assertEqual(self.check(), 1)
+        self.assertIn('"panes": ["connection corner"]', (self.new / "index.html").read_text(encoding="utf-8"))
+        del panes["corner"]
+        self.assertEqual(self.check(), 1)
+        record["row"] = 1
+        with self.assertRaisesRegex(ValueError, "Invalid connection frames"):
+            self.check()
+        record["row"] = 0
+        del panes["row-z"]
+        with self.assertRaisesRegex(ValueError, "Invalid connection frames"):
+            self.check()
+        del self.manifest["states"][1]["connections"]
+        with self.assertRaisesRegex(ValueError, "Incomplete connection catalog"):
+            self.check()
+
     def test_four_view_state_cards_compare_to_both_generations(self):
         file = "states-01.png"
         header = (self.new / file).read_bytes()[:16] + struct.pack(">II", 3*596, 168)

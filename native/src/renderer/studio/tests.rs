@@ -51,11 +51,61 @@ fn preview_options_reject_unsupported_cameras_and_actions() {
     assert!(parse("portrait", "meal").is_err());
     assert!(parse("9:16", "unknown").is_err());
     assert!(parse("underside", "meal").is_err());
+    assert!(parse("corner", "meal").is_err());
+    for pattern in Neighbors::PATTERNS {
+        let options = [pattern.name().into()];
+        assert_eq!(Preview::parse(&key, &options).unwrap().neighbors, pattern);
+    }
     assert!(
         Preview::parse(&key, &["underside".into()])
             .unwrap()
             .underside
     );
+}
+
+#[test]
+fn connection_previews_fit_the_default_camera_and_keep_other_views_unchanged() {
+    for &b in Block::ALL {
+        for pattern in Neighbors::PATTERNS {
+            if !pattern.supports(b) {
+                continue;
+            }
+            let controls = Controls {
+                neighbors: pattern,
+                ..Default::default()
+            };
+            for aspect in [4. / 3., 9. / 16.] {
+                for view in [View::Drop, View::Hand, View::Explorer] {
+                    assert_eq!(
+                        camera(view, Some(b), aspect, controls),
+                        camera(view, Some(b), aspect, Controls::default())
+                    );
+                }
+                let (_, view) = camera(View::Model, Some(b), aspect, controls);
+                for &[x, z] in pattern.offsets() {
+                    for dx in [-0.5, 0.5] {
+                        for dz in [-0.5, 0.5] {
+                            let corner = FEET + Vec3::new(x as f32 + dx, 0., z as f32 + dz);
+                            for h in [
+                                0.,
+                                if matches!(b.launch_id(), 27 | 28 | 66) {
+                                    0.15
+                                } else {
+                                    1.
+                                },
+                            ] {
+                                let p = view.project_point3(corner + Vec3::Y * h);
+                                assert!(
+                                    p.truncate().abs().max_element() < 1.,
+                                    "{pattern:?} {b:?} {aspect} {p:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
