@@ -275,6 +275,22 @@ class Evidence(unittest.TestCase):
         self.assertEqual(reference.resolve(self.case["craft"]["8"], "inputs.0.0"), 9)
         self.assertFalse(reference.equal([True], [1]))
 
+    def test_explicit_empty_anchor_requires_an_article_lead_at_this_revision(self):
+        rule = self.rule | {"anchor": ""}
+        for body, status in [(None, "stale"), (" ", "stale"), ("Opening summary", "match")]:
+            self.db.execute("DELETE FROM section WHERE anchor=''")
+            if body is not None:
+                self.db.execute("INSERT INTO section VALUES (2, '', ?)", (body,))
+            check, = reference.reviewed(self.db, self.case, [rule])
+            self.assertEqual(check["status"], status)
+            url = "https://minecraft.wiki/w/Tile?oldid=7" if status == "match" else None
+            self.assertEqual(check["url"], url)
+        stale, = reference.reviewed(self.db, self.case, [rule | {"revision": 8}])
+        self.assertEqual(stale["status"], "stale")
+        for bad in [rule | {"anchor": None}, {k: v for k, v in rule.items() if k != "anchor"}]:
+            with self.assertRaisesRegex(ValueError, "anchor"):
+                list(reference.reviewed(self.db, self.case, [bad]))
+
     def test_reviewed_intervals_are_inclusive_and_distinct_from_exact_lists(self):
         rule = dict(self.rule)
         del rule["expected"]

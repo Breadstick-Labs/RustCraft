@@ -288,7 +288,7 @@ def reviewed(db, cases, entries):
         if not isinstance(rule, dict):
             raise ValueError("each review must be an object")
         for name in ("group", "case", "field", "page", "anchor"):
-            if not isinstance(rule.get(name), str) or not rule[name]:
+            if not isinstance(rule.get(name), str) or (name != "anchor" and not rule[name]):
                 raise ValueError(f"invalid review field {name}")
         group, key, field = rule["group"], rule["case"], rule["field"]
         identity = group, key, field
@@ -308,7 +308,9 @@ def reviewed(db, cases, entries):
             yield measurement(group, key, field, observed, expected, None, interval=interval,
                               basis="Reviewed section", reason="Missing section or changed revision", stale=True)
             continue
-        url = page[0] + "#" + quote(rule["anchor"], safe="_()")
+        url = page[0]
+        if rule["anchor"]:
+            url += "#" + quote(rule["anchor"], safe="_()")
         reason = rule.get("scope", "Reviewed section")
         if not isinstance(reason, str):
             raise ValueError(f"invalid scope for {identity}")
