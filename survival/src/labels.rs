@@ -23,6 +23,8 @@ pub(crate) fn variant_name(s: Stack) -> String {
         "Black",
     ];
     let prefix = match s.id {
+        31 if meta == 1 => return "Grass tuft".into(),
+        31 if meta == 2 => return "Fern".into(),
         35 => dyes[meta],
         351 => dyes[15 - meta],
         44 | 43 => [
@@ -81,4 +83,21 @@ pub fn name(stack: Option<Stack>) -> String {
             format!("{label} ×{}", s.count)
         }
     })
+}
+
+#[test]
+fn grass_variants_have_distinct_inventory_and_search_labels() {
+    for (meta, label) in [(0, "Tall grass"), (1, "Grass tuft"), (2, "Fern")] {
+        let stack = Stack {
+            meta,
+            ..Stack::one(31)
+        };
+        assert_eq!(name(Some(stack)), label);
+        if meta != 0 {
+            assert!(
+                crate::creative::search(label)
+                    .any(|(_, s, entry)| s.id == stack.id && s.meta == meta && entry == label)
+            );
+        }
+    }
 }
