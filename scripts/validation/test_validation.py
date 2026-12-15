@@ -27,6 +27,31 @@ class Probes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing.*b.*extra.*a"):
             run.require("states", ["a", "a"], ["a", "b"])
 
+    def test_meal_cues_follow_the_hand_and_the_actual_container(self):
+        cases = {"food": {"366": {"food_gain": 6, "container": None}}, "meal_cue": {}}
+        for item, chewing, finish, container, food in (
+            (366, "Bite", "Finish", None, 6), (335, "Sip", "Gulp", 325, 0)
+        ):
+            sounds = []
+            for tick in range(1, 34):
+                if tick in (9, 17, 25):
+                    sounds.append([tick - 1, chewing])
+                elif tick == 32:
+                    sounds.append([tick, finish])
+                done = tick >= 32
+                cases["meal_cue"][f"{item}/{tick}"] = dict(
+                    item=item, active=min(tick, 32), completed=done, sounds=sounds.copy(),
+                    in_hand=container if done else item, food_gain=food if done else 0)
+        run.validate_meal_cues(cases)
+        for key, field, value in [("366/31", "sounds", [[31, "Finish"]]),
+                                  ("366/32", "food_gain", 0), ("335/32", "in_hand", 335),
+                                  ("335/1", "active", 32), ("366/8", "completed", 0)]:
+            with patch.dict(cases["meal_cue"][key], {field: value}), self.assertRaisesRegex(ValueError, field):
+                run.validate_meal_cues(cases)
+        del cases["meal_cue"]["335/33"]
+        with self.assertRaisesRegex(ValueError, "335/33"):
+            run.validate_meal_cues(cases)
+
     def test_head_orientation_survives_upgrade_and_distinguishes_a_normal_retraction(self):
         heads = {}
         for base, material in (("Piston", 33), ("StickyPiston", 29)):

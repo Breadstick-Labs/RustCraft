@@ -334,6 +334,27 @@ def validate_piston_heads(heads):
                    direction=axis, plate_depth=0.75, upgraded=True, pulled=material == 29)
 
 
+def validate_meal_cues(cases):
+    # A release at the exact end can finish the serving. An earlier
+    # release suppresses the cue due on that tick.
+    rows = cases.get("meal_cue", {})
+    require("meal_cue", rows.keys(),
+            (f"{item}/{release}" for item in (*cases["food"], "335") for release in range(1, 34)))
+    for key, row in rows.items():
+        item, released = key.split("/")
+        tick = int(released)
+        milk = item == "335"
+        finished = tick >= 32
+        sounds = [[t, "Sip" if milk else "Bite"] for t in (8, 16, 24) if t < tick]
+        if finished:
+            sounds.append([32, "Gulp" if milk else "Finish"])
+        serving = cases["food"].get(item)
+        container = 325 if milk else serving["container"]
+        expect(row, f"meal_cue/{key}", item=int(item), sounds=sounds, active=min(tick, 32),
+               food_gain=serving["food_gain"] if finished and not milk else 0,
+               in_hand=container if finished else int(item), completed=finished)
+
+
 def validate_samples(cases):
     # The registry cannot express these fixtures. Keep the sampled cases
     # explicit so an accidentally skipped test cannot shrink a green report.
@@ -367,6 +388,7 @@ def validate_samples(cases):
     validate_travel(cases)
     validate_transactions(cases)
     validate_landings(cases)
+    validate_meal_cues(cases)
     hours = {"Clear": (12522,12523,23477,23478), "Rain": (12001,12002,23998,23999),
              "Thunder": (0,6000,18000)}
     require("sleep", cases["sleep"].keys(),

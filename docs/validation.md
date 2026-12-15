@@ -29,7 +29,8 @@ The Rust probes also run in `cargo test --locked --profile desktop --workspace`.
 | Rest | Check both sides of the clear and rainy sleep windows and daytime thunder, each with the sun running or paused. Test all 21 ordinary species in four conditions, early wake, lost beds and blocked exits. Two simulated clients claim beds and wait for each other across serialized frames. | The threat tests check selected positions. Wake tests cover interrupted sleep and several layouts. |
 | Movement | Contact with full and partial floors, fluid edges, ladders, and a bed rebound. Landing cases vary the drop height in sixteenths and test one or three movement steps per world tick. | These checks model physics and health. Separate graphical checks cover prediction and input. |
 | Travel | Exit platforms, portal clearance, overworld return points and furnace cart power across bends, inclines and checkpoint saves. | The launch surface and current generator have separate fixtures. |
-| Survival | Food, timed conditions, brewing transitions, enchantment ranks, goal prerequisites, grazing, breeding and ownership. | Each case names a particular setup. A goal dependency check alone cannot prove an entire playthrough. |
+| Eating and drinking | Release Use on each of ticks 1 to 33 for every food and milk. Check the raised hand tick, timestamps for bites, sips and completion, the item left in the slot, and the actual hunger gain. | These probes check the shared cues and inventory. Mixer tests and graphical sessions cover the resulting audio and frames. |
+| Survival | Timed conditions, brewing transitions, enchantment ranks, goal prerequisites, grazing, breeding and ownership. | Each case names a particular setup. A goal dependency check alone cannot prove an entire playthrough. |
 
 ## Compare local references
 

@@ -9,6 +9,26 @@ use crate::{
 use rustcraft_voxel::World;
 use serde_json::json;
 
+// Item, hunger gain, saturation gain in tenths (capped at the new food level).
+const FOODS: [(u16, u8, u16); 16] = [
+    (260, 4, 24),
+    (282, 6, 72),
+    (297, 5, 60),
+    (319, 3, 6),
+    (320, 8, 128),
+    (322, 10, 200),
+    (349, 2, 4),
+    (350, 5, 60),
+    (357, 1, 2),
+    (360, 2, 12),
+    (363, 3, 18),
+    (364, 8, 128),
+    (365, 2, 12),
+    (366, 6, 72),
+    (367, 4, 8),
+    (375, 2, 32),
+];
+
 const AIM: Aim = Aim {
     feet: [0.5, 115., 0.5],
     direction: [0., 0., -1.],
@@ -45,25 +65,7 @@ fn eat(w: &mut World, life: &mut Life, actor: &mut Explorer, id: u16) -> u64 {
 fn food_only_costs_an_item_when_eaten_and_stays_within_both_meters() {
     let mut world = World::new(441);
     let mut life = Life::default();
-    // Item, hunger gain, saturation gain in tenths (capped at the new food level).
-    for (id, points, tenths) in [
-        (260, 4, 24),
-        (282, 6, 72),
-        (297, 5, 60),
-        (319, 3, 6),
-        (320, 8, 128),
-        (322, 10, 200),
-        (349, 2, 4),
-        (350, 5, 60),
-        (357, 1, 2),
-        (360, 2, 12),
-        (363, 3, 18),
-        (364, 8, 128),
-        (365, 2, 12),
-        (366, 6, 72),
-        (367, 4, 8),
-        (375, 2, 32),
-    ] {
+    for (id, points, tenths) in FOODS {
         let name = item(id).unwrap().name;
         let mut actor = Explorer::default();
         actor.vitals.saturation = 0.;
@@ -183,5 +185,92 @@ fn risky_meals_are_repeatable_and_exhaustion_stops_after_milk() {
             json!({"name":item(id).unwrap().name,"effect":"Hunger","ticks":ticks,
             "milk_cleared":treated.gear.effects.is_empty(), "samples":N,"affected":affected}),
         );
+    }
+}
+
+#[test]
+fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
+    use crate::life::ActionSound::{Bite, Finish, Gulp, Sip};
+
+    let mut world = World::new(43);
+    for (id, points, _) in FOODS.into_iter().chain([(335, 0, 0)]) {
+        let (chew, finish) = if id == 335 {
+            (Sip, Gulp)
+        } else {
+            (Bite, Finish)
+        };
+        let container = match id {
+            282 => Some(281),
+            335 => Some(325),
+            _ => None,
+        };
+        for release in 1..=33 {
+            let mut life = Life::default();
+            let mut actor = Explorer::default();
+            actor.vitals.food = 2;
+            actor.vitals.saturation = 0.;
+            actor.pack.items.belt[0] = Some(Stack::one(id));
+            let key = format!("{id}/{release}");
+            let mut sounds = Vec::new();
+            let mut active = 0;
+            // Start off the global eight-tick boundary. Stale feedback can
+            // span snapshots, but never count one sound more than once.
+            let start = 157;
+            for tick in 0..=40 {
+                life.time = start + tick;
+                let command = if tick == 0 {
+                    Some(Command::Use)
+                } else {
+                    (tick == release).then_some(Command::EndMeal)
+                };
+                life.act(&mut world, &mut actor, AIM, false, command);
+                let gesture = actor.interaction.gesture(life.time);
+                let in_progress = tick < release.min(32);
+                assert_eq!(
+                    gesture.meal_tick,
+                    in_progress.then_some(tick as u8),
+                    "{key} at {tick}"
+                );
+                active += u8::from(gesture.meal_tick.is_some());
+
+                let done = tick >= 32 && release >= 32;
+                assert_eq!(
+                    actor.vitals.food,
+                    2 + if done { points } else { 0 },
+                    "{key} at {tick}"
+                );
+                assert_eq!(
+                    actor.pack.items.belt[0],
+                    if done {
+                        container.map(Stack::one)
+                    } else {
+                        Some(Stack::one(id))
+                    },
+                    "{key} at {tick}"
+                );
+                let expected = match tick {
+                    8 | 16 | 24 if in_progress => Some(chew),
+                    32 if done => Some(finish),
+                    _ => None,
+                };
+                let due = gesture.sound.and_then(|(at, cue)| {
+                    assert!((start..=life.time).contains(&at));
+                    (at == life.time).then_some(cue)
+                });
+                assert_eq!(due, expected, "{key} at {tick}");
+                if let Some(sound) = due {
+                    sounds.push((tick, sound));
+                }
+            }
+            let held = actor.pack.items.belt[0].map(|item| item.id);
+            record(
+                "meal_cue",
+                key,
+                json!({
+                    "item":id,"active":active,"completed":held != Some(id),
+                    "in_hand":held,"food_gain":actor.vitals.food - 2,"sounds":sounds
+                }),
+            );
+        }
     }
 }
