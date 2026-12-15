@@ -145,8 +145,12 @@ fn every_smelting_recipe_handles_a_full_slot_and_restart_midway() {
         assert_eq!((f.burn_left, f.cook_ticks), (0, 0));
         assert_eq!(f.fuel, Some(Stack::one(263)));
         assert_eq!(f.output.take(), Some(full));
+        let mut completed = None;
         for tick in 1..=200 {
             f.tick();
+            if f.output.is_some() {
+                completed.get_or_insert(tick);
+            }
             if tick == 137 {
                 f = serde_json::from_slice(&serde_json::to_vec(&f).unwrap()).unwrap();
             }
@@ -159,7 +163,7 @@ fn every_smelting_recipe_handles_a_full_slot_and_restart_midway() {
         assert_eq!(f.output, Some(output));
         assert!(f.input.is_none() && f.fuel.is_none());
         assert_eq!(f.cook_ticks, 0);
-        record("smelt", input, json!({"output":f.output,"ticks":200}));
+        record("smelt", input, json!({"output":f.output,"ticks":completed}));
     }
 }
 
@@ -172,7 +176,8 @@ fn the_furnace_accepts_only_fuel_and_returns_a_reusable_container() {
             ..Default::default()
         };
         f.tick();
-        assert_eq!(f.burn_left, def.fuel, "{}", def.name);
+        let burn_ticks = f.burn_left;
+        assert_eq!(burn_ticks, def.fuel, "{}", def.name);
         let left = match (def.id, def.fuel) {
             (_, 0) => Some(Stack::one(def.id)),
             (327, _) => Some(Stack::one(325)),
@@ -187,7 +192,7 @@ fn the_furnace_accepts_only_fuel_and_returns_a_reusable_container() {
             record(
                 "fuel",
                 def.id,
-                json!({"burn_ticks":def.fuel,"container":f.fuel}),
+                json!({"burn_ticks":burn_ticks,"container":f.fuel}),
             );
         }
     }
@@ -241,7 +246,9 @@ fn stew_and_milk_keep_their_containers_even_in_a_full_pack() {
             record(
                 "container",
                 format!("{item}/{mode:?}"),
-                json!({"item":item,"after":held}),
+                json!({"item":item,"after":actor.pack.items.belt[0].unwrap().id,
+                    "food_gain":actor.vitals.food - 10,"effects_left":actor.gear.effects.len(),
+                    "poison_left":actor.poison}),
             );
         }
     }
@@ -284,7 +291,8 @@ fn a_reloaded_furnace_releases_the_empty_bucket_while_the_fire_keeps_burning() {
         false,
         Some(Command::Click(Slot::Fuel, false)),
     );
-    assert_eq!(actor.pack.cursor.take(), Some(Stack::one(325)));
+    let recovered = actor.pack.cursor.take().unwrap();
+    assert_eq!(recovered, Stack::one(325));
     for _ in 1..200 {
         life.tick(&mut world, &[]);
     }
@@ -295,6 +303,6 @@ fn a_reloaded_furnace_releases_the_empty_bucket_while_the_fire_keeps_burning() {
     record(
         "container",
         "furnace",
-        json!({"item":327,"after":325,"burn_left":furnace.burn_left}),
+        json!({"item":327,"after":recovered.id,"burn_left":furnace.burn_left}),
     );
 }

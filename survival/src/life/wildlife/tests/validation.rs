@@ -347,7 +347,8 @@ fn a_wounded_tame_wolf_accepts_food_only_from_its_owner() {
     life = reload(&life);
     guest.pack.items.belt[0] = Some(Stack::one(364));
     life.act(&mut w, &mut guest, near(0), false, Some(Command::Use));
-    assert_eq!(mob(&life, id).health, 10);
+    let guest_health = mob(&life, id).health;
+    assert_eq!(guest_health, 10);
     assert_eq!(guest.pack.items.belt[0], Some(Stack::one(364)));
     owner.pack.items.belt[0] = Some(Stack {
         count: 3,
@@ -362,7 +363,7 @@ fn a_wounded_tame_wolf_accepts_food_only_from_its_owner() {
     record(
         "husbandry",
         "wolf",
-        json!({"entity":95,"tamed_health":mob(&life,id).health,"owner_only":true}),
+        json!({"entity":95,"tamed_health":mob(&life,id).health,"guest_heal":guest_health-10}),
     );
 }
 
@@ -378,19 +379,24 @@ fn saddles_are_recovered_once_when_a_pig_is_lost() {
     life.act(&mut w, &mut actor, near(0), false, Some(Command::Attack));
     life.tick(&mut w, &[point(12, 0)]);
     assert!(life.saddles.is_empty());
-    assert_eq!(
-        life.entities
-            .iter()
-            .filter(|e| matches!(
+    let recovered = life
+        .entities
+        .iter()
+        .filter(|e| {
+            matches!(
                 e.body,
                 Body::Drop(Stack {
                     id: 329,
                     count: 1,
                     ..
                 })
-            ))
-            .count(),
-        1
+            )
+        })
+        .count();
+    assert_eq!(recovered, 1);
+    record(
+        "husbandry",
+        "saddle",
+        json!({"entity":90,"recovered":recovered}),
     );
-    record("husbandry", "saddle", json!({"entity":90,"recovered":1}));
 }

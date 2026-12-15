@@ -149,7 +149,7 @@ const title = (group,key,row) => {
   if (group==="craft") return item(row.output.id)+" · recipe "+(+key+1);
   if (group==="smelt") return item(key)+" → "+item(row.output.id);
   if (group==="fuel") return item(key)+" · "+key;
-  if (group==="circuit") return item(row.source)+" → "+item(row.receiver)+(key.endsWith("/1")?" · east":" · west");
+  if (group==="circuit") return item(row.source)+" → "+item(row.receiver)+" · "+row.direction;
   return key.replaceAll("/"," / ");
 };
 for (const group of Object.keys(cases).sort()) {

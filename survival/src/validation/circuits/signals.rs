@@ -140,7 +140,8 @@ fn a_gauge_reads_each_wire_strength_and_traction_expires_after_eight_links() {
         record(
             "line",
             format!("{material:?}"),
-            json!({"material":material.launch_id(),"levels":levels}),
+            json!({"material":material.launch_id(),"levels":levels,
+                "reach":levels.iter().take_while(|&&s| s > 0).count()}),
         );
     }
 }
@@ -169,18 +170,15 @@ fn removing_an_attached_switch_releases_its_load_through_an_opaque_support() {
         m.tick(&mut w, 0);
         assert!(m.interact(&mut w, lever, 1));
         m.tick(&mut w, 1);
-        assert_eq!(
-            read(&mut w, head) == Block::PistonHead,
-            conducts,
-            "{support:?} active"
-        );
+        let extended = read(&mut w, head) == Block::PistonHead;
+        assert_eq!(extended, conducts, "{support:?} active");
         place(&mut w, &mut m, lever, Block::Air, EAST);
         m.tick(&mut w, 2);
         assert_eq!(read(&mut w, head), Block::Air, "{support:?} removed");
         record(
             "support",
             format!("{support:?}"),
-            json!({"material":support.launch_id(),"conducts":conducts}),
+            json!({"material":support.launch_id(),"conducts":extended}),
         );
     }
 }
@@ -304,14 +302,19 @@ fn each_input_can_invert_a_torch_but_dust_cannot_relay_into_more_dust_via_stone(
             "{input:?}"
         );
         place(&mut world, &mut m, source, Air, EAST);
+        let mut restored = None;
         for t in 10..=12 {
             m.tick(&mut world, t);
+            if read(&mut world, output).emission() > 0 {
+                restored.get_or_insert(t);
+            }
         }
+        assert_eq!(restored, Some(12), "{input:?}");
         assert_eq!(read(&mut world, output).emission(), 15, "{input:?}");
         record(
             "inverter",
             format!("{input:?}"),
-            json!({"source":input.launch_id(),"receiver":76,"disabled":off,"restored":12}),
+            json!({"source":input.launch_id(),"receiver":76,"disabled":off,"restored":restored}),
         );
     }
 }

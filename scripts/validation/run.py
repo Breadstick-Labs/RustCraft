@@ -98,9 +98,9 @@ def validate(cases):
 
     inputs = (28, 55, 69, 70, 72, 76, 77, 93)
     outputs = (23, 25, 27, 29, 33, 46, 55, 64, 71, 93, 96, 107, 123)
-    require("circuit", ((row["source"], row["receiver"], int(key.split("/")[-1]))
-                        for key, row in cases["circuit"].items()),
-            ((a, b, sign) for a in inputs for b in outputs for sign in (-1, 1)))
+    require("circuit", ((row["source"], row["receiver"], row["direction"])
+                        for row in cases["circuit"].values()),
+            ((a, b, d) for a in inputs for b in outputs for d in ("east", "west", "north", "south")))
     horizontal = ([1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1])
     require("repeater", cases["repeater"].keys(),
             (f"{axis}/{setting}" for axis in horizontal for setting in (1, 2, 3, 4)))
