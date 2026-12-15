@@ -122,6 +122,16 @@ function link(label, url) {
   a.rel="noopener noreferrer";
   return a;
 }
+if (data.failure) {
+  const {stage,message,probes}=data.failure;
+  const count=Object.values(data.cases).reduce((n,group)=>n+Object.keys(group).length,0);
+  document.title="RustCraft · Incomplete run";
+  $("commit").textContent=(data.commit||"").slice(0,9)+(data.modified ? " + edits" : "");
+  const main=document.querySelector("main");
+  main.replaceChildren(node("h1","Incomplete run"),node("h2",stage),node("p",message));
+  if (probes.length) main.append(node("pre",probes.join("\n")));
+  main.append(node("p","Saved "+count.toLocaleString()+" observations in report.json for diagnosis. No comparison totals are available."));
+} else {
 const {cases,reference,registry,checks} = data;
 $("version").textContent="v"+registry.version;
 $("commit").textContent=data.commit.slice(0,9)+(data.modified ? " + edits" : "");
@@ -275,5 +285,6 @@ function changePage(offset) {
 $("prev").onclick=()=>changePage(Math.max(0,start-size));
 $("next").onclick=()=>changePage(start+size);
 selectStatus("");
+}
 </script>
 </html>

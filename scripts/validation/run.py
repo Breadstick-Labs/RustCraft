@@ -34,6 +34,13 @@ def collect(lines):
     return dict(cases)
 
 
+class ProbeFailure(RuntimeError):
+    def __init__(self, code, cases, failures):
+        super().__init__(f"Simulation tests exited with status {code}. See the Cargo output for details.")
+        self.cases = cases
+        self.failures = failures
+
+
 def simulate():
     cmd = [
         "cargo", "test", "--locked", "--profile", "desktop", "-p",
@@ -49,7 +56,9 @@ def simulate():
         for line in lines:
             if "RC_CASE " not in line:
                 print(line, file=sys.stderr)
-        raise SystemExit(run.returncode)
+        failures = sorted({line.strip() for line in lines
+                           if line.startswith("    ") and "validation::" in line and "RC_CASE " not in line})
+        raise ProbeFailure(run.returncode, collect(lines), failures)
     return collect(lines)
 
 
@@ -287,17 +296,32 @@ def main():
     if (args.reviews or args.strict) and not args.graph:
         parser.error("--reviews and --strict require --graph")
 
-    cases = simulate()
-    validate(cases)
-    registry = cases.pop("registry")["live"]
-    data = {
-        "schema": 1, "registry": registry, "commit": git("rev-parse", "HEAD"),
-        "modified": bool(git("status", "--porcelain", "--untracked-files=normal")),
-        "cases": cases, "checks": [], "reference": None,
-    }
-    if args.graph:
-        data["reference"], data["checks"] = reference.compare(cases, args.graph, args.reviews)
-
+    data = {"schema": 1, "cases": {}, "checks": [], "reference": None}
+    stage = "Checkout"
+    try:
+        data["commit"] = git("rev-parse", "HEAD")
+        data["modified"] = bool(git("status", "--porcelain", "--untracked-files=normal"))
+        stage = "Simulation"
+        data["cases"] = cases = simulate()
+        stage = "Coverage"
+        validate(cases)
+        data["registry"] = registry = cases.pop("registry")["live"]
+        if args.graph:
+            stage = "Reference comparison"
+            data["reference"], data["checks"] = reference.compare(cases, args.graph, args.reviews)
+    except Exception as error:
+        # A failed run must never leave the last green report in its place.
+        # Keep partial observations for debugging without scoring them.
+        probes = []
+        if isinstance(error, ProbeFailure):
+            data["cases"] = error.cases
+            probes = error.failures
+        data["cases"].pop("registry", None)
+        data["checks"] = []
+        data["reference"] = None
+        data["failure"] = {"stage": stage, "message": str(error), "probes": probes}
+        write_report(data)
+        raise
     write_report(data)
     print(f"RustCraft {registry['version']} · {sum(map(len, cases.values()))} cases")
     print("  ".join(f"{k} {len(v)}" for k, v in sorted(cases.items())))
@@ -314,5 +338,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, KeyError, ValueError, sqlite3.Error) as error:
+    except (OSError, KeyError, ValueError, ProbeFailure, sqlite3.Error, subprocess.SubprocessError) as error:
         sys.exit(f"Validation stopped — {error}")

@@ -1,5 +1,5 @@
 """Offline fixtures for the coverage gate and optional local evidence."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
@@ -70,6 +70,47 @@ class Probes(unittest.TestCase):
             payload = html.split('id="data">', 1)[1].split("</script>", 1)[0]
             self.assertEqual(json.loads(payload), sample)
             self.assertEqual(json.loads((run.OUTPUT / "report.json").read_text()), sample)
+
+    def test_failed_simulation_replaces_previous_success_and_preserves_observations(self):
+        stdout = ('running 2 tests\nRC_CASE {"group":"item","case":"3","facts":{"name":"Tile"}}\n'
+                  'FAILED\nfailures:\n    validation::broken\n')
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(run, "OUTPUT", Path(folder)),
+            patch.object(run, "git", return_value=""),
+            patch("sys.argv", ["run.py"]),
+            patch("subprocess.run", return_value=run.subprocess.CompletedProcess([], 101, stdout)),
+            redirect_stderr(StringIO()),
+        ):
+            run.write_report({"checks": [{"status": "match"}], "old": True})
+            with self.assertRaises(run.ProbeFailure):
+                run.main()
+            result = json.loads((run.OUTPUT / "report.json").read_text())
+            self.assertEqual(result["failure"]["stage"], "Simulation")
+            self.assertEqual(result["failure"]["probes"], ["validation::broken"])
+            self.assertEqual(result["cases"]["item"]["3"]["name"], "Tile")
+            self.assertFalse(result["checks"])
+            self.assertIn('"stage":"Simulation"', (run.OUTPUT / "index.html").read_text(encoding="utf8"))
+
+    def test_missing_coverage_and_inaccessible_graph_do_not_score_partial_runs(self):
+        for stage in ("Coverage", "Reference comparison"):
+            sample = {"registry": {"live": {"version": "v"}}, "item": {"5": {}}}
+            with (
+                self.subTest(stage=stage),
+                patch("sys.argv", ["run.py", "--graph", "missing"]),
+                patch.object(run, "git", return_value=""),
+                patch.object(run, "simulate", return_value=sample),
+                patch.object(run, "validate", side_effect=ValueError("missing") if stage == "Coverage" else None),
+                patch.object(reference, "compare", side_effect=sqlite3.OperationalError("unavailable")),
+                patch.object(run, "write_report") as save,
+            ):
+                with self.assertRaises((ValueError, sqlite3.OperationalError)):
+                    run.main()
+                result, = save.call_args.args
+                self.assertEqual(result["failure"]["stage"], stage)
+                self.assertEqual(result["cases"], {"item": {"5": {}}})
+                self.assertEqual(result["checks"], [])
+                self.assertIsNone(result["reference"])
 
     def test_strict_writes_report_before_failing_on_a_difference_or_stale_review(self):
         for status, fails in [("unknown", False), ("match", False),
