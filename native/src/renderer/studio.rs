@@ -26,7 +26,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [underside | row-x | row-z | corner | cross | (16:9|4:3|9:16|21:9|explorer) [meal]]]";
+const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [underside | row-x | row-z | corner | cross | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal]]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -175,6 +175,7 @@ struct Preview<'a> {
     view: View,
     ratio: usize,
     meal: bool,
+    armor_set: bool,
     underside: bool,
     neighbors: Neighbors,
 }
@@ -182,12 +183,13 @@ struct Preview<'a> {
 impl<'a> Preview<'a> {
     fn parse(key: &'a std::ffi::OsStr, options: &[OsString]) -> Result<Self, &'static str> {
         let meal = matches!(options, [_, action] if action == "meal");
+        let armor_set = matches!(options, [view, action] if view == "explorer" && action == "set");
         let underside = matches!(options, [view] if view == "underside");
         let neighbors = Neighbors::PATTERNS
             .into_iter()
             .find(|p| matches!(options, [view] if view == p.name()))
             .unwrap_or_default();
-        if options.len() > 1 && !meal {
+        if options.len() > 1 && !meal && !armor_set {
             return Err(USAGE);
         }
         let (view, ratio) = match options.first() {
@@ -207,6 +209,7 @@ impl<'a> Preview<'a> {
             view,
             ratio,
             meal,
+            armor_set,
             underside,
             neighbors,
         })
@@ -222,6 +225,7 @@ struct Controls {
     night: bool,
     swing: f32,
     meal: Option<f32>,
+    armor_set: bool,
     pose: Option<u8>,
     state: Option<Block>,
     grip: bool,
@@ -467,9 +471,14 @@ impl Stage {
 
 fn explorer(stack: Stack, controls: Controls) -> Peer {
     let mut armor = [0; 4];
-    let wearable = (298..=317).contains(&stack.id);
+    let wearable = item_art::armor_tile(stack.id).is_some();
     if wearable {
-        armor[usize::from((stack.id - 298) % 4)] = stack.id;
+        let slot = (stack.id - 298) % 4;
+        if controls.armor_set {
+            armor = std::array::from_fn(|i| stack.id - slot + i as u16);
+        } else {
+            armor[usize::from(slot)] = stack.id;
+        }
     }
     let gesture = controls
         .meal

@@ -75,6 +75,8 @@ fn preview_options_reject_unsupported_cameras_and_actions() {
     let parse = |camera: &str, action: &str| Preview::parse(&key, &[camera.into(), action.into()]);
     assert_eq!(parse("9:16", "meal").unwrap().ratio, 2);
     assert_eq!(parse("explorer", "meal").unwrap().view, View::Explorer);
+    assert!(parse("explorer", "set").unwrap().armor_set);
+    assert!(parse("16:9", "set").is_err());
     assert!(parse("portrait", "meal").is_err());
     assert!(parse("9:16", "unknown").is_err());
     assert!(parse("underside", "meal").is_err());
@@ -88,6 +90,24 @@ fn preview_options_reject_unsupported_cameras_and_actions() {
             .unwrap()
             .underside
     );
+}
+
+#[test]
+fn matching_armor_sets_fill_all_slots_without_altering_the_selected_stack() {
+    let controls = Controls {
+        armor_set: true,
+        ..Default::default()
+    };
+    for first in (298..=314).step_by(4) {
+        for id in first..first + 4 {
+            let peer = explorer(Stack::one(id), controls);
+            assert_eq!(peer.armor, [first, first + 1, first + 2, first + 3]);
+            assert_eq!(peer.held, None);
+        }
+    }
+    let ordinary = explorer(Stack::one(1), controls);
+    assert_eq!(ordinary.armor, [0; 4]);
+    assert_eq!(ordinary.held, Some(Stack::one(1)));
 }
 
 #[test]

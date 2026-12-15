@@ -13,6 +13,7 @@ const SELECTED: Color32 = Color32::from_rgb(40, 69, 69);
 enum Filter {
     #[default]
     All,
+    Armor,
     Blocks,
     Items,
     Creative,
@@ -24,6 +25,7 @@ impl Filter {
     fn includes(self, entry: &Entry) -> bool {
         match self {
             Self::All => true,
+            Self::Armor => entry.tiles.worn.is_some(),
             Self::Blocks => entry.stack.id < 256,
             Self::Items => entry.stack.id >= 256,
             Self::Creative => entry.creative,
@@ -35,6 +37,7 @@ impl Filter {
 
 pub(super) struct Studio {
     stage: Stage,
+    wardrobe: skin::Wardrobe,
     targets: [(Target, egui::TextureId); 4],
     atlas: egui::TextureHandle,
     variants: egui::TextureHandle,
@@ -85,6 +88,7 @@ impl Studio {
         });
         Self {
             stage,
+            wardrobe: skin::Wardrobe::new(ctx, skin::ranger()),
             targets,
             sprites: item_art::sprite_texture(ctx),
             atlas: source(ctx, "Terrain source", pixels),
@@ -122,6 +126,11 @@ impl Studio {
     pub(super) fn preview(&mut self, preview: Preview<'_>) -> anyhow::Result<()> {
         self.focus_key(preview.key)?;
         self.selected = preview.view;
+        anyhow::ensure!(
+            !preview.armor_set || self.items[self.current].tiles.worn.is_some(),
+            "A matching set needs a piece of armor"
+        );
+        self.controls.armor_set = preview.armor_set;
         if preview.neighbors != Neighbors::Solo {
             anyhow::ensure!(
                 self.controls
@@ -190,6 +199,7 @@ impl Studio {
         if self.current != index {
             self.current = index;
             self.controls.pose = None;
+            self.controls.armor_set &= self.items[index].tiles.worn.is_some();
             if !consumable(self.items[index].stack.id) {
                 self.controls.meal = None;
             }
@@ -230,6 +240,7 @@ impl Studio {
             (Filter::All, "All entries"),
             (Filter::Blocks, "Blocks"),
             (Filter::Items, "Items"),
+            (Filter::Armor, "Wearable armor"),
             (Filter::Creative, "Creative palette"),
             (Filter::Meals, "Food and milk"),
             (Filter::Extra, "Outside Creative"),
@@ -535,6 +546,26 @@ impl Studio {
             self.selected = View::Model;
             self.controls.underside = false;
         }
+        let wearable = entry.tiles.worn.is_some();
+        if wearable
+            && ui
+                .checkbox(&mut self.controls.armor_set, "Wear matching set")
+                .changed()
+        {
+            self.selected = View::Explorer;
+        }
+        egui::CollapsingHeader::new("Inventory player")
+            .id_salt(("inventory-player", wearable))
+            .default_open(wearable)
+            .show(ui, |ui| {
+                let peer = explorer(stack, self.controls);
+                self.wardrobe.inventory(
+                    ui,
+                    vec2(ui.available_width(), 184.),
+                    peer.armor,
+                    peer.held,
+                );
+            });
         heading(ui, "STACK DATA");
         egui::Grid::new("values")
             .spacing(vec2(16., 6.))
@@ -941,6 +972,7 @@ mod tests {
                 view: View::Hand,
                 ratio: 2,
                 meal: true,
+                armor_set: false,
                 underside: false,
                 neighbors: Neighbors::Solo,
             })
@@ -961,12 +993,30 @@ mod tests {
                     view: View::Hand,
                     ratio: 2,
                     meal: true,
+                    armor_set: false,
                     underside: false,
                     neighbors: Neighbors::Solo,
                 })
                 .is_err()
         );
         assert_eq!(studio.controls.meal, None);
+        let outfit = ["explorer".into(), "set".into()];
+        let key = OsString::from("303:0");
+        studio
+            .preview(Preview::parse(&key, &outfit).unwrap())
+            .unwrap();
+        frame(&mut studio, vec![]);
+        assert_eq!(studio.selected, View::Explorer);
+        assert!(studio.controls.armor_set);
+        studio.focus_key("315:0").unwrap();
+        assert!(studio.controls.armor_set);
+        studio.focus_key("260:0").unwrap();
+        assert!(!studio.controls.armor_set);
+        assert!(
+            studio
+                .preview(Preview::parse(&OsString::from("260:0"), &outfit).unwrap())
+                .is_err()
+        );
         press(&mut studio, Key::R, egui::Modifiers::NONE);
         press(&mut studio, Key::F, egui::Modifiers::COMMAND);
         frame(&mut studio, vec![egui::Event::Text("#301".into())]);

@@ -27,6 +27,10 @@ Search by name, decimal item ID (`35`), exact stack (`35:9`) or serialized block
 | Inspect grip model | Center the carried mesh instead of placing a block or a vehicle |
 | Pose | Scrub the swing and try the alternate pose where available |
 
+Select **Wearable armor** to inspect an equipped piece. **Wear matching set** puts on all four pieces from the same material and keeps them together as you browse. The **Inventory player** panel uses the in-game inventory drawing code, while **Explorer** uses the world renderer. Hover over the inventory figure to change its angle. The exported explorer still wears the individual piece so a change can be traced to its slot.
+
+The **Item** and **Worn** tiles show the loose sprite and the material sampled by the worn panels. For example, search `sprite:151` to find all four articles of chain armor. In both viewers, selecting a tile finds its other uses.
+
 Select **Food and milk**, then switch on **Eat** or **Drink milk**. The progress slider scrubs the same action in first person and on the explorer. Space plays the meal at game speed. Browse to another food to compare at the same tick, or choose another kind of item to leave the pose. The studio drives the hand and observer gesture without consuming an item.
 
 The inventory area uses the game slot painter at ordinary and enlarged sizes. The second slot shows the maximum stack or a partially worn item where applicable. The explorer wears armor in its slot and carries other items. For planting, pouring, signs, pictures and vehicles, the main view shows the corresponding world object. A centered model uses the unposed grip geometry and hand material. Texture tiles show source pixels before shading, tint and procedural additions. A tile alone can differ from the finished object.
@@ -50,6 +54,7 @@ target/desktop/rustcraft-native --item-studio preview 335:0 target/sip.png explo
 target/desktop/rustcraft-native --item-studio preview '#286' target/base.png underside
 target/desktop/rustcraft-native --item-studio preview 66:0 target/bend.png corner
 target/desktop/rustcraft-native --item-studio preview 85:0 target/fence.png row-x
+target/desktop/rustcraft-native --item-studio preview 303:0 target/chain.png explorer set
 target/desktop/rustcraft-native --item-studio export target/studio/baseline
 python3 scripts/validation/item_report.py target/studio/baseline
 ```
