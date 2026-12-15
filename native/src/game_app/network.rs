@@ -1,6 +1,8 @@
 //! Bridge network frames to the desktop world and renderer.
+mod movement;
+
 use super::{Desktop, Menu, input};
-use crate::online::Update;
+use crate::connection::Update;
 use eframe::egui;
 use glam::{Vec2, Vec3};
 use rustcraft_net::{Arrival, Edit, Frame, Input, MAX_PEERS, Patch, Peer, SKIN_BYTES};
@@ -11,9 +13,11 @@ use rustcraft_survival::{
 use rustcraft_voxel::{Block, ChunkPos, WIDTH, World, player::Player};
 use web_time::{Duration, Instant};
 
-/// Server-owned data with no local simulation to query while connected.
+/// Server-owned data and render-only state for a connected session.
 #[derive(Default)]
 pub(super) struct RemoteView {
+    motion: movement::Motion,
+    pub offset: Vec3,
     pub furnace: Option<Furnace>,
     pub chest: Option<Vec<Option<Stack>>>,
     pub mining_cell: Option<[i32; 3]>,
@@ -76,6 +80,15 @@ fn valid_peer(peer: &Peer) -> bool {
             .is_none_or(|data| data.is_empty() || data.len() == SKIN_BYTES)
 }
 
+fn needs_actor_upload(newest: bool, peers: &[Peer]) -> bool {
+    // The host sends pixels only when a texture layer changes. A later
+    // frame may already reference that layer with an empty payload.
+    newest
+        || peers
+            .iter()
+            .any(|peer| peer.skin.as_ref().is_some_and(|pixels| !pixels.is_empty()))
+}
+
 impl Desktop {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn direct(&mut self, address: std::net::SocketAddr, probe: bool) {
@@ -86,6 +99,18 @@ impl Desktop {
         self.online.direct(address);
     }
 
+    // The outline and the requested block must use the same ray as the
+    // displayed view. The host still repeats the raycast to validate edits.
+    pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
+        let mut player = self.player;
+        player.feet = (Vec3::from(player.feet) + self.remote.offset).to_array();
+        rustcraft_survival::placement::target(
+            &mut self.world,
+            &player,
+            self.explorer.pack.items.belt[player.slot],
+        )
+    }
+
     pub(super) fn send_network_input(
         &mut self,
         walk: Vec2,
@@ -93,12 +118,7 @@ impl Desktop {
         edit: Option<input::EditIntent>,
     ) {
         let edit = edit.and_then(|intent| {
-            rustcraft_survival::placement::target(
-                &mut self.world,
-                &self.player,
-                self.explorer.pack.items.belt[self.player.slot],
-            )
-            .map(|hit| match intent {
+            self.aimed_block().map(|hit| match intent {
                 input::EditIntent::Mine => Edit::Mine(hit.hit.0),
                 input::EditIntent::Use => Edit::Place(hit.destination),
             })
@@ -137,7 +157,11 @@ impl Desktop {
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        for update in self.online.poll() {
+        // Apply every world patch. Skip superseded actor poses unless
+        // they carry a new texture for the renderer's skin cache.
+        let updates = self.online.poll();
+        let newest = updates.iter().rposition(|u| matches!(u, Update::Frame(..)));
+        for (index, update) in updates.into_iter().enumerate() {
             match update {
                 #[cfg(not(target_arch = "wasm32"))]
                 Update::Info(_) => {}
@@ -147,7 +171,14 @@ impl Desktop {
                     self.menu = Menu::Multiplayer;
                 }
                 Update::Welcome(arrival) => self.join_world(ctx, arrival),
-                Update::Frame(frame) => {
+                Update::Sent(at, sample) => self.remote.motion.sent(
+                    at,
+                    sample.input,
+                    sample.turned,
+                    &self.explorer,
+                    &mut self.world,
+                ),
+                Update::Frame(frame, pending) => {
                     if self.world.generator() != frame.generator {
                         self.world = World::with_generator(self.world.seed(), frame.generator);
                         self.reset_scene();
@@ -162,10 +193,15 @@ impl Desktop {
                         self.error = "Invalid player update".into();
                         return;
                     }
-                    self.apply_frame(ctx, *frame);
+                    self.apply_frame(ctx, *frame, pending, newest == Some(index));
                 }
             }
         }
+        self.remote.offset = self
+            .remote
+            .motion
+            .position(Instant::now())
+            .map_or(Vec3::ZERO, |pos| pos - Vec3::from(self.player.feet));
     }
 
     fn join_world(&mut self, ctx: &egui::Context, arrival: Arrival) {
@@ -208,7 +244,7 @@ impl Desktop {
         }
     }
 
-    fn apply_frame(&mut self, ctx: &egui::Context, frame: Frame) {
+    fn apply_frame(&mut self, ctx: &egui::Context, frame: Frame, pending: usize, newest: bool) {
         self.record_peer_probe(&frame);
         let locked = input::locked(&frame.explorer);
         if input::locked(&self.explorer) != locked {
@@ -218,12 +254,6 @@ impl Desktop {
         self.furnishings = frame.furnishings;
         self.explorer = frame.explorer;
         self.explorer.interaction = frame.interaction;
-        self.remote = RemoteView {
-            mining_cell: frame.mining_cell,
-            furnace: frame.furnace,
-            chest: frame.chest,
-            light: frame.light,
-        };
         let previous = self.life.time;
         self.life.time = frame.simulation_clock;
         self.life.set_world_time(frame.clock);
@@ -250,15 +280,31 @@ impl Desktop {
         for patch in frame.patches {
             self.apply_patch(patch);
         }
+        // Predict only the view, against the terrain the server just confirmed.
+        // Never overwrite the server position with the rendered position.
+        self.remote.motion.receive(
+            Instant::now(),
+            frame.tick,
+            frame.player,
+            pending,
+            &self.explorer,
+            &mut self.world,
+        );
+        self.remote.mining_cell = frame.mining_cell;
+        self.remote.furnace = frame.furnace;
+        self.remote.chest = frame.chest;
+        self.remote.light = frame.light;
         for (cell @ [x, y, z], before) in swings {
             if self.world.get(x, y, z) == Block::Air {
                 self.break_effect(cell, before);
             }
         }
         self.mining_feedback(self.remote.mining_cell);
-        let mut peers = frame.peers;
-        peers.extend(self.self_avatar());
-        self.upload_actors(&peers, &frame.entities);
+        if needs_actor_upload(newest, &frame.peers) {
+            let mut peers = frame.peers;
+            peers.extend(self.self_avatar());
+            self.upload_actors(&peers, &frame.entities);
+        }
     }
 
     fn apply_patch(&mut self, patch: Patch) {
@@ -342,6 +388,18 @@ fn remote_swing_targets_are_loaded_distinct_and_exclude_the_local_edit() {
     peer.swing = 0;
     assert!(trace(&mut world, &peer, None).is_empty());
     assert_eq!(world.loaded_count(), 1);
+}
+
+#[test]
+fn batched_frames_preserve_one_time_skin_uploads() {
+    let mut peers = [guest(), guest()];
+    assert!(!needs_actor_upload(false, &peers));
+    peers[1].skin = Some(vec![1; SKIN_BYTES]);
+    assert!(needs_actor_upload(false, &peers));
+    peers[1].skin = Some(Vec::new());
+    assert!(!needs_actor_upload(false, &peers));
+    assert!(needs_actor_upload(true, &peers));
+    assert!(needs_actor_upload(true, &[]));
 }
 
 #[test]

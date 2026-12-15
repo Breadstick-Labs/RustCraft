@@ -8,6 +8,8 @@ pub mod host;
 pub mod identity;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lan;
+mod movement;
+pub use movement::TICK_DURATION;
 #[cfg(not(target_arch = "wasm32"))]
 mod operators;
 #[cfg(not(target_arch = "wasm32"))]

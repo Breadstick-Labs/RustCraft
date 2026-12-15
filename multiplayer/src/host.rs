@@ -272,7 +272,7 @@ impl RunningHost {
             }
             let max_tasks = cfg.capacity as usize + 20;
             let (tick, _) = watch::channel(0u64);
-            let mut timer = time::interval(Duration::from_nanos(1_000_000_000 / 20));
+            let mut timer = time::interval(crate::TICK_DURATION);
             timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
             let mut ticks = 0u64;
             let mut saving: Option<JoinHandle<Result<()>>> = None;

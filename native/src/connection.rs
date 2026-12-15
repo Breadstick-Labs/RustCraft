@@ -1,0 +1,380 @@
+//! Each graphical connection sends at the host's cadence. Native QUIC
+//! streams and browser WebSockets both return one ordered frame per request.
+use rustcraft_net::{Arrival, Frame, Input, InputBuffer, TICK_DURATION};
+use std::collections::VecDeque;
+use web_time::{Duration, Instant};
+
+pub enum Update {
+    Welcome(Arrival),
+    Sent(Instant, SampledInput),
+    Frame(Box<Frame>, usize),
+    #[cfg(not(target_arch = "wasm32"))]
+    Info(String),
+    Closed(String),
+}
+
+// At most 400 ms of inputs even if the connection goes silent.
+pub const MAX_PENDING: usize = 8;
+
+/// Render timing stays local. Only the original input goes over the wire.
+#[derive(Default)]
+pub struct SampledInput {
+    pub input: Input,
+    pub turned: Option<Instant>,
+}
+
+/// Movement changes can wake the sender between ticks. Keep action edges
+/// in their original buffer and coalesce changes while awaiting a reply.
+#[derive(Default)]
+pub struct Controls {
+    input: InputBuffer,
+    last_sent: [i8; 2],
+    latest: [i8; 2],
+    turned: Option<Instant>,
+}
+impl Controls {
+    pub fn push(&mut self, input: Input) -> bool {
+        let wake = self.latest != input.movement && self.last_sent != input.movement;
+        if self.latest != input.movement {
+            self.turned =
+                (wake && self.last_sent != [0, 0] && input.movement != [0, 0]).then(Instant::now);
+            self.latest = input.movement;
+        }
+        self.input.push(input);
+        wake
+    }
+
+    pub fn sample(&mut self, now: Instant, deadline: Instant) -> Option<SampledInput> {
+        if now < deadline && self.last_sent == self.latest {
+            return None;
+        }
+        self.last_sent = self.latest;
+        // A queued action owns its original aim and slot, but must not
+        // resurrect a direction that the player has already released.
+        Some(SampledInput {
+            input: Input {
+                movement: self.latest,
+                ..self.input.sample()
+            },
+            turned: self.turned.take(),
+        })
+    }
+}
+
+pub struct Pace {
+    next: Instant,
+    moving: bool,
+    sent: VecDeque<Instant>,
+    limit: usize,
+    late: usize,
+    last_frame: Option<Instant>,
+    jitter: Duration,
+}
+
+impl Pace {
+    pub fn new(now: Instant) -> Self {
+        Self {
+            next: now,
+            moving: false,
+            sent: VecDeque::new(),
+            limit: MAX_PENDING,
+            late: 0,
+            last_frame: None,
+            jitter: Duration::ZERO,
+        }
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        (self.sent.len() < self.limit).then_some(self.next)
+    }
+
+    pub fn sent(&mut self, now: Instant, sample: SampledInput) -> Update {
+        // Keep the clock across small timer delays. Never issue a burst of
+        // old controls to catch up after a stalled connection or paused tab.
+        if now.saturating_duration_since(self.next) >= TICK_DURATION {
+            self.next = now;
+        }
+        let at = self.next.min(now);
+        let input = sample.input;
+        let moving = input.movement != [0, 0] || input.jump || input.descend;
+        if moving {
+            self.next = at;
+        } else if self.moving && self.sent.len() + 1 == self.limit {
+            // A full window can keep one stale input queued indefinitely.
+            // After the stop, let one tick drain. A fresh press still wakes us.
+            self.next = now + TICK_DURATION;
+        }
+        self.moving = moving;
+        self.next += TICK_DURATION;
+        self.sent.push_back(now);
+        Update::Sent(at, sample)
+    }
+
+    pub fn acknowledge(&mut self, now: Instant, rtt: Option<Duration>) -> anyhow::Result<usize> {
+        // A full window actually stopped the sender. On resuming, start
+        // the next step now instead of jumping partway through an old tick.
+        if self.sent.len() >= self.limit {
+            self.next = self.next.max(now);
+        }
+        let Some(sent) = self.sent.pop_front() else {
+            anyhow::bail!("Unexpected game frame");
+        };
+        // Budget for transit, waiting for a host tick and one sample of
+        // jitter. QUIC measures transit separately, so a host-side backlog
+        // can't keep a formerly slow connection's window inflated.
+        let elapsed = rtt.map_or_else(
+            || now.saturating_duration_since(sent),
+            |r| r + TICK_DURATION / 2,
+        );
+        // Absorb up to two irregular frame intervals. Give back one tick of
+        // spare capacity per second of regular replies.
+        if let Some(prev) = self.last_frame.replace(now) {
+            let late = now
+                .saturating_duration_since(prev)
+                .saturating_sub(TICK_DURATION);
+            self.jitter = self
+                .jitter
+                .saturating_sub(TICK_DURATION / 20)
+                .max(late.min(TICK_DURATION * 2));
+        }
+        let ticks = ((elapsed + self.jitter).as_millis() / TICK_DURATION.as_millis()) as usize;
+        let limit = (ticks + 2).min(MAX_PENDING);
+        if rtt.is_some() || limit <= self.limit {
+            self.limit = limit;
+            self.late = 0;
+        } else if ticks >= self.limit {
+            // WebSockets expose only the request-to-frame duration. Require
+            // consecutive late replies before growing the browser's window.
+            self.late += 1;
+            if self.late >= 2 {
+                self.limit = limit;
+                self.late = 0;
+            }
+        } else {
+            self.late = 0;
+        }
+        Ok(self.sent.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn send(pace: &mut Pace, now: Instant) {
+        assert!(pace.deadline().is_some_and(|t| t <= now));
+        pace.sent(now, SampledInput::default());
+    }
+
+    #[test]
+    fn movement_changes_wake_once_and_coalesce_without_repeating_actions() {
+        let now = Instant::now();
+        let deadline = now + TICK_DURATION;
+        let mut controls = Controls::default();
+        let right = Input {
+            movement: [1, 0],
+            ..Default::default()
+        };
+        let left = Input {
+            movement: [-1, 0],
+            ..Default::default()
+        };
+        let toggle = rustcraft_survival::life::Command::ToggleFlight;
+        assert!(controls.push(Input {
+            command: Some(toggle),
+            ..right
+        }));
+        assert!(!controls.push(right));
+        let pressed = controls.sample(now, deadline).unwrap();
+        assert!(pressed.turned.is_none());
+        assert!(pressed.input.command.is_some());
+        assert!(controls.sample(now, deadline).is_none());
+        assert!(controls.push(left));
+        assert!(!controls.push(left));
+        let reversed = controls.sample(now, deadline).unwrap();
+        assert!(reversed.turned.is_some());
+        assert_eq!(reversed.input.movement, left.movement);
+        // A wake-up can arrive after the player has already changed back.
+        assert!(controls.push(right));
+        assert!(!controls.push(left));
+        assert!(controls.sample(now, deadline).is_none());
+        assert!(!controls.push(Input {
+            command: Some(toggle),
+            yaw: 1.5,
+            ..left
+        }));
+        assert!(controls.push(Input::default()));
+        let stop = controls.sample(now, deadline).unwrap();
+        assert!(stop.turned.is_none());
+        assert_eq!(stop.input.movement, [0, 0]);
+        assert!(stop.input.command.is_some());
+        assert_eq!(stop.input.yaw, 1.5);
+        let idle = controls.sample(deadline, deadline).unwrap();
+        assert!(idle.turned.is_none());
+        assert!(idle.input.command.is_none());
+    }
+
+    #[test]
+    fn a_full_queue_drains_after_a_stop_but_allows_an_early_restart() {
+        let now = Instant::now();
+        let mut pace = Pace::new(now);
+        let mut controls = Controls::default();
+        let walk = Input {
+            movement: [0, 1],
+            ..Default::default()
+        };
+        pace.limit = 2;
+        controls.push(walk);
+        pace.sent(now, controls.sample(now, pace.deadline().unwrap()).unwrap());
+        let release = now + Duration::from_millis(15);
+        assert!(controls.push(Input::default()));
+        let stop = controls.sample(release, pace.deadline().unwrap()).unwrap();
+        assert!(matches!(pace.sent(release, stop), Update::Sent(at, _) if at == release));
+        assert!(pace.deadline().is_none());
+        assert!(controls.push(walk));
+        let resumed = now + TICK_DURATION;
+        pace.acknowledge(resumed, Some(Duration::from_millis(3)))
+            .unwrap();
+        let deadline = pace.deadline().unwrap();
+        assert!(deadline > resumed);
+        let sample = controls.sample(resumed, deadline).unwrap();
+        assert_eq!(sample.input.movement, walk.movement);
+        pace.sent(resumed, sample);
+        assert!(pace.deadline().is_none());
+        assert_eq!(pace.next, resumed + TICK_DURATION);
+    }
+
+    #[test]
+    fn slow_connections_have_their_own_window_and_cannot_send_forever() {
+        let start = Instant::now();
+        let mut fast = Pace::new(start);
+        let mut far = Pace::new(start);
+        let mut stalled = Pace::new(start);
+        for step in 0..40 {
+            let now = start + TICK_DURATION * step;
+            if step >= 1 {
+                assert_eq!(
+                    fast.acknowledge(now, Some(Duration::from_millis(2)))
+                        .unwrap(),
+                    0
+                );
+            }
+            if step >= 7 {
+                assert_eq!(
+                    far.acknowledge(now, Some(Duration::from_millis(310)))
+                        .unwrap(),
+                    6
+                );
+            }
+            send(&mut fast, now);
+            send(&mut far, now);
+            if step < MAX_PENDING as u32 {
+                send(&mut stalled, now);
+            } else {
+                assert_eq!(stalled.deadline(), None);
+            }
+        }
+        assert_eq!(fast.limit, 2);
+        assert_eq!(far.limit, MAX_PENDING);
+    }
+
+    #[test]
+    fn faster_route_drains_the_queue_and_does_not_burst_after_a_stall() {
+        let start = Instant::now();
+        let mut pace = Pace::new(start);
+        for i in 0..6 {
+            send(&mut pace, start + TICK_DURATION * i);
+        }
+        let resumed = start + Duration::from_secs(2);
+        for pending in (0..6).rev() {
+            assert_eq!(
+                pace.acknowledge(resumed, Some(Duration::from_millis(3)))
+                    .unwrap(),
+                pending
+            );
+            if pending >= 2 {
+                assert!(pace.deadline().is_none());
+            }
+        }
+        assert!(pace.acknowledge(resumed, None).is_err());
+        send(&mut pace, resumed);
+        assert_eq!(pace.deadline(), Some(resumed + TICK_DURATION));
+    }
+
+    #[test]
+    fn jitter_allowance_expires_after_regular_replies() {
+        let start = Instant::now();
+        let rtt = Some(Duration::from_millis(4));
+        let mut pace = Pace::new(start);
+        send(&mut pace, start);
+        pace.acknowledge(start + TICK_DURATION, rtt).unwrap();
+        send(&mut pace, start + TICK_DURATION);
+        pace.acknowledge(start + TICK_DURATION * 4, rtt).unwrap();
+        assert!(pace.limit > 2);
+        for i in 4..48 {
+            send(&mut pace, start + TICK_DURATION * i);
+            pace.acknowledge(start + TICK_DURATION * (i + 1), rtt)
+                .unwrap();
+        }
+        assert_eq!(pace.limit, 2);
+    }
+
+    #[test]
+    fn a_full_window_never_backdates_a_stop_or_turn_when_it_reopens() {
+        let start = Instant::now();
+        let rtt = Some(Duration::from_millis(4));
+        let mut pace = Pace::new(start);
+        send(&mut pace, start);
+        pace.acknowledge(start + TICK_DURATION, rtt).unwrap();
+        send(&mut pace, start + TICK_DURATION);
+        send(&mut pace, start + TICK_DURATION * 2);
+        assert!(pace.deadline().is_none());
+        let resumed = start + Duration::from_millis(185);
+        pace.acknowledge(resumed, rtt).unwrap();
+        assert_eq!(pace.deadline(), Some(resumed));
+        send(&mut pace, resumed);
+        assert_eq!(pace.deadline(), Some(resumed + TICK_DURATION));
+    }
+
+    #[test]
+    fn a_browser_drawing_at_32_hz_still_sends_twenty_inputs_per_second() {
+        let start = Instant::now();
+        let mut pace = Pace::new(start);
+        let mut samples = 0;
+        for draw in 0..32 {
+            let now = start + Duration::from_secs_f64(draw as f64 / 32.);
+            if !pace.sent.is_empty() {
+                pace.acknowledge(now, None).unwrap();
+            }
+            if pace.deadline().is_some_and(|at| at <= now) {
+                send(&mut pace, now);
+                samples += 1;
+            }
+        }
+        assert_eq!(samples, 20);
+        assert_eq!(pace.deadline(), Some(start + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn browser_clock_skips_missed_ticks_and_filters_one_slow_reply() {
+        let start = Instant::now();
+        let mut pace = Pace::new(start);
+        send(&mut pace, start);
+        pace.acknowledge(start + Duration::from_millis(20), None)
+            .unwrap();
+        assert_eq!(pace.limit, 2);
+        send(&mut pace, start + Duration::from_millis(58));
+        assert_eq!(pace.deadline(), Some(start + TICK_DURATION * 2));
+        send(&mut pace, start + TICK_DURATION * 2);
+        assert!(pace.deadline().is_none());
+        pace.acknowledge(start + Duration::from_millis(260), None)
+            .unwrap();
+        assert_eq!(pace.limit, 2);
+        pace.acknowledge(start + Duration::from_millis(310), None)
+            .unwrap();
+        assert!(pace.limit >= 5);
+        let resume = start + Duration::from_secs(1);
+        send(&mut pace, resume);
+        assert_eq!(pace.deadline(), Some(resume + TICK_DURATION));
+    }
+}
