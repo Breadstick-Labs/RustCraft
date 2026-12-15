@@ -49,6 +49,8 @@ class ItemReportTests(unittest.TestCase):
                     row["item_id"] = i
                 else:
                     row.update(hand_pixels=10, creative=True)
+                    if group == "items":
+                        row["grip_pixels"] = dict.fromkeys(report.HAND_FRAMES, 10)
                 data[group].append(row)
         (folder / "catalog.json").write_text(json.dumps(data), encoding="utf-8")
         return data
@@ -104,6 +106,7 @@ class ItemReportTests(unittest.TestCase):
             ("states", "rect", [892, 200, 448, 168]),
             ("night", "sheet", "../night-01.png"),
             ("items", "sha256", {"hand": "a"*64}),
+            ("items", "grip_pixels", {"16:9": 100}),
         ]:
             row = self.manifest[group][0]
             old = row[key]
@@ -114,6 +117,13 @@ class ItemReportTests(unittest.TestCase):
         self.manifest["states"].pop()
         with self.assertRaises(ValueError):
             self.check()
+
+    def test_portrait_visibility_is_separate_from_the_card_crop(self):
+        self.manifest["items"][0]["grip_pixels"]["9:16"] = 0
+        self.assertEqual(self.check(), 1)
+        self.assertIn('"panes": ["hand 9:16"]', (self.new / "index.html").read_text(encoding="utf-8"))
+        with redirect_stdout(StringIO()):
+            self.assertEqual(report.build(self.new, check=True), 1)
 
     def test_missing_or_damaged_sheet(self):
         sheet = self.new / "night-01.png"

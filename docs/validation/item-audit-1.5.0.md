@@ -28,7 +28,9 @@ These counts measure affected cases. One shared sprite or model can account for 
 
 The initial review used the native Metal renderer on an Apple M2 Pro with RustCraft's built-in art. A second export from the exported terrain PNG reproduced all 1,074 case rows and 4,758 pane hashes. There were 319 distinct inventory panes and 320 distinct pickup panes. Beyond the bottle aliases, the only exact inventory matches were the five double slabs against their parent materials and stone button against stone pressure plate. All 305 non-air state records differed from air.
 
-The hand count is a contrast check at one pose, camera and resolution. It cannot prove visibility throughout a motion. Directional lower door cells include their upper partners. Upper-only samples deliberately show a single panel. Signs use empty inscriptions. Supports obscure the underside of downward devices. Only isolated connectivity is exercised. This pass does not validate gameplay rules, animations in every frame, shader equivalence across drivers or every possible custom pack.
+An additional 1,536 daylight frames tested the resting hand across four aspect ratios. Dead Bush was absent from the entire 16:9 and 4:3 views. Only 110 pixels were visible in portrait and 137 on ultrawide. Every other stack was visible at all four ratios. These counts measure contrast at rest. They cannot prove visibility throughout a motion.
+
+Directional lower door cells include their upper partners. Upper-only samples deliberately show a single panel. Signs use empty inscriptions. Supports obscure the underside of downward devices. Only isolated connectivity is exercised. This pass does not validate gameplay rules, animations in every frame, shader equivalence across drivers or every possible custom pack.
 
 To reproduce the initial comparison, build the [viewer](../item-studio.md) at this review revision before art changes and export into a new baseline folder. Then rebuild the revision under review and export a candidate. Keep both in the same parent directory.
 

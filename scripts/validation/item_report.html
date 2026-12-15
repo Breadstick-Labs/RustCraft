@@ -85,10 +85,17 @@ function append(parent, tag, text) {
 }
 function card(parent, row, label, state) {
   const [x,y,w,h] = row.rect;
-  const coverage = state ? 'Day · Reverse · Night' : row.hand_pixels + ' visible hand pixels';
+  const coverage = state ? 'Day · Reverse · Night' : row.hand_pixels + ' visible pixels in hand crop';
   const legend = append(parent, 'span', label + ' · ' + coverage + ' · ');
   legend.className = 'label';
+  if (row.grip_pixels) {
+    legend.append('Full frames ');
+    for (const [aspect, pixels] of Object.entries(row.grip_pixels)) {
+      append(legend, pixels ? 'span' : 'mark', aspect + ' ' + pixels + ' · ');
+    }
+  }
   append(legend, 'a', 'Open sheet').href = row.sheet;
+  legend.append(' · ');
   const toggle = append(legend, 'button', 'Zoom');
   const strip = append(parent, 'div', '');
   strip.className = 'strip';
@@ -116,7 +123,8 @@ function show() {
     if (filter.value.startsWith('pane-') && !r.panes.includes(filter.value.slice(5))) return false;
     if (verdict.value === 'missing' ? note(r) : verdict.value && note(r)?.verdict !== verdict.value) return false;
     if (filter.value === 'changed' && !changes(r)) return false;
-    if (filter.value === 'blank' && r.new?.hand_pixels !== 0) return false;
+    if (filter.value === 'blank' && r.new?.hand_pixels !== 0 &&
+        !Object.values(r.new?.grip_pixels || {}).includes(0)) return false;
     if (filter.value === 'low' && r.new?.hand_pixels === undefined) return false;
     if (q.startsWith('#')) return q === caseKey(r);
     if (/^\d+(:\d+)?$/.test(q)) return item.key === q || item.key.split(':')[0] === q;

@@ -30,7 +30,8 @@ pub(super) fn run(
     println!("Item Studio on {} ({:?})", info.name, info.backend);
     let ctx = egui::Context::default();
     let mut stage = Stage::new(&ctx, state.clone(), pixels);
-    let items = export_items(&ctx, &mut stage, dir, false)?;
+    let mut items = export_items(&ctx, &mut stage, dir, false)?;
+    inspect_grips(&ctx, &mut stage, &mut items)?;
     let night = export_items(&ctx, &mut stage, dir, true)?;
     let states = export_states(&ctx, &mut stage, dir)?;
     for state in &states[1..] {
@@ -72,6 +73,7 @@ pub(super) fn preview(
     config: WgpuConfiguration,
     key: &str,
     path: &Path,
+    aspect: Option<usize>,
     pixels: &RgbaImage,
     pack: Option<PathBuf>,
 ) -> Result<()> {
@@ -85,7 +87,7 @@ pub(super) fn preview(
         &headless(&config)?,
         pixels,
         pack,
-        Some(key),
+        Some((key, aspect)),
     )?;
     let file = fs::File::create_new(path).context("Choose a new file in an existing directory")?;
     let mut out = std::io::BufWriter::new(file);
@@ -99,11 +101,14 @@ fn snapshot(
     state: &RenderState,
     pixels: &RgbaImage,
     pack: Option<PathBuf>,
-    key: Option<&str>,
+    selection: Option<(&str, Option<usize>)>,
 ) -> Result<RgbaImage> {
     let mut studio = ui::Studio::new(ctx, state.clone(), pixels, pack);
-    if let Some(key) = key {
+    if let Some((key, frame)) = selection {
         studio.focus_key(key)?;
+        if let Some(frame) = frame {
+            studio.inspect_hand(frame);
+        }
     }
     Readback::new(state, [1280, 800]).paint(ctx, state, |ctx| studio.show(ctx))
 }
@@ -139,11 +144,68 @@ fn hashes(
 
 fn hand_coverage(card: &RgbaImage, empty: &RgbaImage) -> usize {
     let crop = |image: &RgbaImage| imageops::crop_imm(image, COLUMNS[3], 32, 224, 126).to_image();
-    crop(card)
+    coverage(&crop(card), &crop(empty))
+}
+
+fn coverage(actual: &RgbaImage, empty: &RgbaImage) -> usize {
+    actual
         .pixels()
-        .zip(crop(empty).pixels())
+        .zip(empty.pixels())
         .filter(|(a, b)| (0..3).any(|ch| a[ch].abs_diff(b[ch]) > 4))
         .count()
+}
+
+// The game changes the wrist transform for portrait and wide screens.
+// Read all four full frames in one submission, ignoring the padding.
+fn inspect_grips(
+    ctx: &egui::Context,
+    stage: &mut Stage,
+    items: &mut [serde_json::Value],
+) -> Result<()> {
+    let state = stage.state.clone();
+    let targets = HAND_FRAMES.map(|(_, size)| Target::new(&state, size));
+    let width: u32 = HAND_FRAMES.iter().map(|(_, size)| size[0]).sum();
+    let height = HAND_FRAMES.iter().map(|(_, size)| size[1]).max().unwrap();
+    let output = Readback::new(&state, [width.next_multiple_of(64), height]);
+    let mut render = |entry: Option<&Entry>| -> Result<_> {
+        for (target, _) in &targets {
+            stage.render(target, entry, View::Hand, Controls::default());
+        }
+        let row = output.paint(ctx, &state, |ctx| {
+            let mut left = 0.;
+            let p = ctx.layer_painter(egui::LayerId::background());
+            for ((_, id), (_, [w, h])) in targets.iter().zip(HAND_FRAMES) {
+                p.image(
+                    *id,
+                    Rect::from_min_size(pos2(left, 0.), vec2(w as f32, h as f32)),
+                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                    Color32::WHITE,
+                );
+                left += w as f32;
+            }
+        })?;
+        let mut left = 0;
+        Ok(HAND_FRAMES.map(|(_, [w, h])| {
+            let frame = imageops::crop_imm(&row, left, 0, w, h).to_image();
+            left += w;
+            frame
+        }))
+    };
+    let empty = render(None)?;
+    for (entry, record) in catalog::items().iter().zip(items) {
+        let frames = render(Some(entry))?;
+        for (i, (aspect, _)) in HAND_FRAMES.iter().enumerate() {
+            let count = coverage(&frames[i], &empty[i]);
+            if count == 0 {
+                eprintln!("{} invisible in the full {aspect} frame", entry.key);
+            }
+            record["grip_pixels"][*aspect] = json!(count);
+        }
+    }
+    for (_, id) in targets {
+        state.renderer.write().free_texture(&id);
+    }
+    Ok(())
 }
 
 fn export_items(
@@ -157,7 +219,7 @@ fn export_items(
         Target::new(
             &state,
             if view == View::Hand {
-                [448, 252]
+                HAND_FRAMES[0].1
             } else {
                 [148, 128]
             },

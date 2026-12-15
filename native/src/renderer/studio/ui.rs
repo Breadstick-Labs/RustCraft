@@ -44,6 +44,7 @@ pub(super) struct Studio {
     current: usize,
     scroll: bool,
     selected: View,
+    hand_frame: usize,
     controls: Controls,
     rendered: Option<(usize, Controls)>,
     playing: bool,
@@ -73,7 +74,7 @@ impl Studio {
             Target::new(
                 &stage.state,
                 if v == View::Hand {
-                    [1024, 576]
+                    display_size(0)
                 } else {
                     [896, 672]
                 },
@@ -92,6 +93,7 @@ impl Studio {
             current: 0,
             scroll: false,
             selected: View::Model,
+            hand_frame: 0,
             controls: Controls::default(),
             rendered: None,
             playing: false,
@@ -111,6 +113,19 @@ impl Studio {
         self.controls.state = catalog::state_query(key);
         self.scroll = true;
         Ok(())
+    }
+
+    pub(super) fn inspect_hand(&mut self, index: usize) {
+        self.selected = View::Hand;
+        if index == self.hand_frame {
+            return;
+        }
+        self.hand_frame = index;
+        let target = &mut self.targets[View::Hand as usize];
+        let state = &self.stage.state;
+        state.renderer.write().free_texture(&target.1);
+        *target = Target::new(state, display_size(index));
+        self.rendered = None;
     }
 
     fn reload(&mut self, ctx: &egui::Context) {
@@ -441,7 +456,18 @@ impl Studio {
             {
                 self.reset();
             }
-            if self.selected != View::Hand {
+            if self.selected == View::Hand {
+                let mut index = self.hand_frame;
+                egui::ComboBox::from_id_salt("hand-aspect")
+                    .selected_text(HAND_FRAMES[index].0)
+                    .width(88.)
+                    .show_ui(ui, |ui| {
+                        for (i, (label, _)) in HAND_FRAMES.iter().enumerate() {
+                            ui.selectable_value(&mut index, i, *label);
+                        }
+                    });
+                self.inspect_hand(index);
+            } else {
                 ui.add(
                     egui::Slider::new(&mut self.controls.zoom, -0.65..=0.85)
                         .text("Zoom")
@@ -626,6 +652,14 @@ impl eframe::App for Studio {
     }
 }
 
+fn display_size(index: usize) -> [u32; 2] {
+    if index == 0 {
+        return [1024, 576];
+    }
+    let [w, h] = HAND_FRAMES[index].1;
+    [w, h].map(|n| n * (1024 / w.max(h)))
+}
+
 fn source(ctx: &egui::Context, name: &str, image: &image::RgbaImage) -> egui::TextureHandle {
     ctx.load_texture(
         name,
@@ -706,6 +740,14 @@ mod tests {
         assert_eq!(studio.current, 0);
         press(&mut studio, Key::Num3, egui::Modifiers::NONE);
         assert_eq!(studio.selected, View::Hand);
+        for (index, (_, [w, h])) in HAND_FRAMES.iter().copied().enumerate() {
+            studio.inspect_hand(index);
+            frame(&mut studio, vec![]);
+            assert_eq!(
+                studio.targets[View::Hand as usize].0.aspect,
+                w as f32 / h as f32
+            );
+        }
         press(&mut studio, Key::Space, egui::Modifiers::NONE);
         assert!(studio.playing);
         press(&mut studio, Key::R, egui::Modifiers::NONE);

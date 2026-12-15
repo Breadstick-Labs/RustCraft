@@ -15,6 +15,7 @@ import sys
 GROUPS = ("items", "night", "states")
 PANES = {"inventory", "model", "drop", "hand", "explorer"}
 BLOCK_PANES = {"day", "reverse", "night"}
+HAND_FRAMES = {"16:9": 448*252, "4:3": 320*240, "9:16": 144*256, "21:9": 448*192}
 
 
 def local_url(path, root):
@@ -66,6 +67,13 @@ def read_export(folder, root):
                 raise ValueError(f"Incomplete fingerprints for {group} {key}")
             if not states and not 0 <= row["hand_pixels"] <= 224 * 126:
                 raise ValueError(f"Invalid hand coverage for {group} {key}")
+            if "grip_pixels" in row:
+                counts = row["grip_pixels"]
+                if group != "items" or counts.keys() != HAND_FRAMES.keys() or any(
+                    type(value) is not int or not 0 <= value <= HAND_FRAMES[ratio]
+                    for ratio, value in counts.items()
+                ):
+                    raise ValueError(f"Invalid full-frame coverage for {key}")
             row["sheet"] = local_url(folder / name, root)
             rows[key] = row
         if not rows or len(rows) != data["counts"][group]:
@@ -73,6 +81,8 @@ def read_export(folder, root):
         data[group] = rows
     if data["items"].keys() != data["night"].keys():
         raise ValueError("Day and night item identities differ")
+    if len({"grip_pixels" in row for row in data["items"].values()}) != 1:
+        raise ValueError("Incomplete full-frame coverage")
     if set(data["states"]) != {str(i) for i in range(len(data["states"]))}:
         raise ValueError("Incomplete state IDs")
     return data
@@ -96,6 +106,9 @@ def compare(current, baseline=None):
                 for key_name in ("name", "creative", "item_id"):
                     if old.get(key_name) != new.get(key_name):
                         names.append(key_name)
+                if "grip_pixels" in old and "grip_pixels" in new:
+                    names.extend("hand " + ratio for ratio, count in new["grip_pixels"].items()
+                                 if count != old["grip_pixels"][ratio])
                 status = "Changed" if names else "Unchanged"
 
             def card(row):
@@ -138,6 +151,8 @@ def build(folder, baseline=None, check=False, notes=None):
     observations, missing = read_notes(notes, current, previous) if notes else ({}, [])
     stats = Counter(r["status"] for r in rows)
     blank = [r for r in rows if r["new"] and r["new"].get("hand_pixels") == 0]
+    invisible = [(row["key"], ratio) for row in current["items"].values()
+                 for ratio, count in row.get("grip_pixels", {}).items() if count == 0]
     mixed = previous is not None and any(
         previous[k] != current[k] for k in ("adapter", "backend")
     )
@@ -155,8 +170,10 @@ def build(folder, baseline=None, check=False, notes=None):
     output = folder / "index.html"
     output.write_text(page, encoding="utf-8")
     print(output, dict(stats), f"{len(blank)} invisible hand crops")
+    if invisible:
+        print("Invisible full-frame grips", invisible)
     changed = any(stats[key] for key in ("Added", "Removed", "Changed"))
-    return int(check and bool(mixed or blank or sources or missing or changed))
+    return int(check and bool(mixed or blank or invisible or sources or missing or changed))
 
 
 def main():

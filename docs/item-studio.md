@@ -17,6 +17,7 @@ Search by name, decimal item ID (`35`), exact stack (`35:9`) or serialized block
 | Ctrl/Cmd + F, Esc | Focus search, clear it |
 | Arrow keys, Prev, Next | Move through filtered results outside the search field |
 | 1–4 or the thumbnails | Select placed/model, ground pickup, first person or explorer |
+| First-person menu | Choose 16:9, 4:3, 9:16 or 21:9 to inspect the full frame |
 | Drag, scroll | Orbit and zoom. In first person, drag changes the background and the hand retains its game projection. |
 | Space, Night, R | Animate the selected view, switch lighting, reset camera and pose |
 | Hover a source tile | Inspect raw pixels at higher magnification |
@@ -39,6 +40,7 @@ The following commands assume the feature-enabled binary from the first step. On
 ```sh
 target/desktop/rustcraft-native --item-studio preview 355:0 target/bed.png
 target/desktop/rustcraft-native --item-studio preview '#301' target/slice.png
+target/desktop/rustcraft-native --item-studio preview 32:0 target/portrait.png 9:16
 target/desktop/rustcraft-native --item-studio export target/studio/baseline
 python3 scripts/validation/item_report.py target/studio/baseline
 ```
@@ -58,7 +60,7 @@ python3 scripts/validation/item_report.py target/studio/candidate --baseline tar
 
 The page initially shows added, removed and changed views. Filter to a single changed pane or the smallest first-person coverage. Run without `--check` to review expected changes interactively. The report checks file digests, crop bounds, day/night identity sets, state numbering and required panes. A non-air state matching the entire empty reference fails the export. Malformed input exits with code 2. With `--check`, any changed row or source atlas, an empty hand crop, missing requested notes, or different GPU name/backend exits with code 1 and still writes the report. Compare like hardware and drivers. A hash difference tells you where to look. It does not determine artistic quality.
 
-Coverage counts pixels whose RGB differs by more than four levels in at least one channel from a matching empty view. It measures the resting hand in one aspect ratio. Small or dark objects can register few pixels. Inspect the full first-person view as well as the count. These scenes do not simulate block behavior, every neighboring connection, biome, animation phase or player skin.
+Coverage counts pixels whose RGB differs by more than four levels in at least one channel from a matching empty view. Day and night cards use the 16:9 crop. Day rows also include `grip_pixels` counts for the entire frame at 448 × 252, 320 × 240, 144 × 256 and 448 × 192. These represent 16:9, 4:3, 9:16 and 21:9 respectively. Zero coverage fails `--check` even without a baseline. Compare counts only at the same resolution and use the ratio argument after the PNG path to see the full grip. Small or dark objects can register few pixels. These scenes do not simulate block behavior, every neighboring connection, biome, animation phase or player skin.
 
 ## Carry review notes across exports
 

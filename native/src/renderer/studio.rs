@@ -26,8 +26,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str =
-    "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png]";
+const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [16:9|4:3|9:16|21:9]]";
+
+// Keep the same ratios for interactive and batch inspections. The day
+// and night cards use the first size, cropped to the lower-right quarter.
+const HAND_FRAMES: [(&str, [u32; 2]); 4] = [
+    ("16:9", [448, 252]),
+    ("4:3", [320, 240]),
+    ("9:16", [144, 256]),
+    ("21:9", [448, 192]),
+];
 
 pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     let (pack, args) = match args {
@@ -71,10 +79,18 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
             )?;
         }
         [mode, dir] if mode == "export" => export::run(config, Path::new(dir), &pixels, pack)?,
-        [mode, key, path] if mode == "preview" => export::preview(
+        [mode, key, path, rest @ ..] if mode == "preview" && rest.len() <= 1 => export::preview(
             config,
             key.to_str().ok_or(USAGE)?,
             Path::new(path),
+            rest.first()
+                .map(|ratio| {
+                    HAND_FRAMES
+                        .iter()
+                        .position(|(name, _)| ratio == name)
+                        .ok_or(USAGE)
+                })
+                .transpose()?,
             &pixels,
             pack,
         )?,
