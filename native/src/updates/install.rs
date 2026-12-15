@@ -19,6 +19,34 @@ pub(super) struct Installation {
     original: Handle,
 }
 
+fn probe(exe: &Path, expected: &str) -> Result<()> {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let mut child = Command::new(exe)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("The new client could not start.")?;
+    let started = Instant::now();
+    while child.try_wait()?.is_none() {
+        if started.elapsed() > Duration::from_secs(15) {
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!("The new client took too long to report its version.");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let output = child.wait_with_output()?;
+    ensure!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == expected,
+        "The new client did not report the expected version."
+    );
+    Ok(())
+}
+
 impl Installation {
     pub fn current() -> Option<Self> {
         let platform = Platform::current()?;
@@ -29,7 +57,7 @@ impl Installation {
         Some(installation)
     }
 
-    fn locate(platform: Platform, exe: &Path) -> Result<Self> {
+    pub(super) fn locate(platform: Platform, exe: &Path) -> Result<Self> {
         let relative = Path::new(platform.executable());
         ensure!(
             exe.ends_with(relative),
@@ -75,15 +103,7 @@ impl Installation {
 
         // Future publisher verification belongs here, before the first execution.
         let staged = staging.path().join(self.platform.executable());
-        let output = Command::new(staged)
-            .arg("--version")
-            .output()
-            .context("The new client could not start.")?;
-        let expected = format!("RustCraft {}", verified.release.version);
-        ensure!(
-            output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == expected,
-            "The new client did not report the expected version."
-        );
+        probe(&staged, &format!("RustCraft {}", verified.release.version))?;
 
         let exe = self.root.join(self.platform.executable());
         let client = self.root.join(self.platform.client());
@@ -254,9 +274,14 @@ mod tests {
             let installation =
                 Installation::current().context("Cannot locate the copied test player")?;
             let update = || Verified::fixture(platform, fs::read(&file).unwrap());
+            let mut attempted = false;
             installation
-                .prepare_and_restart(update(), |_| Err(io::Error::other("forced failure")))
+                .prepare_and_restart(update(), |_| {
+                    attempted = true;
+                    Err(io::Error::other("forced failure"))
+                })
                 .unwrap_err();
+            assert!(attempted);
             let exe = installation.root.join(platform.executable());
             assert_eq!(Handle::from_path(&exe)?, installation.original);
             return installation.prepare_and_restart(update(), |command| {

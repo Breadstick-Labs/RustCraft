@@ -38,10 +38,12 @@ pub struct Updates {
     state: State,
     task: Option<Receiver<Result<State>>>,
     open: bool,
+    prompt_on_launch: bool,
 }
 
 impl Updates {
     pub fn start(&mut self) {
+        self.prompt_on_launch = true;
         self.installation = Installation::current().map(Arc::new);
         self.check();
     }
@@ -57,7 +59,7 @@ impl Updates {
                 self.task = Some(receiver);
                 self.state = state;
             }
-            Err(_) => self.state = State::Failed("Could not start an update check.".into()),
+            Err(_) => self.state = State::Failed("Could not start the updater.".into()),
         }
     }
 
@@ -71,6 +73,7 @@ impl Updates {
 
     fn poll(&mut self) {
         let Some(receiver) = &self.task else { return };
+        let downloading = matches!(self.state, State::Downloading(..));
         self.state = match receiver.try_recv() {
             Ok(Ok(state)) => state,
             Ok(Err(error)) => State::Failed(error.to_string()),
@@ -80,9 +83,9 @@ impl Updates {
             }
         };
         self.task = None;
-        if matches!(self.state, State::Available(_)) {
-            self.open = true;
-        }
+        self.open |= (self.prompt_on_launch && matches!(self.state, State::Available(_)))
+            || (downloading && matches!(self.state, State::Failed(_)));
+        self.prompt_on_launch = false;
     }
 
     pub fn title(&mut self, ctx: &egui::Context) -> bool {
@@ -150,6 +153,7 @@ impl Updates {
                     .clicked()
                 {
                     self.open = true;
+                    self.prompt_on_launch = false;
                     if matches!(self.state, State::Idle | State::Current | State::Failed(_)) {
                         self.check();
                     }
@@ -159,7 +163,10 @@ impl Updates {
 
     fn panel(&mut self, ui: &mut egui::Ui) {
         ui.heading("Client updates");
-        ui.weak(format!("Installed · RustCraft {VERSION}"));
+        ui.colored_label(
+            Color32::from_rgb(199, 197, 211),
+            format!("Installed · RustCraft {VERSION}"),
+        );
         ui.separator();
         match &self.state {
             State::Idle | State::Checking => busy(ui, "Checking for updates…"),
@@ -167,18 +174,18 @@ impl Updates {
                 ui.label("You’re up to date.");
             }
             State::Available(release) => {
-                ui.label(format!("RustCraft {} is available.", release.version));
-                ui.hyperlink_to(
-                    "Release notes",
-                    format!(
-                        "https://github.com/Breadstick-Labs/RustCraft/releases/tag/v{}",
-                        release.version
-                    ),
-                );
-                if self.installation.is_some() {
-                    ui.label(
-                        "Only the game client will change. Back up your worlds before upgrading.",
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!("RustCraft {} is available.", release.version));
+                    ui.hyperlink_to(
+                        link("Release notes"),
+                        format!(
+                            "https://github.com/Breadstick-Labs/RustCraft/releases/tag/v{}",
+                            release.version
+                        ),
                     );
+                });
+                if self.installation.is_some() {
+                    ui.label("Only the game client will change. Back up your worlds first.");
                     if primary(
                         ui,
                         &format!(
@@ -214,7 +221,9 @@ impl Updates {
                     "RustCraft {} passed the SHA-256 check.",
                     archive.release.version
                 ));
-                ui.label("Restart now to install, or come back before quitting. Quitting discards this download.");
+                ui.label(
+                    "Choose Later to keep playing. If you quit, you’ll need to download it again.",
+                );
                 if primary(ui, "Install and restart")
                     && let State::Ready(archive) = std::mem::take(&mut self.state)
                 {
@@ -239,11 +248,12 @@ impl Updates {
             return;
         }
         ui.horizontal_wrapped(|ui| {
-            ui.hyperlink_to("Manual downloads", DOWNLOADS);
+            ui.spacing_mut().item_spacing.x = 18.;
+            ui.hyperlink_to(link("Manual downloads"), DOWNLOADS);
             if matches!(
                 self.state,
                 State::Available(_) | State::Failed(_) | State::Current
-            ) && ui.link("Check again").clicked()
+            ) && ui.link(link("Check again")).clicked()
             {
                 self.check();
             }
@@ -262,9 +272,122 @@ impl Updates {
     }
 }
 
+fn link(text: &str) -> RichText {
+    RichText::new(text)
+        .color(Color32::from_rgb(255, 211, 136))
+        .underline()
+}
+
 fn busy(ui: &mut egui::Ui, text: &str) {
     ui.horizontal(|ui| {
         ui.spinner();
         ui.label(text);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use release::Platform;
+
+    fn frame(ui: &mut Updates, ctx: &egui::Context, events: Vec<egui::Event>) -> egui::FullOutput {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(480., 340.),
+            )),
+            events,
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            ui.title(ctx);
+        })
+    }
+
+    fn button(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
+        output
+            .shapes
+            .iter()
+            .find_map(|shape| {
+                if let egui::Shape::Text(text) = &shape.shape
+                    && text.galley.text().contains(label)
+                {
+                    let rect = text.visual_bounding_rect();
+                    assert!(shape.clip_rect.contains_rect(rect), "Clipped {label}");
+                    return Some(rect.center());
+                }
+                None
+            })
+            .unwrap_or_else(|| panic!("Missing {label}"))
+    }
+
+    fn click(ui: &mut Updates, ctx: &egui::Context, pos: egui::Pos2) {
+        for pressed in [true, false] {
+            frame(
+                ui,
+                ctx,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+    }
+
+    #[test]
+    fn defer_and_return_without_starting_a_download_or_restart() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let path = root.path().join("rustcraft");
+        std::fs::write(&path, b"original")?;
+        let archive = Verified::fixture(Platform::Linux, vec![1]);
+        let (sender, receiver) = mpsc::channel();
+        let mut ui = Updates {
+            prompt_on_launch: true,
+            installation: Some(Arc::new(Installation::locate(Platform::Linux, &path)?)),
+            task: Some(receiver),
+            state: State::Checking,
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        sender
+            .send(Ok(State::Available(archive.release.clone())))
+            .unwrap();
+        frame(&mut ui, &ctx, vec![]);
+        let offered = frame(&mut ui, &ctx, vec![]);
+        button(&offered, "Download and verify");
+        button(&offered, "Manual downloads");
+        click(&mut ui, &ctx, button(&offered, "Later"));
+        assert!(!ui.open && ui.task.is_none());
+        frame(&mut ui, &ctx, vec![]);
+        let title = frame(&mut ui, &ctx, vec![]);
+        click(&mut ui, &ctx, button(&title, "Update available"));
+        assert!(ui.open && matches!(ui.state, State::Available(_)));
+        ui.state = State::Ready(archive);
+        frame(&mut ui, &ctx, vec![]);
+        let ready = frame(&mut ui, &ctx, vec![]);
+        button(&ready, "Install and restart");
+        click(&mut ui, &ctx, button(&ready, "Later"));
+        assert!(!ui.open && ui.task.is_none() && matches!(ui.state, State::Ready(_)));
+        assert_eq!(std::fs::read(path)?, b"original");
+        Ok(())
+    }
+
+    #[test]
+    fn offline_launch_does_not_block_play() {
+        let (sender, receiver) = mpsc::channel();
+        let mut ui = Updates {
+            task: Some(receiver),
+            state: State::Checking,
+            ..Default::default()
+        };
+        sender.send(Err(anyhow::anyhow!("offline"))).unwrap();
+        ui.poll();
+        assert!(!ui.open && ui.task.is_none());
+        assert!(matches!(ui.state, State::Failed(_)));
+    }
 }

@@ -147,3 +147,76 @@ impl Verified {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flate2::{Compression, write::GzEncoder};
+    use std::io::Write;
+    use zip::{ZipWriter, write::SimpleFileOptions};
+
+    fn tarball(files: &[(&str, &[u8])], symlink: bool) -> Result<Verified> {
+        let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+        for &(name, data) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o666);
+            if symlink && name == "rustcraft" {
+                header.set_entry_type(tar::EntryType::Symlink);
+                header.set_link_name("../world")?;
+            }
+            archive.append_data(&mut header, name, data)?;
+        }
+        Ok(Verified::fixture(
+            Platform::Linux,
+            archive.into_inner()?.finish()?,
+        ))
+    }
+
+    #[test]
+    fn tar_requires_a_single_regular_client_and_the_matching_version() -> Result<()> {
+        let version = ("Version.txt", env!("CARGO_PKG_VERSION").as_bytes());
+        let client = ("rustcraft", &b"game"[..]);
+        for bad in [
+            tarball(&[version], false)?,
+            tarball(&[version, client], true)?,
+            tarball(&[version, client, client], false)?,
+            tarball(&[("Version.txt", b"0.9.0"), client], false)?,
+        ] {
+            assert!(bad.unpack(tempfile::tempdir()?.path()).is_err());
+        }
+        let dir = tempfile::tempdir()?;
+        tarball(&[version, client, ("rustcraft-server", b"server")], false)?.unpack(dir.path())?;
+        assert_eq!(fs::read(dir.path().join("rustcraft"))?, client.1);
+        assert_eq!(dir.path().read_dir()?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn zip_cannot_write_paths_or_links_outside_the_client() -> Result<()> {
+        for name in ["RustCraft.exe", "../world", "link"] {
+            let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+            let options = SimpleFileOptions::default();
+            zip.start_file("Version.txt", options)?;
+            writeln!(zip, "{}", env!("CARGO_PKG_VERSION"))?;
+            if name == "link" {
+                zip.add_symlink("RustCraft.exe", "../world", options)?;
+            } else {
+                zip.start_file(name, options)?;
+                zip.write_all(b"game")?;
+            }
+            let archive = Verified::fixture(Platform::Windows, zip.finish()?.into_inner());
+            let root = tempfile::tempdir()?;
+            let staging = tempfile::tempdir_in(root.path())?;
+            let result = archive.unpack(staging.path());
+            if name == "RustCraft.exe" {
+                result?;
+                assert_eq!(fs::read(staging.path().join(name))?, b"game");
+            } else {
+                assert!(result.is_err());
+            }
+            assert!(!root.path().join("world").exists());
+        }
+        Ok(())
+    }
+}

@@ -101,6 +101,9 @@ jobs:
           cargo build --locked --profile $env:PROFILE --workspace
           ./native/package.ps1 -Platform $platform -Profile $env:PROFILE
           ./native/check-package.ps1 -Platform $platform -Graphical:$IsWindows
+      - name: Update a running copy and check rollback using the Windows package
+        if: runner.os == 'Windows'
+        run: cargo test --locked --profile desktop -p rustcraft-native updates::install::tests::local_package -- --ignored --exact --nocapture
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-${{ matrix.runner }}
