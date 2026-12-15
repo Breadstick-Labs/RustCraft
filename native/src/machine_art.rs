@@ -125,8 +125,23 @@ pub fn device(
                     },
                 );
             }
-            if b.launch_id() != 66 {
-                part([0.5, 0.09, 0.5], [0.15, 0.025, 0.38], red);
+            if b.launch_id() == 27 {
+                // Two conductors joined by a brass bridge. Keep the center
+                // open between the sleepers even when the rail lights up.
+                for x in [0.368, 0.632] {
+                    part([x, 0.085, 0.5], [0.052, 0.02, 0.42], red);
+                }
+                part(
+                    [0.5, 0.108, 0.49],
+                    [0.192, 0.007, 0.054],
+                    [0.91, 0.61, 0.18],
+                );
+            } else if b.launch_id() == 28 {
+                // A separate, square contact makes a detector readable by
+                // shape next to a powered rail at the same light level.
+                part([0.5, 0.078, 0.5], [0.048, 0.013, 0.38], red);
+                part([0.5, 0.085, 0.5], [0.20, 0.015, 0.20], [0.62, 0.66, 0.68]);
+                part([0.5, 0.107, 0.5], [0.135, 0.008, 0.135], red);
             }
         }
         55 => {
@@ -395,6 +410,14 @@ mod tests {
             assert!(covered(b, 0.3, 0.15));
             assert!(covered(b, 0.21, 0.));
             assert!(!covered(b, 0.21, 0.15));
+        }
+        for b in [Block::PoweredRail, Block::ActiveRail] {
+            assert!(covered(b, 0.135, 0.225));
+            assert!(!covered(b, 0., 0.225));
+        }
+        for b in [Block::DetectorRail, Block::ActiveDetectorRail] {
+            assert!(!covered(b, 0.135, 0.225));
+            assert!(covered(b, 0., 0.225));
         }
         assert!(covered(Block::RedstoneWire, 0.23, 0.));
         assert!(!covered(Block::RedstoneWire, 0.23, 0.23));

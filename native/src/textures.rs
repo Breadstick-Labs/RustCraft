@@ -471,7 +471,17 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 } else {
                     [178, 187, 184]
                 }
-            } else if (x == 4 || x == 11) && id != 66 {
+            } else if id == 27 && matches!(x, 5..=10) && matches!(y, 7 | 8) {
+                [230, 154, 48]
+            } else if id == 28 && (5..=10).contains(&x) && (5..=10).contains(&y) {
+                if matches!(x, 5 | 10) || matches!(y, 5 | 10) {
+                    [159, 168, 173]
+                } else {
+                    [165, 47, 32]
+                }
+            } else if (id == 27 && matches!(x, 5 | 10) || id == 28 && matches!(x, 7 | 8))
+                && (1..=14).contains(&y)
+            {
                 [165, 47, 32]
             } else if matches!(y % 5, 2 | 3) {
                 [138, 87, 39]
