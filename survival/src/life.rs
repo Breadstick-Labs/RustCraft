@@ -612,7 +612,7 @@ impl Life {
     }
     fn release_mounts(&mut self, w: &mut World) {
         for p in std::mem::take(&mut self.environment.lost_supports) {
-            for q in self.machines.mounted_on(w, p) {
+            for q in self.machines.mounted_controls(w, p) {
                 if let Some(stack) = crate::placement::pick(at(w, q))
                     && self.environment.set(w, self.time, q, Block::Air)
                 {

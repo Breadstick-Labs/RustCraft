@@ -159,6 +159,10 @@ pub struct Note {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
+    Unmounted {
+        at: Cell,
+        block: Block,
+    },
     PistonDisplaced {
         at: Cell,
         block: Block,
@@ -205,17 +209,27 @@ impl Machines {
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
-    /// A switch or torch stores its mounting face in the circuit, not
-    /// the block state. Ignore stale entries from a same-tick world edit.
-    pub fn mounted_on(&self, w: &mut World, p: Cell) -> Vec<Cell> {
+    // A switch or torch stores its mounting face in the circuit. Ignore
+    // stale entries left by a same-tick world edit.
+    fn control_face(&self, p: Cell, block: Block) -> Option<Cell> {
+        let id = tag(block);
+        if !matches!(id, 69 | 76 | 77) {
+            return None;
+        }
+        self.nodes
+            .get(&p)
+            .filter(|n| n.id == id)
+            .map(|n| n.attachment)
+    }
+
+    pub fn mounted_controls(&self, w: &mut World, p: Cell) -> Vec<Cell> {
         let mut parts = Vec::new();
         if !self.nodes.is_empty() {
             for d in NEIGHBORS {
                 let q = offset(p, d, 1);
-                if let Some(node) = self.nodes.get(&q)
-                    && matches!(node.id, 69 | 76 | 77)
-                    && offset(q, node.attachment, 1) == p
-                    && tag(read(w, q)) == node.id
+                if self.nodes.contains_key(&q)
+                    && let Some(face) = self.control_face(q, read(w, q))
+                    && offset(q, face, 1) == p
                 {
                     parts.push(q);
                 }

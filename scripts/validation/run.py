@@ -154,6 +154,9 @@ def validate_samples(cases):
     require("ice", cases["ice"].keys(),
             (f"{world}/{floor}" for world in ("Uplands", "Nether") for floor in ("Stone", "Water", "Air")))
 
+    parts = "RedstoneWire Repeater StonePlate WoodPlate PoweredRail DetectorRail Rail WoodDoor IronDoor Torch"
+    require("moving_floor", cases["moving_floor"].keys(),
+            (f"{part}/{n}" for part in parts.split() for n in (1, 2)))
     require("moving_mount", cases["moving_mount"].keys(),
             (f"{mover}/{part}" for mover in ("Piston", "StickyPiston", "Sand", "Gravel")
              for part in ("Lever", "StoneButton", "RedstoneTorch")))

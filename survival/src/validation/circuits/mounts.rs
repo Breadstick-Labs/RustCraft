@@ -215,3 +215,77 @@ fn moving_a_support_releases_a_live_wall_control_across_the_chunk_seam() {
         }
     }
 }
+
+#[test]
+fn moving_a_floor_frees_its_part_even_with_a_solid_replacement() {
+    use Block::*;
+    let part = [16, 115, 0];
+    let support = [16, 114, 0];
+    for (block, item) in [
+        (RedstoneWire, 331),
+        (Repeater, 356),
+        (StonePlate, 70),
+        (WoodPlate, 72),
+        (PoweredRail, 27),
+        (DetectorRail, 28),
+        (Rail, 66),
+        (WoodDoor, 324),
+        (IronDoor, 330),
+        (Torch, 50),
+    ] {
+        for length in [1, 2] {
+            let key = format!("{block:?}/{length}");
+            let (mut w, mut life) = (World::new(310), Life::default());
+            life.rules.spawn_animals = false;
+            life.rules.spawn_monsters = false;
+            for z in -3..=1 {
+                w.set(16, 113, z, Stone);
+                w.set(16, 114, z, if z > -length && z <= 0 { Stone } else { Air });
+                w.set(16, 115, z, Air);
+                w.set(16, 116, z, Air);
+            }
+            let switch = [16, 114, -length - 1];
+            place(
+                &mut w,
+                &mut life.machines,
+                [16, 114, -length],
+                Piston,
+                [0, 0, 1],
+            );
+            place(&mut w, &mut life.machines, switch, Lever, EAST);
+            assert_eq!(put(&mut life, &mut w, item, support, part), None, "{key}");
+            assert_eq!(read(&mut w, part).launch_id(), block.launch_id());
+            assert!(life.machines.interact(&mut w, switch, 0));
+            for _ in 0..5 {
+                life.tick(&mut w, &[]);
+                life.take_changes();
+            }
+            assert_eq!(w.get(16, 114, 1), Stone, "{key} stroke");
+            assert_eq!(
+                read(&mut w, support),
+                if length == 1 { PistonHead } else { Stone }
+            );
+            assert_eq!(read(&mut w, part), Air, "{key} still attached");
+            assert_eq!(w.get(16, 116, 0), Air, "{key} orphan top");
+            assert_eq!(
+                life.nearest_light([16., 115., 0.]),
+                None,
+                "{key} orphan light"
+            );
+            let drops: Vec<_> = life
+                .entities
+                .iter()
+                .filter_map(|e| match e.body {
+                    Body::Drop(stack) => Some(stack),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(drops, [Stack::one(item)], "{key}");
+            record(
+                "moving_floor",
+                key,
+                json!({"material":block.launch_id(),"length":length,"drops":drops}),
+            );
+        }
+    }
+}

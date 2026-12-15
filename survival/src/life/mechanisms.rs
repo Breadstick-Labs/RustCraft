@@ -149,6 +149,15 @@ impl Life {
         self.notes.retain(|n| self.time.saturating_sub(n.tick) < 10);
         for event in self.machines.take_effects() {
             match event {
+                Effect::Unmounted { at, block } => {
+                    // The machine has already removed the old node. Editing
+                    // here again could erase a later part of the same stroke.
+                    self.environment.piston_displaced(w, self.time, at, block);
+                    self.torches.remove(&at);
+                    if let Some(stack) = crate::placement::pick(block) {
+                        self.drop_stack(center(at), stack);
+                    }
+                }
                 Effect::PistonDisplaced {
                     at,
                     block,

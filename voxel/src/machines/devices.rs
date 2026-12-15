@@ -95,18 +95,23 @@ impl Machines {
 
     fn shift(&mut self, w: &mut World, from: Cell, to: Cell) {
         let b = read(w, from);
-        // A piston head or another block may occupy the same support
-        // immediately. The control belongs to the old face, not its replacement.
-        for at in self.mounted_on(w, from) {
-            let block = read(w, at);
-            self.remove_node(at);
-            self.write(w, at, Block::Air);
-            self.wake(at);
-            self.effects.push(Effect::PistonDisplaced {
-                at,
-                block,
-                direction: [0; 3],
-            });
+        // A piston head or another block can fill the gap in the same
+        // stroke. Release attachments while the old face is identifiable.
+        if b.is_solid() {
+            for d in NEIGHBORS {
+                let at = offset(from, d, 1);
+                if at == to {
+                    // A fragile part in the path has already been displaced.
+                    continue;
+                }
+                let block = read(w, at);
+                let face = block.support().or_else(|| self.control_face(at, block));
+                if face.is_some_and(|face| offset(at, face, 1) == from) {
+                    self.write(w, at, Block::Air);
+                    self.edit(w, at, [0.; 3], [0, -1, 0]);
+                    self.effects.push(Effect::Unmounted { at, block });
+                }
+            }
         }
         self.write(w, to, b);
         self.write(w, from, Block::Air);
