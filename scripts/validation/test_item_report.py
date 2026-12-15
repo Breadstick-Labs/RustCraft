@@ -150,7 +150,7 @@ class ItemReportTests(unittest.TestCase):
         with redirect_stdout(StringIO()):
             self.assertEqual(report.build(self.new, check=True), 1)
 
-    def test_grip_sheets_keep_full_frame_changes_with_equal_counts(self):
+    def full_frames(self, meals=False):
         for folder, manifest in [(self.new, self.manifest),
                                  (self.old, json.loads((self.old / "catalog.json").read_text(encoding="utf-8")))]:
             for name, n in [("grip-bg.png", 1), ("grip-01.png", 2)]:
@@ -162,7 +162,20 @@ class ItemReportTests(unittest.TestCase):
                 row.update(grip_sheet="grip-01.png", grip_row=i,
                            grip_sha256=dict.fromkeys(report.HAND_FRAMES, "1"*64),
                            grip_gap=dict.fromkeys(report.HAND_FRAMES, 0))
+            if meals:
+                header = (folder / "sheet-01.png").read_bytes()[:16] + struct.pack(
+                    ">II", report.GRIP_WIDTH + report.OBSERVER_WIDTH, report.GRIP_HEIGHT)
+                (folder / "meal-01.png").write_bytes(header)
+                manifest["files"]["meal-01.png"] = hashlib.sha256(header).hexdigest()
+                manifest["counts"]["meals"] = 1
+                manifest["items"][0]["meal"] = dict(
+                    sheet="meal-01.png", row=0, tick=16,
+                    sha256=dict.fromkeys([*report.HAND_FRAMES, "explorer"], "6"*64),
+                    pixels=dict.fromkeys(report.HAND_FRAMES, 10))
             (folder / "catalog.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    def test_grip_sheets_keep_full_frame_changes_with_equal_counts(self):
+        self.full_frames()
         self.assertEqual(self.check(), 0)
         first = self.manifest["items"][0]
         first["grip_sha256"]["4:3"] = "2"*64
@@ -177,6 +190,20 @@ class ItemReportTests(unittest.TestCase):
             self.check()
         del first["grip_gap"]
         with self.assertRaisesRegex(ValueError, "Incomplete grip frames"):
+            self.check()
+
+    def test_first_person_and_observer_meals_are_compared_separately(self):
+        self.full_frames(meals=True)
+        self.assertEqual(self.check(), 0)
+        meal = self.manifest["items"][0]["meal"]
+        meal["sha256"]["explorer"] = "2"*64
+        self.assertEqual(self.check(), 1)
+        self.assertIn('"panes": ["meal explorer"]', (self.new / "index.html").read_text(encoding="utf-8"))
+        meal["sha256"]["9:16"] = "1"*64
+        with self.assertRaisesRegex(ValueError, "Missing meal pose"):
+            self.check()
+        del self.manifest["items"][0]["meal"]
+        with self.assertRaisesRegex(ValueError, "Incomplete meal catalog"):
             self.check()
 
     def test_missing_or_damaged_sheet(self):

@@ -25,6 +25,8 @@ Search by name, decimal item ID (`35`), exact stack (`35:9`) or serialized block
 | Inspect grip model | Center the carried mesh instead of placing a block or a vehicle |
 | Pose | Scrub the swing and try the alternate pose where available |
 
+Select **Food and milk**, then switch on **Eat** or **Drink milk**. The progress slider scrubs the same action in first person and on the explorer. Space plays the meal at game speed. Browse to another food to compare at the same tick, or choose another kind of item to leave the pose. The studio drives the hand and observer gesture without consuming an item.
+
 The inventory area uses the game slot painter at ordinary and enlarged sizes. The second slot shows the maximum stack or a partially worn item where applicable. The explorer wears armor in its slot and carries other items. For planting, pouring, signs, pictures and vehicles, the main view shows the corresponding world object. A centered model uses the unposed grip geometry and hand material. Texture tiles show source pixels before shading, tint and procedural additions. A tile alone can differ from the finished object.
 
 Use a PNG from a working directory to test a terrain pack. It goes through the game's 256 × 384 atlas loader, including its fallback for missing workshop tiles. Edit the file and press F5 to reload it. A failed reload leaves the last valid texture in place. Item sprites are generated in Rust, so changes to their source require a rebuild.
@@ -41,11 +43,15 @@ The following commands assume the feature-enabled binary from the first step. On
 target/desktop/rustcraft-native --item-studio preview 355:0 target/bed.png
 target/desktop/rustcraft-native --item-studio preview '#301' target/slice.png
 target/desktop/rustcraft-native --item-studio preview 32:0 target/portrait.png 9:16
+target/desktop/rustcraft-native --item-studio preview 260:0 target/bite.png 9:16 meal
+target/desktop/rustcraft-native --item-studio preview 335:0 target/sip.png explorer meal
 target/desktop/rustcraft-native --item-studio export target/studio/baseline
 python3 scripts/validation/item_report.py target/studio/baseline
 ```
 
 Open `target/studio/baseline/index.html` in a browser. No web server or external resources are needed. Click a case heading for a direct link. Back restores the current filters and page. Zoom enlarges a row for pixel inspection.
+
+Use the **Meal poses** filter and expand the meal under a day card. The export captures the midpoint of the game's meal action in all four ratios plus the explorer view, each with its own fingerprint. The optional `meal` argument captures this same instant in a single preview. Foods and milk use the live consumable list.
 
 Expand **Source tiles** to see the assigned sprite and terrain faces. Click a tile to find its other uses or enter `sprite:22` or `terrain:135` in either search field. The latter includes bricks and both kinds of brick slabs. Shared material assignments can include faces that are hidden, tinted or replaced by procedural details. A **source** change marks an edit to an assigned tile or a change in the mapping, even when the printed angle hides that face.
 

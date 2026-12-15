@@ -75,7 +75,8 @@ pub(super) fn run(
     // A manifest means the export completed, including the UI snapshot.
     let manifest = json!({
         "format": 1, "version": env!("CARGO_PKG_VERSION"), "adapter": info.name,
-        "counts": {"items": items.len(), "night": night.len(), "states": states.len()},
+        "counts": {"items": items.len(), "night": night.len(), "states": states.len(),
+            "meals": items.iter().filter(|row| row.get("meal").is_some()).count()},
         "files": files, "tile_sha256":tiles,"terrain_sha256": hex::encode(Sha256::digest(pixels.as_raw())),
         "sprites_sha256": hex::encode(Sha256::digest(item_art::sprite_sheet().as_raw())),
         "variants_sha256": hex::encode(Sha256::digest(variants.as_raw())),
@@ -90,9 +91,8 @@ pub(super) fn run(
 
 pub(super) fn preview(
     config: WgpuConfiguration,
-    key: &str,
+    preview: Preview<'_>,
     path: &Path,
-    aspect: Option<usize>,
     pixels: &RgbaImage,
     pack: Option<PathBuf>,
 ) -> Result<()> {
@@ -106,7 +106,7 @@ pub(super) fn preview(
         &headless(&config)?,
         pixels,
         pack,
-        Some((key, aspect)),
+        Some(preview),
     )?;
     let file = fs::File::create_new(path).context("Choose a new file in an existing directory")?;
     let mut out = std::io::BufWriter::new(file);
@@ -120,14 +120,11 @@ fn snapshot(
     state: &RenderState,
     pixels: &RgbaImage,
     pack: Option<PathBuf>,
-    selection: Option<(&str, Option<usize>)>,
+    selection: Option<Preview<'_>>,
 ) -> Result<RgbaImage> {
     let mut studio = ui::Studio::new(ctx, state.clone(), pixels, pack);
-    if let Some((key, frame)) = selection {
-        studio.focus_key(key)?;
-        if let Some(frame) = frame {
-            studio.inspect_hand(frame);
-        }
+    if let Some(preview) = selection {
+        studio.preview(preview)?;
     }
     Readback::new(state, [1280, 800]).paint(ctx, state, |ctx| studio.show(ctx))
 }
@@ -196,12 +193,21 @@ fn inspect_grips(
     let targets = HAND_FRAMES.map(|(_, size)| Target::new(&state, size));
     let width: u32 = HAND_FRAMES.iter().map(|(_, size)| size[0]).sum();
     let height = HAND_FRAMES.iter().map(|(_, size)| size[1]).max().unwrap();
-    let output = Readback::new(&state, [width.next_multiple_of(64), height]);
-    let mut render = |entry: Option<&Entry>| -> Result<_> {
+    const OBSERVER: u32 = 160;
+    let peer = Target::new(&state, [OBSERVER, height]);
+    let output = Readback::new(&state, [(width + OBSERVER).next_multiple_of(64), height]);
+    let mut render = |entry: Option<&Entry>, meal: bool| -> Result<RgbaImage> {
+        let controls = Controls {
+            meal: meal.then_some(0.5),
+            ..Default::default()
+        };
         for (target, _) in &targets {
-            stage.render(target, entry, View::Hand, Controls::default());
+            stage.render(target, entry, View::Hand, controls);
         }
-        let row = output.paint(ctx, &state, |ctx| {
+        if meal {
+            stage.render(&peer.0, entry, View::Explorer, controls);
+        }
+        output.paint(ctx, &state, |ctx| {
             let mut left = 0.;
             let p = ctx.layer_painter(egui::LayerId::background());
             for ((_, id), (_, [w, h])) in targets.iter().zip(HAND_FRAMES) {
@@ -213,15 +219,25 @@ fn inspect_grips(
                 );
                 left += w as f32;
             }
-        })?;
+            if meal {
+                p.image(
+                    peer.1,
+                    Rect::from_min_size(pos2(left, 0.), vec2(OBSERVER as f32, height as f32)),
+                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                    Color32::WHITE,
+                );
+            }
+        })
+    };
+    let frames = |row: &RgbaImage| {
         let mut left = 0;
-        Ok(HAND_FRAMES.map(|(_, [w, h])| {
-            let frame = imageops::crop_imm(&row, left, 0, w, h).to_image();
+        HAND_FRAMES.map(|(_, [w, h])| {
+            let frame = imageops::crop_imm(row, left, 0, w, h).to_image();
             left += w;
             frame
-        }))
+        })
     };
-    let empty = render(None)?;
+    let empty = frames(&render(None, false)?);
     let mut background = RgbaImage::new(width, height);
     let mut x = 0;
     for frame in &empty {
@@ -235,7 +251,7 @@ fn inspect_grips(
         let mut overlays = RgbaImage::new(width, height * records.len() as u32);
         for (row, record) in records.iter_mut().enumerate() {
             let entry = &entries[batch * PER_SHEET + row];
-            let mut frames = render(Some(entry))?;
+            let mut frames = frames(&render(Some(entry), false)?);
             let mut left = 0;
             for (i, (aspect, _)) in HAND_FRAMES.iter().enumerate() {
                 let frame = &mut frames[i];
@@ -255,6 +271,39 @@ fn inspect_grips(
         }
         overlays.save(dir.join(sheet))?;
     }
+    // The meal lift peaks on the same tick in both game cameras. Save
+    // that moment for every edible stack, including the milk bucket.
+    let mut meals: Vec<_> = entries
+        .iter()
+        .zip(items)
+        .filter(|(entry, _)| consumable(entry.stack.id))
+        .collect();
+    for (page, batch) in meals.chunks_mut(PER_SHEET).enumerate() {
+        let sheet = format!("meal-{:02}.png", page + 1);
+        let mut pixels = RgbaImage::new(width + OBSERVER, height * batch.len() as u32);
+        for (row, (entry, record)) in batch.iter_mut().enumerate() {
+            let scene = render(Some(entry), true)?;
+            let crop = imageops::crop_imm(&scene, 0, 0, width + OBSERVER, height);
+            imageops::replace(&mut pixels, &*crop, 0, i64::from(height) * row as i64);
+            let observer = imageops::crop_imm(&scene, width, 0, OBSERVER, height).to_image();
+            let mut meal = json!({"sheet": sheet, "row": row, "tick": MEAL_TICKS / 2,
+                "sha256": {"explorer": hex::encode(Sha256::digest(observer.as_raw()))}});
+            for (i, frame) in frames(&scene).iter_mut().enumerate() {
+                let ratio = HAND_FRAMES[i].0;
+                meal["sha256"][ratio] = json!(hex::encode(Sha256::digest(frame.as_raw())));
+                let count = isolate_grip(frame, &empty[i]).0;
+                ensure!(
+                    count > 0 && meal["sha256"][ratio] != record["grip_sha256"][ratio],
+                    "Missing meal pose for {} at {ratio}",
+                    entry.key
+                );
+                meal["pixels"][ratio] = json!(count);
+            }
+            record["meal"] = meal;
+        }
+        pixels.save(dir.join(sheet))?;
+    }
+    state.renderer.write().free_texture(&peer.1);
     for (_, id) in targets {
         state.renderer.write().free_texture(&id);
     }

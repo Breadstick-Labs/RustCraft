@@ -51,6 +51,7 @@ footer span {margin-right:auto}
 <option value="">All entries</option><option value="changed">All changes</option>
 <option value="blank">Invisible in hand</option><option value="low">Lowest hand coverage</option>
 <option value="gap">Gap at frame edge</option>
+<option value="meals">Meal poses</option>
 </select>
 <select id="verdict" aria-label="Review notes" hidden><option value="">All assessments</option><option value="missing">Unreviewed</option></select>
 </nav>
@@ -130,29 +131,34 @@ function addSources(parent, row) {
   };
 }
 const gap = row => Math.max(0, ...Object.values(row?.grip_gap || {}));
-function addGrips(parent, row) {
+function addGrips(parent, row, meal = null) {
   if (!row.grip_sheet) return;
   const details = append(parent, 'details', '');
   const pixels = gap(row);
-  append(details, 'summary', 'Full hand frames' + (pixels ? ' · Largest gap ' + pixels + ' px' : ''));
+  append(details, 'summary', meal ? 'Meal pose · Tick ' + meal.tick + ' · First person and explorer' :
+    'Full hand frames' + (pixels ? ' · Largest gap ' + pixels + ' px' : ''));
   details.ontoggle = () => {
     if (!details.open || details.querySelector('.grips')) return;
     const list = append(details, 'div', '');
     list.className = 'grips';
     const sizes = Object.values(data.frames);
-    const width = sizes.reduce((sum, [w,h]) => sum + w, 0);
+    const width = sizes.reduce((sum, [w,h]) => sum + w, meal ? data.observer : 0);
     const height = Math.max(...sizes.map(([w,h]) => h));
+    const frames = Object.entries(data.frames);
+    if (meal) frames.push(['Explorer', [data.observer, height]]);
+    const layers = meal ? [[meal.sheet, meal.row]] : [['grip-bg.png', 0], [row.grip_sheet, row.grip_row]];
     let x = 0;
-    for (const [ratio, [w,h]] of Object.entries(data.frames)) {
+    for (const [ratio, [w,h]] of frames) {
       const edge = row.grip_gap[ratio];
-      const cell = append(list, 'div', ratio + ' · ' + (edge === null ? 'Invisible' :
-        (edge ? edge + ' px gap' : 'At edge')));
+      const caption = meal ? (ratio === 'Explorer' ? ratio : ratio + ' · ' + meal.pixels[ratio] + ' px') :
+        ratio + ' · ' + (edge === null ? 'Invisible' : (edge ? edge + ' px gap' : 'At edge'));
+      const cell = append(list, 'div', caption);
       const crop = append(cell, 'figure', '');
       crop.style.width = w + 'px';
       crop.style.aspectRatio = w + '/' + h;
-      for (const [name, y] of [['grip-bg.png', 0], [row.grip_sheet, row.grip_row]]) {
+      for (const [name, y] of layers) {
         const img = append(crop, 'img', '');
-        img.alt = name === row.grip_sheet ? row.name + ' in hand at ' + ratio : '';
+        img.alt = name === 'grip-bg.png' ? '' : row.name + (meal ? ' meal pose · ' : ' in hand · ') + ratio;
         img.src = new URL(name, new URL(row.sheet, location.href)).href;
         img.style.width = width/w*100 + '%';
         img.style.left = -100*x/w + '%';
@@ -194,6 +200,7 @@ function card(parent, row, label, state) {
   img.style.left = (-100*x/w) + '%';
   img.style.top = (-100*y/h) + '%';
   addGrips(parent, row);
+  if (row.meal) addGrips(parent, row, row.meal);
   addSources(parent, row);
 }
 function show() {
@@ -208,6 +215,7 @@ function show() {
         !Object.values(r.new?.grip_pixels || {}).includes(0)) return false;
     if (filter.value === 'low' && r.new?.hand_pixels === undefined) return false;
     if (filter.value === 'gap' && !gap(r.new)) return false;
+    if (filter.value === 'meals' && !r.new?.meal) return false;
     if (q.startsWith('#')) return q === caseKey(r);
     if (/^(terrain|sprite|variant):\d+$/.test(q)) {
       return [...tiles(r.new), ...tiles(r.old)].some(([,key]) => key === q);

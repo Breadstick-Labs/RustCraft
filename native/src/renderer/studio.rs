@@ -17,7 +17,7 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 use rustcraft_net::Peer;
 use rustcraft_survival::{
     Stack,
-    life::{Body, Life},
+    life::{Activity, Body, Interaction, Life, MEAL_TICKS, consumable},
 };
 use rustcraft_voxel::{Block, ChunkPos, HEIGHT, WIDTH, World, vehicles::VehicleKind};
 use std::{
@@ -26,7 +26,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [16:9|4:3|9:16|21:9]]";
+const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [16:9|4:3|9:16|21:9|explorer [meal]]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -79,18 +79,10 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
             )?;
         }
         [mode, dir] if mode == "export" => export::run(config, Path::new(dir), &pixels, pack)?,
-        [mode, key, path, rest @ ..] if mode == "preview" && rest.len() <= 1 => export::preview(
+        [mode, key, path, rest @ ..] if mode == "preview" => export::preview(
             config,
-            key.to_str().ok_or(USAGE)?,
+            Preview::parse(key, rest)?,
             Path::new(path),
-            rest.first()
-                .map(|ratio| {
-                    HAND_FRAMES
-                        .iter()
-                        .position(|(name, _)| ratio == name)
-                        .ok_or(USAGE)
-                })
-                .transpose()?,
             &pixels,
             pack,
         )?,
@@ -120,6 +112,39 @@ impl View {
     }
 }
 
+struct Preview<'a> {
+    key: &'a str,
+    view: View,
+    ratio: usize,
+    meal: bool,
+}
+
+impl<'a> Preview<'a> {
+    fn parse(key: &'a std::ffi::OsStr, options: &[OsString]) -> Result<Self, &'static str> {
+        let meal = matches!(options, [_, action] if action == "meal");
+        if options.len() > 1 && !meal {
+            return Err(USAGE);
+        }
+        let (view, ratio) = match options.first() {
+            None => (View::Model, 0),
+            Some(s) if s == "explorer" => (View::Explorer, 0),
+            Some(s) => (
+                View::Hand,
+                HAND_FRAMES
+                    .iter()
+                    .position(|(name, _)| s == name)
+                    .ok_or(USAGE)?,
+            ),
+        };
+        Ok(Self {
+            key: key.to_str().ok_or(USAGE)?,
+            view,
+            ratio,
+            meal,
+        })
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Default)]
 struct Controls {
     yaw: f32,
@@ -128,9 +153,28 @@ struct Controls {
     tick: u64,
     night: bool,
     swing: f32,
+    meal: Option<f32>,
     pose: Option<u8>,
     state: Option<Block>,
     grip: bool,
+}
+
+impl Controls {
+    fn hand(self, stack: Stack, aspect: f32) -> held::Hand {
+        let hand = held::Equip::default().view(
+            Some(stack),
+            self.pose,
+            self.swing,
+            Vec2::ZERO,
+            aspect,
+            None,
+        );
+        if let Some(t) = self.meal.filter(|_| consumable(stack.id)) {
+            hand.eating(stack.id, t)
+        } else {
+            hand
+        }
+    }
 }
 
 // A fixed column in memory, independent of the player's profiles, worlds,
@@ -289,16 +333,9 @@ impl Stage {
         let (eye, view_proj) = camera(view, block, aspect, controls);
         let scene = Landscape {
             player_offset: glam::Vec3::ZERO,
-            hand: stack.filter(|_| view == View::Hand).map(|stack| {
-                held::Equip::default().view(
-                    Some(stack),
-                    controls.pose,
-                    controls.swing,
-                    Vec2::ZERO,
-                    aspect,
-                    None,
-                )
-            }),
+            hand: stack
+                .filter(|_| view == View::Hand)
+                .map(|s| controls.hand(s, aspect)),
             view: view_proj,
             eye,
             clock: life.time,
@@ -348,8 +385,24 @@ fn explorer(stack: Stack, controls: Controls) -> Peer {
     if wearable {
         armor[usize::from((stack.id - 298) % 4)] = stack.id;
     }
+    let gesture = controls
+        .meal
+        .filter(|_| consumable(stack.id))
+        .map(|t| {
+            let activity = Activity::Eating {
+                started: 0,
+                item: stack.id,
+                slot: 0,
+            };
+            Interaction {
+                activity,
+                notice: None,
+            }
+            .gesture((t * MEAL_TICKS as f32).round() as u64)
+        })
+        .unwrap_or_default();
     Peer {
-        gesture: Default::default(),
+        gesture,
         name: String::new(),
         feet: FEET.to_array(),
         yaw: 0.,

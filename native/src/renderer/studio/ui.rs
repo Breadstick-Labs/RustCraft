@@ -16,6 +16,7 @@ enum Filter {
     Blocks,
     Items,
     Creative,
+    Meals,
     Extra,
 }
 
@@ -26,6 +27,7 @@ impl Filter {
             Self::Blocks => entry.stack.id < 256,
             Self::Items => entry.stack.id >= 256,
             Self::Creative => entry.creative,
+            Self::Meals => consumable(entry.stack.id),
             Self::Extra => !entry.creative,
         }
     }
@@ -117,7 +119,23 @@ impl Studio {
         Ok(())
     }
 
-    pub(super) fn inspect_hand(&mut self, index: usize) {
+    pub(super) fn preview(&mut self, preview: Preview<'_>) -> anyhow::Result<()> {
+        self.focus_key(preview.key)?;
+        self.selected = preview.view;
+        if preview.view == View::Hand {
+            self.inspect_hand(preview.ratio);
+        }
+        if preview.meal {
+            anyhow::ensure!(
+                consumable(self.items[self.current].stack.id),
+                "The meal pose needs edible food or milk"
+            );
+            self.controls.meal = Some(0.5);
+        }
+        Ok(())
+    }
+
+    fn inspect_hand(&mut self, index: usize) {
         self.selected = View::Hand;
         if index == self.hand_frame {
             return;
@@ -154,6 +172,9 @@ impl Studio {
         if self.current != index {
             self.current = index;
             self.controls.pose = None;
+            if !consumable(self.items[index].stack.id) {
+                self.controls.meal = None;
+            }
             self.controls.state = None;
             self.controls.grip = false;
         }
@@ -185,6 +206,7 @@ impl Studio {
             (Filter::Blocks, "Blocks"),
             (Filter::Items, "Items"),
             (Filter::Creative, "Creative palette"),
+            (Filter::Meals, "Food and milk"),
             (Filter::Extra, "Outside Creative"),
         ];
         let previous = self.filter;
@@ -450,6 +472,34 @@ impl Studio {
             ui.label(format!("Duration   {} ticks", dose.ticks));
         }
         heading(ui, "POSE");
+        if consumable(stack.id) {
+            let mut active = self.controls.meal.is_some();
+            let action = if stack.id == 335 { "Drink milk" } else { "Eat" };
+            if ui.checkbox(&mut active, action).changed() {
+                self.controls.meal = active.then_some(0.5);
+                self.controls.swing = 0.;
+                if active && !matches!(self.selected, View::Hand | View::Explorer) {
+                    self.selected = View::Hand;
+                }
+            }
+            if let Some(progress) = &mut self.controls.meal {
+                if ui
+                    .add(
+                        egui::Slider::new(progress, 0.0..=1.0)
+                            .text("Progress")
+                            .show_value(false),
+                    )
+                    .dragged()
+                {
+                    self.playing = false;
+                }
+                ui.label(format!(
+                    "Tick {} / {MEAL_TICKS}",
+                    (*progress * MEAL_TICKS as f32).round() as u64
+                ));
+                return;
+            }
+        }
         ui.add(
             egui::Slider::new(&mut self.controls.swing, 0.0..=1.0)
                 .text("Swing")
@@ -642,6 +692,9 @@ impl Studio {
             self.controls.tick += self.elapsed.floor() as u64;
             self.elapsed = self.elapsed.fract();
             match self.selected {
+                View::Hand | View::Explorer if let Some(t) = &mut self.controls.meal => {
+                    *t = (*t + dt * 20. / MEAL_TICKS as f32).fract();
+                }
                 View::Model | View::Explorer => self.controls.yaw += dt * 0.8,
                 View::Hand => self.controls.swing = (self.controls.swing + dt * 1.4).fract(),
                 View::Drop => {}
@@ -789,6 +842,32 @@ mod tests {
         assert!(studio.playing);
         press(&mut studio, Key::R, egui::Modifiers::NONE);
         assert!(!studio.playing && studio.controls == Controls::default());
+        studio
+            .preview(Preview {
+                key: "260:0",
+                view: View::Hand,
+                ratio: 2,
+                meal: true,
+            })
+            .unwrap();
+        frame(&mut studio, vec![]);
+        assert_eq!(studio.controls.meal, Some(0.5));
+        assert_eq!(studio.hand_frame, 2);
+        press(&mut studio, Key::Space, egui::Modifiers::NONE);
+        frame(&mut studio, vec![]);
+        assert_ne!(studio.controls.meal, Some(0.5));
+        assert!(
+            studio
+                .preview(Preview {
+                    key: "1:0",
+                    view: View::Hand,
+                    ratio: 2,
+                    meal: true
+                })
+                .is_err()
+        );
+        assert_eq!(studio.controls.meal, None);
+        press(&mut studio, Key::R, egui::Modifiers::NONE);
         press(&mut studio, Key::F, egui::Modifiers::COMMAND);
         frame(&mut studio, vec![egui::Event::Text("#301".into())]);
         assert_eq!(studio.controls.state, Some(Block::CakeOne));

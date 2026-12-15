@@ -1,6 +1,58 @@
 use super::*;
 
 #[test]
+fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
+    let rest = Controls::default();
+    let active = Controls {
+        meal: Some(0.5),
+        ..rest
+    };
+    let mut seen = Vec::new();
+    for entry in catalog::items() {
+        let stack = entry.stack;
+        let tick = explorer(stack, active).gesture.meal_tick;
+        if !consumable(stack.id) {
+            assert!(tick.is_none());
+            continue;
+        }
+        assert_eq!(tick, Some((MEAL_TICKS / 2) as u8));
+        seen.push(stack.id);
+        let draw = |controls: Controls| {
+            let mut vertices = Vec::new();
+            controls.hand(stack, 9. / 16.).vertices(&mut vertices);
+            vertices.into_iter().map(|v| v.pos).collect::<Vec<_>>()
+        };
+        let resting = draw(rest);
+        assert_ne!(resting, draw(active), "{}", entry.key);
+        for t in [0., 1.] {
+            let endpoints = draw(Controls {
+                meal: Some(t),
+                ..rest
+            });
+            assert_eq!(resting.len(), endpoints.len());
+            assert!(
+                resting
+                    .iter()
+                    .zip(endpoints)
+                    .all(|(&a, b)| Vec3::from(a).distance(Vec3::from(b)) < 0.001)
+            );
+        }
+    }
+    assert!(seen.contains(&260) && seen.contains(&335));
+    assert!(!seen.contains(&373));
+}
+
+#[test]
+fn preview_options_reject_unsupported_cameras_and_actions() {
+    let key = OsString::from("260:0");
+    let parse = |camera: &str, action: &str| Preview::parse(&key, &[camera.into(), action.into()]);
+    assert_eq!(parse("9:16", "meal").unwrap().ratio, 2);
+    assert_eq!(parse("explorer", "meal").unwrap().view, View::Explorer);
+    assert!(parse("portrait", "meal").is_err());
+    assert!(parse("9:16", "unknown").is_err());
+}
+
+#[test]
 fn lookup_reaches_every_state_through_one_stack() {
     let entries = catalog::items();
     for &block in &Block::ALL[1..] {

@@ -18,6 +18,7 @@ BLOCK_PANES = {"day", "reverse", "night"}
 HAND_FRAMES = {"16:9": (448, 252), "4:3": (320, 240), "9:16": (144, 256), "21:9": (448, 192)}
 GRIP_WIDTH = sum(w for w, h in HAND_FRAMES.values())
 GRIP_HEIGHT = max(h for w, h in HAND_FRAMES.values())
+OBSERVER_WIDTH = 160
 
 
 def local_url(path, root):
@@ -63,6 +64,27 @@ def validate_grips(row, sheets, cells):
             raise ValueError(f"Invalid grip measurements for {key} at {ratio}")
 
 
+def validate_meal(row, sheets, cells):
+    key, meal = row["key"], row["meal"]
+    name, index = meal["sheet"], meal["row"]
+    w, h = sheets.get(name, (0, 0))
+    if (not re.fullmatch(r"meal-[0-9]+\.png", name)
+            or w != GRIP_WIDTH + OBSERVER_WIDTH or h % GRIP_HEIGHT or type(index) is not int
+            or not 0 <= index < h // GRIP_HEIGHT or (name, index) in cells):
+        raise ValueError(f"Invalid meal sheet for {key}")
+    cells.add((name, index))
+    if (type(meal["tick"]) is not int or meal["tick"] <= 0
+            or meal["pixels"].keys() != HAND_FRAMES.keys()
+            or set(meal["sha256"]) != {*HAND_FRAMES, "explorer"}
+            or not all(re.fullmatch("[0-9a-f]{64}", d) for d in meal["sha256"].values())):
+        raise ValueError(f"Incomplete meal frames for {key}")
+    for ratio, (width, height) in HAND_FRAMES.items():
+        count = meal["pixels"][ratio]
+        if (type(count) is not int or not 0 < count <= width * height
+                or meal["sha256"][ratio] == row["grip_sha256"][ratio]):
+            raise ValueError(f"Missing meal pose for {key} at {ratio}")
+
+
 def read_export(folder, root):
     data = json.loads((folder / "catalog.json").read_text(encoding="utf-8"))
     if data["format"] != 1:
@@ -82,7 +104,7 @@ def read_export(folder, root):
         if name not in data["files"]:
             raise ValueError(f"Missing {name}")
     for name, expected in data["files"].items():
-        if not re.fullmatch(r"(?:(?:sheet|states|night|grip)-[0-9]+|grip-bg|terrain|sprites|variants|studio)\.png", name):
+        if not re.fullmatch(r"(?:(?:sheet|states|night|grip|meal)-[0-9]+|grip-bg|terrain|sprites|variants|studio)\.png", name):
             raise ValueError(f"Invalid sheet name {name}")
         raw = (folder / name).read_bytes()
         if (raw[:8] != b"\x89PNG\r\n\x1a\n" or raw[12:16] != b"IHDR"
@@ -123,6 +145,10 @@ def read_export(folder, root):
                 ):
                     raise ValueError(f"Invalid full-frame coverage for {key}")
             validate_grips(row, sheets, cells)
+            if "meal" in row:
+                if group != "items" or "grip_sheet" not in row:
+                    raise ValueError(f"Invalid meal entry for {key}")
+                validate_meal(row, sheets, cells)
             if "tile_sha256" in data:
                 refs = set(tile_keys(row))
                 faces = row["tiles"]["terrain"]
@@ -141,6 +167,8 @@ def read_export(folder, root):
         raise ValueError("Incomplete full-frame coverage")
     if len({"grip_sheet" in row for row in data["items"].values()}) != 1:
         raise ValueError("Incomplete grip frames")
+    if data["counts"].get("meals", 0) != sum("meal" in row for row in data["items"].values()):
+        raise ValueError("Incomplete meal catalog")
     if set(data["states"]) != {str(i) for i in range(len(data["states"]))}:
         raise ValueError("Incomplete state IDs")
     return data
@@ -168,6 +196,13 @@ def compare(current, baseline=None):
                     names.extend("hand " + ratio for ratio in HAND_FRAMES
                                  if any(k in old and k in new and old[k][ratio] != new[k][ratio]
                                         for k in ("grip_pixels", "grip_gap", "grip_sha256")))
+                if "meals" in baseline["counts"] and "meals" in current["counts"]:
+                    a, b = old.get("meal", {}), new.get("meal", {})
+                    if a.get("tick") != b.get("tick"):
+                        names.append("meal")
+                    elif a:
+                        names.extend("meal " + pane for pane in (*HAND_FRAMES, "explorer")
+                                     if a["sha256"][pane] != b["sha256"][pane])
                 if "tile_sha256" in baseline and "tile_sha256" in current and (
                     old["tiles"] != new["tiles"] or any(
                         baseline["tile_sha256"][t] != current["tile_sha256"][t] for t in tile_keys(new)
@@ -229,7 +264,7 @@ def build(folder, baseline=None, check=False, notes=None):
         print("Atlas changes", ", ".join(sources))
     payload = dict(notes=observations, sources=sources, rows=rows, mixed=mixed, comparison=previous is not None,
                    device=f'{current["adapter"]} · {current["backend"]}',
-                   version=current["version"], frames=HAND_FRAMES)
+                   version=current["version"], frames=HAND_FRAMES, observer=OBSERVER_WIDTH)
     template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     page = template.replace("__ITEM_REPORT__", json.dumps(payload).replace("<", r"\u003c"))
     output = folder / "index.html"
