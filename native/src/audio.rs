@@ -100,6 +100,39 @@ fn gameplay_starts_music_and_respects_independent_gains() {
 }
 
 #[test]
+fn dry_steps_sit_below_action_cues_and_follow_the_effects_slider() {
+    for sound in [0., 0.7, 1.] {
+        let (tx, rx) = mpsc::sync_channel(8);
+        let mut audio = Audio {
+            tx: Some(tx),
+            ..Default::default()
+        };
+        let mut explorer = Explorer::default();
+        for x in 0..=2 {
+            audio.update([x as f32, 10., 0.], &explorer, sound, 0.);
+        }
+        if sound == 0. {
+            assert!(rx.try_recv().is_err());
+            continue;
+        }
+        let step = rx.try_recv().unwrap();
+        assert!(matches!(step.cue, Cue::Step));
+        assert!((step.gain - 0.4 * sound).abs() < f32::EPSILON);
+        assert!(rx.try_recv().is_err());
+
+        explorer.vitals.air -= 1;
+        explorer.vitals.health -= 1;
+        audio.update([3., 10., 0.], &explorer, sound, 0.);
+        audio.update([4., 10., 0.], &explorer, sound, 0.);
+        let hurt = rx.try_recv().unwrap();
+        let water = rx.try_recv().unwrap();
+        assert!(matches!(hurt.cue, Cue::Hurt) && hurt.gain == sound);
+        assert!(matches!(water.cue, Cue::Water) && water.gain == sound);
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+#[test]
 fn flight_discards_stride_and_landing_starts_a_new_one() {
     let (tx, rx) = mpsc::sync_channel(16);
     let mut audio = Audio {
@@ -269,12 +302,12 @@ impl Audio {
                 self.stride += d;
                 if self.stride > 1.8 {
                     self.stride = 0.;
-                    let cue = if explorer.vitals.air < 300 {
-                        Cue::Water
+                    if explorer.vitals.air < 300 {
+                        self.play(Cue::Water, sound);
                     } else {
-                        Cue::Step
-                    };
-                    self.play(cue, sound);
+                        // Keep the repeated walking cue about 8 dB below full-gain actions.
+                        self.play(Cue::Step, sound * 0.4);
+                    }
                 }
             }
         }
