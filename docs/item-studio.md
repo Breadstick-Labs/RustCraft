@@ -59,7 +59,7 @@ target/desktop/rustcraft-native --item-studio export target/studio/baseline
 python3 scripts/validation/item_report.py target/studio/baseline
 ```
 
-Open `target/studio/baseline/index.html` in a browser. No web server or external resources are needed. Click a case heading for a direct link. Back restores the current filters and page. Zoom enlarges a row for pixel inspection.
+Open `target/studio/baseline/index.html` in a browser. No web server or external resources are needed. Click a case heading for a direct link. Back restores the current filters and page, including after a tile lookup. Zoom enlarges both strips of a comparison. Scrolling either strip moves the other to the same position.
 
 Day and night cards link to one another. To connect blocks to the exact stack and Creative pick result, run the gameplay probes from the same checkout and supply their report to Item Studio.
 
@@ -92,7 +92,7 @@ target/desktop/rustcraft-native --item-studio export target/studio/candidate
 python3 scripts/validation/item_report.py target/studio/candidate --baseline target/studio/baseline --check
 ```
 
-The page initially shows added, removed and changed views. Filter to a single changed pane or the smallest first-person coverage. Run without `--check` to review expected changes interactively. The report checks file digests, crop bounds, day/night identity sets, state numbering and required panes. A non-air state matching the entire empty reference fails the export. Malformed input exits with code 2. With `--check`, any changed row or source atlas, an empty hand crop, missing requested notes, or different GPU name/backend exits with code 1 and still writes the report. Compare like hardware and drivers. A hash difference tells you where to look. It does not determine artistic quality.
+The page initially shows added, removed and changed views. When all views match, it opens on the day catalog. Filter to a single changed pane or the smallest first-person coverage. Run without `--check` to review expected changes interactively. The report checks file digests, crop bounds, day/night identity sets, state numbering and required panes. A non-air state matching the entire empty reference fails the export. Malformed input exits with code 2. With `--check`, any changed row or source atlas, an empty hand crop, missing requested notes, or different GPU name/backend exits with code 1 and still writes the report. Compare like hardware and drivers. A hash difference tells you where to look. It does not determine artistic quality.
 
 Expand **Full hand frames** on a day card to compare the entire 16:9, 4:3, 9:16 and 21:9 views at 448 × 252, 320 × 240, 144 × 256 and 448 × 192. Each frame has its own pixel hash. The report layers unchanged scenery from `grip-bg.png` under the item pixels in the numbered grip sheets. Keep them together. Earlier exports without these sheets still support comparisons by count.
 

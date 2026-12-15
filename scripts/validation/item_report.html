@@ -36,7 +36,13 @@ summary {cursor:pointer}
 img {position:absolute}
 p {margin:3px 0 8px;font-size:14px;color:#cce0ec}
 p b {color:#f3ca86}
+p.follow b {color:#92e4c6}
 @media (max-height:550px),(max-width:640px) {header {position:static}}
+@media (max-width:640px) {
+  nav {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));font-size:14px}
+  nav>* {min-width:0}
+  input,button,select {padding:6px}
+}
 .label {display:inline-block;font:13px/2 monospace;color:#a6bbcf}
 footer span {margin-right:auto}
 </style>
@@ -79,14 +85,14 @@ const limit = 12;
 let page = 0;
 el('machine').textContent = 'RustCraft ' + data.version + ' · ' + data.device;
 const changes = r => ['Changed', 'Added', 'Removed'].includes(r.status);
+const changed = data.rows.filter(changes).length;
 const total = g => data.rows.filter(r => r.group === g && r.new).length;
 el('summary').textContent = total('items') + ' stacks in two lighting conditions · ' + total('states') +
-  ' block states' + (data.comparison ? ' · ' + data.rows.filter(changes).length + ' changed views' : '') +
+  ' block states' + (data.comparison ? ' · ' + changed + ' changed views' : '') +
   (data.simulation ? ' · Matched simulation ' + data.simulation.revision : '') +
   (data.sources.length ? ' · Changed atlas ' + data.sources.join(' and ') : '') +
   (data.mixed ? ' · Different GPU or backend. Check for driver differences.' : '');
-if (data.comparison) {filter.value = 'changed'; group.value = '';}
-else filter.options[1].disabled = true;
+filter.options[1].disabled = !data.comparison;
 if (data.comparison) {
   const panes = new Set(data.rows.flatMap(r => r.panes));
   for (const pane of Array.from(panes).sort()) filter.add(new Option('Changed ' + pane, 'pane-' + pane));
@@ -154,7 +160,7 @@ function addSources(parent, row) {
       button.onclick = () => {
         search.value = key;
         group.value = filter.value = verdict.value = '';
-        browse(0);
+        browse(0, true);
       };
       const tile = append(button, 'span', '');
       tile.className = 'tile';
@@ -253,9 +259,21 @@ function card(parent, row, label, state) {
   crop.style.aspectRatio = w + '/' + h;
   crop.style.setProperty('--zoom', 2*w + 'px');
   toggle.onclick = () => {
-    const zoom = strip.classList.toggle('zoom');
-    toggle.textContent = zoom ? 'Fit' : 'Zoom';
-    toggle.setAttribute('aria-pressed', String(zoom));
+    const zoom = !strip.classList.contains('zoom');
+    for (const el of parent.querySelectorAll('.strip')) el.classList.toggle('zoom', zoom);
+    for (const button of parent.querySelectorAll('.label button')) {
+      button.textContent = zoom ? 'Fit' : 'Zoom';
+      button.setAttribute('aria-pressed', String(zoom));
+    }
+  };
+  strip.onscroll = () => {
+    for (const other of parent.querySelectorAll('.strip')) {
+      // A three-view baseline runs out of image before the underside.
+      // Don't feed its clipped offset back into the wider current strip.
+      if (strip !== other && strip.scrollLeft !== Math.min(other.scrollLeft, strip.scrollWidth - strip.clientWidth)) {
+        other.scrollLeft = strip.scrollLeft;
+      }
+    }
   };
   const img = append(crop, 'img', '');
   img.alt = row.name + ' ' + label;
@@ -298,6 +316,15 @@ function show() {
   el('next').disabled = start+limit >= rows.length;
   el('count').textContent = rows.length ? (start+1) + '–' + Math.min(rows.length,start+limit) + ' of ' + rows.length : 'No matches';
   main.replaceChildren();
+  if (!rows.length) {
+    const empty = append(main, 'article', '');
+    append(empty, 'p', filter.value === 'changed' && !changed
+      ? 'No changed views in this comparison.' : 'No entries match these filters.');
+    append(empty, 'button', 'Browse all entries').onclick = () => {
+      search.value = group.value = filter.value = verdict.value = '';
+      browse(0, true);
+    };
+  }
   for (const r of rows.slice(start, start+limit)) {
     const item = r.new || r.old;
     const entry = append(main, 'article', '');
@@ -315,7 +342,8 @@ function show() {
       text.append(review.observation);
       if (review.follow_up) {
         const result = append(entry, 'p', '');
-        append(result, 'b', 'Follow-up · ').style.color = '#92e4c6';
+        result.className = 'follow';
+        append(result, 'b', 'Follow-up · ');
         result.append(review.follow_up);
       }
     }
@@ -329,8 +357,8 @@ function openCase() {
   if (!Object.hasOwn(labels, view) || !key) {
     const params = new URLSearchParams(location.hash.slice(1));
     search.value = params.get('search') || '';
-    group.value = params.get('group') ?? (data.comparison ? '' : 'items');
-    filter.value = params.get('filter') ?? (data.comparison ? 'changed' : '');
+    group.value = params.get('group') ?? (changed ? '' : 'items');
+    filter.value = params.get('filter') ?? (changed ? 'changed' : '');
     verdict.value = params.get('verdict') || '';
     page = Math.max(0, parseInt(params.get('page'),10) || 0);
     return show();
@@ -342,11 +370,12 @@ function openCase() {
   show();
 }
 window.addEventListener('hashchange', openCase);
-function browse(index) {
+function browse(index, remember = false) {
   page = index;
   const params = new URLSearchParams({page});
   for (const field of [search, group, filter, verdict]) params.set(field.id, field.value);
-  history.replaceState(null, '', '#' + params);
+  if (remember) history.pushState(null, '', '#' + params);
+  else history.replaceState(null, '', '#' + params);
   show();
 }
 for (const field of [search, group, filter, verdict]) field.oninput = () => {
