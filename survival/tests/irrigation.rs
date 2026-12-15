@@ -556,6 +556,8 @@ fn nether_dispenser_keeps_an_empty_bucket_without_creating_water() {
 #[test]
 fn flooding_breaks_stems_and_preserves_the_fruit_beside_the_row() {
     let (mut w, mut life) = channel();
+    // Mature stems can yield no seeds. At this phase both rows give a stack.
+    life.time = 1;
     for (x, stem, fruit) in [
         (14, Block::MelonStem, Block::Melon),
         (15, Block::PumpkinStem, Block::Pumpkin),
@@ -713,8 +715,17 @@ fn a_survival_player_can_build_pulse_collect_and_replant_the_guide_row() {
     use_at(&mut w, &mut life, &mut farmer, behind, button, 6);
     advance(&mut life, &mut w, 100);
     assert!((12..=19).all(|x| w.get(x, 110, 0) == Block::Air));
+    let seeds: u8 = life
+        .entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(s) if s.id == 295 => Some(s.count),
+            _ => None,
+        })
+        .sum();
+    assert!((7..=28).contains(&seeds));
     life.tick_actor(&mut w, &mut farmer, [19.5, 109.9375, 0.5], false);
-    for id in [295, 296] {
+    for (id, count) in [(295, seeds), (296, 7)] {
         assert!(
             farmer
                 .pack
@@ -722,7 +733,7 @@ fn a_survival_player_can_build_pulse_collect_and_replant_the_guide_row() {
                 .belt
                 .iter()
                 .flatten()
-                .any(|s| s.id == id && s.count == 7)
+                .any(|s| s.id == id && s.count == count)
         );
         assert!(drops(&life, id).is_empty());
     }

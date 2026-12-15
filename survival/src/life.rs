@@ -501,6 +501,8 @@ impl Life {
     pub fn close(&mut self, actor: &mut Explorer, feet: Point) {
         actor.window = None;
         actor.gear.stand = None;
+        actor.reset_mining();
+        actor.break_delay = 0;
         actor.interaction = Interaction::default();
         actor.wake_position = None;
         actor.placing = None;
@@ -527,6 +529,7 @@ impl Life {
         let observers: Vec<_> = players
             .iter()
             .copied()
+            .inspect(|&feet| self.step_on_ore(w, feet))
             .map(wildlife::Observer::at)
             .collect();
         self.step_world(w, players, &observers);
@@ -541,7 +544,16 @@ impl Life {
     ) -> Vec<Point> {
         let observers: Vec<_> = players
             .into_iter()
-            .map(|(actor, player)| wildlife::Observer::new(actor, player))
+            .map(|(actor, player)| {
+                if actor.vitals.health > 0
+                    && actor.mount.is_none()
+                    && player.grounded()
+                    && !player.sneaking
+                {
+                    self.step_on_ore(w, player.feet);
+                }
+                wildlife::Observer::new(actor, player)
+            })
             .collect();
         let positions: Vec<_> = observers.iter().map(|o| o.feet).collect();
         self.step_world(w, &positions, &observers);
@@ -938,6 +950,10 @@ impl Life {
         if !self.validate_station(w, a, aim.feet) {
             return Outcome::default();
         }
+        if aim.slot >= a.pack.items.belt.len() {
+            a.reset_mining();
+            return Outcome::default();
+        }
         let pressed = matches!(cmd, Some(Command::Attack));
         let active = matches!(a.station, Station::Closed)
             && a.journey.ending != crate::encounter::Ending::Reading;
@@ -1115,6 +1131,7 @@ impl Life {
                     return out;
                 }
                 a.start_meal(aim.slot, id, self.time);
+                return out;
             }
             _ => {}
         }

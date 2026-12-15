@@ -1,3 +1,5 @@
+mod mining;
+
 use super::record;
 use crate::{
     Stack, harvest,
@@ -10,9 +12,27 @@ use serde_json::json;
 
 fn tool(id: u16) -> u16 {
     match id {
-        18 | 30 | 35 | 106 => 359,
+        18 | 30..=32 | 35 | 106 => 359,
+        19 => 293,
         2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110 => 277,
-        5 | 17 | 47 | 53 | 54 | 58 | 64 | 72 | 85 | 86 | 96 | 103 | 107 => 279,
+        5
+        | 17
+        | 25
+        | 47
+        | 53
+        | 54
+        | 58
+        | 63..=65
+        | 68
+        | 72
+        | 84..=86
+        | 91
+        | 96
+        | 99
+        | 100
+        | 103
+        | 107
+        | 125 => 279,
         _ => 278,
     }
 }
@@ -65,7 +85,7 @@ fn registry_shapes_and_light_hold_for_every_neighbor_mask() {
         assert!(pick.is_none_or(Stack::valid), "{b:?}");
         let hardness = digging(id, 0, 0, false, true).map(|rate| {
             // Required work includes the harvest penalty and a fixed-point scale.
-            rate.required as f64 / if rate.harvestable { 750. } else { 2500. }
+            rate.required as f64 / if rate.harvestable { 1500. } else { 5000. }
         });
         record(
             "state",
@@ -85,7 +105,7 @@ fn break_block(
     held: impl Into<Option<Stack>>,
     time: u64,
     support: Block,
-) -> (Option<u16>, Vec<Stack>) {
+) -> (Option<u32>, Vec<Stack>) {
     let mut life = Life::default();
     life.time = time;
     let mut player = Explorer::default();
@@ -170,20 +190,23 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     }]
                 )),
                 59 => {
-                    assert_eq!(drops[0], Stack::one(295));
+                    let ripe = b == Block::Wheat;
+                    assert_eq!(drops.len(), 1 + usize::from(ripe));
+                    assert_eq!(drops[0].id, 295);
+                    assert_eq!(drops[0].meta, 0);
+                    assert!((1..=if ripe { 4 } else { 1 }).contains(&drops[0].count));
                     assert_eq!(
                         drops.get(1).copied(),
                         (b == Block::Wheat).then_some(Stack::one(296))
                     );
                 }
+                99 | 100 | 104 | 105 if drops.is_empty() => {}
                 _ => {
                     let item = match id {
                         1 => 4,
                         2 | 60 | 110 => 3,
                         16 => 263,
                         21 => 351,
-                        30 => 287,
-                        31 => 295,
                         47 => 340,
                         55 | 73 | 74 => 331,
                         56 => 264,
@@ -211,7 +234,9 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         73 | 74 => 4..=5,
                         80 | 82 => 4..=4,
                         89 | 115 => 2..=4,
+                        99 | 100 => 1..=2,
                         103 => 3..=7,
+                        104 | 105 => 1..=3,
                         _ => 1..=1,
                     };
                     assert!(
@@ -295,6 +320,9 @@ fn silk_preserves_the_material_and_clears_temporary_state() {
         Block::Ice,
         Block::Clay,
         Block::Snow,
+        Block::SnowLayer,
+        Block::BrownMushroomBlock,
+        Block::RedMushroomBlock,
         Block::Melon,
         Block::Glowstone,
         Block::Bookshelf,
@@ -368,8 +396,8 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
         let mut returns = json!({"hand":bare_drops});
         let (shears, sheared) = break_block(&mut world, b, Stack::one(359), 12, Block::Stone);
         assert_eq!(shears.is_some(), hand.is_some(), "{b:?}, shears");
-        if matches!(id, 18 | 30 | 35 | 106) {
-            assert_eq!(sheared[0].id, if id == 30 { 287 } else { id }, "{b:?}");
+        if matches!(id, 18 | 30..=32 | 35 | 106) {
+            assert_eq!(sheared, [Stack::one(id)], "{b:?}");
         }
         times["shears"] = json!(shears);
         returns["shears"] = json!(sheared);
@@ -433,6 +461,11 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
         // These families used to fall through to a hand-only control
         // or inherit the hardness of a different staircase material.
         let timing = match b {
+            Block::StoneButton => Some(("pick", [15, 8, 4, 3, 2, 2])),
+            Block::Sponge => Some(("hoe", [18, 9, 5, 3, 3, 2])),
+            Block::Leaves => Some(("hoe", [6, 3, 2, 1, 1, 1])),
+            Block::Vines => Some(("axe", [6, 3, 2, 1, 1, 1])),
+            Block::InfestedStone => Some(("pick", [23, 12, 6, 4, 3, 2])),
             Block::StonePlate => Some(("pick", [50, 8, 4, 3, 2, 2])),
             Block::WoodPlate => Some(("axe", [15, 8, 4, 3, 2, 2])),
             Block::Trapdoor => Some(("axe", [90, 45, 23, 15, 12, 8])),

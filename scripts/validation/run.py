@@ -132,6 +132,25 @@ def validate_layouts(craft):
         expect(sample, f"craft/{key}", layouts=sizes[0], personal=sizes[1])
 
 
+def validate_mining(cases, states):
+    tools = [0, 359, 270, 271, 269, 290, 274, 275, 273, 291, 257, 258, 256, 292,
+             278, 279, 277, 293, 285, 286, 284, 294]
+    conditions = ("ground", "air", "swim", "both")
+    require("mining_cycle", cases.get("mining_cycle", {}).keys(),
+            (f"{tool}/{condition}" for tool in tools for condition in conditions))
+    for key, facts in cases["mining_cycle"].items():
+        expect(facts, f"mining_cycle/{key}", states=states)
+    expect(cases["mining_cycle"]["0/both"], "mining_cycle/0/both", longest=125000)
+    times = {"0": 24, "270": 12, "274": 6, "257": 4, "278": 3, "285": 2, "279": 24}
+    require("mining_signal", cases.get("mining_signal", {}).keys(), times.keys())
+    for key, ticks in times.items():
+        expect(cases["mining_signal"][key], f"mining_signal/{key}", runs=52, ticks=ticks)
+    materials = "CoalOre IronOre GoldOre LapisOre DiamondOre RedstoneOre GlowingOre Spawner"
+    require("mining_xp", cases.get("mining_xp", {}).keys(),
+            (f"{name}/{mode}" for name in materials.split()
+             for mode in ("pick", "silk", "hand", "creative")))
+
+
 def validate_samples(cases):
     # The registry cannot express these fixtures. Keep the sampled cases
     # explicit so an accidentally skipped test cannot shrink a green report.
@@ -139,7 +158,8 @@ def validate_samples(cases):
         "husbandry": "wolf saddle sheep/Grass sheep/Stone",
         "family": "Sheep/296 Sheep/124 Cow/296 Chicken/296 Chicken/295 Chicken/361 Chicken/362 Mooshroom/296 Pig/296",
         "silk": ("Stone Grass CoalOre Glass GlassPane Ice Clay Snow Melon Glowstone Bookshelf "
-                 "RedstoneOre GlowingOre LapisOre DiamondOre Mycelium PlacedSpruceLeaves"),
+                 "RedstoneOre GlowingOre LapisOre DiamondOre Mycelium PlacedSpruceLeaves "
+                 "SnowLayer BrownMushroomBlock RedMushroomBlock"),
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
         "detector": "Cart ChestCart FurnaceCart",
@@ -259,6 +279,7 @@ def validate(cases):
     for key, result in cases["tools"].items():
         for field in ("ticks", "drops"):
             require(f"tools/{key}/{field}", result[field].keys(), tool_names)
+    validate_mining(cases, registry["states"])
     require("craft", cases["craft"].keys(), map(str, range(registry["recipes"])))
     recipes = [*rows(CATALOG / "recipes.csv"), *rows(ROOT / "survival/recipes.csv")]
     require("smelt", cases["smelt"].keys(),

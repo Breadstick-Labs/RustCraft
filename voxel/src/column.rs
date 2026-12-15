@@ -59,13 +59,13 @@ impl Section {
 #[derive(Clone)]
 pub struct Column {
     sections: [Section; HEIGHT / WIDTH],
-    // Number of blocks needing random plant ticks per 16³ section. Keeping
+    // Number of blocks needing random ticks per 16³ section. Keeping
     // this beside the voxels covers generation, replayed edits and machines.
     plants: [u16; HEIGHT / WIDTH],
 }
 
 fn ticks(block: Block) -> u16 {
-    u16::from(block.ticks_as_plant())
+    u16::from(block.ticks_randomly())
 }
 
 impl Column {

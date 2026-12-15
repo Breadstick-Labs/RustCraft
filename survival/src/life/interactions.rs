@@ -105,6 +105,11 @@ impl Life {
             return true;
         }
         if let Some((target, position)) = aim.hit {
+            if at(world, target) == Block::RedstoneOre {
+                // Lighting the face leaves Use available to place a neighboring block.
+                self.environment
+                    .set(world, self.time, target, Block::GlowingOre);
+            }
             if self.farm_use(world, actor, aim, (target, position), item_id, out) {
                 return true;
             }

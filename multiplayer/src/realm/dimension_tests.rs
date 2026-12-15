@@ -338,6 +338,110 @@ fn network_frame_tracks_only_the_block_being_mined() -> Result<()> {
 }
 
 #[test]
+fn contested_mining_commits_one_edit_one_tool_use_and_one_reward_across_restart() -> Result<()> {
+    use rustcraft_survival::{Stack, life::Body};
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "quarry", None)?;
+    let miners = [[1; 32], [2; 32]];
+    let feet = [0.5, 119., 0.5];
+    let cell = [0, 120, -4];
+    for id in miners {
+        realm.join(id, format!("Miner{}", id[0]), 2)?;
+        realm.online.get_mut(&id).unwrap().player.relocate(feet);
+        realm.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(Stack::one(278));
+    }
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.pvp = false;
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    for z in -5..=0 {
+        layer.world.set(0, 118, z, Block::Stone);
+        for y in 119..=122 {
+            layer.world.set(0, y, z, Block::Air);
+        }
+    }
+    layer.world.set(0, 120, -4, Block::DiamondOre);
+    for tick in 1..=12 {
+        for id in miners {
+            realm.input(
+                &id,
+                Input {
+                    edit: Some(crate::Edit::Mine(cell)),
+                    ..Default::default()
+                },
+            )?;
+        }
+        realm.step();
+        for id in miners {
+            assert_eq!(
+                realm.explorers[&id].mining_cell(),
+                (tick < 12).then_some(cell)
+            );
+        }
+    }
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "quarry", None)?;
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    assert_eq!(layer.world.get(0, 120, -4), Block::Air);
+    assert_eq!(layer.life.encounter.view(feet).rewards.len(), 1);
+    let gems: Vec<_> = layer
+        .life
+        .entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(s) if s.id == 264 => Some(s),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(gems, [Stack::one(264)]);
+    for (index, id) in miners.into_iter().enumerate() {
+        realm.join(id, format!("Miner{}", id[0]), 2)?;
+        let actor = &realm.explorers[&id];
+        assert_eq!(
+            actor.pack.items.belt[0].unwrap().damage(),
+            u16::from(index == 0)
+        );
+        assert_eq!(actor.journal.mined.contains_key(&56), index == 0);
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([0.5, 119., -3.5]);
+    }
+    for _ in 0..16 {
+        realm.step();
+    }
+    let xp: Vec<_> = miners
+        .iter()
+        .map(|id| {
+            let gear = &realm.explorers[id].gear;
+            gear.levels * 7 + gear.progress
+        })
+        .collect();
+    assert!((3..=7).contains(&xp[0]));
+    assert_eq!(xp[1], 0);
+    assert!(
+        realm.layers[&Dimension::Overworld]
+            .life
+            .encounter
+            .view(feet)
+            .rewards
+            .is_empty()
+    );
+    let gathered: u32 = miners
+        .iter()
+        .flat_map(|id| realm.explorers[id].pack.items.belt)
+        .flatten()
+        .filter(|s| s.id == 264)
+        .map(|s| u32::from(s.count))
+        .sum();
+    assert_eq!(gathered, 1);
+    Ok(())
+}
+
+#[test]
 fn end_fight_restarts_and_returns_each_explorer_to_the_original_world() -> Result<()> {
     use rustcraft_survival::{dragon::Phase, encounter::Ending};
     let dir = tempfile::tempdir()?;

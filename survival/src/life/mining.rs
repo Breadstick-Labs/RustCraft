@@ -1,6 +1,10 @@
 //! Server and solo mining share progress, tool wear and drop rules.
 use super::{Aim, Block, Cell, Creature, Explorer, Life, Outcome, Stack, World, at, center};
-use crate::{contact_wear, enchant::Enchantments, mining::digging, wear_tool};
+use crate::{
+    contact_wear,
+    mining::{HarvestRoll, digging},
+    wear_tool,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Mining {
@@ -19,6 +23,38 @@ impl Explorer {
 }
 
 impl Life {
+    pub(super) fn step_on_ore(&mut self, world: &mut World, feet: super::Point) {
+        let [x, y, z] = super::cell([feet[0], feet[1] - 0.06, feet[2]]);
+        if (feet[1] - (y + 1) as f32).abs() <= 0.06 && world.get(x, y, z) == Block::RedstoneOre {
+            self.environment
+                .set(world, self.time, [x, y, z], Block::GlowingOre);
+        }
+    }
+
+    fn remove_block(
+        &mut self,
+        world: &mut World,
+        position: Cell,
+        material: Block,
+        replacement: Block,
+        direction: super::Point,
+    ) -> bool {
+        if !self.change(world, position, replacement) {
+            return false;
+        }
+        self.machines.edit(world, position, direction, [0, -1, 0]);
+        self.torches.remove(&position);
+        // A loaded or generated pair can be missing its machine registration.
+        if matches!(material.launch_id(), 64 | 71) {
+            let above = [position[0], position[1] + 1, position[2]];
+            let upper = at(world, above);
+            if upper.launch_id() == material.launch_id() && upper.is_upper_door() {
+                self.environment.set(world, self.time, above, Block::Air);
+            }
+        }
+        true
+    }
+
     pub(super) fn mine(
         &mut self,
         world: &mut World,
@@ -35,23 +71,28 @@ impl Life {
         let tool_id = held.map_or(0, |stack| stack.id);
         // Progress follows the face under the cursor. Door removal still
         // starts at the lower half, where the hinge state lives.
-        let position = if at(world, selected).is_upper_door() {
-            [selected[0], selected[1] - 1, selected[2]]
+        let face = at(world, selected);
+        let (position, mined_block) = if face.is_upper_door() {
+            let below = [selected[0], selected[1] - 1, selected[2]];
+            let lower = at(world, below);
+            if lower.launch_id() != face.launch_id() || lower.is_upper_door() {
+                actor.reset_mining();
+                return;
+            }
+            (below, lower)
         } else {
-            selected
+            (selected, face.furnace_state(false))
         };
         let creative = actor.mode == crate::progress::Mode::Creative;
-        let mined_block = at(world, position).furnace_state(false);
         if mined_block.is_hall_fixture() {
             actor.reset_mining();
             return;
         }
         if creative {
             actor.reset_mining();
-            if mined_block != Block::Air && self.change(world, position, Block::Air) {
-                self.machines
-                    .edit(world, position, aim.direction, [0, -1, 0]);
-                self.torches.remove(&position);
+            if mined_block != Block::Air
+                && self.remove_block(world, position, mined_block, Block::Air, aim.direction)
+            {
                 out.changed = Some(position);
                 actor.break_delay = 5;
             }
@@ -62,22 +103,28 @@ impl Life {
         let eye = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
             p.eye().to_array()
         });
-        let underwater = world.medium(eye).is_water() && actor.gear.armor_enchantment(6) == 0;
-        let spells = held.map_or(Default::default(), Stack::spells);
+        let affinity = actor.gear.armor[0].is_some_and(|s| {
+            matches!(s.id, 298 | 302 | 306 | 310 | 314) && s.spells().level(6) != 0
+        });
+        let underwater = !affinity && world.medium(eye).is_water();
+        let wear = contact_wear(tool_id, true);
+        let spells = held
+            .filter(|_| wear != 0)
+            .map_or(Default::default(), Stack::spells);
         let Some(rate) = digging(block, tool_id, spells.level(32), underwater, grounded) else {
             actor.reset_mining();
             return;
         };
         let start = Mining {
             cell: selected,
-            material: mined_block,
+            material: face,
             slot: aim.slot,
             tool: held,
             work: 0,
         };
         let mining = actor.mining.get_or_insert(start);
         if mining.cell != selected
-            || mining.material != mined_block
+            || (mining.material != face && mining.material.mining_state() != face.mining_state())
             || mining.slot != aim.slot
             || mining.tool != held
         {
@@ -86,10 +133,16 @@ impl Life {
         mining.work += rate.per_tick;
         if mining.work < rate.required {
             actor.progress = mining.work as f32 / rate.required as f32;
+            if mined_block == Block::RedstoneOre {
+                self.environment
+                    .set(world, self.time, position, Block::GlowingOre);
+            }
             return;
         }
+        let instant = mining.work == rate.per_tick;
+        let starting_material = mining.material.furnace_state(false).launch_id();
         actor.reset_mining();
-        let mature = self.environment.mature(position, mined_block);
+        let age = self.environment.crop_age(position, mined_block);
         let replacement = if mined_block == Block::Ice
             && spells.level(33) == 0
             && world.generator() != rustcraft_voxel::Generator::Nether
@@ -102,49 +155,56 @@ impl Life {
         } else {
             Block::Air
         };
-        if !self.change(world, position, replacement) {
+        if !self.remove_block(world, position, mined_block, replacement, aim.direction) {
             return;
         }
-        // Five intervening ticks before a held click can damage the next
-        // block on tick six. A fresh press is always responsive.
-        actor.break_delay = 6;
-        *actor.journal.mined.entry(block).or_default() += 1;
-        if block == 97 {
+        // The action decrements before checking. Only a multi-tick break
+        // leaves five intervening ticks on a continuous hold.
+        actor.break_delay = if instant { 0 } else { 6 };
+        let count = actor.journal.mined.entry(starting_material).or_default();
+        *count = count.saturating_add(1);
+        let silk = spells.level(33) > 0;
+        if block == 97 && !silk {
             self.spawn_creature(center(position), Creature::Silverfish);
         }
-        if block == 59 && mature {
+        if block == 59 && age == 7 {
             self.drop_stack(center(position), Stack::one(296));
         }
-        if block == 18 && tool_id != 359 && spells.level(33) == 0 {
-            for stack in
-                crate::environment::leaf_drops(world.seed(), self.time, position, mined_block)
-            {
+        if block == 18 && tool_id != 359 && !silk {
+            for stack in crate::environment::harvest_leaves(
+                world.seed(),
+                self.time,
+                position,
+                mined_block,
+                spells.level(35),
+            ) {
                 self.drop_stack(center(position), stack);
             }
         }
         out.changed = Some(position);
-        self.machines
-            .edit(world, position, aim.direction, [0, -1, 0]);
-        self.torches.remove(&position);
-        if rate.harvestable
-            && let Some(stack) = self.mined_drop(
-                world.seed(),
-                position,
-                mined_block,
-                mature,
-                spells,
-                rate.drop,
-            )
-        {
-            self.drop_stack(center(position), stack);
+        if rate.harvestable {
+            let roll = HarvestRoll::new(world.seed(), self.time, position);
+            if let Some(stack) = roll.product(mined_block, age, spells, rate.drop) {
+                self.drop_stack(center(position), stack);
+            }
+            self.encounter.drop_experience(
+                roll.experience(block, silk),
+                center(position),
+                self.time,
+            );
         }
-        let wear = contact_wear(tool_id, true);
-        if wear > 0
-            && rate.required > 0
-            && (tool_id != 359 || matches!(block, 18 | 30 | 31 | 35 | 106))
-            && crate::environment::mix(self.time).is_multiple_of(1 + u64::from(spells.level(34)))
-        {
-            wear_tool(&mut actor.pack.items.belt[aim.slot], wear);
+        // Shears spend one use even on an instant cut, except to put out fire.
+        if wear > 0 && (rate.required > 0 || tool_id == 359 && block != 51) {
+            let divisor = 1 + u64::from(spells.level(34));
+            let mut damage = 0;
+            for point in 0..wear {
+                if crate::environment::mix(self.time.wrapping_add(u64::from(point)))
+                    .is_multiple_of(divisor)
+                {
+                    damage += 1;
+                }
+            }
+            wear_tool(&mut actor.pack.items.belt[aim.slot], damage);
         }
         actor.vitals.exhaust(0.025);
     }
@@ -152,7 +212,7 @@ impl Life {
     /// A piston breaks fragile materials at the source, but loose stacks
     /// emerge in front of it. Never edit a second device at the drop site.
     pub(super) fn displaced_harvest(&mut self, w: &mut World, p: Cell, block: Block, d: Cell) {
-        let mature = self.environment.mature(p, block);
+        let age = self.environment.crop_age(p, block);
         self.environment.piston_displaced(w, self.time, p, block);
         self.torches.remove(&p);
         if block.is_fluid() {
@@ -175,67 +235,13 @@ impl Life {
             70 => Some(Stack::one(70)),
             id => crate::mining::harvest(id, 0, false, true).and_then(|h| h.drop),
         };
-        if let Some(stack) = self.mined_drop(w.seed(), p, block, mature, Default::default(), base) {
+        if let Some(stack) =
+            HarvestRoll::new(w.seed(), self.time, p).product(block, age, Default::default(), base)
+        {
             self.drop_stack(center(dest), stack);
             if block == Block::Cactus {
                 self.pickups.deflect_cactus(w, self.next_id, dest);
             }
         }
-    }
-
-    fn mined_drop(
-        &self,
-        seed: u64,
-        position: Cell,
-        mined_block: Block,
-        mature: bool,
-        spells: Enchantments,
-        base: Option<Stack>,
-    ) -> Option<Stack> {
-        let block = mined_block.launch_id();
-        let silk = spells.level(33) > 0;
-        if silk
-            && matches!(
-                block,
-                1 | 2 | 16 | 18 | 20 | 21 | 47 | 56 | 73 | 74 | 79 | 80 | 82 | 89 | 102 | 103 | 110
-            )
-        {
-            // Return the portable form, including leaf species but never
-            // the temporary glow of an active ore.
-            return crate::placement::pick(mined_block);
-        }
-
-        let mut stack = base?;
-        if stack.id == block || (block == 43 && stack.id == 44) {
-            stack.meta = u64::from(mined_block.variant());
-        }
-        // Tie the yield to this edit. Other miners and saving mid-swing
-        // must not change which roll this player receives.
-        let fortune = u64::from(spells.level(35).min(3));
-        let roll = crate::environment::mix(
-            seed ^ self.time
-                ^ (position[0] as u64).rotate_left(21)
-                ^ (position[1] as u64).rotate_left(42)
-                ^ position[2] as u64,
-        );
-        let bonus = crate::environment::mix(roll);
-        match block {
-            13 if !silk && roll.is_multiple_of(10 - 3 * fortune) => return Some(Stack::one(318)),
-            16 | 21 | 56 => {
-                if block == 21 {
-                    stack.count += (roll % 6) as u8;
-                }
-                stack.count *= (bonus % (2 + fortune)).max(1) as u8;
-            }
-            73 | 74 => stack.count += (roll % (2 + fortune)) as u8,
-            89 | 103 => {
-                let (spread, cap) = if block == 89 { (3, 4) } else { (5, 9) };
-                stack.count =
-                    (stack.count + (roll % spread + bonus % (1 + fortune)) as u8).min(cap);
-            }
-            115 if mature => stack.count = 2 + (roll % 3 + bonus % (1 + fortune)) as u8,
-            _ => {}
-        }
-        Some(stack)
     }
 }

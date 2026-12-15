@@ -1,0 +1,248 @@
+//! Hold and release probes run through the same actor path as a host tick.
+use super::{Aim, Block, Body, Explorer, Life, Stack, World, enchanted, harvest, json, record};
+use crate::{life::equipment::Gear, progress::Mode};
+use rustcraft_voxel::player::Player;
+
+const CELL: [i32; 3] = [15, 116, -16];
+const FEET: [f32; 3] = [15.5, 115., -13.5];
+
+fn aim(upper: bool) -> Aim {
+    let y = CELL[1] + i32::from(upper);
+    Aim {
+        feet: FEET,
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([15, y, -16], [15, y, -15])),
+        can_place: false,
+    }
+}
+
+fn place(w: &mut World, b: Block) {
+    w.set(15, 115, -16, Block::Stone);
+    if b.is_upper_door() {
+        w.set(15, 116, -16, Block::from_launch_id(b.launch_id()).unwrap());
+        w.set(15, 117, -16, b);
+    } else {
+        w.set(15, 116, -16, b);
+        w.set(15, 117, -16, Block::Air);
+    }
+}
+
+fn player(w: &mut World, wet: bool, grounded: bool) -> Player {
+    w.set(15, 114, -14, Block::Stone);
+    w.set(15, 115, -14, Block::Air);
+    w.set(15, 116, -14, if wet { Block::Water } else { Block::Air });
+    let mut p = Player::new(77);
+    p.relocate(FEET);
+    if grounded {
+        p.step(w, Default::default(), false, 0.05);
+    }
+    assert_eq!(p.grounded(), grounded);
+    assert_eq!(w.medium(p.eye().to_array()).is_water(), wet);
+    p
+}
+
+#[test]
+fn every_tool_finishes_the_advertised_work_and_observes_held_cadence() {
+    let mut w = World::new(77);
+    for (condition, wet, ground) in [
+        ("ground", false, true),
+        ("swim", true, true),
+        ("air", false, false),
+        ("both", true, false),
+    ] {
+        let p = player(&mut w, wet, ground);
+        for tool in [
+            0, 359, 270, 271, 269, 290, 274, 275, 273, 291, 257, 258, 256, 292, 278, 279, 277, 293,
+            285, 286, 284, 294,
+        ] {
+            let (mut edits, mut instant, mut longest) = (0, 0, 0);
+            for &b in Block::ALL {
+                let mut life = Life::default();
+                let mut a = Explorer::default();
+                a.pack.items.belt[0] = (tool != 0).then(|| Stack::one(tool));
+                let aim = aim(b.is_upper_door());
+                let id = b.launch_id();
+                let query = harvest(id, tool, wet, ground).filter(|_| !b.is_hall_fixture());
+                let Some(rate) = query else {
+                    place(&mut w, b);
+                    let out = life.act_from(&mut w, &mut a, aim, true, None, Some(&p));
+                    assert_eq!(out.changed, None, "{b:?}");
+                    assert!(a.mining_cell().is_none() && life.entities.is_empty());
+                    continue;
+                };
+                if b == Block::Obsidian
+                    && wet
+                    && !ground
+                    && !matches!(tool, 270 | 274 | 257 | 278 | 285)
+                {
+                    assert_eq!(rate.ticks, 125_000);
+                }
+                longest = longest.max(rate.ticks);
+                edits += 1;
+                instant += usize::from(rate.ticks == 1);
+                let mut first_wear = 0;
+                for cycle in 0..=u32::from(ground && !wet) {
+                    place(&mut w, b);
+                    let delay = if cycle == 1 && rate.ticks > 1 { 5 } else { 0 };
+                    let total = rate.ticks + delay;
+                    for tick in 1..=total {
+                        life.time += 1;
+                        let progress = a.progress;
+                        let out = life.act_from(&mut w, &mut a, aim, true, None, Some(&p));
+                        assert_eq!(
+                            out.changed,
+                            (tick == total).then_some(CELL),
+                            "{b:?} {tool} {condition} {tick}/{total}"
+                        );
+                        if tick <= delay || tick == total {
+                            assert_eq!(a.progress, 0.);
+                        } else {
+                            assert!(a.progress > progress && a.progress < 1., "{b:?} {tick}");
+                        }
+                    }
+                    let wear = a.pack.items.belt[0].map_or(0, Stack::damage);
+                    if cycle == 0 {
+                        first_wear = wear;
+                    } else {
+                        assert_eq!(wear, 2 * first_wear, "{b:?} {tool}");
+                    }
+                    assert!(
+                        life.entities
+                            .iter()
+                            .all(|e| !matches!(e.body, Body::Drop(s) if !s.valid()))
+                    );
+                }
+            }
+            record(
+                "mining_cycle",
+                format!("{tool}/{condition}"),
+                json!({
+                    "states": Block::ALL.len(), "edits": edits, "instant":instant, "longest":longest
+                }),
+            );
+        }
+    }
+}
+
+#[test]
+fn changing_gauge_strength_cannot_rewind_a_break() {
+    let mut w = World::new(55);
+    let switch = [16, 116, -16];
+    w.set(16, 115, -16, Block::Stone);
+    for (tool, ticks) in [
+        (0, 24),
+        (270, 12),
+        (274, 6),
+        (257, 4),
+        (278, 3),
+        (285, 2),
+        (279, 24),
+    ] {
+        let mut runs = 0;
+        let mut flips = 0;
+        for period in 0..=25 {
+            for initial in [false, true] {
+                let mut life = Life::default();
+                let mut a = Explorer::default();
+                a.pack.items.belt[0] = (tool != 0).then(|| Stack::one(tool));
+                place(&mut w, Block::Tideglass);
+                w.set(16, 116, -16, Block::Lever);
+                for p in [CELL, switch] {
+                    life.machines
+                        .edit(&mut w, p, aim(false).direction, [0, -1, 0]);
+                }
+                let mut last = Block::Tideglass;
+                for t in 1..=ticks {
+                    life.time = t;
+                    if (initial && t == 1) || (period > 0 && t > 1 && (t - 1) % period == 0) {
+                        assert!(life.machines.interact(&mut w, switch, t));
+                    }
+                    life.machines.tick(&mut w, t);
+                    let gauge = w.get(15, 116, -16);
+                    flips += usize::from(last != gauge);
+                    last = gauge;
+                    let out = life.act(&mut w, &mut a, aim(false), true, None);
+                    assert_eq!(out.changed, (t == ticks).then_some(CELL));
+                }
+                assert_eq!(a.journal.mined[&123], 1);
+                assert_eq!(life.entities.len(), 1);
+                assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(123)));
+                runs += 1;
+            }
+        }
+        assert!(flips > 0);
+        record(
+            "mining_signal",
+            tool,
+            json!({"runs": runs, "flips": flips, "ticks": ticks}),
+        );
+    }
+}
+
+#[test]
+fn only_an_eligible_harvest_issues_one_collectible_reward() {
+    let mut w = World::new(77);
+    let silk = enchanted(278, 33, 1);
+    for (b, lo, hi) in [
+        (Block::CoalOre, 0, 2),
+        (Block::IronOre, 0, 0),
+        (Block::GoldOre, 0, 0),
+        (Block::LapisOre, 2, 5),
+        (Block::DiamondOre, 3, 7),
+        (Block::RedstoneOre, 1, 5),
+        (Block::GlowingOre, 1, 5),
+        (Block::Spawner, 15, 43),
+    ] {
+        for (kind, held, mode) in [
+            ("pick", Some(Stack::one(278)), Mode::Survival),
+            ("silk", Some(silk), Mode::Survival),
+            ("hand", None, Mode::Survival),
+            ("creative", Some(Stack::one(278)), Mode::Creative),
+        ] {
+            let mut life = Life::default();
+            let mut actor = Explorer::default();
+            actor.mode = mode;
+            actor.pack.items.belt[0] = held;
+            place(&mut w, b);
+            let mut ticks = 0;
+            loop {
+                ticks += 1;
+                assert!(ticks <= 500);
+                life.time += 1;
+                let out = life.act(&mut w, &mut actor, aim(false), true, None);
+                if out.changed == Some(CELL) {
+                    break;
+                }
+                assert!(life.encounter.view(FEET).rewards.is_empty());
+            }
+            let mut life: Life =
+                serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            let orbs = life.encounter.view(FEET).rewards.len();
+            let mut recipient = Explorer::default();
+            let near = [15.5, 116., -15.5];
+            life.tick_actor(&mut w, &mut recipient, near, false);
+            let xp = (0..=43)
+                .find(|&amount| {
+                    let mut g = Gear::default();
+                    g.gain(amount);
+                    (g.levels, g.progress) == (recipient.gear.levels, recipient.gear.progress)
+                })
+                .expect("bounded XP");
+            assert_eq!(orbs, usize::from(xp != 0));
+            if kind == "pick" || kind == "silk" && b == Block::Spawner {
+                assert!((lo..=hi).contains(&xp), "{b:?} {xp}");
+            } else {
+                assert_eq!(xp, 0);
+            }
+            life.tick_actor(&mut w, &mut actor, near, false);
+            assert_eq!((actor.gear.levels, actor.gear.progress), (0, 0));
+            assert!(life.encounter.view(FEET).rewards.is_empty());
+            record(
+                "mining_xp",
+                format!("{b:?}/{kind}"),
+                json!({"xp":xp,"orbs":orbs,"ticks":ticks}),
+            );
+        }
+    }
+}

@@ -55,6 +55,10 @@ impl Encounter {
             k if k.monster() => 5,
             _ => 1 + (crate::environment::mix(time) % 3) as u32,
         };
+        self.drop_experience(xp, at, time);
+    }
+
+    pub(crate) fn drop_experience(&mut self, xp: u32, at: Point, time: u64) {
         if xp > 0 {
             self.rewards.push(Reward {
                 at,

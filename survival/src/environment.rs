@@ -10,8 +10,8 @@ mod fluids;
 mod motion;
 mod plants;
 pub(crate) use fluids::washable;
-pub(crate) use plants::leaf_drops;
 pub(crate) use plants::plant_supported;
+pub(crate) use plants::{harvest_leaves, leaf_drops};
 
 pub(crate) fn get(w: &mut World, [x, y, z]: Cell) -> Block {
     w.get(x, y, z)
@@ -264,7 +264,7 @@ impl Environment {
                 self.lost_supports.push(p);
             }
             if b.is_water() && washable(old) {
-                self.harvest(t, p, old);
+                self.harvest(w.seed(), t, p, old);
             }
             if old.is_water() && !b.is_water() {
                 self.check_cane(w, t, p);
@@ -281,12 +281,12 @@ impl Environment {
             false
         }
     }
-    pub(crate) fn mature(&self, p: Cell, block: Block) -> bool {
+    pub(crate) fn crop_age(&self, p: Cell, block: Block) -> u8 {
         block
             .wheat_age()
             .or_else(|| self.crops.get(&p).copied())
             .unwrap_or(7)
-            >= 7
+            .min(7)
     }
     pub fn plant(&mut self, w: &mut World, t: u64, p: Cell, crop: Block) -> bool {
         if crop == Block::Wheat {

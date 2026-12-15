@@ -60,6 +60,26 @@ class Probes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timed_drink coverage changed"):
             run.validate_health(cases)
 
+    def test_mining_gate_requires_specific_conditions_tools_and_sources(self):
+        cycles = {f"{tool}/{condition}": dict(states=306, longest=125000)
+                  for tool in [0, 359, 256, 257, 258, 269, 270, 271, 273, 274, 275,
+                               277, 278, 279, 284, 285, 286, 290, 291, 292, 293, 294]
+                  for condition in ("ground", "air", "swim", "both")}
+        signals = {str(tool): dict(runs=52, ticks=ticks) for tool, ticks in
+                   zip([0, 270, 274, 257, 278, 285, 279], [24, 12, 6, 4, 3, 2, 24])}
+        names = "CoalOre IronOre GoldOre LapisOre DiamondOre RedstoneOre GlowingOre Spawner"
+        rewards = {f"{name}/{mode}": {} for name in names.split()
+                   for mode in ("pick", "silk", "hand", "creative")}
+        cases = dict(mining_cycle=cycles, mining_signal=signals, mining_xp=rewards)
+        run.validate_mining(cases, 306)
+        for group in cases:
+            wrong = cases[group].copy()
+            wrong["unrelated"] = wrong.pop(next(iter(wrong)))
+            with self.assertRaisesRegex(ValueError, f"{group} coverage changed"):
+                run.validate_mining(cases | {group: wrong}, 306)
+        with patch.dict(cycles["0/both"], longest=59464), self.assertRaisesRegex(ValueError, "longest"):
+            run.validate_mining(cases, 306)
+
     def test_content_compares_grid_metadata_quantities_and_fuel(self):
         items = [dict(id="7", max_stack="2", max_damage_value="0", fuel_ticks="10")]
         rows = [dict(type="shaped", width="2", height="1", input_id_meta_count="- | 7:-1:1",

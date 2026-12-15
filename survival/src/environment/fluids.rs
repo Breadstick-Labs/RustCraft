@@ -112,25 +112,23 @@ impl Environment {
     }
 
     pub(super) fn uproot(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
-        self.harvest(t, p, b);
+        self.harvest(w.seed(), t, p, b);
         self.set(w, t, p, Block::Air);
     }
 
     /// Capture maturity before replacing the plant and clearing its stage.
     /// Floods and support loss pass through the same host-side pickup queue.
-    pub(super) fn harvest(&mut self, t: u64, p: Cell, b: Block) {
+    pub(super) fn harvest(&mut self, seed: u64, t: u64, p: Cell, b: Block) {
         if b == Block::Wheat {
             self.detached.push((p, Stack::one(296)));
         }
-        if let Some(mut stack) =
-            crate::mining::harvest(b.launch_id(), 0, false, true).and_then(|info| info.drop)
-        {
-            if b == Block::NetherWart && self.mature(p, b) {
-                stack.count = 2 + (mix(t) % 3) as u8;
-            }
-            if stack.id == b.launch_id() {
-                stack.meta = b.variant().into();
-            }
+        let base = crate::mining::harvest(b.launch_id(), 0, false, true).and_then(|info| info.drop);
+        if let Some(stack) = crate::mining::HarvestRoll::new(seed, t, p).product(
+            b,
+            self.crop_age(p, b),
+            Default::default(),
+            base,
+        ) {
             self.detached.push((p, stack));
         }
     }

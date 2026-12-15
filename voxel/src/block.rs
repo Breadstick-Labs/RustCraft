@@ -526,6 +526,10 @@ impl Block {
             _ => None,
         }
     }
+    /// Plants and temporary ore light share the local random tick sampler.
+    pub const fn ticks_randomly(self) -> bool {
+        self.ticks_as_plant() || matches!(self, Self::GlowingOre)
+    }
     pub const fn ticks_as_plant(self) -> bool {
         self.natural_leaves()
             || matches!(self.launch_id(), 6 | 81 | 83)

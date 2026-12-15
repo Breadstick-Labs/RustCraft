@@ -215,6 +215,24 @@ impl Block {
         }
         self
     }
+    /// Strip transient power, heat and light without conflating direction,
+    /// material, color, mounting face or the selected part of a structure.
+    pub fn mining_state(self) -> Self {
+        match self.launch_id() {
+            27 => Self::PoweredRail,
+            28 => Self::DetectorRail,
+            55 => Self::RedstoneWire,
+            62 => self.furnace_state(false),
+            69 => Self::Lever,
+            70 => Self::StonePlate,
+            72 => Self::WoodPlate,
+            77 => Self::StoneButton,
+            64 | 71 | 96 | 107 => self.door_state(self.is_upper_door(), false),
+            74 => Self::RedstoneOre,
+            123 => Self::Tideglass,
+            _ => self,
+        }
+    }
     pub fn is_upper_door(self) -> bool {
         self.door().is_some_and(|(_, part)| part >= 2)
     }

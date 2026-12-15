@@ -1,4 +1,6 @@
+mod yields;
 use crate::{Stack, item};
+pub(crate) use yields::HarvestRoll;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tool {
@@ -6,6 +8,7 @@ enum Tool {
     Pick,
     Axe,
     Shovel,
+    Hoe,
     Shears,
 }
 
@@ -26,6 +29,11 @@ fn tool(id: u16) -> (Tool, u8, u16) {
         256 => (Tool::Shovel, 3, 6),
         277 => (Tool::Shovel, 4, 8),
         284 => (Tool::Shovel, 1, 12),
+        290 => (Tool::Hoe, 1, 2),
+        291 => (Tool::Hoe, 2, 4),
+        292 => (Tool::Hoe, 3, 6),
+        293 => (Tool::Hoe, 4, 8),
+        294 => (Tool::Hoe, 1, 12),
         359 => (Tool::Shears, 1, 15),
         _ => (Tool::Hand, 0, 1),
     }
@@ -33,7 +41,7 @@ fn tool(id: u16) -> (Tool, u8, u16) {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Harvest {
-    pub ticks: u16,
+    pub ticks: u32,
     /// Base stack before state, random yield and enchantments are applied.
     pub drop: Option<Stack>,
 }
@@ -42,7 +50,7 @@ pub struct Harvest {
 pub fn harvest(block: u16, held: u16, underwater: bool, grounded: bool) -> Option<Harvest> {
     let rate = digging(block, held, 0, underwater, grounded)?;
     Some(Harvest {
-        ticks: rate.required.div_ceil(rate.per_tick).max(1) as u16,
+        ticks: rate.required.div_ceil(rate.per_tick).max(1),
         drop: rate.drop,
     })
 }
@@ -61,128 +69,132 @@ pub(crate) fn digging(
     underwater: bool,
     grounded: bool,
 ) -> Option<Digging> {
-    // Hardness in tenths, preferred tool, required material tier and ordinary drop.
+    // Hardness in hundredths, preferred tool, required material tier and ordinary drop.
     let (hardness, preferred, tier, drop) = match block {
         0 | 7..=11 | 90 | 119 | 120 => return None,
-        1 => (15, Tool::Pick, 1, 4),
-        2 => (6, Tool::Shovel, 0, 3),
-        3 => (5, Tool::Shovel, 0, 3),
-        4 => (20, Tool::Pick, 1, 4),
-        5 => (20, Tool::Axe, 0, 5),
-        12 => (5, Tool::Shovel, 0, 12),
-        13 => (6, Tool::Shovel, 0, 13),
-        14 => (30, Tool::Pick, 3, 14),
-        15 => (30, Tool::Pick, 2, 15),
-        16 => (30, Tool::Pick, 1, 263),
-        17 => (20, Tool::Axe, 0, 17),
-        18 => (2, Tool::Shears, 0, if held == 359 { 18 } else { 0 }),
-        20 => (3, Tool::Hand, 0, 0),
-        21 => (30, Tool::Pick, 2, 351),
-        24 => (8, Tool::Pick, 1, 24),
-        35 => (8, Tool::Shears, 0, 35),
+        1 => (150, Tool::Pick, 1, 4),
+        2 => (60, Tool::Shovel, 0, 3),
+        3 => (50, Tool::Shovel, 0, 3),
+        4 => (200, Tool::Pick, 1, 4),
+        5 => (200, Tool::Axe, 0, 5),
+        12 => (50, Tool::Shovel, 0, 12),
+        13 => (60, Tool::Shovel, 0, 13),
+        14 => (300, Tool::Pick, 3, 14),
+        15 => (300, Tool::Pick, 2, 15),
+        16 => (300, Tool::Pick, 1, 263),
+        17 => (200, Tool::Axe, 0, 17),
+        18 => (20, Tool::Hoe, 0, if held == 359 { 18 } else { 0 }),
+        20 => (30, Tool::Hand, 0, 0),
+        21 => (300, Tool::Pick, 2, 351),
+        24 => (80, Tool::Pick, 1, 24),
+        35 => (80, Tool::Shears, 0, 35),
         6 | 31 | 32 | 37..=40 | 59 | 104 | 105 | 83 => (
             0,
             Tool::Hand,
             0,
             match block {
+                31 | 32 if held == 359 => block,
                 31 | 59 => 295,
+                32 => 280,
                 104 => 361,
                 105 => 362,
                 83 => 338,
                 other => other,
             },
         ),
-        60 => (6, Tool::Shovel, 0, 3),
-        80 => (2, Tool::Shovel, 1, 332),
-        81 => (4, Tool::Hand, 0, 81),
-        86 => (10, Tool::Axe, 0, 86),
-        103 => (10, Tool::Axe, 0, 360),
-        110 => (6, Tool::Shovel, 0, 3),
-        97 => (8, Tool::Pick, 0, 0),
-        98 => (15, Tool::Pick, 1, 98),
-        47 => (15, Tool::Axe, 0, 340),
-        48 => (20, Tool::Pick, 1, 48),
-        85 => (20, Tool::Axe, 0, 85),
-        27 | 28 | 66 => (7, Tool::Pick, 0, block),
-        23 => (35, Tool::Pick, 1, 23),
-        25 => (8, Tool::Axe, 0, 25),
-        29 | 33 => (5, Tool::Pick, 0, block),
+        60 => (60, Tool::Shovel, 0, 3),
+        80 => (20, Tool::Shovel, 1, 332),
+        81 => (40, Tool::Hand, 0, 81),
+        86 => (100, Tool::Axe, 0, 86),
+        103 => (100, Tool::Axe, 0, 360),
+        110 => (60, Tool::Shovel, 0, 3),
+        97 => (75, Tool::Pick, 0, 0),
+        98 => (150, Tool::Pick, 1, 98),
+        47 => (150, Tool::Axe, 0, 340),
+        48 => (200, Tool::Pick, 1, 48),
+        85 => (200, Tool::Axe, 0, 85),
+        27 | 28 | 66 => (70, Tool::Pick, 0, block),
+        23 => (350, Tool::Pick, 1, 23),
+        25 => (80, Tool::Axe, 0, 25),
+        29 | 33 => (50, Tool::Pick, 0, block),
         55 => (0, Tool::Hand, 0, 331),
-        64 => (30, Tool::Axe, 0, 324),
-        71 => (50, Tool::Pick, 1, 330),
-        69 | 77 => (5, Tool::Hand, 0, block),
-        70 => (5, Tool::Pick, 1, block),
-        72 => (5, Tool::Axe, 0, block),
-        96 => (30, Tool::Axe, 0, block),
+        64 => (300, Tool::Axe, 0, 324),
+        71 => (500, Tool::Pick, 1, 330),
+        69 => (50, Tool::Hand, 0, block),
+        77 => (50, Tool::Pick, 0, block),
+        70 => (50, Tool::Pick, 1, block),
+        72 => (50, Tool::Axe, 0, block),
+        96 => (300, Tool::Axe, 0, block),
         75 | 76 => (0, Tool::Hand, 0, 76),
         93 | 94 => (0, Tool::Hand, 0, 356),
         46 => (0, Tool::Hand, 0, 46),
-        49 => (500, Tool::Pick, 4, 49),
+        49 => (5000, Tool::Pick, 4, 49),
         50 => (0, Tool::Hand, 0, 50),
-        54 => (25, Tool::Axe, 0, 54),
-        56 => (30, Tool::Pick, 3, 264),
-        58 => (25, Tool::Axe, 0, 58),
-        61 | 62 => (35, Tool::Pick, 1, 61),
-        73 | 74 => (30, Tool::Pick, 3, 331),
-        79 => (5, Tool::Pick, 0, 0),
-        82 => (6, Tool::Shovel, 0, 337),
-        87 => (4, Tool::Pick, 1, 87),
-        88 => (5, Tool::Shovel, 0, 88),
-        112..=114 => (20, Tool::Pick, 1, block),
+        54 => (250, Tool::Axe, 0, 54),
+        56 => (300, Tool::Pick, 3, 264),
+        58 => (250, Tool::Axe, 0, 58),
+        61 | 62 => (350, Tool::Pick, 1, 61),
+        73 | 74 => (300, Tool::Pick, 3, 331),
+        79 => (50, Tool::Pick, 0, 0),
+        82 => (60, Tool::Shovel, 0, 337),
+        87 => (40, Tool::Pick, 1, 87),
+        88 => (50, Tool::Shovel, 0, 88),
+        112..=114 => (200, Tool::Pick, 1, block),
         115 => (0, Tool::Hand, 0, 372),
-        19 => (6, Tool::Hand, 0, 19),
-        22 => (30, Tool::Pick, 2, 22),
-        26 => (2, Tool::Hand, 0, 355),
-        30 => (40, Tool::Shears, 1, 287),
-        41 => (30, Tool::Pick, 3, 41),
-        42 | 101 => (50, Tool::Pick, if block == 42 { 2 } else { 1 }, block),
-        43 | 44 => (20, Tool::Pick, 1, 44),
-        45 | 67 | 108 => (20, Tool::Pick, 1, block),
-        109 => (15, Tool::Pick, 1, block),
+        19 => (60, Tool::Hoe, 0, 19),
+        22 => (300, Tool::Pick, 2, 22),
+        26 => (20, Tool::Hand, 0, 355),
+        30 => (400, Tool::Shears, 1, if held == 359 { 30 } else { 287 }),
+        41 => (300, Tool::Pick, 3, 41),
+        42 | 101 => (500, Tool::Pick, if block == 42 { 2 } else { 1 }, block),
+        43 | 44 => (200, Tool::Pick, 1, 44),
+        45 | 67 | 108 => (200, Tool::Pick, 1, block),
+        109 => (150, Tool::Pick, 1, block),
         51 => (0, Tool::Hand, 0, 0),
-        92 => (5, Tool::Hand, 0, 0),
-        52 => (50, Tool::Pick, 1, 0),
-        53 | 84 | 107 => (20, Tool::Axe, 0, block),
-        57 => (50, Tool::Pick, 3, 57),
-        63 | 68 => (10, Tool::Axe, 0, 323),
-        65 => (4, Tool::Axe, 0, 65),
-        78 => (1, Tool::Shovel, 1, 332),
-        89 => (3, Tool::Hand, 0, 348),
-        91 => (10, Tool::Axe, 0, 91),
+        92 => (50, Tool::Hand, 0, 0),
+        52 => (500, Tool::Pick, 1, 0),
+        53 | 84 | 107 => (200, Tool::Axe, 0, block),
+        57 => (500, Tool::Pick, 3, 57),
+        63 | 68 => (100, Tool::Axe, 0, 323),
+        65 => (40, Tool::Axe, 0, 65),
+        78 => (10, Tool::Shovel, 1, 332),
+        89 => (30, Tool::Hand, 0, 348),
+        91 => (100, Tool::Axe, 0, 91),
         95 => (0, Tool::Hand, 0, 0),
-        99 | 100 => (2, Tool::Axe, 0, if block == 99 { 39 } else { 40 }),
-        102 => (3, Tool::Hand, 0, 0),
-        106 => (2, Tool::Shears, 0, if held == 359 { 106 } else { 0 }),
+        99 | 100 => (20, Tool::Axe, 0, if block == 99 { 39 } else { 40 }),
+        102 => (30, Tool::Hand, 0, 0),
+        106 => (20, Tool::Axe, 0, if held == 359 { 106 } else { 0 }),
         111 => (0, Tool::Hand, 0, 111),
-        118 => (20, Tool::Pick, 1, 380),
-        121 => (30, Tool::Pick, 1, 121),
-        122 => (30, Tool::Hand, 0, 122),
-        123 => (8, Tool::Pick, 0, 123),
+        118 => (200, Tool::Pick, 1, 380),
+        121 => (300, Tool::Pick, 1, 121),
+        122 => (300, Tool::Hand, 0, 122),
+        123 => (80, Tool::Pick, 0, 123),
         124 => (0, Tool::Hand, 0, 124),
-        125 => (12, Tool::Axe, 0, 125),
-        126 | 127 => (8, Tool::Hand, 0, block),
-        116 => (50, Tool::Pick, 1, 116),
-        117 => (5, Tool::Pick, 1, 379),
+        125 => (120, Tool::Axe, 0, 125),
+        126 | 127 => (80, Tool::Hand, 0, block),
+        116 => (500, Tool::Pick, 1, 116),
+        117 => (50, Tool::Pick, 1, 379),
         _ => return None,
     };
     let (class, level, speed) = tool(held);
-    let sword_web = block == 30 && matches!(held, 267 | 268 | 272 | 276 | 283);
-    let can_collect = sword_web || tier == 0 || (class == preferred && level >= tier);
-    let mut speed = if sword_web {
-        15
-    } else if class == Tool::Shears && block == 35 {
-        5
-    } else if class != Tool::Hand && class == preferred {
-        u32::from(speed)
-    } else {
-        1
+    let blade = matches!(held, 267 | 268 | 272 | 276 | 283);
+    let can_collect = tier == 0 || (class == preferred && level >= tier) || (blade && block == 30);
+    // Use half-speed units to keep the 1.5x foliage bonus exact. A fast
+    // tool may still be too low a grade to collect the material.
+    let mut speed = match (class, block) {
+        (Tool::Shears, 35) => 10,
+        (Tool::Shears, 18) => 30,
+        (_, 30) if blade => 30,
+        (_, 18 | 106) if blade => 3,
+        _ if class == preferred => 2 * u32::from(speed),
+        _ => 2,
     };
-    // Multiply both sides by 25 so the two independent one-fifth
-    // penalties never round away a tick, even midway through a swing.
-    if efficiency != 0 && speed > 1 {
-        speed += 1 + u32::from(efficiency).pow(2);
+    if efficiency != 0 && speed > 2 {
+        speed += 2 * (1 + u32::from(efficiency).pow(2));
     }
-    let required = hardness as u32 * if can_collect { 3 } else { 10 } * 25;
+    // Work = hardness × (30 or 100) × 50. Keep both independent 1/5
+    // penalties exact even as the actor changes environment mid-swing.
+    let required = hardness as u32 * if can_collect { 15 } else { 50 };
     let per_tick = speed * if underwater { 1 } else { 5 } * if grounded { 5 } else { 1 };
     let drop = (can_collect && drop != 0).then_some(Stack {
         id: drop,
@@ -220,7 +232,7 @@ pub fn contact_wear(id: u16, mining: bool) -> u16 {
                 2
             }
         }
-        359 if mining => 1,
+        290..=294 | 359 if mining => 1,
         _ => 0,
     }
 }

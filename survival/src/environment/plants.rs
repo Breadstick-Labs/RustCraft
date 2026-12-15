@@ -1,4 +1,4 @@
-//! Sample only inhabited sections containing live plants. A random tick is
+//! Sample only inhabited sections containing live plants or glowing ore. A random tick is
 //! a chance for one voxel, independent of frame rate and player count.
 use super::*;
 use rustcraft_voxel::{ChunkPos, WIDTH};
@@ -114,18 +114,32 @@ fn roll(seed: u64, t: u64, [x, y, z]: Cell) -> u64 {
 }
 
 pub(crate) fn leaf_drops(seed: u64, t: u64, p: Cell, leaf: Block) -> impl Iterator<Item = Stack> {
+    harvest_leaves(seed, t, p, leaf, 0)
+}
+
+pub(crate) fn harvest_leaves(
+    seed: u64,
+    t: u64,
+    p: Cell,
+    leaf: Block,
+    fortune: u8,
+) -> impl Iterator<Item = Stack> {
     let bits = roll(seed, t, p);
     let kind = leaf.variant();
+    let rank = usize::from(fortune.min(3));
     [
-        bits.is_multiple_of(20).then(|| Stack {
+        bits.is_multiple_of([20, 16, 12, 10][rank]).then(|| Stack {
             meta: kind.into(),
             ..Stack::one(6)
         }),
-        (bits >> 24).is_multiple_of(50).then(|| Stack {
-            count: 1 + (bits >> 63) as u8,
-            ..Stack::one(280)
-        }),
-        (kind == 0 && (bits >> 40).is_multiple_of(200)).then(|| Stack::one(260)),
+        (bits >> 24)
+            .is_multiple_of([50, 45, 40, 30][rank])
+            .then(|| Stack {
+                count: 1 + (bits >> 63) as u8,
+                ..Stack::one(280)
+            }),
+        (kind == 0 && (bits >> 40).is_multiple_of([200, 180, 160, 120][rank]))
+            .then(|| Stack::one(260)),
     ]
     .into_iter()
     .flatten()
@@ -217,7 +231,7 @@ impl Environment {
                     let y = section * WIDTH + (r >> 8 & 15) as usize;
                     r >>= 12;
                     let b = column.get(dx, y, dz);
-                    if b.ticks_as_plant() {
+                    if b.ticks_randomly() {
                         chosen.push([x + dx as i32, y as i32, z + dz as i32]);
                     }
                 }
@@ -233,6 +247,10 @@ impl Environment {
 
     fn plant_tick(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) {
         let b = get(w, p);
+        if b == Block::GlowingOre {
+            self.set(w, t, p, Block::RedstoneOre);
+            return;
+        }
         if b.natural_leaves() {
             if !supported_leaf(w, p) && self.set(w, t, p, Block::Air) {
                 self.detached
@@ -437,9 +455,14 @@ mod tests {
             assert!(plant_supported(&mut w, p, crop));
             assert!(!crop.is_solid());
             assert_eq!(crop.ticks_as_plant(), age < 7);
-            env.harvest(0, p, crop);
+            env.harvest(w.seed(), 0, p, crop);
             let drops = std::mem::take(&mut env.detached);
-            assert!(drops.contains(&(p, Stack::one(295))));
+            let seeds = drops
+                .iter()
+                .find(|(at, s)| *at == p && s.id == 295)
+                .unwrap()
+                .1;
+            assert!((1..=if age == 7 { 4 } else { 1 }).contains(&seeds.count));
             assert_eq!(drops.contains(&(p, Stack::one(296))), age == 7);
             for t in 1..=200 {
                 env.plant_tick(&mut w, t, 6000, p);
