@@ -539,3 +539,82 @@ fn two_players_cross_seam_gate_independently_and_restart() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn two_guests_cannot_both_eat_the_last_serving() -> Result<()> {
+    use rustcraft_voxel::{ChunkPos, World};
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "64", None)?;
+    let a = [7; 32];
+    let b = [8; 32];
+    let (arrival, mut left) = realm.join(a, "Rowan".into(), 2)?;
+    let (_, mut right) = realm.join(b, "Ivy".into(), 2)?;
+    let mut first = World::with_generator(arrival.seed, arrival.generator);
+    let mut second = World::with_generator(arrival.seed, arrival.generator);
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    for z in -6..=0 {
+        layer.world.set(16, 118, z, Block::Stone);
+        for y in 119..=122 {
+            layer.world.set(16, y, z, Block::Air);
+        }
+    }
+    layer.world.set(16, 119, -3, Block::cake(3));
+    for (id, z) in [(a, 0.5), (b, -5.5)] {
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([16.8, 119., z]);
+        realm.explorers.get_mut(&id).unwrap().vitals.food = 10;
+    }
+    for remaining in [1, 0] {
+        for (id, yaw) in [(a, 0.), (b, std::f32::consts::PI)] {
+            realm.input(
+                &id,
+                Input {
+                    yaw,
+                    pitch: (-1.37_f32).atan2(3.),
+                    command: Some(Command::Use),
+                    ..Default::default()
+                },
+            )?;
+        }
+        realm.step();
+        for (id, cursor, map) in [(a, &mut left, &mut first), (b, &mut right, &mut second)] {
+            for patch in realm.frame(&id, cursor)?.patches {
+                let states: Vec<_> = patch
+                    .cells
+                    .into_iter()
+                    .map(|(idx, s)| (idx, Block::from_state_id(s).unwrap()))
+                    .collect();
+                assert!(map.apply_edits(
+                    ChunkPos {
+                        x: patch.x,
+                        z: patch.z
+                    },
+                    &states
+                ));
+            }
+            assert_eq!(map.get(16, 119, -3), Block::cake(remaining));
+        }
+        let mut food = [a, b].map(|id| realm.explorers[&id].vitals.food);
+        food.sort();
+        assert_eq!(food, if remaining == 1 { [12, 12] } else { [12, 14] });
+    }
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "another", None)?;
+    assert_eq!(
+        realm
+            .layers
+            .get_mut(&Dimension::Overworld)
+            .unwrap()
+            .world
+            .get(16, 119, -3),
+        Block::Air
+    );
+    Ok(())
+}

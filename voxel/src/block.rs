@@ -311,6 +311,11 @@ materials! {
     PistonDown = Piston,
     PistonSouth = Piston,
     PistonNorth = Piston,
+    CakeOne = Cake,
+    CakeTwo = Cake,
+    CakeThree = Cake,
+    CakeFour = Cake,
+    CakeFive = Cake,
 }
 
 mod orientation;
@@ -321,6 +326,26 @@ impl Block {
     }
     pub fn from_state_id(id: u16) -> Option<Self> {
         Self::ALL.get(usize::from(id)).copied()
+    }
+
+    /// Each serving is part of the terrain. A second player, a new chunk
+    /// subscriber and a restored world all see the same remaining portions.
+    pub const fn cake(slices: u8) -> Self {
+        match slices {
+            0 => Self::Air,
+            1..=5 => Self::ALL[Self::CakeOne as usize + slices as usize - 1],
+            6 => Self::Cake,
+            _ => panic!("invalid slice count"),
+        }
+    }
+    pub const fn cake_slices(self) -> Option<u8> {
+        match self {
+            Self::Cake => Some(6),
+            Self::CakeOne | Self::CakeTwo | Self::CakeThree | Self::CakeFour | Self::CakeFive => {
+                Some((self as u16 - Self::CakeOne as u16 + 1) as u8)
+            }
+            _ => None,
+        }
     }
 
     pub const fn tideglass(level: u8) -> Self {

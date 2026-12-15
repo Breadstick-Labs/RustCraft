@@ -68,6 +68,7 @@ def require(label, actual, expected):
 
 def validate(cases):
     registry = cases["registry"]["live"]
+    require("serving", cases["serving"].keys(), map(str, range(1, 7)))
     for group in ("state", "harvest", "piston"):
         require(group, cases[group].keys(), map(str, range(registry["states"])))
     for key, state in cases["state"].items():

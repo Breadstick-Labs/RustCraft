@@ -210,6 +210,14 @@ pub(super) fn view<'a>(
                     .is_some_and(|h| h.cell == cell);
                 crosshair =
                     json!({"name":name,"range":distance.round() as u8,"reachable":reachable});
+                // Expose only readings that also appear on the graphical HUD.
+                if reachable {
+                    if let Some(slices) = block.cake_slices() {
+                        crosshair["slices"] = json!(slices);
+                    } else if block.launch_id() == 123 {
+                        crosshair["signal"] = json!(block.emission());
+                    }
+                }
                 if reachable
                     && matches!(block, Block::StandingSign | Block::WallSign)
                     && let Some(lines) = layer.life.furnishings.signs.get(&cell.to_array())

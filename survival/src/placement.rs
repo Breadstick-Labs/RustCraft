@@ -91,7 +91,7 @@ pub(crate) fn prepare(
     {
         return None;
     }
-    if matches!(b.launch_id(), 26 | 64 | 71) && !w.get(at[0], at[1] - 1, at[2]).is_solid() {
+    if matches!(b.launch_id(), 26 | 64 | 71 | 92) && !w.get(at[0], at[1] - 1, at[2]).is_solid() {
         return None;
     }
     if let Some(([x, y, z], _)) = b.bed_partner(at)

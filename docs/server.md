@@ -1,6 +1,6 @@
 # Host a private RustCraft world
 
-Use the game, server and any agents from the same release. RustCraft 1.4 uses graphical protocol 23. The desktop updater replaces only the game client. Update the host and agents separately. Desktop and browser players share one world and one private invite.
+Use the game, server and any agents from the same release. RustCraft 1.5 uses graphical protocol 24. Older clients cannot display partially served cakes. The desktop updater replaces only the game client. Update the host and agents separately. Desktop and browser players share one world and one private invite.
 
 [Run Docker directly](#pull-and-run-directly) · [Use Compose](#start-with-docker) · [Change settings](#server-settings) · [Join from a browser](#join-from-the-browser) · [Back up a world](#keep-and-manage-your-world)
 

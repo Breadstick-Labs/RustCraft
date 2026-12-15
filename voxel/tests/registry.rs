@@ -70,3 +70,22 @@ fn unsupported_versions_and_states_fail_even_with_a_matching_checksum() {
         assert!(World::from_bytes(&bytes).is_err());
     }
 }
+
+#[test]
+fn all_1_4_states_keep_their_indices_before_the_first_serving() {
+    let names = Block::ALL[..301]
+        .iter()
+        .map(|b| format!("{b:?}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(names)),
+        "da74b2e55fdd27b59511dba64fcf012f6d44046310afcb112c19babb931e024e"
+    );
+    for n in 1..=5 {
+        assert_eq!(Block::cake(n).state_id(), 300 + u16::from(n));
+        assert_eq!(Block::cake(n).cake_slices(), Some(n));
+    }
+    assert_eq!(Block::cake(6), Block::Cake);
+    assert_eq!(Block::cake(0), Block::Air);
+}

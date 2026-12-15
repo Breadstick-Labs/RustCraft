@@ -30,6 +30,9 @@ fn workshop() -> Layer {
             }
         }
     }
+    // Save a partly served cake as well. Older protocols cannot decode
+    // its state. Compare the patch sent to each kind of client.
+    world.set(0, 110, 3, Block::cake(3));
     for (x, b) in [
         (-2, Block::StoneButton),
         (-1, Block::RedstoneWire),
@@ -88,6 +91,7 @@ fn workshop() -> Layer {
 #[derive(Debug, PartialEq)]
 struct Observation {
     lamp: Block,
+    cake: Block,
     water: Vec<Block>,
     stack: Vec<Block>,
     falling: usize,
@@ -100,6 +104,7 @@ struct Observation {
 fn observe(w: &mut World, entities: &[rustcraft_survival::life::Entity]) -> Observation {
     Observation {
         lamp: w.get(LAMP[0], LAMP[1], LAMP[2]),
+        cake: w.get(0, 110, 3),
         water: (-2..=5).map(|x| w.get(x, 110, 1)).collect(),
         stack: (110..=123).map(|y| w.get(0, y, 6)).collect(),
         falling: entities
@@ -178,6 +183,7 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
     assert!(expected[&26].falling > 0);
     let end = &expected[&140];
     assert_eq!(end.lamp, Block::Tideglass);
+    assert_eq!(end.cake.cake_slices(), Some(3));
     assert_eq!(end.water[0], Block::Stone);
     assert!(end.water[1..].iter().all(|&b| b == Block::Air));
     assert_eq!(&end.stack[..3], &[Block::Sand, Block::Gravel, Block::Sand]);

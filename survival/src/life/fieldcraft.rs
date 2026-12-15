@@ -109,6 +109,12 @@ impl Life {
                     }
                 } else if matches!(at(w, h), Block::StandingSign | Block::WallSign) {
                     a.station = Station::Sign(h);
+                } else if let Some(remaining) = at(w, h).cake_slices() {
+                    // Eating a serving takes priority over using the held item.
+                    if a.vitals.food < 20 && self.change(w, h, Block::cake(remaining - 1)) {
+                        a.vitals.eat(2, 0.1);
+                        out.changed = Some(h);
+                    }
                 } else if at(w, h) == Block::Jukebox {
                     if let Some(record) = self.furnishings.records.remove(&h) {
                         self.drop_stack(center(h), Stack::one(record.disc));

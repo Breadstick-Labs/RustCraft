@@ -276,3 +276,27 @@ fn menus_hide_bag_and_world_except_on_the_correct_screen() -> Result<()> {
     assert!(menu::click(actor, &layer.life, "grid5").is_err());
     Ok(())
 }
+
+#[test]
+fn only_reachable_gauges_and_cakes_report_a_reading() {
+    let (mut layer, mut player) = scene();
+    player.feet = [0.8, 115.65, 0.5];
+    let see = |layer: &mut Layer, p: &Player| {
+        sight::view(layer, p, std::iter::empty(), None)["crosshair"].clone()
+    };
+    for (b, field, value) in [
+        (Block::cake(1), "slices", 1),
+        (Block::tideglass(7), "signal", 7),
+    ] {
+        layer.world.set(0, 117, -3, Block::Air);
+        layer.world.set(0, 117, -9, b);
+        let far = see(&mut layer, &player);
+        assert_eq!(far["reachable"], false);
+        assert!(far.get(field).is_none());
+        layer.world.set(0, 117, -3, b);
+        assert_eq!(see(&mut layer, &player)[field], value);
+        layer.world.set(0, 117, -2, Block::Stone);
+        assert!(see(&mut layer, &player).get(field).is_none());
+        layer.world.set(0, 117, -2, Block::Air);
+    }
+}

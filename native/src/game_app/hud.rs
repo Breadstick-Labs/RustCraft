@@ -294,6 +294,7 @@ fn material(block: Block) -> Option<(Stack, String)> {
         Block::Water => "Water".into(),
         Block::Lava => "Lava".into(),
         b if b.launch_id() == 123 => format!("Tideglass · {}/15", b.emission()),
+        b if b.launch_id() == 92 => format!("Cake · {}/6", b.cake_slices().unwrap()),
         b if b.wheat_age() == Some(7) => "Ripe wheat".into(),
         b if b.wheat_age().is_some() => "Growing wheat".into(),
         _ => labels::name(Some(icon)),
@@ -388,6 +389,9 @@ fn crosshair_names_cover_material_variants_without_leaking_hidden_state() {
     assert_eq!(label(Block::from_item(35, 14).unwrap()), "Red Wool");
     assert_eq!(label(Block::wheat(1)), "Growing wheat");
     assert_eq!(label(Block::wheat(7)), "Ripe wheat");
+    for slices in 1..=6 {
+        assert_eq!(label(Block::cake(slices)), format!("Cake · {slices}/6"));
+    }
     for power in 0..=15 {
         assert_eq!(
             label(Block::tideglass(power)),

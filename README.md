@@ -10,7 +10,9 @@ RustCraft is a first-person voxel game for desktop and WebAssembly, written in R
 
 ## In this checkout
 
-Start a **RustCraft 1.4** world with seed **64** and [explore the Uplands](docs/uplands.md). Head southwest to a birch grove, follow a frozen river or climb above the spruce trees to the snow line. Aim at a block within reach to see its material and icon. Press **F1** to hide the HUD.
+Start a **RustCraft 1.5** world with seed **64** and [explore the Uplands](docs/uplands.md). Head southwest to a birch grove, follow a frozen river or climb above the spruce trees to the snow line. Aim at a block within reach to see its material and icon. Press **F1** to hide the HUD.
+
+Share a cake with friends. Each serving restores two hunger points, and aiming at the cake shows how many slices remain. Aim at Tideglass to see the exact signal strength in a circuit.
 
 Try [a flood harvester](docs/farming.md). Grow sugar cane and cactus, cut down a tree and watch its leaves fall, or send a stream across a row of golden wheat. A second pulse returns the water to the dispenser. Open **Pause** to see or copy your world seed.
 
@@ -38,7 +40,7 @@ To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at 
 
 Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two supported spaces or click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
-**Compatibility.** Use matching 1.4 clients, agents and hosts (graphical protocol 23). [Back up your world](docs/server.md) before upgrading. Existing worlds keep their original terrain, even in unexplored areas. Start a new world for the Uplands landscape. Older builds cannot read the new generator IDs.
+**Compatibility.** Use matching 1.5 clients, agents and hosts (graphical protocol 24). [Back up your world](docs/server.md) before upgrading. Existing worlds keep their original terrain, even in unexplored areas. Start a new world for the Uplands landscape. Older builds cannot read the new generator IDs.
 
 ## Play with AI agents
 

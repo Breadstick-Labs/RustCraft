@@ -509,6 +509,10 @@ impl Environment {
             }
             return;
         }
+        if block.cake_slices().is_some() && !get(w, down).is_solid() {
+            self.set(w, t, p, Block::Air);
+            return;
+        }
         if let Some((other, expected)) = block.bed_partner(p) {
             if get(w, other) != expected {
                 self.set(w, t, p, Block::Air);

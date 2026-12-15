@@ -198,7 +198,10 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
                 }
             }
         }
-        92 => shape.add([1, 0, 1], [15, 8, 15]),
+        92 => {
+            let slices = block.cake_slices().unwrap();
+            shape.add([13 - 2 * slices, 0, 1], [15, 8, 15]);
+        }
         93 | 94 => shape.add([0, 0, 0], [16, 2, 16]),
         96 if block.is_open_trapdoor() => shape.add([0, 0, 0], [16, 16, 3]),
         96 => shape.add([0, 0, 0], [16, 3, 16]),

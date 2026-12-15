@@ -306,3 +306,121 @@ fn a_reloaded_furnace_releases_the_empty_bucket_while_the_fire_keeps_burning() {
         json!({"item":327,"after":recovered.id,"burn_left":furnace.burn_left}),
     );
 }
+
+#[test]
+fn players_share_six_servings_and_resume_at_the_same_slice() {
+    use rustcraft_voxel::{Block, shape};
+    let mut w = World::new(64);
+    let mut life = Life::default();
+    let mut players = [Explorer::default(), Explorer::default()];
+    let p = [16, 116, -1];
+    let base = [16, 115, -1];
+    let place = Aim {
+        feet: [16.5, 116., 1.5],
+        direction: [0., -0.7, -0.7],
+        slot: 0,
+        hit: Some((base, p)),
+        can_place: true,
+    };
+    let eat = Aim {
+        hit: Some((p, [16, 117, -1])),
+        ..place
+    };
+    let baker = &mut players[0];
+    baker.pack.items.belt[0] = Some(Stack::one(354));
+    w.set(16, 115, -1, Block::Stone);
+    assert_eq!(
+        life.act(&mut w, baker, place, false, Some(Command::Use))
+            .changed,
+        Some(p)
+    );
+    assert_eq!(w.get(16, 116, -1), Block::Cake);
+    assert!(baker.pack.items.belt[0].is_none());
+    assert_eq!(
+        life.act(&mut w, baker, eat, false, Some(Command::Use))
+            .changed,
+        None
+    );
+    for a in &mut players {
+        a.vitals.food = 11;
+        a.vitals.saturation = 0.;
+        a.pack.items.belt[0] = Some(Stack::one(260));
+    }
+    let mut width = 16;
+    for n in 0..6 {
+        let block = w.get(16, 116, -1);
+        assert_eq!(block.launch_id(), 92);
+        assert_eq!(crate::placement::pick(block), Some(Stack::one(354)));
+        let visible = shape::at(block, [Block::Air; 4], false);
+        let collision = shape::at(block, [Block::Air; 4], true);
+        assert_eq!(visible.parts(), collision.parts());
+        let bounds = visible.parts()[0];
+        let next = bounds.max[0] - bounds.min[0];
+        assert!(next > 0 && next < width);
+        width = next;
+        let eater = &mut players[n % 2];
+        let food = eater.vitals.food;
+        let saturation = eater.vitals.saturation;
+        assert_eq!(
+            life.act(&mut w, eater, eat, false, Some(Command::Use))
+                .changed,
+            Some(p)
+        );
+        assert_eq!(eater.vitals.food, food + 2);
+        assert!((eater.vitals.saturation - saturation - 0.4).abs() < 0.001);
+        assert_eq!(eater.pack.items.belt[0], Some(Stack::one(260)));
+        assert!(!eater.journal.used.contains_key(&260));
+        let mut bytes = Vec::new();
+        w.snapshot().write_to(&mut bytes).unwrap();
+        w = World::from_bytes(&bytes).unwrap();
+        life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        record(
+            "serving",
+            n + 1,
+            json!({"material":92,"food_gain":eater.vitals.food-food,
+                "width":width,"finished":w.get(16,116,-1)==Block::Air}),
+        );
+    }
+    assert_eq!(w.get(16, 116, -1), Block::Air);
+    assert!(players.iter().all(|a| a.vitals.food == 17));
+    assert!(life.entities.is_empty());
+}
+
+#[test]
+fn a_shared_cake_needs_a_floor_and_never_drops_extra_servings() {
+    use rustcraft_voxel::Block;
+    let mut w = World::new(91);
+    let mut life = Life::default();
+    let mut baker = Explorer::default();
+    baker.pack.items.belt[0] = Some(Stack::one(354));
+    w.set(0, 116, 0, Block::Stone);
+    let p = [0, 116, 1];
+    let aim = Aim {
+        feet: [0.5, 116., 3.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([0, 116, 0], p)),
+        can_place: true,
+    };
+    assert_eq!(
+        life.act(&mut w, &mut baker, aim, false, Some(Command::Use))
+            .changed,
+        None
+    );
+    assert_eq!(baker.pack.items.belt[0], Some(Stack::one(354)));
+    life.change(&mut w, [0, 115, 1], Block::Stone);
+    assert_eq!(
+        life.act(&mut w, &mut baker, aim, false, Some(Command::Use))
+            .changed,
+        Some(p)
+    );
+    life.change(&mut w, [0, 115, 1], Block::Air);
+    life.rules.spawn_monsters = false;
+    life.rules.spawn_animals = false;
+    // Environment updates pause until someone is in the world.
+    life.tick(&mut w, &[]);
+    assert_eq!(w.get(0, 116, 1), Block::Cake);
+    life.tick(&mut w, &[aim.feet]);
+    assert_eq!(w.get(0, 116, 1), Block::Air);
+    assert!(life.entities.is_empty());
+}

@@ -141,6 +141,7 @@ for (const check of checks) {
 const item = id => cases.item[id]?.name || String(id);
 const title = (group,key,row) => {
   if (row.name) return row.name.replace(/([a-z])([A-Z])/g,"$1 $2")+" · "+key;
+  if (group==="serving") return "Cake · serving "+key;
   if (group==="container") return item(row.item)+" · "+(key.split("/")[1]||key);
   if (group==="release") return item(row.material)+" · last contact at tick "+row.last_contact;
   if (group==="contact") return item(row.material)+" · "+key.split("/")[1];
