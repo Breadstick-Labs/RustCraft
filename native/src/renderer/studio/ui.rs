@@ -1,0 +1,728 @@
+use super::*;
+use egui::{
+    Align2, Color32, FontId, Key, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+};
+
+const INK: Color32 = Color32::from_rgb(18, 23, 30);
+const PANEL: Color32 = Color32::from_rgb(27, 34, 43);
+const SOFT: Color32 = Color32::from_rgb(158, 175, 192);
+const MINT: Color32 = Color32::from_rgb(139, 225, 188);
+const SELECTED: Color32 = Color32::from_rgb(40, 69, 69);
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Filter {
+    #[default]
+    All,
+    Blocks,
+    Items,
+    Creative,
+    Extra,
+}
+
+impl Filter {
+    fn includes(self, entry: &Entry) -> bool {
+        match self {
+            Self::All => true,
+            Self::Blocks => entry.stack.id < 256,
+            Self::Items => entry.stack.id >= 256,
+            Self::Creative => entry.creative,
+            Self::Extra => !entry.creative,
+        }
+    }
+}
+
+pub(super) struct Studio {
+    stage: Stage,
+    targets: [(Target, egui::TextureId); 4],
+    atlas: egui::TextureHandle,
+    sprites: egui::TextureHandle,
+    pack: Option<PathBuf>,
+    pack_message: Option<Result<String, String>>,
+    items: Vec<Entry>,
+    query: String,
+    filter: Filter,
+    current: usize,
+    scroll: bool,
+    selected: View,
+    controls: Controls,
+    rendered: Option<(usize, Controls)>,
+    playing: bool,
+    elapsed: f32,
+}
+
+impl Studio {
+    pub fn new(
+        ctx: &egui::Context,
+        state: RenderState,
+        pixels: &image::RgbaImage,
+        pack: Option<PathBuf>,
+    ) -> Self {
+        ctx.set_theme(egui::Theme::Dark);
+        ctx.style_mut(|style| {
+            style.visuals.panel_fill = PANEL;
+            style.visuals.selection.bg_fill = SELECTED;
+            style.visuals.selection.stroke = Stroke::new(1_f32, MINT);
+            style.visuals.override_text_color = Some(Color32::from_gray(232));
+            style.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(42, 52, 65);
+            style.visuals.extreme_bg_color = INK;
+            style.spacing.button_padding = vec2(9., 6.);
+            style.spacing.item_spacing = vec2(7., 6.);
+        });
+        let stage = Stage::new(ctx, state, pixels);
+        let targets = VIEWS.map(|v| {
+            Target::new(
+                &stage.state,
+                if v == View::Hand {
+                    [1024, 576]
+                } else {
+                    [896, 672]
+                },
+            )
+        });
+        Self {
+            stage,
+            targets,
+            sprites: source(ctx, "Sprite source", item_art::sprite_sheet()),
+            atlas: source(ctx, "Terrain source", pixels),
+            pack,
+            pack_message: None,
+            items: catalog::items(),
+            query: String::new(),
+            filter: Filter::All,
+            current: 0,
+            scroll: false,
+            selected: View::Model,
+            controls: Controls::default(),
+            rendered: None,
+            playing: false,
+            elapsed: 0.,
+        }
+    }
+
+    pub(super) fn focus_key(&mut self, key: &str) -> anyhow::Result<()> {
+        let Some(index) = self
+            .items
+            .iter()
+            .position(|entry| entry.key == key || (key.starts_with('#') && entry.matches(key)))
+        else {
+            anyhow::bail!("Unknown stack or state {key}. Use ID:meta or #state.")
+        };
+        self.select(index);
+        self.controls.state = catalog::state_query(key);
+        self.scroll = true;
+        Ok(())
+    }
+
+    fn reload(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.pack.as_ref() else {
+            return;
+        };
+        self.pack_message = Some(match textures::load_png(path) {
+            Ok(pixels) => {
+                self.stage
+                    .gpu
+                    .upload_atlas(&self.stage.state.queue, &pixels);
+                item_art::install(ctx, &pixels);
+                self.atlas = source(ctx, "Terrain source", &pixels);
+                self.rendered = None;
+                Ok("Reloaded".to_owned())
+            }
+            Err(err) => Err(format!("Kept previous atlas. {err}")),
+        });
+        ctx.request_repaint();
+    }
+
+    fn select(&mut self, index: usize) {
+        if self.current != index {
+            self.current = index;
+            self.controls.pose = None;
+            self.controls.state = None;
+            self.controls.grip = false;
+        }
+    }
+
+    fn browser(&mut self, ui: &mut Ui) -> bool {
+        ui.add_space(4.);
+        ui.horizontal(|ui| {
+            ui.heading(RichText::new("Item Studio").size(22.).strong());
+            ui.label(RichText::new("DEV").monospace().color(MINT));
+        });
+        ui.add_space(4.);
+        let search = ui.add(
+            egui::TextEdit::singleline(&mut self.query)
+                .hint_text("Name, ID, ID:meta or #state")
+                .desired_width(f32::INFINITY)
+                .margin(8.),
+        );
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::F)) {
+            search.request_focus();
+        }
+        if ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.query.clear();
+            search.surrender_focus();
+            self.scroll = true;
+        }
+        let filters = [
+            (Filter::All, "All entries"),
+            (Filter::Blocks, "Blocks"),
+            (Filter::Items, "Items"),
+            (Filter::Creative, "Creative palette"),
+            (Filter::Extra, "Outside Creative"),
+        ];
+        let previous = self.filter;
+        egui::ComboBox::from_id_salt("scope")
+            .width(ui.available_width())
+            .selected_text(filters.iter().find(|f| f.0 == self.filter).unwrap().1)
+            .show_ui(ui, |ui| {
+                for (filter, name) in filters {
+                    ui.selectable_value(&mut self.filter, filter, name);
+                }
+            });
+        let query = self.query.trim().to_lowercase();
+        let rows: Vec<_> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| self.filter.includes(entry) && entry.matches(&query))
+            .map(|(i, _)| i)
+            .collect();
+        if rows.is_empty() {
+            ui.add_space(10.);
+            ui.label("No matching items");
+            if ui.button("Clear filters").clicked() {
+                self.query.clear();
+                self.filter = Filter::All;
+            }
+            return false;
+        }
+        self.scroll |= search.changed() || previous != self.filter;
+        let mut index = rows.iter().position(|&i| i == self.current).unwrap_or(0);
+        if !ui.ctx().wants_keyboard_input() {
+            let (prev, next) = ui.input(|i| {
+                (
+                    i.key_pressed(Key::ArrowUp) || i.key_pressed(Key::ArrowLeft),
+                    i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::ArrowRight),
+                )
+            });
+            if prev || next {
+                let step = if prev { rows.len() - 1 } else { 1 };
+                index = (index + step) % rows.len();
+                self.scroll = true;
+            }
+        }
+        ui.horizontal(|ui| {
+            if ui.button("Prev").clicked() {
+                index = (index + rows.len() - 1) % rows.len();
+                self.scroll = true;
+            }
+            ui.label(
+                RichText::new(format!("{} / {}", index + 1, rows.len()))
+                    .monospace()
+                    .color(SOFT),
+            );
+            if ui.button("Next").clicked() {
+                index = (index + 1) % rows.len();
+                self.scroll = true;
+            }
+        });
+        let row_height = 40.;
+        let mut list = egui::ScrollArea::vertical().auto_shrink([false; 2]);
+        if std::mem::take(&mut self.scroll) {
+            let offset = (row_height + ui.spacing().item_spacing.y) * index as f32;
+            list = list.vertical_scroll_offset((offset - ui.available_height() * 0.44).max(0.));
+        }
+        list.show_rows(ui, row_height, rows.len(), |ui, range| {
+            for row in range {
+                let item = &self.items[rows[row]];
+                let (rect, response) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click());
+                if response.clicked() {
+                    index = row;
+                }
+                let p = ui.painter_at(rect);
+                if row == index || response.hovered() {
+                    p.rect_filled(rect, 4., if row == index { SELECTED } else { INK });
+                }
+                item_art::icon(
+                    &p,
+                    Rect::from_min_size(rect.min + vec2(5., 4.), vec2(32., 32.)),
+                    item.stack,
+                );
+                let at = rect.min + vec2(46., 3.);
+                p.text(
+                    at,
+                    Align2::LEFT_TOP,
+                    &item.name,
+                    FontId::proportional(14.),
+                    Color32::WHITE,
+                );
+                p.text(
+                    at + vec2(0., 18.),
+                    Align2::LEFT_TOP,
+                    &item.key,
+                    FontId::monospace(12.),
+                    if row == index { MINT } else { SOFT },
+                );
+                response.on_hover_text(&item.name);
+            }
+        });
+        self.select(rows[index]);
+        if (search.changed() || previous != self.filter)
+            && let Some(state) = catalog::state_query(&query)
+        {
+            self.controls.state = Some(state);
+            self.controls.grip = false;
+            self.selected = View::Model;
+        }
+        true
+    }
+
+    fn inspect(&mut self, ui: &mut Ui) {
+        let entry = &self.items[self.current];
+        let stack = entry.stack;
+        let def = rustcraft_survival::item(stack.id).unwrap();
+        heading(ui, "INVENTORY");
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(112., 112.), Sense::hover());
+            ui.painter().rect_filled(rect, 5., INK);
+            item_art::icon(ui.painter(), rect.shrink(4.), stack);
+            ui.vertical(|ui| {
+                for second in [false, true] {
+                    let mut s = stack;
+                    if second {
+                        s.count = def.limit;
+                        if def.wear > 0 {
+                            s.meta = u64::from(def.wear / 2);
+                        }
+                        if s == stack {
+                            continue;
+                        }
+                    }
+                    let (rect, response) = ui.allocate_exact_size(vec2(52., 52.), Sense::hover());
+                    slot(ui.painter(), rect, s);
+                    response.on_hover_text(if !second {
+                        "Single"
+                    } else if def.wear > 0 {
+                        "Half worn"
+                    } else {
+                        "Full stack"
+                    });
+                }
+            });
+        });
+        heading(ui, "TEXTURE SOURCE");
+        if let Some(b) = Block::from_item(stack.id, stack.meta) {
+            let b = self.controls.state.unwrap_or(b);
+            ui.horizontal(|ui| {
+                for (face, label) in ["Side", "Top", "Base"].into_iter().enumerate() {
+                    let tile = terrain::face_tile(b, face as u32) & 511;
+                    ui.vertical(|ui| {
+                        tile_image(ui, &self.atlas, tile, 56.);
+                        ui.small(label);
+                        ui.monospace(format!("#{tile}"));
+                    });
+                }
+            });
+            if terrain::face_tile(b, 0) & terrain::VARIANT_TINT != 0 {
+                ui.small("Color tint applied in game");
+            }
+        } else {
+            let [x, y] = item_art::sprite_origin(stack);
+            let tile = x / 16 + y;
+            ui.horizontal(|ui| {
+                tile_image(ui, &self.sprites, tile, 96.);
+                ui.vertical(|ui| {
+                    ui.monospace(format!("#{tile}"));
+                    ui.small(format!("x {x}  y {y}"));
+                    ui.small("16 × 16");
+                });
+            });
+        }
+        if let Some(b) = entry.block {
+            heading(ui, "PLACED STATE");
+            let old = self.controls.state;
+            egui::ComboBox::from_id_salt("block-state")
+                .selected_text(self.controls.state.map_or_else(
+                    || format!("Auto · {b:?}"),
+                    |s| format!("#{} {s:?}", s.state_id()),
+                ))
+                .width(ui.available_width())
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.controls.state, None, "Automatic");
+                    ui.selectable_value(
+                        &mut self.controls.state,
+                        Some(Block::Air),
+                        "#0 Air · empty stage",
+                    );
+                    for &state in Block::ALL
+                        .iter()
+                        .filter(|state| state.launch_id() == b.launch_id())
+                    {
+                        ui.selectable_value(
+                            &mut self.controls.state,
+                            Some(state),
+                            format!("#{} {state:?}", state.state_id()),
+                        );
+                    }
+                });
+            if old != self.controls.state {
+                self.selected = View::Model;
+                self.controls.grip = false;
+            }
+            ui.small("Overrides placement, keeps the stack");
+        }
+        if (entry.block.is_some() || VehicleKind::from_item(stack.id).is_some() || stack.id == 321)
+            && ui
+                .checkbox(&mut self.controls.grip, "Inspect grip model")
+                .changed()
+        {
+            self.selected = View::Model;
+        }
+        heading(ui, "STACK DATA");
+        egui::Grid::new("values")
+            .spacing(vec2(16., 6.))
+            .show(ui, |ui| {
+                for (key, value) in [
+                    ("ID", stack.id.to_string()),
+                    ("Metadata", stack.meta.to_string()),
+                    ("Stack limit", def.limit.to_string()),
+                    ("Durability", def.wear.to_string()),
+                    ("Fuel ticks", def.fuel.to_string()),
+                    ("Creative", if entry.creative { "Yes" } else { "No" }.into()),
+                ] {
+                    ui.colored_label(SOFT, key);
+                    ui.monospace(value);
+                    ui.end_row();
+                }
+            });
+        if let Some(dose) = (stack.id == 373)
+            .then(|| rustcraft_survival::alchemy::dose(stack.meta as u16))
+            .flatten()
+        {
+            ui.label(format!("Duration   {} ticks", dose.ticks));
+        }
+        heading(ui, "POSE");
+        ui.add(
+            egui::Slider::new(&mut self.controls.swing, 0.0..=1.0)
+                .text("Swing")
+                .show_value(false),
+        );
+        if stack.id == 261 || matches!(stack.id, 267 | 268 | 272 | 276 | 283) {
+            let mut active = self.controls.pose.is_some();
+            let bow = stack.id == 261;
+            if ui
+                .checkbox(&mut active, if bow { "Draw" } else { "Guard" })
+                .changed()
+            {
+                self.controls.pose = active.then_some(if bow { 21 } else { 0 });
+            }
+        }
+    }
+
+    fn show_view(&mut self, ui: &mut Ui) {
+        let entry = &self.items[self.current];
+        ui.horizontal(|ui| {
+            ui.heading(RichText::new(&entry.name).size(22.).strong());
+            if ui
+                .link(RichText::new(&entry.key).monospace().color(MINT))
+                .on_hover_text("Copy ID:meta")
+                .clicked()
+            {
+                ui.ctx().copy_text(entry.key.clone());
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.toggle_value(&mut self.playing, "Animate");
+            ui.toggle_value(&mut self.controls.night, "Night");
+            if ui
+                .button("Reset")
+                .on_hover_text("Reset camera, time and pose  ·  R")
+                .clicked()
+            {
+                self.reset();
+            }
+            if self.selected != View::Hand {
+                ui.add(
+                    egui::Slider::new(&mut self.controls.zoom, -0.65..=0.85)
+                        .text("Zoom")
+                        .show_value(false),
+                );
+            }
+        });
+        let width = ui.available_width();
+        let thumb = (width - 3. * ui.spacing().item_spacing.x) / 4.;
+        let thumb_h = (thumb * 0.69).min(146.);
+        let size = vec2(width, (ui.available_height() - thumb_h - 63.).max(120.));
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        if response.dragged() {
+            let delta = response.drag_delta();
+            self.controls.yaw -= delta.x * 0.012;
+            self.controls.pitch = (self.controls.pitch + delta.y * 0.01).clamp(-0.45, 1.2);
+        }
+        if response.hovered() && self.selected != View::Hand {
+            let scroll = ui.input(|i| i.smooth_scroll_delta.y);
+            self.controls.zoom = (self.controls.zoom + scroll * 0.005).clamp(-0.65, 0.85);
+        }
+        if response.double_clicked() {
+            self.reset();
+        }
+        if self.rendered != Some((self.current, self.controls)) {
+            for (view, target) in VIEWS.into_iter().zip(&self.targets) {
+                self.stage.render(
+                    &target.0,
+                    Some(&self.items[self.current]),
+                    view,
+                    self.controls,
+                );
+            }
+            self.rendered = Some((self.current, self.controls));
+        }
+        let preview = |ui: &Ui, view: View, rect: Rect| {
+            let (target, id) = &self.targets[view as usize];
+            let w = rect.width().min(rect.height() * target.aspect);
+            let image = Rect::from_center_size(rect.center(), vec2(w, w / target.aspect));
+            ui.painter()
+                .rect_filled(rect, 4., Color32::from_rgb(13, 17, 23));
+            ui.painter().image(
+                *id,
+                image,
+                Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                Color32::WHITE,
+            );
+        };
+        preview(ui, self.selected, rect);
+        ui.label(
+            RichText::new("Drag to orbit   ·   1–4 views   ·   Arrows browse   ·   Space animates")
+                .size(12.)
+                .color(SOFT),
+        );
+        ui.add_space(4.);
+        ui.horizontal(|ui| {
+            for view in VIEWS {
+                let (rect, response) =
+                    ui.allocate_exact_size(vec2(thumb, thumb_h + 25.), Sense::click());
+                if response.clicked() {
+                    self.selected = view;
+                }
+                let selected = self.selected == view;
+                let p = ui.painter();
+                p.rect_filled(rect, 4., if selected { SELECTED } else { PANEL });
+                preview(
+                    ui,
+                    view,
+                    Rect::from_min_size(rect.min, vec2(thumb, thumb_h)).shrink(3.),
+                );
+                p.text(
+                    rect.center_bottom() - vec2(0., 7.),
+                    Align2::CENTER_BOTTOM,
+                    if view == View::Model && self.controls.grip {
+                        "Grip model"
+                    } else {
+                        view.label(&self.items[self.current])
+                    },
+                    FontId::proportional(if thumb < 100. { 12. } else { 14. }),
+                    if selected { MINT } else { Color32::WHITE },
+                );
+                if selected || response.hovered() {
+                    p.rect_stroke(
+                        rect,
+                        4.,
+                        Stroke::new(1_f32, if selected { MINT } else { SOFT }),
+                        StrokeKind::Inside,
+                    );
+                }
+            }
+        });
+    }
+
+    fn reset(&mut self) {
+        self.playing = false;
+        self.controls = Controls::default();
+        self.elapsed = 0.;
+    }
+
+    pub(super) fn show(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.key_pressed(Key::F5)) {
+            self.reload(ctx);
+        }
+        let frame = egui::Frame::new().fill(PANEL).inner_margin(14);
+        let result = egui::SidePanel::left("catalog")
+            .resizable(false)
+            .exact_width(254.)
+            .frame(frame)
+            .show(ctx, |ui| self.browser(ui))
+            .inner;
+        if !result {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.centered_and_justified(|ui| ui.heading("Try another name or ID"));
+            });
+            return;
+        }
+        if !ctx.wants_keyboard_input() {
+            ctx.input(|i| {
+                for (view, key) in
+                    VIEWS
+                        .into_iter()
+                        .zip([Key::Num1, Key::Num2, Key::Num3, Key::Num4])
+                {
+                    if i.key_pressed(key) {
+                        self.selected = view;
+                    }
+                }
+                if i.key_pressed(Key::Space) {
+                    self.playing = !self.playing;
+                }
+                if i.key_pressed(Key::R) {
+                    self.reset();
+                }
+            });
+        }
+        if self.playing {
+            let dt = ctx.input(|i| i.stable_dt.min(0.1));
+            self.elapsed += dt * 20.;
+            self.controls.tick += self.elapsed.floor() as u64;
+            self.elapsed = self.elapsed.fract();
+            match self.selected {
+                View::Model | View::Explorer => self.controls.yaw += dt * 0.8,
+                View::Hand => self.controls.swing = (self.controls.swing + dt * 1.4).fract(),
+                View::Drop => {}
+            }
+            ctx.request_repaint();
+        }
+        egui::SidePanel::right("inspector")
+            .resizable(false)
+            .exact_width(228.)
+            .frame(frame)
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    self.inspect(ui);
+                    if let Some(path) = &self.pack {
+                        heading(ui, "TERRAIN PACK");
+                        ui.label(path.file_name().unwrap_or_default().to_string_lossy());
+                        if ui.button("Reload  ·  F5").clicked() {
+                            self.reload(ctx);
+                        }
+                        match &self.pack_message {
+                            Some(Ok(message)) => {
+                                ui.colored_label(MINT, message);
+                            }
+                            Some(Err(err)) => {
+                                ui.colored_label(Color32::LIGHT_RED, err);
+                            }
+                            None => {}
+                        }
+                    }
+                })
+            });
+        egui::CentralPanel::default()
+            .frame(frame.fill(INK).inner_margin(16))
+            .show(ctx, |ui| self.show_view(ui));
+    }
+}
+
+impl eframe::App for Studio {
+    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.show(ctx);
+    }
+}
+
+fn source(ctx: &egui::Context, name: &str, image: &image::RgbaImage) -> egui::TextureHandle {
+    ctx.load_texture(
+        name,
+        egui::ColorImage::from_rgba_unmultiplied(
+            [image.width() as usize, image.height() as usize],
+            image.as_raw(),
+        ),
+        egui::TextureOptions::NEAREST,
+    )
+}
+
+fn heading(ui: &mut Ui, text: &str) {
+    ui.add_space(6.);
+    ui.label(
+        RichText::new(text)
+            .color(MINT)
+            .monospace()
+            .size(12.)
+            .strong(),
+    );
+}
+
+fn tile_image(ui: &mut Ui, atlas: &egui::TextureHandle, tile: u32, width: f32) {
+    let [w, h] = atlas.size().map(|n| n as f32);
+    let uv = Rect::from_min_size(
+        pos2((tile % 16 * 16) as f32 / w, (tile / 16 * 16) as f32 / h),
+        vec2(16. / w, 16. / h),
+    );
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(width), Sense::hover());
+    ui.painter().rect_filled(rect, 2., INK);
+    ui.painter().image(atlas.id(), rect, uv, Color32::WHITE);
+    response.on_hover_ui(|ui| {
+        ui.add(egui::Image::new((atlas.id(), egui::Vec2::splat(240.))).uv(uv));
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "needs a WGPU adapter"]
+    fn studio_controls_and_pack_reload() {
+        let ctx = egui::Context::default();
+        let state = export::headless(&WgpuConfiguration::default()).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("atlas.png");
+        let pixels = textures::original();
+        let mut studio = Studio::new(&ctx, state, &pixels, Some(path.clone()));
+        let frame = |ui: &mut Studio, events| {
+            let _ = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(900., 630.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| ui.show(ctx),
+            );
+        };
+        let press = |ui: &mut Studio, key, modifiers| {
+            for pressed in [true, false] {
+                frame(
+                    ui,
+                    vec![egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers,
+                    }],
+                );
+            }
+        };
+        frame(&mut studio, vec![]);
+        press(&mut studio, Key::ArrowLeft, egui::Modifiers::NONE);
+        assert_eq!(studio.current, studio.items.len() - 1);
+        press(&mut studio, Key::ArrowRight, egui::Modifiers::NONE);
+        assert_eq!(studio.current, 0);
+        press(&mut studio, Key::Num3, egui::Modifiers::NONE);
+        assert_eq!(studio.selected, View::Hand);
+        press(&mut studio, Key::Space, egui::Modifiers::NONE);
+        assert!(studio.playing);
+        press(&mut studio, Key::R, egui::Modifiers::NONE);
+        assert!(!studio.playing && studio.controls == Controls::default());
+        press(&mut studio, Key::F, egui::Modifiers::COMMAND);
+        frame(&mut studio, vec![egui::Event::Text("#301".into())]);
+        assert_eq!(studio.controls.state, Some(Block::CakeOne));
+        assert_eq!(studio.selected, View::Model);
+        press(&mut studio, Key::Escape, egui::Modifiers::NONE);
+        assert!(studio.query.is_empty());
+        let atlas = studio.atlas.id();
+        press(&mut studio, Key::F5, egui::Modifiers::NONE);
+        assert_eq!(studio.atlas.id(), atlas);
+        assert!(matches!(studio.pack_message, Some(Err(_))));
+        pixels.save(&path).unwrap();
+        press(&mut studio, Key::F5, egui::Modifiers::NONE);
+        assert_ne!(studio.atlas.id(), atlas);
+        assert!(matches!(studio.pack_message, Some(Ok(_))));
+    }
+}

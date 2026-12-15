@@ -102,7 +102,12 @@ fn grid_button(
     interact(button, value, index, &mut grid.cmd);
 }
 
-fn paint_slot(painter: &egui::Painter, rect: egui::Rect, index: Slot, value: Option<Stack>) {
+pub(crate) fn paint_slot(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    index: Slot,
+    value: Option<Stack>,
+) {
     let side = rect.width();
     if let Some(s) = value {
         crate::item_art::icon(painter, rect.shrink(side * 0.1), s);

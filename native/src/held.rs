@@ -1,6 +1,8 @@
 //! Grip-relative models shared by the first-person camera, articulated
 //! explorers and the inventory preview. Dimensions are in source texels.
 mod model;
+#[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+pub(crate) use model::append as inspect_model;
 
 use crate::terrain::Vertex;
 use glam::{Quat, Vec2, Vec3};

@@ -4,6 +4,9 @@ version.workspace = true
 edition = "2024"
 publish = false
 
+[features]
+item-studio = []
+
 [dependencies]
 rustcraft-survival = {path = "../survival"}
 rustcraft-net = { path = "../multiplayer" }

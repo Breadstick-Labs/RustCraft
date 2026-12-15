@@ -1,0 +1,177 @@
+"""Make a local, searchable review of one or two Item Studio exports."""
+import argparse
+from collections import Counter
+import csv
+import hashlib
+import json
+from pathlib import Path
+import os
+import re
+import struct
+from urllib.parse import quote
+import sys
+
+
+GROUPS = ("items", "night", "states")
+PANES = {"inventory", "model", "drop", "hand", "explorer"}
+BLOCK_PANES = {"day", "reverse", "night"}
+
+
+def local_url(path, root):
+    try:
+        return quote(Path(os.path.relpath(path.resolve(), root.resolve())).as_posix())
+    except ValueError:  # Different drive on Windows
+        return path.resolve().as_uri()
+
+
+def read_export(folder, root):
+    data = json.loads((folder / "catalog.json").read_text(encoding="utf-8"))
+    if data["format"] != 1:
+        raise ValueError("Unsupported Item Studio format")
+    sheets = {}
+    for name in ("terrain.png", "sprites.png", "studio.png"):
+        if name not in data["files"]:
+            raise ValueError(f"Missing {name}")
+    for name, expected in data["files"].items():
+        if not re.fullmatch(r"(?:(?:sheet|states|night)-[0-9]+|terrain|sprites|studio)\.png", name):
+            raise ValueError(f"Invalid sheet name {name}")
+        raw = (folder / name).read_bytes()
+        if (raw[:8] != b"\x89PNG\r\n\x1a\n" or raw[12:16] != b"IHDR"
+                or hashlib.sha256(raw).hexdigest() != expected):
+            raise ValueError(f"Damaged sheet {name}")
+        sheets[name] = struct.unpack(">II", raw[16:24])
+    for group in GROUPS:
+        rows = {}
+        cells = set()
+        states = group == "states"
+        prefix = "sheet" if group == "items" else group
+        for row in data[group]:
+            key = row["key"]
+            if key in rows or not re.fullmatch(r"[0-9]+" if states else r"[0-9]+:[0-9]+", key):
+                raise ValueError(f"Invalid or duplicate {group} key {key}")
+            name = row["sheet"]
+            if name not in sheets or not name.startswith(prefix + "-"):
+                raise ValueError(f"Missing or invalid sheet {name}")
+            width, height = sheets[name]
+            x, y, w, h = row["rect"]
+            cell = name, x, y
+            if (not all(type(n) is int for n in row["rect"]) or cell in cells
+                    or (w, h) != (448 if states else 896, 168) or width != 1792
+                    or x % w or y % h or x < 0 or y < 0 or x+w > width or y+h > height):
+                raise ValueError(f"Invalid rectangle for {group} {key}")
+            cells.add(cell)
+            if set(row["sha256"]) != (BLOCK_PANES if states else PANES) or not all(
+                re.fullmatch("[0-9a-f]{64}", digest) for digest in row["sha256"].values()
+            ):
+                raise ValueError(f"Incomplete fingerprints for {group} {key}")
+            if not states and not 0 <= row["hand_pixels"] <= 224 * 126:
+                raise ValueError(f"Invalid hand coverage for {group} {key}")
+            row["sheet"] = local_url(folder / name, root)
+            rows[key] = row
+        if not rows or len(rows) != data["counts"][group]:
+            raise ValueError(f"Incomplete group {group}")
+        data[group] = rows
+    if data["items"].keys() != data["night"].keys():
+        raise ValueError("Day and night item identities differ")
+    if set(data["states"]) != {str(i) for i in range(len(data["states"]))}:
+        raise ValueError("Incomplete state IDs")
+    return data
+
+
+def compare(current, baseline=None):
+    for group in GROUPS:
+        before = baseline[group] if baseline else {}
+        after = current[group]
+        for key in sorted(before.keys() | after.keys(), key=lambda k: tuple(map(int, k.split(":")))):
+            old, new = before.get(key), after.get(key)
+            names = []
+            if not baseline:
+                status = "Current"
+            elif not old:
+                status = "Added"
+            elif not new:
+                status = "Removed"
+            else:
+                names = [p for p, digest in new["sha256"].items() if digest != old["sha256"][p]]
+                for key_name in ("name", "creative", "item_id"):
+                    if old.get(key_name) != new.get(key_name):
+                        names.append(key_name)
+                status = "Changed" if names else "Unchanged"
+
+            def card(row):
+                if row:
+                    return {k: v for k, v in row.items() if k != "sha256"}
+
+            yield dict(group=group, key=key, status=status, panes=names,
+                       old=card(old), new=card(new))
+
+
+def read_notes(path, catalog, previous=None):
+    # Group related cases in a single observation. Keyed notes survive
+    # additions to the registry and changes in contact sheet pagination.
+    def case_keys(data):
+        return set(data["items"]) | {"#" + key for key in data["states"]}
+
+    cases = case_keys(catalog)
+    known = cases | (case_keys(previous) if previous else set())
+    notes = {}
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        for note in csv.DictReader(source):
+            keys = note.pop("keys").split()
+            if not keys or not all(note[field].strip() for field in ("subject", "verdict", "observation")):
+                raise ValueError("Incomplete observation")
+            for key in keys:
+                if key not in known or key in notes:
+                    raise ValueError(f"Unknown or duplicate review key {key}")
+                notes[key] = note
+    missing = sorted(cases - notes.keys())
+    print(f"Notes cover {len(cases) - len(missing)} of {len(cases)} cases")
+    if missing:
+        print("No notes for", ", ".join(missing), file=sys.stderr)
+    return notes, missing
+
+
+def build(folder, baseline=None, check=False, notes=None):
+    current = read_export(folder, folder)
+    previous = read_export(baseline, folder) if baseline else None
+    rows = list(compare(current, previous))
+    observations, missing = read_notes(notes, current, previous) if notes else ({}, [])
+    stats = Counter(r["status"] for r in rows)
+    blank = [r for r in rows if r["new"] and r["new"].get("hand_pixels") == 0]
+    mixed = previous is not None and any(
+        previous[k] != current[k] for k in ("adapter", "backend")
+    )
+    if mixed:
+        print("Different GPU or backend. Pixel comparisons may include driver differences.", file=sys.stderr)
+    sources = [s for s in ("terrain", "sprites") if previous is not None
+               and current[s + "_sha256"] != previous[s + "_sha256"]]
+    if sources:
+        print("Atlas changes", ", ".join(sources))
+    payload = dict(notes=observations, sources=sources, rows=rows, mixed=mixed, comparison=previous is not None,
+                   device=f'{current["adapter"]} · {current["backend"]}',
+                   version=current["version"])
+    template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
+    page = template.replace("__ITEM_REPORT__", json.dumps(payload).replace("<", r"\u003c"))
+    output = folder / "index.html"
+    output.write_text(page, encoding="utf-8")
+    print(output, dict(stats), f"{len(blank)} invisible hand crops")
+    changed = any(stats[key] for key in ("Added", "Removed", "Changed"))
+    return int(check and bool(mixed or blank or sources or missing or changed))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("folder", type=Path, help="Candidate export directory")
+    parser.add_argument("--baseline", type=Path, help="Earlier export directory")
+    parser.add_argument("--notes", type=Path, help="CSV review notes keyed by ID:meta or #state")
+    parser.add_argument("--check", action="store_true",
+                        help="Exit 1 for empty hand crops, changes, missing notes or a GPU mismatch")
+    args = parser.parse_args()
+    try:
+        return build(args.folder, args.baseline, args.check, args.notes)
+    except (KeyError, ValueError, TypeError, OSError, struct.error, AttributeError, csv.Error) as err:
+        parser.error(f"Incomplete export. {err}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

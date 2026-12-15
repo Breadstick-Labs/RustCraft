@@ -1,0 +1,519 @@
+//! Development-only item bench. The window and batch review sheets share
+//! this stage and the game's actual landscape, actor, and hand passes.
+mod catalog;
+mod export;
+#[cfg(test)]
+mod tests;
+mod ui;
+
+use super::{ActorFrame, Columns, Landscape, TerrainGpu, upload_mesh};
+use crate::{held, item_art, skin, terrain, textures};
+use catalog::Entry;
+use eframe::{
+    egui,
+    egui_wgpu::{RenderState, WgpuConfiguration},
+};
+use glam::{Mat4, Quat, Vec2, Vec3};
+use rustcraft_net::Peer;
+use rustcraft_survival::{
+    Stack,
+    life::{Body, Life},
+};
+use rustcraft_voxel::{Block, ChunkPos, HEIGHT, WIDTH, World, vehicles::VehicleKind};
+use std::{
+    error::Error,
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
+
+const USAGE: &str =
+    "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png]";
+
+pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
+    let (pack, args) = match args {
+        [flag, path, rest @ ..] if flag == "--pack" => (Some(PathBuf::from(path)), rest),
+        _ => (None, args),
+    };
+    let pixels = match &pack {
+        Some(path) => textures::load_png(path)?,
+        None => textures::original(),
+    };
+    let config = WgpuConfiguration {
+        #[cfg(target_os = "windows")]
+        wgpu_setup: crate::windows_gpu::setup(),
+        ..Default::default()
+    };
+    match args {
+        [] => {
+            let options = eframe::NativeOptions {
+                renderer: eframe::Renderer::Wgpu,
+                wgpu_options: config,
+                persist_window: false,
+                viewport: egui::ViewportBuilder::default()
+                    .with_inner_size([1240., 800.])
+                    .with_min_inner_size([900., 630.])
+                    .with_icon(crate::preview::app_icon()),
+                ..Default::default()
+            };
+            eframe::run_native(
+                "RustCraft · Item Studio",
+                options,
+                Box::new(move |cc| {
+                    Ok(Box::new(ui::Studio::new(
+                        &cc.egui_ctx,
+                        cc.wgpu_render_state
+                            .clone()
+                            .ok_or("Item Studio needs WGPU")?,
+                        &pixels,
+                        pack,
+                    )))
+                }),
+            )?;
+        }
+        [mode, dir] if mode == "export" => export::run(config, Path::new(dir), &pixels, pack)?,
+        [mode, key, path] if mode == "preview" => export::preview(
+            config,
+            key.to_str().ok_or(USAGE)?,
+            Path::new(path),
+            &pixels,
+            pack,
+        )?,
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum View {
+    Model,
+    Drop,
+    Hand,
+    Explorer,
+}
+
+const VIEWS: [View; 4] = [View::Model, View::Drop, View::Hand, View::Explorer];
+
+impl View {
+    fn label(self, entry: &Entry) -> &'static str {
+        match self {
+            Self::Model => entry.model_label(),
+            Self::Drop => "On the ground",
+            Self::Hand => "First person",
+            Self::Explorer => "Explorer",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Default)]
+struct Controls {
+    yaw: f32,
+    pitch: f32,
+    zoom: f32,
+    tick: u64,
+    night: bool,
+    swing: f32,
+    pose: Option<u8>,
+    state: Option<Block>,
+    grip: bool,
+}
+
+// A fixed column in memory, independent of the player's profiles, worlds,
+// preferences or streaming workers. Keep the floor mesh between selections.
+const POS: ChunkPos = ChunkPos { x: 0, z: 0 };
+const Y: i32 = 104;
+const FEET: Vec3 = Vec3::new(8.5, Y as f32, 8.5);
+
+struct Stage {
+    state: RenderState,
+    gpu: TerrainGpu,
+    world: World,
+    display: Columns,
+    placed: Option<Block>,
+}
+
+fn mesh(state: &RenderState, world: &World, columns: &mut Columns) {
+    let (vertices, light) = terrain::mesh_column(POS, world.loaded(POS).unwrap(), [None; 8]);
+    columns.upload(&state.device, POS, &vertices, light);
+    columns.set_order(POS, &[POS]);
+}
+
+impl Stage {
+    fn new(ctx: &egui::Context, mut state: RenderState, pixels: &image::RgbaImage) -> Self {
+        item_art::install(ctx, pixels);
+        state.target_format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut gpu = TerrainGpu::new(&state, pixels);
+        gpu.upload_skin(&state.queue, 0, skin::ranger().as_raw());
+        let mut world = World::new(73);
+        for x in 0..WIDTH as i32 {
+            for z in 0..WIDTH as i32 {
+                world.set(x, Y - 1, z, Block::Grass);
+                for y in Y..HEIGHT as i32 {
+                    world.set(x, y, z, Block::Air);
+                }
+            }
+        }
+        mesh(&state, &world, &mut gpu.columns);
+        let display = Columns::new(&state.device);
+        Self {
+            state,
+            gpu,
+            display,
+            world,
+            placed: None,
+        }
+    }
+
+    fn place(&mut self, block: Block) {
+        if self.placed == Some(block) {
+            return;
+        }
+        self.placed = Some(block);
+        // Mesh both halves together, then leave the floor clear for pickups.
+        let at = [8, Y, 8];
+        let support = match block.launch_id() {
+            59 | 104 | 105 => Block::Farmland,
+            81 => Block::Sand,
+            111 => Block::Water,
+            115 => Block::SoulSand,
+            _ => Block::Grass,
+        };
+        self.world.set(8, Y - 1, 8, support);
+        self.world.set(8, Y, 8, block);
+        if matches!(block.launch_id(), 64 | 71) {
+            rustcraft_voxel::machines::Machines::default().edit(
+                &mut self.world,
+                at,
+                [0., 0., 1.],
+                [0, -1, 0],
+            );
+        }
+        let bed = block.bed_partner(at);
+        if let Some(([x, y, z], other)) = bed {
+            self.world.set(x, y, z, other);
+        }
+        mesh(&self.state, &self.world, &mut self.display);
+        if let Some(([x, y, z], _)) = bed {
+            self.world.set(x, y, z, Block::Air);
+        }
+        self.world.set(8, Y, 8, Block::Air);
+        self.world.set(8, Y + 1, 8, Block::Air);
+        self.world.set(8, Y - 1, 8, Block::Grass);
+    }
+
+    fn render(&mut self, image: &Target, entry: Option<&Entry>, view: View, controls: Controls) {
+        let stack = entry.map(|e| e.stack);
+        let block = controls.state.or_else(|| {
+            entry?.block.map(|b| {
+                if b == Block::Bed {
+                    b.facing([0., 0., -1.])
+                } else {
+                    b.placed()
+                }
+            })
+        });
+        let showcase = view == View::Model && !controls.grip;
+        let placed = showcase && block.is_some();
+        if let Some(b) = block.filter(|_| placed) {
+            self.place(b);
+            std::mem::swap(&mut self.gpu.columns, &mut self.display);
+        }
+        let state = &self.state;
+        let gpu = &mut self.gpu;
+        let aspect = image.aspect;
+        let mut life = Life::default();
+        life.time = if controls.night { 18000 } else { 6000 } + controls.tick % 3000;
+        if view == View::Drop
+            && let Some(stack) = stack
+        {
+            life.drop_stack(FEET.to_array(), stack);
+            // Fix the initial phase without copying the renderer's bob formula.
+            life.entities[0].id = 31;
+        }
+        // The terrain reserves cells for signs. The board, post and
+        // inscription are supplied by the world's furnishings instead.
+        if placed && matches!(block, Some(Block::StandingSign | Block::WallSign)) {
+            let at = [8, Y, 8];
+            let support = if block == Some(Block::WallSign) {
+                [8, Y, 7]
+            } else {
+                [8, Y - 1, 8]
+            };
+            life.furnishings.attachments.insert(at, support);
+            life.furnishings.signs.insert(at, Default::default());
+        }
+        if showcase && let Some(stack) = stack {
+            if let Some(vehicle) = VehicleKind::from_item(stack.id) {
+                life.entity(FEET.to_array(), Body::Vehicle(vehicle, 0.), 1);
+            } else if stack.id == 321 {
+                life.furnishings
+                    .picture([8, Y, 8], [0, 1], self.world.seed());
+            }
+        }
+        let isolated = view == View::Model
+            && !placed
+            && life.entities.is_empty()
+            && life.furnishings.paintings.is_empty();
+        let peer = stack
+            .filter(|_| view == View::Explorer)
+            .map(|s| explorer(s, controls));
+        gpu.update_actors(
+            &state.device,
+            &state.queue,
+            ActorFrame {
+                peers: peer.as_slice(),
+                entities: &life.entities,
+                encounter: &Default::default(),
+                furnishings: &life.furnishings,
+                tick: life.time,
+                world: &self.world,
+            },
+        );
+        let (eye, view_proj) = camera(view, block, aspect, controls);
+        let scene = Landscape {
+            hand: stack.filter(|_| view == View::Hand).map(|stack| {
+                held::Equip::default().view(
+                    Some(stack),
+                    controls.pose,
+                    controls.swing,
+                    Vec2::ZERO,
+                    aspect,
+                    None,
+                )
+            }),
+            view: view_proj,
+            eye,
+            clock: life.time,
+            daylight: life.daylight(),
+            dimension: Default::default(),
+            medium: Block::Air,
+            clouds: false,
+            radius: 8,
+            damage: 0.,
+            target: None,
+            light: None,
+            resolution: 100,
+            benchmark_drawn: None,
+        };
+        scene.upload_view(gpu, &state.device, &state.queue, 1.);
+        if isolated && let Some(stack) = stack {
+            centered_model(&mut gpu.hand_vertices, stack, aspect, controls);
+            gpu.columns
+                .illuminate_at(&mut gpu.hand_vertices, eye.to_array());
+            upload_mesh(
+                &mut gpu.hand,
+                &gpu.hand_vertices,
+                &state.device,
+                &state.queue,
+            );
+        }
+        let mut encoder = state.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = image.begin(&mut encoder);
+            if isolated {
+                pass.set_bind_group(0, &gpu.bindings.group, &[]);
+                scene.draw_hand(gpu, &mut pass);
+            } else {
+                scene.draw(gpu, &mut pass);
+            }
+        }
+        state.queue.submit([encoder.finish()]);
+        if placed {
+            std::mem::swap(&mut gpu.columns, &mut self.display);
+        }
+    }
+}
+
+fn explorer(stack: Stack, controls: Controls) -> Peer {
+    let mut armor = [0; 4];
+    let wearable = (298..=317).contains(&stack.id);
+    if wearable {
+        armor[usize::from((stack.id - 298) % 4)] = stack.id;
+    }
+    Peer {
+        name: String::new(),
+        feet: FEET.to_array(),
+        yaw: 0.,
+        pitch: 0.,
+        armor,
+        held: (!wearable).then_some(stack),
+        swing: if controls.swing == 0. {
+            0
+        } else {
+            (6. * (1. - controls.swing)).round() as u8
+        },
+        weapon_pose: controls.pose,
+        sneak: false,
+        skin: None,
+    }
+}
+
+fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> (Vec3, Mat4) {
+    let (mut focus, distance, yaw, pitch) = match view {
+        View::Model => (FEET + Vec3::Y * 0.47, 2.85, 0.62, 0.45),
+        View::Drop => (FEET + Vec3::Y * 0.25, 0.91, -0.32, 0.38),
+        View::Explorer => (FEET + Vec3::Y * 0.92, 3.5, 2.65, 0.14),
+        View::Hand => (FEET + Vec3::Y * 1.32, 1., 0., 0.3),
+    };
+    let mut distance = distance;
+    if view == View::Model
+        && let Some(b) = block
+    {
+        if matches!(b.launch_id(), 64 | 71) && !b.is_upper_door() {
+            focus.y += 0.5;
+            distance = 4.1;
+        }
+        if let Some(([x, _, z], _)) = b.bed_partner([8, Y, 8]) {
+            focus += Vec3::new((x - 8) as f32, -0.3, (z - 8) as f32) * 0.5;
+            distance = 3.65;
+        }
+    }
+    let hand = view == View::Hand;
+    let pitch = (pitch + controls.pitch).clamp(0.025, 1.55);
+    let orbit = Quat::from_rotation_y(yaw + controls.yaw) * Quat::from_rotation_x(-pitch);
+    let eye = focus + orbit * Vec3::Z * distance / aspect.min(1.);
+    let fov = if hand {
+        70_f32.to_radians()
+    } else {
+        0.68 / controls.zoom.exp()
+    };
+    let projection = Mat4::perspective_rh(fov, aspect, 0.025, 260.);
+    (eye, projection * Mat4::look_at_rh(eye, focus, Vec3::Y))
+}
+
+// Center the unposed grip mesh without changing its shape or material.
+// The separate first-person view keeps the actual wrist crop and projection.
+fn centered_model(out: &mut Vec<terrain::Vertex>, stack: Stack, aspect: f32, controls: Controls) {
+    let rotation =
+        Quat::from_rotation_x(0.12 + controls.pitch) * Quat::from_rotation_y(-0.28 - controls.yaw);
+    held::inspect_model(
+        out,
+        Some(stack),
+        controls.pose,
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        1.,
+    );
+    let (mut low, mut high) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+    for v in out.iter() {
+        let p = Vec3::from(v.pos);
+        low = low.min(p);
+        high = high.max(p);
+    }
+    // Fit the *unrotated* mesh to a sphere so spinning a thin item does
+    // not change scale or pull the camera through it. The hand projection
+    // uses a focal length of 1.6 and a near plane at three source texels.
+    let center = (low + high) * 0.5;
+    let radius = out
+        .iter()
+        .map(|v| (Vec3::from(v.pos) - center).length_squared())
+        .fold(0., f32::max)
+        .sqrt();
+    let focal = 1.6 / (0.85 * aspect.min(1.) * controls.zoom.exp());
+    let depth = (radius * focal.hypot(1.)).max(radius + 3.1);
+    for v in out {
+        v.pos = (rotation * (Vec3::from(v.pos) - center) - Vec3::Z * depth).to_array();
+    }
+}
+
+struct Target {
+    color: wgpu::TextureView,
+    depth: wgpu::TextureView,
+    aspect: f32,
+}
+
+fn texture(
+    device: &wgpu::Device,
+    [width, height]: [u32; 2],
+    format: wgpu::TextureFormat,
+    extra: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Item Studio"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | extra,
+        view_formats: if format == wgpu::TextureFormat::Rgba8Unorm {
+            &[wgpu::TextureFormat::Rgba8UnormSrgb]
+        } else {
+            &[]
+        },
+    })
+}
+
+impl Target {
+    fn new(state: &RenderState, size: [u32; 2]) -> (Self, egui::TextureId) {
+        // The game writes display-ready RGB to an unorm attachment. egui
+        // expects to sample linear RGB and applies its own gamma transfer.
+        let frame = texture(
+            &state.device,
+            size,
+            state.target_format,
+            wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let color = frame.create_view(&Default::default());
+        let sampled = frame.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+            ..Default::default()
+        });
+        let depth = texture(
+            &state.device,
+            size,
+            wgpu::TextureFormat::Depth24Plus,
+            wgpu::TextureUsages::empty(),
+        )
+        .create_view(&Default::default());
+        let id = state.renderer.write().register_native_texture(
+            &state.device,
+            &sampled,
+            wgpu::FilterMode::Linear,
+        );
+        (
+            Self {
+                color,
+                depth,
+                aspect: size[0] as f32 / size[1] as f32,
+            },
+            id,
+        )
+    }
+
+    fn begin<'a>(&self, encoder: &'a mut wgpu::CommandEncoder) -> wgpu::RenderPass<'a> {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Item Studio scene"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.color,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 0.12,
+                        g: 0.15,
+                        b: 0.18,
+                        a: 1.,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.depth,
+                stencil_ops: None,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.),
+                    store: wgpu::StoreOp::Discard,
+                }),
+            }),
+            ..Default::default()
+        })
+    }
+}
+
+fn slot(p: &egui::Painter, rect: egui::Rect, stack: Stack) {
+    p.rect_filled(rect, 2., egui::Color32::from_rgb(43, 44, 61));
+    crate::survival_ui::paint_slot(p, rect, rustcraft_survival::Slot::Belt(0), Some(stack));
+}

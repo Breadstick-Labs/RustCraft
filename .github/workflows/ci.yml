@@ -86,10 +86,10 @@ jobs:
         run: cargo fmt --all --check
       - name: Lint the workspace
         if: runner.os == 'Windows'
-        run: cargo clippy --locked --profile desktop --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --profile desktop --workspace --all-targets --features rustcraft-native/item-studio -- -D warnings
       - name: Test the workspace
         if: runner.os == 'Windows'
-        run: cargo test --locked --profile desktop --workspace
+        run: cargo test --locked --profile desktop --workspace --features rustcraft-native/item-studio
       - name: Verify gameplay coverage against the live registries
         if: runner.os == 'Windows'
         env:

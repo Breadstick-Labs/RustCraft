@@ -38,8 +38,11 @@ pub fn load(root: &Path, name: &str) -> io::Result<RgbaImage> {
             "Choose a PNG from the texturepacks folder",
         ));
     }
-    let path = root.join("texturepacks").join(name);
-    let reader = || ImageReader::open(&path)?.with_guessed_format();
+    load_png(&root.join("texturepacks").join(name))
+}
+
+pub(crate) fn load_png(path: &Path) -> io::Result<RgbaImage> {
+    let reader = || ImageReader::open(path)?.with_guessed_format();
     if reader()?.into_dimensions().map_err(io::Error::other)? != (WIDTH, HEIGHT) {
         return Err(io::Error::other(
             "The texture atlas must be 256 × 384 pixels",

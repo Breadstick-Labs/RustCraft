@@ -1,0 +1,466 @@
+//! WGPU readback of the same scenes and inventory painter, without a window.
+use super::*;
+use anyhow::{Context, Result, ensure};
+use eframe::egui_wgpu::ScreenDescriptor;
+use egui::{Align2, Color32, FontId, Rect, pos2, vec2};
+use image::{RgbaImage, imageops};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::fs;
+
+const WIDTH: u32 = 896;
+const HEIGHT: u32 = 168;
+const PER_SHEET: usize = 16;
+const COLUMNS: [u32; 6] = [8, 192, 350, 508, 742, 896];
+const NAMES: [&str; 5] = ["inventory", "model", "drop", "hand", "explorer"];
+
+pub(super) fn run(
+    config: WgpuConfiguration,
+    dir: &Path,
+    pixels: &RgbaImage,
+    pack: Option<PathBuf>,
+) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    ensure!(
+        dir.read_dir()?.next().is_none(),
+        "Choose a new or empty directory for the export"
+    );
+    let state = headless(&config)?;
+    let info = state.adapter.get_info();
+    println!("Item Studio on {} ({:?})", info.name, info.backend);
+    let ctx = egui::Context::default();
+    let mut stage = Stage::new(&ctx, state.clone(), pixels);
+    let items = export_items(&ctx, &mut stage, dir, false)?;
+    let night = export_items(&ctx, &mut stage, dir, true)?;
+    let states = export_states(&ctx, &mut stage, dir)?;
+    for state in &states[1..] {
+        ensure!(
+            state["sha256"] != states[0]["sha256"],
+            "Invisible placed state {}",
+            state["name"]
+        );
+    }
+    pixels.save(dir.join("terrain.png"))?;
+    item_art::sprite_sheet().save(dir.join("sprites.png"))?;
+    drop(stage);
+    snapshot(&ctx, &state, pixels, pack, None)?.save(dir.join("studio.png"))?;
+    // Protect the actual sheets as well as the per-pane comparisons.
+    let mut files = std::collections::BTreeMap::new();
+    for entry in dir.read_dir()? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "png") {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            files.insert(name, hex::encode(Sha256::digest(fs::read(path)?)));
+        }
+    }
+    // A manifest means the export completed, including the UI snapshot.
+    let manifest = json!({
+        "format": 1, "version": env!("CARGO_PKG_VERSION"), "adapter": info.name,
+        "counts": {"items": items.len(), "night": night.len(), "states": states.len()},
+        "files": files, "terrain_sha256": hex::encode(Sha256::digest(pixels.as_raw())),
+        "sprites_sha256": hex::encode(Sha256::digest(item_art::sprite_sheet().as_raw())),
+        "backend": format!("{:?}", info.backend), "items": items, "night": night, "states": states,
+    });
+    fs::write(
+        dir.join("catalog.json"),
+        serde_json::to_vec_pretty(&manifest)?,
+    )?;
+    Ok(())
+}
+
+pub(super) fn preview(
+    config: WgpuConfiguration,
+    key: &str,
+    path: &Path,
+    pixels: &RgbaImage,
+    pack: Option<PathBuf>,
+) -> Result<()> {
+    ensure!(
+        path.extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("png")),
+        "Choose a PNG output file"
+    );
+    let image = snapshot(
+        &egui::Context::default(),
+        &headless(&config)?,
+        pixels,
+        pack,
+        Some(key),
+    )?;
+    let file = fs::File::create_new(path).context("Choose a new file in an existing directory")?;
+    let mut out = std::io::BufWriter::new(file);
+    image.write_to(&mut out, image::ImageFormat::Png)?;
+    std::io::Write::flush(&mut out)?;
+    Ok(())
+}
+
+fn snapshot(
+    ctx: &egui::Context,
+    state: &RenderState,
+    pixels: &RgbaImage,
+    pack: Option<PathBuf>,
+    key: Option<&str>,
+) -> Result<RgbaImage> {
+    let mut studio = ui::Studio::new(ctx, state.clone(), pixels, pack);
+    if let Some(key) = key {
+        studio.focus_key(key)?;
+    }
+    Readback::new(state, [1280, 800]).paint(ctx, state, |ctx| studio.show(ctx))
+}
+
+pub(super) fn headless(config: &WgpuConfiguration) -> Result<RenderState> {
+    let rt = tokio::runtime::Builder::new_current_thread().build()?;
+    rt.block_on(RenderState::create(
+        config,
+        &wgpu::Instance::default(),
+        None,
+        None,
+        1,
+        false,
+    ))
+    .context("Item Studio needs a WGPU adapter")
+}
+
+fn hashes(
+    card: &RgbaImage,
+    names: &[&str],
+    columns: &[u32],
+) -> std::collections::BTreeMap<String, String> {
+    // Exclude captions and sheet position from each fingerprint.
+    names
+        .iter()
+        .zip(columns.windows(2))
+        .map(|(name, pair)| {
+            let crop = imageops::crop_imm(card, pair[0], 32, pair[1] - pair[0], 128).to_image();
+            (name.to_string(), hex::encode(Sha256::digest(crop.as_raw())))
+        })
+        .collect()
+}
+
+fn hand_coverage(card: &RgbaImage, empty: &RgbaImage) -> usize {
+    let crop = |image: &RgbaImage| imageops::crop_imm(image, COLUMNS[3], 32, 224, 126).to_image();
+    crop(card)
+        .pixels()
+        .zip(crop(empty).pixels())
+        .filter(|(a, b)| (0..3).any(|ch| a[ch].abs_diff(b[ch]) > 4))
+        .count()
+}
+
+fn export_items(
+    ctx: &egui::Context,
+    stage: &mut Stage,
+    dir: &Path,
+    night: bool,
+) -> Result<Vec<serde_json::Value>> {
+    let state = stage.state.clone();
+    let targets = VIEWS.map(|view| {
+        Target::new(
+            &state,
+            if view == View::Hand {
+                [448, 252]
+            } else {
+                [148, 128]
+            },
+        )
+    });
+    let output = Readback::new(&state, [WIDTH, HEIGHT]);
+    let items = catalog::items();
+    let controls = Controls {
+        night,
+        ..Default::default()
+    };
+    let ids = targets.each_ref().map(|t| t.1);
+    stage.render(&targets[2].0, None, View::Hand, controls);
+    let empty = output.paint(ctx, &state, |ctx| paint_card(ctx, &items[0], ids))?;
+    let mut records = vec![];
+    let prefix = if night { "night" } else { "sheet" };
+    for (index, batch) in items.chunks(PER_SHEET).enumerate() {
+        let sheet = format!("{prefix}-{:02}.png", index + 1);
+        let mut pixels = RgbaImage::new(2 * WIDTH, batch.len().div_ceil(2) as u32 * HEIGHT);
+        for (i, entry) in batch.iter().enumerate() {
+            for (view, target) in VIEWS.into_iter().zip(&targets) {
+                stage.render(&target.0, Some(entry), view, controls);
+            }
+            let card = output.paint(ctx, &state, |ctx| paint_card(ctx, entry, ids))?;
+            let x = i as u32 % 2 * WIDTH;
+            let y = i as u32 / 2 * HEIGHT;
+            imageops::replace(&mut pixels, &card, x.into(), y.into());
+            let coverage = hand_coverage(&card, &empty);
+            if coverage == 0 {
+                eprintln!("{} has no visible hand pixels in {sheet}", entry.key);
+            }
+            records.push(json!({
+                "key": entry.key, "name": entry.name, "creative": entry.creative,
+                "sheet": sheet, "rect": [x, y, WIDTH, HEIGHT],
+                "hand_pixels": coverage, "sha256": hashes(&card, &NAMES, &COLUMNS),
+            }));
+        }
+        pixels.save(dir.join(&sheet))?;
+        println!("{}  {}/{}", sheet, records.len(), items.len());
+    }
+    for id in ids {
+        state.renderer.write().free_texture(&id);
+    }
+    Ok(records)
+}
+
+// States are distinct from item metadata. In particular, facing and power
+// may share a portable stack. Include air as an empty-stage reference.
+fn export_states(
+    ctx: &egui::Context,
+    stage: &mut Stage,
+    dir: &Path,
+) -> Result<Vec<serde_json::Value>> {
+    const W: u32 = 448;
+    let state = stage.state.clone();
+    let targets = std::array::from_fn::<_, 3, _>(|_| Target::new(&state, [144, 128]));
+    let output = Readback::new(&state, [W, HEIGHT]);
+    let mut records = vec![];
+    for (index, batch) in Block::ALL.chunks(40).enumerate() {
+        let sheet = format!("states-{:02}.png", index + 1);
+        let mut pixels = RgbaImage::new(4 * W, batch.len().div_ceil(4) as u32 * HEIGHT);
+        for (i, &b) in batch.iter().enumerate() {
+            let name = format!("{b:?}");
+            for (k, target) in targets.iter().enumerate() {
+                stage.render(
+                    &target.0,
+                    None,
+                    View::Model,
+                    Controls {
+                        state: Some(b),
+                        yaw: if k == 1 { std::f32::consts::PI } else { 0. },
+                        night: k == 2,
+                        ..Default::default()
+                    },
+                );
+            }
+            let card = output.paint(ctx, &state, |ctx| {
+                let p = ctx.layer_painter(egui::LayerId::background());
+                p.rect_filled(
+                    ctx.screen_rect().shrink(1.),
+                    4.,
+                    Color32::from_rgb(24, 31, 39),
+                );
+                p.text(
+                    pos2(8., 16.),
+                    Align2::LEFT_CENTER,
+                    format!("#{}   {name}", b.state_id()),
+                    FontId::monospace(14.),
+                    Color32::WHITE,
+                );
+                for (k, (_, id)) in targets.iter().enumerate() {
+                    let rect =
+                        Rect::from_min_size(pos2(4. + k as f32 * 148., 32.), vec2(144., 128.));
+                    p.image(
+                        *id,
+                        rect,
+                        Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                        Color32::WHITE,
+                    );
+                }
+            })?;
+            let x = i as u32 % 4 * W;
+            let y = i as u32 / 4 * HEIGHT;
+            imageops::replace(&mut pixels, &card, x.into(), y.into());
+            records.push(json!({
+                "key": b.state_id().to_string(), "name": name, "item_id": b.launch_id(),
+                "sheet": sheet, "rect": [x, y, W, HEIGHT],
+                "sha256": hashes(&card, &["day", "reverse", "night"], &[4, 152, 300, 444]),
+            }));
+        }
+        pixels.save(dir.join(&sheet))?;
+        println!("{}  {}/{}", sheet, records.len(), Block::ALL.len());
+    }
+    for (_, id) in targets {
+        state.renderer.write().free_texture(&id);
+    }
+    Ok(records)
+}
+
+fn paint_card(ctx: &egui::Context, entry: &Entry, images: [egui::TextureId; 4]) {
+    let p = ctx.layer_painter(egui::LayerId::background());
+    p.rect_filled(
+        ctx.screen_rect().shrink(1.),
+        4.,
+        Color32::from_rgb(24, 31, 39),
+    );
+    p.text(
+        pos2(10., 16.),
+        Align2::LEFT_CENTER,
+        &entry.key,
+        FontId::monospace(14.),
+        Color32::from_rgb(136, 218, 189),
+    );
+    p.text(
+        pos2(98., 16.),
+        Align2::LEFT_CENTER,
+        &entry.name,
+        FontId::proportional(16.),
+        Color32::WHITE,
+    );
+    p.text(
+        pos2(887., 16.),
+        Align2::RIGHT_CENTER,
+        format!(
+            "{}   /   Drop   /   Hand (crop)   /   Explorer",
+            entry.model_label()
+        ),
+        FontId::proportional(13.),
+        Color32::from_gray(174),
+    );
+    let square = |x, y, size| Rect::from_min_size(pos2(x, y), egui::Vec2::splat(size));
+    slot(&p, square(8., 40., 42.), entry.stack);
+    let mut sample = entry.stack;
+    let def = rustcraft_survival::item(sample.id).unwrap();
+    sample.count = def.limit;
+    if def.wear > 0 {
+        sample.meta = u64::from(def.wear / 2);
+    }
+    slot(&p, square(8., 106., 42.), sample);
+    item_art::icon(&p, square(56., 32., 128.), entry.stack);
+    for (i, id) in images.into_iter().enumerate() {
+        let hand = VIEWS[i] == View::Hand;
+        let size = if hand {
+            vec2(224., 126.)
+        } else {
+            vec2(148., 128.)
+        };
+        let rect = Rect::from_min_size(pos2(COLUMNS[i + 1] as f32, 32.), size);
+        let uv = Rect::from_min_max(
+            if hand { pos2(0.5, 0.5) } else { pos2(0., 0.) },
+            pos2(1., 1.),
+        );
+        p.image(id, rect, uv, Color32::WHITE);
+    }
+}
+
+struct Readback {
+    target: wgpu::Texture,
+    buffer: wgpu::Buffer,
+    screen: ScreenDescriptor,
+}
+
+impl Readback {
+    fn new(state: &RenderState, size: [u32; 2]) -> Self {
+        let target = texture(
+            &state.device,
+            size,
+            state.target_format,
+            wgpu::TextureUsages::COPY_SRC,
+        );
+        assert!((size[0] * 4).is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
+        let buffer = state.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Item Studio readback"),
+            size: u64::from(size[0] * size[1] * 4),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self {
+            target,
+            buffer,
+            screen: ScreenDescriptor {
+                size_in_pixels: size,
+                pixels_per_point: 1.,
+            },
+        }
+    }
+
+    fn paint(
+        &self,
+        ctx: &egui::Context,
+        state: &RenderState,
+        draw: impl FnMut(&egui::Context),
+    ) -> Result<RgbaImage> {
+        let [w, h] = self.screen.size_in_pixels;
+        let frame = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(w as f32, h as f32))),
+                time: Some(0.),
+                ..Default::default()
+            },
+            draw,
+        );
+        let shapes = ctx.tessellate(frame.shapes, frame.pixels_per_point);
+        let (device, queue) = (&state.device, &state.queue);
+        let mut renderer = state.renderer.write();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        for (id, delta) in &frame.textures_delta.set {
+            renderer.update_texture(device, queue, *id, delta);
+        }
+        let cmds = renderer.update_buffers(device, queue, &mut encoder, &shapes, &self.screen);
+        let view = self.target.create_view(&Default::default());
+        {
+            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            renderer.render(&mut pass.forget_lifetime(), &shapes, &self.screen);
+        }
+        for id in &frame.textures_delta.free {
+            renderer.free_texture(id);
+        }
+        encoder.copy_texture_to_buffer(
+            self.target.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &self.buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: None,
+                },
+            },
+            self.target.size(),
+        );
+        queue.submit(cmds.into_iter().chain([encoder.finish()]));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let slice = self.buffer.slice(..);
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = tx.send(result);
+        });
+        device.poll(wgpu::Maintain::Wait);
+        rx.recv()??;
+        let bytes = slice.get_mapped_range().to_vec();
+        self.buffer.unmap();
+        RgbaImage::from_raw(w, h, bytes).context("Invalid WGPU readback dimensions")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgba;
+
+    #[test]
+    fn only_visible_hand_changes_affect_coverage() {
+        let empty = RgbaImage::new(WIDTH, HEIGHT);
+        let mut card = empty.clone();
+        card.put_pixel(16, 16, Rgba([255; 4]));
+        card.put_pixel(COLUMNS[3], 32, Rgba([4, 0, 0, 255]));
+        card.put_pixel(COLUMNS[3] + 223, 157, Rgba([0, 5, 0, 0]));
+        card.put_pixel(COLUMNS[3] + 224, 158, Rgba([255; 4]));
+        assert_eq!(hand_coverage(&card, &empty), 1);
+    }
+
+    #[test]
+    fn hashes_ignore_captions_and_pinpoint_the_changed_view() {
+        let mut card = RgbaImage::new(WIDTH, HEIGHT);
+        let expected = hashes(&card, &NAMES, &COLUMNS);
+        card.put_pixel(120, 16, Rgba([255; 4]));
+        assert_eq!(expected, hashes(&card, &NAMES, &COLUMNS));
+        for (i, name) in NAMES.iter().enumerate() {
+            card.put_pixel(COLUMNS[i], 32, Rgba([255; 4]));
+            let result = hashes(&card, &NAMES, &COLUMNS);
+            for &pane in &NAMES {
+                assert_eq!(result[pane] != expected[pane], pane == *name);
+            }
+            card.put_pixel(COLUMNS[i], 32, Rgba([0; 4]));
+        }
+    }
+}

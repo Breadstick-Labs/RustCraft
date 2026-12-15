@@ -1,0 +1,85 @@
+# RustCraft Item Studio
+
+Open the developer catalog from the repository root. The native client needs a WGPU adapter. Normal packages omit the feature and WebAssembly excludes it even when the feature is selected.
+
+```sh
+cargo run --locked --profile desktop -p rustcraft-native --features item-studio -- --item-studio
+```
+
+The viewer runs on a small in-memory world. It never selects a gameplay profile, opens a save or connects to a host. Its terrain, lighting, pickup, explorer and first-person passes share the desktop game's rendering code. The preview camera and the fixed floor are test fixtures.
+
+## Inspect a case
+
+Search by name, decimal item ID (`35`), exact stack (`35:9`) or serialized block state (`#301`). The default scope includes items outside the Creative palette. Click the key beside the heading to copy it.
+
+| Control | Action |
+| --- | --- |
+| Ctrl/Cmd + F, Esc | Focus search, clear it |
+| Arrow keys, Prev, Next | Move through filtered results outside the search field |
+| 1–4 or the thumbnails | Select placed/model, ground pickup, first person or explorer |
+| Drag, scroll | Orbit and zoom. In first person, drag changes the background and the hand retains its game projection. |
+| Space, Night, R | Animate the selected view, switch lighting, reset camera and pose |
+| Hover a source tile | Inspect raw pixels at higher magnification |
+| Placed state | Override the world model while retaining the same stack in the other panes. Choose Air for an empty stage. |
+| Inspect grip model | Center the carried mesh instead of placing a block or a vehicle |
+| Pose | Scrub the swing and try the alternate pose where available |
+
+The inventory area uses the game slot painter at ordinary and enlarged sizes. The second slot shows the maximum stack or a partially worn item where applicable. The explorer wears armor in its slot and carries other items. For planting, pouring, signs, pictures and vehicles, the main view shows the corresponding world object. A centered model uses the unposed grip geometry and hand material. Texture tiles show source pixels before shading, tint and procedural additions. A tile alone can differ from the finished object.
+
+Use a PNG from a working directory to test a terrain pack. It goes through the game's 256 × 384 atlas loader, including its fallback for missing workshop tiles. Edit the file and press F5 to reload it. A failed reload leaves the last valid texture in place. Item sprites are generated in Rust, so changes to their source require a rebuild.
+
+```sh
+target/desktop/rustcraft-native --item-studio --pack path/to/terrain.png
+```
+
+## Save one view or a full baseline
+
+The following commands assume the feature-enabled binary from the first step. On Windows use `target/desktop/rustcraft-native.exe`. A subsequent default build can replace the binary, so rebuild with `--features item-studio` when switching back. Use a new filename for a preview or an empty directory for an export.
+
+```sh
+target/desktop/rustcraft-native --item-studio preview 355:0 target/bed.png
+target/desktop/rustcraft-native --item-studio preview '#301' target/slice.png
+target/desktop/rustcraft-native --item-studio export target/studio/baseline
+python3 scripts/validation/item_report.py target/studio/baseline
+```
+
+Open `target/studio/baseline/index.html` in a browser. No web server or external resources are needed. Click a case heading for a direct link. Back restores the current filters and page. Zoom enlarges a row for pixel inspection.
+
+The export includes the viewer snapshot, both atlases and three sets of contact sheets. Each item card shows slots, enlarged icon, placement or model, ground pickup, the lower-right quarter of a 448 × 252 first-person frame, and an explorer. Night uses the same camera positions. State cards show the day view, the opposite view and night. `catalog.json` lists stable keys, source hashes, render adapter, sheet names, rectangles, per-pane pixel hashes and first-person coverage. Keep generated evidence under `target/` or another local scratch directory.
+
+## Compare a change
+
+After rebuilding with the same feature, export to another directory. The tool matches cases by identity, independent of sheet order. Keep both directories together when sharing a local comparison.
+
+```sh
+target/desktop/rustcraft-native --item-studio export target/studio/candidate
+python3 scripts/validation/item_report.py target/studio/candidate --baseline target/studio/baseline --check
+```
+
+The page initially shows added, removed and changed views. Filter to a single changed pane or the smallest first-person coverage. Run without `--check` to review expected changes interactively. The report checks file digests, crop bounds, day/night identity sets, state numbering and required panes. A non-air state matching the entire empty reference fails the export. Malformed input exits with code 2. With `--check`, any changed row or source atlas, an empty hand crop, missing requested notes, or different GPU name/backend exits with code 1 and still writes the report. Compare like hardware and drivers. A hash difference tells you where to look. It does not determine artistic quality.
+
+Coverage counts pixels whose RGB differs by more than four levels in at least one channel from a matching empty view. It measures the resting hand in one aspect ratio. Small or dark objects can register few pixels. Inspect the full first-person view as well as the count. These scenes do not simulate block behavior, every neighboring connection, biome, animation phase or player skin.
+
+## Carry review notes across exports
+
+Pass `--notes path/to/review.csv` to the report. Use the following header and one observation per related group. Each key must appear at most once. Stack notes cover both lighting conditions. State IDs start with `#`, including `#0` for air. The optional follow-up records how a later pass addressed the finding.
+
+```csv
+keys,subject,verdict,observation,follow_up
+1:0 #1,Stone,Pass,The stone grain reads in the slot and on the floor.,
+```
+
+The catalog combines the live item registry, Creative palette, block variants, crafting and smelting outputs, and the reachable brewing graph. Stack counts, wear and enchantments do not create extra model identities. Facing, activation and growth belong to the separate block-state list. For a new material, add any new metadata source to `renderer/studio/catalog.rs` and extend its coverage tests. Keep new mesh and icon logic in the game so both viewers see it.
+
+## Verify changes to the viewer
+
+```sh
+cargo test --locked --profile desktop -p rustcraft-native --features item-studio renderer::studio::
+python3 -B -m unittest discover -s scripts/validation -p 'test_item_report.py'
+```
+
+The interactive input and reload test needs a local WGPU adapter. Run it separately when a GPU is available.
+
+```sh
+cargo test --locked --profile desktop -p rustcraft-native --features item-studio renderer::studio::ui::tests::studio_controls_and_pack_reload -- --ignored --exact
+```

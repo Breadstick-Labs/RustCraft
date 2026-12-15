@@ -1,0 +1,139 @@
+"""Offline checks for the visual regression report. No GPU required."""
+from contextlib import redirect_stderr, redirect_stdout
+import hashlib
+from io import StringIO
+import json
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+
+import item_report as report
+
+
+class ItemReportTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.old = self.root / "old pack #1"
+        self.new = self.root / "new"
+        self.notes = self.root / "notes.csv"
+        self.manifest = self.fixture(self.new)
+        self.fixture(self.old)
+
+    @staticmethod
+    def fixture(folder):
+        folder.mkdir()
+        files = {}
+        data = dict(format=1, version="test", adapter="cpu", backend="test",
+                    terrain_sha256="a"*64, sprites_sha256="b"*64, counts={}, files=files)
+        # Only the PNG signature, dimensions and digest are read by the report.
+        header = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", 1792, 168)
+        for name in ("terrain.png", "sprites.png", "studio.png", "sheet-01.png",
+                     "night-01.png", "states-01.png"):
+            (folder / name).write_bytes(header)
+            files[name] = hashlib.sha256(header).hexdigest()
+        for group in report.GROUPS:
+            states = group == "states"
+            width = 448 if states else 896
+            prefix = "sheet" if group == "items" else group
+            panes = report.BLOCK_PANES if states else report.PANES
+            keys = ("0", "1") if states else ("1:0", "35:4")
+            data[group] = []
+            data["counts"][group] = len(keys)
+            for i, key in enumerate(keys):
+                row = dict(key=key, name="</script> & red", sheet=f"{prefix}-01.png",
+                           rect=[i*width, 0, width, 168], sha256={pane: str(i)*64 for pane in panes})
+                if states:
+                    row["item_id"] = i
+                else:
+                    row.update(hand_pixels=10, creative=True)
+                data[group].append(row)
+        (folder / "catalog.json").write_text(json.dumps(data), encoding="utf-8")
+        return data
+
+    def write(self):
+        (self.new / "catalog.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+
+    def check(self, notes=None):
+        self.write()
+        with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+            return report.build(self.new, self.old, check=True, notes=notes)
+
+    def test_reordering_rows_does_not_change_pixels(self):
+        self.manifest["items"].reverse()
+        self.assertEqual(self.check(), 0)
+
+    def test_diff_finds_one_pane_and_escapes_html_and_paths(self):
+        self.manifest["night"][0]["sha256"]["hand"] = "f"*64
+        self.assertEqual(self.check(), 1)
+        html = (self.new / "index.html").read_text(encoding="utf-8")
+        self.assertIn('"panes": ["hand"]', html)
+        self.assertIn("old%20pack%20%231/night-01.png", html)
+        self.assertNotIn("</script> & red", html)
+
+    def test_switching_ids_is_an_addition_and_a_removal(self):
+        for group in ("items", "night"):
+            self.manifest[group][0]["key"] = "500:0"
+        self.assertEqual(self.check(), 1)
+        current = report.read_export(self.new, self.new)
+        previous = report.read_export(self.old, self.new)
+        rows = list(report.compare(current, previous))
+        self.assertEqual([r["key"] for r in rows if r["status"] == "Removed"], ["1:0"]*2)
+        self.assertEqual([r["key"] for r in rows if r["status"] == "Added"], ["500:0"]*2)
+        self.notes.write_text("keys,subject,verdict,observation\n1:0,Stone,Pass,Visible\n", encoding="utf-8")
+        self.assertEqual(self.check(self.notes), 1)
+        self.assertIn("Visible", (self.new / "index.html").read_text(encoding="utf-8"))
+
+    def test_blank_hand_adapter_and_atlas_changes_fail_a_check(self):
+        for obj, key, value in [(self.manifest["night"][0], "hand_pixels", 0),
+                                (self.manifest, "adapter", "another device"),
+                                (self.manifest, "sprites_sha256", "c"*64)]:
+            old = obj[key]
+            obj[key] = value
+            self.assertEqual(self.check(), 1)
+            obj[key] = old
+        self.assertEqual(self.check(), 0)
+
+    def test_rejects_duplicate_missing_and_out_of_bounds_rows(self):
+        for group, key, value in [
+            ("items", "key", "35:4"),
+            ("night", "key", "36:4"),
+            ("states", "key", "2"),
+            ("states", "rect", [892, 200, 448, 168]),
+            ("night", "sheet", "../night-01.png"),
+            ("items", "sha256", {"hand": "a"*64}),
+        ]:
+            row = self.manifest[group][0]
+            old = row[key]
+            row[key] = value
+            with self.subTest(key=key, group=group), self.assertRaises(ValueError):
+                self.check()
+            row[key] = old
+        self.manifest["states"].pop()
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_missing_or_damaged_sheet(self):
+        sheet = self.new / "night-01.png"
+        sheet.write_bytes(sheet.read_bytes() + b"damage")
+        with self.assertRaisesRegex(ValueError, "Damaged sheet"):
+            self.check()
+        sheet.unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.check()
+
+    def test_notes_cover_stacks_and_states_separately(self):
+        partial = "keys,subject,verdict,observation\n1:0 35:4,Test,Pass,A grouped review\n"
+        self.notes.write_text(partial, encoding="utf-8")
+        self.assertEqual(self.check(self.notes), 1)
+        self.notes.write_text(partial + "#0 #1,Scene,Pass,Two states\n", encoding="utf-8")
+        self.assertEqual(self.check(self.notes), 0)
+        self.notes.write_text(partial + "#0 1:0,Scene,Pass,Overlap\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate review"):
+            self.check(self.notes)
+
+
+if __name__ == "__main__":
+    unittest.main()

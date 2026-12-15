@@ -8,6 +8,8 @@ mod columns;
 mod debris;
 mod motion;
 mod pipeline;
+#[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+pub(crate) mod studio;
 
 use actors::Actors;
 use camera::CameraUniform;
@@ -153,15 +155,7 @@ impl CallbackTrait for Landscape {
     ) -> Vec<wgpu::CommandBuffer> {
         let gpu = resources.get_mut::<TerrainGpu>().expect("GPU initialized");
 
-        gpu.hand_vertices.clear();
-        if let Some(hand) = self.hand {
-            hand.vertices(&mut gpu.hand_vertices);
-            gpu.columns
-                .illuminate_at(&mut gpu.hand_vertices, self.eye.to_array());
-        }
-        upload_mesh(&mut gpu.hand, &gpu.hand_vertices, device, queue);
-        let camera = CameraUniform::new(self, gpu.actors.interpolation());
-        queue.write_buffer(&gpu.bindings.uniform, 0, bytemuck::bytes_of(&camera));
+        self.upload_view(gpu, device, queue, gpu.actors.interpolation());
         gpu.world_pass
             .resize(device, screen.size_in_pixels, self.resolution);
         if let Some(mut world) = gpu.world_pass.begin(encoder) {
@@ -184,6 +178,24 @@ impl CallbackTrait for Landscape {
 }
 
 impl Landscape {
+    fn upload_view(
+        &self,
+        gpu: &mut TerrainGpu,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        interpolation: f32,
+    ) {
+        gpu.hand_vertices.clear();
+        if let Some(hand) = self.hand {
+            hand.vertices(&mut gpu.hand_vertices);
+            gpu.columns
+                .illuminate_at(&mut gpu.hand_vertices, self.eye.to_array());
+        }
+        upload_mesh(&mut gpu.hand, &gpu.hand_vertices, device, queue);
+        let camera = CameraUniform::new(self, interpolation);
+        queue.write_buffer(&gpu.bindings.uniform, 0, bytemuck::bytes_of(&camera));
+    }
+
     fn draw(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_bind_group(0, &gpu.bindings.group, &[]);
         let instances = gpu.actors.draw(pass, &gpu.pipelines);
@@ -200,13 +212,17 @@ impl Landscape {
             pass.set_pipeline(&gpu.pipelines.outline);
             pass.draw(0..12 * 6, 0..1);
         }
+        self.draw_hand(gpu, pass);
+        if let Some(drawn) = &self.benchmark_drawn {
+            drawn.store(instances + 1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    fn draw_hand(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) {
         if let Some((buffer, count)) = &gpu.hand {
             pass.set_pipeline(&gpu.pipelines.hand);
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..*count, 0..1);
-        }
-        if let Some(drawn) = &self.benchmark_drawn {
-            drawn.store(instances + 1, std::sync::atomic::Ordering::Relaxed);
         }
     }
 }

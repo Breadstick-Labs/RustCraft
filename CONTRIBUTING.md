@@ -27,6 +27,8 @@ CI requires a higher workspace version for game changes. Coordinate the version 
 
 Open a pull request against `main`. Link the issue, describe what you tested and flag any checks you couldn't run. For changes to saves or multiplayer, explain how you checked existing worlds or client and server compatibility.
 
+For item art and rendering changes, use [Item Studio](docs/item-studio.md) to inspect the live models, export contact sheets and compare against a local baseline.
+
 ## Credit and licensing
 
 RustCraft by [Breadstick Labs](https://github.com/Breadstick-Labs/RustCraft) is source-available for noncommercial use. Read the [RustCraft Noncommercial License](LICENSE) before submitting a patch. By submitting a contribution, you agree to license it under those terms and confirm you have permission to do so.

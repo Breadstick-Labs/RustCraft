@@ -1,4 +1,7 @@
-#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+#![cfg_attr(
+    all(target_os = "windows", not(feature = "item-studio")),
+    windows_subsystem = "windows"
+)]
 
 mod audio;
 mod avatars;
@@ -73,6 +76,10 @@ fn smoke() -> anyhow::Result<()> {
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    #[cfg(feature = "item-studio")]
+    if args.first().is_some_and(|arg| arg == "--item-studio") {
+        return renderer::studio::run(&args[1..]);
+    }
     let mut connect = None;
     let benchmark_path = match args.as_slice() {
         [arg, path] => benchmark::Route::parse(arg).map(|route| (PathBuf::from(path), route)),

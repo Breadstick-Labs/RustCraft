@@ -2,7 +2,7 @@ use super::{Grip, Quat, Stack, Vec3, Vertex, grip};
 use crate::{avatars, item_art};
 use std::sync::OnceLock;
 
-pub(super) fn append(
+pub(crate) fn append(
     out: &mut Vec<Vertex>,
     stack: Option<Stack>,
     pose: Option<u8>,
