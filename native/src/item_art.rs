@@ -2,6 +2,7 @@
 //! 16-pixel square so the hotbar, inventory and crafting screens share the art.
 use eframe::egui::{self, Color32, Painter, Rect, Stroke};
 use rustcraft_survival::Stack;
+mod fixtures;
 mod sprites;
 pub(crate) fn sprite_sheet() -> &'static image::RgbaImage {
     sprites::sheet()
@@ -212,13 +213,16 @@ pub(crate) fn block_icon(ctx: &egui::Context, block: rustcraft_voxel::Block) -> 
 }
 
 fn textured(c: &Canvas<'_>, s: Stack) -> bool {
-    // Thin mechanisms have dedicated inventory silhouettes.
-    if matches!(s.id, 27 | 28 | 50 | 65 | 66 | 69 | 70 | 72 | 75..=77 | 96) {
+    if s.id == 50 {
         return false;
     }
     let Some(block) = rustcraft_voxel::Block::from_item(s.id, s.meta) else {
         return false;
     };
+    if crate::machine_art::special(block) {
+        fixtures::paint(c, block);
+        return true;
+    }
     let Some(icon) = block_icon(c.p.ctx(), block) else {
         return false;
     };
@@ -230,7 +234,7 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
         ])
     };
     let uv = |face, x, y, w, h| icon.uv(face, x, y, w, h);
-    if crate::terrain::plant(block) {
+    if crate::terrain::plant(block) || s.id == 65 {
         c.p.image(icon.texture, c.r, uv(0, 0., 0., 16., 16.), Color32::WHITE);
         return true;
     }
@@ -278,17 +282,14 @@ fn block(c: &Canvas<'_>, s: Stack) {
     if textured(c, s) {
         return;
     }
-    if matches!(s.id, 50 | 75 | 76) {
+    if s.id == 50 {
         c.rect([6., 6.], [10., 15.], WOOD);
         c.rect([6., 6.], [7., 15.], shade(WOOD, 156));
-        c.rect(
-            [5., 3.],
-            [11., 7.],
-            if s.id == 50 { GOLD } else { [178, 49, 35] },
-        );
-        if s.id != 75 {
-            c.rect([7., 1.], [9., 5.], WHITE);
-        }
+        c.rect([6., 7.], [10., 8.], [92, 57, 44]);
+        c.rect([5., 4.], [11., 7.], [209, 95, 35]);
+        c.rect([5., 3.], [11., 5.], GOLD);
+        c.rect([6., 2.], [10., 4.], [255, 225, 106]);
+        c.rect([7., 1.], [9., 4.], WHITE);
         return;
     }
     if matches!(s.id, 37 | 38 | 6 | 31) {
@@ -304,54 +305,6 @@ fn block(c: &Canvas<'_>, s: Stack) {
         return;
     }
     match s.id {
-        27 | 28 | 66 | 65 => {
-            let rail = if s.id == 65 {
-                WOOD
-            } else if s.id == 27 {
-                GOLD
-            } else {
-                STEEL
-            };
-            for y in [3., 7., 11.] {
-                c.rect(
-                    [1., y],
-                    [15., y + 2.],
-                    if s.id == 28 { [163, 67, 48] } else { WOOD },
-                );
-            }
-            for x in [3., 11.] {
-                c.rect([x, 1.], [x + 2., 15.], rail);
-            }
-            return;
-        }
-        69 | 70 | 72 | 77 | 96 => {
-            let base = if matches!(s.id, 72 | 96) {
-                WOOD
-            } else {
-                [136, 143, 134]
-            };
-            c.poly(&[[1., 8.], [8., 4.], [15., 8.], [8., 12.]], base);
-            c.poly(
-                &[
-                    [1., 8.],
-                    [8., 12.],
-                    [15., 8.],
-                    [15., 10.],
-                    [8., 14.],
-                    [1., 10.],
-                ],
-                shade(base, 171),
-            );
-            if s.id == 69 {
-                c.line([8., 8.], [12., 1.], 2., WOOD);
-            }
-            if s.id == 96 {
-                for x in [4., 8., 12.] {
-                    c.rect([x - 1., 7.], [x + 1., 9.], INK);
-                }
-            }
-            return;
-        }
         85 | 107 | 113 | 101 | 106 => {
             let col = match s.id {
                 113 => [104, 52, 62],

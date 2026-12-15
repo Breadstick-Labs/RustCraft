@@ -188,6 +188,19 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
     use rustcraft_voxel::{Block, shape};
     let block = Block::from_item(s.id, s.meta).filter(|_| s.id > 0);
     if let Some(b) = block.filter(|&b| !crate::terrain::plant(b)) {
+        if crate::machine_art::special(b) {
+            let turn = glam::Quat::from_rotation_y(-yaw);
+            let size = match b.launch_id() {
+                69 => 0.35,
+                77 => 0.42,
+                _ => 0.28,
+            };
+            out.extend(crate::machine_art::portable(b).iter().map(|v| Vertex {
+                pos: (Vec3::from(at) + turn * Vec3::from(v.pos) * size).to_array(),
+                ..*v
+            }));
+            return;
+        }
         let shape = shape::item(b);
         let height = shape
             .parts()

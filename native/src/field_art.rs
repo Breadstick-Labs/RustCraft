@@ -157,6 +157,22 @@ fn lettering(v: &mut Vec<Vertex>, text: &str, origin: Vec3, normal: Vec3) {
         }
     }
 }
+// Shared by the signed world object and its uninscribed miniature.
+// The border stays clear of the four rows of text at depth 0.047.
+pub(crate) fn sign_board(vertices: &mut Vec<Vertex>, base: Vec3, yaw: f32, wall: bool) {
+    let mut part = |offset, half, rgb| cuboid(vertices, base.to_array(), yaw, offset, half, rgb);
+    if !wall {
+        part([0., 0.213, 0.], [0.054, 0.213, 0.038], [0.39, 0.24, 0.13]);
+    }
+    part([0., 0.65, 0.], [0.46, 0.23, 0.041], [0.69, 0.46, 0.24]);
+    part([0., 0.44, 0.], [0.46, 0.02, 0.043], [0.4, 0.23, 0.12]);
+    part([0., 0.859, 0.], [0.46, 0.021, 0.043], [0.85, 0.61, 0.34]);
+    part([0., 0.645, 0.], [0.46, 0.008, 0.043], [0.54, 0.32, 0.15]);
+    for x in [-0.437, 0.437] {
+        part([x, 0.645, 0.], [0.016, 0.018, 0.045], [0.26, 0.21, 0.19]);
+    }
+}
+
 pub fn mesh(
     vertices: &mut Vec<Vertex>,
     view: &Furnishings,
@@ -175,24 +191,7 @@ pub fn mesh(
         let base = Vec3::from_array(p.map(|v| v as f32)) + Vec3::new(0.5, 0., 0.5)
             - if wall { normal * 0.44 } else { Vec3::ZERO };
         let yaw = if wall { normal.x.atan2(normal.z) } else { 0. };
-        if !wall {
-            cuboid(
-                vertices,
-                base.to_array(),
-                yaw,
-                [0., 0.25, 0.],
-                [0.054, 0.25, 0.054],
-                [0.35, 0.22, 0.13],
-            );
-        }
-        cuboid(
-            vertices,
-            base.to_array(),
-            yaw,
-            [0., 0.65, 0.],
-            [0.46, 0.23, 0.041],
-            [0.57, 0.37, 0.19],
-        );
+        sign_board(vertices, base, yaw, wall);
         for (i, line) in lines.iter().enumerate().filter(|(_, s)| !s.is_empty()) {
             let side = if wall { normal } else { Vec3::Z };
             let at = base + side * 0.047 + Vec3::Y * (0.82 - i as f32 * 0.094);

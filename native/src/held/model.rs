@@ -18,17 +18,21 @@ pub(crate) fn append(
                 avatars::miniature(out, [0.; 3], 0., stack);
                 let plant = rustcraft_voxel::Block::from_item(stack.id, stack.meta)
                     .is_some_and(crate::terrain::plant);
-                size *= 16. / if plant { 0.41 } else { 0.28 };
-                // Grip short plants at the stem. Their source planes include
-                // transparent space above the top of the plant in the world.
+                let width = if plant { 0.41 } else { 0.28 };
+                size *= 16. / width;
+                // Hold short plants by their stem and support thin fixtures
+                // on the palm. Offsets are in model texels, before posing.
                 let lift = match (stack.id, stack.meta) {
                     (31, 1) | (39 | 40, _) => 4.,
                     (31 | 32 | 104 | 105 | 115, _) => 2.5,
+                    (27 | 28 | 66 | 70 | 72 | 96 | 111, _) => 3.5,
+                    (44, _) => 2.,
+                    (55 | 63 | 68 | 69 | 77 | 93 | 94, _) => 4.,
                     _ => 0.,
                 };
                 if lift != 0. {
                     for v in &mut out[start..] {
-                        v.pos[1] += lift * (0.41 / 16.);
+                        v.pos[1] += lift * (width / 16.);
                     }
                 }
             }
