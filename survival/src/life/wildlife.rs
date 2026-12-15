@@ -203,7 +203,8 @@ impl Life {
         let sunny = !night
             && self.environment.weather == crate::environment::Weather::Clear
             && !matches!(w.generator(), Generator::Nether | Generator::End);
-        self.burning.retain(|_, until| *until > now);
+        self.burning
+            .retain(|id, until| *until > now && !self.alchemy.fireproof(*id));
 
         // Older worlds used a single anger timer for every pigman.
         if self.pigman_anger > now {
@@ -228,7 +229,7 @@ impl Life {
                 players,
                 now,
                 night,
-                sunny,
+                sunny: sunny && !self.alchemy.fireproof(me.id),
                 sitting: self.environment.sitting.contains(&me.id),
                 work: self
                     .mill
@@ -258,7 +259,7 @@ impl Life {
                     } else {
                         3
                     };
-                    actions.push(Action::Blast(cell(e.at), power));
+                    actions.push(Action::Blast(e.id, cell(e.at), power));
                     e.health = 0;
                     continue;
                 }
@@ -281,8 +282,23 @@ impl Life {
             }
         }
         self.resolve_actions(w, actions);
-        self.entities
-            .retain(|e| e.health > 0 && !matches!(e.body, Body::Drop(_) if e.age >= 6000));
+        // Defer all world-step loot until the resident is removed. Several
+        // causes can reach the same ID in one step. Newly dropped items and
+        // split forms take their first turn on the next tick.
+        let mut fallen = Vec::new();
+        self.entities.retain(|e| {
+            if e.health == 0
+                && e.at[1] >= -64.
+                && matches!(e.body, Body::Creature(_) | Body::Young(_))
+            {
+                fallen.push(e.clone());
+            }
+            e.health > 0 && !matches!(e.body, Body::Drop(_) if e.age >= 6000)
+        });
+        for e in fallen {
+            self.creature_loot(&e, 0);
+            self.defeated.push((now + 4, e));
+        }
         self.creeper_fuses.retain(|_, fuse| *fuse > 0);
         if now.is_multiple_of(20) {
             self.prune_memories();
@@ -297,15 +313,12 @@ impl Life {
     ) -> Vec<(usize, Mob)> {
         let now = self.time;
         let mut mobs = Vec::new();
-        let mut burned = Vec::new();
         for (index, e) in self.entities.iter_mut().enumerate() {
-            // Handle only the transition to zero. A direct hit earlier
-            // in this tick may already have produced the drops.
             if now.is_multiple_of(20) && e.health > 0 && self.burning.contains_key(&e.id) {
                 e.health -= 1;
-                if e.health == 0 {
-                    burned.push(e.clone());
-                }
+            }
+            if e.health == 0 {
+                continue;
             }
             if let Body::Young(kind) = e.body
                 && !matches!(kind, Creature::Slime | Creature::MagmaCube)
@@ -314,9 +327,6 @@ impl Life {
                 e.body = Body::Creature(kind);
             }
             e.age = e.age.saturating_add(1);
-            if e.health == 0 {
-                continue;
-            }
             if let Some(mob) = Mob::snapshot(e, &self.environment, night, now) {
                 if active(e.at, players)
                     || mob.owner.is_some_and(|id| {
@@ -329,12 +339,6 @@ impl Life {
             } else if matches!(e.body, Body::Drop(_)) && active(e.at, players) {
                 self.pickups.advance(w, e);
             }
-        }
-
-        // Append only after the pass so new pickups start next tick.
-        for e in burned {
-            self.creature_loot(&e, 0);
-            self.defeated.push((now + 4, e));
         }
         mobs
     }

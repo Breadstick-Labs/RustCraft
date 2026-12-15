@@ -200,8 +200,33 @@ def validate_samples(cases):
              for mask in range(1, 16)))
 
 
+def validate_health(cases):
+    modes = ("Survival", "Hardcore")
+    causes = ("direct", "drink", "splash", "bed", "pearl", "blast", "starvation")
+    require("fatal", cases.get("fatal", {}).keys(), (f"{mode}/{cause}" for mode in modes for cause in causes))
+    for key, facts in cases["fatal"].items():
+        mode, cause = key.split("/")
+        expect(facts, f"fatal/{key}", deaths=1, poison=0, saved=True,
+               after_respawn=0 if mode == "Hardcore" else 20,
+               drops=[4, 17, 264, 298, 374 if cause == "drink" else 373])
+
+    timed = {key: facts["dose"]["ticks"] for key, facts in cases["bottle"].items()
+             if facts["dose"] and not facts["dose"]["splash"] and facts["dose"]["ticks"] > 1}
+    require("timed_drink", cases.get("timed_drink", {}).keys(),
+            (f"{mode}/{key}" for mode in (*modes, "Creative") for key in timed))
+    for key, facts in cases["timed_drink"].items():
+        expect(facts, f"timed_drink/{key}", ticks=timed[key.split("/")[1]], remaining=0, saved=True,
+               speed_after=1)
+    require("brew_view", cases.get("brew_view", {}).keys(), cases["brew"].keys())
+    for key, facts in cases["brew_view"].items():
+        expect(facts, f"brew_view/{key}", finished=401, viewers=2, output=cases["brew"][key]["output"])
+    for key, facts in cases["health"].items():
+        expect(facts, f"health/{key}", at_zero=0, after_regeneration=facts["health"])
+
+
 def validate(cases):
     validate_samples(cases)
+    validate_health(cases)
     registry = cases["registry"]["live"]
     require("serving", cases["serving"].keys(), map(str, range(1, 7)))
     for group in ("state", "harvest", "piston", "transmission"):

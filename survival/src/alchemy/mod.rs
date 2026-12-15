@@ -26,6 +26,50 @@ pub struct Dose {
     pub splash: bool,
 }
 
+/// Keep a shorter, stronger effect in front of any weaker dose that will
+/// outlast it. The original clock keeps running while the dose is covered.
+pub(crate) fn add_effect(effects: &mut Vec<Dose>, dose: Dose) {
+    if dose.ticks == 0
+        || effects.iter().any(|old| {
+            old.effect == dose.effect && old.amplifier >= dose.amplifier && old.ticks >= dose.ticks
+        })
+    {
+        return;
+    }
+    effects.retain(|old| {
+        old.effect != dose.effect || old.amplifier > dose.amplifier || old.ticks > dose.ticks
+    });
+    let index = effects
+        .iter()
+        .position(|old| old.effect == dose.effect && old.amplifier < dose.amplifier)
+        .unwrap_or(effects.len());
+    effects.insert(index, dose);
+}
+
+pub(crate) fn active_effects(effects: &[Dose]) -> impl Iterator<Item = &Dose> {
+    effects.iter().enumerate().filter_map(|(i, dose)| {
+        (dose.ticks > 0
+            && !effects[..i]
+                .iter()
+                .any(|old| old.effect == dose.effect && old.ticks > 0))
+        .then_some(dose)
+    })
+}
+
+pub(crate) fn age_effects(effects: &mut Vec<Dose>) {
+    effects.retain_mut(|dose| {
+        dose.ticks = dose.ticks.saturating_sub(1);
+        dose.ticks > 0
+    });
+}
+
+impl Dose {
+    pub(crate) fn pulse(self, interval: u16) -> bool {
+        let period = (interval >> self.amplifier.min(15)).max(1);
+        self.ticks.is_multiple_of(period)
+    }
+}
+
 pub fn dose(meta: u16) -> Option<Dose> {
     let idx = launch::EFFECTS.binary_search_by_key(&meta, |p| p.0).ok()?;
     let (_, id, ticks, amplifier) = launch::EFFECTS[idx];

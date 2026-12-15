@@ -89,3 +89,121 @@ fn each_bottle_accepts_exactly_its_registered_ingredients() {
         );
     }
 }
+
+#[test]
+fn every_timed_drink_expires_in_each_mode_across_reload() {
+    use crate::{
+        life::{Aim, Command, Explorer, Life},
+        progress::Mode,
+    };
+    use rustcraft_voxel::World;
+    let mut w = World::new(79);
+    let aim = Aim {
+        feet: [0.5, 116., 0.5],
+        direction: [0., 0., -1.],
+        hit: None,
+        slot: 0,
+        can_place: false,
+    };
+    for &(meta, _, ticks, _) in launch::EFFECTS {
+        let Some(effect) = dose(meta).filter(|d| !d.splash && d.ticks > 1) else {
+            continue;
+        };
+        for mode in [Mode::Survival, Mode::Hardcore, Mode::Creative] {
+            let mut a = Explorer::default();
+            a.mode = mode;
+            a.pack.items.belt[0] = bottle(meta);
+            let mut life = Life::default();
+            life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+            assert_eq!(a.gear.effects, [effect]);
+            assert_eq!(
+                a.pack.items.belt[0],
+                if mode == Mode::Creative {
+                    bottle(meta)
+                } else {
+                    Some(Stack::one(374))
+                }
+            );
+            for tick in 1..=ticks {
+                life.time += 1;
+                life.tick_actor(&mut w, &mut a, aim.feet, false);
+                if tick == ticks / 2 {
+                    a = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+                }
+                if tick < ticks {
+                    assert_eq!(a.gear.effects[0].ticks, ticks - tick);
+                }
+                if mode == Mode::Creative {
+                    assert_eq!(a.vitals.health, 20);
+                }
+            }
+            assert!(a.gear.effects.is_empty());
+            assert_eq!(a.gear.speed(), 1.);
+            record(
+                "timed_drink",
+                format!("{mode:?}/{meta}"),
+                json!({
+                    "ticks":life.time,"remaining":a.gear.effects.len(),"saved":true,
+                    "health":a.vitals.health,"speed_after":a.gear.speed()
+                }),
+            );
+        }
+    }
+}
+
+#[test]
+fn creative_and_survival_see_the_same_stand_without_clicking() {
+    use crate::{
+        life::{Explorer, Life, Station},
+        progress::Mode,
+    };
+    use rustcraft_voxel::{Block, World};
+    let mut w = World::new(91);
+    let pos = [0, 116, -2];
+    w.set(0, 116, -2, Block::BrewingStand);
+    for &(input, reagent, output) in launch::BREWS {
+        let mut life = Life::default();
+        life.brewing.push((
+            pos,
+            BrewingStand {
+                bottles: [bottle(input), None, None],
+                ingredient: Some(Stack::one(reagent)),
+                ..Default::default()
+            },
+        ));
+        let mut actors = [Explorer::default(), Explorer::default()];
+        actors[0].mode = Mode::Creative;
+        for a in &mut actors {
+            a.station = Station::Brew(pos);
+        }
+        for step in 1..=401 {
+            life.time += 1;
+            life.brewing[0].1.tick();
+            if step == 220 {
+                life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+                actors = serde_json::from_slice(&serde_json::to_vec(&actors).unwrap()).unwrap();
+            }
+            for a in &mut actors {
+                life.tick_actor(&mut w, a, [0.5, 116., 0.5], false);
+                let view = a.gear.stand.as_ref().unwrap();
+                assert_eq!(view.remaining, 401 - step);
+                assert_eq!(
+                    view.bottles[0],
+                    bottle(if step == 401 { output } else { input })
+                );
+                assert_eq!(view.ingredient.is_none(), step == 401);
+            }
+        }
+        life.brewing.clear();
+        for a in &mut actors {
+            life.tick_actor(&mut w, a, [0.5, 116., 0.5], false);
+            assert!(a.gear.stand.is_none());
+        }
+        assert!(life.brewing.is_empty());
+        record(
+            "brew_view",
+            format!("{input}/{reagent}"),
+            json!({"output":output,"finished":life.time,"viewers":actors.len()}),
+        );
+    }
+}

@@ -1,7 +1,7 @@
 use super::*;
 use crate::environment::mix;
 
-const TAMED_WOLF_HEALTH: u8 = 20;
+pub(super) const TAMED_WOLF_HEALTH: u8 = 20;
 
 impl Life {
     /// Return the container left after a successful pour or source pickup.

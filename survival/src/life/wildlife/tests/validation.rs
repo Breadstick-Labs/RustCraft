@@ -50,6 +50,46 @@ fn starting_health_is_consistent_for_every_species() {
         assert_eq!(index, kind as usize, "{kind:?} missing or reordered");
         let (entity, health, _) = expected(kind);
         assert_eq!(kind.max_hp(), health, "{kind:?}");
+        let undead = matches!(kind, Zombie | Skeleton | Pigman);
+        let heal = if undead { 16396 } else { 16389 };
+        let mut state = Life::default();
+        for starting in [health, health - 2, 0] {
+            state.entity(point(0, 0), Body::Creature(kind), starting);
+        }
+        for meta in [heal, 16385] {
+            state.alchemy.bottles.insert(50, meta);
+            let hit = Impact {
+                projectile: 50,
+                item: 373,
+                at: point(0, 0),
+                owner: Some(1),
+            };
+            let rewards = state
+                .alchemy
+                .tick(&[hit], &mut state.entities, &state.environment.owner);
+            state.alchemy.finish_step(&state.entities, 0);
+            assert!(rewards.is_empty());
+            state = reload(&state);
+            for tick in 1..=50 {
+                state
+                    .alchemy
+                    .tick(&[], &mut state.entities, &state.environment.owner);
+                state.alchemy.finish_step(&state.entities, tick);
+            }
+            assert_eq!(state.entities[0].health, health);
+            assert_eq!(
+                state.entities[1].health,
+                if meta == heal {
+                    health
+                } else if undead {
+                    health - 2
+                } else {
+                    health - 1
+                }
+            );
+            assert_eq!(state.entities[2].health, 0);
+            state.entities[1].health = health - 2;
+        }
         let form = match kind {
             Slime | MagmaCube => "large",
             Wolf => "wild",
@@ -59,7 +99,8 @@ fn starting_health_is_consistent_for_every_species() {
         record(
             "health",
             format!("{kind:?}"),
-            json!({"entity":entity,"health":kind.max_hp(),"form":form}),
+            json!({"entity":entity,"health":kind.max_hp(),"form":form,"tested_heal":heal,
+                    "after_regeneration":state.entities[0].health,"at_zero":state.entities[2].health}),
         );
     }
 }

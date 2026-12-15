@@ -58,6 +58,11 @@ impl Vitals {
             (self.saturation + f32::from(points) * modifier * 2.0).min(f32::from(self.food));
         true
     }
+    pub(crate) fn heal(&mut self, points: u8) {
+        if (1..20).contains(&self.health) {
+            self.health = self.health.saturating_add(points).min(20);
+        }
+    }
     pub fn hit(&mut self, damage: u8) {
         let applied = self.accept_hit(damage);
         self.health = self.health.saturating_sub(applied);
@@ -130,6 +135,10 @@ impl Vitals {
         };
         let accepted = self.accept_hit(heat);
         self.health = self.health.saturating_sub(reduce(accepted, fire || lava));
+        // A lethal contact wins even when natural recovery is due on this tick.
+        if self.health == 0 {
+            return;
+        }
         if self.exhaustion > 4.0 {
             self.exhaustion -= 4.0;
             if self.saturation > 0.0 {

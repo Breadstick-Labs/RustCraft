@@ -1,5 +1,5 @@
 use super::*;
-use crate::alchemy::{Dose, Effect, dose};
+use crate::alchemy::{Dose, Effect, active_effects, add_effect, age_effects, dose};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -19,10 +19,15 @@ fn incoming(mut dose: Dose, center: Point, feet: Point) -> Option<(Dose, u8)> {
     Some((dose, instant))
 }
 impl Alchemy {
+    pub(super) fn fireproof(&self, id: u64) -> bool {
+        self.affected.get(&id).is_some_and(|effects| {
+            active_effects(effects).any(|d| d.effect == Effect::FireResistance)
+        })
+    }
+
     pub(super) fn speed(&self, id: u64) -> f32 {
         self.affected.get(&id).map_or(1., |effects| {
-            effects
-                .iter()
+            active_effects(effects)
                 .fold(1., |speed, d| {
                     speed
                         + match d.effect {
@@ -36,7 +41,7 @@ impl Alchemy {
     }
     pub(super) fn attack(&self, id: u64, base: u8) -> u8 {
         self.affected.get(&id).map_or(base, |effects| {
-            effects.iter().fold(base, |v, d| match d.effect {
+            active_effects(effects).fold(base, |v, d| match d.effect {
                 Effect::Strength => v.saturating_add(3 * (1 + d.amplifier)),
                 Effect::Weakness => v.saturating_sub(2),
                 _ => v,
@@ -45,6 +50,9 @@ impl Alchemy {
     }
     pub(super) fn actor(&self, actor: &mut Explorer, feet: Point, pvp: bool) {
         for (pos, dose, owner) in &self.burst {
+            if actor.vitals.health == 0 {
+                break;
+            }
             if !pvp
                 && owner.is_some_and(|id| id != actor.owner)
                 && matches!(
@@ -56,16 +64,21 @@ impl Alchemy {
             }
             if let Some((d, instant)) = incoming(*dose, *pos, feet) {
                 match d.effect {
-                    Effect::Healing => {
-                        actor.vitals.health = actor.vitals.health.saturating_add(instant).min(20)
-                    }
+                    Effect::Healing => actor.vitals.heal(instant),
                     Effect::Harming => actor.vitals.hit(instant),
                     _ => actor.apply(d),
                 }
             }
         }
     }
-    pub(super) fn tick(&mut self, impacts: &[Impact], entities: &mut [Entity]) {
+    /// Return only newly credited kills. Wildlife cleanup owns the item drops.
+    pub(super) fn tick(
+        &mut self,
+        impacts: &[Impact],
+        entities: &mut [Entity],
+        owners: &BTreeMap<u64, u64>,
+    ) -> Vec<(u64, Creature, Point)> {
+        let mut rewards = Vec::new();
         self.burst.clear();
         for hit in impacts {
             if let Some(meta) = self.bottles.remove(&hit.projectile)
@@ -74,15 +87,28 @@ impl Alchemy {
                 self.burst.push((hit.at, d, hit.owner));
             }
         }
-        for e in entities {
-            let Body::Creature(kind) = e.body else {
+        if self.burst.is_empty() && self.affected.is_empty() {
+            return rewards;
+        }
+        'creatures: for e in entities {
+            if e.health == 0 {
                 continue;
+            }
+            let (Body::Creature(kind) | Body::Young(kind)) = e.body else {
+                continue;
+            };
+            let cap = match e.body {
+                Body::Young(Creature::Slime | Creature::MagmaCube) => 2,
+                _ if kind == Creature::Wolf && owners.contains_key(&e.id) => {
+                    farming::TAMED_WOLF_HEALTH
+                }
+                _ => kind.max_hp(),
             };
             let undead = matches!(
                 kind,
                 Creature::Zombie | Creature::Skeleton | Creature::Pigman
             );
-            for (pos, dose, _) in &self.burst {
+            for (pos, dose, owner) in &self.burst {
                 let Some((d, instant)) = incoming(*dose, *pos, e.at) else {
                     continue;
                 };
@@ -91,45 +117,38 @@ impl Alchemy {
                         let harm = (d.effect == Effect::Harming) ^ undead;
                         if harm {
                             e.health = e.health.saturating_sub(instant);
-                        } else {
-                            e.health = e.health.saturating_add(instant).min(20);
+                            if e.health == 0 {
+                                if let (Some(owner), Body::Creature(_)) = (owner, e.body) {
+                                    rewards.push((*owner, kind, e.at));
+                                }
+                                continue 'creatures;
+                            }
+                        } else if e.health < cap {
+                            e.health = e.health.saturating_add(instant).min(cap);
                         }
                     }
                     Effect::Poison | Effect::Regeneration if undead => {}
-                    _ => {
-                        let effects = self.affected.entry(e.id).or_default();
-                        if let Some(old) = effects.iter_mut().find(|v| v.effect == d.effect) {
-                            if (d.amplifier, d.ticks) > (old.amplifier, old.ticks) {
-                                *old = d;
-                            }
-                        } else {
-                            effects.push(d);
-                        }
-                    }
+                    _ => add_effect(self.affected.entry(e.id).or_default(), d),
                 }
             }
             if let Some(effects) = self.affected.get_mut(&e.id) {
-                for d in effects.iter_mut() {
+                for d in active_effects(effects) {
                     match d.effect {
-                        Effect::Poison
-                            if d.ticks.is_multiple_of(25 >> d.amplifier) && e.health > 1 =>
-                        {
-                            e.health -= 1
-                        }
-                        Effect::Regeneration if d.ticks.is_multiple_of(50 >> d.amplifier) => {
-                            e.health = e.health.saturating_add(1).min(20)
-                        }
+                        Effect::Poison if d.pulse(25) && e.health > 1 => e.health -= 1,
+                        Effect::Regeneration if d.pulse(50) && e.health < cap => e.health += 1,
                         _ => {}
                     }
-                    d.ticks = d.ticks.saturating_sub(1);
                 }
-                effects.retain(|d| d.ticks > 0);
             }
         }
+        rewards
     }
-    pub(super) fn purge(&mut self, entities: &[Entity]) {
-        self.affected
-            .retain(|id, effects| !effects.is_empty() && entities.iter().any(|e| e.id == *id));
+    // Movement and heat resistance still apply on the final tick.
+    pub(super) fn finish_step(&mut self, entities: &[Entity], now: u64) {
+        self.affected.retain(|id, effects| {
+            age_effects(effects);
+            !effects.is_empty() && (!now.is_multiple_of(20) || entities.iter().any(|e| e.id == *id))
+        });
     }
 }
 

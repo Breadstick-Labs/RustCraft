@@ -197,6 +197,9 @@ impl Life {
         {
             actor.hurt(10, 0, true);
         }
+        if actor.vitals.health == 0 {
+            return;
+        }
         self.encounter.rewards.retain(|reward| {
             if distance(feet, reward.at) < 9. {
                 actor.gear.gain(reward.xp);

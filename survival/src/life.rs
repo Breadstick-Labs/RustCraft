@@ -26,6 +26,8 @@ mod splash;
 mod storage;
 pub mod trail;
 mod transfers;
+#[cfg(test)]
+mod validation;
 mod wildlife;
 
 pub use legacy::{LegacyExplorer, LegacyLife};
@@ -559,7 +561,11 @@ impl Life {
         self.environment
             .tick_phase(w, self.time, self.world_time() % DAY, players);
         if let Some(strike) = self.environment.lightning.filter(|s| s.tick == self.time) {
-            for entity in self.entities.iter_mut().filter(|e| strike.hits(w, e.at)) {
+            for entity in self
+                .entities
+                .iter_mut()
+                .filter(|e| e.health > 0 && strike.hits(w, e.at))
+            {
                 match entity.body {
                     Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) => {
                         entity.body = Body::Creature(Creature::Pigman);
@@ -592,11 +598,16 @@ impl Life {
             self.entities
                 .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster()));
         }
-        self.alchemy.tick(&self.impacts, &mut self.entities);
-        self.nether_impacts(w);
-        if self.time.is_multiple_of(20) {
-            self.alchemy.purge(&self.entities);
+        for (owner, kind, at) in
+            self.alchemy
+                .tick(&self.impacts, &mut self.entities, &self.environment.owner)
+        {
+            self.encounter.creature_reward(kind, at, self.time);
+            if kind.monster() {
+                self.ranged_kills.entry(owner).or_default().0 += 1;
+            }
         }
+        self.nether_impacts(w);
         for (p, f) in &mut self.furnaces {
             let burning = f.burn_left > 0;
             f.tick();
@@ -630,6 +641,7 @@ impl Life {
         }
         self.tick_mill(w, players);
         self.wildlife_step(w, observers);
+        self.alchemy.finish_step(&self.entities, self.time);
     }
     fn release_mounts(&mut self, w: &mut World) {
         for p in std::mem::take(&mut self.environment.lost_supports) {
@@ -681,9 +693,22 @@ impl Life {
         if a.mode == crate::progress::Mode::Creative {
             a.vitals = Vitals::default();
             a.poison = 0;
+            self.tick_effects(a, feet);
             self.collect_drops(a, feet);
             return;
         }
+        if a.vitals.health == 0 || a.journey.ending == crate::encounter::Ending::Reading {
+            return;
+        }
+        self.tick_contacts(w, a, feet, descending);
+        if a.vitals.health == 0 {
+            self.drop_on_death(a, feet);
+        } else {
+            self.collect_drops(a, feet);
+        }
+    }
+
+    fn tick_contacts(&mut self, w: &mut World, a: &mut Explorer, feet: Point, descending: bool) {
         if let Some(damage) = self.blasts.iter().map(|burst| burst.damage(w, feet)).max()
             && damage > 0
         {
@@ -692,11 +717,11 @@ impl Life {
         if a.vitals.health == 0 {
             return;
         }
-        if a.journey.ending == crate::encounter::Ending::Reading {
-            return;
-        }
         self.visit_mill(w, a, feet);
         self.encounter_actor(a, feet);
+        if a.vitals.health == 0 {
+            return;
+        }
         if self
             .environment
             .lightning
@@ -714,6 +739,9 @@ impl Life {
         let p = cell(feet);
         self.tick_survival(w, a, feet, p, descending);
         for e in &mut self.entities {
+            if a.vitals.health == 0 {
+                break;
+            }
             if (matches!(e.body, Body::Missile { arrow: true, .. })
                 || matches!(e.body, Body::Thrown { item: 262, .. })
                     && !self.throwers.contains_key(&e.id))
@@ -729,10 +757,6 @@ impl Life {
             {
                 brain.contact(w, e, a, feet, self.time, &self.alchemy);
             }
-        }
-        self.collect_drops(a, feet);
-        if a.vitals.health == 0 {
-            self.drop_on_death(a, feet);
         }
     }
 
@@ -821,6 +845,7 @@ impl Life {
             }
         }
         if spells.level(20) > 0
+            && !self.alchemy.fireproof(e.id)
             && !matches!(
                 e.body,
                 Body::Creature(
@@ -888,9 +913,11 @@ impl Life {
         cmd: Option<Command>,
         player: Option<&rustcraft_voxel::player::Player>,
     ) -> Outcome {
+        if a.vitals.health == 0 {
+            return self.dead_action(w, a, aim.feet, cmd);
+        }
         let pressed = matches!(cmd, Some(Command::Attack));
         let active = matches!(a.station, Station::Closed)
-            && a.vitals.health > 0
             && a.journey.ending != crate::encounter::Ending::Reading;
         if !mining || !active || aim.hit.is_none() || matches!(cmd, Some(Command::Use)) {
             a.reset_mining();
@@ -910,7 +937,6 @@ impl Life {
         if a.weapon.is_some_and(|held| {
             held.slot != aim.slot || a.pack.items.belt[aim.slot].is_none_or(|s| s.id != held.item)
         }) || !matches!(a.station, Station::Closed)
-            || a.vitals.health == 0
             || matches!(
                 cmd,
                 Some(Command::Inventory | Command::Close | Command::CancelWeapon)
@@ -962,6 +988,11 @@ impl Life {
         }
         let original = a.pack.items.belt.get(aim.slot).copied().flatten();
         let result = self.act_survival(w, a, aim, mining, cmd, player);
+        // Settle after the action so a consumed bottle leaves glass and a
+        // lethal teleport drops the inventory at the arrival point.
+        if a.vitals.health == 0 {
+            self.drop_on_death(a, result.teleport.unwrap_or(aim.feet));
+        }
         if a.mode == crate::progress::Mode::Creative
             && matches!(cmd, Some(Command::Use | Command::Attack))
             && let Some(s) = original
@@ -996,26 +1027,7 @@ impl Life {
             return out;
         };
         let id = held.map_or(0, |s| s.id);
-        if a.vitals.health > 0 && self.equipment(w, a, aim, cmd, &mut out) {
-            return out;
-        }
-        if a.vitals.health == 0 {
-            if let Some(id) = a.mount.take() {
-                self.release_ride(id, a.owner);
-            }
-            if matches!(cmd, Some(Command::Respawn)) && a.mode != crate::progress::Mode::Hardcore {
-                if a.journey.dimension != crate::travel::Dimension::Overworld {
-                    a.vitals = Vitals::default();
-                    a.journey = Default::default();
-                    out.travel = Some(crate::travel::Travel {
-                        dest: crate::travel::Dimension::Overworld,
-                        from: cell(aim.feet),
-                        return_home: true,
-                    });
-                    return out;
-                }
-                out.teleport = Some(a.respawn_at_bed_or_spawn(w));
-            }
+        if self.equipment(w, a, aim, cmd, &mut out) {
             return out;
         }
         if matches!(a.station, Station::Closed)

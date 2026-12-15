@@ -33,7 +33,7 @@ impl Explorer {
         let mut poison = self.poison;
         let mut hunger = 0;
         let mut regen = 0;
-        for dose in &self.gear.effects {
+        for dose in crate::alchemy::active_effects(&self.gear.effects) {
             match dose.effect {
                 Effect::Poison => poison = poison.max(dose.ticks),
                 Effect::Hunger => hunger = dose.ticks,

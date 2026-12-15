@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    alchemy::{BrewingStand, Dose, Effect, dose},
+    alchemy::{BrewingStand, Dose, Effect, active_effects, add_effect, age_effects, dose},
     enchant,
 };
 use rustcraft_voxel::{Generator, portals};
@@ -28,7 +28,7 @@ impl Gear {
     pub fn active(&self, e: Effect) -> Option<u8> {
         self.effects
             .iter()
-            .find(|d| d.effect == e)
+            .find(|d| d.effect == e && d.ticks > 0)
             .map(|d| d.amplifier)
     }
     pub fn armor_enchantment(&self, id: u8) -> u8 {
@@ -113,22 +113,17 @@ impl Explorer {
         self.mining = None;
     }
     pub(super) fn apply(&mut self, d: Dose) {
+        if self.vitals.health == 0 {
+            return;
+        }
         match d.effect {
-            Effect::Healing => {
-                self.vitals.health = self.vitals.health.saturating_add(6 << d.amplifier).min(20)
-            }
-            Effect::Harming => self.vitals.hit(6 << d.amplifier),
-            _ => {
-                if let Some(old) = self.gear.effects.iter_mut().find(|e| e.effect == d.effect) {
-                    if d.amplifier > old.amplifier
-                        || (d.amplifier == old.amplifier && d.ticks > old.ticks)
-                    {
-                        *old = d
-                    }
-                } else {
-                    self.gear.effects.push(d)
+            Effect::Healing => self.vitals.heal(6 << d.amplifier),
+            Effect::Harming => {
+                if self.mode != crate::progress::Mode::Creative {
+                    self.vitals.hit(6 << d.amplifier);
                 }
             }
+            _ => add_effect(&mut self.gear.effects, d),
         }
     }
 }
@@ -203,32 +198,25 @@ impl Life {
         }
     }
     pub(super) fn tick_effects(&mut self, a: &mut Explorer, feet: Point) {
-        for d in &mut a.gear.effects {
-            if d.effect == Effect::Hunger {
-                a.vitals.exhaust(0.005 * (1. + f32::from(d.amplifier)));
-            }
-            let period = match d.effect {
-                Effect::Regeneration => 50,
-                Effect::Poison => 25,
-                _ => 0,
-            } >> d.amplifier;
-            if period > 0 && d.ticks.is_multiple_of(period) {
-                if d.effect == Effect::Regeneration {
-                    a.vitals.health = (a.vitals.health + 1).min(20)
-                }
-                if d.effect == Effect::Poison && a.vitals.health > 1 {
-                    a.vitals.hit(1)
+        let creative = a.mode == crate::progress::Mode::Creative;
+        if !creative {
+            for d in active_effects(&a.gear.effects) {
+                match d.effect {
+                    Effect::Hunger => a.vitals.exhaust(0.005 * (1. + f32::from(d.amplifier))),
+                    Effect::Regeneration if d.pulse(50) => a.vitals.heal(1),
+                    Effect::Poison if d.pulse(25) && a.vitals.health > 1 => a.vitals.hit(1),
+                    _ => {}
                 }
             }
-            d.ticks = d.ticks.saturating_sub(1);
         }
-        a.gear.effects.retain(|d| d.ticks > 0);
-        if let Station::Brew(p) = a.station {
-            a.gear.stand = Some(self.stand(p).clone());
-        } else {
-            a.gear.stand = None;
-        }
-        if a.gear.active(Effect::FireResistance).is_none() {
+        let fireproof = a.gear.active(Effect::FireResistance).is_some();
+        age_effects(&mut a.gear.effects);
+        // A view refresh must never create a stand after another player removes it.
+        a.gear.stand = match a.station {
+            Station::Brew(p) => self.brewing.iter().find(|v| v.0 == p).map(|v| v.1.clone()),
+            _ => None,
+        };
+        if !creative && !fireproof {
             for hit in &self.impacts {
                 if !self.rules.pvp && hit.owner.is_some_and(|owner| owner != a.owner) {
                     continue;

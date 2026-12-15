@@ -292,7 +292,7 @@ impl Life {
             .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
         if !self.saddles.is_empty() {
             self.saddles
-                .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
+                .retain(|id, _| self.entities.iter().any(|e| &e.id == id));
         }
         let mut impacts = Vec::new();
         let targets: Vec<Point> = if self
@@ -385,7 +385,6 @@ impl Life {
             ));
         }
         for (id, item, start, dest, blocked, boss_hit, arrow_damage, last_clear) in impacts {
-            let mut fallen = None;
             let mut alarm = None;
             let hit = boss_hit
                 || !blocked
@@ -427,7 +426,6 @@ impl Life {
                             && let Body::Creature(kind) = e.body
                         {
                             self.encounter.creature_reward(kind, e.at, self.time);
-                            fallen = Some(e.clone());
                         }
                         if damage > 0
                             && e.health == 0
@@ -448,10 +446,6 @@ impl Life {
                     });
             if let Some((id, owner, origin)) = alarm {
                 self.alarm(id, owner, origin);
-            }
-            if let Some(entity) = fallen {
-                self.creature_loot(&entity, 0);
-                self.defeated.push((self.time + 4, entity));
             }
             if hit || blocked {
                 let owner = self.throwers.remove(&id);
@@ -494,7 +488,9 @@ impl Life {
             if let Some(ride) = a.mount.take() {
                 self.release_ride(ride, a.owner);
             }
-            a.vitals.hit(5);
+            if a.mode != crate::progress::Mode::Creative {
+                a.vitals.hit(5);
+            }
             a.last_height = None;
             out.teleport = Some(destination);
             return true;

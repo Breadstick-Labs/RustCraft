@@ -618,3 +618,90 @@ fn two_guests_cannot_both_eat_the_last_serving() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn both_views_and_the_first_checkpoint_agree_on_a_lethal_drink() -> Result<()> {
+    use rustcraft_survival::{Stack, life::Body};
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "Dawn", None)?;
+    let owner = [1; 32];
+    let witness = [2; 32];
+    let (_, mut a) = realm.join(owner, "Explorer".into(), 2)?;
+    let (_, mut b) = realm.join(witness, "Witness".into(), 2)?;
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    for (id, x) in [(owner, 0), (witness, 6)] {
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([x as f32 + 0.5, 116., 0.5]);
+        layer.world.set(x, 115, 0, Block::Stone);
+        for y in 116..120 {
+            layer.world.set(x, y, 0, Block::Air);
+        }
+    }
+    let actor = realm.explorers.get_mut(&owner).unwrap();
+    actor.vitals.health = 10;
+    actor.poison = 102;
+    actor.gear.levels = 11;
+    actor.gear.armor[0] = Some(Stack::one(298));
+    actor.pack.items.belt[0] = Some(Stack {
+        meta: 8236,
+        ..Stack::one(373)
+    });
+    actor.pack.items.belt[1] = Some(Stack::one(264));
+    realm.input(
+        &owner,
+        Input {
+            command: Some(Command::Use),
+            ..Default::default()
+        },
+    )?;
+    realm.step();
+
+    let check = |frame: &crate::wire::Frame| {
+        let mut drops = frame
+            .entities
+            .iter()
+            .filter_map(|e| match e.body {
+                Body::Drop(s) => Some(s.id),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        drops.sort_unstable();
+        assert_eq!(drops, [264, 298, 374]);
+    };
+    let dead = realm.frame(&owner, &mut a)?;
+    assert_eq!(dead.explorer.vitals.health, 0);
+    assert_eq!(dead.explorer.journal.deaths, 1);
+    check(&dead);
+    check(&realm.frame(&witness, &mut b)?);
+    realm.checkpoint().write()?;
+    drop(realm);
+
+    let mut restored = Realm::open(dir.path(), "other", None)?;
+    let (_, mut a) = restored.join(owner, "Explorer".into(), 2)?;
+    let (_, mut b) = restored.join(witness, "Witness".into(), 2)?;
+    restored.step();
+    check(&restored.frame(&owner, &mut a)?);
+    restored.input(
+        &owner,
+        Input {
+            command: Some(Command::Respawn),
+            ..Default::default()
+        },
+    )?;
+    restored.step();
+    let alive = restored.frame(&owner, &mut a)?.explorer;
+    assert_eq!(alive.vitals.health, 20);
+    assert_eq!(alive.poison, 0);
+    assert_eq!(alive.journal.deaths, 1);
+    assert_eq!(alive.gear.levels, 0);
+    assert!(alive.pack.items.belt.iter().all(Option::is_none));
+    assert!(alive.gear.armor.iter().all(Option::is_none));
+    check(&restored.frame(&witness, &mut b)?);
+    Ok(())
+}

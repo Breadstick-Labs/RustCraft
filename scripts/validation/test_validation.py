@@ -31,6 +31,35 @@ class Probes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "husbandry coverage changed"):
             run.validate_samples({})
 
+    def test_health_validation_checks_deaths_effect_lifetimes_and_station_views(self):
+        cases = {
+            "fatal": {f"{mode}/{cause}": dict(
+                deaths=1, poison=0, saved=True, after_respawn=20 if mode == "Survival" else 0,
+                drops=[4, 17, 264, 298, 374 if cause == "drink" else 373])
+                for mode in ("Survival", "Hardcore")
+                for cause in ("direct", "drink", "splash", "bed", "pearl", "blast", "starvation")},
+            "bottle": {"1": dict(dose=dict(ticks=20, splash=False)),
+                       "2": dict(dose=dict(ticks=20, splash=True)), "0": dict(dose=None)},
+            "timed_drink": {f"{mode}/1": dict(ticks=20, remaining=0, saved=True, speed_after=1)
+                            for mode in ("Creative", "Survival", "Hardcore")},
+            "brew_view": {"0/372": dict(finished=401, viewers=2, output=16)},
+            "brew": {"0/372": dict(output=16)},
+            "health": {"Cow": dict(health=10, at_zero=0, after_regeneration=10)},
+        }
+        run.validate_health(cases)
+        for group, key, field in [
+            ("fatal", "Survival/drink", "deaths"),
+            ("fatal", "Hardcore/bed", "after_respawn"),
+            ("timed_drink", "Creative/1", "remaining"),
+            ("brew_view", "0/372", "output"),
+            ("health", "Cow", "at_zero"),
+        ]:
+            with patch.dict(cases[group][key], {field: None}), self.assertRaisesRegex(ValueError, field):
+                run.validate_health(cases)
+        del cases["timed_drink"]["Creative/1"]
+        with self.assertRaisesRegex(ValueError, "timed_drink coverage changed"):
+            run.validate_health(cases)
+
     def test_content_compares_grid_metadata_quantities_and_fuel(self):
         items = [dict(id="7", max_stack="2", max_damage_value="0", fuel_ticks="10")]
         rows = [dict(type="shaped", width="2", height="1", input_id_meta_count="- | 7:-1:1",

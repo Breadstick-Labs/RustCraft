@@ -1,5 +1,8 @@
 //! Player-specific work that runs after the shared world tick.
-use super::{Cell, Difficulty, Explorer, Life, Point, Ride, Station, Vitals, World, at, dist};
+use super::{
+    Body, Cell, Command, Difficulty, Explorer, Life, Outcome, Point, Ride, Vitals, World, at, cell,
+    dist,
+};
 
 impl Life {
     pub(super) fn record_progress(&mut self, actor: &mut Explorer, feet: Point) {
@@ -86,7 +89,13 @@ impl Life {
         {
             actor.vitals.air = before_air;
         }
+        if actor.vitals.health == 0 {
+            return;
+        }
         self.alchemy.actor(actor, feet, self.rules.pvp);
+        if actor.vitals.health == 0 {
+            return;
+        }
         self.tick_effects(actor, feet);
         if world.generator() == rustcraft_voxel::Generator::End
             && feet[1] <= -64.
@@ -132,23 +141,77 @@ impl Life {
     }
 
     pub(super) fn drop_on_death(&mut self, actor: &mut Explorer, feet: Point) {
-        actor.weapon = None;
+        debug_assert_eq!(actor.vitals.health, 0);
         actor.journal.deaths = actor.journal.deaths.saturating_add(1);
+        self.release_life(actor, feet);
+    }
+
+    // Draining the actual slots also makes this safe on old death-screen
+    // saves with unclaimed items, without guessing at past journal counts.
+    fn release_life(&mut self, actor: &mut Explorer, feet: Point) {
         for s in actor.pack.death_drops() {
             self.drop_stack(feet, s)
         }
         for s in actor.gear.armor.iter_mut().filter_map(Option::take) {
             self.drop_stack(feet, s);
         }
-        actor.gear = Default::default();
-        actor.station = Station::Closed;
+        self.depart(actor, feet);
+        self.arrivals.remove(&actor.owner);
+        for entity in &self.entities {
+            if matches!(entity.body, Body::Thrown { item: 368, .. })
+                && self.throwers.get(&entity.id) == Some(&actor.owner)
+            {
+                self.throwers.remove(&entity.id);
+            }
+        }
+        actor.reset_life();
+    }
+
+    pub(super) fn dead_action(
+        &mut self,
+        world: &mut World,
+        actor: &mut Explorer,
+        feet: Point,
+        command: Option<Command>,
+    ) -> Outcome {
+        use crate::travel::{Dimension, Travel};
+        let mut result = Outcome::default();
+        actor.interaction = Default::default();
+        if !matches!(command, Some(Command::Respawn))
+            || actor.mode == crate::progress::Mode::Hardcore
+        {
+            return result;
+        }
+
+        self.release_life(actor, feet);
+        actor.vitals = Vitals::default();
+        if actor.journey.dimension != Dimension::Overworld {
+            result.travel = Some(Travel {
+                dest: Dimension::Overworld,
+                from: cell(feet),
+                return_home: true,
+            });
+        } else {
+            result.teleport = Some(actor.home_position(world));
+        }
+        actor.journey.teleported(Dimension::Overworld);
+        result
     }
 }
 
 impl Explorer {
-    pub(super) fn respawn_at_bed_or_spawn(&mut self, world: &mut World) -> Point {
-        self.vitals = Vitals::default();
+    fn reset_life(&mut self) {
+        self.chart.clear();
+        self.gear = Default::default();
+        self.poison = 0;
         self.reset_fall();
-        self.home_position(world)
+        self.last_position = None;
+        self.rail_origin = None;
+        self.pig_peak = None;
+        self.falling = false;
+        self.moving = false;
+        self.jump_held = false;
+        self.break_delay = 0;
+        self.swing = 0;
     }
 }

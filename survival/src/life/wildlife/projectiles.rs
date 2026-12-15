@@ -5,7 +5,7 @@ use brain::Focus;
 pub(super) enum Action {
     Snow(Cell),
     Egg(Point),
-    Blast(Cell, u8),
+    Blast(u64, Cell, u8),
     Strike(u64, u8),
     Missile(Point, Point, bool),
     NetherShot(Point, Point, u16),
@@ -157,7 +157,9 @@ impl Life {
                         self.change(w, [x, y, z], Block::SnowLayer);
                     }
                 }
-                Action::Blast(point, power) => {
+                Action::Blast(id, point, power) => {
+                    // Self-detonation consumes the source without a combat drop.
+                    self.entities.retain(|e| e.id != id);
                     let blast = self.machines.detonate(w, point, power, self.time);
                     self.apply_blast(w, blast);
                 }
