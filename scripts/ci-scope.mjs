@@ -9,6 +9,7 @@ const maintenance = [
   '.github/ISSUE_TEMPLATE/**', '.github/PULL_REQUEST_TEMPLATE.md',
   'CONTRIBUTING.md', 'SECURITY.md', 'scripts/ci-scope.mjs', 'site/tests/ci-scope.test.mjs',
 ]
+const sitePaths = ['site/', 'LICENSE', ':(exclude)site/tests/ci-scope.test.mjs']
 const outsideSite = [':(exclude)site/**', ':(exclude)LICENSE', ...maintenance.map(path => ':(exclude)' + path)]
 
 // Diff the complete trees. A move across the site boundary must count on both sides.
@@ -20,8 +21,20 @@ function changed(range, ...paths) {
 
 function scopeOfDiff(range) {
   if (changed(range, ...outsideSite)) return 'game'
-  if (changed(range, 'site/', 'LICENSE', ':(exclude)site/tests/ci-scope.test.mjs')) return 'site'
+  if (changed(range, ...sitePaths)) return 'site'
   return changed(range, ...maintenance) ? 'maintenance' : 'game'
+}
+
+// Compare the tested commit to main without checking out or executing newer code.
+export function canPublish(target, tested, head) {
+  if (!['game', 'website'].includes(target)) throw Error('Unknown publication target')
+  if (tested === head) return true
+  const ancestor = spawnSync('git', ['merge-base', '--is-ancestor', tested, head])
+  if (ancestor.status === 1) return false
+  if (ancestor.status !== 0) throw Error('Could not check main ancestry')
+  const range = tested + '..' + head
+  if (changed(range, ...outsideSite)) return false
+  return target === 'game' || !changed(range, ...sitePaths)
 }
 
 function reusableTag(before, api) {
@@ -66,6 +79,17 @@ export function scope(event, payload, api) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  if (process.argv[2] === '--can-publish') {
+    const { GITHUB_SHA, GITHUB_REPOSITORY } = process.env
+    const head = execFileSync('gh', ['api', 'repos/' + GITHUB_REPOSITORY + '/commits/main', '--jq', '.sha'],
+      { encoding: 'utf8' }).trim()
+    if (!/^[0-9a-f]{40}$/.test(head)) throw Error('Invalid main SHA')
+    if (head !== GITHUB_SHA) {
+      execFileSync('git', ['-c', 'credential.helper=!gh auth git-credential', 'fetch', '--no-tags', 'origin', head])
+    }
+    console.log(canPublish(process.argv[3], GITHUB_SHA, head) ? 'yes' : 'no')
+    process.exit(0)
+  }
   const { GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_REPOSITORY, GITHUB_OUTPUT } = process.env
   const api = path => JSON.parse(execFileSync('gh', ['api', 'repos/' + GITHUB_REPOSITORY + '/' + path],
     { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }))

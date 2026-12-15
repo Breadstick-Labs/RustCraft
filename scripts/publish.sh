@@ -3,9 +3,9 @@
 set -euo pipefail
 [[ "$GITHUB_REF" == refs/heads/main ]] || exit 1
 [[ "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || exit 1
-head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-if [[ "$head" != "$GITHUB_SHA" ]]; then
-  echo 'Superseded by a newer main commit. Skipping publication.' >> "$GITHUB_STEP_SUMMARY"
+current=$(node scripts/ci-scope.mjs --can-publish game)
+if [[ "$current" != yes ]]; then
+  echo 'Superseded by newer game changes. Skipping publication.' >> "$GITHUB_STEP_SUMMARY"
   exit 0
 fi
 

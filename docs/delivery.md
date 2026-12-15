@@ -63,7 +63,9 @@ Keep changes entirely under `site/` to skip native builds, server tests and rele
 
 On a pull request, **Gate** requires website checks to pass. Game changes also require Windows packaging and workspace tests, an AMD64 server smoke test and the browser build with a matching test server. Pull requests never publish.
 
-On `main`, site changes, retries and manual runs can reuse GitHub’s latest stable release. The detector checks the release tag, commit, tree outside `site/` and the complete set of uploaded assets with digests. If it cannot establish a match, it runs full CI with the version check. This covers site pushes that supersede an unfinished game build. The deployment job downloads and verifies the browser archive from the chosen release, builds the site and checks it in Chromium before a website-only deployment.
+If a site edit merges while a game build is running, the tested game commit can still publish when it is an ancestor of `main` and only site or maintenance files changed. The queued site run then deploys the newer website against that release. Newer game changes or divergent history block both older publications. Maintenance edits alone leave both eligible.
+
+On `main`, site changes, retries and manual runs can reuse GitHub’s latest stable release. The detector checks the release tag, commit, tree outside `site/` and the complete set of uploaded assets with digests. If it cannot establish a match, it runs full CI with the version check. This recovers a canceled or failed game build on the next site push. The deployment job downloads and verifies the browser archive from the chosen release, builds the site and checks it in Chromium before a website-only deployment.
 
 ## What a full push to main produces
 

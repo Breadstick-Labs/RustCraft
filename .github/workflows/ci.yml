@@ -276,6 +276,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -311,8 +312,8 @@ jobs:
           fi
           : "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
           : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare token}"
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          if [[ "$head" == "$GITHUB_SHA" ]]; then
+          current=$(cd .. && node scripts/ci-scope.mjs --can-publish website)
+          if [[ "$current" == yes ]]; then
             npm run deploy
             echo "deployed=true" >> "$GITHUB_OUTPUT"
           else

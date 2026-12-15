@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { scope } from '../../scripts/ci-scope.mjs'
+import { canPublish, scope } from '../../scripts/ci-scope.mjs'
 import { packages, server, sums } from '../../scripts/release.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
@@ -106,4 +106,20 @@ test('community changes verify without publishing and never hide game changes', 
   const mixed = commit()
   assert.equal(pullRequest(before, mixed).siteOnly, false)
   assert.deepEqual(scope('push', { ...push, after: mixed }), { siteOnly: false })
+})
+
+test('a queued footer edit keeps the tested game release and replaces only its website', t => {
+  const game = repository(t)
+  const check = (head, expected) => {
+    assert.deepEqual(['game', 'website'].map(target => canPublish(target, game, head)), expected)
+  }
+  check(game, [true, true])
+  writeFileSync('SECURITY.md', 'guide')
+  check(commit(), [true, true])
+  writeFileSync('site/index.html', 'footer')
+  const footer = commit()
+  check(footer, [true, false])
+  assert.equal(canPublish('game', footer, game), false)
+  writeFileSync('Cargo.toml', 'new game')
+  check(commit(), [false, false])
 })
