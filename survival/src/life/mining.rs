@@ -90,7 +90,19 @@ impl Life {
         }
         actor.reset_mining();
         let mature = self.environment.mature(position, mined_block);
-        if !self.change(world, position, Block::Air) {
+        let replacement = if mined_block == Block::Ice
+            && spells.level(33) == 0
+            && world.generator() != rustcraft_voxel::Generator::Nether
+            && {
+                let [x, y, z] = position;
+                let below = world.get(x, y - 1, z);
+                below.is_solid() || below.is_fluid()
+            } {
+            Block::Water
+        } else {
+            Block::Air
+        };
+        if !self.change(world, position, replacement) {
             return;
         }
         // Five intervening ticks before a held click can damage the next
@@ -160,57 +172,49 @@ impl Life {
         base: Option<Stack>,
     ) -> Option<Stack> {
         let block = mined_block.launch_id();
-        let silk_touch = spells.level(33) > 0;
-        let fortune = spells.level(35);
-        let mut harvest = base;
-        if let Some(stack) = &mut harvest
-            && (stack.id == block || (block == 43 && stack.id == 44))
-        {
-            stack.meta = u64::from(mined_block.variant());
-        }
-        if block == 43
-            && let Some(stack) = &mut harvest
-        {
-            stack.count = 2;
-        }
-        if block == 13 && !silk_touch {
-            let chance = 10 - 3 * u64::from(fortune.min(3));
-            let roll = crate::environment::mix(
-                seed ^ self.time
-                    ^ (position[0] as u64).rotate_left(21)
-                    ^ (position[1] as u64).rotate_left(42)
-                    ^ position[2] as u64,
-            );
-            if roll.is_multiple_of(chance) {
-                harvest = Some(Stack::one(318));
-            }
-        }
-        if block == 115 && mature {
-            harvest = Some(Stack {
-                id: 372,
-                count: 2 + (crate::environment::mix(self.time) % 3) as u8,
-                meta: 0,
-            });
-        }
-        if silk_touch
+        let silk = spells.level(33) > 0;
+        if silk
             && matches!(
                 block,
-                1 | 2 | 16 | 18 | 20 | 21 | 47 | 56 | 73 | 79 | 89 | 110
+                1 | 2 | 16 | 18 | 20 | 21 | 47 | 56 | 73 | 74 | 79 | 80 | 82 | 89 | 102 | 103 | 110
             )
         {
-            harvest = Some(Stack {
-                meta: u64::from(mined_block.variant()),
-                ..Stack::one(block)
-            });
+            // Return the portable form, including leaf species but never
+            // the temporary glow of an active ore.
+            return crate::placement::pick(mined_block);
         }
-        if let Some(stack) = harvest.as_mut()
-            && fortune > 0
-            && matches!(block, 16 | 21 | 56 | 73 | 89 | 115)
-        {
-            stack.count = stack.count.saturating_add(
-                (crate::environment::mix(self.time) % (1 + u64::from(fortune))) as u8,
-            );
+
+        let mut stack = base?;
+        if stack.id == block || (block == 43 && stack.id == 44) {
+            stack.meta = u64::from(mined_block.variant());
         }
-        harvest
+        // Tie the yield to this edit. Other miners and saving mid-swing
+        // must not change which roll this player receives.
+        let fortune = u64::from(spells.level(35).min(3));
+        let roll = crate::environment::mix(
+            seed ^ self.time
+                ^ (position[0] as u64).rotate_left(21)
+                ^ (position[1] as u64).rotate_left(42)
+                ^ position[2] as u64,
+        );
+        let bonus = crate::environment::mix(roll);
+        match block {
+            13 if !silk && roll.is_multiple_of(10 - 3 * fortune) => return Some(Stack::one(318)),
+            16 | 21 | 56 => {
+                if block == 21 {
+                    stack.count += (roll % 6) as u8;
+                }
+                stack.count *= (bonus % (2 + fortune)).max(1) as u8;
+            }
+            73 | 74 => stack.count += (roll % (2 + fortune)) as u8,
+            89 | 103 => {
+                let (spread, cap) = if block == 89 { (3, 4) } else { (5, 9) };
+                stack.count =
+                    (stack.count + (roll % spread + bonus % (1 + fortune)) as u8).min(cap);
+            }
+            115 if mature => stack.count = 2 + (roll % 3 + bonus % (1 + fortune)) as u8,
+            _ => {}
+        }
+        Some(stack)
     }
 }

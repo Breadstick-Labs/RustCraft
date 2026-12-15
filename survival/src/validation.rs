@@ -1,5 +1,6 @@
 //! Exercise the live simulation. Assertions run under ordinary cargo test.
 //! The optional report consumes one record per completed case.
+mod blocks;
 mod circuits;
 
 use serde::Serialize;

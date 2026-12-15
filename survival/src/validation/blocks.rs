@@ -1,0 +1,346 @@
+use super::record;
+use crate::{
+    Stack, harvest,
+    life::{Aim, Body, Explorer, Life},
+    mining::digging,
+    placement,
+};
+use rustcraft_voxel::{Block, World, shape};
+use serde_json::json;
+
+fn tool(id: u16) -> u16 {
+    match id {
+        18 | 30 | 35 | 106 => 359,
+        2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110 => 277,
+        5 | 17 | 47 | 53 | 54 | 58 | 64 | 85 | 86 | 103 | 107 => 279,
+        _ => 278,
+    }
+}
+
+#[test]
+fn registry_shapes_and_light_hold_for_every_neighbor_mask() {
+    for (index, &b) in Block::ALL.iter().enumerate() {
+        assert_eq!(b.state_id() as usize, index);
+        assert_eq!(Block::from_state_id(index as u16), Some(b));
+        assert!(b.emission() <= 15, "{b:?}");
+        let mut collision_height = 0;
+        for mask in 0..16 {
+            let neighbors = std::array::from_fn(|i| {
+                if mask & (1 << i) == 0 {
+                    Block::Air
+                } else {
+                    Block::Stone
+                }
+            });
+            for collision in [false, true] {
+                let shape = shape::at(b, neighbors, collision);
+                if !collision {
+                    assert_eq!(shape.parts().is_empty(), b == Block::Air, "{b:?}");
+                }
+                for part in shape.parts() {
+                    let ceiling = if collision && matches!(b.launch_id(), 85 | 107 | 113) {
+                        24
+                    } else {
+                        16
+                    };
+                    for (axis, max) in [16, ceiling, 16].into_iter().enumerate() {
+                        assert!(
+                            part.min[axis] < part.max[axis] && part.max[axis] <= max,
+                            "{b:?} {part:?}, mask {mask}"
+                        );
+                    }
+                    if collision {
+                        collision_height = collision_height.max(part.max[1]);
+                    }
+                }
+            }
+        }
+        let id = b.launch_id();
+        let pick = placement::pick(b);
+        assert_eq!(
+            pick.is_none(),
+            matches!(id, 0 | 8..=11 | 34 | 36 | 51 | 90 | 119),
+            "{b:?}"
+        );
+        assert!(pick.is_none_or(Stack::valid), "{b:?}");
+        let hardness = digging(id, 0, 0, false, true).map(|rate| {
+            // Required work includes the harvest penalty and a fixed-point scale.
+            rate.required as f64 / if rate.harvestable { 750. } else { 2500. }
+        });
+        record(
+            "state",
+            index,
+            json!({"name":format!("{b:?}"),"material":id,"variant":b.variant(),
+            "base":Block::from_launch_id(id)==Some(b),"pick":pick,"height":collision_height,
+            "light":b.emission(),"hardness":hardness,"instrument":format!("{:?}",rustcraft_voxel::machines::Instrument::above(b))}),
+        );
+    }
+}
+
+// Drive the same action as a held click. Count actual ticks and collect the
+// loose stacks before the actor has a chance to pick any of them up.
+fn break_block(
+    w: &mut World,
+    b: Block,
+    held: Stack,
+    time: u64,
+    support: Block,
+) -> (Option<u16>, Vec<Stack>) {
+    let mut life = Life::default();
+    life.time = time;
+    let mut player = Explorer::default();
+    player.pack.items.belt[0] = Some(held);
+    let hit = [15, 116 + i32::from(b.is_upper_door()), -16];
+    w.set(15, 115, -16, support);
+    w.set(15, 116, -16, b);
+    w.set(15, 117, -16, Block::Air);
+    if b.is_upper_door() {
+        w.set(15, 116, -16, Block::from_launch_id(b.launch_id()).unwrap());
+        w.set(15, 117, -16, b);
+    }
+    let aim = Aim {
+        feet: [15.5, 115., -13.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some((hit, [15, hit[1], -15])),
+        can_place: false,
+    };
+    let mut elapsed = None;
+    for tick in 1..=6000 {
+        let out = life.act(w, &mut player, aim, true, None);
+        if out.changed.is_some() {
+            assert_eq!(out.changed, Some([15, 116, -16]));
+            elapsed = Some(tick);
+            break;
+        }
+        if player.progress == 0. {
+            break;
+        }
+        assert!(
+            player.progress > 0. && player.progress < 1.,
+            "{b:?} tick {tick}"
+        );
+    }
+    let mut drops: Vec<_> = life
+        .entities
+        .iter()
+        .filter_map(|e| {
+            if let Body::Drop(s) = e.body {
+                Some(s)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert!(drops.iter().copied().all(Stack::valid), "{b:?}: {drops:?}");
+    drops.sort_by_key(|s| s.id);
+    if elapsed.is_none() {
+        assert_eq!(w.get(hit[0], hit[1], hit[2]), b);
+        assert!(drops.is_empty());
+        assert_eq!(player.pack.items.belt[0], Some(held));
+    }
+    (elapsed, drops)
+}
+
+#[test]
+fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
+    let mut w = World::new(64);
+    for &b in Block::ALL {
+        let id = b.launch_id();
+        let held = tool(id);
+        let (ticks, drops) = break_block(&mut w, b, Stack::one(held), 5, Block::Air);
+        let protected = b.is_hall_fixture() || matches!(id, 0 | 7..=11 | 34 | 36 | 90 | 119 | 120);
+        assert_eq!(ticks.is_none(), protected, "{b:?}");
+        if !protected {
+            assert_eq!(
+                ticks.unwrap(),
+                harvest(id, held, false, true).unwrap().ticks,
+                "{b:?}"
+            );
+            assert_eq!(w.get(15, 116, -16), Block::Air, "{b:?}");
+            match id {
+                20 | 51 | 52 | 79 | 92 | 95 | 97 | 102 => assert!(drops.is_empty(), "{b:?}"),
+                13 => assert!(matches!(
+                    &drops[..],
+                    [Stack {
+                        id: 13 | 318,
+                        count: 1,
+                        ..
+                    }]
+                )),
+                59 => {
+                    assert_eq!(drops[0], Stack::one(295));
+                    assert_eq!(
+                        drops.get(1).copied(),
+                        (b == Block::Wheat).then_some(Stack::one(296))
+                    );
+                }
+                _ => {
+                    let item = match id {
+                        1 => 4,
+                        2 | 60 | 110 => 3,
+                        16 => 263,
+                        21 => 351,
+                        30 => 287,
+                        31 => 295,
+                        47 => 340,
+                        55 | 73 | 74 => 331,
+                        56 => 264,
+                        78 | 80 => 332,
+                        82 => 337,
+                        89 => 348,
+                        99 => 39,
+                        100 => 40,
+                        103 => 360,
+                        _ => placement::pick(b).expect("placeable inventory form").id,
+                    };
+                    let variant = if id == 21 {
+                        4
+                    } else if item == id || id == 43 {
+                        u64::from(b.variant())
+                    } else {
+                        0
+                    };
+                    assert_eq!(drops.len(), 1, "{b:?} {drops:?}");
+                    assert_eq!((drops[0].id, drops[0].meta), (item, variant), "{b:?}");
+                    let range = match id {
+                        21 => 4..=9,
+                        43 => 2..=2,
+                        47 => 3..=3,
+                        73 | 74 => 4..=5,
+                        80 | 82 => 4..=4,
+                        89 | 115 => 2..=4,
+                        103 => 3..=7,
+                        _ => 1..=1,
+                    };
+                    assert!(
+                        range.contains(&drops[0].count),
+                        "{b:?} expected {range:?}, got {drops:?}"
+                    );
+                }
+            }
+        }
+        record(
+            "harvest",
+            b.state_id(),
+            json!({"material":id,"name":format!("{b:?}"),"tool":held,"ticks":ticks,"drops":drops}),
+        );
+    }
+}
+
+fn enchanted(id: u16, effect: u8, rank: u8) -> Stack {
+    let spells = (0..4096)
+        .filter_map(|seed| crate::enchant::roll(id, 40, seed))
+        .find(|s| s.level(effect) == rank)
+        .expect("reachable tool enchantment");
+    let mut gear = Stack::one(id);
+    gear.enchant(spells);
+    gear
+}
+
+#[test]
+fn harvest_ranges_are_reachable_replayable_and_bounded() {
+    let mut w = World::new(12);
+    // min, max, maximum with Fortune III
+    for (b, item, lo, hi, cap) in [
+        (Block::Bookshelf, 340, 3, 3, 3),
+        (Block::Snow, 332, 4, 4, 4),
+        (Block::Clay, 337, 4, 4, 4),
+        (Block::DoubleSlab, 44, 2, 2, 2),
+        (Block::LapisOre, 351, 4, 9, 36),
+        (Block::RedstoneOre, 331, 4, 5, 8),
+        (Block::GlowingOre, 331, 4, 5, 8),
+        (Block::Melon, 360, 3, 7, 9),
+        (Block::Glowstone, 348, 2, 4, 4),
+    ] {
+        let id = tool(b.launch_id());
+        for (gear, max) in [(Stack::one(id), hi), (enchanted(id, 35, 3), cap)] {
+            let mut span = (u8::MAX, 0);
+            for t in 0..256 {
+                let (ticks, drops) = break_block(&mut w, b, gear, t, Block::Stone);
+                assert!(ticks.is_some());
+                assert_eq!(drops.len(), 1, "{b:?}");
+                assert_eq!(drops[0].id, item, "{b:?}");
+                let count = drops[0].count;
+                assert!(
+                    (lo..=max).contains(&count),
+                    "{b:?} time {t} yielded {count}, expected {lo} to {max}"
+                );
+                span = (span.0.min(count), span.1.max(count));
+                if t % 32 == 0 {
+                    assert_eq!(break_block(&mut w, b, gear, t, Block::Stone).1, drops);
+                }
+            }
+            assert_eq!(span, (lo, max), "{b:?}, gear {gear:?}");
+            let fortune = gear.spells().level(35);
+            record(
+                "yield",
+                format!("{b:?}/{fortune}"),
+                json!({"material":b.launch_id(),"item":item,"fortune":fortune,"min":span.0,"max":span.1,"samples":256}),
+            );
+        }
+    }
+}
+
+#[test]
+fn silk_preserves_the_material_and_clears_temporary_state() {
+    let mut w = World::new(41);
+    for b in [
+        Block::Stone,
+        Block::Grass,
+        Block::CoalOre,
+        Block::Glass,
+        Block::GlassPane,
+        Block::Ice,
+        Block::Clay,
+        Block::Snow,
+        Block::Melon,
+        Block::Glowstone,
+        Block::Bookshelf,
+        Block::RedstoneOre,
+        Block::GlowingOre,
+        Block::LapisOre,
+        Block::DiamondOre,
+        Block::Mycelium,
+        Block::PlacedSpruceLeaves,
+    ] {
+        let id = if b.launch_id() == 18 {
+            278
+        } else {
+            tool(b.launch_id())
+        };
+        let (ticks, drops) = break_block(&mut w, b, enchanted(id, 33, 1), 2, Block::Stone);
+        assert!(ticks.is_some());
+        assert_eq!(drops, [placement::pick(b).unwrap()], "{b:?}");
+        assert_eq!(w.get(15, 116, -16), Block::Air);
+        record(
+            "silk",
+            format!("{b:?}"),
+            json!({"material":b.launch_id(),"drops":drops}),
+        );
+    }
+}
+
+#[test]
+fn supported_ice_leaves_water_only_where_it_can_persist() {
+    use rustcraft_voxel::Generator;
+    for generator in [Generator::CURRENT, Generator::Nether] {
+        let mut w = World::with_generator(64, generator);
+        for support in [Block::Stone, Block::Water, Block::Air] {
+            let (_, drops) = break_block(&mut w, Block::Ice, Stack::one(278), 1, support);
+            assert!(drops.is_empty());
+            let cell = w.get(15, 116, -16);
+            let wet = support != Block::Air && generator != Generator::Nether;
+            assert_eq!(
+                cell,
+                if wet { Block::Water } else { Block::Air },
+                "{generator:?} / {support:?}"
+            );
+            record(
+                "ice",
+                format!("{generator:?}/{support:?}"),
+                json!({"material":79,"water":cell.is_water()}),
+            );
+        }
+    }
+}

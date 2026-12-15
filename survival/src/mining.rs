@@ -34,6 +34,7 @@ fn tool(id: u16) -> (Tool, u8, u16) {
 #[derive(Clone, Copy, Debug)]
 pub struct Harvest {
     pub ticks: u16,
+    /// Base stack before state, random yield and enchantments are applied.
     pub drop: Option<Stack>,
 }
 
@@ -181,10 +182,11 @@ pub(crate) fn digging(
     let drop = (can_collect && drop != 0).then_some(Stack {
         id: drop,
         meta: if block == 21 { 4 } else { 0 },
-        count: if block == 82 || matches!(block, 73 | 74) {
-            4
-        } else {
-            1
+        count: match block {
+            21 | 73 | 74 | 80 | 82 => 4,
+            47 | 103 => 3,
+            43 | 89 => 2,
+            _ => 1,
         },
     });
     Some(Digging {
