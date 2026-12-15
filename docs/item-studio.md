@@ -20,7 +20,7 @@ Search by name, decimal item ID (`35`), exact stack (`35:9`) or serialized block
 | First-person menu | Choose 16:9, 4:3, 9:16 or 21:9 to inspect the full frame |
 | Drag, scroll | Orbit and zoom. In first person, drag changes the background and the hand retains its game projection. |
 | Space, Night, R | Animate the selected view, switch lighting, reset camera and pose |
-| Hover a source tile | Inspect raw pixels at higher magnification |
+| Hover or click a source tile | Magnify raw pixels or find all related stacks |
 | Placed state | Override the world model while retaining the same stack in the other panes. Choose Air for an empty stage. |
 | Inspect grip model | Center the carried mesh instead of placing a block or a vehicle |
 | Pose | Scrub the swing and try the alternate pose where available |
@@ -46,6 +46,8 @@ python3 scripts/validation/item_report.py target/studio/baseline
 ```
 
 Open `target/studio/baseline/index.html` in a browser. No web server or external resources are needed. Click a case heading for a direct link. Back restores the current filters and page. Zoom enlarges a row for pixel inspection.
+
+Expand **Source tiles** to see the assigned sprite and terrain faces. Click a tile to find its other uses or enter `sprite:22` or `terrain:135` in either search field. The latter includes bricks and both kinds of brick slabs. Shared material assignments can include faces that are hidden, tinted or replaced by procedural details. A **source** change marks an edit to an assigned tile or a change in the mapping, even when the printed angle hides that face.
 
 The export includes the viewer snapshot, both atlases and three sets of contact sheets. Each item card shows slots, enlarged icon, placement or model, ground pickup, the lower-right quarter of a 448 × 252 first-person frame, and an explorer. Night uses the same camera positions. State cards show the day view, the opposite view and night. `catalog.json` lists stable keys, source hashes, render adapter, sheet names, rectangles, per-pane pixel hashes and first-person coverage. Keep generated evidence under `target/` or another local scratch directory.
 

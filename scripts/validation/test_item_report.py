@@ -28,6 +28,8 @@ class ItemReportTests(unittest.TestCase):
         files = {}
         data = dict(format=1, version="test", adapter="cpu", backend="test",
                     terrain_sha256="a"*64, sprites_sha256="b"*64, counts={}, files=files)
+        data["tile_sha256"] = {f"{atlas}:{i}": "d"*64
+                               for atlas, size in (("sprite", 256), ("terrain", 384)) for i in range(size)}
         # Only the PNG signature, dimensions and digest are read by the report.
         header = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + struct.pack(">II", 1792, 168)
         for name in ("terrain.png", "sprites.png", "studio.png", "sheet-01.png",
@@ -45,6 +47,7 @@ class ItemReportTests(unittest.TestCase):
             for i, key in enumerate(keys):
                 row = dict(key=key, name="</script> & red", sheet=f"{prefix}-01.png",
                            rect=[i*width, 0, width, 168], sha256={pane: str(i)*64 for pane in panes})
+                row["tiles"] = dict(sprite=None, terrain=[3, 4, 5] if not states or i else None)
                 if states:
                     row["item_id"] = i
                 else:
@@ -107,6 +110,7 @@ class ItemReportTests(unittest.TestCase):
             ("night", "sheet", "../night-01.png"),
             ("items", "sha256", {"hand": "a"*64}),
             ("items", "grip_pixels", {"16:9": 100}),
+            ("items", "tiles", {"sprite": None, "terrain": [3, 4, 999]}),
         ]:
             row = self.manifest[group][0]
             old = row[key]
@@ -117,6 +121,12 @@ class ItemReportTests(unittest.TestCase):
         self.manifest["states"].pop()
         with self.assertRaises(ValueError):
             self.check()
+
+    def test_unseen_base_tile_marks_every_stack_and_state_using_it(self):
+        self.manifest["tile_sha256"]["terrain:5"] = "e"*64
+        self.assertEqual(self.check(), 1)
+        html = (self.new / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(html.count('"panes": ["source"]'), 5)
 
     def test_portrait_visibility_is_separate_from_the_card_crop(self):
         self.manifest["items"][0]["grip_pixels"]["9:16"] = 0

@@ -1,5 +1,6 @@
 //! Enumerate stacks by their game identity. Wear, counts and enchantments
 //! change slot overlays, not the underlying model.
+use crate::{item_art, terrain};
 use rustcraft_survival::{
     ITEMS, RECIPES, SMELTING, Stack, alchemy, creative, item, labels, placement,
 };
@@ -13,7 +14,38 @@ pub(super) struct Entry {
     pub name: String,
     pub creative: bool,
     pub block: Option<Block>,
+    pub tiles: Tiles,
     search: String,
+}
+
+#[derive(Clone, Copy, serde::Serialize)]
+pub(super) struct Tiles {
+    pub sprite: Option<u32>,
+    pub terrain: Option<[u32; 3]>,
+}
+
+impl Tiles {
+    pub fn new(stack: Option<Stack>, block: Option<Block>) -> Self {
+        Self {
+            sprite: stack.filter(|s| s.id >= 256).map(|s| {
+                let [x, y] = item_art::sprite_origin(s);
+                y + x / 16
+            }),
+            terrain: block
+                .filter(|&b| b != Block::Air)
+                .map(|b| [0, 1, 2].map(|face| terrain::face_tile(b, face) & 511)),
+        }
+    }
+
+    fn matches(self, query: &str) -> bool {
+        match query.split_once(':') {
+            Some(("sprite", n)) => self.sprite.is_some_and(|tile| n.parse() == Ok(tile)),
+            Some(("terrain", n)) => self
+                .terrain
+                .is_some_and(|tiles| n.parse::<u32>().is_ok_and(|tile| tiles.contains(&tile))),
+            _ => false,
+        }
+    }
 }
 
 impl Entry {
@@ -23,7 +55,7 @@ impl Entry {
                 self.stack.id == state.launch_id() && self.stack.meta == u64::from(state.variant())
             })
         } else if query.contains(':') {
-            self.key == query
+            self.key == query || self.tiles.matches(query)
         } else if let Ok(id) = query.parse::<u16>() {
             self.stack.id == id
         } else {
@@ -103,6 +135,7 @@ pub(super) fn items() -> Vec<Entry> {
                 stack,
                 key,
                 name,
+                tiles: Tiles::new(Some(stack), block),
                 creative: palette.contains(&(id, meta)),
                 block,
                 search,
@@ -114,6 +147,33 @@ pub(super) fn items() -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_lookup_includes_placed_materials_and_all_variants() {
+        let entries = items();
+        let find = |query: &str| {
+            entries
+                .iter()
+                .filter(|e| e.matches(query))
+                .map(|e| e.key.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert!(find("terrain:135").contains(&"44:4"));
+        assert!(find("terrain:135").contains(&"43:4"));
+        assert!(find("terrain:135").contains(&"45:0"));
+        assert_eq!(find("terrain:105").len(), 16);
+        assert!(find("terrain:78").contains(&"355:0"));
+        assert_eq!(find("sprite:22"), ["278:0"]);
+        for entry in entries {
+            assert!(entry.tiles.sprite.is_some() || entry.tiles.terrain.is_some());
+            if let Some(tile) = entry.tiles.sprite {
+                assert!(tile < 256);
+            }
+            if let Some(tiles) = entry.tiles.terrain {
+                assert!(tiles.iter().all(|&t| t < 384));
+            }
+        }
+    }
 
     #[test]
     fn catalog_covers_definitions_variants_and_brewing_once() {

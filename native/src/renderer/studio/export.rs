@@ -54,11 +54,23 @@ pub(super) fn run(
             files.insert(name, hex::encode(Sha256::digest(fs::read(path)?)));
         }
     }
+    let mut tiles = std::collections::BTreeMap::new();
+    for (name, sheet) in [("terrain", pixels), ("sprite", item_art::sprite_sheet())] {
+        let columns = sheet.width() / 16;
+        for i in 0..(sheet.height() / 16) * columns {
+            let tile =
+                imageops::crop_imm(sheet, i % columns * 16, i / columns * 16, 16, 16).to_image();
+            tiles.insert(
+                format!("{name}:{i}"),
+                hex::encode(Sha256::digest(tile.as_raw())),
+            );
+        }
+    }
     // A manifest means the export completed, including the UI snapshot.
     let manifest = json!({
         "format": 1, "version": env!("CARGO_PKG_VERSION"), "adapter": info.name,
         "counts": {"items": items.len(), "night": night.len(), "states": states.len()},
-        "files": files, "terrain_sha256": hex::encode(Sha256::digest(pixels.as_raw())),
+        "files": files, "tile_sha256":tiles,"terrain_sha256": hex::encode(Sha256::digest(pixels.as_raw())),
         "sprites_sha256": hex::encode(Sha256::digest(item_art::sprite_sheet().as_raw())),
         "backend": format!("{:?}", info.backend), "items": items, "night": night, "states": states,
     });
@@ -253,6 +265,7 @@ fn export_items(
             }
             records.push(json!({
                 "key": entry.key, "name": entry.name, "creative": entry.creative,
+                "tiles": entry.tiles,
                 "sheet": sheet, "rect": [x, y, WIDTH, HEIGHT],
                 "hand_pixels": coverage, "sha256": hashes(&card, &NAMES, &COLUMNS),
             }));
@@ -326,6 +339,7 @@ fn export_states(
             imageops::replace(&mut pixels, &card, x.into(), y.into());
             records.push(json!({
                 "key": b.state_id().to_string(), "name": name, "item_id": b.launch_id(),
+                "tiles": catalog::Tiles::new(None,Some(b)),
                 "sheet": sheet, "rect": [x, y, W, HEIGHT],
                 "sha256": hashes(&card, &["day", "reverse", "night"], &[4, 152, 300, 444]),
             }));

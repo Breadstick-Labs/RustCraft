@@ -23,6 +23,11 @@ mark {background:#513621;color:#ffd6a1;padding:1px 6px;border-radius:4px}
 figure {margin:0;overflow:hidden;position:relative;max-width:100%}
 .strip.zoom figure {max-width:none;width:var(--zoom) !important;image-rendering:pixelated}
 .label button {border:none;padding:0 4px;background:transparent;color:#92e4c6}
+details {margin:6px 0;color:#a6bbcf;font-size:13px}
+summary {cursor:pointer}
+.tiles {display:flex;flex-wrap:wrap;gap:10px;margin:6px 0}
+.tiles button {color:#92e4c6;text-align:left}
+.tile {display:block;width:96px;height:96px;position:relative;overflow:hidden;image-rendering:pixelated;background:#11171e}
 img {position:absolute}
 p {margin:3px 0 8px;font-size:14px;color:#cce0ec}
 p b {color:#f3ca86}
@@ -34,7 +39,7 @@ footer span {margin-right:auto}
 <section><h1>Item Studio</h1><small><span id="machine"></span> · <a href="terrain.png">Terrain</a> · <a href="sprites.png">Sprites</a> · <a href="studio.png">Viewer</a></small></section>
 <small id="summary"></small>
 <nav>
-<input id="search" type="search" placeholder="Name, ID, ID:meta or #state" aria-label="Search catalog">
+<input id="search" type="search" placeholder="Name, ID, ID:meta, #state or tile" aria-label="Search catalog" title="Try terrain:135 or sprite:22 to find all uses of a tile">
 <select id="group" aria-label="View">
 <option value="items">Items · Day</option><option value="night">Items · Night</option>
 <option value="states">Block states</option><option value="">All views</option>
@@ -83,6 +88,41 @@ function append(parent, tag, text) {
   parent.append(node);
   return node;
 }
+function tiles(row) {
+  const result = [];
+  if (row?.tiles?.sprite != null) result.push(['Sprite', 'sprite:' + row.tiles.sprite]);
+  row?.tiles?.terrain?.forEach((id,i) => result.push([['Side','Top','Base'][i], 'terrain:' + id]));
+  return result;
+}
+function addSources(parent, row) {
+  const refs = tiles(row);
+  if (!refs.length) return;
+  const details = append(parent, 'details', '');
+  append(details, 'summary', 'Source tiles · ' + refs.map(([,key]) => key).join(' · '));
+  details.ontoggle = () => {
+    if (!details.open || details.querySelector('.tiles')) return;
+    const list = append(details, 'div', '');
+    list.className = 'tiles';
+    for (const [name, key] of refs) {
+      const [atlas, id] = key.split(':');
+      const button = append(list, 'button', name + ' ' + id);
+      button.title = 'Find all uses of ' + key;
+      button.onclick = () => {
+        search.value = key;
+        group.value = filter.value = verdict.value = '';
+        browse(0);
+      };
+      const tile = append(button, 'span', '');
+      tile.className = 'tile';
+      const img = append(tile, 'img', '');
+      img.alt = key;
+      img.src = new URL(atlas === 'terrain' ? 'terrain.png' : 'sprites.png', new URL(row.sheet, location.href)).href;
+      img.style.width = '1600%';
+      img.style.left = -(id % 16)*100 + '%';
+      img.style.top = -Math.floor(id / 16)*100 + '%';
+    }
+  };
+}
 function card(parent, row, label, state) {
   const [x,y,w,h] = row.rect;
   const coverage = state ? 'Day · Reverse · Night' : row.hand_pixels + ' visible pixels in hand crop';
@@ -114,6 +154,7 @@ function card(parent, row, label, state) {
   img.style.width = state ? '400%' : '200%';
   img.style.left = (-100*x/w) + '%';
   img.style.top = (-100*y/h) + '%';
+  addSources(parent, row);
 }
 function show() {
   const q = search.value.toLowerCase().trim();
@@ -127,6 +168,9 @@ function show() {
         !Object.values(r.new?.grip_pixels || {}).includes(0)) return false;
     if (filter.value === 'low' && r.new?.hand_pixels === undefined) return false;
     if (q.startsWith('#')) return q === caseKey(r);
+    if (/^(terrain|sprite):\d+$/.test(q)) {
+      return [...tiles(r.new), ...tiles(r.old)].some(([,key]) => key === q);
+    }
     if (/^\d+(:\d+)?$/.test(q)) return item.key === q || item.key.split(':')[0] === q;
     const searchable = [item.name, note(r)?.subject, note(r)?.observation, note(r)?.follow_up].join(' ').toLowerCase();
     return q.split(/\s+/).every(t => searchable.includes(t));

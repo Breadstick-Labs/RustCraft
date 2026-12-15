@@ -326,32 +326,46 @@ impl Studio {
             });
         });
         heading(ui, "TEXTURE SOURCE");
-        if let Some(b) = Block::from_item(stack.id, stack.meta) {
-            let b = self.controls.state.unwrap_or(b);
+        let mut lookup = None;
+        if let Some(tile) = entry.tiles.sprite {
+            let [x, y] = item_art::sprite_origin(stack);
             ui.horizontal(|ui| {
-                for (face, label) in ["Side", "Top", "Base"].into_iter().enumerate() {
-                    let tile = terrain::face_tile(b, face as u32) & 511;
+                if tile_image(ui, &self.sprites, tile, 96., "sprite") {
+                    lookup = Some(format!("sprite:{tile}"));
+                }
+                ui.vertical(|ui| {
+                    ui.monospace(format!("Sprite {tile}"));
+                    ui.small(format!("x {x}  y {y}"));
+                    ui.small("16 × 16");
+                });
+            });
+        }
+        if let Some(b) = self.controls.state.or(entry.block)
+            && let Some(tiles) = catalog::Tiles::new(None, Some(b)).terrain
+        {
+            if entry.tiles.sprite.is_some() {
+                ui.small("Placed terrain");
+            }
+            ui.horizontal(|ui| {
+                for (tile, label) in tiles.into_iter().zip(["Side", "Top", "Base"]) {
                     ui.vertical(|ui| {
-                        tile_image(ui, &self.atlas, tile, 56.);
+                        if tile_image(ui, &self.atlas, tile, 56., "terrain") {
+                            lookup = Some(format!("terrain:{tile}"));
+                        }
                         ui.small(label);
-                        ui.monospace(format!("#{tile}"));
+                        ui.monospace(format!("{tile}"));
                     });
                 }
             });
             if terrain::face_tile(b, 0) & terrain::VARIANT_TINT != 0 {
                 ui.small("Color tint applied in game");
             }
-        } else {
-            let [x, y] = item_art::sprite_origin(stack);
-            let tile = x / 16 + y;
-            ui.horizontal(|ui| {
-                tile_image(ui, &self.sprites, tile, 96.);
-                ui.vertical(|ui| {
-                    ui.monospace(format!("#{tile}"));
-                    ui.small(format!("x {x}  y {y}"));
-                    ui.small("16 × 16");
-                });
-            });
+        }
+        if let Some(query) = lookup {
+            self.filter = Filter::All;
+            self.query = query;
+            self.scroll = true;
+            ui.ctx().request_repaint();
         }
         if let Some(b) = entry.block {
             heading(ui, "PLACED STATE");
@@ -682,18 +696,22 @@ fn heading(ui: &mut Ui, text: &str) {
     );
 }
 
-fn tile_image(ui: &mut Ui, atlas: &egui::TextureHandle, tile: u32, width: f32) {
+fn tile_image(ui: &mut Ui, atlas: &egui::TextureHandle, tile: u32, width: f32, kind: &str) -> bool {
     let [w, h] = atlas.size().map(|n| n as f32);
     let uv = Rect::from_min_size(
         pos2((tile % 16 * 16) as f32 / w, (tile / 16 * 16) as f32 / h),
         vec2(16. / w, 16. / h),
     );
-    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(width), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(width), Sense::click());
     ui.painter().rect_filled(rect, 2., INK);
     ui.painter().image(atlas.id(), rect, uv, Color32::WHITE);
-    response.on_hover_ui(|ui| {
-        ui.add(egui::Image::new((atlas.id(), egui::Vec2::splat(240.))).uv(uv));
-    });
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_ui(|ui| {
+            ui.add(egui::Image::new((atlas.id(), egui::Vec2::splat(240.))).uv(uv));
+            ui.monospace(format!("Click to find {kind}:{tile}"));
+        })
+        .clicked()
 }
 
 #[cfg(test)]

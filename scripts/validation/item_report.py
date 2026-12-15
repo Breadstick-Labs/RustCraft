@@ -25,10 +25,24 @@ def local_url(path, root):
         return path.resolve().as_uri()
 
 
+def tile_keys(row):
+    assigned = row["tiles"]
+    if assigned["sprite"] is not None:
+        yield f'sprite:{assigned["sprite"]}'
+    for tile in assigned["terrain"] or ():
+        yield f"terrain:{tile}"
+
+
 def read_export(folder, root):
     data = json.loads((folder / "catalog.json").read_text(encoding="utf-8"))
     if data["format"] != 1:
         raise ValueError("Unsupported Item Studio format")
+    if "tile_sha256" in data:
+        expected = {f"{atlas}:{i}" for atlas, size in (("terrain", 384), ("sprite", 256))
+                    for i in range(size)}
+        if set(data["tile_sha256"]) != expected or not all(
+                re.fullmatch("[0-9a-f]{64}", digest) for digest in data["tile_sha256"].values()):
+            raise ValueError("Incomplete atlas fingerprints")
     sheets = {}
     for name in ("terrain.png", "sprites.png", "studio.png"):
         if name not in data["files"]:
@@ -74,6 +88,12 @@ def read_export(folder, root):
                     for ratio, value in counts.items()
                 ):
                     raise ValueError(f"Invalid full-frame coverage for {key}")
+            if "tile_sha256" in data:
+                refs = set(tile_keys(row))
+                faces = row["tiles"]["terrain"]
+                if (not refs <= data["tile_sha256"].keys() or (not refs and key != "0")
+                        or (faces is not None and len(faces) != 3)):
+                    raise ValueError(f"Invalid source tiles for {group} {key}")
             row["sheet"] = local_url(folder / name, root)
             rows[key] = row
         if not rows or len(rows) != data["counts"][group]:
@@ -109,6 +129,12 @@ def compare(current, baseline=None):
                 if "grip_pixels" in old and "grip_pixels" in new:
                     names.extend("hand " + ratio for ratio, count in new["grip_pixels"].items()
                                  if count != old["grip_pixels"][ratio])
+                if "tile_sha256" in baseline and "tile_sha256" in current and (
+                    old["tiles"] != new["tiles"] or any(
+                        baseline["tile_sha256"][t] != current["tile_sha256"][t] for t in tile_keys(new)
+                    )
+                ):
+                    names.append("source")
                 status = "Changed" if names else "Unchanged"
 
             def card(row):
