@@ -82,14 +82,15 @@ fn registry_shapes_and_light_hold_for_every_neighbor_mask() {
 fn break_block(
     w: &mut World,
     b: Block,
-    held: Stack,
+    held: impl Into<Option<Stack>>,
     time: u64,
     support: Block,
 ) -> (Option<u16>, Vec<Stack>) {
     let mut life = Life::default();
     life.time = time;
     let mut player = Explorer::default();
-    player.pack.items.belt[0] = Some(held);
+    let held = held.into();
+    player.pack.items.belt[0] = held;
     let hit = [15, 116 + i32::from(b.is_upper_door()), -16];
     w.set(15, 115, -16, support);
     w.set(15, 116, -16, b);
@@ -137,7 +138,7 @@ fn break_block(
     if elapsed.is_none() {
         assert_eq!(w.get(hit[0], hit[1], hit[2]), b);
         assert!(drops.is_empty());
-        assert_eq!(player.pack.items.belt[0], Some(held));
+        assert_eq!(player.pack.items.belt[0], held);
     }
     (elapsed, drops)
 }
@@ -342,5 +343,97 @@ fn supported_ice_leaves_water_only_where_it_can_persist() {
                 json!({"material":79,"water":cell.is_water()}),
             );
         }
+    }
+}
+
+#[test]
+fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
+    let mut world = World::new(77);
+    // For each material grade try a pick, axe, shovel and hoe, including
+    // the wrong tools. A quick break does not imply a successful harvest.
+    let grades = [
+        ("wood", [270, 271, 269, 290]),
+        ("stone", [274, 275, 273, 291]),
+        ("iron", [257, 258, 256, 292]),
+        ("diamond", [278, 279, 277, 293]),
+        ("gold", [285, 286, 284, 294]),
+    ];
+    for &b in Block::ALL {
+        let id = b.launch_id();
+        if id == 0 || Block::from_launch_id(id) != Some(b) {
+            continue;
+        }
+        let (hand, bare_drops) = break_block(&mut world, b, None, 12, Block::Stone);
+        let mut times = json!({"hand":hand});
+        let mut returns = json!({"hand":bare_drops});
+        let (shears, sheared) = break_block(&mut world, b, Stack::one(359), 12, Block::Stone);
+        assert_eq!(shears.is_some(), hand.is_some(), "{b:?}, shears");
+        if matches!(id, 18 | 30 | 35 | 106) {
+            assert_eq!(sheared[0].id, if id == 30 { 287 } else { id }, "{b:?}");
+        }
+        times["shears"] = json!(shears);
+        returns["shears"] = json!(sheared);
+        let mut previous = hand;
+        // These drops require a pickaxe of at least the indicated grade.
+        let minimum = match id {
+            1
+            | 4
+            | 16
+            | 23
+            | 24
+            | 43..=45
+            | 48
+            | 61
+            | 62
+            | 67
+            | 71
+            | 87
+            | 98
+            | 101
+            | 108
+            | 109
+            | 112..=114
+            | 116..=118
+            | 121 => Some(1),
+            15 | 21 | 22 | 42 => Some(2),
+            14 | 41 | 56 | 57 | 73 | 74 => Some(3),
+            49 => Some(4),
+            _ => None,
+        };
+        if minimum.is_some() || matches!(id, 30 | 78 | 80) {
+            assert!(bare_drops.is_empty(), "{b:?}, hand");
+        }
+        for (i, (name, tools)) in grades.into_iter().enumerate() {
+            let grade = if name == "gold" { 1 } else { i + 1 };
+            let mut best = hand;
+            for (kind, item) in ["pick", "axe", "shovel", "hoe"].into_iter().zip(tools) {
+                let (ticks, drops) = break_block(&mut world, b, Stack::one(item), 12, Block::Stone);
+                assert_eq!(ticks.is_some(), hand.is_some(), "{b:?} {item}");
+                assert!(ticks <= hand, "{b:?} {item} slower than hand");
+                if let Some(required) = minimum {
+                    assert_eq!(
+                        !drops.is_empty(),
+                        kind == "pick" && grade >= required,
+                        "{b:?} {item}"
+                    );
+                } else if matches!(id, 78 | 80) {
+                    assert_eq!(!drops.is_empty(), kind == "shovel", "{b:?} {item}");
+                }
+                best = best.min(ticks);
+                let tool = format!("{name}_{kind}");
+                times[&tool] = json!(ticks);
+                returns[&tool] = json!(drops);
+            }
+            if name != "gold" {
+                assert!(best <= previous, "{b:?} {name} progression");
+                previous = best;
+            }
+        }
+        record(
+            "tools",
+            id,
+            json!({"name":format!("{b:?}"),"material":id,
+            "ticks":times,"drops":returns}),
+        );
     }
 }

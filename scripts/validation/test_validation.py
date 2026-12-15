@@ -27,6 +27,26 @@ class Probes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing.*b.*extra.*a"):
             run.require("states", ["a", "a"], ["a", "b"])
 
+    def test_missing_sample_group_fails_even_if_registries_still_match(self):
+        with self.assertRaisesRegex(ValueError, "husbandry coverage changed"):
+            run.validate_samples({})
+
+    def test_content_compares_grid_metadata_quantities_and_fuel(self):
+        items = [dict(id="7", max_stack="2", max_damage_value="0", fuel_ticks="10")]
+        rows = [dict(type="shaped", width="2", height="1", input_id_meta_count="- | 7:-1:1",
+                     output_id_meta_count="8:1:2"),
+                dict(type="furnace", input_id_meta_count="7:-1:1", output_id_meta_count="8:0:1")]
+        cases = {"item": {"7": dict(limit=2, durability=0, fuel=10)},
+                 "fuel": {"7": dict(burn_ticks=10)},
+                 "craft": {"0": dict(inputs=[[0, 0], [7, -1]], width=2, height=1,
+                                     output=dict(id=8, meta=1, count=2))},
+                 "smelt": {"7": dict(output=dict(id=8, meta=0, count=1))}}
+        run.validate_content(cases, items, rows)
+        for facts, field in [(cases["craft"]["0"], "inputs"), (cases["smelt"]["7"], "output"),
+                             (cases["item"]["7"], "limit"), (cases["fuel"]["7"], "burn_ticks")]:
+            with patch.dict(facts, {field: None}), self.assertRaisesRegex(ValueError, field):
+                run.validate_content(cases, items, rows)
+
     def test_untrusted_text_is_data_in_the_offline_view(self):
         sample = {"raw": "</script><script>void(0)</script>"}
         with tempfile.TemporaryDirectory() as folder, patch.object(run, "OUTPUT", Path(folder)):
@@ -116,6 +136,39 @@ class Evidence(unittest.TestCase):
         self.assertIsNone(reference.amount("Yes (16) or No"))
         self.assertIsNone(reference.health("Small 5 HP"))
         self.assertIsNone(reference.number("4–5"))
+
+    def test_timings_are_java_ticks_for_the_named_unmodified_material(self):
+        text = ("Intro\nBlock Ore Deepslate Ore Hardness 3 4.5 Tool Breaking time (sec) [ A ] "
+                "Default 1 10.05 (JE) 10 (BE) 1 12 (JE) 12 (BE) "
+                "Wooden 1 1.2 (JE) 1.25 (BE) Golden 1 0.35 (JE) 0.4 (BE) Options")
+        self.assertEqual(reference.break_ticks(text, "Ore"), {"hand": 201, "wood": 24, "gold": 7})
+        self.assertEqual(reference.break_ticks(text, "Deepslate Ore"), {})
+        self.assertEqual(reference.break_ticks(text + '\n' + text, "Ore"), {})
+        self.assertEqual(reference.break_ticks(text.replace("1.2 (JE)", "1.23 (JE)"), "Ore"), {})
+        self.assertEqual(reference.break_ticks(text.replace("(JE)", "(BE)"), "Ore"), {})
+        self.assertEqual(reference.hardness("Ore : 3 Deepslate Ore : 4.5", "Ore"), 3)
+        self.assertIsNone(reference.hardness("Ore : 3 Deepslate Ore : 4.5", "Stone"))
+        self.assertEqual(reference.java_value("JE : 9 BE : 5"), "9")
+        self.assertEqual(reference.java_value("5 or 9"), "5 or 9")
+
+    def test_breaking_time_needs_unique_tool_link_in_the_same_section(self):
+        self.db.executescript("""
+            ALTER TABLE section ADD COLUMN id INTEGER;
+            ALTER TABLE edge ADD COLUMN section INTEGER;
+            INSERT INTO section VALUES (2, 'Breaking',
+              'Block Tile Hardness 1 Tool Breaking time (sec) Default 1 1.5 (JE) Iron 1 0.25 (JE) Options', 11);
+            INSERT INTO node VALUES (3,'wiki:Axe','wiki','Axe','', '{}'),
+                (4,'wiki:Hoe','wiki','Hoe','', '{}');
+            INSERT INTO edge VALUES (2,'links',3,11), (2,'links',4,12);
+        """)
+        cases = {"tools": {"9": {"ticks": {"hand": 30, "iron_axe": 5, "iron_hoe": 25}}}}
+        links = reference.linked_pages(self.db)
+        times = list(reference.breaking(self.db, cases, links))
+        self.assertEqual([(v["field"], v["status"]) for v in times],
+                         [("ticks.hand", "match"), ("ticks.iron_axe", "match")])
+        self.db.execute("UPDATE edge SET section=11 WHERE dst=4")
+        unambiguous, = reference.breaking(self.db, cases, links)
+        self.assertEqual(unambiguous["field"], "ticks.hand")
 
     def test_shaped_layout_retains_gaps_and_accepts_mirror(self):
         slots = [set(), set(), set(), set(), {"A"}, {"B"}, set(), {"C"}, set()]

@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from contextlib import closing
+from decimal import Decimal
 import json
 import re
 import sqlite3
@@ -73,6 +74,74 @@ def linked_pages(db):
     return links
 
 
+def java_value(text):
+    """Only select an edition if both sides have a simple, explicit label."""
+    matched = re.fullmatch(r"JE : ([^:]+) BE : [^:]+", text)
+    return matched[1] if matched else text
+
+
+def hardness(text, title):
+    # Some ore pages list the ordinary and alternate forms on one line.
+    pair = re.fullmatch(re.escape(title) + r" : ([0-9.]+) Deepslate " +
+                        re.escape(title) + r" : [0-9.]+", text)
+    return number(pair[1] if pair else text)
+
+
+def break_ticks(body, title):
+    """Only accept a clearly identified first column and explicit Java seconds."""
+    header = (r"(?:^|\n)Block " + re.escape(title)
+              + r"(?: Deepslate " + re.escape(title) + r")? Hardness [0-9. ]+"
+              + r"(?:Tool )?Breaking time \(secs?\)(?: \[ [A-Z] \])? (Default .+?) Options\b")
+    tables = re.findall(header, body)
+    if len(tables) != 1:
+        return {}
+    tiers = {"Default": "hand", "Wooden": "wood", "Stone": "stone",
+             "Iron": "iron", "Diamond": "diamond", "Golden": "gold"}
+    times = {}
+    for label, seconds in re.findall(r"\b(\w+) 1 ([0-9]+(?:\.[0-9]+)?) \(JE\)", tables[0]):
+        if label not in tiers:
+            continue
+        ticks = Decimal(seconds) * 20
+        if ticks != int(ticks) or label in times:
+            return {}
+        times[label] = int(ticks)
+    return {tiers[label]: ticks for label, ticks in times.items()}
+
+
+def breaking(db, cases, links):
+    tools = {"Pickaxe": "pick", "Shovel": "shovel", "Axe": "axe", "Hoe": "hoe"}
+    for key, case in cases["tools"].items():
+        page = links.get(f"item:{key}")
+        if not page:
+            continue
+        rows = db.execute("""
+            SELECT n.id, s.id, s.body FROM node n JOIN section s ON s.node=n.id
+            WHERE n.key=? AND s.anchor='Breaking'
+        """, (page["key"],)).fetchall()
+        if len(rows) != 1:
+            continue
+        source, section, body = rows[0]
+        times = break_ticks(body, page["title"])
+        if not times:
+            continue
+        linked = {title for title, in db.execute("""
+            SELECT dst.title FROM edge e JOIN node dst ON e.dst=dst.id
+            WHERE e.src=? AND e.section=? AND e.rel='links'
+        """, (source, section)) if title in tools}
+        for tier, ticks in times.items():
+            if tier == "hand":
+                tool = "hand"
+            elif len(linked) == 1:
+                tool = tier + "_" + tools[next(iter(linked))]
+            else:
+                # An image-only tool icon or multiple linked tool families
+                # cannot identify a table column reliably.
+                continue
+            yield measurement("tools", key, "ticks." + tool, case["ticks"][tool],
+                              ticks, page["url"] + "#Breaking",
+                              reason="Java breaking time in 20 Hz ticks. No enchantments or penalties.")
+
+
 def properties(cases, links):
     for key, state in cases["state"].items():
         if not state["base"]:
@@ -82,13 +151,13 @@ def properties(cases, links):
             continue
         fields = page["attrs"]
         for field, prop, parse in [
-            ("hardness", "Hardness", number), ("light", "Luminous", amount),
+            ("hardness", "Hardness", lambda s: hardness(s, page["title"])), ("light", "Luminous", amount),
             ("instrument", "Note block instrument", instrument),
         ]:
-            expected = parse(fields.get(prop, ""))
+            expected = parse(java_value(fields.get(prop, "")))
             observed = state[field]
             if field == "hardness" and observed is None:
-                if expected == -1:
+                if expected == -1 and cases["harvest"][key]["ticks"] is None:
                     observed = "unbreakable"
                     expected = "unbreakable"
                 else:
@@ -102,7 +171,7 @@ def properties(cases, links):
         page = links.get(f"item:{key}")
         if not page or int(key) in technical:
             continue
-        stack = amount(page["attrs"].get("Stackable", ""))
+        stack = amount(java_value(page["attrs"].get("Stackable", "")))
         yield measurement("item", key, "limit", item["limit"], 1 if stack == 0 else stack, page["url"])
 
     for group in ("health", "encounter"):
@@ -110,7 +179,7 @@ def properties(cases, links):
             page = links.get(f"entity:{creature['entity']}")
             if page:
                 observed = creature["health"]
-                hp = health(page["attrs"].get("Health points", ""))
+                hp = health(java_value(page["attrs"].get("Health points", "")))
                 yield measurement(group, key, "health", observed, hp, page["url"])
 
 
@@ -170,6 +239,7 @@ def compare(cases, path, review_path):
             raise ValueError("no related pages in the supplied graph")
         checks = list(properties(cases, links))
         checks.extend(recipes(db, cases, links))
+        checks.extend(breaking(db, cases, links))
         if review_path:
             reviews = json.loads(review_path.read_text(encoding="utf8"))
             checks.extend(reviewed(db, cases, reviews))

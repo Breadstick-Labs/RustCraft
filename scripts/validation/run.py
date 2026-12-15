@@ -66,7 +66,72 @@ def require(label, actual, expected):
         )
 
 
+def expect(facts, label, **expected):
+    for name, value in expected.items():
+        if not reference.equal(facts[name], value):
+            raise ValueError(f"{label}/{name} read {facts[name]}, catalog has {value}")
+
+
+def validate_content(cases, items, recipes):
+    for row in items:
+        key = row["id"]
+        expect(cases["item"][key], f"item/{key}", limit=int(row["max_stack"]),
+               durability=int(row["max_damage_value"]), fuel=int(row["fuel_ticks"]))
+        if int(row["fuel_ticks"]):
+            expect(cases["fuel"][key], f"fuel/{key}", burn_ticks=int(row["fuel_ticks"]))
+
+    index = 0
+    for row in recipes:
+        item, meta, count = map(int, row["output_id_meta_count"].split(":"))
+        output = dict(id=item, meta=meta, count=count)
+        recipe = row["input_id_meta_count"]
+        if row["type"] == "furnace":
+            key = recipe.split(":")[0]
+            expect(cases["smelt"][key], f"smelt/{key}", output=output)
+            continue
+        inputs = []
+        for token in recipe.split():
+            if token == "-":
+                inputs.append([0, 0])
+            elif token not in ("|", "/", "+"):
+                ingredient, meta, amount = map(int, token.split(":"))
+                # Some historical rows repeat the entire stack size on
+                # each cell. The game consumes one per occupied slot.
+                if amount < 1:
+                    raise ValueError(f"craft/{index} has an empty ingredient")
+                inputs.append([ingredient, meta])
+        expect(cases["craft"][str(index)], f"craft/{index}", inputs=inputs, output=output,
+               width=int(row["width"] or 0), height=int(row["height"] or 0))
+        index += 1
+
+
+def validate_samples(cases):
+    # The registry cannot express these fixtures. Keep the sampled cases
+    # explicit so an accidentally skipped test cannot shrink a green report.
+    groups = {
+        "husbandry": "wolf saddle sheep/Grass sheep/Stone",
+        "family": "Sheep/296 Sheep/124 Cow/296 Chicken/296 Mooshroom/296 Pig/296",
+        "silk": ("Stone Grass CoalOre Glass GlassPane Ice Clay Snow Melon Glowstone Bookshelf "
+                 "RedstoneOre GlowingOre LapisOre DiamondOre Mycelium PlacedSpruceLeaves"),
+        "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
+        "timing": "button",
+        "displaced": ("RedstoneWire RedstoneTorch Repeater Lever StoneButton StonePlate WoodPlate "
+                      "Torch Ladder Pumpkin JackOLantern Melon Cobweb Cake SnowLayer Fire"),
+        "container": "furnace 282/Survival 282/Creative 335/Survival 335/Creative",
+        "support": "Stone Planks Glass Slab Leaves Fence Air",
+        "encounter": "Dragon",
+    }
+    for group, keys in groups.items():
+        require(group, cases.get(group, {}).keys(), keys.split())
+    materials = "Bookshelf Snow Clay DoubleSlab LapisOre RedstoneOre GlowingOre Melon Glowstone"
+    require("yield", cases["yield"].keys(),
+            (f"{kind}/{level}" for kind in materials.split() for level in (0, 3)))
+    require("ice", cases["ice"].keys(),
+            (f"{world}/{floor}" for world in ("Uplands", "Nether") for floor in ("Stone", "Water", "Air")))
+
+
 def validate(cases):
+    validate_samples(cases)
     registry = cases["registry"]["live"]
     require("serving", cases["serving"].keys(), map(str, range(1, 7)))
     for group in ("state", "harvest", "piston"):
@@ -81,6 +146,14 @@ def validate(cases):
     require("fuel", cases["fuel"].keys(), (row["id"] for row in items if int(row["fuel_ticks"])))
     require("materials", (s["material"] for s in cases["state"].values() if s["base"]),
             [0] + [int(row["id"]) for row in items if row["block_key"]])
+    require("tools", cases["tools"].keys(), (row["id"] for row in items if row["block_key"]))
+    tool_names = ["hand", "shears"] + [
+        f"{tier}_{kind}" for tier in ("wood", "stone", "iron", "diamond", "gold")
+        for kind in ("pick", "axe", "shovel", "hoe")
+    ]
+    for key, result in cases["tools"].items():
+        for field in ("ticks", "drops"):
+            require(f"tools/{key}/{field}", result[field].keys(), tool_names)
     require("craft", cases["craft"].keys(), map(str, range(registry["recipes"])))
     recipes = [*rows(CATALOG / "recipes.csv"), *rows(ROOT / "survival/recipes.csv")]
     require("smelt", cases["smelt"].keys(),
@@ -88,6 +161,7 @@ def validate(cases):
     if len(recipes) != registry["recipes"] + registry["smelting"] or len(items) != registry["items"]:
         raise ValueError("registry and checked-in content sizes disagree")
 
+    validate_content(cases, items, recipes)
     species = [int(r["id"]) for r in rows(CATALOG / "world-registry.csv")
                if r["registry"] == "entity" and r["launch_role"] == "reachable mob type"]
     encounter = [entry["entity"] for entry in cases["encounter"].values()]
