@@ -254,7 +254,16 @@ impl Hand {
         pose.wrist.x += self.sway.x * 0.62 * anchor;
         pose.wrist.y += self.sway.y * 0.49 * anchor;
         pose.wrist.x = pose.wrist.x * compact + depth * (wide - 1.).max(0.) / 1.8 * anchor;
-        pose.wrist.y = pose.wrist.y * compact - depth * 0.5 * (1. - compact) * anchor;
+        // Short fixtures can float clear of the hand on compact screens.
+        // Shrink them toward the bottom of the hand projection (1.6*y/depth).
+        // Taller models already run offscreen and need their full height.
+        let fixture = self.stack.is_some_and(|s| {
+            matches!(s.id, 50 | 96 | 111)
+                || rustcraft_voxel::Block::from_item(s.id, s.meta)
+                    .is_some_and(crate::machine_art::special)
+        });
+        let edge = if fixture { 1. / 1.6 } else { 0.5 };
+        pose.wrist.y = pose.wrist.y * compact - depth * edge * (1. - compact) * anchor;
         pose.size *= compact;
         pose.wrist.y -= self.lower * depth;
         pose
@@ -400,6 +409,22 @@ mod tests {
                 assert!(
                     lo.x > 0.55 && lo.x < 0.99 && lo.y < 0.99 && hi.y > 0.1,
                     "{name} at {aspect}: {lo:?}..{hi:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn compact_devices_remain_attached_to_the_frame() {
+        for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+            for id in [
+                27, 28, 50, 55, 63, 66, 68, 69, 70, 72, 75, 76, 77, 93, 94, 96, 111,
+            ] {
+                let vertices = model(Some(Stack::one(id)), 0., aspect);
+                let (lo, hi) = projected_extents(&vertices, aspect);
+                assert!(
+                    lo.x > 0.55 && lo.y < 0.98 && hi.max_element() >= 1.,
+                    "{id} at {aspect}: {lo:?}..{hi:?}"
                 );
             }
         }
