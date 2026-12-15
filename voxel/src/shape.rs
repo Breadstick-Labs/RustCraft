@@ -92,11 +92,17 @@ pub fn connected(b: Block) -> bool {
 }
 /// Represent a single unplaced item. Panes and bars are sheets, and
 /// wall attachments are centered until they have a supporting neighbor.
+/// Fences show one segment with both rails so the item reads at slot size.
 pub fn item(block: Block) -> Shape {
     let mut shape = Shape::empty();
     match block.launch_id() {
         65 | 101 | 102 => shape.add([0, 0, 7], [16, 16, 9]),
         50 | 75 | 76 => shape.add([7, 0, 7], [9, 11, 9]),
+        85 | 113 => {
+            shape = at(block, [block, block, Block::Air, Block::Air], false);
+            // Draw the far rails behind the post in the inventory.
+            shape.parts[..shape.count].sort_unstable_by_key(|b| b.min[0]);
+        }
         _ => return at(block, [Block::Air; 4], false),
     }
     shape
@@ -258,6 +264,19 @@ fn single_panes_and_ladders_are_centered_sheets_while_held() {
         );
     }
     assert_eq!(item(Block::Slab).bounds().unwrap().max[1], 8);
+}
+
+#[test]
+fn portable_fences_show_a_straight_run_and_isolated_posts_stay_unconnected() {
+    for id in [85, 113] {
+        let block = Block::from_launch_id(id).unwrap();
+        let held = item(block);
+        assert_eq!(held.parts().len(), 5);
+        let run = at(block, [block, block, Block::Air, Block::Air], false);
+        assert!(run.parts().iter().all(|p| held.parts().contains(p)));
+        assert!(held.parts().is_sorted_by_key(|b| b.min[0]));
+        assert_eq!(at(block, [Block::Air; 4], false).parts().len(), 1);
+    }
 }
 
 #[cfg(test)]

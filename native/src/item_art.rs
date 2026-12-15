@@ -228,6 +228,13 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
     };
     let mut mesh = egui::Mesh::with_texture(icon.texture);
     let point = |x: f32, y: f32, z: f32| {
+        if matches!(s.id, 85 | 113) {
+            // Open up the gaps between the rails and the center post.
+            return c.at([
+                8. + (x - 8.) * 0.72 - (z - 8.) * 0.40,
+                8. + (x - 8.) * 0.19 + (z - 8.) * 0.26 - (y - 8.) * 0.65,
+            ]);
+        }
         if s.id == 122 {
             // A lower angle keeps the taper legible at hotbar size.
             return c.at([8. + (x - z) * 0.49, 14.4 + (x + z - 16.) * 0.14 - y * 0.81]);
