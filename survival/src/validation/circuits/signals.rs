@@ -184,3 +184,134 @@ fn removing_an_attached_switch_releases_its_load_through_an_opaque_support() {
         );
     }
 }
+
+#[test]
+fn contacts_resample_at_the_first_deadline_even_across_reload() {
+    let mut w = World::new(13);
+    let plate = [15, 116, 0];
+    for block in [Block::StonePlate, Block::WoodPlate, Block::DetectorRail] {
+        for last in [0, 19, 20, 21, 39, 40] {
+            let mut m = Machines::default();
+            place(&mut w, &mut m, plate, block, EAST);
+            let expected = 20 * (last / 20 + 1);
+            let mut released = None;
+            for t in 0..=expected {
+                if t <= last {
+                    m.contact(
+                        &mut w,
+                        plate,
+                        block == Block::DetectorRail,
+                        block == Block::WoodPlate,
+                        t,
+                    );
+                }
+                m.tick(&mut w, t);
+                if m.signal(plate) == 0 {
+                    released.get_or_insert(t);
+                }
+                if matches!(t, 1 | 19 | 20 | 39) {
+                    resume(&mut m);
+                }
+            }
+            assert_eq!(released, Some(expected), "{block:?}, last contact {last}");
+            record(
+                "release",
+                format!("{block:?}/{last}"),
+                json!({"material":block.launch_id(),"last_contact":last,"released":released}),
+            );
+        }
+    }
+}
+
+#[test]
+fn each_input_can_invert_a_torch_but_dust_cannot_relay_into_more_dust_via_stone() {
+    use Block::*;
+    let mut world = World::new(64);
+    let stone = [15, 116, 0];
+    let inverter = [16, 116, 0];
+    let output = [17, 116, 0];
+    let wire = [15, 116, 1];
+    for input in [
+        Lever,
+        StoneButton,
+        StonePlate,
+        WoodPlate,
+        DetectorRail,
+        RedstoneWire,
+        Repeater,
+        RedstoneTorch,
+    ] {
+        let mut m = Machines::default();
+        for x in 12..=17 {
+            for y in 115..=117 {
+                for z in 0..=1 {
+                    world.set(x, y, z, Air);
+                }
+            }
+        }
+        place(&mut world, &mut m, stone, Stone, EAST);
+        world.set(16, 116, 0, RedstoneTorch);
+        m.edit(&mut world, inverter, [0., 0., 1.], [-1, 0, 0]);
+        place(&mut world, &mut m, output, Tideglass, EAST);
+        m.tick(&mut world, 0);
+        m.tick(&mut world, 2);
+        assert_eq!(read(&mut world, output).emission(), 15);
+        let source = match input {
+            RedstoneTorch => [15, 115, 0],
+            Repeater => [14, 116, 0],
+            _ => [15, 117, 0],
+        };
+        place(&mut world, &mut m, source, input, EAST);
+        let switch = [source[0] - 1, source[1], 0];
+        match input {
+            StonePlate | WoodPlate | DetectorRail => m.contact(
+                &mut world,
+                source,
+                input == DetectorRail,
+                input == WoodPlate,
+                3,
+            ),
+            Lever | StoneButton => assert!(m.interact(&mut world, source, 3)),
+            RedstoneTorch => (),
+            _ => {
+                place(&mut world, &mut m, switch, Lever, EAST);
+                assert!(m.interact(&mut world, switch, 3));
+                if input == RedstoneWire {
+                    // Block the valid diagonal connection over the step.
+                    world.set(15, 117, 1, Stone);
+                    place(&mut world, &mut m, wire, RedstoneWire, EAST);
+                }
+            }
+        }
+        let mut off = None;
+        for t in 3..=9 {
+            m.tick(&mut world, t);
+            if read(&mut world, output).emission() == 0 {
+                off.get_or_insert(t);
+            }
+            assert_eq!(m.signal(wire), 0, "weak power must not feed dust");
+            if t == 4 {
+                resume(&mut m);
+            }
+        }
+        assert_eq!(
+            off,
+            Some(if matches!(input, RedstoneTorch | Repeater) {
+                7
+            } else {
+                5
+            }),
+            "{input:?}"
+        );
+        place(&mut world, &mut m, source, Air, EAST);
+        for t in 10..=12 {
+            m.tick(&mut world, t);
+        }
+        assert_eq!(read(&mut world, output).emission(), 15, "{input:?}");
+        record(
+            "inverter",
+            format!("{input:?}"),
+            json!({"source":input.launch_id(),"receiver":76,"disabled":off,"restored":12}),
+        );
+    }
+}

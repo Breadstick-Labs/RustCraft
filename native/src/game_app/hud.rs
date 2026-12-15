@@ -293,6 +293,7 @@ fn material(block: Block) -> Option<(Stack, String)> {
     let label = match block {
         Block::Water => "Water".into(),
         Block::Lava => "Lava".into(),
+        b if b.launch_id() == 123 => format!("Tideglass · {}/15", b.emission()),
         b if b.wheat_age() == Some(7) => "Ripe wheat".into(),
         b if b.wheat_age().is_some() => "Growing wheat".into(),
         _ => labels::name(Some(icon)),
@@ -387,6 +388,12 @@ fn crosshair_names_cover_material_variants_without_leaking_hidden_state() {
     assert_eq!(label(Block::from_item(35, 14).unwrap()), "Red Wool");
     assert_eq!(label(Block::wheat(1)), "Growing wheat");
     assert_eq!(label(Block::wheat(7)), "Ripe wheat");
+    for power in 0..=15 {
+        assert_eq!(
+            label(Block::tideglass(power)),
+            format!("Tideglass · {power}/15")
+        );
+    }
     for &block in &Block::ALL[1..] {
         let text = label(block);
         assert!(!text.is_empty() && !text.contains('?'), "{block:?}");

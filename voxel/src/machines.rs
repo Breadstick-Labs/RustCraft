@@ -80,11 +80,12 @@ struct Node {
     torch_switches: Vec<u64>,
 }
 impl Node {
-    /// Neighbor that receives a strong signal and can pass it on.
-    fn strong_target(&self, p: Cell) -> Option<Cell> {
+    /// Support that receives power. Dust gives its support weak power,
+    /// so it can operate a device but cannot feed another wire through it.
+    fn powered_support(&self, p: Cell) -> Option<Cell> {
         let d = match self.id {
             69 | 77 => self.attachment,
-            70 | 72 | 28 => [0, -1, 0],
+            55 | 70 | 72 | 28 => [0, -1, 0],
             76 => [0, 1, 0],
             93 => self.facing,
             _ => return None,
@@ -229,7 +230,7 @@ impl Machines {
         let b = read(w, p);
         if let Some(old) = self.nodes.remove(&p) {
             if old.signal > 0
-                && let Some(support) = old.strong_target(p)
+                && let Some(support) = old.powered_support(p)
             {
                 self.wake(support);
             }
@@ -283,10 +284,10 @@ impl Machines {
         if self.nodes.contains_key(&p) {
             self.dirty.insert(p);
         }
-        let strong = self
+        let support = self
             .nodes
             .get(&p)
-            .and_then(|source| source.strong_target(p));
+            .and_then(|source| source.powered_support(p));
         for d in NEIGHBORS {
             let q = offset(p, d, 1);
             if self.nodes.contains_key(&q) {
@@ -297,7 +298,7 @@ impl Machines {
                 if let Some(node) = self.nodes.get(&r) {
                     // A piston checks quasi-power only after a neighbouring update.
                     // Attached switches also notify the neighbours of their support.
-                    if matches!(node.id, 29 | 33) && r != p && strong != Some(q) {
+                    if matches!(node.id, 29 | 33) && r != p && support != Some(q) {
                         continue;
                     }
                     self.dirty.insert(r);
@@ -388,8 +389,11 @@ impl Machines {
         let changed = !n.manual;
         n.manual = true;
         if n.pending.is_none_or(|(due, _)| due <= time) {
-            n.pending = Some((time + 10, 0));
-            self.due.entry(time + 10).or_default().insert(p);
+            // Sample on whole seconds from the initial contact. Continued
+            // contact at the deadline keeps the signal high without a glitch.
+            let due = time + 20;
+            n.pending = Some((due, 0));
+            self.due.entry(due).or_default().insert(p);
         }
         if changed {
             self.wake(p);
@@ -411,7 +415,7 @@ impl Machines {
         if best > 0 || self.nodes.contains_key(&q) {
             return best;
         }
-        // Only full, opaque supports relay strong power. Collision alone
+        // Only full, opaque supports relay power. Collision alone
         // also includes glass, leaves and open-sided structures.
         let support = read(w, q);
         if !support.is_solid()
@@ -426,7 +430,8 @@ impl Machines {
                 continue;
             }
             if let Some(n) = self.nodes.get(&r)
-                && n.strong_target(r) == Some(q)
+                && n.powered_support(r) == Some(q)
+                && !(n.id == 55 && self.nodes.get(&p).is_some_and(|target| target.id == 55))
             {
                 best = best.max(n.signal);
             }

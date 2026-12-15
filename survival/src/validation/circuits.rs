@@ -170,8 +170,7 @@ fn every_source_operates_each_receiver_once_and_releases() {
                     0
                 };
                 let stop = match input {
-                    StonePlate | WoodPlate | DetectorRail => 10,
-                    StoneButton => 20,
+                    StonePlate | WoodPlate | DetectorRail | StoneButton => 20,
                     Repeater => 14,
                     _ => 12,
                 };
