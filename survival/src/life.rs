@@ -57,6 +57,8 @@ pub enum Command {
     Use,
     Attack,
     Respawn,
+    /// Synchronous shortcut for scripted Life::act calls. Player commands
+    /// must include the exact offer and item visible when they clicked.
     Enchant(u8),
     DismissEnding,
     WriteSign(u8, [char; 15]),
@@ -77,6 +79,12 @@ pub enum Command {
     EndMeal,
     /// Continuation of a placement press, never a new interaction.
     RepeatUse,
+    EnchantOffer {
+        index: u8,
+        nonce: u64,
+        prices: [u8; 3],
+        target: Option<Stack>,
+    },
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
@@ -899,6 +907,11 @@ impl Life {
         mining: bool,
         cmd: Option<Command>,
     ) -> Outcome {
+        // Bind the displayed price before live station validation refreshes it.
+        let cmd = match cmd {
+            Some(Command::Enchant(index)) => Some(a.gear.enchant_command(index, a.pack.cursor)),
+            other => other,
+        };
         self.act_from(w, a, aim, mining, cmd, None)
     }
 
@@ -989,6 +1002,15 @@ impl Life {
             if a.mode == crate::progress::Mode::Creative {
                 a.pack.items.belt[aim.slot] = original;
             }
+            return Outcome::default();
+        }
+        if active
+            && matches!(cmd, Some(Command::Use))
+            && original.is_some_and(|s| s.id == 263)
+            && a.mount.is_none()
+            && !self.arrivals.contains_key(&a.owner)
+            && self.fuel_cart(w, a, aim, player)
+        {
             return Outcome::default();
         }
         if active && matches!(cmd, Some(Command::Use)) && self.load_device(w, a, aim) {

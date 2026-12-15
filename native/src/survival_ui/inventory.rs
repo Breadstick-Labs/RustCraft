@@ -293,7 +293,9 @@ pub(super) fn panel(
                                     )
                                     .clicked()
                                 {
-                                    actions.cmd = Some(Command::Enchant(i as u8));
+                                    actions.cmd = Some(
+                                        actor.gear.enchant_command(i as u8, actor.pack.cursor),
+                                    );
                                 }
                             }
                         });

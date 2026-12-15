@@ -1,0 +1,182 @@
+use super::*;
+
+const POS: [i32; 3] = [8, 116, 8];
+fn aim(sign: f32) -> Aim {
+    Aim {
+        feet: [8.5, 114.84, 8.5 - sign * 3.],
+        direction: [0., 0., sign],
+        slot: 0,
+        hit: None,
+        can_place: true,
+    }
+}
+
+fn setup() -> (Life, World) {
+    let mut w = World::new(101);
+    let mut life = Life::default();
+    life.rules.spawn_animals = false;
+    life.rules.spawn_monsters = false;
+    w.set(8, 115, 8, Block::Stone);
+    w.set(8, 116, 8, Block::Rail);
+    life.fleet
+        .launch(&mut w, VehicleKind::FurnaceCart, POS, aim(1.).direction)
+        .unwrap();
+    (life, w)
+}
+
+// Inspect the state the next host would restore, including direction.
+// The public view exposes yaw, which only updates during actual motion.
+fn cart(life: &Life) -> (u16, f32) {
+    let value = serde_json::to_value(&life.fleet).unwrap();
+    let c = &value["crafts"][0];
+    (
+        c["fuel"].as_u64().unwrap() as u16,
+        c["dir"][1].as_f64().unwrap() as f32,
+    )
+}
+fn reload<T: serde::Serialize + serde::de::DeserializeOwned>(s: &T) -> T {
+    serde_json::from_slice(&serde_json::to_vec(s).unwrap()).unwrap()
+}
+
+fn operator(owner: u64, mode: Mode, meta: u64) -> Explorer {
+    let mut a = Explorer::default();
+    a.owner = owner;
+    a.mode = mode;
+    a.pack.items.belt[0] = Some(Stack {
+        id: 263,
+        meta,
+        count: 64,
+    });
+    a
+}
+
+#[test]
+fn the_last_whole_charge_is_owned_by_one_player_even_at_a_save_boundary() {
+    for meta in [0, 1] {
+        for mode in [Mode::Survival, Mode::Creative] {
+            for before in [0u16, 61200, 61934, 61935, 61936, 64800, 65535] {
+                let (mut life, mut w) = setup();
+                if before == u16::MAX {
+                    // A legacy cart at saturation. No new purchase can
+                    // partially fill the tank to create this checkpoint.
+                    let mut saved = serde_json::to_value(&life.fleet).unwrap();
+                    saved["crafts"][0]["fuel"] = json!(before);
+                    life.fleet = serde_json::from_value(saved).unwrap();
+                } else if before > 0 {
+                    let mut filler = operator(3, Mode::Survival, meta);
+                    for _ in 0..18 {
+                        life.act(&mut w, &mut filler, aim(1.), false, Some(Command::Use));
+                    }
+                    assert_eq!(filler.pack.items.belt[0].unwrap().count, 46);
+                    // An isolated rail consumes one powered step without travel.
+                    for t in 0..64800 - before {
+                        life.fleet
+                            .tick(&mut w, &mut life.machines, &[aim(1.).feet], u64::from(t));
+                    }
+                }
+                life = reload(&life);
+                assert_eq!(cart(&life), (before, 1.));
+                let mut after = before;
+                let mut dir = 1.;
+                let mut spent = 0;
+                let mut accepted = 0;
+                for (owner, sign) in [(1, -1.), (2, 1.)] {
+                    let mut a = operator(owner, mode, meta);
+                    let expected = after.checked_add(3600);
+                    life.act(&mut w, &mut a, aim(sign), false, Some(Command::Use));
+                    if let Some(new) = expected {
+                        after = new;
+                        dir = sign;
+                        accepted += 1;
+                    }
+                    let debit = u8::from(expected.is_some() && mode == Mode::Survival);
+                    assert_eq!(
+                        a.pack.items.belt[0],
+                        Some(Stack {
+                            id: 263,
+                            meta,
+                            count: 64 - debit
+                        })
+                    );
+                    spent += debit;
+                    life = reload(&life);
+                    assert_eq!(cart(&life), (after, dir));
+                }
+                w.set(8, 116, 7, Block::Rail);
+                w.set(8, 116, 9, Block::Rail);
+                life.tick(&mut w, &[aim(1.).feet]);
+                assert_eq!(cart(&life), (after - 1, dir));
+                let delta = life.fleet.views().next().unwrap().at[2] - 8.5;
+                assert_eq!(delta.signum(), dir);
+                record(
+                    "cart_charge",
+                    format!("{mode:?}/{meta}/{before}"),
+                    json!({
+                        "before":before,"after":after,"accepted":accepted,"spent":spent,
+                        "heading":dir as i32,"next":after-1,"players":2,
+                    }),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn held_use_never_recharges_twice_or_starts_a_station_behind_a_cart() {
+    for mode in [Mode::Survival, Mode::Creative] {
+        for meta in [0, 1, 2, u64::MAX] {
+            let (mut life, mut w) = setup();
+            w.set(8, 116, 7, Block::EnchantingTable);
+            let mut a = operator(3, mode, meta);
+            let look = Aim {
+                hit: Some(([8, 116, 7], [8, 116, 8])),
+                ..aim(-1.)
+            };
+            for command in [Command::Use, Command::RepeatUse, Command::RepeatUse] {
+                life.act(&mut w, &mut a, look, false, Some(command));
+                assert!(matches!(a.station, Station::Closed));
+                assert_eq!(cart(&life).0, if meta < 2 { 3600 } else { 0 });
+                assert_eq!(
+                    a.pack.items.belt[0].unwrap().count,
+                    64 - u8::from(meta < 2 && mode == Mode::Survival)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_obstructed_cart_or_empty_stack_cannot_spend_coal() {
+    let (mut life, mut w) = setup();
+    let mut a = operator(1, Mode::Survival, 0);
+    w.set(8, 116, 9, Block::Stone);
+    let look = Aim {
+        hit: Some(([8, 116, 9], [8, 116, 10])),
+        ..aim(-1.)
+    };
+    life.act(&mut w, &mut a, look, false, Some(Command::Use));
+    assert_eq!(cart(&life), (0, 1.));
+    assert_eq!(a.pack.items.belt[0].unwrap().count, 64);
+    w.set(8, 116, 9, Block::Air);
+    a.pack.items.belt[0].as_mut().unwrap().count = 0;
+    life.act(&mut w, &mut a, aim(-1.), false, Some(Command::Use));
+    assert_eq!(cart(&life), (0, 1.));
+}
+
+#[test]
+fn an_idle_or_derailed_cart_retains_fuel_until_it_can_run() {
+    let (mut life, mut w) = setup();
+    let mut a = operator(1, Mode::Survival, 1);
+    life.act(&mut w, &mut a, aim(-1.), false, Some(Command::Use));
+    life.tick(&mut w, &[]);
+    w.set(8, 116, 8, Block::Air);
+    life.tick(&mut w, &[aim(-1.).feet]);
+    life = reload(&life);
+    assert_eq!(cart(&life), (3600, -1.));
+    w.set(8, 116, 8, Block::Rail);
+    for t in 1..=3601 {
+        life.fleet
+            .tick(&mut w, &mut life.machines, &[aim(-1.).feet], t);
+        assert_eq!(cart(&life).0, 3600u16.saturating_sub(t as u16));
+    }
+}

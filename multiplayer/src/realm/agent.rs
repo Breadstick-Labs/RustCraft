@@ -65,7 +65,11 @@ fn command(a: &Action, actor: &Explorer, life: &Life) -> Result<Option<Command>>
                     && actor.gear.levels >= u32::from(actor.gear.offers[index as usize - 1]),
                 "Pick up equipment and check level cost"
             );
-            Some(Command::Enchant(index as u8 - 1))
+            Some(
+                actor
+                    .gear
+                    .enchant_command(index as u8 - 1, actor.pack.cursor),
+            )
         }
         Write if matches!(actor.station, Station::Sign(_)) => {
             ensure!(

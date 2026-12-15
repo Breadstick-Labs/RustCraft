@@ -220,6 +220,40 @@ def validate_travel(cases):
             expect(row, f"gate_site/{key}", retained=True)
 
 
+def validate_transactions(cases):
+    require("table_offer", cases.get("table_offer", {}).keys(),
+            (f"{seed}/{before}/{after}/{i}" for seed in range(1, 129)
+             for before in (0, 30) for after in (0, 30) for i in range(3)))
+    for key, row in cases["table_offer"].items():
+        _, before, after, _ = key.split("/")
+        expect(row, f"table_offer/{key}", initial_paid=row["price"] if before == after else 0,
+               final_paid=row["price"], nonce=2, viewers=2)
+        if row["price"] <= 0 or row["spells"] == 0:
+            raise ValueError(f"table_offer/{key} missing price or result")
+    parts = "Glass Slab Stone Torch Water".split()
+    require("table_gap", cases.get("table_gap", {}).keys(),
+            (f"{block}/{layer}/{dy}/{dx}/{dz}" for block in parts for layer in (0, 1)
+             for dy in (0, 1) for dx in range(-1, 2) for dz in range(-1, 2) if dx or dz))
+    for key, row in cases["table_gap"].items():
+        dx, dz = map(int, key.split("/")[-2:])
+        expect(row, f"table_gap/{key}", shelves=13 if dx and dz else 15,
+               restored=row["clear"], nonce=1, paid=0)
+        if row["clear"] == row["blocked"]:
+            raise ValueError(f"table_gap/{key} did not refresh the offer")
+    charges = (0, 61200, 61934, 61935, 61936, 64800, 65535)
+    require("cart_charge", cases.get("cart_charge", {}).keys(),
+            (f"{mode}/{meta}/{fuel}" for mode in ("Survival", "Creative")
+             for meta in (0, 1) for fuel in charges))
+    for key, row in cases["cart_charge"].items():
+        mode, _, initial = key.split("/")
+        before = int(initial)
+        accepted = min(2, (65535 - before) // 3600)
+        after = before + 3600 * accepted
+        expect(row, f"cart_charge/{key}", before=before, accepted=accepted, after=after,
+               spent=accepted if mode == "Survival" else 0, next=after - 1,
+               heading=-1 if accepted == 1 else 1, players=2)
+
+
 def validate_samples(cases):
     # The registry cannot express these fixtures. Keep the sampled cases
     # explicit so an accidentally skipped test cannot shrink a green report.
@@ -251,6 +285,7 @@ def validate_samples(cases):
     validate_families(cases.get("family", {}))
     validate_signals(cases)
     validate_travel(cases)
+    validate_transactions(cases)
     hours = {"Clear": (12522,12523,23477,23478), "Rain": (12001,12002,23998,23999),
              "Thunder": (0,6000,18000)}
     require("sleep", cases["sleep"].keys(),

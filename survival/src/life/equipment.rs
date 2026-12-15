@@ -18,10 +18,38 @@ pub struct Gear {
     pub stand: Option<BrewingStand>,
 }
 impl Gear {
+    /// Snapshot the entire menu as well as the cursor. The host may have
+    /// refreshed this actor or received another inventory command in flight.
+    pub fn enchant_command(&self, index: u8, target: Option<Stack>) -> Command {
+        Command::EnchantOffer {
+            index,
+            nonce: self.nonce,
+            prices: self.offers,
+            target,
+        }
+    }
+
+    pub(super) fn refresh_offers(&mut self, w: &mut World, p: Cell) {
+        self.offers = enchant::offers(w.seed() ^ self.nonce, shelves(w, p));
+    }
+
+    fn level_size(&self) -> u32 {
+        7 + self.levels.saturating_mul(7) / 2
+    }
+
+    fn spend_levels(&mut self, cost: u8) {
+        // Preserve progress as a fraction of the new, shorter level. Raw
+        // leftover points could grant several levels on the next XP gain.
+        let before = self.level_size();
+        self.levels -= u32::from(cost);
+        self.progress = (u64::from(self.progress.min(before - 1)) * u64::from(self.level_size())
+            / u64::from(before)) as u32;
+    }
+
     pub fn gain(&mut self, amount: u32) {
         self.progress = self.progress.saturating_add(amount);
-        while self.progress >= 7 + self.levels.saturating_mul(7) / 2 {
-            self.progress -= 7 + self.levels.saturating_mul(7) / 2;
+        while self.progress >= self.level_size() {
+            self.progress -= self.level_size();
             self.levels += 1;
         }
     }
@@ -329,26 +357,37 @@ impl Life {
                 a.gear.stand = Some(b.clone());
                 return true;
             }
-            (Station::Enchant(p), Some(Command::Enchant(index)))
-                if dist(aim.feet, center(*p)) <= 36. && at(w, *p) == Block::EnchantingTable =>
-            {
-                if let Some(target) = a.pack.cursor.as_mut()
-                    && target.spells().0 == 0
-                    && let Some(&cost) = a.gear.offers.get(index as usize)
+            // validate_station checked both the table identity and current
+            // room before this command. A changed price is a new decision.
+            (
+                Station::Enchant(p),
+                Some(Command::EnchantOffer {
+                    index,
+                    nonce,
+                    prices,
+                    target,
+                }),
+            ) => {
+                if nonce == a.gear.nonce
+                    && prices == a.gear.offers
+                    && target == a.pack.cursor
+                    && let Some(stack) = a.pack.cursor.as_mut()
+                    && stack.valid()
+                    && stack.count == 1
+                    && stack.spells().0 == 0
+                    && crate::item(stack.id).is_some_and(|item| stack.damage() <= item.wear)
+                    && let Some(&cost) = a.gear.offers.get(usize::from(index))
                     && a.gear.levels >= u32::from(cost)
-                    && let Some(ench) =
-                        enchant::roll(target.id, cost, a.gear.nonce ^ u64::from(index))
+                    && let Some(ench) = enchant::roll(stack.id, cost, nonce ^ u64::from(index))
                 {
-                    target.enchant(ench);
-                    a.gear.levels -= u32::from(cost);
+                    stack.enchant(ench);
+                    a.gear.spend_levels(cost);
                     a.gear.nonce = a.gear.nonce.wrapping_add(1);
-                    a.gear.offers = enchant::offers(w.seed() ^ a.gear.nonce, shelves(w, *p));
+                    a.gear.refresh_offers(w, *p);
                 }
                 return true;
             }
-            (Station::Enchant(p), Some(Command::Click(s, right)))
-                if dist(aim.feet, center(*p)) <= 36. && at(w, *p) == Block::EnchantingTable =>
-            {
+            (Station::Enchant(_), Some(Command::Click(s, right))) => {
                 if matches!(s, Slot::Belt(_) | Slot::Bag(_)) {
                     a.pack.click(s, right, false, None);
                 }
@@ -365,9 +404,11 @@ impl Life {
                 return true;
             }
             if block == Block::EnchantingTable {
-                a.station = Station::Enchant(h);
-                a.gear.nonce = a.gear.nonce.wrapping_add(1);
-                a.gear.offers = enchant::offers(w.seed() ^ a.gear.nonce, shelves(w, h));
+                if dist(aim.feet, center(h)) <= super::interactions::STATION_REACH_SQUARED {
+                    a.station = Station::Enchant(h);
+                    a.gear.nonce = a.gear.nonce.wrapping_add(1);
+                    // act_from validates the new window and computes prices.
+                }
                 return true;
             }
             match (held.map(|s| s.id), block) {

@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 
 mod agent;
 #[cfg(test)]
+mod bench_tests;
+#[cfg(test)]
 #[path = "../tests/support/browser.rs"]
 mod browser;
 pub(crate) mod checkpoint;

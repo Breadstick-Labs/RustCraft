@@ -276,7 +276,12 @@ impl Fleet {
         else {
             return false;
         };
-        v.fuel = v.fuel.saturating_add(3600);
+        // The caller spends a whole fuel item on success. Refuse a
+        // partial refill before changing either fuel or heading.
+        let Some(fuel) = v.fuel.checked_add(3_600) else {
+            return false;
+        };
+        v.fuel = fuel;
         v.dir = if look[0].abs() > look[2].abs() {
             [look[0].signum(), 0.]
         } else {

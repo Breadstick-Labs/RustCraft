@@ -189,7 +189,15 @@ impl Life {
         let valid = match actor.station {
             Station::Closed | Station::Pack => true,
             Station::Table(p) => near(p) && at(w, p).launch_id() == 58,
-            Station::Enchant(p) => near(p) && at(w, p) == Block::EnchantingTable,
+            Station::Enchant(p) => {
+                let valid = near(p)
+                    && at(w, p) == Block::EnchantingTable
+                    && self.valid_window(actor, [Some(p), None]);
+                if valid {
+                    actor.gear.refresh_offers(w, p);
+                }
+                valid
+            }
             Station::Sign(p) => {
                 near(p) && matches!(at(w, p), Block::WallSign | Block::StandingSign)
             }

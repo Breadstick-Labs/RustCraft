@@ -1,5 +1,6 @@
 //! Exercise the live simulation. Assertions run under ordinary cargo test.
 //! The optional report consumes one record per completed case.
+mod bench;
 mod blocks;
 mod circuits;
 mod duration;

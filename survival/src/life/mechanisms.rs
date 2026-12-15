@@ -491,6 +491,41 @@ impl Life {
         }
     }
 
+    /// Refuelling takes priority over a station behind the cart. Once the
+    /// cart has been targeted, a full tank still consumes the interaction.
+    pub(super) fn fuel_cart(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        aim: Aim,
+        player: Option<&rustcraft_voxel::player::Player>,
+    ) -> bool {
+        let eye = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
+            p.eye().to_array()
+        });
+        let reach = aim
+            .hit
+            .and_then(|(cell, _)| {
+                rustcraft_voxel::player::surface_distance(w, cell, eye, aim.direction)
+            })
+            .unwrap_or(5.)
+            .min(5.);
+        let Some(v) = self.fleet.target(eye, aim.direction, reach) else {
+            return false;
+        };
+        if v.kind != VehicleKind::FurnaceCart {
+            return false;
+        }
+        let hand = &mut a.pack.items.belt[aim.slot];
+        if hand.is_some_and(|s| s.id == 263 && s.meta <= 1 && s.valid())
+            && self.fleet.fuel(v.id, aim.direction)
+            && a.mode != crate::progress::Mode::Creative
+        {
+            consume(hand);
+        }
+        true
+    }
+
     pub(super) fn travel(
         &mut self,
         w: &mut World,
@@ -576,12 +611,8 @@ impl Life {
                     VehicleKind::Boat | VehicleKind::Cart => {
                         a.mount = self.fleet.board(v.id, self.time).map(Ride::Craft);
                     }
-                    VehicleKind::FurnaceCart => {
-                        if hand.is_some_and(|s| s.id == 263) && self.fleet.fuel(v.id, aim.direction)
-                        {
-                            consume(hand);
-                        }
-                    }
+                    // Coal and charcoal were handled before station use.
+                    VehicleKind::FurnaceCart => {}
                     VehicleKind::ChestCart => {
                         if let Some(s) = *hand {
                             if self.fleet.store(

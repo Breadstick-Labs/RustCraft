@@ -1,7 +1,7 @@
 use super::*;
 
 pub(in crate::life) fn has_station_data(b: Block) -> bool {
-    matches!(b.launch_id(), 23 | 25 | 54 | 61..=63 | 68 | 84 | 117)
+    matches!(b.launch_id(), 23 | 25 | 54 | 61..=63 | 68 | 84 | 116 | 117)
 }
 
 impl Life {
@@ -20,6 +20,11 @@ impl Life {
     pub(in crate::life) fn reconcile_station(&mut self, p: Cell, block: Block) {
         self.machines.reconcile_storage(p, block);
         self.drop_machine_contents();
+        // Enchanting tables do not own storage, but an open window must
+        // still expire if another player replaces the block in place.
+        if block == Block::Air {
+            self.windows.ids.remove(&p);
+        }
         if block != Block::Chest
             && let Some(store) = self.environment.chests.remove(&p)
         {
