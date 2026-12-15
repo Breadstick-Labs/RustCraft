@@ -71,3 +71,26 @@ def validate_shore_ray(key, row):
         if (not isinstance(at, list) or len(at) != 3 or at[0] != 4.5 or at[2] != z + 0.5
                 or type(at[1]) not in (int, float) or not 99 <= at[1] < 100):
             raise ValueError(f"{label}/boat did not float at the targeted cell")
+
+
+def validate_cauldrons(cases):
+    states = (118, 312, 313, 314)
+    # Entries give the destination level and replacement item for accepted
+    # exchanges. A whole bucket cannot be split across two containers.
+    transfers = {
+        325: {3: (0, 326)},
+        326: {0: (3, 325)},
+        327: {},
+        373: {0: (1, 374), 1: (2, 374), 2: (3, 374)},
+        374: {1: (0, 373), 2: (1, 373), 3: (2, 373)},
+    }
+    rows = cases.get("cauldron", {})
+    require("cauldron", rows.keys(),
+            combinations(("Survival", "Creative", "Hardcore"), range(4), transfers))
+    for key, row in rows.items():
+        mode, token, vessel = key.split("/")
+        before, held = int(token), int(vessel)
+        water, result = transfers[held].get(before, (before, held))
+        hand = held if mode == "Creative" else result
+        expect(row, f"cauldron/{key}", water=water, state=states[water],
+               hand={"id": hand, "count": 1, "meta": 0}, used=int(water != before), adjacent=0)

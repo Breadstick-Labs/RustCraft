@@ -182,6 +182,7 @@ impl Desktop {
         paint: &egui::Painter,
         area: Rect,
         target: Option<[i32; 3]>,
+        block: rustcraft_voxel::Block,
     ) {
         if !matches!(self.explorer.station, Station::Closed) || self.explorer.vitals.health == 0 {
             return;
@@ -253,6 +254,11 @@ impl Desktop {
             } else {
                 format!("{press} to feed {name}")
             }
+        } else if let Some(hand) = self.explorer.pack.items.belt[self.player.slot]
+            && let Some(hint) =
+                rustcraft_survival::life::equipment::cauldron_hint(block, hand, press)
+        {
+            hint
         } else if self.explorer.mode != Mode::Creative
             && let Some(id) = held
         {

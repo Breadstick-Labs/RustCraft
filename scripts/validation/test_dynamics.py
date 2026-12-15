@@ -49,3 +49,28 @@ class Shore(TestCase):
             dynamics.validate_shore_ray(key, base | before)
             with self.assertRaises(ValueError):
                 dynamics.validate_shore_ray(key, base | before | after)
+
+
+class Basins(TestCase):
+    def test_capacity_rejections_spill_nothing_and_every_exchange_balances(self):
+        cases = {"cauldron": {}}
+        for mode in ("Survival", "Hardcore", "Creative"):
+            for level, vessel in product(range(4), [325, 326, 327, 373, 374]):
+                step, other = {325: (-3, 326), 326: (3, 325), 327: (0, 327),
+                               373: (1, 374), 374: (-1, 373)}[vessel]
+                water = level + step if 0 <= level + step <= 3 else level
+                item = vessel if level == water or mode == "Creative" else other
+                cases["cauldron"][f"{mode}/{level}/{vessel}"] = dict(
+                    used=int(level != water), water=water, state=311 + water if water else 118,
+                    hand=dict(id=item, count=1, meta=0), adjacent=0)
+        dynamics.validate_cauldrons(cases)
+        for key, field, bad in [
+            ("Survival/0/327", "adjacent", 11), ("Survival/2/326", "used", 1),
+            ("Creative/2/373", "hand", dict(id=374, count=1, meta=0)),
+            ("Hardcore/3/325", "state", 314), ("Survival/2/374", "water", 0),
+        ]:
+            with patch.dict(cases["cauldron"][key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                dynamics.validate_cauldrons(cases)
+        del cases["cauldron"]["Creative/0/373"]
+        with self.assertRaisesRegex(ValueError, "Creative/0/373"):
+            dynamics.validate_cauldrons(cases)

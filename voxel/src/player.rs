@@ -554,6 +554,7 @@ fn ray_hit(
     block_shape(w, cell, b, false)
         .parts()
         .iter()
+        .chain(crate::shape::cauldron_water(b).iter())
         .filter_map(|part| part.intersection(local, dir, range))
         .min_by(|a, b| a.0.total_cmp(&b.0))
 }

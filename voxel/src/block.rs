@@ -324,6 +324,9 @@ materials! {
     PistonHeadDown = PistonHead,
     PistonHeadSouth = PistonHead,
     PistonHeadNorth = PistonHead,
+    CauldronOne = Cauldron,
+    CauldronTwo = Cauldron,
+    CauldronFull = Cauldron,
 }
 
 mod orientation;
@@ -352,6 +355,27 @@ impl Block {
             Self::CakeOne | Self::CakeTwo | Self::CakeThree | Self::CakeFour | Self::CakeFive => {
                 Some((self as u16 - Self::CakeOne as u16 + 1) as u8)
             }
+            _ => None,
+        }
+    }
+
+    /// Water stays in the terrain patch. The portable item always places
+    /// the original empty vessel, even when picked from a filled one.
+    pub const fn cauldron(level: u8) -> Self {
+        match level {
+            0 => Self::Cauldron,
+            1 => Self::CauldronOne,
+            2 => Self::CauldronTwo,
+            3 => Self::CauldronFull,
+            _ => panic!("invalid cauldron level"),
+        }
+    }
+    pub const fn cauldron_level(self) -> Option<u8> {
+        match self {
+            Self::Cauldron => Some(0),
+            Self::CauldronOne => Some(1),
+            Self::CauldronTwo => Some(2),
+            Self::CauldronFull => Some(3),
             _ => None,
         }
     }

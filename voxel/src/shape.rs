@@ -121,6 +121,16 @@ pub const fn layer_height(block: Block) -> Option<u8> {
     }
 }
 
+/// The contained water is visible and pickable through the opening.
+/// Keep it out of the solid shell used by collision and terrain meshes.
+pub fn cauldron_water(block: Block) -> Option<Bounds> {
+    let level = block.cauldron_level()?;
+    (level > 0).then_some(Bounds {
+        min: [2, 5, 2],
+        max: [14, 5 + 3 * level, 14],
+    })
+}
+
 pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     let mut shape = Shape::empty();
     let id = block.launch_id();

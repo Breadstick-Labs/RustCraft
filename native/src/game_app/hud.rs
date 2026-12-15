@@ -105,7 +105,7 @@ impl Desktop {
         if aiming {
             self.paint_weather(&paint, area);
         }
-        self.held_feedback(&paint, area, target);
+        self.held_feedback(&paint, area, target, block);
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
             let tool = self.explorer.pack.items.belt[self.player.slot]
@@ -303,6 +303,7 @@ fn material(block: Block) -> Option<(Stack, String)> {
         Block::Lava => "Lava".into(),
         b if b.launch_id() == 123 => format!("Tideglass · {}/15", b.emission()),
         b if b.launch_id() == 92 => format!("Cake · {}/6", b.cake_slices().unwrap()),
+        b if b.launch_id() == 118 => format!("Cauldron · {}/3", b.cauldron_level().unwrap()),
         b if b.wheat_age() == Some(7) => "Ripe wheat".into(),
         b if b.wheat_age().is_some() => "Growing wheat".into(),
         _ => labels::name(Some(icon)),
@@ -399,6 +400,12 @@ fn crosshair_names_cover_material_variants_without_leaking_hidden_state() {
     assert_eq!(label(Block::wheat(7)), "Ripe wheat");
     for slices in 1..=6 {
         assert_eq!(label(Block::cake(slices)), format!("Cake · {slices}/6"));
+    }
+    for water in 0..=3 {
+        assert_eq!(
+            label(Block::cauldron(water)),
+            format!("Cauldron · {water}/3")
+        );
     }
     for power in 0..=15 {
         assert_eq!(

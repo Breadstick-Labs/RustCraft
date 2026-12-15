@@ -377,6 +377,7 @@ def validate_samples(cases):
     validate_transactions(cases)
     validate_landings(cases)
     dynamics.validate_shore(cases)
+    dynamics.validate_cauldrons(cases)
     workshops.validate_craft_gestures(cases)
     workshops.validate_generated_chests(cases)
     workshops.validate_brewing_visits(cases)

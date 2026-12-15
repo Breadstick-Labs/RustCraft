@@ -5,6 +5,40 @@ use crate::{
 };
 use rustcraft_voxel::{Generator, portals};
 
+// A water bucket is three bottles. Reserve the entire transfer or leave
+// both sides alone. Even a refused pour must consume the press, otherwise
+// it could drink the bottle or spill a bucket against the neighboring face.
+struct CauldronUse {
+    hint: &'static str,
+    exchange: Option<(u8, u16)>,
+}
+
+fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
+    let level = block.cauldron_level()?;
+    let (hint, exchange) = match hand.id {
+        325 if level == 3 => ("fill bucket", Some((0, 326))),
+        325 => ("Fill the cauldron to draw a bucket", None),
+        326 if level == 0 => ("fill cauldron", Some((3, 325))),
+        326 => ("Empty the cauldron to pour a bucket", None),
+        327 => ("Cauldrons hold water only", None),
+        373 if hand.meta == 0 && level < 3 => ("add water", Some((level + 1, 374))),
+        373 if hand.meta == 0 => ("Cauldron full", None),
+        374 if level > 0 => ("fill bottle", Some((level - 1, 373))),
+        374 => ("Cauldron empty", None),
+        _ => return None,
+    };
+    Some(CauldronUse { hint, exchange })
+}
+
+pub fn cauldron_hint(block: Block, hand: Stack, press: &str) -> Option<String> {
+    let action = cauldron_use(block, hand)?;
+    Some(if action.exchange.is_some() {
+        format!("{press} to {}", action.hint)
+    } else {
+        action.hint.into()
+    })
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Gear {
@@ -400,6 +434,28 @@ impl Life {
         }
         if let Some((h, p)) = aim.hit {
             let block = at(w, h);
+            if let Some(hand) = held
+                && let Some(action) = cauldron_use(block, hand)
+            {
+                if let Some((level, item)) = action.exchange
+                    && hand.valid()
+                    && self.change(w, h, Block::cauldron(level))
+                {
+                    out.changed = Some(h);
+                    if a.mode != crate::progress::Mode::Creative {
+                        let result = Stack::one(item);
+                        if hand.count == 1 {
+                            a.pack.items.belt[slot] = Some(result);
+                        } else {
+                            consume(&mut a.pack.items.belt[slot]);
+                            if let Some(extra) = a.pack.items.insert(result) {
+                                self.drop_stack(aim.feet, extra);
+                            }
+                        }
+                    }
+                }
+                return true;
+            }
             if block == Block::BrewingStand {
                 if dist(aim.feet, center(h)) <= super::interactions::STATION_REACH_SQUARED {
                     self.stand(h);

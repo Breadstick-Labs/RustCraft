@@ -11,6 +11,7 @@ mod food;
 mod goals;
 mod growth;
 mod shore;
+mod vessels;
 mod workshop;
 
 use serde::Serialize;

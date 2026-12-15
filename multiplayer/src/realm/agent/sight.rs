@@ -216,6 +216,8 @@ pub(super) fn view<'a>(
                 if reachable {
                     if let Some(slices) = block.cake_slices() {
                         crosshair["slices"] = json!(slices);
+                    } else if let Some(level) = block.cauldron_level() {
+                        crosshair["water"] = json!(level);
                     } else if block.launch_id() == 123 {
                         crosshair["signal"] = json!(block.emission());
                     }

@@ -357,3 +357,34 @@ fn all_brewed_drinks_finish_at_full_food_and_splash_bottles_leave_on_press() {
     }
     assert_eq!(drinks, 32);
 }
+
+#[test]
+fn a_held_pointer_fills_once_through_the_cauldron_opening_but_never_through_a_cover() {
+    for (item, level, covered, hand, after) in [
+        (374, 1, true, 374, 1),
+        (374, 1, false, 373, 0),
+        (373, 2, false, 374, 3),
+        (373, 3, false, 373, 3),
+        (325, 3, false, 326, 0),
+        (326, 1, false, 326, 1),
+        (327, 2, false, 327, 2),
+    ] {
+        let mut s = Session::with_stack(item, 1);
+        s.player.relocate([0.5, 119.82, -1.5]);
+        s.player.pitch = -1.54;
+        s.world.set(0, 116, -2, Block::cauldron(level));
+        if covered {
+            s.world.set(0, 118, -2, Block::Stone);
+        }
+        s.frame(vec![secondary(true)]);
+        for _ in 0..40 {
+            s.tick();
+            s.frame(vec![]);
+        }
+        s.frame(vec![secondary(false)]);
+        s.tick();
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(hand)));
+        assert!(!s.explorer.interaction.eating());
+        assert_eq!(s.world.get(0, 116, -2), Block::cauldron(after));
+    }
+}
