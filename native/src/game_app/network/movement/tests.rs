@@ -58,7 +58,7 @@ fn walking_advances_every_draw_even_with_uneven_replies() {
 }
 
 #[test]
-fn a_stalled_connection_stops_after_one_collision_checked_request() {
+fn an_unconfirmed_step_stops_after_one_collision_checked_request() {
     let (mut world, player, input) = runway();
     let now = Instant::now();
     let actor = Explorer::default();
@@ -79,6 +79,53 @@ fn a_stalled_connection_stops_after_one_collision_checked_request() {
         &mut world,
     );
     assert_eq!(stopped.position(later).to_array(), player.feet);
+}
+
+#[test]
+fn held_walk_bridges_one_missed_reply_and_stops_even_if_the_link_goes_silent() {
+    let (mut world, mut player, input) = runway();
+    let actor = Explorer::default();
+    let now = Instant::now();
+    let first = Motion::receive(None, now, 0, player, input, &actor, &mut world);
+    input.step_player(&mut world, &mut player, &actor);
+    let walk = Motion::receive(
+        Some(&first),
+        now + TICK_DURATION,
+        1,
+        player,
+        input,
+        &actor,
+        &mut world,
+    );
+    let mut z = walk.from.z;
+    for draw in 1..=12 {
+        let t = now + TICK_DURATION + Duration::from_secs_f64(draw as f64 / 120.);
+        let next = walk.position(t).z;
+        assert!((0.02..0.05).contains(&(z - next)));
+        z = next;
+    }
+    for _ in 0..2 {
+        input.step_player(&mut world, &mut player, &actor);
+    }
+    assert_eq!(
+        walk.position(now + Duration::from_secs(5)).to_array(),
+        player.feet
+    );
+    let resumed = now + TICK_DURATION * 3;
+    let stop = Motion::receive(
+        Some(&walk),
+        resumed,
+        3,
+        player,
+        Input::default(),
+        &actor,
+        &mut world,
+    );
+    assert_eq!(stop.position(resumed), walk.position(resumed));
+    assert_eq!(
+        stop.position(resumed + Duration::from_secs(1)).to_array(),
+        player.feet
+    );
 }
 
 #[test]

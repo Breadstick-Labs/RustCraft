@@ -24,10 +24,10 @@ fn project(
     let [px, _, pz] = prev;
     // Look at the small swept area between ticks. A teleport or very fast
     // displacement must never turn the projection into a long terrain scan.
-    let px = px.clamp(x - 0.48, x + 0.48);
-    let pz = pz.clamp(z - 0.48, z + 0.48);
-    // The local shadow follows the camera's one-tick preview, including flight.
-    let reach = radius + if local { 0.6 } else { 0. };
+    let px = px.clamp(x - 0.55, x + 0.55);
+    let pz = pz.clamp(z - 0.55, z + 0.55);
+    // Flight covers 0.545 blocks per tick. The viewer can preview two ticks.
+    let reach = radius + if local { 1.1 } else { 0. };
     let xs = (x.min(px) - reach).floor() as i32..=(x.max(px) + reach).floor() as i32;
     let zs = (z.min(pz) - reach).floor() as i32..=(z.max(pz) + reach).floor() as i32;
     for i in xs {
