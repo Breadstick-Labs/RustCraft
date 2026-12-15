@@ -10,9 +10,6 @@ pub(crate) struct Game {
 impl Game {
     pub(crate) fn new(world: World) -> Self {
         let player = Player::spawn(&world);
-        Self::from_parts(world, player)
-    }
-    pub(crate) fn from_parts(world: World, player: Player) -> Self {
         Self {
             world,
             player,

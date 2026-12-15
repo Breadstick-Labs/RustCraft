@@ -112,10 +112,20 @@ impl Desktop {
         } else {
             self.new_world.name.trim()
         };
+        #[cfg(target_arch = "wasm32")]
+        let folder = crate::slots::profile_folder(&self.root);
+        #[cfg(not(target_arch = "wasm32"))]
+        let folder = match crate::slots::save_folder(&self.root, self.folder.as_deref()) {
+            Ok(folder) => folder,
+            Err(error) => {
+                self.error = error.to_string();
+                return;
+            }
+        };
         self.enter(
             ctx,
             Slot::create_with_rules(
-                &self.root,
+                &folder,
                 name.to_owned(),
                 seed,
                 self.new_world.mode,
@@ -124,14 +134,20 @@ impl Desktop {
         );
     }
 
+    pub(super) fn update_slot(&mut self) {
+        if let Some(slot) = &mut self.slot {
+            slot.info.player = self.player;
+            slot.info.life = self.life.clone();
+            slot.info.explorer = self.explorer.clone();
+        }
+    }
+
     pub(super) fn save(&mut self) {
         if self.saves.worker.is_some() {
             return;
         }
-        if let Some(slot) = self.slot.as_mut() {
-            slot.info.player = self.player;
-            slot.info.life = self.life.clone();
-            slot.info.explorer = self.explorer.clone();
+        self.update_slot();
+        if let Some(slot) = self.slot.as_ref() {
             let save = slot.snapshot(&self.world);
             #[cfg(target_arch = "wasm32")]
             let worker = save.write();

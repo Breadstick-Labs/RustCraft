@@ -1,0 +1,651 @@
+//! Sample only inhabited sections containing live plants. A random tick is
+//! a chance for one voxel, independent of frame rate and player count.
+use super::*;
+use rustcraft_voxel::{ChunkPos, WIDTH};
+use std::collections::VecDeque;
+
+const UP: Cell = [0, 1, 0];
+const DOWN: Cell = [0, -1, 0];
+
+pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
+    let soil = add(p, DOWN);
+    match b {
+        Block::SugarCane => {
+            let ground = get(w, soil);
+            ground == b
+                || (matches!(
+                    ground,
+                    Block::Dirt | Block::Grass | Block::Sand | Block::Mycelium
+                ) && SIDES.iter().any(|&d| get(w, add(soil, d)).is_water()))
+        }
+        Block::Cactus => {
+            matches!(get(w, soil), Block::Sand | Block::Cactus)
+                && !get(w, add(p, UP)).is_fluid()
+                && SIDES.iter().all(|&d| {
+                    let side = get(w, add(p, d));
+                    !side.is_solid() && !matches!(side, Block::Lava | Block::FlowingLava)
+                })
+        }
+        Block::Sapling | Block::BirchSapling | Block::SpruceSapling => {
+            matches!(
+                get(w, soil),
+                Block::Grass | Block::Dirt | Block::Farmland | Block::Mycelium
+            )
+        }
+        b if matches!(b.launch_id(), 59 | 104 | 105) => get(w, soil) == Block::Farmland,
+        Block::NetherWart => get(w, soil) == Block::SoulSand,
+        Block::Flower | Block::Rose => get(w, soil).is_solid(),
+        _ => true,
+    }
+}
+
+/// Test irrigation on demand when a crop receives a random tick. Water can
+/// be level with the soil or one cell higher and need not have a clear path.
+fn hydrated(w: &mut World, weather: Weather, [x, y, z]: Cell) -> bool {
+    if weather.precipitation(w, [x as f32, y as f32, z as f32]) == Some(Precipitation::Rain) {
+        return true;
+    }
+    for dz in -4..=4 {
+        for dx in -4..=4 {
+            if w.get(x + dx, y, z + dz).is_water() || w.get(x + dx, y + 1, z + dz).is_water() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Growth points in eighths to preserve quarter contributions even when
+/// same-crop crowding halves the score. The result is a one-in-N chance.
+fn wheat_chance(w: &mut World, weather: Weather, p: Cell) -> u64 {
+    let mut score = 8;
+    let (mut row, mut column, mut diagonal) = (false, false, false);
+    for dz in -1..=1 {
+        for dx in -1..=1 {
+            let q = add(p, [dx, 0, dz]);
+            let soil = add(q, DOWN);
+            if get(w, soil) == Block::Farmland {
+                let points = if hydrated(w, weather, soil) { 6 } else { 2 };
+                score += if q == p { 4 * points } else { points };
+            }
+            if q != p && get(w, q).launch_id() == 59 {
+                if dz == 0 {
+                    row = true;
+                } else if dx == 0 {
+                    column = true;
+                } else {
+                    diagonal = true;
+                }
+            }
+        }
+    }
+    if diagonal || row && column {
+        score /= 2;
+    }
+    200 / score + 1
+}
+
+/// Paths use touching faces, even across column borders. A placed leaf can
+/// carry support but never needs support itself. Recheck wood at decay time.
+fn supported_leaf(w: &mut World, start: Cell) -> bool {
+    let mut seen = BTreeSet::from([start]);
+    let mut queue = VecDeque::from([(start, 0)]);
+    while let Some((p, distance)) = queue.pop_front() {
+        for d in ADJ {
+            let next = add(p, d);
+            match get(w, next).launch_id() {
+                17 => return true,
+                18 if distance < 5 && seen.insert(next) => queue.push_back((next, distance + 1)),
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+fn roll(seed: u64, t: u64, [x, y, z]: Cell) -> u64 {
+    // Pack the two signed coordinates without sign extension. Otherwise
+    // columns mirrored across both axes can receive identical samples.
+    let column = (u64::from(x as u32) << 32) | u64::from(z as u32);
+    mix(seed
+        ^ t.wrapping_mul(0x9e3779b97f4a7c15)
+        ^ mix(column)
+        ^ (y as u64).wrapping_mul(0x94d049bb133111eb))
+}
+
+pub(crate) fn leaf_drops(seed: u64, t: u64, p: Cell, leaf: Block) -> impl Iterator<Item = Stack> {
+    let bits = roll(seed, t, p);
+    let kind = leaf.variant();
+    [
+        bits.is_multiple_of(20).then(|| Stack {
+            meta: kind.into(),
+            ..Stack::one(6)
+        }),
+        (bits >> 24).is_multiple_of(50).then(|| Stack {
+            count: 1 + (bits >> 63) as u8,
+            ..Stack::one(280)
+        }),
+        (kind == 0 && (bits >> 40).is_multiple_of(200)).then(|| Stack::one(260)),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+impl Environment {
+    /// Only edits could be player leaves in 1.2. Fold water levels and wheat
+    /// stages into the terrain without generating any far-away chunks.
+    pub(super) fn upgrade_states(&mut self, w: &mut World) {
+        let mut upgraded = Vec::new();
+        for pos in w.edited_positions() {
+            let (Some(x), Some(z)) = (
+                pos.x.checked_mul(WIDTH as i32),
+                pos.z.checked_mul(WIDTH as i32),
+            ) else {
+                continue;
+            };
+            let mut edits = Vec::new();
+            for (index, b) in w.column_edits(pos) {
+                if !b.natural_leaves() && !matches!(b, Block::FlowingWater | Block::Wheat) {
+                    continue;
+                }
+                let n = usize::from(index);
+                let p = [
+                    x + (n % WIDTH) as i32,
+                    (n / (WIDTH * WIDTH)) as i32,
+                    z + (n / WIDTH % WIDTH) as i32,
+                ];
+                let new = if b == Block::FlowingWater {
+                    Block::water(self.flow.remove(&p).unwrap_or(1).clamp(1, 8))
+                } else if b == Block::Wheat {
+                    Block::wheat(self.crops.remove(&p).unwrap_or(7).min(7))
+                } else {
+                    b.placed()
+                };
+                if new != b {
+                    edits.push((index, new));
+                    self.mark(p);
+                }
+            }
+            if !edits.is_empty() {
+                upgraded.push((pos, edits));
+            }
+        }
+        for (pos, edits) in upgraded {
+            w.apply_edits(pos, &edits);
+        }
+        self.migrate_1_2 = false;
+    }
+
+    pub(super) fn tick_plants(&mut self, w: &mut World, t: u64, hour: u64, players: &[Point]) {
+        let nearby = |pos: ChunkPos| {
+            let (x, z) = (pos.x as f32 * WIDTH as f32, pos.z as f32 * WIDTH as f32);
+            players
+                .iter()
+                .any(|a| (x + 8. - a[0]).powi(2) + (z + 8. - a[2]).powi(2) < 128. * 128.)
+        };
+        // A headless host has no renderer to reload a saved farm on approach.
+        // Bring edited columns back in small batches, never a whole view at once.
+        if t % 5 == 1 {
+            let mut pending = BTreeSet::new();
+            'players: for a in players {
+                let center = ChunkPos::at(a[0].floor() as i32, a[2].floor() as i32);
+                for pos in w.edits_near(center, 8) {
+                    if w.loaded(pos).is_none() && nearby(pos) {
+                        pending.insert(pos);
+                        if pending.len() == 2 {
+                            break 'players;
+                        }
+                    }
+                }
+            }
+            for pos in pending {
+                w.column(pos);
+            }
+        }
+        let mut chosen = Vec::new();
+        for (pos, column) in w.loaded_columns() {
+            if !nearby(pos) {
+                continue;
+            }
+            let (x, z) = (pos.x * WIDTH as i32, pos.z * WIDTH as i32);
+            for section in column.plant_sections() {
+                // Three independent 12-bit offsets into a 16x16x16 section.
+                let mut r = roll(w.seed(), t, [pos.x, section as i32, pos.z]);
+                for _ in 0..3 {
+                    let dx = (r & 15) as usize;
+                    let dz = (r >> 4 & 15) as usize;
+                    let y = section * WIDTH + (r >> 8 & 15) as usize;
+                    r >>= 12;
+                    let b = column.get(dx, y, dz);
+                    if b.ticks_as_plant() {
+                        chosen.push([x + dx as i32, y as i32, z + dz as i32]);
+                    }
+                }
+            }
+        }
+        // Hash table order, worker completion and joining a second player
+        // must not change which plant wins a contested space.
+        chosen.sort_unstable();
+        for p in chosen {
+            self.plant_tick(w, t, hour, p);
+        }
+    }
+
+    fn plant_tick(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) {
+        let b = get(w, p);
+        if b.natural_leaves() {
+            if !supported_leaf(w, p) && self.set(w, t, p, Block::Air) {
+                self.detached
+                    .extend(leaf_drops(w.seed(), t, p, b).map(|s| (p, s)));
+            }
+            return;
+        }
+        if !plant_supported(w, p, b) {
+            self.uproot(w, t, p, b);
+            return;
+        }
+        let above = add(p, UP);
+        if matches!(b.launch_id(), 6 | 59) {
+            let sky = if crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld {
+                (self.weather.daylight(hour) * 15.).round() as u8
+            } else {
+                0
+            };
+            if let Some(age) = b.wheat_age() {
+                if age < 7
+                    && w.light_at(p, sky) >= 9
+                    && roll(w.seed(), t, p).is_multiple_of(wheat_chance(w, self.weather, p))
+                {
+                    self.ripen(w, p, age + 1);
+                }
+            } else if roll(w.seed(), t, p).is_multiple_of(7)
+                && w.light_at(above, sky) >= 9
+                && self.growth.insert(p, 1).is_some()
+            {
+                self.grow_tree(w, t, p, b);
+            }
+        } else if matches!(b, Block::SugarCane | Block::Cactus)
+            && above[1] < HEIGHT as i32
+            && get(w, above) == Block::Air
+            && !(get(w, add(p, DOWN)) == b && get(w, add(p, [0, -2, 0])) == b)
+        {
+            let age = self.growth.entry(p).or_default();
+            if *age < 15 {
+                *age += 1;
+            } else {
+                self.growth.remove(&p);
+                // A cactus that grows into a side obstruction breaks on its
+                // subsequent support update. This is how a cactus farm harvests.
+                self.set(w, t, above, b);
+            }
+        }
+    }
+
+    // An age change needs a new mesh and a replication patch. Leave the
+    // water and gravity queues alone until the crop is actually removed.
+    pub(super) fn ripen(&mut self, w: &mut World, p: Cell, age: u8) -> bool {
+        if w.set(p[0], p[1], p[2], Block::wheat(age)) {
+            self.mark(p);
+            return true;
+        }
+        false
+    }
+
+    pub(crate) fn grow_tree(&mut self, w: &mut World, t: u64, p: Cell, sapling: Block) -> bool {
+        if sapling.launch_id() != 6 || !plant_supported(w, p, sapling) {
+            return false;
+        }
+        let kind = u64::from(sapling.variant());
+        let height = 4 + (roll(w.seed(), t, p) % 2) as i32 + if kind == 1 { 2 } else { 0 };
+        if p[1] + height >= HEIGHT as i32 {
+            return false;
+        }
+        let wood = Block::from_item(17, kind).unwrap();
+        let leaves = Block::from_item(18, kind).unwrap();
+        let mut edits = Vec::new();
+        for dy in 0..=height {
+            let radius: i32 = match (kind, height - dy) {
+                (_, 0) => 1,
+                (1, 1 | 3) => 1,
+                (1, 2 | 4) | (_, 1..=3) => 2,
+                _ => 0,
+            };
+            for dx in -radius..=radius {
+                for dz in -radius..=radius {
+                    if radius > 0 && dx.abs() + dz.abs() == radius * 2 {
+                        continue;
+                    }
+                    let q = add(p, [dx, dy, dz]);
+                    let old = get(w, q);
+                    if q != p && old != Block::Air && !old.natural_leaves() {
+                        return false;
+                    }
+                    edits.push((
+                        q,
+                        if dx == 0 && dz == 0 && dy < height {
+                            wood
+                        } else {
+                            leaves
+                        },
+                    ));
+                }
+            }
+        }
+        for (q, block) in edits {
+            self.set(w, t, q, block);
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NEAR: Point = [15.5, 112., 0.5];
+
+    #[test]
+    fn irrigation_reaches_four_cells_on_both_axes_at_soil_height_or_one_above() {
+        let mut w = World::new(64);
+        let soil = [15, 110, -1];
+        w.set(15, 110, -1, Block::Farmland);
+        w.set(16, 110, 0, Block::Stone);
+        for (x, y, z, wet) in [
+            (19, 110, 3, true),
+            (19, 111, 3, true),
+            (20, 110, -1, false),
+            (15, 109, 0, false),
+            (15, 112, 0, false),
+            (11, 110, -5, true),
+        ] {
+            w.set(x, y, z, Block::WaterFlow7);
+            assert_eq!(
+                hydrated(&mut w, Weather::Clear, soil),
+                wet,
+                "at {x} {y} {z}"
+            );
+            w.set(x, y, z, Block::Air);
+        }
+        assert!(hydrated(&mut w, Weather::Rain, soil));
+        w.set(15, 114, -1, Block::Stone);
+        assert!(!hydrated(&mut w, Weather::Rain, soil));
+    }
+
+    #[test]
+    fn wheat_rewards_irrigation_and_rows_and_penalizes_crowding() {
+        let mut w = World::with_generator(64, rustcraft_voxel::Generator::End);
+        let p = [15, 110, -1];
+        let chance = |w: &mut World| wheat_chance(w, Weather::Clear, p);
+        w.set(15, 109, -1, Block::Farmland);
+        w.set(15, 110, -1, Block::Wheat0);
+        assert_eq!(chance(&mut w), 13);
+        for x in 14..=16 {
+            for z in -2..=0 {
+                w.set(x, 109, z, Block::Farmland);
+            }
+        }
+        assert_eq!(chance(&mut w), 7);
+        w.set(18, 109, -1, Block::Water);
+        assert_eq!(chance(&mut w), 3);
+        w.set(14, 110, -1, Block::Wheat5);
+        assert_eq!(chance(&mut w), 3);
+        w.set(15, 110, 0, Block::Wheat0);
+        assert_eq!(chance(&mut w), 6);
+        w.set(15, 110, 0, Block::Air);
+        w.set(16, 110, -2, Block::Wheat);
+        assert_eq!(chance(&mut w), 6);
+    }
+
+    #[test]
+    fn wheat_waits_at_light_eight_and_grows_at_nine_under_a_torch() {
+        let mut w = World::with_generator(64, rustcraft_voxel::Generator::End);
+        let p = [15, 110, 0];
+        let mut env = Environment::default();
+        w.set(15, 109, 0, Block::Farmland);
+        assert!(env.plant(&mut w, 0, p, Block::Wheat));
+        for (x, expected) in [(21, 8), (20, 9)] {
+            w.set(x, 110, 0, Block::Torch);
+            assert_eq!(w.light_at(p, 0), expected);
+            for t in 1..=500 {
+                env.plant_tick(&mut w, t, 18000, p);
+            }
+            assert_eq!(
+                get(&mut w, p),
+                if expected == 8 {
+                    Block::Wheat0
+                } else {
+                    Block::Wheat
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn wheat_ages_are_saved_mesh_changes_and_only_the_last_stage_yields_grain() {
+        let mut w = World::new(64);
+        let mut env = Environment::default();
+        let p = [15, 110, -1];
+        w.set(15, 109, -1, Block::Farmland);
+        assert!(env.plant(&mut w, 0, p, Block::Wheat));
+        for age in 0..=7 {
+            assert_eq!(env.take_changes(), [p]);
+            let mut bytes = Vec::new();
+            w.snapshot().write_to(&mut bytes).unwrap();
+            w = World::from_bytes(&bytes).unwrap();
+            let crop = get(&mut w, p);
+            assert_eq!(crop.wheat_age(), Some(age));
+            assert!(plant_supported(&mut w, p, crop));
+            assert!(!crop.is_solid());
+            assert_eq!(crop.ticks_as_plant(), age < 7);
+            env.harvest(0, p, crop, p);
+            let drops = std::mem::take(&mut env.detached);
+            assert!(drops.contains(&(p, Stack::one(295))));
+            assert_eq!(drops.contains(&(p, Stack::one(296))), age == 7);
+            for t in 1..=200 {
+                env.plant_tick(&mut w, t, 6000, p);
+                if get(&mut w, p) != crop {
+                    break;
+                }
+            }
+        }
+        assert_eq!(get(&mut w, p), Block::Wheat);
+        assert!(env.take_changes().is_empty());
+    }
+
+    #[test]
+    fn natural_saplings_need_light_and_both_growth_stages_persist() {
+        let mut w = World::with_generator(64, rustcraft_voxel::Generator::End);
+        let p = [15, 110, 0];
+        let mut env = Environment::default();
+        w.set(15, 109, 0, Block::Dirt);
+        w.set(15, 110, 0, Block::SpruceSapling);
+        for t in 1..=200 {
+            env.plant_tick(&mut w, t, 0, p);
+        }
+        assert!(env.growth.is_empty());
+        w.set(14, 111, 0, Block::Torch);
+        let mut attempts = (201..=400).filter(|&t| roll(64, t, p).is_multiple_of(7));
+        env.plant_tick(&mut w, attempts.next().unwrap(), 0, p);
+        assert_eq!(env.growth.get(&p), Some(&1));
+        assert_eq!(get(&mut w, p), Block::SpruceSapling);
+        let mut env: Environment =
+            serde_json::from_slice(&serde_json::to_vec(&env).unwrap()).unwrap();
+        env.plant_tick(&mut w, attempts.next().unwrap(), 0, p);
+        assert_eq!(get(&mut w, p), Block::SpruceLog);
+        assert!(env.growth.is_empty());
+    }
+
+    #[test]
+    fn leaf_loot_has_independent_rolls_and_apples_only_from_oak() {
+        for (variant, b) in [Block::Leaves, Block::SpruceLeaves, Block::BirchLeaves]
+            .into_iter()
+            .enumerate()
+        {
+            let mut counts = [0; 3];
+            let mut combined = 0;
+            for t in 1..=100_000 {
+                let mut n = 0;
+                for stack in leaf_drops(64, t, [15, 115, -6], b) {
+                    n += 1;
+                    match stack.id {
+                        6 => {
+                            assert_eq!(stack.meta, variant as u64);
+                            counts[0] += 1;
+                        }
+                        280 => {
+                            assert!((1..=2).contains(&stack.count));
+                            counts[1] += 1;
+                        }
+                        260 => counts[2] += 1,
+                        _ => panic!("unexpected leaf drop {stack:?}"),
+                    }
+                }
+                combined += usize::from(n > 1);
+            }
+            assert!((4500..5500).contains(&counts[0]));
+            assert!((1700..2300).contains(&counts[1]));
+            if variant == 0 {
+                assert!((385..615).contains(&counts[2]));
+            } else {
+                assert_eq!(counts[2], 0);
+            }
+            assert!(combined > 40);
+        }
+    }
+
+    #[test]
+    fn cane_and_cactus_grow_only_at_the_tip_after_sixteen_ticks_and_stop_at_three() {
+        for block in [Block::SugarCane, Block::Cactus] {
+            let mut w = World::new(64);
+            let mut env = Environment::default();
+            w.set(15, 111, 0, Block::Sand);
+            w.set(16, 111, 0, Block::WaterFlow5);
+            w.set(15, 112, 0, block);
+            w.set(15, 113, 0, Block::Stone);
+            for t in 1..=50 {
+                env.plant_tick(&mut w, t, 18000, [15, 112, 0]);
+            }
+            assert!(env.growth.is_empty());
+            w.set(15, 113, 0, Block::Air);
+            for y in [112, 113] {
+                for t in 1..16 {
+                    env.plant_tick(&mut w, t, 18000, [15, y, 0]);
+                }
+                assert_eq!(w.get(15, y + 1, 0), Block::Air);
+                env = serde_json::from_slice(&serde_json::to_vec(&env).unwrap()).unwrap();
+                env.plant_tick(&mut w, 16, 18000, [15, y, 0]);
+                assert_eq!(w.get(15, y + 1, 0), block);
+            }
+            for t in 1..=50 {
+                for y in 112..=114 {
+                    env.plant_tick(&mut w, t, 18000, [15, y, 0]);
+                }
+            }
+            assert_eq!(w.get(15, 115, 0), Block::Air);
+            assert!(env.growth.is_empty());
+        }
+    }
+
+    #[test]
+    fn loaded_sections_tick_without_a_wake_and_overlapping_players_do_not_speed_growth() {
+        let run = |players: &[Point]| {
+            let mut w = World::with_generator(24, rustcraft_voxel::Generator::End);
+            let mut env = Environment::default();
+            w.set(-1, 111, 0, Block::Sand);
+            w.set(-1, 112, 0, Block::Cactus);
+            w.set(15, 111, 0, Block::Dirt);
+            w.set(16, 111, 0, Block::Water);
+            w.set(15, 112, 0, Block::SugarCane);
+            let mut first = [None; 2];
+            for t in 1..=100_000 {
+                env.tick(&mut w, t, players);
+                for (i, x) in [-1, 15].into_iter().enumerate() {
+                    if w.get(x, 113, 0) != Block::Air {
+                        first[i].get_or_insert(t);
+                    }
+                }
+            }
+            (first, w.get(-1, 114, 0), w.get(15, 114, 0))
+        };
+        let single = run(&[NEAR]);
+        assert!(single.0.into_iter().all(|v| v.is_some()));
+        assert_eq!(single.1, Block::Cactus);
+        assert_eq!(single.2, Block::SugarCane);
+        assert_eq!(single, run(&[NEAR, NEAR]));
+        assert_eq!(
+            run(&[[400., 112., 0.]]),
+            ([None, None], Block::Air, Block::Air)
+        );
+    }
+
+    #[test]
+    fn leaf_support_uses_six_face_steps_across_a_seam_and_is_rechecked_before_decay() {
+        let mut w = World::new(64);
+        let mut env = Environment::default();
+        w.set(12, 117, 0, Block::BirchLog);
+        for x in 13..=19 {
+            w.set(
+                x,
+                117,
+                0,
+                if x == 15 {
+                    Block::PlacedSpruceLeaves
+                } else {
+                    Block::Leaves
+                },
+            );
+        }
+        assert!(supported_leaf(&mut w, [18, 117, 0]));
+        assert!(!supported_leaf(&mut w, [19, 117, 0]));
+        env.plant_tick(&mut w, 1, 0, [19, 117, 0]);
+        assert_eq!(w.get(19, 117, 0), Block::Air);
+        env.set(&mut w, 2, [12, 117, 0], Block::Air);
+        // A different log added before the random tick supports the whole row.
+        env.set(&mut w, 3, [18, 118, 0], Block::SpruceLog);
+        env.plant_tick(&mut w, 4, 0, [13, 117, 0]);
+        assert_eq!(w.get(13, 117, 0), Block::Leaves);
+        env.set(&mut w, 5, [18, 118, 0], Block::Air);
+        for t in 6..=30_000 {
+            env.tick_plants(&mut w, t, 0, &[NEAR]);
+        }
+        for x in 13..=19 {
+            assert_eq!(
+                w.get(x, 117, 0),
+                if x == 15 {
+                    Block::PlacedSpruceLeaves
+                } else {
+                    Block::Air
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn an_old_save_upgrades_water_and_placed_foliage_without_loading_far_columns() {
+        let mut w = World::new(4);
+        w.set(-17, 91, -34, Block::FlowingWater);
+        w.set(-18, 91, -34, Block::BirchLeaves);
+        w.set(-19, 91, -34, Block::Wheat);
+        let mut buf = Vec::new();
+        w.snapshot().write_to(&mut buf).unwrap();
+        let mut w = World::from_bytes(&buf).unwrap();
+        let mut value = serde_json::to_value(Environment::default()).unwrap();
+        value.as_object_mut().unwrap().remove("migrate_1_2");
+        value.as_object_mut().unwrap().remove("growth");
+        value["flow"] = serde_json::json!([[[-17, 91, -34], 7]]);
+        value["crops"] = serde_json::json!([[[-19, 91, -34], 4]]);
+        let mut env: Environment = serde_json::from_value(value).unwrap();
+        env.tick(&mut w, 1, &[]);
+        assert_eq!(w.loaded_count(), 0);
+        assert_eq!(w.get(-17, 91, -34), Block::WaterFlow7);
+        assert_eq!(w.get(-18, 91, -34), Block::PlacedBirchLeaves);
+        assert_eq!(w.get(-19, 91, -34), Block::Wheat4);
+        assert!(env.crops.is_empty());
+        assert!(env.flow.is_empty());
+        w.set(-19, 91, -34, Block::Leaves);
+        let mut env: Environment =
+            serde_json::from_slice(&serde_json::to_vec(&env).unwrap()).unwrap();
+        env.tick(&mut w, 2, &[]);
+        assert_eq!(w.get(-19, 91, -34), Block::Leaves);
+    }
+}

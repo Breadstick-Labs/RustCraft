@@ -36,7 +36,7 @@ pub struct FishingLine {
 impl FishingLine {
     pub fn in_water(self, w: &mut World) -> bool {
         let [x, y, z] = self.float.map(|n| n.floor() as i32);
-        matches!(w.get(x, y, z), Block::Water | Block::FlowingWater)
+        w.get(x, y, z).is_water()
     }
     pub fn biting(self, t: u64) -> bool {
         (self.nibble..self.nibble + 18).contains(&t)
@@ -104,8 +104,9 @@ impl Furnishings {
         for _ in 0..40 {
             let [x, y, z] = p.map(|n| n.floor() as i32);
             let block = w.get(x, y, z);
-            if matches!(block, Block::Water | Block::FlowingWater) {
-                let float = [p[0], y as f32 + 0.9, p[2]];
+            if block.is_water() {
+                let surface = w.water_surface(p);
+                let float = [p[0], surface.min(y as f32 + 0.99), p[2]];
                 self.lines.insert(
                     owner,
                     FishingLine {

@@ -74,13 +74,17 @@ fn chest_dispenser_note_and_tnt_respond_once_to_a_pulse() {
     assert!(m.load_dispenser(&mut w, [1, 121, 0], 262, 0, 64));
     m.interact(&mut w, [0, 121, 0], 0);
     m.tick(&mut w, 0);
-    let fx = m.take_effects();
-    assert!(
-        fx.iter()
-            .any(|v| matches!(v, Effect::Dispense { item: 262, .. }))
-    );
-    assert!(fx.iter().any(|v| matches!(v, Effect::Note { .. })));
-    for t in 1..80 {
+    assert!(matches!(m.take_effects()[..], [Effect::Note { .. }]));
+    for t in 1..4 {
+        m.tick(&mut w, t);
+        assert!(m.take_effects().is_empty());
+    }
+    m.tick(&mut w, 4);
+    assert!(matches!(
+        m.take_effects()[..],
+        [Effect::Dispense { item: 262, .. }]
+    ));
+    for t in 5..80 {
         m.tick(&mut w, t);
     }
     assert_eq!(m.signal([0, 121, 0]), 0);

@@ -36,7 +36,7 @@ impl World {
 
     pub fn surface(&self, x: i32, z: i32) -> crate::climate::Surface {
         let old = crate::climate::surface(self.seed, x.into(), z.into());
-        if self.generator == crate::Generator::Millwater {
+        if self.generator.has_millwater() {
             crate::millwater::surface(self.seed, x, z, old)
         } else {
             old
@@ -53,6 +53,10 @@ impl World {
 
     pub fn loaded_positions(&self) -> impl Iterator<Item = ChunkPos> + '_ {
         self.columns.keys().copied()
+    }
+
+    pub fn loaded_columns(&self) -> impl Iterator<Item = (ChunkPos, &Column)> {
+        self.columns.iter().map(|(&pos, col)| (pos, col))
     }
 
     pub fn loaded_count(&self) -> usize {

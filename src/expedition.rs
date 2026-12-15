@@ -1,14 +1,13 @@
 //! Owned, safe host interface for a deterministic expedition.
 use crate::{
     game::Game,
-    player, save,
+    player,
     world::{self, World},
 };
 
 pub const WIDTH: usize = world::W;
 pub const HEIGHT: usize = world::H;
 pub const DAY_LENGTH: u32 = world::DAY_TICKS;
-pub const MAX_SAVE_BYTES: usize = save::MAX_BYTES;
 pub const ITEM_MATERIALS: [u8; 7] = player::ITEMS;
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -35,18 +34,10 @@ pub struct Expedition(pub(crate) Game);
 
 impl Expedition {
     pub fn seeded(seed: &str) -> Result<Self, &'static str> {
-        if !(1..=save::MAX_SEED).contains(&seed.len()) {
+        if !(1..=16 * 1024).contains(&seed.len()) {
             return Err("Seeds must contain 1 to 16,384 UTF-8 bytes.");
         }
         Ok(Self(Game::new(World::generate(seed))))
-    }
-
-    pub fn restore(bytes: &[u8]) -> Result<Self, &'static str> {
-        save::decode(bytes).map(Self)
-    }
-
-    pub fn snapshot(&self) -> Vec<u8> {
-        save::encode(&self.0.world, &self.0.player)
     }
 
     pub fn seed(&self) -> &str {

@@ -1,10 +1,16 @@
 # RustCraft
 
+[RustCraft by Breadstick Labs](https://github.com/Breadstick-Labs/RustCraft) · [Noncommercial license](LICENSE)
+
+Inspired by Minecraft. RustCraft is not an official Minecraft product and is not approved by or associated with Mojang or Microsoft.
+
 RustCraft is a first-person voxel game for desktop and WebAssembly, written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. The game draws on the November 2011 Minecraft Java 1.0 feature set. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
 
-[Download RustCraft](https://rustcraft.baileymiller.workers.dev/#download) · [Play in a browser](https://rustcraft.baileymiller.workers.dev/play/) · [Controls](#play) · [Play with AI agents](#play-with-ai-agents) · [Host a world with Docker](#multiplayer) · [Creature behavior](docs/v1/mob-behavior.md) · [Build and release](docs/delivery.md)
+[Download RustCraft](https://rustcraft.breadsticklabs.com/#download) · [Play in a browser](https://rustcraft.breadsticklabs.com/play/) · [Controls](#play) · [Play with AI agents](#play-with-ai-agents) · [Host a world with Docker](#multiplayer) · [Creature behavior](docs/v1/mob-behavior.md) · [Build and release](docs/delivery.md)
 
 ## In this checkout
+
+Try [a flood harvester](docs/farming.md) in **RustCraft 1.3**. Grow sugar cane and cactus, cut down a tree and watch its leaves fall, or send a stream across a row of golden wheat. A second pulse returns the water to the dispenser. Open **Pause** to see or copy your world seed.
 
 Follow the paired posts to [Millwater Reach](docs/millwater.md) in a new Survival world with structures enabled. Trade Sunreed for bread, swim through the flooded arch and bring home a reusable Waylamp or four Dayglass lights. Friends can join after the first trade and choose their own rewards. Try seed **64**.
 
@@ -20,13 +26,15 @@ Press **E** in Survival to see your character, equipment, backpack and crafting 
 
 In Creative, press **E** to browse 270 stacks. Search by name or numeric item ID. Click an item and then a hotbar slot, drag a stack to the hotbar, or hover and press **1–9**. Shift-click a catalog item to assign a stack to the selected slot. Shift-click a hotbar slot or drag it back to the catalog to clear it. On a touch screen, select a slot and tap an item. Choose **Done** to return.
 
+Press **Q** or tap **Drop** to toss one item. Walk over it after two seconds to pick it up in any mode. Creative keeps the original stack, so a recovered item may go into another slot. Anything that won't fit stays on the ground.
+
 Middle-click a block to pick its inventory form in Creative. Hold the secondary mouse button to place at 200 ms intervals. Switching slots stops the repeat. While mining, cracks spread as you make progress. Changing the block or tool resets progress. Stay on solid ground to work faster.
 
 To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at the block itself and right-click or tap **Use**. The block flashes for four seconds. Plain **Flint** (318) is a crafting ingredient.
 
 Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two supported spaces or click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
-**Compatibility.** Use matching 1.2 clients and hosts (protocol 21). [Back up your world](docs/server.md) before upgrading. The game reads previous terrain files and preserves their generator. Saving upgrades block states to 16 bits. Earlier releases cannot read that format.
+**Compatibility.** Use matching 1.3 clients and hosts (graphical protocol 22). [Back up your world](docs/server.md) before upgrading. Existing worlds keep their original terrain, including unexplored shores. Only new worlds generate wild sugar cane. New saves can contain block states that earlier releases cannot read.
 
 ## Play with AI agents
 
@@ -49,11 +57,11 @@ For private servers, set `RUSTCRAFT_JOIN_CODE` in the agent's environment. Use `
 
 ## Play
 
-[Play in your browser](https://rustcraft.baileymiller.workers.dev/play/) with WebGPU. Choose **New game** for Survival, Creative or Hardcore. On iPhone or iPad use Safari 26 or newer. Move with the left stick, drag to look and tap **Mine**, **Use** or **Jump**. See the [touch controls](docs/touch.md) for flying, inventory, chat and rotation.
+[Play in your browser](https://rustcraft.breadsticklabs.com/play/) with WebGPU. Choose **New game** for Survival, Creative or Hardcore. On iPhone or iPad use Safari 26 or newer. Move with the left stick, drag to look and tap **Mine**, **Use** or **Jump**. See the [touch controls](docs/touch.md) for flying, inventory, chat and rotation.
 
 With a mouse, click the scene to capture the pointer and press **Esc** to pause. If the browser declines mouse capture, use the arrow keys or hold **Alt** (Option on Mac) and move the mouse to look around. Use **Save and return to title** before closing the tab. Worlds stay in this browser profile’s IndexedDB on this site. Clearing site data removes them. The browser offers the built-in outfits and textures. Desktop supports local PNGs, texture packs and hosting.
 
-[Download the latest version](https://rustcraft.baileymiller.workers.dev/#download) or open [GitHub’s latest release](https://github.com/Breadstick-Labs/RustCraft/releases/latest). Each desktop archive includes the player, headless agent, dedicated server, optional directory and guides. Verify the archive against the matching `SHA256SUMS.txt` before extracting it. `RustCraft-web.tar.gz` contains the browser engine used by the website.
+[Download the latest version](https://rustcraft.breadsticklabs.com/#download) or open [GitHub’s latest release](https://github.com/Breadstick-Labs/RustCraft/releases/latest). Each desktop archive includes the player, headless agent, dedicated server, optional directory and guides. Verify the archive against the matching `SHA256SUMS.txt` before extracting it. `RustCraft-web.tar.gz` contains the browser engine used by the website.
 
 | Computer | Archive | Start the game |
 | --- | --- | --- |
@@ -66,7 +74,7 @@ Check the SHA-256 value with `Get-FileHash <archive>` in PowerShell, `shasum -a 
 
 On Windows, the game prefers DirectX 12 among graphics adapters of the same class and keeps other supported backends available. An explicit `WGPU_BACKEND` setting overrides that choice. If a previous version closes before the title appears, try `$env:WGPU_BACKEND='dx12'` and then `.\RustCraft.exe` in the same PowerShell window.
 
-Choose **New game**, give your world a name, and enter seed `64` to try the verified first-night route. Choose **Survival**, keep structure generation on for the campaign, and select **Generate world**. The same seed and settings reproduce the initial terrain. Leave the seed empty for a random world. Return to a saved session from **Load world**.
+Choose **New game**, give your world a name, and enter seed `64` to try the verified first-night route. Choose **Survival**, keep structure generation on for the campaign, and select **Generate world**. The same seed and settings reproduce the initial terrain. Leave the seed empty for a random world. Return to a saved session from **Open world** on desktop or **Load world** in a browser.
 
 Hold the primary mouse button on a log until it breaks and walk over the drop. Open inventory with **E**, turn the log into planks, and use four planks to make a crafting table. Place and use the table to craft a pickaxe. Mine cobblestone, build a furnace, smelt charcoal and make torches for your shelter. Day and night span 20 minutes. [First-night walkthrough and seed landmarks](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md#try-the-first-night)
 
@@ -90,11 +98,15 @@ Open **Achievements and statistics** from the pause menu to see a player’s pro
 
 Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
 
-**Load world** lists recent saves first. Choose **Rename** to change a world's display name. New worlds live in the profile’s `voxel-worlds` directory. The client saves edits and player position during play, on pause and on exit. Set `RUSTCRAFT_DATA_DIR` for a portable profile. Two running clients cannot write the same world.
+### Desktop world folders
+
+Choose **Open world** to see your most recent saves first. Use **Browse** to select a folder on another drive or **Use profile** to return to the original `voxel-worlds` folder. Choose **Rename** to change a world’s display name.
+
+- In **Settings → Folders**, choose separate defaults for **Open** and **Save As**. New games use the Save As folder. **Done** remembers both choices. **Use profile** resets one folder and **Restore defaults** resets all settings. Changing these defaults leaves existing worlds in place.
+- In a solo game, press **Esc → Save As**. Name the copy, choose **Browse** for a one-time location, then **Save copy**. If the name matches an existing world there, check its path before choosing **Replace world**. Future autosaves follow the copy. To find it, use **Open world → Browse** or the **Save As folder** shortcut.
+- If a drive is unavailable, reconnect it or choose another location. Keep each world’s whole folder together when backing it up. Two clients cannot write the same world at once. Set `RUSTCRAFT_DATA_DIR` for a portable profile.
 
 Gameplay requests uncapped frames by default. Enable **Settings → Display → VSync** and restart to reduce tearing and GPU use. **Walking motion** toggles first-person camera roll and hand sway. Press **F3** to check average FPS and the 99th percentile frame time over the last sampling interval. See the [performance guide](docs/v1/performance.md) for repeatable benchmarks.
-
-Older side-view saves can still be played with the [archived native island release](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1). The title screen shows the path when it detects an island save directory. Each game uses its own storage format.
 
 ## Multiplayer
 
@@ -102,7 +114,7 @@ On desktop, choose **Host game** to run a world while you play. Copy the generat
 
 ### Start a private server with Docker
 
-Choose [Pull and run directly](https://rustcraft.baileymiller.workers.dev/#server) for copyable Docker commands or use Compose below. Both routes use the public Linux AMD64 and ARM64 image. Download the [settings template](server.env.example) to change world rules, capacity, access and browser connections. Use `--env-file server.env` with Docker or save it as `.env` beside Compose.
+Choose [Pull and run directly](https://rustcraft.breadsticklabs.com/#server) for copyable Docker commands or use Compose below. Both routes use the public Linux AMD64 and ARM64 image. Download the [settings template](server.env.example) to change world rules, capacity, access and browser connections. Use `--env-file server.env` with Docker or save it as `.env` beside Compose.
 
 For a server pinned to your game version, save [compose.yaml](https://github.com/Breadstick-Labs/RustCraft/releases/latest/download/compose.yaml) from the matching release in an empty folder. Run these commands there.
 

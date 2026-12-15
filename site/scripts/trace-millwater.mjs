@@ -75,7 +75,7 @@ async function capture(name) {
   await page.screenshot({ path: join(out, name + '.png') })
   // The desktop gallery shows the normal captured-pointer view. Keep the
   // original fallback banner in the trace, hide it only for these stills.
-  if (name === '08-landing' || name === '01-path') {
+  if (['01-path', '04-counter', '08-landing'].includes(name)) {
     const hint = page.locator('#capture')
     const hidden = await hint.evaluate(el => el.hidden)
     try {

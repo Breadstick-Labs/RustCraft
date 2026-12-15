@@ -7,7 +7,7 @@ pub(super) fn above(mut p: Point, height: f32) -> Point {
 }
 
 pub(super) fn water(block: Block) -> bool {
-    matches!(block, Block::Water | Block::FlowingWater)
+    block.is_water()
 }
 
 pub(super) fn exposed(w: &mut World, feet: Point) -> bool {

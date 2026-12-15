@@ -33,7 +33,7 @@ fn tag(b: Block) -> u16 {
 fn is_device(id: u16) -> bool {
     matches!(id,23|25|27..=29|33|46|55|64|69..=72|76|77|93|96|107|123)
 }
-fn axis(v: [f32; 3]) -> Cell {
+fn aim_index(v: [f32; 3]) -> usize {
     let i = if v[1].abs() > 0.75 {
         1
     } else if v[0].abs() > v[2].abs() {
@@ -41,9 +41,28 @@ fn axis(v: [f32; 3]) -> Cell {
     } else {
         2
     };
-    let mut d = [0; 3];
-    d[i] = if v[i] < 0. { -1 } else { 1 };
-    d
+    i * 2 + usize::from(v[i] < 0.)
+}
+
+impl Block {
+    fn device_base(self) -> Option<Self> {
+        match self.launch_id() {
+            23 => Some(Self::DispenserEast),
+            29 => Some(Self::StickyPistonEast),
+            33 => Some(Self::PistonEast),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn aimed_device(self, look: [f32; 3]) -> Option<Self> {
+        Some(Self::ALL[self.device_base()? as usize + aim_index(look)])
+    }
+
+    /// Replicate the same direction that drives the circuit to observers.
+    pub fn device_front(self) -> Option<Cell> {
+        let index = (self as usize).checked_sub(self.device_base()? as usize)?;
+        NEIGHBORS.get(index).copied()
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -64,7 +83,7 @@ impl Node {
     fn new(b: Block) -> Self {
         Self {
             id: tag(b),
-            facing: [0, 0, 1],
+            facing: b.device_front().unwrap_or([0, 0, 1]),
             attachment: [0, -1, 0],
             signal: if b.launch_id() == 123 {
                 b.emission()
@@ -127,6 +146,11 @@ pub struct Note {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
+    PistonDisplaced {
+        at: Cell,
+        block: Block,
+        direction: Cell,
+    },
     Dispense {
         at: Cell,
         item: u16,
@@ -217,9 +241,14 @@ impl Machines {
         }
         if is_device(tag(b)) {
             let mut node = Node::new(b);
-            node.facing = axis(look);
+            node.facing = NEIGHBORS[aim_index(look)];
+            if let Some(oriented) = b.aimed_device(look)
+                && b != oriented
+            {
+                self.write(w, p, oriented);
+            }
             if node.id == 93 && node.facing[1] != 0 {
-                node.facing = axis([look[0], 0., look[2]]);
+                node.facing = NEIGHBORS[aim_index([look[0], 0., look[2]])];
             }
             if NEIGHBORS.contains(&support) {
                 node.attachment = support
@@ -305,13 +334,11 @@ impl Machines {
         meta: u64,
         limit: u8,
     ) -> bool {
-        if read(w, p) != Block::Dispenser || limit == 0 {
+        let block = read(w, p);
+        if block.launch_id() != 23 || limit == 0 {
             return false;
         }
-        let n = self
-            .nodes
-            .entry(p)
-            .or_insert_with(|| Node::new(Block::Dispenser));
+        let n = self.nodes.entry(p).or_insert_with(|| Node::new(block));
         if let Some(slot) = n
             .magazine
             .iter_mut()
@@ -540,7 +567,17 @@ impl Machines {
                 }
             };
             let mut next = desired;
-            if matches!(id, 76 | 93) {
+            if id == 23 {
+                // Latch a single four-tick pulse. An input falling early does
+                // not cancel the action and a held button never repeats it.
+                if pending.is_some_and(|(due, _)| due <= time) {
+                    self.nodes.get_mut(&p).unwrap().pending = None;
+                    self.transition(w, p, id, true, time);
+                } else if pending.is_none() && prev == 0 && desired > 0 {
+                    self.nodes.get_mut(&p).unwrap().pending = Some((time + 4, desired));
+                    self.due.entry(time + 4).or_default().insert(p);
+                }
+            } else if matches!(id, 76 | 93) {
                 if let Some((due, level)) = pending {
                     if due > time {
                         continue;
@@ -578,7 +615,9 @@ impl Machines {
                     }
                 }
                 self.wake(p);
-                self.transition(w, p, id, next > 0, time);
+                if id != 23 {
+                    self.transition(w, p, id, next > 0, time);
+                }
             }
             if matches!(id, 64 | 96 | 107) {
                 self.door(w, p, id, manual || next > 0);

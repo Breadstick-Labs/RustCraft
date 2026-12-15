@@ -82,7 +82,10 @@ pub(crate) fn prepare(
     } else {
         std::array::from_fn(|i| hit[i] - at[i])
     };
-    let b = b.facing(direction).attached(offset)?;
+    let b = b.facing(direction).attached(offset)?.placed();
+    if !crate::environment::plant_supported(w, at, b) {
+        return None;
+    }
     if let Some([dx, dy, dz]) = b.support()
         && !w.get(at[0] + dx, at[1] + dy, at[2] + dz).is_solid()
     {

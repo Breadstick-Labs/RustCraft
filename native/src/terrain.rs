@@ -1,5 +1,5 @@
 //! Merge adjacent visible faces before uploading a column to the GPU.
-use rustcraft_voxel::{Block, ChunkPos, Column, HEIGHT, WIDTH};
+use rustcraft_voxel::{Block, ChunkPos, Column, HEIGHT, WIDTH, water};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -21,6 +21,10 @@ pub struct ColumnVertex {
     material: u16,
 }
 impl ColumnVertex {
+    pub(crate) fn water(&self) -> bool {
+        matches!((self.material & 511) / 3, 8 | 9)
+    }
+
     // See the column vertex entry point in voxel.wgsl.
     fn new([x, y, z]: [f32; 3], color: [f32; 3], tile: u32, light: u8, occlusion: u8) -> Self {
         debug_assert!((-1.0..255.0).contains(&y));
@@ -84,7 +88,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         Block::Gravel => [0.55, 0.51, 0.48],
         Block::Water => [0.22, 0.52, 0.64],
         Block::Log => [0.41, 0.29, 0.17],
-        Block::Leaves => [0.24, 0.45, 0.19],
+        Block::Leaves | Block::PlacedLeaves => [0.24, 0.45, 0.19],
         Block::Air => [0.0; 3],
         _ => match block.launch_id() {
             123 => {
@@ -182,13 +186,27 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
-    let tile = face_tile(block, 0);
-    let color = color(block, 1, true);
+    let mut tile = face_tile(block, 0);
+    let mut color = color(block, 1, true);
+    let mut y = [0., 1.];
+    if let Some(age) = block.wheat_age() {
+        // Meet the lowered farmland surface. Green blades gradually reach
+        // full height and the last stage uses the original golden ears.
+        y = [-1. / 16., (f32::from(age) * 2. + 1.) / 16.];
+        if age < 7 {
+            tile |= VARIANT_TINT;
+            color = [0.12 + f32::from(age) * 0.073, 0.48, 0.08];
+        }
+    }
     for (a, b) in [(0, 1), (1, 0)] {
         let corners = [[0, 0, a], [1, 0, b], [1, 1, b], [0, 1, a]];
         for i in [0, 1, 2, 3, 3, 2, 1, 0] {
             out.push(ColumnVertex::new(
-                std::array::from_fn(|j| (base[j] + corners[i][j]) as f32),
+                [
+                    (base[0] + corners[i][0]) as f32,
+                    base[1] as f32 + y[corners[i][1] as usize],
+                    (base[2] + corners[i][2]) as f32,
+                ],
                 color,
                 tile,
                 light,
@@ -286,6 +304,41 @@ fn corner_shades(p: [i32; 3], u: usize, v: usize, read: &impl Fn([i32; 3]) -> Bl
 
 mod visibility;
 
+// Water tops and exposed sides must meet at exactly the same four heights.
+// Only flat source tops and bottoms can use the rectangular greedy pass.
+fn water_face(
+    mesh: &mut Vec<ColumnVertex>,
+    pos: ChunkPos,
+    p: [i32; 3],
+    block: Block,
+    (axis, positive): (usize, bool),
+    heights: [f32; 4],
+    light: u8,
+) {
+    let base = [
+        pos.x * WIDTH as i32 + p[0],
+        p[1],
+        pos.z * WIDTH as i32 + p[2],
+    ];
+    let tile = face_tile(block, u32::from(axis == 1));
+    let color = color(block, axis, positive);
+    let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
+    for i in indices {
+        let [u, v] = [[0, 0], [1, 0], [1, 1], [0, 1]][i];
+        let mut d = [0; 3];
+        d[axis] = usize::from(positive);
+        d[(axis + 1) % 3] = u;
+        d[(axis + 2) % 3] = v;
+        let corner = if d[0] == 0 { d[2] } else { 3 - d[2] };
+        let point = [
+            base[0] as f32 + d[0] as f32,
+            base[1] as f32 + d[1] as f32 * heights[corner],
+            base[2] as f32 + d[2] as f32,
+        ];
+        mesh.push(ColumnVertex::new(point, color, tile, light, 0));
+    }
+}
+
 /// Emit four perimeter vertices per face in outward-facing winding order.
 pub fn mesh_column(
     pos: ChunkPos,
@@ -322,6 +375,7 @@ pub fn mesh_column(
     let field = rustcraft_voxel::lighting::ColumnLight::build(column, neighbors);
     let visible = visibility::Faces::new(size, column, &read);
     let mut mesh = Vec::new();
+    let mut water_mesh = Vec::new();
     let mut model_triangles = Vec::new();
     for axis in 0..3 {
         let u = (axis + 1) % 3;
@@ -413,6 +467,26 @@ pub fn mesh_column(
                         }
                         continue;
                     }
+                    if block.is_water() && (axis != 1 || positive) {
+                        let heights = water::corners(p, read);
+                        if axis != 1
+                            || block != Block::Water
+                            || heights != [water::SOURCE_HEIGHT; 4]
+                        {
+                            let mut outside = p;
+                            outside[axis] += if positive { 1 } else { -1 };
+                            water_face(
+                                &mut water_mesh,
+                                pos,
+                                p,
+                                block,
+                                (axis, positive),
+                                heights,
+                                field.sample(outside),
+                            );
+                            continue;
+                        }
+                    }
                     p[axis] += if positive { 1 } else { -1 };
                     mask[here] = {
                         let outside_light = field.sample(p);
@@ -464,7 +538,15 @@ pub fn mesh_column(
                     let turn = usize::from(shade(0) + shade(2) > shade(1) + shade(3));
                     let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
                     let color = color(block, axis, positive);
-                    let face = if axis == 1 {
+                    let face = if let Some(front) = block.device_front() {
+                        let side = front[axis] * if positive { 1 } else { -1 };
+                        match (block.launch_id(), side) {
+                            (23, 1) => 0, // outlet
+                            (23, _) | (_, -1) => 2,
+                            (_, 1) => 1, // piston head
+                            _ => 0,
+                        }
+                    } else if axis == 1 {
                         if positive { 1 } else { 2 }
                     } else if block
                         .furnace_front()
@@ -475,20 +557,31 @@ pub fn mesh_column(
                         0
                     };
                     let tile = face_tile(block, face);
+                    let out = if block.is_water() {
+                        &mut water_mesh
+                    } else {
+                        &mut mesh
+                    };
                     for i in indices {
                         let index = (i + turn) % 4;
                         let mut p = [0.0; 3];
                         p[axis] = (plane + usize::from(positive)) as f32;
                         p[u] = (col + corners[index][0]) as f32;
                         p[v] = (row + corners[index][1]) as f32;
+                        if block == Block::Water && axis == 1 && positive {
+                            p[1] = plane as f32 + water::SOURCE_HEIGHT;
+                        }
                         p[0] += pos.x as f32 * WIDTH as f32;
                         p[2] += pos.z as f32 * WIDTH as f32;
-                        mesh.push(ColumnVertex::new(p, color, tile, light, shade(index)));
+                        out.push(ColumnVertex::new(p, color, tile, light, shade(index)));
                     }
                 }
             }
         }
     }
+    // Keep one GPU buffer per column. Water is a contiguous suffix drawn
+    // after opaque terrain and actors so the riverbed and drops show through.
+    mesh.append(&mut water_mesh);
     (mesh, field.center())
 }
 
@@ -497,6 +590,71 @@ mod tests {
     use super::*;
     use glam::Vec3;
     use rustcraft_voxel::{Generator, World};
+
+    #[test]
+    fn the_eight_wheat_heights_meet_the_soil_and_match_the_pick_box() {
+        for age in 0..=7 {
+            let crop = Block::wheat(age);
+            let mut vertices = vec![];
+            foliage(&mut vertices, ChunkPos::at(0, 0), [0, 110, 0], crop, 0xf0);
+            let top = rustcraft_voxel::shape::at(crop, [Block::Air; 4], false).parts()[0].max[1];
+            let heights = vertices.iter().map(|v| v.height).collect::<Vec<_>>();
+            assert_eq!(*heights.iter().min().unwrap(), 111 * 256 - 16);
+            assert_eq!(
+                *heights.iter().max().unwrap(),
+                111 * 256 + u16::from(top) * 16
+            );
+            assert_eq!(vertices[0].material & 512 != 0, age < 7);
+        }
+    }
+
+    #[test]
+    fn wet_faces_share_edges_and_match_physics_across_the_column_boundary() {
+        let mut w = World::with_generator(64, Generator::End);
+        for level in 0..=7 {
+            let x = -516 + level;
+            w.set(x, 109, 516, Block::Planks);
+            w.set(x, 110, 516, Block::water(level as u8));
+        }
+        let mut tops = Vec::new();
+        for x in [-516, -512] {
+            let pos = ChunkPos::at(x, 516);
+            let column = w.column(pos).clone();
+            let mut neighbors = [None; 8];
+            let i = usize::from(x < -512);
+            neighbors[i] = Some(w.column(ChunkPos::at(if i == 0 { -513 } else { -512 }, 516)));
+            let (mesh, _) = mesh_column(pos, &column, neighbors);
+            let start = mesh.iter().position(ColumnVertex::water).unwrap();
+            assert!(start > 0 && start.is_multiple_of(4));
+            assert!(mesh[start..].iter().all(ColumnVertex::water));
+            for face in mesh[start..].as_chunks::<4>().0 {
+                let points = face.map(ColumnVertex::position);
+                // No vertical wall where the water crosses into another chunk.
+                assert!(!points.iter().all(|p| p[0] == -512.));
+                if (face[0].material & 511) % 3 == 1 {
+                    let [a, b, c, _] = points.map(Vec3::from);
+                    assert!((b - a).cross(c - a).y > 0.);
+                    let [x, _, z] = points[0];
+                    let emitted = points.map(|p| p[1] - 110.);
+                    assert_eq!(
+                        emitted,
+                        water::corners([x as i32, 110, z as i32], |[x, y, z]| w.get(x, y, z))
+                    );
+                    tops.push((x as i32, emitted));
+                }
+            }
+        }
+        tops.sort_by_key(|t| t.0);
+        assert_eq!(tops.len(), 8);
+        assert_eq!(tops[0].1, [water::SOURCE_HEIGHT; 4]);
+        for pair in tops.windows(2) {
+            let [_, _, c, d] = pair[0].1;
+            let [a, b, _, end] = pair[1].1;
+            assert_eq!([d, c], [a, b]);
+            assert!(a > end && end > 0.);
+        }
+        assert!(tops[7].1[3] < 0.05);
+    }
 
     #[test]
     fn packed_columns_keep_world_precision_light_and_variant() {
@@ -555,6 +713,31 @@ mod tests {
             .collect();
         assert!(!sides.is_empty());
         assert!(sides.iter().all(|v| v.color_light[3] >> 4 == 15));
+    }
+
+    #[test]
+    fn an_outlet_or_piston_head_faces_the_direction_of_the_pulse_on_all_six_axes() {
+        let mut world = World::with_generator(9472, Generator::End);
+        let p = ChunkPos::at(-512, 512);
+        for device in [Block::Dispenser, Block::Piston, Block::StickyPiston] {
+            for look in [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y, Vec3::Z, -Vec3::Z] {
+                let block = device.facing(look.to_array());
+                assert_eq!(block.device_front(), Some(look.as_ivec3().to_array()));
+                assert_eq!(block.launch_id(), device.launch_id());
+                assert_eq!(block.variant(), 0);
+                world.set(-512, 124, 512, block);
+                let (mesh, _) = mesh_column(p, world.column(p), [None; 8]);
+                let tile = device.launch_id() * 3 + u16::from(device != Block::Dispenser);
+                let mut fronts = mesh
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .filter(|quad| quad[0].material & 511 == tile);
+                let [a, b, c, _] = fronts.next().unwrap().map(|v| Vec3::from(v.position()));
+                assert!(fronts.next().is_none());
+                assert_eq!((b - a).cross(c - a), look);
+            }
+        }
     }
 
     #[test]

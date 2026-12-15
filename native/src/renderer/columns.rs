@@ -12,6 +12,7 @@ const QUADS_PER_BATCH: u32 = 4096;
 
 struct Column {
     buffer: wgpu::Buffer,
+    opaque: u32,
     quads: u32,
     light: Box<[u8]>,
 }
@@ -70,6 +71,7 @@ impl Columns {
             pos,
             Column {
                 buffer,
+                opaque: vertices.partition_point(|v| !v.water()) as u32 / 4,
                 quads: vertices.len() as u32 / 4,
                 light,
             },
@@ -107,10 +109,13 @@ impl Columns {
         }
     }
 
-    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, view: Mat4) {
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, view: Mat4, water: bool) {
         pass.set_index_buffer(self.quad_indices.slice(..), wgpu::IndexFormat::Uint16);
         let frustum = ColumnFrustum::new(view);
-        for &pos in &self.order {
+        for i in 0..self.order.len() {
+            // Blend distant columns first. The opaque depth buffer still
+            // occludes water behind a wall, on both desktop and WebGPU.
+            let pos = self.order[if water { self.order.len() - i - 1 } else { i }];
             if !frustum.visible(pos) {
                 continue;
             }
@@ -118,11 +123,16 @@ impl Columns {
             let Some(column) = self.meshes.get(&pos) else {
                 continue;
             };
-            let quads = column.quads;
-            for start in (0..quads).step_by(QUADS_PER_BATCH as usize) {
+            let range = if water {
+                column.opaque..column.quads
+            } else {
+                0..column.opaque
+            };
+            let end = range.end;
+            for start in range.step_by(QUADS_PER_BATCH as usize) {
                 let offset = u64::from(start) * 4 * std::mem::size_of::<ColumnVertex>() as u64;
                 pass.set_vertex_buffer(0, column.buffer.slice(offset..));
-                let batch = (quads - start).min(QUADS_PER_BATCH);
+                let batch = (end - start).min(QUADS_PER_BATCH);
                 pass.draw_indexed(0..batch * 6, 0, 0..1);
             }
         }

@@ -90,6 +90,7 @@ To play a complete expedition, run `python examples/millwater_party.py target/de
 - `millwater` appears near the [Millwater trail](millwater.md) when there is guidance to show. Its `title` and `detail` match the in-game prompt, including the selected reward and any blocked trade or return.
 - `view` is seven rows of eleven perspective samples, top to bottom and left to right. The center is row 4, column 6. `A3` means material A about three blocks away. A dot means no surface within range and `*` marks a figure. Symbols are local to that response.
 - `legend` gives each material's name and a bearing to its nearest sampled surface. `sightings` gives up to twelve visible figures, creatures or drops. `turn` and `tilt` are rounded relative angles. Copy both into the next request to aim, then check `crosshair`. A moving object can leave the aim point. No absolute position or heading is needed.
+- In a [wheat field](farming.md), look for `Ripe wheat` before harvesting. `Growing wheat` covers every green stage. Water depth and plant growth counters stay private.
 - `crosshair` is null without a sampled surface. Otherwise it reports the name, approximate range and whether normal picking reaches that surface. Reach is five blocks. A reachable block can still require a different tool or valid placement support.
 - `belt` lists nine hotbar slots in order. `slot` starts at 1. Survival reports visible health and food out of 20, level, equipped armor count and air bubbles when applicable. A held compass shows the relative turn toward spawn, a clock shows an approximate hour, and a map shows the surveyed north-up color grid with an RGB legend. Blank map cells are dots.
 
@@ -129,7 +130,7 @@ Slots are numbered from 1 in row order. The pack has a 2×2 grid and a crafting 
 
 ## Fairness and limits
 
-The text handshake is distinct from graphical protocol 21. The host checks the same identity, code, bans, allowlist and capacity. It runs the same movement, collisions, reach, mining, combat, crafting and permission rules. Text clients never receive the graphical arrival or frame packets. There is no command for arbitrary coordinates, terrain queries, a world seed, an entity list, closed storage or operator actions.
+The text handshake is distinct from graphical protocol 22. The host checks the same identity, code, bans, allowlist and capacity. It runs the same movement, collisions, reach, mining, combat, crafting and permission rules. Text clients never receive the graphical arrival or frame packets. There is no command for arbitrary coordinates, terrain queries, a world seed, an entity list, closed storage or operator actions.
 
 The server casts rays from the player's eyes through the normal block shapes in a 70° vertical, 16:9 perspective. The view stops at the first surface, including glass and liquids. Recognition extends 16 blocks in good light, 10 in dim light and 5 in darkness. Figures must be in front of the camera with an unobstructed ray to their representative point. Their silhouettes are approximate. The low-resolution view can miss small or partly visible objects. It does not reproduce audio, textures or every visual effect. Chat, signs and names come from other players and can contain misleading text.
 

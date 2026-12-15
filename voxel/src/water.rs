@@ -1,0 +1,305 @@
+//! One surface for the terrain mesh, immersed actors and the host's item physics.
+//! A level counts horizontal steps from a source. A fall starts a fresh run.
+use crate::{Block, World};
+use glam::Vec3;
+
+const LEVELS: [Block; 9] = [
+    Block::Water,
+    Block::FlowingWater,
+    Block::WaterFlow2,
+    Block::WaterFlow3,
+    Block::WaterFlow4,
+    Block::WaterFlow5,
+    Block::WaterFlow6,
+    Block::WaterFlow7,
+    Block::FallingWater,
+];
+
+impl Block {
+    pub const fn is_water(self) -> bool {
+        matches!(self.launch_id(), 8 | 9)
+    }
+
+    pub const fn water(level: u8) -> Self {
+        LEVELS[level as usize]
+    }
+
+    pub const fn water_level(self) -> Option<u8> {
+        match self {
+            Self::Water => Some(0),
+            Self::FlowingWater => Some(1),
+            Self::WaterFlow2 => Some(2),
+            Self::WaterFlow3 => Some(3),
+            Self::WaterFlow4 => Some(4),
+            Self::WaterFlow5 => Some(5),
+            Self::WaterFlow6 => Some(6),
+            Self::WaterFlow7 => Some(7),
+            Self::FallingWater => Some(8),
+            _ => None,
+        }
+    }
+}
+
+// The mesh stores y in 1/256 blocks. Round here so that our waterline agrees
+// with it, including right at a chunk boundary or the lip of the last cell.
+pub const SOURCE_HEIGHT: f32 = 228. / 256.;
+
+/// Heights in upward-facing quad order, starting at the low x, low z corner.
+/// Each corner reads the same four cells regardless of which column draws it.
+pub fn corners([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) -> [f32; 4] {
+    let mut depth = [0u16; 4];
+    let mut weight = [0u16; 4];
+    let mut high = [0f32; 4];
+    for dz in -1..=1 {
+        for dx in -1..=1 {
+            let block = read([x + dx, y, z + dz]);
+            let level = block.water_level();
+            if level.is_none() && block != Block::Air {
+                continue;
+            }
+            let above = level.is_some() && read([x + dx, y + 1, z + dz]).is_water();
+            for (i, [u, v]) in [[0, 0], [0, 1], [1, 1], [1, 0]].into_iter().enumerate() {
+                if !(u - 1..=u).contains(&dx) || !(v - 1..=v).contains(&dz) {
+                    continue;
+                }
+                if above || level == Some(8) {
+                    high[i] = 1.;
+                } else if level == Some(0) {
+                    high[i] = high[i].max(SOURCE_HEIGHT);
+                } else {
+                    // A free edge falls toward the floor. Walls don't lower it.
+                    depth[i] += u16::from(8 - level.unwrap_or(8));
+                    weight[i] += 1;
+                }
+            }
+        }
+    }
+    std::array::from_fn(|i| {
+        if high[i] > 0. {
+            high[i]
+        } else {
+            (256. * f32::from(depth[i]) / (9. * f32::from(weight[i].max(1)))).round() / 256.
+        }
+    })
+}
+
+/// Interpolate the same two triangles as the shared column index buffer.
+pub fn height([a, b, c, d]: [f32; 4], x: f32, z: f32) -> f32 {
+    if z >= x {
+        a * (1. - z) + b * (z - x) + c * x
+    } else {
+        a * (1. - x) + d * (x - z) + c * z
+    }
+}
+
+/// A ray entering a wet cell can hit a side, pass above the water
+/// entirely, or cross one of the two sloping triangles inside the cell.
+pub(crate) fn intersection(
+    h: [f32; 4],
+    origin: Vec3,
+    dir: Vec3,
+    range: f32,
+) -> Option<(f32, usize)> {
+    let entry = crate::shape::Bounds::FULL.intersection(origin, dir, range)?;
+    let start = origin + entry.0 * dir;
+    if start.y <= height(h, start.x, start.z) {
+        return Some(entry);
+    }
+    let [a, b, c, d] = h;
+    let mut nearest = None;
+    for (dx, dz, left) in [(c - b, b - a, true), (d - a, c - d, false)] {
+        let normal = Vec3::new(-dx, 1., -dz);
+        let rate = normal.dot(dir);
+        if rate >= -1e-7 {
+            continue;
+        }
+        let t = (a - normal.dot(origin)) / rate;
+        let p = origin + t * dir;
+        if (entry.0..=range).contains(&t)
+            && (0.0..=1.).contains(&p.x)
+            && (0.0..=1.).contains(&p.z)
+            && (p.z >= p.x) == left
+        {
+            nearest = Some(nearest.map_or(t, |prior: f32| prior.min(t)));
+        }
+    }
+    nearest.map(|t| (t, 1))
+}
+
+impl World {
+    /// Surface Y for a position inside a known water cell.
+    pub fn water_surface(&mut self, [x, y, z]: [f32; 3]) -> f32 {
+        let cell = [x, y, z].map(|f| f.floor() as i32);
+        let h = corners(cell, |[x, y, z]| self.get(x, y, z));
+        y.floor() + height(h, x - x.floor(), z - z.floor())
+    }
+
+    /// Air above a shallow stream must not cause fog, drowning or swimming.
+    pub fn medium(&mut self, [x, y, z]: [f32; 3]) -> Block {
+        let cell = [x, y, z].map(|f| f.floor() as i32);
+        let b = self.get(cell[0], cell[1], cell[2]);
+        if !b.is_water() || y - y.floor() < 1. / 64. {
+            return b;
+        }
+        if y < self.water_surface([x, y, z]) {
+            b
+        } else {
+            Block::Air
+        }
+    }
+
+    /// A stationary pool still counts as contact. Include the portion above
+    /// partial blocks such as farmland, where feet rest below the water cell.
+    pub fn water_current(&mut self, feet: [f32; 3], height: f32) -> Option<[f32; 3]> {
+        let [x, mut y, z] = feet.map(|f| f.floor() as i32);
+        let level = if let Some(level) = self.medium(feet).water_level() {
+            level
+        } else if feet[1] + height > (y + 1) as f32 {
+            y += 1;
+            self.get(x, y, z).water_level()?
+        } else {
+            return None;
+        };
+        let mut flow = Vec3::ZERO;
+        for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+            let side = self.get(x + dx, y, z + dz);
+            let slope = if let Some(other) = side.water_level() {
+                i32::from(other % 8) - i32::from(level % 8)
+            } else if !side.is_solid() && self.get(x + dx, y - 1, z + dz).is_water() {
+                8 - i32::from(level % 8)
+            } else {
+                continue;
+            };
+            flow.x += (dx * slope) as f32;
+            flow.z += (dz * slope) as f32;
+        }
+        let below = self.get(x, y - 1, z);
+        if (level == 8 && !below.is_solid()) || below == Block::FallingWater {
+            flow.y = -6.;
+        }
+        Some(flow.normalize_or_zero().to_array())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Generator,
+        machines::Machines,
+        player::Player,
+        vehicles::{Fleet, VehicleKind},
+    };
+    use glam::Vec2;
+
+    fn stream() -> World {
+        let mut w = World::with_generator(42, Generator::End);
+        for x in -5..5 {
+            w.set(x, 109, -1, Block::Stone);
+            for z in [-2, 0] {
+                w.set(x, 110, z, Block::Stone);
+            }
+        }
+        for level in 0..=7 {
+            w.set(level - 4, 110, -1, Block::water(level as u8));
+        }
+        w
+    }
+
+    #[test]
+    fn the_same_sloping_surface_controls_immersion_and_current() {
+        let mut w = stream();
+        for x in -4..=3 {
+            let mut prev = f32::INFINITY;
+            for i in 0..16 {
+                let x = x as f32 + i as f32 / 16.;
+                let h = w.water_surface([x, 110., -0.5]);
+                assert!(h <= prev);
+                prev = h;
+                let foot = [x, h - 0.001, -0.5];
+                let air = [x, h + 0.001, -0.5];
+                assert!(w.medium(foot).is_water());
+                assert_eq!(w.water_current(foot, 0.25), Some([1., 0., 0.]));
+                assert_eq!(w.medium(air), Block::Air);
+                assert_eq!(w.water_current(air, 0.25), None);
+            }
+        }
+        let lip = w.water_surface([3.999, 110., -0.5]) - 110.;
+        assert!((0.02..0.1).contains(&lip));
+        assert_eq!(w.water_current([4., 110., -0.5], 0.25), None);
+    }
+
+    #[test]
+    fn sight_and_buckets_skip_air_above_a_stream_and_hit_both_surface_triangles() {
+        let mut w = stream();
+        let mut p = Player::in_world(&w);
+        // Sight can see a wall through the dry part of the last wet cell.
+        p.relocate([4.5, 109., -0.5]);
+        w.set(2, 110, -1, Block::Stone);
+        let (cell, _) = p.sight(&mut w, -Vec3::X, 4.).unwrap();
+        assert_eq!(cell.to_array(), [2, 110, -1]);
+        w.set(2, 110, -1, Block::WaterFlow6);
+        w.set(3, 110, 0, Block::WaterFlow5);
+        for z in [-0.8, -0.2] {
+            p.relocate([3.5, 110., z]);
+            let (cell, distance) = p.sight(&mut w, -Vec3::Y, 5.).unwrap();
+            assert_eq!(cell.to_array(), [3, 110, -1]);
+            assert!((p.eye().y - distance - w.water_surface([3.5, 110., z])).abs() < 0.00001);
+            assert_eq!(
+                crate::player::surface_distance(
+                    &mut w,
+                    cell.to_array(),
+                    p.eye().to_array(),
+                    [0., -1., 0.]
+                ),
+                Some(distance)
+            );
+        }
+        p.yaw = std::f32::consts::FRAC_PI_2;
+        w.set(-3, 110, -1, Block::Stone);
+        p.relocate([-5.5, 109.34, -0.5]);
+        assert_eq!(p.target_with_bucket(&mut w, true).unwrap().cell.x, -3);
+        p.relocate([-5.5, 109.1, -0.5]);
+        assert_eq!(p.target_with_bucket(&mut w, true).unwrap().cell.x, -4);
+        assert_eq!(p.target(&mut w).unwrap().cell.x, -3);
+    }
+
+    #[test]
+    fn currents_turn_cancel_and_fall() {
+        let mut w = stream();
+        let point = [-1.5, 110., -0.5];
+        w.set(-1, 110, -1, Block::Stone);
+        w.set(-2, 110, 0, Block::WaterFlow3);
+        let flow = Vec3::from(w.water_current(point, 0.25).unwrap());
+        assert!(flow.abs_diff_eq(Vec3::new(1., 0., 1.).normalize(), 1e-6));
+        w.set(-2, 110, 0, Block::Stone);
+        w.set(-1, 110, -1, Block::FlowingWater);
+        assert_eq!(w.water_current(point, 0.25), Some([0.; 3]));
+        w.set(-2, 109, -1, Block::FallingWater);
+        assert_eq!(w.water_current(point, 0.25), Some([0., -1., 0.]));
+    }
+
+    #[test]
+    fn a_boat_follows_the_waterline_and_a_wading_player_drifts_but_flight_is_free() {
+        let mut w = stream();
+        let mut p = Player::in_world(&w);
+        let feet = [-1.5, 110., -0.5];
+        p.relocate(feet);
+        p.fly(&mut w, Vec2::ZERO, 0., 0.05);
+        assert_eq!(p.feet, feet);
+        let mut fleet = Fleet::default();
+        let mut machines = Machines::default();
+        fleet
+            .launch(&mut w, VehicleKind::Boat, [-2, 110, -1], [1., 0., 0.])
+            .unwrap();
+        let start = fleet.views().next().unwrap().at;
+        for t in 1..=20 {
+            p.step(&mut w, Vec2::ZERO, false, 0.05);
+            fleet.tick(&mut w, &mut machines, &[feet], t);
+        }
+        let end = fleet.views().next().unwrap().at;
+        assert!((p.feet[0] - feet[0] - 1.39).abs() < 0.01);
+        assert!(end[0] > start[0] + 1. && end[1] < start[1]);
+        assert!((w.water_surface(end) - end[1] - 0.04).abs() < 0.001);
+    }
+}

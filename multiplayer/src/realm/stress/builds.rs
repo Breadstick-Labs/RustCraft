@@ -163,7 +163,7 @@ impl Build {
                         w.set(a, Y + 1, z + 1, Block::Farmland);
                         let stem = [a, Y + 2, z + 1];
                         assert!(life.environment.plant(w, life.time, stem, Block::MelonStem));
-                        assert!(life.environment.fertilize(stem));
+                        assert!(life.environment.fertilize(w, stem));
                     } else {
                         w.set(a, Y, z - 2, Block::Stone);
                         w.set(a, Y, z - 3, Block::Air);

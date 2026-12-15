@@ -8,7 +8,7 @@ use crate::{
 use eframe::{egui, egui_wgpu::Callback};
 use rustcraft_net::Peer;
 use rustcraft_survival::life::{Entity, Station};
-use rustcraft_voxel::{ChunkPos, WIDTH};
+use rustcraft_voxel::ChunkPos;
 
 #[derive(Default)]
 pub(super) struct Stride {
@@ -223,7 +223,7 @@ impl Desktop {
         if let Some(benchmark) = &mut self.benchmark {
             benchmark.observe_camera(eye);
         }
-        let [x, y, z] = eye.floor().as_ivec3().to_array();
+        let [x, _, z] = eye.floor().as_ivec3().to_array();
         let center = ChunkPos::at(x, z);
         {
             let mut renderer = self.renderer.renderer.write();
@@ -289,16 +289,7 @@ impl Desktop {
         let cb = Landscape {
             hand,
             clouds: self.prefs.clouds,
-            medium: self
-                .world
-                .loaded(center)
-                .map_or(rustcraft_voxel::Block::Air, |column| {
-                    column.get(
-                        x.rem_euclid(WIDTH as i32) as usize,
-                        y as usize,
-                        z.rem_euclid(WIDTH as i32) as usize,
-                    )
-                }),
+            medium: self.world.medium(eye.to_array()),
             resolution: self.prefs.world_resolution,
             benchmark_drawn: self.benchmark.as_ref().map(|b| b.drawn.clone()),
             eye,

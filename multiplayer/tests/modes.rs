@@ -34,10 +34,7 @@ async fn host_modes_persist_and_only_accept_creative_commands_in_creative_worlds
         &identity,
     )
     .await?;
-    assert_eq!(
-        arrival.generator,
-        rustcraft_voxel::Generator::LaunchWilderness
-    );
+    assert_eq!(arrival.generator, rustcraft_voxel::Generator::WILDERNESS);
     let packet = |command| Input {
         command: Some(command),
         ..Default::default()

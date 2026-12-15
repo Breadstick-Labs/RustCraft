@@ -59,13 +59,28 @@ impl Section {
 #[derive(Clone)]
 pub struct Column {
     sections: [Section; HEIGHT / WIDTH],
+    // Number of blocks needing random plant ticks per 16³ section. Keeping
+    // this beside the voxels covers generation, replayed edits and machines.
+    plants: [u16; HEIGHT / WIDTH],
+}
+
+fn ticks(block: Block) -> u16 {
+    u16::from(block.ticks_as_plant())
 }
 
 impl Column {
     pub(crate) fn empty() -> Self {
         Self {
             sections: std::array::from_fn(|_| Section::Uniform(Block::Air)),
+            plants: [0; HEIGHT / WIDTH],
         }
+    }
+
+    pub fn plant_sections(&self) -> impl Iterator<Item = usize> + '_ {
+        self.plants
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &count)| (count > 0).then_some(i))
     }
 
     /// Exclusive upper bound of non-air cells, rounded up to a section boundary.
@@ -114,7 +129,10 @@ impl Column {
         for (section, y0) in self.sections.iter_mut().zip((0..height).step_by(WIDTH)) {
             let cells = section.cells_mut();
             for dy in 0..WIDTH.min(height - y0) {
-                cells[(dy * WIDTH + z) * WIDTH + x] = block((y0 + dy) as i32);
+                let cell = &mut cells[(dy * WIDTH + z) * WIDTH + x];
+                let next = block((y0 + dy) as i32);
+                self.plants[y0 / WIDTH] = self.plants[y0 / WIDTH] - ticks(*cell) + ticks(next);
+                *cell = next;
             }
         }
     }
@@ -122,9 +140,11 @@ impl Column {
     pub(crate) fn set(&mut self, x: usize, y: usize, z: usize, block: Block) -> bool {
         let section = &mut self.sections[y / WIDTH];
         let index = (y % WIDTH * WIDTH + z) * WIDTH + x;
-        if section.get(index) == block {
+        let old = section.get(index);
+        if old == block {
             return false;
         }
+        self.plants[y / WIDTH] = self.plants[y / WIDTH] - ticks(old) + ticks(block);
         if let Section::Compact(ids) = section
             && let Ok(id) = u8::try_from(block.state_id())
         {

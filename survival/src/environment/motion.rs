@@ -75,7 +75,7 @@ impl Environment {
             for y in (next.floor() as i32..=f.bottom.floor() as i32).rev() {
                 let material = w.get(x, y, z);
                 if matches!(material.launch_id(), 50 | 75 | 76) {
-                    self.detached.push(([x, y, z], f.id));
+                    self.detached.push(([x, y, z], Stack::one(f.id)));
                     return false;
                 }
                 if !unsupported(material) || (y == 0 && next == 0.) {
@@ -86,7 +86,7 @@ impl Environment {
                         || !block.is_some_and(|b| self.set(w, t, p, b))
                     {
                         // A player filled the landing space while it was moving.
-                        self.detached.push((p, f.id));
+                        self.detached.push((p, Stack::one(f.id)));
                     }
                     return false;
                 }

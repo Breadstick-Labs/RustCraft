@@ -5,6 +5,8 @@ use web_time::{Duration, Instant};
 mod appearance;
 mod benchmark;
 mod chat;
+#[cfg(not(target_arch = "wasm32"))]
+mod files;
 mod hud;
 mod input;
 mod journal;
@@ -64,8 +66,11 @@ pub struct Desktop {
     menu: Menu,
     new_world: session::NewWorld,
     available: Vec<(PathBuf, slots::WorldSummary)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    folder: Option<PathBuf>,
+    #[cfg(not(target_arch = "wasm32"))]
+    save_as: Option<files::SaveAs>,
     rename: Option<(usize, String)>,
-    islands: Vec<PathBuf>,
     confirm_delete: bool,
     journal: journal::Journal,
     feedback: Option<(Instant, String)>,
@@ -167,7 +172,6 @@ impl Desktop {
         theme::configure_theme(&cc.egui_ctx);
         prefs.apply_scale(&cc.egui_ctx, false);
         Self {
-            islands: slots::islands(&root),
             root,
             prefs,
             wardrobe,
@@ -180,6 +184,10 @@ impl Desktop {
             },
             new_world: Default::default(),
             available: Vec::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            folder: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            save_as: None,
             rename: None,
             confirm_delete: false,
             journal: Default::default(),

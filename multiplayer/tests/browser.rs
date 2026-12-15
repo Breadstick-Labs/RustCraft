@@ -60,6 +60,21 @@ async fn one_world_shares_invites_chat_permissions_and_players() -> Result<()> {
     .await?;
     let url = format!("ws://{}", host.web_address.unwrap());
     assert!(connect_async(&url).await.is_err());
+    for origin in [
+        "https://rustcraft.breadsticklabs.com.example.org",
+        "https://rustcraft.breadsticklabs.com:8123",
+        "http://rustcraft.breadsticklabs.com",
+    ] {
+        let mut request = url.as_str().into_client_request()?;
+        request.headers_mut().insert("Origin", origin.parse()?);
+        assert!(
+            matches!(
+                connect_async(request).await,
+                Err(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status() == 403
+            ),
+            "{origin}"
+        );
+    }
     let key = SigningKey::from_bytes(&[4; 32]);
     assert!(matches!(
         join(&url, &key, "").await?.1,
@@ -208,10 +223,7 @@ async fn dedicated_wss_checks_tls_origin_invite_and_world_settings() -> Result<(
         panic!("WSS join failed")
     };
     assert_eq!(arrival.seed, 64);
-    assert_eq!(
-        arrival.generator,
-        rustcraft_voxel::Generator::LaunchWilderness
-    );
+    assert_eq!(arrival.generator, rustcraft_voxel::Generator::WILDERNESS);
     let frame = browser::exchange(
         &mut web,
         Request {
@@ -230,7 +242,7 @@ async fn dedicated_wss_checks_tls_origin_invite_and_world_settings() -> Result<(
             .iter()
             .any(|line| line.contains("World save requested"))
     );
-    let extra = connect("https://rustcraft.baileymiller.workers.dev").await?;
+    let extra = connect("https://rustcraft.breadsticklabs.com").await?;
     let (_, full) = browser::authenticate(extra, &second, "Second", code).await?;
     assert!(matches!(full, Welcome::Rejected(message) if message.contains("full")));
     process

@@ -1,6 +1,6 @@
 # Playing RustCraft by touch
 
-Open [Play in browser](https://rustcraft.baileymiller.workers.dev/play/) in a browser with WebGPU and site storage enabled. On an iPhone or iPad, use [Safari 26 or newer](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/). The game needs HTTPS or localhost. If the device cannot start WebGPU, the loading screen links to the desktop game.
+Open [Play in browser](https://rustcraft.breadsticklabs.com/play/) in a browser with WebGPU and site storage enabled. On an iPhone or iPad, use [Safari 26 or newer](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/). The game needs HTTPS or localhost. If the device cannot start WebGPU, the loading screen links to the desktop game.
 
 Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to bring up the on-screen keyboard. Landscape gives you more room to look around. You can rotate during play.
 
@@ -15,7 +15,7 @@ Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to 
 | Bottom row | Tap a slot to select it. |
 | Backpack | Open inventory. In Creative, choose a slot, tap a stack and tap **Done**. In Survival, select a transfer mode below. |
 | **Pick** | In Creative, put a copy of the targeted block in the selected slot. |
-| **Drop** | Toss one item from the selected stack. In Survival anyone can pick it up after two seconds. |
+| **Drop** | Toss one item from the selected stack. Walk over it after two seconds to pick it up in any mode. Creative keeps the original stack. |
 | Speech bubble | In multiplayer, tap to open chat. Use the keyboard’s Return key to send or **Close chat** to cancel. |
 | Pause | View or copy the world seed, resume, change settings, leave a server or **Save and return to title**. |
 

@@ -108,7 +108,7 @@ fn decode(mut reader: impl Read, size: u64) -> io::Result<World> {
     let generator =
         crate::Generator::from_version(u16::from_le_bytes(header[10..12].try_into().unwrap()))
             .ok_or_else(|| invalid("unsupported generator"))?;
-    if format == 1 && generator == crate::Generator::Millwater {
+    if format == 1 && generator as u16 >= crate::Generator::Millwater as u16 {
         return Err(invalid("unsupported legacy generator"));
     }
     let mut world = World::with_generator(seed, generator);

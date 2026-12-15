@@ -164,7 +164,12 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
         let rate = select(0.32, 0.15, id >= 10u);
         let shift = floor(tick * rate) / 16.;
         if abs(normal.y) > 0.5 {
-            uv.x += shift;
+            if id == 8u && dot(normal.xz, normal.xz) > 0.0001 {
+                // Move the texels downhill on a stream, including bends.
+                uv -= round(normalize(normal.xz * sign(normal.y))) * shift;
+            } else {
+                uv.x += shift;
+            }
             uv.y += floor(1.4 * sin(floor(uv.x * 4.) + shift * 2.)) / 16.;
         } else if id % 2u == 0u {
             uv.y -= shift;
@@ -197,6 +202,9 @@ fn block_color(
     let id = tile / 3u;
     let tick = camera.realm.y * 24000.;
     var uv = block_uv(s, normal, id, tick);
+    if id == 59u && (s.tile & MINIATURE) == 0u {
+        uv.y -= 1. / 16.;
+    }
     if id == 18u && (s.tile & MINIATURE) == 0u {
         let cell = floor(s.pos + normal * 0.001);
         uv += fract(vec2(dot(cell, vec3(5., 3., 9.)), dot(cell, vec3(7., 11., 3.))) / 16.);
@@ -445,7 +453,18 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         && camera.realm.w > 0. && camera.selection.w > 0. && all(floor(inside) == camera.selection.xyz) {
         base = selection_color(base, inside, normal);
     }
-    return illuminate(s, base * s.ambient, view, dist);
+    let lit = illuminate(s, base * s.ambient, view, dist);
+    if block_id == 8u || block_id == 9u {
+        let grazing = 1. - clamp(abs(dot(normal, normalize(view))), 0., 1.);
+        let opacity = 0.41 + 0.34 * grazing * grazing + 0.24 * smoothstep(12., 60., dist);
+        // Thin out the last few texels at a free edge. Sample below the
+        // surface so a full-height waterfall still reads as deep water.
+        let depth = fract(s.pos.y - 0.001);
+        let shallow = select(1., 0.16 + 0.84 * smoothstep(0., 0.22, depth),
+            block_id == 8u && abs(normal.y) > 0.5);
+        return vec4(lit.rgb, opacity * shallow);
+    }
+    return lit;
 }
 
 struct Sky {

@@ -5,7 +5,7 @@ The [RustCraft workflow](../.github/workflows/ci.yml) publishes a stable GitHub 
 ## First deployment
 
 1. Make sure the repository can run GitHub Actions and its policy permits the publishing job to write contents and packages. The workflow requests those permissions only for the publication job. It uses the built-in `GITHUB_TOKEN`. No separate release token is needed.
-2. In Cloudflare, confirm the [workers.dev subdomain](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/). Use the existing `rustcraft` Worker only if it belongs to this project. For a new account, run `npm ci && npm run build` in `site`, then choose **Workers & Pages → Create application → Upload your static files**. Upload only `site/dist` and name the Worker `rustcraft`. Use a different name in [wrangler.jsonc](../site/wrangler.jsonc) if needed.
+2. In Cloudflare, confirm that the `rustcraft` Worker belongs to this project and serves the custom domain `rustcraft.breadsticklabs.com`. For a new account, run `npm ci && npm run build` in `site`, then choose **Workers & Pages → Create application → Upload your static files**. Upload only `site/dist`, name the Worker `rustcraft` and connect the custom domain. Public preview URLs are disabled in [wrangler.jsonc](../site/wrangler.jsonc).
 3. In **Settings → Access management → Account API tokens**, create a custom policy. Select **Specified Workers → rustcraft** and grant only **Individual Workers → Editor**. A [per-Worker token](https://developers.cloudflare.com/workers/authorization/workers/) can deploy updates to that existing Worker. No DNS permissions are needed.
 4. In the GitHub repository, create the `rustcraft-site` environment. Under **Deployment branches and tags**, select **Selected branches and tags** and add just the `main` branch. Add the two environment secrets below and set the environment variable `RUSTCRAFT_SITE_URL` to the public Worker origin. The commands prompt for secret values. Never commit them.
 5. Push to `main` or choose **Actions → RustCraft → Run workflow → main**. The site is public. Its download links respect GitHub access controls.
@@ -13,7 +13,7 @@ The [RustCraft workflow](../.github/workflows/ci.yml) publishes a stable GitHub 
 ```sh
 gh secret set CLOUDFLARE_ACCOUNT_ID --env rustcraft-site
 gh secret set CLOUDFLARE_API_TOKEN --env rustcraft-site
-gh variable set RUSTCRAFT_SITE_URL --env rustcraft-site --body 'https://rustcraft.<account-subdomain>.workers.dev'
+gh variable set RUSTCRAFT_SITE_URL --env rustcraft-site --body 'https://rustcraft.breadsticklabs.com'
 ```
 
 With both secrets absent, GitHub publication still runs. The site is built and checked, and the job summary records the skipped deployment. With only one secret, the deployment job reports which is missing. GitHub releases remain available if a later Cloudflare step fails. For a failed deployment, fix the settings and rerun the failed job on the current main commit. After publication a new dispatch reuses the release when the game tree is unchanged.
@@ -33,7 +33,29 @@ The release job creates the tag at the tested commit. A retry can resume a match
 
 To keep build minutes down, group related features for the same version in one pull request. Run the relevant local checks before opening it. A push to an open pull request runs Gate again, and merging a game change into `main` starts the full platform build and publication workflow.
 
-For a release with player-facing changes, add a short `docs/releases/MAJOR.MINOR.PATCH.md` using the workspace version. The publishing script includes it in the release notes above the download instructions. Use absolute links to files at the release tag. Explain any save or network compatibility changes before players upgrade.
+## Review the changelog
+
+Before merging, read the **Check changed paths and release** job summary on the game pull request. It shows the release body with the proposed changes, merged PRs since the previous stable tag, the workspace version and the current UTC date. To check the same history and local notes before opening a PR, fetch the main branch and tags, authenticate the GitHub CLI and run `node scripts/changelog.mjs --preview`. The local preview omits the pending PR link until it has a number.
+
+The generator follows the first parent of `main` and links the merged PR for each change. It groups bug fixes and compatibility changes by title or label and treats other player-facing changes as features. Use `bug`, `feature` or `compatibility` to clarify a title. Use `skip-changelog` to exclude internal work. Maintenance, dependency and CI labels and common tooling prefixes such as `ci:` and `chore:` are filtered automatically.
+
+For clearer wording or upgrade steps, edit `docs/releases/MAJOR.MINOR.PATCH.md` in the release PR. Use one bullet per line under these headings. An unnumbered bullet refers to the PR supplying the notes. A trailing `(#58)` replaces that merged PR’s automatic title. A line containing `<!-- omit #66 -->` excludes that PR for this version. Use absolute links to files at the release tag.
+
+```md
+## Features
+
+- Watch **Before Nightfall** on the homepage. (#58)
+
+## Fixes
+
+- Join a server from the official game site with its default settings.
+
+## Compatibility
+
+- Back up every world before upgrading. Use matching clients and servers.
+```
+
+Review the updated preview after editing. The publishing job regenerates the body from the tested main commit. A retry replaces the body of the matching unpublished draft in full and checks the text alongside the uploaded file digests. It never appends a second entry to an existing release.
 
 ## Website-only changes
 
@@ -53,7 +75,7 @@ On `main`, site changes, retries and manual runs can reuse GitHub’s latest sta
 | GitHub | Combine both server architectures. Pin the digest in a standalone `compose.yaml`, pull without credentials and wait for a healthy server with a private invite. Stage four native archives, `RustCraft-web.tar.gz`, Compose and `SHA256SUMS.txt` in a draft. Compare uploaded sizes and SHA-256 digests. Promote the tested image under the version, `main` and `latest`, publish the stable release and check GitHub’s latest release again. |
 | Cloudflare | Rebuild against that release, verify the downloaded web engine archive and deploy the static assets with both secrets configured. With `RUSTCRAFT_SITE_URL` set, compare live home and game HTML, security headers and WebAssembly bytes to the build. Superseded commits skip deployment. |
 
-The player archives carry `Version.txt` and `Revision.txt`. Match clients and servers by release. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
+The player archives carry `Version.txt` and `Revision.txt`. Each desktop and web archive includes the project `LICENSE`. The macOS app also has a copy under `Contents/Resources`. Both container images include it at `/usr/share/doc/rustcraft/LICENSE`. Match clients and servers by release. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
 
 The workflow uses [standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and is subject to the account’s Actions billing settings.
 

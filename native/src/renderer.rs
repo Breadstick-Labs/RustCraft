@@ -187,12 +187,14 @@ impl Landscape {
         pass.set_bind_group(0, &gpu.bindings.group, &[]);
         let instances = gpu.actors.draw(pass, &gpu.pipelines);
         pass.set_pipeline(&gpu.pipelines.terrain);
-        gpu.columns.draw(pass, self.view);
+        gpu.columns.draw(pass, self.view, false);
 
         // Shade sky only where opaque geometry left the far plane untouched.
         pass.set_pipeline(&gpu.pipelines.sky);
         pass.draw(0..3, 0..1);
         gpu.actors.contacts.draw(pass);
+        pass.set_pipeline(&gpu.pipelines.water);
+        gpu.columns.draw(pass, self.view, true);
         if self.target.is_some() {
             pass.set_pipeline(&gpu.pipelines.outline);
             pass.draw(0..12 * 6, 0..1);

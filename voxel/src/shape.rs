@@ -9,7 +9,7 @@ pub struct Bounds {
     pub max: [u8; 3],
 }
 impl Bounds {
-    const FULL: Self = Self {
+    pub(crate) const FULL: Self = Self {
         min: [0; 3],
         max: [16; 3],
     };
@@ -135,6 +135,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add(lo, hi);
         }
         54 => shape.add([1, 0, 1], [15, 14, 15]),
+        59 => shape.add([0, 0, 0], [16, block.wheat_age().unwrap() * 2 + 1, 16]),
         60 => shape.add([0, 0, 0], [16, 15, 16]),
         64 | 71 => {
             if block.is_open_door() {

@@ -367,6 +367,9 @@ test.describe('touch controls', () => {
     await screen(page, 'load')
     await tap(362, 196)
     await screen(page, 'solo')
+    // Stay over the tossed block until its two-second pickup delay expires.
+    // Slow renderers cap simulation time per frame.
+    await Promise.all([frames(page, 45), page.waitForTimeout(2200)])
     await control('mine').tap()
     await frames(page, 6)
     const stick = { id: 1, x: 79, y: 213 }
@@ -380,7 +383,9 @@ test.describe('touch controls', () => {
     await touch('touchCancel')
     await expect(page.locator('#touch .pressed, #touch .sprint')).toHaveCount(0)
     const moved = await save()
-    expect(moved.info.life.entities.some(e => e.id === drops[0].id && e.body.Drop?.id === held.id)).toBe(true)
+    expect(moved.info.life.entities.some(e => e.id === drops[0].id)).toBe(false)
+    expect(moved.info.explorer.pack.items.belt[2]).toEqual(held)
+    expect(moved.info.explorer.pack.items.belt[0]).toEqual(drops[0].body.Drop)
     expect(moved.terrain).not.toBe(placed.terrain)
     expect(moved.info.player.yaw).toBeGreaterThan(placed.info.player.yaw + 0.1)
     expect(moved.info.explorer.journal.travel_cm).toBeGreaterThan(0)
@@ -597,10 +602,13 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
   const world = mkdtempSync(join(tmpdir(), 'rustcraft-web-'))
   const workshop = process.env.RUSTCRAFT_TEST_WORKSHOP
   if (workshop) cpSync(workshop, world, { recursive: true })
+  // Exercise the server's built-in origins even when the developer trusts extra sites.
+  const env = { ...process.env }
+  delete env.RUSTCRAFT_WEB_ORIGINS
   const host = spawn(executable, [
     '--world', world, '--bind', '127.0.0.1:0', '--web', '127.0.0.1:0', '--no-lan', '--private',
     ...(cert ? ['--web-tls-cert', cert, '--web-tls-key', key] : []),
-  ])
+  ], { env })
   let output = ''
   host.stdout.on('data', bytes => { output += bytes })
   host.stderr.on('data', bytes => { output += bytes })

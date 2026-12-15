@@ -48,12 +48,37 @@ fn workshop() -> Layer {
     ] {
         world.set(0, y, 6, b);
     }
+    // Keep a second, independent stream running during recovery. The wheat
+    // and seeds are in motion at the checkpoint and must remain in sync.
+    for x in -3..=6 {
+        for z in 9..=11 {
+            let wall = z != 10 || x == -3 || x == 6;
+            world.set(
+                x,
+                109,
+                z,
+                if x == 1 && z == 10 {
+                    Block::Farmland
+                } else {
+                    Block::Stone
+                },
+            );
+            world.set(x, 110, z, if wall { Block::Stone } else { Block::Air });
+        }
+    }
+    world.set(1, 111, 11, Block::PlacedSpruceLeaves);
+    assert!(
+        life.environment
+            .plant(&mut world, 0, [1, 110, 10], Block::Wheat)
+    );
+    assert!(life.environment.fertilize(&mut world, [1, 110, 10]));
+    life.change(&mut world, [-2, 110, 10], Block::Water);
     life.change(&mut world, SOURCE, Block::Water);
     for _ in 0..20 {
         life.tick(&mut world, &[NEAR]);
         life.take_changes();
     }
-    assert_eq!(world.get(2, 110, 1), Block::FlowingWater);
+    assert_eq!(world.get(2, 110, 1), Block::WaterFlow4);
     life.change(&mut world, SOURCE, Block::Stone);
     life.change(&mut world, [0, 120, 6], Block::Air);
     assert!(life.machines.interact(&mut world, [-2, 110, 4], life.time));
@@ -67,6 +92,9 @@ struct Observation {
     stack: Vec<Block>,
     falling: usize,
     drops: usize,
+    field: Vec<Block>,
+    harvest: Vec<(u16, [f32; 3])>,
+    hedge: Block,
 }
 
 fn observe(w: &mut World, entities: &[rustcraft_survival::life::Entity]) -> Observation {
@@ -82,6 +110,15 @@ fn observe(w: &mut World, entities: &[rustcraft_survival::life::Entity]) -> Obse
             .iter()
             .filter(|e| matches!(e.body, Body::Drop(_)))
             .count(),
+        field: (-2..=5).map(|x| w.get(x, 110, 10)).collect(),
+        harvest: entities
+            .iter()
+            .filter_map(|e| match e.body {
+                Body::Drop(s) if matches!(s.id, 295 | 296) => Some((s.id, e.at)),
+                _ => None,
+            })
+            .collect(),
+        hedge: w.get(1, 111, 11),
     }
 }
 
@@ -137,7 +174,22 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
     assert!(end.water[1..].iter().all(|&b| b == Block::Air));
     assert_eq!(&end.stack[..3], &[Block::Sand, Block::Gravel, Block::Sand]);
     assert!(end.stack[3..].iter().all(|&b| b == Block::Air));
-    assert_eq!((end.falling, end.drops), (0, 0));
+    assert_eq!((end.falling, end.drops), (0, 2));
+    assert_eq!(end.hedge, Block::PlacedSpruceLeaves);
+    assert_eq!(end.field, (0..=7).map(Block::water).collect::<Vec<_>>());
+    assert_eq!(expected[&26].harvest.len(), 2);
+    for id in [295, 296] {
+        let x = |t| {
+            expected[&t]
+                .harvest
+                .iter()
+                .find(|(i, _)| *i == id)
+                .unwrap()
+                .1[0]
+        };
+        assert!(x(26) < x(60) && x(60) < x(140));
+        assert!((5.75..6.).contains(&x(140)));
+    }
 
     let root = tempfile::tempdir()?;
     let backup = root.path().join("snapshot");

@@ -8,6 +8,8 @@ mod contact;
 mod controller;
 mod ending;
 mod field_art;
+#[cfg(not(target_arch = "wasm32"))]
+mod folders;
 mod game_app;
 mod held;
 mod item_art;

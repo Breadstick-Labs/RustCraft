@@ -97,6 +97,33 @@ test('the workflow command writes a standalone Compose file and fails on bad rem
   assert.match(rejected.stderr.toString(), /Expected a matching stable release/)
 })
 
+test('draft and published notes must match the reviewed body even after a retry', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'rustcraft-notes-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const dir = join(cwd, 'dist')
+  mkdirSync(dir)
+  for (const name of archives) writeFileSync(join(dir, name), 'fixture')
+  stage(dir, compose, image)
+  const assets = readdirSync(dir).map(name => {
+    const bytes = readFileSync(join(dir, name))
+    return { name, size: bytes.length, digest: 'sha256:' + hash(bytes), state: 'uploaded' }
+  })
+  const script = resolve('../scripts/release.mjs')
+  const notes = '## RustCraft ' + tag + '\n\n- Back up your worlds.\n'
+  writeFileSync(join(cwd, 'release-notes.md'), notes)
+  for (const draft of [true, false]) {
+    const run = body => spawnSync(process.execPath, [script, draft ? 'draft' : 'verify', tag], {
+      cwd, input: JSON.stringify({ tag_name: tag, prerelease: false, draft, assets, body }),
+    })
+    assert.equal(run(notes.replaceAll('\n', '\r\n')).status, 0)
+    for (const changed of [undefined, 'Missing upgrade details', notes + notes]) {
+      const result = run(changed)
+      assert.equal(result.status, 1)
+      assert.match(result.stderr.toString(), /Release notes differ/)
+    }
+  }
+})
+
 test('main publishes only increasing, stable semantic versions from the workspace', () => {
   const manifest = version => '[package]\nversion = "2.0.0"\n[workspace.package]\nversion = "' + version + '"\n'
   assert.equal(workspaceTag(manifest('1.10.0')), 'v1.10.0')

@@ -26,6 +26,7 @@ memory-stats = "1.2"
 rustcraft-discovery = { path = "../discovery" }
 tokio = {version = "1", features = ["rt-multi-thread","sync","time"]}
 directories = "6"
+rfd = "0.18"
 fs2 = "0.4"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

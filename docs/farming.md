@@ -1,0 +1,58 @@
+# Fields and flowing water
+
+Try **seed 64** in a new RustCraft 1.3 Survival world. Press **F3** on a keyboard to read your X, Y and Z coordinates. Open **Pause** to check or copy the seed.
+
+| Look for | X, Y, Z | What to take |
+| --- | --- | --- |
+| Sugar cane by the shore | 14, 63, −47 | Take the upper section and leave a root for next time. |
+| Sugar cane near [Millwater Reach](millwater.md) | 33, 66, −13 | This patch needs structures enabled. The miller still trades for Sunreed. |
+| Cactus on sand | 143, 75, −34 | Bring sand with the cutting if you plan to plant it at home. |
+
+The shore and desert coordinates work with structures on or off. Older worlds keep their original terrain, even in places you have never visited. They get no new wild cane or extra source of cuttings.
+
+## Grow another row
+
+- **Sugar cane** grows on grass, dirt, sand or mycelium. Put water against a side of that block at the same height. Flowing water works. A diagonal pool doesn't reach the root. Keep the irrigation separate from any channel you plan to drain.
+- **Cactus** needs sand. Leave the four sides of the plant clear and keep water out of the space above it. A fence beside a future tip can do the harvesting for you.
+- Both plants need air above the tip. They grow up to three blocks tall, even at night. Leave the base when cutting. Bone meal has no effect on either plant.
+- Stay nearby. Each new section takes 16 random growth checks, averaging about **18 minutes** at normal game speed. Some plants take longer. A second player beside the same field doesn't speed it up.
+
+## Build a flood harvester
+
+![Two dispensers send water over wheat beds. Loose grain and seeds travel toward the wooden landing. A separate ditch waters the cane behind the field.](harvest.png)
+
+The picture shows two rows. Start with one. Gather a dispenser, a stone button, a water bucket, a hoe, seeds, seven dirt blocks and enough building blocks for the bed and walls.
+
+```text
+Top view, water travels to the right
+
+    ┌───────────────────┐
+ B  D  S  1 2 3 4 5 6 7 │
+    └───────────────────┘
+       ↑              ↑
+     source        pickup
+```
+
+1. Make a level bed one block wide. Wall in the sides and far end. Leave **S** clear over a solid floor. Hoe the next seven blocks and plant wheat seeds.
+2. Put permanent irrigation beside the field, one block below the flowing channel. A pool level with the soil and within four blocks on each horizontal axis will water a plot, even through a wall. Rain also helps uncovered plots. For faster growth, give wheat good light and leave a tilled space between planted rows.
+3. At **D**, look down the row as you place the dispenser. Its opening should face **S**. Set a button on the floor directly behind it at **B**. Hold a filled water bucket and use it on the dispenser to load it.
+4. Wait until the wheat is golden. Green plants return only seed. Press the button once. Water advances one block every quarter second, washes off the plants and carries the drops to the wall. Give the last drops about ten seconds to arrive.
+5. Press again to recover the source in the same bucket. Let the field drain, walk over the harvest and replant. The soil stays tilled. The final pickup is by hand.
+
+Keep wire and torches outside the flood. A sign can stop the water. For a longer run, **lower the floor under the last flowing block**. The water falls one block and can spread another seven. If the stream turns early, look for a nearer hole in the floor. Equal routes can split the flow.
+
+A loose item sinks in still water. Moving water carries it along the bottom and can push it over the shallow lip onto dry ground. Placed walls stay put. Unsupported sand and gravel fall to the bottom.
+
+## Harvest stalks with a stream
+
+**Cane.** Grow a two-block stalk on the bank of a flowing channel. Put a piston behind the upper section, pointing across the bank toward the water. Pulse the piston to cut the top into the stream. Keep the root and its water supply in place. If the cane is already three blocks high, check the bank for a second cutting.
+
+**Cactus.** Put sand level with the channel and plant a cactus. Set a fence on the far side of the cactus, one block above the existing tip and one block sideways. Keep the cell directly above the cactus empty. When a new tip grows beside the fence it breaks off toward the stream. Collect downstream before loose items disappear.
+
+## Cut a tree without losing a hedge
+
+Natural leaves stay green if they can reach any log in six face-to-face steps through foliage. Check for a high branch or a neighboring tree. After you remove the last support, the crown thins over the next few minutes. Look for saplings and sticks, and occasionally apples from oak.
+
+Shear leaves to take them home. Leaves you place stay in place, including hedges saved as edits in older worlds. Plant oak, birch or spruce saplings in a clear, well-lit patch. Give spruce extra headroom. Bone meal can grow a sapling immediately if the trunk and crown have room.
+
+[Back to the controls](../README.md#play) · [Back up a world](server.md)

@@ -74,13 +74,15 @@ fn reverse_traversal_preserves_signed_borders_water_lighting_and_landmarks() {
             "1882974794353c421c4f097deacbb8ee0f1a41367ca3eb779f377030406928ad",
         ),
     ] {
-        let mut world = World::new(seed);
+        let mut world = World::with_generator(seed, Generator::Millwater);
         let first: BTreeMap<_, _> = positions
             .iter()
             .map(|&p| (p, digest(&mut world, p)))
             .collect();
         let folder = tempfile::tempdir().unwrap();
-        let mut host = Realm::open(folder.path(), &(seed as i64).to_string(), None).unwrap();
+        let legacy = folder.path().join("millwater.rcvox");
+        world.save(&legacy).unwrap();
+        let mut host = Realm::open(folder.path(), "", Some(&legacy)).unwrap();
         let (arrival, _) = host.join([6; 32], "Hiker".into(), 2).unwrap();
         assert_eq!(
             (arrival.seed, arrival.generator),

@@ -4,7 +4,7 @@ use super::trail::Notice;
 use super::{Aim, Body, Cell, Creature, Explorer, Life, Point, Stack, World, at, dist};
 use crate::progress::Mode;
 use rustcraft_voxel::{
-    Block, Generator,
+    Block,
     millwater::{self, COUNTER, FIELD, REEDS},
 };
 use serde::{Deserialize, Serialize};
@@ -212,7 +212,7 @@ impl Mill {
 
 impl Life {
     pub(super) fn tick_mill(&mut self, w: &mut World, players: &[Point]) {
-        if w.generator() != Generator::Millwater
+        if !w.generator().has_millwater()
             || self.mill.is_some() && !self.time.is_multiple_of(5)
             || !players
                 .iter()

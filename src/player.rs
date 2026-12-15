@@ -100,7 +100,7 @@ impl Player {
                 }
             }
         }
-        // Even a legacy island filled entirely with fluid has a dry emergency
+        // Even terrain filled entirely with fluid has a dry emergency
         // rope above its terrace. The rope never writes to a geology plane.
         self.x = terrace * UNIT;
         self.y = (ROPE_Y - BODY_H) * UNIT;

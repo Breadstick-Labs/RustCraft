@@ -1,7 +1,5 @@
 //! Server and solo mining share progress, tool wear and drop rules.
-use super::{
-    Aim, Block, Body, Cell, Creature, Explorer, Life, Outcome, Stack, World, at, cell, center,
-};
+use super::{Aim, Block, Body, Cell, Creature, Explorer, Life, Outcome, Stack, World, at, center};
 use crate::{contact_wear, enchant::Enchantments, mining::digging, wear_tool};
 
 #[derive(Debug, Clone, Copy)]
@@ -61,13 +59,10 @@ impl Life {
         }
         let block = mined_block.launch_id();
         let grounded = player.is_none_or(|p| p.grounded());
-        let eye = cell(
-            player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
-                p.eye().to_array()
-            }),
-        );
-        let underwater = matches!(at(world, eye), Block::Water | Block::FlowingWater)
-            && actor.gear.armor_enchantment(6) == 0;
+        let eye = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
+            p.eye().to_array()
+        });
+        let underwater = world.medium(eye).is_water() && actor.gear.armor_enchantment(6) == 0;
         let spells = held.map_or(Default::default(), Stack::spells);
         let Some(rate) = digging(block, tool_id, spells.level(32), underwater, grounded) else {
             actor.reset_mining();
@@ -94,7 +89,7 @@ impl Life {
             return;
         }
         actor.reset_mining();
-        let mature = self.environment.mature(position);
+        let mature = self.environment.mature(position, mined_block);
         if !self.change(world, position, Block::Air) {
             return;
         }
@@ -107,6 +102,13 @@ impl Life {
         }
         if block == 59 && mature {
             self.drop_stack(center(position), Stack::one(296));
+        }
+        if block == 18 && tool_id != 359 && spells.level(33) == 0 {
+            for stack in
+                crate::environment::leaf_drops(world.seed(), self.time, position, mined_block)
+            {
+                self.drop_stack(center(position), stack);
+            }
         }
         out.changed = Some(position);
         self.machines

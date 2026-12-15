@@ -14,6 +14,7 @@ FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad
 LABEL org.opencontainers.image.source="https://github.com/Breadstick-Labs/RustCraft"
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /usr/local/bin/rustcraft-server /usr/local/bin/
+COPY LICENSE /usr/share/doc/rustcraft/LICENSE
 RUN install -d -m 0700 -o 10001 -g 10001 /data
 USER 10001:10001
 WORKDIR /data

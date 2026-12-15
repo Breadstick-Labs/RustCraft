@@ -59,7 +59,10 @@ impl Brain {
                             || matches!(here, Block::BrownMushroom | Block::RedMushroom)
                     }
                     Pig => matches!(below, Block::Dirt | Block::Farmland),
-                    Chicken => matches!(here, Block::Wheat | Block::TallGrass | Block::GrassTuft),
+                    Chicken => {
+                        here.wheat_age().is_some()
+                            || matches!(here, Block::TallGrass | Block::GrassTuft)
+                    }
                     _ => false,
                 }
             };

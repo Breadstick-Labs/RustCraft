@@ -53,10 +53,6 @@ impl Record {
     }
 }
 
-pub fn islands(_: &Path) -> Vec<PathBuf> {
-    vec![]
-}
-
 pub fn list(_: &Path) -> io::Result<Vec<(PathBuf, WorldSummary)>> {
     let entries: Vec<(PathBuf, String, String)> = serde_json::from_str(&worlds())?;
     Ok(entries
