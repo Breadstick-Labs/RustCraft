@@ -293,8 +293,60 @@ def read_notes(path, catalog, previous=None):
     return notes, missing
 
 
-def build(folder, baseline=None, check=False, notes=None):
+def match_simulation(path, catalog):
+    """Join the simulation report by registry key, never by display label."""
+    sim = json.loads(path.read_text(encoding="utf-8"))
+    if sim.get("schema") != 1 or "failure" in sim:
+        raise ValueError("Expected a successful simulation report with schema 1")
+    cases, registry = sim["cases"], sim["registry"]
+    if registry["version"] != catalog["version"]:
+        raise ValueError("Simulation and visual catalog versions differ")
+    for group, field in (("state", "states"), ("item", "items"),
+                         ("craft", "recipes"), ("smelt", "smelting")):
+        if len(cases[group]) != registry[field]:
+            raise ValueError(f"Incomplete simulation group {group}")
+
+    def require(label, expected, actual):
+        if expected != actual:
+            raise ValueError(f"{label} differ from simulation. Missing {sorted(expected - actual)}, "
+                             f"extra {sorted(actual - expected)}")
+
+    def stack(record):
+        return f'{record["id"]}:{record["meta"]}'
+
+    items, states = catalog["items"], catalog["states"]
+    require("Item IDs", set(cases["item"]), {key.split(":")[0] for key in items})
+    require("Block states", set(cases["state"]), set(states))
+    bottles = {"373:" + meta for meta in cases["bottle"]}
+    require("Bottles", bottles, {key for key in items if key.startswith("373:")})
+    expected = {key + ":0" for key in cases["item"]} | bottles
+    for group in ("craft", "smelt"):
+        expected.update(stack(case["output"]) for case in cases[group].values())
+    # The simulation probes omit the Creative palette. Studio also carries
+    # metadata that occurs only there, such as the brown dye stack.
+    expected.update(key for key, row in items.items() if row["creative"])
+    links = {}
+    for key, state in cases["state"].items():
+        row = states[key]
+        if (row["item_id"], row["name"]) != (state["material"], state["name"]):
+            raise ValueError(f"Visual state #{key} differs from simulation")
+        if key == "0":
+            continue
+        material = f'{state["material"]}:{state["variant"]}'
+        pick = stack(state["pick"]) if state["pick"] else None
+        expected.add(material)
+        if pick:
+            expected.add(pick)
+        links[key] = {"material": material, "pick": pick}
+    require("Stack keys", expected, set(items))
+    revision = sim["commit"][:9] + (" + edits" if sim["modified"] else "")
+    print(f"Simulation {revision} matched {len(items)} stacks and {len(states)} block states")
+    return {"revision": revision, "links": links}
+
+
+def build(folder, baseline=None, check=False, notes=None, simulation=None):
     current = read_export(folder, folder)
+    matched = match_simulation(simulation, current) if simulation else None
     previous = read_export(baseline, folder) if baseline else None
     rows = list(compare(current, previous))
     observations, missing = read_notes(notes, current, previous) if notes else ({}, [])
@@ -312,7 +364,7 @@ def build(folder, baseline=None, check=False, notes=None):
     if sources:
         print("Atlas changes", ", ".join(sources))
     payload = dict(notes=observations, sources=sources, rows=rows, mixed=mixed, comparison=previous is not None,
-                   device=f'{current["adapter"]} · {current["backend"]}',
+                   device=f'{current["adapter"]} · {current["backend"]}', simulation=matched,
                    version=current["version"], frames=HAND_FRAMES, observer=OBSERVER_WIDTH)
     template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     page = template.replace("__ITEM_REPORT__", json.dumps(payload).replace("<", r"\u003c"))
@@ -330,11 +382,12 @@ def main():
     parser.add_argument("folder", type=Path, help="Candidate export directory")
     parser.add_argument("--baseline", type=Path, help="Earlier export directory")
     parser.add_argument("--notes", type=Path, help="CSV review notes keyed by ID:meta or #state")
+    parser.add_argument("--simulation", type=Path, help="Match candidate keys to the gameplay report.json")
     parser.add_argument("--check", action="store_true",
                         help="Exit 1 for empty hand crops, changes, missing notes or a GPU mismatch")
     args = parser.parse_args()
     try:
-        return build(args.folder, args.baseline, args.check, args.notes)
+        return build(args.folder, args.baseline, args.check, args.notes, args.simulation)
     except (KeyError, ValueError, TypeError, OSError, struct.error, AttributeError, csv.Error) as err:
         parser.error(f"Incomplete export. {err}")
 

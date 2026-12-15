@@ -306,6 +306,60 @@ class ItemReportTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             self.check()
 
+    def simulation(self):
+        self.path = self.root / "simulation.json"
+        self.catalog = report.read_export(self.new, self.new)
+        self.catalog["items"].update({"35:0": {"creative": True}, "373:0": {"creative": False},
+                                      "373:16": {"creative": False}})
+        states = {
+            key: dict(material=int(key), name=row["name"], variant=0,
+                      pick=dict(id=35, meta=4) if key != "0" else None)
+            for key, row in self.catalog["states"].items()
+        }
+        return dict(schema=1, commit="123456789abcdef", modified=True,
+                    registry=dict(version="test", items=3, states=2, recipes=1, smelting=0),
+                    cases=dict(item={"1": {}, "35": {}, "373": {}}, state=states,
+                               bottle={"0": {}, "16": {}}, smelt={},
+                               craft={"0": dict(output=dict(id=35, meta=4))}))
+
+    def match(self, sim):
+        self.path.write_text(json.dumps(sim), encoding="utf-8")
+        with redirect_stdout(StringIO()):
+            return report.match_simulation(self.path, self.catalog)
+
+    def test_simulation_links_material_and_distinct_portable_pick(self):
+        sim = self.simulation()
+        self.catalog["items"]["35:3"] = {"creative": True}
+        self.assertEqual(self.match(sim), {
+            "revision": "123456789 + edits",
+            "links": {"1": {"material": "1:0", "pick": "35:4"}},
+        })
+        self.catalog["items"]["35:3"]["creative"] = False
+        with self.assertRaisesRegex(ValueError, "extra .*35:3"):
+            self.match(sim)
+
+    def test_invalid_or_incomplete_simulations_cannot_back_a_report(self):
+        sim = self.simulation()
+        for obj, field, value, message in [
+            (sim, "schema", 2, "successful simulation"),
+            (sim["registry"], "version", "stale", "versions differ"),
+            (sim["registry"], "states", 3, "Incomplete simulation"),
+            (sim["cases"]["state"]["1"], "name", "Wrong", "state #1"),
+            (sim["cases"]["state"]["1"], "material", 35, "state #1"),
+            (sim["cases"]["state"]["1"], "variant", 2, "Missing .*1:2"),
+            (sim["cases"]["state"]["1"]["pick"], "meta", 5, "Missing .*35:5"),
+            (sim["cases"]["craft"]["0"]["output"], "meta", 9, "Missing .*35:9"),
+            (sim["cases"], "bottle", {"0": {}}, "extra .*373:16"),
+            (sim["cases"], "item", {"1": {}, "9": {}, "373": {}}, "Item IDs differ"),
+        ]:
+            old, obj[field] = obj[field], value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, message):
+                self.match(sim)
+            obj[field] = old
+        sim["failure"] = {"stage": "Coverage"}
+        with self.assertRaisesRegex(ValueError, "successful simulation"):
+            self.match(sim)
+
     def test_notes_cover_stacks_and_states_separately(self):
         partial = "keys,subject,verdict,observation\n1:0 35:4,Test,Pass,A grouped review\n"
         self.notes.write_text(partial, encoding="utf-8")

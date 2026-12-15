@@ -16,6 +16,8 @@ input {flex:1;min-width:140px}
 article {padding:16px 0;border-bottom:1px solid #34414f}
 section {justify-content:space-between;margin:0 0 6px}
 small,footer {color:#a6bbcf;font-size:13px}
+.related {display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;margin-bottom:6px}
+.related span {margin-left:4px}
 strong,a {color:#92e4c6}
 a {text-decoration:none} a:hover {text-decoration:underline}
 mark {background:#513621;color:#ffd6a1;padding:1px 6px;border-radius:4px}
@@ -34,7 +36,7 @@ summary {cursor:pointer}
 img {position:absolute}
 p {margin:3px 0 8px;font-size:14px;color:#cce0ec}
 p b {color:#f3ca86}
-@media (max-height:550px) {header {position:static}}
+@media (max-height:550px),(max-width:640px) {header {position:static}}
 .label {display:inline-block;font:13px/2 monospace;color:#a6bbcf}
 footer span {margin-right:auto}
 </style>
@@ -54,7 +56,7 @@ footer span {margin-right:auto}
 <option value="meals">Meal poses</option>
 <option value="connections">Connected blocks</option>
 </select>
-<select id="verdict" aria-label="Review notes" hidden><option value="">All assessments</option><option value="missing">Unreviewed</option></select>
+<select id="verdict" aria-label="Initial review" hidden><option value="">All initial reviews</option><option value="missing">Unreviewed</option></select>
 </nav>
 <footer><span id="count" aria-live="polite"></span><button id="prev">Previous</button><button id="next">Next</button></footer>
 </header>
@@ -71,7 +73,7 @@ const note = r => data.notes[caseKey(r)];
 const verdicts = new Set(Object.values(data.notes).map(o => o.verdict));
 if (verdicts.size) {
   verdict.hidden = false;
-  for (const label of Array.from(verdicts).sort()) verdict.add(new Option(label, label));
+  for (const label of Array.from(verdicts).sort()) verdict.add(new Option('Initial · ' + label, label));
 }
 const limit = 12;
 let page = 0;
@@ -80,6 +82,7 @@ const changes = r => ['Changed', 'Added', 'Removed'].includes(r.status);
 const total = g => data.rows.filter(r => r.group === g && r.new).length;
 el('summary').textContent = total('items') + ' stacks in two lighting conditions · ' + total('states') +
   ' block states' + (data.comparison ? ' · ' + data.rows.filter(changes).length + ' changed views' : '') +
+  (data.simulation ? ' · Matched simulation ' + data.simulation.revision : '') +
   (data.sources.length ? ' · Changed atlas ' + data.sources.join(' and ') : '') +
   (data.mixed ? ' · Different GPU or backend. Check for driver differences.' : '');
 if (data.comparison) {filter.value = 'changed'; group.value = '';}
@@ -93,6 +96,38 @@ function append(parent, tag, text) {
   node.textContent = text;
   parent.append(node);
   return node;
+}
+// The material may be a technical block. The picked item can be a
+// separate stack, e.g. the portable cake or a bed of either orientation.
+const linkedStates = new Map();
+for (const [state, {material, pick}] of Object.entries(data.simulation?.links ?? {})) {
+  for (const key of new Set([material, pick])) {
+    if (!key) continue;
+    if (!linkedStates.has(key)) linkedStates.set(key, []);
+    linkedStates.get(key).push(state);
+  }
+}
+const names = new Map(data.rows.map(r => [caseKey(r), (r.new || r.old).name]));
+function related(parent, r) {
+  const state = r.group === 'states' && r.new && data.simulation?.links[r.key];
+  if (r.group === 'states' && !state) return;
+  const links = append(parent, 'small', '');
+  links.className = 'related';
+  function add(view, key, label) {
+    const link = append(links, 'a', label);
+    link.href = '#' + view + '/' + key;
+    link.title = names.get(view === 'states' ? '#' + key : key);
+  }
+  if (state) {
+    add('items', state.material, 'Material ' + state.material);
+    if (state.pick && state.pick !== state.material) add('items', state.pick, 'Picked item ' + state.pick);
+  } else {
+    if (r.group === 'items') add('night', r.key, 'Night view');
+    else add('items', r.key, 'Day view');
+    if (!r.new || !linkedStates.has(r.key)) return;
+    append(links, 'span', 'Related states');
+    for (const key of linkedStates.get(r.key)) add('states', key, '#' + key);
+  }
 }
 function tiles(row) {
   const result = [];
@@ -272,12 +307,17 @@ function show() {
     link.title = 'Open just this case';
     append(link, 'strong', labels[r.group] + ' · ' + caseKey(r) + '  ' + item.name);
     if (changes(r)) append(header,'mark', [r.status, ...r.panes].join(' · '));
+    related(entry, r);
     const review = note(r);
     if (review) {
       const text = append(entry, 'p', '');
-      append(text, 'b', review.verdict + ' · ' + review.subject + '  —  ');
+      append(text, 'b', 'Initial review · ' + review.verdict + ' · ' + review.subject + '  —  ');
       text.append(review.observation);
-      if (review.follow_up) append(entry, 'p', review.follow_up);
+      if (review.follow_up) {
+        const result = append(entry, 'p', '');
+        append(result, 'b', 'Follow-up · ').style.color = '#92e4c6';
+        result.append(review.follow_up);
+      }
     }
     if (r.old && changes(r)) card(entry, r.old, 'Before', r.group === 'states');
     if (r.new) card(entry, r.new, 'Current', r.group === 'states');

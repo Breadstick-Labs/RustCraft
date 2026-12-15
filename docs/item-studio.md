@@ -61,6 +61,16 @@ python3 scripts/validation/item_report.py target/studio/baseline
 
 Open `target/studio/baseline/index.html` in a browser. No web server or external resources are needed. Click a case heading for a direct link. Back restores the current filters and page. Zoom enlarges a row for pixel inspection.
 
+Day and night cards link to one another. To connect blocks to the exact stack and Creative pick result, run the gameplay probes from the same checkout and supply their report to Item Studio.
+
+```sh
+python3 -B scripts/validation/run.py
+python3 -B scripts/validation/item_report.py target/studio/baseline \
+  --simulation target/validation/report/report.json
+```
+
+For example, `#301` links to both the cake block (`92:0`) and its picked item (`354:0`). Each stack links back to all matching states. The optional check rejects failed probes, version differences, mismatched registry keys or state names, and missing variants, picks, recipe outputs or reachable bottles. It permits extra variants from the Creative palette. The page records the simulation revision. Builds from separate commits can pass if the version and catalogs match.
+
 Use the **Meal poses** filter and expand the meal under a day card. The export captures the midpoint of the game's meal action in all four ratios plus the explorer view, each with its own fingerprint. The optional `meal` argument captures this same instant in a single preview. The 49 previews include 16 foods, milk and 32 drinkable bottles. The other 37 throw on the first press and have no held sip. The **Gap at frame edge** filter checks both the resting grip and the active bite or sip. Expand either set of frames for the distance at each aspect ratio.
 
 Expand **Source tiles** to see the assigned sprite and terrain faces. Click a tile to find its other uses or enter `sprite:22` or `terrain:135` in either search field. The latter includes bricks and both kinds of brick slabs. Shared material assignments can include faces that are hidden, tinted or replaced by procedural details. A **source** change marks an edit to an assigned tile or a change in the mapping, even when the printed angle hides that face.
