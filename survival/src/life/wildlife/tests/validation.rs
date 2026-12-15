@@ -442,10 +442,37 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
         }
         assert_eq!(farmer.pack.items.belt[0], Some(Stack::one(food)));
         assert_eq!(life.environment.love.len(), 2);
+        let fed_at = life.time;
+        let love_ticks = life.environment.love[&life.entities[0].id] - fed_at;
         ticks(&mut life, &mut w, point(10, 0), 25);
         life = reload(&life);
         ticks(&mut life, &mut w, point(10, 0), 24);
         assert_eq!(life.entities.len(), 2);
+        assert!(life.encounter.view(point(0, 0)).rewards.is_empty());
+        // Reuse the same hour, pen and parents. Vary the ID reserved for a
+        // newborn without changing how close its parents have walked.
+        let before_birth = life.clone();
+        let mut rewards = BTreeSet::new();
+        for offset in 0..112 {
+            life = before_birth.clone();
+            life.next_id += offset;
+            life.tick(&mut w, &[point(10, 0)]);
+            let mut saved = reload(&life);
+            let at = saved.entities[2].at;
+            assert_eq!(saved.encounter.view(at).rewards, [at]);
+            let (mut collector, _) = player(2, 0);
+            saved.tick_actor(&mut w, &mut collector, at, false);
+            let xp = collector.gear.levels * 7 + collector.gear.progress;
+            assert!((1..=7).contains(&xp), "{kind:?} got {xp}");
+            rewards.insert(xp);
+            let (mut late, _) = player(3, 0);
+            let mut restored = reload(&saved);
+            restored.tick_actor(&mut w, &mut late, at, false);
+            assert_eq!((late.gear.levels, late.gear.progress), (0, 0));
+            assert!(restored.encounter.view(at).rewards.is_empty());
+        }
+        assert_eq!(rewards, (1..=7).collect());
+        life = before_birth;
         life.tick(&mut w, &[point(10, 0)]);
         life = reload(&life);
         assert_eq!(life.entities.len(), 3);
@@ -457,6 +484,8 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
                 .values()
                 .all(|&t| t == life.time + 6000)
         );
+        let birth_ticks = life.time - fed_at;
+        let cooldown = life.environment.cooldown[&life.entities[0].id] - life.time;
         let child = life.entities[2].clone();
         assert!(matches!(child.body,Body::Young(k) if k==kind));
         assert_eq!(child.health, expected(kind).1, "{kind:?}");
@@ -471,7 +500,9 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
             "family",
             format!("{kind:?}/{food}"),
             json!({"entity":expected(kind).0,"food":food,
-            "health":child.health,"fleece":child.fleece}),
+            "health":child.health,"fleece":child.fleece,"servings":farmer.journal.used[&food],
+            "love_ticks":love_ticks,"birth_ticks":birth_ticks,"cooldown_ticks":cooldown,
+            "adult_at":mob(&life,child.id).age,"xp_min":rewards.first(),"xp_max":rewards.last()}),
         );
     }
 }

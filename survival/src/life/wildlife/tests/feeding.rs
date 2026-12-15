@@ -576,6 +576,7 @@ fn healthy_owned_wolves_raise_a_pup_only_with_the_same_owner() {
         }
         life = reload(&life);
         assert_eq!(life.entities.len(), if same { 3 } else { 2 });
+        assert_eq!(life.encounter.view(p.feet).rewards.len(), usize::from(same));
         if same {
             let pup = life.entities[2].id;
             assert!(matches!(mob(&life, pup).body, Body::Young(Creature::Wolf)));

@@ -229,6 +229,11 @@ impl Life {
             };
             self.entity(at, Body::Young(kind), health);
             self.entities.last_mut().unwrap().fleece = fleece;
+            // Keep one shared pickup per birth, even if two players fed the
+            // parents. A saved pair rolls the same amount after a restart.
+            let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
+            self.encounter
+                .drop_experience(1 + (roll % 7) as u32, at, self.time);
             if let Some(owner) = young.owner {
                 self.environment.owner.insert(self.next_id, owner);
             }

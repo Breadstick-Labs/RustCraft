@@ -27,6 +27,20 @@ class Probes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing.*b.*extra.*a"):
             run.require("states", ["a", "a"], ["a", "b"])
 
+    def test_birth_checks_both_parents_growth_and_shared_experience(self):
+        animals = {"Sheep": (296, 124), "Cow": (296,), "Chicken": (295, 296, 361, 362),
+                   "Mooshroom": (296,), "Pig": (296,)}
+        rows = {f"{kind}/{food}": dict(food=food, servings=2, birth_ticks=50, love_ticks=600,
+                                       cooldown_ticks=6000, adult_at=24000, xp_min=1, xp_max=7)
+                for kind, foods in animals.items() for food in foods}
+        run.validate_families(rows)
+        for field in rows["Chicken/295"]:
+            with patch.dict(rows["Chicken/295"], {field: 0}), self.assertRaisesRegex(ValueError, field):
+                run.validate_families(rows)
+        del rows["Sheep/124"]
+        with self.assertRaisesRegex(ValueError, "Sheep/124"):
+            run.validate_families(rows)
+
     def test_missing_sample_group_fails_even_if_registries_still_match(self):
         with self.assertRaisesRegex(ValueError, "husbandry coverage changed"):
             run.validate_samples({})

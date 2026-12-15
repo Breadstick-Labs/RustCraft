@@ -151,12 +151,21 @@ def validate_mining(cases, states):
              for mode in ("pick", "silk", "hand", "creative")))
 
 
+def validate_families(families):
+    keys = ("Sheep/296 Sheep/124 Cow/296 Chicken/296 Chicken/295 Chicken/361 "
+            "Chicken/362 Mooshroom/296 Pig/296").split()
+    require("family", families.keys(), keys)
+    for key, sample in families.items():
+        expect(sample, f"family/{key}", food=int(key.split("/")[1]), servings=2,
+               birth_ticks=50, love_ticks=600, cooldown_ticks=6000, adult_at=24000,
+               xp_min=1, xp_max=7)
+
+
 def validate_samples(cases):
     # The registry cannot express these fixtures. Keep the sampled cases
     # explicit so an accidentally skipped test cannot shrink a green report.
     groups = {
         "husbandry": "wolf saddle sheep/Grass sheep/Stone",
-        "family": "Sheep/296 Sheep/124 Cow/296 Chicken/296 Chicken/295 Chicken/361 Chicken/362 Mooshroom/296 Pig/296",
         "silk": ("Stone Grass CoalOre Glass GlassPane Ice Clay Snow Melon Glowstone Bookshelf "
                  "RedstoneOre GlowingOre LapisOre DiamondOre Mycelium PlacedSpruceLeaves "
                  "SnowLayer BrownMushroomBlock RedMushroomBlock"),
@@ -180,6 +189,7 @@ def validate_samples(cases):
     }
     for group, keys in groups.items():
         require(group, cases.get(group, {}).keys(), keys.split())
+    validate_families(cases.get("family", {}))
     hours = {"Clear": (12522,12523,23477,23478), "Rain": (12001,12002,23998,23999),
              "Thunder": (0,6000,18000)}
     require("sleep", cases["sleep"].keys(),
