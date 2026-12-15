@@ -201,7 +201,19 @@ fn browser_origins_are_exact() {
     assert!(!allowed("http://other@localhost:8765"));
     assert!(!allowed("https://localhost/not-an-origin"));
     assert!(!allowed("https://localhost.example.com"));
-    assert!(!allowed("https://rustcraft.breadsticklabs.com.example.com"));
+    assert!(allowed("https://[::1]:8793"));
+    for origin in [
+        "https://rustcraft.breadsticklabs.com.example.com",
+        "https://play.rustcraft.breadsticklabs.com",
+        "http://rustcraft.breadsticklabs.com",
+        "wss://rustcraft.breadsticklabs.com",
+        "https://rustcraft.breadsticklabs.com:8443",
+        "https://rustcraft.breadsticklabs.com/play/",
+        "https://rustcraft.breadsticklabs.com@localhost",
+        "https://other.example.org",
+    ] {
+        assert!(!allowed(origin), "{origin}");
+    }
     for forbidden in [
         "http://play.example.org",
         "https://*.example.org",

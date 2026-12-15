@@ -60,6 +60,21 @@ async fn one_world_shares_invites_chat_permissions_and_players() -> Result<()> {
     .await?;
     let url = format!("ws://{}", host.web_address.unwrap());
     assert!(connect_async(&url).await.is_err());
+    for origin in [
+        "https://rustcraft.breadsticklabs.com.example.org",
+        "https://rustcraft.breadsticklabs.com:8123",
+        "http://rustcraft.breadsticklabs.com",
+    ] {
+        let mut request = url.as_str().into_client_request()?;
+        request.headers_mut().insert("Origin", origin.parse()?);
+        assert!(
+            matches!(
+                connect_async(request).await,
+                Err(tokio_tungstenite::tungstenite::Error::Http(response)) if response.status() == 403
+            ),
+            "{origin}"
+        );
+    }
     let key = SigningKey::from_bytes(&[4; 32]);
     assert!(matches!(
         join(&url, &key, "").await?.1,

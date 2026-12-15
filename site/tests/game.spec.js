@@ -602,10 +602,13 @@ hybridTest('a browser joins a private dedicated server with its invite and recei
   const world = mkdtempSync(join(tmpdir(), 'rustcraft-web-'))
   const workshop = process.env.RUSTCRAFT_TEST_WORKSHOP
   if (workshop) cpSync(workshop, world, { recursive: true })
+  // Exercise the server's built-in origins even when the developer trusts extra sites.
+  const env = { ...process.env }
+  delete env.RUSTCRAFT_WEB_ORIGINS
   const host = spawn(executable, [
     '--world', world, '--bind', '127.0.0.1:0', '--web', '127.0.0.1:0', '--no-lan', '--private',
     ...(cert ? ['--web-tls-cert', cert, '--web-tls-key', key] : []),
-  ])
+  ], { env })
   let output = ''
   host.stdout.on('data', bytes => { output += bytes })
   host.stderr.on('data', bytes => { output += bytes })
