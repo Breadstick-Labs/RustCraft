@@ -1,6 +1,5 @@
 * text=auto eol=lf
 *.rustcraft binary
-*.faultglass binary
 *.png binary
 *.jpg binary
 *.ico binary

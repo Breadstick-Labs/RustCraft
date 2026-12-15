@@ -102,8 +102,6 @@ Hardcore uses Hard difficulty and ends on death. You can review your journal and
 
 Gameplay requests uncapped frames by default. Enable **Settings → Display → VSync** and restart to reduce tearing and GPU use. **Walking motion** toggles first-person camera roll and hand sway. Press **F3** to check average FPS and the 99th percentile frame time over the last sampling interval. See the [performance guide](docs/v1/performance.md) for repeatable benchmarks.
 
-Older side-view saves can still be played with the [archived native island release](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1). The title screen shows the path when it detects an island save directory. Each game uses its own storage format.
-
 ## Multiplayer
 
 On desktop, choose **Host game** to run a world while you play. Copy the generated invitation before starting and share it privately with friends along with your LAN or VPN address and UDP port. For a world that stays online without the player, use the dedicated server.

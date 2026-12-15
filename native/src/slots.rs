@@ -20,7 +20,7 @@ use tempfile::NamedTempFile;
 #[path = "web/worlds.rs"]
 mod browser;
 #[cfg(target_arch = "wasm32")]
-pub use browser::{islands, list};
+pub use browser::list;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Info {
@@ -52,17 +52,6 @@ pub fn root() -> io::Result<PathBuf> {
                 .map(|p| p.data_local_dir().to_owned())
         })
         .ok_or_else(|| io::Error::other("Application data directory unavailable"))
-}
-#[cfg(not(target_arch = "wasm32"))]
-pub fn islands(root: &Path) -> Vec<PathBuf> {
-    let mut paths = vec![root.join("worlds")];
-    if std::env::var_os("RUSTCRAFT_DATA_DIR").is_none()
-        && let Some(p) = ProjectDirs::from("org", "Breadstick Labs", "Faultglass")
-    {
-        paths.push(p.data_local_dir().join("worlds"));
-    }
-    paths.retain(|p| p.is_dir());
-    paths
 }
 pub struct WorldSummary {
     pub name: String,

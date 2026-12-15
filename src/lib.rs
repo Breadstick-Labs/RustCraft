@@ -4,7 +4,6 @@ mod geology;
 mod player;
 #[cfg(test)]
 mod replay;
-mod save;
 mod structure;
 #[cfg(test)]
 mod tests;

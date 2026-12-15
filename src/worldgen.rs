@@ -2,7 +2,6 @@
 use crate::geology::{BASALT, CLAY, EMPTY, GRAVEL, ICE, LAVA, ROCK, SAND, WATER};
 use crate::world::{CELL_COUNT, H, W, World};
 
-pub(crate) const VERSION: u32 = 1;
 pub(crate) fn hash(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0x811c9dc5, |h, &b| {
         (h ^ u32::from(b)).wrapping_mul(0x01000193)
@@ -212,7 +211,7 @@ impl World {
 mod tests {
     use super::*;
     use crate::geology::STEAM;
-    use crate::{replay::Lab, save};
+    use crate::replay::Lab;
     #[test]
     fn seeded_geology_stands_and_preserves_the_water_inventory() {
         let mut vents = 0;
@@ -274,13 +273,20 @@ mod tests {
     #[test]
     fn native_reference_fingerprints() {
         for (seed, initial, after_seven) in [
-            ("Faultglass", 0xce80effd, 0x72a07a4f),
-            ("Salt 🌊 / ᚠ", 0x737aa94d, 0x7a80ea73),
+            ("Faultglass", 0x71a52a21, 0xc2af3619),
+            ("Salt 🌊 / ᚠ", 0x2d26405b, 0xbb898b7b),
         ] {
             let mut lab = Lab::from_world(World::generate(seed));
             let checksum = |w: &World| {
-                let data = save::geology_snapshot(w);
-                u32::from_le_bytes(data[data.len() - 4..].try_into().unwrap())
+                hash(
+                    &[
+                        w.cells.as_slice(),
+                        w.bonds.as_slice(),
+                        w.heat.as_slice(),
+                        w.erosion.as_slice(),
+                    ]
+                    .concat(),
+                )
             };
             assert_eq!(checksum(&lab.world), initial);
             for _ in 0..7 {

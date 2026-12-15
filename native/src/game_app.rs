@@ -65,7 +65,6 @@ pub struct Desktop {
     new_world: session::NewWorld,
     available: Vec<(PathBuf, slots::WorldSummary)>,
     rename: Option<(usize, String)>,
-    islands: Vec<PathBuf>,
     confirm_delete: bool,
     journal: journal::Journal,
     feedback: Option<(Instant, String)>,
@@ -167,7 +166,6 @@ impl Desktop {
         theme::configure_theme(&cc.egui_ctx);
         prefs.apply_scale(&cc.egui_ctx, false);
         Self {
-            islands: slots::islands(&root),
             root,
             prefs,
             wardrobe,

@@ -406,13 +406,6 @@ impl Desktop {
         if !self.error.is_empty() {
             ui.colored_label(Color32::LIGHT_RED, &self.error);
         }
-        for dir in &self.islands {
-            ui.label(format!("2D island saves\n{}", dir.display()));
-            ui.hyperlink_to(
-                "Open archived island player",
-                "https://github.com/Breadstick-Labs/RustCraft/releases/tag/v0.1.0-native-preview.1",
-            );
-        }
     }
 
     fn create_world_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {

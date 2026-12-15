@@ -2,7 +2,6 @@
 use crate::{
     expedition::{Expedition, HEIGHT, Movement, WIDTH},
     player::{BODY_H, BODY_W, ITEMS, Player, UNIT},
-    save,
 };
 
 pub struct Member(Player);
@@ -13,16 +12,6 @@ impl Member {
     }
     pub fn from_world(world: &Expedition) -> Self {
         Self(world.0.player.clone())
-    }
-    pub fn restore(bytes: &[u8]) -> Option<Self> {
-        let mut slice = bytes;
-        let p = save::read_player(&mut slice)?;
-        slice.is_empty().then_some(Self(p))
-    }
-    pub fn record(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        save::write_player(&mut out, &self.0);
-        out
     }
     pub fn position(&self) -> (f32, f32) {
         (self.0.x as f32 / UNIT as f32, self.0.y as f32 / UNIT as f32)
@@ -47,9 +36,6 @@ impl Member {
     }
     pub fn place(&mut self, world: &mut Expedition, x: i32, y: i32) -> bool {
         self.0.place(&mut world.0.world, x, y)
-    }
-    pub fn snapshot(&self, world: &Expedition) -> Vec<u8> {
-        save::encode(&world.0.world, &self.0)
     }
 }
 
