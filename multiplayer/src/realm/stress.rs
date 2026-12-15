@@ -16,6 +16,17 @@ const SEED: u64 = 9472;
 const BUDGET: Duration = Duration::from_millis(50);
 
 #[test]
+fn harvest_pulse_accounts_for_each_grown_melon() {
+    let (mut layer, mut build) = Build::prepare(Scenario::Harvest, 1, 40);
+    for tick in 1..=build.ticks {
+        layer.life.tick(&mut layer.world, &[[0.5, 123., 0.5]]);
+        layer.life.take_changes();
+        build.observe(&mut layer, tick);
+    }
+    build.verify(&mut layer.world);
+}
+
+#[test]
 fn restart_mid_burst_resumes_fuses_clocks_and_crowd() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut realm =

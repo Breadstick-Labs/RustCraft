@@ -3,6 +3,7 @@
 use super::*;
 use rustcraft_survival::life::{Body, Cell, Creature};
 use rustcraft_voxel::Generator;
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub(super) enum Scenario {
@@ -23,7 +24,8 @@ pub(super) struct Work {
     pub peak_blasts: usize,
     pub pistons: usize,
     pub extensions: usize,
-    pub melons_lifted: usize,
+    pub melons_harvested: usize,
+    pub melon_slices: usize,
     pub spawned: usize,
     pub seeded: usize,
 }
@@ -35,6 +37,7 @@ pub(super) struct Build {
     pub ticks: usize,
     heads: Vec<(Cell, bool, u32)>,
     cuts: Vec<Cell>,
+    fruit: BTreeSet<Cell>,
     crowd: usize,
 }
 
@@ -54,6 +57,7 @@ impl Build {
             ticks,
             heads: Vec::new(),
             cuts: Vec::new(),
+            fruit: BTreeSet::new(),
             crowd: 0,
         };
         match scenario {
@@ -110,7 +114,7 @@ impl Build {
         let farm = self.scenario == Scenario::Harvest;
         if farm {
             // At tick 720 the growth direction is -Z. The first pulse
-            // arrives *after* that tick, lifting the newly grown melons.
+            // arrives *after* that tick, breaking the newly grown melons.
             life.time = 714;
         }
         for i in -2 * scale..2 * scale {
@@ -199,18 +203,43 @@ impl Build {
             self.work.last_blast = tick;
             self.work.peak_blasts = self.work.peak_blasts.max(life.blasts().len());
         }
+        let harvesting =
+            self.scenario == Scenario::Harvest && self.work.extensions < self.heads.len();
         for ([x, y, z], extended, strokes) in &mut self.heads {
-            let now = w.get(*x, *y, *z) == Block::PistonHead;
+            let block = w.get(*x, *y, *z);
+            if harvesting && *strokes == 0 && block == Block::Melon {
+                self.fruit.insert([*x, *y + 1, *z]);
+            }
+            let now = block == Block::PistonHead;
             if now && !*extended {
                 self.work.extensions += 1;
                 *strokes += 1;
                 if self.scenario != Scenario::Harvest {
                     assert_eq!(w.get(*x, *y, *z - 1), Block::Stone);
-                } else if w.get(*x, *y + 1, *z) == Block::Melon {
-                    self.work.melons_lifted += 1;
+                } else {
+                    assert_eq!(w.get(*x, *y + 1, *z), Block::Air);
                 }
             }
             *extended = now;
+        }
+        // Measure the actual crop before the pulse. Each fruit must leave
+        // exactly one stack above its piston, including outside client view.
+        if harvesting && self.work.extensions == self.heads.len() {
+            for e in &life.entities {
+                if let Body::Drop(stack) = e.body
+                    && stack.id == 360
+                {
+                    let cell = e.at.map(|v| v.floor() as i32);
+                    assert!(
+                        self.fruit.remove(&cell),
+                        "unexpected melon drop at {cell:?}"
+                    );
+                    assert!(stack.valid() && (3..=7).contains(&stack.count));
+                    self.work.melons_harvested += 1;
+                    self.work.melon_slices += usize::from(stack.count);
+                }
+            }
+            assert!(self.fruit.is_empty(), "missed {} melons", self.fruit.len());
         }
         // Break the return path, then allow every delayed transition and
         // every client's patch queue to settle before comparing saves.
@@ -270,7 +299,7 @@ impl Build {
                     .iter()
                     .all(|&(_, extended, n)| n == 1 && !extended)
             );
-            assert!(stats.melons_lifted > stats.pistons / 10);
+            assert!(stats.melons_harvested > stats.pistons / 10);
         }
         if self.crowd > 0 {
             assert!(stats.spawned > 0 && stats.seeded == self.crowd);
