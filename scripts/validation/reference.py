@@ -22,10 +22,46 @@ def amount(text):
     return int(match[1]) if match else None
 
 
-def health(text):
-    # Sizes, named variants and multiple editions need a reviewed assertion.
-    match = re.fullmatch(r"([0-9]+) HP(?: × [0-9]+)?(?: \[ note [0-9]+ \])?", text)
+def health(text, form=None):
+    # Resolve only the exact form exercised by the simulation. A general
+    # record cannot stand in for a tame animal, smaller form or leader.
+    hp = r"([0-9]+) HP(?: × [0-9]+)?"
+    patterns = {
+        "wild": rf"Wild: {hp} Tamed: {hp}",
+        "large": rf"Large: {hp} (?:Semi-large: {hp} )?Medium: {hp} Small: {hp}",
+        "ordinary": rf"{hp} {hp} to {hp} \(leaders\)\s*\[ JE only \]",
+    }
+    text = text.replace("\u200c", "")
+    match = re.fullmatch(hp + r"(?: \[ note [0-9]+ \])?", text)
+    if not match and form in patterns:
+        match = re.fullmatch(patterns[form], text)
     return int(match[1]) if match else None
+
+
+def capacity(text):
+    # This probe stacks identical items in the player's inventory.
+    plain = re.sub(r"(?: \(same species only\)|, same (?:color|type) only|, except in furnace fuel slot)$",
+                   "", text)
+    value = amount(plain)
+    return 1 if value == 0 else value
+
+
+def emission(fields, state):
+    # Both labels exist in the snapshot. Conflicting sources stay unresolved.
+    values = {fields[k] for k in ("Luminous", "Luminance") if k in fields}
+    if len(values) != 1:
+        return None
+    text = java_value(values.pop())
+    conditional = re.fullmatch(r"(Yes \([0-9]+\)) \(when (active|lit)\)", text)
+    if conditional:
+        pairs = {"active": {"Furnace": False, "LitFurnace": True},
+                 "lit": {"RedstoneOre": False, "GlowingOre": True,
+                         "UnlitRedstoneTorch": False, "RedstoneTorch": True}}
+        active = pairs[conditional[2]].get(state)
+        return None if active is None else amount(conditional[1]) if active else 0
+    if state == "Cake" and re.fullmatch(r"With a candle : Yes \([0-9]+\) when lit Otherwise : No", text):
+        return 0
+    return amount(text)
 
 
 def instrument(text):
@@ -150,11 +186,11 @@ def properties(cases, links):
         if not page:
             continue
         fields = page["attrs"]
-        for field, prop, parse in [
-            ("hardness", "Hardness", lambda s: hardness(s, page["title"])), ("light", "Luminous", amount),
-            ("instrument", "Note block instrument", instrument),
+        for field, expected in [
+            ("hardness", hardness(java_value(fields.get("Hardness", "")), page["title"])),
+            ("light", emission(fields, state["name"])),
+            ("instrument", instrument(java_value(fields.get("Note block instrument", "")))),
         ]:
-            expected = parse(java_value(fields.get(prop, "")))
             observed = state[field]
             if field == "hardness" and observed is None:
                 if expected == -1 and cases["harvest"][key]["ticks"] is None:
@@ -171,15 +207,15 @@ def properties(cases, links):
         page = links.get(f"item:{key}")
         if not page or int(key) in technical:
             continue
-        stack = amount(java_value(page["attrs"].get("Stackable", "")))
-        yield measurement("item", key, "limit", item["limit"], 1 if stack == 0 else stack, page["url"])
+        stack = capacity(java_value(page["attrs"].get("Stackable", "")))
+        yield measurement("item", key, "limit", item["limit"], stack, page["url"])
 
     for group in ("health", "encounter"):
         for key, creature in cases[group].items():
             page = links.get(f"entity:{creature['entity']}")
             if page:
                 observed = creature["health"]
-                hp = health(java_value(page["attrs"].get("Health points", "")))
+                hp = health(java_value(page["attrs"].get("Health points", "")), creature.get("form"))
                 yield measurement(group, key, "health", observed, hp, page["url"])
 
 

@@ -50,10 +50,16 @@ fn starting_health_is_consistent_for_every_species() {
         assert_eq!(index, kind as usize, "{kind:?} missing or reordered");
         let (entity, health, _) = expected(kind);
         assert_eq!(kind.max_hp(), health, "{kind:?}");
+        let form = match kind {
+            Slime | MagmaCube => "large",
+            Wolf => "wild",
+            Zombie | Pigman => "ordinary",
+            _ => "adult",
+        };
         record(
             "health",
             format!("{kind:?}"),
-            json!({"entity":entity,"health":kind.max_hp()}),
+            json!({"entity":entity,"health":kind.max_hp(),"form":form}),
         );
     }
 }

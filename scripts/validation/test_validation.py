@@ -137,6 +137,20 @@ class Evidence(unittest.TestCase):
         self.assertIsNone(reference.health("Small 5 HP"))
         self.assertIsNone(reference.number("4–5"))
 
+    def test_labeled_forms_and_conditional_light_need_the_correct_case(self):
+        self.assertEqual(reference.health("Wild: 6 HP Tamed: 18 HP", "wild"), 6)
+        self.assertIsNone(reference.health("Wild: 6 HP Tamed: 18 HP"))
+        self.assertEqual(reference.health("Large: 8 HP Medium: 3 HP Small: 1 HP", "large"), 8)
+        self.assertIsNone(reference.health("Large: 8 HP Small: 1 HP", "large"))
+        self.assertEqual(reference.capacity("Yes (8), same type only"), 8)
+        self.assertIsNone(reference.capacity("Yes (8), except at night"))
+        props = {"Luminous": "Yes (12) (when active)"}
+        self.assertEqual(reference.emission(props, "LitFurnace"), 12)
+        self.assertEqual(reference.emission(props, "Furnace"), 0)
+        self.assertIsNone(reference.emission(props, "Unknown"))
+        self.assertIsNone(reference.emission(props | {"Luminance": "No"}, "LitFurnace"))
+        self.assertEqual(reference.emission({"Luminance": "Yes (8)"}, "Water"), 8)
+
     def test_timings_are_java_ticks_for_the_named_unmodified_material(self):
         text = ("Intro\nBlock Ore Deepslate Ore Hardness 3 4.5 Tool Breaking time (sec) [ A ] "
                 "Default 1 10.05 (JE) 10 (BE) 1 12 (JE) 12 (BE) "
