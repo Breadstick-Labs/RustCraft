@@ -297,9 +297,15 @@ impl Life {
     ) -> Vec<(usize, Mob)> {
         let now = self.time;
         let mut mobs = Vec::new();
+        let mut burned = Vec::new();
         for (index, e) in self.entities.iter_mut().enumerate() {
-            if self.burning.contains_key(&e.id) && now.is_multiple_of(20) {
-                e.health = e.health.saturating_sub(1);
+            // Handle only the transition to zero. A direct hit earlier
+            // in this tick may already have produced the drops.
+            if now.is_multiple_of(20) && e.health > 0 && self.burning.contains_key(&e.id) {
+                e.health -= 1;
+                if e.health == 0 {
+                    burned.push(e.clone());
+                }
             }
             if let Body::Young(kind) = e.body
                 && !matches!(kind, Creature::Slime | Creature::MagmaCube)
@@ -325,6 +331,11 @@ impl Life {
             }
         }
 
+        // Append only after the pass so new pickups start next tick.
+        for e in burned {
+            self.creature_loot(&e, 0);
+            self.defeated.push((now + 4, e));
+        }
         mobs
     }
 

@@ -118,6 +118,7 @@ def validate_samples(cases):
         "detector": "Cart ChestCart FurnaceCart",
         "food": "260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375",
         "meal_effect": "322 365 367 375",
+        "cooked": "Chicken Pig Cow Mooshroom",
         "displaced": ("RedstoneWire RedstoneTorch Repeater Lever StoneButton StonePlate WoodPlate "
                       "Torch Ladder Pumpkin JackOLantern Melon Cobweb Cake SnowLayer Fire"),
         "container": "furnace 282/Survival 282/Creative 335/Survival 335/Creative",

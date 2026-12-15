@@ -11,30 +11,31 @@ const SPECIES: &[Creature] = &[
     Skeleton, CaveSpider, Silverfish, Slime, Enderman, Blaze, Ghast, Pigman, MagmaCube,
 ];
 
-// ID in the world registry, starting health, possible ordinary drops.
+// World ID, starting health and the bounds for an ordinary adult's drops.
 // Split creatures have a separate outcome before their smaller forms drop anything.
-fn expected(kind: Creature) -> (u16, u8, &'static [u16]) {
+type DropRange = (u16, u8, u8);
+fn expected(kind: Creature) -> (u16, u8, &'static [DropRange]) {
     match kind {
-        Zombie => (54, 20, &[367]),
-        Sheep => (91, 8, &[35]),
-        Cow => (92, 10, &[334, 363]),
-        Pig => (90, 10, &[319]),
-        Chicken => (93, 4, &[288, 365]),
-        Mooshroom => (96, 10, &[334, 363]),
-        Spider => (52, 16, &[287]),
-        Creeper => (50, 20, &[289]),
+        Zombie => (54, 20, &[(367, 0, 2)]),
+        Sheep => (91, 8, &[(35, 1, 1)]),
+        Cow => (92, 10, &[(334, 0, 2), (363, 1, 3)]),
+        Pig => (90, 10, &[(319, 1, 3)]),
+        Chicken => (93, 4, &[(288, 0, 2), (365, 1, 1)]),
+        Mooshroom => (96, 10, &[(334, 0, 2), (363, 1, 3)]),
+        Spider => (52, 16, &[(287, 0, 2), (375, 0, 1)]),
+        Creeper => (50, 20, &[(289, 0, 2)]),
         Wolf => (95, 8, &[]),
-        Squid => (94, 10, &[351]),
+        Squid => (94, 10, &[(351, 1, 3)]),
         Villager => (120, 20, &[]),
-        SnowGolem => (97, 4, &[332]),
-        Skeleton => (51, 20, &[262, 352]),
-        CaveSpider => (59, 12, &[375]),
+        SnowGolem => (97, 4, &[(332, 0, 15)]),
+        Skeleton => (51, 20, &[(262, 0, 2), (352, 0, 2)]),
+        CaveSpider => (59, 12, &[(287, 0, 2), (375, 0, 1)]),
         Silverfish => (60, 8, &[]),
         Slime => (55, 16, &[]),
-        Enderman => (58, 40, &[368]),
-        Blaze => (61, 20, &[369]),
-        Ghast => (56, 10, &[370]),
-        Pigman => (57, 20, &[371]),
+        Enderman => (58, 40, &[(368, 0, 1)]),
+        Blaze => (61, 20, &[(369, 0, 1)]),
+        Ghast => (56, 10, &[(289, 0, 2), (370, 0, 1)]),
+        Pigman => (57, 20, &[(367, 0, 1), (371, 0, 1)]),
         MagmaCube => (62, 16, &[]),
     }
 }
@@ -198,8 +199,10 @@ fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
     let (_, mut w) = arena();
     for &kind in SPECIES {
         let (entity, _, items) = expected(kind);
+        let mut bounds = std::collections::BTreeMap::new();
         let mut seen = BTreeSet::new();
-        for time in 0..64 {
+        const SAMPLES: u64 = 256;
+        for time in 0..SAMPLES {
             let mut life = Life {
                 time,
                 ..Life::default()
@@ -214,15 +217,23 @@ fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
             life.act(&mut w, &mut actor, aim, false, Some(Command::Attack));
             assert_eq!(actor.journal.kills, 1, "{kind:?}");
             let mut offspring = 0;
+            let mut counts = std::collections::BTreeMap::<_, u16>::new();
             for e in &life.entities {
                 match e.body {
                     Body::Drop(stack) => {
                         assert!(stack.valid());
                         seen.insert(stack.id);
+                        *counts.entry(stack.id).or_default() += u16::from(stack.count);
                     }
                     Body::Young(small) if kind == small => offspring += 1,
                     other => panic!("{kind:?} left {other:?}"),
                 }
+            }
+            for &(id, _, _) in items {
+                let n = counts.get(&id).copied().unwrap_or_default();
+                let (min, max) = bounds.entry(id).or_insert((n, n));
+                *min = (*min).min(n);
+                *max = (*max).max(n);
             }
             assert_eq!(
                 offspring,
@@ -234,11 +245,73 @@ fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
                 "{kind:?}"
             );
         }
-        assert_eq!(seen.iter().copied().collect::<Vec<_>>(), items, "{kind:?}");
+        assert!(
+            seen.iter().copied().eq(items.iter().map(|entry| entry.0)),
+            "{kind:?}: {seen:?}"
+        );
+        for &(id, min, max) in items {
+            assert_eq!(
+                bounds[&id],
+                (u16::from(min), u16::from(max)),
+                "{kind:?} item {id}"
+            );
+        }
         record(
             "loot",
             format!("{kind:?}"),
-            json!({"entity":entity,"items":seen,"samples":64}),
+            json!({"entity":entity,"items":seen,"samples":SAMPLES, "bounds":bounds}),
+        );
+    }
+}
+
+#[test]
+fn cooked_loot_and_a_saddle_survive_a_reload_before_the_last_burn_tick() {
+    let (_, mut w) = arena();
+    for (kind, raw, cooked) in [
+        (Chicken, 365, 366),
+        (Pig, 319, 320),
+        (Cow, 363, 364),
+        (Mooshroom, 363, 364),
+    ] {
+        let mut life = Life {
+            time: 19,
+            ..Life::default()
+        };
+        life.rules.spawn_monsters = false;
+        life.rules.spawn_animals = false;
+        life.entity(point(0, 0), Body::Creature(kind), 1);
+        let id = life.entities[0].id;
+        if kind == Pig {
+            life.saddles.insert(id, None);
+        }
+        life.burning.insert(id, 25);
+        life = reload(&life);
+        for _ in 0..2 {
+            life.tick(&mut w, &[point(10, 0)]);
+        }
+        let drops: Vec<_> = life
+            .entities
+            .iter()
+            .filter_map(|e| match e.body {
+                Body::Drop(stack) => Some(stack.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            drops.iter().filter(|&&id| id == cooked).count(),
+            1,
+            "{kind:?}"
+        );
+        assert!(!drops.contains(&raw));
+        assert_eq!(
+            drops.iter().filter(|&&id| id == 329).count(),
+            usize::from(kind == Pig)
+        );
+        assert!(!life.saddles.contains_key(&id));
+        record(
+            "cooked",
+            format!("{kind:?}"),
+            json!({"entity":expected(kind).0,"drops":drops}),
         );
     }
 }

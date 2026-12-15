@@ -1,94 +1,87 @@
 use super::*;
+use crate::environment::mix;
 
 impl Life {
     pub(super) fn creature_loot(&mut self, e: &Entity, looting: u8) {
-        let entropy = crate::environment::mix(self.time ^ e.id.rotate_left(21));
-        let count = |id: u16, maximum: u8| {
-            (crate::environment::mix(entropy ^ u64::from(id)) % u64::from(maximum + 1)) as u8
-        };
-        let mut drop_roll = |id, maximum| {
-            let n = count(id, maximum);
-            if n > 0 {
-                self.drop_stack(
-                    e.at,
-                    Stack {
-                        id,
-                        meta: 0,
-                        count: n,
-                    },
-                );
+        use Creature::*;
+        let burning = self
+            .burning
+            .remove(&e.id)
+            .is_some_and(|until| until > self.time);
+        let entropy = mix(self.time ^ e.id.rotate_left(21));
+        // Give each item its own draw. A second drop or a cooked variant
+        // must not change how many units of another item the player gets.
+        let roll = |salt: u64, choices: u8| (mix(entropy ^ salt) % u64::from(choices)) as u8;
+        let bonus = |id: u16| roll(u64::from(id) | 1 << 32, looting.min(3) + 1);
+        let mut give = |id: u16, count: u8| {
+            if count > 0 {
+                self.drop_stack(e.at, Stack { id, count, meta: 0 });
             }
         };
         match e.body {
-            Body::Creature(Creature::Skeleton) => {
-                drop_roll(262, 2 + looting);
-                drop_roll(352, 2 + looting);
-                return;
+            Body::Creature(Skeleton) => {
+                for id in [262, 352] {
+                    give(id, roll(id.into(), 3) + bonus(id));
+                }
             }
-            Body::Creature(Creature::Chicken) => drop_roll(288, 2 + looting),
-            Body::Creature(Creature::Blaze) => {
-                drop_roll(369, 1 + looting);
-                return;
+            Body::Creature(Chicken) => {
+                give(288, roll(288, 3) + bonus(288));
+                give(if burning { 366 } else { 365 }, 1 + bonus(365));
             }
-            Body::Creature(Creature::Enderman) => {
-                drop_roll(368, 1 + looting);
-                return;
-            }
-            _ => {}
-        }
-        let id = match e.body {
-            Body::Creature(Creature::Ghast) => 370,
-            Body::Creature(Creature::Pigman) => 371,
-            Body::Creature(Creature::MagmaCube) | Body::Young(Creature::MagmaCube) => 378,
-            Body::Creature(Creature::Sheep) => 35,
-            Body::Creature(Creature::Cow | Creature::Mooshroom) => 363,
-            Body::Creature(Creature::Squid) => 351,
-            Body::Creature(Creature::CaveSpider) => 375,
-            Body::Creature(Creature::Slime) | Body::Young(Creature::Slime) => 341,
-            Body::Creature(Creature::SnowGolem) => 332,
-            Body::Creature(Creature::Wolf | Creature::Villager | Creature::Silverfish) => 0,
-            Body::Creature(Creature::Pig) => 319,
-            Body::Creature(Creature::Chicken) => 365,
-            Body::Creature(Creature::Spider) => 287,
-            Body::Creature(Creature::Creeper) => 289,
-            Body::Creature(Creature::Zombie) => 367,
-            _ => return,
-        };
-        if matches!(e.body, Body::Creature(Creature::Pig)) && self.saddles.remove(&e.id).is_some() {
-            self.drop_stack(e.at, Stack::one(329));
-        }
-        if matches!(e.body, Body::Creature(Creature::Cow | Creature::Mooshroom)) {
-            self.drop_stack(e.at, Stack::one(334));
-        }
-        if matches!(
-            e.body,
-            Body::Creature(Creature::Slime | Creature::MagmaCube)
-        ) {
-            for d in [-0.4, 0.4] {
-                self.entity(
-                    [e.at[0] + d, e.at[1], e.at[2]],
-                    Body::Young(if matches!(e.body, Body::Creature(Creature::MagmaCube)) {
-                        Creature::MagmaCube
-                    } else {
-                        Creature::Slime
-                    }),
-                    2,
+            Body::Creature(Cow | Mooshroom) => {
+                give(334, roll(334, 3) + bonus(334));
+                give(
+                    if burning { 364 } else { 363 },
+                    1 + roll(363, 3) + bonus(363),
                 );
             }
-        } else if id != 0 && (!self.environment.shorn.remove(&e.id) || id != 35) {
-            self.drop_stack(
-                e.at,
-                Stack {
-                    id,
-                    count: 1
-                        + (crate::environment::mix(self.time) % (1 + u64::from(looting))) as u8,
-                    meta: if id == 35 {
-                        u64::from(e.fleece & 15)
-                    } else {
-                        0
-                    },
-                },
-            );
+            Body::Creature(Pig) => {
+                give(
+                    if burning { 320 } else { 319 },
+                    1 + roll(319, 3) + bonus(319),
+                );
+                if self.saddles.remove(&e.id).is_some() {
+                    self.drop_stack(e.at, Stack::one(329));
+                }
+            }
+            Body::Creature(Sheep) => {
+                if !self.environment.shorn.remove(&e.id) {
+                    self.drop_stack(
+                        e.at,
+                        Stack {
+                            meta: u64::from(e.fleece & 15),
+                            ..Stack::one(35)
+                        },
+                    );
+                }
+            }
+            Body::Creature(Spider | CaveSpider) => {
+                give(287, roll(287, 3) + bonus(287));
+                give(375, roll(375, 3).saturating_sub(1) + bonus(375));
+            }
+            Body::Creature(Ghast) => {
+                give(370, roll(370, 2) + bonus(370));
+                give(289, roll(289, 3) + bonus(289));
+            }
+            Body::Creature(Pigman) => {
+                give(367, roll(367, 2) + bonus(367));
+                give(371, roll(371, 2) + bonus(371));
+            }
+            Body::Creature(Creeper) => give(289, roll(289, 3) + bonus(289)),
+            Body::Creature(Zombie) => give(367, roll(367, 3) + bonus(367)),
+            Body::Creature(Blaze) => give(369, roll(369, 2) + bonus(369)),
+            Body::Creature(Enderman) => give(368, roll(368, 2) + bonus(368)),
+            Body::Creature(Squid) => give(351, 1 + roll(351, 3) + bonus(351)),
+            Body::Creature(SnowGolem) => give(332, roll(332, 16)),
+            Body::Creature(kind @ (Slime | MagmaCube)) => {
+                for d in [-0.4, 0.4] {
+                    self.entity([e.at[0] + d, e.at[1], e.at[2]], Body::Young(kind), 2);
+                }
+            }
+            Body::Young(Slime) => give(341, roll(341, 3) + bonus(341)),
+            Body::Young(MagmaCube) => give(378, 1 + bonus(378)),
+            Body::Creature(Wolf | Villager | Silverfish) | Body::Young(_) => (),
+            _ => (),
         }
     }
 }
