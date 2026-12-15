@@ -243,6 +243,30 @@ class ItemReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete grip frames"):
             self.check()
 
+    def test_dropping_entire_optional_series_fails_the_newer_baseline(self):
+        self.full_frames(meals=True)
+        self.assertEqual(self.check(), 0)
+        del self.manifest["items"][0]["meal"]
+        del self.manifest["counts"]["meals"]
+        self.assertEqual(self.check(), 1)
+        self.assertIn('"panes": ["meal"]', (self.new / "index.html").read_text(encoding="utf-8"))
+        for row in self.manifest["items"]:
+            for key in ("grip_sheet", "grip_row", "grip_gap", "grip_sha256"):
+                del row[key]
+        self.assertEqual(self.check(), 1)
+        current = report.read_export(self.new, self.new)
+        previous = report.read_export(self.old, self.new)
+        a, b = list(report.compare(current, previous))[:2]
+        self.assertEqual(b["panes"], ["hand " + ratio for ratio in report.HAND_FRAMES])
+        self.assertEqual(a["panes"], b["panes"] + ["meal"])
+        # In the other direction an expanded export compares shared views.
+        self.assertTrue(all(r["status"] == "Unchanged" for r in report.compare(previous, current)))
+
+    def test_lost_source_fingerprints_do_not_silently_pass(self):
+        del self.manifest["tile_sha256"]
+        self.assertEqual(self.check(), 1)
+        self.assertIn('"panes": ["source"]', (self.new / "index.html").read_text(encoding="utf-8"))
+
     def test_first_person_and_observer_meals_are_compared_separately(self):
         self.full_frames(meals=True)
         self.assertEqual(self.check(), 0)
@@ -262,6 +286,10 @@ class ItemReportTests(unittest.TestCase):
         meal = self.manifest["items"][0]["meal"]
         meal["gap"] = dict.fromkeys(report.HAND_FRAMES, 0)
         self.assertEqual(self.check(), 0)
+        current = report.read_export(self.new, self.new)
+        previous = report.read_export(self.old, self.new)
+        self.assertEqual(next(report.compare(previous, current))["panes"],
+                         ["meal " + ratio for ratio in report.HAND_FRAMES])
         meal["gap"]["9:16"] = 144
         with self.assertRaisesRegex(ValueError, "Invalid meal gap"):
             self.check()

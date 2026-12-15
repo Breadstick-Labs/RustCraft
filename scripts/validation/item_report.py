@@ -237,21 +237,23 @@ def compare(current, baseline=None):
                 for key_name in ("name", "creative", "item_id"):
                     if old.get(key_name) != new.get(key_name):
                         names.append(key_name)
-                if "grip_pixels" in old and "grip_pixels" in new:
+                # Additional views are optional for older baselines. Losing
+                # previously recorded measurements is itself a regression.
+                if "grip_pixels" in old:
                     names.extend("hand " + ratio for ratio in HAND_FRAMES
-                                 if any(k in old and k in new and old[k][ratio] != new[k][ratio]
+                                 if any(k in old and (k not in new or old[k][ratio] != new[k][ratio])
                                         for k in ("grip_pixels", "grip_gap", "grip_sha256")))
-                if "meals" in baseline["counts"] and "meals" in current["counts"]:
+                if "meals" in baseline["counts"]:
                     a, b = old.get("meal", {}), new.get("meal", {})
                     if a.get("tick") != b.get("tick"):
                         names.append("meal")
                     elif a:
                         names.extend("meal " + pane for pane in (*HAND_FRAMES, "explorer")
                                      if a["sha256"][pane] != b["sha256"][pane]
-                                     or any(k in a and k in b and a[k].get(pane) != b[k].get(pane)
+                                     or any(k in a and a[k].get(pane) != b.get(k, {}).get(pane)
                                             for k in ("pixels", "gap")))
-                if "tile_sha256" in baseline and "tile_sha256" in current and (
-                    list(tile_keys(old)) != list(tile_keys(new)) or any(
+                if "tile_sha256" in baseline and (
+                    "tile_sha256" not in current or list(tile_keys(old)) != list(tile_keys(new)) or any(
                         baseline["tile_sha256"][t] != current["tile_sha256"][t] for t in tile_keys(new)
                     )
                 ):

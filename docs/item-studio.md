@@ -86,6 +86,8 @@ The page initially shows added, removed and changed views. Filter to a single ch
 
 Expand **Full hand frames** on a day card to compare the entire 16:9, 4:3, 9:16 and 21:9 views at 448 × 252, 320 × 240, 144 × 256 and 448 × 192. Each frame has its own pixel hash. The report layers unchanged scenery from `grip-bg.png` under the item pixels in the numbered grip sheets. Keep them together. Earlier exports without these sheets still support comparisons by count.
 
+Compare from the older baseline to the newer candidate. Adding a camera leaves comparisons of the shared views intact. A candidate that loses a previously recorded view, hand measurement or source fingerprint fails `--check`.
+
 Coverage counts pixels whose RGB differs by more than four levels in at least one channel from a matching empty view. Day and night cards use the 16:9 crop. Day rows also include `grip_pixels` counts and the distance in pixels from the nearest bottom or right edge (`grip_gap`) for each full frame. **Gap at frame edge** finds resting items that may appear to float and puts the largest gaps first. A gap is a review cue. Zero coverage fails `--check` even without a baseline. Compare counts only at the same resolution. Small or dark objects can register few pixels. These scenes do not simulate block behavior, every neighboring connection, biome, animation phase or player skin.
 
 ## Carry review notes across exports
