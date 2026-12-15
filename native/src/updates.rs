@@ -120,9 +120,13 @@ impl Updates {
                 menu_frame().show(ui, |ui| {
                     menu_style(ui);
                     ui.set_width((screen.width() - 52.).clamp(200., 420.));
+                    // The area remembers its previous size. Let a short progress
+                    // panel grow again when the next action becomes available.
+                    let height = (screen.height() - 48.).max(120.);
+                    ui.set_max_height(height);
                     ui.spacing_mut().item_spacing.y = 8.;
                     egui::ScrollArea::vertical()
-                        .max_height((screen.height() - 48.).max(120.))
+                        .max_height(height)
                         .show(ui, |ui| self.panel(ui));
                 });
             });
@@ -382,6 +386,29 @@ mod tests {
         assert!(!ui.open && ui.task.is_none() && matches!(ui.state, State::Ready(_)));
         assert_eq!(std::fs::read(path)?, b"original");
         Ok(())
+    }
+
+    #[test]
+    fn panel_expands_after_checking_and_downloading() {
+        let ctx = egui::Context::default();
+        let mut ui = Updates {
+            open: true,
+            ..Default::default()
+        };
+        let mut show = |state| {
+            ui.state = state;
+            frame(&mut ui, &ctx, vec![]);
+            frame(&mut ui, &ctx, vec![])
+        };
+        let archive = Verified::fixture(Platform::Linux, vec![1]);
+        button(&show(State::Checking), "Checking for updates");
+        button(&show(State::Available(archive.release.clone())), "Later");
+        let progress = show(State::Downloading(Arc::default(), 1));
+        button(&progress, "Continue in background");
+        let ready = show(State::Ready(archive));
+        button(&ready, "Install and restart");
+        button(&ready, "Manual downloads");
+        button(&ready, "Later");
     }
 
     #[test]
