@@ -38,22 +38,27 @@ fn interpolate(vertices: &mut [Vertex], offsets: &mut Vec<[f32; 4]>, offset: [f3
 #[derive(Default)]
 struct Gait {
     name: String,
+    from: [f32; 3],
     feet: [f32; 3],
     phase: f32,
 }
 
 impl Gait {
-    fn sample(&mut self, name: &str, feet: [f32; 3]) -> ([f32; 3], f32) {
+    fn sample(&mut self, name: &str, feet: [f32; 3], blend: f32) -> ([f32; 3], f32) {
         // Peer slots can change owners when players enter or leave view.
         if self.name != name || glam::Vec3::from(self.feet).distance_squared(feet.into()) > 4. {
             name.clone_into(&mut self.name);
+            self.from = feet;
             self.feet = feet;
             self.phase = 0.;
         }
         let last = std::mem::replace(&mut self.feet, feet);
+        // An early reply must start at the position currently on screen.
+        let from = glam::Vec3::from(self.from);
+        self.from = (from + (glam::Vec3::from(last) - from) * blend).to_array();
         let distance = (last[0] - feet[0]).hypot(last[2] - feet[2]).min(0.45);
         self.phase = (self.phase + distance * 3.6) % std::f32::consts::TAU;
-        (last, self.phase.sin() * 0.58 * (distance * 7.).min(1.))
+        (self.from, self.phase.sin() * 0.58 * (distance * 7.).min(1.))
     }
 }
 
@@ -179,6 +184,7 @@ impl Actors {
         columns: &Columns,
         frame: &ActorFrame<'_>,
     ) {
+        let blend = self.interpolation();
         for (i, peer) in frame.peers.iter().take(MAX_PEERS + 1).enumerate() {
             let local = peer.name.is_empty();
             let layer = if local {
@@ -193,7 +199,7 @@ impl Actors {
                 1
             };
             let gait = &mut self.gait[if local { MAX_PEERS } else { i }];
-            let (last, stride) = gait.sample(&peer.name, peer.feet);
+            let (last, stride) = gait.sample(&peer.name, peer.feet, blend);
             let start = vertices.len();
             avatars::append_peer(vertices, peer, layer, stride);
             columns.illuminate(&mut vertices[start..], peer.feet);
@@ -393,10 +399,12 @@ fn peer_translation_resets_on_slot_reuse_and_teleport() {
     let mut gait = Gait::default();
     let start = [8., 65., 4.];
     let next = [8.2, 65., 4.];
-    assert_eq!(gait.sample("Guest", start), (start, 0.));
-    let (prior, stride) = gait.sample("Guest", next);
+    assert_eq!(gait.sample("Guest", start, 1.), (start, 0.));
+    let (prior, stride) = gait.sample("Guest", next, 1.);
     assert_eq!(prior, start);
     assert!(stride > 0.);
-    assert_eq!(gait.sample("Visitor", start), (start, 0.));
-    assert_eq!(gait.sample("Visitor", [0.; 3]), ([0.; 3], 0.));
+    let (early, _) = gait.sample("Guest", start, 0.5);
+    assert!((early[0] - 8.1).abs() < 0.00001);
+    assert_eq!(gait.sample("Visitor", start, 0.1), (start, 0.));
+    assert_eq!(gait.sample("Visitor", [0.; 3], 0.1), ([0.; 3], 0.));
 }

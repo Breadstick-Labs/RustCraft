@@ -26,8 +26,14 @@ fn project(
     // displacement must never turn the projection into a long terrain scan.
     let px = px.clamp(x - 0.55, x + 0.55);
     let pz = pz.clamp(z - 0.55, z + 0.55);
-    // Flight covers 0.545 blocks per tick. The viewer can preview two ticks.
-    let reach = radius + if local { 1.1 } else { 0. };
+    // Flight covers 0.545 blocks per tick. On a distant connection the
+    // viewer can be ahead by the entire bounded window of sent inputs.
+    let reach = radius
+        + if local {
+            0.55 * crate::connection::MAX_PENDING as f32
+        } else {
+            0.
+        };
     let xs = (x.min(px) - reach).floor() as i32..=(x.max(px) + reach).floor() as i32;
     let zs = (z.min(pz) - reach).floor() as i32..=(z.max(pz) + reach).floor() as i32;
     for i in xs {
@@ -199,6 +205,10 @@ fn clips_to_slab_and_ground_without_generating_columns() {
     project(&mut out, &world, [0.6, 117., 0.55], at, 0.44, true);
     assert_eq!(out.len(), 2);
     assert!(out.iter().all(|p| p.previous_and_top[3] == 1.));
+    out.clear();
+    world.set(5, 116, 0, Block::Stone);
+    project(&mut out, &world, [0.6, 117., 0.55], at, 0.44, true);
+    assert!(out.iter().any(|p| p.clip[0] == 5.));
     out.clear();
     project(&mut out, &world, [0., 121., 0.], at, 0.4, false);
     assert!(out.is_empty());

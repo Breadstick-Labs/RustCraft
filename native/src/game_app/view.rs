@@ -253,13 +253,7 @@ impl Desktop {
         }
         let target = (matches!(self.menu, Menu::Play)
             && matches!(self.explorer.station, Station::Closed))
-        .then(|| {
-            rustcraft_survival::placement::target(
-                &mut self.world,
-                &self.player,
-                self.explorer.pack.items.belt[self.player.slot],
-            )
-        })
+        .then(|| self.aimed_block())
         .flatten()
         .map(|hit| hit.hit.0);
         if target.is_some() {

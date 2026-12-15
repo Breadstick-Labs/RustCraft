@@ -4,6 +4,7 @@ mod audio;
 mod avatars;
 mod benchmark;
 mod chime;
+mod connection;
 mod contact;
 mod controller;
 mod ending;

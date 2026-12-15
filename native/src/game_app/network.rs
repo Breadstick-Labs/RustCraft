@@ -2,7 +2,7 @@
 mod movement;
 
 use super::{Desktop, Menu, input};
-use crate::online::Update;
+use crate::connection::Update;
 use eframe::egui;
 use glam::{Vec2, Vec3};
 use rustcraft_net::{Arrival, Edit, Frame, Input, MAX_PEERS, Patch, Peer, SKIN_BYTES};
@@ -16,7 +16,7 @@ use web_time::{Duration, Instant};
 /// Server-owned data and render-only state for a connected session.
 #[derive(Default)]
 pub(super) struct RemoteView {
-    motion: Option<movement::Motion>,
+    motion: movement::Motion,
     pub offset: Vec3,
     pub furnace: Option<Furnace>,
     pub chest: Option<Vec<Option<Stack>>>,
@@ -90,6 +90,18 @@ impl Desktop {
         self.online.direct(address);
     }
 
+    // The outline and the requested block must use the same ray as the
+    // displayed view. The host still repeats the raycast to validate edits.
+    pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
+        let mut player = self.player;
+        player.feet = (Vec3::from(player.feet) + self.remote.offset).to_array();
+        rustcraft_survival::placement::target(
+            &mut self.world,
+            &player,
+            self.explorer.pack.items.belt[player.slot],
+        )
+    }
+
     pub(super) fn send_network_input(
         &mut self,
         walk: Vec2,
@@ -97,12 +109,7 @@ impl Desktop {
         edit: Option<input::EditIntent>,
     ) {
         let edit = edit.and_then(|intent| {
-            rustcraft_survival::placement::target(
-                &mut self.world,
-                &self.player,
-                self.explorer.pack.items.belt[self.player.slot],
-            )
-            .map(|hit| match intent {
+            self.aimed_block().map(|hit| match intent {
                 input::EditIntent::Mine => Edit::Mine(hit.hit.0),
                 input::EditIntent::Use => Edit::Place(hit.destination),
             })
@@ -141,7 +148,11 @@ impl Desktop {
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        for update in self.online.poll() {
+        // Apply every world patch, but only build and upload actor meshes for
+        // the newest frame when multiple replies arrive on the same draw.
+        let updates = self.online.poll();
+        let newest = updates.iter().rposition(|u| matches!(u, Update::Frame(..)));
+        for (index, update) in updates.into_iter().enumerate() {
             match update {
                 #[cfg(not(target_arch = "wasm32"))]
                 Update::Info(_) => {}
@@ -151,7 +162,12 @@ impl Desktop {
                     self.menu = Menu::Multiplayer;
                 }
                 Update::Welcome(arrival) => self.join_world(ctx, arrival),
-                Update::Frame(frame, next_input) => {
+                Update::Sent(at, input) => {
+                    self.remote
+                        .motion
+                        .sent(at, input, &self.explorer, &mut self.world);
+                }
+                Update::Frame(frame, pending) => {
                     if self.world.generator() != frame.generator {
                         self.world = World::with_generator(self.world.seed(), frame.generator);
                         self.reset_scene();
@@ -166,13 +182,15 @@ impl Desktop {
                         self.error = "Invalid player update".into();
                         return;
                     }
-                    self.apply_frame(ctx, *frame, next_input);
+                    self.apply_frame(ctx, *frame, pending, newest == Some(index));
                 }
             }
         }
-        if let Some(motion) = &self.remote.motion {
-            self.remote.offset = motion.position(Instant::now()) - Vec3::from(self.player.feet);
-        }
+        self.remote.offset = self
+            .remote
+            .motion
+            .position(Instant::now())
+            .map_or(Vec3::ZERO, |pos| pos - Vec3::from(self.player.feet));
     }
 
     fn join_world(&mut self, ctx: &egui::Context, arrival: Arrival) {
@@ -215,7 +233,7 @@ impl Desktop {
         }
     }
 
-    fn apply_frame(&mut self, ctx: &egui::Context, frame: Frame, next_input: Input) {
+    fn apply_frame(&mut self, ctx: &egui::Context, frame: Frame, pending: usize, render: bool) {
         self.record_peer_probe(&frame);
         let locked = input::locked(&frame.explorer);
         if input::locked(&self.explorer) != locked {
@@ -251,32 +269,30 @@ impl Desktop {
             self.apply_patch(patch);
         }
         // Predict only the view, against the terrain the server just confirmed.
-        // Targeting, effects and subsequent requests use self.player unchanged.
-        self.remote = RemoteView {
-            motion: Some(movement::Motion::receive(
-                self.remote.motion.as_ref(),
-                Instant::now(),
-                frame.tick,
-                frame.player,
-                next_input,
-                &self.explorer,
-                &mut self.world,
-            )),
-            offset: Vec3::ZERO,
-            mining_cell: frame.mining_cell,
-            furnace: frame.furnace,
-            chest: frame.chest,
-            light: frame.light,
-        };
+        // Never overwrite the server position with the rendered position.
+        self.remote.motion.receive(
+            Instant::now(),
+            frame.tick,
+            frame.player,
+            pending,
+            &self.explorer,
+            &mut self.world,
+        );
+        self.remote.mining_cell = frame.mining_cell;
+        self.remote.furnace = frame.furnace;
+        self.remote.chest = frame.chest;
+        self.remote.light = frame.light;
         for (cell @ [x, y, z], before) in swings {
             if self.world.get(x, y, z) == Block::Air {
                 self.break_effect(cell, before);
             }
         }
         self.mining_feedback(self.remote.mining_cell);
-        let mut peers = frame.peers;
-        peers.extend(self.self_avatar());
-        self.upload_actors(&peers, &frame.entities);
+        if render {
+            let mut peers = frame.peers;
+            peers.extend(self.self_avatar());
+            self.upload_actors(&peers, &frame.entities);
+        }
     }
 
     fn apply_patch(&mut self, patch: Patch) {

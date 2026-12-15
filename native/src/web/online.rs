@@ -1,27 +1,20 @@
 //! Join only. WebSocket frames carry the same postcard packets as native
-//! clients. Send one input per response so a slow tab cannot build a backlog.
+//! clients and share their bounded input schedule.
+use crate::connection::{MAX_PENDING, Pace, Update};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer, SigningKey};
 use eframe::egui;
-use rustcraft_net::{
-    Arrival, Frame, Hello, Input, InputBuffer, MAX_FRAME, PROTOCOL, Request, Welcome,
-};
+use rustcraft_net::{Hello, Input, InputBuffer, MAX_FRAME, PROTOCOL, Request, Welcome};
 use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{MessageEvent, WebSocket};
 use web_time::{Duration, Instant};
 
-pub enum Update {
-    Welcome(Arrival),
-    Frame(Box<Frame>, Input),
-    Closed(String),
-}
-
 enum Phase {
     Challenge(Box<SigningKey>, Hello),
     Welcome,
-    Play,
+    Play(Pace),
 }
 
 struct Connection {
@@ -97,16 +90,22 @@ impl Connection {
         let queue = inbox.clone();
         let callback = Closure::new(move |event: MessageEvent| {
             let mut queue = queue.borrow_mut();
-            if queue.len() >= 2 {
+            if queue.len() >= MAX_PENDING {
                 queue.clear();
                 queue.push_back(vec![]);
                 return;
             }
+            // Permit a burst of small replies without raising the original
+            // two-frame memory budget on a backgrounded tab.
+            let buffered: usize = queue.iter().map(Vec::len).sum();
             let data = event
                 .data()
                 .dyn_into::<js_sys::ArrayBuffer>()
                 .ok()
-                .filter(|b| b.byte_length() as usize <= MAX_FRAME)
+                .filter(|b| {
+                    let len = b.byte_length() as usize;
+                    len <= MAX_FRAME && buffered + len <= 2 * MAX_FRAME
+                })
                 .map(|b| js_sys::Uint8Array::new(&b).to_vec())
                 .unwrap_or_default();
             queue.push_back(data);
@@ -145,7 +144,7 @@ impl Connection {
             return Ok(None);
         };
         self.last = Instant::now();
-        let (update, input) = match &mut self.phase {
+        let update = match &mut self.phase {
             Phase::Challenge(key, hello) => {
                 let nonce = data
                     .as_slice()
@@ -171,21 +170,34 @@ impl Connection {
                         slot: arrival.player.slot as u8,
                         ..Default::default()
                     });
-                    self.phase = Phase::Play;
-                    (Update::Welcome(arrival), self.input.sample())
+                    self.phase = Phase::Play(Pace::new(self.last));
+                    Update::Welcome(arrival)
                 }
             },
-            Phase::Play => {
-                let input = self.input.sample();
-                (Update::Frame(Box::new(packet(&data)?), input), input)
+            Phase::Play(pace) => {
+                Update::Frame(Box::new(packet(&data)?), pace.acknowledge(self.last, None)?)
             }
         };
-        let request = Request {
-            input,
-            chat: self.chat.borrow_mut().pop_front(),
-        };
-        self.send(&postcard::to_allocvec(&request)?)?;
         Ok(Some(update))
+    }
+
+    fn poll(&mut self) -> Result<Vec<Update>> {
+        let mut updates = Vec::new();
+        while let Some(update) = self.receive()? {
+            updates.push(update);
+        }
+        let now = Instant::now();
+        if let Phase::Play(pace) = &mut self.phase
+            && pace.deadline().is_some_and(|at| at <= now)
+        {
+            let input = self.input.sample();
+            updates.push(pace.sent(now, input));
+            self.send(&postcard::to_allocvec(&Request {
+                input,
+                chat: self.chat.borrow_mut().pop_front(),
+            })?)?;
+        }
+        Ok(updates)
     }
     fn send(&self, bytes: &[u8]) -> Result<()> {
         ensure!(
@@ -243,11 +255,10 @@ impl Online {
         let Some(conn) = &mut self.connection else {
             return vec![];
         };
-        match conn.receive() {
-            Ok(None) => vec![],
-            Ok(Some(update)) => {
-                self.playing = true;
-                vec![update]
+        match conn.poll() {
+            Ok(updates) => {
+                self.playing = matches!(conn.phase, Phase::Play(_));
+                updates
             }
             Err(e) => {
                 self.leave();
