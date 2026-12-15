@@ -2,6 +2,7 @@
 //! Tiles are 16 × 16 pixels. Launch block n owns tiles 3n (side), 3n+1
 //! (top) and 3n+2 (underside), from left to right in rows of sixteen.
 mod plants;
+mod surfaces;
 pub(crate) mod variants;
 mod workshop;
 use image::{ImageReader, Rgba, RgbaImage};
@@ -80,7 +81,6 @@ fn soil(x: u32, y: u32, n: u32) -> [u8; 3] {
 fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
     let n = grain(id, x, y);
     let stone = [126, 131, 128];
-    let dirt = [129, 89, 54];
     let grass = [90, 146, 60];
     let stone_joint =
         (y.is_multiple_of(7) && (x + y) % 9 < 6) || (x + y / 5 * 3).is_multiple_of(11) && y % 7 < 4;
@@ -106,7 +106,8 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 soil(x, y, n)
             }
         }
-        3 | 60 => soil(x, y, n),
+        3 => soil(x, y, n),
+        60 => surfaces::farmland(face, x, y),
         4 | 48 | 67 => {
             if y.is_multiple_of(6) || (x + (y / 6) * 5).is_multiple_of(8) {
                 [68, 75, 74]
@@ -428,18 +429,9 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [114, 86, 72]
             }
         }
-        110 if face == 1 || y < 4 => [145, 122, 131],
-        110 => dirt,
+        110 => surfaces::mycelium(face, x, y),
         111 => [76, 119, 52],
-        116 => {
-            if face == 1 {
-                [156, 43, 54]
-            } else if y < 4 && !(4..=11).contains(&x) {
-                [70, 206, 199]
-            } else {
-                [46, 37, 65]
-            }
-        }
+        116 => surfaces::enchanting(face, x, y),
         82 => [146, 156, 173],
         86 | 91 => workshop::pumpkin(id == 91, face, x, y),
         103 => {
@@ -579,17 +571,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [94, 48, 158]
             }
         }
-        92 => {
-            if face == 1 || y < 11 {
-                if grain(3, x / 2, y / 2) % 11 == 1 {
-                    [186, 36, 47]
-                } else {
-                    [239, 228, 207]
-                }
-            } else {
-                [171, 110, 58]
-            }
-        }
+        92 => surfaces::cake(face, x, y),
         93 | 94 => {
             if x.abs_diff(8) <= 1 {
                 [146, 38, 29]
@@ -650,13 +632,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [18, 15, 35]
             }
         }
-        120 => {
-            if (face == 1 && (3..=12).contains(&x) && (3..=12).contains(&y)) || y > 10 {
-                [44, 88, 79]
-            } else {
-                [196, 190, 129]
-            }
-        }
+        120 => surfaces::portal_frame(face, x, y),
         126 | 127 => {
             let rim = x.min(15 - x).min(y.min(15 - y));
             let dx = (x * 2).abs_diff(15) / 2;
