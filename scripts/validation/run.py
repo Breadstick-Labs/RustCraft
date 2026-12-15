@@ -261,6 +261,22 @@ def validate_transactions(cases):
 
 
 def validate_landings(cases):
+    beds = ["Bed"] + [f"Bed{part}{direction}" for part in ("Head", "Foot")
+                      for direction in ("North", "East", "South", "West")]
+    require("mattress", cases.get("mattress", {}).keys(),
+            (f"{block}/{crouch}/{resume}" for block in beds
+             for crouch in ("true", "false") for resume in ("true", "false")))
+    for key, row in cases["mattress"].items():
+        _, crouch, _ = key.split("/")
+        expect(row, f"mattress/{key}", launch_percent=0 if crouch == "true" else 75,
+               health=18, settled=True)
+        if (row["hits"] != 1 if crouch == "true" else row["hits"] < 2):
+            raise ValueError(f"mattress/{key} unexpected number of contacts")
+    require("sleep_fall", cases.get("sleep_fall", {}).keys(),
+            ("sleep", "leave", "reload", "broken"))
+    for key, row in cases["sleep_fall"].items():
+        expect(row, f"sleep_fall/{key}", asleep=101 if key == "sleep" else 10,
+               health=18, deaths=0)
     heights = {"Stone": 16, "Fence": 24, "SnowLayer": 1, "LilyPad": 1, "Cake": 8,
                "Chest": 14, "EnchantingTable": 12, "Farmland": 15, "Slab": 8,
                "BedFootNorth": 9, "BedHeadNorth": 9, "SoulSand": 14, "Rail": 0,

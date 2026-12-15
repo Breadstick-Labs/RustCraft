@@ -243,3 +243,73 @@ fn the_host_owns_consumption_and_peers_see_bites_without_private_feedback() -> R
     }
     Ok(())
 }
+
+#[test]
+fn using_a_bed_between_fall_and_impact_preserves_one_landing_across_wake_or_restart() -> Result<()>
+{
+    for reload in [false, true] {
+        for health in [2, 20] {
+            let dir = tempfile::tempdir()?;
+            let mut r = setup(dir.path())?;
+            let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+            layer.life.rules.sleep_percentage = 50;
+            for y in 117..128 {
+                layer.world.set(0, y, -2, Block::Air);
+            }
+            let actor = r.explorers.get_mut(&A).unwrap();
+            actor.vitals.food = 10;
+            actor.vitals.health = health;
+            r.online
+                .get_mut(&A)
+                .unwrap()
+                .player
+                .relocate([0.5, 126.5625, -1.5]);
+            for step in 1..=17 {
+                r.input(
+                    &A,
+                    Input {
+                        pitch: -1.53,
+                        command: (step == 17).then_some(Command::Use),
+                        ..Input::default()
+                    },
+                )?;
+                r.step();
+            }
+            let frame = snapshot(&r, A)?;
+            assert!(frame.interaction.resting());
+            assert!(frame.player.feet[1] > 116.5625);
+            for _ in 0..10 {
+                r.step();
+            }
+            let frame = snapshot(&r, A)?;
+            assert_eq!(frame.player.feet[1], 116.5625);
+            assert_eq!(frame.explorer.vitals.health, health);
+            assert!(frame.interaction.resting());
+            assert!(snapshot(&r, B)?.peers[0].gesture.bed.is_some());
+            if reload {
+                r.checkpoint().write()?;
+                drop(r);
+                r = Realm::open(dir.path(), "Resume", None)?;
+                r.join(A, "First".into(), 2)?;
+                r.join(B, "Second".into(), 2)?;
+            } else {
+                for _ in 10..101 {
+                    r.step();
+                }
+                assert_eq!(snapshot(&r, A)?.clock, 24000);
+            }
+            for _ in 0..5 {
+                r.step();
+                let frame = snapshot(&r, A)?;
+                assert!(!frame.interaction.resting());
+                assert_eq!(frame.explorer.vitals.health, health - 2);
+                assert_eq!(
+                    frame.explorer.journal.deaths,
+                    if health == 2 { 1 } else { 0 }
+                );
+                assert!(snapshot(&r, B)?.peers[0].gesture.bed.is_none());
+            }
+        }
+    }
+    Ok(())
+}

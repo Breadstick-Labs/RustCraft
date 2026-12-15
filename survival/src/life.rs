@@ -145,6 +145,10 @@ pub struct Explorer {
     pub progress: f32,
     #[serde(default, with = "rustcraft_voxel::player::checkpoint")]
     last_height: Option<f32>,
+    /// A landing after the start of a rest settles on the first awake
+    /// tick. Keep it in saves even though the rest itself is transient.
+    #[serde(default, with = "rustcraft_voxel::player::checkpoint")]
+    pending_fall: u8,
     #[serde(skip)]
     weapon: Option<combat::WeaponUse>,
     #[serde(skip)]
@@ -730,6 +734,7 @@ impl Life {
             a.vitals = Vitals::default();
             a.poison = 0;
             a.last_height = None;
+            a.pending_fall = 0;
             a.falling = false;
             self.tick_effects(a, feet);
             self.collect_drops(a, feet);
@@ -738,7 +743,13 @@ impl Life {
         if a.vitals.health == 0 || a.journey.ending == crate::encounter::Ending::Reading {
             return;
         }
-        self.tick_contacts(w, a, feet, descending, motion);
+        if !a.interaction.resting() && a.pending_fall > 0 {
+            let pending = std::mem::take(&mut a.pending_fall);
+            a.hurt(pending, 2, false);
+        }
+        if a.vitals.health > 0 {
+            self.tick_contacts(w, a, feet, descending, motion);
+        }
         if a.vitals.health == 0 {
             self.drop_on_death(a, feet);
         } else {

@@ -191,12 +191,33 @@ impl Player {
         if let Some(current) = world.water_current(self.feet, 0.5) {
             delta += Vec3::from(current) * (1.39 * dt);
         }
+        let incoming = self.velocity;
         self.move_by(world, p, delta, can_step);
-        if self.grounded && !was_grounded && self.descent.touchdown.is_none() {
-            self.descent
-                .observe(self.feet[1], contact(world, self.feet));
+        if self.grounded && !was_grounded {
+            let landed = contact(world, self.feet);
             let bed = support(world, self.feet).is_some_and(|floor| floor.launch_id() == 26);
-            self.descent.touchdown = Some((self.feet[1], bed));
+            if self.descent.touchdown.is_none() {
+                self.descent.observe(self.feet[1], landed);
+                self.descent.touchdown = Some((self.feet[1], bed));
+            }
+            // The impact remains observable for this substep. On the
+            // next substep the regular sweep takes care of low ceilings.
+            // Settle small bounces so that standing still stays still.
+            if bed && !self.sneaking && !landed.breaks_fall() && incoming < -2.4 {
+                self.velocity = -incoming * 0.75;
+            }
+        }
+    }
+
+    /// Finish a descent after starting to rest. Movement inputs can wake
+    /// an explorer without carrying a mattress bounce into the next tick.
+    pub fn settle(&mut self, world: &mut World, dt: f32) {
+        if self.grounded {
+            self.velocity = 0.;
+        }
+        self.step(world, Vec2::ZERO, false, dt);
+        if self.grounded {
+            self.velocity = 0.;
         }
     }
     pub fn fly(&mut self, world: &mut World, input: Vec2, vertical: f32, dt: f32) {

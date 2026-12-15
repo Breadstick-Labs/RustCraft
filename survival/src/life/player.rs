@@ -124,7 +124,9 @@ impl Life {
         {
             let distance = (peak - y) * if bed { 0.5 } else { 1. };
             let damage = (distance - 3.).ceil().max(0.) as u8;
-            if damage > 0 {
+            if actor.interaction.resting() {
+                actor.pending_fall = actor.pending_fall.max(damage);
+            } else if damage > 0 {
                 actor.hurt(damage, 2, false);
             }
         }
@@ -209,6 +211,7 @@ impl Explorer {
         self.chart.clear();
         self.gear = Default::default();
         self.poison = 0;
+        self.pending_fall = 0;
         self.reset_fall();
         self.last_position = None;
         self.rail_origin = None;

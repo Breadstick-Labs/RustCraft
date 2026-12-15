@@ -1,5 +1,6 @@
 //! Timed controller and actor checks in a static shaft. Leave terrain
 //! updates off so water, loose snow and the control rungs stay in place.
+mod mattress;
 use super::record;
 use crate::life::{Explorer, Life};
 use rustcraft_voxel::{Block, Block::*, Generator, World, player::Player};
@@ -56,8 +57,12 @@ fn descend(
     life.tick_actor(&mut w, &mut actor, p.feet, false);
     let mut result: Option<Landing> = None;
     for t in 1..=800 {
+        let mut touchdown = None;
         for _ in 0..substeps {
             p.step(&mut w, Default::default(), false, 0.05 / substeps as f32);
+            if p.grounded() {
+                touchdown = Some(p.feet[1]);
+            }
         }
         life.time = t;
         if substeps == 1 {
@@ -73,10 +78,10 @@ fn descend(
             if t >= landed.tick + 12 {
                 return landed;
             }
-        } else if p.grounded() {
+        } else if let Some(y) = touchdown {
             result = Some(Landing {
                 tick: t,
-                y: p.feet[1],
+                y,
                 hp: actor.vitals.health,
             });
         } else {

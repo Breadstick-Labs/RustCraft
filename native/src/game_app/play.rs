@@ -154,7 +154,9 @@ impl Desktop {
             let start = self.player.feet;
             self.previous_feet = Some(start);
             let (walk, jump) = self.input.physics_input(frame.walk, frame.jump);
-            if self.explorer.flying && self.explorer.mode == Mode::Creative {
+            if self.explorer.interaction.resting() {
+                self.player.settle(&mut self.world, PHYSICS_STEP);
+            } else if self.explorer.flying && self.explorer.mode == Mode::Creative {
                 self.player.fly(
                     &mut self.world,
                     walk,

@@ -31,6 +31,12 @@ impl Input {
             return None;
         }
         player.sneaking = self.descend && !actor.flying;
+        if actor.interaction.resting() {
+            for _ in 0..3 {
+                player.settle(world, 1. / 60.);
+            }
+            return Some(false);
+        }
         let motion = Vec2::from(self.movement.map(f32::from));
         let sprint = actor.running(self.sprint, motion.y, self.descend);
         for _ in 0..3 {
