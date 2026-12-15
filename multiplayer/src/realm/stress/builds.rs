@@ -254,12 +254,28 @@ impl Build {
             }
         }
         if tick == 1 && self.crowd > 0 {
-            // The real spawn scan visits the first dark cage in range. Only
-            // then seed a much larger queue than the natural population cap.
+            // The nearest dark cages surround the observer at (0, 0).
+            // Their choice can vary on ties. A natural cave spawn is at
+            // least six cells away and must not count as cage activity.
             self.work.spawned = life
                 .entities
                 .iter()
-                .filter(|e| (e.at[0] + 8.5).abs() < 0.5 && (e.at[2] + 9.5).abs() < 0.5)
+                .filter(|e| {
+                    let [x, y, z] = e.at.map(|n| n.floor() as i32);
+                    matches!(
+                        e.body,
+                        Body::Creature(Creature::Zombie | Creature::Skeleton)
+                    ) && y == CAVE
+                        && x.abs().max(z.abs()) <= 4
+                        && w.get(x, y, z) == Block::Air
+                        && w.get(x, y - 1, z).is_solid()
+                        && [-2, 2].into_iter().any(|u| {
+                            [-2, 2].into_iter().any(|v| {
+                                x.abs_diff(u) + z.abs_diff(v) <= 2
+                                    && w.get(u, y, v) == Block::Spawner
+                            })
+                        })
+                })
                 .count();
             for n in 0..self.crowd as i32 {
                 let x = n % 28 - 14;
@@ -306,7 +322,8 @@ impl Build {
             assert!(stats.melons_harvested > stats.pistons / 10);
         }
         if self.crowd > 0 {
-            assert!(stats.spawned > 0 && stats.seeded == self.crowd);
+            assert_eq!(stats.spawned, 1, "expected a single occupied cage exit");
+            assert_eq!(stats.seeded, self.crowd);
         }
         assert_eq!(w.get(0, self.floor(), 0), Block::Obsidian);
     }

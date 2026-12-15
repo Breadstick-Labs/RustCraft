@@ -27,6 +27,31 @@ fn harvest_pulse_accounts_for_each_grown_melon() {
 }
 
 #[test]
+fn measured_cage_spawn_requires_a_live_spawner_before_seeding_the_crowd() {
+    for active in [false, true] {
+        let (mut layer, mut build) = Build::prepare(Scenario::Spawners, 1, 240);
+        let floor = build.floor() + 1;
+        if !active {
+            for x in -16..=16 {
+                for y in floor - 4..=floor + 4 {
+                    for z in -16..=16 {
+                        if layer.world.get(x, y, z) == Block::Spawner {
+                            layer.world.set(x, y, z, Block::Air);
+                        }
+                    }
+                }
+            }
+        }
+        layer
+            .life
+            .tick(&mut layer.world, &[[0.5, floor as f32, 0.5]]);
+        build.observe(&mut layer, 1);
+        assert_eq!(build.work.spawned, usize::from(active));
+        assert_eq!(build.work.seeded, 512);
+    }
+}
+
+#[test]
 fn restart_mid_burst_resumes_fuses_clocks_and_crowd() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let mut realm =
