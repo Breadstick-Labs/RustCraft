@@ -17,9 +17,28 @@ const AIM: Aim = Aim {
     can_place: false,
 };
 
-fn eat(w: &mut World, life: &mut Life, actor: &mut Explorer, id: u16) {
+fn eat(w: &mut World, life: &mut Life, actor: &mut Explorer, id: u16) -> u64 {
     actor.pack.items.belt[0] = Some(Stack::one(id));
+    let start = life.time;
+    let before = actor.vitals.food;
     life.act(w, actor, AIM, false, Some(Command::Use));
+    while actor.interaction.eating() {
+        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(id)));
+        assert_eq!(actor.vitals.food, before);
+        assert!(life.time - start < 32);
+        life.time += 1;
+        life.act(w, actor, AIM, false, None);
+    }
+    let ticks = life.time - start;
+    assert_eq!(
+        ticks,
+        if before < 20 || matches!(id, 322 | 335) {
+            32
+        } else {
+            0
+        }
+    );
+    ticks
 }
 
 #[test]
@@ -49,7 +68,7 @@ fn food_only_costs_an_item_when_eaten_and_stays_within_both_meters() {
         let mut actor = Explorer::default();
         actor.vitals.saturation = 0.;
         actor.vitals.food = 10;
-        eat(&mut world, &mut life, &mut actor, id);
+        let ticks = eat(&mut world, &mut life, &mut actor, id);
         let food_gain = actor.vitals.food - 10;
         let sat = (actor.vitals.saturation * 10.).round() as u16;
         assert_eq!((food_gain, sat), (points, tenths), "{name}");
@@ -73,7 +92,7 @@ fn food_only_costs_an_item_when_eaten_and_stays_within_both_meters() {
         record(
             "food",
             id,
-            json!({"name":name,"food_gain":food_gain,"saturation_tenths":sat,
+            json!({"name":name,"ticks":ticks,"food_gain":food_gain,"saturation_tenths":sat,
             "ate_full":ate_full,"container":actor.pack.items.belt[0].map(|s|s.id)}),
         );
     }
@@ -124,7 +143,9 @@ fn risky_meals_are_repeatable_and_exhaustion_stops_after_milk() {
             actor.vitals.food = 8;
             actor.vitals.saturation = 0.;
             let mut replay = actor.clone();
+            let start = life.time;
             eat(&mut world, &mut life, &mut actor, id);
+            life.time = start;
             eat(&mut world, &mut life, &mut replay, id);
             assert_eq!(actor.gear.effects, replay.gear.effects);
             assert_eq!(actor.journal.used[&id], 1);

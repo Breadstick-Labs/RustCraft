@@ -155,6 +155,7 @@ pub struct Patch {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Frame {
+    pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
     pub furnishings: rustcraft_survival::furnishings::Furnishings,
     pub encounter: rustcraft_survival::encounter::View,

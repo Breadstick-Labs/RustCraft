@@ -7,7 +7,7 @@ use eframe::egui::{self, Key};
 use glam::Vec2;
 use rustcraft_survival::{
     encounter::Ending,
-    life::{Command, Explorer, Station, combat},
+    life::{Command, Explorer, Station, combat, consumable},
     placement,
     progress::Mode,
 };
@@ -45,7 +45,7 @@ pub(super) struct PlayInput {
     swing: Option<Instant>,
     pub descend: bool,
     pub sprint: bool,
-    weapon_edges: VecDeque<Command>,
+    use_edges: VecDeque<Command>,
     use_pressed: bool,
     wheel_remainder: f32,
     placement: RepeatPlacement,
@@ -102,12 +102,12 @@ impl PlayInput {
     pub fn reset_commands(&mut self) {
         self.command = None;
         self.inventory.clear();
-        self.weapon_edges.clear();
+        self.use_edges.clear();
     }
 
     pub fn cancel_weapon(&mut self) {
         self.inventory.clear();
-        self.weapon_edges.clear();
+        self.use_edges.clear();
         self.command = Some(Command::CancelWeapon);
     }
 
@@ -116,7 +116,7 @@ impl PlayInput {
         self.inventory
             .pop_front()
             .or_else(|| self.command.take())
-            .or_else(|| self.weapon_edges.pop_front())
+            .or_else(|| self.use_edges.pop_front())
             .or_else(|| std::mem::take(&mut self.use_pressed).then_some(Command::Use))
     }
 
@@ -155,7 +155,7 @@ impl PlayInput {
     ) -> FrameInput {
         if locked(explorer) {
             self.reset_pointer();
-            self.weapon_edges.clear();
+            self.use_edges.clear();
             return FrameInput::default();
         }
         let down = |binding| i32::from(input.key_down(prefs.key(binding)));
@@ -190,13 +190,16 @@ impl PlayInput {
         let selection = self.hotbar(input, slot);
         let selected = selection.unwrap_or(slot);
         if selected != slot {
-            self.weapon_edges.clear();
+            self.use_edges.clear();
+            if explorer.interaction.eating() && self.command.is_none() {
+                self.command = Some(Command::EndMeal);
+            }
             // A previous frame may have queued Use between simulation ticks.
             // Only a fresh press may use the newly selected stack.
             self.use_pressed = false;
             self.placement = Default::default();
         }
-        let edit = self.pointer_edit(input, explorer, selected);
+        let edit = self.pointer_edit(input, explorer, selected, prefs);
         FrameInput {
             walk,
             jump: input.key_down(jump_key),
@@ -299,9 +302,11 @@ impl PlayInput {
         input: &egui::InputState,
         explorer: &Explorer,
         slot: usize,
+        prefs: &Preferences,
     ) -> Option<EditIntent> {
         let held = explorer.pack.items.belt[slot];
         let holdable = held.is_some_and(|stack| combat::holdable(stack.id));
+        let meal = held.is_some_and(|stack| consumable(stack.id));
         #[cfg(target_arch = "wasm32")]
         let cancelled = crate::web::touch_cancel_use();
         #[cfg(not(target_arch = "wasm32"))]
@@ -309,9 +314,40 @@ impl PlayInput {
         if cancelled {
             self.use_pressed = false;
             self.placement = Default::default();
-            self.weapon_edges.clear();
-            if holdable {
-                self.weapon_edges.push_back(Command::CancelWeapon);
+            self.use_edges.clear();
+            if meal || holdable {
+                self.use_edges.push_back(Command::CancelWeapon);
+            }
+        }
+        if meal {
+            // A click that begins and ends between ticks must still release.
+            // F can eat directly while the crosshair is over a station or pet.
+            let mut ignore_release = cancelled;
+            for event in &input.events {
+                let (pressed, start) = match event {
+                    egui::Event::PointerButton {
+                        button: egui::PointerButton::Secondary,
+                        pressed,
+                        ..
+                    } => (*pressed, Command::Use),
+                    egui::Event::Key {
+                        key: Key::F,
+                        pressed,
+                        repeat: false,
+                        modifiers,
+                        ..
+                    } if prefs.eat_shortcut() && (!*pressed || !modifiers.command) => {
+                        (*pressed, Command::Eat)
+                    }
+                    _ => continue,
+                };
+                if !pressed && ignore_release {
+                    ignore_release = false;
+                    continue;
+                }
+                ignore_release = false;
+                self.use_edges
+                    .push_back(if pressed { start } else { Command::EndMeal });
             }
         }
         if holdable {
@@ -328,7 +364,7 @@ impl PlayInput {
                         continue;
                     }
                     ignore_release = false;
-                    self.weapon_edges.push_back(if *pressed {
+                    self.use_edges.push_back(if *pressed {
                         Command::Use
                     } else {
                         Command::ReleaseWeapon
@@ -340,7 +376,7 @@ impl PlayInput {
         let now = Instant::now();
         let pointer = &input.pointer;
         self.mine_held = pointer.primary_down() || pointer.primary_pressed();
-        let pressed = !self.mine_held && !holdable && pointer.secondary_pressed();
+        let pressed = !self.mine_held && !holdable && !meal && pointer.secondary_pressed();
         let repeatable = held.and_then(placement::block).is_some();
         let repeat = self.placement.repeat(
             now,
@@ -485,10 +521,10 @@ mod tests {
     }
 
     #[test]
-    fn one_shot_actions_take_priority_without_losing_weapon_edges_or_use() {
+    fn one_shot_actions_take_priority_without_losing_use_edges_or_use() {
         let mut input = PlayInput {
             command: Some(Command::PickBlock),
-            weapon_edges: VecDeque::from([Command::Use, Command::ReleaseWeapon]),
+            use_edges: VecDeque::from([Command::Use, Command::ReleaseWeapon]),
             use_pressed: true,
             ..PlayInput::default()
         };
@@ -547,7 +583,7 @@ mod tests {
             command: Some(Command::Close),
             use_pressed: true,
             mine_held: true,
-            weapon_edges: VecDeque::from([Command::Use]),
+            use_edges: VecDeque::from([Command::Use]),
             wheel_remainder: 0.7,
             placement: RepeatPlacement(Some((0, Instant::now()))),
             ..PlayInput::default()

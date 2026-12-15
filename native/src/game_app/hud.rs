@@ -47,6 +47,9 @@ impl Desktop {
             }
             return;
         }
+        if self.sleep_hud(ctx) {
+            return;
+        }
         crate::ending::boss_bar(ctx, self.encounter.dragon.as_ref());
         if self.hide_hud
             && matches!(self.explorer.station, Station::Closed)
@@ -96,6 +99,7 @@ impl Desktop {
         if aiming {
             self.paint_weather(&paint, area);
         }
+        self.held_feedback(&paint, area);
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
             let tool = self.explorer.pack.items.belt[self.player.slot]

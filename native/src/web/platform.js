@@ -82,8 +82,12 @@ export function movement(axis) {
   delta[axis] = 0
   return value
 }
-export function screen(name) {
+export function screen(name, activity) {
   if (canvas.dataset.screen !== name) canvas.dataset.screen = name
+  if ((canvas.getAttribute('aria-description') || '') !== activity) {
+    if (activity) canvas.setAttribute('aria-description', activity)
+    else canvas.removeAttribute('aria-description')
+  }
 }
 export function home() { location.assign('/') }
 export function screenshot() {
@@ -186,7 +190,9 @@ export async function prepare() {
     if (changed) capture(requested, false)
     if (!touch_mode() && requested && !fallback && !document.pointerLockElement) {
       clicked = true
-      event.stopImmediatePropagation()
+      // A primary click grabs the mouse without digging. Preserve the first
+      // Use press even when capture is delayed or the browser declines it.
+      if (event.button !== 2) event.stopImmediatePropagation()
       lock()
     }
   })

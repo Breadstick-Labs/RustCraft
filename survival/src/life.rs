@@ -4,6 +4,8 @@ use crate::{Difficulty, Furnace, Pack, Slot, Stack, Vitals, wear_tool};
 use rustcraft_voxel::{Block, HEIGHT, World};
 use serde::{Deserialize, Serialize};
 
+mod activity;
+pub use activity::{Activity, Feedback, Interaction, MEAL_TICKS, REST_TICKS, consumable};
 pub mod combat;
 pub mod equipment;
 mod farming;
@@ -66,9 +68,13 @@ pub enum Command {
     CreativePick(u16, bool),
     CreativeAssign(u16, u8),
     Spread(Spread),
+    Eat,
+    EndMeal,
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
+    #[serde(skip)]
+    pub interaction: Interaction,
     #[serde(default)]
     pub trail: trail::Trail,
     #[serde(skip)]
@@ -471,6 +477,7 @@ impl Life {
         self.close(actor, feet);
     }
     pub fn close(&mut self, actor: &mut Explorer, feet: Point) {
+        actor.interaction = Interaction::default();
         actor.weapon = None;
         actor.weapon_pose = None;
         for s in actor.pack.close() {
@@ -517,6 +524,9 @@ impl Life {
 
     fn step_world(&mut self, w: &mut World, players: &[Point], observers: &[wildlife::Observer]) {
         self.time = self.time.wrapping_add(1);
+        if !self.rules.advance_time {
+            self.day_offset = self.day_offset.wrapping_sub(1);
+        }
         self.blasts.clear();
         self.recent_blasts
             .retain(|(tick, _)| self.time.saturating_sub(*tick) < 10);
@@ -897,6 +907,17 @@ impl Life {
         {
             a.weapon = None;
         }
+        if self.advance_activity(w, a, aim, mining, cmd, active) {
+            a.reset_mining();
+            return Outcome::default();
+        }
+        if active && matches!(cmd, Some(Command::Eat)) {
+            if let Some(Some(held)) = a.pack.items.belt.get(aim.slot) {
+                a.start_meal(aim.slot, held.id, self.time);
+            }
+            a.reset_mining();
+            return Outcome::default();
+        }
         if let Some(cmd) = cmd
             && let Some(out) = self.field_action(w, a, aim, cmd)
         {
@@ -1005,7 +1026,7 @@ impl Life {
                 if self.use_target(w, a, aim, held, &mut out) {
                     return out;
                 }
-                a.consume_meal(aim.slot, id, w.seed() ^ self.time.rotate_left(33));
+                a.start_meal(aim.slot, id, self.time);
             }
             _ => {}
         }

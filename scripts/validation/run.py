@@ -145,6 +145,9 @@ def validate_samples(cases):
         "detector": "Cart ChestCart FurnaceCart",
         "food": "260 282 297 319 320 322 349 350 357 360 363 364 365 366 367 375",
         "meal_effect": "322 365 367 375",
+        "starvation": "Peaceful Easy Normal Hard",
+        "cancel_meal": "release slot inventory pause reload death stack",
+        "wake": "use walk damage broken leave unsafe",
         "cooked": "Chicken Pig Cow Mooshroom",
         "displaced": ("RedstoneWire RedstoneTorch Repeater Lever StoneButton StonePlate WoodPlate "
                       "Torch Ladder Pumpkin JackOLantern Melon Cobweb Cake SnowLayer Fire"),
@@ -157,6 +160,11 @@ def validate_samples(cases):
     }
     for group, keys in groups.items():
         require(group, cases.get(group, {}).keys(), keys.split())
+    hours = {"Clear": (12522,12523,23477,23478), "Rain": (12001,12002,23998,23999),
+             "Thunder": (0,6000,18000)}
+    require("sleep", cases["sleep"].keys(),
+            (f"{weather}/{hour}/{advance}" for weather, hours_of_day in hours.items()
+             for hour in hours_of_day for advance in ("true", "false")))
     materials = "Bookshelf Snow Clay DoubleSlab LapisOre RedstoneOre GlowingOre Melon Glowstone"
     require("yield", cases["yield"].keys(),
             (f"{kind}/{level}" for kind in materials.split() for level in (0, 3)))

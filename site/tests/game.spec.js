@@ -872,3 +872,131 @@ test('browsers without WebGPU see the desktop download link', async ({ page }) =
   await expect(page.getByRole('status')).toContainText('Couldn’t start')
   await expect(page.getByRole('link', { name: 'Download the desktop game' })).toHaveAttribute('href', '/#download')
 })
+
+// Prepare a small, private Survival save and reload it through the normal
+// IndexedDB path. All actions after loading use ordinary player controls.
+async function survivalFixture(page, setup, capture = false) {
+  if (!capture) {
+    await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
+  }
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(568, 346)
+  await page.keyboard.type('64')
+  await frames(page)
+  await page.mouse.click(750, 493)
+  await screen(page, 'solo')
+  await saveAndLeave(page)
+  const data = await savedWorld(page)
+  setup(data.info)
+  await page.evaluate(async data => {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open('rustcraft')
+      open.onsuccess = () => resolve(open.result)
+      open.onerror = () => reject(open.error)
+    })
+    const tx = db.transaction('worlds', 'readwrite')
+    const store = tx.objectStore('worlds')
+    const rows = store.getAll()
+    rows.onsuccess = () => store.put({ ...rows.result[0], data: JSON.stringify(data) })
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve
+      tx.onabort = () => reject(tx.error)
+    })
+    db.close()
+  }, data)
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  await page.mouse.click(552, 354)
+  await screen(page, 'solo')
+}
+
+async function saveAndLeave(page) {
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await page.mouse.click(640, 450)
+  await screen(page, 'title')
+}
+
+test('hold to eat cooked chicken while starving, even on the first pointer capture', async ({ page }) => {
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 366, count: 1, meta: 0 }
+    info.explorer.vitals.food = 0
+    info.explorer.vitals.saturation = 0
+    info.player.pitch = -0.74
+  }, true)
+  const canvas = page.locator('#world')
+  await page.mouse.move(640, 360)
+  await page.mouse.down({ button: 'right' })
+  await expect(canvas).toHaveAttribute('aria-description', 'Eating')
+  await frames(page, 6)
+  await page.screenshot({ path: test.info().outputPath('eating.png') })
+  await expect(canvas).not.toHaveAttribute('aria-description', 'Eating', { timeout: 20000 })
+  await page.mouse.up({ button: 'right' })
+  await frames(page, 4)
+  await page.screenshot({ path: test.info().outputPath('satisfied.png') })
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.explorer.vitals.food).toBe(6)
+  expect(info.explorer.pack.items.belt[0]).toBeNull()
+  expect(info.explorer.journal.used['366']).toBe(1)
+})
+
+test('a short tap cancels eating and a held food shortcut finishes one serving', async ({ page }) => {
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 366, count: 2, meta: 0 }
+    info.explorer.vitals.food = 15
+    info.explorer.vitals.saturation = 0
+    info.player.pitch = 0.9
+  })
+  const canvas = page.locator('#world')
+  await page.mouse.click(640, 360, { button: 'right' })
+  await frames(page, 6)
+  await expect(canvas).not.toHaveAttribute('aria-description', 'Eating')
+  await page.keyboard.down('f')
+  await expect(canvas).toHaveAttribute('aria-description', 'Eating')
+  await expect(canvas).not.toHaveAttribute('aria-description', 'Eating', { timeout: 20000 })
+  await page.keyboard.up('f')
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.explorer.vitals.food).toBe(20)
+  expect(info.explorer.pack.items.belt[0]?.count).toBe(1)
+  expect(info.explorer.journal.used['366']).toBe(1)
+})
+
+test('use a placed bed, wake early, then rest to dawn', async ({ page }) => {
+  await survivalFixture(page, info => {
+    info.life.day_offset = 15500
+    info.life.rules.spawn_monsters = false
+    info.explorer.pack.items.belt[0] = { id: 355, count: 1, meta: 0 }
+    info.player.pitch = -0.78
+  })
+  const canvas = page.locator('#world')
+  const use = async () => {
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 5)
+  }
+  await use()
+  await page.screenshot({ path: test.info().outputPath('evening.png') })
+  await use()
+  await expect(canvas).toHaveAttribute('aria-description', 'Resting')
+  await use()
+  await expect(canvas).not.toHaveAttribute('aria-description', 'Resting')
+  await use()
+  await expect(canvas).toHaveAttribute('aria-description', 'Resting')
+  await frames(page, 16)
+  await page.screenshot({ path: test.info().outputPath('resting.png') })
+  await expect(canvas).not.toHaveAttribute('aria-description', 'Resting', { timeout: 40000 })
+  await frames(page, 40)
+  await page.screenshot({ path: test.info().outputPath('daybreak.png') })
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.explorer.pack.items.belt[0]).toBeNull()
+  expect(info.explorer.bed).toHaveLength(3)
+  expect(info.life.time + info.life.day_offset).toBeGreaterThanOrEqual(24000)
+  expect(info.life.time + info.life.day_offset).toBeLessThan(30000)
+})

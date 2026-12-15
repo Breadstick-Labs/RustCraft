@@ -2,6 +2,7 @@
 //! connection both submit their state through the same view and HUD.
 use web_time::{Duration, Instant};
 
+mod activity;
 mod appearance;
 mod benchmark;
 mod chat;
@@ -310,18 +311,25 @@ impl eframe::App for Desktop {
         }
         self.debug_hud(ctx, dt);
         #[cfg(target_arch = "wasm32")]
-        crate::web::screen(match self.menu {
-            Menu::Title => "title",
-            Menu::New => "new",
-            Menu::Load => "load",
-            Menu::Loading => "loading",
-            Menu::Multiplayer => "join",
-            Menu::Play if input::locked(&self.explorer) => "inventory",
-            Menu::Play if self.online.playing => "online",
-            Menu::Play => "solo",
-            Menu::Paused => "paused",
-            Menu::Fallen => "fallen",
-        });
+        crate::web::screen(
+            match self.menu {
+                Menu::Title => "title",
+                Menu::New => "new",
+                Menu::Load => "load",
+                Menu::Loading => "loading",
+                Menu::Multiplayer => "join",
+                Menu::Play if input::locked(&self.explorer) => "inventory",
+                Menu::Play if self.online.playing => "online",
+                Menu::Play => "solo",
+                Menu::Paused => "paused",
+                Menu::Fallen => "fallen",
+            },
+            if matches!(self.menu, Menu::Play) {
+                self.explorer.interaction.activity.label()
+            } else {
+                ""
+            },
+        );
         if let Some(smoke) = &mut self.smoke
             && smoke.frame(
                 ctx,

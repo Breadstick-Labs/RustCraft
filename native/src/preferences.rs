@@ -180,6 +180,12 @@ impl Preferences {
     pub fn key(&self, binding: Binding) -> Key {
         Key::from_name(&self.bindings[binding as usize]).unwrap_or_else(|| binding.default_key())
     }
+    pub fn eat_shortcut(&self) -> bool {
+        !Binding::ALL
+            .into_iter()
+            .any(|binding| self.key(binding) == Key::F)
+    }
+
     /// A large requested scale should never push the minimum layout off screen.
     /// Keep the original preference so expanding the window restores it.
     pub fn apply_scale(&self, ctx: &egui::Context, editing: bool) {

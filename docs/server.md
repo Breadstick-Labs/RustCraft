@@ -73,6 +73,7 @@ RUSTCRAFT_PVP=false
 | `RUSTCRAFT_SEED`, `RUSTCRAFT_CREATIVE`, `RUSTCRAFT_NO_STRUCTURES` | New worlds only. Defaults are `Expedition`, `false` and `false`. Existing worlds keep their seed, mode and generator. |
 | `RUSTCRAFT_IMPORT` | Path to an existing terrain file inside the container. On first creation it supplies the seed and generator. |
 | `RUSTCRAFT_DIFFICULTY` | `peaceful`, `easy`, `normal` or `hard`. Defaults to the saved rule, or normal on a new world. |
+| `RUSTCRAFT_ADVANCE_TIME` | `true` by default. Start with `--advance-time false` or set this to `false` to fix the sun at the saved hour. Rest still sets a return point. Animals, furnaces, effects and other simulation timers keep running. Omit the setting to keep the saved rule. |
 | `RUSTCRAFT_SPAWN_ANIMALS`, `RUSTCRAFT_SPAWN_MONSTERS`, `RUSTCRAFT_PVP` | `true` or `false`. Omitted values keep the saved rules. All three start enabled on new worlds. |
 | `RUSTCRAFT_ACCESS` | `private` generates or reuses the invite unless you supply one. `public` allows anyone with network access to join without an invite. |
 | `RUSTCRAFT_JOIN_CODE_FILE` or `RUSTCRAFT_JOIN_CODE` | Optional supplied invite, 8–64 visible ASCII characters without spaces. Choose one source. Read it from there instead of the generated `join-code` file. Public access rejects supplied invites. |

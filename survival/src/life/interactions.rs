@@ -1,8 +1,8 @@
 //! Inventory, workstation and block interactions. Recheck the block and distance
 //! on every click, since another player can remove a station while it is open.
 use super::{
-    Aim, Block, Body, Cell, Creature, DAY, Explorer, Furnace, HEIGHT, Life, Outcome, Pack, Point,
-    Slot, Stack, Station, World, at, center, consume, dist,
+    Aim, Block, Cell, Explorer, Furnace, HEIGHT, Life, Outcome, Pack, Point, Slot, Stack, Station,
+    World, at, center, consume, dist,
 };
 
 pub(super) const STATION_REACH_SQUARED: f32 = 6.0 * 6.0;
@@ -140,24 +140,7 @@ impl Life {
                     return true;
                 }
                 26 => {
-                    if self.night()
-                        && !self.entities.iter().any(|e| {
-                            matches!(e.body, Body::Creature(Creature::Zombie))
-                                && dist(e.at, center(target)) < 64.
-                        })
-                    {
-                        actor.bed = Some(
-                            at(world, target)
-                                .bed_partner(target)
-                                .filter(|(_, mate)| mate.is_bed_head())
-                                .map_or(target, |(head, _)| head),
-                        );
-                        self.set_world_time(
-                            self.world_time()
-                                .saturating_sub(self.world_time() % DAY)
-                                .saturating_add(DAY),
-                        );
-                    }
+                    self.start_rest(world, actor, target);
                     return true;
                 }
                 _ => {}

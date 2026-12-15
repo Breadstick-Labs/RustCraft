@@ -2,6 +2,7 @@
 //! The optional report consumes one record per completed case.
 mod blocks;
 mod circuits;
+mod duration;
 mod environment;
 mod food;
 mod goals;

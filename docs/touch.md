@@ -1,5 +1,7 @@
 # Playing RustCraft by touch
 
+With a meal or milk selected, hold **Use** until the progress bar fills. Let go to cancel. To rest, tap **Use** on a bed at night or during a thunderstorm. Tap **Use** again to wake early.
+
 Open [Play in browser](https://rustcraft.breadsticklabs.com/play/) in a browser with WebGPU and site storage enabled. On an iPhone or iPad, use [Safari 26 or newer](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/). The game needs HTTPS or localhost. If the device cannot start WebGPU, the loading screen links to the desktop game.
 
 Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to bring up the on-screen keyboard. Landscape gives you more room to look around. You can rotate during play.

@@ -75,7 +75,7 @@ impl Explorer {
         if self.mode == Mode::Creative {
             return;
         }
-        // Use the saved meal count to distinguish two uses in one host tick.
+        // Include the saved meal count to keep the sequence stable across saves.
         let count = self.journal.used.entry(id).or_default();
         *count = count.saturating_add(1);
         let risk = || {

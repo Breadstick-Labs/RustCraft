@@ -258,7 +258,16 @@ fn stew_and_milk_keep_their_containers_even_in_a_full_pack() {
                 bag: [stack; 27],
             };
             actor.pack.items.belt[0] = Some(Stack::one(item));
+            let start = life.time;
             life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+            while actor.interaction.eating() {
+                assert!(life.time - start < 32);
+                assert_eq!(actor.pack.items.belt[0], Some(Stack::one(item)));
+                assert_eq!(actor.gear.effects.len(), 2);
+                life.time += 1;
+                life.act(&mut w, &mut actor, aim, false, None);
+            }
+            assert_eq!(life.time - start, 32);
             let held = if mode == Mode::Creative { item } else { empty };
             assert_eq!(
                 actor.pack.items.belt[0],
@@ -272,7 +281,7 @@ fn stew_and_milk_keep_their_containers_even_in_a_full_pack() {
             record(
                 "container",
                 format!("{item}/{mode:?}"),
-                json!({"item":item,"after":actor.pack.items.belt[0].unwrap().id,
+                json!({"item":item,"ticks":life.time-start,"after":actor.pack.items.belt[0].unwrap().id,
                     "food_gain":actor.vitals.food - 10,"effects_left":actor.gear.effects.len(),
                     "poison_left":actor.poison}),
             );

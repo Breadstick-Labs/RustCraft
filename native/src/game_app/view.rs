@@ -7,7 +7,7 @@ use crate::{
 };
 use eframe::{egui, egui_wgpu::Callback};
 use rustcraft_net::Peer;
-use rustcraft_survival::life::{Entity, Station};
+use rustcraft_survival::life::{Activity, Entity, MEAL_TICKS, Station};
 use rustcraft_voxel::ChunkPos;
 
 #[derive(Default)]
@@ -155,7 +155,14 @@ impl Desktop {
         {
             eye += camera_offset(previous, self.player.feet, self.elapsed);
         }
-        let forward = self.player.forward();
+        let mut view = self.player;
+        let settle = self.recline();
+        if self.view_mode == ViewMode::FirstPerson && settle > 0. {
+            // Stay inside the body's column, including in a low shelter.
+            eye.y -= 0.58 * settle;
+            view.pitch += (0.38 - view.pitch) * settle;
+        }
+        let forward = view.forward();
         if self.view_mode == ViewMode::FirstPerson
             || !matches!(self.menu, Menu::Play | Menu::Paused)
         {
@@ -250,6 +257,7 @@ impl Desktop {
             }
         }
         let target = (matches!(self.menu, Menu::Play)
+            && !self.explorer.interaction.resting()
             && matches!(self.explorer.station, Station::Closed))
         .then(|| {
             rustcraft_survival::placement::target(
@@ -264,11 +272,12 @@ impl Desktop {
             self.input.continue_swing();
         }
         let hand = (self.view_mode == ViewMode::FirstPerson
+            && !self.explorer.interaction.resting()
             && !self.hide_hud
             && matches!(self.menu, Menu::Play | Menu::Paused)
             && !super::input::locked(&self.explorer))
         .then(|| {
-            self.equip.view(
+            let hand = self.equip.view(
                 self.explorer.pack.items.belt[self.player.slot],
                 self.explorer.weapon_pose,
                 if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
@@ -284,7 +293,12 @@ impl Desktop {
                 area.aspect_ratio(),
                 (self.prefs.view_bobbing && matches!(self.menu, Menu::Play))
                     .then_some(glam::vec2(self.player.yaw, self.player.pitch)),
-            )
+            );
+            if let Activity::Eating { item, started, .. } = self.explorer.interaction.activity {
+                hand.eating(item, self.action_fraction(started, MEAL_TICKS))
+            } else {
+                hand
+            }
         });
         let cb = Landscape {
             hand,

@@ -104,6 +104,7 @@ impl Equip {
         }
         Hand {
             stack: self.visible,
+            meal: None,
             pose: pose.filter(|_| self.visible.map(key) == stack.map(key)),
             swing,
             sway: sway + self.follow(look, dt),
@@ -116,6 +117,7 @@ impl Equip {
 #[derive(Clone, Copy)]
 pub struct Hand {
     stack: Option<Stack>,
+    meal: Option<f32>,
     pose: Option<u8>,
     swing: f32,
     sway: Vec2,
@@ -170,6 +172,21 @@ impl Pose {
         }
     }
 
+    fn eat(&mut self, progress: f32) -> f32 {
+        let t = progress.clamp(0., 1.);
+        let lift = (t * 5.).min((1. - t) * 6.).clamp(0., 1.);
+        let weight = lift * lift * (3. - 2. * lift);
+        let bite = (TAU * 4. * t).cos();
+        let mouth = Self::new(
+            [4.5, -12.8 + 0.85 * bite, -18.5 + 0.6 * bite],
+            [0.67 - 0.08 * bite, -0.08, -0.34],
+            self.size,
+        );
+        self.wrist = self.wrist.lerp(mouth.wrist, weight);
+        self.rotation = self.rotation.slerp(mouth.rotation, weight);
+        weight
+    }
+
     fn swing(&mut self, grip: Grip, progress: f32) -> f32 {
         let t = progress.clamp(0., 1.);
         if t == 0. || t == 1. {
@@ -199,6 +216,13 @@ impl Pose {
 }
 
 impl Hand {
+    pub fn eating(mut self, item: u16, progress: f32) -> Self {
+        if self.stack.is_some_and(|s| s.id == item) {
+            self.meal = Some(progress);
+        }
+        self
+    }
+
     fn transform(self) -> Pose {
         let grip = grip(self.stack);
         let mut pose = Pose::rest(grip, self.pose);
@@ -207,7 +231,11 @@ impl Hand {
             // model is centered around its own middle by the mesh builder.
             pose.wrist.y -= 4. * pose.size;
         }
-        let reach = pose.swing(grip, self.swing);
+        let reach = if let Some(t) = self.meal {
+            pose.eat(t)
+        } else {
+            pose.swing(grip, self.swing)
+        };
         // Keep the outside edge anchored to the viewport at rest. During a
         // strike the target stays at the center at every aspect ratio.
         let wide = self.aspect.max(0.1) / (16. / 9.);

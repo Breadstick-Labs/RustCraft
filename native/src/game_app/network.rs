@@ -217,6 +217,7 @@ impl Desktop {
         self.encounter = frame.encounter;
         self.furnishings = frame.furnishings;
         self.explorer = frame.explorer;
+        self.explorer.interaction = frame.interaction;
         self.remote = RemoteView {
             mining_cell: frame.mining_cell,
             furnace: frame.furnace,

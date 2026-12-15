@@ -343,6 +343,12 @@ fn beds_require_two_clear_supported_cells_and_drop_once_from_either_end() {
                 ..place
             };
             life.act(&mut w, &mut a, at, false, Some(Command::Use));
+            assert!(a.interaction.resting());
+            assert!(life.night());
+            for _ in 0..101 {
+                life.time += 1;
+                life.act(&mut w, &mut a, at, false, None);
+            }
             assert_eq!(a.bed, Some(head));
             assert!(!life.night());
             for _ in 0..12 {

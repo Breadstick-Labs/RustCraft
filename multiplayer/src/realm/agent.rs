@@ -115,10 +115,16 @@ impl Realm {
         let held = actor.pack.items.belt[player.slot];
         let release = n == a.ticks();
         if release {
-            if a.action != Verb::Use || !held.is_some_and(|s| combat::holdable(s.id)) {
+            if a.action != Verb::Use {
                 return Ok(false);
             }
-            cmd = Some(Command::ReleaseWeapon);
+            cmd = if actor.interaction.eating() {
+                Some(Command::EndMeal)
+            } else if held.is_some_and(|s| combat::holdable(s.id)) {
+                Some(Command::ReleaseWeapon)
+            } else {
+                return Ok(false);
+            };
         } else if a.action == Verb::Use
             && n.is_multiple_of(4)
             && held.and_then(placement::block).is_some()
@@ -180,6 +186,10 @@ impl Realm {
                 view["millwater"] = json!({"title":title, "detail":detail});
             }
             view["screen"] = json!("play");
+            let activity = actor.interaction.activity.label();
+            if !activity.is_empty() {
+                view["activity"] = json!(activity);
+            }
             if actor.progress > 0. {
                 view["mining_percent"] = json!((100. * actor.progress) as u8);
             }

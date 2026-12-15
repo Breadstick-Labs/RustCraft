@@ -247,6 +247,9 @@ impl Realm {
                 // Expire held controls, but keep simulating gravity between requests.
                 if self.tick.saturating_sub(p.input_at) > 5 {
                     p.input = p.input.released();
+                    if self.explorers[&id].interaction.eating() {
+                        p.input.command = Some(Command::EndMeal);
+                    }
                 }
                 let i = &mut p.input;
                 p.player.yaw = i.yaw.rem_euclid(std::f32::consts::TAU);
@@ -457,6 +460,7 @@ impl Realm {
             None
         };
         Ok(Frame {
+            interaction: explorer.interaction,
             mining_cell: explorer.mining_cell(),
             chat: vec![],
             generator: layer.world.generator(),
