@@ -3,7 +3,7 @@
 use super::*;
 use rustcraft_survival::{
     ITEMS, Stack,
-    life::{Aim, Body, Creature, Feedback, Life, MEAL_TICKS},
+    life::{Aim, Body, Creature, Feedback, Life, MEAL_TICKS, consumable},
 };
 use rustcraft_voxel::{Block, World, player::Player};
 
@@ -281,4 +281,79 @@ fn a_space_tap_jumps_from_rest_but_cannot_launch_through_a_web() {
         assert!(s.player.grounded());
         assert_eq!(s.explorer.vitals.health, 20);
     }
+}
+
+#[test]
+fn all_brewed_drinks_finish_at_full_food_and_splash_bottles_leave_on_press() {
+    use std::collections::BTreeSet;
+    let mut seen = BTreeSet::from([0]);
+    let mut pending = vec![0];
+    while let Some(source) = pending.pop() {
+        for item in ITEMS {
+            if let Some(product) = rustcraft_survival::alchemy::mix(source, item.id)
+                && seen.insert(product)
+            {
+                pending.push(product);
+            }
+        }
+    }
+    assert_eq!(seen.len(), 69);
+    let mut drinks = 0;
+    for meta in seen {
+        let bottle = Stack {
+            meta: u64::from(meta),
+            ..Stack::one(373)
+        };
+        let mut s = Session::with_stack(373, 1);
+        s.explorer.pack.items.belt[0] = Some(bottle);
+        s.explorer.vitals.food = 20;
+        s.explorer.vitals.saturation = 5.;
+        if meta & 0x4000 != 0 {
+            s.frame(vec![secondary(true)]);
+            s.tick();
+            assert!(!s.explorer.interaction.eating());
+            assert_eq!(s.explorer.pack.items.belt[0], None);
+            assert!(
+                s.life
+                    .entities
+                    .iter()
+                    .any(|e| matches!(e.body, Body::Thrown { item: 373, .. }))
+            );
+            continue;
+        }
+        drinks += 1;
+        for (button, release) in [(secondary as fn(bool) -> _, 31), (f_key, 32)] {
+            s.frame(vec![button(true)]);
+            for t in 0..release {
+                if t > 0 {
+                    s.frame(vec![]);
+                }
+                s.tick();
+                assert!(s.explorer.interaction.eating(), "{meta} at {t}");
+                assert_eq!(s.explorer.pack.items.belt[0], Some(bottle));
+                assert!(s.explorer.gear.effects.is_empty());
+            }
+            s.frame(vec![button(false)]);
+            s.tick();
+            assert!(!s.explorer.interaction.eating());
+            let done = release == MEAL_TICKS;
+            assert_eq!(
+                s.explorer.pack.items.belt[0],
+                Some(if done { Stack::one(374) } else { bottle })
+            );
+            assert_eq!(
+                s.explorer.interaction.message(s.life.time),
+                Some(if done {
+                    Feedback::FinishedBottle
+                } else {
+                    Feedback::Hold
+                })
+            );
+            assert_eq!(
+                s.explorer.journal.used.get(&373).copied().unwrap_or(0),
+                if done { 1 } else { 0 }
+            );
+        }
+    }
+    assert_eq!(drinks, 32);
 }

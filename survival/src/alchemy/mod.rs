@@ -111,6 +111,11 @@ pub(crate) fn bottle_meta(s: Stack) -> Option<u16> {
     Some(meta)
 }
 
+/// The splash flag also applies to the registered plain water variant.
+pub(crate) fn splash_meta(s: Stack) -> Option<u16> {
+    bottle_meta(s).filter(|meta| meta & 0x4000 != 0)
+}
+
 pub(crate) fn ingredient(s: Stack) -> bool {
     s.meta == 0 && s.valid() && launch::BREWS.iter().any(|&(_, id, _)| id == s.id)
 }

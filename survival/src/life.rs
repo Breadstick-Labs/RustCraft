@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 mod activity;
 mod gesture;
 mod rest;
-pub use activity::{Activity, Feedback, Interaction, MEAL_TICKS, REST_TICKS, consumable};
+pub use activity::{
+    Activity, Feedback, Interaction, MEAL_TICKS, REST_TICKS, consumable, consumable_stack,
+};
 pub use gesture::{ActionSound, Gesture};
 pub mod combat;
 pub mod equipment;
@@ -94,6 +96,10 @@ pub enum Command {
 pub struct Explorer {
     #[serde(skip)]
     pub interaction: Interaction,
+    // Capture the specific stack on press. Like the held button, it is
+    // private to the simulation and never restored from a checkpoint.
+    #[serde(skip)]
+    serving: Option<Stack>,
     #[serde(skip)]
     placing: Option<(usize, u16, u64)>,
     #[serde(default)]
@@ -1042,6 +1048,11 @@ impl Life {
             a.weapon = None;
         }
         if self.advance_activity(w, a, aim, mining, cmd, active) {
+            // A finished drink can be fatal. Settle after the bottle
+            // changes hands and before the next checkpoint or frame.
+            if a.vitals.health == 0 {
+                self.drop_on_death(a, aim.feet);
+            }
             a.reset_mining();
             return Outcome {
                 teleport: a.take_wake_position(),
@@ -1049,9 +1060,7 @@ impl Life {
             };
         }
         if active && matches!(cmd, Some(Command::Eat)) {
-            if let Some(Some(held)) = a.pack.items.belt.get(aim.slot) {
-                a.start_meal(aim.slot, held.id, self.time);
-            }
+            a.start_meal(aim.slot, self.time);
             a.reset_mining();
             return Outcome::default();
         }
@@ -1187,7 +1196,7 @@ impl Life {
                 if self.use_target(w, a, aim, held, &mut out) {
                     return out;
                 }
-                a.start_meal(aim.slot, id, self.time);
+                a.start_meal(aim.slot, self.time);
                 return out;
             }
             _ => {}

@@ -55,6 +55,21 @@ impl Explorer {
     }
 
     pub(super) fn consume_meal(&mut self, slot: usize, id: u16, seed: u64) {
+        if id == 373 {
+            let Some(meta) = self.pack.items.belt[slot].and_then(crate::alchemy::bottle_meta)
+            else {
+                return;
+            };
+            if let Some(effect) = crate::alchemy::dose(meta) {
+                self.apply(effect);
+            }
+            if self.mode != Mode::Creative {
+                self.pack.items.belt[slot] = Some(Stack::one(374));
+                let count = self.journal.used.entry(id).or_default();
+                *count = count.saturating_add(1);
+            }
+            return;
+        }
         if id == 335 {
             self.gear.effects.clear();
             self.poison = 0;

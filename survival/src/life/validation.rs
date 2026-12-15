@@ -100,6 +100,12 @@ fn every_fatal_route_settles_once_before_a_checkpoint() {
                 }
                 "drink" => {
                     life.act(&mut w, &mut actor, AIM, false, Some(Command::Use));
+                    for _ in 0..32 {
+                        assert_eq!(actor.vitals.health, 10);
+                        assert_eq!(actor.journal.deaths, 0);
+                        life.time += 1;
+                        life.act(&mut w, &mut actor, AIM, false, None);
+                    }
                 }
                 "splash" => {
                     splash(&mut life, &[16428, 16389]);
@@ -415,6 +421,12 @@ fn creative_actions_cannot_enter_the_death_screen_before_maintenance() {
     });
     a.pack.items.belt[0] = bottle;
     life.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    assert!(a.interaction.eating());
+    for _ in 0..32 {
+        life.time += 1;
+        life.act(&mut w, &mut a, AIM, false, None);
+    }
+    assert!(!a.interaction.eating());
     assert_eq!(a.vitals.health, 3);
     assert_eq!(a.pack.items.belt[0], bottle);
     life.arrivals.insert(a.owner, AIM.feet);

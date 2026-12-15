@@ -7,7 +7,7 @@ use super::{
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect};
 use rustcraft_survival::{
     item,
-    life::{Activity, Feedback, MEAL_TICKS, REST_TICKS, Station, consumable},
+    life::{Activity, Feedback, MEAL_TICKS, REST_TICKS, Station, consumable, consumable_stack},
     progress::Mode,
 };
 
@@ -25,6 +25,7 @@ fn notice_text(note: Feedback) -> &'static str {
         Waiting(_, _) => "Waiting for sleepers",
         Full => "Food full · 20/20",
         Drank => "Milk · Effects cleared",
+        FinishedBottle => "Drink finished",
         Fed => "Fed · Ready to pair",
         Ready => "Already fed · Ready to pair",
         Born => "New offspring",
@@ -186,7 +187,8 @@ impl Desktop {
             return;
         }
         let activity = self.explorer.interaction;
-        let held = self.explorer.pack.items.belt[self.player.slot].map(|s| s.id);
+        let stack = self.explorer.pack.items.belt[self.player.slot];
+        let held = stack.map(|s| s.id);
         let food = self.explorer.vitals.food;
         let touch = crate::survival_ui::touch();
         let hold = if touch {
@@ -197,7 +199,11 @@ impl Desktop {
             "Hold right-click"
         };
         let hint = |id| {
-            let verb = if id == 335 { "drink" } else { "eat" };
+            let verb = if matches!(id, 335 | 373) {
+                "drink"
+            } else {
+                "eat"
+            };
             format!("{hold} to {verb}")
         };
         let press = if touch { "Tap Use" } else { "Right-click" };
@@ -208,8 +214,12 @@ impl Desktop {
         } = activity.activity
         {
             meter = Some(self.action_fraction(started, MEAL_TICKS));
-            let action = if id == 335 { "Drinking" } else { "Eating" };
-            format!("{action} · {}", item(id).map_or("Meal", |d| d.name))
+            if id == 373 {
+                format!("Drinking · {}", rustcraft_survival::labels::name(stack))
+            } else {
+                let action = if id == 335 { "Drinking" } else { "Eating" };
+                format!("{action} · {}", item(id).map_or("Meal", |d| d.name))
+            }
         } else if let Some(note) = notice {
             use Feedback::*;
             match note {
@@ -246,8 +256,8 @@ impl Desktop {
         } else if self.explorer.mode != Mode::Creative
             && let Some(id) = held
         {
-            if consumable(id) {
-                if food == 20 && !matches!(id, 322 | 335) {
+            if stack.is_some_and(consumable_stack) {
+                if food == 20 && !matches!(id, 322 | 335 | 373) {
                     "Food full · 20/20".to_owned()
                 } else {
                     hint(id)

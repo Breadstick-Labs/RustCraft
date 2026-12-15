@@ -285,7 +285,7 @@ fn inspect_grips(
     let mut meals: Vec<_> = entries
         .iter()
         .zip(items)
-        .filter(|(entry, _)| consumable(entry.stack.id))
+        .filter(|(entry, _)| consumable_stack(entry.stack))
         .collect();
     for (page, batch) in meals.chunks_mut(PER_SHEET).enumerate() {
         let sheet = format!("meal-{:02}.png", page + 1);

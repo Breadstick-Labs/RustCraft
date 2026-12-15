@@ -376,6 +376,7 @@ def validate_samples(cases):
     validate_transactions(cases)
     validate_landings(cases)
     workshops.validate_brewing_visits(cases)
+    workshops.validate_bottle_use(cases)
     workshops.validate_furnace_credit(cases)
     validate_meal_cues(cases)
     hours = {"Clear": (12522,12523,23477,23478), "Rain": (12001,12002,23998,23999),

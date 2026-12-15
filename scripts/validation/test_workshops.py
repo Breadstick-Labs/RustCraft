@@ -36,6 +36,33 @@ class Workshops(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "right/64"):
             workshops.validate_furnace_credit(cases)
 
+    def test_bottles_check_timing_and_container_conservation_per_mode(self):
+        cases = dict(bottle={"8236": {"dose": dict(effect="Harming", amplifier=1)},
+                             "16384": {"dose": None}}, bottle_use={})
+        for mode in ("Survival", "Hardcore", "Creative"):
+            creative = mode == "Creative"
+            for meta in (8236, 16384):
+                splash = meta == 16384
+                hand = [373, meta] if creative else None if splash else [374, 0]
+                cases["bottle_use"][f"{mode}/{meta}"] = dict(
+                    meta=meta, mode=mode, thrown=int(splash), held=hand,
+                    health=14 if creative or splash else 2,
+                    ticks=0 if splash else 32, cancelled=0 if splash else 31,
+                    finished=0 if splash else 2,
+                    sounds=[] if splash else [[8, "Sip"], [16, "Sip"], [24, "Sip"], [32, "Gulp"]])
+        workshops.validate_bottle_use(cases)
+        for key, field, bad in [
+            ("Survival/8236", "ticks", 31), ("Creative/8236", "held", [374, 0]),
+            ("Survival/8236", "held", None), ("Hardcore/8236", "health", 8),
+            ("Survival/16384", "thrown", 0), ("Creative/16384", "held", None),
+            ("Hardcore/8236", "sounds", []), ("Hardcore/8236", "cancelled", 30),
+        ]:
+            with patch.dict(cases["bottle_use"][key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                workshops.validate_bottle_use(cases)
+        del cases["bottle_use"]["Creative/16384"]
+        with self.assertRaisesRegex(ValueError, "Creative/16384"):
+            workshops.validate_bottle_use(cases)
+
     def test_stand_same_tick_interruption_and_one_recipient(self):
         cases = {"brew_edit": {}, "brew_pickup": {},
                  "bottle": {"0": {"dose": None}, "8194": {"dose": {"ticks": 3600}}},

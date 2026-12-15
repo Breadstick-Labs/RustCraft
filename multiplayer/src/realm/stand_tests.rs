@@ -283,6 +283,19 @@ fn a_returning_viewer_can_drink_the_product_then_interrupt_or_finish_milk() -> R
         for _ in 0..3 {
             r.step();
         }
+        for tick in 1..=32 {
+            let before = view(&r, A)?;
+            assert_eq!(before.gear.speed(), 1.);
+            assert_eq!(before.pack.items.belt[0], bottle(8226));
+            r.input(
+                &A,
+                Input {
+                    command: (tick == 32).then_some(Command::EndMeal),
+                    ..Default::default()
+                },
+            )?;
+            r.step();
+        }
         let a = view(&r, A)?;
         assert_eq!(a.gear.speed(), 1.4);
         let ticks = a.gear.effects[0].ticks;

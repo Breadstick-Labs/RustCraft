@@ -32,7 +32,7 @@ impl Interaction {
             // Align with the three peaks of the hand lift. Leave the first
             // eight ticks quiet so a cancelled tap never sounds like a bite.
             if (8..MEAL_TICKS).contains(&elapsed) {
-                let sound = if item == 335 {
+                let sound = if matches!(item, 335 | 373) {
                     ActionSound::Sip
                 } else {
                     ActionSound::Bite
@@ -46,7 +46,7 @@ impl Interaction {
             use Feedback::*;
             let sound = match feedback {
                 Ate(_, _) => Some(ActionSound::Finish),
-                Drank => Some(ActionSound::Gulp),
+                Drank | FinishedBottle => Some(ActionSound::Gulp),
                 Fed | Healed | Grew | Taming => Some(ActionSound::Feed),
                 Tamed | Born => Some(ActionSound::Bond),
                 _ => None,
@@ -67,6 +67,42 @@ mod tests {
         life::{Aim, Command, Explorer, Life},
     };
     use rustcraft_voxel::World;
+
+    #[test]
+    fn picking_up_another_chicken_preserves_the_current_bite() {
+        let mut explorer = Explorer::default();
+        let mut life = Life::default();
+        let mut w = World::new(977);
+        let aim = Aim {
+            feet: [0.5, 115., 0.5],
+            direction: [0., 0., 1.],
+            slot: 0,
+            hit: None,
+            can_place: false,
+        };
+        explorer.vitals.food = 3;
+        explorer.pack.items.belt[0] = Some(Stack::one(366));
+        let mut finishes = Vec::new();
+        for tick in 0..=40 {
+            life.time = tick;
+            if tick == 10 {
+                assert_eq!(explorer.pack.items.insert(Stack::one(366)), None);
+                assert_eq!(explorer.pack.items.belt[0].unwrap().count, 2);
+            }
+            let command = match tick {
+                0 => Some(Command::Use),
+                32 => Some(Command::EndMeal),
+                _ => None,
+            };
+            life.act(&mut w, &mut explorer, aim, false, command);
+            if explorer.interaction.gesture(tick).sound == Some((tick, ActionSound::Finish)) {
+                finishes.push(tick);
+            }
+        }
+        assert_eq!(finishes, [32]);
+        assert_eq!(explorer.vitals.food, 9);
+        assert_eq!(explorer.pack.items.belt[0], Some(Stack::one(366)));
+    }
 
     #[test]
     fn stop_before_the_last_tick_has_no_finish_and_two_meals_have_distinct_cues() {

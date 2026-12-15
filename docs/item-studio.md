@@ -31,7 +31,7 @@ Select **Wearable armor** to inspect an equipped piece. **Wear matching set** pu
 
 The **Item** and **Worn** tiles show the loose sprite and the material sampled by the worn panels. For example, search `sprite:151` to find all four articles of chain armor. In both viewers, selecting a tile finds its other uses.
 
-Select **Food and milk**, then switch on **Eat** or **Drink milk**. The progress slider scrubs the same action in first person and on the explorer. Space plays the meal at game speed. Browse to another food to compare at the same tick, or choose another kind of item to leave the pose. The studio drives the hand and observer gesture without consuming an item.
+Select **Food and drinks**, then switch on **Eat**, **Drink** or **Drink milk**. The progress slider scrubs the same action in first person and on the explorer. Space plays the meal at game speed. Browse to another food to compare at the same tick, or choose another kind of item to leave the pose. The studio drives the hand and observer gesture without consuming an item.
 
 The inventory area uses the game slot painter at ordinary and enlarged sizes. The second slot shows the maximum stack or a partially worn item where applicable. The explorer wears armor in its slot and carries other items. For planting, pouring, signs, pictures and vehicles, the main view shows the corresponding world object. A centered model uses the unposed grip geometry and hand material. Texture tiles show source pixels before shading, tint and procedural additions. A tile alone can differ from the finished object.
 
@@ -61,7 +61,7 @@ python3 scripts/validation/item_report.py target/studio/baseline
 
 Open `target/studio/baseline/index.html` in a browser. No web server or external resources are needed. Click a case heading for a direct link. Back restores the current filters and page. Zoom enlarges a row for pixel inspection.
 
-Use the **Meal poses** filter and expand the meal under a day card. The export captures the midpoint of the game's meal action in all four ratios plus the explorer view, each with its own fingerprint. The optional `meal` argument captures this same instant in a single preview. Foods and milk use the live consumable list. The **Gap at frame edge** filter checks both the resting grip and the active bite or sip. Expand either set of frames for the distance at each aspect ratio.
+Use the **Meal poses** filter and expand the meal under a day card. The export captures the midpoint of the game's meal action in all four ratios plus the explorer view, each with its own fingerprint. The optional `meal` argument captures this same instant in a single preview. The 49 previews include 16 foods, milk and 32 drinkable bottles. The other 37 throw on the first press and have no held sip. The **Gap at frame edge** filter checks both the resting grip and the active bite or sip. Expand either set of frames for the distance at each aspect ratio.
 
 Expand **Source tiles** to see the assigned sprite and terrain faces. Click a tile to find its other uses or enter `sprite:22` or `terrain:135` in either search field. The latter includes bricks and both kinds of brick slabs. Shared material assignments can include faces that are hidden, tinted or replaced by procedural details. A **source** change marks an edit to an assigned tile or a change in the mapping, even when the printed angle hides that face.
 

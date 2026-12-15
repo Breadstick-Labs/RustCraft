@@ -788,6 +788,14 @@ fn both_views_and_the_first_checkpoint_agree_on_a_lethal_drink() -> Result<()> {
         },
     )?;
     realm.step();
+    for _ in 0..32 {
+        let a = &realm.explorers[&owner];
+        assert!(a.interaction.eating());
+        assert_eq!(a.journal.deaths, 0);
+        assert_eq!(a.pack.items.belt[0].unwrap().id, 373);
+        realm.input(&owner, Input::default())?;
+        realm.step();
+    }
 
     let check = |frame: &crate::wire::Frame| {
         let mut drops = frame

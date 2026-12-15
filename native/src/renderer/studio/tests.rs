@@ -38,7 +38,10 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
     for entry in catalog::items() {
         let stack = entry.stack;
         let tick = explorer(stack, active).gesture.meal_tick;
-        if !consumable(stack.id) {
+        if stack.id == 373 {
+            assert_eq!(tick.is_some(), stack.meta & 0x4000 == 0);
+        }
+        if !consumable_stack(stack) {
             assert!(tick.is_none());
             continue;
         }
@@ -66,7 +69,8 @@ fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
         }
     }
     assert!(seen.contains(&260) && seen.contains(&335));
-    assert!(!seen.contains(&373));
+    assert_eq!(seen.iter().filter(|&&id| id == 373).count(), 32);
+    assert_eq!(seen.len(), 49);
 }
 
 #[test]

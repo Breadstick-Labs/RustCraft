@@ -7,7 +7,7 @@ use eframe::egui::{self, Key};
 use glam::Vec2;
 use rustcraft_survival::{
     encounter::Ending,
-    life::{Command, Explorer, Station, combat, consumable},
+    life::{Command, Explorer, Station, combat, consumable_stack},
     placement,
     progress::Mode,
 };
@@ -316,7 +316,7 @@ impl PlayInput {
     ) -> Option<EditIntent> {
         let held = explorer.pack.items.belt[slot];
         let holdable = held.is_some_and(|stack| combat::holdable(stack.id));
-        let meal = held.is_some_and(|stack| consumable(stack.id));
+        let meal = held.is_some_and(consumable_stack);
         #[cfg(target_arch = "wasm32")]
         let cancelled = crate::web::touch_cancel_use();
         #[cfg(not(target_arch = "wasm32"))]

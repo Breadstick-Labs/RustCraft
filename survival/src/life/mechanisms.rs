@@ -249,10 +249,16 @@ impl Life {
                     item: 373,
                     meta,
                     direction,
-                } if direction != [0, 0, 0]
-                    && crate::alchemy::dose(meta as u16).is_some_and(|d| d.splash) =>
-                {
-                    self.throw_bottle(center(at), direction.map(|n| n as f32), meta as u16, None);
+                } if direction != [0, 0, 0] => {
+                    let bottle = Stack {
+                        meta,
+                        ..Stack::one(373)
+                    };
+                    if let Some(kind) = crate::alchemy::splash_meta(bottle) {
+                        self.throw_bottle(center(at), direction.map(|n| n as f32), kind, None);
+                    } else {
+                        self.drop_stack(center(at), bottle);
+                    }
                 }
                 Effect::Dispense { at, item, meta, .. } => self.drop_stack(
                     center(at),

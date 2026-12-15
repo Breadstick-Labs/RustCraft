@@ -992,6 +992,52 @@ test('a short tap cancels eating and a held food shortcut finishes one serving',
   expect(info.explorer.journal.used['366']).toBe(1)
 })
 
+test('a short tap keeps a full bottle and holding Use drinks it at full food', async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    window.drinkCues = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const sample = this.buffer
+      if (sample?.sampleRate === 24000 &&
+          (Math.abs(sample.length - 5040) <= 1 || Math.abs(sample.length - 6720) <= 1)) {
+        const pcm = sample.getChannelData(0)
+        window.drinkCues.push({
+          kind: sample.length < 6000 ? 'sip' : 'gulp',
+          peak: pcm.reduce((m, v) => Math.max(m, Math.abs(v)), 0),
+        })
+      }
+      return start.apply(this, args)
+    }
+  })
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 373, count: 1, meta: 8194 }
+    info.explorer.vitals.food = 20
+    info.explorer.vitals.health = 20
+    info.player.pitch = 0.9
+  })
+  const canvas = page.locator('#world')
+  await page.mouse.click(640, 360, { button: 'right' })
+  await expect(canvas).toHaveAttribute('aria-description', 'Hold to finish')
+  await page.mouse.down({ button: 'right' })
+  await expect(canvas).toHaveAttribute('aria-description', 'Drinking')
+  await frames(page, 6)
+  await page.screenshot({ path: test.info().outputPath('drinking.png') })
+  await expect(canvas).toHaveAttribute('aria-description', 'Drink finished', { timeout: 20000 })
+  await page.mouse.up({ button: 'right' })
+  const cues = await page.evaluate(() => window.drinkCues)
+  expect(cues.map(c => c.kind)).toEqual(['sip', 'sip', 'sip', 'gulp'])
+  expect(cues.every(c => c.peak > 0 && c.peak < 1)).toBe(true)
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.explorer.pack.items.belt[0]).toEqual({ id: 374, count: 1, meta: 0 })
+  expect(info.explorer.vitals.food).toBe(20)
+  expect(info.explorer.journal.used['373']).toBe(1)
+  const [speed] = info.explorer.gear.effects
+  expect(speed.effect).toBe('Speed')
+  expect(speed.ticks).toBeGreaterThan(0)
+  expect(speed.ticks).toBeLessThanOrEqual(3600)
+})
+
 test('feed both chickens with seeds and save a new chick', async ({ page }) => {
   await survivalFixture(page, info => {
     const [x, y, z] = info.player.feet

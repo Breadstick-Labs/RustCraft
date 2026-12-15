@@ -350,7 +350,7 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, arm: f32, crouch: 
         let contact = elbow - lower * Vec3::Y * 4.3;
         wrist = contact
             + (-lower * Vec3::Z * offset).lerp(Vec3::new(-2.65, 0.90 - 0.16 * bite, -1.58), weight);
-        let face = if stack.id == 335 {
+        let face = if matches!(stack.id, 335 | 373) {
             Quat::from_rotation_y(0.28)
                 * Quat::from_rotation_x(0.37 + 0.22 * bite)
                 * Quat::from_rotation_z(0.18)

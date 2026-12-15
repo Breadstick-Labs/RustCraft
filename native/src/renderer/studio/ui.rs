@@ -29,7 +29,7 @@ impl Filter {
             Self::Blocks => entry.stack.id < 256,
             Self::Items => entry.stack.id >= 256,
             Self::Creative => entry.creative,
-            Self::Meals => consumable(entry.stack.id),
+            Self::Meals => consumable_stack(entry.stack),
             Self::Extra => !entry.creative,
         }
     }
@@ -154,7 +154,7 @@ impl Studio {
         }
         if preview.meal {
             anyhow::ensure!(
-                consumable(self.items[self.current].stack.id),
+                consumable_stack(self.items[self.current].stack),
                 "The meal pose needs edible food or milk"
             );
             self.controls.meal = Some(0.5);
@@ -200,7 +200,7 @@ impl Studio {
             self.current = index;
             self.controls.pose = None;
             self.controls.armor_set &= self.items[index].tiles.worn.is_some();
-            if !consumable(self.items[index].stack.id) {
+            if !consumable_stack(self.items[index].stack) {
                 self.controls.meal = None;
             }
             self.controls.state = None;
@@ -242,7 +242,7 @@ impl Studio {
             (Filter::Items, "Items"),
             (Filter::Armor, "Wearable armor"),
             (Filter::Creative, "Creative palette"),
-            (Filter::Meals, "Food and milk"),
+            (Filter::Meals, "Food and drinks"),
             (Filter::Extra, "Outside Creative"),
         ];
         let previous = self.filter;
@@ -590,9 +590,13 @@ impl Studio {
             ui.label(format!("Duration   {} ticks", dose.ticks));
         }
         heading(ui, "POSE");
-        if consumable(stack.id) {
+        if consumable_stack(stack) {
             let mut active = self.controls.meal.is_some();
-            let action = if stack.id == 335 { "Drink milk" } else { "Eat" };
+            let action = match stack.id {
+                335 => "Drink milk",
+                373 => "Drink",
+                _ => "Eat",
+            };
             if ui.checkbox(&mut active, action).changed() {
                 self.controls.meal = active.then_some(0.5);
                 self.controls.swing = 0.;

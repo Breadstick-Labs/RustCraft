@@ -65,3 +65,27 @@ def validate_brewing_visits(cases):
                      restore_bottle=replacement, restore_reagent=initial)[op]
         expect(row, f"brew_edit/{key}", bottles=[first, None, other if op == "extra" else None],
                ingredient=left, viewers=2, immediate=int(continued), remaining=0)
+
+
+def validate_bottle_use(cases):
+    rows = cases.get("bottle_use", {})
+    require("bottle_use", rows.keys(),
+            (f"{mode}/{meta}" for mode in ("Survival", "Hardcore", "Creative")
+             for meta in cases["bottle"]))
+    for key, row in rows.items():
+        mode, token = key.split("/")
+        meta = int(token)
+        splash = bool(meta & 0x4000)
+        creative = mode == "Creative"
+        dose = cases["bottle"][token]["dose"]
+        expected_health = 14
+        if not splash and dose:
+            if dose["effect"] == "Healing":
+                expected_health = 20
+            elif dose["effect"] == "Harming" and not creative:
+                expected_health -= 6 << dose["amplifier"]
+        held = [373, meta] if creative else None if splash else [374, 0]
+        cues = [] if splash else [[8, "Sip"], [16, "Sip"], [24, "Sip"], [32, "Gulp"]]
+        expect(row, f"bottle_use/{key}", meta=meta, mode=mode, held=held, sounds=cues,
+               health=expected_health, thrown=int(splash), ticks=0 if splash else 32,
+               cancelled=0 if splash else 31, finished=0 if splash else 2)

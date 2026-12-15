@@ -480,26 +480,14 @@ impl Life {
                 _ => {}
             }
         }
-        if let Some(s) = held
-            && s.id == 373
-        {
-            let d = dose(s.meta as u16);
-            if let Some(d) = d
-                && d.splash
-            {
-                self.throw_bottle(
-                    [aim.feet[0], aim.feet[1] + 1.5, aim.feet[2]],
-                    aim.direction,
-                    s.meta as u16,
-                    Some(a.owner),
-                );
-                a.pack.items.belt[slot] = None;
-            } else {
-                if let Some(d) = d {
-                    a.apply(d)
-                }
-                a.pack.items.belt[slot] = Some(Stack::one(374));
-            }
+        if let Some(meta) = held.and_then(crate::alchemy::splash_meta) {
+            self.throw_bottle(
+                [aim.feet[0], aim.feet[1] + 1.5, aim.feet[2]],
+                aim.direction,
+                meta,
+                Some(a.owner),
+            );
+            a.pack.items.belt[slot] = None;
             return true;
         }
         false

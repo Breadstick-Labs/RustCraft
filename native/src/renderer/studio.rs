@@ -17,7 +17,7 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 use rustcraft_net::Peer;
 use rustcraft_survival::{
     Stack,
-    life::{Activity, Body, Interaction, Life, MEAL_TICKS, consumable},
+    life::{Activity, Body, Interaction, Life, MEAL_TICKS, consumable_stack},
 };
 use rustcraft_voxel::{Block, ChunkPos, HEIGHT, WIDTH, World, vehicles::VehicleKind};
 use std::{
@@ -247,7 +247,7 @@ impl Controls {
             aspect,
             None,
         );
-        if let Some(t) = self.meal.filter(|_| consumable(stack.id)) {
+        if let Some(t) = self.meal.filter(|_| consumable_stack(stack)) {
             hand.eating(stack.id, t)
         } else {
             hand
@@ -482,7 +482,7 @@ fn explorer(stack: Stack, controls: Controls) -> Peer {
     }
     let gesture = controls
         .meal
-        .filter(|_| consumable(stack.id))
+        .filter(|_| consumable_stack(stack))
         .map(|t| {
             let activity = Activity::Eating {
                 started: 0,

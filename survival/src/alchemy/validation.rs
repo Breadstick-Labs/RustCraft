@@ -115,6 +115,12 @@ fn every_timed_drink_expires_in_each_mode_across_reload() {
             a.pack.items.belt[0] = bottle(meta);
             let mut life = Life::default();
             life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+            assert!(a.gear.effects.is_empty());
+            for _ in 0..32 {
+                life.time += 1;
+                life.act(&mut w, &mut a, aim, false, None);
+            }
+            let applied = life.time;
             assert_eq!(a.gear.effects, [effect]);
             assert_eq!(
                 a.pack.items.belt[0],
@@ -143,7 +149,7 @@ fn every_timed_drink_expires_in_each_mode_across_reload() {
                 "timed_drink",
                 format!("{mode:?}/{meta}"),
                 json!({
-                    "ticks":life.time,"remaining":a.gear.effects.len(),"saved":true,
+                    "ticks":life.time - applied,"remaining":a.gear.effects.len(),"saved":true,
                     "health":a.vitals.health,"speed_after":a.gear.speed()
                 }),
             );
@@ -208,4 +214,5 @@ fn creative_and_survival_see_the_same_stand_without_clicking() {
     }
 }
 
+mod drinks;
 mod stand;

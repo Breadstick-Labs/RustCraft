@@ -1,6 +1,6 @@
 //! Long interactions use the authoritative 20 Hz clock. A render frame,
 //! packet or repeated button event must never count as a simulation tick.
-use super::{Aim, Cell, Command, DAY, Explorer, Life, World, center, dist, food};
+use super::{Aim, Cell, Command, DAY, Explorer, Life, Stack, World, center, dist, food};
 use crate::progress::Mode;
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +9,15 @@ pub const REST_TICKS: u64 = 101;
 
 pub fn consumable(id: u16) -> bool {
     id == 335 || food::nutrition(id).is_some()
+}
+
+/// Bottles share one item ID. Only the drinkable variants use a hold.
+pub fn consumable_stack(stack: Stack) -> bool {
+    if stack.id == 373 {
+        crate::alchemy::bottle_meta(stack).is_some_and(|meta| meta & 0x4000 == 0)
+    } else {
+        consumable(stack.id) && stack.valid()
+    }
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,6 +43,7 @@ impl Activity {
         match self {
             Self::Idle => "",
             Self::Eating { item: 335, .. } => "Drinking milk",
+            Self::Eating { item: 373, .. } => "Drinking",
             Self::Eating { .. } => "Eating",
             Self::Resting { .. } => "Resting",
         }
@@ -66,6 +76,7 @@ pub enum Feedback {
     Occupied,
     Waiting(u8, u8),
     NoSkip,
+    FinishedBottle,
 }
 
 /// Sent to the controlling client only. A loaded save has no held buttons.
@@ -96,15 +107,17 @@ impl Interaction {
 }
 
 impl Explorer {
-    pub(super) fn start_meal(&mut self, slot: usize, item: u16, now: u64) {
-        if !consumable(item) {
+    pub(super) fn start_meal(&mut self, slot: usize, now: u64) {
+        let Some(stack) = self.pack.items.belt[slot].filter(|s| consumable_stack(*s)) else {
             return;
-        }
-        if self.vitals.food >= 20 && !matches!(item, 322 | 335) {
+        };
+        let item = stack.id;
+        if self.vitals.food >= 20 && !matches!(item, 322 | 335 | 373) {
             self.interaction.tell(Feedback::Full, now);
             return;
         }
         self.interaction.notice = None;
+        self.serving = Some(stack);
         self.interaction.activity = Activity::Eating {
             started: now,
             slot: slot as u8,
@@ -135,6 +148,7 @@ impl Life {
         cmd: Option<Command>,
         active: bool,
     ) -> bool {
+        let serving = a.serving.take();
         let action = a.interaction.activity;
         if action == Activity::Idle {
             return matches!(cmd, Some(Command::EndMeal));
@@ -153,7 +167,11 @@ impl Life {
             } => {
                 let hand = a.pack.items.belt.get(aim.slot).copied().flatten();
                 if usize::from(slot) != aim.slot
-                    || hand.is_none_or(|s| s.id != item)
+                    || hand.is_none_or(|s| {
+                        s.id != item
+                            || !s.valid()
+                            || !serving.is_some_and(|started| started.matches(s))
+                    })
                     || mining
                     || !matches!(cmd, None | Some(Command::EndMeal))
                 {
@@ -164,6 +182,7 @@ impl Life {
                     if released {
                         a.interaction.tell(Feedback::Hold, self.time);
                     } else {
+                        a.serving = serving;
                         a.interaction.activity = action;
                     }
                     return true;
@@ -175,25 +194,22 @@ impl Life {
                     a.pack.items.belt[aim.slot] = hand;
                 }
                 let gain = a.vitals.food.saturating_sub(before);
-                a.interaction.tell(
-                    if item == 335 {
-                        Feedback::Drank
-                    } else {
-                        Feedback::Ate(item, gain)
-                    },
-                    self.time,
-                );
                 if !released
                     && a.mode != Mode::Creative
                     && a.vitals.food < 20
                     && a.pack.items.belt[aim.slot].is_some_and(|s| s.id == item)
                 {
-                    a.interaction.activity = Activity::Eating {
-                        started: self.time,
-                        slot,
-                        item,
-                    };
+                    a.start_meal(aim.slot, self.time);
                 }
+                // Announce the serving after a held button has queued the next one.
+                a.interaction.tell(
+                    match item {
+                        335 => Feedback::Drank,
+                        373 => Feedback::FinishedBottle,
+                        _ => Feedback::Ate(item, gain),
+                    },
+                    self.time,
+                );
                 true
             }
             Activity::Resting {

@@ -55,23 +55,29 @@ pub fn name(stack: Option<Stack>) -> String {
     stack.map_or_else(String::new, |s| {
         let base = item(s.id).map_or("?", |it| it.name);
         let label = if s.id == 373 {
-            crate::alchemy::dose(s.meta as u16).map_or_else(
-                || {
-                    if s.meta == 0 {
-                        "Water bottle".into()
-                    } else {
-                        "Base potion".into()
-                    }
-                },
-                |d| {
-                    format!(
-                        "{:?} {}{}",
-                        d.effect,
-                        d.amplifier + 1,
-                        if d.splash { " splash" } else { "" }
-                    )
-                },
-            )
+            crate::alchemy::bottle_meta(s)
+                .and_then(crate::alchemy::dose)
+                .map_or_else(
+                    || {
+                        match s.meta {
+                            0 => "Water bottle",
+                            16 => "Awkward potion",
+                            32 => "Thick potion",
+                            64 | 8192 => "Mundane potion",
+                            16384 => "Splash water bottle",
+                            _ => "Unknown bottle",
+                        }
+                        .into()
+                    },
+                    |d| {
+                        format!(
+                            "{:?} {}{}",
+                            d.effect,
+                            d.amplifier + 1,
+                            if d.splash { " splash" } else { "" }
+                        )
+                    },
+                )
         } else if s.spells().0 != 0 {
             format!("Enchanted {base}")
         } else {
