@@ -51,6 +51,46 @@ fn pressure_plates_distinguish_living_feet_from_loose_objects() {
 }
 
 #[test]
+fn parked_carts_hold_a_detector_over_a_save_and_release_it_on_removal() {
+    use rustcraft_voxel::vehicles::VehicleKind::{Cart, ChestCart, FurnaceCart};
+    let mut w = World::new(30);
+    for kind in [Cart, ChestCart, FurnaceCart] {
+        let mut life = Life::default();
+        life.rules.spawn_monsters = false;
+        life.rules.spawn_animals = false;
+        let p = [-17, 116, 0];
+        let gauge = [-16, 116, 0];
+        w.set(-17, 115, 0, Block::Stone);
+        place(&mut w, &mut life.machines, p, Block::DetectorRail, EAST);
+        place(&mut w, &mut life.machines, gauge, Block::Tideglass, EAST);
+        let id = life.fleet.launch(&mut w, kind, p, [1., 0., 0.]).unwrap();
+        let mut held = 0;
+        for tick in 1..=42 {
+            if tick == 20 {
+                life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            }
+            if tick == 22 {
+                assert!(!life.fleet.break_vehicle(id).is_empty());
+            }
+            // Keep the cart's chunk simulated without stepping on the detector.
+            life.tick(&mut w, &[[-14.5, 116., 0.5]]);
+            let on = read(&mut w, p) == Block::ActiveDetectorRail;
+            assert_eq!(on, tick < 41, "{kind:?} at tick {tick}");
+            assert_eq!(read(&mut w, gauge).emission(), if on { 15 } else { 0 });
+            held += u32::from(on);
+        }
+        record(
+            "detector",
+            format!("{kind:?}"),
+            json!({
+                "material":Block::DetectorRail.launch_id(), "held_ticks":held,
+                "last_contact":21, "released":life.machines.signal(p)==0,
+            }),
+        );
+    }
+}
+
+#[test]
 fn repeater_settings_retime_short_inputs_and_ignore_the_sides() {
     let mut w = World::new(55);
     let p = [15, 116, 15];

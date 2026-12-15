@@ -115,6 +115,7 @@ def validate_samples(cases):
                  "RedstoneOre GlowingOre LapisOre DiamondOre Mycelium PlacedSpruceLeaves"),
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
+        "detector": "Cart ChestCart FurnaceCart",
         "displaced": ("RedstoneWire RedstoneTorch Repeater Lever StoneButton StonePlate WoodPlate "
                       "Torch Ladder Pumpkin JackOLantern Melon Cobweb Cake SnowLayer Fire"),
         "container": "furnace 282/Survival 282/Creative 335/Survival 335/Creative",

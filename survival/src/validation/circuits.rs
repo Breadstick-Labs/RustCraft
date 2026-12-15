@@ -69,6 +69,7 @@ struct Trace {
     on: Option<u64>,
     off: Option<u64>,
     events: Vec<u64>,
+    active: Vec<bool>,
     peak: u8,
 }
 
@@ -112,32 +113,46 @@ impl Trace {
     }
 }
 
-fn assert_receiver(
+// The signal alone does not prove the actual block changed.
+fn receiver_active(
     world: &mut World,
     output: Block,
     load: Cell,
     front: Cell,
-    on: bool,
     case: &str,
-) {
+) -> Option<bool> {
     use Block::*;
     let b = read(world, load);
-    match output {
+    if output == Repeater {
+        assert!(matches!(b, Repeater | PoweredRepeater), "{case}");
+    } else {
+        assert_eq!(b.launch_id(), output.launch_id(), "{case}");
+    }
+    Some(match output {
         WoodDoor | IronDoor => {
             let upper = read(world, [load[0], load[1] + 1, load[2]]);
-            assert!(upper.is_upper_door(), "{case}");
-            assert_eq!(upper.is_open_door(), on, "{case}");
-            assert_eq!(b.is_open_door(), on, "{case}");
+            assert!(upper.is_upper_door() && !b.is_upper_door(), "{case}");
+            assert_eq!(upper.launch_id(), b.launch_id(), "{case}");
+            assert_eq!(upper.is_open_door(), b.is_open_door(), "{case}");
+            b.is_open_door()
         }
-        Trapdoor => assert_eq!(b.is_open_trapdoor(), on, "{case}"),
-        FenceGate => assert_eq!(b.is_open_gate(), on, "{case}"),
-        Piston | StickyPiston => assert_eq!(read(world, front) == PistonHead, on, "{case}"),
-        Tideglass => assert_eq!(b.emission(), if on { 15 } else { 0 }, "{case}"),
-        PoweredRail => assert_eq!(b == ActiveRail, on, "{case}"),
-        RedstoneWire => assert_eq!(b == LitWire, on, "{case}"),
-        Repeater => assert_eq!(b == PoweredRepeater, on, "{case}"),
-        _ => (),
-    }
+        Trapdoor => b.is_open_trapdoor(),
+        FenceGate => b.is_open_gate(),
+        Piston | StickyPiston => {
+            let head = read(world, front);
+            assert!(matches!(head, Air | PistonHead), "{case}");
+            head == PistonHead
+        }
+        Tideglass => {
+            assert!(matches!(b.emission(), 0 | 15), "{case}");
+            b.emission() == 15
+        }
+        PoweredRail => b == ActiveRail,
+        RedstoneWire => b == LitWire,
+        Repeater => b == PoweredRepeater,
+        NoteBlock | Dispenser => return None, // One-shot effects are recorded separately.
+        _ => panic!("unexpected receiver {case}"),
+    })
 }
 
 fn exercise_pair(world: &mut World, input: Block, output: Block, name: &str, d: Cell) {
@@ -220,8 +235,11 @@ fn exercise_pair(world: &mut World, input: Block, output: Block, name: &str, d: 
                 "{case} tick {t}, power {power}"
             );
             trace.observe(t, power, &case);
-            if t == 8 || t == 24 {
-                assert_receiver(world, output, load, cell(2), t == 8, &case);
+            if (t == 8 || t == 24)
+                && let Some(active) = receiver_active(world, output, load, cell(2), &case)
+            {
+                assert_eq!(active, t == 8, "{case} tick {t}");
+                trace.active.push(active);
             }
         }
     }
@@ -245,7 +263,7 @@ fn exercise_pair(world: &mut World, input: Block, output: Block, name: &str, d: 
         json!({
             "source":input.launch_id(), "receiver":output.launch_id(), "direction":name,
             "on":trace.on,"off":trace.off,"peak":trace.peak,
-            "events":trace.events,"fuses":m.primed(24).count()
+            "active":trace.active, "events":trace.events,"fuses":m.primed(24).count()
         }),
     );
 }
