@@ -64,13 +64,7 @@ pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
 }
 
 impl Life {
-    pub(super) fn transfer_action(
-        &mut self,
-        w: &mut World,
-        actor: &mut Explorer,
-        feet: Point,
-        cmd: Command,
-    ) -> bool {
+    pub(super) fn transfer_action(&mut self, actor: &mut Explorer, cmd: Command) -> bool {
         if !matches!(
             cmd,
             Command::Spread(_)
@@ -86,20 +80,11 @@ impl Life {
         if actor.vitals.health == 0 || actor.journey.ending == crate::encounter::Ending::Reading {
             return true;
         }
-        let accessible = |p| dist(feet, center(p)) <= super::interactions::STATION_REACH_SQUARED;
-        let valid = match actor.station {
-            Station::Pack => true,
-            Station::Table(p) => accessible(p) && at(w, p).launch_id() == 58,
-            Station::Chest(p) => accessible(p) && at(w, p) == Block::Chest,
-            Station::Brew(p) => accessible(p) && at(w, p) == Block::BrewingStand,
-            Station::Furnace(p) => accessible(p) && at(w, p).is_furnace(),
-            Station::Enchant(p) => accessible(p) && at(w, p) == Block::EnchantingTable,
-            _ => return true,
+        let previous = match actor.station {
+            Station::Closed | Station::Sign(_) => return true,
+            Station::Furnace(p) => self.forge(p).input,
+            _ => None,
         };
-        if !valid {
-            self.close(actor, feet);
-            return true;
-        }
         match cmd {
             Command::CreativeAssign(index, slot)
                 if actor.mode == Mode::Creative && matches!(actor.station, Station::Pack) =>
@@ -151,8 +136,10 @@ impl Life {
             Command::TakeOutput(slot) => self.output(actor, slot, Output::Cursor),
             _ => {}
         }
-        if let Station::Brew(p) = actor.station {
-            actor.gear.stand = Some(self.stand(p).clone());
+        match actor.station {
+            Station::Furnace(p) => self.forge(p).input_changed(previous),
+            Station::Brew(p) => actor.gear.stand = Some(self.stand(p).clone()),
+            _ => {}
         }
         true
     }

@@ -126,19 +126,6 @@ impl Life {
         self.machines
             .edit(world, position, aim.direction, [0, -1, 0]);
         self.torches.remove(&position);
-        if block == 117
-            && let Some(index) = self.brewing.iter().position(|(q, _)| *q == position)
-        {
-            let stand = self.brewing.swap_remove(index).1;
-            for stack in stand
-                .bottles
-                .into_iter()
-                .chain([stand.ingredient])
-                .flatten()
-            {
-                self.drop_stack(center(position), stack);
-            }
-        }
         if rate.harvestable
             && let Some(stack) = self.mined_drop(
                 world.seed(),

@@ -115,7 +115,7 @@ impl Machines {
         }
         self.write(w, to, b);
         self.write(w, from, Block::Air);
-        self.nodes.remove(&to);
+        self.remove_node(to);
         if let Some(node) = self.nodes.remove(&from) {
             if let Some((t, _)) = node.pending {
                 self.due.entry(t).or_default().insert(to);
@@ -177,7 +177,7 @@ impl Machines {
         if read(w, p) != Block::Tnt {
             return false;
         }
-        self.nodes.remove(&p);
+        self.remove_node(p);
         self.write(w, p, Block::Air);
         self.fuses.entry(time + 80).or_default().push_back(p);
         self.wake(p);

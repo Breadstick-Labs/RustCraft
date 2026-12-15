@@ -332,6 +332,69 @@ mod modes {
     use super::*;
     use rustcraft_survival::progress::{Goal, Mode};
     #[test]
+    fn immediate_save_of_removed_storage_keeps_every_stack_on_disk() -> io::Result<()> {
+        use rustcraft_survival::{
+            Stack,
+            life::{Aim, Body},
+        };
+        use rustcraft_voxel::Block;
+
+        let root = tempfile::tempdir()?;
+        let (mut slot, mut world) = Slot::create(root.path(), "Storage".into(), 33)?;
+        let site = [15, 111, 15];
+        let info = &mut slot.info;
+        info.explorer.mode = Mode::Creative;
+        info.life.change(&mut world, site, Block::Dispenser);
+        for meta in 0..9 {
+            for _ in 0..64 {
+                assert!(
+                    info.life
+                        .machines
+                        .load_dispenser(&mut world, site, 35, meta, 64)
+                );
+            }
+        }
+        let aim = Aim {
+            feet: [15.5, 110., 18.5],
+            slot: 0,
+            hit: Some((site, [15, 111, 16])),
+            direction: [0., 0., -1.],
+            can_place: true,
+        };
+        let result = info
+            .life
+            .act(&mut world, &mut info.explorer, aim, true, None);
+        assert_eq!(result.changed, Some(site));
+        info.life.take_changes();
+        let path = slot.path.clone();
+        for _ in 0..2 {
+            slot.save(&world)?;
+            drop(slot);
+            (slot, world) = Slot::open(path.clone())?;
+            assert_eq!(world.get(15, 111, 15), Block::Air);
+            let drops: Vec<_> = slot
+                .info
+                .life
+                .entities
+                .iter()
+                .filter_map(|e| match e.body {
+                    Body::Drop(s) => Some(s),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(drops.len(), 9);
+            for meta in 0..9 {
+                assert!(drops.contains(&Stack {
+                    id: 35,
+                    meta,
+                    count: 64
+                }));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn renaming_respects_session_locks_and_preserves_checkpoint() -> io::Result<()> {
         let root = tempfile::tempdir()?;
         let (slot, mut world) = Slot::create(root.path(), "Hills".into(), 145)?;

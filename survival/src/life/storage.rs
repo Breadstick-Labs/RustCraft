@@ -1,6 +1,9 @@
 use super::*;
 use crate::environment::{Chest, mix};
-use rustcraft_voxel::{ChunkPos, WIDTH};
+use std::collections::BTreeMap;
+
+mod removal;
+pub(super) use removal::has_station_data;
 
 fn adjacent([x, y, z]: Cell) -> [Cell; 4] {
     [[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1]]
@@ -9,9 +12,7 @@ fn adjacent([x, y, z]: Cell) -> [Cell; 4] {
 // Structure chests use the existing floor material to select the room's spoils.
 fn initial_contents(w: &mut World, [x, y, z]: Cell) -> Chest {
     let mut chest = [None; 27];
-    let ix = ((y as usize * WIDTH + z.rem_euclid(WIDTH as i32) as usize) * WIDTH
-        + x.rem_euclid(WIDTH as i32) as usize) as u16;
-    if w.column_edits(ChunkPos::at(x, z)).any(|(i, _)| i == ix) {
+    if w.edited_block([x, y, z]).is_some() {
         return chest;
     }
     let loot: &[(u16, u8)] = match w.get(x, y - 1, z) {
@@ -71,17 +72,105 @@ fn initial_contents(w: &mut World, [x, y, z]: Cell) -> Chest {
     chest
 }
 
+// A lid needs clearance from a full, opaque ceiling. Glass, foliage,
+// stacked chests and partial shapes may be walked on without sealing it.
+fn blocks_lid(b: Block) -> bool {
+    b.is_solid()
+        && b != Block::Glowstone
+        && rustcraft_voxel::lighting::opacity(b) == 15
+        && rustcraft_voxel::shape::at(b, [Block::Air; 4], true).full()
+}
+
+fn pair(p: Cell, mate: Option<Cell>) -> [Option<Cell>; 2] {
+    match mate {
+        Some(other) if other < p => [Some(other), Some(p)],
+        _ => [Some(p), mate],
+    }
+}
+
+// The same cell can be mined, replaced and reopened by another player
+// between clicks. A window also needs to remember the identity of its
+// other half so that e.g. slot 0 cannot silently change owners.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Windows {
+    next: u64,
+    ids: BTreeMap<Cell, u64>,
+}
+
+impl Windows {
+    fn identify(&mut self, cells: [Option<Cell>; 2]) -> [u64; 2] {
+        cells.map(|cell| {
+            let Some(cell) = cell else { return 0 };
+            *self.ids.entry(cell).or_insert_with(|| {
+                self.next += 1;
+                self.next
+            })
+        })
+    }
+}
+
 impl Life {
-    pub(super) fn open_storage(&mut self, w: &mut World, p: Cell) -> bool {
-        let mate = adjacent(p).into_iter().find(|&n| at(w, n) == Block::Chest);
-        for cell in [Some(p), mate].into_iter().flatten() {
-            if w.get(cell[0], cell[1] + 1, cell[2]).is_solid() {
-                return false;
+    // Using the storage face is one transaction even if all nine slots are
+    // full. A refused load must not eat, place or otherwise use the item.
+    pub(super) fn load_device(&mut self, w: &mut World, actor: &mut Explorer, aim: Aim) -> bool {
+        let Some((p, _)) = aim.hit else { return false };
+        if actor.mount.is_some() || at(w, p).launch_id() != 23 {
+            return false;
+        }
+        if dist(aim.feet, center(p)) <= super::interactions::STATION_REACH_SQUARED
+            && let Some(slot) = actor.pack.items.belt.get_mut(aim.slot)
+            && let Some(held) = *slot
+            && let Some(item) = crate::item(held.id)
+            && self
+                .machines
+                .load_dispenser(w, p, held.id, held.meta, item.limit)
+            && actor.mode != crate::progress::Mode::Creative
+        {
+            consume(slot);
+        }
+        true
+    }
+
+    pub(super) fn prepare_storage(&mut self, w: &mut World, p: Cell) {
+        self.environment
+            .chests
+            .entry(p)
+            .or_insert_with(|| initial_contents(w, p));
+    }
+
+    fn accessible_halves(&mut self, w: &mut World, p: Cell) -> Option<[Option<Cell>; 2]> {
+        if at(w, p) != Block::Chest {
+            self.reconcile_cell(w, p);
+            return None;
+        }
+        let mut mate = None;
+        for n in adjacent(p) {
+            if at(w, n) == Block::Chest {
+                if mate.is_some() {
+                    return None;
+                }
+                mate = Some(n);
+            } else if self.environment.chests.contains_key(&n) {
+                self.reconcile_cell(w, n);
             }
-            self.environment
-                .chests
-                .entry(cell)
-                .or_insert_with(|| initial_contents(w, cell));
+        }
+        let cells = pair(p, mate);
+        if cells
+            .into_iter()
+            .flatten()
+            .any(|[x, y, z]| blocks_lid(w.get(x, y + 1, z)))
+        {
+            return None;
+        }
+        Some(cells)
+    }
+
+    pub(super) fn open_storage(&mut self, w: &mut World, p: Cell) -> bool {
+        let Some(cells) = self.accessible_halves(w, p) else {
+            return false;
+        };
+        for cell in cells.into_iter().flatten() {
+            self.prepare_storage(w, cell);
         }
         true
     }
@@ -90,10 +179,50 @@ impl Life {
         let mate = adjacent(p)
             .into_iter()
             .find(|n| self.environment.chests.contains_key(n));
-        match mate {
-            Some(other) if other < p => [Some(other), Some(p)],
-            _ => [Some(p), mate],
+        pair(p, mate)
+    }
+
+    /// Check each command and each view against live terrain. Closing also
+    /// returns the cursor and crafting grid to their owner exactly once.
+    pub fn validate_station(&mut self, w: &mut World, actor: &mut Explorer, feet: Point) -> bool {
+        let near = |p| dist(feet, center(p)) <= super::interactions::STATION_REACH_SQUARED;
+        let valid = match actor.station {
+            Station::Closed | Station::Pack => true,
+            Station::Table(p) => near(p) && at(w, p).launch_id() == 58,
+            Station::Enchant(p) => near(p) && at(w, p) == Block::EnchantingTable,
+            Station::Sign(p) => {
+                near(p) && matches!(at(w, p), Block::WallSign | Block::StandingSign)
+            }
+            Station::Chest(p) => {
+                near(p)
+                    && self.accessible_halves(w, p).is_some_and(|cells| {
+                        self.chest(p).is_some()
+                            && self.halves(p) == cells
+                            && self.valid_window(actor, cells)
+                    })
+            }
+            Station::Brew(p) => {
+                near(p)
+                    && at(w, p) == Block::BrewingStand
+                    && self.brewing.iter().any(|v| v.0 == p)
+                    && self.valid_window(actor, [Some(p), None])
+            }
+            Station::Furnace(p) => {
+                near(p)
+                    && at(w, p).is_furnace()
+                    && self.furnace_at(p).is_some()
+                    && self.valid_window(actor, [Some(p), None])
+            }
+        };
+        if !valid {
+            self.close(actor, feet);
         }
+        valid
+    }
+
+    fn valid_window(&mut self, actor: &mut Explorer, cells: [Option<Cell>; 2]) -> bool {
+        let ids = self.windows.identify(cells);
+        *actor.window.get_or_insert(ids) == ids
     }
 
     pub fn chest_view(&self, p: Cell) -> Option<Vec<Option<Stack>>> {
@@ -124,15 +253,7 @@ impl Life {
         };
         mates.next().is_none() && adjacent(mate).into_iter().all(|n| at(w, n) != Block::Chest)
     }
-
-    pub(super) fn spill_storage(&mut self, w: &mut World, p: Cell) {
-        let store = self
-            .environment
-            .chests
-            .remove(&p)
-            .unwrap_or_else(|| initial_contents(w, p));
-        for stack in store.into_iter().flatten() {
-            self.drop_stack(center(p), stack);
-        }
-    }
 }
+
+#[cfg(test)]
+mod tests;

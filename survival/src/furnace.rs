@@ -11,6 +11,13 @@ pub struct Furnace {
 }
 
 impl Furnace {
+    /// Progress belongs to the recipe. Fuel continues to burn across swaps.
+    pub(crate) fn input_changed(&mut self, previous: Option<Stack>) {
+        if previous.map(|s| s.id) != self.input.map(|s| s.id) {
+            self.cook_ticks = 0;
+        }
+    }
+
     fn product(&self) -> Option<Stack> {
         let id = self.input?.id;
         let i = SMELTING.binary_search_by_key(&id, |r| r.0).ok()?;

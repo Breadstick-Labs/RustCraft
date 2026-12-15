@@ -139,6 +139,7 @@ impl Life {
                 .collect();
             let outcome = dragon.tick(w, targets);
             for cell in outcome.changes {
+                self.reconcile_cell(w, cell);
                 self.environment.mark(cell);
             }
             if let Some((at, xp)) = outcome.experience {

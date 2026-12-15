@@ -104,6 +104,15 @@ impl World {
             .get(local(x), y as usize, local(z))
     }
 
+    /// Check a persisted override without loading or generating its column.
+    pub fn edited_block(&self, [x, y, z]: [i32; 3]) -> Option<Block> {
+        if !(0..HEIGHT as i32).contains(&y) {
+            return None;
+        }
+        let ix = ((y as usize * WIDTH + local(z)) * WIDTH + local(x)) as u16;
+        self.edits.get(&ChunkPos::at(x, z))?.get(&ix).copied()
+    }
+
     pub fn set(&mut self, x: i32, y: i32, z: i32, block: Block) -> bool {
         if !(0..HEIGHT as i32).contains(&y) {
             return false;

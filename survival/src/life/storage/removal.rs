@@ -1,0 +1,119 @@
+use super::*;
+
+pub(in crate::life) fn has_station_data(b: Block) -> bool {
+    matches!(b.launch_id(), 23 | 25 | 54 | 61..=63 | 68 | 84 | 117)
+}
+
+impl Life {
+    pub(in crate::life) fn drop_machine_contents(&mut self) {
+        for (p, id, meta, count) in self.machines.take_spills() {
+            self.drop_stack(center(p), Stack { id, meta, count });
+        }
+    }
+
+    /// Reconcile a direct terrain write, e.g. when a dragon clears a cell.
+    /// Calling twice must never create a second drop or roll new loot.
+    pub fn reconcile_cell(&mut self, w: &mut World, p: Cell) {
+        self.reconcile_station(p, at(w, p));
+    }
+
+    pub(in crate::life) fn reconcile_station(&mut self, p: Cell, block: Block) {
+        self.machines.reconcile_storage(p, block);
+        self.drop_machine_contents();
+        if block != Block::Chest
+            && let Some(store) = self.environment.chests.remove(&p)
+        {
+            self.windows.ids.remove(&p);
+            for stack in store.into_iter().flatten() {
+                self.drop_stack(center(p), stack);
+            }
+        }
+        if !block.is_furnace()
+            && let Some(i) = self.furnaces.iter().position(|v| v.0 == p)
+        {
+            self.windows.ids.remove(&p);
+            let f = self.furnaces.swap_remove(i).1;
+            for stack in [f.input, f.fuel, f.output].into_iter().flatten() {
+                self.drop_stack(center(p), stack);
+            }
+        }
+        if block != Block::BrewingStand
+            && let Some(i) = self.brewing.iter().position(|v| v.0 == p)
+        {
+            self.windows.ids.remove(&p);
+            let stand = self.brewing.swap_remove(i).1;
+            for stack in stand
+                .bottles
+                .into_iter()
+                .chain([stand.ingredient])
+                .flatten()
+            {
+                self.drop_stack(center(p), stack);
+            }
+        }
+        if !matches!(block, Block::StandingSign | Block::WallSign) {
+            self.furnishings.signs.remove(&p);
+            self.furnishings.attachments.remove(&p);
+        }
+        if block != Block::Jukebox
+            && let Some(record) = self.furnishings.records.remove(&p)
+        {
+            self.drop_stack(center(p), Stack::one(record.disc));
+        }
+    }
+
+    // Existing saves may already have stale entries. Check the sparse terrain
+    // overrides once on load, and before every step for active processors.
+    // Do not load columns across the world just to check distant inventories.
+    pub(in crate::life) fn check_storage(&mut self, w: &World) {
+        let mut stale = Vec::new();
+        if !self.checked_storage {
+            self.checked_storage = true;
+            self.machines.check_storage(w);
+            self.drop_machine_contents();
+            for &p in self.environment.chests.keys() {
+                // An unedited structure chest is still a valid inventory.
+                if let Some(b) = w.edited_block(p)
+                    && b != Block::Chest
+                {
+                    stale.push((p, b));
+                }
+            }
+            for &p in self.furnishings.records.keys() {
+                if let Some(b) = w.edited_block(p)
+                    && b != Block::Jukebox
+                {
+                    stale.push((p, b));
+                }
+            }
+            for &p in self
+                .furnishings
+                .signs
+                .keys()
+                .chain(self.furnishings.attachments.keys())
+            {
+                if let Some(b) = w.edited_block(p)
+                    && !matches!(b, Block::StandingSign | Block::WallSign)
+                {
+                    stale.push((p, b));
+                }
+            }
+        }
+        // Processors are player-made and always have a terrain override.
+        for (p, _) in &self.furnaces {
+            let b = w.edited_block(*p).unwrap_or(Block::Air);
+            if !b.is_furnace() {
+                stale.push((*p, b));
+            }
+        }
+        for (p, _) in &self.brewing {
+            let b = w.edited_block(*p).unwrap_or(Block::Air);
+            if b != Block::BrewingStand {
+                stale.push((*p, b));
+            }
+        }
+        for (p, b) in stale {
+            self.reconcile_station(p, b);
+        }
+    }
+}

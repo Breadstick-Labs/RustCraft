@@ -187,6 +187,10 @@ pub struct Machines {
     dirty: BTreeSet<Cell>,
     due: BTreeMap<u64, BTreeSet<Cell>>,
     fuses: BTreeMap<u64, VecDeque<Cell>>,
+    // A removed device no longer owns its cargo. Keep whole stacks here
+    // until the simulation has turned them into persistent item entities.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    spills: Vec<(Cell, u16, u64, u8)>,
     #[serde(skip)]
     changed: BTreeSet<Cell>,
     #[serde(skip)]
@@ -258,8 +262,48 @@ impl Machines {
     pub fn take_effects(&mut self) -> Vec<Effect> {
         std::mem::take(&mut self.effects)
     }
+    /// Does not advance the circuit or consume unrelated pending effects.
+    pub fn take_spills(&mut self) -> Vec<(Cell, u16, u64, u8)> {
+        std::mem::take(&mut self.spills)
+    }
+
+    /// Direct terrain writes can erase storage and tuned blocks without
+    /// registering a new mechanism or stepping the circuit.
+    pub fn reconcile_storage(&mut self, p: Cell, block: Block) {
+        if self
+            .nodes
+            .get(&p)
+            .is_some_and(|n| matches!(n.id, 23 | 25) && n.id != tag(block))
+        {
+            self.remove_node(p);
+            self.wake(p);
+        }
+    }
+
+    /// Repair old saves in which direct terrain writes skipped device edits.
+    pub fn check_storage(&mut self, world: &World) {
+        let stale: Vec<_> = self
+            .nodes
+            .iter()
+            .filter_map(|(&p, node)| {
+                (matches!(node.id, 23 | 25)
+                    && world.edited_block(p).is_some_and(|b| tag(b) != node.id))
+                .then_some(p)
+            })
+            .collect();
+        for p in stale {
+            self.remove_node(p);
+            self.wake(p);
+        }
+    }
+
     fn remove_node(&mut self, p: Cell) -> Option<Node> {
-        let old = self.nodes.remove(&p)?;
+        let mut old = self.nodes.remove(&p)?;
+        self.spills.extend(
+            old.magazine
+                .drain(..)
+                .map(|(id, meta, count)| (p, id, meta, count)),
+        );
         if old.signal > 0
             && let Some(support) = old.powered_support(p)
         {
@@ -284,16 +328,6 @@ impl Machines {
                 if read(w, head) == Block::PistonHead {
                     self.write(w, head, Block::Air);
                     self.wake(head);
-                }
-            }
-            for (item, meta, count) in old.magazine {
-                for _ in 0..count {
-                    self.effects.push(Effect::Dispense {
-                        at: p,
-                        item,
-                        meta,
-                        direction: [0, 0, 0],
-                    });
                 }
             }
         }

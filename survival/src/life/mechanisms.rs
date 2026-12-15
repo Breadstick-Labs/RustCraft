@@ -235,6 +235,7 @@ impl Life {
                 Effect::Blast(blast) => self.apply_blast(w, blast),
             }
         }
+        self.drop_machine_contents();
         self.dispenser_flight(w, players);
     }
 
@@ -243,36 +244,12 @@ impl Life {
             entity.health = entity.health.saturating_sub(blast.damage(w, entity.at));
         }
         for (&p, &block) in &blast.broken {
-            if block == Block::Chest {
-                self.spill_storage(w, p);
-            }
-            if block.is_furnace() {
-                self.spill_furnace(p);
-            }
-            if block == Block::BrewingStand
-                && let Some(i) = self.brewing.iter().position(|v| v.0 == p)
-            {
-                let stand = self.brewing.swap_remove(i).1;
-                for stack in stand
-                    .bottles
-                    .into_iter()
-                    .chain([stand.ingredient])
-                    .flatten()
-                {
-                    self.drop_stack(center(p), stack);
-                }
-            }
-            if matches!(block, Block::StandingSign | Block::WallSign) {
-                self.furnishings.signs.remove(&p);
-                self.furnishings.attachments.remove(&p);
-            }
-            if block == Block::Jukebox
-                && let Some(record) = self.furnishings.records.remove(&p)
-            {
-                self.drop_stack(center(p), Stack::one(record.disc));
+            if super::storage::has_station_data(block) {
+                self.reconcile_cell(w, p);
             }
             self.wake(p);
         }
+        self.drop_machine_contents();
         if self.recent_blasts.len() == 32 {
             self.recent_blasts.pop_front();
         }
@@ -626,18 +603,6 @@ impl Life {
             {
                 consume(hand);
             }
-            return true;
-        }
-        if let Some(s) = *hand
-            && self.machines.load_dispenser(
-                w,
-                h,
-                s.id,
-                s.meta,
-                crate::item(s.id).map_or(1, |d| d.limit),
-            )
-        {
-            consume(hand);
             return true;
         }
         self.machines.interact(w, h, self.time)

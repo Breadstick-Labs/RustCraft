@@ -108,6 +108,8 @@ pub struct Explorer {
     pub pack: Pack,
     pub vitals: Vitals,
     pub station: Station,
+    #[serde(skip)]
+    window: Option<[u64; 2]>,
     #[serde(default)]
     pub mount: Option<Ride>,
     #[serde(default)]
@@ -233,6 +235,10 @@ pub struct Life {
     #[serde(skip)]
     defeated: Vec<(u64, Entity)>,
     furnaces: Vec<(Cell, Furnace)>,
+    #[serde(skip)]
+    windows: storage::Windows,
+    #[serde(skip)]
+    checked_storage: bool,
     torches: std::collections::BTreeSet<Cell>,
     next_id: u64,
     #[serde(default = "crate::environment::Environment::legacy")]
@@ -348,31 +354,30 @@ impl Life {
     }
     pub fn change(&mut self, w: &mut World, p: Cell, b: Block) -> bool {
         let old = at(w, p);
-        if old == Block::Chest && b != old {
-            self.spill_storage(w, p);
+        if old == b {
+            return false;
+        }
+        if old == Block::Chest {
+            // Roll unopened structure loot while the generator still owns this cell.
+            self.prepare_storage(w, p);
         }
         let broken = b != Block::Obsidian && !self.gates.is_empty() && old == Block::Obsidian;
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
         self.release_mounts(w);
-        if old.is_furnace() && !b.is_furnace() {
-            self.spill_furnace(p);
+        // Retire the previous owner, including stale records under empty
+        // terrain in older saves. Relighting or rotating preserves ownership.
+        if (storage::has_station_data(old) || storage::has_station_data(b))
+            && old.launch_id() != b.launch_id()
+            && !(old.is_furnace() && b.is_furnace())
+        {
+            self.reconcile_station(p, Block::Air);
         }
         if let Some((other, expected)) = old.bed_partner(p)
             && at(w, other) == expected
         {
             self.environment.set(w, self.time, other, Block::Air);
-        }
-        if matches!(old, Block::WallSign | Block::StandingSign) && b != old {
-            self.furnishings.signs.remove(&p);
-            self.furnishings.attachments.remove(&p);
-        }
-        if old == Block::Jukebox
-            && b != old
-            && let Some(record) = self.furnishings.records.remove(&p)
-        {
-            self.drop_stack(center(p), Stack::one(record.disc));
         }
         if broken {
             self.gates.retain(|&origin| {
@@ -494,6 +499,8 @@ impl Life {
         self.close(actor, feet);
     }
     pub fn close(&mut self, actor: &mut Explorer, feet: Point) {
+        actor.window = None;
+        actor.gear.stand = None;
         actor.interaction = Interaction::default();
         actor.wake_position = None;
         actor.placing = None;
@@ -594,6 +601,7 @@ impl Life {
         self.release_detached(w);
         self.step_machines(w, players);
         self.release_detached(w);
+        self.check_storage(w);
         self.tick_furnishings(w, players);
         for (_, stand) in &mut self.brewing {
             stand.tick();
@@ -681,6 +689,7 @@ impl Life {
         }
     }
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
+        self.validate_station(w, a, feet);
         if let Some(line) = self.furnishings.lines.get_mut(&a.owner) {
             line.hand = [feet[0], feet[1] + 1.25, feet[2]];
             if dist(line.hand, line.float) > 32. * 32. || a.vitals.health == 0 {
@@ -926,6 +935,9 @@ impl Life {
         if a.vitals.health == 0 {
             return self.dead_action(w, a, aim.feet, cmd);
         }
+        if !self.validate_station(w, a, aim.feet) {
+            return Outcome::default();
+        }
         let pressed = matches!(cmd, Some(Command::Attack));
         let active = matches!(a.station, Station::Closed)
             && a.journey.ending != crate::encounter::Ending::Reading;
@@ -994,6 +1006,9 @@ impl Life {
             }
             return Outcome::default();
         }
+        if active && matches!(cmd, Some(Command::Use)) && self.load_device(w, a, aim) {
+            return Outcome::default();
+        }
         if let Some(cmd) = cmd
             && let Some(out) = self.field_action(w, a, aim, cmd)
         {
@@ -1001,7 +1016,7 @@ impl Life {
             return out;
         }
         if let Some(cmd) = cmd
-            && self.transfer_action(w, a, aim.feet, cmd)
+            && self.transfer_action(a, cmd)
         {
             return Outcome::default();
         }
@@ -1027,6 +1042,9 @@ impl Life {
         // lethal teleport drops the inventory at the arrival point.
         if a.vitals.health == 0 {
             self.drop_on_death(a, result.teleport.unwrap_or(aim.feet));
+        }
+        if active && !matches!(a.station, Station::Closed) {
+            self.validate_station(w, a, aim.feet);
         }
         if a.mode == crate::progress::Mode::Creative
             && matches!(
@@ -1084,7 +1102,7 @@ impl Life {
             }
             Some(Command::Close) => self.close(a, aim.feet),
             Some(Command::Click(slot, right)) => {
-                self.click_station(w, a, aim.feet, slot, right);
+                self.click_station(a, aim.feet, slot, right);
             }
             Some(Command::RepeatUse) if matches!(a.station, Station::Closed) => {
                 if self.animal_target(w, aim, player).is_none() {

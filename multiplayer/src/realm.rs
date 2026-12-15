@@ -19,6 +19,8 @@ mod replication;
 #[cfg(test)]
 mod rest_tests;
 #[cfg(test)]
+mod storage_tests;
+#[cfg(test)]
 mod stress;
 #[cfg(test)]
 mod wildlife_tests;
@@ -342,9 +344,16 @@ impl Realm {
                     .filter_map(|(id, a)| ids.contains(id).then_some(a)),
             );
             for id in &ids {
-                if let Some(feet) = self.explorers.get_mut(id).unwrap().take_wake_position() {
-                    self.online.get_mut(id).unwrap().player.relocate(feet);
+                let actor = self.explorers.get_mut(id).expect("connected explorer");
+                let player = &mut self.online.get_mut(id).unwrap().player;
+                if let Some(feet) = actor.take_wake_position() {
+                    player.relocate(feet);
                 }
+                // A later player can seal a lid or remove another player's
+                // station in this tick. Close that view before sending frames.
+                layer
+                    .life
+                    .validate_station(&mut layer.world, actor, player.feet);
             }
             for [x, _, z] in layer.life.take_changes() {
                 layer.revision += 1;

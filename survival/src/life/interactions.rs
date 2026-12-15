@@ -2,7 +2,7 @@
 //! on every click, since another player can remove a station while it is open.
 use super::{
     Aim, Block, Cell, Explorer, Furnace, HEIGHT, Life, Outcome, Pack, Point, Slot, Stack, Station,
-    World, at, center, consume, dist,
+    World, at, consume,
 };
 
 pub(super) const STATION_REACH_SQUARED: f32 = 6.0 * 6.0;
@@ -13,18 +13,6 @@ impl Life {
             .iter()
             .find(|entry| entry.0 == position)
             .map(|v| &v.1)
-    }
-
-    pub(super) fn spill_furnace(&mut self, position: Cell) {
-        if let Some(index) = self.furnaces.iter().position(|v| v.0 == position) {
-            let furnace = self.furnaces.swap_remove(index).1;
-            for stack in [furnace.input, furnace.fuel, furnace.output]
-                .into_iter()
-                .flatten()
-            {
-                self.drop_stack(center(position), stack);
-            }
-        }
     }
 
     pub(super) fn forge(&mut self, position: Cell) -> &mut Furnace {
@@ -41,7 +29,6 @@ impl Life {
 
     pub(super) fn click_station(
         &mut self,
-        world: &mut World,
         actor: &mut Explorer,
         feet: Point,
         slot: Slot,
@@ -49,10 +36,7 @@ impl Life {
     ) {
         match actor.station {
             Station::Closed => {}
-            Station::Chest(position)
-                if dist(feet, center(position)) <= STATION_REACH_SQUARED
-                    && at(world, position) == Block::Chest =>
-            {
+            Station::Chest(position) => {
                 if let Slot::Chest(index) = slot {
                     if let Some(dest) = self.storage_slot(position, index) {
                         Pack::transfer(&mut actor.pack.cursor, dest, right);
@@ -66,18 +50,22 @@ impl Life {
                     .pack
                     .craft_click(slot, right, false, &mut actor.journal);
             }
-            Station::Table(position)
-                if dist(feet, center(position)) <= STATION_REACH_SQUARED
-                    && at(world, position).launch_id() == 58 =>
-            {
+            Station::Table(_) => {
                 actor
                     .pack
                     .craft_click(slot, right, true, &mut actor.journal);
             }
-            Station::Furnace(position)
-                if dist(feet, center(position)) <= STATION_REACH_SQUARED
-                    && at(world, position).is_furnace() =>
-            {
+            Station::Furnace(position) => {
+                if !matches!(
+                    slot,
+                    Slot::Belt(_)
+                        | Slot::Bag(_)
+                        | Slot::Fuel
+                        | Slot::SmeltInput
+                        | Slot::SmeltResult
+                ) {
+                    return;
+                }
                 if matches!(slot, Slot::Fuel)
                     && actor
                         .pack
