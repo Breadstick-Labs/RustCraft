@@ -35,7 +35,8 @@ button[aria-pressed=true] {box-shadow:inset 0 0 0 2px var(--green);background:#f
 button strong {background:none!important}
 .bar {margin:28px 0 14px;flex-wrap:wrap}
 .bar input {flex:1 1 270px}
-.bar select {max-width:100%}
+.bar select {max-width:min(100%,230px)}
+#selection {font-size:14px;margin-bottom:10px}
 section {border-radius:9px;overflow:hidden;background:#fff;border:1px solid var(--border)}
 .row {background:#e7ede6;color:#3f564f;font-size:13px;font-weight:650}
 .row,summary {padding:12px 20px}
@@ -72,7 +73,7 @@ footer {margin:15px 0 40px}
   summary:after {grid-column:2;grid-row:1}
   .detail {display:block;padding:0 14px 16px}
   .bar {gap:8px}
-  .bar select {width:100%}
+  .bar select {width:100%;max-width:100%}
   footer button {padding:7px}
   #totals {grid-template-columns:1fr 1fr}
 }
@@ -94,8 +95,10 @@ footer {margin:15px 0 40px}
   <input type="search" id="search" aria-label="Search cases" placeholder="Find a block, creature, item ID or circuit">
   <select id="groups" aria-label="Case group"><option value="">All groups</option></select>
   <select id="basis" aria-label="Reference source" hidden><option value="">All sources</option></select>
+  <select id="fields" aria-label="Compared field" hidden><option value="">All fields</option></select>
   <button id="clear">Reset filters</button>
 </div>
+<p id="selection" role="status" hidden></p>
 <section aria-label="Simulation cases">
   <div class="row"><b>Case</b><span class="group">Group</span><span>Reference checks</span></div>
   <div id="list"></div>
@@ -156,6 +159,11 @@ const title = (group,key,row) => {
   if (group==="brew") return item(row.ingredient)+" · "+row.input+" → "+row.output;
   if (group==="bottle") return (row.dose?.effect||"Plain bottle")+" · "+key;
   if (row.name) return row.name.replace(/([a-z])([A-Z])/g,"$1 $2")+" · "+key;
+  if (group==="pair") {
+    const halves=row.material===26?["foot","head"]:["lower half","upper half"];
+    return item(row.source)+" → "+item(row.material)+" · "+halves[row.half];
+  }
+  if (group==="crossing") return item(row.material)+" blocking "+item(row.receiver);
   if (group==="serving") return "Cake · serving "+key;
   if (group==="container") return item(row.item)+" · "+(key.split("/")[1]||key);
   if (group==="release") return item(row.material)+" · last contact at tick "+row.last_contact;
@@ -174,11 +182,9 @@ for (const group of Object.keys(cases).sort()) {
   for (const [key,facts] of entries) {
     const name=title(group,key,facts);
     const comparisons=byCase.get(group+"/"+key)||[];
-    const badges={};
-    for (const c of comparisons) badges[c.status]=(badges[c.status]||0)+1;
-    if (!comparisons.length) badges.unchecked=1;
     const ids=[];
-    if (["fuel","smelt","item","food","meal_effect","tools"].includes(group)) ids.push("item:"+key);
+    if (["fuel","smelt","item","food","meal_effect","tools","wear"].includes(group)) ids.push("item:"+key);
+    if (group==="enchantment") ids.push("enchantment:"+key);
     const material=(id,meta)=>reference?.pages["variant:"+id+":"+meta]?"variant:"+id+":"+meta:"item:"+id;
     if (facts.output?.id) ids.push(material(facts.output.id,facts.output.meta));
     for (const input of facts.ingredients||[]) ids.push("item:"+input);
@@ -190,8 +196,8 @@ for (const group of Object.keys(cases).sort()) {
       ids.splice(0,ids.length,direct,"item:"+facts.material);
     }
     const pages=Array.from(new Map(ids.map(id=>reference?.pages[id]).filter(Boolean).map(p=>[p.url,p])).values());
-    const words=[name,group,key,facts.name,...ids,...pages.map(p=>p.title),...comparisons.flatMap(c=>[c.field,c.reason,c.basis])].join(" ").toLowerCase();
-    rows.push({group,key,name,facts,badges,comparisons,pages,words});
+    const words=[name,group,key,...ids,...pages.map(p=>p.title),JSON.stringify(facts)].join(" ").toLowerCase();
+    rows.push({group,key,name,facts,comparisons,pages,words});
   }
 }
 if (reference) {
@@ -201,12 +207,16 @@ if (reference) {
     " checks across "+byCase.size.toLocaleString()+" of "+rows.length.toLocaleString()+" cases."+mismatch;
   for (const [name,count] of sources) $("basis").add(new Option(name+" ("+count+")",name));
   $("basis").hidden=!sources.size;
+  $("fields").hidden=!sources.size;
 }
 let status="",start=0;
 const size=30;
 function selectStatus(value) {
   status=value;
-  if(status==="unchecked") $("basis").value="";
+  if (status==="unchecked") {
+    $("basis").value="";
+    $("fields").value="";
+  }
   for(const button of $("totals").children) button.setAttribute("aria-pressed",button.dataset.status===status);
   render();
 }
@@ -221,7 +231,7 @@ metric("All cases",rows.length,"");
 for (const key of ["match","different","unknown","stale"]) {
   if (reference && (key!=="stale" || totals.stale)) metric(label(key,totals[key]),totals[key]||0,key);
 }
-if(reference) metric(statuses.unchecked,rows.filter(r=>r.badges.unchecked).length,"unchecked");
+if(reference) metric(statuses.unchecked,rows.filter(r=>!r.comparisons.length).length,"unchecked");
 function detail(row) {
   const box=node("div",undefined,"detail");
   const left=node("div"), right=node("div");
@@ -248,15 +258,52 @@ function render(offset=0) {
   const q=$("search").value.trim().toLowerCase().split(/\s+/);
   const group=$("groups").value;
   const basis=$("basis").value;
-  const visible=rows.filter(r=>(!group||r.group===group)&&(!status||r.badges[status])
-    && (!basis || r.comparisons.some(c=>c.basis===basis&&(!status||c.status===status)))
-    && q.every(word=>r.words.includes(word)));
+  const field=$("fields").value;
+  const visible=[],fields=new Map();
+  let count=0;
+  for (const row of rows) {
+    if (group && row.group!==group) continue;
+    // All filters must hold for the same check. A hardness difference and
+    // a light match on one state must never imply a light difference.
+    const extra=q.filter(word=>!row.words.includes(word));
+    if (!row.comparisons.length) {
+      if ((!status||status==="unchecked") && !basis && !field && !extra.length) visible.push(row);
+      continue;
+    }
+    const comparisons=[];
+    for (const c of row.comparisons) {
+      if ((status && c.status!==status) || (basis && c.basis!==basis)) continue;
+      if (extra.length) {
+        const description=[c.field,c.reason,c.basis].join(" ").toLowerCase();
+        if (!extra.every(word=>description.includes(word))) continue;
+      }
+      fields.set(c.field,(fields.get(c.field)||0)+1);
+      if (!field || field===c.field) comparisons.push(c);
+    }
+    if (comparisons.length) {
+      visible.push({...row,comparisons});
+      count+=comparisons.length;
+    }
+  }
+  if (reference) {
+    if (field && !fields.has(field)) fields.set(field,0);
+    const options=Array.from(fields).sort(([a],[b])=>a.localeCompare(b));
+    $("fields").replaceChildren(new Option("All fields",""),
+      ...options.map(([key,n])=>new Option(key+" ("+n+")",key)));
+    $("fields").value=field;
+    $("selection").hidden=!(status||basis||field||group||q[0]);
+    $("selection").textContent=visible.length.toLocaleString()+(visible.length===1?" case":" cases")+
+      " · "+count.toLocaleString()+(count===1?" check":" checks")+" in this selection";
+  }
   start=offset;
   $("list").replaceChildren();
   for (const row of visible.slice(start,start+size)) {
     const entry=node("details"), header=node("summary"), chips=node("span",undefined,"chips");
+    const badges={};
+    for (const c of row.comparisons) badges[c.status]=(badges[c.status]||0)+1;
+    if (!row.comparisons.length) badges.unchecked=1;
     for (const key of Object.keys(statuses)) {
-      const n=row.badges[key];
+      const n=badges[key];
       if (n) chips.append(node("span",(key==="unchecked"?"":n+" ")+label(key,n),"chip "+key));
     }
     header.append(node("b",row.name),node("span",row.group,"group"),chips);
@@ -275,8 +322,11 @@ function render(offset=0) {
 }
 $("search").oninput=()=>render();
 $("groups").onchange=()=>render();
-$("basis").onchange=()=>selectStatus(status==="unchecked"?"":status);
-$("clear").onclick=()=>{ $("groups").value="";$("basis").value="";$("search").value="";selectStatus(""); };
+$("fields").onchange=$("basis").onchange=()=>selectStatus(status==="unchecked"?"":status);
+$("clear").onclick=()=>{
+  for (const id of ["groups","basis","fields","search"]) $(id).value="";
+  selectStatus("");
+};
 function changePage(offset) {
   render(offset);
   $("list").querySelector("summary")?.focus();
