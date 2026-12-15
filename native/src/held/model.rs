@@ -6,6 +6,7 @@ pub(crate) fn append(
     out: &mut Vec<Vertex>,
     stack: Option<Stack>,
     pose: Option<u8>,
+    raised: bool,
     center: Vec3,
     rotation: Quat,
     scale: f32,
@@ -38,7 +39,7 @@ pub(crate) fn append(
                 }
             }
             Grip::Bow => bow(out, pose),
-            _ => out.extend_from_slice(sprite(stack)),
+            _ => out.extend_from_slice(sprite(stack, raised)),
         }
     } else {
         // Same skin layout and second clothing layer as the explorer.
@@ -51,11 +52,20 @@ pub(crate) fn append(
     }
 }
 
-fn sprite(stack: Stack) -> &'static [Vertex] {
+fn sprite(stack: Stack, raised: bool) -> &'static [Vertex] {
     static MODELS: [OnceLock<Vec<Vertex>>; 256] = [const { OnceLock::new() }; 256];
+    static OPEN: [OnceLock<Vec<Vertex>>; 256] = [const { OnceLock::new() }; 256];
+    let open = raised && stack.id == 373 && rustcraft_survival::life::consumable_stack(stack);
+    let cache = if open { &OPEN } else { &MODELS };
     let [ox, oy] = item_art::sprite_origin(stack);
-    MODELS[(oy + ox / 16) as usize].get_or_init(|| {
-        let sheet = item_art::sprite_sheet();
+    cache[(oy + ox / 16) as usize].get_or_init(|| {
+        let bottle;
+        let (sheet, ox, oy) = if open {
+            bottle = item_art::open_bottle(stack);
+            (&bottle, 0, 0)
+        } else {
+            (item_art::sprite_sheet(), ox, oy)
+        };
         let sample = |x: i32, y: i32| -> Option<[u8; 3]> {
             if !(0..16).contains(&x) || !(0..16).contains(&y) {
                 return None;
@@ -114,6 +124,30 @@ fn sprite(stack: Stack) -> &'static [Vertex] {
         }
         out
     })
+}
+
+#[test]
+fn only_raised_drinkable_bottles_lose_the_stopper() {
+    let top = |mesh: &[Vertex]| mesh.iter().map(|v| v.pos[1]).fold(f32::MIN, f32::max);
+    let mut opened = std::collections::HashSet::new();
+    for meta in [0, 16, 32, 64, 8192, 8193, 8225, 8257, 16384, 16420, 65536] {
+        let stack = Stack {
+            meta,
+            ..Stack::one(373)
+        };
+        let closed = sprite(stack, false);
+        let raised = sprite(stack, true);
+        if rustcraft_survival::life::consumable_stack(stack) {
+            assert_eq!(top(closed), 8.);
+            assert_eq!(top(raised), 7.);
+            let colors: Vec<_> = raised.iter().map(|v| v.color.map(f32::to_bits)).collect();
+            assert!(opened.insert(colors), "identical open bottle at {meta}");
+        } else {
+            assert!(std::ptr::eq(closed, raised));
+        }
+        assert!(std::ptr::eq(closed, sprite(stack, false)));
+    }
+    assert_eq!(opened.len(), 8);
 }
 
 #[test]

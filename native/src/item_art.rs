@@ -4,6 +4,8 @@ use eframe::egui::{self, Color32, Painter, Rect, Stroke};
 use rustcraft_survival::Stack;
 mod fixtures;
 mod sprites;
+pub(crate) use sprites::open_bottle;
+
 pub(crate) fn sprite_sheet() -> &'static image::RgbaImage {
     sprites::sheet()
 }

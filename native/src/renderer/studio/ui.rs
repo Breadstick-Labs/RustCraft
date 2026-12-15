@@ -155,7 +155,7 @@ impl Studio {
         if preview.meal {
             anyhow::ensure!(
                 consumable_stack(self.items[self.current].stack),
-                "The meal pose needs edible food or milk"
+                "The meal pose needs food, milk or a drinkable bottle"
             );
             self.controls.meal = Some(0.5);
         }

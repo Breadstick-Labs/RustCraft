@@ -570,6 +570,7 @@ fn centered_model(out: &mut Vec<terrain::Vertex>, stack: Stack, aspect: f32, con
         out,
         Some(stack),
         controls.pose,
+        false,
         Vec3::ZERO,
         Quat::IDENTITY,
         1.,

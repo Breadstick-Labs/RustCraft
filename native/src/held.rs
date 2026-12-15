@@ -275,6 +275,7 @@ impl Hand {
             out,
             self.stack,
             self.pose,
+            self.meal.is_some_and(|t| bite_motion(t).0 >= 0.5),
             pose.wrist,
             pose.rotation,
             pose.size,
@@ -343,8 +344,10 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, arm: f32, crouch: 
         * Quat::from_rotation_z(guard)
         * Quat::from_rotation_x(tilt)
         * Quat::from_rotation_y(yaw);
+    let mut raised = false;
     if p.gesture.meal_tick.is_some() {
         let (weight, bite) = meal_motion(p);
+        raised = weight >= 0.5;
         let lower = forearm(p, arm);
         let elbow = Vec3::new(6., 23. - crouch, 0.) - bend * Vec3::Y * 5.;
         let contact = elbow - lower * Vec3::Y * 4.3;
@@ -366,6 +369,7 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, arm: f32, crouch: 
         out,
         Some(stack),
         p.weapon_pose,
+        raised,
         center + orientation * Vec3::Y * lift * scale,
         orientation,
         scale * size,
@@ -463,8 +467,8 @@ mod tests {
         }
     }
 
-    const MEALS: [u16; 17] = [
-        260, 282, 297, 319, 320, 322, 335, 349, 350, 357, 360, 363, 364, 365, 366, 367, 375,
+    const MEALS: [u16; 18] = [
+        260, 282, 297, 319, 320, 322, 335, 349, 350, 357, 360, 363, 364, 365, 366, 367, 373, 375,
     ];
 
     #[test]

@@ -88,7 +88,7 @@ pub(super) fn tile(meta: u16) -> u32 {
     if i < 16 { 176 + i } else { 204 + i - 16 }
 }
 
-pub(super) fn draw(c: &mut Sprite, stack: Stack) {
+pub(super) fn draw(c: &mut Sprite, stack: Stack, open: bool) {
     let b = style(stack.meta as u16);
     let glass = [
         [65, 99, 123],
@@ -149,7 +149,11 @@ pub(super) fn draw(c: &mut Sprite, stack: Stack) {
             &glass,
         );
     } else {
-        c.stamp([6, 1], &[b"2211", b"1110", b"0000"], &seal);
+        if open {
+            c.stamp([5, 2], &[b".3221."], &glass);
+        } else {
+            c.stamp([6, 1], &[b"2211", b"1110", b"0000"], &seal);
+        }
         c.stamp(
             [2, 3],
             &[
@@ -168,6 +172,9 @@ pub(super) fn draw(c: &mut Sprite, stack: Stack) {
             ],
             &glass,
         );
+        if open {
+            c.stamp([5, 3], &[b"300001", b"233211"], &glass);
+        }
     }
     let fluid = [
         shade(b.color, 133),
@@ -198,6 +205,7 @@ pub(super) fn draw(c: &mut Sprite, stack: Stack) {
         Seal::Strong if b.splash => {
             c.stamp([9, 1], &[b".221.", b"..210", b"1..11", b".10.."], &seal)
         }
+        Seal::Strong if open => c.stamp([5, 5], &[b"221110"], &seal),
         Seal::Strong => c.stamp([5, 1], &[b"221211", b"010100", b".1..1."], &seal),
         Seal::Long => c.stamp(
             [if b.splash { 6 } else { 5 }, 4],

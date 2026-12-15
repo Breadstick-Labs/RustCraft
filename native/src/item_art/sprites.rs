@@ -47,10 +47,22 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
 }
 
 fn rasterize(sheet: &mut image::RgbaImage, s: Stack) {
-    let [ox, oy] = origin(s);
     let mut canvas = Sprite::default();
     draw(&mut canvas, s);
-    let bevel = tool(s.id).is_some();
+    paint(sheet, origin(s), &canvas, tool(s.id).is_some());
+}
+
+// Only the raised hand needs an open bottle. Give its mesh the same
+// pixel outline without claiming more slots in the inventory atlas.
+pub(crate) fn open_bottle(s: Stack) -> image::RgbaImage {
+    let mut tile = image::RgbaImage::new(16, 16);
+    let mut canvas = Sprite::default();
+    bottles::draw(&mut canvas, s, true);
+    paint(&mut tile, [0, 0], &canvas, false);
+    tile
+}
+
+fn paint(sheet: &mut image::RgbaImage, [ox, oy]: [u32; 2], canvas: &Sprite, bevel: bool) {
     for j in 0..16 {
         for i in 0..16 {
             let pixel = canvas.pixels[j][i].or_else(|| {
@@ -461,7 +473,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         370 => materials::tear(c),
         371 => materials::nugget(c),
         372 => harvest::wart(c),
-        373 | 374 => bottles::draw(c, s),
+        373 | 374 => bottles::draw(c, s, false),
         375 => {
             c.circle([8., 8.], 5.8, [108, 43, 56]);
             c.circle([8., 7.], 4., [206, 64, 69]);
