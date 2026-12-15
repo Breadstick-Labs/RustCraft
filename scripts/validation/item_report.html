@@ -97,6 +97,7 @@ function append(parent, tag, text) {
 function tiles(row) {
   const result = [];
   if (row?.tiles?.sprite != null) result.push(['Sprite', 'sprite:' + row.tiles.sprite]);
+  if (row?.tiles?.worn != null) result.push(['Worn', 'sprite:' + row.tiles.worn]);
   const roles = row?.tiles?.roles ?? ['Side','Top','Base'];
   row?.tiles?.terrain?.forEach((id,i) => result.push([roles[i], 'terrain:' + id]));
   [...new Set(row?.tiles?.variant)].forEach(id => result.push(['Variant', 'variant:' + id]));

@@ -24,6 +24,7 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
     static ATLAS: std::sync::OnceLock<image::RgbaImage> = std::sync::OnceLock::new();
     ATLAS.get_or_init(|| {
         let mut sheet = image::RgbaImage::new(256, 256);
+        gear::fabric(&mut sheet);
         for def in rustcraft_survival::ITEMS.iter().filter(|i| i.id >= 256) {
             let mut paint = |meta| {
                 rasterize(

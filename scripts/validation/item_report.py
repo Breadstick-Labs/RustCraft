@@ -32,6 +32,8 @@ def tile_keys(row):
     assigned = row["tiles"]
     if assigned["sprite"] is not None:
         yield f'sprite:{assigned["sprite"]}'
+    if "worn" in assigned:
+        yield f'sprite:{assigned["worn"]}'
     for tile in assigned["terrain"] or ():
         yield f"terrain:{tile}"
     for tile in assigned.get("variant", ()):

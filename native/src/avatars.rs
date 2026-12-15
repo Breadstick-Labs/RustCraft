@@ -1,6 +1,7 @@
 //! Player, held-item and moving entity geometry.
 mod animals;
 mod creatures;
+mod worn;
 
 pub use creatures::CreatureModel;
 
@@ -94,44 +95,44 @@ fn append_standing(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
                 + rotation * (offset + joint + bend * (Vec3::from(center) + local - joint)) * scale
         });
     }
-    let mut plate =
-        |slot: usize, center: [f32; 3], half: [f32; 3], pivot: f32, angle: f32, tone: f32| {
-            let tint = match p.armor[slot] {
-                298..=301 => [0.54, 0.31, 0.19],
-                302..=305 => [0.44, 0.48, 0.54],
-                306..=309 => [0.79, 0.84, 0.85],
-                310..=313 => [0.26, 0.85, 0.79],
-                314..=317 => [0.98, 0.72, 0.21],
-                _ => return,
-            };
-            let start = vertices.len();
-            cuboid(
-                vertices,
-                [0.; 3],
-                0.,
-                center,
-                half,
-                tint.map(|v| (v * tone).min(1.)),
-            );
-            let joint = Vec3::Y * pivot;
-            let bend = glam::Quat::from_rotation_x(angle);
-            let offset = if pivot > 12. {
-                -Vec3::Y * crouch
-            } else {
-                Vec3::ZERO
-            };
-            for v in &mut vertices[start..] {
-                let pos = offset + joint + bend * (Vec3::from(v.pos) - joint);
-                v.pos = (Vec3::from(p.feet) + rotation * pos * scale).to_array();
-            }
+    use worn::Finish::*;
+    let mut plate = |slot: usize,
+                     center: [f32; 3],
+                     half: [f32; 3],
+                     pivot: f32,
+                     angle: f32,
+                     finish: worn::Finish| {
+        let start = vertices.len();
+        worn::plate(vertices, p.armor[slot], center, half, finish);
+        if start == vertices.len() {
+            return;
+        }
+        let joint = Vec3::Y * pivot;
+        let bend = glam::Quat::from_rotation_x(angle);
+        let offset = if pivot > 12. {
+            -Vec3::Y * crouch
+        } else {
+            Vec3::ZERO
         };
-    plate(0, [0., 31.6, 0.], [4.8, 1.25, 4.8], 24., p.pitch, 1.);
-    plate(0, [0., 30.6, -4.85], [4.84, 0.32, 0.14], 24., p.pitch, 0.63);
-    plate(0, [0., 27.5, 4.5], [4.7, 3., 0.35], 24., p.pitch, 0.82);
-    plate(1, [0., 18.8, 0.], [4.4, 5.55, 2.5], 18., 0., 1.);
-    plate(1, [0., 14.3, 0.], [4.48, 0.85, 2.55], 18., 0., 0.53);
-    plate(1, [0., 14.3, -2.65], [1.12, 0.9, 0.15], 18., 0., 1.28);
-    plate(1, [0., 23.2, -2.59], [2.6, 1.2, 0.15], 18., 0., 0.73);
+        for v in &mut vertices[start..] {
+            let pos = offset + joint + bend * (Vec3::from(v.pos) - joint);
+            v.pos = (Vec3::from(p.feet) + rotation * pos * scale).to_array();
+        }
+    };
+    plate(0, [0., 31.6, 0.], [4.8, 1.25, 4.8], 24., p.pitch, Cap);
+    plate(
+        0,
+        [0., 30.6, -4.85],
+        [4.84, 0.32, 0.14],
+        24.,
+        p.pitch,
+        Solid(0.63),
+    );
+    plate(0, [0., 27.5, 4.5], [4.7, 3., 0.35], 24., p.pitch, Cap);
+    plate(1, [0., 18.8, 0.], [4.4, 5.55, 2.5], 18., 0., Torso);
+    plate(1, [0., 14.3, 0.], [4.48, 0.85, 2.55], 18., 0., Solid(0.53));
+    plate(1, [0., 14.3, -2.65], [1.12, 0.9, 0.15], 18., 0., Clasp);
+    plate(1, [0., 23.2, -2.59], [2.6, 1.2, 0.15], 18., 0., Solid(0.73));
     for side in [-1., 1.] {
         let arm = if side > 0. { hand } else { left };
         let leg = -side * stride;
@@ -141,27 +142,34 @@ fn append_standing(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
             [0.38, 2.9, 4.6],
             24.,
             p.pitch,
-            0.9,
+            Cap,
         );
-        plate(1, [6. * side, 22., 0.], [2.52, 2.4, 2.55], 23., arm, 1.08);
-        plate(1, [6. * side, 20., 0.], [2.58, 0.55, 2.63], 23., arm, 0.67);
-        plate(2, [2. * side, 8.1, 0.], [2.27, 4.2, 2.35], 12., leg, 0.88);
+        plate(1, [6. * side, 22., 0.], [2.52, 2.4, 2.55], 23., arm, Sleeve);
+        plate(
+            1,
+            [6. * side, 20., 0.],
+            [2.58, 0.55, 2.63],
+            23.,
+            arm,
+            Solid(0.67),
+        );
+        plate(2, [2. * side, 8.1, 0.], [2.27, 4.2, 2.35], 12., leg, Leg);
         plate(
             2,
             [2. * side, 6., -2.38],
             [1.65, 1.34, 0.23],
             12.,
             leg,
-            1.13,
+            Solid(1.13),
         );
-        plate(3, [2. * side, 2., -0.3], [2.39, 2., 2.76], 12., leg, 1.);
+        plate(3, [2. * side, 2., -0.3], [2.39, 2., 2.76], 12., leg, Boot);
         plate(
             3,
             [2. * side, 0.47, -0.3],
             [2.43, 0.47, 2.81],
             12.,
             leg,
-            0.52,
+            Solid(0.52),
         );
     }
     crate::held::attach(vertices, p, hand, crouch);

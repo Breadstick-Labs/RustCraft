@@ -88,8 +88,10 @@ impl Wardrobe {
         let block = held
             .and_then(|s| rustcraft_voxel::Block::from_item(s.id, s.meta))
             .and_then(|b| crate::item_art::block_icon(ui.ctx(), b));
+        let sprites = crate::item_art::sprite_texture(ui.ctx()).id();
         let texture = |face: &[crate::terrain::Vertex; 6]| match face[0].tile & 511 {
             400 => Some(self.texture.id()),
+            480 => Some(sprites),
             0..=399 => block.as_ref().map(|b| b.texture),
             _ => None,
         };
@@ -125,6 +127,19 @@ impl Wardrobe {
                     } else {
                         crate::item_art::quad(&mut mesh, [tl, tr, br, bl], uv, shade);
                     }
+                } else if material == Some(sprites) {
+                    // Equipped cloth uses the same absolute sprite texels as
+                    // the actor shader. Preserve each joint's winding.
+                    let start = mesh.vertices.len() as u32;
+                    for (pos, i) in points.into_iter().zip([0, 5, 2, 1]) {
+                        let [x, y, _] = face[i].color;
+                        mesh.vertices.push(egui::epaint::Vertex {
+                            pos,
+                            uv: egui::pos2(x, y) / 256.,
+                            color: egui::Color32::WHITE,
+                        });
+                    }
+                    mesh.indices.extend([0, 1, 2, 0, 2, 3].map(|i| start + i));
                 } else if material.is_none() {
                     let [red, green, blue] = face[0].color.map(|x| (255. * x) as u8);
                     let color = egui::Color32::from_rgb(red, green, blue);
@@ -146,4 +161,36 @@ impl Wardrobe {
             painter.add(mesh);
         }
     }
+}
+
+#[test]
+fn inventory_draws_equipped_panels_from_the_shared_sprite_sheet() {
+    let ctx = egui::Context::default();
+    let outfit = Wardrobe::new(&ctx, super::ranger());
+    let sprites = crate::item_art::sprite_texture(&ctx).id();
+    // Use four materials at once to catch any slot-to-tile swaps.
+    let armor = [298, 303, 308, 313];
+    let frame = ctx.run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            outfit.inventory(ui, egui::vec2(192., 256.), armor, None);
+        });
+    });
+    let mut seen = std::collections::BTreeSet::new();
+    for shape in frame.shapes {
+        if let egui::Shape::Mesh(mesh) = shape.shape
+            && mesh.texture_id == sprites
+        {
+            for v in &mesh.vertices {
+                let tile = (v.uv.x * 16.) as u32 + (v.uv.y * 16.) as u32 * 16;
+                seen.insert(tile);
+            }
+        }
+    }
+    assert_eq!(
+        seen,
+        armor
+            .into_iter()
+            .filter_map(crate::item_art::armor_tile)
+            .collect()
+    );
 }

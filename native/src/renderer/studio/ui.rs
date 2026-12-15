@@ -86,7 +86,7 @@ impl Studio {
         Self {
             stage,
             targets,
-            sprites: source(ctx, "Sprite source", item_art::sprite_sheet()),
+            sprites: item_art::sprite_texture(ctx),
             atlas: source(ctx, "Terrain source", pixels),
             variants: source(ctx, "Variant art", &textures::variants::row(pixels)),
             pack,
@@ -377,7 +377,18 @@ impl Studio {
         });
         heading(ui, "TEXTURE SOURCE");
         let mut lookup = None;
-        if let Some(tile) = entry.tiles.sprite {
+        if let (Some(item), Some(worn)) = (entry.tiles.sprite, entry.tiles.worn) {
+            ui.horizontal(|ui| {
+                for (tile, label) in [(item, "Item"), (worn, "Worn")] {
+                    ui.vertical(|ui| {
+                        if tile_image(ui, &self.sprites, tile, 88., "sprite") {
+                            lookup = Some(format!("sprite:{tile}"));
+                        }
+                        ui.monospace(format!("{label} {tile}"));
+                    });
+                }
+            });
+        } else if let Some(tile) = entry.tiles.sprite {
             let [x, y] = item_art::sprite_origin(stack);
             ui.horizontal(|ui| {
                 if tile_image(ui, &self.sprites, tile, 96., "sprite") {

@@ -11,6 +11,29 @@ pub(crate) fn sprite_origin(s: Stack) -> [u32; 2] {
     sprites::origin(s)
 }
 
+// Sprites for IDs through 405 end at 149. The dyes start at 160.
+pub(crate) fn armor_tile(id: u16) -> Option<u32> {
+    (298..=317)
+        .contains(&id)
+        .then(|| 150 + u32::from((id - 298) / 4))
+}
+
+// The sprite sheet is immutable and shared by slots, the wardrobe and
+// Studio. Reloading a terrain pack only replaces the block icons.
+pub(crate) fn sprite_texture(ctx: &egui::Context) -> egui::TextureHandle {
+    let key = egui::Id::new("item-sprites");
+    if let Some(handle) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(key)) {
+        return handle;
+    }
+    let texture = ctx.load_texture(
+        "Items",
+        egui::ColorImage::from_rgba_unmultiplied([256, 256], sprite_sheet().as_raw()),
+        egui::TextureOptions::NEAREST,
+    );
+    ctx.data_mut(|data| data.insert_temp(key, texture.clone()));
+    texture
+}
+
 type Rgb = [u8; 3];
 const WOOD: Rgb = [144, 96, 56];
 const STEEL: Rgb = [186, 201, 202];
@@ -96,7 +119,6 @@ const STATES: usize = rustcraft_voxel::Block::ALL.len();
 // Keep all three faces for an equipped item that can be turned over.
 const ICON_HEIGHT: usize = (STATES * 3).div_ceil(16) * 16;
 struct Icons {
-    items: egui::TextureHandle,
     atlas: egui::TextureHandle,
     visible: [bool; STATES],
 }
@@ -144,19 +166,10 @@ pub fn install(ctx: &egui::Context, pixels: &image::RgbaImage) {
         egui::ColorImage::from_rgba_unmultiplied([256, ICON_HEIGHT], pixels.as_raw()),
         egui::TextureOptions::NEAREST,
     );
-    let items = ctx.load_texture(
-        "Items",
-        egui::ColorImage::from_rgba_unmultiplied([256, 256], sprite_sheet().as_raw()),
-        egui::TextureOptions::NEAREST,
-    );
     ctx.data_mut(|data| {
         data.insert_temp(
             egui::Id::new("item-atlas"),
-            std::sync::Arc::new(Icons {
-                atlas,
-                visible,
-                items,
-            }),
+            std::sync::Arc::new(Icons { atlas, visible }),
         )
     });
 }
@@ -383,17 +396,12 @@ pub fn icon(p: &Painter, r: Rect, s: Stack) {
         block(&Canvas { p, r }, s);
         return;
     }
-    if let Some(icons) = p
-        .ctx()
-        .data(|d| d.get_temp::<std::sync::Arc<Icons>>(egui::Id::new("item-atlas")))
-    {
-        let [x, y] = sprite_origin(s).map(|v| v as f32);
-        let uv = Rect::from_min_size(
-            egui::pos2(x + 0.01, y + 0.01) / 256.,
-            egui::Vec2::splat(15.98 / 256.),
-        );
-        p.image(icons.items.id(), r, uv, Color32::WHITE);
-    }
+    let [x, y] = sprite_origin(s).map(|v| v as f32);
+    let uv = Rect::from_min_size(
+        egui::pos2(x + 0.01, y + 0.01) / 256.,
+        egui::Vec2::splat(15.98 / 256.),
+    );
+    p.image(sprite_texture(p.ctx()).id(), r, uv, Color32::WHITE);
 }
 
 #[test]

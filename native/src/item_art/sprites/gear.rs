@@ -1,10 +1,9 @@
 //! Warm seams for leather, dark links for chain and a cool bevel for plate.
 use super::*;
 
-pub(super) fn armor(c: &mut Sprite, id: u16) {
+fn palette(kind: u16) -> [Rgb; 8] {
     // Dark to light, two trim colors and the buckle.
-    let kind = (id - 298) / 4;
-    let ramp = match kind {
+    match kind {
         0 => [
             [75, 35, 27],
             [114, 55, 32],
@@ -55,7 +54,88 @@ pub(super) fn armor(c: &mut Sprite, id: u16) {
             [255, 246, 145],
             DIAMOND,
         ],
-    };
+    }
+}
+
+// Worn panels share the exact palette of their four corresponding icons.
+// Each tile holds the torso and cap on the left and the leg, shoulder and
+// cuff on the right. See avatars::worn for the model-space sampling.
+pub(super) fn fabric(sheet: &mut image::RgbaImage) {
+    const HIDE: [&[u8; 16]; 16] = [
+        b"4333322221433321",
+        b"3265555621326521",
+        b"3326666221332221",
+        b"3622222261362261",
+        b"3232222221332221",
+        b"3622222261362261",
+        b"3222222121322211",
+        b"3622222161211110",
+        b"2211111111433321",
+        b"1555555550365261",
+        b"4333322221332221",
+        b"3262626261322211",
+        b"2211111110262621",
+        b"3622221261211110",
+        b"2222211111656565",
+        b"1555555550111117",
+    ];
+    const LINKS: [&[u8; 16]; 16] = [
+        b"3443433331343332",
+        b"2331233123233123",
+        b"2103210321210321",
+        b"3321332132332132",
+        b"0321032103032103",
+        b"2331233123233123",
+        b"2103210321210321",
+        b"3321332132121210",
+        b"0321032103433332",
+        b"2111111110233123",
+        b"4433333332210321",
+        b"2331233123332132",
+        b"2103210321032103",
+        b"3321332132121210",
+        b"0321032103333332",
+        b"2111111110111117",
+    ];
+    const PLATE: [&[u8; 16]; 16] = [
+        b"3443333321344332",
+        b"4333222221433221",
+        b"3322222221332221",
+        b"3212222121322221",
+        b"3223113221322211",
+        b"3222332221222211",
+        b"3222222221322111",
+        b"3222222211211110",
+        b"2222211111344332",
+        b"2111111110433221",
+        b"3444333321332221",
+        b"4333222221322211",
+        b"3322222221222111",
+        b"3222222211211110",
+        b"3222211111633336",
+        b"2111111110111117",
+    ];
+    for kind in 0..5 {
+        let tile = armor_tile(298 + 4 * kind).unwrap();
+        let ramp = palette(kind);
+        let swatch = match kind {
+            0 => &HIDE,
+            1 => &LINKS,
+            _ => &PLATE,
+        };
+        for (y, row) in swatch.iter().enumerate() {
+            for (x, &digit) in row.iter().enumerate() {
+                let [r, g, b] = ramp[usize::from(digit - b'0')];
+                sheet[(tile % 16 * 16 + x as u32, tile / 16 * 16 + y as u32)] =
+                    image::Rgba([r, g, b, 255]);
+            }
+        }
+    }
+}
+
+pub(super) fn armor(c: &mut Sprite, id: u16) {
+    let kind = (id - 298) / 4;
+    let ramp = palette(kind);
     match (id - 298) % 4 {
         0 => {
             c.stamp(

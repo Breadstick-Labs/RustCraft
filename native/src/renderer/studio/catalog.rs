@@ -21,6 +21,8 @@ pub(super) struct Entry {
 #[derive(Clone, Copy, serde::Serialize)]
 pub(super) struct Tiles {
     pub sprite: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worn: Option<u32>,
     pub terrain: Option<[u32; 3]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub roles: Option<[&'static str; 3]>,
@@ -35,6 +37,7 @@ impl Tiles {
                 let [x, y] = item_art::sprite_origin(s);
                 y + x / 16
             }),
+            worn: stack.and_then(|s| item_art::armor_tile(s.id)),
             terrain: block
                 .filter(|&b| b != Block::Air)
                 .map(|b| [0, 1, 2].map(|face| terrain::source_tile(b, face) & 511)),
@@ -63,7 +66,9 @@ impl Tiles {
 
     fn matches(self, query: &str) -> bool {
         match query.split_once(':') {
-            Some(("sprite", n)) => self.sprite.is_some_and(|tile| n.parse() == Ok(tile)),
+            Some(("sprite", n)) => n
+                .parse::<u32>()
+                .is_ok_and(|i| self.sprite == Some(i) || self.worn == Some(i)),
             Some(("terrain", n)) => self
                 .terrain
                 .is_some_and(|tiles| n.parse::<u32>().is_ok_and(|tile| tiles.contains(&tile))),
@@ -198,6 +203,15 @@ mod tests {
             assert!(cart.tiles.sprite.is_some());
         }
         assert_eq!(find("sprite:22"), ["278:0"]);
+        assert_eq!(find("sprite:151"), ["302:0", "303:0", "304:0", "305:0"]);
+        let materials: BTreeSet<_> = entries.iter().filter_map(|e| e.tiles.worn).collect();
+        assert_eq!(materials.len(), 5);
+        assert!(
+            entries
+                .iter()
+                .filter_map(|e| e.tiles.sprite)
+                .all(|i| !materials.contains(&i))
+        );
         assert_eq!(find("variant:3"), ["31:2"]);
         assert_eq!(find("variant:15"), ["98:2"]);
         for entry in entries {

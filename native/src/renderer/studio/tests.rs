@@ -1,6 +1,33 @@
 use super::*;
 
 #[test]
+fn every_equipped_piece_keeps_its_material_as_the_explorer_moves() {
+    for id in 298..=317 {
+        let mut peer = explorer(Stack::one(id), Controls::default());
+        assert_eq!(peer.armor[usize::from((id - 298) % 4)], id);
+        let draw = |peer: &Peer, stride| {
+            let mut mesh = vec![];
+            crate::avatars::append_peer(&mut mesh, peer, 0, stride);
+            mesh.into_iter()
+                .filter(|v| v.tile & 511 == 480)
+                .map(|v| v.color)
+                .collect::<Vec<_>>()
+        };
+        let uv = draw(&peer, 0.);
+        assert!(!uv.is_empty());
+        for &[x, y, _] in &uv {
+            let tile = (x as u32 / 16) + (y as u32 / 16) * 16;
+            assert_eq!(Some(tile), item_art::armor_tile(id));
+            assert_eq!(item_art::sprite_sheet()[(x as u32, y as u32)][3], 255);
+        }
+        peer.yaw = 2.1;
+        peer.pitch = 0.42;
+        peer.sneak = true;
+        assert_eq!(draw(&peer, 0.5), uv);
+    }
+}
+
+#[test]
 fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
     let rest = Controls::default();
     let active = Controls {
