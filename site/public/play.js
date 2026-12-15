@@ -14,7 +14,7 @@ function show(position) {
     const source = shots[index].querySelector('img')
     picture.src = source.src
     picture.alt = source.alt
-    viewer.querySelector('#caption').textContent = shots[index].textContent
+    viewer.querySelector('#caption').textContent = shots[index].querySelector('h3').textContent
     syncMovie()
     return
   }

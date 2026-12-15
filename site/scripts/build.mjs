@@ -51,8 +51,6 @@ if (playable) {
 writeFileSync('dist/robots.txt', meta.robots)
 writeFileSync('dist/sitemap.xml', meta.sitemap)
 copyFileSync('../native/assets/icon.png', 'dist/icon.png')
-copyFileSync('../docs/harvest.png', 'dist/harvest.png')
-copyFileSync('../docs/millwater.jpg', 'dist/millwater.jpg')
 copyFileSync('../server.env.example', 'dist/server.env.example')
 copyFileSync('../LICENSE', 'dist/license.txt')
 mkdirSync('dist/fonts')

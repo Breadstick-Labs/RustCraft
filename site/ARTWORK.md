@@ -4,9 +4,35 @@
 
 The [hero production guide](HERO.md) covers the in-engine shoot, the three WebM encodes, frame-zero WebP posters, the H.264 fallback and link previews. The home page uses the sunrise shot for sharing. The browser player uses the cabin.
 
-The site uses the game icon from `native/assets/icon.png`. The gallery uses the native player's [smoke scenes](../docs/v1/lantern.md#repeating-the-checks) and an in-game screenshot from the [browser player](https://rustcraft.breadsticklabs.com/play/).
+The site uses the game icon from `native/assets/icon.png`.
 
-The gallery's `millwater.jpg` comes from [the seed 64 Survival replay](scripts/trace-millwater.mjs). Copy `08-landing.jpg` from its output directory to `docs/millwater.jpg` for the site and offline guide. This 1280 × 720 still hides the browser's pointer lock fallback message and keeps the in-game objective, crosshair, inventory and lighting. The accompanying PNG records the test view with the fallback message.
+## In the game
+
+Seven of the eight gallery screenshots and the mining clip come from the [1.2.1 release](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v1.2.1), revision `b9b5fec`. Verify the Mac ARM64 and web archives against the release checksums. The browser player’s WebAssembly bytes matched the released web archive. Keep the 16:9 frame intact and encode the stills in `public/gallery/` as 1280 × 720 WebP at quality 84.
+
+| Still | Capture |
+| --- | --- |
+| diamond | Frame 120 of the native `demo` sequence, while the ore cracks |
+| cabin | Native `cabin` scene, exterior |
+| fishing | Native `fieldcraft` scene, with the float in the water |
+| harvest | Native `irrigation` scene in the 1.3.0 release build. Capture this scene with the matching executable before shipping the field guide. |
+| craft | Native `inventory` scene, with a log in the crafting grid |
+| trail, trade | `01-path.jpg` and `04-counter.jpg` from the [seed 64 Survival replay](scripts/trace-millwater.mjs). The replay hides the mouse capture hint for the stills and keeps the original PNGs. |
+| flight | Released browser game, Chromium with touch emulation at 896 × 504 and device scale 2. In Creative on seed 64, select stone bricks, double-tap Jump and hold the second tap until just above the trees. Look down the path toward the wharf. |
+
+Run the following in the extracted Mac archive. Each scene uses a disposable world. The native stills are named `explore.png`. The mining sequence has 240 frames. The music control drives muted playback and reduced motion keeps the still.
+
+```sh
+for scene in cabin fieldcraft inventory demo; do
+  RUSTCRAFT_PREVIEW_SCENE="$scene" RUSTCRAFT_PREVIEW_DIR="$PWD/$scene" \
+    ./RustCraft.app/Contents/MacOS/RustCraft --window-smoke
+done
+ffmpeg -framerate 30 -i demo/game-%04d.png -vf scale=1280:720:flags=lanczos \
+  -pix_fmt yuv420p -c:v libvpx-vp9 -b:v 0 -crf 39 -threads 6 -row-mt 1 \
+  -deadline good -cpu-used 3 -an overworld.webm
+```
+
+Run `npm run test:browser -- tests/website.spec.js` in `site/` to check the gallery at phone, tablet and desktop widths. The offline Millwater guide keeps its own `docs/millwater.jpg`.
 
 ## Soundtrack
 
@@ -41,28 +67,3 @@ ffmpeg -y -v error -f f32le -ar 24000 -ac 1 -i site/test-results/gameplay.f32 -c
 The former [Copper Lake cover](public/copper-lake.webp) is original promotional artwork. The built-in imagegen tool generated it with this prompt. The homepage no longer requests it.
 
 > Wide cinematic 2.4:1 landscape game key art for Copper Lake, a handmade voxel survival world. No text or interface. Breathtaking sunset in a block-built alpine wilderness with a feeling of scale and adventure. Professional high-end stylized 3D voxel render with crisp geometric edges, coherent cube scale, detailed pixel textures, rim light, moody atmospheric depth and glowing windows. Compose for a wide site banner with all landmarks on the RIGHT. Near 73% across the frame stands a cozy, beautifully detailed, angular timber-and-slate cabin with a steep stepped gable, copper accents, lantern-lit porch and a thin chimney trailing a few small floating cubes of smoke. It sits on a terraced grassy rocky shore above a mirrored blue lake, with a short wooden jetty. Tall dark blocky conifers frame the right edge. A path through chunky grass, copper-orange wildflowers, rocks and a glowing hanging lantern in the right foreground leads to the cabin. Beyond it, layered indigo block mountains, pine forests and a bright square pale gold sun (60% across) sinking low into a peach and coral sky streaked with chunky cuboid clouds, reflecting on the water. The left 42 percent is deliberately quiet shaded atmospheric navy forest, dim lake and distant ridges, low contrast behind future typography. Full bleed landscape, rich inky shadows and warm orange evening light, lush but restrained color, inviting and serene, high production values. All forms made of voxels, no humans or characters, no letters, no logos, no watermark, no border, no smooth photographic elements.
-
-## Mining clip
-
-The first gallery tile plays eight seconds of RustCraft gameplay from the [1.1.1 Windows release](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v1.1.1). The player turns, mines stone and diamond ore with an iron pickaxe, and looks back over the hills. The simulation runs at 20 ticks per second and the native renderer captures 240 frames at 30 fps. The still image is the first frame encoded as WebP. The muted clip shares the page’s music control. Reduced motion keeps the still.
-
-From the repository root on a machine with a graphical session and FFmpeg built with libvpx, run the following commands.
-
-```sh
-cargo build --locked --profile desktop -p rustcraft-native
-RUSTCRAFT_PREVIEW_SCENE=demo RUSTCRAFT_PREVIEW_DIR=target/frames \
-  target/desktop/rustcraft-native --window-smoke
-ffmpeg -framerate 30 -i target/frames/game-%04d.png -vf scale=1280:720:flags=lanczos \
-  -pix_fmt yuv420p -c:v libvpx-vp9 -b:v 0 -crf 38 -threads 6 -row-mt 1 \
-  -deadline good -cpu-used 3 -an site/public/overworld.webm
-ffmpeg -i target/frames/game-0000.png -frames:v 1 -c:v libwebp -compression_level 6 \
-  -quality 93 site/public/builder.webp
-```
-
-## Inventory and touch controls
-
-For [Gear up for nightfall](public/outfit.webp), repeat the capture with `RUSTCRAFT_PREVIEW_SCENE=outfit` and a separate preview directory. Use its `explore.png` to show the desktop inventory shortcuts. The 1.1.1 Windows player rendered both desktop stills at 1280 × 720.
-
-For [Play by touch](public/touch.webp), open the 1.1.1 browser player in Chromium with touch emulation. Create a Creative world with seed `64`, equip the hotbar and double-tap **Jump**. Hold the second tap to fly above the trees. Turn toward the sun and select the crafting table. Capture the viewport in landscape at 896 × 504 CSS pixels and device scale 2. This gives a 1792 × 1008 screenshot with the [touch controls](../docs/touch.md) visible.
-
-Use the WebP command above for both screenshots with the corresponding input and output paths. Check the gallery at phone and desktop widths with `npm run test:browser -- tests/website.spec.js` from `site/`.

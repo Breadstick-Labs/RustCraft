@@ -87,15 +87,25 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
     await expect(page.locator('.turntable')).toBeInViewport()
     const visible = page.locator('.reel a:visible')
     await expect(visible).toHaveCount(columns)
+    for (const card of await visible.all()) {
+      await expect(card.getByRole('heading')).toBeVisible()
+      await expect(card.locator('p')).toBeVisible()
+      expect(await card.evaluate(el => {
+        const img = el.querySelector('img')
+        const box = img.getBoundingClientRect()
+        return Math.abs(box.height - box.width * 9 / 16) < 1 &&
+          [el, ...el.children].every(node => node.scrollWidth <= node.clientWidth + 1)
+      })).toBe(true)
+    }
     await expect(page.locator('#music')).toHaveClass('playing')
     await expect(page.locator('#demo video')).toBeHidden()
     await expect(page.locator('#demo video')).toHaveJSProperty('paused', true)
     await page.getByLabel('Next screenshot').click()
-    await expect(visible.first()).toContainText('Build a shelter')
+    await expect(visible.first()).toContainText('Build a timber cabin')
     await visible.first().click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.keyboard.press('ArrowRight')
-    await expect(page.locator('#caption')).toHaveText('Meet the wildlife')
+    await expect(page.locator('#caption')).toHaveText('Cast a line')
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toBeHidden()
     await expect(visible.first()).toBeFocused()
@@ -124,14 +134,14 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
 test('the viewer loads all eight screenshots, including offscreen ones, and wraps', async ({ page }) => {
   await page.goto('/')
   const labels = [
-    { src: '/builder.webp', caption: 'Explore the Overworld' },
-    { src: '/cabin.webp', caption: 'Build a shelter' },
-    { src: '/meadow.webp', caption: 'Meet the wildlife' },
-    { src: '/harvest.png', caption: 'Harvest with water' },
-    { src: '/millwater.jpg', caption: 'Cross Millwater Reach' },
-    { src: '/interior.webp', caption: 'Smelt your first ore' },
-    { src: '/outfit.webp', caption: 'Gear up for nightfall' },
-    { src: '/touch.webp', caption: 'Play by touch' },
+    { src: '/gallery/diamond.webp', caption: 'Mine for diamonds' },
+    { src: '/gallery/cabin.webp', caption: 'Build a timber cabin' },
+    { src: '/gallery/fishing.webp', caption: 'Cast a line' },
+    { src: '/gallery/harvest.webp', caption: 'Harvest with water' },
+    { src: '/gallery/craft.webp', caption: 'Turn logs into planks' },
+    { src: '/gallery/trail.webp', caption: 'Follow the mill trail' },
+    { src: '/gallery/trade.webp', caption: 'Trade for a clue' },
+    { src: '/gallery/flight.webp', caption: 'Fly above the trees' },
   ]
   await expect(page.locator('#current')).toHaveText('01 / 08')
   await page.locator('.reel a:visible').first().click()
@@ -148,7 +158,10 @@ test('the viewer loads all eight screenshots, including offscreen ones, and wrap
     ])
     await expect(picture).toHaveJSProperty('naturalWidth', width)
     await expect(picture).toHaveJSProperty('naturalHeight', height)
-    await expect(picture).toHaveAttribute('alt', /\S/)
+    const alt = await thumbnail.getAttribute('alt')
+    expect(alt.length).toBeGreaterThan(30)
+    await expect(picture).toHaveAttribute('alt', alt)
+    await expect(thumbnail).toHaveAttribute('loading', 'lazy')
     await page.getByRole('button', { name: 'Next image' }).click()
   }
   await expect(page.locator('#caption')).toHaveText(labels[0].caption)

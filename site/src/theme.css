@@ -160,12 +160,13 @@
   .square { @apply inline-grid place-items-center size-10 border border-line bg-ridge text-parchment hover:text-copper hover:border-copper }
   .reel { @apply grid grid-cols-3 gap-5 }
   .reel a { @apply relative block bg-ridge border-2 border-line hover:border-copper }
-  .reel img { @apply w-full aspect-video object-cover }
-  .reel span { @apply flex items-center justify-between px-4 py-3.5 text-base font-semibold }
-  .reel span::after { content: "↗"; @apply text-mist }
+  .reel img { @apply w-full aspect-video object-contain }
+  .reel h3 { @apply flex items-center justify-between gap-2 px-4 pt-4 text-xl font-bold tracking-tight }
+  .reel p { @apply px-4 pt-1.5 pb-5 text-mist leading-relaxed; text-wrap: pretty }
+  .reel h3::after { content: "↗"; @apply text-copper }
   dialog { @apply m-auto bg-ridge text-parchment border border-line; width: min(92vw, 140vh) }
-  dialog img { @apply w-full aspect-video }
-  .gallery video, dialog video { @apply absolute inset-x-0 top-0 w-full aspect-video object-cover }
+  dialog img { @apply w-full aspect-video object-contain }
+  .gallery video, dialog video { @apply absolute inset-x-0 top-0 w-full aspect-video object-contain }
   .gallery video { pointer-events: none }
   dialog::backdrop { background: #030a13e6 }
   .band { @apply border-y border-line bg-ridge }
@@ -216,7 +217,7 @@
   .hero-copy { width: 52% }
   .button { padding-inline: 1.15rem; font-size: 1rem }
   .reel { gap: 14px }
-  .reel span { font-size: .94rem }
+  .reel h3 { font-size: 1.12rem }
   .split { gap: 2rem }
 }
 @media (width < 880px) {
