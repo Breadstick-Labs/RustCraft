@@ -1,6 +1,12 @@
 # Item art review for 1.5.0
 
-The [review ledger](item-audit-1.5.0.csv) covers every portable identity and every serialized block state on the 1.5.0 review base `79dcca5`. The ledger groups related observations across 128 rows. Each individual key occurs once. A plain `ID:meta` identifies a stack and `#N` identifies a serialized block state. The two number spaces differ. For example, `123:0` is Tideglass and `#123` is live wire.
+The [review ledger](item-audit-1.5.0.csv) covers 384 portable identities and 312 serialized block states. It groups the original review at `79dcca5` in 128 rows and records six later states individually. Each key occurs once. A plain `ID:meta` identifies a stack and `#N` identifies a serialized block state. The two number spaces differ. For example, `123:0` is Tideglass and `#123` is live wire.
+
+## Directional states added during review
+
+The 1.5.0 branch added six piston heads in `b28443d`. Studio at `97d674e` rendered each at two daytime angles, at night and from below. The new plates face east, west, up, down, south and north in order from `#306` through `#311`. The six orientations are distinct in each view. All four panes of `#308` match the legacy upward head `#34` exactly. All seven states refer to `34:0`. The original 306 state cards stayed identical to the 306-state build at `f0d2f5a`.
+
+The simulation and visual catalogs agreed on the material and name of all 312 states. The added states bring the ledger to 696 keys. The counts in the initial review below describe the earlier registry.
 
 ## Initial review
 
