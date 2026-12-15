@@ -1,5 +1,5 @@
-//! A held meal uses the model in the player's hand. Sleep moves only the
-//! rendered camera, never the avatar or the host's line-of-sight checks.
+//! Animate the local hand and the transition between rest and waking.
+//! The simulation chooses the checkpoint, wake position and time of day.
 use super::{
     Desktop, Menu,
     play::{PHYSICS_HZ, STEPS_PER_TICK},
@@ -97,8 +97,14 @@ impl Desktop {
                 7.6,
                 Color32::from_rgb(18, 25, 47),
             );
+            let caption = match interaction.message(self.life.time) {
+                Some(Feedback::Waiting(ready, required)) => {
+                    format!("Waiting for sleepers · {ready}/{required}")
+                }
+                _ => "Resting".to_owned(),
+            };
             for (y, label, font, color) in [
-                (1., "Resting", 21., ink),
+                (1., caption.as_str(), 21., ink),
                 (
                     30.,
                     if crate::survival_ui::touch() {
@@ -178,8 +184,13 @@ impl Desktop {
                 Taming => "The wolf is still wary".to_owned(),
                 NotOwner => "Only the owner can do that".to_owned(),
                 WolfFull => "Stand your wolf up to breed".to_owned(),
-                NightOnly => "Sleep at night or during a thunderstorm".to_owned(),
-                Unsafe => "Too dangerous to sleep here".to_owned(),
+                BedBlocked => "Bed is missing a half or there’s no room to wake".to_owned(),
+                TooFar => "Move closer to the bed".to_owned(),
+                Occupied => "Someone is already sleeping here".to_owned(),
+                Waiting(ready, required) => format!("Waiting for sleepers · {ready}/{required}"),
+                NoSkip => "Rested · Night skip disabled".to_owned(),
+                NightOnly => "Respawn set · Sleep at night or during a storm".to_owned(),
+                Unsafe => "Respawn set · Too dangerous to sleep here".to_owned(),
                 Interrupted => "Rest interrupted".to_owned(),
                 Morning => "Good morning".to_owned(),
                 Rested => "Rested · Time is paused".to_owned(),

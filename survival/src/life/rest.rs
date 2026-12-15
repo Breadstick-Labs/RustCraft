@@ -1,0 +1,288 @@
+//! Resolve bed use against the world as it exists now. Only the checkpoint
+//! survives a save. Occupancy lasts for the connected player's current rest.
+use super::{
+    Activity, Aim, Block, Body, Cell, Creature, DAY, Explorer, Feedback, Life, Point, REST_TICKS,
+    World, at, center,
+};
+use crate::progress::Mode;
+use rustcraft_voxel::player::standing_on;
+
+fn halves(world: &mut World, target: Cell) -> Option<(Cell, Cell)> {
+    if target[0].unsigned_abs() >= 16_000_000
+        || target[2].unsigned_abs() >= 16_000_000
+        || !(0..rustcraft_voxel::HEIGHT as i32).contains(&target[1])
+    {
+        return None;
+    }
+    let block = at(world, target);
+    if block == Block::Bed {
+        // A single-cell bed is valid in early worlds.
+        return Some((target, target));
+    }
+    let (partner, expected) = block.bed_partner(target)?;
+    if at(world, partner) != expected {
+        return None;
+    }
+    Some(if block.is_bed_head() {
+        (target, partner)
+    } else {
+        (partner, target)
+    })
+}
+
+fn near(feet: Point, p: Cell) -> bool {
+    let c = center(p);
+    (feet[0] - c[0]).abs() <= 3. && (feet[2] - c[2]).abs() <= 3. && (feet[1] - c[1]).abs() <= 2.
+}
+
+fn direction(head: Cell, foot: Cell) -> [i32; 2] {
+    if head == foot {
+        [0, -1]
+    } else {
+        [head[0] - foot[0], head[2] - foot[2]]
+    }
+}
+
+// Start on the last side of approach and walk the perimeter. The surface
+// test includes both the player's feet and head. Falling back to standing on
+// the mattress also permits beds on narrow ledges in existing worlds.
+fn exit(world: &mut World, head: Cell, foot: Cell, other_side: bool) -> Option<Point> {
+    let [dx, dz] = direction(head, foot);
+    let sign = if other_side { -1 } else { 1 };
+    let count = i32::from(head != foot);
+    let around = [
+        (1, 0),
+        (1, -count),
+        (1, -count - 1),
+        (0, -count - 1),
+        (-1, -count - 1),
+        (-1, -count),
+        (-1, 0),
+        (-1, 1),
+        (0, 1),
+        (1, 1),
+    ];
+    for (side, along) in around {
+        let x = head[0] + dx * along - dz * side * sign;
+        let z = head[2] + dz * along + dx * side * sign;
+        for below in 0..=2 {
+            let y = head[1] - below;
+            if at(world, [x, y, z]).launch_id() == 26 {
+                break;
+            }
+            if let Some(p) = standing_on(world, [x, y, z])
+                && p[1] <= head[1] as f32 + 0.5
+            {
+                return Some(p);
+            }
+        }
+    }
+    standing_on(world, head).or_else(|| standing_on(world, foot))
+}
+
+impl Explorer {
+    pub fn take_wake_position(&mut self) -> Option<Point> {
+        self.wake_position.take()
+    }
+
+    pub(crate) fn home_position(&mut self, world: &mut World) -> Point {
+        if let Some(saved) = self.bed {
+            if let Some((head, foot)) = halves(world, saved)
+                && let Some(p) = exit(world, head, foot, self.bed_other_side)
+            {
+                return p;
+            }
+            self.bed = None;
+        }
+        let [x, y, z] = world.generator().spawn(world.seed());
+        [x as f32 + 0.5, y as f32, z as f32 + 0.5]
+    }
+}
+
+impl Life {
+    pub(super) fn safe_to_rest(&self, head: Cell, mode: Mode) -> bool {
+        if mode == Mode::Creative {
+            return true;
+        }
+        let c = center(head);
+        !self.entities.iter().any(|e| {
+            if e.health == 0
+                || (e.at[0] - c[0]).abs() > 8.
+                || (e.at[2] - c[2]).abs() > 8.
+                || (e.at[1] - c[1]).abs() > 5.
+            {
+                return false;
+            }
+            match e.body {
+                Body::Creature(Creature::Pigman) => self
+                    .environment
+                    .angry
+                    .get(&e.id)
+                    .is_some_and(|&until| until > self.time),
+                Body::Creature(Creature::Blaze) => true,
+                Body::Creature(kind) => kind.hostile() && kind != Creature::Slime,
+                _ => false,
+            }
+        })
+    }
+
+    pub(super) fn start_rest(
+        &mut self,
+        world: &mut World,
+        actor: &mut Explorer,
+        target: Cell,
+        aim: Aim,
+    ) {
+        let Some((head, foot)) = halves(world, target) else {
+            actor.interaction.tell(Feedback::BedBlocked, self.time);
+            return;
+        };
+        if !near(aim.feet, head) && !near(aim.feet, foot) {
+            actor.interaction.tell(Feedback::TooFar, self.time);
+            return;
+        }
+        if self
+            .occupied
+            .as_ref()
+            .is_some_and(|seats| seats.contains(&head))
+        {
+            actor.interaction.tell(Feedback::Occupied, self.time);
+            return;
+        }
+        let [dx, dz] = direction(head, foot);
+        let c = center(head);
+        let side = (aim.feet[2] - c[2]) * dx as f32 - (aim.feet[0] - c[0]) * dz as f32;
+        let other = side < 0.;
+        if actor.mount.is_some() || exit(world, head, foot, other).is_none() {
+            actor.interaction.tell(Feedback::BedBlocked, self.time);
+            return;
+        }
+        // A reachable bed is useful as a checkpoint even during daylight.
+        actor.bed = Some(head);
+        actor.bed_other_side = other;
+        if !self.sleep_window() {
+            actor.interaction.tell(Feedback::NightOnly, self.time);
+        } else if !self.safe_to_rest(head, actor.mode) {
+            actor.interaction.tell(Feedback::Unsafe, self.time);
+        } else {
+            if let Some(seats) = &mut self.occupied {
+                seats.insert(head);
+            }
+            actor.interaction.notice = None;
+            actor.interaction.activity = Activity::Resting {
+                started: self.time,
+                head,
+                foot,
+                health: actor.vitals.health,
+                day: self.world_time() / DAY,
+            };
+        }
+    }
+
+    pub(super) fn valid_rest(&self, world: &mut World, head: Cell, foot: Cell, mode: Mode) -> bool {
+        halves(world, head) == Some((head, foot)) && self.safe_to_rest(head, mode)
+    }
+
+    /// Reserve each occupied bed once, before any simultaneous Use requests.
+    /// A player who disconnected or changed layers no longer occupies a bed.
+    pub fn begin_sleep_tick<'a>(&mut self, players: impl Iterator<Item = &'a Explorer>) {
+        let mut beds = std::collections::BTreeSet::new();
+        for a in players {
+            if a.vitals.health > 0
+                && let Activity::Resting { head, .. } = a.interaction.activity
+            {
+                beds.insert(head);
+            }
+        }
+        self.occupied = Some(beds);
+    }
+
+    /// Evaluate the threshold after *all* players act. A late interruption,
+    /// including another player removing a bed, must count in this same tick.
+    pub fn finish_sleep_tick<'a>(
+        &mut self,
+        world: &mut World,
+        players: impl Iterator<Item = &'a mut Explorer>,
+    ) {
+        if self.occupied.take().is_some_and(|seats| seats.is_empty()) {
+            return;
+        }
+        let mut population = 0;
+        let mut sleepers = Vec::new();
+        let mut ready = 0;
+        let mut first_day = u64::MAX;
+        for actor in players {
+            if actor.vitals.health == 0 || actor.journey.ending == crate::encounter::Ending::Reading
+            {
+                continue;
+            }
+            population += 1;
+            let Activity::Resting {
+                head,
+                foot,
+                day,
+                started,
+                ..
+            } = actor.interaction.activity
+            else {
+                continue;
+            };
+            if !self.valid_rest(world, head, foot, actor.mode)
+                || (self.time.wrapping_sub(started) >= REST_TICKS
+                    && exit(world, head, foot, actor.bed_other_side).is_none())
+            {
+                actor.interaction.activity = Activity::Idle;
+                actor.interaction.tell(Feedback::Interrupted, self.time);
+                continue;
+            }
+            let elapsed = self.time.wrapping_sub(started);
+            if elapsed >= REST_TICKS {
+                ready += 1;
+            }
+            first_day = first_day.min(day);
+            sleepers.push((actor, head, foot, elapsed));
+        }
+        if ready == 0 {
+            return;
+        }
+        let required = (population * usize::from(self.rules.sleep_percentage))
+            .div_ceil(100)
+            .max(1);
+        let advance = self.rules.advance_time && ready >= required;
+        let dawn = self.world_time() / DAY > first_day || !self.sleep_window();
+        if advance {
+            // The day may already have turned during a late rainstorm.
+            if self.world_time() / DAY == first_day {
+                self.set_world_time(first_day.saturating_add(1).saturating_mul(DAY));
+            }
+            self.environment.after_sleep(self.time, world.seed());
+        }
+        for (actor, head, foot, elapsed) in sleepers {
+            if !advance {
+                if elapsed < REST_TICKS {
+                    continue;
+                }
+                if self.rules.advance_time && !dawn && self.rules.sleep_percentage <= 100 {
+                    actor.interaction.tell(
+                        Feedback::Waiting(ready.min(255) as u8, required.min(255) as u8),
+                        self.time,
+                    );
+                    continue;
+                }
+            }
+            actor.interaction.activity = Activity::Idle;
+            actor.reset_fall();
+            actor.wake_position = exit(world, head, foot, actor.bed_other_side);
+            actor.interaction.tell(
+                if advance || self.rules.advance_time && dawn {
+                    Feedback::Morning
+                } else if self.rules.advance_time {
+                    Feedback::NoSkip
+                } else {
+                    Feedback::Rested
+                },
+                self.time,
+            );
+        }
+    }
+}

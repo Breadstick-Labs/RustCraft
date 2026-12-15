@@ -1,7 +1,5 @@
 //! Player-specific work that runs after the shared world tick.
-use super::{
-    Block, Cell, Difficulty, Explorer, Life, Point, Ride, Station, Vitals, World, at, dist,
-};
+use super::{Cell, Difficulty, Explorer, Life, Point, Ride, Station, Vitals, World, at, dist};
 
 impl Life {
     pub(super) fn record_progress(&mut self, actor: &mut Explorer, feet: Point) {
@@ -149,27 +147,8 @@ impl Life {
 
 impl Explorer {
     pub(super) fn respawn_at_bed_or_spawn(&mut self, world: &mut World) -> Point {
-        let start = self
-            .bed
-            .filter(|&bed| at(world, bed).launch_id() == 26)
-            .and_then(|bed| {
-                [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                    .into_iter()
-                    .find_map(|(x, z)| {
-                        let position = [bed[0] + x, bed[1], bed[2] + z];
-                        (at(world, [position[0], position[1] - 1, position[2]]).is_solid()
-                            && at(world, position) == Block::Air
-                            && at(world, [position[0], position[1] + 1, position[2]]) == Block::Air)
-                            .then_some(position)
-                    })
-            })
-            .unwrap_or_else(|| world.generator().spawn(world.seed()));
         self.vitals = Vitals::default();
-        self.last_height = None;
-        [
-            start[0] as f32 + 0.5,
-            start[1] as f32,
-            start[2] as f32 + 0.5,
-        ]
+        self.reset_fall();
+        self.home_position(world)
     }
 }

@@ -70,6 +70,17 @@ fn observed_swings(
 fn valid_peer(peer: &Peer) -> bool {
     !peer.name.is_empty()
         && peer.swing <= 6
+        && peer.gesture.bed.is_none_or(|(head, foot)| {
+            head[1] == foot[1]
+                && head[0]
+                    .abs_diff(foot[0])
+                    .saturating_add(head[2].abs_diff(foot[2]))
+                    <= 1
+                && head
+                    .into_iter()
+                    .zip(peer.feet)
+                    .all(|(cell, feet)| (cell as f32 - feet).abs() < 9.)
+        })
         && peer
             .gesture
             .meal_tick
@@ -433,4 +444,30 @@ fn peer_render_data_allows_default_cached_and_full_skins() {
     peer.skin = None;
     peer.feet[2] = f32::NAN;
     assert!(!valid_peer(&peer));
+}
+
+#[test]
+fn resting_pose_points_along_the_bed_without_a_held_item_or_standing_armor() {
+    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let mut peer = guest();
+        peer.gesture.bed = Some(([0, 110, 0], [dx, 110, dz]));
+        peer.feet = [0.5, 110., 2.];
+        peer.armor = [310, 311, 312, 313];
+        peer.held = Some(Stack::one(5));
+        let mut vertices = Vec::new();
+        crate::avatars::append_peer(&mut vertices, &peer, 0, 0.75);
+        let mut no_item = Vec::new();
+        peer.held = None;
+        crate::avatars::append_peer(&mut no_item, &peer, 0, 0.);
+        assert_eq!(vertices.len(), no_item.len());
+        let mut furthest = 0f32;
+        for vertex in vertices {
+            let [x, y, z] = vertex.pos;
+            assert!((110.54..111.17).contains(&y), "body height {y}");
+            let along = (x - 0.5) * dx as f32 + (z - 0.5) * dz as f32;
+            assert!((-0.41..1.56).contains(&along), "extent {along}");
+            furthest = furthest.max(along);
+        }
+        assert!(furthest > 1.49);
+    }
 }

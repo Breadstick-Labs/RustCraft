@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 mod activity;
 mod gesture;
+mod rest;
 pub use activity::{Activity, Feedback, Interaction, MEAL_TICKS, REST_TICKS, consumable};
 pub use gesture::{ActionSound, Gesture};
 pub mod combat;
@@ -109,6 +110,10 @@ pub struct Explorer {
     #[serde(skip)]
     moving: bool,
     pub bed: Option<Cell>,
+    #[serde(default)]
+    bed_other_side: bool,
+    #[serde(skip)]
+    wake_position: Option<Point>,
     #[serde(skip)]
     mining: Option<mining::Mining>,
     #[serde(skip)]
@@ -190,6 +195,8 @@ pub struct Entity {
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Life {
+    #[serde(skip)]
+    occupied: Option<std::collections::BTreeSet<Cell>>,
     #[serde(default)]
     pub mill: Option<mill::Mill>,
     #[serde(default)]
@@ -481,6 +488,7 @@ impl Life {
     }
     pub fn close(&mut self, actor: &mut Explorer, feet: Point) {
         actor.interaction = Interaction::default();
+        actor.wake_position = None;
         actor.weapon = None;
         actor.weapon_pose = None;
         for s in actor.pack.close() {
@@ -912,7 +920,10 @@ impl Life {
         }
         if self.advance_activity(w, a, aim, mining, cmd, active) {
             a.reset_mining();
-            return Outcome::default();
+            return Outcome {
+                teleport: a.take_wake_position(),
+                ..Default::default()
+            };
         }
         if active && matches!(cmd, Some(Command::Eat)) {
             if let Some(Some(held)) = a.pack.items.belt.get(aim.slot) {

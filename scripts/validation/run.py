@@ -165,6 +165,11 @@ def validate_samples(cases):
     require("sleep", cases["sleep"].keys(),
             (f"{weather}/{hour}/{advance}" for weather, hours_of_day in hours.items()
              for hour in hours_of_day for advance in ("true", "false")))
+    require("sleep_threat", cases["sleep_threat"].keys(),
+            (f"{kind}/{context}" for kind in cases["mob"]
+             for context in ("near", "above", "dead", "builder")))
+    require("sleep_space", cases["sleep_space"].keys(),
+            ("orphan", "distant", "blocked", "closed_later"))
     materials = "Bookshelf Snow Clay DoubleSlab LapisOre RedstoneOre GlowingOre Melon Glowstone"
     require("yield", cases["yield"].keys(),
             (f"{kind}/{level}" for kind in materials.split() for level in (0, 3)))

@@ -184,7 +184,10 @@ impl Desktop {
             self.elapsed -= PHYSICS_STEP;
             self.tick = self.tick.wrapping_add(1);
             if self.tick.is_multiple_of(STEPS_PER_TICK) {
-                self.advance_survival(ctx, walk != Vec2::ZERO);
+                self.advance_survival(
+                    ctx,
+                    walk != Vec2::ZERO || jump && self.explorer.interaction.resting(),
+                );
             }
         }
         self.saves.dirty |=

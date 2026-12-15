@@ -335,6 +335,59 @@ fn blocked(world: &mut World, p: Vec3) -> bool {
     }
     false
 }
+/// A landing position for a standing player on this surface. Use actual
+/// collision boxes, including fractional steps and connected shapes. A safe
+/// arrival also needs breathable space, even where there is no collision.
+pub fn standing_on(world: &mut World, floor: [i32; 3]) -> Option<[f32; 3]> {
+    let [x, y, z] = floor;
+    if !(0..crate::HEIGHT as i32).contains(&y)
+        || x.unsigned_abs() >= 16_000_000
+        || z.unsigned_abs() >= 16_000_000
+    {
+        return None;
+    }
+    let block = world.get(x, y, z);
+    if block.is_fluid()
+        || matches!(
+            block,
+            Block::Fire | Block::Cactus | Block::NetherPortal | Block::EndPortal
+        )
+    {
+        return None;
+    }
+    let shape = block_shape(world, IVec3::from_array(floor), block, true);
+    let top = shape
+        .parts()
+        .iter()
+        .filter(|b| {
+            [0, 2]
+                .into_iter()
+                .all(|axis| b.min[axis] <= 8 && b.max[axis] >= 8)
+        })
+        .map(|p| p.max[1])
+        .max()?;
+    let feet = Vec3::new(
+        x as f32 + 0.5,
+        y as f32 + f32::from(top) / 16.,
+        z as f32 + 0.5,
+    );
+    if blocked(world, feet) {
+        return None;
+    }
+    for level in feet.y.floor() as i32..=(feet.y + HEIGHT - 0.0001).floor() as i32 {
+        let hit = world.get(x, level, z);
+        if hit.is_fluid()
+            || matches!(
+                hit,
+                Block::Fire | Block::Cactus | Block::NetherPortal | Block::EndPortal
+            )
+        {
+            return None;
+        }
+    }
+    Some(feet.to_array())
+}
+
 /// Distance to the selected surface, including partial and connected blocks.
 /// Using the cell center here would let a hit pass through a thin wall.
 pub fn surface_distance(
@@ -401,6 +454,37 @@ fn block_shape(w: &mut World, p: IVec3, block: Block, collision: bool) -> crate:
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn standing_space_checks_both_body_height_and_fractional_support() {
+        let mut w = World::new(32);
+        for (block, y) in [
+            (Block::Stone, 116.),
+            (Block::Slab, 115.5),
+            (Block::Bed, 115.5625),
+            (Block::SoulSand, 115.875),
+        ] {
+            let p = [4, 115, 4];
+            w.set(4, 115, 4, block);
+            w.set(4, 116, 4, Block::Torch);
+            assert_eq!(standing_on(&mut w, p), Some([4.5, y, 4.5]));
+            for hazard in [
+                Block::Stone,
+                Block::Fire,
+                Block::Water,
+                Block::Lava,
+                Block::EndPortal,
+            ] {
+                w.set(4, 117, 4, hazard);
+                assert_eq!(standing_on(&mut w, p), None, "{block:?} {hazard:?}");
+            }
+            w.set(4, 117, 4, Block::Air);
+        }
+        for floor in [Block::Air, Block::Lava, Block::Cactus] {
+            w.set(4, 115, 4, floor);
+            assert_eq!(standing_on(&mut w, [4, 115, 4]), None);
+        }
+    }
+
     #[test]
     fn a_sneaking_player_stays_on_a_single_block_ledge() {
         let mut w = World::new(145);

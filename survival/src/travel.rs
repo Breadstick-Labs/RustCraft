@@ -118,11 +118,11 @@ impl Life {
         }
         let goal = match t.dest {
             Dimension::End => rustcraft_voxel::realms::END_ARRIVAL,
-            Dimension::Overworld if t.return_home => a
-                .bed
-                .filter(|&[x, y, z]| world.get(x, y, z).launch_id() == 26)
-                .map(|[x, y, z]| [x, y + 1, z])
-                .unwrap_or_else(|| world.generator().spawn(world.seed())),
+            Dimension::Overworld if t.return_home => {
+                a.mount = None;
+                a.reset_fall();
+                return a.home_position(world);
+            }
             dest => {
                 let target = portals::scale_nether(t.from, dest == Dimension::Nether);
                 let distance = |p: Cell| {

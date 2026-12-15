@@ -11,6 +11,43 @@ use rustcraft_net::Peer;
 /// One model unit is one skin texel. All faces are wound outwards,
 /// with the explorer looking down -Z at zero yaw.
 pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32) {
+    if let Some((head, foot)) = p.gesture.bed {
+        let sleeping = Peer {
+            gesture: Default::default(),
+            name: String::new(),
+            skin: None,
+            feet: [0.; 3],
+            swing: 0,
+            sneak: false,
+            pitch: 0.,
+            yaw: 0.,
+            held: None,
+            weapon_pose: None,
+            armor: p.armor,
+        };
+        let start = vertices.len();
+        append_standing(vertices, &sleeping, layer, 0.);
+        // Rotate the entire articulated model around the mattress. Keep the
+        // head at the pillow even if the player used the foot of the bed.
+        let pillow = Vec3::from(head.map(|i| i as f32)) + Vec3::new(0.5, 0.85, 0.5);
+        let forward = if foot == head {
+            -Vec3::Z
+        } else {
+            (Vec3::from(head.map(|i| i as f32)) - Vec3::from(foot.map(|i| i as f32)))
+                .normalize_or_zero()
+        };
+        let rotation = glam::Quat::from_rotation_y(forward.x.atan2(forward.z))
+            * glam::Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        for vertex in &mut vertices[start..] {
+            let local = Vec3::from(vertex.pos) - Vec3::Y * 1.5;
+            vertex.pos = (pillow + rotation * local).to_array();
+        }
+        return;
+    }
+    append_standing(vertices, p, layer, stride);
+}
+
+fn append_standing(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32) {
     let rotation = glam::Quat::from_rotation_y(-p.yaw);
     let scale = 1.8 / 32.;
     let crouch = if p.sneak { 2. } else { 0. };

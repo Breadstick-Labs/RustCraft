@@ -528,6 +528,7 @@ mod tests {
         explorer.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(4));
         explorer.interaction.activity = rustcraft_survival::life::Activity::Resting {
             head: [0, 1, 2],
+            foot: [0, 1, 3],
             started: 1,
             health: 20,
             day: 0,

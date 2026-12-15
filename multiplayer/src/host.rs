@@ -86,6 +86,7 @@ pub struct RuleOptions {
     pub spawn_monsters: Option<bool>,
     pub pvp: Option<bool>,
     pub advance_time: Option<bool>,
+    pub sleep_percentage: Option<u8>,
 }
 impl RuleOptions {
     pub(crate) fn apply(self, rules: &mut rustcraft_survival::rules::ServerRules) {
@@ -100,6 +101,9 @@ impl RuleOptions {
         }
         if let Some(v) = self.advance_time {
             rules.advance_time = v;
+        }
+        if let Some(v) = self.sleep_percentage {
+            rules.sleep_percentage = v;
         }
         if let Some(v) = self.pvp {
             rules.pvp = v;

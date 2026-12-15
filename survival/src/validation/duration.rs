@@ -56,7 +56,7 @@ fn sleep_entry_boundaries_respect_weather_and_the_simulation_clock() {
             assert_eq!(life.world_time(), hour);
             if !entered {
                 assert_eq!(actor.interaction.message(start), Some(Feedback::NightOnly));
-                assert_eq!(actor.bed, None);
+                assert_eq!(actor.bed, Some([0, 116, -2]));
             }
             while actor.interaction.resting() {
                 assert!(life.time - start < 101);
@@ -68,12 +68,12 @@ fn sleep_entry_boundaries_respect_weather_and_the_simulation_clock() {
                 life.act(&mut w, &mut actor, AIM, false, None);
                 if life.time - start < 101 {
                     assert_eq!(life.world_time(), before);
-                    assert!(actor.bed.is_none());
+                    assert_eq!(actor.bed, Some([0, 116, -2]));
                 }
             }
             let ticks = life.time - start;
             assert_eq!(ticks, if entered { 101 } else { 0 });
-            assert_eq!(actor.bed.is_some(), entered);
+            assert_eq!(actor.bed, Some([0, 116, -2]));
             let now = life.world_time();
             // A late rain entry may cross midnight without a time jump.
             assert_eq!(
@@ -95,7 +95,7 @@ fn sleep_entry_boundaries_respect_weather_and_the_simulation_clock() {
 }
 
 #[test]
-fn cancelling_or_losing_a_bed_leaves_the_day_and_previous_spawn_alone() {
+fn cancelling_or_losing_a_bed_never_moves_the_clock() {
     for cause in ["use", "walk", "damage", "broken", "leave", "unsafe"] {
         let (mut w, mut life, mut actor) = fixture();
         actor.bed = Some([5, 117, 5]);
@@ -130,7 +130,7 @@ fn cancelling_or_losing_a_bed_leaves_the_day_and_previous_spawn_alone() {
             assert_eq!(actor.interaction.resting(), t < 55, "{cause}");
         }
         assert_eq!(life.world_time(), 15105);
-        assert_eq!(actor.bed, Some([5, 117, 5]));
+        assert_eq!(actor.bed, Some([0, 116, -2]));
         record(
             "wake",
             cause,
@@ -252,5 +252,174 @@ fn a_press_is_not_a_meal_and_cannot_move_between_slots_or_saves() {
             json!({"item":366,"released_at":31,"food_gain":actor.vitals.food-3,
             "used":actor.journal.used.get(&366).copied().unwrap_or(0)}),
         );
+    }
+}
+
+#[test]
+fn hostile_neighborhood_distinguishes_living_threats_from_neutral_animals() {
+    use crate::life::{Body, Creature::*};
+    use crate::progress::Mode;
+    for (kind, unsafe_here) in [
+        (Skeleton, true),
+        (Zombie, true),
+        (Spider, true),
+        (CaveSpider, true),
+        (Silverfish, true),
+        (Creeper, true),
+        (Blaze, true),
+        (Enderman, true),
+        (Sheep, false),
+        (Cow, false),
+        (Pig, false),
+        (Chicken, false),
+        (Mooshroom, false),
+        (Wolf, false),
+        (Squid, false),
+        (Villager, false),
+        (SnowGolem, false),
+        (Pigman, false),
+        (Ghast, false),
+        (Slime, false),
+        (MagmaCube, false),
+    ] {
+        let (mut world, mut life, _) = fixture();
+        life.set_world_time(15000);
+        // The corner is inside the bed neighborhood despite being outside a sphere of radius 8.
+        life.entity([8.4, 121., 6.4], Body::Creature(kind), 10);
+        for (name, mode, hp, y, at_risk) in [
+            ("near", Mode::Survival, 10, 121., unsafe_here),
+            ("above", Mode::Survival, 10, 122., false),
+            ("dead", Mode::Survival, 0, 121., false),
+            ("builder", Mode::Creative, 10, 121., false),
+        ] {
+            let mut a = Explorer::default();
+            a.mode = mode;
+            life.entities[0].health = hp;
+            life.entities[0].at[1] = y;
+            life.act(&mut world, &mut a, AIM, false, Some(Command::Use));
+            assert_eq!(a.interaction.resting(), !at_risk, "{kind:?} {name}");
+            assert_eq!(a.bed, Some([0, 116, -2]));
+            if at_risk {
+                assert_eq!(a.interaction.message(life.time), Some(Feedback::Unsafe));
+            }
+            record(
+                "sleep_threat",
+                format!("{kind:?}/{name}"),
+                json!({"material":26,"blocked":!a.interaction.resting(),"checkpoint":a.bed.is_some()}),
+            );
+        }
+    }
+}
+
+#[test]
+fn missing_part_range_and_blocked_wake_cannot_replace_a_good_checkpoint() {
+    for reason in ["orphan", "distant", "blocked", "closed_later"] {
+        let (mut w, mut life, mut a) = fixture();
+        w.set(0, 116, -2, Block::BedFootNorth);
+        w.set(0, 115, -3, Block::Stone);
+        if reason != "orphan" {
+            w.set(0, 116, -3, Block::BedHeadNorth);
+        }
+        let mut aim = AIM;
+        if reason == "distant" {
+            aim.feet[2] = 1.51;
+        }
+        let trap = |w: &mut World| {
+            for x in -1..=1 {
+                for z in -4..=-1 {
+                    w.set(x, 117, z, Block::Stone);
+                }
+            }
+        };
+        if reason == "blocked" {
+            trap(&mut w);
+        }
+        life.set_world_time(17000);
+        a.bed = Some([2, 33, 4]);
+        life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+        let entered = a.interaction.resting();
+        assert_eq!(entered, reason == "closed_later");
+        if entered {
+            trap(&mut w);
+            life.time += 101;
+            life.act(&mut w, &mut a, aim, false, None);
+            assert_eq!(
+                a.interaction.message(life.time),
+                Some(Feedback::Interrupted)
+            );
+            assert_eq!(life.world_time(), 17101);
+            a.vitals.health = 0;
+            let out = life.act(&mut w, &mut a, aim, false, Some(Command::Respawn));
+            assert!(out.teleport.is_some());
+            assert!(a.bed.is_none());
+        } else {
+            assert_eq!(a.bed, Some([2, 33, 4]));
+            assert_eq!(
+                a.interaction.message(life.time),
+                Some(if reason == "distant" {
+                    Feedback::TooFar
+                } else {
+                    Feedback::BedBlocked
+                })
+            );
+        }
+        record(
+            "sleep_space",
+            reason,
+            json!({"material":26,"entered":entered,"clock_skipped":life.world_time()>=24000,"bed_saved":a.bed.is_some()}),
+        );
+    }
+}
+
+#[test]
+fn a_rest_survives_placement_repeats_and_damage_after_healing_wakes_the_player() {
+    let (mut w, mut life, mut a) = fixture();
+    life.set_world_time(15000);
+    a.vitals.health = 14;
+    a.pack.items.belt[0] = Some(Stack::one(5));
+    life.act(&mut w, &mut a, AIM, false, Some(Command::Use));
+    for t in 1..=40 {
+        life.time += 1;
+        if t == 5 {
+            a.vitals.health = 18;
+        }
+        if t == 40 {
+            a.vitals.hit(1);
+        }
+        life.act(
+            &mut w,
+            &mut a,
+            AIM,
+            false,
+            (t % 4 == 0).then_some(Command::RepeatUse),
+        );
+        assert_eq!(a.interaction.resting(), t < 40);
+    }
+    assert_eq!(a.pack.items.belt[0], Some(Stack::one(5)));
+    assert_eq!(
+        a.interaction.message(life.time),
+        Some(Feedback::Interrupted)
+    );
+}
+
+#[test]
+fn daylight_checkpoint_and_side_of_approach_survive_reload() {
+    for side in [-1, 1] {
+        let (mut w, mut life, mut a) = fixture();
+        w.set(0, 116, -2, Block::BedFootNorth);
+        w.set(0, 116, -3, Block::BedHeadNorth);
+        for x in -1..=1 {
+            w.set(x, 115, -3, Block::Stone);
+        }
+        life.set_world_time(6000);
+        let mut aim = AIM;
+        aim.feet[0] += side as f32;
+        life.act(&mut w, &mut a, aim, false, Some(Command::Use));
+        assert!(!a.interaction.resting());
+        let mut a: Explorer = serde_json::from_slice(&serde_json::to_vec(&a).unwrap()).unwrap();
+        assert_eq!(a.bed, Some([0, 116, -3]));
+        assert_eq!(a.home_position(&mut w), [side as f32 + 0.5, 116., -2.5]);
+        w.set(side, 116, -3, Block::Lava);
+        assert_ne!(a.home_position(&mut w), [side as f32 + 0.5, 116., -2.5]);
     }
 }

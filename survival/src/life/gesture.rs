@@ -14,6 +14,8 @@ pub enum ActionSound {
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Gesture {
+    /// Occupied pillow and foot in the viewer's dimension.
+    pub bed: Option<(super::Cell, super::Cell)>,
     pub meal_tick: Option<u8>,
     pub sound: Option<(u64, ActionSound)>,
 }
@@ -21,6 +23,9 @@ pub struct Gesture {
 impl Interaction {
     pub fn gesture(&self, now: u64) -> Gesture {
         let mut gesture = Gesture::default();
+        if let Activity::Resting { head, foot, .. } = self.activity {
+            gesture.bed = Some((head, foot));
+        }
         if let Activity::Eating { started, item, .. } = self.activity {
             let elapsed = now.saturating_sub(started).min(MEAL_TICKS);
             gesture.meal_tick = Some(elapsed as u8);

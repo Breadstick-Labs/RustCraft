@@ -224,6 +224,14 @@ fn legacy_world() -> bool {
 }
 
 impl Environment {
+    pub(crate) fn after_sleep(&mut self, now: u64, seed: u64) {
+        if self.weather != Weather::Clear {
+            self.weather = Weather::Clear;
+            self.until = now.saturating_add(12_000 + mix(seed ^ now) % 168_000);
+            self.lightning = None;
+        }
+    }
+
     /// An old slot without a simulation or an imported pre-Riverbanks
     /// terrain file can only identify foliage placed by its edit records.
     pub(crate) fn legacy() -> Self {

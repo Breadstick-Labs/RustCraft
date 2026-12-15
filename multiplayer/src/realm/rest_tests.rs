@@ -1,0 +1,245 @@
+//! Two players use real server rays. Observe state through serialized frames.
+use super::{Baseline, Command, Dimension, Frame, Id, Input, Realm};
+use anyhow::Result;
+use rustcraft_survival::Stack;
+use rustcraft_survival::life::{ActionSound, Feedback};
+use rustcraft_voxel::Block;
+const A: Id = [1; 32];
+const B: Id = [2; 32];
+
+fn setup(root: &std::path::Path) -> Result<Realm> {
+    let mut r = Realm::open(root, "BedTest", None)?;
+    r.join(A, "First".into(), 2)?;
+    r.join(B, "Second".into(), 2)?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    layer.life.set_world_time(15000);
+    for x in -2..=6 {
+        for z in -5..=2 {
+            for y in 115..=119 {
+                layer
+                    .world
+                    .set(x, y, z, if y == 115 { Block::Stone } else { Block::Air });
+            }
+        }
+    }
+    for x in [0, 4] {
+        layer.world.set(x, 116, -2, Block::BedFootNorth);
+        layer.world.set(x, 116, -3, Block::BedHeadNorth);
+    }
+    for id in [A, B] {
+        r.online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([0.5, 116., 0.5]);
+    }
+    Ok(r)
+}
+fn use_bed(r: &mut Realm, id: Id) -> Result<()> {
+    r.input(
+        &id,
+        Input {
+            pitch: -0.55,
+            command: Some(Command::Use),
+            ..Default::default()
+        },
+    )
+}
+fn snapshot(r: &Realm, id: Id) -> Result<Frame> {
+    let f = r.frame(&id, &mut Baseline::default())?;
+    Ok(postcard::from_bytes(&postcard::to_allocvec(&f)?)?)
+}
+#[test]
+fn same_bed_has_one_occupant_and_last_sleeper_advances_one_dawn() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    use_bed(&mut r, B)?;
+    use_bed(&mut r, A)?;
+    r.step();
+    let a = snapshot(&r, A)?;
+    let b = snapshot(&r, B)?;
+    assert!(a.interaction.resting());
+    assert_eq!(a.explorer.bed, Some([0, 116, -3]));
+    assert_eq!(
+        b.interaction.message(b.simulation_clock),
+        Some(Feedback::Occupied)
+    );
+    assert_eq!(b.peers[0].gesture.bed, Some(([0, 116, -3], [0, 116, -2])));
+    assert_eq!(b.explorer.bed, None);
+    for _ in 0..101 {
+        r.step();
+    }
+    let waiting = snapshot(&r, A)?;
+    assert_eq!(waiting.clock, 15102);
+    assert_eq!(
+        waiting.interaction.message(waiting.simulation_clock),
+        Some(Feedback::Waiting(1, 2))
+    );
+    r.online
+        .get_mut(&B)
+        .unwrap()
+        .player
+        .relocate([4.5, 116., 0.5]);
+    use_bed(&mut r, B)?;
+    r.step();
+    for _ in 0..100 {
+        r.step();
+    }
+    assert_eq!(snapshot(&r, A)?.clock, 15203);
+    r.step();
+    for id in [A, B] {
+        let f = snapshot(&r, id)?;
+        assert_eq!(f.clock, 24000);
+        assert!(!f.interaction.resting());
+        assert_eq!(f.peers[0].gesture.bed, None);
+        assert_eq!(
+            f.interaction.message(f.simulation_clock),
+            Some(Feedback::Morning)
+        );
+        assert_eq!(f.player.feet[1], 116.);
+        assert_eq!(f.player.feet[2], -2.5);
+    }
+    r.step();
+    assert_eq!(snapshot(&r, B)?.clock, 24001);
+    Ok(())
+}
+
+#[test]
+fn percentage_pause_and_disconnect_resolve_only_online_players() -> Result<()> {
+    for (pct, advance, leave, expected) in [
+        (50, true, false, 24000),
+        (51, true, true, 24000),
+        (0, true, false, 24000),
+        (100, false, false, 15000),
+        (101, true, false, 15102),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let mut r = setup(dir.path())?;
+        r.configure(crate::host::RuleOptions {
+            sleep_percentage: Some(pct),
+            advance_time: Some(advance),
+            ..Default::default()
+        });
+        use_bed(&mut r, A)?;
+        r.step();
+        for _ in 0..100 {
+            r.step();
+        }
+        assert!(snapshot(&r, A)?.interaction.resting());
+        if leave {
+            r.leave(&B);
+        }
+        r.step();
+        let f = snapshot(&r, A)?;
+        assert_eq!(f.clock, expected);
+        assert!(!f.interaction.resting());
+    }
+    Ok(())
+}
+
+#[test]
+fn an_interruption_on_the_final_tick_prevents_a_shared_skip() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    r.online
+        .get_mut(&B)
+        .unwrap()
+        .player
+        .relocate([4.5, 116., 0.5]);
+    use_bed(&mut r, A)?;
+    use_bed(&mut r, B)?;
+    for _ in 0..101 {
+        r.step();
+    }
+    use_bed(&mut r, B)?;
+    r.step();
+    assert_eq!(snapshot(&r, A)?.clock, 15102);
+    assert!(snapshot(&r, A)?.interaction.resting());
+    assert!(!snapshot(&r, B)?.interaction.resting());
+    r.leave(&A);
+    r.join(A, "Back".into(), 2)?;
+    assert!(!snapshot(&r, A)?.interaction.resting());
+    r.online
+        .get_mut(&B)
+        .unwrap()
+        .player
+        .relocate([0.5, 116., 0.5]);
+    use_bed(&mut r, B)?;
+    r.step();
+    assert!(snapshot(&r, B)?.interaction.resting());
+    Ok(())
+}
+
+#[test]
+fn the_host_owns_consumption_and_peers_see_bites_without_private_feedback() -> Result<()> {
+    for end in [None, Some(31), Some(32)] {
+        let dir = tempfile::tempdir()?;
+        let mut r = setup(dir.path())?;
+        let a = r.explorers.get_mut(&A).unwrap();
+        a.vitals.food = 0;
+        a.vitals.saturation = 0.;
+        a.pack.items.belt[0] = Some(Stack {
+            count: 2,
+            ..Stack::one(366)
+        });
+        let mut cues = vec![];
+        for tick in 0..=72 {
+            if end.is_some() || tick == 0 {
+                let command = if tick == 0 {
+                    Some(Command::Eat)
+                } else if Some(tick) == end {
+                    Some(if tick == 31 {
+                        Command::CancelWeapon
+                    } else {
+                        Command::EndMeal
+                    })
+                } else {
+                    None
+                };
+                r.input(
+                    &A,
+                    Input {
+                        command,
+                        ..Default::default()
+                    },
+                )?;
+            }
+            r.step();
+            let remote = snapshot(&r, B)?;
+            assert!(!remote.interaction.eating());
+            if let Some((time, sound)) = remote.peers[0].gesture.sound
+                && time == remote.simulation_clock
+            {
+                cues.push((tick, sound));
+            }
+        }
+        let f = snapshot(&r, A)?;
+        let ate = end == Some(32);
+        assert_eq!(f.explorer.vitals.food, if ate { 6 } else { 0 });
+        assert_eq!(
+            f.explorer.pack.items.belt[0].unwrap().count,
+            if ate { 1 } else { 2 }
+        );
+        assert_eq!(
+            cues.iter()
+                .filter(|(_, c)| *c == ActionSound::Finish)
+                .count(),
+            usize::from(ate)
+        );
+        if end.is_some() {
+            assert_eq!(
+                &cues[..3],
+                &[
+                    (8, ActionSound::Bite),
+                    (16, ActionSound::Bite),
+                    (24, ActionSound::Bite)
+                ]
+            );
+        } else {
+            assert!(cues.is_empty());
+        }
+    }
+    Ok(())
+}

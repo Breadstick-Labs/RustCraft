@@ -140,7 +140,7 @@ impl Life {
                     return true;
                 }
                 26 => {
-                    self.start_rest(world, actor, target);
+                    self.start_rest(world, actor, target, aim);
                     return true;
                 }
                 _ => {}

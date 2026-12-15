@@ -17,6 +17,8 @@ mod millwater_tests;
 mod pvp;
 mod replication;
 #[cfg(test)]
+mod rest_tests;
+#[cfg(test)]
 mod stress;
 #[cfg(test)]
 mod wildlife_tests;
@@ -123,6 +125,7 @@ impl Realm {
             .expect("loaded dimension")
             .life
             .depart(actor, session.player.feet);
+        actor.reset_fall();
         actor.journey.teleported(dest_dim);
         session.player.relocate(destination);
         session.input = Input {
@@ -266,6 +269,9 @@ impl Realm {
             if layer.life.rules.pvp {
                 crate::realm::pvp::melee(&mut self.online, &mut self.explorers, &ids, layer);
             }
+            layer
+                .life
+                .begin_sleep_tick(ids.iter().map(|id| &self.explorers[id]));
             let positions = layer.life.tick_players(
                 &mut layer.world,
                 ids.iter()
@@ -277,7 +283,7 @@ impl Realm {
                     &mut layer.world,
                     actor,
                     p.player.feet,
-                    p.input.movement != [0, 0],
+                    p.input.movement != [0, 0] || p.input.jump && actor.interaction.resting(),
                 );
                 let target = rustcraft_survival::placement::target(
                     &mut layer.world,
@@ -327,6 +333,17 @@ impl Realm {
                 {
                     layer.life.depart(actor, p.player.feet);
                     transfers.push((id, travel));
+                }
+            }
+            layer.life.finish_sleep_tick(
+                &mut layer.world,
+                self.explorers
+                    .iter_mut()
+                    .filter_map(|(id, a)| ids.contains(id).then_some(a)),
+            );
+            for id in &ids {
+                if let Some(feet) = self.explorers.get_mut(id).unwrap().take_wake_position() {
+                    self.online.get_mut(id).unwrap().player.relocate(feet);
                 }
             }
             for [x, _, z] in layer.life.take_changes() {

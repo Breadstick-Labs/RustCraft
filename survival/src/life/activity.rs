@@ -1,8 +1,6 @@
 //! Long interactions use the authoritative 20 Hz clock. A render frame,
 //! packet or repeated button event must never count as a simulation tick.
-use super::{
-    Aim, Body, Cell, Command, Creature, DAY, Explorer, Life, World, at, center, dist, food,
-};
+use super::{Aim, Cell, Command, DAY, Explorer, Life, World, center, dist, food};
 use crate::progress::Mode;
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +23,7 @@ pub enum Activity {
     Resting {
         started: u64,
         head: Cell,
+        foot: Cell,
         health: u8,
         day: u64,
     },
@@ -62,6 +61,11 @@ pub enum Feedback {
     Taming,
     NotOwner,
     WolfFull,
+    BedBlocked,
+    TooFar,
+    Occupied,
+    Waiting(u8, u8),
+    NoSkip,
 }
 
 /// Sent to the controlling client only. A loaded save has no held buttons.
@@ -110,14 +114,6 @@ impl Explorer {
 }
 
 impl Life {
-    fn safe_to_rest(&self, head: Cell) -> bool {
-        !self.entities.iter().any(|e| {
-            e.health > 0
-                && matches!(e.body, Body::Creature(Creature::Zombie))
-                && dist(e.at, center(head)) < 64.
-        })
-    }
-
     pub fn sleep_window(&self) -> bool {
         use crate::environment::Weather;
         let hour = self.world_time() % DAY;
@@ -125,26 +121,6 @@ impl Life {
             Weather::Clear => (12523..=23477).contains(&hour),
             Weather::Rain => (12002..=23998).contains(&hour),
             Weather::Thunder => true,
-        }
-    }
-
-    pub(super) fn start_rest(&self, world: &mut World, actor: &mut Explorer, target: Cell) {
-        let head = at(world, target)
-            .bed_partner(target)
-            .filter(|(_, mate)| mate.is_bed_head())
-            .map_or(target, |(p, _)| p);
-        if !self.sleep_window() {
-            actor.interaction.tell(Feedback::NightOnly, self.time);
-        } else if !self.safe_to_rest(head) {
-            actor.interaction.tell(Feedback::Unsafe, self.time);
-        } else {
-            actor.interaction.notice = None;
-            actor.interaction.activity = Activity::Resting {
-                started: self.time,
-                head,
-                health: actor.vitals.health,
-                day: self.world_time() / DAY,
-            };
         }
     }
 
@@ -222,37 +198,30 @@ impl Life {
             Activity::Resting {
                 started,
                 head,
+                foot,
                 health,
                 day,
             } => {
-                // Recheck both halves, even if another player broke the foot.
-                let block = at(w, head);
                 if mining
                     || a.moving
                     || a.vitals.health < health
                     || dist(aim.feet, center(head)) > 49.
-                    || block.launch_id() != 26
-                    || block.bed_partner(head).is_some_and(|(p, b)| at(w, p) != b)
-                    || !self.safe_to_rest(head)
+                    || !self.valid_rest(w, head, foot, a.mode)
                     || !matches!(cmd, None | Some(Command::EndMeal | Command::RepeatUse))
                 {
                     a.interaction.tell(Feedback::Interrupted, self.time);
                     return mining || matches!(cmd, Some(Command::Use | Command::Attack));
                 }
-                if self.time.wrapping_sub(started) >= REST_TICKS {
-                    a.bed = Some(head);
-                    if self.rules.advance_time {
-                        // Neither a natural sunrise nor a second sleeper may skip another day.
-                        if self.world_time() / DAY == day {
-                            self.set_world_time((day + 1).saturating_mul(DAY));
-                        }
-                        self.environment.weather = crate::environment::Weather::Clear;
-                        a.interaction.tell(Feedback::Morning, self.time);
-                    } else {
-                        a.interaction.tell(Feedback::Rested, self.time);
-                    }
-                } else {
-                    a.interaction.activity = action;
+                // Compare damage with the previous tick, including after healing.
+                a.interaction.activity = Activity::Resting {
+                    started,
+                    head,
+                    foot,
+                    health: a.vitals.health,
+                    day,
+                };
+                if self.occupied.is_none() && self.time.wrapping_sub(started) >= REST_TICKS {
+                    self.finish_sleep_tick(w, std::iter::once(a));
                 }
                 true
             }
