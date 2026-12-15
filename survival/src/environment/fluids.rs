@@ -100,20 +100,11 @@ impl Environment {
         }
     }
 
-    /// A piston writes its head or the last pushed block directly. Harvest
-    /// into the free space in front of that face, then forget the old stage.
-    pub(crate) fn piston_displaced(&mut self, w: &mut World, t: u64, p: Cell, b: Block, d: Cell) {
+    /// A piston has already replaced this cell. Invalidate its old stage
+    /// without running a second edit on the head or newly pushed block.
+    pub(crate) fn piston_displaced(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
         if b.is_water() {
             self.check_cane(w, t, p);
-        } else if !b.is_fluid() {
-            let outlet = add(p, d);
-            let dest = if get(w, outlet).is_solid() { p } else { outlet };
-            if b.launch_id() == 18 {
-                self.detached
-                    .extend(leaf_drops(w.seed(), t, p, b).map(|s| (dest, s)));
-            } else {
-                self.harvest(t, p, b, dest);
-            }
         }
         self.flow.remove(&p);
         self.growth.remove(&p);
@@ -121,15 +112,15 @@ impl Environment {
     }
 
     pub(super) fn uproot(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
-        self.harvest(t, p, b, p);
+        self.harvest(t, p, b);
         self.set(w, t, p, Block::Air);
     }
 
     /// Capture maturity before replacing the plant and clearing its stage.
     /// Floods and support loss pass through the same host-side pickup queue.
-    pub(super) fn harvest(&mut self, t: u64, p: Cell, b: Block, dest: Cell) {
+    pub(super) fn harvest(&mut self, t: u64, p: Cell, b: Block) {
         if b == Block::Wheat {
-            self.detached.push((dest, Stack::one(296)));
+            self.detached.push((p, Stack::one(296)));
         }
         if let Some(mut stack) =
             crate::mining::harvest(b.launch_id(), 0, false, true).and_then(|info| info.drop)
@@ -140,7 +131,7 @@ impl Environment {
             if stack.id == b.launch_id() {
                 stack.meta = b.variant().into();
             }
-            self.detached.push((dest, stack));
+            self.detached.push((p, stack));
         }
     }
 

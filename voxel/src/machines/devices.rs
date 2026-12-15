@@ -63,7 +63,9 @@ impl Machines {
 
     fn displaced(b: Block) -> bool {
         b.is_fluid()
-            || matches!(b.launch_id(), 6 | 18 | 31 | 32 | 37..=40 | 59 | 81 | 83 | 104..=106 | 111 | 115 | 124)
+            || matches!(b.launch_id(),
+                6 | 18 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 69 | 70 | 72
+                | 75..=78 | 81 | 83 | 86 | 91..=94 | 103..=106 | 111 | 115 | 124)
     }
 
     fn movable(&self, p: Cell, b: Block) -> bool {
@@ -120,10 +122,10 @@ impl Machines {
                 if block == Block::Air {
                     break;
                 }
-                // This is the terminus of a successful push. Plants break
-                // here even with a wall beyond them. A sticky retraction
-                // must never pull a stalk or a water source back with it.
+                // The stroke has succeeded. A displaced device must stop
+                // driving its old support before the new block occupies it.
                 if Self::displaced(block) {
+                    self.remove_node(q);
                     self.effects.push(Effect::PistonDisplaced {
                         at: q,
                         block,

@@ -18,9 +18,30 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
         m.tick(&mut w, 0);
         let (response, front, far, restored) = match b.launch_id() {
             0 => ("empty", PistonHead, Air, Air),
-            6 | 8..=11 | 18 | 31 | 32 | 37..=40 | 59 | 81 | 83 | 104..=106 | 111 | 115 | 124 => {
-                ("displace", PistonHead, Air, Air)
-            }
+            6
+            | 8..=11
+            | 18
+            | 30
+            | 31
+            | 32
+            | 37..=40
+            | 50
+            | 51
+            | 55
+            | 59
+            | 65
+            | 69
+            | 70
+            | 72
+            | 75..=78
+            | 81
+            | 83
+            | 86
+            | 91..=94
+            | 103..=106
+            | 111
+            | 115
+            | 124 => ("displace", PistonHead, Air, Air),
             7
             | 23
             | 25
@@ -146,5 +167,107 @@ fn push_limit_is_atomic_in_six_directions() {
                 json!({"material":33,"blocks":count,"extended":m.signal(at(0))>0}),
             );
         }
+    }
+}
+
+#[test]
+fn displaced_controls_drop_once_without_resetting_the_device_at_the_outlet() {
+    use crate::{
+        Stack,
+        life::{Aim, Body, Command, Explorer, Life},
+    };
+    use Block::*;
+    let mut w = World::new(53);
+    for (block, item) in [
+        (RedstoneWire, 331),
+        (RedstoneTorch, 76),
+        (Repeater, 356),
+        (Lever, 69),
+        (StoneButton, 77),
+        (StonePlate, 70),
+        (WoodPlate, 72),
+        (Torch, 50),
+        (Ladder, 65),
+        (Pumpkin, 86),
+        (JackOLantern, 91),
+        (Melon, 360),
+        (Cobweb, 287),
+        (Cake, 0),
+        (SnowLayer, 0),
+        (Fire, 0),
+    ] {
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        let switch = [14, 116, 0];
+        let head = [16, 116, 0];
+        let outlet = [17, 116, 0];
+        for x in 14..=18 {
+            w.set(x, 115, 0, Stone);
+            w.set(x, 116, 0, Air);
+        }
+        place(&mut w, &mut life.machines, switch, Lever, EAST);
+        place(&mut w, &mut life.machines, [15, 116, 0], StickyPiston, EAST);
+        place(&mut w, &mut life.machines, outlet, Lever, EAST);
+        if block == Torch {
+            let mut player = Explorer::default();
+            player.pack.items.belt[0] = Some(Stack::one(50));
+            let aim = Aim {
+                feet: [16.5, 116., 2.5],
+                direction: [0., -0.6, -0.8],
+                slot: 0,
+                hit: Some(([16, 115, 0], head)),
+                can_place: true,
+            };
+            assert_eq!(
+                life.act(&mut w, &mut player, aim, false, Some(Command::Use))
+                    .changed,
+                Some(head)
+            );
+            assert_eq!(life.nearest_light(aim.feet), Some(head));
+        } else {
+            place(&mut w, &mut life.machines, head, block, EAST);
+        }
+        assert!(life.machines.interact(&mut w, outlet, 0));
+        assert!(life.machines.interact(&mut w, switch, 0));
+        life.tick(&mut w, &[]);
+        assert_eq!(read(&mut w, head), PistonHead, "{block:?}");
+        assert_eq!(life.machines.signal(head), 0, "{block:?}");
+        assert_eq!(life.nearest_light([16., 116., 0.]), None, "{block:?}");
+        life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        assert!(life.machines.interact(&mut w, switch, life.time));
+        for _ in 0..25 {
+            life.tick(&mut w, &[]);
+            life.take_changes();
+        }
+        assert_eq!(read(&mut w, head), Air, "{block:?}");
+        assert_eq!(read(&mut w, outlet), OnLever, "{block:?}");
+        assert_eq!(life.machines.signal(outlet), 15, "{block:?}");
+        let drops: Vec<_> = life
+            .entities
+            .iter()
+            .filter_map(|e| match e.body {
+                Body::Drop(stack) => Some(stack),
+                _ => None,
+            })
+            .collect();
+        if item == 0 {
+            assert!(drops.is_empty(), "{block:?}: {drops:?}");
+        } else {
+            assert_eq!(drops.len(), 1, "{block:?}");
+            assert_eq!(drops[0].id, item, "{block:?}");
+            assert!(drops[0].valid());
+            if block == Melon {
+                assert!((3..=7).contains(&drops[0].count));
+            } else {
+                assert_eq!(drops[0].count, 1);
+            }
+        }
+        record(
+            "displaced",
+            format!("{block:?}"),
+            json!({"material":block.launch_id(),
+            "drops":drops,"outlet_power":life.machines.signal(outlet)}),
+        );
     }
 }

@@ -162,6 +162,39 @@ impl Life {
         actor.vitals.exhaust(0.025);
     }
 
+    /// A piston breaks fragile materials at the source, but loose stacks
+    /// emerge in front of it. Never edit a second device at the drop site.
+    pub(super) fn displaced_harvest(&mut self, w: &mut World, p: Cell, block: Block, d: Cell) {
+        let mature = self.environment.mature(p, block);
+        self.environment.piston_displaced(w, self.time, p, block);
+        self.torches.remove(&p);
+        if block.is_fluid() {
+            return;
+        }
+        let outlet = std::array::from_fn(|i| p[i] + d[i]);
+        let dest = if at(w, outlet).is_solid() { p } else { outlet };
+        if block.launch_id() == 18 {
+            for stack in crate::environment::leaf_drops(w.seed(), self.time, p, block) {
+                self.drop_stack(center(dest), stack);
+            }
+            return;
+        }
+        if block == Block::Wheat {
+            self.drop_stack(center(dest), Stack::one(296));
+        }
+        let base = if block == Block::Cobweb {
+            Some(Stack::one(287))
+        } else {
+            crate::mining::harvest(block.launch_id(), 0, false, true).and_then(|h| h.drop)
+        };
+        if let Some(stack) = self.mined_drop(w.seed(), p, block, mature, Default::default(), base) {
+            self.drop_stack(center(dest), stack);
+            if block == Block::Cactus {
+                self.pickups.deflect_cactus(w, self.next_id, dest);
+            }
+        }
+    }
+
     fn mined_drop(
         &self,
         seed: u64,

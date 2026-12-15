@@ -153,10 +153,7 @@ impl Life {
                     at,
                     block,
                     direction,
-                } => {
-                    self.environment
-                        .piston_displaced(w, self.time, at, block, direction);
-                }
+                } => self.displaced_harvest(w, at, block, direction),
                 Effect::Dispense {
                     at,
                     item: id @ 325..=327,

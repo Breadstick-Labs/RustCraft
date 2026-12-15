@@ -437,7 +437,7 @@ mod tests {
             assert!(plant_supported(&mut w, p, crop));
             assert!(!crop.is_solid());
             assert_eq!(crop.ticks_as_plant(), age < 7);
-            env.harvest(0, p, crop, p);
+            env.harvest(0, p, crop);
             let drops = std::mem::take(&mut env.detached);
             assert!(drops.contains(&(p, Stack::one(295))));
             assert_eq!(drops.contains(&(p, Stack::one(296))), age == 7);

@@ -250,7 +250,7 @@ impl Environment {
             self.changed.insert(p);
             self.wake(t, p);
             if b.is_water() && washable(old) {
-                self.harvest(t, p, old, p);
+                self.harvest(t, p, old);
             }
             if old.is_water() && !b.is_water() {
                 self.check_cane(w, t, p);

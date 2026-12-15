@@ -226,14 +226,18 @@ impl Machines {
     pub fn take_effects(&mut self) -> Vec<Effect> {
         std::mem::take(&mut self.effects)
     }
+    fn remove_node(&mut self, p: Cell) -> Option<Node> {
+        let old = self.nodes.remove(&p)?;
+        if old.signal > 0
+            && let Some(support) = old.powered_support(p)
+        {
+            self.wake(support);
+        }
+        Some(old)
+    }
     pub fn edit(&mut self, w: &mut World, p: Cell, look: [f32; 3], support: Cell) {
         let b = read(w, p);
-        if let Some(old) = self.nodes.remove(&p) {
-            if old.signal > 0
-                && let Some(support) = old.powered_support(p)
-            {
-                self.wake(support);
-            }
+        if let Some(old) = self.remove_node(p) {
             if matches!(old.id, 64 | 71) {
                 let top = offset(p, [0, 1, 0], 1);
                 if read(w, top).is_upper_door() {
@@ -518,7 +522,7 @@ impl Machines {
                 n.setting,
             );
             if tag(read(w, p)) != id {
-                self.nodes.remove(&p);
+                self.remove_node(p);
                 self.wake(p);
                 continue;
             }
