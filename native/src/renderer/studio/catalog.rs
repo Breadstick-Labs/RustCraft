@@ -43,6 +43,8 @@ impl Tiles {
             roles: block.and_then(|b| match b.launch_id() {
                 23 => Some(["Outlet", "Lid", "Shell"]),
                 29 | 33 => Some(["Band", "Cap", "Back"]),
+                50 => Some(["Wood", "Light", "Band"]),
+                117 => Some(["Side", "Arms", "Stone"]),
                 54 | 61 | 62 | 86 | 91 | 95 => Some(["Front", "Top", "Body"]),
                 64 | 71 if b.is_upper_door() => Some(["Upper", "Upper", "Edge"]),
                 64 | 71 => Some(["Lower", "Upper", "Edge"]),

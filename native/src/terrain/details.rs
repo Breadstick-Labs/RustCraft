@@ -7,6 +7,18 @@ use rustcraft_voxel::{
 
 pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
     match block.launch_id() {
+        50 => {
+            let index = match shape.parts()[0].min {
+                [_, 4, 0] => 1,
+                [_, 4, 12] => 2,
+                [0, 4, _] => 3,
+                [12, 4, _] => 4,
+                _ => 0,
+            };
+            &TORCHES[index]
+        }
+        117 => &STAND,
+        122 => &EGG,
         65 => {
             const LADDERS: [[Bounds; 6]; 5] = [
                 ladder(false, 7),
@@ -28,6 +40,77 @@ pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
         _ => shape.parts(),
     }
 }
+
+const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
+    Bounds { min, max }
+}
+
+// Rounded stair steps at the shoulders and crown. Draw disjoint strips
+// from back to front so the slot painter can use the same ordering.
+const EGG: [Bounds; 39] = {
+    // Bottom, top, edge inset and corner radius, in sixteenths of a block.
+    let bands = [
+        (0, 1, 4, 2),
+        (1, 3, 2, 3),
+        (3, 8, 1, 3),
+        (8, 11, 2, 3),
+        (11, 13, 3, 2),
+        (13, 15, 4, 2),
+        (15, 16, 6, 1),
+    ];
+    let mut result = [piece([0; 3], [0; 3]); 39];
+    let mut row = 0;
+    let mut i = 0;
+    while i < bands.len() {
+        let (base, top, inset, cut) = bands[i];
+        let rim: u8 = inset + cut;
+        let mut z = inset;
+        while z < 16 - inset {
+            let start = inset + rim.saturating_sub(z) + rim.saturating_sub(15 - z);
+            let next = if z == rim { 16 - rim } else { z + 1 };
+            result[row] = piece([start, base, z], [16 - start, top, next]);
+            row += 1;
+            z = next;
+        }
+        i += 1;
+    }
+    result
+};
+
+const STAND: [Bounds; 14] = [
+    piece([1, 0, 1], [15, 2, 15]), // stone plinth
+    piece([1, 2, 6], [5, 3, 10]),
+    piece([11, 2, 6], [15, 3, 10]),
+    piece([6, 2, 11], [10, 3, 15]),
+    piece([6, 2, 6], [10, 4, 10]), // foot
+    piece([7, 4, 7], [9, 12, 9]),  // mast
+    piece([1, 10, 7], [7, 12, 9]), // three arms above the empty wells
+    piece([1, 8, 7], [3, 10, 9]),
+    piece([9, 10, 7], [15, 12, 9]),
+    piece([13, 8, 7], [15, 10, 9]),
+    piece([7, 10, 9], [9, 12, 15]),
+    piece([7, 8, 13], [9, 10, 15]),
+    piece([6, 12, 6], [10, 13, 10]),
+    piece([7, 13, 7], [9, 14, 9]),
+];
+
+// A recessed wooden shaft, brass binding, amber crown and hot center.
+// Wall torches use the same dimensions at each anchor.
+const fn torch(x: u8, y: u8, z: u8) -> [Bounds; 4] {
+    [
+        piece([x - 1, y, z - 1], [x + 1, y + 7, z + 1]),
+        piece([x - 2, y + 7, z - 2], [x + 2, y + 8, z + 2]),
+        piece([x - 2, y + 8, z - 2], [x + 2, y + 10, z + 2]),
+        piece([x - 1, y + 10, z - 1], [x + 1, y + 11, z + 1]),
+    ]
+}
+const TORCHES: [[Bounds; 4]; 5] = [
+    torch(8, 0, 8),
+    torch(8, 4, 2),
+    torch(8, 4, 14),
+    torch(2, 4, 8),
+    torch(14, 4, 8),
+];
 
 const fn ladder(along_z: bool, offset: u8) -> [Bounds; 6] {
     let mut result = [Bounds {
@@ -68,6 +151,12 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         part.max[2 - axis] - part.min[2 - axis]
     };
     match block.launch_id() {
+        50 => match part.min[1] {
+            0 | 4 => 0,
+            7 | 11 => 2,
+            _ => 1,
+        },
+        117 if axis == 1 && part.min[1] == 0 => 2,
         64 | 71 if span == 3 || axis == 1 => 2,
         65 | 101 | 102 if span == 2 => 2,
         _ => super::face_index(block, axis, positive),
@@ -78,6 +167,57 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
 mod tests {
     use super::*;
     use rustcraft_voxel::shape;
+
+    #[test]
+    fn detailed_silhouettes_are_solid_inside_and_stay_within_one_cell() {
+        for block in Block::ALL
+            .iter()
+            .copied()
+            .filter(|b| matches!(b.launch_id(), 50 | 117 | 122))
+        {
+            let shape = shape::at(block, [Block::Air; 4], false);
+            let parts = visual_parts(block, &shape);
+            let mut filled = [[[false; 16]; 16]; 16];
+            for p in parts {
+                for i in 0..3 {
+                    assert!(p.min[i] < p.max[i] && p.max[i] <= 16);
+                }
+                for x in p.min[0]..p.max[0] {
+                    for y in p.min[1]..p.max[1] {
+                        for z in p.min[2]..p.max[2] {
+                            let cell = &mut filled[usize::from(y)][usize::from(x)][usize::from(z)];
+                            assert!(!*cell, "{block:?} overlap at {x},{y},{z}");
+                            *cell = true;
+                        }
+                    }
+                }
+            }
+            let area = |y: usize| filled[y].iter().flatten().filter(|&&b| b).count();
+            match block.launch_id() {
+                122 => {
+                    assert!(
+                        area(0) < area(3)
+                            && area(3) > area(9)
+                            && area(9) > area(13)
+                            && area(13) > area(15)
+                    );
+                    assert!(filled.iter().all(|row| row[8][8]));
+                }
+                117 => {
+                    assert!(filled[11][2][8] && filled[11][13][8] && filled[11][8][13]);
+                    assert!(!filled[6][2][8]);
+                }
+                _ => {
+                    let envelope = shape.parts()[0];
+                    for p in parts {
+                        for i in 0..3 {
+                            assert!(p.min[i] >= envelope.min[i] && p.max[i] <= envelope.max[i]);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn ladder_rails_and_rungs_stay_in_the_sheet_at_every_attachment() {

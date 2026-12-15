@@ -179,6 +179,81 @@ pub(super) fn portal_frame(face: u32, x: u32, y: u32) -> Rgb {
     }
 }
 
+pub(super) fn torch(face: u32, x: u32, y: u32) -> Rgb {
+    let hot_x = matches!(x % 6, 1 | 2);
+    let hot_y = matches!(y % 6, 1 | 2);
+    match face {
+        0 if y == 15 || y == 11 => [104, 57, 34],
+        0 if x % 6 == 1 => [179, 109, 53],
+        0 => [128, 70, 40],
+        1 if hot_x && hot_y => [255, 249, 175],
+        1 if hot_x || hot_y => [255, 205, 67],
+        1 => [242, 121, 38],
+        _ if hot_x => [165, 81, 39],
+        _ => [87, 46, 38],
+    }
+}
+
+pub(super) fn stand(face: u32, x: u32, y: u32) -> Rgb {
+    let a = x.min(15 - x);
+    let b = y.min(15 - y);
+    if face == 2 {
+        return match a.min(b) {
+            1 => [59, 56, 65],
+            2 => [124, 116, 112],
+            _ if grain(117, x / 2, y / 2).is_multiple_of(3) => [87, 80, 89],
+            _ => [99, 96, 102],
+        };
+    }
+    if face == 1 {
+        // Recesses and ferrules on the arms line up with all three wells.
+        return match (a, b) {
+            (7, 7) => [255, 212, 87],
+            (6, 6) | (1, _) | (_, 1) => [150, 68, 34],
+            (2..=3, 7) | (7, 2..=3) => [76, 43, 46],
+            _ => BRASS,
+        };
+    }
+    match y {
+        15 => [47, 42, 52],
+        14 => [90, 88, 99],
+        13 => [164, 95, 45],
+        3 | 6 | 12 => [145, 54, 35],
+        4 | 8 => [255, 200, 82],
+        5 | 7 => [175, 98, 36],
+        _ if x % 2 == 1 => [248, 177, 56],
+        _ => [198, 114, 39],
+    }
+}
+
+pub(super) fn dragon_egg(face: u32, x: u32, y: u32) -> Rgb {
+    if face == 0 {
+        match (x, y) {
+            (5, 4) | (4, 5) => return [213, 165, 251],
+            (5, 5) | (4, 6) | (6, 3) => return [137, 81, 182],
+            _ => {}
+        }
+    }
+    let row = y / 3;
+    let offset = (x + 2 * (row % 2)) % 4;
+    let sparkle = grain(122, x / 2, y / 2);
+    if (x + 3 * y) % 11 == 1 && sparkle.is_multiple_of(3) {
+        return if x % 3 == 1 {
+            [195, 126, 239]
+        } else {
+            [125, 72, 185]
+        };
+    }
+    match (face, offset, y % 3) {
+        (1, 1..=2, 0) => [89, 59, 126],
+        (1, _, _) => [55, 38, 87],
+        (_, 1..=2, 2) | (_, 0, 1) => [28, 20, 48],
+        (_, 1..=2, 0) if sparkle % 3 != 1 => [66, 42, 98],
+        (2, _, _) => [34, 26, 54],
+        _ => [45, 32, 72],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

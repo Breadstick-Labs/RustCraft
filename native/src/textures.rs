@@ -359,15 +359,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         58 => workshop::table(face, x, y),
-        50 => {
-            if face == 1 || y < 6 {
-                [255, 226, 113]
-            } else if y < 8 {
-                [245, 132, 46]
-            } else {
-                [134, 79, 41]
-            }
-        }
+        50 => surfaces::torch(face, x, y),
         64 | 65 | 71 | 96 | 101 | 102 => {
             let paint = match id {
                 64 | 71 => panels::door(id == 64, face, x, y),
@@ -578,15 +570,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [186, 47, 46]
             }
         }
-        117 => {
-            if y >= 13 {
-                [78, 77, 72]
-            } else if y == 6 {
-                [133, 37, 30]
-            } else {
-                [225, 166, 52]
-            }
-        }
+        117 => surfaces::stand(face, x, y),
         118 => {
             if matches!(y, 0 | 1 | 5 | 12 | 15) {
                 [112, 119, 121]
@@ -687,13 +671,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [69, 158, 164]
             }
         }
-        122 => {
-            if (x + y * 3) % 9 == 1 && n.is_multiple_of(3) {
-                [133, 71, 177]
-            } else {
-                [35, 26, 52]
-            }
-        }
+        122 => surfaces::dragon_egg(face, x, y),
         121 => {
             if grain(5, x / 2, y / 2).is_multiple_of(6) {
                 [176, 173, 117]

@@ -21,8 +21,9 @@ fn shape_at(p: [i32; 3], block: Block, read: &impl Fn([i32; 3]) -> Block) -> Sha
     shape::at(block, neighbors, false)
 }
 
-// An opaque partial block can have zero light at its center even when
-// the narrow strip of ground around its base is in direct sunlight.
+// An opaque partial block can have zero skylight at its center even
+// when the ground around its base is in direct sunlight. A weak local
+// glow (the dragon egg) must not hide the daylight channel.
 // Sample the exposed rim in the plane of the face, channel by channel.
 pub(super) fn surface_light(
     p: [i32; 3],
@@ -31,9 +32,9 @@ pub(super) fn surface_light(
     read: &impl Fn([i32; 3]) -> Block,
 ) -> u8 {
     let mut light = field.sample(p);
-    if light == 0 {
+    if light >> 4 == 0 {
         let block = read(p);
-        if !OCCLUDES[block as usize] || !partial_block(block) {
+        if !partial_block(block) || rustcraft_voxel::lighting::opacity(block) != 15 {
             return light;
         }
         for side in [(axis + 1) % 3, (axis + 2) % 3] {
@@ -116,8 +117,9 @@ pub(super) fn append(
                 } else if covered(part, parts, axis, positive, plane) {
                     continue;
                 }
-                let light = if OCCLUDES[block as usize] {
-                    surface_light(outside, axis, field, read)
+                let light = if rustcraft_voxel::lighting::opacity(block) == 15 {
+                    let sample = surface_light(outside, axis, field, read);
+                    (sample & 0xf0) | (sample & 15).max(block.emission())
                 } else {
                     field.sample(p)
                 };
@@ -146,6 +148,29 @@ pub(super) fn append(
 mod tests {
     use super::*;
     use rustcraft_voxel::{Generator, World};
+
+    #[test]
+    fn egg_shell_and_ground_rim_receive_sky_alongside_the_eggs_own_light() {
+        let mut w = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-513, 512);
+        w.set(-513, 121, 512, Block::Grass);
+        w.set(-513, 122, 512, Block::DragonEgg);
+        let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+        let mut rim = false;
+        let mut shell = false;
+        for face in mesh.as_chunks::<4>().0 {
+            let v = face[0];
+            let tile = v.material & 511;
+            if tile == 2 * 3 + 1 {
+                assert_eq!(v.color_light[3], 0xf1);
+                rim = true;
+            } else if tile / 3 == 122 && tile % 3 != 2 {
+                assert_eq!(v.color_light[3], 0xf1);
+                shell = true;
+            }
+        }
+        assert!(rim && shell);
+    }
 
     #[test]
     fn cactus_has_a_lit_sand_rim_and_no_buried_caps() {
