@@ -48,8 +48,8 @@ pub(super) fn surface_light(
     light
 }
 
-fn covered(bounds: &Bounds, other: &Shape, axis: usize, positive: bool, plane: u8) -> bool {
-    other.parts().iter().any(|part| {
+fn covered(bounds: &Bounds, other: &[Bounds], axis: usize, positive: bool, plane: u8) -> bool {
+    other.iter().any(|part| {
         let contact = if positive { part.min } else { part.max };
         contact[axis] == plane
             && [(axis + 1) % 3, (axis + 2) % 3]
@@ -72,7 +72,8 @@ pub(super) fn append(
         pos.z * WIDTH as i32 + p[2],
     ];
     let shape = shape_at(p, block, read);
-    for part in shape.parts() {
+    let parts = visual_parts(block, &shape);
+    for part in parts {
         let material = match (block.launch_id(), part.min[1], part.max[1]) {
             (26, 9, _) => Block::Wool,
             (26, _, 3) => Block::Planks,
@@ -98,10 +99,13 @@ pub(super) fn append(
                     if visibility::solid(neighbor)
                         || partial_block(neighbor)
                             && (neighbor == block
-                                || !matches!(neighbor.launch_id(), 64 | 65 | 71 | 96 | 102))
+                                || !matches!(
+                                    neighbor.launch_id(),
+                                    64 | 65 | 71 | 96 | 101 | 102 | 111
+                                ))
                             && covered(
                                 part,
-                                &shape_at(outside, neighbor, read),
+                                visual_parts(neighbor, &shape_at(outside, neighbor, read)),
                                 axis,
                                 positive,
                                 16 - plane,
@@ -109,7 +113,7 @@ pub(super) fn append(
                     {
                         continue;
                     }
-                } else if covered(part, &shape, axis, positive, plane) {
+                } else if covered(part, parts, axis, positive, plane) {
                     continue;
                 }
                 let light = if OCCLUDES[block as usize] {
@@ -117,7 +121,7 @@ pub(super) fn append(
                 } else {
                     field.sample(p)
                 };
-                let face = face_index(material, axis, positive);
+                let face = part_face(material, part, axis, positive);
                 let tile = face_tile(material, face);
                 let rgb = color(material, axis, positive);
                 let order = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
@@ -223,6 +227,7 @@ mod tests {
             (Block::Cactus, true),
             (Block::Glass, false),
             (Block::GlassPane, false),
+            (Block::IronBars, false),
             (Block::Slab, false),
         ] {
             let mut w = World::with_generator(64, Generator::End);
@@ -248,7 +253,7 @@ mod tests {
                 usize::from(inset),
                 "{block:?} inset"
             );
-            if block == Block::GlassPane {
+            if matches!(block, Block::GlassPane | Block::IronBars) {
                 // No cap between a connected pane's central post and its arm.
                 assert_eq!(planes(-513. + 9. / 16.), 0);
             }

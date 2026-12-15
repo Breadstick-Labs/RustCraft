@@ -1,5 +1,5 @@
-//! Cutout foliage for the two intersecting world faces and the single
-//! inventory and hand planes. Keep the roots on the bottom scanline.
+//! Cutout foliage for upright plants and the horizontal lily pad.
+//! Rooted plants anchor on the bottom scanline.
 struct Plant {
     colors: &'static [[u8; 3]],
     rows: &'static [&'static [u8; 16]; 16],
@@ -20,6 +20,7 @@ pub(super) fn pixel(id: u32, variant: u32, x: u32, y: u32) -> Option<[u8; 3]> {
         (104, _) => &PUMPKIN,
         (105, _) => &MELON,
         (106, _) => &VINE,
+        (111, _) => &LILY,
         (115, _) => &WART,
         _ => return None,
     };
@@ -355,6 +356,33 @@ const VINE: Plant = Plant {
         b"1...1..31.21.31.",
         b"3...12.21..1.21.",
         b"1...11..1..1..1.",
+    ],
+};
+const LILY: Plant = Plant {
+    colors: &[
+        [21, 66, 44],
+        [33, 100, 60],
+        [51, 140, 70],
+        [116, 181, 70],
+        [199, 217, 98],
+    ],
+    rows: &[
+        b"......1111......",
+        b"....12233221....",
+        b"...1221232221...",
+        b"..123212321221..",
+        b".13223223211221.",
+        b".12322323231221.",
+        b"1221322333211210",
+        b"1233333443333210",
+        b"1222123440..2110",
+        b"11212323210...10",
+        b".01132223210....",
+        b".013221223210...",
+        b"..01121122210...",
+        b"...011211110....",
+        b".....000000.....",
+        b"................",
     ],
 };
 const FIRE: Plant = Plant {

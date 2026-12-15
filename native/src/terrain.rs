@@ -274,7 +274,9 @@ const fn partial_block(b: Block) -> bool {
                 ..=109 | 111 | 113 | 114 | 117 | 118
         )
 }
+mod details;
 mod models;
+pub(crate) use details::{part_face, visual_parts};
 
 // Lookup per solid face in the plane just outside it. On a straight edge
 // both neighboring faces see the same samples, even across a column border.

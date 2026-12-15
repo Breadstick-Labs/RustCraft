@@ -223,16 +223,16 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
             }));
             return;
         }
+        if matches!(s.id, 64 | 71) {
+            door(out, at, yaw, b);
+            return;
+        }
         let shape = shape::item(b);
-        let height = shape
-            .parts()
-            .iter()
-            .map(|part| part.max[1])
-            .max()
-            .unwrap_or(16);
+        let parts = crate::terrain::visual_parts(b, &shape);
+        let height = parts.iter().map(|part| part.max[1]).max().unwrap_or(16);
         let center = Vec3::new(8., f32::from(height) / 2., 8.);
         let turn = glam::Quat::from_rotation_y(-yaw);
-        for part in shape.parts() {
+        for part in parts {
             let start = out.len();
             let low = Vec3::from(part.min.map(f32::from));
             let high = Vec3::from(part.max.map(f32::from));
@@ -266,7 +266,7 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
                     };
                     *face = order.map(|k| original[k]);
                 }
-                let side = crate::terrain::face_index(b, i / 2, i % 2 == 1);
+                let side = crate::terrain::part_face(b, part, i / 2, i % 2 == 1);
                 for v in face {
                     if crop {
                         v.project_face(i / 2);
@@ -299,6 +299,51 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
                 ),
                 tile: tile | (511 << 9),
             });
+        }
+    }
+}
+
+// A door is a two-cell model with an independent texture on each half.
+// Keep the pair one item tall, centered around the hand or pickup.
+fn door(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, block: rustcraft_voxel::Block) {
+    let scale = 0.28 / 32.;
+    for (panel, y) in [(0, -8.), (1, 8.)] {
+        let start = out.len();
+        cuboid(
+            out,
+            at,
+            yaw,
+            [0., y * scale, 0.],
+            [8. * scale, 8. * scale, 1.5 * scale],
+            crate::terrain::color(block, 1, true),
+        );
+        for (i, face) in out[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
+            let index = if i / 2 == 2 { panel } else { 2 };
+            let tile =
+                crate::terrain::face_tile(block, index) | crate::terrain::MINIATURE | (511 << 9);
+            for v in face {
+                v.tile = tile;
+            }
+        }
+    }
+}
+
+#[test]
+fn portable_doors_have_a_full_upper_and_lower_panel() {
+    for id in [64, 71] {
+        let mut mesh = Vec::new();
+        miniature(&mut mesh, [0.; 3], 0., rustcraft_survival::Stack::one(id));
+        for panel in 0..=1 {
+            let faces = mesh
+                .as_chunks::<6>()
+                .0
+                .iter()
+                .filter(|f| f[0].tile & 511 == 3 * u32::from(id) + panel);
+            assert_eq!(faces.clone().count(), 2);
+            for face in faces {
+                assert!((face[2].pos[1] - face[0].pos[1] - 0.14).abs() < 0.00001);
+                assert_eq!(face[0].pos[1] < 0., panel == 0);
+            }
         }
     }
 }

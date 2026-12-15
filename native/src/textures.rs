@@ -1,6 +1,7 @@
 //! A pack is a 256 × 384 RGBA PNG in the player's texturepacks directory.
 //! Tiles are 16 × 16 pixels. Launch block n owns tiles 3n (side), 3n+1
 //! (top) and 3n+2 (underside), from left to right in rows of sixteen.
+mod panels;
 mod plants;
 mod surfaces;
 pub(crate) mod variants;
@@ -181,7 +182,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 _ => [73, 126, 57],
             }
         }
-        6 | 31 | 32 | 39 | 40 | 51 | 104..=106 | 115 => {
+        6 | 31 | 32 | 39 | 40 | 51 | 104..=106 | 111 | 115 => {
             let Some(rgb) = plants::pixel(id, 0, x, y) else {
                 return [0; 4];
             };
@@ -236,7 +237,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 _ => return [0; 4],
             }
         }
-        20 | 79 | 102 => {
+        20 | 79 => {
             if (x + y) % 17 == 1 || x == 0 || x == 15 || y == 0 || y == 15 {
                 [177, 221, 231]
             } else if id != 79 {
@@ -367,33 +368,16 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [134, 79, 41]
             }
         }
-        64 | 71 => {
-            let wood = id == 64;
-            if x == 0 || x == 15 || y == 0 || y == 15 || x == 3 || x == 12 || y == 12 || y == 3 {
-                if wood { [88, 52, 32] } else { [78, 85, 90] }
-            } else if face == 1
-                && (4..=11).contains(&x)
-                && (4..=11).contains(&y)
-                && !matches!(x, 7 | 8)
-                && !matches!(y, 7 | 8)
-            {
-                return [0; 4];
-            } else if face == 0 && x >= 12 && (1..=3).contains(&y) {
-                [234, 170, 65]
-            } else if wood {
-                [164, 104, 57]
-            } else {
-                [162, 173, 180]
-            }
-        }
-        65 => {
-            if (1..=3).contains(&x) || (12..=14).contains(&x) {
-                [138, 88, 46]
-            } else if (3..=12).contains(&x) && matches!(y % 4, 1 | 2) {
-                [202, 148, 78]
-            } else {
-                return [0; 4];
-            }
+        64 | 65 | 71 | 96 | 101 | 102 => {
+            let paint = match id {
+                64 | 71 => panels::door(id == 64, face, x, y),
+                65 => panels::ladder(face, x, y),
+                96 => panels::hatch(x, y),
+                101 => panels::bars(face, x, y),
+                _ => panels::pane(face, x, y),
+            };
+            let Some(rgb) = paint else { return [0; 4] };
+            rgb
         }
         54 => workshop::chest(face, x, y),
         61 | 62 => workshop::furnace(id == 62, face, x, y),
@@ -430,7 +414,6 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         110 => surfaces::mycelium(face, x, y),
-        111 => [76, 119, 52],
         116 => surfaces::enchanting(face, x, y),
         82 => [146, 156, 173],
         86 | 91 => workshop::pumpkin(id == 91, face, x, y),
@@ -580,13 +563,6 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         95 => workshop::strongbox(face, x, y),
-        96 => {
-            if x % 7 >= 3 && x % 7 <= 5 && y % 7 >= 3 && y % 7 <= 5 {
-                return [0; 4];
-            } else {
-                [167, 99, 53]
-            }
-        }
         97 => stone,
         99 => {
             if n.is_multiple_of(17) {
@@ -600,13 +576,6 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [242, 213, 179]
             } else {
                 [186, 47, 46]
-            }
-        }
-        101 => {
-            if x.is_multiple_of(4) || matches!(y, 2 | 13) {
-                [140, 151, 150]
-            } else {
-                [79, 87, 88]
             }
         }
         117 => {

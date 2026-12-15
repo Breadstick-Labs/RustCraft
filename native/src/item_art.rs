@@ -234,13 +234,26 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
         ])
     };
     let uv = |face, x, y, w, h| icon.uv(face, x, y, w, h);
-    if crate::terrain::plant(block) || s.id == 65 {
+    if matches!(s.id, 64 | 71) {
+        for (panel, y) in [(1, 0.), (0, 8.)] {
+            let rect = Rect::from_min_max(c.at([4., y]), c.at([12., y + 8.]));
+            c.p.image(
+                icon.texture,
+                rect,
+                uv(panel, 0., 0., 16., 16.),
+                Color32::WHITE,
+            );
+        }
+        return true;
+    }
+    if crate::terrain::plant(block) || matches!(s.id, 65 | 101 | 102) {
         c.p.image(icon.texture, c.r, uv(0, 0., 0., 16., 16.), Color32::WHITE);
         return true;
     }
-    let [left, right, top] =
-        [2, 0, 1].map(|axis| crate::terrain::face_index(block, axis, true) as usize);
-    for bounds in rustcraft_voxel::shape::item(block).parts() {
+    let shape = rustcraft_voxel::shape::item(block);
+    for bounds in crate::terrain::visual_parts(block, &shape) {
+        let [left, right, top] =
+            [2, 0, 1].map(|axis| crate::terrain::part_face(block, bounds, axis, true) as usize);
         let [x, y, z] = bounds.min.map(f32::from);
         let [a, b, d] = bounds.max.map(f32::from);
         quad(
