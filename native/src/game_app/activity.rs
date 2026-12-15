@@ -16,7 +16,47 @@ fn ease(x: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+// Keep screen-reader announcements and the on-screen HUD in sync.
+fn notice_text(note: Feedback) -> &'static str {
+    use Feedback::*;
+    match note {
+        Hold => "Hold to finish",
+        Ate(_, _) => "Meal finished",
+        Waiting(_, _) => "Waiting for sleepers",
+        Full => "Food full · 20/20",
+        Drank => "Milk · Effects cleared",
+        Fed => "Fed · Ready to pair",
+        Ready => "Already fed · Ready to pair",
+        Born => "New offspring",
+        Recovering => "Recently bred · Let this animal rest",
+        Healed => "Wolf fed",
+        Grew => "Fed · Growing faster",
+        Tamed => "The wolf trusts you",
+        Taming => "The wolf is still wary",
+        NotOwner => "Only the owner can do that",
+        WolfFull => "Stand your wolf up to breed",
+        BedBlocked => "Bed is missing a half or there’s no room to wake",
+        TooFar => "Move closer to the bed",
+        Occupied => "Someone is already sleeping here",
+        NoSkip => "Rested · Night skip disabled",
+        NightOnly => "Respawn set · Sleep at night or during a storm",
+        Unsafe => "Respawn set · Too dangerous to sleep here",
+        Interrupted => "Rest interrupted",
+        Morning => "Good morning",
+        Rested => "Rested · Time is paused",
+    }
+}
+
 impl Desktop {
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn interaction_label(&self) -> &'static str {
+        let interaction = self.explorer.interaction;
+        match interaction.activity {
+            Activity::Idle => interaction.message(self.life.time).map_or("", notice_text),
+            other => other.label(),
+        }
+    }
+
     pub(super) fn action_fraction(&self, started: u64, ticks: u64) -> f32 {
         let sub = if self.online.playing {
             0.
@@ -136,7 +176,12 @@ impl Desktop {
         true
     }
 
-    pub(super) fn held_feedback(&self, paint: &egui::Painter, area: Rect) {
+    pub(super) fn held_feedback(
+        &mut self,
+        paint: &egui::Painter,
+        area: Rect,
+        target: Option<[i32; 3]>,
+    ) {
         if !matches!(self.explorer.station, Station::Closed) || self.explorer.vitals.health == 0 {
             return;
         }
@@ -155,6 +200,7 @@ impl Desktop {
             let verb = if id == 335 { "drink" } else { "eat" };
             format!("{hold} to {verb}")
         };
+        let press = if touch { "Tap Use" } else { "Right-click" };
         let mut meter = None;
         let notice = activity.message(self.life.time);
         let label = if let Activity::Eating {
@@ -168,32 +214,34 @@ impl Desktop {
             use Feedback::*;
             match note {
                 Hold => hint(held.unwrap_or(0)),
-                Full => "Food full · 20/20".to_owned(),
                 Ate(id, gain) => format!(
                     "{}   +{gain}   ·   Food {food}/20",
                     item(id).map_or("Meal", |d| d.name)
                 ),
-                Drank => "Milk · Effects cleared".to_owned(),
-                Fed => "Fed · Feed another nearby adult".to_owned(),
-                Ready => "Already fed · Find a mate".to_owned(),
-                Born => "New offspring".to_owned(),
-                Recovering => "Recently bred · Let this animal rest".to_owned(),
-                Healed => "Wolf fed".to_owned(),
-                Grew => "Fed · Growing faster".to_owned(),
-                Tamed => "The wolf trusts you".to_owned(),
-                Taming => "The wolf is still wary".to_owned(),
-                NotOwner => "Only the owner can do that".to_owned(),
-                WolfFull => "Stand your wolf up to breed".to_owned(),
-                BedBlocked => "Bed is missing a half or there’s no room to wake".to_owned(),
-                TooFar => "Move closer to the bed".to_owned(),
-                Occupied => "Someone is already sleeping here".to_owned(),
                 Waiting(ready, required) => format!("Waiting for sleepers · {ready}/{required}"),
-                NoSkip => "Rested · Night skip disabled".to_owned(),
-                NightOnly => "Respawn set · Sleep at night or during a storm".to_owned(),
-                Unsafe => "Respawn set · Too dangerous to sleep here".to_owned(),
-                Interrupted => "Rest interrupted".to_owned(),
-                Morning => "Good morning".to_owned(),
-                Rested => "Rested · Time is paused".to_owned(),
+                other => notice_text(other).to_owned(),
+            }
+        } else if let Some(id) = held
+            && let Some(kind) = {
+                let mut p = self.player;
+                p.feet = (glam::Vec3::from(p.feet) + self.remote.offset).to_array();
+                self.life.feeding_target(&mut self.world, &p, target, id)
+            }
+        {
+            use rustcraft_survival::life::Creature::*;
+            let name = match kind {
+                Chicken => "chicken",
+                Sheep => "sheep",
+                Cow => "cow",
+                Mooshroom => "mooshroom",
+                Pig => "pig",
+                Wolf => "wolf",
+                _ => "animal",
+            };
+            if consumable(id) && !touch && self.prefs.eat_shortcut() && food < 20 {
+                format!("{press} to feed {name} · Hold F to eat")
+            } else {
+                format!("{press} to feed {name}")
             }
         } else if self.explorer.mode != Mode::Creative
             && let Some(id) = held
@@ -210,7 +258,6 @@ impl Desktop {
                     124 => "sheep",
                     _ => "chickens",
                 };
-                let press = if touch { "Tap Use" } else { "Right-click" };
                 format!("{press} to feed {animal}")
             } else {
                 return;

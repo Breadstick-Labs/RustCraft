@@ -75,12 +75,15 @@ pub enum Command {
     Spread(Spread),
     Eat,
     EndMeal,
+    /// Continuation of a placement press, never a new interaction.
     RepeatUse,
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
     #[serde(skip)]
     pub interaction: Interaction,
+    #[serde(skip)]
+    placing: Option<(usize, u16, u64)>,
     #[serde(default)]
     pub trail: trail::Trail,
     #[serde(skip)]
@@ -225,6 +228,8 @@ pub struct Life {
     // Private, authoritative state. Only Entity snapshots travel on the wire.
     #[serde(default)]
     brains: std::collections::BTreeMap<u64, wildlife::Brain>,
+    #[serde(default)]
+    families: wildlife::Families,
     #[serde(skip)]
     defeated: Vec<(u64, Entity)>,
     furnaces: Vec<(Cell, Furnace)>,
@@ -491,6 +496,7 @@ impl Life {
     pub fn close(&mut self, actor: &mut Explorer, feet: Point) {
         actor.interaction = Interaction::default();
         actor.wake_position = None;
+        actor.placing = None;
         actor.weapon = None;
         actor.weapon_pose = None;
         for s in actor.pack.close() {
@@ -568,6 +574,7 @@ impl Life {
             {
                 match entity.body {
                     Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) => {
+                        self.environment.love.remove(&entity.id);
                         entity.body = Body::Creature(Creature::Pigman);
                         entity.health = Creature::Pigman.max_hp();
                     }
@@ -679,6 +686,9 @@ impl Life {
             if dist(line.hand, line.float) > 32. * 32. || a.vitals.health == 0 {
                 self.furnishings.lines.remove(&a.owner);
             }
+        }
+        if self.families.take_birth(a.owner) {
+            a.interaction.tell(Feedback::Born, self.time);
         }
         a.moving = moving;
         a.weapon_pose = a.weapon.map(|held| {
@@ -919,7 +929,19 @@ impl Life {
         let pressed = matches!(cmd, Some(Command::Attack));
         let active = matches!(a.station, Station::Closed)
             && a.journey.ending != crate::encounter::Ending::Reading;
-        if !mining || !active || aim.hit.is_none() || matches!(cmd, Some(Command::Use)) {
+        // Only a placement press can arm repeats. An ignored repeat acts like
+        // an idle tick so holding Use cannot interrupt a meal or a rest.
+        let original = a.pack.items.belt.get(aim.slot).copied().flatten();
+        if !active
+            || mining
+            || !matches!(cmd, None | Some(Command::RepeatUse))
+            || a.placing != original.map(|s| (aim.slot, s.id, s.meta))
+        {
+            a.placing = None;
+        }
+        let cmd = cmd.filter(|c| !matches!(c, Command::RepeatUse) || a.placing.is_some());
+        let using = matches!(cmd, Some(Command::Use | Command::RepeatUse));
+        if !mining || !active || aim.hit.is_none() || using {
             a.reset_mining();
         }
         a.break_delay = if pressed || !mining {
@@ -929,8 +951,7 @@ impl Life {
         };
         a.swing = a.swing.saturating_sub(1);
         if active
-            && ((pressed || matches!(cmd, Some(Command::Use))) && a.swing <= 3
-                || mining && aim.hit.is_some() && a.swing == 0)
+            && ((pressed || using) && a.swing <= 3 || mining && aim.hit.is_some() && a.swing == 0)
         {
             a.swing = 6;
         }
@@ -956,6 +977,21 @@ impl Life {
                 a.start_meal(aim.slot, held.id, self.time);
             }
             a.reset_mining();
+            return Outcome::default();
+        }
+        // An animal in front of an interactive block gets the first
+        // opportunity to handle a fresh press, including a failed feed.
+        if active
+            && matches!(cmd, Some(Command::Use))
+            && a.mount.is_none()
+            && !self.arrivals.contains_key(&a.owner)
+            && aim.slot < a.pack.items.belt.len()
+            && let Some(index) = self.animal_target(w, aim, player)
+            && self.pet_use(a, aim.slot, index, original.map_or(0, |s| s.id))
+        {
+            if a.mode == crate::progress::Mode::Creative {
+                a.pack.items.belt[aim.slot] = original;
+            }
             return Outcome::default();
         }
         if let Some(cmd) = cmd
@@ -986,7 +1022,6 @@ impl Life {
                 _ => {}
             }
         }
-        let original = a.pack.items.belt.get(aim.slot).copied().flatten();
         let result = self.act_survival(w, a, aim, mining, cmd, player);
         // Settle after the action so a consumed bottle leaves glass and a
         // lethal teleport drops the inventory at the arrival point.
@@ -994,12 +1029,15 @@ impl Life {
             self.drop_on_death(a, result.teleport.unwrap_or(aim.feet));
         }
         if a.mode == crate::progress::Mode::Creative
-            && matches!(cmd, Some(Command::Use | Command::Attack))
+            && matches!(
+                cmd,
+                Some(Command::Use | Command::RepeatUse | Command::Attack)
+            )
             && let Some(s) = original
         {
             a.pack.items.belt[aim.slot] = Some(s);
         }
-        if matches!(cmd, Some(Command::Use))
+        if using
             && result.changed.is_some()
             && let Some(s) = original
         {
@@ -1047,6 +1085,12 @@ impl Life {
             Some(Command::Close) => self.close(a, aim.feet),
             Some(Command::Click(slot, right)) => {
                 self.click_station(w, a, aim.feet, slot, right);
+            }
+            Some(Command::RepeatUse) if matches!(a.station, Station::Closed) => {
+                if self.animal_target(w, aim, player).is_none() {
+                    self.try_placement(w, a, aim, held, &mut out);
+                }
+                return out;
             }
             Some(Command::Use) if matches!(a.station, Station::Closed) => {
                 if self.use_target(w, a, aim, held, &mut out) {

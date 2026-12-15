@@ -16,6 +16,7 @@ pub(super) enum Goal {
     Pursue,
     Skirmish,
     Swim,
+    Court,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -149,7 +150,11 @@ impl Brain {
         if self.kind == Wolf && s.sitting != (self.plan.goal == Goal::Sit) {
             self.next_thought = s.now;
         }
-        if s.now >= self.next_thought || s.now >= self.plan.until {
+        if s.mate.is_some()
+            || self.plan.goal == Goal::Court
+            || s.now >= self.next_thought
+            || s.now >= self.plan.until
+        {
             let plan = match self.kind {
                 Sheep | Cow | Mooshroom | Pig | Chicken => self.farm_animal(w, s),
                 Villager => self.villager(w, s),

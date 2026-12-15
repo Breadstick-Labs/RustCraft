@@ -21,6 +21,7 @@ pub(super) struct RemoteView {
     pub furnace: Option<Furnace>,
     pub chest: Option<Vec<Option<Stack>>>,
     pub mining_cell: Option<[i32; 3]>,
+    pub courting: Vec<u64>,
     pub light: Option<[i32; 3]>,
 }
 
@@ -331,7 +332,9 @@ impl Desktop {
         if needs_actor_upload(newest, &frame.peers) {
             let mut peers = frame.peers;
             peers.extend(self.self_avatar());
-            self.upload_actors(&peers, &frame.entities);
+            self.remote.courting = frame.courting;
+            self.life.entities = frame.entities;
+            self.upload_actors(&peers, &self.life.entities);
         }
     }
 

@@ -278,6 +278,8 @@ impl Stage {
             ActorFrame {
                 peers: peer.as_slice(),
                 entities: &life.entities,
+                courting: &[],
+                view_yaw: 0.,
                 encounter: &Default::default(),
                 furnishings: &life.furnishings,
                 tick: life.time,

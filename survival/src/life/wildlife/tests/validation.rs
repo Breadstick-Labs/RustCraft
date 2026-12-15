@@ -413,6 +413,9 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
         (Sheep, 124),
         (Cow, 296),
         (Chicken, 296),
+        (Chicken, 295),
+        (Chicken, 361),
+        (Chicken, 362),
         (Mooshroom, 296),
         (Pig, 296),
     ] {
@@ -438,7 +441,22 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
             life = reload(&life);
         }
         assert_eq!(farmer.pack.items.belt[0], Some(Stack::one(food)));
+        assert_eq!(life.environment.love.len(), 2);
+        ticks(&mut life, &mut w, point(10, 0), 25);
+        life = reload(&life);
+        ticks(&mut life, &mut w, point(10, 0), 24);
+        assert_eq!(life.entities.len(), 2);
+        life.tick(&mut w, &[point(10, 0)]);
+        life = reload(&life);
         assert_eq!(life.entities.len(), 3);
+        assert!(life.environment.love.is_empty());
+        assert_eq!(life.environment.cooldown.len(), 2);
+        assert!(
+            life.environment
+                .cooldown
+                .values()
+                .all(|&t| t == life.time + 6000)
+        );
         let child = life.entities[2].clone();
         assert!(matches!(child.body,Body::Young(k) if k==kind));
         assert_eq!(child.health, expected(kind).1, "{kind:?}");
@@ -446,7 +464,7 @@ fn farm_families_keep_health_color_and_cooldowns_through_a_save() {
         let mut preview = Life::default();
         preview.creature_loot(&child, 0);
         assert!(preview.entities.is_empty(), "{kind:?} young");
-        life.entities[2].age = DAY as u32;
+        life.entities[2].age = DAY as u32 - 1;
         life.tick(&mut w, &[point(10, 0)]);
         assert!(matches!(mob(&life,child.id).body,Body::Creature(k) if k==kind));
         record(

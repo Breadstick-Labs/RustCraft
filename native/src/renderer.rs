@@ -29,6 +29,8 @@ use rustcraft_voxel::{Block, World};
 pub struct ActorFrame<'a> {
     pub peers: &'a [Peer],
     pub entities: &'a [Entity],
+    pub courting: &'a [u64],
+    pub view_yaw: f32,
     pub encounter: &'a View,
     pub furnishings: &'a Furnishings,
     pub tick: u64,

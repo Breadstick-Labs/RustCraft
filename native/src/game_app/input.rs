@@ -450,6 +450,7 @@ impl RepeatPlacement {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod interactions;
 
     fn sample(events: Vec<egui::Event>, explorer: &mut Explorer) -> (PlayInput, FrameInput) {
         let mut input = PlayInput::default();

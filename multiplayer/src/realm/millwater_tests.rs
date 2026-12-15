@@ -453,3 +453,126 @@ fn a_late_traveler_can_choose_the_other_seal_after_two_reconnections() -> anyhow
     );
     Ok(())
 }
+
+#[test]
+fn two_players_feed_the_pen_once_and_see_the_same_lamb_after_restart() -> anyhow::Result<()> {
+    use rustcraft_survival::{
+        Stack,
+        life::{Body, Command, Creature, Feedback, Station},
+    };
+    let folder = tempfile::tempdir()?;
+    let mut realm = Realm::open(folder.path(), "64", None)?;
+    realm
+        .layers
+        .get_mut(&OVER)
+        .unwrap()
+        .life
+        .rules
+        .spawn_monsters = false;
+    let y = (millwater::deck(64) + 1) as f32;
+    let feed = crate::Input {
+        yaw: std::f32::consts::PI,
+        pitch: -0.43,
+        command: Some(Command::Use),
+        ..Default::default()
+    };
+    let repeat = crate::Input {
+        command: Some(Command::RepeatUse),
+        ..feed
+    };
+    // The two queued commands retain their distinct meanings even if both
+    // arrive before the first wildlife step has populated the sheep pen.
+    for (id, x) in [(A, 24.5), (B, 27.5)] {
+        realm.join(id, format!("Farmer{}", id[0]), 2)?;
+        realm
+            .online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([x, y, 6.5]);
+        realm.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(Stack {
+            count: 4,
+            ..Stack::one(124)
+        });
+        for input in [feed, repeat] {
+            realm.input(&id, postcard::from_bytes(&postcard::to_allocvec(&input)?)?)?;
+        }
+    }
+    realm.step();
+    for id in [A, B] {
+        let actor = &realm.explorers[&id];
+        assert_eq!(
+            actor.interaction.message(realm.layers[&OVER].life.time),
+            Some(Feedback::Fed)
+        );
+    }
+    let mut views = BTreeMap::new();
+    for tick in 1..=50 {
+        if tick == 26 {
+            for id in [A, B] {
+                realm.leave(&id);
+            }
+            realm.checkpoint().write()?;
+            drop(realm);
+            realm = Realm::open(folder.path(), "64", None)?;
+            for id in [B, A] {
+                let (_, view) = realm.join(id, format!("Farmer{}", id[0]), 2)?;
+                views.insert(id, view);
+            }
+        }
+        if matches!(tick, 4 | 8 | 26) {
+            for id in [A, B] {
+                realm.input(&id, repeat)?;
+            }
+        }
+        realm.step();
+        if tick == 26 {
+            for (id, view) in &mut views {
+                let f = realm.frame(id, view)?;
+                let packet: crate::Frame = postcard::from_bytes(&postcard::to_allocvec(&f)?)?;
+                assert_eq!(packet.courting.len(), 2);
+                assert!(packet.courting.windows(2).all(|pair| pair[0] < pair[1]));
+                for ready in packet.courting {
+                    assert!(packet.entities.iter().any(
+                        |e| e.id == ready && matches!(e.body, Body::Creature(Creature::Sheep))
+                    ));
+                }
+            }
+        }
+        let life = &realm.layers[&OVER].life;
+        assert_eq!(
+            life.entities
+                .iter()
+                .filter(|e| matches!(e.body, Body::Young(Creature::Sheep)))
+                .count(),
+            usize::from(tick == 50)
+        );
+        for id in [A, B] {
+            let a = &realm.explorers[&id];
+            assert_eq!(a.pack.items.belt[0].unwrap().count, 3);
+            assert_eq!(a.journal.used[&124], 1);
+            assert!(matches!(a.station, Station::Closed));
+        }
+    }
+    let mut seen = Vec::new();
+    for (id, mut view) in views {
+        let frame = realm.frame(&id, &mut view)?;
+        let frame: crate::Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
+        assert_eq!(
+            frame.interaction.message(frame.simulation_clock),
+            Some(Feedback::Born)
+        );
+        assert!(frame.courting.is_empty());
+        seen.push(
+            frame
+                .entities
+                .iter()
+                .find(|e| matches!(e.body, Body::Young(Creature::Sheep)))
+                .unwrap()
+                .id,
+        );
+    }
+    assert_eq!(seen[0], seen[1]);
+    assert_eq!(realm.layers[&OVER].life.mill.as_ref().unwrap().stock, 1);
+    Ok(())
+}

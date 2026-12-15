@@ -99,7 +99,7 @@ impl Life {
         }
     }
 
-    /// Pets and interactable blocks get the first chance to handle a click.
+    /// After animal care, check interactive blocks before placement.
     /// A handled click does not also eat food or continue mining.
     pub(super) fn use_target(
         &mut self,
@@ -114,9 +114,6 @@ impl Life {
             && (self.use_counter(world, actor, aim, target)
                 || self.use_hall(world, actor, aim, target, out))
         {
-            return true;
-        }
-        if self.pet_use(actor, aim, item_id) {
             return true;
         }
         if let Some((target, position)) = aim.hit {
@@ -145,14 +142,30 @@ impl Life {
                 }
                 _ => {}
             }
+        }
+        self.try_placement(world, actor, aim, held, out)
+    }
 
-            if let Some(stack) = held
-                && let Some(placed) = self.place_stack(world, aim, (target, position), stack)
-            {
-                consume(&mut actor.pack.items.belt[aim.slot]);
-                out.changed = Some(placed);
-                return true;
-            }
+    pub(super) fn try_placement(
+        &mut self,
+        world: &mut World,
+        actor: &mut Explorer,
+        aim: Aim,
+        held: Option<Stack>,
+        out: &mut Outcome,
+    ) -> bool {
+        let Some(stack) = held.filter(|&s| crate::placement::block(s).is_some()) else {
+            return false;
+        };
+        // A press into air still expresses placement intent. Keep it armed
+        // while the crosshair moves onto a surface or clears the player.
+        actor.placing = Some((aim.slot, stack.id, stack.meta));
+        if let Some(hit) = aim.hit
+            && let Some(placed) = self.place_stack(world, aim, hit, stack)
+        {
+            consume(&mut actor.pack.items.belt[aim.slot]);
+            out.changed = Some(placed);
+            return true;
         }
         false
     }

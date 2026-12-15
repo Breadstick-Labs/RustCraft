@@ -139,6 +139,7 @@ impl Life {
         if action == Activity::Idle {
             return matches!(cmd, Some(Command::EndMeal));
         }
+        let cmd = cmd.filter(|c| !matches!(c, Command::RepeatUse));
         a.interaction.activity = Activity::Idle;
         if !active {
             return false;

@@ -15,6 +15,9 @@ impl Brain {
         {
             return Plan::escape(me, wolf.at, 0.105);
         }
+        if let Some(mate) = s.mate {
+            return Plan::go(Goal::Court, mate, 0.09).within(0.95);
+        }
         if me.young
             && let Some(parent) = s.closest(18., |m| !m.young && m.kind == me.kind)
             && dist(me.at, parent.at) > 2.25
@@ -22,9 +25,7 @@ impl Brain {
             return Plan::go(Goal::Follow, parent.at, 0.095).within(1.25);
         }
         if !s.ridden
-            && let Some(player) = s.visible_player(w, 9., |p| {
-                p.held == 296 || (me.kind == Sheep && p.held == 124)
-            })
+            && let Some(player) = s.visible_player(w, 9., |p| me.kind.accepts_food(p.held))
         {
             return Plan::go(Goal::Follow, player.feet, 0.085).within(1.6);
         }
@@ -146,11 +147,15 @@ impl Brain {
             let Some(owner) = s.player(id).filter(|_| !s.sitting) else {
                 return Plan::wait(Goal::Sit, me.at);
             };
-            if dist(me.at, owner.feet) < 12. * 12.
+            if !me.young
+                && dist(me.at, owner.feet) < 12. * 12.
                 && let Some(enemy) =
                     s.visible_mob(w, 9., |m| m.threat && dist(m.at, owner.feet) < 64.)
             {
                 return chase(enemy, 0.15);
+            }
+            if let Some(mate) = s.mate {
+                return Plan::go(Goal::Court, mate, 0.09).within(0.95);
             }
             return Plan::go(Goal::Follow, owner.feet, 0.13).within(2.5);
         }

@@ -35,6 +35,66 @@ fn interpolate(vertices: &mut [Vertex], offsets: &mut Vec<[f32; 4]>, offset: [f3
     }
 }
 
+/// A small, solid enamel heart tracks the same motion as the animal. It
+/// turns with the camera, bobs on the simulation clock and stays occluded
+/// by terrain. No extra instances are needed while a pen is idle.
+fn courtship_marker(vertices: &mut Vec<Vertex>, entity: &Entity, tick: u64, yaw: f32) {
+    let phase = ((tick % 32 + entity.id % 32) % 32) as f32 * std::f32::consts::TAU / 32.;
+    let height = match entity.body {
+        Body::Creature(Creature::Chicken) => 1.13,
+        _ => 1.55,
+    } + phase.sin() * 0.05;
+    let unit = 0.038 + 0.003 * (phase * 2.).cos();
+    let mut band = |x: f32, y: f32, width: f32, color| {
+        avatars::cuboid(
+            vertices,
+            entity.at,
+            yaw,
+            [x * unit, height + y * unit, 0.],
+            [width * 0.5 * unit, unit * 0.5, unit * 0.54],
+            color,
+        );
+    };
+    band(-1.75, 2., 2., [1., 0.58, 0.48]);
+    band(1.75, 2., 2., [1., 0.36, 0.31]);
+    band(0., 1., 7., [1., 0.26, 0.25]);
+    band(0., 0., 7., [0.99, 0.15, 0.21]);
+    band(0., -1., 5., [0.94, 0.12, 0.2]);
+    band(0., -2., 3., [0.83, 0.09, 0.18]);
+    band(0., -3., 1., [0.71, 0.07, 0.15]);
+}
+
+#[test]
+fn heart_faces_the_camera_and_floats_clear_of_the_head() {
+    let mut life = rustcraft_survival::life::Life::default();
+    for kind in [
+        Creature::Chicken,
+        Creature::Wolf,
+        Creature::Cow,
+        Creature::Sheep,
+        Creature::Pig,
+        Creature::Mooshroom,
+    ] {
+        life.entity([0.; 3], Body::Creature(kind), 4);
+        let e = life.entities.last().unwrap();
+        let base = if kind == Creature::Chicken {
+            0.84
+        } else {
+            1.24
+        };
+        for step in 0..32 {
+            let yaw = step as f32 * std::f32::consts::TAU / 32.;
+            let mut v = Vec::new();
+            courtship_marker(&mut v, e, step, yaw);
+            assert_eq!(v.len(), 7 * 36);
+            assert!(v.iter().all(|v| {
+                let [x, y, z] = v.pos;
+                y > base && y < base + 0.6 && (x * yaw.sin() - z * yaw.cos()).abs() < 0.025
+            }));
+        }
+    }
+}
+
 #[derive(Default)]
 struct Gait {
     name: String,
@@ -241,7 +301,19 @@ impl Actors {
 
         for entity in frame.entities.iter().take(MAX_ACTORS) {
             if let Some(key) = CreatureModel::of(entity) {
-                self.instance_creature(device, columns, frame, entity, key);
+                let previous = self.instance_creature(device, columns, frame, entity, key);
+                if frame.courting.binary_search(&entity.id).is_ok() && entity.health > 0 {
+                    let start = vertices.len();
+                    courtship_marker(vertices, entity, frame.tick, frame.view_yaw);
+                    columns.illuminate(&mut vertices[start..], entity.at);
+                    interpolate(
+                        &mut vertices[start..],
+                        &mut self.offsets,
+                        (glam::Vec3::from(previous) - glam::Vec3::from(entity.at))
+                            .extend(0.)
+                            .to_array(),
+                    );
+                }
                 continue;
             }
             let start = vertices.len();
@@ -287,7 +359,7 @@ impl Actors {
         frame: &ActorFrame<'_>,
         entity: &Entity,
         key: CreatureModel,
-    ) {
+    ) -> [f32; 3] {
         let light = columns.light_at(entity.at).map_or(511, u32::from);
         let herd = self
             .creature_models
@@ -314,6 +386,7 @@ impl Actors {
             .add(frame.world, entity.at, instance.previous, radius);
         self.motion.insert(entity.id, motion);
         herd.instances.push(instance);
+        instance.previous
     }
 
     fn upload_instances(&mut self, queue: &wgpu::Queue) {

@@ -447,7 +447,9 @@ impl Realm {
         } else {
             None
         };
+        let entities = layer.life.visible(p.player.feet);
         Ok(Frame {
+            courting: layer.life.courting_animals(&entities),
             interaction: explorer.interaction,
             mining_cell: explorer.mining_cell(),
             chat: vec![],
@@ -478,7 +480,7 @@ impl Realm {
             light: layer.life.nearest_light(p.player.feet),
             furnishings: layer.life.furnishings.view(p.player.feet),
             encounter: layer.life.encounter.view(p.player.feet),
-            entities: layer.life.visible(p.player.feet),
+            entities,
             explorer,
             furnace,
             tick: self.tick,

@@ -7,6 +7,7 @@ use rustcraft_voxel::{Generator, player::Player};
 use std::collections::BTreeSet;
 
 mod brain;
+mod family;
 mod herd;
 mod hostile;
 mod navigation;
@@ -18,6 +19,7 @@ mod tests;
 
 pub(super) use brain::Brain;
 use brain::{Goal, Plan};
+pub(super) use family::Families;
 use projectiles::Action;
 use terrain::{above, clear_line};
 
@@ -116,6 +118,7 @@ struct Senses<'a> {
     sitting: bool,
     ridden: bool,
     work: Option<Point>,
+    mate: Option<Point>,
 }
 
 impl Senses<'_> {
@@ -217,15 +220,18 @@ impl Life {
         self.pigman_anger = 0;
 
         let mobs = self.prepare_mobs(w, players, night);
+        let partners = self.partners(w, &mobs);
         let mut actions = Vec::new();
         let mut searches = DETOURS_PER_TICK;
         // Rotate priority so the same individuals cannot take every search.
         let first = (now as usize).wrapping_mul(usize::from(DETOURS_PER_TICK)) % mobs.len().max(1);
         for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
+            let mate = partners.get(&me.id).map(|&(_, mate)| mate.at);
             let e = &mut self.entities[index];
             let senses = Senses {
                 me,
                 others: &mobs,
+                mate,
                 players,
                 now,
                 night,
@@ -282,6 +288,7 @@ impl Life {
             }
         }
         self.resolve_actions(w, actions);
+        self.advance_pairs(w, &partners);
         // Defer all world-step loot until the resident is removed. Several
         // causes can reach the same ID in one step. Newly dropped items and
         // split forms take their first turn on the next tick.
@@ -320,20 +327,32 @@ impl Life {
             if e.health == 0 {
                 continue;
             }
-            if let Body::Young(kind) = e.body
-                && !matches!(kind, Creature::Slime | Creature::MagmaCube)
-                && e.age >= DAY as u32
-            {
-                e.body = Body::Creature(kind);
-            }
             e.age = e.age.saturating_add(1);
-            if let Some(mob) = Mob::snapshot(e, &self.environment, night, now) {
-                if active(e.at, players)
+            if let Some(mut mob) = Mob::snapshot(e, &self.environment, night, now) {
+                let simulated = active(e.at, players)
                     || mob.owner.is_some_and(|id| {
                         !self.environment.sitting.contains(&mob.id)
                             && players.iter().any(|p| p.active && p.owner == id)
-                    })
+                    });
+                if mob.young
+                    && !matches!(mob.kind, Creature::Slime | Creature::MagmaCube)
+                    && e.age >= DAY as u32
                 {
+                    // Age continues in distant pens. Check clearance when the
+                    // column is available without forcing it back into memory.
+                    let [x, _, z] = cell(mob.at);
+                    let adult = Mob {
+                        young: false,
+                        ..mob
+                    };
+                    if (simulated || w.loaded(rustcraft_voxel::ChunkPos::at(x, z)).is_some())
+                        && terrain::fits(w, adult, adult.at)
+                    {
+                        e.body = Body::Creature(mob.kind);
+                        mob = adult;
+                    }
+                }
+                if simulated {
                     mobs.push((index, mob));
                 }
             } else if matches!(e.body, Body::Drop(_)) && active(e.at, players) {

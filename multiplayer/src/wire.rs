@@ -168,6 +168,8 @@ pub struct Frame {
     pub patches: Vec<Patch>,
     pub explorer: rustcraft_survival::life::Explorer,
     pub entities: Vec<rustcraft_survival::life::Entity>,
+    /// Sorted entity IDs for the courtship marker. Never includes an owner ID.
+    pub courting: Vec<u64>,
     pub clock: u64,
     pub simulation_clock: u64,
     pub blast_effects: Vec<(u64, [i32; 3])>,

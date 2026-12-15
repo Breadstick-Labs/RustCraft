@@ -84,11 +84,17 @@ impl Desktop {
             clue = Some(trail_panel(ctx, hint));
         }
 
-        self.aim_overlay(ctx, block, clue);
+        self.aim_overlay(ctx, block, target, clue);
         self.inventory_hud(ctx);
     }
 
-    fn aim_overlay(&mut self, ctx: &egui::Context, block: Block, clue: Option<egui::Rect>) {
+    fn aim_overlay(
+        &mut self,
+        ctx: &egui::Context,
+        block: Block,
+        target: Option<[i32; 3]>,
+        clue: Option<egui::Rect>,
+    ) {
         let area = ctx.screen_rect();
         let paint = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
@@ -99,7 +105,7 @@ impl Desktop {
         if aiming {
             self.paint_weather(&paint, area);
         }
-        self.held_feedback(&paint, area);
+        self.held_feedback(&paint, area, target);
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
             let tool = self.explorer.pack.items.belt[self.player.slot]

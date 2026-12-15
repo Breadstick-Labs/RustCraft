@@ -325,7 +325,7 @@ impl eframe::App for Desktop {
                 Menu::Fallen => "fallen",
             },
             if matches!(self.menu, Menu::Play) {
-                self.explorer.interaction.activity.label()
+                self.interaction_label()
             } else {
                 ""
             },

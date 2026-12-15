@@ -149,47 +149,13 @@ test('browser wheel notches step the hotbar once and ignore inventory scrolling'
 })
 
 test('right-drag crosses slots once and crafts with the carried stack', async ({ page }) => {
-  await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
-  await page.goto('/play/')
-  await screen(page, 'title')
-  await page.mouse.click(640, 306)
-  await screen(page, 'new')
-  await page.mouse.click(750, 493)
-  await screen(page, 'solo')
-  await page.keyboard.press('Escape')
-  await screen(page, 'paused')
-  await page.mouse.click(640, 450)
-  await screen(page, 'title')
-
-  // Equip a disposable browser save so this test is independent of the
-  // harvesting route. Reload through the normal IndexedDB reader.
-  await page.evaluate(async () => {
-    const db = await new Promise(resolve => {
-      const open = indexedDB.open('rustcraft')
-      open.onsuccess = () => resolve(open.result)
-    })
-    const tx = db.transaction('worlds', 'readwrite')
-    const store = tx.objectStore('worlds')
-    const rows = store.getAll()
-    rows.onsuccess = () => {
-      const row = rows.result[0]
-      const data = JSON.parse(row.data)
-      data.info.explorer.pack.items.belt[0] = { id: 5, count: 16, meta: 0 }
-      data.info.player.pitch = -0.65 // Look at the ground to place the finished table.
-      store.put({ ...row, data: JSON.stringify(data) })
-    }
-    await new Promise((resolve, reject) => {
-      tx.oncomplete = resolve
-      tx.onabort = () => reject(tx.error)
-    })
-    db.close()
+  // This covers both crafting grids, two guide visits and an IndexedDB
+  // reload. Software WebGPU on Linux may take more than two minutes.
+  if (process.platform === 'linux') test.setTimeout(240000)
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 5, count: 16, meta: 0 }
+    info.player.pitch = -0.65
   })
-  await page.reload()
-  await screen(page, 'title')
-  await page.mouse.click(640, 356)
-  await screen(page, 'load')
-  await page.mouse.click(552, 354)
-  await screen(page, 'solo')
   await page.keyboard.press('e')
   await screen(page, 'inventory')
   const click = async (x, y) => {
@@ -426,6 +392,42 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
 
 test.describe('touch controls', () => {
   test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+
+  test('a cancelled touch keeps the meal and a held Use feeds a hungry player', async ({ page, context }) => {
+    await survivalFixture(page, info => {
+      info.explorer.pack.items.belt[0] = { id: 366, count: 1, meta: 0 }
+      info.explorer.vitals.food = 0
+      info.explorer.vitals.saturation = 0
+      info.player.pitch = 0.6
+    })
+    // Switching to a real finger in a running mouse session also exercises
+    // the handoff from the desktop controls to the mobile toolbar.
+    await page.touchscreen.tap(640, 360)
+    const canvas = page.locator('#world')
+    const use = page.locator('#touch [data-action=use]')
+    await expect(use).toBeVisible()
+    const box = await use.boundingBox()
+    const session = await context.newCDPSession(page)
+    const touch = type => session.send('Input.dispatchTouchEvent', {
+      type, touchPoints: type === 'touchStart' ? [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] : [],
+    })
+    await touch('touchStart')
+    await expect(canvas).toHaveAttribute('aria-description', 'Eating')
+    await touch('touchCancel')
+    await expect(canvas).not.toHaveAttribute('aria-description', 'Eating')
+    await touch('touchStart')
+    await expect(canvas).toHaveAttribute('aria-description', 'Eating')
+    await expect(canvas).not.toHaveAttribute('aria-description', 'Eating', { timeout: 20000 })
+    await touch('touchEnd')
+    await page.locator('#touch [data-action=pause]').tap()
+    await screen(page, 'paused')
+    await page.touchscreen.tap(640, 450)
+    await screen(page, 'title')
+    const { info } = await savedWorld(page)
+    expect(info.explorer.vitals.food).toBe(6)
+    expect(info.explorer.pack.items.belt[0]).toBeNull()
+    expect(info.explorer.journal.used['366']).toBe(1)
+  })
 
   test('a phone can build and mine, then move, look and jump together without mouse capture', async ({ page, context }) => {
     const errors = []
@@ -988,6 +990,48 @@ test('a short tap cancels eating and a held food shortcut finishes one serving',
   expect(info.explorer.vitals.food).toBe(20)
   expect(info.explorer.pack.items.belt[0]?.count).toBe(1)
   expect(info.explorer.journal.used['366']).toBe(1)
+})
+
+test('feed both chickens with seeds and save a new chick', async ({ page }) => {
+  await survivalFixture(page, info => {
+    const [x, y, z] = info.player.feet
+    const angle = Math.atan(0.5)
+    Object.assign(info.player, { yaw: -angle, pitch: -0.49, slot: 0 })
+    info.explorer.pack.items.belt[0] = { id: 295, count: 3, meta: 0 }
+    Object.assign(info.life.rules, { spawn_monsters: false, spawn_animals: false })
+    for (const side of [-1, 1]) {
+      info.life.entities.push({
+        at: [x + side, y, z - 2], id: ++info.life.next_id, fleece: 0,
+        body: { Creature: 'Chicken' }, age: 0, health: 4,
+      })
+    }
+  })
+  const canvas = page.locator('#world')
+  await page.mouse.click(340, 360, { button: 'right' })
+  await expect(canvas).toHaveAttribute('aria-description', 'Fed · Ready to pair')
+  // Turn from the chicken on the left to the one on the right using the
+  // browser's unlocked-look fallback. Keep the same food and position.
+  await page.keyboard.down('Alt')
+  await page.mouse.move(782, 360)
+  await page.keyboard.up('Alt')
+  await frames(page, 4)
+  await page.mouse.click(782, 360, { button: 'right' })
+  await frames(page, 5)
+  await page.screenshot({ path: test.info().outputPath('courtship.png') })
+  await expect(canvas).toHaveAttribute('aria-description', 'New offspring', { timeout: 35000 })
+  await page.screenshot({ path: test.info().outputPath('chick.png') })
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  const adults = info.life.entities.filter(e => e.body.Creature === 'Chicken')
+  const chicks = info.life.entities.filter(e => e.body.Young === 'Chicken')
+  expect(adults).toHaveLength(2)
+  expect(chicks).toHaveLength(1)
+  expect(info.explorer.pack.items.belt[0]).toEqual({ id: 295, count: 1, meta: 0 })
+  expect(info.explorer.journal.used['295']).toBe(2)
+  for (const parent of adults) {
+    expect(info.life.environment.love[parent.id]).toBeUndefined()
+    expect(info.life.environment.cooldown[parent.id]).toBeGreaterThan(info.life.time)
+  }
 })
 
 test('use a placed bed, wake early, then rest to dawn', async ({ page }) => {

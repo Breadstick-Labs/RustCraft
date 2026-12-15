@@ -1,0 +1,250 @@
+//! Route graphical input through the normal queue, block picker, actor
+//! clock and interaction handler. A rendered frame is not a simulation tick.
+use super::*;
+use rustcraft_survival::{
+    ITEMS, Stack,
+    life::{Aim, Body, Creature, Feedback, Life, MEAL_TICKS},
+};
+use rustcraft_voxel::{Block, World, player::Player};
+
+struct Session {
+    input: PlayInput,
+    ctx: egui::Context,
+    world: World,
+    life: Life,
+    explorer: Explorer,
+    player: Player,
+}
+
+impl Session {
+    fn with_stack(id: u16, count: u8) -> Self {
+        let mut world = World::new(7);
+        for x in -3..=3 {
+            for z in -5..=2 {
+                world.set(x, 115, z, Block::Stone);
+                for y in 116..120 {
+                    world.set(x, y, z, Block::Air);
+                }
+            }
+        }
+        let mut explorer = Explorer::default();
+        explorer.pack.items.belt[0] = Some(Stack {
+            count,
+            ..Stack::one(id)
+        });
+        explorer.vitals.food = 0;
+        explorer.vitals.saturation = 0.;
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        let mut player = Player::new(7);
+        player.feet = [0.5, 116., 0.5];
+        player.yaw = 0.;
+        player.pitch = -0.55;
+        Self {
+            input: PlayInput::default(),
+            ctx: Default::default(),
+            world,
+            life,
+            explorer,
+            player,
+        }
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>) {
+        self.ctx.begin_pass(egui::RawInput {
+            events,
+            ..Default::default()
+        });
+        let result = self.ctx.input(|i| {
+            self.input.sample(
+                i,
+                &Preferences::default(),
+                &mut self.explorer,
+                self.player.slot,
+                false,
+            )
+        });
+        let _ = self.ctx.end_pass();
+        if let Some(slot) = result.slot {
+            self.player.slot = slot;
+        }
+    }
+
+    fn tick(&mut self) {
+        let p = &self.player;
+        self.life
+            .tick_players(&mut self.world, [(&self.explorer, p)]);
+        self.life
+            .tick_actor(&mut self.world, &mut self.explorer, p.feet, false);
+        let target = placement::target(&mut self.world, p, self.explorer.pack.items.belt[p.slot]);
+        let aim = Aim {
+            feet: p.feet,
+            direction: p.forward().to_array(),
+            slot: p.slot,
+            hit: target.map(|t| t.hit),
+            can_place: target.is_some_and(|t| t.clear_of(p)),
+        };
+        self.life.act_from(
+            &mut self.world,
+            &mut self.explorer,
+            aim,
+            self.input.mine_held,
+            self.input.next_command(),
+            Some(p),
+        );
+    }
+}
+
+#[test]
+fn every_food_reaches_a_starving_player_through_both_controls() {
+    let foods = [
+        (260, 4),
+        (282, 6),
+        (297, 5),
+        (319, 3),
+        (320, 8),
+        (322, 10),
+        (335, 0),
+        (349, 2),
+        (350, 5),
+        (357, 1),
+        (360, 2),
+        (363, 3),
+        (364, 8),
+        (365, 2),
+        (366, 6),
+        (367, 4),
+        (375, 2),
+    ];
+    let registered: Vec<_> = ITEMS
+        .iter()
+        .map(|d| d.id)
+        .filter(|&id| consumable(id))
+        .collect();
+    assert_eq!(registered, foods.map(|(id, _)| id));
+    for (id, points) in foods {
+        for shortcut in [false, true] {
+            let mut s = Session::with_stack(id, 1);
+            let event = |pressed| {
+                if shortcut {
+                    f_key(pressed)
+                } else {
+                    secondary(pressed)
+                }
+            };
+            // F must bypass the station that Use would normally open.
+            if shortcut {
+                s.world.set(0, 116, -2, Block::Chest);
+                assert_eq!(
+                    s.player.target(&mut s.world).unwrap().cell.to_array(),
+                    [0, 116, -2]
+                );
+            }
+            s.frame(vec![event(true)]);
+            for t in 0..MEAL_TICKS {
+                for _ in 0..t % 4 {
+                    s.frame(vec![]);
+                }
+                s.tick();
+                assert!(
+                    s.explorer.interaction.eating(),
+                    "item {id} at {t} shortcut {shortcut}"
+                );
+                assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(id)));
+                assert_eq!(s.explorer.vitals.food, 0);
+            }
+            s.frame(vec![event(false)]);
+            s.tick();
+            assert!(!s.explorer.interaction.eating());
+            assert_eq!(s.explorer.vitals.food, points, "item {id}");
+            let container = match id {
+                282 => Some(281),
+                335 => Some(325),
+                _ => None,
+            };
+            assert_eq!(s.explorer.pack.items.belt[0], container.map(Stack::one));
+            if id != 335 {
+                assert_eq!(s.explorer.journal.used[&id], 1);
+                assert_eq!(
+                    s.explorer.interaction.message(s.life.time),
+                    Some(Feedback::Ate(id, points))
+                );
+            } else {
+                assert_eq!(
+                    s.explorer.interaction.message(s.life.time),
+                    Some(Feedback::Drank)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_release_pause_or_slot_switch_on_the_last_incomplete_tick_keeps_the_meal() {
+    for action in 0..3 {
+        let mut s = Session::with_stack(366, 1);
+        s.explorer.pack.items.belt[1] = Some(Stack::one(366));
+        s.frame(vec![secondary(true)]);
+        for _ in 0..MEAL_TICKS - 1 {
+            s.tick();
+        }
+        match action {
+            0 => s.frame(vec![secondary(false)]),
+            1 => s.input.cancel_use(),
+            _ => s.frame(vec![egui::Event::Key {
+                key: Key::Num2,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }]),
+        }
+        for _ in 0..5 {
+            s.tick();
+        }
+        assert_eq!(s.explorer.vitals.food, 0);
+        assert!(!s.explorer.interaction.eating());
+        assert!(!s.explorer.journal.used.contains_key(&366));
+        assert_eq!(s.explorer.pack.items.belt[..2], [Some(Stack::one(366)); 2]);
+    }
+}
+
+#[test]
+fn click_each_chicken_once_then_wait_for_the_chick() {
+    let mut s = Session::with_stack(295, 3);
+    for x in [-0.5, 1.5] {
+        s.life
+            .entity([x, 116., -1.5], Body::Creature(Creature::Chicken), 4);
+    }
+    for (index, x) in [-0.5, 1.5].into_iter().enumerate() {
+        s.player.feet[0] = x;
+        s.frame(vec![secondary(true), secondary(false)]);
+        s.tick();
+        assert_eq!(
+            s.explorer.interaction.message(s.life.time),
+            Some(Feedback::Fed)
+        );
+        assert_eq!(s.life.courting_animals(&s.life.entities).len(), index + 1);
+        s.frame(vec![]);
+        s.tick();
+    }
+    for _ in 0..60 {
+        s.tick();
+    }
+    assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(295)));
+    assert_eq!(s.explorer.journal.used[&295], 2);
+    assert_eq!(
+        s.explorer.interaction.message(s.life.time),
+        Some(Feedback::Born)
+    );
+    assert_eq!(
+        s.life
+            .entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Young(Creature::Chicken)))
+            .count(),
+        1
+    );
+    assert!(s.life.courting_animals(&s.life.entities).is_empty());
+}

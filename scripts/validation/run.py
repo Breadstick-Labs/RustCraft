@@ -137,7 +137,7 @@ def validate_samples(cases):
     # explicit so an accidentally skipped test cannot shrink a green report.
     groups = {
         "husbandry": "wolf saddle sheep/Grass sheep/Stone",
-        "family": "Sheep/296 Sheep/124 Cow/296 Chicken/296 Mooshroom/296 Pig/296",
+        "family": "Sheep/296 Sheep/124 Cow/296 Chicken/296 Chicken/295 Chicken/361 Chicken/362 Mooshroom/296 Pig/296",
         "silk": ("Stone Grass CoalOre Glass GlassPane Ice Clay Snow Melon Glowstone Bookshelf "
                  "RedstoneOre GlowingOre LapisOre DiamondOre Mycelium PlacedSpruceLeaves"),
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",

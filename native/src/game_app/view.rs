@@ -110,6 +110,13 @@ impl Desktop {
     }
 
     pub(super) fn upload_actors(&self, peers: &[Peer], entities: &[Entity]) {
+        let local;
+        let courting = if self.online.playing {
+            &self.remote.courting
+        } else {
+            local = self.life.courting_animals(entities);
+            &local
+        };
         self.renderer
             .renderer
             .write()
@@ -122,6 +129,8 @@ impl Desktop {
                 ActorFrame {
                     peers,
                     entities,
+                    courting,
+                    view_yaw: self.player.yaw,
                     encounter: &self.encounter,
                     furnishings: &self.furnishings,
                     tick: self.life.time,
