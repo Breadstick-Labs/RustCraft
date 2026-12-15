@@ -236,9 +236,14 @@ fn block_color(
         select(0.58, 1., normal.y < 0.),
         abs(normal.y) > 0.5,
     );
+    // Preserve the shaded clusters and sunlit flecks in tinted leaves.
+    // Keep the same ramp in textures::variants::tint for inventory icons.
+    let luma = dot(texel.rgb, vec3(0.30, 0.59, 0.11));
+    let foliage = 0.42 + 0.4 * luma + clamp(2.7 * luma - 0.62, 0., 0.68);
+    let tint = select(0.55 + 0.85 * luma, foliage, id == 18u);
     let color = select(
         texel.rgb * face,
-        s.color * (0.55 + 0.85 * dot(texel.rgb, vec3(0.30, 0.59, 0.11))),
+        s.color * tint,
         (s.tile & VARIANT_TINT) != 0u,
     );
     var result = mix(base, color * (1. + mottling), texel.a * (1. - smoothstep(36., 95., dist)));

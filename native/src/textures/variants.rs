@@ -20,11 +20,19 @@ pub(crate) fn index(block: Block, face: u32) -> Option<u32> {
     })
 }
 
-// Retain the original texture-pack luminance rule for custom faces.
-pub(crate) fn tint(mut rgba: Rgba<u8>, rgb: [f32; 3]) -> Rgba<u8> {
+// Match block_color in voxel.wgsl. The deeper leaf ramp preserves the
+// source canopy's contrast while leaving its cutouts untouched.
+pub(crate) fn tint(mut rgba: Rgba<u8>, block: Block) -> Rgba<u8> {
+    let rgb = crate::terrain::color(block, 1, true);
     let luma = 0.30 * rgba[0] as f32 + 0.59 * rgba[1] as f32 + 0.11 * rgba[2] as f32;
+    let intensity = if block.launch_id() == 18 {
+        // Even dark and bright custom packs retain their tonal order.
+        0.42 * 255. + 0.4 * luma + (2.7 * luma - 0.62 * 255.).clamp(0., 0.68 * 255.)
+    } else {
+        140. + 0.85 * luma
+    };
     for i in 0..3 {
-        rgba[i] = (rgb[i] * (140. + 0.85 * luma)) as u8;
+        rgba[i] = (rgb[i] * intensity) as u8;
     }
     rgba
 }
@@ -42,7 +50,6 @@ pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
         CrackedStoneBricks,
     ] {
         let id = u32::from(block.launch_id());
-        let color = crate::terrain::color(block, 1, true);
         for face in 0..if crate::terrain::plant(block) { 1 } else { 3 } {
             let slot = index(block, face).unwrap();
             let tile = id * 3 + face;
@@ -57,7 +64,7 @@ pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
                     } else if id == 6 && raw[0] > raw[1] {
                         raw
                     } else {
-                        tint(raw, color)
+                        tint(raw, block)
                     };
                 }
             }
@@ -141,6 +148,20 @@ fn detail(block: Block, face: u32, x: u32, y: u32, base: [u8; 4]) -> [u8; 4] {
 mod tests {
     use super::*;
     #[test]
+    fn leaf_tint_retains_custom_shadows_highlights_and_cutouts() {
+        for block in [SpruceLeaves, BirchLeaves] {
+            let shades = [0, 32, 68, 125, 200, 255].map(|c| tint(Rgba([c, c, c, 255]), block)[1]);
+            assert!(shades.windows(2).all(|pair| pair[0] < pair[1]));
+            assert!(shades[3] - shades[2] > 60);
+            for alpha in [0, 96, 128, 255] {
+                let base = Rgba([84, 119, 152, alpha]);
+                assert_eq!(tint(base, block)[3], alpha);
+                assert_eq!(tint(base, block), tint(base, block.placed()));
+            }
+        }
+    }
+
+    #[test]
     fn derived_faces_fit_between_pack_and_skins() {
         let mut slots = std::collections::BTreeSet::new();
         for &block in Block::ALL {
@@ -167,10 +188,7 @@ mod tests {
         let changed = row(&art);
         for b in [SpruceLog, BirchLog] {
             let i = index(b, 0).unwrap() * 16;
-            assert_eq!(
-                changed[(i, 0)],
-                tint(custom, crate::terrain::color(b, 1, true))
-            );
+            assert_eq!(changed[(i, 0)], tint(custom, b));
             assert_ne!(changed[(i, 0)], reference[(i, 0)]);
             assert_eq!(changed[(i + 16, 0)], reference[(i + 16, 0)]);
         }

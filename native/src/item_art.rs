@@ -145,14 +145,13 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                 (pixels, tile)
             };
             let dest = id as u32 * 3 + face;
-            let tint = crate::terrain::color(block, 1, true);
             let mut painted = false;
             for y in 0..16 {
                 for x in 0..16 {
                     let mut pixel = pixels[(src % 16 * 16 + x, src / 16 * 16 + y)];
                     painted |= pixel[3] != 0;
                     if packed & crate::terrain::VARIANT_TINT != 0 {
-                        pixel = crate::textures::variants::tint(pixel, tint);
+                        pixel = crate::textures::variants::tint(pixel, block);
                     }
                     out[(dest % 16 * 16 + x, dest / 16 * 16 + y)] = pixel;
                 }

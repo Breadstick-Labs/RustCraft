@@ -39,6 +39,8 @@ The inventory area uses the game slot painter at ordinary and enlarged sizes. Th
 
 Use a PNG from a working directory to test a terrain pack. It goes through the game's 256 × 384 atlas loader, including its fallback for missing workshop tiles. Edit the file and press F5 to reload it. A failed reload leaves the last valid texture in place. Item sprites are generated in Rust, so changes to their source require a rebuild.
 
+For leaves, the oak face uses the pack's colors directly. Spruce and birch use the same cutouts and derive shading from the pack's brightness. Their cool and yellow-green hues come from the game palette. Compare the atlas view with the finished icon to inspect this tint.
+
 ```sh
 target/desktop/rustcraft-native --item-studio --pack path/to/terrain.png
 ```
