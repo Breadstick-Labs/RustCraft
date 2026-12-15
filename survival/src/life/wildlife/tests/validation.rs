@@ -140,8 +140,10 @@ fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
         let (entity, _, items) = expected(kind);
         let mut seen = BTreeSet::new();
         for time in 0..64 {
-            let mut life = Life::default();
-            life.time = time;
+            let mut life = Life {
+                time,
+                ..Life::default()
+            };
             life.entity(point(0, 0), Body::Creature(kind), 1);
             let mut actor = Explorer::default();
             let aim = Aim {

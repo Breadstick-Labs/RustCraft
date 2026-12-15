@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>RustCraft · Behavior report</title>
+<style>
+* {box-sizing:border-box}
+:root {color-scheme:light;--ink:#192f2c;--muted:#566e66;--border:#d9e0d8;--green:#22674d}
+body {margin:0;background:#f5f6ef;color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main,header>div {max-width:1232px;margin:auto;padding:0 32px}
+header {background:#143b34;color:#fff}
+header>div,.bar,.row,summary,footer {display:flex;align-items:center;gap:14px}
+header>div {min-height:68px}
+header strong {letter-spacing:1.7px;font-size:15px}
+header code {margin-left:auto;color:#c5ddce}
+svg {flex:none}
+code,pre,.count {font:14px/1.5 ui-monospace,monospace}
+h1 {font-size:clamp(30px,4vw,44px);letter-spacing:-1.7px;margin:28px 0 4px}
+h2 {font-size:19px;margin:0}
+p,footer {color:var(--muted);margin:4px 0}
+#totals {display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:24px 0}
+button,input,select {font:inherit;color:inherit;min-width:0;border:1px solid #bacac2;border-radius:7px;padding:10px 14px;background:white}
+button,select,summary {cursor:pointer}
+button:hover,summary:hover {background:#f1f8f4}
+button:disabled {opacity:.5;cursor:default}
+button[aria-pressed=true] {box-shadow:inset 0 0 0 2px var(--green);background:#f3fff7}
+#totals button {text-align:left;padding:12px 17px;border-color:var(--border)}
+#totals strong {display:block;font-size:31px;letter-spacing:-.8px}
+.match {color:#146547;background:#e2f2e8}
+.different {color:#9a3e21;background:#ffe6d9}
+.unknown,.unchecked {color:#545f68;background:#eef1f2}
+.stale {color:#784c02;background:#fff0bd}
+button strong {background:none!important}
+.bar {margin:28px 0 14px;flex-wrap:wrap}
+.bar input {flex:1 1 270px}
+.bar select {max-width:100%}
+section {border-radius:9px;overflow:hidden;background:#fff;border:1px solid var(--border)}
+.row {background:#e7ede6;color:#3f564f;font-size:13px;font-weight:650}
+.row,summary {padding:12px 20px}
+summary {list-style:none;min-height:54px}
+summary::-webkit-details-marker {display:none}
+summary:after {content:"+";margin-left:auto;font-size:18px;color:var(--green)}
+details[open] summary:after {content:"−"}
+details {border-top:1px solid var(--border)}
+details[open] {box-shadow:inset 4px 0 var(--green)}
+summary b,.row b {flex:0 0 36%;overflow-wrap:anywhere}
+.group {flex:0 0 18%;color:var(--muted);overflow-wrap:anywhere}
+.chips {display:flex;gap:5px;flex-wrap:wrap}
+.chip {padding:3px 8px;border-radius:5px;font-size:12px;font-weight:600}
+.detail {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:18px;padding:0 24px 20px}
+pre {background:#f4f6f3;border-radius:6px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;max-height:350px;overflow:auto}
+a {color:var(--green);text-underline-offset:3px;overflow-wrap:anywhere}
+.detail p {margin-bottom:10px;overflow-wrap:anywhere}
+.check {padding:9px 0;border-bottom:1px solid var(--border)}
+.check .chip {margin-right:8px}
+.check code {display:block;padding-top:4px;overflow-wrap:anywhere}
+.check a {font-size:13px}
+footer {margin:15px 0 40px}
+#range {margin-right:auto}
+#empty {padding:24px}
+@media(max-width:700px) {
+  main,header>div {padding:0 14px}
+  header>div,footer {gap:8px}
+  header code {font-size:12px}
+  header strong {font-size:12px}
+  .row {display:none}
+  summary {display:grid;grid-template-columns:1fr auto;gap:4px 10px;padding:12px}
+  summary b,.chips {grid-column:1/-1}
+  .group {grid-column:1;grid-row:1;font-size:13px}
+  summary:after {grid-column:2;grid-row:1}
+  .detail {display:block;padding:0 14px 16px}
+  .bar {gap:8px}
+  .bar select {width:100%}
+  footer button {padding:7px}
+  #totals {grid-template-columns:1fr 1fr}
+}
+</style>
+<header><div>
+<svg aria-hidden="true" width="34" height="34" viewBox="0 0 32 32">
+  <path fill="#79b9a0" d="M0 0h32v32H0z"/><path fill="#143b34" d="M3 3h26v26H3z"/>
+  <path fill="#ddf593" d="M6 18h5v8H6zm8-6h5v14h-5zm8-6h4v20h-4z"/>
+</svg>
+<strong>RUSTCRAFT</strong><span id="version"></span><code id="commit"></code>
+</div></header>
+<main>
+<h1>Behavior report</h1>
+<p id="overview"></p>
+<div id="totals"></div>
+<p id="scope"></p>
+<div class="bar">
+  <input type="search" id="search" aria-label="Search cases" placeholder="Find a block, creature, item ID or circuit">
+  <select id="groups" aria-label="Case group"><option value="">All groups</option></select>
+  <button id="clear">Reset filters</button>
+</div>
+<section aria-label="Simulation cases">
+  <div class="row"><b>Case</b><span class="group">Group</span><span>Reference checks</span></div>
+  <div id="list"></div>
+</section>
+<footer><span id="range" role="status"></span>
+<button id="prev">Previous</button><button id="next">Next</button></footer>
+</main>
+<script type="application/json" id="data">/*REPORT_DATA*/</script>
+<script>
+"use strict";
+const data = JSON.parse(document.getElementById("data").textContent);
+const $ = id => document.getElementById(id);
+function node(type, value, cls) {
+  const el = document.createElement(type);
+  if (value !== undefined) el.textContent = value;
+  if (cls) el.className = cls;
+  return el;
+}
+function link(label, url) {
+  if (!url || !url.startsWith("https://minecraft.wiki/w/")) return node("span",label);
+  const a = node("a",label);
+  a.href=url;
+  a.target="_blank";
+  a.rel="noopener noreferrer";
+  return a;
+}
+const {cases,reference,registry,checks} = data;
+$("version").textContent="v"+registry.version;
+$("commit").textContent=data.commit.slice(0,9)+(data.modified ? " + edits" : "");
+$("overview").textContent=[registry.states+" block states",Object.keys(cases.mob).length+" species and a dragon",
+  registry.items+" items",registry.recipes+registry.smelting+" recipes",Object.keys(cases.circuit).length+" circuit cases"].join("  ·  ");
+$("scope").textContent=reference
+  ? "Wiki snapshot "+reference.date+". Each case may have several reference checks. Unknown means the reference was missing or ambiguous. Simulation only means no external check ran."
+  : "All simulation probes passed. No reference graph was supplied.";
+const statuses={different:"Different",stale:"Stale review",unknown:"Unknown",match:"Match",unchecked:"Simulation only"};
+const plurals={match:"Matches",stale:"Stale reviews"};
+const label=(key,n)=>n===1?statuses[key]:plurals[key]||statuses[key];
+const rows=[],byCase=new Map(),totals={};
+for (const check of checks) {
+  const id=check.group+"/"+check.case;
+  if (!byCase.has(id)) byCase.set(id,[]);
+  byCase.get(id).push(check);
+  totals[check.status]=(totals[check.status]||0)+1;
+}
+const item = id => cases.item[id]?.name || String(id);
+const title = (group,key,row) => {
+  if (row.name) return row.name.replace(/([a-z])([A-Z])/g,"$1 $2")+" · "+key;
+  if (group==="container") return item(row.item)+" · "+(key.split("/")[1]||key);
+  if (group==="release") return item(row.material)+" · last contact at tick "+row.last_contact;
+  if (group==="contact") return item(row.material)+" · "+key.split("/")[1];
+  if (group==="yield") return item(row.material)+(row.fortune?" · Fortune "+row.fortune:" · ordinary");
+  if (group==="inverter") return item(row.source)+" → "+item(row.receiver);
+  if (group==="craft") return item(row.output.id)+" · recipe "+(+key+1);
+  if (group==="smelt") return item(key)+" → "+item(row.output.id);
+  if (group==="fuel") return item(key)+" · "+key;
+  if (group==="circuit") return item(row.source)+" → "+item(row.receiver)+(key.endsWith("/1")?" · east":" · west");
+  return key.replaceAll("/"," / ");
+};
+for (const group of Object.keys(cases).sort()) {
+  const entries=Object.entries(cases[group]);
+  $("groups").add(new Option(group+" ("+entries.length+")",group));
+  for (const [key,facts] of entries) {
+    const name=title(group,key,facts);
+    const comparisons=byCase.get(group+"/"+key)||[];
+    const badges={};
+    for (const c of comparisons) badges[c.status]=(badges[c.status]||0)+1;
+    if (!comparisons.length) badges.unchecked=1;
+    const ids=[];
+    if (["fuel","smelt","item"].includes(group)) ids.push("item:"+key);
+    if (facts.output) ids.push("item:"+facts.output.id);
+    for (const k of ["material","source","receiver","item"]) if (facts[k]) ids.push("item:"+facts[k]);
+    if (facts.entity) ids.push("entity:"+facts.entity);
+    const pages=Array.from(new Set(ids)).map(id=>reference?.pages[id]).filter(Boolean);
+    const words=[name,group,key,facts.name,...ids,...pages.map(p=>p.title),...comparisons.flatMap(c=>[c.field,c.reason])].join(" ").toLowerCase();
+    rows.push({group,key,name,facts,badges,comparisons,pages,words});
+  }
+}
+let status="",start=0;
+const size=30;
+function selectStatus(value) {
+  status=value;
+  for(const button of $("totals").children) button.setAttribute("aria-pressed",button.dataset.status===status);
+  render();
+}
+function metric(label,count,key) {
+  const b=node("button");
+  b.dataset.status=key;
+  b.append(node("strong",count.toLocaleString(),key),label);
+  b.onclick=()=>selectStatus(key);
+  $("totals").append(b);
+}
+metric("All cases",rows.length,"");
+for (const key of ["match","different","unknown","stale"]) {
+  if (reference && (key!=="stale" || totals.stale)) metric(label(key,totals[key]),totals[key]||0,key);
+}
+if(reference) metric(statuses.unchecked,rows.filter(r=>r.badges.unchecked).length,"unchecked");
+function detail(row) {
+  const box=node("div",undefined,"detail");
+  const left=node("div"), right=node("div");
+  left.append(node("h2","Simulation"),node("pre",JSON.stringify(row.facts,null,2)));
+  right.append(node("h2","Reference"));
+  for(const page of row.pages) {
+    const p=node("p");
+    p.append(link(page.title,page.url));
+    right.append(p);
+  }
+  if (!row.comparisons.length) right.append(node("p","No external comparison for this case."));
+  for (const c of row.comparisons) {
+    const field=node("div",undefined,"check");
+    field.append(node("span",statuses[c.status],"chip "+c.status),node("b",c.field));
+    field.append(node("code","Observed "+JSON.stringify(c.observed)+" · Expected "+(c.expected===null?"unresolved":JSON.stringify(c.expected))));
+    if (c.reason) field.append(node("p",c.reason));
+    if (c.url) field.append(link("Source revision ↗",c.url));
+    right.append(field);
+  }
+  box.append(left,right);
+  return box;
+}
+function render(offset=0) {
+  const q=$("search").value.trim().toLowerCase().split(/\s+/);
+  const group=$("groups").value;
+  const visible=rows.filter(r=>(!group||r.group===group)&&(!status||r.badges[status])&&q.every(word=>r.words.includes(word)));
+  start=offset;
+  $("list").replaceChildren();
+  for (const row of visible.slice(start,start+size)) {
+    const entry=node("details"), header=node("summary"), chips=node("span",undefined,"chips");
+    for (const key of Object.keys(statuses)) {
+      const n=row.badges[key];
+      if (n) chips.append(node("span",(key==="unchecked"?"":n+" ")+label(key,n),"chip "+key));
+    }
+    header.append(node("b",row.name),node("span",row.group,"group"),chips);
+    entry.append(header);
+    entry.ontoggle=()=>{if(entry.open && entry.children.length===1) entry.append(detail(row));};
+    $("list").append(entry);
+  }
+  if(!visible.length) {
+    const empty=node("p","No cases fit these filters. Try another name or reset the filters.");
+    empty.id="empty";
+    $("list").append(empty);
+  }
+  $("range").textContent=(visible.length?(start+1)+"–"+Math.min(start+size,visible.length):"0")+" of "+visible.length+(visible.length===1?" case":" cases");
+  $("prev").disabled=start===0;
+  $("next").disabled=start+size>=visible.length;
+}
+$("search").oninput=()=>render();
+$("groups").onchange=()=>render();
+$("clear").onclick=()=>{ $("groups").value="";$("search").value="";selectStatus(""); };
+function changePage(offset) {
+  render(offset);
+  $("list").querySelector("summary")?.focus();
+  $("list").scrollIntoView({block:"start"});
+}
+$("prev").onclick=()=>changePage(Math.max(0,start-size));
+$("next").onclick=()=>changePage(start+size);
+selectStatus("");
+</script>
+</html>

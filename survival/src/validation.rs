@@ -13,3 +13,18 @@ pub(crate) fn record(group: &str, case: impl Display, facts: impl Serialize) {
         println!("RC_CASE {row}");
     }
 }
+
+#[test]
+fn registry_size() {
+    record(
+        "registry",
+        "live",
+        serde_json::json!({
+            "version":env!("CARGO_PKG_VERSION"),
+            "states":rustcraft_voxel::Block::ALL.len(),
+            "items":crate::ITEMS.len(),
+            "recipes":crate::RECIPES.len(),
+            "smelting":crate::SMELTING.len(),
+        }),
+    );
+}

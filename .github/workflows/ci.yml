@@ -50,6 +50,7 @@ jobs:
         run: |
           python3 scripts/roadmap/catalog.py check
           python3 -m unittest discover -s scripts/roadmap
+          python3 -m unittest discover -s scripts/validation
 
   native:
     name: Package on ${{ matrix.runner }}
@@ -89,6 +90,11 @@ jobs:
       - name: Test the workspace
         if: runner.os == 'Windows'
         run: cargo test --locked --profile desktop --workspace
+      - name: Verify gameplay coverage against the live registries
+        if: runner.os == 'Windows'
+        env:
+          PYTHONUTF8: '1'
+        run: python scripts/validation/run.py
       - name: Build and check native package
         shell: pwsh
         env:
