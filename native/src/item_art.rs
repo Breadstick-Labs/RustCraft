@@ -116,8 +116,10 @@ fn block_color(id: u16, meta: u64) -> Rgb {
     }
 }
 const STATES: usize = rustcraft_voxel::Block::ALL.len();
-// Keep all three faces for an equipped item that can be turned over.
-const ICON_HEIGHT: usize = (STATES * 3).div_ceil(16) * 16;
+// Three faces per state, sixteen 16px tiles per row. Power-of-two
+// growth keeps nearest sampling stable on existing icons when new
+// states are appended, even when the texture has to double in height.
+const ICON_HEIGHT: usize = (STATES * 3).next_power_of_two();
 struct Icons {
     atlas: egui::TextureHandle,
     visible: [bool; STATES],
@@ -410,6 +412,8 @@ fn inventory_pixels_follow_pack_edits_and_differentiate_variants() {
     let mut pack = crate::textures::original();
     pack[(48, 0)] = image::Rgba([0, 17, 43, 255]);
     let (pixels, visible) = icon_pixels(&pack);
+    assert!(pixels.height().is_power_of_two());
+    assert!(pixels.height() as usize >= Block::ALL.len() * 3);
     let face = |b: Block| {
         let i = b as u32 * 3;
         pixels[(i % 16 * 16, i / 16 * 16)]
