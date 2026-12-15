@@ -159,6 +159,9 @@ fn forest(generator: Generator, seed: u64, column: &mut Column, x0: i64, z0: i64
             let h = hash(seed ^ 27, gx, 0, gz);
             let ax = gx * 7 + (h % 7) as i64;
             let az = gz * 7 + ((h >> 16) % 7) as i64;
+            if generator == Generator::Uplands && crate::millwater::reshapes(ax, az) {
+                continue;
+            }
             let s = generator.base_surface(seed, ax, az);
             let modern = generator.uplands() && ax.abs().max(az.abs()) > 16;
             let chance = match s.biome {

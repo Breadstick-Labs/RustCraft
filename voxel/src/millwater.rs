@@ -103,8 +103,15 @@ impl Reach {
     }
 }
 
+/// Footprint of the surface replacement, including the first four
+/// trail steps. A tree rooted here would lose its trunk but could leave
+/// its canopy in a different column.
+pub(crate) fn reshapes(x: i64, z: i64) -> bool {
+    (1..96).contains(&x) && z.abs() < 34 && (x >= 5 || z.abs() <= 1)
+}
+
 pub(crate) fn surface(seed: u64, x: i32, z: i32, old: Surface) -> Surface {
-    if (1..96).contains(&x) && (-33..=33).contains(&z) {
+    if reshapes(x.into(), z.into()) {
         Reach::new(seed).terrain(x, z, old)
     } else {
         old
@@ -125,7 +132,7 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: crate::Generator) -> C
         }
         for lx in 0..WIDTH {
             let x = pos.x * 16 + lx as i32;
-            if x == 0 || (x < 5 && z.abs() > 1) {
+            if !reshapes(x.into(), z.into()) {
                 continue;
             }
             let old = generator.base_surface(seed, x.into(), z.into());
