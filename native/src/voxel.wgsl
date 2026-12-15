@@ -9,14 +9,15 @@ struct View {
     range_data: vec4<f32>, // view distance, actor interpolation, camera medium, clouds
     box_min: vec4<f32>,    // picking bounds in world space
     box_max: vec4<f32>,
+    player_offset: vec4<f32>, // render-only local translation
 };
 
 @group(0) @binding(0) var<uniform> camera: View;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
 @group(0) @binding(2) var skins: texture_2d_array<f32>;
 @group(0) @binding(3) var items: texture_2d<f32>;
-// One displacement per moving entity. Count matches MAX_ACTORS in actors.rs.
-@group(0) @binding(4) var<uniform> offsets: array<vec4<f32>, 512>;
+// MAX_OFFSETS in actors.rs includes 512 entities, 32 peers and the viewer.
+@group(0) @binding(4) var<uniform> offsets: array<vec4<f32>, 545>;
 
 // Vertex packing in terrain.rs. Bits 9..17 between the tile and flags hold light.
 const TILE_MASK = 511u;
@@ -108,8 +109,9 @@ fn actor(
     var at = pos;
     // Indices start at one. A solid-color vertex may have all bits set.
     let index = tile >> 20u;
-    if index > 0u && index <= 512u {
-        at += offsets[index - 1u].xyz * (1. - camera.range_data.y);
+    if index > 0u && index <= 545u {
+        let offset = offsets[index - 1u];
+        at += offset.xyz * (1. - camera.range_data.y) + camera.player_offset.xyz * offset.w;
     }
     return surface(vertex, at, color, tile);
 }
@@ -548,10 +550,10 @@ struct Contact {
 fn contact_vertex(
     @builtin(vertex_index) i: u32,
     @location(0) disc: vec4<f32>,
-    @location(1) prior: vec3<f32>,
+    @location(1) prior: vec4<f32>,
     @location(2) bounds: vec4<f32>,
 ) -> Contact {
-    let center = mix(prior.xy, disc.xy, camera.range_data.y);
+    let center = mix(prior.xy, disc.xy, camera.range_data.y) + camera.player_offset.xz * prior.w;
     let corner = vec2(f32(i & 1u), f32(i >> 1u)) * 2. - 1.;
     let xz = clamp(center + corner * disc.z, bounds.xy, bounds.zw);
     let p = vec3(xz.x, prior.z, xz.y);

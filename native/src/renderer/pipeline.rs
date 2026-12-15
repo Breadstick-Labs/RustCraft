@@ -1,5 +1,5 @@
 //! GPU resource creation. Bindings and vertex locations mirror voxel.wgsl.
-use super::{actors::MAX_ACTORS, camera::CameraUniform, debris::Chip, motion::Instance};
+use super::{actors::MAX_OFFSETS, camera::CameraUniform, debris::Chip, motion::Instance};
 use crate::{
     contact::Contacts,
     terrain::{ColumnVertex, Vertex},
@@ -41,8 +41,8 @@ impl Bindings {
             mapped_at_creation: false,
         });
         let offsets = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Loose item and block motion"),
-            size: std::mem::size_of::<[[f32; 4]; MAX_ACTORS]>() as u64,
+            label: Some("Player, item and block motion"),
+            size: std::mem::size_of::<[[f32; 4]; MAX_OFFSETS]>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });

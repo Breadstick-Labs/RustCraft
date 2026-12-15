@@ -1,4 +1,4 @@
-//! Binary layout of the WGSL View uniform. Two matrices precede seven vec4s.
+//! Binary layout of the WGSL View uniform. Two matrices precede eight vec4s.
 use super::Landscape;
 use rustcraft_survival::life::DAY;
 use rustcraft_voxel::WIDTH;
@@ -15,6 +15,7 @@ pub(super) struct CameraUniform {
     range_data: [f32; 4],
     box_min: [f32; 4],
     box_max: [f32; 4],
+    player_offset: [f32; 4],
 }
 
 impl CameraUniform {
@@ -42,6 +43,7 @@ impl CameraUniform {
             selection,
             box_min,
             box_max,
+            player_offset: scene.player_offset.extend(0.).to_array(),
             light,
             realm: [
                 scene.dimension as u8 as f32,
@@ -72,7 +74,7 @@ mod tests {
 
     #[test]
     fn view_offsets_follow_the_shader_layout() {
-        assert_eq!(size_of::<CameraUniform>(), 240);
+        assert_eq!(size_of::<CameraUniform>(), 256);
         assert_eq!(offset_of!(CameraUniform, view_proj), 0);
         assert_eq!(offset_of!(CameraUniform, inverse_view_proj), 64);
         assert_eq!(offset_of!(CameraUniform, eye), 128);
@@ -82,11 +84,13 @@ mod tests {
         assert_eq!(offset_of!(CameraUniform, range_data), 192);
         assert_eq!(offset_of!(CameraUniform, box_min), 208);
         assert_eq!(offset_of!(CameraUniform, box_max), 224);
+        assert_eq!(offset_of!(CameraUniform, player_offset), 240);
     }
 
     #[test]
     fn view_encodes_light_centers_selection_and_day_cycle() {
         let mut scene = Landscape {
+            player_offset: Vec3::new(0.1, 0.25, -0.3),
             hand: None,
             clouds: true,
             medium: rustcraft_voxel::Block::Air,
@@ -110,6 +114,7 @@ mod tests {
         };
         let camera = CameraUniform::new(&scene, 0.5);
         assert_eq!(camera.eye, [1., 2., 3., 0.75]);
+        assert_eq!(camera.player_offset, [0.1, 0.25, -0.3, 0.]);
         assert_eq!(camera.selection, [1., 2., -1., 1.]);
         assert_eq!(camera.box_min, [1., 2., -1., 1.]);
         assert_eq!(camera.box_max, [2., 2.5, 0., 1.]);

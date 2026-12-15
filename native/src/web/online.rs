@@ -14,7 +14,7 @@ use web_time::{Duration, Instant};
 
 pub enum Update {
     Welcome(Arrival),
-    Frame(Box<Frame>),
+    Frame(Box<Frame>, Input),
     Closed(String),
 }
 
@@ -145,7 +145,7 @@ impl Connection {
             return Ok(None);
         };
         self.last = Instant::now();
-        let update = match &mut self.phase {
+        let (update, input) = match &mut self.phase {
             Phase::Challenge(key, hello) => {
                 let nonce = data
                     .as_slice()
@@ -172,13 +172,16 @@ impl Connection {
                         ..Default::default()
                     });
                     self.phase = Phase::Play;
-                    Update::Welcome(arrival)
+                    (Update::Welcome(arrival), self.input.sample())
                 }
             },
-            Phase::Play => Update::Frame(Box::new(packet(&data)?)),
+            Phase::Play => {
+                let input = self.input.sample();
+                (Update::Frame(Box::new(packet(&data)?), input), input)
+            }
         };
         let request = Request {
-            input: self.input.sample(),
+            input,
             chat: self.chat.borrow_mut().pop_front(),
         };
         self.send(&postcard::to_allocvec(&request)?)?;

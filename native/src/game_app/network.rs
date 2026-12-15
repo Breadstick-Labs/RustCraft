@@ -1,4 +1,6 @@
 //! Bridge network frames to the desktop world and renderer.
+mod movement;
+
 use super::{Desktop, Menu, input};
 use crate::online::Update;
 use eframe::egui;
@@ -11,9 +13,11 @@ use rustcraft_survival::{
 use rustcraft_voxel::{Block, ChunkPos, WIDTH, World, player::Player};
 use web_time::{Duration, Instant};
 
-/// Server-owned data with no local simulation to query while connected.
+/// Server-owned data and render-only state for a connected session.
 #[derive(Default)]
 pub(super) struct RemoteView {
+    motion: Option<movement::Motion>,
+    pub offset: Vec3,
     pub furnace: Option<Furnace>,
     pub chest: Option<Vec<Option<Stack>>>,
     pub mining_cell: Option<[i32; 3]>,
@@ -147,7 +151,7 @@ impl Desktop {
                     self.menu = Menu::Multiplayer;
                 }
                 Update::Welcome(arrival) => self.join_world(ctx, arrival),
-                Update::Frame(frame) => {
+                Update::Frame(frame, next_input) => {
                     if self.world.generator() != frame.generator {
                         self.world = World::with_generator(self.world.seed(), frame.generator);
                         self.reset_scene();
@@ -162,9 +166,12 @@ impl Desktop {
                         self.error = "Invalid player update".into();
                         return;
                     }
-                    self.apply_frame(ctx, *frame);
+                    self.apply_frame(ctx, *frame, next_input);
                 }
             }
+        }
+        if let Some(motion) = &self.remote.motion {
+            self.remote.offset = motion.position(Instant::now()) - Vec3::from(self.player.feet);
         }
     }
 
@@ -208,7 +215,7 @@ impl Desktop {
         }
     }
 
-    fn apply_frame(&mut self, ctx: &egui::Context, frame: Frame) {
+    fn apply_frame(&mut self, ctx: &egui::Context, frame: Frame, next_input: Input) {
         self.record_peer_probe(&frame);
         let locked = input::locked(&frame.explorer);
         if input::locked(&self.explorer) != locked {
@@ -217,12 +224,6 @@ impl Desktop {
         self.encounter = frame.encounter;
         self.furnishings = frame.furnishings;
         self.explorer = frame.explorer;
-        self.remote = RemoteView {
-            mining_cell: frame.mining_cell,
-            furnace: frame.furnace,
-            chest: frame.chest,
-            light: frame.light,
-        };
         let previous = self.life.time;
         self.life.time = frame.simulation_clock;
         self.life.set_world_time(frame.clock);
@@ -249,6 +250,24 @@ impl Desktop {
         for patch in frame.patches {
             self.apply_patch(patch);
         }
+        // Predict only the view, against the terrain the server just confirmed.
+        // Targeting, effects and subsequent requests use self.player unchanged.
+        self.remote = RemoteView {
+            motion: Some(movement::Motion::receive(
+                self.remote.motion.as_ref(),
+                Instant::now(),
+                frame.tick,
+                frame.player,
+                next_input,
+                &self.explorer,
+                &mut self.world,
+            )),
+            offset: Vec3::ZERO,
+            mining_cell: frame.mining_cell,
+            furnace: frame.furnace,
+            chest: frame.chest,
+            light: frame.light,
+        };
         for (cell @ [x, y, z], before) in swings {
             if self.world.get(x, y, z) == Block::Air {
                 self.break_effect(cell, before);

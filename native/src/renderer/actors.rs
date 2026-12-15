@@ -23,14 +23,37 @@ use std::{
 use wgpu::util::DeviceExt;
 
 pub(super) const MAX_ACTORS: usize = 512;
+pub(super) const MAX_OFFSETS: usize = MAX_ACTORS + MAX_PEERS + 1;
 
 /// The upper 12 bits are free after lighting. Store a one-based index so a
 /// whole item can move between snapshots without growing every vertex.
-fn interpolate(vertices: &mut [Vertex], offsets: &mut Vec<[f32; 4]>, [x, y, z]: [f32; 3]) {
-    offsets.push([x, y, z, 0.]);
+fn interpolate(vertices: &mut [Vertex], offsets: &mut Vec<[f32; 4]>, offset: [f32; 4]) {
+    offsets.push(offset);
     let index = (offsets.len() as u32) << 20;
     for v in vertices {
         v.tile = (v.tile & 0xfffff) | index;
+    }
+}
+
+#[derive(Default)]
+struct Gait {
+    name: String,
+    feet: [f32; 3],
+    phase: f32,
+}
+
+impl Gait {
+    fn sample(&mut self, name: &str, feet: [f32; 3]) -> ([f32; 3], f32) {
+        // Peer slots can change owners when players enter or leave view.
+        if self.name != name || glam::Vec3::from(self.feet).distance_squared(feet.into()) > 4. {
+            name.clone_into(&mut self.name);
+            self.feet = feet;
+            self.phase = 0.;
+        }
+        let last = std::mem::replace(&mut self.feet, feet);
+        let distance = (last[0] - feet[0]).hypot(last[2] - feet[2]).min(0.45);
+        self.phase = (self.phase + distance * 3.6) % std::f32::consts::TAU;
+        (last, self.phase.sin() * 0.58 * (distance * 7.).min(1.))
     }
 }
 
@@ -63,7 +86,7 @@ pub(super) struct Actors {
     bursts: VecDeque<Burst>,
     chips: Vec<Chip>,
     chip_buffer: Option<(wgpu::Buffer, u32)>,
-    gait: [Option<([f32; 3], f32)>; MAX_PEERS + 1],
+    gait: [Gait; MAX_PEERS + 1],
     sampled: Instant,
     motion: HashMap<u64, Motion>,
     previous_motion: HashMap<u64, Motion>,
@@ -84,7 +107,7 @@ impl Actors {
             bursts: VecDeque::new(),
             chips: Vec::new(),
             chip_buffer: None,
-            gait: [None; MAX_PEERS + 1],
+            gait: std::array::from_fn(|_| Gait::default()),
             sampled: Instant::now(),
             motion: HashMap::new(),
             previous_motion: HashMap::new(),
@@ -125,8 +148,8 @@ impl Actors {
         self.contacts.clear();
         let mut vertices = std::mem::take(&mut self.actor_vertices);
         vertices.clear();
-        self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.offsets.clear();
+        self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.append_entities(&mut vertices, device, columns, &frame);
         if !self.offsets.is_empty() {
             queue.write_buffer(&bindings.offsets, 0, bytemuck::cast_slice(&self.offsets));
@@ -157,7 +180,6 @@ impl Actors {
         frame: &ActorFrame<'_>,
     ) {
         for (i, peer) in frame.peers.iter().take(MAX_PEERS + 1).enumerate() {
-            self.contacts.add(frame.world, peer.feet, peer.feet, 0.44);
             let local = peer.name.is_empty();
             let layer = if local {
                 0
@@ -171,20 +193,30 @@ impl Actors {
                 1
             };
             let gait = &mut self.gait[if local { MAX_PEERS } else { i }];
-            let (last, phase) = gait.unwrap_or((peer.feet, 0.));
-            let distance = (last[0] - peer.feet[0])
-                .hypot(last[2] - peer.feet[2])
-                .min(0.45);
-            let phase = (phase + distance * 3.6) % std::f32::consts::TAU;
-            *gait = Some((peer.feet, phase));
+            let (last, stride) = gait.sample(&peer.name, peer.feet);
             let start = vertices.len();
-            avatars::append_peer(
-                vertices,
-                peer,
-                layer,
-                phase.sin() * 0.58 * (distance * 7.).min(1.),
-            );
+            avatars::append_peer(vertices, peer, layer, stride);
             columns.illuminate(&mut vertices[start..], peer.feet);
+            let offset = if local {
+                // Use the same per-draw translation as the camera, exactly once.
+                self.contacts.add_viewer(frame.world, peer.feet);
+                [0., 0., 0., 1.]
+            } else {
+                self.contacts.add(frame.world, peer.feet, last, 0.44);
+                (glam::Vec3::from(last) - glam::Vec3::from(peer.feet))
+                    .extend(0.)
+                    .to_array()
+            };
+            interpolate(&mut vertices[start..], &mut self.offsets, offset);
+        }
+        let remote = frame
+            .peers
+            .iter()
+            .take(MAX_PEERS)
+            .take_while(|p| !p.name.is_empty())
+            .count();
+        for gait in &mut self.gait[remote..MAX_PEERS] {
+            gait.name.clear();
         }
     }
 
@@ -222,7 +254,9 @@ impl Actors {
                 interpolate(
                     &mut vertices[start..],
                     &mut self.offsets,
-                    std::array::from_fn(|i| prior[i] - pos[i]),
+                    (glam::Vec3::from(prior) - glam::Vec3::from(pos))
+                        .extend(0.)
+                        .to_array(),
                 );
             } else {
                 avatars::append_entity(vertices, entity);
@@ -231,7 +265,7 @@ impl Actors {
                     interpolate(
                         &mut vertices[start..],
                         &mut self.offsets,
-                        [0., f32::from(descent.min(2048)) / 1024., 0.],
+                        [0., f32::from(descent.min(2048)) / 1024., 0., 0.],
                     );
                 } else {
                     columns.illuminate(&mut vertices[start..], entity.at);
@@ -320,7 +354,7 @@ impl Actors {
         self.bursts.clear();
         self.chips.clear();
         self.chip_buffer = None;
-        self.gait.fill(None);
+        self.gait.fill_with(Gait::default);
         self.dynamic_mesh = None;
         self.motion.clear();
         self.previous_motion.clear();
@@ -333,7 +367,7 @@ impl Actors {
 #[test]
 fn motion_indices_preserve_sprite_and_block_lighting_in_a_full_snapshot() {
     let mut offsets = Vec::new();
-    for i in 1..=MAX_ACTORS {
+    for i in 1..=MAX_OFFSETS {
         let material = if i % 2 == 0 {
             480
         } else {
@@ -345,11 +379,24 @@ fn motion_indices_preserve_sprite_and_block_lighting_in_a_full_snapshot() {
             color: [1.; 3],
             tile,
         }; 6];
-        interpolate(&mut vertices, &mut offsets, [0.125, -0.06, 0.25]);
+        interpolate(&mut vertices, &mut offsets, [0.125, -0.06, 0.25, 0.]);
         for v in vertices {
             assert_eq!(v.tile & 0xfffff, tile);
             assert_eq!((v.tile >> 20) as usize, i);
         }
         assert_eq!(offsets[i - 1], [0.125, -0.06, 0.25, 0.]);
     }
+}
+
+#[test]
+fn peer_translation_resets_on_slot_reuse_and_teleport() {
+    let mut gait = Gait::default();
+    let start = [8., 65., 4.];
+    let next = [8.2, 65., 4.];
+    assert_eq!(gait.sample("Guest", start), (start, 0.));
+    let (prior, stride) = gait.sample("Guest", next);
+    assert_eq!(prior, start);
+    assert!(stride > 0.);
+    assert_eq!(gait.sample("Visitor", start), (start, 0.));
+    assert_eq!(gait.sample("Visitor", [0.; 3]), ([0.; 3], 0.));
 }

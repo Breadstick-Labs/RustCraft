@@ -42,7 +42,7 @@ enum Route {
 }
 pub enum Update {
     Welcome(Arrival),
-    Frame(Box<Frame>),
+    Frame(Box<Frame>, Input),
     Info(String),
     Closed(String),
 }
@@ -128,15 +128,15 @@ impl Connection {
                     ..Default::default()
                 });
                 events.send(Update::Welcome(snapshot)).await?;
+                let mut input = shared.lock().expect("input mutex").sample();
                 loop {
-                    let input = shared.lock().expect("input mutex").sample();
-                    events
-                        .send(Update::Frame(Box::new(
-                            client
-                                .exchange_chat(input, outgoing.try_recv().ok())
-                                .await?,
-                        )))
+                    let frame = client
+                        .exchange_chat(input, outgoing.try_recv().ok())
                         .await?;
+                    // Pair this snapshot with the exact sample for the next request.
+                    // Never consume an extra queued action for camera prediction.
+                    input = shared.lock().expect("input mutex").sample();
+                    events.send(Update::Frame(Box::new(frame), input)).await?;
                 }
                 #[allow(unreachable_code)]
                 anyhow::Ok(())

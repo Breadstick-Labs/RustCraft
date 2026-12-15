@@ -1,7 +1,6 @@
 //! Server-side player sessions, simulation and per-client updates.
 use crate::wire::{Arrival, Dimension, Edit, Frame, Input, Peer};
 use anyhow::{Context, Result, ensure};
-use glam::Vec2;
 use rustcraft_survival::life::{Aim, Command, Explorer, Life, Station};
 use rustcraft_voxel::{ChunkPos, World, player::Player};
 use std::collections::{BTreeMap, HashMap};
@@ -248,44 +247,15 @@ impl Realm {
                 if self.tick.saturating_sub(p.input_at) > 5 {
                     p.input = p.input.released();
                 }
-                let i = &mut p.input;
-                p.player.yaw = i.yaw.rem_euclid(std::f32::consts::TAU);
-                p.player.pitch = i.pitch.clamp(-1.54, 1.54);
-                p.player.slot = usize::from(i.slot);
                 let actor = self.explorers.get_mut(&id).expect("connected explorer");
-                if actor.mount.is_some()
-                    || actor.journey.ending == rustcraft_survival::encounter::Ending::Reading
-                    || actor.vitals.health == 0
-                    || !matches!(actor.station, Station::Closed)
-                {
+                let Some(sprint) = p.input.step_player(&mut layer.world, &mut p.player, actor)
+                else {
                     continue;
-                }
-                let motion = Vec2::new(i.movement[0] as f32, i.movement[1] as f32);
-                if i.jump && !actor.jump_held {
+                };
+                if p.input.jump && !actor.jump_held {
                     actor.journal.jumps += 1;
                 }
-                actor.jump_held = i.jump;
-                p.player.sneaking = i.descend && !actor.flying;
-                let sprint = actor.running(i.sprint, motion.y, i.descend);
-                // Three identical collision substeps per authoritative 20 Hz tick.
-                for _ in 0..3 {
-                    if actor.mode == rustcraft_survival::progress::Mode::Creative && actor.flying {
-                        p.player.fly(
-                            &mut layer.world,
-                            motion,
-                            f32::from(i.jump) - f32::from(i.descend),
-                            1. / 60.,
-                        );
-                        continue;
-                    }
-                    p.player.step_with_speed(
-                        &mut layer.world,
-                        motion,
-                        i.jump,
-                        1. / 60.,
-                        actor.movement_speed(sprint),
-                    );
-                }
+                actor.jump_held = p.input.jump;
                 if sprint {
                     actor.vitals.exhaust(0.01);
                 }
