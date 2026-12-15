@@ -54,22 +54,25 @@ fn operator(owner: u64, mode: Mode, meta: u64) -> Explorer {
 fn the_last_whole_charge_is_owned_by_one_player_even_at_a_save_boundary() {
     for meta in [0, 1] {
         for mode in [Mode::Survival, Mode::Creative] {
-            for before in [0u16, 61200, 61934, 61935, 61936, 64800, 65535] {
+            for before in [
+                0u16, 28800, 29166, 29167, 29168, 32400, 32767, 32768, 61200, 61934, 61935, 61936,
+                64800, 65535,
+            ] {
                 let (mut life, mut w) = setup();
-                if before == u16::MAX {
-                    // A legacy cart at saturation. No new purchase can
-                    // partially fill the tank to create this checkpoint.
+                if before > 32400 {
+                    // An imported cart, possibly above the new limit.
+                    // Preserve paid fuel until ordinary use consumes it.
                     let mut saved = serde_json::to_value(&life.fleet).unwrap();
                     saved["crafts"][0]["fuel"] = json!(before);
                     life.fleet = serde_json::from_value(saved).unwrap();
                 } else if before > 0 {
                     let mut filler = operator(3, Mode::Survival, meta);
-                    for _ in 0..18 {
+                    for _ in 0..9 {
                         life.act(&mut w, &mut filler, aim(1.), false, Some(Command::Use));
                     }
-                    assert_eq!(filler.pack.items.belt[0].unwrap().count, 46);
+                    assert_eq!(filler.pack.items.belt[0].unwrap().count, 55);
                     // An isolated rail consumes one powered step without travel.
-                    for t in 0..64800 - before {
+                    for t in 0..32400 - before {
                         life.fleet
                             .tick(&mut w, &mut life.machines, &[aim(1.).feet], u64::from(t));
                     }
@@ -82,7 +85,7 @@ fn the_last_whole_charge_is_owned_by_one_player_even_at_a_save_boundary() {
                 let mut accepted = 0;
                 for (owner, sign) in [(1, -1.), (2, 1.)] {
                     let mut a = operator(owner, mode, meta);
-                    let expected = after.checked_add(3600);
+                    let expected = after.checked_add(3600).filter(|&total| total <= 32767);
                     life.act(&mut w, &mut a, aim(sign), false, Some(Command::Use));
                     if let Some(new) = expected {
                         after = new;
@@ -178,5 +181,63 @@ fn an_idle_or_derailed_cart_retains_fuel_until_it_can_run() {
         life.fleet
             .tick(&mut w, &mut life.machines, &[aim(-1.).feet], t);
         assert_eq!(cart(&life).0, 3600u16.saturating_sub(t as u16));
+    }
+}
+
+#[test]
+fn one_charge_has_a_fixed_range_across_grades_tracks_and_reload() {
+    for track in [Block::Rail, Block::PoweredRail, Block::ActiveRail] {
+        for direction in ["east", "west", "south", "north"] {
+            let (dx, dz) = match direction {
+                "east" => (1, 0),
+                "west" => (-1, 0),
+                "south" => (0, 1),
+                _ => (0, -1),
+            };
+            let mut w = World::new(82);
+            let mut life = Life::default();
+            // Step up a short hill, down through a valley and back to level.
+            let height = |i: i32| {
+                100 + match i {
+                    40..60 => i - 40,
+                    60..80 => 20,
+                    80..120 => 100 - i,
+                    120..140 => -20,
+                    140..160 => i - 160,
+                    _ => 0,
+                }
+            };
+            for i in 0..=722 {
+                w.set(i * dx, height(i), i * dz, track);
+            }
+            let look = [dx as f32, 0., dz as f32];
+            let id = life
+                .fleet
+                .launch(&mut w, VehicleKind::FurnaceCart, [0, 100, 0], look)
+                .unwrap();
+            assert!(life.fleet.fuel(id, look));
+            for t in 1..=3600 {
+                let at = life.fleet.views().next().unwrap().at;
+                life.fleet.tick(&mut w, &mut life.machines, &[at], t);
+                let at = life.fleet.views().next().unwrap().at;
+                let distance = (at[0] - 0.5) * look[0] + (at[2] - 0.5) * look[2];
+                assert!(
+                    (distance - t as f32 / 5.).abs() < 0.03,
+                    "{track:?}/{direction} at step {t} reached {distance}"
+                );
+                if [201, 430, 630, 1800, 3599].contains(&t) {
+                    life = reload(&life);
+                    assert_eq!(cart(&life).0, 3600 - t as u16);
+                }
+            }
+            let at = life.fleet.views().next().unwrap().at;
+            let distance = (at[0] - 0.5) * look[0] + (at[2] - 0.5) * look[2];
+            assert_eq!(cart(&life).0, 0);
+            record(
+                "cart_pace",
+                format!("{track:?}/{direction}"),
+                json!({"blocks":distance.round() as i32,"ticks":3600,"fuel":cart(&life).0,"resumes":5}),
+            );
+        }
     }
 }

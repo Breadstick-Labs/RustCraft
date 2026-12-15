@@ -170,7 +170,7 @@ fn opposite_presses_compete_for_one_cart_charge_and_hold_never_repeats_it() -> R
                 [0., 0., 1.],
             )
             .unwrap();
-        for _ in 0..17 {
+        for _ in 0..8 {
             assert!(layer.life.fleet.fuel(cart, [0., 0., 1.]));
         }
         r.online
@@ -212,7 +212,7 @@ fn opposite_presses_compete_for_one_cart_charge_and_hold_never_repeats_it() -> R
             })
         );
         let saved = serde_json::to_value(&r.layers[&Dimension::Overworld].life.fleet)?;
-        assert_eq!(saved["crafts"][0]["fuel"], 64798);
+        assert_eq!(saved["crafts"][0]["fuel"], 32398);
         assert_eq!(saved["crafts"][0]["dir"][1], -1.);
     }
     Ok(())

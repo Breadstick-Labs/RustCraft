@@ -118,6 +118,10 @@ fn carts_follow_all_four_bends_in_either_direction() {
         }
     }
 }
+const FURNACE_CHARGE: u16 = 3_600;
+const FURNACE_CAPACITY: u16 = 32_767;
+const FURNACE_SPEED: f32 = 4. / 20.;
+
 fn cell(p: Point) -> Cell {
     p.map(|n| n.floor() as i32)
 }
@@ -278,10 +282,12 @@ impl Fleet {
         };
         // The caller spends a whole fuel item on success. Refuse a
         // partial refill before changing either fuel or heading.
-        let Some(fuel) = v.fuel.checked_add(3_600) else {
+        // Legacy tanks above the limit keep every paid tick but cannot
+        // take another charge until there is room in the normal tank.
+        if v.fuel > FURNACE_CAPACITY - FURNACE_CHARGE {
             return false;
-        };
-        v.fuel = fuel;
+        }
+        v.fuel += FURNACE_CHARGE;
         v.dir = if look[0].abs() > look[2].abs() {
             [look[0].signum(), 0.]
         } else {
@@ -365,15 +371,17 @@ impl Fleet {
                 };
                 let track = w.get(p[0], y, p[2]);
                 m.contact(w, [p[0], y, p[2]], true, false, time);
-                if v.fuel > 0 {
+                let driven = v.fuel > 0;
+                if driven {
                     v.fuel -= 1;
-                    v.speed = (v.speed + 0.02).min(0.23);
+                    v.speed = FURNACE_SPEED;
                     pushers.push((v.view.id, v.view.at, v.dir));
-                }
-                match track {
-                    Block::ActiveRail => v.speed = (v.speed + 0.06).min(0.4),
-                    Block::PoweredRail => v.speed *= 0.5,
-                    _ => v.speed *= if v.rider.is_some() { 0.997 } else { 0.995 },
+                } else {
+                    match track {
+                        Block::ActiveRail => v.speed = (v.speed + 0.06).min(0.4),
+                        Block::PoweredRail => v.speed *= 0.5,
+                        _ => v.speed *= if v.rider.is_some() { 0.997 } else { 0.995 },
+                    }
                 }
                 if track.launch_id() == 66
                     && let Some(bend) = RailBend::from_neighbors(
@@ -405,9 +413,9 @@ impl Fleet {
                     v.speed = 0.;
                     continue;
                 };
-                if dy < 0 {
+                if !driven && dy < 0 {
                     v.speed = (v.speed + 0.012).min(0.4)
-                } else if dy > 0 {
+                } else if !driven && dy > 0 {
                     v.speed = (v.speed - 0.006).max(0.);
                 }
                 v.dir = [dx as f32, dz as f32];
@@ -430,7 +438,7 @@ impl Fleet {
         for (id, p, d) in pushers {
             for v in &mut self.crafts {
                 if v.view.id != id && v.view.kind != VehicleKind::Boat && d2(v.view.at, p) < 2.2 {
-                    v.speed = v.speed.max(0.23);
+                    v.speed = v.speed.max(FURNACE_SPEED);
                     v.dir = d;
                 }
             }

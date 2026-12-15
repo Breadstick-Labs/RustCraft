@@ -240,14 +240,20 @@ def validate_transactions(cases):
                restored=row["clear"], nonce=1, paid=0)
         if row["clear"] == row["blocked"]:
             raise ValueError(f"table_gap/{key} did not refresh the offer")
-    charges = (0, 61200, 61934, 61935, 61936, 64800, 65535)
+    require("cart_pace", cases.get("cart_pace", {}).keys(),
+            (f"{track}/{direction}" for track in ("Rail", "PoweredRail", "ActiveRail")
+             for direction in ("east", "west", "north", "south")))
+    for key, row in cases["cart_pace"].items():
+        expect(row, f"cart_pace/{key}", blocks=720, ticks=3600, fuel=0, resumes=5)
+    charges = (0, 28800, 29166, 29167, 29168, 32400, 32767, 32768,
+               61200, 61934, 61935, 61936, 64800, 65535)
     require("cart_charge", cases.get("cart_charge", {}).keys(),
             (f"{mode}/{meta}/{fuel}" for mode in ("Survival", "Creative")
              for meta in (0, 1) for fuel in charges))
     for key, row in cases["cart_charge"].items():
         mode, _, initial = key.split("/")
         before = int(initial)
-        accepted = min(2, (65535 - before) // 3600)
+        accepted = min(2, max(0, 32767 - before) // 3600)
         after = before + 3600 * accepted
         expect(row, f"cart_charge/{key}", before=before, accepted=accepted, after=after,
                spent=accepted if mode == "Survival" else 0, next=after - 1,
