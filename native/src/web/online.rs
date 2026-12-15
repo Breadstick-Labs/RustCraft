@@ -1,11 +1,11 @@
 //! Join only. WebSocket frames carry the same postcard packets as native
 //! clients and share their bounded input schedule.
-use crate::connection::{MAX_PENDING, Pace, Update};
+use crate::connection::{Controls, MAX_PENDING, Pace, Update};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer, SigningKey};
 use eframe::egui;
-use rustcraft_net::{Hello, Input, InputBuffer, MAX_FRAME, PROTOCOL, Request, Welcome};
+use rustcraft_net::{Hello, Input, MAX_FRAME, PROTOCOL, Request, Welcome};
 use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{MessageEvent, WebSocket};
@@ -22,7 +22,7 @@ struct Connection {
     _callback: Closure<dyn FnMut(MessageEvent)>,
     inbox: Rc<RefCell<VecDeque<Vec<u8>>>>,
     phase: Phase,
-    input: InputBuffer,
+    input: Controls,
     chat: RefCell<VecDeque<String>>,
     last: Instant,
 }
@@ -188,9 +188,9 @@ impl Connection {
         }
         let now = Instant::now();
         if let Phase::Play(pace) = &mut self.phase
-            && pace.deadline().is_some_and(|at| at <= now)
+            && let Some(deadline) = pace.deadline()
+            && let Some(input) = self.input.sample(now, deadline)
         {
-            let input = self.input.sample();
             updates.push(pace.sent(now, input));
             self.send(&postcard::to_allocvec(&Request {
                 input,

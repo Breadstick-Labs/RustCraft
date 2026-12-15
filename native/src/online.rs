@@ -1,11 +1,11 @@
 //! Native menus and the asynchronous link to either a listen host or a dedicated server.
 
-use crate::connection::{Pace, Update};
+use crate::connection::{Controls, Pace, Update};
 use anyhow::{Context, Result};
 use eframe::egui;
 
 use rustcraft_net::{
-    Input, InputBuffer, PROTOCOL,
+    Input, PROTOCOL,
     client::{Client, Target, directory_join},
     host::{Config, RunningHost},
     lan,
@@ -18,7 +18,7 @@ use std::{
 };
 use tokio::{
     runtime::Runtime,
-    sync::{mpsc as async_mpsc, watch},
+    sync::{Notify, mpsc as async_mpsc, watch},
     task::JoinHandle,
 };
 
@@ -44,14 +44,17 @@ enum Route {
 struct Connection {
     events: async_mpsc::Receiver<Update>,
     chat: async_mpsc::Sender<String>,
-    input: Arc<Mutex<InputBuffer>>,
+    input: Arc<Mutex<Controls>>,
+    changed: Arc<Notify>,
     stop: watch::Sender<bool>,
     worker: JoinHandle<()>,
 }
 impl Connection {
     fn start(rt: &Runtime, route: Route, identity: PathBuf, name: String, skin: Vec<u8>) -> Self {
         let (events, rx) = async_mpsc::channel(8);
-        let input = Arc::new(Mutex::new(InputBuffer::default()));
+        let input = Arc::new(Mutex::new(Controls::default()));
+        let changed = Arc::new(Notify::new());
+        let interrupt = changed.clone();
         let shared = input.clone();
         let (chat, mut outgoing) = async_mpsc::channel::<String>(8);
         let (stop, mut stopping) = watch::channel(false);
@@ -135,12 +138,14 @@ impl Connection {
                         };
                         tokio::select! {
                             result = &mut frame => break result?,
-                            _ = tokio::time::sleep_until(deadline.into()) => {
-                                let input = shared.lock().expect("input mutex").sample();
-                                let now = Instant::now();
-                                requests.send(input, outgoing.try_recv().ok()).await?;
-                                events.send(pace.sent(now, input)).await?;
-                            }
+                            _ = tokio::time::sleep_until(deadline.into()) => {},
+                            _ = interrupt.notified() => {},
+                        }
+                        let now = Instant::now();
+                        let input = shared.lock().expect("input mutex").sample(now, deadline);
+                        if let Some(input) = input {
+                            requests.send(input, outgoing.try_recv().ok()).await?;
+                            events.send(pace.sent(now, input)).await?;
                         }
                     };
                     let pending = pace.acknowledge(Instant::now(), Some(requests.rtt()))?;
@@ -164,6 +169,7 @@ impl Connection {
             events: rx,
             chat,
             input,
+            changed,
             stop,
             worker,
         }
@@ -421,8 +427,10 @@ impl Online {
             .is_some_and(|c| c.chat.try_send(text).is_ok())
     }
     pub fn input(&mut self, input: Input) {
-        if let Some(c) = &self.connection {
-            c.input.lock().expect("input mutex").push(input);
+        if let Some(c) = &self.connection
+            && c.input.lock().expect("input mutex").push(input)
+        {
+            c.changed.notify_one();
         }
     }
     fn invite_field(&mut self, ui: &mut egui::Ui) {

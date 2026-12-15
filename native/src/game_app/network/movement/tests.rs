@@ -117,6 +117,133 @@ fn repeated_missed_ticks_cannot_accumulate_an_unbounded_camera_error() {
 }
 
 #[test]
+fn a_late_held_step_never_adds_a_burst_or_a_slow_tail_to_a_stop() {
+    for extra in [1_u32, 2] {
+        let (mut world, mut host, walk) = runway();
+        let actor = Explorer::default();
+        let start = Instant::now();
+        let mut motion = Motion::default();
+        motion.receive(start, 0, host, 0, &actor, &mut world);
+        motion.sent(start, walk, &actor, &mut world);
+        let mut previous = Vec3::from(host.feet);
+
+        // One sample was held longer than predicted while another was in flight.
+        for _ in 0..=extra {
+            walk.step_player(&mut world, &mut host, &actor);
+        }
+        let mut tick = u64::from(extra + 1);
+        for draw in 1..=48 {
+            let now = start + Duration::from_secs_f64(draw as f64 / 120.);
+            match draw {
+                6 => motion.sent(now, walk, &actor, &mut world),
+                8 => motion.receive(now, tick, host, 1, &actor, &mut world),
+                12 => motion.sent(now, walk, &actor, &mut world),
+                14 | 20 => {
+                    walk.step_player(&mut world, &mut host, &actor);
+                    tick += 1;
+                    motion.receive(now, tick, host, 1, &actor, &mut world);
+                }
+                15 => motion.sent(now, Input::default(), &actor, &mut world),
+                26 => motion.receive(now, tick + 1, host, 0, &actor, &mut world),
+                _ => {}
+            }
+            let shown = motion.position(now).unwrap();
+            let step = previous.z - shown.z;
+            assert!(
+                (0.0..=4.4 / 120. + 0.00001).contains(&step),
+                "draw {draw} moved {step}"
+            );
+            if draw >= 6 * (3 + extra) {
+                assert_eq!(shown.to_array(), host.feet);
+            }
+            previous = shown;
+        }
+        assert!(motion.pending.is_empty());
+    }
+}
+
+#[test]
+fn a_burst_of_replies_after_a_stall_does_not_double_walking_speed() {
+    let (mut world, mut host, forward) = runway();
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let start = Instant::now();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    for step in 0..4 {
+        motion.sent(start + TICK_DURATION * step, forward, &actor, &mut world);
+    }
+    let resumed = start + TICK_DURATION * 12;
+    let mut prior = motion.position(resumed).unwrap();
+    // The host held the first two controls over separate gaps. All four
+    // replies arrive together, leaving eight steps of confirmed movement.
+    for (tick, pending, steps) in [(5, 3, 5), (10, 2, 5), (11, 1, 1), (12, 0, 1)] {
+        for _ in 0..steps {
+            forward.step_player(&mut world, &mut host, &actor);
+        }
+        motion.receive(resumed, tick, host, pending, &actor, &mut world);
+        assert_eq!(motion.position(resumed).unwrap(), prior);
+    }
+    for frame in 1..=48 {
+        let now = resumed + Duration::from_secs_f64(frame as f64 / 120.);
+        let shown = motion.position(now).unwrap();
+        assert!(prior.distance(shown) <= 1.05 * 4.4 / 120. + 0.00001);
+        prior = shown;
+    }
+    assert_eq!(prior.to_array(), host.feet);
+}
+
+#[test]
+fn a_late_send_cannot_rewrite_the_last_displayed_frame() {
+    let (mut world, host, walk) = runway();
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.sent(start, walk, &actor, &mut world);
+    let drawn = start + Duration::from_millis(56);
+    let before = motion.position(drawn).unwrap();
+    motion.sent(start + TICK_DURATION, walk, &actor, &mut world);
+    let after = motion.position(drawn + Duration::from_millis(2)).unwrap();
+    assert!((before.z - after.z - 4.4 * 0.002).abs() < 0.00001);
+}
+
+#[test]
+fn a_fast_strafe_change_mid_jump_keeps_the_current_height() {
+    let (mut world, host, mut walk) = runway();
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    walk.jump = true;
+    motion.sent(start, walk, &actor, &mut world);
+    let turn = start + Duration::from_millis(15);
+    let shown = motion.position(turn).unwrap();
+    assert!(shown.y > host.feet[1]);
+    walk.movement = [1, 0];
+    motion.sent(turn, walk, &actor, &mut world);
+    assert_eq!(motion.position(turn).unwrap(), shown);
+}
+
+#[test]
+fn an_early_release_does_not_complete_a_whole_tick_in_one_draw() {
+    let (mut world, mut host, forward) = runway();
+    let actor = Explorer::default();
+    let start = Instant::now();
+    let mut motion = Motion::default();
+    motion.receive(start, 0, host, 0, &actor, &mut world);
+    motion.sent(start, forward, &actor, &mut world);
+    let released = start + Duration::from_millis(10);
+    let at_release = motion.position(released);
+    motion.sent(released, Input::default(), &actor, &mut world);
+    assert_eq!(motion.position(released), at_release);
+    forward.step_player(&mut world, &mut host, &actor);
+    for ms in [50, 58, 80, 100, 500] {
+        let shown = motion.position(start + Duration::from_millis(ms)).unwrap();
+        assert_eq!(shown.to_array(), host.feet);
+    }
+}
+
+#[test]
 fn a_stop_never_predicts_an_unsent_step() {
     let (mut world, mut player, walk) = runway();
     let actor = Explorer::default();

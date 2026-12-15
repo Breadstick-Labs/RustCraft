@@ -1,6 +1,6 @@
 //! Draw exactly the movement samples sent on this connection. Each ordered
 //! reply replaces one prediction. Only discrepancies need visual correction.
-use glam::Vec3;
+use glam::{Vec2, Vec3, Vec3Swizzles};
 use rustcraft_net::{Input, TICK_DURATION};
 use rustcraft_survival::life::Explorer;
 use rustcraft_voxel::{ChunkPos, World, player::Player};
@@ -12,9 +12,41 @@ struct Sample {
     expected: Option<Player>,
 }
 
-struct Path {
+// Share horizontal speed between input and corrections. Adding an eased
+// correction on top of a full-speed step creates a visible burst.
+struct Travel {
     at: Instant,
-    from: Vec3,
+    from: Vec2,
+    stride: f32,
+}
+
+impl Travel {
+    fn position(&self, now: Instant, goal: Vec2) -> Vec2 {
+        // Without a sampled stride (for example on newly loaded terrain)
+        // the destination itself follows the eased correction below.
+        if self.stride == 0. {
+            return goal;
+        }
+        let ticks = now
+            .saturating_duration_since(self.at)
+            .div_duration_f32(TICK_DURATION);
+        let delta = goal - self.from;
+        // Follow a normal correction at the actual stride. If more than
+        // four ticks behind, allow up to 5% extra for gradual recovery.
+        let gap = delta.length();
+        let stride = (gap / 4.).clamp(self.stride, self.stride * 1.05);
+        // Even a tiny partial step into a wall must converge within two
+        // input windows after the destination stops changing.
+        let distance = stride.max(gap / (2 * crate::connection::MAX_PENDING) as f32) * ticks;
+        self.from + delta.clamp_length_max(distance)
+    }
+}
+
+struct Path {
+    travel: Travel,
+    drawn: Instant,
+    at: Instant,
+    from_y: f32,
     to: Player,
     correction: Vec3,
     corrected: Instant,
@@ -32,10 +64,17 @@ impl Path {
         self.correction * (1. - t * t * (3. - 2. * t))
     }
 
-    fn position(&self, now: Instant) -> Vec3 {
+    fn height(&self, now: Instant) -> f32 {
         let age = now.saturating_duration_since(self.at);
         let t = age.div_duration_f32(TICK_DURATION).min(1.);
-        self.from + (Vec3::from(self.to.feet) - self.from) * t + self.residual(now)
+        self.from_y + (self.to.feet[1] - self.from_y) * t
+    }
+
+    fn position(&self, now: Instant) -> Vec3 {
+        let to = Vec3::from(self.to.feet);
+        let correction = self.residual(now);
+        let ground = self.travel.position(now, to.xz() + correction.xz());
+        Vec3::new(ground.x, self.height(now) + correction.y, ground.y)
     }
 }
 
@@ -48,14 +87,29 @@ pub(super) struct Motion {
 }
 
 impl Motion {
-    pub fn position(&self, now: Instant) -> Option<Vec3> {
-        self.path.as_ref().map(|path| path.position(now))
+    pub fn position(&mut self, now: Instant) -> Option<Vec3> {
+        let path = self.path.as_mut()?;
+        path.drawn = now;
+        Some(path.position(now))
     }
 
     pub fn sent(&mut self, at: Instant, input: Input, actor: &Explorer, world: &mut World) {
         let expected = self.path.as_mut().and_then(|path| {
             let next = preview(path.to, input, actor, world)?;
-            path.from = path.to.feet.into();
+            let old = Vec3::from(path.to.feet);
+            let stride = old.xz().distance(Vec3::from(next.feet).xz());
+            // A timer can fire just after a draw that already displayed
+            // the previous endpoint. Don't backdate motion into that draw.
+            let at = at.max(path.drawn).max(path.travel.at);
+            if stride > 0. {
+                path.travel = Travel {
+                    at,
+                    from: path.position(at).xz(),
+                    stride,
+                };
+            }
+            // An early turn can arrive partway through a jump.
+            path.from_y = path.height(at);
             path.to = next;
             path.at = at;
             Some(next)
@@ -102,9 +156,15 @@ impl Motion {
         }
 
         let to = Vec3::from(end.feet);
-        let reset = |from| Path {
+        let reset = |from: Vec3| Path {
+            travel: Travel {
+                at: now,
+                from: from.xz(),
+                stride: from.xz().distance(to.xz()),
+            },
+            drawn: now,
             at: now,
-            from,
+            from_y: from.y,
             to: end,
             corrected: now,
             correction: Vec3::ZERO,
@@ -115,18 +175,30 @@ impl Motion {
         };
         // Check for a warp against the acknowledged sample, since the
         // latest view can be several ticks ahead on a long connection.
-        let shift = to - Vec3::from(path.to.feet);
+        let old = Vec3::from(path.to.feet);
+        let shift = to - old;
         if error.length_squared() > 4. * gap.clamp(1, 5) as f32 {
             *path = reset(to);
         } else if expected.is_none() && self.pending.iter().all(|s| s.expected.is_none()) {
             *path = reset(path.position(now));
         } else {
             if shift != Vec3::ZERO {
-                // Keep the current input's direction and phase. Bleed off a
-                // small error separately, even through a reversal or stop.
-                path.correction = path.residual(now) - shift;
+                let mut remaining = path.residual(now) - shift;
+                if shift.xz() != Vec2::ZERO {
+                    let shown = path.position(now).xz();
+                    path.travel.from = shown;
+                    path.travel.at = now;
+                    // A correction behind an unfinished turn should ease in
+                    // so a late reply never immediately reverses the camera.
+                    // Otherwise use the new destination at the same speed.
+                    let reversing = (old.xz() - shown).dot(to.xz() - shown) < 0.;
+                    if !reversing && path.travel.stride > 0. {
+                        remaining = Vec3::Y * remaining.y;
+                    }
+                }
+                path.correction = remaining;
                 path.corrected = now;
-                path.from += shift;
+                path.from_y += shift.y;
             }
             path.to = end;
         }

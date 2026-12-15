@@ -1,6 +1,6 @@
 //! Each graphical connection sends at the host's cadence. Native QUIC
 //! streams and browser WebSockets both return one ordered frame per request.
-use rustcraft_net::{Arrival, Frame, Input, TICK_DURATION};
+use rustcraft_net::{Arrival, Frame, Input, InputBuffer, TICK_DURATION};
 use std::collections::VecDeque;
 use web_time::{Duration, Instant};
 
@@ -16,8 +16,39 @@ pub enum Update {
 // At most 400 ms of inputs even if the connection goes silent.
 pub const MAX_PENDING: usize = 8;
 
+/// Movement changes can wake the sender between ticks. Keep action edges
+/// in their original buffer and coalesce changes while awaiting a reply.
+#[derive(Default)]
+pub struct Controls {
+    input: InputBuffer,
+    last_sent: [i8; 2],
+    latest: [i8; 2],
+}
+impl Controls {
+    pub fn push(&mut self, input: Input) -> bool {
+        let wake = self.latest != input.movement && self.last_sent != input.movement;
+        self.latest = input.movement;
+        self.input.push(input);
+        wake
+    }
+
+    pub fn sample(&mut self, now: Instant, deadline: Instant) -> Option<Input> {
+        if now < deadline && self.last_sent == self.latest {
+            return None;
+        }
+        self.last_sent = self.latest;
+        // A queued action owns its original aim and slot, but must not
+        // resurrect a direction that the player has already released.
+        Some(Input {
+            movement: self.latest,
+            ..self.input.sample()
+        })
+    }
+}
+
 pub struct Pace {
     next: Instant,
+    moving: bool,
     sent: VecDeque<Instant>,
     limit: usize,
     late: usize,
@@ -29,6 +60,7 @@ impl Pace {
     pub fn new(now: Instant) -> Self {
         Self {
             next: now,
+            moving: false,
             sent: VecDeque::new(),
             limit: MAX_PENDING,
             late: 0,
@@ -47,7 +79,16 @@ impl Pace {
         if now.saturating_duration_since(self.next) >= TICK_DURATION {
             self.next = now;
         }
-        let at = self.next;
+        let at = self.next.min(now);
+        let moving = input.movement != [0, 0] || input.jump || input.descend;
+        if moving {
+            self.next = at;
+        } else if self.moving && self.sent.len() + 1 == self.limit {
+            // A full window can keep one stale input queued indefinitely.
+            // After the stop, let one tick drain. A fresh press still wakes us.
+            self.next = now + TICK_DURATION;
+        }
+        self.moving = moving;
         self.next += TICK_DURATION;
         self.sent.push_back(now);
         Update::Sent(at, input)
@@ -107,6 +148,85 @@ mod tests {
     fn send(pace: &mut Pace, now: Instant) {
         assert!(pace.deadline().is_some_and(|t| t <= now));
         pace.sent(now, Input::default());
+    }
+
+    #[test]
+    fn movement_changes_wake_once_and_coalesce_without_repeating_actions() {
+        let now = Instant::now();
+        let deadline = now + TICK_DURATION;
+        let mut controls = Controls::default();
+        let right = Input {
+            movement: [1, 0],
+            ..Default::default()
+        };
+        let left = Input {
+            movement: [-1, 0],
+            ..Default::default()
+        };
+        let toggle = rustcraft_survival::life::Command::ToggleFlight;
+        assert!(controls.push(Input {
+            command: Some(toggle),
+            ..right
+        }));
+        assert!(!controls.push(right));
+        assert!(controls.sample(now, deadline).unwrap().command.is_some());
+        assert!(controls.sample(now, deadline).is_none());
+        assert!(controls.push(left));
+        assert_eq!(
+            controls.sample(now, deadline).unwrap().movement,
+            left.movement
+        );
+        // A wake-up can arrive after the player has already changed back.
+        assert!(controls.push(right));
+        assert!(!controls.push(left));
+        assert!(controls.sample(now, deadline).is_none());
+        assert!(!controls.push(Input {
+            command: Some(toggle),
+            yaw: 1.5,
+            ..left
+        }));
+        assert!(controls.push(Input::default()));
+        let stop = controls.sample(now, deadline).unwrap();
+        assert_eq!(stop.movement, [0, 0]);
+        assert!(stop.command.is_some());
+        assert_eq!(stop.yaw, 1.5);
+        assert!(
+            controls
+                .sample(deadline, deadline)
+                .unwrap()
+                .command
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_full_queue_drains_after_a_stop_but_allows_an_early_restart() {
+        let now = Instant::now();
+        let mut pace = Pace::new(now);
+        let mut controls = Controls::default();
+        let walk = Input {
+            movement: [0, 1],
+            ..Default::default()
+        };
+        pace.limit = 2;
+        controls.push(walk);
+        pace.sent(now, controls.sample(now, pace.deadline().unwrap()).unwrap());
+        let release = now + Duration::from_millis(15);
+        assert!(controls.push(Input::default()));
+        let stop = controls.sample(release, pace.deadline().unwrap()).unwrap();
+        assert!(matches!(pace.sent(release, stop), Update::Sent(at, _) if at == release));
+        assert!(pace.deadline().is_none());
+        assert!(controls.push(walk));
+        let resumed = now + TICK_DURATION;
+        pace.acknowledge(resumed, Some(Duration::from_millis(3)))
+            .unwrap();
+        let deadline = pace.deadline().unwrap();
+        assert!(deadline > resumed);
+        let input = controls.sample(resumed, deadline).unwrap();
+        assert_eq!(input.movement, walk.movement);
+        pace.sent(resumed, input);
+        assert!(pace.deadline().is_none());
+        assert_eq!(pace.next, resumed + TICK_DURATION);
     }
 
     #[test]
