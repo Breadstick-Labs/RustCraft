@@ -128,6 +128,14 @@ fn tick(layer: &mut Layer) -> Observation {
     observe(&mut layer.world, &layer.life.visible(NEAR))
 }
 
+fn replay_gauge(w: &mut World, frame: Frame, expected: &BTreeMap<u64, Observation>) -> u64 {
+    let viewer = frame.player;
+    let time = replay(w, frame, expected);
+    let target = viewer.target(w).expect("returning player has a target");
+    assert_eq!(target.cell.to_array(), LAMP, "gauge at tick {time}");
+    time
+}
+
 fn replay(w: &mut World, frame: Frame, expected: &BTreeMap<u64, Observation>) -> u64 {
     for patch in frame.patches {
         let cells: Vec<_> = patch
@@ -215,10 +223,11 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
             layer.world.unload(ChunkPos { x: 0, z: 0 });
             assert_eq!(tick(&mut layer), expected[&time]);
         }
-        // Give the returning browser player a view across the test platform.
+        // Aim at the center of the gauge, within reach from the test platform.
         let mut observer = Player::in_world(&layer.world);
         observer.relocate([-2.5, 110., 6.5]);
-        observer.pitch = -0.31;
+        observer.yaw = 4_f32.atan2(2.);
+        observer.pitch = (-1.12_f32).atan2(20_f32.sqrt());
         realm
             .offline
             .insert(key.verifying_key().to_bytes(), observer);
@@ -248,7 +257,9 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
             root.path()
         )
     )?;
-    ensure!(matches!(welcome, Welcome::Ready(_)));
+    let Welcome::Ready(saved) = welcome else {
+        anyhow::bail!("browser could not rejoin the workshop")
+    };
     let mut web_map = World::with_generator(arrival.seed, arrival.generator);
     let mut native_map = World::with_generator(arrival.seed, arrival.generator);
     let mut saw_lit = false;
@@ -257,13 +268,17 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
             browser::exchange(
                 &mut web,
                 Request {
-                    input: Input::default(),
+                    input: Input {
+                        yaw: saved.player.yaw,
+                        pitch: saved.player.pitch,
+                        ..Default::default()
+                    },
                     chat: None
                 }
             ),
             native.exchange(Input::default())
         )?;
-        let first = replay(&mut web_map, a, &expected);
+        let first = replay_gauge(&mut web_map, a, &expected);
         let second = replay(&mut native_map, b, &expected);
         saw_lit |= web_map.get(1, 110, 4) == Block::Tideglass15;
         if first.min(second) >= 100 {
@@ -309,7 +324,7 @@ fn check_browser(
     let mut saw_motion = false;
     for bytes in &messages {
         let frame: Frame = postcard::from_bytes(bytes)?;
-        let time = replay(&mut map, frame, expected);
+        let time = replay_gauge(&mut map, frame, expected);
         let view = &expected[&time.min(140)];
         saw_motion |= view.lamp == Block::Tideglass15 && view.falling > 0;
         ticks.push(time);
