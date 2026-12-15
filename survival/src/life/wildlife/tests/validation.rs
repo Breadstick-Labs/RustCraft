@@ -207,6 +207,7 @@ fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
         let (entity, _, items) = expected(kind);
         let mut bounds = std::collections::BTreeMap::new();
         let mut seen = BTreeSet::new();
+        let mut split = (u8::MAX, 0);
         const SAMPLES: u64 = 256;
         for time in 0..SAMPLES {
             let mut life = Life {
@@ -241,6 +242,7 @@ fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
                 *min = (*min).min(n);
                 *max = (*max).max(n);
             }
+            split = (split.0.min(offspring), split.1.max(offspring));
             assert_eq!(
                 offspring,
                 if matches!(kind, Slime | MagmaCube) {
@@ -265,7 +267,7 @@ fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
         record(
             "loot",
             format!("{kind:?}"),
-            json!({"entity":entity,"items":seen,"samples":SAMPLES, "bounds":bounds}),
+            json!({"entity":entity,"items":seen,"samples":SAMPLES, "bounds":bounds,"offspring":split}),
         );
     }
 }
@@ -317,7 +319,7 @@ fn cooked_loot_and_a_saddle_survive_a_reload_before_the_last_burn_tick() {
         record(
             "cooked",
             format!("{kind:?}"),
-            json!({"entity":expected(kind).0,"drops":drops}),
+            json!({"entity":expected(kind).0,"drops":drops,"cooked":drops.iter().find(|&&id|id==cooked)}),
         );
     }
 }

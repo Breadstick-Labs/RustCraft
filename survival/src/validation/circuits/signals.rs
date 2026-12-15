@@ -358,3 +358,95 @@ fn each_input_can_invert_a_torch_but_dust_cannot_relay_into_more_dust_via_stone(
         );
     }
 }
+
+// Drive the material through a repeater and read the far side with a
+// Tideglass gauge. Leave the middle cell passive even for device shapes.
+// The active device matrix is separate, as an active source can mask a leak.
+#[test]
+fn every_passive_material_relays_the_same_signal_from_each_side() {
+    use Block::*;
+    let mut w = World::new(42);
+    for &block in Block::ALL {
+        let mut signals = std::collections::BTreeMap::new();
+        for (direction, d) in SIDES {
+            let mut m = Machines::default();
+            let [switch, repeater, middle, gauge] = [-2, -1, 0, 1].map(|i| seam(d, i));
+            for [x, y, z] in [switch, repeater, middle, gauge] {
+                w.set(x, y - 1, z, Stone);
+                w.set(x, y, z, Air);
+            }
+            w.set(middle[0], middle[1], middle[2], block);
+            place(&mut w, &mut m, switch, Lever, d);
+            place(&mut w, &mut m, repeater, Repeater, d);
+            place(&mut w, &mut m, gauge, Tideglass, d);
+            assert!(m.interact(&mut w, switch, 0));
+            for tick in 0..=5 {
+                if tick == 3 {
+                    resume(&mut m);
+                    assert!(m.interact(&mut w, switch, tick));
+                }
+                m.tick(&mut w, tick);
+                let level = m.signal(gauge);
+                let high = (2..5).contains(&tick);
+                assert_eq!(m.signal(repeater), if high { 15 } else { 0 });
+                assert_eq!(read(&mut w, gauge), Block::tideglass(level));
+                assert_eq!(read(&mut w, middle), block);
+                if tick == 2 {
+                    assert!(matches!(level, 0 | 15));
+                    signals.insert(direction, level);
+                }
+                let expected = if high { signals[direction] } else { 0 };
+                assert_eq!(level, expected, "{block:?} {direction} tick {tick}");
+            }
+        }
+        let conducts = signals["east"] == 15;
+        assert!(
+            signals.values().all(|&level| level == signals["east"]),
+            "{block:?}: {signals:?}"
+        );
+        match block {
+            Stone | Planks | Dirt | Wool | Cobblestone => assert!(conducts, "{block:?}"),
+            Glass | Air | Slab | Fence | Leaves | Water | Lava => assert!(!conducts, "{block:?}"),
+            _ => {}
+        }
+        record(
+            "transmission",
+            block.state_id(),
+            json!({"material":block.launch_id(),
+            "name":format!("{block:?}"),"conducts":conducts,"signals":signals}),
+        );
+    }
+}
+
+// Some worlds contain a device block before its controller is created.
+// A dormant receiver must not turn into a signal path in the meantime.
+#[test]
+fn a_full_size_receiver_cannot_bridge_a_gap_before_registration() {
+    use Block::*;
+    for device in [Tideglass, Piston, StickyPiston, NoteBlock, Dispenser, Tnt] {
+        for registered in [true, false] {
+            let mut w = World::new(64);
+            let mut m = Machines::default();
+            let [switch, middle, gauge] = [-1, 0, 1].map(|i| seam(EAST, i));
+            w.set(middle[0], middle[1] + 1, middle[2], Air);
+            w.set(middle[0], middle[1], middle[2], device);
+            if registered {
+                m.edit(&mut w, middle, [0., 1., 0.], DOWN);
+            }
+            place(&mut w, &mut m, gauge, Tideglass, EAST);
+            w.set(switch[0], switch[1], switch[2], Lever);
+            m.edit(&mut w, switch, [0., 0., 1.], EAST);
+            assert!(m.interact(&mut w, switch, 0));
+            m.tick(&mut w, 0);
+            assert_eq!(m.signal(switch), 15);
+            if device == Tideglass {
+                assert_eq!(m.signal(middle), if registered { 15 } else { 0 });
+            }
+            assert_eq!(
+                read(&mut w, gauge),
+                Tideglass,
+                "{device:?} registered={registered}"
+            );
+        }
+    }
+}

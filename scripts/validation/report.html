@@ -192,7 +192,7 @@ for (const group of Object.keys(cases).sort()) {
     for (const k of ["material","source","receiver","item","ingredient","food"]) if (facts[k]) ids.push("item:"+facts[k]);
     if (facts.entity) ids.push("entity:"+facts.entity);
     const direct="state:"+facts.name;
-    if (["state","harvest","piston"].includes(group) && reference?.pages[direct]) {
+    if (["state","harvest","piston","transmission"].includes(group) && reference?.pages[direct]) {
       ids.splice(0,ids.length,direct,"item:"+facts.material);
     }
     const pages=Array.from(new Map(ids.map(id=>reference?.pages[id]).filter(Boolean).map(p=>[p.url,p])).values());

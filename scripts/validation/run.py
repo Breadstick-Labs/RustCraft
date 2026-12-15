@@ -191,10 +191,14 @@ def validate(cases):
     validate_samples(cases)
     registry = cases["registry"]["live"]
     require("serving", cases["serving"].keys(), map(str, range(1, 7)))
-    for group in ("state", "harvest", "piston"):
+    for group in ("state", "harvest", "piston", "transmission"):
         require(group, cases[group].keys(), map(str, range(registry["states"])))
     for key, state in cases["state"].items():
-        for group in ("harvest", "piston"):
+        row = cases["transmission"][key]
+        require(f"transmission/{key}", row["signals"].keys(), ("north", "south", "east", "west"))
+        if set(row["signals"].values()) != {15 if row["conducts"] else 0}:
+            raise ValueError(f"directional signal mismatch for {key}")
+        for group in ("harvest", "piston", "transmission"):
             if any(cases[group][key][k] != state[k] for k in ("name", "material")):
                 raise ValueError(f"{group}/{key} is for a different material")
 

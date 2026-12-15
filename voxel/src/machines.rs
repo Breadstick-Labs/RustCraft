@@ -455,10 +455,12 @@ impl Machines {
         if best > 0 || self.nodes.contains_key(&q) {
             return best;
         }
-        // Only full, opaque supports relay power. Collision alone
-        // also includes glass, leaves and open-sided structures.
+        // A dormant device has no source, but its full cube must not
+        // relay a neighbor's signal either. Only passive opaque supports
+        // can carry power through to a second cell.
         let support = read(w, q);
         if !support.is_solid()
+            || is_device(tag(support))
             || crate::lighting::opacity(support) < 15
             || !crate::shape::at(support, [Block::Air; 4], true).full()
         {

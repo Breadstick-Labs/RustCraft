@@ -8,6 +8,22 @@ use serde_json::json;
 const EAST: Cell = [1, 0, 0];
 const DOWN: Cell = [0, -1, 0];
 
+const SIDES: [(&str, Cell); 4] = [
+    ("east", EAST),
+    ("west", [-1, 0, 0]),
+    ("north", [0, 0, -1]),
+    ("south", [0, 0, 1]),
+];
+
+fn seam(d: Cell, i: i32) -> Cell {
+    let axis = |sign| match sign {
+        1 => 15 + i,
+        -1 => -16 - i,
+        _ => 0,
+    };
+    [axis(d[0]), 116, axis(d[2])]
+}
+
 fn place(world: &mut World, circuits: &mut Machines, p: Cell, block: Block, facing: Cell) {
     world.set(p[0], p[1], p[2], block);
     circuits.edit(world, p, facing.map(|n| n as f32), DOWN);
@@ -52,12 +68,7 @@ fn every_source_operates_each_receiver_once_and_releases() {
             NoteBlock,
             Tnt,
         ] {
-            for (name, direction) in [
-                ("east", EAST),
-                ("west", [-1, 0, 0]),
-                ("north", [0, 0, -1]),
-                ("south", [0, 0, 1]),
-            ] {
+            for (name, direction) in SIDES {
                 exercise_pair(&mut world, input, output, name, direction);
             }
         }
@@ -159,14 +170,7 @@ fn exercise_pair(world: &mut World, input: Block, output: Block, name: &str, d: 
     use Block::*;
     let case = format!("{input:?}/{output:?}/{name}");
     let mut m = Machines::default();
-    let cell = |i| {
-        let axis = |sign| match sign {
-            1 => 15 + i,
-            -1 => -16 - i,
-            _ => 0,
-        };
-        [axis(d[0]), 116, axis(d[2])]
-    };
+    let cell = |i| seam(d, i);
     for i in -1..=3 {
         let [x, y, z] = cell(i);
         world.set(x, y, z, Air);
