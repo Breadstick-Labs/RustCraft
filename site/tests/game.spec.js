@@ -402,7 +402,10 @@ test.describe('touch controls', () => {
     })
     // Switching to a real finger in a running mouse session also exercises
     // the handoff from the desktop controls to the mobile toolbar.
-    await page.touchscreen.tap(640, 360)
+    const desktop = page.viewportSize()
+    await page.setViewportSize({ width: 844, height: 390 })
+    await frames(page)
+    await page.touchscreen.tap(422, 195)
     const canvas = page.locator('#world')
     const use = page.locator('#touch [data-action=use]')
     await expect(use).toBeVisible()
@@ -414,13 +417,19 @@ test.describe('touch controls', () => {
     await touch('touchStart')
     await expect(canvas).toHaveAttribute('aria-description', 'Eating')
     await touch('touchCancel')
-    await expect(canvas).not.toHaveAttribute('aria-description', 'Eating')
+    // An OS cancellation clears the action. Only a deliberate short tap
+    // asks the player to hold the button longer.
+    await expect(canvas).not.toHaveAttribute('aria-description')
     await touch('touchStart')
     await expect(canvas).toHaveAttribute('aria-description', 'Eating')
-    await expect(canvas).not.toHaveAttribute('aria-description', 'Eating', { timeout: 20000 })
+    // Solo play advances by at most 100 ms per rendered frame. The full
+    // hold needs at least 16 more paints even on a slow software adapter.
+    await expect(canvas).toHaveAttribute('aria-description', 'Meal finished', { timeout: 45000 })
     await touch('touchEnd')
     await page.locator('#touch [data-action=pause]').tap()
     await screen(page, 'paused')
+    await page.setViewportSize(desktop)
+    await frames(page)
     await page.touchscreen.tap(640, 450)
     await screen(page, 'title')
     const { info } = await savedWorld(page)
