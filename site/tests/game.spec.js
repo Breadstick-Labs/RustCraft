@@ -149,6 +149,7 @@ test('browser wheel notches step the hotbar once and ignore inventory scrolling'
 })
 
 test('right-drag crosses slots once and crafts with the carried stack', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
   await page.goto('/play/')
   await screen(page, 'title')
   await page.mouse.click(640, 306)
@@ -174,6 +175,7 @@ test('right-drag crosses slots once and crafts with the carried stack', async ({
       const row = rows.result[0]
       const data = JSON.parse(row.data)
       data.info.explorer.pack.items.belt[0] = { id: 5, count: 16, meta: 0 }
+      data.info.player.pitch = -0.65 // Look at the ground to place the finished table.
       store.put({ ...row, data: JSON.stringify(data) })
     }
     await new Promise((resolve, reject) => {
@@ -236,6 +238,36 @@ test('right-drag crosses slots once and crafts with the carried stack', async ({
   expect(grid.slots.filter(Boolean)).toEqual([])
   expect(items.belt[0]).toEqual({ id: 5, count: 7, meta: 0 })
   expect(items.bag.filter(Boolean)).toEqual(Array(5).fill({ id: 5, count: 1, meta: 0 }))
+
+  // Place and use the table. Only a real 3×3 grid can craft this row.
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await page.keyboard.press('2')
+  await frames(page, 5)
+  for (let i = 0; i < 2; i++) {
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 7)
+  }
+  await screen(page, 'inventory')
+  await click(468, 512)
+  await spread([468, 236], [554, 236], [468, 236])
+  await click(718, 185) // Check the guide with a partially filled table.
+  await page.keyboard.press('Escape')
+  await screen(page, 'inventory')
+  await click(468, 512)
+  await click(632, 279)
+  await click(511, 512)
+  await page.keyboard.press('e')
+  await screen(page, 'solo')
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await expect.poll(async () => (await savedWorld(page)).info.explorer.pack.items.belt[1])
+    .toEqual({ id: 44, meta: 2, count: 3 })
+  const after = (await savedWorld(page)).info.explorer.pack
+  expect(after.cursor).toBeNull()
+  expect(after.grid.slots.filter(Boolean)).toEqual([])
+  expect(after.items.belt[0]).toEqual({ id: 5, count: 4, meta: 0 })
+  expect(after.items.bag).toEqual(items.bag)
 })
 
 test('Creative can look and mine when pointer lock is unavailable', async ({ page }) => {
@@ -543,7 +575,9 @@ test.describe('touch controls', () => {
     await frames(page, 4)
     // Aim just above the stump. Walk to the trunk without jumping.
     await hold(269, 470, 3650, 46)
-    await hold(78, 461, 620, 10)
+    // At 5.72 blocks/s the original 620 ms stops just outside pickup
+    // range at full frame rate. Reach the stump even on a fast renderer.
+    await hold(78, 461, 875, 12)
     await frames(page, 16)
     await page.getByRole('button', { name: 'Inventory' }).tap()
     await screen(page, 'inventory')
@@ -553,6 +587,14 @@ test.describe('touch controls', () => {
     await tap(78, 176) // Stack
     await tap(51, 495)
     await tap(208, 266)
+    // Browse a 3×3 recipe and its stick ingredient while the log is in
+    // the 2×2 grid. Done must return to the same pending plank result.
+    await tap(224, 230) // Recipes
+    await tap(101, 394) // Wooden pickaxe
+    await tap(148, 344) // Stick
+    await tap(48, 100) // Back
+    await tap(332, 102) // Done
+    await screen(page, 'inventory')
     await tap(310, 285) // Carry four planks
     await hold(209, 266, 850, 6) // Hold to place just one
     await tap(159, 175) // Place 1 for the remaining three

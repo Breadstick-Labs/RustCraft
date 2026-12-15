@@ -157,3 +157,41 @@ fn fast_sweep_uses_crossing_order_deduplicates_and_stops_at_empty() {
     assert_eq!(d.preview, [Slot::Bag(5), Slot::Bag(3), Slot::Bag(2)]);
     assert!(entry(cells[0].1, egui::pos2(5., 11.), egui::pos2(20., 11.)).is_none());
 }
+
+#[test]
+fn leaving_the_window_or_losing_focus_discards_the_preview() {
+    let ctx = egui::Context::default();
+    let pos = egui::pos2(15., 15.);
+    let button = |pressed| Event::PointerButton {
+        pos,
+        pressed,
+        button: PointerButton::Secondary,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let cursor = Some(Stack::one(5));
+    let mut grid = Grid {
+        slots: vec![(
+            Slot::Bag(2),
+            Rect::from_center_size(pos, egui::Vec2::splat(24.)),
+            None,
+        )],
+        cmd: None,
+    };
+    for cancel in [Event::PointerGone, Event::WindowFocused(false)] {
+        let mut drag = None;
+        for (events, expected) in [
+            (vec![button(true)], None),
+            (vec![cancel], cursor),
+            (vec![button(false)], cursor),
+        ] {
+            ctx.begin_pass(egui::RawInput {
+                events,
+                ..Default::default()
+            });
+            assert_eq!(grid.update(&ctx, cursor, &mut drag), expected);
+            let _ = ctx.end_pass();
+            assert!(grid.cmd.is_none());
+        }
+        assert!(drag.is_none());
+    }
+}
