@@ -106,6 +106,12 @@ pub(in crate::life) struct Brain {
     pub(super) volley: u8,
     pub(super) next_thought: u64,
     navigation: Navigation,
+    #[serde(default)]
+    pub(super) egg_wait: u16,
+    #[serde(default)]
+    pub(super) grazing: u8,
+    #[serde(default)]
+    pub(super) next_growth_bonus: u64,
 }
 
 impl Brain {
@@ -121,6 +127,9 @@ impl Brain {
             volley: 0,
             next_thought: now,
             navigation: Navigation::default(),
+            egg_wait: 0,
+            grazing: 0,
+            next_growth_bonus: 0,
         }
     }
 
@@ -173,7 +182,11 @@ impl Brain {
 
         if s.now.is_multiple_of(20) {
             match self.kind {
-                Zombie | Skeleton if s.sunny && terrain::exposed(w, e.at) => {
+                Zombie | Skeleton
+                    if s.sunny
+                        && !terrain::water(at(w, cell(e.at)))
+                        && terrain::exposed(w, e.at) =>
+                {
                     e.health = e.health.saturating_sub(1);
                 }
                 Squid if !terrain::water(at(w, cell(e.at))) => {
@@ -186,8 +199,16 @@ impl Brain {
         if e.health == 0 {
             return;
         }
-        if self.kind == Chicken && !s.me.young && e.age.is_multiple_of(7200) {
-            actions.push(Action::Egg(e.at));
+        // Only active adults count down. The interval survives a save and
+        // sleeping outside simulation range cannot skip or stack up eggs.
+        if self.kind == Chicken && !s.me.young {
+            if self.egg_wait == 0 {
+                self.egg_wait = 6_000 + (s.draw(w) % 6_001) as u16;
+            }
+            self.egg_wait -= 1;
+            if self.egg_wait == 0 {
+                actions.push(Action::Egg(e.at));
+            }
         }
 
         if let Some(place) = self.relocate(w, s) {

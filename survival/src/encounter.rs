@@ -113,8 +113,11 @@ impl Life {
                 let angle = ((w.seed().wrapping_add(n * 29) % 360) as f32).to_radians();
                 let x = (p[0] + angle.sin() * 28.).floor() as i32;
                 let z = (p[2] + angle.cos() * 28.).floor() as i32;
-                if let Some(y) = (32..105).rev().find(|&y| {
-                    w.get(x, y, z) == Block::EndStone && w.get(x, y + 1, z) == Block::Air
+                if let Some(pos) = (32..105).rev().find_map(|y| {
+                    if w.get(x, y, z) != Block::EndStone || w.get(x, y + 1, z) != Block::Air {
+                        return None;
+                    }
+                    self.spawn_position(w, [x, y + 1, z], Creature::Enderman)
                 }) && self
                     .entities
                     .iter()
@@ -125,10 +128,7 @@ impl Life {
                     .count()
                     < 12
                 {
-                    self.spawn_creature(
-                        [x as f32 + 0.5, y as f32 + 1., z as f32 + 0.5],
-                        Creature::Enderman,
-                    );
+                    self.spawn_creature(pos, Creature::Enderman);
                 }
             }
             let dragon = self

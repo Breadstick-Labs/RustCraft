@@ -447,8 +447,8 @@ impl Life {
             if !hit && !blocked && self.entities.iter().any(|e| e.id == id && e.health == 0) {
                 self.throwers.remove(&id);
             }
-            if (hit || blocked) && item == 344 && (id ^ self.time ^ w.seed()).is_multiple_of(8) {
-                self.entity(start, Body::Young(Creature::Chicken), 4);
+            if (hit || blocked) && item == 344 {
+                self.hatch_egg(w, id, start, dest);
             }
         }
     }

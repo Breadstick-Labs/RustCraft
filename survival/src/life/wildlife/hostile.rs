@@ -18,8 +18,8 @@ impl Brain {
                     .unwrap_or_else(|| self.roam(w, s, 0.058, 14.));
             }
             Enderman => return self.roam(w, s, 0.06, 14.),
-            Spider if !s.night && self.alarm.is_some() => return self.retaliate(w, s, 0.115),
-            Spider if !s.night && !me.threat => {
+            Spider if self.alarm.is_some() => return self.retaliate(w, s, 0.115),
+            Spider if !me.threat => {
                 return self
                     .shelter(w, s)
                     .unwrap_or_else(|| self.roam(w, s, 0.04, 9.));

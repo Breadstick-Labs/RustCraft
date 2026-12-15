@@ -4,6 +4,30 @@ use brain::Focus;
 use terrain::{landing, water};
 
 impl Brain {
+    /// Count time spent actually grazing, not travel or time spent behind
+    /// an obstacle. Grass stays intact, including player-built pastures.
+    pub(super) fn graze(&mut self, w: &mut World, e: &mut Entity, s: &Senses) -> bool {
+        let [x, y, z] = cell(e.at);
+        if self.plan.goal != Goal::Forage
+            || !self.plan.reached(e.at)
+            || w.get(x, y - 1, z) != Block::Grass
+        {
+            self.grazing = 0;
+            return false;
+        }
+        self.grazing = self.grazing.saturating_add(1);
+        if self.plan.until != s.now + 1 || self.grazing < 40 {
+            return false;
+        }
+        self.grazing = 0;
+        if s.me.young && e.age < DAY as u32 && s.now >= self.next_growth_bonus {
+            // At most one minute of growth per minute in a pasture.
+            e.age = (e.age + 1_200).min(DAY as u32);
+            self.next_growth_bonus = s.now + 1_200;
+        }
+        true
+    }
+
     pub(super) fn farm_animal(&self, w: &mut World, s: &Senses) -> Plan {
         use Creature::*;
         let me = s.me;

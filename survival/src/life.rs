@@ -319,13 +319,6 @@ fn center(p: Cell) -> Point {
 fn dist(a: Point, b: Point) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).powi(2)).sum()
 }
-fn ground(w: &mut World, x: i32, z: i32) -> Option<i32> {
-    (1..HEIGHT as i32 - 2).rev().find(|&y| {
-        at(w, [x, y - 1, z]).is_solid()
-            && at(w, [x, y, z]) == Block::Air
-            && at(w, [x, y + 1, z]) == Block::Air
-    })
-}
 impl Explorer {
     pub fn mining_cell(&self) -> Option<[i32; 3]> {
         self.mining.map(|m| m.cell)
@@ -659,12 +652,7 @@ impl Life {
         ) && !players.is_empty()
             && (self.time == 1 || self.time.is_multiple_of(160))
         {
-            let n = self.time / 160;
-            let p = cell(players[(n as usize) % players.len()]);
-            let h = w.seed().wrapping_add(n.wrapping_mul(6364136223846793005));
-            let x = p[0] + if h & 1 == 0 { 9 } else { -9 } + ((h >> 12) % 7) as i32;
-            let z = p[2] + if h & 2 == 0 { 8 } else { -8 } + ((h >> 16) % 6) as i32;
-            self.spawn_local(w, players[(n as usize) % players.len()], x, z, h, n);
+            self.spawn_near(w, players);
         }
         self.tick_mill(w, players);
         self.wildlife_step(w, observers);

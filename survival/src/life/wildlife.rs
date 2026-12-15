@@ -78,6 +78,17 @@ struct Mob {
 }
 
 impl Mob {
+    fn unowned(kind: Creature, at: Point, young: bool) -> Self {
+        Self {
+            id: 0,
+            kind,
+            at,
+            young,
+            owner: None,
+            threat: false,
+        }
+    }
+
     fn snapshot(
         e: &Entity,
         env: &crate::environment::Environment,
@@ -274,17 +285,11 @@ impl Life {
                 }
             }
             brain.step(w, e, &senses, speed, &mut actions, &mut searches);
-            // Use the saved forage deadline. Fleeing, being led away or
-            // losing the grass interrupts the graze without altering terrain.
             if me.kind == Creature::Sheep
-                && brain.plan.goal == Goal::Forage
-                && brain.plan.until == now + 1
-                && brain.plan.reached(e.at)
+                && brain.graze(w, e, &senses)
+                && self.environment.shorn.remove(&me.id)
             {
-                let [x, y, z] = cell(e.at);
-                if w.get(x, y - 1, z) == Block::Grass && self.environment.shorn.remove(&me.id) {
-                    e.fleece &= 15;
-                }
+                e.fleece &= 15;
             }
         }
         self.resolve_actions(w, actions);
@@ -320,6 +325,7 @@ impl Life {
     ) -> Vec<(usize, Mob)> {
         let now = self.time;
         let mut mobs = Vec::new();
+        let sky = (self.daylight() * 15.).round() as u8;
         for (index, e) in self.entities.iter_mut().enumerate() {
             if now.is_multiple_of(20) && e.health > 0 && self.burning.contains_key(&e.id) {
                 e.health -= 1;
@@ -353,6 +359,14 @@ impl Life {
                     }
                 }
                 if simulated {
+                    if mob.kind == Creature::Spider {
+                        mob.threat = self
+                            .environment
+                            .angry
+                            .get(&mob.id)
+                            .is_some_and(|&t| t > now)
+                            || w.light_at(cell(mob.at), sky) < 8;
+                    }
                     mobs.push((index, mob));
                 }
             } else if matches!(e.body, Body::Drop(_)) && active(e.at, players) {

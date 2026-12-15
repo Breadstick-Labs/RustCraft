@@ -166,24 +166,33 @@ impl Life {
         {
             return;
         }
-        let p = cell(players[(self.time / 120) as usize % players.len()]);
-        let i = self.time / 120;
+        let turn = self.time / 120;
+        let player = players[turn as usize % players.len()];
+        let p = cell(player);
+        let i = turn / players.len() as u64;
         let (x, z) = (
             p[0] + if i & 1 == 0 { 6 } else { -6 },
             p[2] + if i & 2 == 0 { 5 } else { -5 },
         );
-        let Some(y) = (4..124)
-            .filter(|&y| {
-                at(w, [x, y - 1, z]).is_solid()
-                    && at(w, [x, y, z]) == Block::Air
-                    && at(w, [x, y + 1, z]) == Block::Air
-            })
+        if self.entities.len() >= 240 || !self.rules.allows_monsters() {
+            return;
+        }
+        if i.is_multiple_of(3) {
+            self.spawn_from_cage(w, player, i);
+        }
+        let Some(y) = ((p[1] - 12).max(4)..=(p[1] + 12).min(123))
+            .filter(|&y| at(w, [x, y - 1, z]) != Block::Air && at(w, [x, y, z]) == Block::Air)
             .min_by_key(|y| y.abs_diff(p[1]))
         else {
             return;
         };
-        let fortress = (-2..=2)
-            .any(|dx| (-2..=2).any(|dz| at(w, [x + dx, y - 1, z + dz]) == Block::NetherBricks));
+        let fortress = at(w, [x, y - 1, z]) == Block::NetherBricks
+            && (-2..=2)
+                .flat_map(|dx| (-2..=2).map(move |dz| [dx, dz]))
+                .filter(|[dx, dz]| w.get(x + dx, y - 1, z + dz) == Block::NetherBricks)
+                .take(5)
+                .count()
+                == 5;
         let k = if fortress && i.is_multiple_of(2) {
             Creature::Blaze
         } else {
@@ -193,8 +202,9 @@ impl Life {
             && !self.entities.iter().any(|e| {
                 matches!(e.body,Body::Creature(c) if c==k) && dist(e.at, center([x, y, z])) < 36.
             })
+            && let Some(feet) = self.spawn_position(w, [x, y, z], k)
         {
-            self.spawn_creature(center([x, y, z]), k);
+            self.spawn_creature(feet, k);
         }
     }
     pub(super) fn tick_effects(&mut self, a: &mut Explorer, feet: Point) {

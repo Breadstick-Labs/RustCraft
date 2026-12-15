@@ -61,11 +61,20 @@ impl Mob {
         self.height() * 0.85
     }
 
+    pub(super) fn overlaps(self, other: Mob) -> bool {
+        let clearance = self.radius() + other.radius();
+        (self.at[0] - other.at[0]).abs() < clearance
+            && (self.at[2] - other.at[2]).abs() < clearance
+            && self.at[1] < other.at[1] + other.height()
+            && other.at[1] < self.at[1] + self.height()
+    }
+
     fn height(self) -> f32 {
         use Creature::*;
         let adult = match self.kind {
             Enderman => 2.7,
-            Zombie | Skeleton | SnowGolem | Villager | Pigman | Ghast => 1.8,
+            Zombie | Skeleton | SnowGolem | Villager | Pigman => 1.8,
+            Ghast => 1.9,
             Creeper | Blaze => 1.6,
             Spider | CaveSpider | Silverfish => 0.65,
             Chicken | Wolf | Squid | Slime | MagmaCube => 0.95,
@@ -79,7 +88,7 @@ impl Mob {
         match self.kind {
             _ if self.young => 0.18,
             Chicken | CaveSpider | Silverfish => 0.2,
-            Ghast => 0.88,
+            Ghast => 0.95,
             Spider | Slime | MagmaCube => 0.42,
             _ => 0.29,
         }
@@ -93,6 +102,75 @@ fn collision_parts(w: &mut World, [x, y, z]: Cell, b: Block) -> rustcraft_voxel:
         [Block::Air; 4]
     };
     rustcraft_voxel::shape::at(b, neighbors, true)
+}
+
+/// A natural spawn needs a solid, stable floor. Partial furniture,
+/// treetops, hazards and luminous blocks can be walked on but are not
+/// spawn sites. Soul sand supports the whole footprint at its actual height.
+pub(super) fn spawn_floor(block: Block) -> bool {
+    block == Block::SoulSand
+        || (block.emission() == 0
+            && rustcraft_voxel::lighting::opacity(block) == 15
+            && !matches!(block, Block::Bedrock | Block::Spawner | Block::Cactus)
+            && rustcraft_voxel::shape::at(block, [Block::Air; 4], true).full())
+}
+
+pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Point> {
+    let [x, y, z] = p;
+    if y < 1 || y >= HEIGHT as i32 {
+        return None;
+    }
+    let floor = w.get(x, y - 1, z);
+    if !spawn_floor(floor)
+        || !matches!(
+            at(w, p),
+            Block::Air
+                | Block::SnowLayer
+                | Block::GrassTuft
+                | Block::TallGrass
+                | Block::Fern
+                | Block::Flower
+                | Block::Rose
+                | Block::BrownMushroom
+                | Block::RedMushroom
+        )
+    {
+        return None;
+    }
+    let top = if floor == Block::SoulSand {
+        -0.125
+    } else if at(w, p) == Block::SnowLayer {
+        0.0625
+    } else {
+        0.
+    };
+    let feet = [x as f32 + 0.5, y as f32 + top, z as f32 + 0.5];
+    let m = Mob::unowned(kind, feet, false);
+    // Movement permits swimming and fireproof creatures in lava. Natural
+    // land spawns need a dry, unobstructed body volume instead.
+    let r = m.radius();
+    let low = cell([feet[0] - r, feet[1], feet[2] - r]);
+    let high = cell([feet[0] + r, feet[1] + m.height(), feet[2] + r]);
+    for x in low[0]..=high[0] {
+        for z in low[2]..=high[2] {
+            for level in y..=high[1] {
+                let b = w.get(x, level, z);
+                if b.is_fluid()
+                    || matches!(
+                        b,
+                        Block::Fire
+                            | Block::NetherPortal
+                            | Block::EndPortal
+                            | Block::Cobweb
+                            | Block::Cactus
+                    )
+                {
+                    return None;
+                }
+            }
+        }
+    }
+    fits(w, m, feet).then_some(feet)
 }
 
 /// Highest collision face touching the footprint between the two given heights.

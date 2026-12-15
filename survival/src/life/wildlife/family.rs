@@ -44,6 +44,34 @@ fn compatible(w: &mut World, a: Mob, b: Mob) -> bool {
 }
 
 impl Life {
+    pub(in crate::life) fn hatch_egg(&mut self, w: &mut World, id: u64, start: Point, end: Point) {
+        // Avoid a repeating low-bit pattern when successive throws advance
+        // the entity ID and clock together.
+        let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ id);
+        if !roll.is_multiple_of(8) {
+            return;
+        }
+        let chick = Mob::unowned(Creature::Chicken, start, true);
+        // Back away from the impact on the incoming side. The previous
+        // projectile position can still leave a chick overlapping a wall.
+        let Some(pos) = (0..=4)
+            .map(|step| {
+                std::array::from_fn(|i| start[i] + (start[i] - end[i]) * 0.25 * step as f32)
+            })
+            .find(|&p: &Point| p[1] >= 0. && clear_line(w, start, p) && terrain::fits(w, chick, p))
+        else {
+            return;
+        };
+        let count = if roll.is_multiple_of(256) { 4 } else { 1 };
+        for _ in 0..count {
+            self.entity(
+                pos,
+                Body::Young(Creature::Chicken),
+                Creature::Chicken.max_hp(),
+            );
+        }
+    }
+
     pub(super) fn partners(
         &mut self,
         w: &mut World,
@@ -158,14 +186,9 @@ impl Life {
                 continue;
             }
             ticks = ticks.saturating_add(1).min(COURTSHIP_TICKS);
-            let young = Mob {
-                id: 0,
-                kind,
-                young: true,
-                at: std::array::from_fn(|i| (a.at[i] + b.at[i]) * 0.5),
-                owner: self.environment.owner.get(&id).copied(),
-                threat: false,
-            };
+            let middle = std::array::from_fn(|i| (a.at[i] + b.at[i]) * 0.5);
+            let mut young = Mob::unowned(kind, middle, true);
+            young.owner = self.environment.owner.get(&id).copied();
             // The parents may have moved or a simulation action may have
             // changed the floor since target selection. Never spawn in a wall.
             let landing = if ticks == COURTSHIP_TICKS
