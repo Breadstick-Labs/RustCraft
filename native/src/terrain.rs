@@ -50,6 +50,32 @@ impl ColumnVertex {
 pub(crate) const MINIATURE: u32 = 1 << 19;
 pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 
+// Shared by the world, carried models and inventory projection. For
+// fronted blocks, slot 2 also supplies the plain back and side panels.
+pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    let direction = if positive { 1 } else { -1 };
+    if let Some(front) = block.device_front() {
+        return match (block.launch_id(), front[axis] * direction) {
+            (23, 1) => 0,
+            (23, _) | (_, -1) => 2,
+            (_, 1) => 1,
+            _ => 0,
+        };
+    }
+    if axis == 1 {
+        return if positive { 1 } else { 2 };
+    }
+    let front = match block.launch_id() {
+        23 | 54 | 86 | 91 | 95 => Some([0, 0, 1]),
+        _ => block.furnace_front(),
+    };
+    if front.is_some_and(|v| v[axis] != direction) {
+        2
+    } else {
+        0
+    }
+}
+
 pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
     if let Some(i) = crate::textures::variants::index(block, face) {
         return crate::textures::variants::START + i;
@@ -504,24 +530,7 @@ pub fn mesh_column(
                     let turn = usize::from(shade(0) + shade(2) > shade(1) + shade(3));
                     let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
                     let color = color(block, axis, positive);
-                    let face = if let Some(front) = block.device_front() {
-                        let side = front[axis] * if positive { 1 } else { -1 };
-                        match (block.launch_id(), side) {
-                            (23, 1) => 0, // outlet
-                            (23, _) | (_, -1) => 2,
-                            (_, 1) => 1, // piston head
-                            _ => 0,
-                        }
-                    } else if axis == 1 {
-                        if positive { 1 } else { 2 }
-                    } else if block
-                        .furnace_front()
-                        .is_some_and(|front| front[axis] != if positive { 1 } else { -1 })
-                    {
-                        2
-                    } else {
-                        0
-                    };
+                    let face = face_index(block, axis, positive);
                     let tile = face_tile(block, face);
                     let out = if block.is_water() {
                         &mut water_mesh
@@ -707,6 +716,39 @@ mod tests {
                 assert!(fronts.next().is_none());
                 assert_eq!((b - a).cross(c - a), look);
             }
+        }
+    }
+
+    #[test]
+    fn fronted_blocks_have_only_one_decorated_side_in_world_and_pickups() {
+        let mut world = World::with_generator(9472, Generator::End);
+        let pos = ChunkPos::at(-512, 512);
+        for id in [23, 54, 61, 62, 86, 91, 95] {
+            let b = Block::from_item(id, 0).unwrap();
+            let front = u32::from(id) * 3;
+            world.set(-512, 124, 512, b);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let fronts = mesh
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|q| u32::from(q[0].material & 511) == front);
+            assert_eq!(fronts.count(), 1, "{b:?}");
+            let mut vertices = Vec::new();
+            crate::avatars::miniature(
+                &mut vertices,
+                [0.; 3],
+                0.,
+                rustcraft_survival::Stack::one(id),
+            );
+            let decorated = vertices
+                .as_chunks::<6>()
+                .0
+                .iter()
+                .filter(|q| q[0].tile & 511 == front)
+                .collect::<Vec<_>>();
+            assert_eq!(decorated.len(), 1, "{b:?}");
+            assert!(decorated[0].iter().all(|v| v.pos[2] > 0.), "{b:?}");
         }
     }
 

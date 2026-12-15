@@ -118,19 +118,8 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         }
         5 | 53 | 85 | 107 => workshop::plank(x, y),
         24 if y == 0 || y == 13 || y == 15 => [191, 164, 112],
-        23 | 29 | 33 => {
-            if face == 0 && id == 23 && x.abs_diff(8).max(y.abs_diff(8)) < 4 {
-                [48, 47, 51]
-            } else if id == 29 && face == 1 {
-                [127, 169, 72]
-            } else if id != 23 && (face == 1 || y < 5) {
-                [153, 104, 65]
-            } else if x == 0 || y == 0 || x == 15 || y == 15 {
-                [74, 73, 71]
-            } else {
-                stone
-            }
-        }
+        23 => workshop::dispenser(face, x, y),
+        29 | 33 => workshop::piston(id == 29, face, x, y),
         25 => {
             if x < 2 || y < 2 || x > 13 || y > 13 {
                 [80, 47, 29]
@@ -452,27 +441,12 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         82 => [146, 156, 173],
-        86 | 91 | 103 => {
-            if face == 0
-                && id != 103
-                && (((3..6).contains(&x) || (10..13).contains(&x)) && (4..7).contains(&y)
-                    || (4..12).contains(&x) && y == 10)
-            {
-                if id == 91 {
-                    [255, 229, 130]
-                } else {
-                    [77, 45, 33]
-                }
-            } else if id == 103 {
-                if x % 4 == 1 {
-                    [83, 123, 50]
-                } else {
-                    [130, 165, 52]
-                }
-            } else if x.is_multiple_of(4) {
-                [169, 80, 31]
+        86 | 91 => workshop::pumpkin(id == 91, face, x, y),
+        103 => {
+            if x % 4 == 1 {
+                [83, 123, 50]
             } else {
-                [220, 125, 41]
+                [130, 165, 52]
             }
         }
         87 => {
@@ -623,13 +597,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [155, 160, 149]
             }
         }
-        95 => {
-            if x == 0 || x == 15 || y == 6 || y == 0 {
-                [83, 49, 26]
-            } else {
-                [165, 95, 39]
-            }
-        }
+        95 => workshop::strongbox(face, x, y),
         96 => {
             if x % 7 >= 3 && x % 7 <= 5 && y % 7 >= 3 && y % 7 <= 5 {
                 return [0; 4];

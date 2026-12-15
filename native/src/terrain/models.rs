@@ -117,11 +117,7 @@ pub(super) fn append(
                 } else {
                     field.sample(p)
                 };
-                let face = match (axis, positive) {
-                    (1, true) => 1,
-                    (1, false) => 2,
-                    _ => 0,
-                };
+                let face = face_index(material, axis, positive);
                 let tile = face_tile(material, face);
                 let rgb = color(material, axis, positive);
                 let order = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };

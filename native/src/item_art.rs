@@ -238,6 +238,8 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
         c.p.image(icon.texture, c.r, uv(0, 0., 0., 16., 16.), Color32::WHITE);
         return true;
     }
+    let [left, right, top] =
+        [2, 0, 1].map(|axis| crate::terrain::face_index(block, axis, true) as usize);
     for bounds in rustcraft_voxel::shape::item(block).parts() {
         let [x, y, z] = bounds.min.map(f32::from);
         let [a, b, d] = bounds.max.map(f32::from);
@@ -249,7 +251,7 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
                 point(a, y, d),
                 point(x, y, d),
             ],
-            uv(0, x, 16. - b, a - x, b - y),
+            uv(left, x, 16. - b, a - x, b - y),
             213,
         );
         quad(
@@ -260,7 +262,7 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
                 point(a, y, z),
                 point(a, y, d),
             ],
-            uv(0, z, 16. - b, d - z, b - y),
+            uv(right, z, 16. - b, d - z, b - y),
             165,
         );
         quad(
@@ -271,7 +273,7 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
                 point(a, b, d),
                 point(x, b, d),
             ],
-            uv(1, x, z, a - x, d - z),
+            uv(top, x, z, a - x, d - z),
             255,
         );
     }

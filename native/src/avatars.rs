@@ -255,11 +255,7 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
                     };
                     *face = order.map(|k| original[k]);
                 }
-                let side = match i {
-                    2 => 2,
-                    3 => 1,
-                    _ => 0,
-                };
+                let side = crate::terrain::face_index(b, i / 2, i % 2 == 1);
                 for v in face {
                     v.tile =
                         crate::terrain::face_tile(b, side) | crate::terrain::MINIATURE | (511 << 9);
