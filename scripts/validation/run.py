@@ -161,6 +161,34 @@ def validate_families(families):
                xp_min=1, xp_max=7)
 
 
+def validate_signals(cases):
+    sides = ("north", "east", "south", "west")
+    options = ("true", "false")
+    paths = ((1, 1), (2, 15), (15, 5), (15, 15))
+    keys = {
+        "wire_transfer": (f"{d}/{a}/{b}/{r}" for d in sides for a, b in paths for r in options),
+        "wire_branch": (f"{d}/{w}" for d in sides for w in (3, 4, 5)),
+        "repeater_lock": (f"{d}/{s}/{lock}" for d in sides for s in (-1, 1) for lock in options),
+        "repeater_gap": (f"{d}/{delay}" for d in sides for delay in (2, 4, 6, 8)),
+        "repeater_loop": (f"{d}/{s}/{delay}/{width}" for d in sides for s in (-1, 1)
+                          for delay in (2, 8) for width in (1, delay*4-1, delay*4, delay*4+1)),
+        "inverter_return": sides,
+        "wire_resume": (*sides, "over_budget"),
+    }
+    for group, ids in keys.items():
+        require(group, cases.get(group, {}).keys(), ids)
+    for key, row in cases["wire_transfer"].items():
+        expect(row, f"wire_transfer/{key}", note_ticks=[0, 13], dispense_ticks=[4, 17],
+               final_strength=16-int(key.split("/")[2]))
+    for key, row in cases["repeater_lock"].items():
+        start = 12 if key.endswith("/true") else 4
+        expect(row, f"repeater_lock/{key}", high_from=start, low_after=start+16, high_ticks=16)
+    for key, row in cases["wire_resume"].items():
+        expect(row, f"wire_resume/{key}", notes=1)
+        if key != "over_budget":
+            expect(row, f"wire_resume/{key}", remaining_item=35, remaining_count=1)
+
+
 def validate_samples(cases):
     # The registry cannot express these fixtures. Keep the sampled cases
     # explicit so an accidentally skipped test cannot shrink a green report.
@@ -190,6 +218,7 @@ def validate_samples(cases):
     for group, keys in groups.items():
         require(group, cases.get(group, {}).keys(), keys.split())
     validate_families(cases.get("family", {}))
+    validate_signals(cases)
     hours = {"Clear": (12522,12523,23477,23478), "Rain": (12001,12002,23998,23999),
              "Thunder": (0,6000,18000)}
     require("sleep", cases["sleep"].keys(),

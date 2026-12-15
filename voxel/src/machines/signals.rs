@@ -1,0 +1,320 @@
+//! Changes to controls and previously scheduled outputs share a clock edge.
+//! Lines settle before any receiver can observe them, including the inputs
+//! of timers. An edit made by a receiver starts another round of settling.
+use super::*;
+
+const WORK_PER_TICK: usize = 8192;
+
+enum Phase {
+    Drive,
+    Propagate,
+    Invert,
+    Notify,
+    Sample,
+}
+
+impl Machines {
+    pub(super) fn enqueue(&mut self, p: Cell, id: u16) {
+        match id {
+            28 | 69 | 70 | 72 | 77 => self.dirty.insert(p),
+            27 | 55 => self.lines.insert(p),
+            _ => self.receivers.insert(p),
+        };
+    }
+
+    fn next_signal(&mut self, time: u64) -> Option<(Cell, Phase)> {
+        // Charge each elapsed deadline to the work budget. Avoid moving a
+        // whole backlog to a coordinate-sorted queue ahead of older timers.
+        if let Some(mut batch) = self.due.first_entry()
+            && *batch.key() <= time
+        {
+            let p = batch.get_mut().pop_first();
+            if batch.get().is_empty() {
+                batch.remove();
+            }
+            if let Some(p) = p {
+                return Some((p, Phase::Drive));
+            }
+        }
+        if let Some(p) = self.dirty.pop_first() {
+            Some((p, Phase::Drive))
+        } else if let Some(p) = self.lines.pop_first() {
+            Some((p, Phase::Propagate))
+        } else if let Some((_, p)) = self.inverters.pop_first() {
+            Some((p, Phase::Invert))
+        } else if let Some(p) = self.inverter_outputs.pop_first() {
+            Some((p, Phase::Notify))
+        } else {
+            self.receivers.pop_first().map(|p| (p, Phase::Sample))
+        }
+    }
+
+    pub(super) fn tick_signals(&mut self, w: &mut World, time: u64) {
+        for _ in 0..WORK_PER_TICK {
+            let Some((p, phase)) = self.next_signal(time) else {
+                break;
+            };
+            let Some(n) = self.nodes.get(&p) else {
+                continue;
+            };
+            let id = n.id;
+            let block = read(w, p);
+            if tag(block) != id {
+                self.remove_node(p);
+                self.wake(p);
+                continue;
+            }
+            match phase {
+                Phase::Drive => self.drive(w, p, id, time),
+                Phase::Propagate if matches!(id, 27 | 55) => self.propagate(w, p, id, block),
+                Phase::Invert if id == 76 => self.invert(w, p, time),
+                Phase::Notify => self.wake_neighbors(p, true),
+                Phase::Sample if matches!(id, 27 | 55) => {
+                    // Only publish a line's final terrain state. In particular,
+                    // avoid invalidating the light cache for a steady handoff.
+                    self.transition(w, p, id, n.signal != 0, time);
+                }
+                Phase::Sample if matches!(id, 76 | 93) => {
+                    // A placed torch can be bright even when its mount was
+                    // powered before registration and it never turned on.
+                    let lit = matches!(block, Block::RedstoneTorch | Block::PoweredRepeater);
+                    if lit != (n.signal != 0) {
+                        self.transition(w, p, id, !lit, time);
+                    }
+                    self.sample_timer(w, p, time);
+                }
+                Phase::Sample if matches!(id, 28 | 69 | 70 | 72 | 77) => self.drive(w, p, id, time),
+                Phase::Sample => self.sample_receiver(w, p, id, time),
+                Phase::Propagate | Phase::Invert => self.enqueue(p, id),
+            }
+        }
+    }
+
+    fn drive(&mut self, w: &mut World, p: Cell, id: u16, time: u64) {
+        let node = self.nodes.get_mut(&p).unwrap();
+        let due = node.pending.filter(|&(due, _)| due <= time);
+        if id == 76 && due.is_some() {
+            self.inverters.insert((p[1], p));
+            return;
+        }
+        if due.is_some() {
+            node.pending = None;
+        }
+        let next = match id {
+            28 | 69 | 70 | 72 | 77 => {
+                if due.is_some() {
+                    node.manual = false;
+                }
+                if node.manual { 15 } else { 0 }
+            }
+            93 if let Some((_, level)) = due => {
+                // Deliver the previously sampled edge first. Sample the next
+                // input (including any side lock) only after lines settle.
+                self.receivers.insert(p);
+                level
+            }
+            23 if due.is_some() => {
+                // A committed action survives a short input. A separate rise
+                // on its deadline can now start another four-tick delay.
+                self.transition(w, p, id, true, time);
+                self.receivers.insert(p);
+                return;
+            }
+            _ => {
+                // Burnout recovery, moved devices and older saves with one
+                // undifferentiated dirty set all re-enter the correct phase.
+                self.enqueue(p, id);
+                return;
+            }
+        };
+        if node.signal != next {
+            node.signal = next;
+            self.transition(w, p, id, next != 0, time);
+            self.wake_neighbors(p, true);
+        }
+    }
+
+    fn invert(&mut self, w: &mut World, p: Cell, time: u64) {
+        // Unlike a repeater, a torch rechecks its mount on the deadline.
+        // An input ending on that tick does not produce an output pulse.
+        // Defer wire updates until every simultaneous inverter has sampled.
+        let node = self.nodes.get_mut(&p).unwrap();
+        let Some((_, level)) = node.pending.take() else {
+            return;
+        };
+        let mount = offset(p, node.attachment, 1);
+        self.receivers.insert(p);
+        if (self.power(w, mount, p) == 0) != (level > 0) {
+            return;
+        }
+        let node = self.nodes.get_mut(&p).unwrap();
+        if level == 0 {
+            node.torch_switches
+                .retain(|&off| time.saturating_sub(off) <= 100);
+            node.torch_switches.push(time);
+            if node.torch_switches.len() == 8 {
+                self.due
+                    .entry(node.torch_switches[0] + 101)
+                    .or_default()
+                    .insert(p);
+            }
+        }
+        node.signal = level;
+        self.transition(w, p, 76, level != 0, time);
+        self.inverter_outputs.insert(p);
+    }
+
+    fn propagate(&mut self, w: &mut World, p: Cell, id: u16, block: Block) {
+        let next = if id == 55 {
+            self.dust(w, p)
+        } else if self.adjacent(w, p) > 0 {
+            15
+        } else {
+            // Rails pass traction power up to eight connected rails.
+            let mut level = 0;
+            for d in NEIGHBORS.into_iter().filter(|d| d[1] == 0) {
+                let q = offset(p, d, 1);
+                for dy in [-1, 0, 1] {
+                    let pos = offset(q, [0, 1, 0], dy);
+                    if let Some(n) = self.nodes.get(&pos)
+                        && n.id == 27
+                        && n.signal >= 8
+                    {
+                        level = level.max(n.signal - 1);
+                    }
+                }
+            }
+            level
+        };
+        if matches!(block, Block::LitWire | Block::ActiveRail) != (next != 0) {
+            self.receivers.insert(p);
+        }
+        let node = self.nodes.get_mut(&p).unwrap();
+        if node.signal != next {
+            node.signal = next;
+            self.wake_neighbors(p, true);
+        }
+    }
+
+    fn arm(&mut self, p: Cell, due: u64, target: u8) {
+        self.nodes.get_mut(&p).unwrap().pending = Some((due, target));
+        self.due.entry(due).or_default().insert(p);
+    }
+
+    pub(super) fn cancel_deadline(&mut self, p: Cell, due: u64) {
+        if let Some(batch) = self.due.get_mut(&due) {
+            batch.remove(&p);
+            if batch.is_empty() {
+                self.due.remove(&due);
+            }
+        }
+    }
+
+    fn locked(&self, p: Cell, [x, _, z]: Cell) -> bool {
+        let side = [z, 0, -x];
+        [-1, 1].into_iter().any(|sign| {
+            let q = offset(p, side, sign);
+            self.nodes
+                .get(&q)
+                .is_some_and(|n| n.id == 93 && n.signal > 0 && offset(q, n.facing, 1) == p)
+        })
+    }
+
+    fn sample_timer(&mut self, w: &mut World, p: Cell, time: u64) {
+        let node = self.nodes.get_mut(&p).unwrap();
+        let (id, facing, attachment, setting, prev, pending) = (
+            node.id,
+            node.facing,
+            node.attachment,
+            node.setting,
+            node.signal,
+            node.pending,
+        );
+        let high = if id == 76 {
+            node.torch_switches
+                .retain(|&off| time.saturating_sub(off) <= 100);
+            node.torch_switches.len() < 8 && self.power(w, offset(p, attachment, 1), p) == 0
+        } else {
+            self.power(w, offset(p, facing, -1), p) != 0
+        };
+        let locked = id == 93 && self.locked(p, facing);
+        let desired = if high { 15 } else { 0 };
+        if let Some((due, level)) = pending {
+            // A repeater holds a short high until it can produce a full
+            // pulse. Short lows and short inverter glitches can be cancelled.
+            // A side lock holds the output, discarding uncommitted work.
+            let captured_rise = id == 93 && level != 0;
+            if locked || (level != desired && !captured_rise) {
+                self.nodes.get_mut(&p).unwrap().pending = None;
+                self.cancel_deadline(p, due);
+            }
+        } else if !locked && desired != prev {
+            let delay = if id == 93 {
+                2 * u64::from(setting + 1)
+            } else {
+                2
+            };
+            self.arm(p, time + delay, desired);
+        }
+    }
+
+    fn sample_receiver(&mut self, w: &mut World, p: Cell, id: u16, time: u64) {
+        let n = &self.nodes[&p];
+        let (facing, prev, pending) = (n.facing, n.signal, n.pending);
+        let next = match id {
+            123 => self.adjacent(w, p),
+            64 | 71 => {
+                if self.adjacent(w, p) > 0 || self.adjacent(w, offset(p, [0, 1, 0], 1)) > 0 {
+                    15
+                } else {
+                    0
+                }
+            }
+            29 | 33 => {
+                let directly_powered = NEIGHBORS
+                    .into_iter()
+                    .any(|d| d != facing && self.power(w, offset(p, d, 1), p) != 0);
+                // Pistons also sample the neighbours of the air space above.
+                let above = offset(p, [0, 1, 0], 1);
+                let quasi = NEIGHBORS
+                    .into_iter()
+                    .any(|d| d != [0, -1, 0] && self.power(w, offset(above, d, 1), above) != 0);
+                if directly_powered || quasi { 15 } else { 0 }
+            }
+            _ => {
+                if self.adjacent(w, p) > 0 {
+                    15
+                } else {
+                    0
+                }
+            }
+        };
+        if next == prev {
+            return;
+        }
+        // A blocked stroke leaves the piston retracted for a later retry.
+        if matches!(id, 29 | 33) && !self.piston(w, p, next > 0) {
+            return;
+        }
+        self.nodes.get_mut(&p).unwrap().signal = next;
+        if matches!(id, 23 | 25 | 123) {
+            // These loads neither supply power nor change shape. An adjacent
+            // piston can still retry on any direct neighbour notification.
+            for d in NEIGHBORS {
+                let q = offset(p, d, 1);
+                if self.nodes.get(&q).is_some_and(|n| matches!(n.id, 29 | 33)) {
+                    self.receivers.insert(q);
+                }
+            }
+        } else {
+            self.wake_neighbors(p, false);
+        }
+        if id == 23 {
+            if pending.is_none() && next > 0 {
+                self.arm(p, time + 4, next);
+            }
+        } else {
+            self.transition(w, p, id, next > 0, time);
+        }
+    }
+}

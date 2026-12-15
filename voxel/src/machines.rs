@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 mod blast;
 pub use blast::Blast;
 mod devices;
+mod signals;
 pub type Cell = [i32; 3];
 // Share the 50 ms tick with players, circuits and entity effects. Use a
 // deterministic work limit so replay and checkpoint recovery agree.
@@ -185,6 +186,17 @@ pub struct Machines {
     #[serde(with = "node_table")]
     nodes: BTreeMap<Cell, Node>,
     dirty: BTreeSet<Cell>,
+    // Persist every phase if a large build crosses the per-tick work limit.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    lines: BTreeSet<Cell>,
+    // Torches can power a solid directly above themselves. Resolve those
+    // direct dependencies bottom up before propagating through wires.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    inverters: BTreeSet<(i32, Cell)>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    inverter_outputs: BTreeSet<Cell>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    receivers: BTreeSet<Cell>,
     due: BTreeMap<u64, BTreeSet<Cell>>,
     fuses: BTreeMap<u64, VecDeque<Cell>>,
     // A removed device no longer owns its cargo. Keep whole stacks here
@@ -299,6 +311,14 @@ impl Machines {
 
     fn remove_node(&mut self, p: Cell) -> Option<Node> {
         let mut old = self.nodes.remove(&p)?;
+        if let Some((due, _)) = old.pending {
+            self.cancel_deadline(p, due);
+        }
+        self.dirty.remove(&p);
+        self.lines.remove(&p);
+        self.inverters.remove(&(p[1], p));
+        self.inverter_outputs.remove(&p);
+        self.receivers.remove(&p);
         self.spills.extend(
             old.magazine
                 .drain(..)
@@ -355,27 +375,39 @@ impl Machines {
         self.wake(p);
     }
     fn wake(&mut self, p: Cell) {
-        if self.nodes.contains_key(&p) {
-            self.dirty.insert(p);
+        if let Some(node) = self.nodes.get(&p) {
+            self.enqueue(p, node.id);
         }
+        self.wake_neighbors(p, false);
+    }
+
+    fn wake_neighbors(&mut self, p: Cell, signal_only: bool) {
+        // Manual inputs cannot react to another control's output. Revisit
+        // them for terrain edits, which can invalidate their saved node.
+        let notify = |n: &Node| !signal_only || !matches!(n.id, 28 | 69 | 70 | 72 | 77);
         let support = self
             .nodes
             .get(&p)
             .and_then(|source| source.powered_support(p));
         for d in NEIGHBORS {
             let q = offset(p, d, 1);
-            if self.nodes.contains_key(&q) {
-                self.dirty.insert(q);
+            if let Some(node) = self.nodes.get(&q)
+                && notify(node)
+            {
+                self.enqueue(q, node.id);
             }
             for e in NEIGHBORS {
                 let r = offset(q, e, 1);
-                if let Some(node) = self.nodes.get(&r) {
+                if r != p
+                    && let Some(node) = self.nodes.get(&r)
+                    && notify(node)
+                {
                     // A piston checks quasi-power only after a neighbouring update.
                     // Attached switches also notify the neighbours of their support.
-                    if matches!(node.id, 29 | 33) && r != p && support != Some(q) {
+                    if matches!(node.id, 29 | 33) && support != Some(q) {
                         continue;
                     }
-                    self.dirty.insert(r);
+                    self.enqueue(r, node.id);
                 }
             }
         }
@@ -571,164 +603,6 @@ impl Machines {
                 self.effects.push(Effect::Blast(blast));
             }
         }
-        while let Some((&due, _)) = self.due.first_key_value()
-            && due <= time
-        {
-            self.dirty.extend(self.due.remove(&due).unwrap());
-        }
-        // A large player machine can yield across ticks without losing queued work.
-        for _ in 0..8192 {
-            let Some(p) = self.dirty.pop_first() else {
-                break;
-            };
-            let Some(n) = self.nodes.get(&p) else {
-                continue;
-            };
-            let (id, prev, manual, facing, attachment, pending, setting) = (
-                n.id,
-                n.signal,
-                n.manual,
-                n.facing,
-                n.attachment,
-                n.pending,
-                n.setting,
-            );
-            if tag(read(w, p)) != id {
-                self.remove_node(p);
-                self.wake(p);
-                continue;
-            }
-            let desired = match id {
-                55 => self.dust(w, p),
-                123 => self.adjacent(w, p),
-                64 | 71 => {
-                    if self.adjacent(w, p) > 0 || self.adjacent(w, offset(p, [0, 1, 0], 1)) > 0 {
-                        15
-                    } else {
-                        0
-                    }
-                }
-                29 | 33 => {
-                    let directly_powered = NEIGHBORS
-                        .into_iter()
-                        .any(|d| d != facing && self.power(w, offset(p, d, 1), p) != 0);
-                    // Launch pistons also sample the neighbours of the air space above.
-                    let above = offset(p, [0, 1, 0], 1);
-                    let quasi = NEIGHBORS
-                        .into_iter()
-                        .any(|d| d != [0, -1, 0] && self.power(w, offset(above, d, 1), above) != 0);
-                    if directly_powered || quasi { 15 } else { 0 }
-                }
-                27 if self.adjacent(w, p) == 0 => {
-                    // Powered rails pass traction power up to eight connected rails.
-                    let mut level = 0;
-                    for d in NEIGHBORS.into_iter().filter(|d| d[1] == 0) {
-                        let q = offset(p, d, 1);
-                        for dy in [-1, 0, 1] {
-                            let pos = offset(q, [0, 1, 0], dy);
-                            if let Some(n) = self.nodes.get(&pos)
-                                && n.id == 27
-                                && n.signal >= 8
-                            {
-                                level = level.max(n.signal - 1);
-                            }
-                        }
-                    }
-                    level
-                }
-                69 | 70 | 72 | 77 | 28 => {
-                    if manual {
-                        15
-                    } else {
-                        0
-                    }
-                }
-                76 => {
-                    let node = self.nodes.get_mut(&p).unwrap();
-                    node.torch_switches
-                        .retain(|&off| time.saturating_sub(off) <= 100);
-                    if node.torch_switches.len() < 8
-                        && self.power(w, offset(p, attachment, 1), p) == 0
-                    {
-                        15
-                    } else {
-                        0
-                    }
-                }
-                93 => {
-                    if self.power(w, offset(p, facing, -1), p) > 0 {
-                        15
-                    } else {
-                        0
-                    }
-                }
-                _ => {
-                    if self.adjacent(w, p) > 0 {
-                        15
-                    } else {
-                        0
-                    }
-                }
-            };
-            let mut next = desired;
-            if id == 23 {
-                // Latch a single four-tick pulse. An input falling early does
-                // not cancel the action and a held button never repeats it.
-                if pending.is_some_and(|(due, _)| due <= time) {
-                    self.nodes.get_mut(&p).unwrap().pending = None;
-                    self.transition(w, p, id, true, time);
-                } else if pending.is_none() && prev == 0 && desired > 0 {
-                    self.nodes.get_mut(&p).unwrap().pending = Some((time + 4, desired));
-                    self.due.entry(time + 4).or_default().insert(p);
-                }
-            } else if matches!(id, 76 | 93) {
-                if let Some((due, level)) = pending {
-                    if due > time {
-                        continue;
-                    }
-                    next = if id == 76 { desired } else { level };
-                    self.nodes.get_mut(&p).unwrap().pending = None;
-                    self.dirty.insert(p);
-                } else if desired != prev {
-                    let delay = if id == 93 {
-                        2 * u64::from(setting + 1)
-                    } else {
-                        2
-                    };
-                    self.nodes.get_mut(&p).unwrap().pending = Some((time + delay, desired));
-                    self.due.entry(time + delay).or_default().insert(p);
-                    continue;
-                }
-            } else if matches!(id, 70 | 72 | 77 | 28) && pending.is_some_and(|(due, _)| due <= time)
-            {
-                let n = self.nodes.get_mut(&p).unwrap();
-                n.pending = None;
-                n.manual = false;
-                next = 0;
-            }
-            if next != prev {
-                // A blocked stroke doesn't extend a head. Leave the piston
-                // retracted so a later neighbor edit can retry it, without
-                // scheduling a busy loop or retracting someone else's head.
-                if matches!(id, 29 | 33) && !self.piston(w, p, next > 0) {
-                    continue;
-                }
-                let node = self.nodes.get_mut(&p).unwrap();
-                node.signal = next;
-                if id == 76 && next == 0 {
-                    node.torch_switches.push(time);
-                    if node.torch_switches.len() == 8 {
-                        self.due
-                            .entry(node.torch_switches[0] + 101)
-                            .or_default()
-                            .insert(p);
-                    }
-                }
-                self.wake(p);
-                if id != 23 {
-                    self.transition(w, p, id, next > 0, time);
-                }
-            }
-        }
+        self.tick_signals(w, time);
     }
 }

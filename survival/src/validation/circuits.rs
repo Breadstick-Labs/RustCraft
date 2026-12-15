@@ -376,4 +376,5 @@ fn clearing_the_head_space_retries_a_jammed_powered_piston() {
 
 mod mounts;
 mod pistons;
+mod settling;
 mod signals;
