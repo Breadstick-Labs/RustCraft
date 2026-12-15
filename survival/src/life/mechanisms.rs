@@ -101,6 +101,48 @@ impl Life {
         self.entities.retain(|e| e.health > 0);
         hits
     }
+    /// A transformed pig keeps its ID. Stop following it immediately and
+    /// also handle saved rides whose animal or owner has since changed.
+    pub(super) fn check_pig_ride(&self, a: &mut Explorer) {
+        let Some(Ride::Pig(id)) = a.mount else { return };
+        if !self
+            .saddles
+            .get(&id)
+            .is_some_and(|seat| seat.is_some_and(|(owner, _)| owner == a.owner))
+            || !self.entities.iter().any(|e| {
+                e.id == id && e.health > 0 && matches!(e.body, Body::Creature(Creature::Pig))
+            })
+        {
+            a.mount = None;
+            a.pig_peak = None;
+        }
+    }
+
+    /// A dead pig still owes its saddle through normal loot. A pigman
+    /// owes only the saddle, including in older saves with a stale seat.
+    pub(super) fn reconcile_saddles(&mut self) {
+        if self.saddles.is_empty() {
+            return;
+        }
+        let mut loose = Vec::new();
+        self.saddles.retain(|id, _| {
+            let Some(e) = self.entities.iter().find(|e| e.id == *id) else {
+                return false;
+            };
+            match e.body {
+                Body::Creature(Creature::Pig) => true,
+                Body::Creature(Creature::Pigman) => {
+                    loose.push(e.at);
+                    false
+                }
+                _ => false,
+            }
+        });
+        for at in loose {
+            self.drop_stack(at, Stack::one(329));
+        }
+    }
+
     pub(super) fn release_ride(&mut self, ride: Ride, owner: u64) {
         match ride {
             Ride::Craft(ticket) => self.fleet.dismount(ticket),
@@ -267,10 +309,6 @@ impl Life {
             .retain(|id, _| self.throwers.contains_key(id));
         self.throwers
             .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
-        if !self.saddles.is_empty() {
-            self.saddles
-                .retain(|id, _| self.entities.iter().any(|e| &e.id == id));
-        }
         let mut impacts = Vec::new();
         let targets: Vec<Point> = if self
             .entities
@@ -485,6 +523,7 @@ impl Life {
         } else {
             a.chart.clear();
         }
+        self.check_pig_ride(a);
         if let Some(id) = a.mount {
             if matches!(cmd, Some(Command::Use)) || a.vitals.health == 0 {
                 self.release_ride(id, a.owner);

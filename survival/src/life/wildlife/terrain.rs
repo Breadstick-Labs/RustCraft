@@ -219,13 +219,10 @@ pub(super) fn fits(w: &mut World, me: Mob, p: Point) -> bool {
                 if b == Block::Air || (y < y0 && !matches!(b.launch_id(), 85 | 107 | 113)) {
                     continue;
                 }
-                if matches!(
-                    b,
-                    Block::Cactus | Block::Fire | Block::Lava | Block::FlowingLava
-                ) && !matches!(
-                    me.kind,
-                    Creature::Blaze | Creature::Ghast | Creature::MagmaCube
-                ) {
+                if b == Block::Cactus
+                    || (!me.kind.fireproof()
+                        && matches!(b, Block::Fire | Block::Lava | Block::FlowingLava))
+                {
                     return false;
                 }
                 let base = [x, y, z];

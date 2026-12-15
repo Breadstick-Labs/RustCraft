@@ -73,14 +73,9 @@ impl Life {
             Body::Creature(Enderman) => give(368, roll(368, 2) + bonus(368)),
             Body::Creature(Squid) => give(351, 1 + roll(351, 3) + bonus(351)),
             Body::Creature(SnowGolem) => give(332, roll(332, 16)),
-            Body::Creature(kind @ (Slime | MagmaCube)) => {
-                for d in [-0.4, 0.4] {
-                    self.entity([e.at[0] + d, e.at[1], e.at[2]], Body::Young(kind), 2);
-                }
-            }
             Body::Young(Slime) => give(341, roll(341, 3) + bonus(341)),
             Body::Young(MagmaCube) => give(378, 1 + bonus(378)),
-            Body::Creature(Wolf | Villager | Silverfish) | Body::Young(_) => (),
+            Body::Creature(Wolf | Villager | Silverfish | Slime | MagmaCube) | Body::Young(_) => (),
             _ => (),
         }
     }

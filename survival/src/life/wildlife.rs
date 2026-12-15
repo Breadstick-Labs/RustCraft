@@ -10,6 +10,7 @@ mod brain;
 mod family;
 mod herd;
 mod hostile;
+mod losses;
 mod navigation;
 mod projectiles;
 mod spawn;
@@ -308,8 +309,7 @@ impl Life {
             e.health > 0 && !matches!(e.body, Body::Drop(_) if e.age >= 6000)
         });
         for e in fallen {
-            self.creature_loot(&e, 0);
-            self.defeated.push((now + 4, e));
+            self.finish_creature(w, e, 0);
         }
         self.creeper_fuses.retain(|_, fuse| *fuse > 0);
         if now.is_multiple_of(20) {

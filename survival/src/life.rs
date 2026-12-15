@@ -579,30 +579,9 @@ impl Life {
         self.environment
             .tick_phase(w, self.time, self.world_time() % DAY, players);
         if let Some(strike) = self.environment.lightning.filter(|s| s.tick == self.time) {
-            for entity in self
-                .entities
-                .iter_mut()
-                .filter(|e| e.health > 0 && strike.hits(w, e.at))
-            {
-                match entity.body {
-                    Body::Creature(Creature::Pig) | Body::Young(Creature::Pig) => {
-                        self.environment.love.remove(&entity.id);
-                        entity.body = Body::Creature(Creature::Pigman);
-                        entity.health = Creature::Pigman.max_hp();
-                    }
-                    Body::Creature(Creature::Creeper) => {
-                        self.charged_creepers.insert(entity.id);
-                        entity.health = entity.health.saturating_sub(5);
-                        self.burning.insert(entity.id, self.time + 60);
-                    }
-                    Body::Creature(_) | Body::Young(_) => {
-                        entity.health = entity.health.saturating_sub(5);
-                        self.burning.insert(entity.id, self.time + 60);
-                    }
-                    _ => {}
-                }
-            }
+            self.strike_creatures(w, strike);
         }
+        self.reconcile_saddles();
         self.release_detached(w);
         self.step_machines(w, players);
         self.release_detached(w);
@@ -708,6 +687,7 @@ impl Life {
             }
         });
         let descending = a.last_position.is_some_and(|old| feet[1] < old[1] - 0.001);
+        self.check_pig_ride(a);
         self.record_progress(a, feet);
         if a.mode == crate::progress::Mode::Creative {
             a.vitals = Vitals::default();
@@ -904,8 +884,7 @@ impl Life {
                 actor.journal.award(crate::progress::Goal::Enemy);
             }
             let e = self.entities.swap_remove(i);
-            self.creature_loot(&e, spells.level(21));
-            self.defeated.push((self.time + 4, e));
+            self.finish_creature(w, e, spells.level(21));
         }
         true
     }
