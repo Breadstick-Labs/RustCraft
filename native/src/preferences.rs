@@ -12,6 +12,8 @@ enum Section {
     Controls,
     #[cfg(not(target_arch = "wasm32"))]
     Packs,
+    #[cfg(not(target_arch = "wasm32"))]
+    Folders,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -30,6 +32,10 @@ pub struct Preferences {
     pub invert_y: bool,
     pub texture_pack: String,
     pub skin: String,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub open_folder: Option<std::path::PathBuf>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub save_folder: Option<std::path::PathBuf>,
     #[serde(skip)]
     packs: Vec<String>,
     #[serde(skip)]
@@ -106,6 +112,10 @@ impl Default for Preferences {
             invert_y: false,
             texture_pack: String::new(),
             skin: String::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            open_folder: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            save_folder: None,
             packs: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             pack_notice: String::new(),
@@ -225,6 +235,8 @@ impl Preferences {
                         (Section::Controls, "Controls"),
                         #[cfg(not(target_arch = "wasm32"))]
                         (Section::Packs, "Packs"),
+                        #[cfg(not(target_arch = "wasm32"))]
+                        (Section::Folders, "Folders"),
                     ];
                     ui.columns(sections.len(), |columns| {
                         for (column, (section, label)) in columns.iter_mut().zip(sections) {
@@ -259,6 +271,26 @@ impl Preferences {
                             Section::Controls => self.controls(ctx, ui),
                             #[cfg(not(target_arch = "wasm32"))]
                             Section::Packs => self.texture_packs(ui, root),
+                            #[cfg(not(target_arch = "wasm32"))]
+                            Section::Folders => {
+                                ui.label("Open worlds from");
+                                crate::folders::chooser(
+                                    ui,
+                                    root,
+                                    &mut self.open_folder,
+                                    "Default Open folder",
+                                );
+                                ui.add_space(6.);
+                                ui.label("Save As and new worlds");
+                                crate::folders::chooser(
+                                    ui,
+                                    root,
+                                    &mut self.save_folder,
+                                    "Default Save As folder",
+                                );
+                                ui.add_space(6.);
+                                ui.weak("Changing folders leaves existing worlds where they are.");
+                            }
                         });
                     ui.separator();
                     ui.columns(2, |cols| {
@@ -504,6 +536,7 @@ fn settings_navigation_and_close_are_always_visible() {
         Section::Audio,
         Section::Controls,
         Section::Packs,
+        Section::Folders,
     ] {
         let ctx = egui::Context::default();
         let mut prefs = Preferences {
@@ -530,6 +563,7 @@ fn settings_navigation_and_close_are_always_visible() {
             "Audio",
             "Controls",
             "Packs",
+            "Folders",
             "Restore defaults",
             "Done",
         ] {
@@ -548,4 +582,24 @@ fn settings_navigation_and_close_are_always_visible() {
             );
         }
     }
+}
+
+#[test]
+fn independent_world_folders_survive_restart_and_restore() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut settings = Preferences::load(root.path());
+    let open = root.path().join("World library");
+    let save = root.path().join("海岸");
+    settings.open_folder = Some(open.clone());
+    settings.save_folder = Some(save.clone());
+    settings.save(root.path())?;
+    let mut restored = Preferences::load(root.path());
+    assert_eq!(restored.open_folder, Some(open));
+    assert_eq!(restored.save_folder, Some(save));
+    restored.restore();
+    restored.save(root.path())?;
+    let reset = Preferences::load(root.path());
+    assert_eq!(reset.open_folder, None);
+    assert_eq!(reset.save_folder, None);
+    Ok(())
 }

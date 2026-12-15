@@ -53,6 +53,11 @@ pub fn root() -> io::Result<PathBuf> {
         })
         .ok_or_else(|| io::Error::other("Application data directory unavailable"))
 }
+pub fn profile_folder(root: &Path) -> PathBuf {
+    root.join("voxel-worlds")
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct WorldSummary {
     pub name: String,
     pub details: String,
@@ -62,10 +67,15 @@ pub struct WorldSummary {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn list(root: &Path) -> io::Result<Vec<(PathBuf, WorldSummary)>> {
-    let folder = root.join("voxel-worlds");
-    if !folder.exists() {
+    let folder = profile_folder(root);
+    if !folder.try_exists()? {
         return Ok(vec![]);
     }
+    list_folder(&folder)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn list_folder(folder: &Path) -> io::Result<Vec<(PathBuf, WorldSummary)>> {
     let mut entries = vec![];
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
@@ -73,7 +83,8 @@ pub fn list(root: &Path) -> io::Result<Vec<(PathBuf, WorldSummary)>> {
             continue;
         }
         let path = entry.path();
-        if let Ok(f) = File::open(path.join("player.json"))
+        if path.join("player.json").is_file()
+            && let Ok(f) = File::open(path.join("player.json"))
             && let Ok(info) = serde_json::from_reader::<_, Info>(io::BufReader::new(&f))
         {
             entries.push((
@@ -98,6 +109,14 @@ pub fn list(root: &Path) -> io::Result<Vec<(PathBuf, WorldSummary)>> {
     });
     Ok(entries)
 }
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "slots/desktop.rs"]
+mod desktop;
+#[cfg(not(target_arch = "wasm32"))]
+use desktop::world_file;
+#[cfg(not(target_arch = "wasm32"))]
+pub use desktop::{CopyPlan, save_folder};
+
 impl Slot {
     /// Only the display name changes. Keep the directory, terrain checkpoint,
     /// and any metadata from newer versions intact.
@@ -135,20 +154,24 @@ impl Slot {
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn create(root: &Path, name: String, seed: u64) -> io::Result<(Self, World)> {
-        Self::create_with_rules(root, name, seed, Default::default(), true)
+        Self::create_with_rules(
+            &save_folder(root, None)?,
+            name,
+            seed,
+            Default::default(),
+            true,
+        )
     }
     pub fn create_with_rules(
-        root: &Path,
+        folder: &Path,
         name: String,
         seed: u64,
         mode: rustcraft_survival::progress::Mode,
         structures: bool,
     ) -> io::Result<(Self, World)> {
-        let path = root
-            .join("voxel-worlds")
-            .join(uuid::Uuid::new_v4().to_string());
+        let path = folder.join(uuid::Uuid::new_v4().to_string());
         #[cfg(not(target_arch = "wasm32"))]
-        fs::create_dir_all(&path)?;
+        fs::create_dir(&path)?;
         #[cfg(not(target_arch = "wasm32"))]
         let _lock = Self::lock(&path)?;
         let world = World::with_generator(
@@ -191,8 +214,8 @@ impl Slot {
         file.sync_all()
     }
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn delete_fallen(&self, root: &Path) -> io::Result<()> {
-        let worlds = root.join("voxel-worlds").canonicalize()?;
+    pub fn delete_fallen(&self, folder: &Path) -> io::Result<()> {
+        let worlds = folder.canonicalize()?;
         let path = self.path.canonicalize()?;
         let valid_id = path
             .file_name()
@@ -207,7 +230,20 @@ impl Slot {
                 "Only a fallen Hardcore world can be deleted",
             ));
         }
-        std::fs::remove_dir_all(path)
+        // A player-selected folder may contain unrelated files. Never recursively
+        // delete it, even if it has a world ID and a valid Hardcore marker.
+        let files = fs::read_dir(&path)?.collect::<io::Result<Vec<_>>>()?;
+        for entry in &files {
+            if !entry.file_type()?.is_file() || !world_file(&entry.file_name()) {
+                return Err(io::Error::other(
+                    "This world contains other files. Move them before deleting it.",
+                ));
+            }
+        }
+        for entry in files {
+            fs::remove_file(entry.path())?;
+        }
+        fs::remove_dir(path)
     }
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open(path: PathBuf) -> io::Result<(Self, World)> {
@@ -318,8 +354,13 @@ mod modes {
     fn fallen_hardcore_world_remains_locked_after_restart_and_only_it_can_be_deleted()
     -> io::Result<()> {
         let dir = tempfile::tempdir()?;
-        let (mut slot, world) =
-            Slot::create_with_rules(dir.path(), "Hardcore".into(), 19, Mode::Hardcore, false)?;
+        let (mut slot, world) = Slot::create_with_rules(
+            &save_folder(dir.path(), None)?,
+            "Hardcore".into(),
+            19,
+            Mode::Hardcore,
+            false,
+        )?;
         assert_eq!(world.generator(), rustcraft_voxel::Generator::WILDERNESS);
         slot.info.explorer.journal.award(Goal::Pack);
         slot.save(&world)?;
@@ -331,8 +372,8 @@ mod modes {
         assert!(slot.info.explorer.journal.has(Goal::Pack));
         let (other, _) = Slot::create(dir.path(), "Survival".into(), 12)?;
         assert!(other.mark_fallen().is_err());
-        assert!(other.delete_fallen(dir.path()).is_err());
-        slot.delete_fallen(dir.path())?;
+        assert!(other.delete_fallen(&profile_folder(dir.path())).is_err());
+        slot.delete_fallen(&profile_folder(dir.path()))?;
         assert!(!path.exists());
         assert!(other.path.exists());
         Ok(())
@@ -352,7 +393,7 @@ mod modes {
         serde_json::to_writer(File::create(&file)?, &json)?;
         let (slot, _) = Slot::open(path)?;
         assert_eq!(slot.info.explorer.mode, Mode::Survival);
-        assert!(slot.delete_fallen(dir.path()).is_err());
+        assert!(slot.delete_fallen(&profile_folder(dir.path())).is_err());
         Ok(())
     }
 }

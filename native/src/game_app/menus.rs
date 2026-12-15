@@ -57,6 +57,11 @@ impl Desktop {
             && matches!(self.menu, Menu::Paused | Menu::New | Menu::Load)
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
         {
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.save_as.is_some() {
+                self.cancel_copy();
+                return;
+            }
             if self.rename.take().is_some() {
                 self.error.clear();
             } else if matches!(self.menu, Menu::Paused) {
@@ -180,9 +185,14 @@ impl Desktop {
             }
             return;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.open_folder_menu(ui);
+        #[cfg(target_arch = "wasm32")]
         ui.heading("Saved worlds");
         if self.available.is_empty() {
-            ui.label("Create a world to start exploring.");
+            if self.error.is_empty() {
+                ui.label("Create a world to start exploring.");
+            }
         } else {
             ui.weak("Most recently saved first");
         }
@@ -218,8 +228,7 @@ impl Desktop {
                 self.error.clear();
             }
             if primary(&mut cols[1], "New game") {
-                self.menu = Menu::New;
-                self.error.clear();
+                self.new_game_menu();
             }
         });
     }
@@ -231,7 +240,14 @@ impl Desktop {
             if action(ui, "Delete permanently")
                 && let Some(slot) = &self.slot
             {
-                match slot.delete_fallen(&self.root) {
+                #[cfg(not(target_arch = "wasm32"))]
+                let folder = self
+                    .folder
+                    .clone()
+                    .unwrap_or_else(|| slots::profile_folder(&self.root));
+                #[cfg(target_arch = "wasm32")]
+                let folder = slots::profile_folder(&self.root);
+                match slot.delete_fallen(&folder) {
                     Ok(()) => self.close_fallen_world(),
                     Err(error) => self.error = error.to_string(),
                 }
@@ -260,6 +276,11 @@ impl Desktop {
     }
 
     fn pause_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.save_as.is_some() {
+            self.save_as_menu(ui);
+            return;
+        }
         ui.spacing_mut().item_spacing.y = 4.;
         ui.heading(if self.online.playing {
             "Multiplayer menu"
@@ -298,9 +319,15 @@ impl Desktop {
                 self.online.open = false;
                 self.menu = Menu::Title;
             }
-        } else if action(ui, "Save and return to title") {
-            self.saves.leaving = true;
-            self.save();
+        } else {
+            #[cfg(not(target_arch = "wasm32"))]
+            if action(ui, "Save As…") {
+                self.begin_save_as();
+            }
+            if action(ui, "Save and return to title") {
+                self.saves.leaving = true;
+                self.save();
+            }
         }
     }
 
@@ -355,9 +382,13 @@ impl Desktop {
         ui.set_width(width.min(356.));
         ui.spacing_mut().item_spacing = egui::vec2(8., if compact { 4. } else { 8. });
         if title_button(ui, "New game", true) {
-            self.menu = Menu::New;
-            self.error.clear();
+            self.new_game_menu();
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if title_button(ui, "Open world", false) {
+            self.open_worlds();
+        }
+        #[cfg(target_arch = "wasm32")]
         if title_button(ui, "Load world", false) {
             match slots::list(&self.root) {
                 Ok(v) => {
@@ -408,6 +439,13 @@ impl Desktop {
         }
     }
 
+    fn new_game_menu(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.folder.clone_from(&self.prefs.save_folder);
+        self.menu = Menu::New;
+        self.error.clear();
+    }
+
     fn create_world_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.heading("Create world");
         ui.add_space(4.);
@@ -440,6 +478,13 @@ impl Desktop {
             &mut self.new_world.structures,
             true,
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            ui.label("Save in");
+            if crate::folders::chooser(ui, &self.root, &mut self.folder, "Save new world in") {
+                self.error.clear();
+            }
+        }
         ui.separator();
         ui.columns(2, |columns| {
             if action(&mut columns[0], "Back") {

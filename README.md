@@ -74,7 +74,7 @@ Check the SHA-256 value with `Get-FileHash <archive>` in PowerShell, `shasum -a 
 
 On Windows, the game prefers DirectX 12 among graphics adapters of the same class and keeps other supported backends available. An explicit `WGPU_BACKEND` setting overrides that choice. If a previous version closes before the title appears, try `$env:WGPU_BACKEND='dx12'` and then `.\RustCraft.exe` in the same PowerShell window.
 
-Choose **New game**, give your world a name, and enter seed `64` to try the verified first-night route. Choose **Survival**, keep structure generation on for the campaign, and select **Generate world**. The same seed and settings reproduce the initial terrain. Leave the seed empty for a random world. Return to a saved session from **Load world**.
+Choose **New game**, give your world a name, and enter seed `64` to try the verified first-night route. Choose **Survival**, keep structure generation on for the campaign, and select **Generate world**. The same seed and settings reproduce the initial terrain. Leave the seed empty for a random world. Return to a saved session from **Open world** on desktop or **Load world** in a browser.
 
 Hold the primary mouse button on a log until it breaks and walk over the drop. Open inventory with **E**, turn the log into planks, and use four planks to make a crafting table. Place and use the table to craft a pickaxe. Mine cobblestone, build a furnace, smelt charcoal and make torches for your shelter. Day and night span 20 minutes. [First-night walkthrough and seed landmarks](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md#try-the-first-night)
 
@@ -98,7 +98,13 @@ Open **Achievements and statistics** from the pause menu to see a player’s pro
 
 Hardcore uses Hard difficulty and ends on death. You can review your journal and return to the title. Deleting a fallen world requires confirmation.
 
-**Load world** lists recent saves first. Choose **Rename** to change a world's display name. New worlds live in the profile’s `voxel-worlds` directory. The client saves edits and player position during play, on pause and on exit. Set `RUSTCRAFT_DATA_DIR` for a portable profile. Two running clients cannot write the same world.
+### Desktop world folders
+
+Choose **Open world** to see your most recent saves first. Use **Browse** to select a folder on another drive or **Use profile** to return to the original `voxel-worlds` folder. Choose **Rename** to change a world’s display name.
+
+- In **Settings → Folders**, choose separate defaults for **Open** and **Save As**. New games use the Save As folder. **Done** remembers both choices. **Use profile** resets one folder and **Restore defaults** resets all settings. Changing these defaults leaves existing worlds in place.
+- In a solo game, press **Esc → Save As**. Name the copy, choose **Browse** for a one-time location, then **Save copy**. If the name matches an existing world there, check its path before choosing **Replace world**. Future autosaves follow the copy. To find it, use **Open world → Browse** or the **Save As folder** shortcut.
+- If a drive is unavailable, reconnect it or choose another location. Keep each world’s whole folder together when backing it up. Two clients cannot write the same world at once. Set `RUSTCRAFT_DATA_DIR` for a portable profile.
 
 Gameplay requests uncapped frames by default. Enable **Settings → Display → VSync** and restart to reduce tearing and GPU use. **Walking motion** toggles first-person camera roll and hand sway. Press **F3** to check average FPS and the 99th percentile frame time over the last sampling interval. See the [performance guide](docs/v1/performance.md) for repeatable benchmarks.
 
