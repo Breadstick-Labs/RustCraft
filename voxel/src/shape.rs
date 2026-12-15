@@ -102,10 +102,27 @@ pub fn item(block: Block) -> Shape {
     shape
 }
 
+/// Single, opaque boxes that cover the entire floor of a cell. Their
+/// top surfaces can be merged at this height (in sixteenths).
+pub const fn layer_height(block: Block) -> Option<u8> {
+    match block.launch_id() {
+        44 => Some(8),
+        60 => Some(15),
+        78 => Some(1),
+        88 => Some(14),
+        116 | 120 => Some(12),
+        _ => None,
+    }
+}
+
 pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     let mut shape = Shape::empty();
     let id = block.launch_id();
     if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111) {
+        return shape;
+    }
+    if let Some(h) = layer_height(block) {
+        shape.add([0; 3], [16, h, 16]);
         return shape;
     }
     match id {
@@ -126,7 +143,6 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
             shape.add([0, 12, 0], [16, 16, 16]);
             shape.add([6, 0, 6], [10, 12, 10]);
         }
-        44 => shape.add([0, 0, 0], [16, 8, 16]),
         50 if block != Block::Torch => shape.add([6, 4, 0], [10, 15, 4]),
         50 | 75 | 76 => shape.add([6, 0, 6], [10, 11, 10]),
         53 | 67 | 108 | 109 | 114 => {
@@ -136,7 +152,6 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         }
         54 => shape.add([1, 0, 1], [15, 14, 15]),
         59 => shape.add([0, 0, 0], [16, block.wheat_age().unwrap() * 2 + 1, 16]),
-        60 => shape.add([0, 0, 0], [16, 15, 16]),
         64 | 71 => {
             if block.is_open_door() {
                 shape.add([0, 0, 0], [3, 16, 16]);
@@ -148,7 +163,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         69 => shape.add([4, 0, 4], [12, 10, 12]),
         70 | 72 => shape.add([1, 0, 1], [15, 1, 15]),
         77 => shape.add([5, 0, 5], [11, 2, 11]),
-        78 | 111 | 55 => shape.add([0, 0, 0], [16, 1, 16]),
+        111 | 55 => shape.add([0, 0, 0], [16, 1, 16]),
         81 => shape.add([1, 0, 1], [15, 16, 15]),
         85 | 101 | 102 | 113 => {
             let fence = matches!(id, 85 | 113);
@@ -183,7 +198,6 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
                 }
             }
         }
-        88 => shape.add([0, 0, 0], [16, 14, 16]),
         92 => shape.add([1, 0, 1], [15, 8, 15]),
         93 | 94 => shape.add([0, 0, 0], [16, 2, 16]),
         96 if block.is_open_trapdoor() => shape.add([0, 0, 0], [16, 16, 3]),
@@ -203,7 +217,6 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
                 }
             }
         }
-        116 | 120 => shape.add([0, 0, 0], [16, 12, 16]),
         117 => {
             shape.add([1, 0, 1], [15, 2, 15]);
             shape.add([7, 2, 7], [9, 14, 9]);

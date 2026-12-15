@@ -1,13 +1,26 @@
-use crate::climate::{Biome, SEA_LEVEL, field, hash, surface};
+use crate::climate::{Biome, SEA_LEVEL, field, hash};
 use crate::sites;
-use crate::{Block, ChunkPos, Column, HEIGHT, WIDTH};
+use crate::{Block, ChunkPos, Column, Generator, HEIGHT, WIDTH};
 
-fn ground(seed: u64, column: &mut Column, x: i64, z: i64, lx: usize, lz: usize) {
+fn ground(
+    generator: Generator,
+    seed: u64,
+    column: &mut Column,
+    x: i64,
+    z: i64,
+    lx: usize,
+    lz: usize,
+) {
     use Block::*;
-    let s = surface(seed, x, z);
-    let dry = matches!(s.biome, Biome::Desert | Biome::MushroomShore);
+    let s = generator.base_surface(seed, x, z);
+    let modern = generator.uplands() && x.abs().max(z.abs()) > 16;
+    let bluffs = s.biome == Biome::SandstoneBluffs;
+    let dry = matches!(s.biome, Biome::Desert | Biome::MushroomShore) || bluffs;
     let mushroom = matches!(s.biome, Biome::MushroomIsland);
-    let cold = matches!(s.biome, Biome::IcePlains | Biome::FrozenRiver);
+    let cold = matches!(
+        s.biome,
+        Biome::IcePlains | Biome::FrozenRiver | Biome::HighPeaks
+    ) || modern && s.biome == Biome::Taiga;
     let roof = s.height;
     let cave = field(seed ^ 110, x, z, 39).abs();
     let tunnel_y = 19 + field(seed ^ 113, x, z, 71) / 49;
@@ -17,6 +30,10 @@ fn ground(seed: u64, column: &mut Column, x: i64, z: i64, lx: usize, lz: usize) 
     let shore = roof < SEA_LEVEL + 1 && !mushroom;
     let protected = x.abs().max(z.abs()) <= 3;
     let patch = hash(seed ^ 69, x, 0, z);
+    let scree = modern
+        && matches!(s.biome, Biome::ExtremeHills | Biome::HighPeaks)
+        && field(seed ^ 0x6a31, x, z, 12) > 790 - (roof - 80) * 40;
+    let marsh = modern && s.biome == Biome::Swamp;
     column.fill_vertical(lx, lz, (roof.max(SEA_LEVEL) + 1) as usize, |y| {
         if y == 0 || (y < 4 && (patch >> (y * 2)) & 3 == 0) {
             Bedrock
@@ -29,8 +46,22 @@ fn ground(seed: u64, column: &mut Column, x: i64, z: i64, lx: usize, lz: usize) 
             && y > 4
         {
             if y < 10 { Lava } else { Air }
+        } else if bluffs && (roof - 14..roof).contains(&y) {
+            if (y + 2).rem_euclid(7) == 0 {
+                Clay
+            } else {
+                Sandstone
+            }
+        } else if scree && y >= roof - 3 {
+            if y == roof && cold && roof >= 100 {
+                Snow
+            } else {
+                Stone
+            }
         } else if y == roof {
-            if mushroom {
+            if marsh && shore {
+                if patch.is_multiple_of(5) { Clay } else { Dirt }
+            } else if mushroom {
                 Mycelium
             } else if dry || shore {
                 Sand
@@ -61,12 +92,25 @@ fn ground(seed: u64, column: &mut Column, x: i64, z: i64, lx: usize, lz: usize) 
             }
         }
     });
+    if marsh && roof < SEA_LEVEL && patch.is_multiple_of(13) {
+        column.set(lx, (SEA_LEVEL + 1) as usize, lz, LilyPad);
+    }
     let top = roof as usize;
     if top + 1 >= HEIGHT || column.get(lx, top + 1, lz) != Air {
         return;
     }
     let vegetation = match column.get(lx, top, lz) {
         Grass if cold => SnowLayer,
+        Grass if modern && s.biome == Biome::BirchGrove && patch.is_multiple_of(23) => Flower,
+        Grass
+            if modern
+                && s.biome == Biome::Plains
+                && patch.is_multiple_of(5)
+                && field(seed ^ 0x2146, x, z, 10) > 100 =>
+        {
+            TallGrass
+        }
+        Grass if marsh && patch.is_multiple_of(9) => BrownMushroom,
         Grass if patch.is_multiple_of(121) => Rose,
         Grass if patch.is_multiple_of(97) => Flower,
         Grass if patch.is_multiple_of(13) => TallGrass,
@@ -77,24 +121,58 @@ fn ground(seed: u64, column: &mut Column, x: i64, z: i64, lx: usize, lz: usize) 
                 BrownMushroom
             }
         }
-        Sand if dry && patch.is_multiple_of(101) => Cactus,
+        Sand if dry
+            && (!modern || s.biome != Biome::MushroomShore)
+            && patch.is_multiple_of(101) =>
+        {
+            Cactus
+        }
         Sand if dry && patch.is_multiple_of(83) => DeadBush,
         _ => return,
     };
     if !protected {
-        column.set(lx, top + 1, lz, vegetation);
+        let count = if modern && vegetation == Cactus {
+            // Leave the same side clearance that a player needs to plant
+            // cactus. Sample across borders without loading the next column.
+            for (nx, nz) in [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)] {
+                let other = hash(seed ^ 69, nx, 0, nz);
+                if generator.base_surface(seed, nx, nz).height > roof
+                    || (other.is_multiple_of(101) && other < patch)
+                {
+                    return;
+                }
+            }
+            1 + ((patch >> 32) % 3) as usize
+        } else {
+            1
+        };
+        for dy in 1..=count {
+            column.set(lx, top + dy, lz, vegetation);
+        }
     }
 }
 
-fn forest(seed: u64, column: &mut Column, x0: i64, z0: i64) {
+fn forest(generator: Generator, seed: u64, column: &mut Column, x0: i64, z0: i64) {
     use Block::*;
     for gz in (z0 - 3).div_euclid(7)..=(z0 + 18).div_euclid(7) {
         for gx in (x0 - 3).div_euclid(7)..=(x0 + 18).div_euclid(7) {
             let h = hash(seed ^ 27, gx, 0, gz);
             let ax = gx * 7 + (h % 7) as i64;
             let az = gz * 7 + ((h >> 16) % 7) as i64;
-            let s = surface(seed, ax, az);
+            if generator == Generator::Uplands && crate::millwater::reshapes(ax, az) {
+                continue;
+            }
+            let s = generator.base_surface(seed, ax, az);
+            let modern = generator.uplands() && ax.abs().max(az.abs()) > 16;
             let chance = match s.biome {
+                Biome::BirchGrove => 1,
+                // Cluster trees into stands and leave walkable clearings.
+                // Keep the full cutout canopy of each tree, including on mobile.
+                Biome::Forest | Biome::Taiga if modern => match field(seed ^ 0x6d19, ax, az, 26) {
+                    450.. => 1,
+                    -300.. => 2,
+                    _ => 5,
+                },
                 Biome::Forest | Biome::Taiga => 2,
                 Biome::Swamp => 4,
                 Biome::ExtremeHills => 9,
@@ -104,6 +182,7 @@ fn forest(seed: u64, column: &mut Column, x0: i64, z0: i64) {
             };
             if !(h >> 24).is_multiple_of(chance)
                 || s.height < SEA_LEVEL
+                || modern && s.height == SEA_LEVEL
                 || ax.abs().max(az.abs()) < 5
             {
                 continue;
@@ -114,16 +193,40 @@ fn forest(seed: u64, column: &mut Column, x0: i64, z0: i64) {
             }
             let mushroom = s.biome == Biome::MushroomIsland;
             let spruce = s.biome == Biome::Taiga;
+            let birch = s.biome == Biome::BirchGrove
+                || modern && s.biome == Biome::Forest && (h >> 32).is_multiple_of(5);
+            let trunk = if mushroom {
+                BrownMushroomBlock
+            } else if birch {
+                BirchLog
+            } else if spruce && modern {
+                SpruceLog
+            } else {
+                Log
+            };
             let cap = if mushroom {
                 if h & 1 == 0 {
                     RedMushroomBlock
                 } else {
                     BrownMushroomBlock
                 }
+            } else if birch {
+                BirchLeaves
+            } else if spruce && modern {
+                SpruceLeaves
             } else {
                 Leaves
             };
-            let top = s.height + 4 + ((h >> 41) % 3) as i32 + if spruce { 2 } else { 0 };
+            let top = s.height
+                + 4
+                + ((h >> 41) % 3) as i32
+                + if spruce {
+                    2
+                } else if birch {
+                    1
+                } else {
+                    0
+                };
             for wz in (az - 3).max(z0)..=(az + 3).min(z0 + 15) {
                 for wx in (ax - 3).max(x0)..=(ax + 3).min(x0 + 15) {
                     let dx = (wx - ax).abs();
@@ -131,10 +234,23 @@ fn forest(seed: u64, column: &mut Column, x0: i64, z0: i64) {
                     let (lx, lz) = ((wx - x0) as usize, (wz - z0) as usize);
                     for y in s.height + 1..=top + 1 {
                         let b = if dx == 0 && dz == 0 && y <= top {
-                            if mushroom { BrownMushroomBlock } else { Log }
+                            trunk
                         } else {
                             let r = if mushroom {
                                 if y == top { 3 } else { 0 }
+                            } else if spruce && modern {
+                                match top - y {
+                                    -1 => {
+                                        if dx == 0 && dz == 0 {
+                                            1
+                                        } else {
+                                            0
+                                        }
+                                    }
+                                    0 | 1 | 3 => 1,
+                                    2 | 4 => 2,
+                                    _ => 0,
+                                }
                             } else if spruce {
                                 if y >= top {
                                     1
@@ -170,19 +286,27 @@ fn forest(seed: u64, column: &mut Column, x0: i64, z0: i64) {
 }
 
 pub fn launch_column(seed: u64, pos: ChunkPos) -> Column {
-    column(seed, pos, true)
+    column(seed, pos, Generator::Launch)
 }
-pub(crate) fn column(seed: u64, pos: ChunkPos, structures: bool) -> Column {
+pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
     let (x0, z0) = (i64::from(pos.x) * 16, i64::from(pos.z) * 16);
     let mut column = Column::empty();
     for lz in 0..WIDTH {
         for lx in 0..WIDTH {
-            ground(seed, &mut column, x0 + lx as i64, z0 + lz as i64, lx, lz);
+            ground(
+                generator,
+                seed,
+                &mut column,
+                x0 + lx as i64,
+                z0 + lz as i64,
+                lx,
+                lz,
+            );
         }
     }
-    forest(seed, &mut column, x0, z0);
-    if structures {
-        sites::place(seed, pos, &mut column);
+    forest(generator, seed, &mut column, x0, z0);
+    if generator.structures() {
+        sites::place(seed, pos, &mut column, generator);
     }
     column.compact();
     column

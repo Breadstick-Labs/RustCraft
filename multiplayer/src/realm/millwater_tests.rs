@@ -107,6 +107,52 @@ fn reverse_traversal_preserves_signed_borders_water_lighting_and_landmarks() {
     }
 }
 
+#[test]
+fn new_hosts_and_solo_agree_on_uplands_when_explored_in_reverse() -> anyhow::Result<()> {
+    let positions = [
+        (-21, -10),
+        (-7, 6),
+        (-7, 7),
+        (-1, -1),
+        (0, 0),
+        (2, -1),
+        (9, 18),
+        (41, -3),
+    ]
+    .map(|(x, z)| ChunkPos { x, z });
+    for seed in [64, 9472, u64::MAX, 0] {
+        for (structures, generator) in [
+            (true, Generator::Uplands),
+            (false, Generator::UplandsWilderness),
+        ] {
+            let mut solo = World::with_generator(seed, generator);
+            let first: BTreeMap<_, _> = positions
+                .iter()
+                .map(|&p| (p, digest(&mut solo, p)))
+                .collect();
+            let folder = tempfile::tempdir()?;
+            let mut host = Realm::open_with_rules(
+                folder.path(),
+                &(seed as i64).to_string(),
+                None,
+                Default::default(),
+                structures,
+            )?;
+            let (arrival, _) = host.join([6; 32], "Hiker".into(), 2)?;
+            assert_eq!((arrival.seed, arrival.generator), (seed, generator));
+            let hosted = &mut host.layers.get_mut(&Dimension::Overworld).unwrap().world;
+            for pos in positions.into_iter().rev() {
+                assert_eq!(
+                    digest(hosted, pos),
+                    first[&pos],
+                    "{generator:?} seed {seed} {pos:?}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 const A: [u8; 32] = [11; 32];
 const B: [u8; 32] = [42; 32];
 const OVER: Dimension = Dimension::Overworld;

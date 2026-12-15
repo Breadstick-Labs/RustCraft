@@ -1,0 +1,393 @@
+//! Local recipe browser. No inventory or gameplay commands are produced here.
+use super::{
+    catalog::{Catalog, Entry, Plan},
+    *,
+};
+use egui::{Button, FontId, Rect, RichText, ScrollArea, Sense, Ui, Vec2, vec2};
+
+const GOLD: Color32 = Color32::from_rgb(255, 211, 136);
+const CREAM: Color32 = Color32::from_rgb(255, 241, 216);
+
+struct Page {
+    item: usize,
+    uses: bool,
+    index: usize,
+}
+
+pub(super) struct Guide {
+    catalog: Catalog,
+    query: String,
+    results: Vec<usize>,
+    history: Vec<Page>,
+    pub typing: bool,
+}
+
+impl Guide {
+    pub fn new() -> Self {
+        let catalog = Catalog::new();
+        let results = (0..catalog.items.len()).collect();
+        Self {
+            catalog,
+            query: String::new(),
+            results,
+            history: vec![],
+            typing: false,
+        }
+    }
+
+    fn filter(&mut self) {
+        let query = self.query.trim().to_lowercase();
+        self.results = self
+            .catalog
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, e)| {
+                (e.label.to_lowercase().contains(&query) || e.stack.id.to_string() == query)
+                    .then_some(index)
+            })
+            .collect();
+    }
+
+    fn open(&mut self, item: usize) {
+        if self.history.last().is_some_and(|page| page.item == item) {
+            return;
+        }
+        let entry = &self.catalog.items[item];
+        self.history.push(Page {
+            item,
+            uses: entry.recipes.is_empty(),
+            index: 0,
+        });
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, actor: &Explorer) -> bool {
+        let screen = ctx.screen_rect();
+        let width = (screen.width() - 48.).clamp(212., 470.);
+        let height = (screen.height() - 48.).clamp(202., 530.);
+        let mut close = false;
+        self.typing = false;
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            screen,
+            0.,
+            Color32::from_black_alpha(105),
+        );
+        egui::Area::new("recipe_guide".into())
+            .movable(false)
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                crate::game_app::menu_frame()
+                    .inner_margin(12)
+                    .show(ui, |ui| {
+                        crate::game_app::menu_style(ui);
+                        ui.set_width(width);
+                        ui.set_height(height);
+                        ui.spacing_mut().button_padding = vec2(7., 5.);
+                        ui.spacing_mut().item_spacing = vec2(5., 5.);
+                        ui.horizontal(|ui| {
+                            if !self.history.is_empty()
+                                && ui.add_sized([56., 34.], Button::new("Back")).clicked()
+                            {
+                                self.history.pop();
+                            }
+                            let title = if width < 340. {
+                                "Recipes"
+                            } else {
+                                "Recipe guide"
+                            };
+                            ui.label(
+                                RichText::new(title)
+                                    .size(if width < 340. { 19. } else { 24. })
+                                    .color(GOLD),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    close = ui.add_sized([62., 34.], Button::new("Done")).clicked();
+                                },
+                            );
+                        });
+                        ui.separator();
+                        if let Some(page) = self.history.last_mut() {
+                            let entry = &self.catalog.items[page.item];
+                            let link = detail(ui, entry, page, &self.catalog, actor);
+                            if let Some(stack) = link
+                                && let Some(index) =
+                                    self.catalog.items.iter().position(|e| e.stack == stack)
+                            {
+                                self.open(index);
+                            }
+                        } else {
+                            self.browse(ui);
+                        }
+                    });
+            });
+        close
+    }
+
+    fn browse(&mut self, ui: &mut Ui) {
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            let search = ui.add(
+                egui::TextEdit::singleline(&mut self.query)
+                    .hint_text("Find an item or ID")
+                    .desired_width(ui.available_width() - 82.)
+                    .margin(egui::Margin::symmetric(8, 7)),
+            );
+            self.typing = search.has_focus();
+            changed = search.changed();
+            if ui
+                .add_enabled(
+                    !self.query.is_empty(),
+                    Button::new("Clear").min_size(vec2(58., 34.)),
+                )
+                .clicked()
+            {
+                self.query.clear();
+                changed = true;
+            }
+        });
+        if changed {
+            self.filter();
+        }
+        if self.results.is_empty() {
+            ui.label("No items found. Try a shorter name.");
+            return;
+        }
+        let mut scroll = ScrollArea::vertical()
+            .id_salt("item_index")
+            .auto_shrink([false, false]);
+        if changed {
+            scroll = scroll.vertical_scroll_offset(0.);
+        }
+        let mut selected = None;
+        scroll.show_rows(ui, 44., self.results.len(), |ui, rows| {
+            for row in rows {
+                let i = self.results[row];
+                let entry = &self.catalog.items[i];
+                let caption = if let Some(&index) = entry.recipes.first() {
+                    self.catalog.plans[index].station()
+                } else if !entry.uses.is_empty() {
+                    "Ingredient"
+                } else {
+                    "Item"
+                };
+                if item_row(ui, entry.stack, &entry.label, caption) {
+                    selected = Some(i);
+                }
+            }
+        });
+        if let Some(index) = selected {
+            self.open(index);
+        }
+    }
+}
+
+fn item_row(ui: &mut Ui, stack: Stack, label: &str, caption: &str) -> bool {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width() - 9., 44.), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, label));
+    let painter = ui.painter();
+    let hover = response.hovered() || response.has_focus();
+    painter.rect_filled(
+        rect,
+        2.,
+        if hover {
+            Color32::from_rgb(102, 70, 61)
+        } else {
+            Color32::from_rgb(49, 50, 69)
+        },
+    );
+    let at = rect.left_center();
+    crate::item_art::icon(
+        painter,
+        Rect::from_center_size(at + vec2(23., 0.), Vec2::splat(32.)),
+        stack,
+    );
+    let narrow = rect.width() < 395.;
+    let height = if narrow { -9. } else { 0. };
+    let name = painter.layout_no_wrap(label.into(), FontId::proportional(16.), CREAM);
+    let max = rect.width() - if narrow { 58. } else { 194. };
+    let scale = (max / name.size().x).min(1.);
+    painter.text(
+        at + vec2(47., height),
+        Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(16. * scale),
+        CREAM,
+    );
+    let (point, align) = if narrow {
+        (at + vec2(47., 10.), Align2::LEFT_CENTER)
+    } else {
+        (rect.right_center() - vec2(12., 0.), Align2::RIGHT_CENTER)
+    };
+    painter.text(point, align, caption, FontId::proportional(13.), GOLD);
+    response.clicked()
+}
+
+fn detail(
+    ui: &mut Ui,
+    entry: &Entry,
+    page: &mut Page,
+    book: &Catalog,
+    actor: &Explorer,
+) -> Option<Stack> {
+    let mut link = None;
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(32.), Sense::hover());
+        crate::item_art::icon(ui.painter(), r, entry.stack);
+        ui.label(RichText::new(&entry.label).size(19.));
+    });
+    ui.horizontal(|ui| {
+        for (uses, title, count) in [
+            (false, "Make", entry.recipes.len()),
+            (true, "Uses", entry.uses.len()),
+        ] {
+            let button = Button::new(format!("{title} ({count})"))
+                .selected(page.uses == uses)
+                .min_size(vec2(86., 34.));
+            if ui.add_enabled(count > 0, button).clicked() {
+                page.uses = uses;
+                page.index = 0;
+            }
+        }
+    });
+    if entry.recipes.is_empty() {
+        ui.weak("No crafting or furnace recipe.");
+    }
+    let options = if page.uses {
+        &entry.uses
+    } else {
+        &entry.recipes
+    };
+    if options.is_empty() {
+        return None;
+    }
+    if options.len() > 1 {
+        ui.horizontal(|ui| {
+            if ui.add_sized([52., 32.], Button::new("Prev")).clicked() {
+                page.index = (page.index + options.len() - 1) % options.len();
+            }
+            ui.label(format!("{} of {}", page.index + 1, options.len()));
+            if ui.add_sized([52., 32.], Button::new("Next")).clicked() {
+                page.index = (page.index + 1) % options.len();
+            }
+        });
+    }
+    let plan = &book.plans[options[page.index]];
+    ScrollArea::vertical()
+        .id_salt(("recipe", page.item, page.uses, page.index))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.separator();
+            ui.colored_label(GOLD, plan.station());
+            if page.uses {
+                ui.label(name(Some(plan.output)));
+            } else {
+                ui.label(format!(
+                    "Makes {}  ·  Select an ingredient to explore",
+                    plan.output.count
+                ));
+            }
+            if plan.shapeless {
+                ui.weak("Any arrangement");
+            }
+            if plan.side == 1 {
+                ui.weak("Add fuel such as coal.");
+            }
+            if let Some(stack) = diagram(ui, plan, page.uses) {
+                link = Some(stack);
+            }
+            ui.add_space(4.);
+            for (ingredient, count) in plan.ingredients() {
+                let pack = &actor.pack;
+                let held: usize = pack
+                    .items
+                    .belt
+                    .iter()
+                    .chain(&pack.items.bag)
+                    .chain(&pack.grid.slots)
+                    .chain([&pack.cursor])
+                    .flatten()
+                    .filter(|&&stack| ingredient.accepts(stack))
+                    .map(|stack| usize::from(stack.count))
+                    .sum();
+                if item_row(
+                    ui,
+                    ingredient.stack,
+                    &ingredient.label(),
+                    &format!("Need {count}  ·  Have {held}"),
+                ) {
+                    link = Some(ingredient.stack);
+                }
+            }
+        });
+    link
+}
+
+fn diagram(ui: &mut Ui, plan: &Plan, uses: bool) -> Option<Stack> {
+    let side = ((ui.available_width() - 55.) / 4.).clamp(30., 48.);
+    let n = plan.side as f32;
+    let width = (n + 1.) * side + 36.;
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), n * side), Sense::hover());
+    let origin = row.center() - vec2(width, n * side) * 0.5;
+    let cell = |offset| Rect::from_min_size(origin + offset, Vec2::splat(side)).shrink(1.);
+    let mut link = None;
+    let mut tile = |r: Rect, stack: Option<Stack>, id: usize, enabled: bool| {
+        let response = ui.interact(
+            r,
+            ui.id().with(("recipe_cell", id)),
+            if enabled {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        let hot = enabled && response.hovered();
+        ui.painter().rect_filled(
+            r,
+            2.,
+            if hot {
+                Color32::from_rgb(112, 74, 62)
+            } else {
+                Color32::from_rgb(43, 44, 61)
+            },
+        );
+        ui.painter().rect_stroke(
+            r,
+            2.,
+            (
+                1.,
+                if id == 9 {
+                    GOLD
+                } else {
+                    Color32::from_rgb(91, 87, 103)
+                },
+            ),
+            egui::StrokeKind::Inside,
+        );
+        if let Some(s) = stack {
+            paint_slot(ui.painter(), r, Slot::CraftResult, Some(s));
+            if enabled && response.clicked() {
+                link = Some(Stack { count: 1, ..s });
+            }
+            response.on_hover_text(name(Some(s)));
+        }
+    };
+    for y in 0..plan.side {
+        for x in 0..plan.side {
+            let index = y * 3 + x;
+            let ingredient = plan.cells[index];
+            tile(
+                cell(vec2(x as f32, y as f32) * side),
+                ingredient.map(|i| i.stack),
+                index,
+                ingredient.is_some(),
+            );
+        }
+    }
+    let offset = vec2(n * side + 36., (n - 1.) * side * 0.5);
+    tile(cell(offset), Some(plan.output), 9, uses);
+    inventory::craft_arrow(ui, origin + offset + vec2(-18., side * 0.5), side);
+    link
+}

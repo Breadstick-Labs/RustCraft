@@ -579,6 +579,27 @@ mod tests {
     }
 
     #[test]
+    fn the_edges_of_millwater_have_no_orphaned_canopies() {
+        for seed in [64, 9472, 0, u64::MAX] {
+            let mut w = World::new(seed);
+            for x in -2..=98 {
+                for z in -36..=36 {
+                    if (8..=92).contains(&x) && (-30..=30).contains(&z) {
+                        continue;
+                    }
+                    for y in 62..HEIGHT as i32 {
+                        let b = w.get(x, y, z);
+                        assert!(
+                            !b.natural_leaves() || supported_leaf(&mut w, [x, y, z]),
+                            "seed {seed} has orphaned {b:?} at {x},{y},{z}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn leaf_support_uses_six_face_steps_across_a_seam_and_is_rechecked_before_decay() {
         let mut w = World::new(64);
         let mut env = Environment::default();

@@ -7,7 +7,7 @@ Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to 
 | Control | How to use it |
 | --- | --- |
 | Left stick | Push to walk, including diagonally. Push all the way forward to sprint when your hunger allows. |
-| Open space | Drag to turn and aim the crosshair. You can move and look at the same time. |
+| Open space | Drag to turn and aim the crosshair. You can move and look at the same time. The name of the targeted block appears below the top controls. |
 | **Mine** | Tap to attack or hold to break a block. Drag while holding to adjust your aim. |
 | **Use** | Place the selected block, interact with a station or use an item. Hold to place repeatedly or draw a bow. |
 | **Jump** | Jump or swim up. Double-tap in Creative to toggle flight. Hold while flying to rise. |
@@ -18,6 +18,10 @@ Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to 
 | **Drop** | Toss one item from the selected stack. Walk over it after two seconds to pick it up in any mode. Creative keeps the original stack. |
 | Speech bubble | In multiplayer, tap to open chat. Use the keyboard’s Return key to send or **Close chat** to cancel. |
 | Pause | View or copy the world seed, resume, change settings, leave a server or **Save and return to title**. |
+
+### Looking up a recipe
+
+Open your backpack and tap **Recipes** above the crafting squares. The crafting table and Creative inventory have the same button in the top row. Search for **pickaxe** or tap **Wooden Pickaxe** in the starter list. Tap a stick to see how to make it, then **Back** to return to the pickaxe. Scroll for ingredient totals on a short screen. **Done** returns to your open inventory with everything still in place.
 
 ### Moving items in Survival
 

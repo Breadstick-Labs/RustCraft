@@ -3,6 +3,50 @@
 use super::*;
 use crate::{SMELTING, item, progress::Mode};
 
+/// One bit per writable address. A sweep is one bounded, duplicate-free
+/// action even when the pointer crosses a whole chest between server ticks.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Spread(u128);
+
+impl Spread {
+    fn addresses() -> impl Iterator<Item = (u128, Slot)> {
+        (0..9)
+            .map(Slot::Belt)
+            .chain((0..27).map(Slot::Bag))
+            .chain((0..9).map(Slot::Grid))
+            .chain((0..54).map(Slot::Chest))
+            .chain((0..4).map(Slot::Armor))
+            .chain((0..4).map(Slot::Brew))
+            .chain([Slot::SmeltInput, Slot::Fuel])
+            .enumerate()
+            .map(|(i, slot)| (1 << i, slot))
+    }
+
+    pub fn count(self) -> u8 {
+        self.0.count_ones() as u8
+    }
+
+    fn fits(slot: Slot, held: Stack, dest: Option<Stack>) -> bool {
+        accepts(slot, held)
+            && dest.is_none_or(|s| {
+                s.matches(held) && item(s.id).is_some_and(|def| s.count < def.limit)
+            })
+    }
+
+    /// Cap the preview in pointer order, before sending the set to the host.
+    pub fn visit(&mut self, slot: Slot, held: Stack, dest: Option<Stack>) -> bool {
+        if self.count() < held.count
+            && Self::fits(slot, held, dest)
+            && let Some((bit, _)) = Self::addresses().find(|&(_, s)| s == slot)
+            && self.0 & bit == 0
+        {
+            self.0 |= bit;
+            return true;
+        }
+        false
+    }
+}
+
 enum Output {
     Cursor,
     Slot(Slot),
@@ -29,7 +73,8 @@ impl Life {
     ) -> bool {
         if !matches!(
             cmd,
-            Command::QuickMove(_)
+            Command::Spread(_)
+                | Command::QuickMove(_)
                 | Command::MoveStack(..)
                 | Command::SwapBelt(..)
                 | Command::TakeOutput(_)
@@ -84,6 +129,21 @@ impl Life {
                         Some(_) => None,
                     };
                 }
+            }
+            Command::Spread(targets) => {
+                // Recheck live contents. Another player may have filled or
+                // replaced a destination since the gesture began.
+                let mut cursor = actor.pack.cursor;
+                for (bit, slot) in Spread::addresses() {
+                    let Some(held) = cursor else { break };
+                    if targets.0 & bit != 0
+                        && let Some(dest) = self.slot(actor, slot)
+                        && Spread::fits(slot, held, *dest)
+                    {
+                        Pack::transfer(&mut cursor, dest, true);
+                    }
+                }
+                actor.pack.cursor = cursor;
             }
             Command::QuickMove(slot) => self.quick_move(actor, slot),
             Command::MoveStack(from, to) => self.move_stack(actor, from, to, false),

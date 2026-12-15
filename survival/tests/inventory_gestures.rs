@@ -297,3 +297,53 @@ fn creative_cursor_and_direct_assignment_have_independent_destinations() {
     g.run(Command::CreativeAssign(wool, 0));
     assert_eq!(g.actor.pack.items.belt[0], None);
 }
+
+#[test]
+fn a_sweep_rechecks_the_live_cursor_slots_and_station_once() {
+    use rustcraft_survival::life::Spread;
+    let mut g = Session::open(None);
+    let held = stack(5, 8).unwrap();
+    g.actor.pack.cursor = Some(held);
+    let mut sweep = Spread::default();
+    for slot in [Belt(8), Bag(0), Bag(26), Grid(4), Grid(8), Chest(53)] {
+        assert!(sweep.visit(slot, held, None));
+        assert!(!sweep.visit(slot, held, None));
+    }
+    for slot in [
+        CraftResult,
+        SmeltResult,
+        Armor(0),
+        Belt(9),
+        Bag(27),
+        Grid(9),
+    ] {
+        assert!(!sweep.visit(slot, held, None));
+    }
+    assert!(!sweep.visit(Belt(1), held, stack(4, 2)));
+    assert!(!sweep.visit(Belt(1), held, stack(5, 64)));
+    g.actor.pack.items.bag[0] = stack(4, 2);
+    g.actor.pack.items.bag[26] = stack(5, 64);
+    g.actor.pack.items.belt[8] = stack(5, 63);
+    g.run(Command::Spread(sweep));
+    assert_eq!(g.actor.pack.cursor, stack(5, 6));
+    assert_eq!(g.actor.pack.grid.slots[4], stack(5, 1));
+    assert_eq!(g.actor.pack.grid.slots[8], None);
+    assert_eq!(g.actor.pack.items.bag[0], stack(4, 2));
+    assert_eq!(g.actor.pack.items.bag[26], stack(5, 64));
+    assert_eq!(g.actor.pack.items.belt[8], stack(5, 64));
+
+    let mut g = Session::open(Some(Block::CraftingTable));
+    let mut sweep = Spread::default();
+    for i in [8, 4, 0] {
+        assert_eq!(sweep.visit(Grid(i), stack(5, 2).unwrap(), None), i != 0);
+    }
+    g.actor.pack.cursor = stack(5, 2);
+    g.run(Command::Spread(sweep));
+    assert_eq!(g.actor.pack.cursor, None);
+    assert_eq!(g.actor.pack.grid.slots[4], stack(5, 1));
+    assert_eq!(g.actor.pack.grid.slots[8], stack(5, 1));
+    g.run(Command::Spread(sweep));
+    assert_eq!(g.actor.pack.cursor, None);
+    g.run(Command::Close);
+    assert_eq!(g.actor.pack.items.belt[0], stack(5, 2));
+}

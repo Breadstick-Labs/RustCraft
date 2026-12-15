@@ -98,7 +98,9 @@ impl Life {
                         Creature::Spider,
                         Creature::Enderman,
                     ][(h % 5) as usize]
-                } else if matches!(s.biome, Biome::Forest | Biome::Taiga) && h.is_multiple_of(7) {
+                } else if matches!(s.biome, Biome::Forest | Biome::BirchGrove | Biome::Taiga)
+                    && h.is_multiple_of(7)
+                {
                     Creature::Wolf
                 } else {
                     [

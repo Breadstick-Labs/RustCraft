@@ -10,7 +10,9 @@ RustCraft is a first-person voxel game for desktop and WebAssembly, written in R
 
 ## In this checkout
 
-Try [a flood harvester](docs/farming.md) in **RustCraft 1.3**. Grow sugar cane and cactus, cut down a tree and watch its leaves fall, or send a stream across a row of golden wheat. A second pulse returns the water to the dispenser. Open **Pause** to see or copy your world seed.
+Start a **RustCraft 1.4** world with seed **64** and [explore the Uplands](docs/uplands.md). Head southwest to a birch grove, follow a frozen river or climb above the spruce trees to the snow line. Aim at a block within reach to see its material and icon. Press **F1** to hide the HUD.
+
+Try [a flood harvester](docs/farming.md). Grow sugar cane and cactus, cut down a tree and watch its leaves fall, or send a stream across a row of golden wheat. A second pulse returns the water to the dispenser. Open **Pause** to see or copy your world seed.
 
 Follow the paired posts to [Millwater Reach](docs/millwater.md) in a new Survival world with structures enabled. Trade Sunreed for bread, swim through the flooded arch and bring home a reusable Waylamp or four Dayglass lights. Friends can join after the first trade and choose their own rewards. Try seed **64**.
 
@@ -22,7 +24,9 @@ Choose **Character** before entering a world. Select Lantern keeper, Shore scout
 - On desktop, to draw your own, select one of the three built-in outfits and choose **Export template**. Choose **Copy path** and paste the path into your file manager. Edit a copy of the PNG, choose **Refresh**, then select the file. Imports and exports preserve existing files.
 - Your profile remembers your selection. On joining a multiplayer game, the host receives the outfit pixels so nearby players can see them. This works without an external account or skin service.
 
-Press **E** in Survival to see your character, equipment, backpack and crafting grid. Click a stack and its destination or drag it across. Right-click to split a stack or place one item. Hover over a slot and press **1–9** to swap it with a hotbar slot. **Shift-click** moves items between your bag and hotbar, equips armor or transfers items into and out of a station. Click a crafting result to pick it up. Shift-click to craft as many as fit.
+Press **E** in Survival to see your character, equipment, backpack and crafting grid. Click a stack and its destination or drag it across. Right-click to split a stack or place one item. While carrying a stack, hold the right button and drag over slots. Release to place one in each highlighted slot, even if you cross it twice. Hover over a slot and press **1–9** to swap it with a hotbar slot. **Shift-click** moves items between your bag and hotbar, equips armor or transfers items into and out of a station. Click a crafting result to pick it up. Shift-click to craft as many as fit.
+
+Choose **Recipes** from your inventory or a crafting table. Search for an item or ID. **Make** shows the ingredients, layout, station and output. **Uses** shows recipes that accept the item. Select an ingredient to follow it, **Back** to retrace your steps or **Done** to return to your grid. The guide counts items in your bag, hotbar, crafting grid and hand.
 
 In Creative, press **E** to browse 270 stacks. Search by name or numeric item ID. Click an item and then a hotbar slot, drag a stack to the hotbar, or hover and press **1–9**. Shift-click a catalog item to assign a stack to the selected slot. Shift-click a hotbar slot or drag it back to the catalog to clear it. On a touch screen, select a slot and tap an item. Choose **Done** to return.
 
@@ -34,7 +38,7 @@ To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at 
 
 Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two supported spaces or click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
-**Compatibility.** Use matching 1.3 clients and hosts (graphical protocol 22). [Back up your world](docs/server.md) before upgrading. Existing worlds keep their original terrain, including unexplored shores. Only new worlds generate wild sugar cane. New saves can contain block states that earlier releases cannot read.
+**Compatibility.** Use matching 1.4 clients, agents and hosts (graphical protocol 23). [Back up your world](docs/server.md) before upgrading. Existing worlds keep their original terrain, even in unexplored areas. Start a new world for the Uplands landscape. Older builds cannot read the new generator IDs.
 
 ## Play with AI agents
 
@@ -86,6 +90,7 @@ Hold the primary mouse button on a log until it breaks and walk over the drop. O
 | Ctrl + forward, or double-tap forward | Sprint while sufficiently fed |
 | Primary mouse button | Hold to mine a block or click to attack |
 | Secondary mouse button | Use a held item, place a block or open a station. Hold to draw a bow or guard with a sword |
+| Mouse wheel | Step through the hotbar one slot at a time, wrapping between 1 and 9 |
 | 1–9 / E / Q | Select a hotbar slot / open inventory or Creative palette / drop one item |
 | Double-tap jump / middle click | Toggle Creative flight / select a targeted block in Creative |
 | T or / | Open multiplayer chat or enter a command |

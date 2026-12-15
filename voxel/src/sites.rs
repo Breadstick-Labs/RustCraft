@@ -1,7 +1,7 @@
 //! Structures are sampled from world-space anchors. Each chunk writes only its
 //! own intersection, so exploration order cannot cut a corridor or canopy.
-use crate::climate::{Biome, hash, surface};
-use crate::{Block, ChunkPos, Column, HEIGHT};
+use crate::climate::{Biome, hash};
+use crate::{Block, ChunkPos, Column, Generator, HEIGHT};
 
 pub fn strongholds(seed: u64) -> [[i32; 2]; 3] {
     const RING: [(i32, i32); 12] = [
@@ -28,6 +28,7 @@ pub fn strongholds(seed: u64) -> [[i32; 2]; 3] {
 
 struct Brush<'a> {
     column: &'a mut Column,
+    generator: Generator,
     x: i64,
     z: i64,
 }
@@ -65,13 +66,13 @@ impl Brush<'_> {
         use Block::*;
         for dz in -22..=22 {
             for dx in -2..=2 {
-                let y = surface(seed, x + dx, z + dz).height;
+                let y = self.generator.base_surface(seed, x + dx, z + dz).height;
                 self.at(x + dx, y, z + dz, Gravel);
             }
         }
         for (dx, dz) in [(-7, -12), (8, -3), (-7, 10), (8, 17)] {
             let (hx, hz) = (x + dx, z + dz);
-            let y = surface(seed, hx, hz).height as i64;
+            let y = self.generator.base_surface(seed, hx, hz).height as i64;
             self.box_fill([hx - 3, y - 5, hz - 3], [hx + 3, y, hz + 3], Cobblestone);
             self.room([hx, y, hz], [3, 3, 5], Planks);
             for corner in [-3, 3] {
@@ -93,7 +94,7 @@ impl Brush<'_> {
         }
         let fx = x + 8;
         let fz = z - 15;
-        let y = surface(seed, fx, fz).height;
+        let y = self.generator.base_surface(seed, fx, fz).height;
         for dz in -4..=4 {
             for dx in -3..=3 {
                 self.at(fx + dx, y, fz + dz, if dx == 0 { Water } else { Farmland });
@@ -157,10 +158,15 @@ impl Brush<'_> {
     }
 }
 
-pub(crate) fn place(seed: u64, pos: ChunkPos, column: &mut Column) {
+pub(crate) fn place(seed: u64, pos: ChunkPos, column: &mut Column, generator: Generator) {
     let x = i64::from(pos.x) * 16;
     let z = i64::from(pos.z) * 16;
-    let mut w = Brush { column, x, z };
+    let mut w = Brush {
+        column,
+        x,
+        z,
+        generator,
+    };
     // Iterate candidates within the maximum structure extent of this column.
     for (salt, spacing, reach) in [(13, 176, 24), (41, 96, 5), (56, 224, 34)] {
         for iz in (z - reach).div_euclid(spacing)..=(z + 15 + reach).div_euclid(spacing) {
@@ -172,8 +178,10 @@ pub(crate) fn place(seed: u64, pos: ChunkPos, column: &mut Column) {
                     continue;
                 }
                 match salt {
-                    13 if matches!(surface(seed, ax, az).biome, Biome::Plains | Biome::Desert)
-                        && ax.abs().max(az.abs()) > 32 =>
+                    13 if matches!(
+                        generator.base_surface(seed, ax, az).biome,
+                        Biome::Plains | Biome::Desert
+                    ) && ax.abs().max(az.abs()) > 32 =>
                     {
                         w.village(ax, az, seed)
                     }

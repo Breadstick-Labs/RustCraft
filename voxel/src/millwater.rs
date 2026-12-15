@@ -103,16 +103,23 @@ impl Reach {
     }
 }
 
+/// Footprint of the surface replacement, including the first four
+/// trail steps. A tree rooted here would lose its trunk but could leave
+/// its canopy in a different column.
+pub(crate) fn reshapes(x: i64, z: i64) -> bool {
+    (1..96).contains(&x) && z.abs() < 34 && (x >= 5 || z.abs() <= 1)
+}
+
 pub(crate) fn surface(seed: u64, x: i32, z: i32, old: Surface) -> Surface {
-    if (1..96).contains(&x) && (-33..=33).contains(&z) {
+    if reshapes(x.into(), z.into()) {
         Reach::new(seed).terrain(x, z, old)
     } else {
         old
     }
 }
 
-pub(crate) fn column(seed: u64, pos: ChunkPos) -> Column {
-    let mut col = crate::launch_column(seed, pos);
+pub(crate) fn column(seed: u64, pos: ChunkPos, generator: crate::Generator) -> Column {
+    let mut col = crate::launch_terrain::column(seed, pos, generator);
     if !(0..=5).contains(&pos.x) || !(-3..=2).contains(&pos.z) {
         return col;
     }
@@ -125,10 +132,10 @@ pub(crate) fn column(seed: u64, pos: ChunkPos) -> Column {
         }
         for lx in 0..WIDTH {
             let x = pos.x * 16 + lx as i32;
-            if x == 0 || (x < 5 && z.abs() > 1) {
+            if !reshapes(x.into(), z.into()) {
                 continue;
             }
-            let old = climate::surface(seed, x.into(), z.into());
+            let old = generator.base_surface(seed, x.into(), z.into());
             let terrain = reach.terrain(x, z, old);
             let top = terrain.height;
             let wet =
@@ -218,7 +225,7 @@ pub(crate) fn column(seed: u64, pos: ChunkPos) -> Column {
             continue;
         }
         let top = reach
-            .terrain(x, z, climate::surface(seed, x.into(), z.into()))
+            .terrain(x, z, generator.base_surface(seed, x.into(), z.into()))
             .height;
         if top < climate::SEA_LEVEL || reach.channel(x, z) {
             continue;

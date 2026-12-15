@@ -11,14 +11,26 @@ pub enum Generator {
     Millwater = 6,
     Riverbanks = 7,
     RiverbanksWilderness = 8,
+    Uplands = 9,
+    UplandsWilderness = 10,
 }
 
 impl Generator {
     /// Selecting a generator is a creation decision. Saves always use from_version.
-    pub const CURRENT: Self = Self::Riverbanks;
-    pub const WILDERNESS: Self = Self::RiverbanksWilderness;
+    pub const CURRENT: Self = Self::Uplands;
+    pub const WILDERNESS: Self = Self::UplandsWilderness;
     pub const fn has_millwater(self) -> bool {
-        matches!(self, Self::Millwater | Self::Riverbanks)
+        matches!(self, Self::Millwater | Self::Riverbanks | Self::Uplands)
+    }
+    pub(crate) const fn uplands(self) -> bool {
+        matches!(self, Self::Uplands | Self::UplandsWilderness)
+    }
+    pub(crate) fn base_surface(self, seed: u64, x: i64, z: i64) -> climate::Surface {
+        if self.uplands() {
+            crate::uplands::surface(seed, x, z)
+        } else {
+            climate::surface(seed, x, z)
+        }
     }
     pub const fn legacy_overworld(self) -> bool {
         matches!(
@@ -39,6 +51,8 @@ impl Generator {
             6 => Some(Self::Millwater),
             7 => Some(Self::Riverbanks),
             8 => Some(Self::RiverbanksWilderness),
+            9 => Some(Self::Uplands),
+            10 => Some(Self::UplandsWilderness),
             _ => None,
         }
     }
@@ -46,11 +60,12 @@ impl Generator {
         match self {
             Self::Preview => Column::preview(seed, pos),
             Self::Launch => launch_column(seed, pos),
-            Self::Millwater => crate::millwater::column(seed, pos),
-            Self::Riverbanks | Self::RiverbanksWilderness => {
-                riverbanks(seed, pos, self.has_millwater())
-            }
-            Self::LaunchWilderness => crate::launch_terrain::column(seed, pos, false),
+            Self::Millwater => crate::millwater::column(seed, pos, self),
+            Self::Riverbanks
+            | Self::RiverbanksWilderness
+            | Self::Uplands
+            | Self::UplandsWilderness => riverbanks(seed, pos, self),
+            Self::LaunchWilderness => crate::launch_terrain::column(seed, pos, self),
             Self::Nether => crate::realms::nether_column(seed, pos),
             Self::End => crate::realms::end_column(seed, pos),
         }
@@ -67,18 +82,21 @@ impl Generator {
             | Self::LaunchWilderness
             | Self::Millwater
             | Self::Riverbanks
-            | Self::RiverbanksWilderness => [0, climate::surface(seed, 0, 0).height + 1, 0],
+            | Self::RiverbanksWilderness
+            | Self::Uplands
+            | Self::UplandsWilderness => [0, self.base_surface(seed, 0, 0).height + 1, 0],
         }
     }
 }
 
 /// Keep released landscapes reproducible. New worlds add small, harvestable
 /// stands along the two possible waterlines after structures have been built.
-fn riverbanks(seed: u64, pos: ChunkPos, mill: bool) -> Column {
+fn riverbanks(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
+    let mill = generator.has_millwater();
     let mut column = if mill {
-        crate::millwater::column(seed, pos)
+        crate::millwater::column(seed, pos, generator)
     } else {
-        crate::launch_terrain::column(seed, pos, false)
+        crate::launch_terrain::column(seed, pos, generator)
     };
     let reach = mill && (1..=2).contains(&pos.x) && (-2..=1).contains(&pos.z);
     let river = reach

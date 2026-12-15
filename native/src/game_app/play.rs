@@ -90,6 +90,9 @@ impl Desktop {
         if !open {
             self.palette.typing = false;
         }
+        if open && ctx.input(|i| i.key_pressed(Key::Escape)) && self.palette.close_guide() {
+            return;
+        }
         if ctx.input(|i| {
             (input::just_pressed(i, self.prefs.key(Binding::Inventory))
                 && !self.palette.typing
@@ -119,6 +122,7 @@ impl Desktop {
     pub(super) fn pause(&mut self, ctx: &egui::Context) {
         self.menu = Menu::Paused;
         self.previous_feet = None;
+        self.palette.cancel_drag();
         self.input.cancel_weapon();
         self.capture(ctx, false);
     }

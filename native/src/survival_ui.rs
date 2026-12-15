@@ -1,5 +1,8 @@
 mod belt;
+mod catalog;
+mod guide;
 mod inventory;
+mod sweep;
 use eframe::egui::{self, Align2, Color32};
 use rustcraft_survival::{
     Furnace, Slot, Stack, creative, item,
@@ -66,7 +69,7 @@ fn grid_button(
     value: Option<Stack>,
     index: Slot,
     selected: bool,
-    cmd: &mut Option<Command>,
+    grid: &mut sweep::Grid,
 ) {
     let side = side(ui.ctx());
     let (rect, button) = ui.allocate_exact_size(egui::Vec2::splat(side), slot_sense());
@@ -94,7 +97,9 @@ fn grid_button(
         egui::StrokeKind::Inside,
     );
     paint_slot(painter, rect, index, value);
-    interact(button, value, index, cmd);
+    grid.slots
+        .push((index, rect.intersect(ui.clip_rect()), value));
+    interact(button, value, index, &mut grid.cmd);
 }
 
 fn paint_slot(painter: &egui::Painter, rect: egui::Rect, index: Slot, value: Option<Stack>) {
@@ -181,7 +186,9 @@ fn interact(button: egui::Response, value: Option<Stack>, index: Slot, cmd: &mut
             }
         }
     });
-    if let Some(stack) = value {
+    if let Some(stack) = value
+        && response.drag_started_by(egui::PointerButton::Primary)
+    {
         response.dnd_set_drag_payload(DragStack {
             stack,
             source: DragSource::Slot(index),
@@ -210,9 +217,21 @@ pub struct Palette {
     query: String,
     pub typing: bool,
     entries: Vec<(u16, Stack, String)>,
-    tap: inventory::Tap,
+    panel: inventory::Panel,
 }
 impl Palette {
+    pub fn cancel_drag(&mut self) {
+        self.panel.drag = None;
+    }
+
+    pub fn close_guide(&mut self) -> bool {
+        if self.panel.guide.take().is_some() {
+            self.typing = false;
+            return true;
+        }
+        false
+    }
+
     fn refresh(&mut self) {
         self.entries = creative::search(&self.query).collect();
     }
@@ -230,7 +249,18 @@ impl Palette {
                 frame.show(ui, |ui| {
                     ui.set_width(width);
                     crate::game_app::menu_style(ui);
-                    ui.heading("Creative inventory");
+                    ui.horizontal(|ui| {
+                        ui.heading(if width < 365. {
+                            "Creative"
+                        } else {
+                            "Creative inventory"
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if inventory::recipes(ui) {
+                                self.panel.guide = Some(guide::Guide::new());
+                            }
+                        });
+                    });
                     let input = ui.add(
                         egui::TextEdit::singleline(&mut self.query)
                             .hint_text("Find a block or item")
@@ -360,8 +390,16 @@ pub fn hud(
 ) -> Option<Command> {
     let mut cmd = None;
     let creative = actor.mode == rustcraft_survival::progress::Mode::Creative;
-    if !touch() || matches!(actor.station, Station::Closed) || actor.vitals.health == 0 {
-        palette.tap = inventory::Tap::Stack;
+    if matches!(actor.station, Station::Closed) || actor.vitals.health == 0 {
+        palette.panel = Default::default();
+    }
+    if let Some(guide) = &mut palette.panel.guide {
+        if guide.show(ctx, actor) {
+            palette.close_guide();
+        } else {
+            palette.typing = guide.typing;
+        }
+        return None;
     }
     if matches!(actor.station, Station::Closed)
         || (creative && matches!(actor.station, Station::Pack))
@@ -401,6 +439,7 @@ pub fn hud(
         }
         return action;
     }
+    palette.panel.touch = touch();
     inventory::panel(
         ctx,
         actor,
@@ -408,6 +447,6 @@ pub fn hud(
         *active,
         furnace,
         chest,
-        touch().then_some(&mut palette.tap),
+        &mut palette.panel,
     )
 }

@@ -136,7 +136,24 @@ async fn two_players_craft_and_contest_a_chest_then_recover_their_items_after_re
     } else {
         &mut second
     };
-    winner.exchange(click(Slot::Chest(53), true)).await?;
+    // Exercise a high address on the wire and verify the host distributes
+    // just one plank to each destination before the clients disconnect.
+    let mut sweep = rustcraft_survival::life::Spread::default();
+    for slot in [Slot::Chest(53), Slot::Belt(0)] {
+        assert!(sweep.visit(slot, planks, None));
+    }
+    let swept = winner
+        .exchange(Input {
+            command: Some(Command::Spread(sweep)),
+            ..Default::default()
+        })
+        .await?;
+    assert_eq!(
+        swept.explorer.pack.cursor,
+        Some(Stack { count: 2, ..planks })
+    );
+    assert_eq!(swept.explorer.pack.items.belt[0], Some(Stack::one(5)));
+    assert_eq!(swept.chest.unwrap()[53], Some(Stack::one(5)));
     winner.exchange(click(Slot::Belt(0), false)).await?;
     drop((first, second));
     host.shutdown().await?;

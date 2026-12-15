@@ -202,7 +202,7 @@ impl Desktop {
             * glam::Mat4::look_to_rh(eye, look, glam::Vec3::Y)
     }
 
-    pub(super) fn backdrop(&mut self, ctx: &egui::Context) {
+    pub(super) fn backdrop(&mut self, ctx: &egui::Context) -> Option<[i32; 3]> {
         if self.menu.is_home() {
             let t = self
                 .smoke
@@ -210,7 +210,7 @@ impl Desktop {
                 .and_then(|s| s.title_seconds())
                 .unwrap_or_else(|| ctx.input(|i| i.time) as f32);
             self.lake.paint(ctx, t);
-            return;
+            return None;
         }
         let area = ctx.screen_rect();
         let radius = if self.online.playing {
@@ -240,7 +240,7 @@ impl Desktop {
         if self.menu == Menu::Loading {
             if self.scene.spawn_progress() < 1. {
                 self.lake.paint(ctx, ctx.input(|i| i.time) as f32);
-                return;
+                return None;
             }
             // World loading time must not become a burst of simulation steps.
             if self.smoke.is_none() && !ctx.input(|i| i.focused) {
@@ -312,6 +312,7 @@ impl Desktop {
         };
         ctx.layer_painter(egui::LayerId::background())
             .add(Callback::new_paint_callback(area, cb));
+        target
     }
 
     fn mining_progress(&self, target: Option<[i32; 3]>) -> f32 {

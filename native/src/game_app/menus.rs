@@ -75,7 +75,7 @@ impl Desktop {
         }
     }
 
-    pub(super) fn controls(&mut self, ctx: &egui::Context) {
+    pub(super) fn controls(&mut self, ctx: &egui::Context, target: Option<[i32; 3]>) {
         if self.wardrobe.open {
             self.character_panel(ctx);
         } else if self.journal.open {
@@ -94,7 +94,7 @@ impl Desktop {
                         self.menu = Menu::Title;
                     }
                 }
-                Menu::Play => self.hud(ctx),
+                Menu::Play => self.hud(ctx, target),
                 Menu::New | Menu::Load | Menu::Loading | Menu::Paused | Menu::Fallen => {
                     self.dialog(ctx)
                 }
