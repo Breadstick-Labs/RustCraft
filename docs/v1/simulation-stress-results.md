@@ -1,5 +1,29 @@
 # Simulation and multiplayer stress results
 
+## 1.5.0 on Apple silicon
+
+The 1.5.0 candidate at `c091586` passed all 22 [scale 4 checks](simulation-stress.md) on an Apple M2 Pro with 12 CPU cores and 16 GiB of memory running macOS 27.2.1. Run `./scripts/stress-server.ps1 -Scale 4 -Clients 32 -WebClients 16 -Profile release -ReplayTerrain` in PowerShell to repeat this test.
+
+Each host sustained 20 ticks per second on loopback with 16 QUIC and 16 WebSocket clients. These clients exercise both protocols without running a browser. Across seven hosts, 2,572 measured ticks produced 82,293 exchanges. Every client converged on the same world. In the mixed workload some observers skipped one intermediate tick. Client times include the wait for a server update. The terrain column measures a separate CPU replay. Each replay rebuilt all 289 visible meshes independently and checked their contents.
+
+All timings below are in milliseconds.
+
+| Workload | Local max | Server p99 | Server max | QUIC p99 | WebSocket p99 | Terrain p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control | 0.22 | 0.94 | 1.49 | 53.28 | 53.10 | 0.50 |
+| Burst | 9.09 | 13.66 | 14.66 | 59.19 | 59.03 | 0.62 |
+| Chain | 11.81 | 13.72 | 28.27 | 56.90 | 56.70 | 0.55 |
+| Clock | 24.17 | 21.01 | 26.64 | 66.83 | 66.91 | 0.81 |
+| Harvest | 22.61 | 19.09 | 32.84 | 67.00 | 67.35 | 0.77 |
+| Spawners | 17.85 | 8.78 | 22.05 | 54.84 | 55.15 | 0.43 |
+| Mixed | 26.19 | 31.08 | 45.73 | 70.73 | 70.74 | 0.73 |
+
+Both farm runs counted 1,477 harvested melons and 7,428 slices from 6,144 extensions. The dedicated server also resumed a pending chain after a restart and finished it with the returning players connected.
+
+An earlier run at `2f6bfd3` passed the correctness checks but missed the local time target on 7 of 852 mixed ticks. Its slowest local tick was 175.89 ms. All 852 stayed below 50 ms on the repeat. Both runs met the host targets. The cause of the first spike is unknown. These measurements do not predict frame rates, wide-area latency or performance on a different machine.
+
+## 1.0.1 on Windows
+
 **All 26 scale 4 release measurements passed.** The 22 checks in the full suite, three additional mixed runs and a 20-minute endurance run completed without crashes, unexpected disconnects or divergent terrain. The 32-player hosts processed 29,128 timed ticks. None exceeded 50 ms and the slowest took 33.73 ms.
 
 The closest result to the 75 ms client p99 target was the mixed workload, at 74.71 ms over QUIC and 74.67 ms over WebSockets. Clients completed 932,081 exchanges on the timed hosts and another 17,920 across the dedicated server restart.
