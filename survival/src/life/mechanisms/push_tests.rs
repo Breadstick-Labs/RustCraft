@@ -82,7 +82,10 @@ fn contact_is_atomic_and_a_stalled_stroke_retries_after_reload() {
                 player.apply_push(&w);
                 assert_eq!(player.feet, target, "{d:?} {n}");
                 assert_eq!(life.machines.signal(BASE), 15);
-                assert_eq!(at(&mut w, front), if n == 0 { PistonHead } else { Stone });
+                assert_eq!(
+                    at(&mut w, front),
+                    if n == 0 { Block::piston_head(d) } else { Stone }
+                );
                 assert!(!player.obstructed_by_edit(&w));
                 for e in &life.entities {
                     // On a downward stroke a short body standing a full
@@ -150,7 +153,7 @@ fn a_fence_arm_cannot_grow_through_a_neighbouring_pickup() {
     l.entities[0].at[0] += 0.4;
     l.time = 2;
     l.step_machines(&mut w, &[]);
-    assert_eq!(at(&mut w, pos(d, 1)), PistonHead);
+    assert_eq!(at(&mut w, pos(d, 1)), PistonHeadEast);
     assert_eq!(at(&mut w, [x, y, z + 1]), Fence);
 }
 
@@ -274,7 +277,7 @@ fn an_old_missing_head_rechecks_its_power_and_cannot_overwrite_a_chest() {
     place(&mut w, head, Air);
     l.machines.neighbor_change(head);
     l.tick(&mut w, &[]);
-    assert_eq!(at(&mut w, head), PistonHead);
+    assert_eq!(at(&mut w, head), PistonHeadEast);
     assert_eq!(l.machines.signal(BASE), 15);
 }
 

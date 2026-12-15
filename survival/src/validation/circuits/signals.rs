@@ -210,7 +210,7 @@ fn removing_an_attached_switch_releases_its_load_through_an_opaque_support() {
         m.tick(&mut w, 0);
         assert!(m.interact(&mut w, lever, 1));
         m.tick(&mut w, 1);
-        let extended = read(&mut w, head) == Block::PistonHead;
+        let extended = read(&mut w, head) == Block::PistonHeadEast;
         assert_eq!(extended, conducts, "{support:?} active");
         place(&mut w, &mut m, lever, Block::Air, EAST);
         m.tick(&mut w, 2);

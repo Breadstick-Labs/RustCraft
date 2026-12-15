@@ -31,7 +31,7 @@ fn a_stroke_replaces_the_previous_pose_before_the_next_draw() {
         motion.sent(start, Input::default(), None, &actor, &mut world);
         let pushed = Vec3::from(player.feet) + delta;
         player.feet = pushed.to_array();
-        world.set(8, 121, 12, Block::PistonHead);
+        world.set(8, 121, 12, Block::piston_head(delta.as_ivec3().to_array()));
         world.unload(ChunkPos::at(8, 12));
         let now = start + TICK_DURATION;
         motion.receive(now, 2, player, 0, &actor, &mut world);

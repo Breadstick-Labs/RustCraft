@@ -27,6 +27,23 @@ class Probes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Missing.*b.*extra.*a"):
             run.require("states", ["a", "a"], ["a", "b"])
 
+    def test_head_orientation_survives_upgrade_and_distinguishes_a_normal_retraction(self):
+        heads = {}
+        for base, material in (("Piston", 33), ("StickyPiston", 29)):
+            for i, side in enumerate("east west up down south north".split()):
+                direction = [0, 0, 0]
+                direction[i // 2] = (-1) ** i
+                heads[f"{base}/{side}"] = dict(base=material, material=34, state=306 + i,
+                                                direction=direction, plate_depth=0.75,
+                                                upgraded=True, pulled=material == 29)
+        run.validate_piston_heads(heads)
+        for key in heads:
+            with patch.dict(heads[key], direction=[0, 0, 0]), self.assertRaisesRegex(ValueError, "direction"):
+                run.validate_piston_heads(heads)
+        del heads["Piston/south"]
+        with self.assertRaisesRegex(ValueError, "Piston/south"):
+            run.validate_piston_heads(heads)
+
     def test_birth_checks_both_parents_growth_and_shared_experience(self):
         animals = {"Sheep": (296, 124), "Cow": (296,), "Chicken": (295, 296, 361, 362),
                    "Mooshroom": (296,), "Pig": (296,)}

@@ -238,7 +238,7 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
             let high = Vec3::from(part.max.map(f32::from));
             // Partial pieces sample the texels they occupy in a block.
             // Build those faces in the original grid before rotating them.
-            let crop = b != Block::PistonHead && (part.min != [0; 3] || part.max != [16; 3]);
+            let crop = !b.is_piston_head() && (part.min != [0; 3] || part.max != [16; 3]);
             let tint = crate::terrain::color(b, 1, true);
             let mid = (low + high) * 0.5;
             let half = (high - low) * 0.5;

@@ -73,7 +73,7 @@ impl Life {
         // Progress follows the face under the cursor. Door removal still
         // starts at the lower half, where the hinge state lives.
         let face = at(world, selected);
-        let (position, mined_block) = if face == Block::PistonHead
+        let (position, mined_block) = if face.is_piston_head()
             && let Some(base) = self.machines.piston_owner(world, selected)
         {
             // Either half uses the base for mining progress,
@@ -122,7 +122,7 @@ impl Life {
             actor.reset_mining();
             return;
         };
-        let material = if face == Block::PistonHead {
+        let material = if face.is_piston_head() {
             mined_block
         } else {
             face

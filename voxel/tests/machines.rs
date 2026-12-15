@@ -26,7 +26,7 @@ fn dust_repeater_sticky_door_crosses_chunk_seam_and_retracts() {
     assert_eq!(m.signal([15, y, 1]), 14);
     assert_eq!(w.get(18, y, 1), Block::Stone);
     m.tick(&mut w, 2);
-    assert_eq!(w.get(18, y, 1), Block::PistonHead);
+    assert_eq!(w.get(18, y, 1), Block::PistonHeadEast);
     assert_eq!(w.get(19, y, 1), Block::Stone);
     m.interact(&mut w, [13, y, 1], 3);
     m.tick(&mut w, 3);
@@ -49,7 +49,7 @@ fn piston_rejects_thirteen_blocks_and_obsidian_without_partial_edits() {
         assert_eq!(
             w.get(1, 120, 0),
             if count == 12 {
-                Block::PistonHead
+                Block::PistonHeadEast
             } else {
                 block
             }

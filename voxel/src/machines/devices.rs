@@ -75,7 +75,7 @@ impl Machines {
                 .get(&p)
                 .is_some_and(|v| matches!(v.id, 29 | 33) && v.signal != 0)
             && !b.is_hall_fixture()
-            && !matches!(b.launch_id(), 23 | 26 | 61..=64 | 68 | 71 | 90)
+            && !matches!(b.launch_id(), 23 | 26 | 34 | 61..=64 | 68 | 71 | 90)
             && !matches!(
                 b,
                 Block::Obsidian
@@ -88,7 +88,6 @@ impl Machines {
                     | Block::EnchantingTable
                     | Block::EndPortalFrame
                     | Block::EndPortal
-                    | Block::PistonHead
                     | Block::MovingPiston
             )
     }
@@ -178,8 +177,8 @@ impl Machines {
                 let from = offset(head, d, i);
                 self.shift(w, from, offset(from, d, 1));
             }
-            self.write(w, head, Block::PistonHead);
-        } else if read(w, head) == Block::PistonHead {
+            self.write(w, head, Block::piston_head(d));
+        } else if read(w, head).fits_piston(d) {
             self.write(w, head, Block::Air);
             if self.nodes[&p].id == 29 {
                 let from = offset(head, d, 1);

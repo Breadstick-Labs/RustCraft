@@ -211,7 +211,7 @@ impl Build {
             if harvesting && *strokes == 0 && block == Block::Melon {
                 self.fruit.insert([*x, *y + 1, *z]);
             }
-            let now = block == Block::PistonHead;
+            let now = block.is_piston_head();
             if now && !*extended {
                 self.work.extensions += 1;
                 *strokes += 1;

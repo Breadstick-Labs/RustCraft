@@ -61,6 +61,29 @@ impl Block {
         Some(Self::ALL[self.device_base()? as usize + aim_index(look)])
     }
 
+    pub const fn is_piston_head(self) -> bool {
+        self.launch_id() == 34
+    }
+
+    pub fn piston_head(facing: Cell) -> Self {
+        NEIGHBORS
+            .iter()
+            .position(|d| *d == facing)
+            .map_or(Self::PistonHead, |i| {
+                Self::ALL[Self::PistonHeadEast as usize + i]
+            })
+    }
+
+    /// Legacy heads have no direction until the owning machine ticks.
+    pub fn head_direction(self) -> Option<Cell> {
+        let index = (self as usize).checked_sub(Self::PistonHeadEast as usize)?;
+        NEIGHBORS.get(index).copied()
+    }
+
+    fn fits_piston(self, facing: Cell) -> bool {
+        self == Self::PistonHead || self.head_direction() == Some(facing)
+    }
+
     /// Replicate the same direction that drives the circuit to observers.
     pub fn device_front(self) -> Option<Cell> {
         let index = (self as usize).checked_sub(self.device_base()? as usize)?;
@@ -301,7 +324,7 @@ impl Machines {
         for (&p, n) in &self.nodes {
             if matches!(n.id, 29 | 33)
                 && n.signal != 0
-                && world.edited_block(offset(p, n.facing, 1)) != Some(Block::PistonHead)
+                && world.edited_block(offset(p, n.facing, 1)) != Some(Block::piston_head(n.facing))
             {
                 self.receivers.insert(p);
             }
@@ -357,7 +380,7 @@ impl Machines {
             }
             if matches!(old.id, 29 | 33) && old.signal != 0 {
                 let head = offset(p, old.facing, 1);
-                if read(w, head) == Block::PistonHead {
+                if read(w, head).fits_piston(old.facing) {
                     self.write(w, head, Block::Air);
                     self.wake(head);
                 }

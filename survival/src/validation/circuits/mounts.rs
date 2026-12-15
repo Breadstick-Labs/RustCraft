@@ -188,7 +188,7 @@ fn moving_a_support_releases_a_live_wall_control_across_the_chunk_seam() {
                 assert_eq!(read(&mut w, floor), mover, "{key} landing");
                 assert_eq!(read(&mut w, support), Air);
             } else {
-                assert_eq!(read(&mut w, support), PistonHead, "{key} extension");
+                assert_eq!(read(&mut w, support), PistonHeadSouth, "{key} extension");
                 assert_eq!(w.get(15, 115, 1), Stone);
             }
             assert_eq!(read(&mut w, part), Air, "{key} orphan control");
@@ -263,7 +263,7 @@ fn moving_a_floor_frees_its_part_even_with_a_solid_replacement() {
             assert_eq!(w.get(16, 114, 1), Stone, "{key} stroke");
             assert_eq!(
                 read(&mut w, support),
-                if length == 1 { PistonHead } else { Stone }
+                if length == 1 { PistonHeadSouth } else { Stone }
             );
             assert_eq!(read(&mut w, part), Air, "{key} still attached");
             assert_eq!(w.get(16, 116, 0), Air, "{key} orphan top");
@@ -359,7 +359,7 @@ fn a_powered_stroke_against_either_half_retries_after_the_pair_is_removed() {
                 };
                 assert!(life.change(&mut w, support, Air));
                 step(&mut w, &mut life);
-                let extended = read(&mut w, pair[half]) == PistonHead;
+                let extended = read(&mut w, pair[half]) == PistonHeadSouth;
                 assert!(
                     extended,
                     "{key} never retried. Pair {:?}, source {:?} {} piston {:?} {}",

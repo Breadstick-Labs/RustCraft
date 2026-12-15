@@ -81,7 +81,7 @@ impl Stroke {
 
     fn projected(self, w: &mut World, p: IVec3) -> Block {
         if Some(p) == self.head {
-            Block::PistonHead
+            Block::piston_head(self.delta.to_array())
         } else if self.changes(p) {
             read(w, (p - self.delta).to_array())
         } else if self.head.is_none() && p == self.low - self.delta {
@@ -245,7 +245,7 @@ impl Machines {
             for n in 0..=12 {
                 let p = offset(cell, d, -n);
                 match w.edited_block(p) {
-                    Some(Block::PistonHead) => {
+                    Some(b) if b.is_piston_head() => {
                         return self.piston_owner(w, p) == Some(offset(p, d, -1));
                     }
                     Some(b) if b.is_solid() => (),
@@ -259,11 +259,18 @@ impl Machines {
     /// An adjacent piston alone is not evidence of ownership. Only the
     /// extended node facing this exact head can supply the portable block.
     pub fn piston_owner(&self, w: &mut World, head: Cell) -> Option<Cell> {
-        NEIGHBORS.into_iter().find_map(|d| {
-            let p = offset(head, d, -1);
-            let n = self.nodes.get(&p)?;
-            (matches!(n.id, 29 | 33) && n.signal != 0 && n.facing == d && tag(read(w, p)) == n.id)
-                .then_some(p)
-        })
+        let part = read(w, head);
+        NEIGHBORS
+            .into_iter()
+            .filter(|d| part.fits_piston(*d))
+            .find_map(|d| {
+                let p = offset(head, d, -1);
+                let n = self.nodes.get(&p)?;
+                (matches!(n.id, 29 | 33)
+                    && n.signal != 0
+                    && n.facing == d
+                    && tag(read(w, p)) == n.id)
+                    .then_some(p)
+            })
     }
 }

@@ -151,8 +151,12 @@ fn receiver_active(
         FenceGate => b.is_open_gate(),
         Piston | StickyPiston => {
             let head = read(world, front);
-            assert!(matches!(head, Air | PistonHead), "{case}");
-            head == PistonHead
+            assert!(
+                head == Air
+                    || head.head_direction() == Some(std::array::from_fn(|i| front[i] - load[i])),
+                "{case}"
+            );
+            head.is_piston_head()
         }
         Tideglass => {
             assert!(matches!(b.emission(), 0 | 15), "{case}");
@@ -361,7 +365,7 @@ fn clearing_the_head_space_retries_a_jammed_powered_piston() {
         resume(&mut m);
         place(&mut w, &mut m, head, Block::Air, EAST);
         m.tick(&mut w, 1);
-        let extended = read(&mut w, head) == Block::PistonHead;
+        let extended = read(&mut w, head) == Block::PistonHeadEast;
         assert!(extended, "{b:?}");
         assert!(m.interact(&mut w, lever, 2));
         m.tick(&mut w, 2);
@@ -374,6 +378,7 @@ fn clearing_the_head_space_retries_a_jammed_powered_piston() {
     }
 }
 
+mod heads;
 mod mounts;
 mod pistons;
 mod settling;

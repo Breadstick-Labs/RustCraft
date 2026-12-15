@@ -17,7 +17,7 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
         assert!(m.interact(&mut w, switch, 0));
         m.tick(&mut w, 0);
         let (response, front, far, restored) = match b.launch_id() {
-            0 => ("empty", PistonHead, Air, Air),
+            0 => ("empty", PistonHeadEast, Air, Air),
             6
             | 8..=11
             | 18
@@ -41,7 +41,7 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 103..=106
             | 111
             | 115
-            | 124 => ("displace", PistonHead, Air, Air),
+            | 124 => ("displace", PistonHeadEast, Air, Air),
             7
             | 23
             | 25
@@ -61,7 +61,7 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 119
             | 120 => ("stop", b, Air, b),
             _ if matches!(b, HallCoffer | TideSeal | SunSeal) => ("stop", b, Air, b),
-            _ => ("move", PistonHead, b, b),
+            _ => ("move", PistonHeadEast, b, b),
         };
         assert_eq!(
             (read(&mut w, head), read(&mut w, end)),
@@ -115,12 +115,16 @@ fn a_sticky_retraction_leaves_an_extended_crossing_piston_intact() {
         m.tick(&mut w, t as u64);
         assert_eq!(read(&mut w, [17, 116, 0]), Block::PistonSouth);
         assert_eq!(
-            read(&mut w, [17, 116, 1]) == Block::PistonHead,
+            read(&mut w, [17, 116, 1]) == Block::PistonHeadSouth,
             (1..=2).contains(&t)
         );
         assert_eq!(
             read(&mut w, [16, 116, 0]),
-            if t < 2 { Block::PistonHead } else { Block::Air }
+            if t < 2 {
+                Block::PistonHeadEast
+            } else {
+                Block::Air
+            }
         );
         resume(&mut m);
     }
@@ -149,7 +153,7 @@ fn push_limit_is_atomic_in_six_directions() {
             assert_eq!(read(&mut w, at(0)).device_front(), Some(d));
             for i in 1..=14 {
                 let expected = if count <= 12 && i == 1 {
-                    Block::PistonHead
+                    Block::piston_head(d)
                 } else if i <= count + i32::from(count <= 12) {
                     Block::Stone
                 } else {
@@ -231,7 +235,7 @@ fn displaced_controls_drop_once_without_resetting_the_device_at_the_outlet() {
         assert!(life.machines.interact(&mut w, outlet, 0));
         assert!(life.machines.interact(&mut w, switch, 0));
         life.tick(&mut w, &[]);
-        assert_eq!(read(&mut w, head), PistonHead, "{block:?}");
+        assert_eq!(read(&mut w, head), PistonHeadEast, "{block:?}");
         assert_eq!(life.machines.signal(head), 0, "{block:?}");
         assert_eq!(life.nearest_light([16., 116., 0.]), None, "{block:?}");
         life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
@@ -294,14 +298,14 @@ fn removing_an_extended_piston_frees_the_cell_for_a_waiting_piston() {
             assert!(m.interact(&mut w, b, 1));
             m.tick(&mut w, 1);
             assert_eq!([m.signal(first), m.signal(second)], [15, 0], "{key}");
-            assert_eq!(read(&mut w, shared), PistonHead);
+            assert_eq!(read(&mut w, shared), PistonHeadSouth);
             resume(&mut m);
             place(&mut w, &mut m, first, Air, EAST);
             assert_eq!(read(&mut w, shared), Air);
             m.tick(&mut w, 2);
             let retry = m.signal(second);
             assert_eq!(retry, 15, "{key} stayed blocked");
-            assert_eq!(read(&mut w, shared), PistonHead);
+            assert_eq!(read(&mut w, shared), PistonHeadEast);
             assert!(m.interact(&mut w, b, 3));
             m.tick(&mut w, 3);
             assert_eq!(read(&mut w, shared), Air);

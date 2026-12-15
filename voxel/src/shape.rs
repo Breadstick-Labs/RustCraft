@@ -146,8 +146,24 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         26 => shape.add([0, 0, 0], [16, 9, 16]),
         27 | 28 | 66 => shape.add([0, 0, 0], [16, 2, 16]),
         34 => {
-            shape.add([0, 12, 0], [16, 16, 16]);
-            shape.add([6, 0, 6], [10, 12, 10]);
+            let d = block.head_direction().unwrap_or([0, 1, 0]);
+            let axis = d.iter().position(|&v| v != 0).unwrap();
+            let mut plate = Bounds::FULL;
+            let mut rod = Bounds {
+                min: [6; 3],
+                max: [10; 3],
+            };
+            if d[axis] > 0 {
+                plate.min[axis] = 12;
+                rod.min[axis] = 0;
+                rod.max[axis] = 12;
+            } else {
+                plate.max[axis] = 4;
+                rod.min[axis] = 4;
+                rod.max[axis] = 16;
+            }
+            shape.add(plate.min, plate.max);
+            shape.add(rod.min, rod.max);
         }
         50 if block != Block::Torch => shape.add([6, 4, 0], [10, 15, 4]),
         50 | 75 | 76 => shape.add([6, 0, 6], [10, 11, 10]),

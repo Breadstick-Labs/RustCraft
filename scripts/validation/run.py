@@ -322,6 +322,18 @@ def validate_landings(cases):
         expect(row, f"touchdown_exit/{key}", health=13)
 
 
+def validate_piston_heads(heads):
+    directions = dict(east=[1, 0, 0], west=[-1, 0, 0], up=[0, 1, 0],
+                      down=[0, -1, 0], south=[0, 0, 1], north=[0, 0, -1])
+    require("piston_head", heads.keys(),
+            (f"{base}/{side}" for base in ("Piston", "StickyPiston") for side in directions))
+    for i, (side, axis) in enumerate(directions.items()):
+        for base, material in (("Piston", 33), ("StickyPiston", 29)):
+            key = f"{base}/{side}"
+            expect(heads[key], f"piston_head/{key}", base=material, material=34, state=306 + i,
+                   direction=axis, plate_depth=0.75, upgraded=True, pulled=material == 29)
+
+
 def validate_samples(cases):
     # The registry cannot express these fixtures. Keep the sampled cases
     # explicit so an accidentally skipped test cannot shrink a green report.
@@ -513,6 +525,7 @@ def validate(cases):
     horizontal = ([1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1])
     require("repeater", cases["repeater"].keys(),
             (f"{axis}/{setting}" for axis in horizontal for setting in (1, 2, 3, 4)))
+    validate_piston_heads(cases.get("piston_head", {}))
     require("stroke", cases["stroke"].keys(),
             (f"{axis}/{size}" for axis in (*horizontal, [0, 1, 0], [0, -1, 0])
              for size in (1, 12, 13)))

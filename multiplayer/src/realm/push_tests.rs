@@ -91,7 +91,7 @@ fn a_returning_player_clears_a_stroke_that_happened_while_offline() -> Result<()
         } else {
             assert_eq!(back.player.feet, SHIFTED);
         }
-        assert_eq!(layer.world.get(16, 111, 15), Block::PistonHead);
+        assert_eq!(layer.world.get(16, 111, 15), Block::PistonHeadEast);
     }
     Ok(())
 }
@@ -107,7 +107,7 @@ fn both_peers_see_the_stroke_before_checkpoint_and_can_walk_after_rejoining() ->
         game.step();
         assert_eq!(game.online[&DRIVER].player.feet, SHIFTED);
         assert_eq!(observe(&game, &mut view, &mut remote)?, SHIFTED);
-        assert_eq!(remote.get(16, 111, 15), Block::PistonHead);
+        assert_eq!(remote.get(16, 111, 15), Block::PistonHeadEast);
         assert_eq!(remote.get(15, 111, 15).launch_id(), 29);
         game.checkpoint().write()?;
         drop(game);

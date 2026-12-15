@@ -264,7 +264,7 @@ fn a_sticky_piston_harvests_a_cane_tip_into_a_stream_and_the_root_regrows() {
     }
     assert!(life.machines.interact(&mut w, button, life.time));
     advance(&mut life, &mut w, 5);
-    assert_eq!(w.get(15, 112, -1), Block::PistonHead);
+    assert_eq!(w.get(15, 112, -1), Block::PistonHeadSouth);
     assert_eq!(w.get(15, 112, 0), Block::Air);
     assert_eq!(drops(&life, 338).len(), 1);
     advance(&mut life, &mut w, 110);
@@ -295,7 +295,7 @@ fn a_piston_can_cut_off_irrigation_without_pulling_water_on_retraction() {
     }
     assert!(life.machines.interact(&mut w, lever, life.time));
     advance(&mut life, &mut w, 8);
-    assert_eq!(w.get(12, 110, 0), Block::PistonHead);
+    assert_eq!(w.get(12, 110, 0), Block::PistonHeadEast);
     assert_eq!(w.get(12, 111, 1), Block::Air);
     assert_eq!(drops(&life, 338).len(), 1);
     life.change(&mut w, [13, 110, 0], Block::Water);

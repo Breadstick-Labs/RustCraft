@@ -268,10 +268,16 @@ impl Machines {
     ) {
         let n = &self.nodes[&p];
         let (facing, mut prev, pending) = (n.facing, n.signal, n.pending);
-        if matches!(id, 29 | 33) && prev != 0 && read(w, offset(p, facing, 1)) != Block::PistonHead
-        {
-            self.nodes.get_mut(&p).unwrap().signal = 0;
-            prev = 0;
+        if matches!(id, 29 | 33) && prev != 0 {
+            let head = offset(p, facing, 1);
+            let block = read(w, head);
+            if block == Block::PistonHead {
+                // Qualify a pre-1.5 head in place, without replaying the stroke.
+                self.write(w, head, Block::piston_head(facing));
+            } else if block.head_direction() != Some(facing) {
+                self.nodes.get_mut(&p).unwrap().signal = 0;
+                prev = 0;
+            }
         }
         let next = match id {
             123 => self.adjacent(w, p),

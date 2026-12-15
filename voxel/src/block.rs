@@ -316,6 +316,14 @@ materials! {
     CakeThree = Cake,
     CakeFour = Cake,
     CakeFive = Cake,
+    // Direction is in the terrain patch even when the base is in the
+    // next chunk. State 34 stays readable as an undirected legacy head.
+    PistonHeadEast = PistonHead,
+    PistonHeadWest = PistonHead,
+    PistonHeadUp = PistonHead,
+    PistonHeadDown = PistonHead,
+    PistonHeadSouth = PistonHead,
+    PistonHeadNorth = PistonHead,
 }
 
 mod orientation;
