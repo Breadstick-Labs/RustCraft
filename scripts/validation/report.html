@@ -87,11 +87,13 @@ footer {margin:15px 0 40px}
 <main>
 <h1>Behavior report</h1>
 <p id="overview"></p>
+<p id="coverage"></p>
 <div id="totals"></div>
 <p id="scope"></p>
 <div class="bar">
   <input type="search" id="search" aria-label="Search cases" placeholder="Find a block, creature, item ID or circuit">
   <select id="groups" aria-label="Case group"><option value="">All groups</option></select>
+  <select id="basis" aria-label="Reference source" hidden><option value="">All sources</option></select>
   <button id="clear">Reset filters</button>
 </div>
 <section aria-label="Simulation cases">
@@ -126,20 +128,23 @@ $("commit").textContent=data.commit.slice(0,9)+(data.modified ? " + edits" : "")
 $("overview").textContent=[registry.states+" block states",Object.keys(cases.mob).length+" species and a dragon",
   registry.items+" items",registry.recipes+registry.smelting+" recipes",Object.keys(cases.circuit).length+" circuit cases"].join("  ·  ");
 $("scope").textContent=reference
-  ? "Wiki snapshot "+reference.date+". Each case may have several reference checks. Unknown means the reference was missing or ambiguous. Simulation only means no external check ran."
+  ? "One case can have several checks, including checks for different editions or dates. Unknown means evidence was missing or ambiguous. Simulation only means no reference check ran."
   : "All simulation probes passed. No reference graph was supplied.";
 const statuses={different:"Different",stale:"Stale review",unknown:"Unknown",match:"Match",unchecked:"Simulation only"};
 const plurals={match:"Matches",stale:"Stale reviews"};
 const label=(key,n)=>n===1?statuses[key]:plurals[key]||statuses[key];
-const rows=[],byCase=new Map(),totals={};
+const rows=[],byCase=new Map(),totals={},sources=new Map();
 for (const check of checks) {
   const id=check.group+"/"+check.case;
   if (!byCase.has(id)) byCase.set(id,[]);
   byCase.get(id).push(check);
+  sources.set(check.basis,(sources.get(check.basis)||0)+1);
   totals[check.status]=(totals[check.status]||0)+1;
 }
 const item = id => cases.item[id]?.name || String(id);
 const title = (group,key,row) => {
+  if (group==="brew") return item(row.ingredient)+" · "+row.input+" → "+row.output;
+  if (group==="bottle") return (row.dose?.effect||"Plain bottle")+" · "+key;
   if (row.name) return row.name.replace(/([a-z])([A-Z])/g,"$1 $2")+" · "+key;
   if (group==="serving") return "Cake · serving "+key;
   if (group==="container") return item(row.item)+" · "+(key.split("/")[1]||key);
@@ -163,19 +168,30 @@ for (const group of Object.keys(cases).sort()) {
     for (const c of comparisons) badges[c.status]=(badges[c.status]||0)+1;
     if (!comparisons.length) badges.unchecked=1;
     const ids=[];
-    if (["fuel","smelt","item"].includes(group)) ids.push("item:"+key);
-    if (facts.output) ids.push("item:"+facts.output.id);
-    for (const k of ["material","source","receiver","item"]) if (facts[k]) ids.push("item:"+facts[k]);
+    if (["fuel","smelt","item","food","meal_effect","tools"].includes(group)) ids.push("item:"+key);
+    if (facts.output?.id) ids.push("item:"+facts.output.id);
+    for (const input of facts.ingredients||[]) ids.push("item:"+input);
+    if (group==="craft") for (const [input] of facts.inputs) if (input) ids.push("item:"+input);
+    for (const k of ["material","source","receiver","item","ingredient","food"]) if (facts[k]) ids.push("item:"+facts[k]);
     if (facts.entity) ids.push("entity:"+facts.entity);
     const pages=Array.from(new Set(ids)).map(id=>reference?.pages[id]).filter(Boolean);
-    const words=[name,group,key,facts.name,...ids,...pages.map(p=>p.title),...comparisons.flatMap(c=>[c.field,c.reason])].join(" ").toLowerCase();
+    const words=[name,group,key,facts.name,...ids,...pages.map(p=>p.title),...comparisons.flatMap(c=>[c.field,c.reason,c.basis])].join(" ").toLowerCase();
     rows.push({group,key,name,facts,badges,comparisons,pages,words});
   }
+}
+if (reference) {
+  const indexed=reference.index_commit;
+  const mismatch=indexed && indexed!==data.commit ? " Graph built from "+indexed.slice(0,9)+"." : "";
+  $("coverage").textContent="Wiki snapshot "+reference.date+" · "+checks.length.toLocaleString()+
+    " checks across "+byCase.size.toLocaleString()+" of "+rows.length.toLocaleString()+" cases."+mismatch;
+  for (const [name,count] of sources) $("basis").add(new Option(name+" ("+count+")",name));
+  $("basis").hidden=!sources.size;
 }
 let status="",start=0;
 const size=30;
 function selectStatus(value) {
   status=value;
+  if(status==="unchecked") $("basis").value="";
   for(const button of $("totals").children) button.setAttribute("aria-pressed",button.dataset.status===status);
   render();
 }
@@ -204,7 +220,7 @@ function detail(row) {
   if (!row.comparisons.length) right.append(node("p","No external comparison for this case."));
   for (const c of row.comparisons) {
     const field=node("div",undefined,"check");
-    field.append(node("span",statuses[c.status],"chip "+c.status),node("b",c.field));
+    field.append(node("span",statuses[c.status],"chip "+c.status),node("b",c.field)," · "+c.basis);
     field.append(node("code","Observed "+JSON.stringify(c.observed)+" · Expected "+(c.expected===null?"unresolved":JSON.stringify(c.expected))));
     if (c.reason) field.append(node("p",c.reason));
     if (c.url) field.append(link("Source revision ↗",c.url));
@@ -216,7 +232,10 @@ function detail(row) {
 function render(offset=0) {
   const q=$("search").value.trim().toLowerCase().split(/\s+/);
   const group=$("groups").value;
-  const visible=rows.filter(r=>(!group||r.group===group)&&(!status||r.badges[status])&&q.every(word=>r.words.includes(word)));
+  const basis=$("basis").value;
+  const visible=rows.filter(r=>(!group||r.group===group)&&(!status||r.badges[status])
+    && (!basis || r.comparisons.some(c=>c.basis===basis&&(!status||c.status===status)))
+    && q.every(word=>r.words.includes(word)));
   start=offset;
   $("list").replaceChildren();
   for (const row of visible.slice(start,start+size)) {
@@ -241,7 +260,8 @@ function render(offset=0) {
 }
 $("search").oninput=()=>render();
 $("groups").onchange=()=>render();
-$("clear").onclick=()=>{ $("groups").value="";$("search").value="";selectStatus(""); };
+$("basis").onchange=()=>selectStatus(status==="unchecked"?"":status);
+$("clear").onclick=()=>{ $("groups").value="";$("basis").value="";$("search").value="";selectStatus(""); };
 function changePage(offset) {
   render(offset);
   $("list").querySelector("summary")?.focus();

@@ -107,6 +107,7 @@ class Evidence(unittest.TestCase):
             check, = reference.reviewed(self.db, self.case, [self.rule | edits])
             self.assertEqual(check["status"], status)
             self.assertEqual(check["observed"], 3)
+            self.assertEqual(check["basis"], "Reviewed section")
             if status == "stale":
                 self.assertIsNone(check["url"])
             else:
@@ -183,6 +184,7 @@ class Evidence(unittest.TestCase):
         self.db.execute("UPDATE edge SET section=11 WHERE dst=4")
         unambiguous, = reference.breaking(self.db, cases, links)
         self.assertEqual(unambiguous["field"], "ticks.hand")
+        self.assertEqual(unambiguous["basis"], "Breaking time")
 
     def test_shaped_layout_retains_gaps_and_accepts_mirror(self):
         slots = [set(), set(), set(), set(), {"A"}, {"B"}, set(), {"C"}, set()]
@@ -205,6 +207,7 @@ class Evidence(unittest.TestCase):
                             (f"diagram:Tile:{count}", json.dumps(diagram)))
             check, = reference.recipes(self.db, self.case, links)
             self.assertEqual(check["status"], status)
+            self.assertEqual(check["basis"], "Recipe diagram")
 
 
 if __name__ == "__main__":

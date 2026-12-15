@@ -80,7 +80,7 @@ def equal(observed, expected):
     return observed == expected and isinstance(observed, bool) == isinstance(expected, bool)
 
 
-def measurement(group, key, field, observed, expected, url, *, reason=None, stale=False):
+def measurement(group, key, field, observed, expected, url, *, basis="Page property", reason=None, stale=False):
     if stale:
         status = "stale"
     elif expected is None:
@@ -90,7 +90,7 @@ def measurement(group, key, field, observed, expected, url, *, reason=None, stal
     else:
         status = "different"
     return {"group": group, "case": key, "field": field, "observed": observed,
-            "expected": expected, "status": status, "url": url, "reason": reason}
+            "expected": expected, "status": status, "url": url, "reason": reason, "basis": basis}
 
 
 def linked_pages(db):
@@ -174,7 +174,7 @@ def breaking(db, cases, links):
                 # cannot identify a table column reliably.
                 continue
             yield measurement("tools", key, "ticks." + tool, case["ticks"][tool],
-                              ticks, page["url"] + "#Breaking",
+                              ticks, page["url"] + "#Breaking", basis="Breaking time",
                               reason="Java breaking time in 20 Hz ticks. No enchantments or penalties.")
 
 
@@ -256,13 +256,14 @@ def reviewed(db, cases, entries):
         """, (rule["page"], rule["anchor"])).fetchone()
         if not page or json.loads(page[1])["revision"] != rule["revision"]:
             yield measurement(group, key, field, observed, rule["expected"], None,
-                              reason="Missing section or changed revision", stale=True)
+                              basis="Reviewed section", reason="Missing section or changed revision", stale=True)
             continue
         url = page[0] + "#" + quote(rule["anchor"], safe="_()")
         reason = rule.get("scope", "Reviewed section")
         if not isinstance(reason, str):
             raise ValueError(f"invalid scope for {identity}")
-        yield measurement(group, key, field, observed, rule["expected"], url, reason=reason)
+        yield measurement(group, key, field, observed, rule["expected"], url,
+                          basis="Reviewed section", reason=reason)
 
 
 def compare(cases, path, review_path):
@@ -363,4 +364,5 @@ def recipes(db, cases, links):
             else:
                 count, url = None, target["url"]
                 reason = "No unique diagram for the measured ingredient layout"
-            yield measurement(group, key, "output count", output["count"], count, url, reason=reason)
+            yield measurement(group, key, "output count", output["count"], count, url,
+                              basis="Recipe diagram", reason=reason)
