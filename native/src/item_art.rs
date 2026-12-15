@@ -92,14 +92,14 @@ fn block_color(id: u16, meta: u64) -> Rgb {
     }
 }
 const STATES: usize = rustcraft_voxel::Block::ALL.len();
-// Two faces per state. Keep the independent item sprite sheet at 16 by 16.
-const ICON_HEIGHT: usize = (STATES * 2).div_ceil(16) * 16;
+// Keep all three faces for an equipped item that can be turned over.
+const ICON_HEIGHT: usize = (STATES * 3).div_ceil(16) * 16;
 struct Icons {
     items: egui::TextureHandle,
     atlas: egui::TextureHandle,
     visible: [bool; STATES],
 }
-// Bake two faces for every block state, including variants. This is only
+// Bake the faces for every block state, including variants. This is only
 // done on pack changes. Shared tile indices keep slabs and stair faces in sync.
 fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) {
     use rustcraft_voxel::Block;
@@ -109,7 +109,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     for &block in Block::ALL {
         let id = block as usize;
         let mut available = true;
-        for face in 0..2 {
+        for face in 0..3 {
             let packed = crate::terrain::face_tile(block, face);
             let tile = packed & 511;
             let (pixels, src) = if tile >= crate::textures::variants::START {
@@ -117,7 +117,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
             } else {
                 (pixels, tile)
             };
-            let dest = id as u32 * 2 + face;
+            let dest = id as u32 * 3 + face;
             let tint = crate::terrain::color(block, 1, true);
             let mut painted = false;
             for y in 0..16 {
@@ -130,7 +130,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                     out[(dest % 16 * 16 + x, dest / 16 * 16 + y)] = pixel;
                 }
             }
-            available &= painted;
+            available &= painted || face == 2;
         }
         visible[id] = available;
     }
@@ -178,12 +178,20 @@ pub fn quad(mesh: &mut egui::Mesh, points: [egui::Pos2; 4], uv: Rect, shade: u8)
 
 pub(crate) struct BlockIcon {
     pub texture: egui::TextureId,
-    id: usize,
+    block: rustcraft_voxel::Block,
 }
 
 impl BlockIcon {
+    // Variant tiles may start on any column, including a single shared
+    // plant tile. Resolve from the same assignments as the game mesh.
+    pub fn face(&self, tile: u32) -> usize {
+        (0..3)
+            .find(|&i| crate::terrain::face_tile(self.block, i) & 511 == tile & 511)
+            .unwrap_or(0) as usize
+    }
+
     pub fn uv(&self, face: usize, x: f32, y: f32, w: f32, h: f32) -> Rect {
-        let tile = self.id * 2 + face;
+        let tile = self.block as usize * 3 + face;
         Rect::from_min_size(
             egui::pos2(
                 ((tile % 16 * 16) as f32 + x + 0.05) / 256.,
@@ -199,7 +207,7 @@ pub(crate) fn block_icon(ctx: &egui::Context, block: rustcraft_voxel::Block) -> 
     let id = block as usize;
     icons.visible[id].then_some(BlockIcon {
         texture: icons.atlas.id(),
-        id,
+        block,
     })
 }
 
@@ -416,7 +424,7 @@ fn inventory_pixels_follow_pack_edits_and_differentiate_variants() {
     pack[(48, 0)] = image::Rgba([0, 17, 43, 255]);
     let (pixels, visible) = icon_pixels(&pack);
     let face = |b: Block| {
-        let i = b as u32 * 2;
+        let i = b as u32 * 3;
         pixels[(i % 16 * 16, i / 16 * 16)]
     };
     assert_eq!(face(Block::Stone), image::Rgba([0, 17, 43, 255]));
@@ -424,4 +432,26 @@ fn inventory_pixels_follow_pack_edits_and_differentiate_variants() {
     assert_ne!(face(Block::BrickSlab), face(Block::WoodenSlab));
     assert_ne!(face(Block::BlueWool), face(Block::RedWool));
     assert!(visible[Block::Rose as usize]);
+}
+
+#[test]
+fn equipped_faces_resolve_variant_tiles_in_inventory() {
+    use rustcraft_voxel::Block;
+    for &block in &Block::ALL[1..] {
+        let icon = BlockIcon {
+            texture: egui::TextureId::default(),
+            block,
+        };
+        for face in 0..3 {
+            let tile = crate::terrain::face_tile(block, face);
+            let index = icon.face(tile | crate::terrain::MINIATURE | (255 << 9));
+            assert_eq!(
+                crate::terrain::face_tile(block, index as u32),
+                tile,
+                "{block:?}"
+            );
+            let uv = icon.uv(index, 0., 0., 16., 16.);
+            assert!(uv.min.x >= 0. && uv.min.y >= 0. && uv.max.x <= 1. && uv.max.y <= 1.);
+        }
+    }
 }

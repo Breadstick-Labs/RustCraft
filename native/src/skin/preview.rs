@@ -90,7 +90,7 @@ impl Wardrobe {
             .and_then(|b| crate::item_art::block_icon(ui.ctx(), b));
         let texture = |face: &[crate::terrain::Vertex; 6]| match face[0].tile & 511 {
             400 => Some(self.texture.id()),
-            0..=383 => block.as_ref().map(|b| b.texture),
+            0..=399 => block.as_ref().map(|b| b.texture),
             _ => None,
         };
         for run in faces.chunk_by(|a, b| texture(a) == texture(b)) {
@@ -106,9 +106,9 @@ impl Wardrobe {
                 {
                     // Miniature UVs in the terrain shader start at bottom left.
                     let [bl, tl, tr, br] = points;
-                    let side = (face[0].tile & 511) % 3;
-                    let shade = [220, 255, 155][side as usize];
-                    let uv = block.uv(usize::from(side == 1), 0., 0., 16., 16.);
+                    let side = block.face(face[0].tile);
+                    let shade = [220, 255, 155][side];
+                    let uv = block.uv(side, 0., 0., 16., 16.);
                     crate::item_art::quad(&mut mesh, [tl, tr, br, bl], uv, shade);
                 } else if material.is_none() {
                     let [red, green, blue] = face[0].color.map(|x| (255. * x) as u8);
