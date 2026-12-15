@@ -233,6 +233,37 @@ class Evidence(unittest.TestCase):
         self.assertEqual(reference.resolve(self.case["craft"]["8"], "inputs.0.0"), 9)
         self.assertFalse(reference.equal([True], [1]))
 
+    def test_reviewed_intervals_are_inclusive_and_distinct_from_exact_lists(self):
+        rule = dict(self.rule)
+        del rule["expected"]
+        for limits, status in [([3, 5], "match"), ([2, 3], "match"), ([-1, 2.99], "different"),
+                               ([3, 3], "match"), ([3.1, 8], "different")]:
+            check, = reference.reviewed(self.db, self.case, [rule | {"interval": limits}])
+            self.assertEqual(check["status"], status)
+            self.assertEqual(check["expected"], limits)
+            self.assertTrue(check["interval"])
+        stale, = reference.reviewed(self.db, self.case, [rule | {"interval": [1, 5], "revision": 8}])
+        self.assertEqual(stale["status"], "stale")
+        check, = reference.reviewed(self.db, self.case, [rule | {"expected": [1, 5]}])
+        self.assertEqual(check["status"], "different")
+        self.assertNotIn("interval", check)
+        for value in (False, True, None, "1", [1, 2], {"a": 2}):
+            self.case["craft"]["8"]["output"]["count"] = value
+            bad, = reference.reviewed(self.db, self.case, [rule | {"interval": [0, 5]}])
+            self.assertEqual(bad["status"], "different")
+
+    def test_bad_intervals_are_rejected_even_if_the_page_is_stale(self):
+        rule = dict(self.rule)
+        del rule["expected"]
+        for limits in (3, [True, 2], [1, "2"], [None, 2], [3, 2], [0, float("inf")],
+                       [float("nan"), 1], [], [3], [0, 1, 2], {"min": 0, "max": 2}):
+            with self.assertRaises(ValueError):
+                list(reference.reviewed(self.db, self.case, [rule | {"interval": limits, "revision": 8}]))
+        with self.assertRaises(ValueError):
+            list(reference.reviewed(self.db, self.case, [self.rule | {"interval": [1, 4]}]))
+        with self.assertRaises(ValueError):
+            list(reference.reviewed(self.db, self.case, [self.rule, rule | {"interval": [1, 4]}]))
+
     def test_review_rejects_duplicates_and_invalid_fields(self):
         for reviews in ([], [self.rule] * 2, [self.rule | {"field": "inputs.-1"}],
                         [self.rule | {"revision": True}], [self.rule | {"expected": None}]):

@@ -4,6 +4,7 @@ from collections import defaultdict
 from contextlib import closing
 from decimal import Decimal
 import json
+from math import isfinite
 import re
 import sqlite3
 from urllib.parse import quote
@@ -83,17 +84,30 @@ def equal(observed, expected):
     return observed == expected and isinstance(observed, bool) == isinstance(expected, bool)
 
 
-def measurement(group, key, field, observed, expected, url, *, basis="Page property", reason=None, stale=False):
+def numeric(value):
+    # bool is a subclass of int. It never represents a count in a review.
+    return type(value) is int or (type(value) is float and isfinite(value))
+
+
+def measurement(group, key, field, observed, expected, url, *, basis="Page property",
+                reason=None, stale=False, interval=False):
+    if interval and not (isinstance(expected, list) and len(expected) == 2
+                         and all(map(numeric, expected)) and expected[0] <= expected[1]):
+        raise ValueError(f"invalid interval for {group}/{key}/{field}")
     if stale:
         status = "stale"
     elif expected is None:
         status = "unknown"
+    elif interval:
+        inside = numeric(observed) and expected[0] <= observed <= expected[1]
+        status = "match" if inside else "different"
     elif equal(observed, expected):
         status = "match"
     else:
         status = "different"
     return {"group": group, "case": key, "field": field, "observed": observed,
-            "expected": expected, "status": status, "url": url, "reason": reason, "basis": basis}
+            "expected": expected, "status": status, "url": url, "reason": reason, "basis": basis,
+            **({"interval": True} if interval else {})}
 
 
 def linked_pages(db):
@@ -278,7 +292,9 @@ def reviewed(db, cases, entries):
                 raise ValueError(f"invalid review field {name}")
         group, key, field = rule["group"], rule["case"], rule["field"]
         identity = group, key, field
-        if identity in seen or rule.get("expected") is None:
+        interval = "interval" in rule
+        expected = rule.get("interval" if interval else "expected")
+        if identity in seen or expected is None or (interval and "expected" in rule):
             raise ValueError(f"invalid or duplicate review {identity}")
         if type(rule.get("revision")) is not int or rule["revision"] <= 0:
             raise ValueError(f"invalid revision for {identity}")
@@ -289,14 +305,14 @@ def reviewed(db, cases, entries):
             WHERE n.key=? AND n.kind='wiki' AND s.anchor=? AND length(trim(s.body))>0
         """, (rule["page"], rule["anchor"])).fetchone()
         if not page or json.loads(page[1])["revision"] != rule["revision"]:
-            yield measurement(group, key, field, observed, rule["expected"], None,
+            yield measurement(group, key, field, observed, expected, None, interval=interval,
                               basis="Reviewed section", reason="Missing section or changed revision", stale=True)
             continue
         url = page[0] + "#" + quote(rule["anchor"], safe="_()")
         reason = rule.get("scope", "Reviewed section")
         if not isinstance(reason, str):
             raise ValueError(f"invalid scope for {identity}")
-        yield measurement(group, key, field, observed, rule["expected"], url,
+        yield measurement(group, key, field, observed, expected, url, interval=interval,
                           basis="Reviewed section", reason=reason)
 
 

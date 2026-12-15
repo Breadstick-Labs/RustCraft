@@ -246,7 +246,9 @@ function detail(row) {
   for (const c of row.comparisons) {
     const field=node("div",undefined,"check");
     field.append(node("span",statuses[c.status],"chip "+c.status),node("b",c.field)," · "+c.basis);
-    field.append(node("code","Observed "+JSON.stringify(c.observed)+" · Expected "+(c.expected===null?"unresolved":JSON.stringify(c.expected))));
+    const expected=c.interval ? c.expected.join(" to ")+" inclusive" :
+      c.expected===null ? "unresolved" : JSON.stringify(c.expected);
+    field.append(node("code","Observed "+JSON.stringify(c.observed)+" · Expected "+expected));
     if (c.reason) field.append(node("p",c.reason));
     if (c.url) field.append(link("Source revision ↗",c.url));
     right.append(field);

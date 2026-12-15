@@ -69,6 +69,8 @@ Each element of the optional JSON array identifies one observation by group, cas
 ]
 ```
 
+For a documented numerical range, replace `"expected": 3` with `"interval": [1, 5]`. Both endpoints count. Use this to check one observed quantity such as an experience reward. One observation in the interval cannot establish how often a quantity occurs. A list under `expected` still requires the same list in the same order.
+
 Read the source before choosing an expectation. Deriving it from the observed result makes the comparison circular. The runner rejects duplicate reviews, absent observations and null expectations. A stale review needs a fresh reading of the source.
 
 ## Replay the shared workshop
