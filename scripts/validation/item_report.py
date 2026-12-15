@@ -15,7 +15,9 @@ import sys
 GROUPS = ("items", "night", "states")
 PANES = {"inventory", "model", "drop", "hand", "explorer"}
 BLOCK_PANES = {"day", "reverse", "night"}
-HAND_FRAMES = {"16:9": 448*252, "4:3": 320*240, "9:16": 144*256, "21:9": 448*192}
+HAND_FRAMES = {"16:9": (448, 252), "4:3": (320, 240), "9:16": (144, 256), "21:9": (448, 192)}
+GRIP_WIDTH = sum(w for w, h in HAND_FRAMES.values())
+GRIP_HEIGHT = max(h for w, h in HAND_FRAMES.values())
 
 
 def local_url(path, root):
@@ -33,6 +35,32 @@ def tile_keys(row):
         yield f"terrain:{tile}"
     for tile in assigned.get("variant", ()):
         yield f"variant:{tile}"
+
+
+def validate_grips(row, sheets, cells):
+    key = row["key"]
+    grip_fields = {"grip_sha256", "grip_gap", "grip_sheet", "grip_row"}
+    if not grip_fields.intersection(row):
+        return  # Earlier exports recorded counts only.
+    if (not grip_fields.issubset(row) or "grip_pixels" not in row
+            or row["grip_sha256"].keys() != HAND_FRAMES.keys()
+            or row["grip_gap"].keys() != HAND_FRAMES.keys()):
+        raise ValueError(f"Incomplete grip frames for {key}")
+    name, index = row["grip_sheet"], row["grip_row"]
+    w, h = sheets.get(name, (0, 0))
+    if (sheets.get("grip-bg.png") != (GRIP_WIDTH, GRIP_HEIGHT)
+            or not re.fullmatch(r"grip-[0-9]+\.png", name)
+            or w != GRIP_WIDTH or h % GRIP_HEIGHT or type(index) is not int
+            or not 0 <= index < h // GRIP_HEIGHT or (name, index) in cells):
+        raise ValueError(f"Invalid grip sheet for {key}")
+    cells.add((name, index))
+    for ratio, dims in HAND_FRAMES.items():
+        gap = row["grip_gap"][ratio]
+        visible = row["grip_pixels"][ratio] > 0
+        if ((visible and (type(gap) is not int or not 0 <= gap < min(dims)))
+                or (not visible and gap is not None)
+                or not re.fullmatch("[0-9a-f]{64}", row["grip_sha256"][ratio])):
+            raise ValueError(f"Invalid grip measurements for {key} at {ratio}")
 
 
 def read_export(folder, root):
@@ -54,7 +82,7 @@ def read_export(folder, root):
         if name not in data["files"]:
             raise ValueError(f"Missing {name}")
     for name, expected in data["files"].items():
-        if not re.fullmatch(r"(?:(?:sheet|states|night)-[0-9]+|terrain|sprites|variants|studio)\.png", name):
+        if not re.fullmatch(r"(?:(?:sheet|states|night|grip)-[0-9]+|grip-bg|terrain|sprites|variants|studio)\.png", name):
             raise ValueError(f"Invalid sheet name {name}")
         raw = (folder / name).read_bytes()
         if (raw[:8] != b"\x89PNG\r\n\x1a\n" or raw[12:16] != b"IHDR"
@@ -90,10 +118,11 @@ def read_export(folder, root):
             if "grip_pixels" in row:
                 counts = row["grip_pixels"]
                 if group != "items" or counts.keys() != HAND_FRAMES.keys() or any(
-                    type(value) is not int or not 0 <= value <= HAND_FRAMES[ratio]
+                    type(value) is not int or not 0 <= value <= HAND_FRAMES[ratio][0] * HAND_FRAMES[ratio][1]
                     for ratio, value in counts.items()
                 ):
                     raise ValueError(f"Invalid full-frame coverage for {key}")
+            validate_grips(row, sheets, cells)
             if "tile_sha256" in data:
                 refs = set(tile_keys(row))
                 faces = row["tiles"]["terrain"]
@@ -110,6 +139,8 @@ def read_export(folder, root):
         raise ValueError("Day and night item identities differ")
     if len({"grip_pixels" in row for row in data["items"].values()}) != 1:
         raise ValueError("Incomplete full-frame coverage")
+    if len({"grip_sheet" in row for row in data["items"].values()}) != 1:
+        raise ValueError("Incomplete grip frames")
     if set(data["states"]) != {str(i) for i in range(len(data["states"]))}:
         raise ValueError("Incomplete state IDs")
     return data
@@ -134,8 +165,9 @@ def compare(current, baseline=None):
                     if old.get(key_name) != new.get(key_name):
                         names.append(key_name)
                 if "grip_pixels" in old and "grip_pixels" in new:
-                    names.extend("hand " + ratio for ratio, count in new["grip_pixels"].items()
-                                 if count != old["grip_pixels"][ratio])
+                    names.extend("hand " + ratio for ratio in HAND_FRAMES
+                                 if any(k in old and k in new and old[k][ratio] != new[k][ratio]
+                                        for k in ("grip_pixels", "grip_gap", "grip_sha256")))
                 if "tile_sha256" in baseline and "tile_sha256" in current and (
                     old["tiles"] != new["tiles"] or any(
                         baseline["tile_sha256"][t] != current["tile_sha256"][t] for t in tile_keys(new)
@@ -146,7 +178,7 @@ def compare(current, baseline=None):
 
             def card(row):
                 if row:
-                    return {k: v for k, v in row.items() if k != "sha256"}
+                    return {k: v for k, v in row.items() if k not in ("sha256", "grip_sha256")}
 
             yield dict(group=group, key=key, status=status, panes=names,
                        old=card(old), new=card(new))
@@ -197,7 +229,7 @@ def build(folder, baseline=None, check=False, notes=None):
         print("Atlas changes", ", ".join(sources))
     payload = dict(notes=observations, sources=sources, rows=rows, mixed=mixed, comparison=previous is not None,
                    device=f'{current["adapter"]} · {current["backend"]}',
-                   version=current["version"])
+                   version=current["version"], frames=HAND_FRAMES)
     template = Path(__file__).with_suffix(".html").read_text(encoding="utf-8")
     page = template.replace("__ITEM_REPORT__", json.dumps(payload).replace("<", r"\u003c"))
     output = folder / "index.html"

@@ -26,6 +26,9 @@ figure {margin:0;overflow:hidden;position:relative;max-width:100%}
 details {margin:6px 0;color:#a6bbcf;font-size:13px}
 summary {cursor:pointer}
 .tiles {display:flex;flex-wrap:wrap;gap:10px;margin:6px 0}
+.grips {display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin:8px 0}
+.grips>div {max-width:100%}
+.grips figure {margin-top:4px;image-rendering:pixelated}
 .tiles button {color:#92e4c6;text-align:left}
 .tile {display:block;width:96px;height:96px;position:relative;overflow:hidden;image-rendering:pixelated;background:#11171e}
 img {position:absolute}
@@ -47,6 +50,7 @@ footer span {margin-right:auto}
 <select id="filter" aria-label="Filter">
 <option value="">All entries</option><option value="changed">All changes</option>
 <option value="blank">Invisible in hand</option><option value="low">Lowest hand coverage</option>
+<option value="gap">Gap at frame edge</option>
 </select>
 <select id="verdict" aria-label="Review notes" hidden><option value="">All assessments</option><option value="missing">Unreviewed</option></select>
 </nav>
@@ -125,6 +129,39 @@ function addSources(parent, row) {
     }
   };
 }
+const gap = row => Math.max(0, ...Object.values(row?.grip_gap || {}));
+function addGrips(parent, row) {
+  if (!row.grip_sheet) return;
+  const details = append(parent, 'details', '');
+  const pixels = gap(row);
+  append(details, 'summary', 'Full hand frames' + (pixels ? ' · Largest gap ' + pixels + ' px' : ''));
+  details.ontoggle = () => {
+    if (!details.open || details.querySelector('.grips')) return;
+    const list = append(details, 'div', '');
+    list.className = 'grips';
+    const sizes = Object.values(data.frames);
+    const width = sizes.reduce((sum, [w,h]) => sum + w, 0);
+    const height = Math.max(...sizes.map(([w,h]) => h));
+    let x = 0;
+    for (const [ratio, [w,h]] of Object.entries(data.frames)) {
+      const edge = row.grip_gap[ratio];
+      const cell = append(list, 'div', ratio + ' · ' + (edge === null ? 'Invisible' :
+        (edge ? edge + ' px gap' : 'At edge')));
+      const crop = append(cell, 'figure', '');
+      crop.style.width = w + 'px';
+      crop.style.aspectRatio = w + '/' + h;
+      for (const [name, y] of [['grip-bg.png', 0], [row.grip_sheet, row.grip_row]]) {
+        const img = append(crop, 'img', '');
+        img.alt = name === row.grip_sheet ? row.name + ' in hand at ' + ratio : '';
+        img.src = new URL(name, new URL(row.sheet, location.href)).href;
+        img.style.width = width/w*100 + '%';
+        img.style.left = -100*x/w + '%';
+        img.style.top = -100*y*height/h + '%';
+      }
+      x += w;
+    }
+  };
+}
 function card(parent, row, label, state) {
   const [x,y,w,h] = row.rect;
   const coverage = state ? 'Day · Reverse · Night' : row.hand_pixels + ' visible pixels in hand crop';
@@ -156,6 +193,7 @@ function card(parent, row, label, state) {
   img.style.width = state ? '400%' : '200%';
   img.style.left = (-100*x/w) + '%';
   img.style.top = (-100*y/h) + '%';
+  addGrips(parent, row);
   addSources(parent, row);
 }
 function show() {
@@ -169,6 +207,7 @@ function show() {
     if (filter.value === 'blank' && r.new?.hand_pixels !== 0 &&
         !Object.values(r.new?.grip_pixels || {}).includes(0)) return false;
     if (filter.value === 'low' && r.new?.hand_pixels === undefined) return false;
+    if (filter.value === 'gap' && !gap(r.new)) return false;
     if (q.startsWith('#')) return q === caseKey(r);
     if (/^(terrain|sprite|variant):\d+$/.test(q)) {
       return [...tiles(r.new), ...tiles(r.old)].some(([,key]) => key === q);
@@ -178,6 +217,7 @@ function show() {
     return q.split(/\s+/).every(t => searchable.includes(t));
   });
   if (filter.value === 'low') rows.sort((a,b) => a.new.hand_pixels - b.new.hand_pixels);
+  if (filter.value === 'gap') rows.sort((a,b) => gap(b.new) - gap(a.new));
   page = Math.min(page, Math.max(0, Math.ceil(rows.length/limit)-1));
   const start = page*limit;
   el('prev').disabled = page === 0;

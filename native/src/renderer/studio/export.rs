@@ -31,7 +31,7 @@ pub(super) fn run(
     let ctx = egui::Context::default();
     let mut stage = Stage::new(&ctx, state.clone(), pixels);
     let mut items = export_items(&ctx, &mut stage, dir, false)?;
-    inspect_grips(&ctx, &mut stage, &mut items)?;
+    inspect_grips(&ctx, &mut stage, &mut items, dir)?;
     let night = export_items(&ctx, &mut stage, dir, true)?;
     let states = export_states(&ctx, &mut stage, dir)?;
     for state in &states[1..] {
@@ -163,15 +163,25 @@ fn hashes(
 
 fn hand_coverage(card: &RgbaImage, empty: &RgbaImage) -> usize {
     let crop = |image: &RgbaImage| imageops::crop_imm(image, COLUMNS[3], 32, 224, 126).to_image();
-    coverage(&crop(card), &crop(empty))
+    isolate_grip(&mut crop(card), &crop(empty)).0
 }
 
-fn coverage(actual: &RgbaImage, empty: &RgbaImage) -> usize {
-    actual
-        .pixels()
-        .zip(empty.pixels())
-        .filter(|(a, b)| (0..3).any(|ch| a[ch].abs_diff(b[ch]) > 4))
-        .count()
+// Keep the unchanged background once. Only suppress *identical* pixels in
+// the overlay, even when a difference is too subtle to count as a grip.
+fn isolate_grip(actual: &mut RgbaImage, empty: &RgbaImage) -> (usize, Option<u32>) {
+    let (w, h) = actual.dimensions();
+    let mut pixels = 0;
+    let mut gap = w.min(h);
+    for (x, y, pixel) in actual.enumerate_pixels_mut() {
+        let other = empty[(x, y)];
+        if *pixel == other {
+            *pixel = image::Rgba([0; 4]);
+        } else if (0..3).any(|ch| pixel[ch].abs_diff(other[ch]) > 4) {
+            pixels += 1;
+            gap = gap.min(w - x - 1).min(h - y - 1);
+        }
+    }
+    (pixels, (pixels != 0).then_some(gap))
 }
 
 // The game changes the wrist transform for portrait and wide screens.
@@ -180,6 +190,7 @@ fn inspect_grips(
     ctx: &egui::Context,
     stage: &mut Stage,
     items: &mut [serde_json::Value],
+    dir: &Path,
 ) -> Result<()> {
     let state = stage.state.clone();
     let targets = HAND_FRAMES.map(|(_, size)| Target::new(&state, size));
@@ -211,15 +222,38 @@ fn inspect_grips(
         }))
     };
     let empty = render(None)?;
-    for (entry, record) in catalog::items().iter().zip(items) {
-        let frames = render(Some(entry))?;
-        for (i, (aspect, _)) in HAND_FRAMES.iter().enumerate() {
-            let count = coverage(&frames[i], &empty[i]);
-            if count == 0 {
-                eprintln!("{} invisible in the full {aspect} frame", entry.key);
+    let mut background = RgbaImage::new(width, height);
+    let mut x = 0;
+    for frame in &empty {
+        imageops::replace(&mut background, frame, x, 0);
+        x += i64::from(frame.width());
+    }
+    background.save(dir.join("grip-bg.png"))?;
+    let entries = catalog::items();
+    for (batch, records) in items.chunks_mut(PER_SHEET).enumerate() {
+        let sheet = format!("grip-{:02}.png", batch + 1);
+        let mut overlays = RgbaImage::new(width, height * records.len() as u32);
+        for (row, record) in records.iter_mut().enumerate() {
+            let entry = &entries[batch * PER_SHEET + row];
+            let mut frames = render(Some(entry))?;
+            let mut left = 0;
+            for (i, (aspect, _)) in HAND_FRAMES.iter().enumerate() {
+                let frame = &mut frames[i];
+                let hash = hex::encode(Sha256::digest(frame.as_raw()));
+                let (count, gap) = isolate_grip(frame, &empty[i]);
+                if count == 0 {
+                    eprintln!("{} invisible in the full {aspect} frame", entry.key);
+                }
+                record["grip_pixels"][*aspect] = json!(count);
+                record["grip_sha256"][*aspect] = json!(hash);
+                record["grip_gap"][*aspect] = json!(gap);
+                imageops::replace(&mut overlays, frame, left, i64::from(height) * row as i64);
+                left += i64::from(frame.width());
             }
-            record["grip_pixels"][*aspect] = json!(count);
+            record["grip_sheet"] = json!(sheet);
+            record["grip_row"] = json!(row);
         }
+        overlays.save(dir.join(sheet))?;
     }
     for (_, id) in targets {
         state.renderer.write().free_texture(&id);
@@ -529,6 +563,23 @@ mod tests {
         card.put_pixel(COLUMNS[3] + 223, 157, Rgba([0, 5, 0, 0]));
         card.put_pixel(COLUMNS[3] + 224, 158, Rgba([255; 4]));
         assert_eq!(hand_coverage(&card, &empty), 1);
+    }
+
+    #[test]
+    fn hand_overlays_preserve_raw_pixels_and_detect_detached_grips() {
+        let empty = RgbaImage::from_pixel(10, 8, Rgba([12, 39, 20, 255]));
+        assert_eq!(isolate_grip(&mut empty.clone(), &empty), (0, None));
+        let mut frame = empty.clone();
+        frame.put_pixel(1, 7, Rgba([15, 39, 20, 255]));
+        frame.put_pixel(5, 5, Rgba([19, 39, 20, 255]));
+        let mut delta = frame.clone();
+        assert_eq!(isolate_grip(&mut delta, &empty), (1, Some(2)));
+        assert_eq!(delta[(0, 0)][3], 0);
+        let mut restored = empty.clone();
+        imageops::overlay(&mut restored, &delta, 0, 0);
+        assert_eq!(restored, frame);
+        frame.put_pixel(9, 3, Rgba([100; 4]));
+        assert_eq!(isolate_grip(&mut frame, &empty), (2, Some(0)));
     }
 
     #[test]

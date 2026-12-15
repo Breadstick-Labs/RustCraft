@@ -150,6 +150,35 @@ class ItemReportTests(unittest.TestCase):
         with redirect_stdout(StringIO()):
             self.assertEqual(report.build(self.new, check=True), 1)
 
+    def test_grip_sheets_keep_full_frame_changes_with_equal_counts(self):
+        for folder, manifest in [(self.new, self.manifest),
+                                 (self.old, json.loads((self.old / "catalog.json").read_text(encoding="utf-8")))]:
+            for name, n in [("grip-bg.png", 1), ("grip-01.png", 2)]:
+                header = (folder / "sheet-01.png").read_bytes()[:16] + struct.pack(
+                    ">II", report.GRIP_WIDTH, report.GRIP_HEIGHT*n)
+                (folder / name).write_bytes(header)
+                manifest["files"][name] = hashlib.sha256(header).hexdigest()
+            for i, row in enumerate(manifest["items"]):
+                row.update(grip_sheet="grip-01.png", grip_row=i,
+                           grip_sha256=dict.fromkeys(report.HAND_FRAMES, "1"*64),
+                           grip_gap=dict.fromkeys(report.HAND_FRAMES, 0))
+            (folder / "catalog.json").write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertEqual(self.check(), 0)
+        first = self.manifest["items"][0]
+        first["grip_sha256"]["4:3"] = "2"*64
+        self.assertEqual(self.check(), 1)
+        self.assertIn('"panes": ["hand 4:3"]', (self.new / "index.html").read_text(encoding="utf-8"))
+        first["grip_row"] = 1
+        with self.assertRaisesRegex(ValueError, "Invalid grip sheet"):
+            self.check()
+        first["grip_row"] = 0
+        first["grip_gap"]["9:16"] = 144
+        with self.assertRaisesRegex(ValueError, "Invalid grip measurements"):
+            self.check()
+        del first["grip_gap"]
+        with self.assertRaisesRegex(ValueError, "Incomplete grip frames"):
+            self.check()
+
     def test_missing_or_damaged_sheet(self):
         sheet = self.new / "night-01.png"
         sheet.write_bytes(sheet.read_bytes() + b"damage")
