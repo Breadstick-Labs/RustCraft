@@ -167,6 +167,7 @@ async fn dedicated_wss_checks_tls_origin_invite_and_world_settings() -> Result<(
             .env("RUSTCRAFT_DIFFICULTY", "easy")
             .env("RUSTCRAFT_SPAWN_ANIMALS", "false")
             .env("RUSTCRAFT_ADVANCE_TIME", "false")
+            .env("RUSTCRAFT_SLEEP_PERCENTAGE", "55")
             .env("RUSTCRAFT_SPAWN_MONSTERS", "false")
             .env("RUSTCRAFT_PVP", "false"),
     )?;
@@ -262,7 +263,7 @@ async fn dedicated_wss_checks_tls_origin_invite_and_world_settings() -> Result<(
         saved["life"]["rules"],
         serde_json::json!({
             "difficulty": "Easy", "spawn_animals": false, "spawn_monsters": false, "pvp": false,
-            "advance_time": false
+            "advance_time": false, "sleep_percentage": 55
         })
     );
     Ok(())
