@@ -25,6 +25,7 @@ pub mod mill;
 mod mining;
 mod pickups;
 mod player;
+mod smelting;
 mod splash;
 mod storage;
 pub mod trail;
@@ -294,6 +295,14 @@ pub struct Life {
     alchemy: splash::Alchemy,
     #[serde(default)]
     pub brewing: Vec<(Cell, crate::alchemy::BrewingStand)>,
+    // Private to the simulation. The shared furnace view and old positional
+    // records keep their original fields.
+    #[serde(
+        default,
+        with = "crate::environment::entries",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    furnace_xp: std::collections::BTreeMap<Cell, u16>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Ride {
@@ -629,7 +638,15 @@ impl Life {
         self.nether_impacts(w);
         for (p, f) in &mut self.furnaces {
             let burning = f.burn_left > 0;
+            let previous = f.output;
             f.tick();
+            if f.output != previous
+                && let Some(product) = f.output
+            {
+                let added = product.count - previous.map_or(0, |s| s.count);
+                let credit = self.furnace_xp.entry(*p).or_default();
+                *credit = credit.saturating_add(smelting::value(product, added));
+            }
             let lit = f.burn_left > 0;
             // Resync old saves on the next loaded tick without pulling a
             // distant workshop back into the streaming radius every second.

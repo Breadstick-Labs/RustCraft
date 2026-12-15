@@ -1,0 +1,37 @@
+"""Small fixtures exercise the independent checks for shared workshops."""
+import unittest
+from unittest.mock import patch
+
+import workshops
+
+
+class Workshops(unittest.TestCase):
+    def test_furnace_counts_products_and_split_rewards_once(self):
+        xp = {}
+        for rate, ids in [(2, [4, 12, 16]), (3, [17]), (4, [21]), (6, [337]),
+                          (7, [319, 349, 363, 365]), (14, [15, 73]), (20, [14, 56, 81])]:
+            for key in ids:
+                first, _ = divmod(7 * rate, 20)
+                xp[str(key)] = dict(output=key + 1, items=20, ticks=4000, first_items=7,
+                                    second_items=13, first_xp=first, second_xp=rate - first,
+                                    total_xp=rate)
+        grabs = {}
+        for action in ("quick", "take", "drag", "left", "right", "key"):
+            for room, left in [(0, 9), (1, 8), (9, 0), (64, 0)]:
+                grabs[f"{action}/{room}"] = dict(taken=9 - left, taken_xp=9 - left, spilled=left,
+                                                 break_xp=left, orbs=int(left > 0))
+        swaps = {}
+        for op in ("left", "right", "drag", "key", "quick", "spread"):
+            free = op in ("left", "right", "drag", "key")
+            swaps[op] = dict(pairs=289, prior_ticks=199, rejected=0 if free else 272,
+                             kept=23 if free else 17, reset=266 if free else 0)
+        cases = dict(smelt_xp=xp, smelt={k: dict(output=v["output"]) for k, v in xp.items()},
+                     smelt_take=grabs, smelt_swap=swaps)
+        workshops.validate_furnace_credit(cases)
+        for row, field in [(xp["365"], "second_xp"), (grabs["quick/0"], "taken_xp"),
+                           (grabs["drag/1"], "break_xp"), (swaps["key"], "reset")]:
+            with patch.dict(row, {field: row[field] + 1}), self.assertRaisesRegex(ValueError, field):
+                workshops.validate_furnace_credit(cases)
+        del grabs["right/64"]
+        with self.assertRaisesRegex(ValueError, "right/64"):
+            workshops.validate_furnace_credit(cases)

@@ -225,7 +225,8 @@ impl Life {
                 if dest.is_none_or(|s| s.matches(stack))
                     && Pack::transfer(&mut furnace.output, dest, false)
                 {
-                    actor.journal.smelted(stack.id);
+                    let left = furnace.output;
+                    self.claim_smelted(actor, *p, stack, left);
                 }
             }
             _ => {}
@@ -251,13 +252,7 @@ impl Life {
                 }
             }
             (Slot::SmeltResult, Station::Furnace(p)) => {
-                let furnace = self.forge(*p);
-                if let Some(stack) = furnace.output {
-                    furnace.output = pack.items.insert(stack);
-                    if furnace.output != Some(stack) {
-                        actor.journal.smelted(stack.id);
-                    }
-                }
+                self.collect_smelted(actor, *p);
             }
             _ => {}
         }

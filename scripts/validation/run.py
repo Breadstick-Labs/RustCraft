@@ -12,6 +12,8 @@ import sys
 from collections import Counter, defaultdict
 
 import reference
+from checks import expect, require
+import workshops
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -65,21 +67,6 @@ def simulate():
 def rows(path):
     with path.open(encoding="utf8", newline="") as source:
         yield from csv.DictReader(source)
-
-
-def require(label, actual, expected):
-    actual, expected = Counter(actual), Counter(expected)
-    if actual != expected:
-        raise ValueError(
-            f"{label} coverage changed. Missing {list((expected-actual).elements())[:12]}, "
-            f"extra {list((actual-expected).elements())[:12]}"
-        )
-
-
-def expect(facts, label, **expected):
-    for name, value in expected.items():
-        if not reference.equal(facts[name], value):
-            raise ValueError(f"{label}/{name} read {facts[name]}, catalog has {value}")
 
 
 def validate_content(cases, items, recipes):
@@ -388,6 +375,7 @@ def validate_samples(cases):
     validate_travel(cases)
     validate_transactions(cases)
     validate_landings(cases)
+    workshops.validate_furnace_credit(cases)
     validate_meal_cues(cases)
     hours = {"Clear": (12522,12523,23477,23478), "Rain": (12001,12002,23998,23999),
              "Thunder": (0,6000,18000)}

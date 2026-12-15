@@ -180,3 +180,5 @@ fn second_peer_breaking_a_half_closes_the_first_peers_view_before_the_frame() ->
     );
     Ok(())
 }
+
+mod furnaces;

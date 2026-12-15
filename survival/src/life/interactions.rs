@@ -74,13 +74,12 @@ impl Life {
                 {
                     return;
                 }
-                let furnace = self.forge(position);
-                let previous = furnace.output;
-                if actor.pack.click(slot, right, false, Some(furnace))
-                    && matches!(slot, Slot::SmeltResult)
-                    && let Some(output) = previous
-                {
-                    actor.journal.smelted(output.id);
+                if slot == Slot::SmeltResult {
+                    self.collect_smelted(actor, position);
+                } else {
+                    actor
+                        .pack
+                        .click(slot, right, false, Some(self.forge(position)));
                 }
             }
             _ => self.close(actor, feet),

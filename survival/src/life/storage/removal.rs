@@ -38,6 +38,7 @@ impl Life {
         {
             self.windows.ids.remove(&p);
             let f = self.furnaces.swap_remove(i).1;
+            self.release_furnace_xp(p);
             for stack in [f.input, f.fuel, f.output].into_iter().flatten() {
                 self.drop_stack(center(p), stack);
             }
