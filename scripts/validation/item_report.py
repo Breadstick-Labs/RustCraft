@@ -339,6 +339,17 @@ def match_simulation(path, catalog):
             expected.add(pick)
         links[key] = {"material": material, "pick": pick}
     require("Stack keys", expected, set(items))
+    if "meal_cue" in cases and "bottle_use" in cases:
+        # Derive the midpoint from completed holds. Splash variants have
+        # no active ticks, even though they use the same bottle item ID.
+        holds = {f'{row["item"]}:0': row["active"] for row in cases["meal_cue"].values()
+                 if row["completed"]}
+        holds.update({f'373:{row["meta"]}': row["ticks"] for row in cases["bottle_use"].values()
+                      if row["ticks"]})
+        require("Food and drink poses", set(holds), {k for k, row in items.items() if "meal" in row})
+        for key, ticks in holds.items():
+            if items[key]["meal"]["tick"] != ticks // 2:
+                raise ValueError(f"Pose for {key} misses the midpoint of the simulated hold")
     revision = sim["commit"][:9] + (" + edits" if sim["modified"] else "")
     print(f"Simulation {revision} matched {len(items)} stacks and {len(states)} block states")
     return {"revision": revision, "links": links}

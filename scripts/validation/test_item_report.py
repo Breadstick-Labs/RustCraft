@@ -310,7 +310,7 @@ class ItemReportTests(unittest.TestCase):
         self.path = self.root / "simulation.json"
         self.catalog = report.read_export(self.new, self.new)
         self.catalog["items"].update({"35:0": {"creative": True}, "373:0": {"creative": False},
-                                      "373:16": {"creative": False}})
+                                      "373:16384": {"creative": False}})
         states = {
             key: dict(material=int(key), name=row["name"], variant=0,
                       pick=dict(id=35, meta=4) if key != "0" else None)
@@ -319,7 +319,7 @@ class ItemReportTests(unittest.TestCase):
         return dict(schema=1, commit="123456789abcdef", modified=True,
                     registry=dict(version="test", items=3, states=2, recipes=1, smelting=0),
                     cases=dict(item={"1": {}, "35": {}, "373": {}}, state=states,
-                               bottle={"0": {}, "16": {}}, smelt={},
+                               bottle={"0": {}, "16384": {}}, smelt={},
                                craft={"0": dict(output=dict(id=35, meta=4))}))
 
     def match(self, sim):
@@ -349,7 +349,7 @@ class ItemReportTests(unittest.TestCase):
             (sim["cases"]["state"]["1"], "variant", 2, "Missing .*1:2"),
             (sim["cases"]["state"]["1"]["pick"], "meta", 5, "Missing .*35:5"),
             (sim["cases"]["craft"]["0"]["output"], "meta", 9, "Missing .*35:9"),
-            (sim["cases"], "bottle", {"0": {}}, "extra .*373:16"),
+            (sim["cases"], "bottle", {"0": {}}, "extra .*373:16384"),
             (sim["cases"], "item", {"1": {}, "9": {}, "373": {}}, "Item IDs differ"),
         ]:
             old, obj[field] = obj[field], value
@@ -358,6 +358,29 @@ class ItemReportTests(unittest.TestCase):
             obj[field] = old
         sim["failure"] = {"stage": "Coverage"}
         with self.assertRaisesRegex(ValueError, "successful simulation"):
+            self.match(sim)
+
+    def test_hold_poses_follow_the_simulated_duration_and_exclude_thrown_bottles(self):
+        sim = self.simulation()
+        sim["cases"].update(meal_cue={
+            "1/33": dict(item=1, active=32, completed=True),
+            "1/8": dict(item=1, active=8, completed=False),
+        }, bottle_use={
+            "Survival/0": dict(meta=0, ticks=32),
+            "Survival/16384": dict(meta=16384, ticks=0),
+        })
+        items = self.catalog["items"]
+        items["1:0"]["meal"] = {"tick": 16}
+        with self.assertRaisesRegex(ValueError, "Missing .*373:0"):
+            self.match(sim)
+        items["373:0"]["meal"] = {"tick": 16}
+        self.match(sim)
+        items["373:16384"]["meal"] = {"tick": 16}
+        with self.assertRaisesRegex(ValueError, "extra .*373:16384"):
+            self.match(sim)
+        del items["373:16384"]["meal"]
+        items["373:0"]["meal"]["tick"] = 8
+        with self.assertRaisesRegex(ValueError, "373:0 misses the midpoint"):
             self.match(sim)
 
     def test_notes_cover_stacks_and_states_separately(self):

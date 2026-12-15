@@ -51,6 +51,7 @@ target/desktop/rustcraft-native --item-studio preview '#301' target/slice.png
 target/desktop/rustcraft-native --item-studio preview 32:0 target/portrait.png 9:16
 target/desktop/rustcraft-native --item-studio preview 260:0 target/bite.png 9:16 meal
 target/desktop/rustcraft-native --item-studio preview 335:0 target/sip.png explorer meal
+target/desktop/rustcraft-native --item-studio preview 373:8193 target/drink.png 9:16 meal
 target/desktop/rustcraft-native --item-studio preview '#286' target/base.png underside
 target/desktop/rustcraft-native --item-studio preview 66:0 target/bend.png corner
 target/desktop/rustcraft-native --item-studio preview 85:0 target/fence.png row-x
@@ -72,6 +73,8 @@ python3 -B scripts/validation/item_report.py target/studio/baseline \
 For example, `#301` links to both the cake block (`92:0`) and its picked item (`354:0`). Each stack links back to all matching states. The optional check rejects failed probes, version differences, mismatched registry keys or state names, and missing variants, picks, recipe outputs or reachable bottles. It permits extra variants from the Creative palette. The page records the simulation revision. Builds from separate commits can pass if the version and catalogs match.
 
 Use the **Meal poses** filter and expand the meal under a day card. The export captures the midpoint of the game's meal action in all four ratios plus the explorer view, each with its own fingerprint. The optional `meal` argument captures this same instant in a single preview. The 49 previews include 16 foods, milk and 32 drinkable bottles. The other 37 throw on the first press and have no held sip. The **Gap at frame edge** filter checks both the resting grip and the active bite or sip. Expand either set of frames for the distance at each aspect ratio.
+
+The bottle opens during the sip. Its inventory and pickup remain sealed. If the simulation records completed meals and bottle use, `--simulation` also checks that each held action has a preview at its midpoint and that thrown bottles have none.
 
 Expand **Source tiles** to see the assigned sprite and terrain faces. Click a tile to find its other uses or enter `sprite:22` or `terrain:135` in either search field. The latter includes bricks and both kinds of brick slabs. Shared material assignments can include faces that are hidden, tinted or replaced by procedural details. A **source** change marks an edit to an assigned tile or a change in the mapping, even when the printed angle hides that face.
 
