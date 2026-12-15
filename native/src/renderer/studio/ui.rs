@@ -373,7 +373,11 @@ impl Studio {
                 });
             });
         }
-        if let Some(b) = self.controls.state.or(entry.block)
+        if let Some(b) = self
+            .controls
+            .state
+            .or(entry.block)
+            .or_else(|| catalog::cargo(stack))
             && let catalog::Tiles {
                 terrain: Some(tiles),
                 roles,
@@ -382,7 +386,11 @@ impl Studio {
             } = catalog::Tiles::new(None, Some(b))
         {
             if entry.tiles.sprite.is_some() {
-                ui.small("Placed terrain");
+                ui.small(if entry.block.is_some() {
+                    "Placed terrain"
+                } else {
+                    "Cart cargo"
+                });
             }
             ui.horizontal(|ui| {
                 for (tile, label) in tiles

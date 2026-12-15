@@ -236,29 +236,151 @@ pub fn device(
     }
 }
 pub fn vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind) {
-    let boat = kind == Kind::Boat;
-    let shade = if boat {
-        [0.50, 0.31, 0.15]
-    } else {
-        [0.39, 0.42, 0.45]
-    };
-    let len = if boat { 0.79 } else { 0.48 };
-    let mut part = |offset, half, col| cuboid(mesh, p, yaw, offset, half, col);
-    part([0., 0.07, 0.], [0.43, 0.07, len], shade);
-    for side in [-1., 1.] {
-        part([side * 0.44, 0.23, 0.], [0.06, 0.17, len], shade);
-        part([0., 0.23, side * (len - 0.04)], [0.42, 0.17, 0.05], shade);
-    }
+    use std::sync::OnceLock;
+    static MODELS: [OnceLock<Vec<Vertex>>; 4] = [const { OnceLock::new() }; 4];
+    let model = MODELS[kind as usize].get_or_init(|| {
+        let mut vertices = Vec::new();
+        build_vehicle(&mut vertices, kind);
+        vertices
+    });
+    let turn = glam::Quat::from_rotation_y(-yaw);
+    let center = glam::Vec3::from(p);
+    mesh.extend(model.iter().map(|v| Vertex {
+        pos: (center + turn * glam::Vec3::from(v.pos)).to_array(),
+        ..*v
+    }));
+}
+
+pub(crate) fn cargo(kind: Kind) -> Option<(Block, [f32; 3])> {
     match kind {
-        Kind::ChestCart => part([0., 0.36, 0.], [0.31, 0.25, 0.33], [0.58, 0.35, 0.14]),
-        Kind::FurnaceCart => part([0., 0.36, 0.], [0.32, 0.26, 0.34], [0.32; 3]),
-        _ => {}
+        Kind::ChestCart => Some((Block::Chest, [0.62, 0.50, 0.66])),
+        Kind::FurnaceCart => Some((Block::Furnace, [0.64, 0.52, 0.68])),
+        Kind::Boat | Kind::Cart => None,
+    }
+}
+
+fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
+    let mut part = |offset, half, color| cuboid(mesh, [0.; 3], 0., offset, half, color);
+    if kind == Kind::Boat {
+        let hull = [0.54, 0.29, 0.13];
+        let keel = [0.32, 0.16, 0.09];
+        let rail = [0.82, 0.51, 0.24];
+        part([0., 0.06, 0.], [0.39, 0.06, 0.71], keel);
+        for x in [-0.25, 0., 0.25] {
+            part([x, 0.13, 0.], [0.12, 0.01, 0.60], hull);
+        }
+        for sign in [-1., 1.] {
+            // Step in at the bow and stern and leave room for the rider.
+            part([0., 0.20, sign * 0.70], [0.396, 0.145, 0.10], hull);
+            part([0., 0.37, sign * 0.70], [0.41, 0.03, 0.10], rail);
+            part([sign * 0.403, 0.15, 0.], [0.033, 0.09, 0.60], keel);
+            part([sign * 0.432, 0.277, 0.], [0.05, 0.068, 0.60], hull);
+            part([sign * 0.444, 0.372, 0.], [0.056, 0.028, 0.60], rail);
+        }
+        part(
+            [0., 0.249, -0.04],
+            [0.393, 0.026, 0.117],
+            [0.68, 0.39, 0.17],
+        );
+        // A spare paddle rests on the bench inside the gunwale.
+        part([-0.243, 0.295, 0.11], [0.023, 0.02, 0.46], rail);
+        part([-0.243, 0.295, 0.54], [0.054, 0.026, 0.031], keel);
+        part([-0.243, 0.295, -0.286], [0.029, 0.024, 0.034], keel);
+        part(
+            [-0.243, 0.295, -0.444],
+            [0.076, 0.018, 0.098],
+            [0.88, 0.62, 0.29],
+        );
+        return;
+    }
+
+    let chassis = [0.24, 0.28, 0.33];
+    let plate = [0.44, 0.51, 0.55];
+    let lip = [0.73, 0.78, 0.77];
+    let tire = [0.13, 0.16, 0.20];
+    part([0., 0.15, 0.], [0.403, 0.05, 0.426], chassis);
+    for side in [-1., 1.] {
+        part([side * 0.427, 0.255, 0.], [0.045, 0.091, 0.406], plate);
+        part([0., 0.255, side * 0.441], [0.472, 0.091, 0.035], plate);
+        part([side * 0.44, 0.373, 0.], [0.06, 0.027, 0.49], lip);
+        part([0., 0.373, side * 0.44], [0.38, 0.027, 0.05], lip);
+        for end in [-1., 1.] {
+            part(
+                [side * 0.383, 0.096, end * 0.288],
+                [0.061, 0.096, 0.099],
+                tire,
+            );
+            part(
+                [side * 0.454, 0.096, end * 0.288],
+                [0.012, 0.043, 0.044],
+                lip,
+            );
+            part(
+                [end * 0.295, 0.268, side * 0.481],
+                [0.032, 0.03, 0.009],
+                lip,
+            );
+        }
+    }
+
+    // Fit the real block and its selected texture pack to the old cargo box.
+    let Some((block, dimensions)) = cargo(kind) else {
+        return;
+    };
+    let start = mesh.len();
+    crate::avatars::miniature(
+        mesh,
+        [0.; 3],
+        0.,
+        rustcraft_survival::Stack::one(block.launch_id()),
+    );
+    let load = &mut mesh[start..];
+    let extent = load.iter().fold(glam::Vec3::ZERO, |edge, v| {
+        edge.max(glam::Vec3::from(v.pos).abs())
+    });
+    let stretch = glam::Vec3::from(dimensions) * 0.5 / extent;
+    for v in load {
+        v.pos = (glam::Vec3::Y * 0.36 + glam::Vec3::from(v.pos) * stretch).to_array();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vehicles_keep_their_extents_and_show_one_forward_cargo_face() {
+        use glam::Vec3;
+        for (kind, height, length, tile) in [
+            (Kind::Boat, 0.4, 0.8, None),
+            (Kind::Cart, 0.4, 0.49, None),
+            (Kind::ChestCart, 0.61, 0.49, Some(54 * 3)),
+            (Kind::FurnaceCart, 0.62, 0.49, Some(61 * 3)),
+        ] {
+            for yaw in [0., 0.82] {
+                let at = Vec3::new(3., 4., -3.);
+                let mut mesh = Vec::new();
+                vehicle(&mut mesh, at.to_array(), yaw, kind);
+                let to_local = glam::Quat::from_rotation_y(yaw);
+                let mut low = Vec3::splat(f32::INFINITY);
+                let mut high = -low;
+                let mut front = 0;
+                for v in mesh {
+                    let p = to_local * (Vec3::from(v.pos) - at);
+                    assert!(p.is_finite());
+                    low = low.min(p);
+                    high = high.max(p);
+                    if tile == Some(v.tile & 511) {
+                        front += 1;
+                        assert!(p.z > 0.3);
+                    }
+                }
+                assert!(low.abs_diff_eq(Vec3::new(-0.5, 0., -length), 0.00001));
+                assert!(high.abs_diff_eq(Vec3::new(0.5, height, length), 0.00001));
+                assert_eq!(front, if tile.is_some() { 6 } else { 0 });
+            }
+        }
+    }
 
     #[test]
     fn rail_and_wire_gaps_stay_open_in_the_portable_model() {

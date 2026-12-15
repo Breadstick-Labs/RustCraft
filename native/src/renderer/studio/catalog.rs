@@ -105,6 +105,11 @@ pub(super) fn state_query(query: &str) -> Option<Block> {
     Block::from_state_id(query.strip_prefix('#')?.parse().ok()?)
 }
 
+pub(super) fn cargo(stack: Stack) -> Option<Block> {
+    let kind = rustcraft_voxel::vehicles::VehicleKind::from_item(stack.id)?;
+    crate::machine_art::cargo(kind).map(|(block, _)| block)
+}
+
 pub(super) fn items() -> Vec<Entry> {
     let palette: BTreeSet<_> = creative::PALETTE
         .iter()
@@ -158,7 +163,7 @@ pub(super) fn items() -> Vec<Entry> {
                 stack,
                 key,
                 name,
-                tiles: Tiles::new(Some(stack), block),
+                tiles: Tiles::new(Some(stack), block.or_else(|| cargo(stack))),
                 creative: palette.contains(&(id, meta)),
                 block,
                 search,
@@ -186,6 +191,12 @@ mod tests {
         assert!(find("terrain:135").contains(&"45:0"));
         assert_eq!(find("terrain:105").len(), 16);
         assert!(find("terrain:78").contains(&"355:0"));
+        for (tile, key) in [("terrain:162", "342:0"), ("terrain:183", "343:0")] {
+            assert!(find(tile).contains(&key));
+            let cart = entries.iter().find(|entry| entry.key == key).unwrap();
+            assert!(cart.block.is_none());
+            assert!(cart.tiles.sprite.is_some());
+        }
         assert_eq!(find("sprite:22"), ["278:0"]);
         assert_eq!(find("variant:3"), ["31:2"]);
         assert_eq!(find("variant:15"), ["98:2"]);
