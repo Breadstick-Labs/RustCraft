@@ -123,6 +123,8 @@ def validate_samples(cases):
                       "Torch Ladder Pumpkin JackOLantern Melon Cobweb Cake SnowLayer Fire"),
         "container": "furnace 282/Survival 282/Creative 335/Survival 335/Creative",
         "support": "Stone Planks Glass Slab Leaves Fence Air",
+        "mount": ("RedstoneWire Repeater StonePlate WoodPlate PoweredRail DetectorRail Rail "
+                  "Lever StoneButton RedstoneTorch WoodDoor IronDoor"),
         "encounter": "Dragon",
     }
     for group, keys in groups.items():
@@ -173,6 +175,17 @@ def validate(cases):
         expect(cases["goal"][key], f"goal/{key}", parent=row["prerequisite_key"] or None,
                cell=[int(row["map_column"]), int(row["map_row"])], saved=True)
 
+    require("brew", cases["brew"].keys(),
+            (f"{bottle}/{ingredient}" for bottle, facts in cases["bottle"].items()
+             for ingredient in facts["ingredients"]))
+    if len(cases["bottle"]) != 69 or len(cases["brew"]) != 156:
+        raise ValueError("unexpected bottle or brewing transition count")
+    for key, facts in cases["brew"].items():
+        if str(facts["output"]) not in cases["bottle"]:
+            raise ValueError(f"brew/{key} leads to an untested bottle")
+        if key != f"{facts['input']}/{facts['ingredient']}":
+            raise ValueError(f"brew/{key} does not describe its input pair")
+
     world = list(rows(CATALOG / "world-registry.csv"))
     spells = [r for r in world if r["registry"] == "enchantment"]
     require("enchantment", cases["enchantment"].keys(), (r["id"] for r in spells))
@@ -187,7 +200,7 @@ def validate(cases):
     for group in ("mob", "loot", "health", "sight"):
         require(group, [s["entity"] for s in cases[group].values()] + encounter, species)
     for name, facts in cases["mob"].items():
-        if any(cases[group][name]["entity"] != facts["entity"] for group in ("loot", "health","sight")):
+        if any(cases[group][name]["entity"] != facts["entity"] for group in ("loot", "health", "sight")):
             raise ValueError(f"species mismatch for {name}")
 
     inputs = (28, 55, 69, 70, 72, 76, 77, 93)

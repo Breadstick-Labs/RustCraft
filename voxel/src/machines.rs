@@ -205,6 +205,24 @@ impl Machines {
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
+    /// A switch or torch stores its mounting face in the circuit, not
+    /// the block state. Ignore stale entries from a same-tick world edit.
+    pub fn mounted_on(&self, w: &mut World, p: Cell) -> Vec<Cell> {
+        let mut parts = Vec::new();
+        if !self.nodes.is_empty() {
+            for d in NEIGHBORS {
+                let q = offset(p, d, 1);
+                if let Some(node) = self.nodes.get(&q)
+                    && matches!(node.id, 69 | 76 | 77)
+                    && offset(q, node.attachment, 1) == p
+                    && tag(read(w, q)) == node.id
+                {
+                    parts.push(q);
+                }
+            }
+        }
+        parts
+    }
     pub fn neighbor_change(&mut self, p: Cell) {
         if !self.nodes.is_empty() {
             self.wake(p);

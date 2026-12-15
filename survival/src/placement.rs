@@ -86,12 +86,19 @@ pub(crate) fn prepare(
     if !crate::environment::plant_supported(w, at, b) {
         return None;
     }
+    if matches!(b.launch_id(), 69 | 75..=77)
+        && !w
+            .get(at[0] + offset[0], at[1] + offset[1], at[2] + offset[2])
+            .is_solid()
+    {
+        return None;
+    }
     if let Some([dx, dy, dz]) = b.support()
         && !w.get(at[0] + dx, at[1] + dy, at[2] + dz).is_solid()
     {
         return None;
     }
-    if matches!(b.launch_id(), 26 | 64 | 71 | 92) && !w.get(at[0], at[1] - 1, at[2]).is_solid() {
+    if matches!(b.launch_id(), 26 | 92) && !w.get(at[0], at[1] - 1, at[2]).is_solid() {
         return None;
     }
     if let Some(([x, y, z], _)) = b.bed_partner(at)

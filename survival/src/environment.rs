@@ -522,11 +522,22 @@ impl Environment {
             }
             return;
         }
+        if block.is_upper_door() {
+            let lower = get(w, down);
+            if lower.launch_id() != block.launch_id() || lower.is_upper_door() {
+                self.set(w, t, p, Block::Air);
+            }
+            return;
+        }
         if let Some(offset) = block.support()
             && !get(w, add(p, offset)).is_solid()
             && self.set(w, t, p, Block::Air)
         {
-            self.detached.push((p, Stack::one(block.launch_id())));
+            // Use the portable form for lit wire and powered repeaters.
+            if let Some(stack) = crate::placement::pick(block) {
+                self.detached.push((p, stack));
+            }
+            return;
         }
         if !plant_supported(w, p, block) {
             self.uproot(w, t, p, block);

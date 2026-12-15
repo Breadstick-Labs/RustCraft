@@ -1,5 +1,7 @@
 //! Launch-era brewing. A stand progresses once per authoritative game tick.
 mod launch;
+#[cfg(test)]
+mod validation;
 use crate::Stack;
 use serde::{Deserialize, Serialize};
 

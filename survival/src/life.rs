@@ -332,6 +332,16 @@ impl Life {
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
+        if old.is_solid() && !b.is_solid() {
+            for q in self.machines.mounted_on(w, p) {
+                if let Some(stack) = crate::placement::pick(at(w, q))
+                    && self.environment.set(w, self.time, q, Block::Air)
+                {
+                    self.machines.edit(w, q, [0.; 3], [0, -1, 0]);
+                    self.drop_stack(center(q), stack);
+                }
+            }
+        }
         if old.is_furnace() && !b.is_furnace() {
             self.spill_furnace(p);
         }
@@ -614,7 +624,10 @@ impl Life {
             if stack.id == 50 {
                 self.torches.remove(&p);
             }
-            if matches!(stack.id, 69 | 76 | 77 | 96 | 331 | 356) {
+            if matches!(
+                stack.id,
+                27 | 28 | 69 | 70 | 72 | 76 | 77 | 96 | 324 | 330 | 331 | 356
+            ) {
                 self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
             }
             self.drop_stack(center(p), stack);
