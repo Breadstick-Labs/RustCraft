@@ -92,7 +92,12 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   else if (command === 'stage') stage('dist', readFileSync('compose.yaml', 'utf8'), arg)
   else if (command === 'verify' || command === 'draft') {
     if (workspaceTag() !== arg) throw Error('Tag differs from workspace version')
-    verify('dist', arg, JSON.parse(readFileSync(0, 'utf8')), command === 'draft')
+    const remote = JSON.parse(readFileSync(0, 'utf8'))
+    verify('dist', arg, remote, command === 'draft')
+    const normalized = body => body?.replaceAll('\r\n', '\n').trim()
+    if (normalized(remote.body) !== normalized(readFileSync('release-notes.md', 'utf8'))) {
+      throw Error('Release notes differ from the generated changelog')
+    }
   }
   else throw Error('Expected tag, check, stage IMAGE, draft TAG or verify TAG')
 }

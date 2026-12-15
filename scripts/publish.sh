@@ -22,6 +22,9 @@ draft_id=$(gh api --paginate "$releases?per_page=100" | jq -rs --arg tag "$tag" 
        and (.[0].body | contains("<!-- rustcraft-release:" + $sha + " -->")) then .[0].id
   else error("The release version is already in use") end')
 
+# Generate all text before the first write to the registry or GitHub.
+node scripts/changelog.mjs > release-notes.md
+
 owner=$(printf %s "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
 image="ghcr.io/$owner/rustcraft-server"
 # Check both saved images before the first registry write.
@@ -64,25 +67,12 @@ node scripts/release.mjs stage "${image}@$digest"
   docker compose exec -T server test -s /data/join-code
 )
 (cd dist && sha256sum --check SHA256SUMS.txt)
-highlights=""
-if [[ -s "docs/releases/$version.md" ]]; then
-  highlights=$(cat "docs/releases/$version.md")
-fi
-cat > release-notes.md <<EOF
-<!-- rustcraft-release:$GITHUB_SHA -->
-[Play in a WebGPU browser](https://rustcraft.breadsticklabs.com/play/) or download RustCraft $version for your desktop. Browser worlds are stored on this device. Browsers can join a compatible server and cannot host games.
-
-$highlights
-
-Download and extract the archive for your computer. The player, dedicated server and optional directory are included. Use matching client and server builds. Back up existing worlds before upgrading.
-
-[Playing RustCraft](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#play) · [Docker quickstart](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/server.md)
-
-The public server image is $image:$version. The standalone compose.yaml pins the tested Linux x64 and ARM64 server image by digest. Verify downloads with SHA256SUMS.txt. macOS builds are ad hoc signed and are not notarized.
-EOF
 if [[ -z "$draft_id" ]]; then
   draft_id=$(gh api "$releases" --method POST -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
     -f name="RustCraft $version" -F draft=true -F prerelease=false -F body=@release-notes.md --jq .id)
+else
+  # A retry replaces only the notes of this commit's unpublished draft.
+  gh api "$releases/$draft_id" --method PATCH -F body=@release-notes.md --silent
 fi
 gh release upload "$tag" dist/* --clobber
 gh api "$releases/$draft_id" | node scripts/release.mjs draft "$tag"
