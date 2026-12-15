@@ -80,6 +80,15 @@ fn valid_peer(peer: &Peer) -> bool {
             .is_none_or(|data| data.is_empty() || data.len() == SKIN_BYTES)
 }
 
+fn needs_actor_upload(newest: bool, peers: &[Peer]) -> bool {
+    // The host sends pixels only when a texture layer changes. A later
+    // frame may already reference that layer with an empty payload.
+    newest
+        || peers
+            .iter()
+            .any(|peer| peer.skin.as_ref().is_some_and(|pixels| !pixels.is_empty()))
+}
+
 impl Desktop {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn direct(&mut self, address: std::net::SocketAddr, probe: bool) {
@@ -148,8 +157,8 @@ impl Desktop {
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        // Apply every world patch, but only build and upload actor meshes for
-        // the newest frame when multiple replies arrive on the same draw.
+        // Apply every world patch. Skip superseded actor poses unless
+        // they carry a new texture for the renderer's skin cache.
         let updates = self.online.poll();
         let newest = updates.iter().rposition(|u| matches!(u, Update::Frame(..)));
         for (index, update) in updates.into_iter().enumerate() {
@@ -235,7 +244,7 @@ impl Desktop {
         }
     }
 
-    fn apply_frame(&mut self, ctx: &egui::Context, frame: Frame, pending: usize, render: bool) {
+    fn apply_frame(&mut self, ctx: &egui::Context, frame: Frame, pending: usize, newest: bool) {
         self.record_peer_probe(&frame);
         let locked = input::locked(&frame.explorer);
         if input::locked(&self.explorer) != locked {
@@ -290,7 +299,7 @@ impl Desktop {
             }
         }
         self.mining_feedback(self.remote.mining_cell);
-        if render {
+        if needs_actor_upload(newest, &frame.peers) {
             let mut peers = frame.peers;
             peers.extend(self.self_avatar());
             self.upload_actors(&peers, &frame.entities);
@@ -378,6 +387,18 @@ fn remote_swing_targets_are_loaded_distinct_and_exclude_the_local_edit() {
     peer.swing = 0;
     assert!(trace(&mut world, &peer, None).is_empty());
     assert_eq!(world.loaded_count(), 1);
+}
+
+#[test]
+fn batched_frames_preserve_one_time_skin_uploads() {
+    let mut peers = [guest(), guest()];
+    assert!(!needs_actor_upload(false, &peers));
+    peers[1].skin = Some(vec![1; SKIN_BYTES]);
+    assert!(needs_actor_upload(false, &peers));
+    peers[1].skin = Some(Vec::new());
+    assert!(!needs_actor_upload(false, &peers));
+    assert!(needs_actor_upload(true, &peers));
+    assert!(needs_actor_upload(true, &[]));
 }
 
 #[test]
