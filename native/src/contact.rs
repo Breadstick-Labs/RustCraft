@@ -6,21 +6,36 @@ use rustcraft_voxel::{Block, ChunkPos, HEIGHT, WIDTH, World, shape};
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Patch {
     disc: [f32; 4],
-    previous_and_top: [f32; 3],
+    previous_and_top: [f32; 4],
     clip: [f32; 4],
 }
 
-fn project(out: &mut Vec<Patch>, world: &World, [x, y, z]: [f32; 3], prev: [f32; 3], radius: f32) {
+fn project(
+    out: &mut Vec<Patch>,
+    world: &World,
+    [x, y, z]: [f32; 3],
+    prev: [f32; 3],
+    radius: f32,
+    local: bool,
+) {
     if !(0.0..HEIGHT as f32 + 2.).contains(&y) {
         return;
     }
     let [px, _, pz] = prev;
     // Look at the small swept area between ticks. A teleport or very fast
     // displacement must never turn the projection into a long terrain scan.
-    let px = px.clamp(x - 0.48, x + 0.48);
-    let pz = pz.clamp(z - 0.48, z + 0.48);
-    let xs = (x.min(px) - radius).floor() as i32..=(x.max(px) + radius).floor() as i32;
-    let zs = (z.min(pz) - radius).floor() as i32..=(z.max(pz) + radius).floor() as i32;
+    let px = px.clamp(x - 0.55, x + 0.55);
+    let pz = pz.clamp(z - 0.55, z + 0.55);
+    // Flight covers 0.545 blocks per tick. On a distant connection the
+    // viewer can be ahead by the entire bounded window of sent inputs.
+    let reach = radius
+        + if local {
+            0.55 * crate::connection::MAX_PENDING as f32
+        } else {
+            0.
+        };
+    let xs = (x.min(px) - reach).floor() as i32..=(x.max(px) + reach).floor() as i32;
+    let zs = (z.min(pz) - reach).floor() as i32..=(z.max(pz) + reach).floor() as i32;
     for i in xs {
         for k in zs.clone() {
             let Some(col) = world.loaded(ChunkPos::at(i, k)) else {
@@ -56,7 +71,7 @@ fn project(out: &mut Vec<Patch>, world: &World, [x, y, z]: [f32; 3], prev: [f32;
                     }
                     out.push(Patch {
                         disc: [x, z, radius, 0.41 * (1. - gap.max(0.) / 1.65)],
-                        previous_and_top: [px, pz, top],
+                        previous_and_top: [px, pz, top, f32::from(local)],
                         clip: [
                             i as f32 + left,
                             k as f32 + back,
@@ -83,7 +98,7 @@ impl Contacts {
         layout: &wgpu::PipelineLayout,
         format: wgpu::TextureFormat,
     ) -> Self {
-        let attrs = wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x3,2=>Float32x4];
+        let attrs = wgpu::vertex_attr_array![0=>Float32x4,1=>Float32x4,2=>Float32x4];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Ground contact"),
             layout: Some(layout),
@@ -136,7 +151,10 @@ impl Contacts {
         self.patches.clear();
     }
     pub fn add(&mut self, world: &World, at: [f32; 3], prior: [f32; 3], radius: f32) {
-        project(&mut self.patches, world, at, prior, radius);
+        project(&mut self.patches, world, at, prior, radius, false);
+    }
+    pub fn add_viewer(&mut self, world: &World, at: [f32; 3]) {
+        project(&mut self.patches, world, at, at, 0.44, true);
     }
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if self.patches.is_empty() {
@@ -170,20 +188,28 @@ fn clips_to_slab_and_ground_without_generating_columns() {
     let mut world = World::new(3);
     let mut out = vec![];
     let at = [0.05, 117., 0.55];
-    project(&mut out, &world, at, at, 0.4);
+    project(&mut out, &world, at, at, 0.4, false);
     assert_eq!(world.loaded_count(), 0);
     world.set(0, 116, 0, Block::Slab);
     world.set(-1, 116, 0, Block::Stone);
-    project(&mut out, &world, at, at, 0.4);
+    project(&mut out, &world, at, at, 0.4, false);
     assert_eq!(out.len(), 2);
     assert_eq!(out[0].clip[2], out[1].clip[0]);
     assert_eq!(out[1].previous_and_top[2], 116.5);
     assert!(out[1].disc[3] < out[0].disc[3]);
     // Moving item shadows start from the previous horizontal location.
     out.clear();
-    project(&mut out, &world, at, [-0.15, 117.2, 0.55], 0.19);
-    assert_eq!(out[1].previous_and_top, [-0.15, 0.55, 116.5]);
+    project(&mut out, &world, at, [-0.15, 117.2, 0.55], 0.19, false);
+    assert_eq!(out[1].previous_and_top, [-0.15, 0.55, 116.5, 0.]);
     out.clear();
-    project(&mut out, &world, [0., 121., 0.], at, 0.4);
+    project(&mut out, &world, [0.6, 117., 0.55], at, 0.44, true);
+    assert_eq!(out.len(), 2);
+    assert!(out.iter().all(|p| p.previous_and_top[3] == 1.));
+    out.clear();
+    world.set(5, 116, 0, Block::Stone);
+    project(&mut out, &world, [0.6, 117., 0.55], at, 0.44, true);
+    assert!(out.iter().any(|p| p.clip[0] == 5.));
+    out.clear();
+    project(&mut out, &world, [0., 121., 0.], at, 0.4, false);
     assert!(out.is_empty());
 }

@@ -277,10 +277,38 @@ impl Client {
         self.exchange_chat(input, None).await
     }
     pub async fn exchange_chat(&mut self, input: Input, chat: Option<String>) -> Result<Frame> {
-        wire::send(&mut self.send, &wire::Request { input, chat }).await?;
+        let (mut requests, mut frames) = self.split();
+        requests.send(input, chat).await?;
+        frames.receive().await
+    }
+    /// Ordered graphical play. Each input has exactly one matching reply.
+    pub fn split(&mut self) -> (Requests<'_>, Frames<'_>) {
+        (
+            Requests(&mut self.send, &self.connection),
+            Frames(&mut self.recv),
+        )
+    }
+}
+
+pub struct Requests<'a>(&'a mut quinn::SendStream, &'a quinn::Connection);
+impl Requests<'_> {
+    /// Transport latency excludes time spent waiting for simulation ticks.
+    pub fn rtt(&self) -> Duration {
+        self.1.rtt()
+    }
+
+    pub async fn send(&mut self, input: Input, chat: Option<String>) -> Result<()> {
+        wire::send(self.0, &wire::Request { input, chat }).await
+    }
+}
+
+pub struct Frames<'a>(&'a mut quinn::RecvStream);
+impl Frames<'_> {
+    /// Finish each length-prefixed read before beginning the next one.
+    pub async fn receive(&mut self) -> Result<Frame> {
         tokio::time::timeout(
             Duration::from_secs(8),
-            wire::receive(&mut self.recv, wire::MAX_FRAME),
+            wire::receive(self.0, wire::MAX_FRAME),
         )
         .await?
     }

@@ -95,6 +95,7 @@ impl Desktop {
     /// The streamer and GPU caches refer to the same world and dimension.
     pub(super) fn reset_scene(&mut self) {
         self.previous_feet = None;
+        self.remote = Default::default();
         self.stride = Default::default();
         self.equip = Default::default();
         self.scene = Scene::default();
@@ -149,8 +150,9 @@ impl Desktop {
 
     pub(super) fn camera_pose(&mut self) -> (glam::Vec3, glam::Vec3) {
         let mut eye = self.player.eye();
-        if !self.online.playing
-            && matches!(self.menu, Menu::Play)
+        if self.online.playing {
+            eye += self.remote.offset;
+        } else if matches!(self.menu, Menu::Play)
             && let Some(previous) = self.previous_feet
         {
             eye += camera_offset(previous, self.player.feet, self.elapsed);
@@ -251,13 +253,7 @@ impl Desktop {
         }
         let target = (matches!(self.menu, Menu::Play)
             && matches!(self.explorer.station, Station::Closed))
-        .then(|| {
-            rustcraft_survival::placement::target(
-                &mut self.world,
-                &self.player,
-                self.explorer.pack.items.belt[self.player.slot],
-            )
-        })
+        .then(|| self.aimed_block())
         .flatten()
         .map(|hit| hit.hit.0);
         if target.is_some() {
@@ -288,6 +284,7 @@ impl Desktop {
         });
         let cb = Landscape {
             hand,
+            player_offset: self.remote.offset,
             clouds: self.prefs.clouds,
             medium: self.world.medium(eye.to_array()),
             resolution: self.prefs.world_resolution,
