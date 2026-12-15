@@ -126,35 +126,53 @@ impl Machines {
         self.wake(to);
     }
 
-    pub(super) fn piston(&mut self, w: &mut World, p: Cell, on: bool) -> bool {
+    pub(super) fn piston(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        on: bool,
+        time: u64,
+        push: &mut push::Contact<'_>,
+    ) -> bool {
         let d = self.nodes[&p].facing;
         let head = offset(p, d, 1);
         if on {
             let mut n = 0;
-            loop {
+            let displaced = loop {
                 let q = offset(head, d, n);
                 if !(0..HEIGHT as i32).contains(&q[1]) {
                     return false;
                 }
                 let block = read(w, q);
-                if block == Block::Air {
-                    break;
-                }
-                // The stroke has succeeded. A displaced device must stop
-                // driving its old support before the new block occupies it.
-                if Self::displaced(block) {
-                    self.remove_node(q);
-                    self.effects.push(Effect::PistonDisplaced {
-                        at: q,
-                        block,
-                        direction: d,
-                    });
-                    break;
+                if block == Block::Air || Self::displaced(block) {
+                    break (block != Block::Air).then_some((q, block));
                 }
                 if n == 12 || !self.movable(q, block) {
                     return false;
                 }
                 n += 1;
+            };
+            let sealed = displaced.is_some_and(|(at, block)| {
+                !block.is_fluid()
+                    && !matches!(block, Block::Fire | Block::Vines)
+                    && Self::drop_outlet(w, at, d).is_none()
+            });
+            if sealed || !push(w, Stroke::extension(head, d, n)) {
+                // Actors may walk away or a distant outlet may clear without
+                // notifying the base. Retry next tick, including across a save.
+                self.due
+                    .entry(time.saturating_add(1))
+                    .or_default()
+                    .insert(p);
+                return false;
+            }
+            if let Some((at, block)) = displaced {
+                self.remove_node(at);
+                self.effects.push(Effect::PistonDisplaced {
+                    at,
+                    block,
+                    direction: d,
+                });
             }
             for i in (0..n).rev() {
                 let from = offset(head, d, i);
@@ -165,7 +183,7 @@ impl Machines {
             self.write(w, head, Block::Air);
             if self.nodes[&p].id == 29 {
                 let from = offset(head, d, 1);
-                if self.movable(from, read(w, from)) {
+                if self.movable(from, read(w, from)) && push(w, Stroke::pull(head, d)) {
                     self.shift(w, from, head);
                 }
             }

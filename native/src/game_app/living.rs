@@ -144,6 +144,11 @@ impl Desktop {
         }
         self.life
             .tick_players(&mut self.world, [(&self.explorer, &self.player)]);
+        self.player.apply_push(&self.world);
+        if self.player.feet != p {
+            self.previous_feet = None;
+        }
+        let p = self.player.feet;
         self.life.tick_avatar(
             &mut self.world,
             &mut self.explorer,

@@ -18,6 +18,8 @@ mod descent_tests;
 mod dimension_tests;
 #[cfg(test)]
 mod millwater_tests;
+#[cfg(test)]
+mod push_tests;
 mod pvp;
 mod replication;
 #[cfg(test)]
@@ -169,11 +171,18 @@ impl Realm {
         }
         actor.mode = self.mode;
         let dim = actor.journey.dimension;
-        let layer = &self.layers[&dim];
-        let player = self
+        let layer = self.layers.get_mut(&dim).expect("loaded dimension");
+        let mut player = self
             .offline
             .remove(&id)
             .unwrap_or_else(|| Player::in_world(&layer.world));
+        if layer
+            .life
+            .machines
+            .recover_pushed_player(&mut layer.world, &mut player)
+        {
+            actor.reset_fall();
+        }
 
         self.online.insert(
             id,
@@ -284,6 +293,7 @@ impl Realm {
                     .map(|id| (&self.explorers[id], &self.online[id].player)),
             );
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
+                p.player.apply_push(&layer.world);
                 let actor = self.explorers.entry(id).or_default();
                 let moving =
                     p.input.movement != [0, 0] || p.input.jump && actor.interaction.resting();

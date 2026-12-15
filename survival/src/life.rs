@@ -546,7 +546,7 @@ impl Life {
     }
 
     /// Capture player cues once, before any creature or player takes its turn.
-    /// Returns the same positions for placement and collision checks on the host.
+    /// Placement checks must include any pushes completed during this step.
     pub fn tick_players<'a>(
         &mut self,
         w: &mut World,
@@ -565,8 +565,11 @@ impl Life {
                 wildlife::Observer::new(actor, player)
             })
             .collect();
-        let positions: Vec<_> = observers.iter().map(|o| o.feet).collect();
+        let mut positions: Vec<_> = observers.iter().map(|o| o.feet).collect();
         self.step_world(w, &positions, &observers);
+        for p in &mut positions {
+            *p = w.after_push(*p);
+        }
         positions
     }
 

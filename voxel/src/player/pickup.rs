@@ -2,7 +2,7 @@
 //! Use the same connected and partial block shapes that stop a player.
 use super::{Block, HALF, HEIGHT, IVec3, Vec3, World, block_shape};
 
-const RADIUS: f32 = 0.125;
+pub(crate) const RADIUS: f32 = 0.125;
 // Coordinates saved at a block face can be a few float steps inside it.
 const CONTACT_EPSILON: f32 = 0.0001;
 const LOW: Vec3 = Vec3::new(-RADIUS, 0., -RADIUS);

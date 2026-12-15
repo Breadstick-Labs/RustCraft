@@ -49,7 +49,7 @@ impl Machines {
         }
     }
 
-    pub(super) fn tick_signals(&mut self, w: &mut World, time: u64) {
+    pub(super) fn tick_signals(&mut self, w: &mut World, time: u64, push: &mut push::Contact<'_>) {
         for _ in 0..WORK_PER_TICK {
             let Some((p, phase)) = self.next_signal(time) else {
                 break;
@@ -84,7 +84,7 @@ impl Machines {
                     self.sample_timer(w, p, time);
                 }
                 Phase::Sample if matches!(id, 28 | 69 | 70 | 72 | 77) => self.drive(w, p, id, time),
-                Phase::Sample => self.sample_receiver(w, p, id, time),
+                Phase::Sample => self.sample_receiver(w, p, id, time, push),
                 Phase::Propagate | Phase::Invert => self.enqueue(p, id),
             }
         }
@@ -258,9 +258,21 @@ impl Machines {
         }
     }
 
-    fn sample_receiver(&mut self, w: &mut World, p: Cell, id: u16, time: u64) {
+    fn sample_receiver(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        id: u16,
+        time: u64,
+        push: &mut push::Contact<'_>,
+    ) {
         let n = &self.nodes[&p];
-        let (facing, prev, pending) = (n.facing, n.signal, n.pending);
+        let (facing, mut prev, pending) = (n.facing, n.signal, n.pending);
+        if matches!(id, 29 | 33) && prev != 0 && read(w, offset(p, facing, 1)) != Block::PistonHead
+        {
+            self.nodes.get_mut(&p).unwrap().signal = 0;
+            prev = 0;
+        }
         let next = match id {
             123 => self.adjacent(w, p),
             64 | 71 => {
@@ -293,7 +305,7 @@ impl Machines {
             return;
         }
         // A blocked stroke leaves the piston retracted for a later retry.
-        if matches!(id, 29 | 33) && !self.piston(w, p, next > 0) {
+        if matches!(id, 29 | 33) && !self.piston(w, p, next > 0, time, push) {
             return;
         }
         self.nodes.get_mut(&p).unwrap().signal = next;

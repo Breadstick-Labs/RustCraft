@@ -187,7 +187,10 @@ impl Life {
             }
         }
         self.fleet.tick(w, &mut self.machines, players, self.time);
-        self.machines.tick(w, self.time);
+        self.machines
+            .tick_with_actors(w, self.time, players, |w, stroke| {
+                wildlife::push_entities(&mut self.entities, &self.environment, self.time, w, stroke)
+            });
         self.notes.retain(|n| self.time.saturating_sub(n.tick) < 10);
         for event in self.machines.take_effects() {
             match event {
@@ -678,3 +681,6 @@ impl Life {
         self.machines.interact(w, h, self.time)
     }
 }
+
+#[cfg(test)]
+mod push_tests;

@@ -120,6 +120,35 @@ impl Mob {
     }
 }
 
+/// Test all bodies before changing one. A trapped pickup must stall the
+/// same stroke as a creature without clearance, even in an unloaded area.
+pub(super) fn push_entities(
+    entities: &mut [Entity],
+    env: &crate::environment::Environment,
+    time: u64,
+    w: &mut World,
+    stroke: rustcraft_voxel::machines::Stroke,
+) -> bool {
+    let mut shifts = Vec::new();
+    for (i, e) in entities.iter().enumerate().filter(|(_, e)| e.health > 0) {
+        let end = if matches!(e.body, Body::Drop(_)) {
+            stroke.pickup(w, e.at)
+        } else if let Some(me) = Mob::snapshot(e, env, false, time) {
+            stroke.displace(w, me.at, me.radius(), me.height())
+        } else {
+            continue;
+        };
+        let Some(end) = end else { return false };
+        if end != e.at {
+            shifts.push((i, end));
+        }
+    }
+    for (i, end) in shifts {
+        entities[i].at = end;
+    }
+    true
+}
+
 struct Senses<'a> {
     me: Mob,
     others: &'a [(usize, Mob)],

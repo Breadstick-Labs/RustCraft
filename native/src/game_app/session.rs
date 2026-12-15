@@ -74,7 +74,7 @@ impl Saves {
 
 impl Desktop {
     pub(super) fn enter(&mut self, ctx: &egui::Context, result: io::Result<(Slot, World)>) {
-        let (slot, world) = match result {
+        let (slot, mut world) = match result {
             Ok(loaded) => loaded,
             Err(error) => {
                 self.error = error.to_string();
@@ -84,6 +84,13 @@ impl Desktop {
         self.player = slot.info.player;
         self.life = slot.info.life.clone();
         self.explorer = slot.info.explorer.clone();
+        let recovered = self
+            .life
+            .machines
+            .recover_pushed_player(&mut world, &mut self.player);
+        if recovered {
+            self.explorer.reset_fall();
+        }
         self.encounter = self.life.encounter.view(self.player.feet);
         self.journal.seen_goals = self.explorer.journal.bits();
         self.confirm_delete = false;
@@ -96,7 +103,7 @@ impl Desktop {
         self.elapsed = 0.;
         self.last = Instant::now();
         self.saves.last_start = Instant::now();
-        self.saves.dirty = false;
+        self.saves.dirty = recovered;
         self.error.clear();
         self.capture(ctx, false);
     }

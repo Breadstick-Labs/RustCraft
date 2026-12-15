@@ -1,0 +1,315 @@
+use super::*;
+use crate::progress::Mode;
+use Block::*;
+use rustcraft_voxel::player::Player;
+
+const BASE: Cell = [15, 108, -16];
+const AXES: [Cell; 6] = [
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 0, 1],
+    [0, 0, -1],
+    [0, 1, 0],
+    [0, -1, 0],
+];
+
+fn pos(d: Cell, n: i32) -> Cell {
+    std::array::from_fn(|i| BASE[i] + n * d[i])
+}
+
+fn place(w: &mut World, [x, y, z]: Cell, b: Block) {
+    w.set(x, y, z, b);
+}
+
+fn build(w: &mut World, d: Cell, piston: Block, n: i32) -> Life {
+    let mut l = Life::default();
+    l.rules.spawn_monsters = false;
+    l.rules.spawn_animals = false;
+    for (p, b) in [(pos(d, -1), Lever), (BASE, piston)] {
+        place(w, p, b);
+        l.machines.edit(w, p, d.map(|i| i as f32), d.map(|i| -i));
+    }
+    for i in 1..=n {
+        place(w, pos(d, i), Stone);
+    }
+    assert!(l.machines.interact(w, pos(d, -1), 0));
+    l
+}
+
+fn save(w: &mut World, l: &mut Life) {
+    let mut bytes = Vec::new();
+    w.snapshot().write_to(&mut bytes).unwrap();
+    *w = World::from_bytes(&bytes).unwrap();
+    *l = serde_json::from_slice(&serde_json::to_vec(l).unwrap()).unwrap();
+}
+
+#[test]
+fn contact_is_atomic_and_a_stalled_stroke_retries_after_reload() {
+    for d in AXES {
+        for piston in [Piston, StickyPiston] {
+            for n in [0, 1, 12] {
+                let mut w = World::new(121);
+                let mut life = build(&mut w, d, piston, n);
+                let front = pos(d, n + 1);
+                let mut feet = center(front);
+                feet[1] = front[1] as f32 - if d[1] < 0 { 1. } else { 0. };
+                let mut player = Player::new(121);
+                player.relocate(feet);
+                let target = std::array::from_fn(|i| feet[i] + d[i] as f32);
+                let wall = pos(d, n + if d[1] == 0 { 2 } else { 3 });
+                place(&mut w, wall, Bedrock);
+                life.entity(feet, Body::Young(Creature::Chicken), 4);
+                life.entity(feet, Body::Creature(Creature::Sheep), 8);
+                let stack = Stack {
+                    id: 35,
+                    meta: 11,
+                    count: 37,
+                };
+                life.drop_stack(feet, stack);
+                life.time = 1;
+                life.step_machines(&mut w, &[feet]);
+                player.apply_push(&w);
+                assert_eq!(player.feet, feet);
+                assert!(life.entities.iter().all(|e| e.at == feet));
+                assert_eq!(life.machines.signal(BASE), 0);
+                assert_eq!(at(&mut w, front), Air);
+                assert_eq!(at(&mut w, wall), Bedrock);
+                save(&mut w, &mut life);
+                // No neighbour notification. Only the saved retry can wake it.
+                place(&mut w, wall, Air);
+                life.time = 2;
+                life.step_machines(&mut w, &[feet]);
+                player.apply_push(&w);
+                assert_eq!(player.feet, target, "{d:?} {n}");
+                assert_eq!(life.machines.signal(BASE), 15);
+                assert_eq!(at(&mut w, front), if n == 0 { PistonHead } else { Stone });
+                assert!(!player.obstructed_by_edit(&w));
+                for e in &life.entities {
+                    // On a downward stroke a short body standing a full
+                    // cell below the arriving block needs no displacement.
+                    let short = matches!(e.body, Body::Young(_) | Body::Drop(_));
+                    assert_eq!(e.at, if d[1] < 0 && short { feet } else { target });
+                }
+                save(&mut w, &mut life);
+                life.time = 3;
+                life.step_machines(&mut w, &[target]);
+                player.apply_push(&w);
+                assert_eq!(player.feet, target);
+                assert_eq!(life.entities.len(), 3);
+                assert!(matches!(life.entities[2].body,Body::Drop(s) if s==stack));
+            }
+        }
+    }
+}
+
+#[test]
+fn even_a_thin_stop_for_one_pickup_cancels_the_whole_stroke() {
+    let d = [1, 0, 0];
+    let mut w = World::new(12);
+    let mut l = build(&mut w, d, Piston, 1);
+    let front = pos(d, 2);
+    let mut low = center(front);
+    low[1] = front[1] as f32;
+    let mut high = low;
+    high[1] += 0.75;
+    place(&mut w, pos(d, 3), Slab);
+    l.drop_stack(high, Stack::one(4));
+    l.drop_stack(low, Stack::one(5));
+    l.time = 1;
+    l.step_machines(&mut w, &[high]);
+    assert_eq!(w.after_push(high), high);
+    assert_eq!(l.entities[0].at, high);
+    assert_eq!(l.entities[1].at, low);
+    assert_eq!(at(&mut w, front), Air);
+    assert_eq!(at(&mut w, pos(d, 1)), Stone);
+    assert_eq!(l.machines.signal(BASE), 0);
+    l.entities.remove(1);
+    l.time = 2;
+    l.step_machines(&mut w, &[high]);
+    high[0] += 1.;
+    assert_eq!(l.entities[0].at, high);
+    assert_eq!(at(&mut w, front), Stone);
+    assert_eq!(at(&mut w, pos(d, 3)), Slab);
+}
+
+#[test]
+fn a_fence_arm_cannot_grow_through_a_neighbouring_pickup() {
+    let d = [1, 0, 0];
+    let mut w = World::new(12);
+    let mut l = build(&mut w, d, Piston, 0);
+    let [x, y, z] = pos(d, 1);
+    place(&mut w, [x, y, z + 1], Fence);
+    // The pickup clears the post and the entire head cell.
+    let p = [x as f32 + 0.5, y as f32, z as f32 + 1.16];
+    l.drop_stack(p, Stack::one(4));
+    l.time = 1;
+    l.step_machines(&mut w, &[]);
+    assert_eq!(l.entities[0].at, p);
+    assert_eq!(at(&mut w, pos(d, 1)), Air);
+    save(&mut w, &mut l);
+    l.entities[0].at[0] += 0.4;
+    l.time = 2;
+    l.step_machines(&mut w, &[]);
+    assert_eq!(at(&mut w, pos(d, 1)), PistonHead);
+    assert_eq!(at(&mut w, [x, y, z + 1]), Fence);
+}
+
+#[test]
+fn a_sealed_fragile_part_waits_for_an_outlet_and_drops_exactly_once() {
+    let d = [1, 0, 0];
+    let mut w = World::new(14);
+    let mut l = build(&mut w, d, Piston, 1);
+    let part = pos(d, 2);
+    place(&mut w, part, RedstoneWire);
+    for v in AXES {
+        if v != [-1, 0, 0] {
+            place(&mut w, std::array::from_fn(|i| part[i] + v[i]), Bedrock);
+        }
+    }
+    l.time = 1;
+    l.step_machines(&mut w, &[]);
+    assert_eq!(at(&mut w, part), RedstoneWire);
+    assert_eq!(l.machines.signal(BASE), 0);
+    assert!(l.entities.is_empty());
+    save(&mut w, &mut l);
+    let exit = [part[0], part[1] + 1, part[2]];
+    place(&mut w, exit, Air);
+    for step in 2..=3 {
+        l.time = step;
+        l.step_machines(&mut w, &[]);
+        save(&mut w, &mut l);
+        assert_eq!(at(&mut w, part), Stone);
+        assert_eq!(at(&mut w, pos(d, 3)), Bedrock);
+        assert_eq!(l.machines.signal(BASE), 15);
+        assert_eq!(l.entities.len(), 1);
+        assert_eq!(l.entities[0].at, center(exit));
+        assert!(matches!(l.entities[0].body,Body::Drop(s) if s==Stack::one(331)));
+    }
+}
+
+#[test]
+fn a_selected_head_spends_one_tool_use_and_drops_only_its_own_base() {
+    for d in AXES {
+        for piston in [Piston, StickyPiston] {
+            for mode in [Mode::Survival, Mode::Creative] {
+                let mut w = World::new(7);
+                let mut l = build(&mut w, d, piston, 0);
+                let head = pos(d, 1);
+                let other = pos(d, 2);
+                place(&mut w, other, StickyPiston);
+                l.machines
+                    .edit(&mut w, other, d.map(|n| -n as f32), [0, -1, 0]);
+                l.time = 1;
+                l.step_machines(&mut w, &[]);
+                assert_eq!(l.machines.piston_owner(&mut w, head), Some(BASE));
+                let mut actor = Explorer {
+                    mode,
+                    ..Default::default()
+                };
+                actor.pack.items.belt[0] = Some(Stack::one(278));
+                let aim = Aim {
+                    feet: center(pos(d, 3)),
+                    direction: d.map(|n| -n as f32),
+                    slot: 0,
+                    hit: Some((head, other)),
+                    can_place: false,
+                };
+                let survival = mode == Mode::Survival;
+                let mut count = 0;
+                for _ in 0..4 {
+                    if l.act(&mut w, &mut actor, aim, true, None).changed == Some(BASE) {
+                        count += 1;
+                    }
+                    l.time += 1;
+                }
+                assert_eq!(count, 1);
+                assert_eq!(at(&mut w, BASE), Air);
+                assert_eq!(at(&mut w, head), Air);
+                assert_eq!(at(&mut w, other).launch_id(), 29);
+                assert_eq!(l.machines.signal(BASE), 0);
+                assert_eq!(
+                    actor.pack.items.belt[0].unwrap().damage(),
+                    u16::from(survival)
+                );
+                assert_eq!(
+                    actor
+                        .journal
+                        .mined
+                        .get(&piston.launch_id())
+                        .copied()
+                        .unwrap_or_default(),
+                    u32::from(survival)
+                );
+                assert!(!actor.journal.mined.contains_key(&34));
+                save(&mut w, &mut l);
+                l.step_machines(&mut w, &[]);
+                assert_eq!(l.entities.len(), usize::from(survival));
+                if survival {
+                    assert!(
+                        matches!(l.entities[0].body,Body::Drop(s) if s==Stack::one(piston.launch_id()))
+                    );
+                }
+                assert_eq!(at(&mut w, head), Air);
+                assert_eq!(l.machines.signal(BASE), 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_old_missing_head_rechecks_its_power_and_cannot_overwrite_a_chest() {
+    let d = [1, 0, 0];
+    let mut w = World::new(34);
+    let mut l = build(&mut w, d, StickyPiston, 0);
+    let head = pos(d, 1);
+    l.tick(&mut w, &[]);
+    assert_eq!(l.machines.signal(BASE), 15);
+    place(&mut w, head, Chest);
+    save(&mut w, &mut l);
+    for _ in 0..3 {
+        l.tick(&mut w, &[]);
+    }
+    assert_eq!(at(&mut w, head), Chest);
+    assert_eq!(l.machines.signal(BASE), 0);
+    place(&mut w, head, Air);
+    l.machines.neighbor_change(head);
+    l.tick(&mut w, &[]);
+    assert_eq!(at(&mut w, head), PistonHead);
+    assert_eq!(l.machines.signal(BASE), 15);
+}
+
+#[test]
+fn a_lift_catches_a_falling_player_but_cannot_erase_a_landing() {
+    let d = [0, 1, 0];
+    let y = (BASE[1] + 1) as f32;
+    for landed in [true, false] {
+        let mut w = World::new(121);
+        let mut life = build(&mut w, d, Piston, 0);
+        let mut avatar = Player::new(w.seed());
+        let mut actor = Explorer::default();
+        avatar.relocate([15.5, y + 10., -15.5]);
+        life.tick_avatar(&mut w, &mut actor, &mut avatar, false);
+        for _ in 0..50 {
+            avatar.step(&mut w, Default::default(), false, 0.05);
+            if (landed && avatar.grounded()) || (!landed && avatar.feet[1] < y + 1.) {
+                break;
+            }
+        }
+        assert_eq!(avatar.grounded(), landed);
+        let old = avatar.feet;
+        life.tick_players(&mut w, [(&actor, &avatar)]);
+        avatar.apply_push(&w);
+        assert_eq!(avatar.feet[1], old[1] + 1.);
+        for _ in 0..10 {
+            life.tick_avatar(&mut w, &mut actor, &mut avatar, false);
+            avatar.step(&mut w, Default::default(), false, 0.05);
+            life.tick_players(&mut w, [(&actor, &avatar)]);
+        }
+        assert_eq!(avatar.feet[1], y + 1.);
+        assert_eq!(
+            actor.vitals.health,
+            if landed { 13 } else { 20 },
+            "landed = {landed}"
+        );
+    }
+}

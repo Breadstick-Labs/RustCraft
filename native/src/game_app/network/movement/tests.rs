@@ -21,6 +21,43 @@ fn runway() -> (World, Player, Input) {
 }
 
 #[test]
+fn a_stroke_replaces_the_previous_pose_before_the_next_draw() {
+    for delta in [Vec3::X, Vec3::Y, Vec3::NEG_Z] {
+        let (mut world, mut player, _) = runway();
+        let actor = Explorer::default();
+        let mut motion = Motion::default();
+        let start = Instant::now();
+        motion.receive(start, 1, player, 0, &actor, &mut world);
+        motion.sent(start, Input::default(), None, &actor, &mut world);
+        let pushed = Vec3::from(player.feet) + delta;
+        player.feet = pushed.to_array();
+        world.set(8, 121, 12, Block::PistonHead);
+        world.unload(ChunkPos::at(8, 12));
+        let now = start + TICK_DURATION;
+        motion.receive(now, 2, player, 0, &actor, &mut world);
+        assert_eq!(motion.position(now), Some(pushed));
+        assert_eq!(world.loaded_count(), 0);
+    }
+}
+
+#[test]
+fn a_late_patch_stops_interpolation_inside_the_stroke() {
+    let (mut world, mut player, _) = runway();
+    let actor = Explorer::default();
+    let mut motion = Motion::default();
+    let start = Instant::now();
+    let previous = Vec3::from(player.feet);
+    motion.receive(start, 1, player, 0, &actor, &mut world);
+    player.feet[0] += 1.;
+    let now = start + TICK_DURATION;
+    motion.receive(now, 2, player, 0, &actor, &mut world);
+    assert_eq!(motion.position(now), Some(previous));
+    world.set(8, 121, 12, Block::Stone);
+    motion.receive(now, 3, player, 0, &actor, &mut world);
+    assert_eq!(motion.position(now).unwrap().to_array(), player.feet);
+}
+
+#[test]
 fn steady_walking_advances_every_draw_at_different_refresh_rates() {
     for fps in [60, 120, 144] {
         let (mut world, mut player, input) = runway();

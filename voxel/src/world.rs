@@ -14,6 +14,9 @@ pub struct World {
     pub(crate) edits: Arc<Edits>,
     columns: HashMap<ChunkPos, Column>,
     light_cache: HashMap<ChunkPos, Box<[u8]>>,
+    // Player coordinates belong to the caller. Only keep this step's
+    // displacement until all local players have taken their turn.
+    pub(crate) pushes: Vec<([f32; 3], [f32; 3])>,
 }
 
 impl World {
@@ -27,6 +30,7 @@ impl World {
             edits: Arc::default(),
             columns: HashMap::new(),
             light_cache: Default::default(),
+            pushes: Vec::new(),
         }
     }
 

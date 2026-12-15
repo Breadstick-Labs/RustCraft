@@ -9,6 +9,7 @@ use crate::{
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Mining {
     pub cell: Cell,
+    owner: Cell,
     material: Block,
     slot: usize,
     tool: Option<Stack>,
@@ -72,7 +73,13 @@ impl Life {
         // Progress follows the face under the cursor. Door removal still
         // starts at the lower half, where the hinge state lives.
         let face = at(world, selected);
-        let (position, mined_block) = if face.is_upper_door() {
+        let (position, mined_block) = if face == Block::PistonHead
+            && let Some(base) = self.machines.piston_owner(world, selected)
+        {
+            // Either half uses the base for mining progress,
+            // tool use and portable item. Keep the reticle on the chosen face.
+            (base, at(world, base))
+        } else if face.is_upper_door() {
             let below = [selected[0], selected[1] - 1, selected[2]];
             let lower = at(world, below);
             if lower.launch_id() != face.launch_id() || lower.is_upper_door() {
@@ -115,16 +122,24 @@ impl Life {
             actor.reset_mining();
             return;
         };
+        let material = if face == Block::PistonHead {
+            mined_block
+        } else {
+            face
+        };
         let start = Mining {
             cell: selected,
-            material: face,
+            owner: position,
+            material,
             slot: aim.slot,
             tool: held,
             work: 0,
         };
         let mining = actor.mining.get_or_insert(start);
         if mining.cell != selected
-            || (mining.material != face && mining.material.mining_state() != face.mining_state())
+            || mining.owner != position
+            || (mining.material != material
+                && mining.material.mining_state() != material.mining_state())
             || mining.slot != aim.slot
             || mining.tool != held
         {
@@ -218,8 +233,7 @@ impl Life {
         if block.is_fluid() {
             return;
         }
-        let outlet = std::array::from_fn(|i| p[i] + d[i]);
-        let dest = if at(w, outlet).is_solid() { p } else { outlet };
+        let dest = rustcraft_voxel::machines::Machines::drop_outlet(w, p, d).unwrap_or(p);
         if block.launch_id() == 18 {
             for stack in crate::environment::leaf_drops(w.seed(), self.time, p, block) {
                 self.drop_stack(center(dest), stack);

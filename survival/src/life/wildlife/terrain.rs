@@ -69,7 +69,7 @@ impl Mob {
             && other.at[1] < self.at[1] + self.height()
     }
 
-    fn height(self) -> f32 {
+    pub(super) fn height(self) -> f32 {
         use Creature::*;
         let adult = match self.kind {
             Enderman => 2.7,
@@ -83,7 +83,7 @@ impl Mob {
         if self.young { adult * 0.58 } else { adult }
     }
 
-    fn radius(self) -> f32 {
+    pub(super) fn radius(self) -> f32 {
         use Creature::*;
         match self.kind {
             _ if self.young => 0.18,

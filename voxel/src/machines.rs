@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 mod blast;
 pub use blast::Blast;
 mod devices;
+mod push;
+pub use push::Stroke;
 mod signals;
 pub type Cell = [i32; 3];
 // Share the 50 ms tick with players, circuits and entity effects. Use a
@@ -294,6 +296,16 @@ impl Machines {
 
     /// Repair old saves in which direct terrain writes skipped device edits.
     pub fn check_storage(&mut self, world: &World) {
+        // Older saves can have an active base whose head was mined in
+        // Creative. Queue a checked stroke on the next simulation step.
+        for (&p, n) in &self.nodes {
+            if matches!(n.id, 29 | 33)
+                && n.signal != 0
+                && world.edited_block(offset(p, n.facing, 1)) != Some(Block::PistonHead)
+            {
+                self.receivers.insert(p);
+            }
+        }
         let stale: Vec<_> = self
             .nodes
             .iter()
@@ -585,6 +597,19 @@ impl Machines {
         }
     }
     pub fn tick(&mut self, w: &mut World, time: u64) {
+        self.tick_with_actors(w, time, &[], |_, _| true);
+    }
+
+    /// The simulation checks its live occupants before committing a stroke.
+    /// Returning false must leave the occupants where they started.
+    pub fn tick_with_actors(
+        &mut self,
+        w: &mut World,
+        time: u64,
+        players: &[[f32; 3]],
+        mut try_entities: impl FnMut(&mut World, Stroke) -> bool,
+    ) {
+        w.pushes.clear();
         // Keep overdue fuses in the saved queue, oldest first. Chained fuses
         // start when their parent actually explodes, even after a backlog.
         for _ in 0..TNT_PER_TICK {
@@ -603,6 +628,8 @@ impl Machines {
                 self.effects.push(Effect::Blast(blast));
             }
         }
-        self.tick_signals(w, time);
+        self.tick_signals(w, time, &mut |w, stroke| {
+            stroke.try_push(w, players, &mut try_entities)
+        });
     }
 }

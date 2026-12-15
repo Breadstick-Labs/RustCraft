@@ -2,14 +2,15 @@ pub mod checkpoint;
 mod contact;
 mod pickup;
 pub use contact::{Contact, Descent, contact, support};
+pub(crate) use pickup::RADIUS as PICKUP_RADIUS;
 
 use crate::{Block, World, spawn};
 use glam::{IVec3, Mat4, Vec2, Vec3};
 pub use pickup::{can_collect, move_pickup};
 use serde::{Deserialize, Serialize};
 
-const HALF: f32 = 0.29;
-const HEIGHT: f32 = 1.8;
+pub(crate) const HALF: f32 = 0.29;
+pub(crate) const HEIGHT: f32 = 1.8;
 pub const BUILD: [Block; 7] = [
     Block::Stone,
     Block::Dirt,
@@ -74,6 +75,39 @@ impl Player {
         self.descent.sneaking = self.sneaking;
         std::mem::take(&mut self.descent)
     }
+    /// Resolve a stroke without changing input or inventory. A vertical
+    /// push interrupts the current jump or fall.
+    pub fn apply_push(&mut self, world: &World) {
+        let next = world.after_push(self.feet);
+        if next[1] != self.feet[1] {
+            self.velocity = 0.;
+            self.grounded = false;
+            // A caught fall starts over at the new height. A completed
+            // landing still belongs to its original surface this tick.
+            if self.descent.touchdown.is_none() {
+                self.descent.peak = Some(next[1]);
+                self.descent.interrupted = true;
+            }
+        }
+        self.feet = next;
+    }
+
+    // Some simulations advance the world from a positions-only slice, then
+    // move individual players. Recover before testing the first walk step.
+    fn resolve_overlap(&mut self, world: &mut World) {
+        if !world.pushes.is_empty() && blocked(world, self.feet.into()) {
+            self.apply_push(world);
+        }
+    }
+
+    /// Check an old pose against authoritative patches without generating
+    /// any of the columns that are still streaming in.
+    pub fn obstructed_by_edit(&self, world: &World) -> bool {
+        blocked_by(
+            |x, y, z| world.edited_block([x, y, z]).unwrap_or(Block::Air),
+            self.feet.into(),
+        )
+    }
     pub fn valid(&self) -> bool {
         self.feet
             .iter()
@@ -115,6 +149,7 @@ impl Player {
         dt: f32,
         speed: f32,
     ) {
+        self.resolve_overlap(world);
         let p = Vec3::from(self.feet);
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
         let body = contact(world, self.feet);
@@ -221,6 +256,7 @@ impl Player {
         }
     }
     pub fn fly(&mut self, world: &mut World, input: Vec2, vertical: f32, dt: f32) {
+        self.resolve_overlap(world);
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
         let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).normalize_or_zero();
         self.velocity = 0.;
@@ -381,7 +417,7 @@ impl Player {
         }
     }
 }
-fn bounds(p: Vec3) -> (IVec3, IVec3) {
+pub(crate) fn bounds(p: Vec3) -> (IVec3, IVec3) {
     (
         (p - Vec3::new(HALF, 0., HALF) + Vec3::splat(0.0001))
             .floor()
@@ -392,20 +428,23 @@ fn bounds(p: Vec3) -> (IVec3, IVec3) {
     )
 }
 fn blocked(world: &mut World, p: Vec3) -> bool {
+    blocked_by(|x, y, z| world.get(x, y, z), p)
+}
+fn blocked_by(mut get: impl FnMut(i32, i32, i32) -> Block, p: Vec3) -> bool {
     let (lo, hi) = bounds(p);
     let a = p - Vec3::new(HALF, 0., HALF) + Vec3::splat(0.0001);
     let b = p + Vec3::new(HALF, HEIGHT, HALF) - Vec3::splat(0.0001);
     for x in lo.x..=hi.x {
         for z in lo.z..=hi.z {
             for y in lo.y - 1..=hi.y {
-                let block = world.get(x, y, z);
+                let block = get(x, y, z);
                 if block == Block::Air || (y < lo.y && !matches!(block.launch_id(), 85 | 107 | 113))
                 {
                     continue;
                 }
                 let cell = IVec3::new(x, y, z);
                 let base = cell.as_vec3();
-                if block_shape(world, cell, block, true)
+                if shape_from(&mut get, cell, block, true)
                     .parts()
                     .iter()
                     .any(|s| s.overlaps(a - base, b - base))
@@ -520,13 +559,21 @@ pub fn selection_bounds(w: &mut World, cell: [i32; 3]) -> Option<crate::shape::B
 }
 
 fn block_shape(w: &mut World, p: IVec3, block: Block, collision: bool) -> crate::shape::Shape {
+    shape_from(|x, y, z| w.get(x, y, z), p, block, collision)
+}
+fn shape_from(
+    mut get: impl FnMut(i32, i32, i32) -> Block,
+    p: IVec3,
+    block: Block,
+    collision: bool,
+) -> crate::shape::Shape {
     let [x, y, z] = p.to_array();
     let neighbors = if crate::shape::connected(block) {
         [
-            w.get(x - 1, y, z),
-            w.get(x + 1, y, z),
-            w.get(x, y, z - 1),
-            w.get(x, y, z + 1),
+            get(x - 1, y, z),
+            get(x + 1, y, z),
+            get(x, y, z - 1),
+            get(x, y, z + 1),
         ]
     } else {
         [Block::Air; 4]
