@@ -1,7 +1,10 @@
 //! World and player state shared by solo and network play. Advance the world
 //! once per tick, then apply each player's movement, contacts and actions.
 use crate::{Difficulty, Furnace, Pack, Slot, Stack, Vitals, wear_tool};
-use rustcraft_voxel::{Block, HEIGHT, World};
+use rustcraft_voxel::{
+    Block, HEIGHT, World,
+    player::{Descent, Player},
+};
 use serde::{Deserialize, Serialize};
 
 mod activity;
@@ -140,7 +143,7 @@ pub struct Explorer {
     #[serde(default)]
     pub gear: equipment::Gear,
     pub progress: f32,
-    #[serde(skip)]
+    #[serde(default, with = "rustcraft_voxel::player::checkpoint")]
     last_height: Option<f32>,
     #[serde(skip)]
     weapon: Option<combat::WeaponUse>,
@@ -677,7 +680,31 @@ impl Life {
             }
         }
     }
+    /// Host and solo controllers can touch a surface and jump away again
+    /// between actor ticks. Consume their substeps exactly once.
+    pub fn tick_avatar(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        player: &mut Player,
+        moving: bool,
+    ) {
+        self.tick_motion(w, a, player.feet, moving, player.take_descent());
+    }
+
+    /// Position-only callers have no intermediate motion to report.
     pub fn tick_actor(&mut self, w: &mut World, a: &mut Explorer, feet: Point, moving: bool) {
+        self.tick_motion(w, a, feet, moving, Descent::default());
+    }
+
+    fn tick_motion(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        feet: Point,
+        moving: bool,
+        motion: Descent,
+    ) {
         self.validate_station(w, a, feet);
         if let Some(line) = self.furnishings.lines.get_mut(&a.owner) {
             line.hand = [feet[0], feet[1] + 1.25, feet[2]];
@@ -702,6 +729,8 @@ impl Life {
         if a.mode == crate::progress::Mode::Creative {
             a.vitals = Vitals::default();
             a.poison = 0;
+            a.last_height = None;
+            a.falling = false;
             self.tick_effects(a, feet);
             self.collect_drops(a, feet);
             return;
@@ -709,7 +738,7 @@ impl Life {
         if a.vitals.health == 0 || a.journey.ending == crate::encounter::Ending::Reading {
             return;
         }
-        self.tick_contacts(w, a, feet, descending);
+        self.tick_contacts(w, a, feet, descending, motion);
         if a.vitals.health == 0 {
             self.drop_on_death(a, feet);
         } else {
@@ -717,7 +746,14 @@ impl Life {
         }
     }
 
-    fn tick_contacts(&mut self, w: &mut World, a: &mut Explorer, feet: Point, descending: bool) {
+    fn tick_contacts(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        feet: Point,
+        descending: bool,
+        motion: Descent,
+    ) {
         if let Some(damage) = self.blasts.iter().map(|burst| burst.damage(w, feet)).max()
             && damage > 0
         {
@@ -745,8 +781,7 @@ impl Life {
                 a.vitals.hit(1);
             }
         }
-        let p = cell(feet);
-        self.tick_survival(w, a, feet, p, descending);
+        self.tick_survival(w, a, feet, motion, descending);
         for e in &mut self.entities {
             if a.vitals.health == 0 {
                 break;

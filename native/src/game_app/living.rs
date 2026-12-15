@@ -144,8 +144,12 @@ impl Desktop {
         }
         self.life
             .tick_players(&mut self.world, [(&self.explorer, &self.player)]);
-        self.life
-            .tick_actor(&mut self.world, &mut self.explorer, p, moving);
+        self.life.tick_avatar(
+            &mut self.world,
+            &mut self.explorer,
+            &mut self.player,
+            moving,
+        );
         if !self.life.blasts().is_empty() {
             self.blast_feedback(
                 self.life.time.saturating_sub(1),

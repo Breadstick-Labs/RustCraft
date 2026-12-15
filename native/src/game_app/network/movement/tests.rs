@@ -548,3 +548,48 @@ fn hunger_and_held_meals_use_the_same_speed_when_predicting_and_stepping() {
         );
     }
 }
+
+#[test]
+fn climbing_hanging_and_sliding_match_the_host_through_touchdown() {
+    for rung in [Block::Ladder, Block::Vines] {
+        let (mut world, mut host, _) = runway();
+        for y in 121..126 {
+            world.set(8, y, 12, rung);
+            world.set(8, y, 11, Block::Stone);
+        }
+        let mut life = rustcraft_survival::life::Life::default();
+        let mut actor = Explorer::default();
+        let mut now = Instant::now();
+        let mut motion = Motion::default();
+        motion.receive(now, 0, host, 0, &actor, &mut world);
+        for tick in 0..65 {
+            let input = Input {
+                movement: if tick < 10 { [0, 1] } else { [0, 0] },
+                jump: (10..20).contains(&tick),
+                descend: (20..30).contains(&tick),
+                ..Default::default()
+            };
+            let previous = host.feet[1];
+            motion.sent(now, input, None, &actor, &mut world);
+            input.step_player(&mut world, &mut host, &actor);
+            life.tick_avatar(&mut world, &mut actor, &mut host, false);
+            assert_eq!(
+                motion.pending.back().unwrap().expected.unwrap().feet,
+                host.feet
+            );
+            match tick {
+                2..20 => assert!(host.feet[1] > previous),
+                20..30 => assert_eq!(host.feet[1], previous),
+                30..42 => assert!(host.feet[1] < previous),
+                _ => {}
+            }
+            now += TICK_DURATION;
+            let mut frame = Player::new(42);
+            frame.feet = host.feet;
+            motion.receive(now, tick + 1, frame, 0, &actor, &mut world);
+        }
+        assert!(host.grounded());
+        assert_eq!(host.feet[1], 121.);
+        assert_eq!(actor.vitals.health, 20);
+    }
+}

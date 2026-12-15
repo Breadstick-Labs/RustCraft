@@ -1,7 +1,6 @@
 //! Player-specific work that runs after the shared world tick.
 use super::{
-    Body, Cell, Command, Difficulty, Explorer, Life, Outcome, Point, Ride, Vitals, World, at, cell,
-    dist,
+    Body, Command, Difficulty, Explorer, Life, Outcome, Point, Ride, Vitals, World, cell, dist,
 };
 
 impl Life {
@@ -53,14 +52,17 @@ impl Life {
         world: &mut World,
         actor: &mut Explorer,
         feet: Point,
-        position: Cell,
+        motion: rustcraft_voxel::player::Descent,
         descending: bool,
     ) {
-        let eye = [feet[0], feet[1] + 1.62, feet[2]];
-        let material = at(world, position).launch_id();
-        let wet = world.medium(feet).is_water();
+        let eye = [
+            feet[0],
+            feet[1] + if motion.sneaking { 1.50 } else { 1.62 },
+            feet[2],
+        ];
+        let body = rustcraft_voxel::player::contact(world, feet);
+        let wet = body.water || motion.wet;
         let submerged = world.medium(eye).is_water();
-        let lava = matches!(material, 10 | 11);
         let before_air = actor.vitals.air;
         let fireproof = actor
             .gear
@@ -77,8 +79,8 @@ impl Life {
             },
             submerged,
             wet,
-            material == 51 && !fireproof,
-            lava && !fireproof,
+            body.fire && !wet && !fireproof,
+            body.lava && !fireproof,
             |accepted, contact| actor.gear.reduce_damage(accepted, 1, contact),
         );
         let breath = actor.gear.armor_enchantment(5);
@@ -106,27 +108,30 @@ impl Life {
         if actor.moving {
             actor.vitals.exhaust(0.002);
         }
-        let grounded = at(
-            world,
-            [position[0], (feet[1] - 0.06).floor() as i32, position[2]],
-        )
-        .is_solid();
-        actor.falling = descending
-            && !grounded
-            && !wet
+        let support = rustcraft_voxel::player::support(world, feet);
+        let landing = motion
+            .touchdown
+            .or_else(|| support.map(|b| (feet[1], b.launch_id() == 26)));
+        let stopped = body.breaks_fall() || actor.mount.is_some();
+        actor.falling = descending && !stopped && landing.is_none();
+        let mut peak = motion.peak.unwrap_or(feet[1]);
+        if !motion.interrupted {
+            peak = peak.max(actor.last_height.unwrap_or(peak));
+        }
+        if let Some((y, bed)) = landing
             && actor.mount.is_none()
-            && at(world, position).launch_id() != 65;
-        let height = actor.last_height.unwrap_or(feet[1]).max(feet[1]);
-        if grounded && !wet && actor.mount.is_none() {
-            let fall = (height - feet[1] - 3.).ceil().max(0.) as u8;
-            if fall > 0 {
-                actor.hurt(fall, 2, false)
+            && (!stopped || motion.touchdown.is_some())
+        {
+            let distance = (peak - y) * if bed { 0.5 } else { 1. };
+            let damage = (distance - 3.).ceil().max(0.) as u8;
+            if damage > 0 {
+                actor.hurt(damage, 2, false);
             }
         }
-        actor.last_height = Some(if grounded || wet || actor.mount.is_some() {
+        actor.last_height = Some(if stopped || landing.is_some() {
             feet[1]
         } else {
-            height
+            peak.max(feet[1])
         });
     }
 

@@ -260,6 +260,52 @@ def validate_transactions(cases):
                heading=-1 if accepted == 1 else 1, players=2)
 
 
+def validate_landings(cases):
+    heights = {"Stone": 16, "Fence": 24, "SnowLayer": 1, "LilyPad": 1, "Cake": 8,
+               "Chest": 14, "EnchantingTable": 12, "Farmland": 15, "Slab": 8,
+               "BedFootNorth": 9, "BedHeadNorth": 9, "SoulSand": 14, "Rail": 0,
+               "StonePlate": 0}
+    require("touchdown", cases.get("touchdown", {}).keys(),
+            (f"{floor}/{height}/{steps}" for floor in heights
+             for height in (48, 49, 160) for steps in (1, 3)))
+    for key, row in cases["touchdown"].items():
+        floor, height, _ = key.split("/")
+        divisor = 32 if floor.startswith("Bed") else 16
+        loss = max(0, (int(height) + divisor - 1) // divisor - 3)
+        expect(row, f"touchdown/{key}", health=20 - loss, saved=True, height16=heights[floor])
+    require("fall_break", cases.get("fall_break", {}).keys(),
+            (f"{block}/{band}/{steps}" for block in ("Ladder", "Vines", "Cobweb", "Water")
+             for band in ("gap", "low", "all") for steps in (1, 3)))
+    for key, row in cases["fall_break"].items():
+        block, band, _ = key.split("/")
+        health = 15 if block in ("Ladder", "Vines") else 16
+        expect(row, f"fall_break/{key}", health=health if band == "gap" else 20, saved=True)
+    require("body_contact", cases.get("body_contact", {}).keys(),
+            (f"{floor}/{contact}" for floor in ("Stone", "SoulSand", "Farmland", "Slab")
+             for contact in "dry shallow thin deep edge lava".split()))
+    for key, row in cases["body_contact"].items():
+        floor, contact = key.split("/")
+        height = heights[floor]
+        if contact == "deep":
+            ticks, health, fire, air = 320, 18, 0, 0
+        elif contact == "lava":
+            ticks, health, fire, air = (1, 16, 300, 300) if height < 16 else (1, 20, 97, 300)
+        elif contact in ("shallow", "thin") or (contact == "edge" and height < 15):
+            ticks, health, fire, air = 60, 20, 0, 300
+        else:
+            ticks, health, fire, air = 60, 17, 38, 300
+        expect(row, f"body_contact/{key}", ticks=ticks, height16=height, health=health,
+               fire=fire, air=air)
+    require("slide_exit", cases.get("slide_exit", {}).keys(),
+            (f"{rung}/{exit}" for rung in ("Ladder", "Vines") for exit in ("release", "broken", "side")))
+    for key, row in cases["slide_exit"].items():
+        expect(row, f"slide_exit/{key}", held=20, health=15 if key.endswith("/release") else 12)
+    require("touchdown_exit", cases.get("touchdown_exit", {}).keys(),
+            (f"{kind}/{save}" for kind in ("snow", "jump") for save in ("true", "false")))
+    for key, row in cases["touchdown_exit"].items():
+        expect(row, f"touchdown_exit/{key}", health=13)
+
+
 def validate_samples(cases):
     # The registry cannot express these fixtures. Keep the sampled cases
     # explicit so an accidentally skipped test cannot shrink a green report.
@@ -292,6 +338,7 @@ def validate_samples(cases):
     validate_signals(cases)
     validate_travel(cases)
     validate_transactions(cases)
+    validate_landings(cases)
     hours = {"Clear": (12522,12523,23477,23478), "Rain": (12001,12002,23998,23999),
              "Thunder": (0,6000,18000)}
     require("sleep", cases["sleep"].keys(),

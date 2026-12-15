@@ -3,6 +3,7 @@
 mod bench;
 mod blocks;
 mod circuits;
+mod descent;
 mod duration;
 mod environment;
 mod food;

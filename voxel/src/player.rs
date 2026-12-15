@@ -1,4 +1,7 @@
+pub mod checkpoint;
+mod contact;
 mod pickup;
+pub use contact::{Contact, Descent, contact, support};
 
 use crate::{Block, World, spawn};
 use glam::{IVec3, Mat4, Vec2, Vec3};
@@ -24,10 +27,12 @@ pub struct Player {
     pub yaw: f32,
     pub pitch: f32,
     pub slot: usize,
-    #[serde(skip)]
+    #[serde(default, with = "checkpoint")]
     velocity: f32,
-    #[serde(skip)]
+    #[serde(default, with = "checkpoint")]
     grounded: bool,
+    #[serde(default, with = "checkpoint")]
+    descent: Descent,
     #[serde(skip)]
     pub sneaking: bool,
 }
@@ -49,6 +54,7 @@ impl Player {
             slot: 0,
             velocity: 0.,
             grounded: false,
+            descent: Descent::default(),
             sneaking: false,
         }
     }
@@ -62,11 +68,18 @@ impl Player {
         self.feet = feet;
         self.velocity = 0.;
         self.grounded = false;
+        self.descent = Descent::default();
+    }
+    pub fn take_descent(&mut self) -> Descent {
+        self.descent.sneaking = self.sneaking;
+        std::mem::take(&mut self.descent)
     }
     pub fn valid(&self) -> bool {
         self.feet
             .iter()
             .all(|v| v.is_finite() && v.abs() < 16_000_000.)
+            && self.velocity.is_finite()
+            && self.velocity.abs() <= 35.
             && self.yaw.is_finite()
             && self.pitch.is_finite()
             && self.slot < 9
@@ -104,10 +117,12 @@ impl Player {
     ) {
         let p = Vec3::from(self.feet);
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
-        let immersed = world.medium([p.x, p.y + 0.5, p.z]);
-        let wet = immersed.is_water();
-        let ladder = matches!(immersed.launch_id(), 65 | 106);
-        let web = immersed == Block::Cobweb;
+        let body = contact(world, self.feet);
+        self.descent.observe(p.y, body);
+        let wet = body.swimming;
+        let ladder = body.climbing;
+        let web = body.web;
+        let was_grounded = self.grounded;
         let can_step = self.grounded && !jump;
         let motion = (forward * input.y + forward.cross(Vec3::Y) * input.x).normalize_or_zero()
             * speed
@@ -125,16 +140,22 @@ impl Player {
             } else {
                 4.4
             };
-        if jump && self.grounded {
+        if jump && support(world, self.feet).is_some() {
             self.velocity = 8.3;
             self.grounded = false;
         }
-        self.velocity = if ladder && (jump || input.length_squared() > 0.) {
-            3.0
+        self.velocity = if web {
+            (self.velocity - 2. * dt).clamp(-0.8, 0.8)
         } else if ladder {
-            (self.velocity - 6. * dt).max(-2.)
-        } else if web {
-            (self.velocity - 2. * dt).max(-0.8)
+            let pushing =
+                motion.length_squared() > 0. && blocked(world, p + motion.normalize() * 0.12);
+            if jump || pushing && !self.sneaking {
+                2.35
+            } else if self.sneaking {
+                0.
+            } else {
+                (self.velocity - 6. * dt).max(-3.)
+            }
         } else if wet && jump {
             // Push off a bank only at the waterline. The ordinary movement sweep
             // still checks the wall and headroom throughout the jump.
@@ -171,6 +192,12 @@ impl Player {
             delta += Vec3::from(current) * (1.39 * dt);
         }
         self.move_by(world, p, delta, can_step);
+        if self.grounded && !was_grounded && self.descent.touchdown.is_none() {
+            self.descent
+                .observe(self.feet[1], contact(world, self.feet));
+            let bed = support(world, self.feet).is_some_and(|floor| floor.launch_id() == 26);
+            self.descent.touchdown = Some((self.feet[1], bed));
+        }
     }
     pub fn fly(&mut self, world: &mut World, input: Vec2, vertical: f32, dt: f32) {
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
@@ -194,28 +221,62 @@ impl Player {
     fn move_by(&mut self, world: &mut World, mut p: Vec3, delta: Vec3, can_step: bool) {
         let steps = (delta.abs().max_element() / 0.15).ceil().max(1.) as usize;
         self.grounded = false;
+        let mut stride = delta / steps as f32;
         for _ in 0..steps {
+            // A fast fall can enter and leave a single rung between two
+            // input samples. Slow it within the same sweep.
+            if stride.y < 0. && self.velocity < -0.8 && p.y != self.feet[1] {
+                let body = contact(world, p.to_array());
+                if body.breaks_fall() {
+                    self.descent.observe(p.y, body);
+                    let floor = if body.web {
+                        -0.8
+                    } else if body.climbing {
+                        if self.sneaking { 0. } else { -3. }
+                    } else {
+                        -2.
+                    };
+                    if floor > self.velocity {
+                        stride.y *= floor / self.velocity;
+                        self.velocity = floor;
+                    }
+                }
+            }
             for axis in [0, 2, 1] {
                 let mut next = p;
-                next[axis] += delta[axis] / steps as f32;
+                next[axis] += stride[axis];
                 if blocked(world, next) {
                     if axis != 1 && can_step && delta[axis] != 0. {
                         for rise in [0.125, 0.25, 0.375, 0.5] {
                             let raised = next + Vec3::Y * rise;
                             if !blocked(world, p + Vec3::Y * rise) && !blocked(world, raised) {
                                 p = raised;
+                                if let Some((top, _)) = contact::floor_below(world, p, 0.125) {
+                                    p.y = top;
+                                }
                                 break;
                             }
                         }
                     }
                     if axis == 1 {
-                        self.grounded |= delta.y <= 0.;
+                        if stride.y < 0.
+                            && let Some((top, _)) = contact::floor_below(world, p, -stride.y)
+                        {
+                            p.y = top;
+                        }
                         self.velocity = 0.;
                     }
                 } else {
                     p = next;
                 }
             }
+        }
+        if delta.y <= 0.
+            && let Some((top, _)) = contact::floor_below(world, p, 0.)
+        {
+            p.y = top;
+            self.grounded = true;
+            self.velocity = 0.;
         }
         self.feet = p.to_array();
         if world.generator() == crate::Generator::End {

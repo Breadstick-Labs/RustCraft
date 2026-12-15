@@ -1,0 +1,166 @@
+//! Shared footprint for the controller and Survival. A partial floor may
+//! be in the feet cell, and a fence may extend above its own cell.
+use super::{Block, HALF, IVec3, Vec3, World, block_shape, bounds};
+use serde::{Deserialize, Serialize};
+
+const EPS: f32 = 0.0001;
+
+pub(super) fn floor_below(world: &mut World, p: Vec3, reach: f32) -> Option<(f32, Block)> {
+    let (lo, hi) = bounds(p);
+    let low = p - Vec3::new(HALF - EPS, reach + EPS, HALF - EPS);
+    let high = p + Vec3::new(HALF - EPS, EPS, HALF - EPS);
+    let mut best = None;
+    for x in lo.x..=hi.x {
+        for z in lo.z..=hi.z {
+            for y in (low.y - 1.5).ceil() as i32..=high.y.floor() as i32 {
+                let b = world.get(x, y, z);
+                if b == Block::Air {
+                    continue;
+                }
+                let cell = IVec3::new(x, y, z);
+                let origin = cell.as_vec3();
+                for part in block_shape(world, cell, b, true).parts() {
+                    let top = y as f32 + f32::from(part.max[1]) / 16.;
+                    if top <= high.y
+                        && part.overlaps(low - origin, high - origin)
+                        && best.is_none_or(|(previous, _)| top > previous)
+                    {
+                        best = Some((top, b));
+                    }
+                }
+            }
+        }
+    }
+    best
+}
+
+#[derive(Default, Debug, Clone, Copy)]
+pub struct Contact {
+    pub water: bool,
+    pub lava: bool,
+    pub fire: bool,
+    pub climbing: bool,
+    pub web: bool,
+    pub(super) swimming: bool,
+}
+
+impl Contact {
+    pub fn breaks_fall(self) -> bool {
+        self.water || self.climbing || self.web
+    }
+}
+
+/// The maximum of the water mesh over the footprint occurs at a corner
+/// of the overlap or where the shared triangle edge cuts that rectangle.
+fn wet_top(world: &mut World, p: Vec3, cell: IVec3) -> f32 {
+    let at = p - cell.as_vec3();
+    let lo = (at - Vec3::splat(HALF - EPS)).max(Vec3::ZERO);
+    let hi = (at + Vec3::splat(HALF - EPS)).min(Vec3::ONE);
+    let corners = crate::water::corners(cell.to_array(), |[x, y, z]| world.get(x, y, z));
+    let h = |x, z| crate::water::height(corners, x, z);
+    let mut top = h(lo.x, lo.z)
+        .max(h(lo.x, hi.z))
+        .max(h(hi.x, lo.z))
+        .max(h(hi.x, hi.z));
+    let (start, end) = (lo.x.max(lo.z), hi.x.min(hi.z));
+    if start <= end {
+        top = top.max(h(start, start)).max(h(end, end));
+    }
+    cell.y as f32 + top
+}
+
+pub fn contact(world: &mut World, feet: [f32; 3]) -> Contact {
+    let p = Vec3::from(feet);
+    let (lo, hi) = bounds(p);
+    let mut result = Contact::default();
+    for x in lo.x..=hi.x {
+        for z in lo.z..=hi.z {
+            for y in lo.y..=hi.y {
+                let b = world.get(x, y, z);
+                match b.launch_id() {
+                    8 | 9 => {
+                        let top = wet_top(world, p, IVec3::new(x, y, z));
+                        result.water |= top > p.y + EPS;
+                        result.swimming |= y as f32 <= p.y + 0.5 && top > p.y + 0.5;
+                    }
+                    10 | 11 => result.lava = true,
+                    51 => result.fire = true,
+                    30 => result.web = true,
+                    65 | 106
+                        if x == p.x.floor() as i32
+                            && z == p.z.floor() as i32
+                            && y as f32 <= p.y + 0.5 =>
+                    {
+                        result.climbing = true
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    result
+}
+
+pub fn support(world: &mut World, feet: [f32; 3]) -> Option<Block> {
+    floor_below(world, feet.into(), 0.).map(|(_, b)| b)
+}
+
+/// A landing can be followed by a jump before the next actor update.
+/// Keep the first touchdown and any earlier interruption until then.
+#[derive(Default, Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Descent {
+    pub peak: Option<f32>,
+    pub interrupted: bool,
+    pub touchdown: Option<(f32, bool)>,
+    pub wet: bool,
+    pub sneaking: bool,
+}
+
+impl Descent {
+    pub(super) fn observe(&mut self, y: f32, body: Contact) {
+        self.wet |= body.water;
+        if self.touchdown.is_none() {
+            if body.breaks_fall() {
+                self.interrupted = true;
+                self.peak = Some(y);
+            } else {
+                self.peak = Some(self.peak.unwrap_or(y).max(y));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Generator, player::Player};
+
+    #[test]
+    fn sloping_water_uses_the_footprint_but_not_the_air_above_it() {
+        let mut w = World::with_generator(77, Generator::End);
+        w.set(15, 110, 0, Block::WaterFlow7);
+        w.set(16, 110, 0, Block::Water);
+        let dry = [15.5, 110.8, 0.5];
+        let edge = [15.5, 110.6, 0.5];
+        // The center is dry at both levels. At the lower one a toe
+        // intersects the sloping last cell before the next chunk.
+        assert_eq!(w.medium(edge), Block::Air);
+        assert!(contact(&mut w, edge).water);
+        assert!(!contact(&mut w, edge).swimming);
+        assert!(!contact(&mut w, dry).water);
+    }
+
+    #[test]
+    fn a_removed_support_cannot_launch_a_jump_from_the_last_ground_flag() {
+        let mut w = World::with_generator(77, Generator::End);
+        let mut p = Player::new(w.seed());
+        w.set(0, 110, 0, Block::SnowLayer);
+        p.relocate([0.5, 110.0625, 0.5]);
+        p.step(&mut w, Default::default(), false, 1. / 60.);
+        assert!(p.grounded());
+        w.set(0, 110, 0, Block::Air);
+        p.step(&mut w, Default::default(), true, 1. / 60.);
+        assert!(!p.grounded());
+        assert!(p.feet[1] < 110.0625);
+    }
+}

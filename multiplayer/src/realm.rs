@@ -13,6 +13,8 @@ mod bench_tests;
 mod browser;
 pub(crate) mod checkpoint;
 #[cfg(test)]
+mod descent_tests;
+#[cfg(test)]
 mod dimension_tests;
 #[cfg(test)]
 mod millwater_tests;
@@ -283,12 +285,11 @@ impl Realm {
             );
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
                 let actor = self.explorers.entry(id).or_default();
-                layer.life.tick_actor(
-                    &mut layer.world,
-                    actor,
-                    p.player.feet,
-                    p.input.movement != [0, 0] || p.input.jump && actor.interaction.resting(),
-                );
+                let moving =
+                    p.input.movement != [0, 0] || p.input.jump && actor.interaction.resting();
+                layer
+                    .life
+                    .tick_avatar(&mut layer.world, actor, &mut p.player, moving);
                 let target = rustcraft_survival::placement::target(
                     &mut layer.world,
                     &p.player,

@@ -248,3 +248,37 @@ fn click_each_chicken_once_then_wait_for_the_chick() {
     );
     assert!(s.life.courting_animals(&s.life.entities).is_empty());
 }
+
+#[test]
+fn a_space_tap_jumps_from_rest_but_cannot_launch_through_a_web() {
+    for cover in [Block::Air, Block::Cobweb] {
+        let mut s = Session::with_stack(4, 1);
+        s.explorer.vitals.food = 10;
+        s.world.set(0, 116, 0, cover);
+        let events = [true, false].map(|pressed| egui::Event::Key {
+            key: Key::Space,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Default::default(),
+        });
+        let (mut input, frame) = sample(events.into(), &mut s.explorer);
+        let mut apex = 0.0_f32;
+        for step in 1..=60 {
+            let (walk, jump) = input.physics_input(frame.walk, frame.jump);
+            s.player.step(&mut s.world, walk, jump, 1. / 60.);
+            apex = apex.max(s.player.feet[1] - 116.);
+            if step % 3 == 0 {
+                s.life
+                    .tick_avatar(&mut s.world, &mut s.explorer, &mut s.player, false);
+            }
+        }
+        if cover == Block::Air {
+            assert!((1.25..1.5).contains(&apex), "{apex}");
+        } else {
+            assert!((0.01..0.2).contains(&apex), "{apex}");
+        }
+        assert!(s.player.grounded());
+        assert_eq!(s.explorer.vitals.health, 20);
+    }
+}
