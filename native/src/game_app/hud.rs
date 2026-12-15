@@ -64,7 +64,7 @@ impl Desktop {
         // Use the exact cell submitted for the selection outline, including
         // the different liquid-picking rules while holding a bucket.
         let block = target.map_or(Block::Air, |[x, y, z]| self.world.get(x, y, z));
-        let mut clue = false;
+        let mut clue = None;
         if let Some(cell) = &target
             && let Some(lines) = self.furnishings.signs.get(cell)
             && lines.iter().any(|s| !s.is_empty())
@@ -78,15 +78,14 @@ impl Desktop {
                 .explorer
                 .millwater_hint(&self.world, self.player.feet, block)
         {
-            trail_panel(ctx, hint);
-            clue = true;
+            clue = Some(trail_panel(ctx, hint));
         }
 
         self.aim_overlay(ctx, block, clue);
         self.inventory_hud(ctx);
     }
 
-    fn aim_overlay(&mut self, ctx: &egui::Context, block: Block, clue: bool) {
+    fn aim_overlay(&mut self, ctx: &egui::Context, block: Block, clue: Option<egui::Rect>) {
         let area = ctx.screen_rect();
         let paint = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
@@ -99,13 +98,12 @@ impl Desktop {
         }
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
+            let tool = self.explorer.pack.items.belt[self.player.slot]
+                .filter(|held| matches!(held.id, 259 | 318) && block == Block::Tnt);
             if let Some((stack, name)) = material(block) {
-                target_label(&paint, stack, name, clue || self.encounter.dragon.is_some());
+                target_label(&paint, stack, name, clue, tool.is_some());
             }
-            if let Some(held) = self.explorer.pack.items.belt[self.player.slot]
-                && matches!(held.id, 259 | 318)
-                && block == Block::Tnt
-            {
+            if let Some(held) = tool {
                 let hint = if held.id == 318 {
                     "TNT needs Flint and Steel"
                 } else if crate::survival_ui::touch() {
@@ -223,7 +221,10 @@ impl Desktop {
 }
 
 /// Paint directly so the clue never steals mouse capture or a finger drag.
-fn trail_panel(ctx: &egui::Context, (title, detail): rustcraft_survival::life::trail::Hint) {
+fn trail_panel(
+    ctx: &egui::Context,
+    (title, detail): rustcraft_survival::life::trail::Hint,
+) -> egui::Rect {
     let area = ctx.screen_rect();
     let top = 14.;
     #[cfg(target_arch = "wasm32")]
@@ -272,6 +273,7 @@ fn trail_panel(ctx: &egui::Context, (title, detail): rustcraft_survival::life::t
         text,
         Color32::WHITE,
     );
+    r
 }
 
 fn material(block: Block) -> Option<(Stack, String)> {
@@ -298,25 +300,61 @@ fn material(block: Block) -> Option<(Stack, String)> {
     Some((icon, label))
 }
 
-fn target_label(paint: &egui::Painter, icon: Stack, name: String, occupied: bool) {
+// Prefer the top edge. On short touch screens a trail clue can extend
+// almost to the sight, leaving room only below it.
+fn label_rect(
+    area: egui::Rect,
+    top: f32,
+    zoom: f32,
+    width: f32,
+    prompt: bool,
+    occupied: impl Fn(egui::Rect) -> bool,
+) -> Option<egui::Rect> {
+    let c = area.center();
+    let size = egui::vec2(width + 49. / zoom, 32. / zoom);
+    [top + 16. / zoom, c.y - 42. / zoom, c.y + 42. / zoom]
+        .into_iter()
+        .take(if prompt { 2 } else { 3 })
+        .map(|y| egui::Rect::from_center_size(egui::pos2(c.x, y), size))
+        .find(|r| area.contains_rect(*r) && !occupied(r.expand(3. / zoom)))
+}
+
+fn target_label(
+    paint: &egui::Painter,
+    icon: Stack,
+    name: String,
+    clue: Option<egui::Rect>,
+    prompt: bool,
+) {
     let ctx = paint.ctx();
     let area = ctx.screen_rect();
     let zoom = ctx.zoom_factor();
     let top = 14.;
     #[cfg(target_arch = "wasm32")]
     let top = crate::web::hud_top(ctx, top, None);
-    // Keep the sight line clear. A trail clue or boss bar takes priority at the top.
-    let y = if occupied {
-        area.center().y - 42. / zoom
-    } else {
-        top + 16. / zoom
-    };
     let font = egui::FontId::proportional(16. / zoom);
     let cream = Color32::from_rgb(255, 241, 216);
     let text = paint.layout_no_wrap(name, font, cream);
-    let center = egui::pos2(area.center().x, y);
-    let rect =
-        egui::Rect::from_center_size(center, egui::vec2(text.size().x + 49. / zoom, 32. / zoom));
+    let Some(rect) = ctx.memory(|memory| {
+        label_rect(area, top, zoom, text.size().x, prompt, |r| {
+            clue.is_some_and(|clue| r.intersects(clue))
+                || [
+                    "end-dragon-health",
+                    "placed sign text",
+                    "player_feedback",
+                    "frame-times",
+                    "navigation-instrument",
+                ]
+                .into_iter()
+                .any(|key| {
+                    let layer = egui::LayerId::new(egui::Order::Middle, key.into());
+                    memory.areas().is_visible(&layer)
+                        && memory.area_rect(layer.id).is_some_and(|a| a.intersects(r))
+                })
+        })
+    }) else {
+        return;
+    };
     paint.rect_filled(rect, 3., Color32::from_rgba_unmultiplied(22, 24, 32, 220));
     paint.rect_stroke(
         rect,
@@ -353,4 +391,20 @@ fn crosshair_names_cover_material_variants_without_leaking_hidden_state() {
         let text = label(block);
         assert!(!text.is_empty() && !text.contains('?'), "{block:?}");
     }
+}
+
+#[test]
+fn material_label_clears_clues_and_prompts_on_a_landscape_phone() {
+    let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(700., 320.));
+    let top = 62.;
+    let clue = egui::Rect::from_min_size(egui::pos2(150., top), egui::vec2(400., 50.));
+    let regular = label_rect(area, top, 1., 144., false, |_| false).unwrap();
+    assert_eq!(regular.top(), top);
+    let occupied = |r| clue.intersects(r);
+    let below = label_rect(area, top, 1., 144., false, occupied).unwrap();
+    assert!(below.top() > area.center().y + 12.);
+    assert!(label_rect(area, top, 1., 144., true, occupied).is_none());
+    let portrait = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(390., 700.));
+    let above = label_rect(portrait, top, 1., 144., true, occupied).unwrap();
+    assert!(above.bottom() < portrait.center().y - 12. && above.top() > clue.bottom());
 }
