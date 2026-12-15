@@ -76,6 +76,22 @@ fn meter(p: &egui::Painter, origin: Pos2, value: u8, heart: bool, scale: f32) {
 pub fn draw(ui: &mut egui::Ui, actor: &Explorer) {
     let width = ui.available_width();
     let scale = width / 348.;
+    if let Some(label) = actor.condition_label() {
+        let pen = ui.painter();
+        let color = Color32::from_rgb(246, 237, 207);
+        let text = pen.layout_no_wrap(
+            label,
+            egui::FontId::proportional((11. * scale).clamp(10., 15.)),
+            color,
+        );
+        let (area, _) =
+            ui.allocate_exact_size(egui::vec2(width, text.size().y + 10.), egui::Sense::hover());
+        let frame = Rect::from_center_size(area.center(), text.size() + egui::vec2(12., 5.));
+        ui.painter()
+            .rect_filled(frame, 3., Color32::from_black_alpha(197));
+        ui.painter()
+            .galley(area.center() - text.size() * 0.5, text, color);
+    }
     let armor = actor.gear.armor.iter().flatten().count();
     let extra = actor.vitals.air < 300 || armor > 0;
     let (r, response) = ui.allocate_exact_size(

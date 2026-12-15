@@ -151,7 +151,7 @@ impl Life {
                 if self.environment.owner.get(&id) == Some(&a.owner) =>
             {
                 if self.entities[i].health < TAMED_WOLF_HEALTH
-                    && let Some((points, _)) = burnable_food(held)
+                    && let Some((points, _)) = food::nutrition(held)
                 {
                     self.entities[i].health =
                         (self.entities[i].health + points).min(TAMED_WOLF_HEALTH);

@@ -195,6 +195,9 @@ impl Realm {
             if actor.mode != Mode::Creative {
                 result["health"] = json!(actor.vitals.health);
                 result["food"] = json!(actor.vitals.food);
+                if let Some(text) = actor.condition_label() {
+                    result["conditions"] = json!(text);
+                }
                 result["level"] = json!(actor.gear.levels);
                 result["armor"] = json!(actor.gear.armor.iter().flatten().count());
                 if actor.vitals.air < 300 {

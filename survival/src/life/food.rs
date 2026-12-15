@@ -1,0 +1,102 @@
+use super::{Explorer, Stack, consume};
+use crate::{
+    alchemy::{Dose, Effect},
+    environment::mix,
+    progress::Mode,
+};
+
+/// Hunger points and saturation modifier. Wolves share the meat values.
+pub(super) fn nutrition(id: u16) -> Option<(u8, f32)> {
+    Some(match id {
+        260 => (4, 0.3),
+        282 | 366 => (6, 0.6),
+        297 | 350 => (5, 0.6),
+        319 => (3, 0.1),
+        320 | 364 => (8, 0.8),
+        322 => (10, 1.2),
+        349 => (2, 0.1),
+        357 => (1, 0.1),
+        363 => (3, 0.3),
+        360 | 365 => (2, 0.3),
+        367 => (4, 0.1),
+        375 => (2, 0.8),
+        _ => return None,
+    })
+}
+
+impl Explorer {
+    /// Keep the belt and automation clients on the same whole-second readout.
+    pub fn condition_label(&self) -> Option<String> {
+        if self.gear.effects.is_empty() && self.poison == 0 {
+            return None;
+        }
+        let mut poison = self.poison;
+        let mut hunger = 0;
+        let mut regen = 0;
+        for dose in &self.gear.effects {
+            match dose.effect {
+                Effect::Poison => poison = poison.max(dose.ticks),
+                Effect::Hunger => hunger = dose.ticks,
+                Effect::Regeneration => regen = dose.ticks,
+                _ => (),
+            }
+        }
+        let mut text = String::new();
+        for (name, ticks) in [("Poison", poison), ("Hunger", hunger), ("Regen", regen)] {
+            if ticks > 0 {
+                use std::fmt::Write;
+                if !text.is_empty() {
+                    text.push_str(" · ");
+                }
+                write!(&mut text, "{name} {}s", ticks.div_ceil(20)).unwrap();
+            }
+        }
+        (!text.is_empty()).then_some(text)
+    }
+
+    pub(super) fn consume_meal(&mut self, slot: usize, id: u16, seed: u64) {
+        if id == 335 {
+            self.gear.effects.clear();
+            self.poison = 0;
+            self.pack.items.belt[slot] = Some(Stack::one(325));
+            return;
+        }
+        let Some((points, modifier)) = nutrition(id) else {
+            return;
+        };
+        if !self.vitals.eat_meal(points, modifier, id == 322) {
+            return;
+        }
+        if id == 282 {
+            self.pack.items.belt[slot] = Some(Stack::one(281));
+        } else {
+            consume(&mut self.pack.items.belt[slot]);
+        }
+        if self.mode == Mode::Creative {
+            return;
+        }
+        // Use the saved meal count to distinguish two uses in one host tick.
+        let count = self.journal.used.entry(id).or_default();
+        *count = count.saturating_add(1);
+        let risk = || {
+            mix(seed
+                ^ self.owner.rotate_left(19)
+                ^ u64::from(id).rotate_left(48)
+                ^ u64::from(*count))
+                % 10
+        };
+        let (effect, ticks) = match id {
+            322 => (Effect::Regeneration, 600),
+            375 => (Effect::Poison, 100),
+            365 if risk() < 3 => (Effect::Hunger, 600),
+            367 if risk() < 8 => (Effect::Hunger, 600),
+            _ => return,
+        };
+        self.apply(Dose {
+            effect,
+            ticks,
+            amplifier: 0,
+            splash: false,
+        });
+    }
+}

@@ -47,7 +47,10 @@ impl Vitals {
         }
     }
     pub fn eat(&mut self, points: u8, modifier: f32) -> bool {
-        if self.food >= 20 || self.health == 0 {
+        self.eat_meal(points, modifier, false)
+    }
+    pub(crate) fn eat_meal(&mut self, points: u8, modifier: f32, allow_full: bool) -> bool {
+        if (self.food >= 20 && !allow_full) || self.health == 0 {
             return false;
         }
         self.food = self.food.saturating_add(points).min(20);

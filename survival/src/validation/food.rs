@@ -1,0 +1,166 @@
+use super::record;
+use crate::{
+    Stack,
+    alchemy::Effect,
+    item,
+    life::{Aim, Command, Explorer, Life},
+    progress::Mode,
+};
+use rustcraft_voxel::World;
+use serde_json::json;
+
+const AIM: Aim = Aim {
+    feet: [0.5, 115., 0.5],
+    direction: [0., 0., -1.],
+    slot: 0,
+    hit: None,
+    can_place: false,
+};
+
+fn eat(w: &mut World, life: &mut Life, actor: &mut Explorer, id: u16) {
+    actor.pack.items.belt[0] = Some(Stack::one(id));
+    life.act(w, actor, AIM, false, Some(Command::Use));
+}
+
+#[test]
+fn food_only_costs_an_item_when_eaten_and_stays_within_both_meters() {
+    let mut world = World::new(441);
+    let mut life = Life::default();
+    // Item, hunger gain, saturation gain in tenths (capped at the new food level).
+    for (id, points, tenths) in [
+        (260, 4, 24),
+        (282, 6, 72),
+        (297, 5, 60),
+        (319, 3, 6),
+        (320, 8, 128),
+        (322, 10, 200),
+        (349, 2, 4),
+        (350, 5, 60),
+        (357, 1, 2),
+        (360, 2, 12),
+        (363, 3, 18),
+        (364, 8, 128),
+        (365, 2, 12),
+        (366, 6, 72),
+        (367, 4, 8),
+        (375, 2, 32),
+    ] {
+        let name = item(id).unwrap().name;
+        let mut actor = Explorer::default();
+        actor.vitals.saturation = 0.;
+        actor.vitals.food = 10;
+        eat(&mut world, &mut life, &mut actor, id);
+        let food_gain = actor.vitals.food - 10;
+        let sat = (actor.vitals.saturation * 10.).round() as u16;
+        assert_eq!((food_gain, sat), (points, tenths), "{name}");
+        let empty = (id == 282).then(|| Stack::one(281));
+        assert_eq!(actor.pack.items.belt[0], empty, "{name}");
+        let mut full = Explorer::default();
+        eat(&mut world, &mut life, &mut full, id);
+        let ate_full = full.pack.items.belt[0].is_none();
+        assert_eq!(ate_full, id == 322, "{name}");
+        assert_eq!(full.vitals.food, 20);
+        assert!(full.vitals.saturation <= 20.);
+        if !ate_full {
+            assert_eq!(full.pack.items.belt[0], Some(Stack::one(id)));
+            assert!(full.gear.effects.is_empty());
+        }
+        let mut builder = Explorer::default();
+        builder.mode = Mode::Creative;
+        builder.vitals.food = 15;
+        eat(&mut world, &mut life, &mut builder, id);
+        assert_eq!(builder.pack.items.belt[0], Some(Stack::one(id)));
+        record(
+            "food",
+            id,
+            json!({"name":name,"food_gain":food_gain,"saturation_tenths":sat,
+            "ate_full":ate_full,"container":actor.pack.items.belt[0].map(|s|s.id)}),
+        );
+    }
+}
+
+#[test]
+fn scarce_food_and_risky_ingredients_work_from_the_hotbar() {
+    let mut world = World::new(718);
+    let mut life = Life::default();
+    for (id, effect, ticks) in [(322, Effect::Regeneration, 600), (375, Effect::Poison, 100)] {
+        let mut actor = Explorer::default();
+        actor.vitals.food = 12;
+        actor.vitals.health = 10;
+        eat(&mut world, &mut life, &mut actor, id);
+        let dose = actor.gear.effects.first().expect("missing food effect");
+        assert_eq!((dose.effect, dose.ticks), (effect, ticks));
+        let actual_ticks = dose.ticks;
+        let mut saved: Explorer =
+            serde_json::from_slice(&serde_json::to_vec(&actor).unwrap()).unwrap();
+        eat(&mut world, &mut life, &mut saved, 335);
+        assert!(saved.gear.effects.is_empty());
+        for t in 1..=ticks {
+            life.time += 1;
+            life.tick_actor(&mut world, &mut actor, AIM.feet, false);
+            assert_eq!(actor.gear.active(effect).is_some(), t < ticks);
+        }
+        assert_eq!(actor.vitals.health, if id == 322 { 20 } else { 6 });
+        record(
+            "meal_effect",
+            id,
+            json!({"name":item(id).unwrap().name,"effect":format!("{effect:?}"),
+           "ticks":actual_ticks,"milk_cleared":saved.gear.effects.is_empty()}),
+        );
+    }
+}
+
+#[test]
+fn risky_meals_are_repeatable_and_exhaustion_stops_after_milk() {
+    let mut world = World::new(144);
+    let mut life = Life::default();
+    const N: u64 = 2048;
+    for (id, expected_percent) in [(365, 30), (367, 80)] {
+        let mut affected = 0;
+        let mut sample = None;
+        for owner in 1..=N {
+            let mut actor = Explorer::default();
+            actor.owner = owner;
+            actor.vitals.food = 8;
+            actor.vitals.saturation = 0.;
+            let mut replay = actor.clone();
+            eat(&mut world, &mut life, &mut actor, id);
+            eat(&mut world, &mut life, &mut replay, id);
+            assert_eq!(actor.gear.effects, replay.gear.effects);
+            assert_eq!(actor.journal.used[&id], 1);
+            if let Some(dose) = actor.gear.effects.first() {
+                assert_eq!((dose.effect, dose.ticks), (Effect::Hunger, 600));
+                affected += 1;
+                sample = Some(actor);
+            }
+        }
+        assert!(
+            (affected * 100 / N).abs_diff(expected_percent) <= 4,
+            "{id} affected {affected}/{N}"
+        );
+        let mut actor = sample.unwrap();
+        assert_eq!(actor.condition_label().as_deref(), Some("Hunger 30s"));
+        let ticks = actor.gear.effects[0].ticks;
+        actor.vitals.exhaust(3.);
+        let mut treated: Explorer =
+            serde_json::from_slice(&serde_json::to_vec(&actor).unwrap()).unwrap();
+        assert_eq!(treated.gear.effects, actor.gear.effects);
+        eat(&mut world, &mut life, &mut treated, 335);
+        assert!(treated.gear.effects.is_empty());
+        assert!(treated.condition_label().is_none());
+        for t in 1..=ticks {
+            life.time += 1;
+            for player in [&mut actor, &mut treated] {
+                life.tick_actor(&mut world, player, AIM.feet, false);
+            }
+            assert_eq!(actor.gear.active(Effect::Hunger).is_some(), t < ticks);
+        }
+        assert!(actor.vitals.saturation < treated.vitals.saturation);
+        record(
+            "meal_effect",
+            id,
+            json!({"name":item(id).unwrap().name,"effect":"Hunger","ticks":ticks,
+            "milk_cleared":treated.gear.effects.is_empty(), "samples":N,"affected":affected}),
+        );
+    }
+}

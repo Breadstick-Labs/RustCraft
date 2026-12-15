@@ -14,6 +14,7 @@ pub enum Effect {
     FireResistance,
     Weakness,
     Poison,
+    Hunger,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dose {

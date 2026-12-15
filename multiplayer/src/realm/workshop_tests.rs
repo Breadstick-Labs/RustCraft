@@ -135,6 +135,14 @@ fn tick(layer: &mut Layer) -> Observation {
 
 fn replay_gauge(w: &mut World, frame: Frame, expected: &BTreeMap<u64, Observation>) -> u64 {
     let viewer = frame.player;
+    // The returning player's status survived a backup, restore and the
+    // wire format. This player is online for less than 30 seconds here.
+    assert!(
+        frame
+            .explorer
+            .condition_label()
+            .is_some_and(|label| label.starts_with("Hunger "))
+    );
     let time = replay(w, frame, expected);
     let target = viewer.target(w).expect("returning player has a target");
     assert_eq!(target.cell.to_array(), LAMP, "gauge at tick {time}");
@@ -237,6 +245,16 @@ async fn recovered_workshop_matches_solo_and_web_and_native_observers() -> Resul
         realm
             .offline
             .insert(key.verifying_key().to_bytes(), observer);
+        let guest = realm
+            .explorers
+            .entry(key.verifying_key().to_bytes())
+            .or_default();
+        guest.gear.effects.push(rustcraft_survival::alchemy::Dose {
+            effect: rustcraft_survival::alchemy::Effect::Hunger,
+            ticks: 600,
+            amplifier: 0,
+            splash: false,
+        });
         realm.layers.insert(Dimension::Overworld, layer);
     })
     .await;

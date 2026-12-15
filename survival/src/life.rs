@@ -8,6 +8,7 @@ pub mod combat;
 pub mod equipment;
 mod farming;
 mod fieldcraft;
+mod food;
 mod interactions;
 mod legacy;
 mod loot;
@@ -302,19 +303,6 @@ impl Explorer {
     }
 }
 
-fn burnable_food(id: u16) -> Option<(u8, f32)> {
-    match id {
-        260 => Some((4, 0.3)),
-        282 => Some((6, 0.6)),
-        297 => Some((5, 0.6)),
-        319 | 363 => Some((3, 0.3)),
-        320 | 364 => Some((8, 0.8)),
-        349 | 365 => Some((2, 0.3)),
-        350 | 366 => Some((5, 0.6)),
-        360 | 357 => Some((2, 0.3)),
-        _ => None,
-    }
-}
 fn consume(slot: &mut Option<Stack>) {
     crate::inventory::take_one(slot);
 }
@@ -1000,20 +988,7 @@ impl Life {
                 if self.use_target(w, a, aim, held, &mut out) {
                     return out;
                 }
-                if id == 335 {
-                    // Milk clears both potion effects and contact poison.
-                    a.gear.effects.clear();
-                    a.poison = 0;
-                    a.pack.items.belt[aim.slot] = Some(Stack::one(325));
-                } else if let Some((points, sat)) = burnable_food(id)
-                    && a.vitals.eat(points, sat)
-                {
-                    if id == 282 {
-                        a.pack.items.belt[aim.slot] = Some(Stack::one(281));
-                    } else {
-                        consume(&mut a.pack.items.belt[aim.slot]);
-                    }
-                }
+                a.consume_meal(aim.slot, id, w.seed() ^ self.time.rotate_left(33));
             }
             _ => {}
         }

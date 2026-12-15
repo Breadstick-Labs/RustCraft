@@ -204,6 +204,9 @@ impl Life {
     }
     pub(super) fn tick_effects(&mut self, a: &mut Explorer, feet: Point) {
         for d in &mut a.gear.effects {
+            if d.effect == Effect::Hunger {
+                a.vitals.exhaust(0.005 * (1. + f32::from(d.amplifier)));
+            }
             let period = match d.effect {
                 Effect::Regeneration => 50,
                 Effect::Poison => 25,
