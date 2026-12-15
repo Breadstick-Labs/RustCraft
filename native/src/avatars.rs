@@ -231,18 +231,29 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
             .max()
             .unwrap_or(16);
         let center = Vec3::new(8., f32::from(height) / 2., 8.);
+        let turn = glam::Quat::from_rotation_y(-yaw);
         for part in shape.parts() {
             let start = out.len();
             let low = Vec3::from(part.min.map(f32::from));
             let high = Vec3::from(part.max.map(f32::from));
-            cuboid(
-                out,
-                at,
-                yaw,
-                (((low + high) * 0.5 - center) * (0.28 / 16.)).to_array(),
-                ((high - low) * (0.14 / 16.)).to_array(),
-                crate::terrain::color(b, 1, true),
-            );
+            // Partial pieces sample the texels they occupy in a block.
+            // Build those faces in the original grid before rotating them.
+            let crop = b != Block::PistonHead && (part.min != [0; 3] || part.max != [16; 3]);
+            let tint = crate::terrain::color(b, 1, true);
+            let mid = (low + high) * 0.5;
+            let half = (high - low) * 0.5;
+            if crop {
+                cuboid(out, [0.; 3], 0., mid.to_array(), half.to_array(), tint);
+            } else {
+                cuboid(
+                    out,
+                    at,
+                    yaw,
+                    ((mid - center) * (0.28 / 16.)).to_array(),
+                    (half * (0.28 / 16.)).to_array(),
+                    tint,
+                );
+            }
             for (i, face) in out[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
                 // Cuboid axes cycle XYZ. Rotate X faces into UV order so
                 // directional textures stay upright as the wrist turns.
@@ -257,6 +268,12 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
                 }
                 let side = crate::terrain::face_index(b, i / 2, i % 2 == 1);
                 for v in face {
+                    if crop {
+                        v.project_face(i / 2);
+                        v.pos = (Vec3::from(at)
+                            + turn * (Vec3::from(v.pos) - center) * (0.28 / 16.))
+                            .to_array();
+                    }
                     v.tile =
                         crate::terrain::face_tile(b, side) | crate::terrain::MINIATURE | (511 << 9);
                 }
@@ -282,6 +299,36 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
                 ),
                 tile: tile | (511 << 9),
             });
+        }
+    }
+}
+
+#[test]
+fn miniature_texels_follow_the_piece_during_rotation() {
+    use rustcraft_survival::Stack;
+    let mut first = Vec::new();
+    let mut turned = Vec::new();
+    for id in [44, 53, 54, 92, 96, 101, 102, 118] {
+        first.clear();
+        turned.clear();
+        miniature(&mut first, [0.; 3], 0., Stack::one(id));
+        miniature(&mut turned, [1., 2., 3.], 1.2, Stack::one(id));
+        assert_eq!(first.len(), turned.len());
+        for (a, b) in first.iter().zip(&turned) {
+            assert_eq!(a.color, b.color);
+            let [u, v, tag] = a.color;
+            assert!(
+                (0.0..=1.).contains(&u) && (0.0..=1.).contains(&v) && tag < 0.,
+                "{id}"
+            );
+        }
+        if id == 44 {
+            // Slab sides use the lower eight rows. Their top keeps
+            // the entire square, even after the hand has turned it.
+            for (index, face) in first.as_chunks::<6>().0.iter().enumerate() {
+                let high = face.iter().map(|v| v.color[1]).fold(0., f32::max);
+                assert_eq!(high, if index / 2 == 1 { 1. } else { 0.5 });
+            }
         }
     }
 }

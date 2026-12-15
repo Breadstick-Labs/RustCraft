@@ -101,6 +101,22 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
         }
 }
 impl Vertex {
+    // Carry object-space UVs through the wrist and pickup transforms.
+    // A negative third channel tags an RGB8 fallback encoded exactly
+    // in one float, keeping the existing moving vertex stride. See
+    // moving_surface in voxel.wgsl and the inventory character preview.
+    pub(crate) fn project_face(&mut self, axis: usize) {
+        let [x, y, z] = self.pos;
+        let [u, v] = match axis {
+            0 => [z, y],
+            1 => [x, 16. - z],
+            _ => [x, y],
+        };
+        let [r, g, b] = self.color.map(|c| (c * 255. + 0.5) as u8);
+        let packed = u32::from_le_bytes([r, g, b, 0]);
+        self.color = [u / 16., v / 16., -1. - packed as f32];
+    }
+
     pub fn light(&mut self, packed: u8) {
         self.tile = (self.tile & (511 | VARIANT_TINT | MINIATURE)) | (u32::from(packed) << 9);
     }
@@ -633,6 +649,29 @@ mod tests {
             assert!(a > end && end > 0.);
         }
         assert!(tops[7].1[3] < 0.05);
+    }
+
+    #[test]
+    fn moving_face_uvs_keep_each_tint_in_one_float() {
+        for rgb in [[0, 0, 0], [1, 127, 254], [255, 255, 255]] {
+            for (axis, expected) in [[0.75, 0.5], [0.25, 0.25], [0.25, 0.5]]
+                .into_iter()
+                .enumerate()
+            {
+                let mut vertex = Vertex {
+                    pos: [4., 8., 12.],
+                    color: rgb.map(|n| f32::from(n) / 255.),
+                    tile: MINIATURE | 12,
+                };
+                vertex.project_face(axis);
+                vertex.light(0xae);
+                let [u, v, tag] = vertex.color;
+                assert_eq!([u, v], expected);
+                assert!(tag < 0.);
+                assert_eq!(&((-tag - 1.) as u32).to_le_bytes()[..3], &rgb);
+                assert_eq!(vertex.tile, MINIATURE | 12 | (0xae << 9));
+            }
+        }
     }
 
     #[test]

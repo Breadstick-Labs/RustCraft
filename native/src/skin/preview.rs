@@ -109,7 +109,22 @@ impl Wardrobe {
                     let side = block.face(face[0].tile);
                     let shade = [220, 255, 155][side];
                     let uv = block.uv(side, 0., 0., 16., 16.);
-                    crate::item_art::quad(&mut mesh, [tl, tr, br, bl], uv, shade);
+                    if face[0].color[2] < 0. {
+                        // Partial pieces already carry per-corner UVs in
+                        // block space. Keep them even on rotated top faces.
+                        let start = mesh.vertices.len() as u32;
+                        for (pos, i) in points.into_iter().zip([0, 5, 2, 1]) {
+                            let [u, v, _] = face[i].color;
+                            mesh.vertices.push(egui::epaint::Vertex {
+                                pos,
+                                uv: uv.min + uv.size() * egui::vec2(u, 1. - v),
+                                color: egui::Color32::from_gray(shade),
+                            });
+                        }
+                        mesh.indices.extend([0, 1, 2, 0, 2, 3].map(|i| start + i));
+                    } else {
+                        crate::item_art::quad(&mut mesh, [tl, tr, br, bl], uv, shade);
+                    }
                 } else if material.is_none() {
                     let [red, green, blue] = face[0].color.map(|x| (255. * x) as u8);
                     let color = egui::Color32::from_rgb(red, green, blue);

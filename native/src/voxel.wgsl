@@ -99,6 +99,17 @@ fn column(
     return out;
 }
 
+// Inset and stepped miniatures use the same block-space texture
+// window as the placed mesh. See Vertex::project_face in terrain.rs.
+fn moving_surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface {
+    var out = surface(vertex, pos, color, tile);
+    if (tile & MINIATURE) != 0u && color.z < 0. {
+        out.face_uv = color.xy;
+        out.color = unpack4x8unorm(u32(-color.z - 1.)).rgb;
+    }
+    return out;
+}
+
 @vertex
 fn actor(
     @builtin(vertex_index) vertex: u32,
@@ -113,7 +124,7 @@ fn actor(
         let offset = offsets[index - 1u];
         at += offset.xyz * (1. - camera.range_data.y) + camera.player_offset.xyz * offset.w;
     }
-    return surface(vertex, at, color, tile);
+    return moving_surface(vertex, at, color, tile);
 }
 
 // Each particle is one instance. Orient its quad toward the camera, retaining
@@ -386,7 +397,7 @@ fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f
 @vertex
 fn hand(@builtin(vertex_index) vertex: u32, @location(0) pos: vec3<f32>,
         @location(1) color: vec3<f32>, @location(2) tile: u32) -> Surface {
-    var out = surface(vertex, pos, color, tile);
+    var out = moving_surface(vertex, pos, color, tile);
     let rows = transpose(camera.view_proj);
     let inv_aspect = length(rows[0].xyz) / length(rows[1].xyz);
     let depth = -pos.z;
