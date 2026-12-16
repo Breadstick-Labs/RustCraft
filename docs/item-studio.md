@@ -90,7 +90,7 @@ The export includes the viewer snapshot, the atlases and three sets of contact s
 
 `catalog.json` lists stable keys, source hashes, render adapter, sheet names, rectangles, per-pane pixel hashes and first-person coverage. Keep generated evidence under `target/` or another local scratch directory.
 
-Select **Connected blocks** and expand **Connected views** for the matching state. Studio places neighboring cells in the test world and lets the game choose the geometry. Fences, bars and panes support `row-x`, `row-z`, `corner` and `cross`. Standard rails support both rows and a bend. Detector and powered rails support straight rows. The optional sheet `connections.png` has separate hashes for every supported arrangement. Older exports still compare the shared isolated views.
+Select **Connected blocks** and expand **Connected views** for the matching state. Studio places neighboring cells in the test world and lets the game choose the geometry. Fences, bars and panes support `row-x`, `row-z`, `corner` and `cross`. Standard rails support both rows and a bend. Detector and powered rails support straight rows. Use the two rows of spawners (`#52`) to check the interior lattice where cages touch. The optional sheet `connections.png` has separate hashes for every supported arrangement. Older exports still compare the shared isolated views.
 
 The empty cauldron (`#118`) and its three water levels (`#312` through `#314`) share one iron shell. Select **Placed states** and search `terrain:28` to include each filled basin alongside the standing water that supplies its surface. The portable item always places an empty cauldron.
 

@@ -163,7 +163,7 @@ impl Neighbors {
         }
         match self {
             Self::Solo => true,
-            Self::RowX | Self::RowZ => matches!(block.launch_id(), 27 | 28 | 66),
+            Self::RowX | Self::RowZ => matches!(block.launch_id(), 27 | 28 | 52 | 66),
             Self::Corner => block.launch_id() == 66,
             Self::Cross => false,
         }
