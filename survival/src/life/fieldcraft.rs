@@ -30,11 +30,25 @@ impl Life {
         }
         let held = a.pack.items.belt.get(aim.slot).copied()?;
         let id = held.map_or(0, |s| s.id);
-        if let Command::WriteSign(row, text) = cmd {
+        if let Command::WriteSign(row, text) | Command::EditSign { row, text, .. } = cmd {
             if let Station::Sign(p) = a.station
                 && dist(aim.feet, center(p)) <= 36.
                 && aim.hit.is_some_and(|(h, _)| h == p)
             {
+                if let Command::EditSign { expected, .. } = cmd {
+                    let current = self
+                        .furnishings
+                        .signs
+                        .get(&p)
+                        .and_then(|lines| lines.get(usize::from(row)))
+                        .map_or("", String::as_str);
+                    if !current
+                        .chars()
+                        .eq(expected.into_iter().take_while(|c| *c != '\0'))
+                    {
+                        return Some(out);
+                    }
+                }
                 let line: String = text.into_iter().take_while(|c| *c != '\0').collect();
                 self.furnishings.set_sign(w, p, row, line.as_bytes());
             }
@@ -110,7 +124,7 @@ impl Life {
                         return None;
                     }
                 } else if matches!(at(w, h), Block::StandingSign | Block::WallSign) {
-                    a.station = Station::Sign(h);
+                    self.open_sign(a, h);
                 } else if let Some(remaining) = at(w, h).cake_slices() {
                     // Eating a serving takes priority over using the held item.
                     if a.vitals.food < 20 && self.change(w, h, Block::cake(remaining - 1)) {
@@ -161,7 +175,7 @@ impl Life {
                     if self.change(w, p, block) {
                         self.furnishings.signs.insert(p, Default::default());
                         self.furnishings.attachments.insert(p, h);
-                        a.station = Station::Sign(p);
+                        self.open_sign(a, p);
                         if !free {
                             consume(&mut a.pack.items.belt[aim.slot]);
                         }

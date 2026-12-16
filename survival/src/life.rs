@@ -69,6 +69,7 @@ pub enum Command {
     /// must include the exact offer and item visible when they clicked.
     Enchant(u8),
     DismissEnding,
+    /// Immediate, scripted sign line. Interactive editors use EditSign.
     WriteSign(u8, [char; 15]),
     Toss,
     PickBlock,
@@ -92,6 +93,13 @@ pub enum Command {
         nonce: u64,
         prices: [u8; 3],
         target: Option<Stack>,
+    },
+    /// Update only the line the editor actually saw. Unrelated rows can
+    /// still change while this command travels to the host.
+    EditSign {
+        row: u8,
+        expected: [char; 15],
+        text: [char; 15],
     },
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]

@@ -22,3 +22,9 @@ pub use wire::{
     SKIN_BYTES,
 };
 pub use wire::{Hello, MAX_FRAME, Request, Welcome, web_proof};
+
+/// A chat message must fit the host limit before whitespace is trimmed.
+pub const MAX_CHAT_BYTES: usize = 256;
+pub fn valid_chat_line(text: &str) -> bool {
+    text.len() <= MAX_CHAT_BYTES && !text.chars().any(char::is_control)
+}

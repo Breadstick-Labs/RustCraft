@@ -1,74 +1,11 @@
 use crate::{avatars::cuboid, terrain::Vertex};
 use eframe::egui::{self, Color32};
 use glam::Vec3;
-use rustcraft_survival::{
-    furnishings::Furnishings,
-    life::{Cell, Command},
-};
+use rustcraft_survival::furnishings::Furnishings;
 
-#[derive(Default)]
-pub struct Inscription {
-    target: Option<Cell>,
-    row: usize,
-    draft: String,
-}
-impl Inscription {
-    pub fn panel(&mut self, ctx: &egui::Context, p: Cell, marks: &Furnishings) -> Option<Command> {
-        let lines = marks.signs.get(&p).cloned().unwrap_or_default();
-        if self.target != Some(p) {
-            self.target = Some(p);
-            self.row = 0;
-            self.draft = lines[0].clone();
-        }
-        let mut cmd = None;
-        egui::Window::new("Edit sign")
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    for (i, line) in lines.iter().enumerate() {
-                        if ui
-                            .selectable_label(i == self.row, format!("Line {}", i + 1))
-                            .clicked()
-                        {
-                            self.row = i;
-                            self.draft = line.clone();
-                        }
-                    }
-                });
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.draft)
-                        .char_limit(15)
-                        .desired_width(240.),
-                );
-                let enter = field.lost_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter));
-                ui.horizontal(|ui| {
-                    if enter || ui.button("Save line").clicked() {
-                        let mut chars = ['\0'; 15];
-                        for (target, c) in chars.iter_mut().zip(self.draft.chars()) {
-                            *target = c;
-                        }
-                        cmd = Some(Command::WriteSign(self.row as u8, chars));
-                    }
-                    if ui.button("Done").clicked() {
-                        self.target = None;
-                        cmd = Some(Command::Close);
-                    }
-                });
-                for (i, line) in lines.iter().enumerate() {
-                    ui.colored_label(
-                        Color32::from_rgb(225, 193, 145),
-                        if i == self.row { &self.draft } else { line },
-                    );
-                }
-            });
-        cmd
-    }
-    pub fn reset(&mut self) {
-        self.target = None;
-    }
-}
+mod inscription;
+pub use inscription::Inscription;
+
 pub fn read_sign(ctx: &egui::Context, lines: &[String; 4]) {
     egui::Area::new("placed sign text".into())
         .anchor(egui::Align2::CENTER_CENTER, [0., -60.])

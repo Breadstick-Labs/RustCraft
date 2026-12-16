@@ -190,3 +190,19 @@ class Survey(TestCase):
                                 ("creative-Overworld", "second", 65537)]:
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
                 interactions.validate_maps(cases)
+
+
+class SharedSigns(TestCase):
+    def test_stale_edits_reject_only_the_targeted_line(self):
+        rows = {}
+        for sign in ["WallSign", "StandingSign"]:
+            for i in range(4):
+                lines = ["β"*15, "海"*15, "", ""]
+                rows[f"{sign}/{i}"] = dict(kept="水"*15, neighbor="海"*15, saved=lines[-i:]+lines[:-i],
+                                            closed=True, clean=True)
+        cases = dict(sign_edit=rows)
+        interactions.validate_signs(cases)
+        for key, field, bad in [("WallSign/1", "clean", False), ("StandingSign/3", "closed", False),
+                                ("WallSign/2", "kept", "B"*15), ("StandingSign/0", "saved", [""]*4)]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
+                interactions.validate_signs(cases)

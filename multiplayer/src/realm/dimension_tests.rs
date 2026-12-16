@@ -841,3 +841,145 @@ fn both_views_and_the_first_checkpoint_agree_on_a_lethal_drink() -> Result<()> {
     check(&restored.frame(&witness, &mut b)?);
     Ok(())
 }
+
+#[test]
+fn sign_replacement_expires_every_old_editor_before_the_next_write() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "Pier", None)?;
+    let [first, second, maker] = [[1; 32], [2; 32], [3; 32]];
+    let p = [0, 120, -2];
+    let feet = [0.5, 119., 0.5];
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(0, 118, 0, Block::Stone);
+    layer.world.set(0, 120, -3, Block::Stone);
+    layer.life.change(&mut layer.world, p, Block::WallSign);
+    layer
+        .life
+        .furnishings
+        .set_sign(&mut layer.world, p, 0, b"original");
+    let mut views = Vec::new();
+    for id in [first, second, maker] {
+        views.push(realm.join(id, format!("Guest{}", id[0]), 3)?.1);
+        realm.online.get_mut(&id).unwrap().player.relocate(feet);
+        if id != maker {
+            realm.input(
+                &id,
+                Input {
+                    command: Some(Command::Use),
+                    ..Default::default()
+                },
+            )?;
+        }
+    }
+    realm.step();
+    for id in [first, second] {
+        assert!(matches!(realm.explorers[&id].station,Station::Sign(q) if q==p));
+    }
+    // Two editors observed the same line. The first write to arrive wins,
+    // even when neither editor had a chance to see the other's change.
+    let mut expected = ['\0'; 15];
+    for (dst, c) in expected.iter_mut().zip("original".chars()) {
+        *dst = c;
+    }
+    for (id, letter) in [(first, 'a'), (second, 'b')] {
+        realm.input(
+            &id,
+            Input {
+                command: Some(Command::EditSign {
+                    row: 0,
+                    expected,
+                    text: [letter; 15],
+                }),
+                ..Default::default()
+            },
+        )?;
+        realm.step();
+    }
+    for (id, view) in [first, second].into_iter().zip(&mut views) {
+        assert_eq!(
+            realm.frame(&id, view)?.furnishings.signs[&p][0],
+            "a".repeat(15)
+        );
+    }
+    // Remove and place again without giving the original editors a tick
+    // to see air. The replacement opens immediately for its own placer.
+    let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    assert!(layer.life.change(&mut layer.world, p, Block::Air));
+    let actor = realm.explorers.get_mut(&maker).unwrap();
+    actor.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(323));
+    let aim = rustcraft_survival::life::Aim {
+        feet,
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([0, 120, -3], p)),
+        can_place: true,
+    };
+    assert_eq!(
+        layer
+            .life
+            .act(&mut layer.world, actor, aim, false, Some(Command::Use))
+            .changed,
+        Some(p)
+    );
+    for (id, row, c) in [(first, 0, 'x'), (second, 1, 'y'), (maker, 2, '水')] {
+        realm.input(
+            &id,
+            Input {
+                command: Some(Command::WriteSign(row, [c; 15])),
+                ..Default::default()
+            },
+        )?;
+    }
+    realm.step();
+    for (id, view) in [first, second, maker].into_iter().zip(&mut views) {
+        let frame = realm.frame(&id, view)?;
+        assert_eq!(
+            frame.furnishings.signs[&p],
+            ["", "", "水水水水水水水水水水水水水水水", ""]
+        );
+        assert_eq!(frame.furnishings.attachments[&p], [0, 120, -3]);
+        assert_eq!(
+            matches!(frame.explorer.station, Station::Sign(_)),
+            id == maker
+        );
+    }
+    realm.checkpoint().write()?;
+    drop(realm);
+    let mut realm = Realm::open(dir.path(), "Pier", None)?;
+    let (_, mut view) = realm.join(maker, "Maker".into(), 3)?;
+    realm.input(
+        &maker,
+        Input {
+            command: Some(Command::WriteSign(2, ['z'; 15])),
+            ..Default::default()
+        },
+    )?;
+    realm.step();
+    let saved = realm.frame(&maker, &mut view)?;
+    assert!(matches!(saved.explorer.station, Station::Closed));
+    assert_eq!(saved.furnishings.signs[&p][2], "水".repeat(15));
+    realm.input(
+        &maker,
+        Input {
+            command: Some(Command::Use),
+            ..Default::default()
+        },
+    )?;
+    realm.step();
+    realm.input(
+        &maker,
+        Input {
+            command: Some(Command::WriteSign(2, ['a'; 15])),
+            ..Default::default()
+        },
+    )?;
+    realm.step();
+    assert_eq!(
+        realm.frame(&maker, &mut view)?.furnishings.signs[&p][2],
+        "a".repeat(15)
+    );
+    realm.leave(&maker);
+    realm.join(maker, "Maker".into(), 3)?;
+    assert!(matches!(realm.explorers[&maker].station, Station::Closed));
+    Ok(())
+}

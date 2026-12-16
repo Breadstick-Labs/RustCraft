@@ -146,3 +146,15 @@ def validate_maps(cases):
         else:
             expect(row, key, sheet=layers[source], local=local,
                    saved_pixel=12 if source == dest else 1, returned_pixel=1)
+
+
+def validate_signs(cases):
+    rows = cases.get("sign_edit", {})
+    require("sign_edit", rows.keys(), (f"{kind}/{line}" for kind, line in
+                                      product(("StandingSign", "WallSign"), range(4))))
+    for key, row in rows.items():
+        index = int(key.split("/")[1])
+        lines = [""] * 4
+        lines[index] = "β" * 15
+        lines[(index + 1) % 4] = "海" * 15
+        expect(row, key, kept="水"*15, neighbor="海"*15, saved=lines, closed=True, clean=True)

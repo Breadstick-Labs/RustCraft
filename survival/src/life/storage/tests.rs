@@ -593,3 +593,73 @@ fn an_invalidated_station_returns_a_full_inventory_cursor_only_once() {
     reload(&mut l, &mut w);
     assert_eq!(drops(&l, 264), [DIAMONDS]);
 }
+
+#[test]
+fn editing_requires_a_live_sign_within_reach_and_an_explicit_reopen() {
+    for block in [Block::StandingSign, Block::WallSign] {
+        let (mut w, mut life, mut a) = (World::new(77), Life::default(), Explorer::default());
+        let write = Command::WriteSign(3, ['B'; 15]);
+        place(&mut life, &mut w, P, block);
+        command(&mut life, &mut w, &mut a, P, Command::Use);
+        assert!(matches!(a.station, Station::Sign(_)));
+        let mut lost = aim(P);
+        lost.hit = None;
+        life.act(&mut w, &mut a, lost, false, Some(write));
+        assert!(!life.furnishings.signs.contains_key(&P));
+        command(&mut life, &mut w, &mut a, P, write);
+        assert_eq!(life.furnishings.signs[&P][3], "B".repeat(15));
+        let mut distant = aim(P);
+        distant.feet[0] += 10.;
+        life.act(
+            &mut w,
+            &mut a,
+            distant,
+            false,
+            Some(Command::WriteSign(3, ['C'; 15])),
+        );
+        assert!(matches!(a.station, Station::Closed));
+        command(
+            &mut life,
+            &mut w,
+            &mut a,
+            P,
+            Command::WriteSign(3, ['D'; 15]),
+        );
+        assert_eq!(life.furnishings.signs[&P][3], "B".repeat(15));
+        command(&mut life, &mut w, &mut a, P, Command::Use);
+        assert!(life.change(&mut w, P, Block::Air));
+        command(&mut life, &mut w, &mut a, P, write);
+        assert!(matches!(a.station, Station::Closed));
+        assert!(!life.furnishings.signs.contains_key(&P));
+        place(&mut life, &mut w, P, block);
+        command(&mut life, &mut w, &mut a, P, Command::Use);
+        command(&mut life, &mut w, &mut a, P, write);
+        assert_eq!(life.furnishings.signs[&P][3], "B".repeat(15));
+    }
+}
+
+#[test]
+fn sign_limits_reject_invalid_rows_and_text_without_creating_records() {
+    let mut w = World::new(77);
+    let mut life = Life::default();
+    place(&mut life, &mut w, P, Block::StandingSign);
+    let marks = &mut life.furnishings;
+    for (row, bytes) in [
+        (4, &b"invalid"[..]),
+        (255, b""),
+        (0, b"1234567890123456"),
+        (0, b"\xff"),
+        (0, b"\n"),
+    ] {
+        assert!(!marks.set_sign(&mut w, P, row, bytes));
+        assert!(!marks.signs.contains_key(&P));
+    }
+    for row in 0..4 {
+        let line = "水".repeat(15);
+        assert!(marks.set_sign(&mut w, P, row, line.as_bytes()));
+        assert!(!marks.set_sign(&mut w, P, row, b"\t"));
+        assert_eq!(marks.signs[&P][usize::from(row)], line);
+    }
+    assert!(marks.set_sign(&mut w, P, 2, b"a\0ignored"));
+    assert_eq!(marks.signs[&P][2], "a");
+}

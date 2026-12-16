@@ -59,7 +59,7 @@ impl Desktop {
         }
         if let Station::Sign(p) = self.explorer.station {
             if let Some(cmd) = self.inscription.panel(ctx, p, &self.furnishings) {
-                self.input.command = Some(cmd);
+                self.input.inventory_action(cmd);
             }
             return;
         }

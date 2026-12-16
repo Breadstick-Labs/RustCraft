@@ -197,6 +197,13 @@ impl Life {
         pair(p, mate)
     }
 
+    // Bind only on a fresh Use or placement. A checkpoint can restore
+    // the sign text and station, but never its private editing session.
+    pub(super) fn open_sign(&mut self, actor: &mut Explorer, p: Cell) {
+        actor.station = Station::Sign(p);
+        actor.window = Some(self.windows.identify([Some(p), None]));
+    }
+
     /// Check each command and each view against live terrain. Closing also
     /// returns the cursor and crafting grid to their owner exactly once.
     pub fn validate_station(&mut self, w: &mut World, actor: &mut Explorer, feet: Point) -> bool {
@@ -216,7 +223,9 @@ impl Life {
                 valid
             }
             Station::Sign(p) => {
-                near(p) && matches!(at(w, p), Block::WallSign | Block::StandingSign)
+                near(p)
+                    && matches!(at(w, p), Block::WallSign | Block::StandingSign)
+                    && actor.window == Some(self.windows.identify([Some(p), None]))
             }
             Station::Chest(p) => {
                 near(p)

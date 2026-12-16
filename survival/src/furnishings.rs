@@ -151,9 +151,9 @@ impl Furnishings {
         ) {
             return false;
         }
-        let Some(line) = self.signs.entry(pos).or_default().get_mut(usize::from(row)) else {
+        if row >= 4 {
             return false;
-        };
+        }
         let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
         let Ok(text) = std::str::from_utf8(&bytes[..end]) else {
             return false;
@@ -161,7 +161,7 @@ impl Furnishings {
         if text.chars().count() > 15 || text.chars().any(char::is_control) {
             return false;
         }
-        text.clone_into(line);
+        text.clone_into(&mut self.signs.entry(pos).or_default()[usize::from(row)]);
         true
     }
     pub fn picture(&mut self, p: Cell, normal: [i8; 2], seed: u64) -> bool {

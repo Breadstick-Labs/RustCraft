@@ -9,7 +9,6 @@ use std::{
 
 pub(crate) type Id = [u8; 32];
 const HISTORY: usize = 64;
-pub const MAX_CHAT_BYTES: usize = 256;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Permissions {
@@ -156,7 +155,7 @@ impl Operators {
     }
     pub fn run(&mut self, source: Option<Id>, text: &str, tick: u64) -> Result<(Action, String)> {
         ensure!(
-            text.len() <= MAX_CHAT_BYTES && !text.chars().any(char::is_control),
+            crate::valid_chat_line(text),
             "Chat must fit in 256 bytes on one line"
         );
         let text = text.trim();
@@ -337,5 +336,24 @@ mod tests {
         ops.run(None, &format!("whitelist add {}", hex::encode(c)), 5)
             .unwrap();
         assert!(ops.admit(&c).is_ok());
+    }
+
+    #[test]
+    fn chat_client_and_host_accept_the_same_utf8_boundary() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let mut ops = Operators::open(root.path(), Default::default())?;
+        let id = [9; 32];
+        ops.joined(id, "Visitor".into());
+        for (message, valid) in [
+            ("水".repeat(86), false),
+            ("a\tb".into(), false),
+            ("a".repeat(257), false),
+            ("🗺".repeat(64), true),
+            ("水".repeat(85) + "!", true),
+        ] {
+            assert_eq!(crate::valid_chat_line(&message), valid);
+            assert_eq!(ops.run(Some(id), &message, 0).is_ok(), valid);
+        }
+        Ok(())
     }
 }

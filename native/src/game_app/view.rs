@@ -94,6 +94,7 @@ fn camera_tracks_substeps_and_snaps_on_large_movements() {
 impl Desktop {
     /// The streamer and GPU caches refer to the same world and dimension.
     pub(super) fn reset_scene(&mut self) {
+        self.inscription.reset();
         self.chime = Default::default();
         self.audio.reset_wildlife();
         self.previous_feet = None;
