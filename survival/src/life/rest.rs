@@ -94,8 +94,7 @@ impl Explorer {
             }
             self.bed = None;
         }
-        let [x, y, z] = world.generator().spawn(world.seed());
-        [x as f32 + 0.5, y as f32, z as f32 + 0.5]
+        rustcraft_voxel::player::Player::at_spawn(world).feet
     }
 }
 

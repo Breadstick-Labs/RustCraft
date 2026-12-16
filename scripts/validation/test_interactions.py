@@ -120,3 +120,21 @@ class DirectMeals(TestCase):
         del rows["body/Wolf/adult"]
         with self.assertRaisesRegex(ValueError, "Wolf/adult"):
             interactions.validate_direct_meals(cases)
+
+
+class Returns(TestCase):
+    def test_a_missing_bed_does_not_empty_the_origin_or_revive_an_old_throw(self):
+        spawns = {k: dict(missing_bed=[6, 119, 0], origin=[0, 119, 0], spawn=[-0.5, 119, 0.5],
+                          station_item=264, held=388) for k in ("Uplands", "UplandsWilderness")}
+        common = dict(other_owner=8, other_arrival=[8.5, 116, 0.5], egg_owner=7)
+        throws = {"same-layer": dict(common, teleport=[8.5, 116, 0.5], health=15, pending=True),
+                  "new-visit": dict(common, teleport=None, health=20, pending=False)}
+        cases = dict(return_spawn=spawns, return_throw=throws)
+        interactions.validate_return(cases)
+        for row, field, bad in [(spawns["Uplands"], "station_item", None),
+                                (spawns["UplandsWilderness"], "spawn", [0.5, 119, 0.5]),
+                                (throws["same-layer"], "pending", False),
+                                (throws["new-visit"], "teleport", [8.5, 116, 0.5]),
+                                (throws["new-visit"], "other_owner", None)]:
+            with patch.dict(row, {field: bad}), self.assertRaisesRegex(ValueError, field):
+                interactions.validate_return(cases)

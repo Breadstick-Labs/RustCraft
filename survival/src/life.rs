@@ -369,6 +369,7 @@ impl Life {
     pub fn recover_player(&self, w: &mut World, player: &mut Player) -> bool {
         self.machines.recover_pushed_player(w, player)
             || crate::environment::Environment::clear_landing(w, player)
+            || player.recover_obstruction(w)
     }
 
     /// Explosions resolved during the last simulation tick, including chained TNT.

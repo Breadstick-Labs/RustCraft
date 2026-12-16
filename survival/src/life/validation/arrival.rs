@@ -324,3 +324,99 @@ fn untracked_damage_in_an_old_world_cannot_steal_traffic_from_a_live_gate() {
         }
     }
 }
+
+#[test]
+fn a_missing_bed_returns_to_safe_ground_without_emptying_a_station() {
+    for generator in [Generator::CURRENT, Generator::WILDERNESS] {
+        let mut w = World::with_generator(77, generator);
+        let mut life = Life::default();
+        let [x, y, z] = generator.spawn(w.seed());
+        let mut actor = Explorer::default();
+        let old_bed = [x + 6, y, z];
+        w.set(x + 6, y, z, Air);
+        actor.bed = Some(old_bed);
+        actor.pack.items.belt[0] = Some(Stack::one(388));
+        for dx in -3..=3 {
+            for dz in -3..=3 {
+                w.set(x + dx, y - 1, z + dz, Stone);
+                for dy in 0..=3 {
+                    w.set(x + dx, y + dy, z + dz, Air);
+                }
+            }
+        }
+        stash(&mut w, &mut life, [x, y, z], Chest);
+        w.set(x, y + 1, z, Stone);
+        let trip = Travel {
+            dest: Dimension::Overworld,
+            from: [0, 60, 0],
+            return_home: true,
+        };
+        let landed = life.arrive(&mut w, &mut actor, trip);
+        assert!(actor.bed.is_none());
+        assert_ne!(landed, Player::in_world(&w).feet);
+        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(388)));
+        confirm(&mut w, &life, [x, y, z], Chest);
+        resume(&mut w, &mut life);
+        assert_eq!(actor.home_position(&mut w), landed);
+        confirm(&mut w, &life, [x, y, z], Chest);
+        record(
+            "return_spawn",
+            format!("{generator:?}"),
+            json!({"missing_bed":old_bed,"origin":[x,y,z],"spawn":landed,"station_item":life.chest_view([x,y,z]).unwrap()[0].unwrap().id,"held":actor.pack.items.belt[0].unwrap().id}),
+        );
+    }
+}
+
+#[test]
+fn resuming_a_throw_and_returning_to_a_parked_layer_are_distinct() {
+    let mut w = World::new(77);
+    let mut life = Life::default();
+    let mut actor = Explorer {
+        owner: 7,
+        ..Default::default()
+    };
+    let mine = life.throw_item(AIM.feet, AIM.direction, 368, Some(actor.owner));
+    let theirs = life.throw_item(AIM.feet, AIM.direction, 368, Some(8));
+    let egg = life.throw_item(AIM.feet, AIM.direction, 344, Some(actor.owner));
+    let impact = [8.5, 116., 0.5];
+    life.arrivals.insert(actor.owner, impact);
+    life.arrivals.insert(8, impact);
+    resume(&mut w, &mut life);
+    let mut same = life.clone();
+    let mut same_actor = actor.clone();
+    let out = same.act(&mut w, &mut same_actor, AIM, false, None);
+    assert_eq!(out.teleport, Some(impact));
+    assert_eq!(same_actor.vitals.health, 15);
+    assert_eq!(same.throwers[&mine], actor.owner);
+    life.arrive(
+        &mut w,
+        &mut actor,
+        Travel {
+            dest: Dimension::Overworld,
+            from: [0, 80, 0],
+            return_home: true,
+        },
+    );
+    assert!(!life.arrivals.contains_key(&actor.owner));
+    assert!(!life.throwers.contains_key(&mine));
+    assert_eq!(life.arrivals[&8], impact);
+    assert_eq!(life.throwers[&theirs], 8);
+    assert_eq!(life.throwers[&egg], actor.owner);
+    let back = life.act(&mut w, &mut actor, AIM, false, None);
+    assert!(back.teleport.is_none());
+    assert_eq!(actor.vitals.health, 20);
+    for (name, state, visitor, result) in [
+        ("same-layer", &same, &same_actor, out),
+        ("new-visit", &life, &actor, back),
+    ] {
+        record(
+            "return_throw",
+            name,
+            json!({
+                "teleport":result.teleport,"health":visitor.vitals.health,
+                "pending":state.throwers.contains_key(&mine),"other_owner":state.throwers[&theirs],
+                "other_arrival":state.arrivals[&8],"egg_owner":state.throwers[&egg]
+            }),
+        );
+    }
+}

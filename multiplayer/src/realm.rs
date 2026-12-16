@@ -155,6 +155,13 @@ impl Realm {
             .expect("loaded dimension")
             .life
             .depart(actor, session.player.feet);
+        if actor.journey.dimension != dest_dim {
+            self.layers
+                .get_mut(&dest_dim)
+                .expect("loaded dimension")
+                .life
+                .cancel_pearls(actor.owner);
+        }
         actor.reset_fall();
         actor.journey.teleported(dest_dim);
         session.player.relocate(destination);
@@ -199,7 +206,7 @@ impl Realm {
         let mut player = self
             .offline
             .remove(&id)
-            .unwrap_or_else(|| Player::in_world(&layer.world));
+            .unwrap_or_else(|| Player::at_spawn(&mut layer.world));
         if layer.life.recover_player(&mut layer.world, &mut player) {
             actor.reset_fall();
         }

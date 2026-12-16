@@ -111,6 +111,9 @@ impl Journey {
 }
 impl Life {
     pub fn arrive(&mut self, world: &mut World, a: &mut Explorer, t: Travel) -> Point {
+        // Re-entering a parked layer is distinct from resuming a save
+        // in that same layer, where the current throw is still valid.
+        self.cancel_pearls(a.owner);
         let crossed_exit = std::mem::take(&mut a.journey.crossed_exit);
         match t.dest {
             Dimension::Nether => {

@@ -179,15 +179,22 @@ impl Life {
             self.drop_stack(feet, s);
         }
         self.depart(actor, feet);
-        self.arrivals.remove(&actor.owner);
+        self.cancel_pearls(actor.owner);
+        actor.reset_life();
+    }
+
+    /// Old checkpoints may contain both an impact and another pearl in
+    /// flight. Keep the objects visible but remove their ability to move
+    /// this owner after death or a new visit to this dimension.
+    pub fn cancel_pearls(&mut self, owner: u64) {
+        self.arrivals.remove(&owner);
         for entity in &self.entities {
             if matches!(entity.body, Body::Thrown { item: 368, .. })
-                && self.throwers.get(&entity.id) == Some(&actor.owner)
+                && self.throwers.get(&entity.id) == Some(&owner)
             {
                 self.throwers.remove(&entity.id);
             }
         }
-        actor.reset_life();
     }
 
     pub(super) fn dead_action(

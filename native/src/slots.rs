@@ -174,7 +174,7 @@ impl Slot {
         fs::create_dir(&path)?;
         #[cfg(not(target_arch = "wasm32"))]
         let _lock = Self::lock(&path)?;
-        let world = World::with_generator(
+        let mut world = World::with_generator(
             seed,
             if structures {
                 rustcraft_voxel::Generator::CURRENT
@@ -195,7 +195,7 @@ impl Slot {
                 life: Default::default(),
                 explorer,
                 name,
-                player: Player::in_world(&world),
+                player: Player::at_spawn(&mut world),
             },
         };
         slot.save(&world)?;
@@ -518,6 +518,58 @@ fn extra_file(checkpoint: Option<bool>, dim: Dimension) -> String {
 mod dimension_tests {
     use super::*;
     use rustcraft_voxel::{Block, Generator};
+    #[test]
+    fn returning_from_a_saved_end_keeps_the_belt_and_avoids_a_blocked_spawn() -> io::Result<()> {
+        use rustcraft_survival::{Stack, life::Life};
+        let dir = tempfile::tempdir()?;
+        let (mut slot, mut world) = Slot::create(dir.path(), "Return".into(), 77)?;
+        let path = slot.path.clone();
+        let origin = slot.info.player.feet;
+        let [x, y, z] = origin.map(|v| v.floor() as i32);
+        world.set(x, y, z, Block::Stone);
+        world.set(x, y + 1, z, Block::Stone);
+        let mut actor = slot.info.explorer.clone();
+        let mut life = Life::default();
+        actor.bed = Some([x, y + 1, z]);
+        actor.pack.items.belt[4] = Some(Stack::one(264));
+        actor.journey.dimension = Dimension::End;
+        slot.info.player.feet = slot.travel(
+            &mut world,
+            &mut life,
+            &mut actor,
+            Travel {
+                dest: Dimension::End,
+                from: [0, 80, 0],
+                return_home: false,
+            },
+        );
+        slot.info.explorer = actor;
+        slot.info.life = life;
+        slot.save(&world)?;
+        drop(slot);
+        let (mut slot, mut world) = Slot::open(path)?;
+        let mut actor = slot.info.explorer.clone();
+        let mut life = slot.info.life.clone();
+        actor.journey.dimension = Dimension::Overworld;
+        let returned = slot.travel(
+            &mut world,
+            &mut life,
+            &mut actor,
+            Travel {
+                dest: Dimension::Overworld,
+                from: [0, 80, 0],
+                return_home: true,
+            },
+        );
+        assert_eq!(returned, Player::at_spawn(&mut world).feet);
+        assert_ne!(returned, origin);
+        assert_eq!(world.get(x, y, z), Block::Stone);
+        assert_eq!(world.get(x, y + 1, z), Block::Stone);
+        assert_eq!(actor.bed, None);
+        assert_eq!(actor.pack.items.belt[4], Some(Stack::one(264)));
+        Ok(())
+    }
+
     #[test]
     fn checkpoint_keeps_both_worlds_when_saving_inside_the_nether() -> io::Result<()> {
         let dir = tempfile::tempdir()?;

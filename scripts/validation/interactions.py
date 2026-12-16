@@ -88,3 +88,18 @@ def validate_direct_meals(cases):
         require(label, actual.keys(), servings.keys())
         for stack, result in servings.items():
             expect(actual, label, **{stack: result})
+
+
+def validate_return(cases):
+    rows = cases.get("return_spawn", {})
+    require("return_spawn", rows.keys(), ("Uplands", "UplandsWilderness"))
+    for key, row in rows.items():
+        expect(row, f"return_spawn/{key}", missing_bed=[6, 119, 0], origin=[0, 119, 0],
+               spawn=[-0.5, 119, 0.5], station_item=264, held=388)
+    throws = cases.get("return_throw", {})
+    require("return_throw", throws.keys(), ["same-layer", "new-visit"])
+    for key, row in throws.items():
+        resumed = key == "same-layer"
+        expect(row, f"return_throw/{key}", teleport=[8.5, 116, 0.5] if resumed else None,
+               health=15 if resumed else 20, pending=resumed, other_owner=8,
+               other_arrival=[8.5, 116, 0.5], egg_owner=7)
