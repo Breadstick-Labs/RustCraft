@@ -9,7 +9,7 @@ mod sound;
 pub use sound::{DeviceEvent, DeviceSound};
 mod notes;
 mod push;
-pub use push::Stroke;
+pub use push::{PushBounds, Stroke};
 mod pressure;
 pub use pressure::PressureBody;
 mod signals;

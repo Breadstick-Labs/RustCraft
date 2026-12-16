@@ -231,10 +231,12 @@ impl Life {
             .tick_with_pads(w, &mut self.machines, players, self.time, |w, p| {
                 self.environment.uproot(w, self.time, p, Block::LilyPad)
             });
-        self.machines
-            .tick_with_actors(w, self.time, players, |w, stroke| {
-                wildlife::push_entities(&mut self.entities, &self.environment, self.time, w, stroke)
-            });
+        self.machines.tick_with_actors(
+            w,
+            self.time,
+            players,
+            wildlife::piston_contacts(&mut self.entities),
+        );
         self.notes
             .retain(|n| self.time.wrapping_sub(n.tick) < Note::WINDOW);
         for event in self.machines.take_effects() {

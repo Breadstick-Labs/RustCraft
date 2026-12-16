@@ -106,6 +106,66 @@ fn contact_is_atomic_and_a_stalled_stroke_retries_after_reload() {
 }
 
 #[test]
+fn a_second_stroke_finds_a_pickup_lifted_earlier_in_the_same_tick() {
+    let [x, y, z] = BASE;
+    for remote in [0, 31, 32, 33, 64, 97] {
+        let mut w = World::new(471);
+        let mut l = build(&mut w, [0, 1, 0], Piston, 0);
+        // The lift runs first. The second head is one level above the
+        // original pickup and moves it across a chunk boundary.
+        let upper = [x, y + 2, z];
+        let switch = [x, y + 2, z + 2];
+        for (cell, block) in [(switch, Lever), ([x, y + 2, z + 1], Piston)] {
+            place(&mut w, cell, block);
+            l.machines.edit(&mut w, cell, [0., 0., -1.], [0, 0, 1]);
+        }
+        assert!(l.machines.interact(&mut w, switch, 0));
+        for i in 0..remote {
+            l.entity([i as f32, 70., 80.], Body::Creature(Creature::Zombie), 20);
+        }
+        let mut p = center([x, y + 1, z]);
+        p[1] = (y + 1) as f32;
+        l.drop_stack(p, Stack::one(35));
+        l.time = 1;
+        l.step_machines(&mut w, &[]);
+        assert_eq!(at(&mut w, [x, y + 1, z]), Block::piston_head([0, 1, 0]));
+        assert_eq!(at(&mut w, upper), Block::piston_head([0, 0, -1]));
+        assert_eq!(
+            l.entities[remote].at,
+            [p[0], p[1] + 1., p[2] - 1.],
+            "{remote}"
+        );
+        assert!(l.entities[..remote].iter().all(|e| e.at[1] == 70.));
+    }
+}
+
+#[test]
+fn one_blocked_group_cancels_every_pending_shift() {
+    let d = [1, 0, 0];
+    let mut w = World::new(124);
+    let mut l = build(&mut w, d, Piston, 0);
+    let [x, y, z] = pos(d, 1);
+    let p = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+    l.entity(p, Body::Young(Creature::Chicken), 4);
+    for _ in 0..64 {
+        l.drop_stack([72., 75., -80.], Stack::one(4));
+    }
+    l.entity(p, Body::Creature(Creature::Enderman), 40);
+    place(&mut w, [x + 1, y + 2, z], Bedrock);
+    l.time = 1;
+    l.step_machines(&mut w, &[]);
+    assert_eq!(at(&mut w, pos(d, 1)), Air);
+    assert_eq!(l.entities[0].at, p);
+    assert_eq!(l.entities[65].at, p);
+    place(&mut w, [x + 1, y + 2, z], Air);
+    l.time = 2;
+    l.step_machines(&mut w, &[]);
+    assert_eq!(at(&mut w, pos(d, 1)), PistonHeadEast);
+    assert_eq!(l.entities[0].at, [p[0] + 1., p[1], p[2]]);
+    assert_eq!(l.entities[65].at, l.entities[0].at);
+}
+
+#[test]
 fn even_a_thin_stop_for_one_pickup_cancels_the_whole_stroke() {
     let d = [1, 0, 0];
     let mut w = World::new(12);
@@ -144,13 +204,17 @@ fn a_fence_arm_cannot_grow_through_a_neighbouring_pickup() {
     place(&mut w, [x, y, z + 1], Fence);
     // The pickup clears the post and the entire head cell.
     let p = [x as f32 + 0.5, y as f32, z as f32 + 1.16];
+    // Keep the pickup alone in the final group, outside the moving row.
+    for _ in 0..64 {
+        l.drop_stack([80., 72., 80.], Stack::one(5));
+    }
     l.drop_stack(p, Stack::one(4));
     l.time = 1;
     l.step_machines(&mut w, &[]);
-    assert_eq!(l.entities[0].at, p);
+    assert_eq!(l.entities[64].at, p);
     assert_eq!(at(&mut w, pos(d, 1)), Air);
     save(&mut w, &mut l);
-    l.entities[0].at[0] += 0.4;
+    l.entities[64].at[0] += 0.4;
     l.time = 2;
     l.step_machines(&mut w, &[]);
     assert_eq!(at(&mut w, pos(d, 1)), PistonHeadEast);

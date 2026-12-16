@@ -120,33 +120,61 @@ impl Mob {
     }
 }
 
-/// Test all bodies before changing one. A trapped pickup must stall the
-/// same stroke as a creature without clearance, even in an unloaded area.
-pub(super) fn push_entities(
+/// Reuse bounds across the strokes of one machine tick. Bodies keep their
+/// stable indices until the effects of this tick are applied.
+pub(super) fn piston_contacts(
     entities: &mut [Entity],
-    env: &crate::environment::Environment,
-    time: u64,
-    w: &mut World,
-    stroke: rustcraft_voxel::machines::Stroke,
-) -> bool {
+) -> impl FnMut(&mut World, rustcraft_voxel::machines::Stroke) -> bool + '_ {
+    use rustcraft_voxel::machines::PushBounds;
+    const GROUP: usize = 32;
+    let mut bounds: Vec<PushBounds> = Vec::new();
     let mut shifts = Vec::new();
-    for (i, e) in entities.iter().enumerate().filter(|(_, e)| e.health > 0) {
-        let end = if matches!(e.body, Body::Drop(_)) {
-            stroke.pickup(w, e.at)
-        } else if let Some(me) = Mob::snapshot(e, env, false, time) {
-            stroke.displace(w, me.at, me.radius(), me.height())
-        } else {
-            continue;
-        };
-        let Some(end) = end else { return false };
-        if end != e.at {
-            shifts.push((i, end));
+    move |w, stroke| {
+        // A quiet circuit or small herd needs no index.
+        if bounds.is_empty() && entities.len() > GROUP {
+            for group in entities.chunks(GROUP) {
+                let mut area = PushBounds::default();
+                for e in group {
+                    area.include(e.at, e.pressure_body());
+                }
+                bounds.push(area);
+            }
         }
+
+        // Test all bodies before moving any. A trapped pickup must stall
+        // the same stroke as a creature without clearance.
+        shifts.clear();
+        for (i, group) in entities.chunks(GROUP).enumerate() {
+            if bounds.get(i).is_some_and(|area| !area.may_touch(stroke)) {
+                continue;
+            }
+            for (j, e) in group.iter().enumerate() {
+                if e.health == 0 {
+                    continue;
+                }
+                let end = if matches!(e.body, Body::Drop(_)) {
+                    stroke.pickup(w, e.at)
+                } else if let Some(me) = e.collision_body() {
+                    stroke.displace(w, me.at, me.radius(), me.height())
+                } else {
+                    continue;
+                };
+                let Some(end) = end else { return false };
+                if end != e.at {
+                    shifts.push((i * GROUP + j, end));
+                }
+            }
+        }
+        for &(i, end) in &shifts {
+            let e = &mut entities[i];
+            e.at = end;
+            // A second stroke can reach a body at its new location.
+            if let Some(area) = bounds.get_mut(i / GROUP) {
+                area.include(end, e.pressure_body());
+            }
+        }
+        true
     }
-    for (i, end) in shifts {
-        entities[i].at = end;
-    }
-    true
 }
 
 struct Senses<'a> {

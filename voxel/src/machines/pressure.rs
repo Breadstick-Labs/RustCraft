@@ -16,7 +16,7 @@ pub enum PressureBody {
 }
 
 impl PressureBody {
-    fn dimensions(self) -> (f32, f32) {
+    pub(super) fn dimensions(self) -> (f32, f32) {
         match self {
             Self::Player => (HALF, PLAYER_HEIGHT),
             Self::Creature { radius, height } => (radius, height),

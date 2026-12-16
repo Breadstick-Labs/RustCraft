@@ -17,6 +17,41 @@ impl World {
     }
 }
 
+/// Inclusive block range to check for a group of bodies. A tick can contain
+/// many strokes, but most of them are nowhere near a particular group.
+pub struct PushBounds {
+    first: IVec3,
+    last: IVec3,
+}
+
+impl Default for PushBounds {
+    fn default() -> Self {
+        Self {
+            first: IVec3::MAX,
+            last: IVec3::MIN,
+        }
+    }
+}
+
+impl PushBounds {
+    pub fn include(&mut self, feet: Point, body: PressureBody) {
+        let (radius, height) = body.dimensions();
+        let p = Vec3::from(feet);
+        // Round outwards. A fence in the cell below can reach the feet.
+        let low = (p - Vec3::new(radius, 0., radius)).floor().as_ivec3();
+        let high = (p + Vec3::new(radius, height, radius)).floor().as_ivec3();
+        self.first = self.first.min(low - IVec3::Y);
+        self.last = self.last.max(high);
+    }
+
+    pub fn may_touch(&self, stroke: Stroke) -> bool {
+        (stroke.low - SIDES).cmple(self.last).all() && (stroke.high + SIDES).cmpge(self.first).all()
+    }
+}
+
+// A connected block can grow a new arm beside the moving row.
+const SIDES: IVec3 = IVec3::new(1, 0, 1);
+
 #[derive(Clone, Copy)]
 pub struct Stroke {
     low: IVec3,
@@ -124,11 +159,8 @@ impl Stroke {
         let eps = Vec3::splat(0.0001);
         let lo = p - Vec3::new(radius, 0., radius) + eps;
         let hi = p + Vec3::new(radius, height, radius) - eps;
-        // Fences reach up half a cell, and a new neighbour can grow an arm
-        // into a small body entirely outside the moving row.
-        let side = IVec3::new(1, 0, 1);
-        let from = (lo.floor().as_ivec3() - IVec3::Y).max(self.low - side);
-        let to = hi.floor().as_ivec3().min(self.high + side);
+        let from = (lo.floor().as_ivec3() - IVec3::Y).max(self.low - SIDES);
+        let to = hi.floor().as_ivec3().min(self.high + SIDES);
         if from.cmpgt(to).any() {
             return Some(feet);
         }

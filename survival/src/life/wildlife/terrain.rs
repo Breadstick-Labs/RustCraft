@@ -194,7 +194,7 @@ impl Entity {
         self.at = target;
     }
 
-    fn collision_body(&self) -> Option<Mob> {
+    pub(super) fn collision_body(&self) -> Option<Mob> {
         match self.body {
             Body::Creature(kind) => Some(Mob::unowned(kind, self.at, false)),
             Body::Young(kind) => Some(Mob::unowned(kind, self.at, true)),
