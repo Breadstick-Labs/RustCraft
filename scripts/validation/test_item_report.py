@@ -179,6 +179,19 @@ class ItemReportTests(unittest.TestCase):
         html = (self.new / "index.html").read_text(encoding="utf-8")
         self.assertEqual(html.count('"panes": ["source"]'), 5)
 
+    def test_water_surface_is_a_separate_source_on_filled_states(self):
+        self.manifest["states"][1]["tiles"]["water"] = 28
+        self.write()
+        (self.old / "catalog.json").write_bytes((self.new / "catalog.json").read_bytes())
+        self.assertEqual(self.check(), 0)
+        self.manifest["tile_sha256"]["terrain:28"] = "e"*64
+        self.assertEqual(self.check(), 1)
+        html = (self.new / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(html.count('"panes": ["source"]'), 1)
+        self.manifest["states"][1]["tiles"]["water"] = 999
+        with self.assertRaisesRegex(ValueError, "Invalid source tiles"):
+            self.check()
+
     def test_variant_row_is_optional_for_old_baselines_and_checked_when_present(self):
         data = self.manifest
         data["variants_sha256"] = "c"*64

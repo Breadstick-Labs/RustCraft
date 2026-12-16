@@ -36,6 +36,8 @@ def tile_keys(row):
         yield f'sprite:{assigned["worn"]}'
     for tile in assigned["terrain"] or ():
         yield f"terrain:{tile}"
+    if "water" in assigned:
+        yield f'terrain:{assigned["water"]}'
     for tile in assigned.get("variant", ()):
         yield f"variant:{tile}"
 
@@ -190,6 +192,7 @@ def read_export(folder, root):
                 refs = set(tile_keys(row))
                 faces = row["tiles"]["terrain"]
                 if (not refs <= data["tile_sha256"].keys() or (not refs and key != "0")
+                        or ("water" in row["tiles"] and (not states or faces is None))
                         or ("variant" in row["tiles"] and (faces is None or len(row["tiles"]["variant"]) != 3))
                         or (faces is not None and len(faces) != 3)):
                     raise ValueError(f"Invalid source tiles for {group} {key}")

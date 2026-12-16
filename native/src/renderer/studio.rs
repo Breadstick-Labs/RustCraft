@@ -521,6 +521,9 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         focus.y += (controls.stage_y() - Y) as f32;
         if controls.underside {
             pitch = -0.98;
+        } else if b.cauldron_level().is_some() {
+            // Clear the front wall even when only one measure remains.
+            pitch = 0.94;
         }
         if controls.neighbors != Neighbors::Solo {
             focus.y -= if matches!(b.launch_id(), 27 | 28 | 66) {

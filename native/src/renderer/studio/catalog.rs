@@ -25,6 +25,8 @@ pub(super) struct Tiles {
     pub worn: Option<u32>,
     pub terrain: Option<[u32; 3]>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub water: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub roles: Option<[&'static str; 3]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variant: Option<[u32; 3]>,
@@ -41,6 +43,9 @@ impl Tiles {
             terrain: block
                 .filter(|&b| b != Block::Air)
                 .map(|b| [0, 1, 2].map(|face| terrain::source_tile(b, face) & 511)),
+            water: block
+                .and_then(rustcraft_voxel::shape::cauldron_water)
+                .map(|_| terrain::source_tile(Block::Water, 1) & 511),
             // Source slots rotate with the assigned face. For instance a
             // downward piston uses its second texture on the underside.
             roles: block.and_then(|b| match b.launch_id() {
@@ -69,9 +74,9 @@ impl Tiles {
             Some(("sprite", n)) => n
                 .parse::<u32>()
                 .is_ok_and(|i| self.sprite == Some(i) || self.worn == Some(i)),
-            Some(("terrain", n)) => self
-                .terrain
-                .is_some_and(|tiles| n.parse::<u32>().is_ok_and(|tile| tiles.contains(&tile))),
+            Some(("terrain", n)) => n.parse::<u32>().is_ok_and(|tile| {
+                self.water == Some(tile) || self.terrain.is_some_and(|t| t.contains(&tile))
+            }),
             Some(("variant", n)) => self
                 .variant
                 .is_some_and(|tiles| n.parse::<u32>().is_ok_and(|tile| tiles.contains(&tile))),
@@ -272,6 +277,10 @@ mod tests {
         assert_eq!(find("cake one"), [Block::CakeOne]);
         assert_eq!(find("301"), [Block::CakeOne]);
         assert_eq!(find("variant:3"), [Block::Fern]);
+        let wet = find("terrain:28");
+        for level in 0..=3 {
+            assert_eq!(wet.contains(&Block::cauldron(level)), level != 0);
+        }
         assert_eq!(find("terrain:105").len(), 16);
     }
 

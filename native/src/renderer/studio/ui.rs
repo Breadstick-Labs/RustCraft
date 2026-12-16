@@ -502,6 +502,7 @@ impl Studio {
             .or_else(|| catalog::cargo(stack))
             && let catalog::Tiles {
                 terrain: Some(tiles),
+                water,
                 roles,
                 variant,
                 ..
@@ -530,6 +531,15 @@ impl Studio {
             });
             if terrain::face_tile(b, 0) & terrain::VARIANT_TINT != 0 {
                 ui.small("Color tint applied in game");
+            }
+            if let Some(tile) = water {
+                ui.horizontal(|ui| {
+                    if tile_image(ui, &self.atlas, tile, 56., "terrain") {
+                        self.filter = Filter::States;
+                        lookup = Some(format!("terrain:{tile}"));
+                    }
+                    ui.monospace(format!("Water {tile}"));
+                });
             }
             if let Some(faces) = variant {
                 ui.small("Variant art used in game");

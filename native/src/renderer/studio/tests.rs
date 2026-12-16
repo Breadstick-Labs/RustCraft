@@ -231,6 +231,37 @@ fn every_grip_has_geometry_and_fits_through_a_turn() {
 }
 
 #[test]
+fn both_basin_views_see_the_lowest_water_through_the_opening() {
+    let basin = Block::CauldronOne;
+    let bounds = rustcraft_voxel::shape::cauldron_water(basin).unwrap();
+    let center = FEET + Vec3::Y * (f32::from(bounds.max[1]) / 16.);
+    for yaw in [0., std::f32::consts::PI] {
+        let controls = Controls {
+            yaw,
+            ..Default::default()
+        };
+        let (eye, _) = camera(View::Model, Some(basin), 144. / 128., controls);
+        let rim = center.lerp(eye, (FEET.y + 1. - center.y) / (eye.y - center.y)) - FEET;
+        for axis in [0, 2] {
+            let pos = 8. + rim[axis] * 16.;
+            assert!(pos > f32::from(bounds.min[axis]) && pos < f32::from(bounds.max[axis]));
+        }
+        for level in 0..=3 {
+            assert_eq!(
+                eye,
+                camera(
+                    View::Model,
+                    Some(Block::cauldron(level)),
+                    144. / 128.,
+                    controls
+                )
+                .0
+            );
+        }
+    }
+}
+
+#[test]
 fn camera_and_projection_remain_invertible_at_orbit_limits() {
     for &b in Block::ALL {
         for view in VIEWS {
