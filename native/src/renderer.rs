@@ -136,7 +136,8 @@ fn upload_mesh<T: bytemuck::Pod>(
 
 pub struct Landscape {
     pub hand: Option<crate::held::Hand>,
-    pub player_offset: Vec3,
+    /// Draw the local standing avatar with this translation when clear of the lens.
+    pub player_offset: Option<Vec3>,
     pub clouds: bool,
     pub medium: Block,
     pub resolution: u8,

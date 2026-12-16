@@ -1,5 +1,7 @@
 //! User-facing camera modes and scene submission to the terrain renderer.
 
+mod standing;
+
 use super::{Desktop, Menu, play::PHYSICS_HZ};
 use crate::{
     renderer::{ActorFrame, Landscape, TerrainGpu},
@@ -304,13 +306,7 @@ impl Desktop {
                 settle,
             );
         }
-        let look = if self.view_mode == ViewMode::Behind {
-            forward
-        } else {
-            -forward
-        };
-        let pos = rustcraft_voxel::player::third_person_eye(&mut self.world, eye, -look);
-        (pos, look)
+        standing::pose(&mut self.world, eye, forward, self.view_mode)
     }
 
     pub(super) fn walking_motion(&self) -> glam::Vec2 {
@@ -368,11 +364,10 @@ impl Desktop {
                 .expect("GPU initialized");
             self.scene
                 .prepare(&mut self.world, center, gpu, &self.renderer.device);
-            if self.view_mode == ViewMode::FirstPerson {
-                glam::Vec3::ZERO
-            } else {
-                offset_from_mesh(gpu.viewer_feet(), self.player.feet, self.viewer_offset())
-            }
+            let sample = self.viewer_offset();
+            let visible = self.view_mode != ViewMode::FirstPerson
+                && standing::clear_of_body(eye, self.player.eye() + sample);
+            visible.then(|| offset_from_mesh(gpu.viewer_feet(), self.player.feet, sample))
         };
         if self.menu == Menu::Loading {
             if self.scene.spawn_progress() < 1. {

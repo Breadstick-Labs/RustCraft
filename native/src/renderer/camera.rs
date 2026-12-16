@@ -43,7 +43,9 @@ impl CameraUniform {
             selection,
             box_min,
             box_max,
-            player_offset: scene.player_offset.extend(0.).to_array(),
+            player_offset: scene
+                .player_offset
+                .map_or([0.; 4], |p| p.extend(1.).to_array()),
             light,
             realm: [
                 scene.dimension as u8 as f32,
@@ -90,7 +92,7 @@ mod tests {
     #[test]
     fn view_encodes_light_centers_selection_and_day_cycle() {
         let mut scene = Landscape {
-            player_offset: Vec3::new(0.1, 0.25, -0.3),
+            player_offset: Some(Vec3::new(0.1, 0.25, -0.3)),
             hand: None,
             clouds: true,
             medium: rustcraft_voxel::Block::Air,
@@ -114,7 +116,9 @@ mod tests {
         };
         let camera = CameraUniform::new(&scene, 0.5);
         assert_eq!(camera.eye, [1., 2., 3., 0.75]);
-        assert_eq!(camera.player_offset, [0.1, 0.25, -0.3, 0.]);
+        assert_eq!(camera.player_offset, [0.1, 0.25, -0.3, 1.]);
+        scene.player_offset = None;
+        assert_eq!(CameraUniform::new(&scene, 0.).player_offset, [0.; 4]);
         assert_eq!(camera.selection, [1., 2., -1., 1.]);
         assert_eq!(camera.box_min, [1., 2., -1., 1.]);
         assert_eq!(camera.box_max, [2., 2.5, 0., 1.]);

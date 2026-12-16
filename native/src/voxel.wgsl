@@ -9,7 +9,7 @@ struct View {
     range_data: vec4<f32>, // view distance, actor interpolation, camera medium, clouds
     box_min: vec4<f32>,    // picking bounds in world space
     box_max: vec4<f32>,
-    player_offset: vec4<f32>, // render-only local translation
+    player_offset: vec4<f32>, // local translation, show standing viewer
 };
 
 @group(0) @binding(0) var<uniform> camera: View;
@@ -122,6 +122,13 @@ fn actor(
     let index = tile >> 20u;
     if index > 0u && index <= 545u {
         let offset = offsets[index - 1u];
+        // Only the local standing avatar carries this flag. Keep other
+        // players, the world and the sleeper visible when the camera closes in.
+        if offset.w > 0. && camera.player_offset.w == 0. {
+            var hidden: Surface;
+            hidden.clip = vec4(0., 0., -1., 1.);
+            return hidden;
+        }
         at += offset.xyz * (1. - camera.range_data.y) + camera.player_offset.xyz * offset.w;
     }
     return moving_surface(vertex, at, color, tile);

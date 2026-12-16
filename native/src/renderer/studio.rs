@@ -511,7 +511,7 @@ impl Stage {
         );
         let (eye, view_proj) = camera(view, block, aspect, controls);
         let scene = Landscape {
-            player_offset: glam::Vec3::ZERO,
+            player_offset: Some(glam::Vec3::ZERO),
             hand: stack
                 .filter(|_| view == View::Hand)
                 .map(|s| controls.hand(s, aspect)),
