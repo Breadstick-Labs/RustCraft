@@ -360,6 +360,13 @@ fn consume(slot: &mut Option<Stack>) {
 }
 
 impl Life {
+    /// Restore a saved pose after other visitors or a previous simulation
+    /// changed its surroundings. Never remove terrain to clear the player.
+    pub fn recover_player(&self, w: &mut World, player: &mut Player) -> bool {
+        self.machines.recover_pushed_player(w, player)
+            || crate::environment::Environment::clear_landing(w, player)
+    }
+
     /// Explosions resolved during the last simulation tick, including chained TNT.
     pub fn blasts(&self) -> &[rustcraft_voxel::machines::Blast] {
         &self.blasts
@@ -627,6 +634,7 @@ impl Life {
             players,
             observers.iter().filter(|o| o.active).map(|o| o.feet),
         );
+        self.environment.wake_shifted(w, self.time, &self.machines);
         self.release_detached(w);
         self.check_storage(w);
         self.tick_furnishings(w, players);

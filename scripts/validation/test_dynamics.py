@@ -139,3 +139,37 @@ class WaterUpdates(TestCase):
         del cases["wash_inlet"]["above/swap"]
         with self.assertRaisesRegex(ValueError, "above/swap"):
             dynamics.validate_water_updates(cases)
+
+
+class Gravity(TestCase):
+    def test_land_or_drop_once_without_burying_visitors_or_replacing_storage(self):
+        cases = dict(gravity_visit={}, gravity_edit={})
+        for block, material in (("Gravel", 13), ("Sand", 12), ("DragonEgg", 122)):
+            for y in (123, 1):
+                for path in ("feet", "head", "corner", "edge", "above", "tangent", "departed"):
+                    land = path in ("above", "tangent", "departed")
+                    cases["gravity_visit"][f"{block}/{y}/{path}"] = dict(
+                        material=material, terrain=material if land else 0, drops=[] if land else [material],
+                        impact=14 if path == "head" else 16)
+            for path, at, tile, drop in [
+                ("ceiling", 3, 0, True), ("retract", 25, material, False),
+                ("chest", 14, 54, False), ("shift", 25, 34, False),
+                ("filled", 15, 1, True), ("torch", 14, 50, True),
+            ]:
+                cases["gravity_edit"][f"{block}/{path}"] = dict(
+                    material=material, terrain=tile, drops=[material] if drop else [], finish=at,
+                    stored=dict(id=264, count=7, meta=0) if path == "chest" else None)
+        dynamics.validate_gravity(cases)
+        for group, key, field, bad in [
+            ("gravity_visit", "Gravel/1/head", "terrain", 13),
+            ("gravity_visit", "DragonEgg/123/tangent", "drops", [122]),
+            ("gravity_visit", "Sand/123/corner", "impact", 14),
+            ("gravity_edit", "Sand/chest", "stored", None),
+            ("gravity_edit", "Sand/retract", "terrain", 0),
+            ("gravity_edit", "Gravel/filled", "drops", [13, 13]),
+        ]:
+            with patch.dict(cases[group][key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                dynamics.validate_gravity(cases)
+        del cases["gravity_edit"]["DragonEgg/shift"]
+        with self.assertRaisesRegex(ValueError, "DragonEgg/shift"):
+            dynamics.validate_gravity(cases)

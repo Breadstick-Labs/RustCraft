@@ -84,10 +84,7 @@ impl Desktop {
         self.player = slot.info.player;
         self.life = slot.info.life.clone();
         self.explorer = slot.info.explorer.clone();
-        let recovered = self
-            .life
-            .machines
-            .recover_pushed_player(&mut world, &mut self.player);
+        let recovered = self.life.recover_player(&mut world, &mut self.player);
         if recovered {
             self.explorer.reset_fall();
         }

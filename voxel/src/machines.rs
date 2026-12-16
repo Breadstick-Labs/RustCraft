@@ -299,6 +299,10 @@ impl Machines {
             cells.iter().map(move |&cell| (cell, remaining))
         })
     }
+    /// Inspect terrain writes without consuming the next frame's changes.
+    pub fn changed_cells(&self) -> impl Iterator<Item = Cell> + '_ {
+        self.changed.iter().copied()
+    }
     pub fn take_changes(&mut self) -> impl Iterator<Item = Cell> {
         std::mem::take(&mut self.changed).into_iter()
     }

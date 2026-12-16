@@ -434,6 +434,12 @@ pub(crate) fn bounds(p: Vec3) -> (IVec3, IVec3) {
             .as_ivec3(),
     )
 }
+/// Cells touched by the player's body, with the same face tolerance as placement.
+pub fn occupied_cells(feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> {
+    let (lo, hi) = bounds(feet.into());
+    (lo.x..=hi.x)
+        .flat_map(move |x| (lo.z..=hi.z).flat_map(move |z| (lo.y..=hi.y).map(move |y| [x, y, z])))
+}
 fn blocked(world: &mut World, p: Vec3) -> bool {
     blocked_by(|x, y, z| world.get(x, y, z), p)
 }

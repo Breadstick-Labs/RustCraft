@@ -1,6 +1,7 @@
 //! Damage and healing meet at both command and world-tick boundaries.
 mod arrival;
 mod exit;
+mod gravity;
 mod pressure;
 mod sites;
 use super::*;

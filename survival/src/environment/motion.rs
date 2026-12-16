@@ -1,6 +1,7 @@
 //! Loose blocks leave the terrain once and only write back on landing.
 //! Store fractional progress with the world so a checkpoint can't lose a column.
 use super::*;
+use rustcraft_voxel::{machines::Machines, player};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Falling {
@@ -25,6 +26,56 @@ pub(super) fn nearby(players: &[Point], p: Cell) -> bool {
 }
 
 impl Environment {
+    /// A stroke can shift a block over air or retract the head beneath it.
+    /// Save that support check even if the frame changes haven't been drained.
+    pub(crate) fn wake_shifted(&mut self, w: &mut World, t: u64, machines: &Machines) {
+        for p in machines.changed_cells() {
+            let Some(block) = w.edited_block(p) else {
+                continue;
+            };
+            if loose(block) {
+                self.pending.schedule(t + 1, p);
+            } else if unsupported(block) {
+                let above = add(p, [0, 1, 0]);
+                if loose(get(w, above)) {
+                    self.pending.schedule(t + 1, above);
+                }
+            }
+        }
+    }
+
+    /// A saved position can be buried while the visitor is offline. Prefer
+    /// solid footing nearby. Only climb through a continuous loose column.
+    pub(crate) fn clear_landing(w: &mut World, avatar: &mut player::Player) -> bool {
+        let Some(hit) =
+            player::occupied_cells(avatar.feet).find(|&p| w.edited_block(p).is_some_and(loose))
+        else {
+            return false;
+        };
+        let [x, y, z] = avatar.feet.map(|v| v.floor() as i32);
+        for level in [y - 1, y] {
+            for d in std::iter::once([0; 3]).chain(SIDES) {
+                if let Some(feet) = player::standing_on(w, add([x, level, z], d))
+                    && (feet[1] - avatar.feet[1]).abs() <= 1.
+                {
+                    avatar.relocate(feet);
+                    return true;
+                }
+            }
+        }
+        for level in hit[1]..HEIGHT as i32 {
+            let p = [hit[0], level, hit[2]];
+            if !w.edited_block(p).is_some_and(loose) {
+                break;
+            }
+            if let Some(feet) = player::standing_on(w, p) {
+                avatar.relocate(feet);
+                return true;
+            }
+        }
+        false
+    }
+
     pub(crate) fn falling_blocks(&self) -> impl Iterator<Item = (Point, u16, u16)> + '_ {
         self.falling.iter().map(|f| {
             let [x, _, z] = f.origin;
@@ -81,12 +132,24 @@ impl Environment {
                 if !unsupported(material) || (y == 0 && next == 0.) {
                     let p = [x, y + i32::from(!unsupported(material)), z];
                     let block = Block::from_launch_id(f.id).filter(|&b| loose(b));
+                    let landing = get(w, p);
+                    // Only the final write occupies terrain. A visitor can
+                    // still get out of the way during the descent.
                     if p[1] >= HEIGHT as i32
-                        || !crate::placement::replaceable(get(w, p))
+                        || !crate::placement::replaceable(landing)
+                        || players
+                            .iter()
+                            .any(|&feet| player::occupied_cells(feet).any(|q| q == p))
                         || !block.is_some_and(|b| self.set(w, t, p, b))
                     {
-                        // A player filled the landing space while it was moving.
-                        self.detached.push((p, Stack::one(f.id)));
+                        // A player can fill two cells while this body is in
+                        // flight. Keep the item outside the new obstruction.
+                        let outlet = if landing.is_solid() {
+                            Machines::drop_outlet(w, p, [0, 1, 0]).unwrap_or(p)
+                        } else {
+                            p
+                        };
+                        self.detached.push((outlet, Stack::one(f.id)));
                     }
                     return false;
                 }

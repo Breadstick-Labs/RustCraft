@@ -147,3 +147,30 @@ def validate_water_updates(cases):
     for key, row in flows.items():
         expect(row, f"wash_inlet/{key}", washed_at=arrivals[key.split("/")[1]],
                material=77, drops=[dict(id=77, meta=0, count=1)])
+
+
+LOOSE = {"Sand": 12, "Gravel": 13, "DragonEgg": 122}
+
+
+def validate_gravity(cases):
+    visits = cases.get("gravity_visit", {})
+    occupied = ("head", "feet", "edge", "corner")
+    require("gravity_visit", visits.keys(),
+            combinations(LOOSE, (1, 123), occupied + ("above", "tangent", "departed")))
+    for key, row in visits.items():
+        block, _, path = key.split("/")
+        material = LOOSE[block]
+        expect(row, f"gravity_visit/{key}", material=material, impact=14 if path == "head" else 16,
+               drops=[material] if path in occupied else [], terrain=0 if path in occupied else material)
+    edits = cases.get("gravity_edit", {})
+    obstacles = {"torch": (14, 50), "chest": (14, 54), "filled": (15, 1),
+                 "ceiling": (3, 0), "shift": (25, 34), "retract": (25, None)}
+    require("gravity_edit", edits.keys(), combinations(LOOSE, obstacles))
+    for key, row in edits.items():
+        block, path = key.split("/")
+        material = LOOSE[block]
+        finish, terrain = obstacles[path]
+        expect(row, f"gravity_edit/{key}", material=material, finish=finish,
+               terrain=material if terrain is None else terrain,
+               drops=[material] if path in ("torch", "filled", "ceiling") else [],
+               stored=dict(id=264, count=7, meta=0) if path == "chest" else None)

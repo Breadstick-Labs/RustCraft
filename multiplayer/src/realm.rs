@@ -19,6 +19,8 @@ mod descent_tests;
 #[cfg(test)]
 mod dimension_tests;
 #[cfg(test)]
+mod gravity_tests;
+#[cfg(test)]
 mod millwater_tests;
 #[cfg(test)]
 mod pressure_tests;
@@ -188,11 +190,7 @@ impl Realm {
             .offline
             .remove(&id)
             .unwrap_or_else(|| Player::in_world(&layer.world));
-        if layer
-            .life
-            .machines
-            .recover_pushed_player(&mut layer.world, &mut player)
-        {
+        if layer.life.recover_player(&mut layer.world, &mut player) {
             actor.reset_fall();
         }
 
