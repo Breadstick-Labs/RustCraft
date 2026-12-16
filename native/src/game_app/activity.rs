@@ -6,8 +6,11 @@ use super::{
 };
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect};
 use rustcraft_survival::{
-    item,
-    life::{Activity, Feedback, MEAL_TICKS, REST_TICKS, Station, consumable, consumable_stack},
+    Stack, item,
+    life::{
+        Activity, Feedback, Interaction, MEAL_TICKS, REST_TICKS, Station, consumable,
+        consumable_stack,
+    },
     progress::Mode,
 };
 
@@ -94,7 +97,67 @@ fn current_notice(note: Feedback, stack: Option<rustcraft_survival::Stack>, food
     }
 }
 
+// A server reply can describe the meal from the previous selection. Keep the
+// acknowledged transaction intact but never animate the newly selected stack.
+fn presented_interaction(
+    mut interaction: Interaction,
+    selected: usize,
+    held: Option<Stack>,
+) -> Interaction {
+    if let Activity::Eating { slot, item, .. } = interaction.activity
+        && (selected != usize::from(slot)
+            || !held.is_some_and(|s| s.id == item && consumable_stack(s)))
+    {
+        interaction.activity = Activity::Idle;
+    }
+    interaction
+}
+
+#[test]
+fn delayed_meals_never_raise_the_new_selection_or_animate_a_splash_bottle() {
+    for id in [260, 366, 335, 373] {
+        let meal = Interaction {
+            activity: Activity::Eating {
+                started: 20,
+                slot: 2,
+                item: id,
+            },
+            ..Interaction::default()
+        };
+        let stack = Some(Stack::one(id));
+        let shown = presented_interaction(meal, 2, stack);
+        assert_eq!(shown.gesture(36).meal_tick, Some(16));
+        assert_eq!(shown.activity, meal.activity);
+        for (slot, replacement) in [
+            (0, stack),
+            (0, Some(Stack::one(4))),
+            (2, Some(Stack::one(4))),
+            (2, None),
+            (
+                2,
+                Some(Stack {
+                    meta: 0x4000,
+                    ..Stack::one(373)
+                }),
+            ),
+        ] {
+            let paused = presented_interaction(meal, slot, replacement);
+            assert_eq!(paused.activity, Activity::Idle);
+            assert_eq!(paused.gesture(36).meal_tick, None);
+        }
+        assert!(meal.eating());
+    }
+}
+
 impl Desktop {
+    pub(super) fn displayed_interaction(&self) -> Interaction {
+        let slot = self.player.slot;
+        presented_interaction(
+            self.explorer.interaction,
+            slot,
+            self.explorer.pack.items.belt[slot],
+        )
+    }
     fn visible_notice(&self) -> Option<Feedback> {
         self.explorer
             .interaction
@@ -109,7 +172,7 @@ impl Desktop {
     }
     #[cfg(target_arch = "wasm32")]
     pub(super) fn interaction_label(&self) -> &'static str {
-        let interaction = self.explorer.interaction;
+        let interaction = self.displayed_interaction();
         match interaction.activity {
             Activity::Idle => self.visible_notice().map_or("", notice_text),
             other => other.label(),
@@ -243,7 +306,7 @@ impl Desktop {
         if !matches!(self.explorer.station, Station::Closed) || self.explorer.vitals.health == 0 {
             return;
         }
-        let activity = self.explorer.interaction;
+        let activity = self.displayed_interaction();
         let stack = self.explorer.pack.items.belt[self.player.slot];
         let held = stack.map(|s| s.id);
         let food = self.explorer.vitals.food;

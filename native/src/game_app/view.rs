@@ -152,7 +152,7 @@ impl Desktop {
 
     pub(super) fn self_avatar(&self) -> Option<Peer> {
         (self.view_mode != ViewMode::FirstPerson).then(|| Peer {
-            gesture: self.explorer.interaction.gesture(self.life.time),
+            gesture: self.displayed_interaction().gesture(self.life.time),
             name: String::new(),
             skin: None,
             armor: self
@@ -312,7 +312,7 @@ impl Desktop {
                 (self.prefs.view_bobbing && matches!(self.menu, Menu::Play))
                     .then_some(glam::vec2(self.player.yaw, self.player.pitch)),
             );
-            if let Activity::Eating { item, started, .. } = self.explorer.interaction.activity {
+            if let Activity::Eating { item, started, .. } = self.displayed_interaction().activity {
                 hand.eating(item, self.action_fraction(started, MEAL_TICKS))
             } else {
                 hand
