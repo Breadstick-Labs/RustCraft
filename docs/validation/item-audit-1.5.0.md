@@ -1,14 +1,42 @@
 # Item art review for 1.5.0
 
-The [review ledger](item-audit-1.5.0.csv) covers 384 portable identities and 312 serialized block states. It groups the original review at `79dcca5` in 128 rows and records six later states individually. Each key occurs once. A plain `ID:meta` identifies a stack and `#N` identifies a serialized block state. The two number spaces differ. For example, `123:0` is Tideglass and `#123` is live wire.
+The [review ledger](item-audit-1.5.0.csv) covers **699 unique keys** in 137 groups. Each of the 384 stacks and 315 serialized states has an observation and a follow-up. The verdict records the first inspection. Read the follow-up for the result of the art pass.
 
-## Directional states added during review
+Use `ID:meta` for a stack and `#N` for a state in [Item Studio](../item-studio.md). The number spaces differ. For example, `123:0` is Tideglass and `#123` is live wire. One stack key covers the day and night cards.
 
-The 1.5.0 branch added six piston heads in `b28443d`. Studio at `97d674e` rendered each at two daytime angles, at night and from below. The new plates face east, west, up, down, south and north in order from `#306` through `#311`. The six orientations are distinct in each view. All four panes of `#308` match the legacy upward head `#34` exactly. All seven states refer to `34:0`. The original 306 state cards stayed identical to the 306-state build at `f0d2f5a`.
+## Results
 
-The simulation and visual catalogs agreed on the material and name of all 312 states. The added states bring the ledger to 696 keys. The counts in the initial review below describe the earlier registry.
+The review found no outstanding visual blockers in the sampled views on Apple M2 Pro with Metal. Of the original 690 keys, 304 stacks and 161 states changed in at least one shared view. This includes all 150 stacks and 13 states marked **Fix**. Shared rendering changes can affect many cases. Use the notes to identify what changed for each family.
+
+| Check | Result after the art pass |
+| --- | --- |
+| Inventory and ground pickup | Across 384 stacks, distinct inventory images increased from 319 to 360 and distinct pickups from 320 to 360. Five double slabs match their parent blocks and 19 bottle aliases reuse another bottle's art. The button and pressure plate now differ. |
+| Resting hand | All 384 stacks show in the day and night crops and in all four full-frame daylight aspect ratios. In the daylight crop the dead bush went from 0 to 6,291 visible pixels, the stone button from 436 to 2,742 and each half slab from 1,752 to 3,383. |
+| Eating and drinking | All 16 foods, milk and 32 drinkable bottles have a pose at tick 16. Every first-person pose meets the frame edge. Bottles open during the sip. The 37 throwable variants and empty glass have no sip. |
+| Placed models | Each of 314 non-air states differs from air in all four views. Nearby blocks expose corner joins, bends and the inside of cages. A three-by-three wall exposed doubled mortar that a single brick hid. The new joint stays one texel wide across walls, floors and half slabs. |
+| Texture sources | The report fingerprints 384 terrain faces, 256 sprite slots and 16 derived faces. The stacks use 203 distinct sprite slots and five worn materials. Tests with replacement faces checked cutouts, foliage tint, bed parts, water and the brick pattern. |
+
+The export has 1,083 cards on 24 day, 24 night and 11 state sheets. The 6,910 image fingerprints cover 3,840 stack panes, 1,260 state panes, 1,536 full resting frames, 245 meal views and 29 connected layouts across 10 states. Wall and floor previews are separate on-demand checks. To verify a build against an approved export on the same hardware, use [the comparison command](../item-studio.md#compare-a-change) with `--check` and the ledger.
+
+### What to watch
+
+- **Deliberate similarities.** The 69 bottle stacks have 50 visual identities. Aliases for the same effect can match. The oak log is the reference for the new spruce and birch bark. Stone, sandstone, wood and cobble half slabs retain their placed shapes. Their original framing problem concerned the portable models.
+- **Small or dark details.** Wire (`55:0`) is the thinnest resting grip at 176 visible pixels in the compact portrait frame. Check it against clutter. Dark wool, obsidian and dark brick have limited contrast at night. A back view can hide a stair tread.
+- **Scope.** The stills use fixed lighting, a blank sign and one explorer. Check motion between samples, other graphics drivers and player palettes separately. For derived faces, the game tints a pack's replacement pattern. Compact portrait previews crop the sides of a pinned cauldron to show the low waterline.
+
+## States added during review
+
+### Water levels
+
+The empty shell (`#118`) and three fills (`#312`, `#313`, `#314`) initially looked alike. Studio now looks into the basin and indexes the water source (`terrain:28`). The surface rises to 8, 11 and 14 sixteenths of a block. Against the empty shell, 817, 1,239 and 1,830 pixels change respectively in each of the day, reverse and night views. The four undersides match. Replacing just the water tile changes those same pixels and leaves the empty shell untouched. It also changes the supporting water under the lily pad. The source search indexes the material itself and excludes stage supports. Check an empty glass (`374:0`) and a raised water bottle (`373:0`) with the lowest fill pinned in first person.
+
+### Directional heads
+
+The six new plates face east, west, up, down, south and north in order from `#306` through `#311`. They are distinct at both daytime angles, at night and from below. All four panes of `#308` match the legacy upward head `#34` exactly. All seven states refer to `34:0`.
 
 ## Initial review
+
+The following findings describe the original 690 keys at `79dcca5`, before the new directional heads, filled cauldrons and visual fixes. The first 128 rows of the ledger preserve the observations.
 
 [Item Studio](../item-studio.md) enumerated 265 item definitions, 270 Creative choices and 384 unique stacks, including 69 reachable bottle variants. The review covered 24 day sheets, 24 night sheets and eight state sheets. Each stack was checked in both light settings at slot size and enlarged, placed or centered, on the ground, in the first-person crop and on an explorer. The 306 state cards show two daytime angles and a night view. Air is the reference.
 
@@ -36,9 +64,11 @@ The initial review used the native Metal renderer on an Apple M2 Pro with RustCr
 
 An additional 1,536 daylight frames tested the resting hand across four aspect ratios. Dead Bush was absent from the entire 16:9 and 4:3 views. Only 110 pixels were visible in portrait and 137 on ultrawide. Every other stack was visible at all four ratios. These counts measure contrast at rest. They cannot prove visibility throughout a motion.
 
-Directional lower door cells include their upper partners. Upper-only samples deliberately show a single panel. Signs use empty inscriptions. Supports obscure the underside of downward devices. Only isolated connectivity is exercised. This pass does not validate gameplay rules, animations in every frame, shader equivalence across drivers or every possible custom pack.
+Directional lower door cells include their upper partners. Upper-only samples deliberately show a single panel. Signs use empty inscriptions. Supports obscure the underside of downward devices. This initial pass only exercised isolated blocks. This pass does not validate gameplay rules, animations in every frame, shader equivalence across drivers or every possible custom pack.
 
-To reproduce the initial comparison, build the [viewer](../item-studio.md) at this review revision before art changes and export into a new baseline folder. Then rebuild the revision under review and export a candidate. Keep both in the same parent directory.
+### Reproduce the comparison
+
+The pre-change export used the [viewer](../item-studio.md) at `6d3bb2f` (`20f23be` on the integration branch). Export that version into `target/studio/baseline`. Rebuild and export the revision under review into `target/studio/candidate`. Use the current report script and apply the expanded notes to the candidate.
 
 ```sh
 python3 scripts/validation/item_report.py target/studio/candidate \

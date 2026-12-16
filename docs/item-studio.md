@@ -124,7 +124,7 @@ Coverage counts pixels whose RGB differs by more than four levels in at least on
 
 ## Carry review notes across exports
 
-The [1.5.0 audit](validation/item-audit-1.5.0.md) includes a complete [CSV review](validation/item-audit-1.5.0.csv) for the initial catalog.
+The [1.5.0 audit](validation/item-audit-1.5.0.md) includes a [CSV review](validation/item-audit-1.5.0.csv) with observations and follow-ups for all 384 stacks and 315 states.
 
 Pass `--notes path/to/review.csv` to the report. Use the following header and one observation per related group. Each key must appear at most once. Stack notes cover both lighting conditions. State IDs start with `#`, including `#0` for air. The optional follow-up records how a later pass addressed the finding.
 
