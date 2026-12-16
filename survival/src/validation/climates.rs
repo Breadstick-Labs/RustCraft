@@ -186,15 +186,24 @@ fn only_exposed_local_rain_clears_temporary_fire_and_afterburn() {
                     assert_eq!((a.vitals.health, a.vitals.fire_ticks), expected);
                     ticks.push(a.vitals.fire_ticks);
                 }
-                // Rain can quench an explorer without spending a second
-                // extinguishing source on the very same tick.
+                // Compare burning on entry with walking through the
+                // weather for one step before entering the basin.
                 w.set(x, 116, z, Block::CauldronFull);
                 let mut visitor = Explorer::default();
                 visitor.vitals.fire_ticks = 20;
                 life.tick_actor(&mut w, &mut visitor, [feet[0], 116.3125, feet[2]], false);
                 let water = w.get(x, 116, z).cauldron_level().unwrap();
-                assert_eq!(water, if wet { 3 } else { 2 });
+                assert_eq!(water, 2);
                 assert_eq!((visitor.vitals.fire_ticks, visitor.vitals.health), (0, 20));
+                w.set(x, 116, z, Block::Air);
+                visitor.vitals.fire_ticks = 19;
+                life.tick_actor(&mut w, &mut visitor, feet, false);
+                w.set(x, 116, z, Block::CauldronFull);
+                life.time += 1;
+                life.tick_actor(&mut w, &mut visitor, [feet[0], 116.3125, feet[2]], false);
+                let later = w.get(x, 116, z).cauldron_level().unwrap();
+                assert_eq!(later, if wet { 3 } else { 2 });
+                assert_eq!(visitor.vitals.fire_ticks, 0);
                 w.set(x, 118, z, Block::Air);
                 w.set(x, 117, z, lid);
                 let mut flames = Vec::new();
@@ -220,7 +229,7 @@ fn only_exposed_local_rain_clears_temporary_fire_and_afterburn() {
                     format!("{biome}/{sky:?}/{roof}"),
                     json!({
                         "local":local.map(|k|format!("{k:?}")),"planks":flames[0],"netherrack":flames[1],
-                        "afterburn":ticks[0],"fire":ticks[1],"lava":ticks[2],"basin":water
+                        "afterburn":ticks[0],"fire":ticks[1],"lava":ticks[2],"basin":water,"after_walk":later
                     }),
                 );
             }

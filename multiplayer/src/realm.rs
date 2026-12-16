@@ -21,6 +21,8 @@ mod dimension_tests;
 #[cfg(test)]
 mod effort_tests;
 #[cfg(test)]
+mod fishing_tests;
+#[cfg(test)]
 mod gravity_tests;
 #[cfg(test)]
 mod growth_tests;

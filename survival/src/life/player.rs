@@ -68,24 +68,29 @@ impl Life {
             .gear
             .active(crate::alchemy::Effect::FireResistance)
             .is_some();
-        if fireproof
-            || (actor.vitals.health > 0
-                && actor.vitals.fire_ticks > 0
-                && !wet
-                && !body.lava
-                && !body.fire
-                && (self.environment.weather.precipitation(world, feet)
-                    == Some(crate::environment::Precipitation::Rain)
-                    || (body.cauldron_water > 0
-                        && self.change(
-                            world,
-                            cell(feet),
-                            rustcraft_voxel::Block::cauldron(body.cauldron_water - 1),
-                        ))))
-        {
-            // Extinguish before the next burn pulse without making this a
-            // swim, interrupting the descent or masking an active hazard.
+        if fireproof {
             actor.vitals.fire_ticks = 0;
+        } else if actor.vitals.health > 0
+            && actor.vitals.fire_ticks > 0
+            && !wet
+            && !body.lava
+            && !body.fire
+        {
+            // Direct contact spends one measure if still burning on entry.
+            // Rain on an earlier step can prevent that cost. Neither counts
+            // as a swim, interrupts a fall or masks a direct heat source.
+            let immersed = body.cauldron_water > 0
+                && self.change(
+                    world,
+                    cell(feet),
+                    rustcraft_voxel::Block::cauldron(body.cauldron_water - 1),
+                );
+            if immersed
+                || self.environment.weather.precipitation(world, feet)
+                    == Some(crate::environment::Precipitation::Rain)
+            {
+                actor.vitals.fire_ticks = 0;
+            }
         }
         actor.vitals.tick_with_heat(
             if actor.mode == crate::progress::Mode::Hardcore {

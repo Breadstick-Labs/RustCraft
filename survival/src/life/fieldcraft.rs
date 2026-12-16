@@ -99,7 +99,7 @@ impl Life {
                         eye,
                         aim.direction,
                         self.time,
-                        self.environment.weather != crate::environment::Weather::Clear,
+                        self.environment.weather,
                     ) {
                         a.journal.use_item(id);
                     }
@@ -196,11 +196,8 @@ impl Life {
         Some(out)
     }
     pub(super) fn tick_furnishings(&mut self, w: &mut World, players: &[Point]) {
-        self.furnishings.tick(
-            w,
-            self.time,
-            self.environment.weather != crate::environment::Weather::Clear,
-        );
+        self.furnishings
+            .tick(w, self.time, self.environment.weather);
         let check_supports = self.time.is_multiple_of(20);
         if players.is_empty()
             || (self.furnishings.records.is_empty()

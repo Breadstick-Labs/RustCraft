@@ -1,5 +1,8 @@
-use crate::life::{Cell, Point};
-use rustcraft_voxel::{Block, World};
+use crate::{
+    environment::{Precipitation, Weather},
+    life::{Cell, Point},
+};
+use rustcraft_voxel::{Block, HEIGHT, World, lighting::opacity};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -50,9 +53,19 @@ impl FishingLine {
         [self.float[0], self.float[1] + bob, self.float[2]]
     }
 }
-fn delay(seed: u64, t: u64, owner: u64, wet: bool) -> u64 {
-    let mixed = crate::environment::mix(seed ^ t.rotate_left(23) ^ owner.rotate_left(13));
-    40 + mixed % if wet { 230 } else { 480 }
+// Keep the existing open-water draw for a given owner and tick. Sample
+// the float's column when a wait starts, never reroll a saved deadline.
+fn delay(w: &mut World, float: Point, t: u64, owner: u64, weather: Weather) -> u64 {
+    let mixed = crate::environment::mix(w.seed() ^ t.rotate_left(23) ^ owner.rotate_left(13));
+    let wait = 40 + mixed % 480;
+    let [x, y, z] = float.map(|n| n.floor() as i32);
+    let first = y.saturating_add(1);
+    let rain = weather.precipitation_from(w, [x, first, z]) == Some(Precipitation::Rain);
+    // Glass keeps rain off but passes daylight. A covering that attenuates
+    // sky light slows fishing even if local weather is clear.
+    let shade = (first..HEIGHT as i32).any(|h| opacity(w.get(x, h, z)) > 0);
+    let rate = 4 + u64::from(rain) - 2 * u64::from(shade);
+    (wait * 4).div_ceil(rate)
 }
 pub(crate) fn near<T>(map: &BTreeMap<Cell, T>, feet: Point) -> impl Iterator<Item = (&Cell, &T)> {
     within(map, feet, 32)
@@ -104,7 +117,7 @@ impl Furnishings {
         eye: Point,
         aim: Point,
         t: u64,
-        rain: bool,
+        weather: Weather,
     ) -> bool {
         let mut p = eye;
         let mut velocity = aim.map(|d| d * 0.85);
@@ -120,7 +133,7 @@ impl Furnishings {
                         hand: eye,
                         float,
                         cast: t,
-                        nibble: t + delay(w.seed(), t, owner, rain),
+                        nibble: t + delay(w, float, t, owner, weather),
                     },
                 );
                 return true;
@@ -133,13 +146,13 @@ impl Furnishings {
         }
         false
     }
-    pub fn tick(&mut self, w: &mut World, t: u64, rain: bool) {
+    pub fn tick(&mut self, w: &mut World, t: u64, weather: Weather) {
         self.lines.retain(|owner, line| {
             if t.saturating_sub(line.cast) > 3000 || !line.in_water(w) {
                 return false;
             }
             if t >= line.nibble + 18 {
-                line.nibble = t + delay(w.seed(), t, *owner, rain);
+                line.nibble = t + delay(w, line.float, t, *owner, weather);
             }
             true
         });
@@ -200,15 +213,22 @@ mod tests {
             }
         }
         let mut f = Furnishings::default();
-        assert!(f.cast(&mut w, 7, [0.5, 105., 0.5], [1., -0.4, 0.], 10, false));
+        assert!(f.cast(
+            &mut w,
+            7,
+            [0.5, 105., 0.5],
+            [1., -0.4, 0.],
+            10,
+            Weather::Clear
+        ));
         let line = f.lines[&7];
         assert!(!line.biting(10));
         assert!(line.biting(line.nibble + 4));
-        f.tick(&mut w, line.nibble + 18, false);
+        f.tick(&mut w, line.nibble + 18, Weather::Clear);
         assert!(f.lines[&7].nibble > line.nibble + 18);
         let [x, y, z] = line.float.map(|v| v.floor() as i32);
         w.set(x, y, z, Block::Air);
-        f.tick(&mut w, line.nibble + 20, false);
+        f.tick(&mut w, line.nibble + 20, Weather::Clear);
         assert!(f.lines.is_empty());
     }
 }

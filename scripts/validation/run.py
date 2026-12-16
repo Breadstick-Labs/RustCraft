@@ -393,6 +393,7 @@ def validate_samples(cases):
     dynamics.validate_shore(cases)
     interactions.validate_shelter(cases)
     climates.validate(cases)
+    climates.validate_fishing(cases)
     interactions.validate_followers(cases)
     interactions.validate_conduction(cases)
     interactions.validate_surfaces(cases)

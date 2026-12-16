@@ -25,10 +25,10 @@ class LocalWeather(TestCase):
         for name, sky, lid in product(("desert", "bluffs", "plains", "peaks", "nether", "end"),
                                       ("Rain", "Thunder", "Clear"), ("true", "false")):
             key = f"{name}/{sky}/{lid}"
-            row = dict(netherrack=True, planks=True, fire=160, lava=300, local=None, basin=2, afterburn=19)
+            row = dict(netherrack=True, planks=True, fire=160, lava=300, local=None, basin=2, after_walk=2, afterburn=19)
             if lid == "false" and sky in ("Rain", "Thunder"):
                 if name == "plains":
-                    row.update(local="Rain", planks=False, basin=3, afterburn=0)
+                    row.update(local="Rain", planks=False, after_walk=3, afterburn=0)
                 if name == "peaks":
                     row.update(local="Snow")
             fires[key] = row
@@ -45,7 +45,7 @@ class LocalWeather(TestCase):
             (sites, "Launch/Desert", "rest", {}), (sites, "Uplands/HighPeaks", "sky", {}),
             (sites, "LaunchWilderness/Taiga", "x", 0), (clocks, "Nether", "precipitation", "Rain"),
             (fires, "desert/Rain/false", "planks", False), (fires, "plains/Rain/false", "netherrack", False),
-            (fires, "plains/Thunder/false", "basin", 2), (fires, "peaks/Rain/false", "afterburn", 0),
+            (fires, "plains/Thunder/false", "basin", 3), (fires, "plains/Rain/false", "after_walk", 2), (fires, "peaks/Rain/false", "afterburn", 0),
             (fires, "plains/Rain/true", "local", "Rain"), (fires, "plains/Rain/false", "fire", 0),
         ]:
             with patch.dict(rows[case], {field: bad}), self.assertRaisesRegex(ValueError, field):
@@ -53,3 +53,28 @@ class LocalWeather(TestCase):
         del sites["UplandsWilderness/SandstoneBluffs"]
         with self.assertRaisesRegex(ValueError, "SandstoneBluffs"):
             climates.validate(cases)
+
+    def test_the_float_samples_rain_and_shade_on_each_draw(self):
+        rows = {}
+        for site, sky, roof, change in product(
+                ("desert", "bluffs", "plains", "peaks"), ("Clear", "Rain", "Thunder"),
+                ("Air", "Glass", "Stone", "Leaves", "Ice"), ("true", "false")):
+            exposed = sky in ("Rain", "Thunder") and site == "plains"
+            wait = {"Air": 115 if exposed else 143, "Glass": 143}.get(roof, 286)
+            second = roof
+            if change == "true":
+                second = "Air" if roof != "Air" else "Stone"
+            clear = {143: 75, 115: 150, 286: 383}[wait]
+            retry = {"Air": (clear * 4 + 4) // 5 if exposed else clear, "Glass": clear}.get(second, 2 * clear)
+            rows[f"{site}/{sky}/{roof}/{change}"] = dict(open=143, wait=wait, next=second,
+                retry_open=clear, retry=retry, active=list(range(18)),
+                wait_percent=round(100 * wait / 143), retry_percent=round(100 * retry / clear))
+        cases = dict(fishing_wait=rows)
+        climates.validate_fishing(cases)
+        for case, field, bad in [("plains/Rain/Glass/false", "wait", 115),
+                                 ("desert/Thunder/Air/false", "retry", 60),
+                                 ("plains/Clear/Air/true", "retry", 75),
+                                 ("peaks/Rain/Stone/true", "wait", 143),
+                                 ("plains/Rain/Air/true", "active", list(range(19)))]:
+            with patch.dict(rows[case], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                climates.validate_fishing(cases)

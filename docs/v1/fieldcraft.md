@@ -10,6 +10,8 @@
 | Jukebox | Surround a diamond with eight planks at the crafting table. | Right-click with a record to insert it. Right-click again to eject it. |
 | Eleven music records | Lure a skeleton into shooting a weakened creeper. A fatal skeleton arrow drops a record. | Each of the eleven discs plays a different synthesized arrangement. Nearby players hear it from the jukebox. |
 
+Each cast and each missed bite starts a new wait. Rain reaching the float shortens that wait by about a fifth. A roof that cuts daylight doubles the ordinary wait. Glass allows daylight while blocking rain. A change in the weather affects the next wait. Reloading keeps the current one.
+
 The host saves sign text, pictures, inserted records and fishing state with the dimension. Walking out of range silences a record. Returning while its score is playing resumes at the current measure.
 
 Hold Shift to crouch and stop at a ledge. Double-tap forward or hold Ctrl while walking forward to sprint while above three food icons. Q drops one selected item. Middle-click a block in Creative to select its item.
