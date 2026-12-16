@@ -70,8 +70,17 @@ impl Weather {
     /// Weather the player can see at their feet, respecting shelter and climate.
     pub fn precipitation(self, world: &mut World, feet: Point) -> Option<Precipitation> {
         let [x, y, z] = feet.map(|n| n.floor() as i32);
+        self.precipitation_from(world, [x, y.saturating_add(2), z])
+    }
+
+    /// The first cell above a body depends on its height.
+    pub(crate) fn precipitation_from(
+        self,
+        world: &mut World,
+        [x, y, z]: Cell,
+    ) -> Option<Precipitation> {
         let kind = self.local(world, x, z)?;
-        (y.saturating_add(2)..HEIGHT as i32)
+        (y..HEIGHT as i32)
             .all(|h| !world.get(x, h, z).is_solid())
             .then_some(kind)
     }
@@ -517,8 +526,8 @@ impl Environment {
         if down != Block::Netherrack
             && (r.is_multiple_of(10)
                 || !nearby.iter().any(|q| fuel(get(w, *q)))
-                || (self.weather.local(w, p[0], p[2]) == Some(Precipitation::Rain)
-                    && (p[1] + 1..HEIGHT as i32).all(|y| !get(w, [p[0], y, p[2]]).is_solid())))
+                || self.weather.precipitation_from(w, add(p, [0, 1, 0]))
+                    == Some(Precipitation::Rain))
         {
             self.set(w, t, p, Block::Air);
             return;

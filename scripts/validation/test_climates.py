@@ -32,9 +32,16 @@ class LocalWeather(TestCase):
                 if name == "peaks":
                     row.update(local="Snow")
             fires[key] = row
-        cases = dict(climate=sites, climate_clock=clocks, climate_fire=fires)
+        pens = {}
+        for key, fire in fires.items():
+            for animal, restored in product(("Chicken", "Cow", "Calf", "Pig"), ("true", "false")):
+                quenched = fire["local"] == "Rain"
+                pens[f"{key}/{animal}/{restored}"] = dict(burning=not quenched, health=4 if quenched else 3)
+        cases = dict(climate=sites, climate_clock=clocks, climate_fire=fires, climate_pen=pens)
         climates.validate(cases)
         for rows, case, field, bad in [
+            (pens, "plains/Rain/true/Chicken/true", "burning", False),
+            (pens, "plains/Thunder/false/Calf/false", "health", 3),
             (sites, "Launch/Desert", "rest", {}), (sites, "Uplands/HighPeaks", "sky", {}),
             (sites, "LaunchWilderness/Taiga", "x", 0), (clocks, "Nether", "precipitation", "Rain"),
             (fires, "desert/Rain/false", "planks", False), (fires, "plains/Rain/false", "netherrack", False),

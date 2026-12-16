@@ -379,3 +379,42 @@ fn the_host_releases_only_the_exposed_rider() {
     let valid = life.act(&mut w, &mut first, near(), false, None);
     assert_eq!(valid.teleport, Some(above(mob(&life, covered).at, 1.)));
 }
+
+#[test]
+fn rain_clears_a_struck_cows_timer_between_pulses_without_undoing_the_hit() {
+    let mut w = World::new(79);
+    w.set(0, 115, 0, Block::Stone);
+    let mut life = Life::default();
+    life.rules.spawn_animals = false;
+    life.rules.spawn_monsters = false;
+    life.tick(&mut w, &[]);
+    life.environment.weather = crate::environment::Weather::Thunder;
+    life.environment.lightning = Some(crate::environment::Lightning {
+        at: [0, 116, 0],
+        tick: 2,
+    });
+    life.spawn_creature([0.5, 116., 0.5], Cow);
+    let id = life.next_id;
+    life.tick(&mut w, &[[3., 116., 0.]]);
+    assert_eq!(mob(&life, id).health, Cow.max_hp() - 5);
+    assert!(!life.burning.contains_key(&id));
+    life.environment.weather = crate::environment::Weather::Clear;
+    life.time = 19;
+    life.tick(&mut w, &[]);
+    assert_eq!(mob(&life, id).health, Cow.max_hp() - 5);
+}
+
+#[test]
+fn rain_does_not_load_a_distant_pen() {
+    let mut life = Life::default();
+    let mut w = World::new(79);
+    life.environment.weather = crate::environment::Weather::Rain;
+    life.spawn_creature([0.5, 116., 0.5], Cow);
+    let id = life.next_id;
+    life.burning.insert(id, 79);
+    life.time = 20;
+    life.wildlife_step(&mut w, &[]);
+    assert_eq!(w.loaded_count(), 0);
+    assert_eq!(mob(&life, id).health, Cow.max_hp() - 1);
+    assert!(life.burning.contains_key(&id));
+}

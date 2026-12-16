@@ -10,6 +10,7 @@ mod receipts;
 mod signs;
 mod sites;
 mod uses;
+mod weather;
 use super::*;
 use crate::{
     alchemy::{Effect, dose},

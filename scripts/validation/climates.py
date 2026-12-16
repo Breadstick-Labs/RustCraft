@@ -43,3 +43,10 @@ def validate(cases):
         rain = local == "Rain"
         expect(row, f"climate_fire/{key}", local=local, planks=not rain, netherrack=True,
                afterburn=0 if rain else 19, fire=160, lava=300, basin=3 if rain else 2)
+
+    pens = cases.get("climate_pen", {})
+    require("climate_pen", pens.keys(), ("/".join(keys) for keys in product(
+        fires, ("Chicken", "Cow", "Calf", "Pig"), ("true", "false"))))
+    for key, row in pens.items():
+        rain = fires[key.rsplit("/", 2)[0]]["local"] == "Rain"
+        expect(row, f"climate_pen/{key}", burning=not rain, health=4 if rain else 3)
