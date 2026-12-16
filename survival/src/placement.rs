@@ -3,6 +3,9 @@
 use crate::Stack;
 use rustcraft_voxel::{Block, World, player::Player};
 
+mod support;
+pub(crate) use support::supports;
+
 type Cell = [i32; 3];
 
 pub fn replaceable(b: Block) -> bool {
@@ -114,20 +117,28 @@ pub(crate) fn prepare(
     } else {
         std::array::from_fn(|i| hit[i] - at[i])
     };
+    // A torch aimed at a fence or a narrow wall can rest on the block
+    // below. Store the selected anchor so later edits test the same face.
+    let offset = if matches!(b.launch_id(), 50 | 75 | 76)
+        && offset[1] == 0
+        && !supports(w.get(hit[0], hit[1], hit[2]), b, offset)
+    {
+        support::FLOOR
+    } else {
+        offset
+    };
     let b = b.facing(direction).attached(offset)?.placed();
     if !crate::environment::plant_supported(w, at, b) {
         return None;
     }
-    if matches!(b.launch_id(), 69 | 75..=77)
-        && !w
-            .get(at[0] + offset[0], at[1] + offset[1], at[2] + offset[2])
-            .is_solid()
-    {
-        return None;
-    }
-    if let Some([dx, dy, dz]) = b.support() {
+    let anchor = if matches!(b.launch_id(), 69 | 75..=77) {
+        Some(offset)
+    } else {
+        b.support()
+    };
+    if let Some([dx, dy, dz]) = anchor {
         let base = w.get(at[0] + dx, at[1] + dy, at[2] + dz);
-        if !base.is_solid() || (b.launch_id() == 55 && !wire_floor(base)) {
+        if !supports(base, b, [dx, dy, dz]) {
             return None;
         }
     }
@@ -140,18 +151,6 @@ pub(crate) fn prepare(
         return None;
     }
     Some((b, offset))
-}
-
-// A top face can span the cell even when the block is hollow underneath.
-fn wire_floor(floor: Block) -> bool {
-    match floor.launch_id() {
-        18 => false, // foliage
-        88 => true,  // soul sand
-        _ => rustcraft_voxel::shape::at(floor, [Block::Air; 4], true)
-            .parts()
-            .iter()
-            .any(|part| part.min[0] == 0 && part.min[2] == 0 && part.max == [16; 3]),
-    }
 }
 
 pub fn pick(block: Block) -> Option<Stack> {

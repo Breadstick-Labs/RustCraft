@@ -307,6 +307,61 @@ class DustConnections(TestCase):
             interactions.validate_conduction(cases)
 
 
+class Mounts(TestCase):
+    def test_floor_shape_facing_and_refunds_survive_reload(self):
+        floors, faces, loss = {}, {}, {}
+        cases = dict(floor_mount=floors, face_mount=faces, mount_loss=loss)
+        for blocks, usable in [
+            ("Stone DoubleSlab Glass Glowstone Ice SoulSand PistonHead PistonHeadUp",
+             {27, 28, 66, 356, 70, 72, 331, 324, 330}),
+            ("Cauldron CauldronOne CauldronTwo CauldronFull", {27, 28, 66, 356, 70, 72}),
+            ("IronBars GlassPane Fence NetherFence FenceGate", {70, 72}),
+            ("Leaves PlacedBirchLeaves Slab WoodStairs Cactus LilyPad Farmland "
+             "PistonHeadEast PistonHeadDown", set()),
+        ]:
+            for block, item in product(blocks.split(), [27, 28, 66, 356, 70, 72, 331, 324, 330]):
+                floors[f"{block}/{item}"] = dict(placed=item in usable)
+
+        for blocks, supports in [
+            ("Stone Glass SoulSand", "ewnsud"), ("Leaves Cauldron Cactus", ""),
+            ("IronBars Fence GlassPane", "p"), ("Slab PistonHeadDown", "d"),
+            ("PistonHeadUp", "u"), ("WoodStairs", "sd"), ("WoodStairsNorth", "nd"),
+            ("WoodStairsEast", "ed"), ("WoodStairsWest", "wd"), ("PistonHeadEast", "e"),
+        ]:
+            for block, direction in product(blocks.split(), ["east", "west", "north", "south", "up", "down"]):
+                valid = set()
+                if direction == "up" and supports == "p":
+                    valid = {50, 76}
+                elif direction[0] in supports:
+                    if direction == "up":
+                        valid = {50, 69, 76, 77}
+                    elif direction == "down":
+                        valid = {77} if block.startswith(("Slab", "WoodStairs")) else {69, 77}
+                    else:
+                        valid = {50, 65, 69, 76, 77}
+                for item in [50, 65, 69, 76, 77]:
+                    faces[f"{block}/{direction}/{item}"] = dict(placed=item in valid)
+
+        for kind, items in [("wall", [50, 65, 69, 76, 77]), ("fallback", [50, 76]),
+                            ("floor", [50, 69, 76, 77, 27, 28, 66, 356, 70, 72, 331, 324, 330])]:
+            for item in items:
+                drops = int(kind == "wall" or item not in (50, 76, 70, 72))
+                loss[f"{kind}/{item}"] = dict(retained=not drops, first_drops=drops, total_drops=1)
+        interactions.validate_surfaces(cases)
+        for rows, key, field, bad in [
+            (floors, "Cauldron/27", "placed", False), (floors, "Fence/356", "placed", True),
+            (faces, "WoodStairsNorth/south/65", "placed", True),
+            (faces, "WoodStairsNorth/north/65", "placed", False),
+            (faces, "Glass/down/76", "placed", True), (loss, "fallback/76", "first_drops", 1),
+            (loss, "wall/69", "total_drops", 2), (loss, "floor/72", "retained", False),
+        ]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
+                interactions.validate_surfaces(cases)
+        del faces["GlassPane/up/50"]
+        with self.assertRaisesRegex(ValueError, "GlassPane/up/50"):
+            interactions.validate_surfaces(cases)
+
+
 class Regrouping(TestCase):
     def test_wolves_arrive_separately_and_followers_can_exit_a_pool(self):
         packs = {str(n): dict(owners=1, trials=128, arrivals=n*128, overlaps=0) for n in [2, 3, 5]}

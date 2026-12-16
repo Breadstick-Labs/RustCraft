@@ -803,7 +803,10 @@ impl Life {
         }
         for p in std::mem::take(&mut self.environment.lost_supports) {
             for q in self.machines.mounted_controls(w, p) {
-                if let Some(stack) = crate::placement::pick(at(w, q))
+                let part = at(w, q);
+                let face = std::array::from_fn(|i| p[i] - q[i]);
+                if !crate::placement::supports(at(w, p), part, face)
+                    && let Some(stack) = crate::placement::pick(part)
                     && self.environment.set(w, self.time, q, Block::Air)
                 {
                     self.machines.edit(w, q, [0.; 3], [0, -1, 0]);

@@ -276,7 +276,8 @@ impl Environment {
         if w.set(p[0], p[1], p[2], b) {
             self.changed.insert(p);
             self.wake(t, p);
-            if old.is_solid() && !b.is_solid() {
+            // An intact but narrower replacement can lose the mounting face.
+            if old.is_solid() && (!b.is_solid() || old.mining_state() != b.mining_state()) {
                 self.lost_supports.push(p);
             }
             if b.is_water() && washable(old) {
@@ -584,7 +585,7 @@ impl Environment {
             return;
         }
         if let Some(offset) = block.support()
-            && !get(w, add(p, offset)).is_solid()
+            && !crate::placement::supports(get(w, add(p, offset)), block, offset)
             && self.set(w, t, p, Block::Air)
         {
             // Use the portable form for lit wire and powered repeaters.

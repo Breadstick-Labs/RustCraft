@@ -248,6 +248,57 @@ def validate_conduction(cases):
         expect(row, f"wire_floor/{key}", placed=[key in supports]*2)
 
 
+def validate_surfaces(cases):
+    floors = cases.get("floor_mount", {})
+    full = ("Stone", "DoubleSlab", "Glass", "Glowstone", "Ice", "SoulSand", "PistonHead",
+            "PistonHeadUp")
+    rims = ("Cauldron", "CauldronOne", "CauldronTwo", "CauldronFull")
+    posts = ("IronBars", "GlassPane", "Fence", "NetherFence", "FenceGate")
+    blocked = ("Leaves", "PlacedBirchLeaves", "Slab", "WoodStairs", "Cactus", "LilyPad",
+               "Farmland", "PistonHeadEast", "PistonHeadDown")
+    parts = (27, 28, 66, 356, 70, 72, 331, 324, 330)
+    require("floor_mount", floors.keys(),
+            (f"{base}/{i}" for base, i in product(full + rims + posts + blocked, parts)))
+    for key, row in floors.items():
+        base, part = key.split("/")
+        allowed = (base in full or base in rims and int(part) in (27, 28, 66, 356, 70, 72)
+                   or base in posts and int(part) in (70, 72))
+        expect(row, f"floor_mount/{key}", placed=allowed)
+
+    mounts = cases.get("face_mount", {})
+    directions = ("east", "west", "north", "south", "up", "down")
+    cubes = ("Stone", "Glass", "SoulSand")
+    walls = {"WoodStairs": "south", "WoodStairsEast": "east", "WoodStairsWest": "west",
+             "WoodStairsNorth": "north", "PistonHeadEast": "east"}
+    centers = ("GlassPane", "Fence", "IronBars")
+    bases = (cubes + tuple(walls) + centers + ("Leaves", "Cauldron", "Cactus", "Slab",
+                                              "PistonHeadUp", "PistonHeadDown"))
+    require("face_mount", mounts.keys(),
+            (f"{base}/{face}/{i}" for base, face, i in product(bases, directions, (50, 65, 69, 76, 77))))
+    for key, row in mounts.items():
+        base, face, raw = key.split("/")
+        part = int(raw)
+        if face == "up":
+            allowed = (part != 65 and (base in cubes or base == "PistonHeadUp")
+                       or part in (50, 76) and base in centers)
+        elif face == "down":
+            allowed = (part in (69, 77) and (base in cubes or base == "PistonHeadDown")
+                       or part == 77 and (base == "Slab" or base.startswith("WoodStairs")))
+        else:
+            allowed = base in cubes or walls.get(base) == face
+        expect(row, f"face_mount/{key}", placed=allowed)
+
+    loss = cases.get("mount_loss", {})
+    floor = (50, 69, 76, 77, *parts)
+    require("mount_loss", loss.keys(),
+            [f"wall/{i}" for i in (50, 65, 69, 76, 77)] + [f"floor/{i}" for i in floor]
+            + ["fallback/50", "fallback/76"])
+    for key, row in loss.items():
+        click, raw = key.split("/")
+        stable = click != "wall" and int(raw) in (50, 70, 72, 76)
+        expect(row, f"mount_loss/{key}", retained=stable, first_drops=int(not stable), total_drops=1)
+
+
 def validate_followers(cases):
     packs = cases.get("pet_arrival", {})
     require("pet_arrival", packs.keys(), ("2", "3", "5"))
