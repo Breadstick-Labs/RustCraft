@@ -1032,6 +1032,100 @@ async function saveAndLeave(page) {
   await screen(page, 'title')
 }
 
+test('pausing again during a save flushes the latest slot and releases the tab warning', async ({ page }) => {
+  await survivalFixture(page, () => {})
+  // Delay delivery of one real transaction completion. The store is still
+  // readable, just as it would be before the browser runs the callback.
+  await page.evaluate(() => {
+    const open = IDBDatabase.prototype.transaction
+    window.worldWrites = 0
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = open.apply(this, args)
+      if (args[1] === 'readwrite' && tx.objectStoreNames.contains('worlds') && ++window.worldWrites === 1) {
+        tx.addEventListener('complete', event => {
+          event.stopImmediatePropagation()
+          window.finishCheckpoint = () => tx.oncomplete.call(tx, event)
+        })
+      }
+      return tx
+    }
+  })
+  const selectAndPause = async key => {
+    await page.keyboard.press(key)
+    await frames(page, 4)
+    await page.keyboard.press('Escape')
+    await screen(page, 'paused')
+  }
+  const resume = async () => {
+    await page.keyboard.press('Escape')
+    await screen(page, 'solo')
+  }
+  const savedSlot = async () => (await savedWorld(page)).info.player.slot
+  await selectAndPause('Digit3')
+  await page.waitForFunction(() => typeof window.finishCheckpoint === 'function')
+  expect(await savedSlot()).toBe(2)
+  await resume()
+  await selectAndPause('Digit4')
+  await resume()
+  await selectAndPause('Digit7')
+  expect(await page.evaluate(() => window.worldWrites)).toBe(1)
+  expect(await savedSlot()).toBe(2)
+  expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(false)
+  await page.evaluate(() => window.finishCheckpoint())
+  await expect.poll(savedSlot, { timeout: 15000 }).toBe(6)
+  await frames(page, 6)
+  expect(await page.evaluate(() => window.worldWrites)).toBe(2)
+  expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true)
+  await page.reload()
+  await screen(page, 'title')
+  expect(await savedSlot()).toBe(6)
+})
+
+test('the browser prevents leaving a failed local checkpoint and retries on save', async ({ page }) => {
+  await survivalFixture(page, () => {})
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.name === 'worlds') {
+        IDBObjectStore.prototype.put = put
+        const req = put.apply(this, args)
+        req.addEventListener('success', () => this.transaction.abort())
+        return req
+      }
+      return put.apply(this, args)
+    }
+  })
+  await page.keyboard.press('Digit8')
+  await frames(page, 4)
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await frames(page, 12)
+  const before = await savedWorld(page)
+  expect(before.info.player.slot).toBe(0)
+  await page.screenshot({ path: test.info().outputPath('failed-save.png') })
+  const opening = page.waitForEvent('dialog', { timeout: 10000 })
+  await page.evaluate(() => { setTimeout(() => location.reload(), 10) })
+  const dialog = await opening
+  expect(dialog.type()).toBe('beforeunload')
+  await dialog.dismiss()
+  await frames(page, 6)
+  await screen(page, 'paused')
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await frames(page, 3)
+  // Resuming does not rescue the failed checkpoint. Keep protecting
+  // the tab unless an automatic retry already wrote the latest slot.
+  if (await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))) {
+    expect((await savedWorld(page)).info.player.slot).toBe(7)
+  }
+  await saveAndLeave(page)
+  expect((await savedWorld(page)).info.player.slot).toBe(7)
+  expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true)
+  await page.reload()
+  await screen(page, 'title')
+  expect((await savedWorld(page)).info.player.slot).toBe(7)
+})
+
 test('hold to eat cooked chicken while starving, even on the first pointer capture', async ({ page }) => {
   await page.addInitScript(() => {
     // Observe the original PCM buffers as they reach Web Audio. Keep playback

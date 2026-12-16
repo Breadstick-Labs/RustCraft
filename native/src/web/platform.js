@@ -82,7 +82,9 @@ export function movement(axis) {
   delta[axis] = 0
   return value
 }
-export function screen(name, activity) {
+let unsavedCheckpoint = false
+export function screen(name, activity, unsaved) {
+  unsavedCheckpoint = unsaved
   if (canvas.dataset.screen !== name) canvas.dataset.screen = name
   if ((canvas.getAttribute('aria-description') || '') !== activity) {
     if (activity) canvas.setAttribute('aria-description', activity)
@@ -201,7 +203,7 @@ export async function prepare() {
     if (['F1', 'F2', 'F3', 'F5'].includes(event.key)) event.preventDefault()
   })
   window.addEventListener('beforeunload', event => {
-    if (pending) {
+    if (pending || unsavedCheckpoint || error) {
       event.preventDefault()
       event.returnValue = true
     }

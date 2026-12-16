@@ -352,6 +352,7 @@ impl eframe::App for Desktop {
             } else {
                 ""
             },
+            self.saves.protect_tab(self.menu, self.slot.is_some()),
         );
         if let Some(smoke) = &mut self.smoke
             && smoke.frame(
