@@ -81,8 +81,9 @@ fn sprite(stack: Stack, raised: bool) -> &'static [Vertex] {
         } else {
             Quat::IDENTITY
         };
-        // Rows of identical texels share their front and back faces.
-        // Only the exposed perimeter needs walls, including internal holes.
+        // Adjacent rows need the same edge vertices even across runs of
+        // identical color. A long edge meeting two shorter ones can leave
+        // a pixel of sky between them after perspective projection.
         let mut face = |mid: Vec3, u: Vec3, v: Vec3, rgb: [u8; 3], shade: f32| {
             let color = rgb.map(|c| f32::from(c) * shade / 255.);
             for point in [
@@ -107,13 +108,9 @@ fn sprite(stack: Stack, raised: bool) -> &'static [Vertex] {
             for x in 0..16 {
                 let Some(rgb) = sample(x, y) else { continue };
                 let pixel = Vec3::new(x as f32 + 0.5 - cx, cy - y as f32 - 0.5, 0.);
-                if sample(x - 1, y) != Some(rgb) {
-                    let run = (x..16).take_while(|i| sample(*i, y) == Some(rgb)).count() as f32;
-                    let u = Vec3::X * (0.5 * run);
-                    let mid = pixel + u - Vec3::X * 0.5;
-                    face(mid + half, u, Vec3::Y * 0.5, rgb, 1.);
-                    face(mid - half, -u, Vec3::Y * 0.5, rgb, 0.94);
-                }
+                face(pixel + half, Vec3::X * 0.5, Vec3::Y * 0.5, rgb, 1.);
+                face(pixel - half, -Vec3::X * 0.5, Vec3::Y * 0.5, rgb, 0.94);
+                // Only the exposed perimeter needs walls, including internal holes.
                 for (dx, dy) in [(0, -1), (-1, 0), (1, 0), (0, 1)] {
                     if sample(x + dx, y + dy).is_none() {
                         let n = Vec3::new(dx as f32, -dy as f32, 0.);
@@ -124,6 +121,35 @@ fn sprite(stack: Stack, raised: bool) -> &'static [Vertex] {
         }
         out
     })
+}
+
+#[test]
+fn extruded_sprites_have_no_partial_edges() {
+    // Each triangle edge needs a complete reverse edge. Two shorter ones
+    // can round to different screen pixels, even when collinear in 3D.
+    let check = |stack, raised| {
+        let (triangles, tail) = sprite(stack, raised).as_chunks::<3>();
+        assert!(tail.is_empty() && !triangles.is_empty());
+        let mut edges = std::collections::HashMap::new();
+        for triangle in triangles {
+            let [a, b, c] = triangle.map(|v| v.pos.map(f32::to_bits));
+            for (s, t) in [(a, b), (b, c), (c, a)] {
+                assert_ne!(s, t);
+                *edges.entry((s.min(t), s.max(t))).or_insert(0) += if s < t { 1 } else { -1 };
+            }
+        }
+        assert!(
+            edges.values().all(|&n| n == 0),
+            "{stack:?}, raised={raised}"
+        );
+    };
+    for def in rustcraft_survival::ITEMS {
+        let stack = Stack::one(def.id);
+        if matches!(grip(Some(stack)), Grip::Item | Grip::Tool) {
+            check(stack, false);
+        }
+    }
+    check(Stack::one(373), true);
 }
 
 #[test]
