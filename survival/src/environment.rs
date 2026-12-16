@@ -69,20 +69,21 @@ pub enum Precipitation {
 impl Weather {
     /// Weather the player can see at their feet, respecting shelter and climate.
     pub fn precipitation(self, world: &mut World, feet: Point) -> Option<Precipitation> {
-        if self == Weather::Clear {
-            return None;
-        }
         let [x, y, z] = feet.map(|n| n.floor() as i32);
-        let kind = self.local(world.surface(x, z).biome)?;
+        let kind = self.local(world, x, z)?;
         (y.saturating_add(2)..HEIGHT as i32)
             .all(|h| !world.get(x, h, z).is_solid())
             .then_some(kind)
     }
 
-    fn local(self, biome: Biome) -> Option<Precipitation> {
-        match biome {
+    fn local(self, world: &World, x: i32, z: i32) -> Option<Precipitation> {
+        if self == Weather::Clear
+            || crate::travel::Dimension::of(world) != crate::travel::Dimension::Overworld
+        {
+            return None;
+        }
+        match world.surface(x, z).biome {
             Biome::Desert | Biome::SandstoneBluffs => None,
-            _ if self == Weather::Clear => None,
             Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga | Biome::HighPeaks => {
                 Some(Precipitation::Snow)
             }
@@ -447,9 +448,7 @@ impl Environment {
     fn catch_rain(&mut self, w: &mut World, t: u64, p @ [x, y, z]: Cell, level: u8) {
         // A vessel has no head clearance. Check from the lip, including
         // overhead fluid, only for a winning draw in an inhabited section.
-        if self.weather != Weather::Clear
-            && crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld
-            && self.weather.local(w.surface(x, z).biome) == Some(Precipitation::Rain)
+        if self.weather.local(w, x, z) == Some(Precipitation::Rain)
             && (y + 1..HEIGHT as i32).all(|h| {
                 let b = w.get(x, h, z);
                 !b.is_solid() && !b.is_fluid()
@@ -507,8 +506,6 @@ impl Environment {
     fn burn(&mut self, w: &mut World, t: u64, p: Cell) {
         let down = get(w, add(p, [0, -1, 0]));
         let r = mix(w.seed() ^ t ^ (p[0] as u64).rotate_left(13) ^ (p[2] as u64).rotate_left(37));
-        let exposed = self.weather != Weather::Clear
-            && (p[1] + 1..HEIGHT as i32).all(|y| !get(w, [p[0], y, p[2]]).is_solid());
         let fuel = |b: Block| {
             matches!(
                 b.launch_id(),
@@ -516,9 +513,12 @@ impl Environment {
             )
         };
         let nearby = ADJ.map(|d| add(p, d));
-        if exposed
-            || (down != Block::Netherrack
-                && (!nearby.iter().any(|q| fuel(get(w, *q))) || r.is_multiple_of(10)))
+        // A flame occupies one cell. Even a roof immediately above it shelters it.
+        if down != Block::Netherrack
+            && (r.is_multiple_of(10)
+                || !nearby.iter().any(|q| fuel(get(w, *q)))
+                || (self.weather.local(w, p[0], p[2]) == Some(Precipitation::Rain)
+                    && (p[1] + 1..HEIGHT as i32).all(|y| !get(w, [p[0], y, p[2]]).is_solid())))
         {
             self.set(w, t, p, Block::Air);
             return;

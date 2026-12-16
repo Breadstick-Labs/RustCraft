@@ -1,0 +1,48 @@
+from itertools import product
+from unittest import TestCase
+from unittest.mock import patch
+
+import climates
+
+
+class LocalWeather(TestCase):
+    def test_rain_shelter_and_global_rest_are_separate(self):
+        sites, clocks, fires = {}, {}, {}
+        for kind, names in [(None, "Desert SandstoneBluffs"), ("Snow", "FrozenRiver IcePlains Taiga HighPeaks"),
+                            ("Rain", "Ocean Plains ExtremeHills Forest Swamp River MushroomIsland MushroomShore BirchGrove")]:
+            for name in names.split():
+                for gen in ("Uplands", "UplandsWilderness", "Launch", "LaunchWilderness"):
+                    if gen.startswith("Launch") and name in ("HighPeaks", "SandstoneBluffs", "BirchGrove"):
+                        continue
+                    sites[f"{gen}/{name}"] = dict(
+                        x=20, z=40, seed=79, rest={"Thunder/6000": True, "Rain/6000": False,
+                                                  "Clear/12002": False, "Rain/12002": True},
+                        sky=dict(Clear=dict(open=None, covered=False), Rain=dict(open=kind, covered=False),
+                                 Thunder=dict(open=kind, covered=False)))
+        for name in ("End", "Nether", "Uplands"):
+            clocks[name] = dict(seed=79, tick=250000, sky="Rain" if name == "Uplands" else "Clear",
+                                precipitation="Rain" if name == "Uplands" else None)
+        for name, sky, lid in product(("desert", "bluffs", "plains", "peaks", "nether", "end"),
+                                      ("Rain", "Thunder", "Clear"), ("true", "false")):
+            key = f"{name}/{sky}/{lid}"
+            row = dict(netherrack=True, planks=True, fire=160, lava=300, local=None, basin=2, afterburn=19)
+            if lid == "false" and sky in ("Rain", "Thunder"):
+                if name == "plains":
+                    row.update(local="Rain", planks=False, basin=3, afterburn=0)
+                if name == "peaks":
+                    row.update(local="Snow")
+            fires[key] = row
+        cases = dict(climate=sites, climate_clock=clocks, climate_fire=fires)
+        climates.validate(cases)
+        for rows, case, field, bad in [
+            (sites, "Launch/Desert", "rest", {}), (sites, "Uplands/HighPeaks", "sky", {}),
+            (sites, "LaunchWilderness/Taiga", "x", 0), (clocks, "Nether", "precipitation", "Rain"),
+            (fires, "desert/Rain/false", "planks", False), (fires, "plains/Rain/false", "netherrack", False),
+            (fires, "plains/Thunder/false", "basin", 2), (fires, "peaks/Rain/false", "afterburn", 0),
+            (fires, "plains/Rain/true", "local", "Rain"), (fires, "plains/Rain/false", "fire", 0),
+        ]:
+            with patch.dict(rows[case], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                climates.validate(cases)
+        del sites["UplandsWilderness/SandstoneBluffs"]
+        with self.assertRaisesRegex(ValueError, "SandstoneBluffs"):
+            climates.validate(cases)

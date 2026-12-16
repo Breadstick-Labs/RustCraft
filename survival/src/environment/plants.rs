@@ -629,6 +629,37 @@ mod tests {
     use super::*;
 
     const NEAR: Point = [15.5, 112., 0.5];
+    #[test]
+    fn local_rain_and_irrigation_reach_soil_independently() {
+        use rustcraft_voxel::Generator::*;
+        for (generator, x, z, rains) in [
+            (Uplands, 0, 0, true),
+            (Uplands, -62, 0, false),
+            (Uplands, 0, -62, false),
+            (Uplands, -217, 31, false),
+            (Nether, 0, 0, false),
+            (End, 0, 0, false),
+        ] {
+            let mut w = World::with_generator(79, generator);
+            let p = [x, 116, z];
+            for y in 117..128 {
+                w.set(x, y, z, Block::Air);
+            }
+            w.set(x, 116, z, Block::Farmland);
+            for weather in [Weather::Clear, Weather::Rain, Weather::Thunder] {
+                w.set(x, 118, z, Block::Air);
+                assert_eq!(
+                    hydrated(&mut w, weather, p),
+                    rains && weather != Weather::Clear
+                );
+                w.set(x, 118, z, Block::Glass);
+                assert!(!hydrated(&mut w, weather, p));
+                w.set(x + 1, 116, z, Block::Water);
+                assert!(hydrated(&mut w, weather, p));
+                w.set(x + 1, 116, z, Block::Air);
+            }
+        }
+    }
 
     #[test]
     fn irrigation_reaches_four_cells_on_both_axes_at_soil_height_or_one_above() {

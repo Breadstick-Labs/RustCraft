@@ -11,6 +11,7 @@ import subprocess
 import sys
 from collections import Counter, defaultdict
 
+import climates
 import dynamics
 import interactions
 import reference
@@ -391,6 +392,7 @@ def validate_samples(cases):
     validate_landings(cases)
     dynamics.validate_shore(cases)
     interactions.validate_shelter(cases)
+    climates.validate(cases)
     interactions.validate_followers(cases)
     interactions.validate_conduction(cases)
     interactions.validate_surfaces(cases)

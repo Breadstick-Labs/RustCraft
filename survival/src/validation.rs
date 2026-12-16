@@ -3,6 +3,7 @@
 mod bench;
 mod blocks;
 mod circuits;
+mod climates;
 mod crafting;
 mod descent;
 mod duration;
