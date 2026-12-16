@@ -262,7 +262,19 @@ impl Desktop {
         }
         self.encounter = self.life.encounter.view(self.player.feet);
         self.furnishings = self.life.furnishings.view(p);
-        self.action_sounds(self.life.time.saturating_sub(1), &[], true);
+        let previous = self.life.time.saturating_sub(1);
+        self.action_sounds(previous, &[], true);
+        if self.gameplay_audio() {
+            self.audio.devices(
+                self.life
+                    .machines
+                    .audible_devices(self.life.time, self.player.feet),
+                previous,
+                self.life.time,
+                self.player.feet,
+                self.prefs.sound,
+            );
+        }
         self.mining_feedback(self.explorer.mining_cell());
         let avatar = self.self_avatar();
 

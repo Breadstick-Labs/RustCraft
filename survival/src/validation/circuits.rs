@@ -378,6 +378,7 @@ fn clearing_the_head_space_retries_a_jammed_powered_piston() {
     }
 }
 
+mod device_sounds;
 mod heads;
 mod mounts;
 mod pistons;

@@ -1128,6 +1128,49 @@ test('a short tap keeps a full bottle and holding Use drinks it at full food', a
   expect(speed.ticks).toBeLessThanOrEqual(3600)
 })
 
+test('a door sounds once on opening and closing, and stays silent on reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    window.hinges = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const buffer = this.buffer
+      if (buffer?.sampleRate === 24000 && [7560, 6048].includes(buffer.length) &&
+          buffer.getChannelData(0).some(v => Math.abs(v) > 0.001)) {
+        window.hinges.push(buffer.length)
+      }
+      return start.apply(this, args)
+    }
+  })
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 324, count: 1, meta: 0 }
+    // Aim across the hinge so the ray meets both panel orientations.
+    Object.assign(info.player, { yaw: -0.18, pitch: -0.585 })
+  })
+  const hear = () => page.evaluate(() => window.hinges)
+  const use = async () => {
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 5)
+  }
+  await use()
+  expect(await hear()).toEqual([])
+  await use()
+  await page.screenshot({ path: test.info().outputPath('open-door.png') })
+  await expect.poll(hear).toEqual([7560])
+  await saveAndLeave(page)
+  expect(await hear()).toEqual([7560])
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  await page.mouse.click(552, 354)
+  await screen(page, 'solo')
+  await frames(page, 6)
+  expect(await hear()).toEqual([])
+  await use()
+  await page.screenshot({ path: test.info().outputPath('closed-door.png') })
+  await expect.poll(hear).toEqual([6048])
+})
+
 test('a tuned note sounds once per press and a tap plays the saved pitch', async ({ page }) => {
   await page.addInitScript(() => {
     const start = AudioBufferSourceNode.prototype.start

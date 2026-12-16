@@ -232,3 +232,42 @@ class Catchment(TestCase):
         del rows["snow/2"]
         with self.assertRaisesRegex(ValueError, "coverage"):
             dynamics.validate_catchment(cases)
+
+
+class Devices(TestCase):
+    def test_full_schedules_and_ranges_including_blocked_strokes(self):
+        rows = {}
+
+        def pair(key, timbre, end, percentage, radius=16):
+            rows[key] = {"events": [
+                dict(tick=1, radius=radius, volume_percent=percentage, sound=timbre + "(true)"),
+                dict(tick=end, radius=radius, volume_percent=percentage, sound=timbre + "(false)"),
+            ]}
+
+        for name, kind, end, gain in [
+            ("Lever", "Lever", 4, 30), ("StoneButton", "Button", 21, 30),
+            ("StonePlate", "StonePlate", 21, 30), ("WoodPlate", "WoodPlate", 21, 30),
+            ("WoodDoor", "WoodDoor", 4, 90), ("Trapdoor", "Hatch", 4, 90),
+            ("FenceGate", "Gate", 4, 90),
+        ]:
+            pair("hand/" + name, kind, end, gain)
+        for side in ("north", "south", "east", "west"):
+            for label, kind in (("door", "WoodDoor"), ("iron", "IronDoor"),
+                                ("gate", "Gate"), ("hatch", "Hatch")):
+                pair(f"power/{label}/{side}", kind, 8, 90)
+            for label in ("piston", "sticky"):
+                pair(f"power/{label}/{side}", "Piston", 8, 50, 8)
+            rows["power/blocked/" + side] = {"events": []}
+            for label, kind in (("loaded", "Dispense"), ("empty", "Empty")):
+                rows[f"power/{label}/{side}"] = dict(events=[
+                    dict(tick=5, sound=kind, radius=16, volume_percent=100)])
+        cases = {"device_sound": rows}
+        dynamics.validate_device_sounds(cases)
+        for key, field, wrong in [("hand/Lever", "tick", 2), ("power/sticky/south", "radius", 16),
+                                  ("hand/StoneButton", "volume_percent", 90),
+                                  ("power/loaded/west", "sound", "Empty")]:
+            with patch.dict(rows[key]["events"][0], {field: wrong}), self.assertRaisesRegex(ValueError, "events"):
+                dynamics.validate_device_sounds(cases)
+        rows["power/blocked/east"] = rows["power/piston/east"]
+        with self.assertRaisesRegex(ValueError, "blocked/east"):
+            dynamics.validate_device_sounds(cases)

@@ -523,6 +523,11 @@ impl Realm {
             clock: layer.life.world_time(),
             simulation_clock: layer.life.time,
             blast_effects: layer.life.blast_effects(p.player.feet),
+            devices: layer
+                .life
+                .machines
+                .audible_devices(layer.life.time, p.player.feet)
+                .collect(),
             notes: {
                 let mut notes: Vec<_> = rustcraft_voxel::machines::Note::audible(
                     &layer.life.notes,

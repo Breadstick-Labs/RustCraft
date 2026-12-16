@@ -217,3 +217,32 @@ def validate_catchment(cases):
             health = 13 if name == "fall" else (20 if extinguished else 19)
             expect(row, f"catchment/{key}", water=level-int(spent), air=300,
                    health=health, fire=fire, edit=spent)
+
+
+def validate_device_sounds(cases):
+    rows = cases.get("device_sound", {})
+    held = {"Lever": "Lever", "StoneButton": "Button", "StonePlate": "StonePlate",
+            "WoodPlate": "WoodPlate", "WoodDoor": "WoodDoor", "Trapdoor": "Hatch",
+            "FenceGate": "Gate"}
+    powered = {"door": "WoodDoor", "iron": "IronDoor", "hatch": "Hatch",
+               "gate": "Gate", "piston": "Piston", "sticky": "Piston"}
+    sides = ("east", "west", "north", "south")
+    require("device_sound", rows.keys(), [
+        *(f"hand/{name}" for name in held),
+        *combinations(["power"], (*powered, "blocked", "loaded", "empty"), sides),
+    ])
+    for key, row in rows.items():
+        path, name, *_ = key.split("/")
+        if name in ("loaded", "empty"):
+            expected = [dict(tick=5, sound="Dispense" if name == "loaded" else "Empty",
+                             radius=16, volume_percent=100)]
+        elif name == "blocked":
+            expected = []
+        else:
+            kind = held[name] if path == "hand" else powered[name]
+            release = 8 if path == "power" else 21 if name in ("StoneButton", "WoodPlate", "StonePlate") else 4
+            volume = 30 if kind in ("Lever", "Button", "WoodPlate", "StonePlate") else 50 if kind == "Piston" else 90
+            expected = [dict(tick=t, sound=f"{kind}({active})",
+                             radius=8 if kind == "Piston" else 16, volume_percent=volume)
+                        for t, active in ((1, "true"), (release, "false"))]
+        expect(row, f"device_sound/{key}", events=expected)

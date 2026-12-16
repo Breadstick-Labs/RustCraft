@@ -15,7 +15,7 @@ impl Machines {
             76 => toggle(Block::RedstoneTorch, Block::UnlitRedstoneTorch),
             93 => toggle(Block::PoweredRepeater, Block::Repeater),
             64 | 71 | 96 | 107 => {
-                self.door(w, p, id, on);
+                self.door(w, p, id, on, time);
                 return;
             }
             25 if on => {
@@ -42,17 +42,43 @@ impl Machines {
                     if slot.2 == 0 {
                         n.magazine.remove(0);
                     }
+                    self.emit(time, p, DeviceSound::Dispense);
+                } else {
+                    self.emit(time, p, DeviceSound::Empty);
                 }
                 return;
             }
             _ => return,
         };
+        let click = match id {
+            69 => Some(DeviceSound::Lever(on)),
+            70 => Some(DeviceSound::StonePlate(on)),
+            72 => Some(DeviceSound::WoodPlate(on)),
+            77 => Some(DeviceSound::Button(on)),
+            _ => None,
+        };
+        if let Some(sound) = click
+            && read(w, p) != b
+        {
+            self.emit(time, p, sound);
+        }
         self.write(w, p, b);
     }
 
-    pub(super) fn door(&mut self, w: &mut World, p: Cell, id: u16, open: bool) {
+    pub(super) fn door(&mut self, w: &mut World, p: Cell, id: u16, open: bool, time: u64) {
         let base = read(w, p);
-        self.write(w, p, base.door_state(false, open));
+        let next = base.door_state(false, open);
+        if next != base {
+            let sound = match id {
+                64 => DeviceSound::WoodDoor(open),
+                71 => DeviceSound::IronDoor(open),
+                96 => DeviceSound::Hatch(open),
+                107 => DeviceSound::Gate(open),
+                _ => unreachable!(),
+            };
+            self.emit(time, p, sound);
+        }
+        self.write(w, p, next);
         if matches!(id, 64 | 71) {
             let top = offset(p, [0, 1, 0], 1);
             if read(w, top).is_upper_door() {
@@ -178,8 +204,10 @@ impl Machines {
                 self.shift(w, from, offset(from, d, 1));
             }
             self.write(w, head, Block::piston_head(d));
+            self.emit(time, p, DeviceSound::Piston(true));
         } else if read(w, head).fits_piston(d) {
             self.write(w, head, Block::Air);
+            self.emit(time, p, DeviceSound::Piston(false));
             if self.nodes[&p].id == 29 {
                 let from = offset(head, d, 1);
                 if self.movable(from, read(w, from)) && push(w, Stroke::pull(head, d)) {

@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 mod blast;
 pub use blast::Blast;
 mod devices;
+mod sound;
+pub use sound::{DeviceEvent, DeviceSound};
 mod notes;
 mod push;
 pub use push::Stroke;
@@ -195,6 +197,8 @@ pub struct Machines {
     changed: BTreeSet<Cell>,
     #[serde(skip)]
     effects: Vec<Effect>,
+    #[serde(skip)]
+    sounds: VecDeque<DeviceEvent>,
 }
 
 // A sequence also works in JSON save files, where coordinate arrays cannot be map keys.
@@ -443,7 +447,7 @@ impl Machines {
             // next power edge, even if the current input is held high.
             64 | 96 | 107 => {
                 let open = block.is_open_door() || block.is_open_trapdoor() || block.is_open_gate();
-                self.door(w, p, id, !open);
+                self.door(w, p, id, !open, time);
             }
             77 if n.manual => return true,
             77 => {
@@ -584,6 +588,13 @@ impl Machines {
         mut try_entities: impl FnMut(&mut World, Stroke) -> bool,
     ) {
         w.pushes.clear();
+        while self
+            .sounds
+            .front()
+            .is_some_and(|event| time.wrapping_sub(event.tick) >= DeviceEvent::WINDOW)
+        {
+            self.sounds.pop_front();
+        }
         // Keep overdue fuses in the saved queue, oldest first. Chained fuses
         // start when their parent actually explodes, even after a backlog.
         for _ in 0..TNT_PER_TICK {

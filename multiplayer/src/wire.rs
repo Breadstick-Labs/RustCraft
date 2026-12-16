@@ -176,6 +176,7 @@ pub struct Frame {
     pub simulation_clock: u64,
     pub blast_effects: Vec<(u64, [i32; 3])>,
     pub notes: Vec<rustcraft_voxel::machines::Note>,
+    pub devices: Vec<rustcraft_voxel::machines::DeviceEvent>,
     pub light: Option<[i32; 3]>,
     pub furnace: Option<rustcraft_survival::Furnace>,
     pub chest: Option<Vec<Option<rustcraft_survival::Stack>>>,

@@ -318,6 +318,15 @@ impl Desktop {
         self.player.feet = frame.player.feet;
         let since = self.remote.previous_action_tick(self.life.time);
         self.action_sounds(since, &frame.peers, newest);
+        if self.gameplay_audio() {
+            self.audio.devices(
+                frame.devices.into_iter(),
+                since,
+                self.life.time,
+                self.player.feet,
+                self.prefs.sound,
+            );
+        }
         if self.gameplay_audio()
             && let Some(block) = confirmed_placement(frame.placement, since, self.life.time)
         {

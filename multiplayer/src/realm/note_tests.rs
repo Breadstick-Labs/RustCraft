@@ -147,3 +147,55 @@ fn a_serialized_frame_respects_the_sphere_the_layer_and_the_replay_window() -> R
     assert!(snapshot(&r, B)?.notes.is_empty());
     Ok(())
 }
+
+#[test]
+fn only_nearby_listeners_receive_the_door_and_its_motion_is_not_replayed_after_restart()
+-> Result<()> {
+    use rustcraft_voxel::machines::DeviceSound;
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    assert!(layer.life.change(&mut layer.world, AT, Block::WoodDoor));
+    layer
+        .life
+        .machines
+        .edit(&mut layer.world, AT, [0., 0., -1.], [0, -1, 0]);
+    press(&mut r, A, Command::Use)?;
+    r.step();
+    let frame = snapshot(&r, B)?;
+    assert_eq!(frame.devices.len(), 1);
+    assert_eq!(frame.devices[0].at, AT);
+    assert_eq!(frame.devices[0].tick, frame.simulation_clock);
+    assert_eq!(frame.devices[0].sound, DeviceSound::WoodDoor(true));
+    assert_eq!(snapshot(&r, A)?.devices, frame.devices);
+    assert_eq!(snapshot(&r, A)?.placement, None);
+    r.online
+        .get_mut(&B)
+        .unwrap()
+        .player
+        .relocate([15.5, 116.5, 16.5]);
+    assert!(snapshot(&r, B)?.devices.is_empty());
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "33", None)?;
+    r.join(A, "North".into(), 2)?;
+    assert!(snapshot(&r, A)?.devices.is_empty());
+    // The original ray goes straight through an open doorway. Turn
+    // toward the panel, which now occupies x in [15, 15 + 3/16].
+    press(&mut r, A, Command::Use)?;
+    r.step();
+    assert!(snapshot(&r, A)?.devices.is_empty());
+    r.input(
+        &A,
+        Input {
+            command: Some(Command::Use),
+            yaw: -0.13,
+            ..Default::default()
+        },
+    )?;
+    r.step();
+    let f = snapshot(&r, A)?;
+    assert_eq!(f.devices.len(), 1);
+    assert_eq!(f.devices[0].sound, DeviceSound::WoodDoor(false));
+    Ok(())
+}
