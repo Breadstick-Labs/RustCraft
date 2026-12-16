@@ -3,21 +3,27 @@ use crate::{Stack, enchant::Enchantments, environment::mix, life::Cell};
 use rustcraft_voxel::Block;
 
 #[derive(Clone, Copy)]
-pub(crate) struct HarvestRoll(u64);
+pub(crate) struct HarvestRoll {
+    ordinary: u64,
+    plant: u64,
+}
 
 impl HarvestRoll {
     pub(crate) fn new(seed: u64, time: u64, [x, y, z]: Cell) -> Self {
-        Self(mix(seed
-            ^ time
-            ^ (x as u64).rotate_left(21)
-            ^ (y as u64).rotate_left(42)
-            ^ z as u64))
+        let position = seed ^ (x as u64).rotate_left(21) ^ (y as u64).rotate_left(42) ^ z as u64;
+        // A player can cut one plant per tick along a row. Raw time XOR z
+        // cancels when both advance together, repeating the entire payout.
+        // Separate the clock for instant harvests and preserve other rolls.
+        Self {
+            ordinary: mix(position ^ time),
+            plant: mix(position ^ time.wrapping_mul(0x9e3779b97f4a7c15)),
+        }
     }
 
     /// A successful pick break of a spawner destroys the cage even with
     /// Silk Touch. Ores give XP only when converted to their products.
     pub(crate) fn experience(self, block: u16, silk: bool) -> u32 {
-        let roll = mix(self.0 ^ 0x7870);
+        let roll = mix(self.ordinary ^ 0x7870);
         match block {
             52 => 15 + (roll % 15 + mix(roll) % 15) as u32,
             _ if silk => 0,
@@ -29,8 +35,7 @@ impl HarvestRoll {
         }
     }
 
-    fn successes(self, attempts: u8, numerator: u8, denominator: u64) -> u8 {
-        let mut roll = self.0;
+    fn successes(mut roll: u64, attempts: u8, numerator: u8, denominator: u64) -> u8 {
         let mut count = 0;
         for _ in 0..attempts {
             count += u8::from(roll % denominator < u64::from(numerator));
@@ -78,7 +83,10 @@ impl HarvestRoll {
         }
         let rank = if silk { 0 } else { spells.level(35).min(3) };
         let fortune = u64::from(rank);
-        let roll = self.0;
+        let roll = match block {
+            31 | 32 | 59 | 104 | 105 | 115 => self.plant,
+            _ => self.ordinary,
+        };
         match block {
             13 if !silk && roll.is_multiple_of(10 - 3 * fortune) => return Some(Stack::one(318)),
             16 | 21 | 56 => {
@@ -94,14 +102,14 @@ impl HarvestRoll {
                 stack.count += (mix(roll) % (1 + 2 * fortune)) as u8;
             }
             32 if stack.id == 280 => stack.count = (roll % 3) as u8,
-            59 if age == 7 => stack.count += self.successes(3 + rank, 4, 7),
+            59 if age == 7 => stack.count += Self::successes(roll, 3 + rank, 4, 7),
             73 | 74 => stack.count += (roll % (2 + fortune)) as u8,
             89 | 103 => {
                 let (spread, cap) = if block == 89 { (3, 4) } else { (5, 9) };
                 stack.count = (stack.count + (roll % (spread + fortune)) as u8).min(cap);
             }
             99 | 100 => stack.count = (roll % 9).saturating_sub(6) as u8,
-            104 | 105 => stack.count = self.successes(3, age + 1, 15),
+            104 | 105 => stack.count = Self::successes(roll, 3, age + 1, 15),
             115 if age == 7 => stack.count = 2 + (roll % (3 + fortune)) as u8,
             _ => {}
         }
@@ -217,6 +225,34 @@ mod tests {
             for (count, divisor) in counts.into_iter().zip(rates) {
                 let p = 1. / f64::from(divisor);
                 assert!((f64::from(count) / N as f64 - p).abs() < 4. * (p / N as f64).sqrt());
+            }
+        }
+    }
+
+    #[test]
+    fn consecutive_harvests_do_not_repeat_the_same_draw_along_a_row() {
+        for b in [
+            Block::Wheat,
+            Block::MelonStem,
+            Block::PumpkinStem,
+            Block::NetherWart,
+        ] {
+            let base = harvest(b.launch_id(), 0, false, true).unwrap().drop;
+            for axis in [0, 2] {
+                let mut same = 0;
+                for start in 1024..1536 {
+                    let row: [u8; 4] = std::array::from_fn(|i| {
+                        let mut at = [0, 116, 0];
+                        at[axis] = i as i32;
+                        HarvestRoll::new(77, start + i as u64, at)
+                            .product(b, 7, Default::default(), base)
+                            .map_or(0, |s| s.count)
+                    });
+                    same += usize::from(row == [row[0]; 4]);
+                }
+                // Each distribution has under a 5% chance of four equal
+                // results. Allow wide sampling variation, but never 1 in 4.
+                assert!(same < 80, "{b:?}, axis {axis}: {same} identical rows");
             }
         }
     }
