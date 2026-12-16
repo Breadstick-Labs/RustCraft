@@ -179,6 +179,21 @@ class ItemReportTests(unittest.TestCase):
         html = (self.new / "index.html").read_text(encoding="utf-8")
         self.assertEqual(html.count('"panes": ["source"]'), 5)
 
+    def test_secondary_materials_participate_in_source_comparisons(self):
+        for group in report.GROUPS:
+            self.manifest[group][1]["tiles"]["parts"] = {"Frame": [15, 16, 17], "Pillow": [105, 106, 107]}
+        self.assertEqual(self.check(), 1)
+        (self.old / "catalog.json").write_bytes((self.new / "catalog.json").read_bytes())
+        self.assertEqual(self.check(), 0)
+        self.manifest["tile_sha256"]["terrain:106"] = "e"*64
+        self.assertEqual(self.check(), 1)
+        html = (self.new / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(html.count('"panes": ["source"]'), 3)
+        for bad in [None, {}, [15], [1, 2, 384], [105, 106, "107"]]:
+            self.manifest["states"][1]["tiles"]["parts"]["Frame"] = bad
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "Invalid source tiles"):
+                self.check()
+
     def test_water_surface_is_a_separate_source_on_filled_states(self):
         self.manifest["states"][1]["tiles"]["water"] = 28
         self.write()

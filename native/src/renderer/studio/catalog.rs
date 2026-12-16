@@ -5,7 +5,7 @@ use rustcraft_survival::{
     ITEMS, RECIPES, SMELTING, Stack, alchemy, creative, item, labels, placement,
 };
 use rustcraft_voxel::Block;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone)]
 pub(super) struct Entry {
@@ -18,12 +18,16 @@ pub(super) struct Entry {
     search: String,
 }
 
-#[derive(Clone, Copy, serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 pub(super) struct Tiles {
     pub sprite: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worn: Option<u32>,
     pub terrain: Option<[u32; 3]>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub parts: BTreeMap<&'static str, [u32; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub procedural: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub water: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -34,15 +38,30 @@ pub(super) struct Tiles {
 
 impl Tiles {
     pub fn new(stack: Option<Stack>, block: Option<Block>) -> Self {
+        let faces = |b| [0, 1, 2].map(|face| terrain::source_tile(b, face) & 511);
         Self {
             sprite: stack.filter(|s| s.id >= 256).map(|s| {
                 let [x, y] = item_art::sprite_origin(s);
                 y + x / 16
             }),
             worn: stack.and_then(|s| item_art::armor_tile(s.id)),
-            terrain: block
-                .filter(|&b| b != Block::Air)
-                .map(|b| [0, 1, 2].map(|face| terrain::source_tile(b, face) & 511)),
+            terrain: block.filter(|&b| b != Block::Air).map(faces),
+            // Both directions of the paired exhibit include the legs and
+            // pillow. The legacy single-cell mattress has neither.
+            parts: if block.is_some_and(|b| b.bed_partner([0; 3]).is_some()) {
+                BTreeMap::from([
+                    ("Frame", faces(Block::Planks)),
+                    ("Pillow", faces(Block::Wool)),
+                ])
+            } else {
+                BTreeMap::new()
+            },
+            procedural: block
+                .filter(|&b| crate::machine_art::special(b))
+                .map(|b| match b {
+                    Block::StandingSign | Block::WallSign => "field_art::sign_board",
+                    _ => "machine_art::device",
+                }),
             water: block
                 .and_then(rustcraft_voxel::shape::cauldron_water)
                 .map(|_| terrain::source_tile(Block::Water, 1) & 511),
@@ -69,13 +88,15 @@ impl Tiles {
         }
     }
 
-    fn matches(self, query: &str) -> bool {
+    fn matches(&self, query: &str) -> bool {
         match query.split_once(':') {
             Some(("sprite", n)) => n
                 .parse::<u32>()
                 .is_ok_and(|i| self.sprite == Some(i) || self.worn == Some(i)),
             Some(("terrain", n)) => n.parse::<u32>().is_ok_and(|tile| {
-                self.water == Some(tile) || self.terrain.is_some_and(|t| t.contains(&tile))
+                self.water == Some(tile)
+                    || self.terrain.is_some_and(|t| t.contains(&tile))
+                    || self.parts.values().any(|part| part.contains(&tile))
             }),
             Some(("variant", n)) => self
                 .variant
@@ -85,15 +106,17 @@ impl Tiles {
     }
 }
 
+fn automatic(block: Block) -> Block {
+    if block == Block::Bed {
+        block.facing([0., 0., -1.])
+    } else {
+        block.placed()
+    }
+}
+
 impl Entry {
     pub fn placed(&self) -> Option<Block> {
-        self.block.map(|block| {
-            if block == Block::Bed {
-                block.facing([0., 0., -1.])
-            } else {
-                block.placed()
-            }
-        })
+        self.block.map(automatic)
     }
 
     pub fn matches(&self, query: &str) -> bool {
@@ -132,7 +155,7 @@ pub(super) struct State {
     pub item: Option<usize>,
     pub name: String,
     pub caption: String,
-    tiles: Tiles,
+    pub tiles: Tiles,
     search: String,
 }
 
@@ -239,7 +262,7 @@ pub(super) fn items() -> Vec<Entry> {
                 stack,
                 key,
                 name,
-                tiles: Tiles::new(Some(stack), block.or_else(|| cargo(stack))),
+                tiles: Tiles::new(Some(stack), block.map(automatic).or_else(|| cargo(stack))),
                 creative: palette.contains(&(id, meta)),
                 block,
                 search,
@@ -281,7 +304,12 @@ mod tests {
         for level in 0..=3 {
             assert_eq!(wet.contains(&Block::cauldron(level)), level != 0);
         }
-        assert_eq!(find("terrain:105").len(), 16);
+        for tile in ["terrain:15", "terrain:105"] {
+            let matches = find(tile);
+            assert!(!matches.contains(&Block::Bed));
+            assert_eq!(matches.iter().filter(|b| b.launch_id() == 26).count(), 8);
+        }
+        assert_eq!(find("terrain:105").len(), 16 + 8);
     }
 
     #[test]
@@ -297,8 +325,19 @@ mod tests {
         assert!(find("terrain:135").contains(&"44:4"));
         assert!(find("terrain:135").contains(&"43:4"));
         assert!(find("terrain:135").contains(&"45:0"));
-        assert_eq!(find("terrain:105").len(), 16);
-        assert!(find("terrain:78").contains(&"355:0"));
+        assert_eq!(find("terrain:105").len(), 16 + 2);
+        for query in [
+            "terrain:15",
+            "terrain:16",
+            "terrain:17",
+            "terrain:78",
+            "terrain:105",
+            "terrain:106",
+            "terrain:107",
+        ] {
+            let related = find(query);
+            assert!(related.contains(&"26:0") && related.contains(&"355:0"));
+        }
         for (tile, key) in [("terrain:162", "342:0"), ("terrain:183", "343:0")] {
             assert!(find(tile).contains(&key));
             let cart = entries.iter().find(|entry| entry.key == key).unwrap();
@@ -324,6 +363,24 @@ mod tests {
             }
             if let Some(tiles) = entry.tiles.terrain {
                 assert!(tiles.iter().all(|&t| t < 384));
+            }
+        }
+    }
+
+    #[test]
+    fn assigned_faces_are_distinct_from_model_colors() {
+        for &block in Block::ALL {
+            let tiles = Tiles::new(None, Some(block));
+            if crate::machine_art::special(block) {
+                assert!(tiles.terrain.is_some());
+                assert!(tiles.procedural.is_some());
+                assert!(
+                    crate::machine_art::portable(block)
+                        .iter()
+                        .all(|v| v.tile == u32::MAX)
+                );
+            } else {
+                assert!(tiles.procedural.is_none());
             }
         }
     }

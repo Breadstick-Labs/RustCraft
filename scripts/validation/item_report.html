@@ -139,8 +139,12 @@ function tiles(row) {
   const result = [];
   if (row?.tiles?.sprite != null) result.push(['Sprite', 'sprite:' + row.tiles.sprite]);
   if (row?.tiles?.worn != null) result.push(['Worn', 'sprite:' + row.tiles.worn]);
-  const roles = row?.tiles?.roles ?? ['Side','Top','Base'];
+  const faces = ['Side','Top','Base'];
+  const roles = row?.tiles?.roles ?? faces;
   row?.tiles?.terrain?.forEach((id,i) => result.push([roles[i], 'terrain:' + id]));
+  for (const [part, slots] of Object.entries(row?.tiles?.parts ?? {})) {
+    slots.forEach((id,i) => result.push([part + ' ' + faces[i], 'terrain:' + id]));
+  }
   if (row?.tiles?.water != null) result.push(['Water', 'terrain:' + row.tiles.water]);
   [...new Set(row?.tiles?.variant)].forEach(id => result.push(['Variant', 'variant:' + id]));
   return result;
@@ -150,6 +154,9 @@ function addSources(parent, row) {
   if (!refs.length) return;
   const details = append(parent, 'details', '');
   append(details, 'summary', 'Source tiles · ' + refs.map(([,key]) => key).join(' · '));
+  if (row.tiles.procedural) {
+    append(details, 'p', 'Placed colors come from ' + row.tiles.procedural + '. The terrain tiles show pack assignments only.');
+  }
   details.ontoggle = () => {
     if (!details.open || details.querySelector('.tiles')) return;
     const list = append(details, 'div', '');

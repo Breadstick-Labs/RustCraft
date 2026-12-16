@@ -34,6 +34,8 @@ Select **Wearable armor** to inspect an equipped piece. **Wear matching set** pu
 
 The **Item** and **Worn** tiles show the loose sprite and the material sampled by the worn panels. For example, search `sprite:151` to find all four articles of chain armor. In both viewers, selecting a tile finds its other uses.
 
+For a paired bed, the source list includes the plank frame and wool pillow. Try `terrain:105` to find wool and every bed with a pillow. The original single-cell bed (`#26`) only displays the mattress. Where code supplies the placed colors, Studio names the drawing function. For instance, editing a rail's assigned terrain tile leaves the colors drawn by `machine_art::device` unchanged.
+
 Select **Food and drinks**, then switch on **Eat**, **Drink** or **Drink milk**. The progress slider scrubs the same action in first person and on the explorer. Space plays the meal at game speed. Browse to another food to compare at the same tick, or choose another kind of item to leave the pose. The studio drives the hand and observer gesture without consuming an item.
 
 To compare held items against a particular block, search for a state such as `#312` and select **Pin in first person**. Studio returns to the stack list. Choose `374:0` for the empty glass, then `373:0` and **Drink**. The background keeps the selected water level while the other panes follow the current item. A pin uses the standing player's camera and a single placed block at ground height. It leaves the exported regression sheets unchanged. In portrait, the close view crops the sides of the cauldron to keep the lowest waterline visible.

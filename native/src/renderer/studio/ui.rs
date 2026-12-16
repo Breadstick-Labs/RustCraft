@@ -512,18 +512,16 @@ impl Studio {
                 });
             });
         }
+        let sources = self
+            .controls
+            .state
+            .map_or(&entry.tiles, |b| &self.states[b as usize].tiles);
         if let Some(b) = self
             .controls
             .state
-            .or(entry.block)
+            .or_else(|| entry.placed())
             .or_else(|| catalog::cargo(stack))
-            && let catalog::Tiles {
-                terrain: Some(tiles),
-                water,
-                roles,
-                variant,
-                ..
-            } = catalog::Tiles::new(None, Some(b))
+            && let Some(tiles) = sources.terrain
         {
             if entry.tiles.sprite.is_some() {
                 ui.small(if entry.block.is_some() {
@@ -532,24 +530,34 @@ impl Studio {
                     "Cart cargo"
                 });
             }
-            ui.horizontal(|ui| {
-                for (tile, label) in tiles
-                    .into_iter()
-                    .zip(roles.unwrap_or(["Side", "Top", "Base"]))
-                {
-                    ui.vertical(|ui| {
-                        if tile_image(ui, &self.atlas, tile, 56., "terrain") {
-                            lookup = Some(format!("terrain:{tile}"));
-                        }
-                        ui.small(label);
-                        ui.monospace(format!("{tile}"));
-                    });
-                }
-            });
+            if let Some(model) = sources.procedural {
+                ui.small("Placed colors come from");
+                ui.monospace(model);
+                ui.small("Terrain assignments only");
+            }
+            let faces = ["Side", "Top", "Base"];
+            let mut show_faces = |ui: &mut Ui, tiles: [u32; 3], labels: [&str; 3]| {
+                ui.horizontal(|ui| {
+                    for (tile, label) in tiles.into_iter().zip(labels) {
+                        ui.vertical(|ui| {
+                            if tile_image(ui, &self.atlas, tile, 56., "terrain") {
+                                lookup = Some(format!("terrain:{tile}"));
+                            }
+                            ui.small(label);
+                            ui.monospace(format!("{tile}"));
+                        });
+                    }
+                });
+            };
+            show_faces(ui, tiles, sources.roles.unwrap_or(faces));
+            for (&name, &tiles) in &sources.parts {
+                ui.small(name);
+                show_faces(ui, tiles, faces);
+            }
             if terrain::face_tile(b, 0) & terrain::VARIANT_TINT != 0 {
                 ui.small("Color tint applied in game");
             }
-            if let Some(tile) = water {
+            if let Some(tile) = sources.water {
                 ui.horizontal(|ui| {
                     if tile_image(ui, &self.atlas, tile, 56., "terrain") {
                         self.filter = Filter::States;
@@ -558,7 +566,7 @@ impl Studio {
                     ui.monospace(format!("Water {tile}"));
                 });
             }
-            if let Some(faces) = variant {
+            if let Some(faces) = sources.variant {
                 ui.small("Variant art used in game");
                 ui.horizontal(|ui| {
                     for tile in faces

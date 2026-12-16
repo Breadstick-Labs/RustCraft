@@ -36,10 +36,33 @@ def tile_keys(row):
         yield f'sprite:{assigned["worn"]}'
     for tile in assigned["terrain"] or ():
         yield f"terrain:{tile}"
+    for part in sorted(assigned.get("parts", {})):
+        for tile in assigned["parts"][part]:
+            yield f"terrain:{tile}"
     if "water" in assigned:
         yield f'terrain:{assigned["water"]}'
     for tile in assigned.get("variant", ()):
         yield f"variant:{tile}"
+
+
+def validate_tiles(row, group, hashes):
+    def face_set(values):
+        return isinstance(values, list) and len(values) == 3 and all(type(v) is int for v in values)
+
+    tiles = row["tiles"]
+    faces, parts = tiles["terrain"], tiles.get("parts", {})
+    error = f"Invalid source tiles for {group} {row['key']}"
+    if (faces is None and ("water" in tiles or "variant" in tiles or "procedural" in tiles or parts)
+            or faces is not None and not face_set(faces)
+            or "water" in tiles and group != "states"
+            or "variant" in tiles and not face_set(tiles["variant"])
+            or "procedural" in tiles and not isinstance(tiles["procedural"], str)
+            or not isinstance(parts, dict)
+            or any(not name.strip() or not face_set(values) for name, values in parts.items())):
+        raise ValueError(error)
+    refs = set(tile_keys(row))
+    if not refs <= hashes.keys() or (not refs and row["key"] != "0"):
+        raise ValueError(error)
 
 
 def validate_grips(row, sheets, cells):
@@ -189,13 +212,7 @@ def read_export(folder, root):
                     raise ValueError(f"Invalid meal entry for {key}")
                 validate_meal(row, sheets, cells)
             if "tile_sha256" in data:
-                refs = set(tile_keys(row))
-                faces = row["tiles"]["terrain"]
-                if (not refs <= data["tile_sha256"].keys() or (not refs and key != "0")
-                        or ("water" in row["tiles"] and (not states or faces is None))
-                        or ("variant" in row["tiles"] and (faces is None or len(row["tiles"]["variant"]) != 3))
-                        or (faces is not None and len(faces) != 3)):
-                    raise ValueError(f"Invalid source tiles for {group} {key}")
+                validate_tiles(row, group, data["tile_sha256"])
             row["sheet"] = local_url(folder / name, root)
             rows[key] = row
         if not rows or len(rows) != data["counts"][group]:
