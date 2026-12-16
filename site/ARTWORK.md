@@ -8,35 +8,38 @@ The site uses the game icon from `native/assets/icon.png`.
 
 ## In the game
 
-Seven of the eight gallery screenshots and the mining clip come from the [1.2.1 release](https://github.com/Breadstick-Labs/RustCraft/releases/tag/v1.2.1), revision `b9b5fec`. Verify the Mac ARM64 and web archives against the release checksums. The browser player’s WebAssembly bytes matched the released web archive. Keep the 16:9 frame intact and encode the stills in `public/gallery/` as 1280 × 720 WebP at quality 84.
+The eight 1.5.0 cards give short instructions directly on the page. Four open silent clips in the viewer. Selecting a clip loads just that recording. Reduced motion or data saving leaves the poster and manual controls. Browsers without VP9 or JavaScript can still open the images.
 
-| Still | Capture |
-| --- | --- |
-| diamond | Frame 120 of the native `demo` sequence, while the ore cracks |
-| cabin | Native `cabin` scene, exterior |
-| fishing | Native `fieldcraft` scene, with the float in the water |
-| harvest | Native `irrigation` scene in the 1.3.0 release build. Capture this scene with the matching executable before shipping the field guide. |
-| craft | Native `inventory` scene, with a log in the crafting grid |
-| trail, trade | `01-path.jpg` and `04-counter.jpg` from the [seed 64 Survival replay](scripts/trace-millwater.mjs). The replay hides the mouse capture hint for the stills and keeps the original PNGs. |
-| flight | Released browser game, Chromium with touch emulation at 896 × 504 and device scale 2. In Creative on seed 64, select stone bricks, double-tap Jump and hold the second tap until just above the trees. Look down the path toward the wharf. |
+| Scene | Source | Poster frame | Clip frames, inclusive |
+| --- | --- | ---: | ---: |
+| Raise a chick | Gallery | 51 | 0–119 |
+| Build a lakeside home | Hero | 344 | 168–347 |
+| Find your first diamond | Native demo | 121 | 42–191 |
+| Share a meal | Gallery | 165 | 120–215 |
+| Settle in for the night | Gallery | 216 | |
+| Step into the Nether | Gallery | 217 | |
+| Grow a golden field | Gallery | 218 | |
+| Bridge the gorge | Hero | 485 | |
 
-Run the following in the extracted Mac archive. Each scene uses a disposable world. The native stills are named `explore.png`. The mining sequence has 240 frames. The music control drives muted playback and reduced motion keeps the still.
+Keep the frames from the [hero shoot](HERO.md#direct-and-capture). The gallery uses the same GPU recorder for staged scenes of the new artwork, animal care, meal gestures and bed poses. The mining sequence uses the standard player’s first-person preview with its HUD. Run these commands from the checkout root with an empty gallery output directory. Substitute the matching player binary if using an extracted release.
 
 ```sh
-for scene in cabin fieldcraft inventory demo; do
-  RUSTCRAFT_PREVIEW_SCENE="$scene" RUSTCRAFT_PREVIEW_DIR="$PWD/$scene" \
-    ./RustCraft.app/Contents/MacOS/RustCraft --window-smoke
-done
-ffmpeg -framerate 30 -i demo/game-%04d.png -vf scale=1280:720:flags=lanczos \
-  -pix_fmt yuv420p -c:v libvpx-vp9 -b:v 0 -crf 39 -threads 6 -row-mt 1 \
-  -deadline good -cpu-used 3 -an overworld.webm
+RUSTCRAFT_FILM="$PWD/target/cinema/gallery" RUSTCRAFT_GALLERY=1 \
+  cargo test --locked --profile desktop -p rustcraft-native --features item-studio \
+  studio::cinema::capture -- --ignored --nocapture
+cargo build --locked --profile desktop -p rustcraft-native
+demo="$PWD/target/cinema/native/demo"
+mkdir -p "$demo"
+RUSTCRAFT_DATA_DIR="$demo/profile" RUSTCRAFT_PREVIEW_DIR="$demo" RUSTCRAFT_PREVIEW_SCENE=demo \
+  target/desktop/rustcraft-native --window-smoke
+node site/scripts/render-gallery.mjs target/cinema
 ```
 
-Run `npm run test:browser -- tests/website.spec.js` in `site/` to check the gallery at phone, tablet and desktop widths. The offline Millwater guide keeps its own `docs/millwater.jpg`.
+The [encoder](scripts/render-gallery.mjs) writes 1280 × 720 WebP images at quality 87 and silent VP9 videos at 30 fps. It checks each clip’s length. On a machine without libwebp, the 1.5.0 capture used the same RGB and Sharp fallback as the hero. Confirm the chick, the roof, the ore break and the two different meal gestures in the finished clips. Run `npm run test:browser -- tests/website.spec.js` from `site/` for the responsive gallery and opt-in audio checks.
 
 ## Soundtrack
 
-The [turntable](public/turntable.svg) layers a wooden cabinet, vinyl, two illustrated labels and a pivoting arm. Both sides play audio rendered by RustCraft.
+The [turntable](public/turntable.svg) layers a wooden cabinet, vinyl, two illustrated labels and a pivoting arm. Both sides play audio rendered by RustCraft. Only Play starts the soundtrack. Changing sides during playback keeps the music going. The gallery and hero operate independently.
 
 - **Side A · Copper Lake** uses the second 128-step loop of `native/src/score.rs` at gain 0.66, encoded as 24 kHz stereo MP3.
 - **Side B · Gameplay Theme** uses the 12-second `Cue::Music` from `native/src/audio.rs` at gain 1.0, variant 0, encoded as 24 kHz mono MP3. The game varies the opening note and schedules the cue during exploration. The site loops a single take.

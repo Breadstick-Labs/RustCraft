@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { archives, server, sums, workspaceTag } from '../../scripts/release.mjs'
+import { archives, tools, server, sums, workspaceTag } from '../../scripts/release.mjs'
 
 test('Worker serves the site, security headers, assets and custom 404', async ({ page, request }) => {
   const errors = []
@@ -30,15 +30,12 @@ test('all downloads are from one native release even without scripts', async ({ 
   const tag = process.env.RUSTCRAFT_TAG || workspaceTag()
   const repo = process.env.GITHUB_REPOSITORY ?? 'Breadstick-Labs/RustCraft'
   const prefix = 'https://github.com/' + repo + '/releases/download/' + tag + '/'
-  const expected = [...archives, sums, server]
+  const expected = [...archives, ...tools, sums, server]
   await expect(page.locator('.version')).toHaveText('Version ' + tag.slice(1))
   await expect(page.locator('.version')).toHaveAttribute('href', 'https://github.com/' + repo + '/releases/tag/' + tag)
-  await expect(page.getByRole('link', { name: /Explore Millwater Reach/ })).toHaveAttribute(
-    'href', 'https://github.com/' + repo + '/blob/' + tag + '/docs/millwater.md',
-  )
-  await expect(page.getByRole('link', { name: /Build a flood harvester/ })).toHaveAttribute(
-    'href', 'https://github.com/' + repo + '/blob/' + tag + '/docs/farming.md',
-  )
+  await expect(page.locator('#screenshots a[href*="/docs/"]')).toHaveCount(0)
+  await expect(page.locator('#screenshots .clip:visible')).toHaveCount(0)
+  await expect(page.locator('#tools a')).toHaveCount(4)
   const files = await page.locator('a[href*="/releases/download/"]').evaluateAll(links => links.map(a => a.href))
   expect(files.sort()).toEqual(expected.map(name => prefix + name).sort())
   await expect(page.locator('.notice')).toHaveCount(process.env.RUSTCRAFT_PRIVATE === 'true' ? 1 : 0)
@@ -58,6 +55,18 @@ test('all downloads are from one native release even without scripts', async ({ 
   await expect(page.locator('#music')).toBeHidden()
   await expect(page.locator('a[href="#music"]')).toBeHidden()
   await page.close()
+})
+
+test('the standalone tools link reveals the platform downloads without starting music', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Server and agent tools ↓' }).click()
+  await expect(page.locator('#tools a:visible')).toHaveCount(4)
+  await expect(page.locator('audio')).toHaveJSProperty('paused', true)
+  await page.reload()
+  await expect(page.locator('#tools a:visible')).toHaveCount(4)
+  await page.locator('#tools summary').click()
+  await page.getByRole('link', { name: 'Server and agent tools ↓' }).click()
+  await expect(page.locator('#tools a:visible')).toHaveCount(4)
 })
 
 test('server settings download provides safe defaults and the WSS options', async ({ page, request }) => {
@@ -97,15 +106,15 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
           [el, ...el.children].every(node => node.scrollWidth <= node.clientWidth + 1)
       })).toBe(true)
     }
-    await expect(page.locator('#music')).toHaveClass('playing')
-    await expect(page.locator('#demo video')).toBeHidden()
-    await expect(page.locator('#demo video')).toHaveJSProperty('paused', true)
+    await expect(page.locator('audio')).toHaveJSProperty('paused', true)
+    await expect(page.locator('.reel video')).toHaveCount(0)
     await page.getByLabel('Next screenshot').click()
-    await expect(visible.first()).toContainText('Build a timber cabin')
+    await expect(visible.first()).toContainText('Build a lakeside home')
     await visible.first().click()
     await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.locator('dialog video')).toHaveJSProperty('paused', true)
     await page.keyboard.press('ArrowRight')
-    await expect(page.locator('#caption')).toHaveText('Cast a line')
+    await expect(page.locator('#caption')).toHaveText('Find your first diamond')
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toBeHidden()
     await expect(visible.first()).toBeFocused()
@@ -134,14 +143,14 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
 test('the viewer loads all eight screenshots, including offscreen ones, and wraps', async ({ page }) => {
   await page.goto('/')
   const labels = [
-    { src: '/gallery/diamond.webp', caption: 'Mine for diamonds' },
-    { src: '/gallery/cabin.webp', caption: 'Build a timber cabin' },
-    { src: '/gallery/fishing.webp', caption: 'Cast a line' },
-    { src: '/gallery/harvest.webp', caption: 'Harvest with water' },
-    { src: '/gallery/craft.webp', caption: 'Turn logs into planks' },
-    { src: '/gallery/trail.webp', caption: 'Follow the mill trail' },
-    { src: '/gallery/trade.webp', caption: 'Trade for a clue' },
-    { src: '/gallery/flight.webp', caption: 'Fly above the trees' },
+    { src: '/gallery/chicks.webp', caption: 'Raise a chick' },
+    { src: '/gallery/homestead.webp', caption: 'Build a lakeside home' },
+    { src: '/gallery/ore.webp', caption: 'Find your first diamond' },
+    { src: '/gallery/supper.webp', caption: 'Share a meal' },
+    { src: '/gallery/rest.webp', caption: 'Settle in for the night' },
+    { src: '/gallery/ravine.webp', caption: 'Bridge the gorge' },
+    { src: '/gallery/wheat.webp', caption: 'Grow a golden field' },
+    { src: '/gallery/portal.webp', caption: 'Step into the Nether' },
   ]
   await expect(page.locator('#current')).toHaveText('01 / 08')
   await page.locator('.reel a:visible').first().click()
@@ -150,6 +159,13 @@ test('the viewer loads all eight screenshots, including offscreen ones, and wrap
   const picture = page.getByRole('dialog').getByRole('img')
   for (const shot of labels) {
     await expect(page.locator('#caption')).toHaveText(shot.caption)
+    const movie = page.locator('dialog video')
+    if (labels.indexOf(shot) < 4) {
+      await expect(movie).toHaveJSProperty('muted', true)
+      await expect(movie).toHaveAttribute('src', shot.src.replace('.webp', '.webm'))
+      await expect.poll(() => movie.evaluate(video => video.currentTime)).toBeGreaterThan(0)
+    } else await expect(movie).toHaveCount(0)
+    await expect(page.locator('audio')).toHaveJSProperty('paused', true)
     await expect(picture).toHaveJSProperty('src', new URL(shot.src, page.url()).href)
     await picture.evaluate(image => image.decode())
     const thumbnail = page.locator('.reel img[src="' + shot.src + '"]')
@@ -258,26 +274,43 @@ test('switching sides while a track loads cancels the old request', async ({ pag
 })
 
 for (const gesture of ['mouse', 'key', 'touch']) {
-  test('first ' + gesture + ' gesture starts Copper Lake and respects a later pause', async ({ browser }) => {
+  test('music stays silent after ' + gesture + ' gestures until Play', async ({ browser }) => {
     const page = await browser.newPage({ hasTouch: true })
+    const tracks = []
+    page.on('request', req => { if (req.url().endsWith('.mp3')) tracks.push(req.url()) })
     await page.goto('/')
-    const toggle = page.locator('#play')
-    await expect(toggle).toHaveText('Play')
-    if (gesture === 'key') await page.keyboard.press('Tab')
-    else if (gesture === 'touch') await page.locator('h1').tap()
+    if (gesture === 'key') {
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Space')
+    } else if (gesture === 'touch') await page.locator('.brand').tap()
     else await page.locator('h1').click()
-    await expect.poll(() => page.locator('audio').evaluate(audio => audio.currentTime)).toBeGreaterThan(0)
-    await expect(toggle).toHaveText('Pause')
-    await expect(page.locator('#music')).toHaveClass(/playing/)
-    const movie = page.locator('#demo video')
-    await expect(movie).toBeVisible()
-    await expect.poll(() => movie.evaluate(media => media.currentTime)).toBeGreaterThan(0)
-    await toggle.click()
+    await page.locator('a[href="#music"]').click()
+    await page.locator('.reel a:visible').first().click()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: /Gameplay Theme/ }).click()
+    await page.getByLabel('Volume').press('ArrowLeft')
+    const toggle = page.locator('#play')
+    const audio = page.locator('audio')
     await expect(toggle).toHaveText('Play')
+    await expect(audio).toHaveJSProperty('paused', true)
+    expect(tracks).toEqual([])
+    await toggle.click()
+    await expect.poll(() => audio.evaluate(el => el.currentTime)).toBeGreaterThan(0)
+    expect(tracks[0]).toMatch(/gameplay[.]mp3$/)
+    await toggle.click()
     await page.locator('h1').click()
     await expect(toggle).toHaveText('Play')
-    await expect(page.locator('#music')).not.toHaveClass(/playing/)
-    await expect(movie).toHaveJSProperty('paused', true)
+    await expect(audio).toHaveJSProperty('paused', true)
     await page.close()
   })
 }
+
+test('failed gallery playback leaves the still and closes cleanly', async ({ page }) => {
+  await page.route('**/gallery/chicks.webm', route => route.abort())
+  await page.goto('/')
+  await page.locator('.reel a:visible').first().click()
+  await expect(page.locator('dialog img')).toBeVisible()
+  await expect(page.locator('dialog video')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('dialog')).toBeHidden()
+})

@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { archives, server, sums, tagPattern, workspaceTag } from '../../scripts/release.mjs'
+import { archives, tools, server, sums, tagPattern, workspaceTag } from '../../scripts/release.mjs'
 import { metadata } from './metadata.mjs'
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)))
@@ -29,8 +29,10 @@ const fields = {
   silicon: assets + archives[1],
   intel: assets + archives[2],
   linux: assets + archives[3],
-  farming: github + '/blob/' + tag + '/docs/farming.md',
-  expedition: github + '/blob/' + tag + '/docs/millwater.md',
+  toolsWindows: assets + tools[0],
+  toolsSilicon: assets + tools[1],
+  toolsIntel: assets + tools[2],
+  toolsLinux: assets + tools[3],
   guide: github + '/blob/' + tag + '/docs/server.md',
   image: 'ghcr.io/' + repo.split('/')[0].toLowerCase() + '/rustcraft-server:' + tag.slice(1),
   compose: assets + server,
