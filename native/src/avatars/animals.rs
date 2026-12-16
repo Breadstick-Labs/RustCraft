@@ -4,19 +4,11 @@ use rustcraft_survival::life::{Creature, Point};
 
 const INK: [f32; 3] = [0.095, 0.068, 0.095];
 
-pub(super) fn draw(vertices: &mut Vec<Vertex>, at: Point, kind: Creature, fleece: u8, young: bool) {
-    let start = vertices.len();
+pub(super) fn draw(vertices: &mut Vec<Vertex>, at: Point, kind: Creature, fleece: u8) {
     if kind == Creature::Chicken {
         chicken(vertices, at);
     } else {
         quadruped(vertices, at, kind, fleece);
-    }
-    if young {
-        for vertex in &mut vertices[start..] {
-            for (value, origin) in vertex.pos.iter_mut().zip(at) {
-                *value = origin + (*value - origin) * 0.58;
-            }
-        }
     }
 }
 

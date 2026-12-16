@@ -552,6 +552,32 @@ mod tests {
     use std::collections::HashMap;
 
     #[test]
+    fn small_split_bodies_retain_their_own_layers_and_stay_inside_their_target() {
+        for kind in [Creature::Slime, Creature::MagmaCube] {
+            let at = Vec3::new(-10.5, 64.125, 16.25);
+            let mut parts = Vec::new();
+            CreatureModel::Adult(kind, 0).append(&mut parts, at.to_array());
+            let split = parts.len();
+            CreatureModel::Young(kind, 0).append(&mut parts, at.to_array());
+            let (adult, small) = parts.split_at(split);
+            assert_eq!(small.len(), if kind == Creature::Slime { 36 } else { 144 });
+            assert_eq!(adult.len(), small.len());
+            for (a, b) in adult.iter().zip(small) {
+                let offset = Vec3::from(b.pos) - at;
+                assert!(offset.abs_diff_eq((Vec3::from(a.pos) - at) * 0.5, 1e-5));
+                assert!(offset.x.abs().max(offset.z.abs()) <= 0.3);
+                assert!((0. ..=0.55).contains(&offset.y));
+                assert_eq!(a.color, b.color);
+                assert_eq!(a.tile, b.tile);
+                assert!(
+                    b.tile > 1,
+                    "split bodies cannot receive a walking leg joint"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn shared_creature_models_preserve_shape_and_fleece() {
         let mut e: Entity = serde_json::from_value(serde_json::json!({
             "body": {"Creature":"Sheep"}, "id": 1, "health": 8,
@@ -562,6 +588,10 @@ mod tests {
         for body in [
             Body::Creature(Creature::Sheep),
             Body::Young(Creature::Sheep),
+            Body::Creature(Creature::Slime),
+            Body::Young(Creature::Slime),
+            Body::Creature(Creature::MagmaCube),
+            Body::Young(Creature::MagmaCube),
             Body::Creature(Creature::Pig),
             Body::SaddledPig,
             Body::Creature(Creature::Creeper),
@@ -590,6 +620,6 @@ mod tests {
             }
         }
         // Only sheep need distinct meshes for their 32 fleece states.
-        assert_eq!(models.len(), 2 * 32 + 4);
+        assert_eq!(models.len(), 2 * 32 + 8);
     }
 }

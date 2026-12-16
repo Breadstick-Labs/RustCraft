@@ -37,7 +37,24 @@ impl CreatureModel {
             Self::Adult(Creature::Blaze, _) => return blaze(vertices, at),
             Self::Adult(Creature::Zombie, _) => return zombie(vertices, at, false),
             Self::Adult(Creature::Pigman, _) => return zombie(vertices, at, true),
-            Self::Adult(kind, fleece) | Self::Young(kind, fleece) => (kind, fleece),
+            Self::Adult(kind, fleece) => (kind, fleece),
+            // Size belongs to the instance's model, including species that
+            // don't use the farm animal builder. Keep the feet anchored.
+            Self::Young(kind, fleece) => {
+                let start = vertices.len();
+                Self::Adult(kind, fleece).append(vertices, at);
+                let scale = match kind {
+                    Creature::Slime | Creature::MagmaCube => 0.5,
+                    _ => 0.58,
+                };
+                for vertex in &mut vertices[start..] {
+                    for (value, origin) in vertex.pos.iter_mut().zip(at) {
+                        *value = origin + (*value - origin) * scale;
+                    }
+                }
+                return;
+            }
+
             Self::ChargedCreeper => (Creature::Creeper, 0),
             Self::SaddledPig => {
                 cuboid(
@@ -53,7 +70,7 @@ impl CreatureModel {
             }
         };
         if !draw_wild(vertices, at, kind, self == Self::ChargedCreeper) {
-            animals::draw(vertices, at, kind, fleece, matches!(self, Self::Young(..)));
+            animals::draw(vertices, at, kind, fleece);
         }
     }
 }
