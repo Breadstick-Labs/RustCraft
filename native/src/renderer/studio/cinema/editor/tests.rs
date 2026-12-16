@@ -5,12 +5,12 @@ use super::*;
 fn rehearse_edit_and_seek_in_the_studio_window() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let ctx = egui::Context::default();
-    let pixels = textures::original();
-    let mut catalog = ui::Studio::new(&ctx, state.clone(), &pixels, None);
+    let art = Art::default();
+    let mut catalog = ui::Studio::new(&ctx, state.clone(), &art, None);
     let mut editor = Editor::new();
     let draw = |e: &mut Editor, size| -> Result<image::RgbaImage> {
         export::Readback::new(&state, size).paint(&ctx, &state, |ctx| {
-            e.show(ctx, &state, &pixels, None, None);
+            e.show(ctx, &state, &art, None, None);
         })
     };
     let wait = |e: &mut Editor| -> Result<()> {
@@ -52,13 +52,13 @@ fn rehearse_edit_and_seek_in_the_studio_window() -> Result<()> {
     let mut home = Editor::new();
     home.doc.text = DOORWAY.into();
     home.saved.clone_from(&home.doc.text);
-    home.compile(&ctx, &state, &pixels);
+    home.compile(&ctx, &state, &art);
     wait(&mut home)?;
     home.playing = true;
     let toolbar = |e: &mut Editor| -> Result<image::RgbaImage> {
         export::Readback::new(&state, [1280, 72]).paint(&ctx, &state, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                e.toolbar(ui, None);
+                e.toolbar(ui, None, Look::Classic);
             });
         })
     };
@@ -141,7 +141,7 @@ fn rehearse_edit_and_seek_in_the_studio_window() -> Result<()> {
             ..Default::default()
         };
         let _ = ctx.run(raw, |ctx| {
-            e.show(ctx, &state, &pixels, None, None);
+            e.show(ctx, &state, &art, None, None);
         });
     };
     press(&mut editor, Key::Space);
@@ -214,15 +214,15 @@ fn movie_progress_and_cancel_leave_playback_ready_to_retry() -> Result<()> {
     }
     let state = export::headless(&WgpuConfiguration::default())?;
     let ctx = egui::Context::default();
-    let pixels = textures::original();
-    let _studio = ui::Studio::new(&ctx, state.clone(), &pixels, None);
+    let art = Art::builtin(Look::Storybook);
+    let _studio = ui::Studio::new(&ctx, state.clone(), &art, None);
     let mut editor = Editor::new();
-    editor.compile(&ctx, &state, &pixels);
+    editor.compile(&ctx, &state, &art);
     let temp = tempfile::tempdir()?;
     let movie = temp.path().join("My 100% movie.webm");
     let draw = |e: &mut Editor, size| -> Result<image::RgbaImage> {
         export::Readback::new(&state, size).paint(&ctx, &state, |ctx| {
-            e.show(ctx, &state, &pixels, None, None);
+            e.show(ctx, &state, &art, None, None);
         })
     };
     for cancel in [true, false] {

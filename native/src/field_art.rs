@@ -99,14 +99,16 @@ fn lettering(v: &mut Vec<Vertex>, text: &str, origin: Vec3, normal: Vec3) {
 pub(crate) fn sign_board(vertices: &mut Vec<Vertex>, base: Vec3, yaw: f32, wall: bool) {
     let mut part = |offset, half, rgb| cuboid(vertices, base.to_array(), yaw, offset, half, rgb);
     if !wall {
-        part([0., 0.213, 0.], [0.054, 0.213, 0.038], [0.39, 0.24, 0.13]);
+        part([0., 0.213, 0.], [0.054, 0.213, 0.038], [0.41, 0.26, 0.15]);
     }
-    part([0., 0.65, 0.], [0.46, 0.23, 0.041], [0.69, 0.46, 0.24]);
-    part([0., 0.44, 0.], [0.46, 0.02, 0.043], [0.4, 0.23, 0.12]);
-    part([0., 0.859, 0.], [0.46, 0.021, 0.043], [0.85, 0.61, 0.34]);
-    part([0., 0.645, 0.], [0.46, 0.008, 0.043], [0.54, 0.32, 0.15]);
+    // Tuck the pale writing surface inside the trim so their end faces
+    // never coincide. The joint between lines two and three ends at the pegs.
+    part([0., 0.65, 0.], [0.457, 0.218, 0.041], [0.76, 0.54, 0.32]);
+    part([0., 0.44, 0.], [0.46, 0.02, 0.043], [0.44, 0.27, 0.15]);
+    part([0., 0.859, 0.], [0.46, 0.021, 0.043], [0.86, 0.64, 0.37]);
+    part([0., 0.645, 0.], [0.437, 0.008, 0.043], [0.57, 0.37, 0.21]);
     for x in [-0.437, 0.437] {
-        part([x, 0.645, 0.], [0.016, 0.018, 0.045], [0.26, 0.21, 0.19]);
+        part([x, 0.645, 0.], [0.016, 0.018, 0.045], [0.25, 0.23, 0.22]);
     }
 }
 

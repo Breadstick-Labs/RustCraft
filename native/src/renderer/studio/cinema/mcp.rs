@@ -25,7 +25,7 @@ enum Phase {
 
 struct Server<'a> {
     config: WgpuConfiguration,
-    pixels: &'a image::RgbaImage,
+    art: &'a Art,
     gpu: Option<RenderState>,
     folder: Option<Folder>,
     phase: Phase,
@@ -33,10 +33,10 @@ struct Server<'a> {
 
 pub(in crate::renderer::studio) fn serve(
     config: WgpuConfiguration,
-    pixels: &image::RgbaImage,
+    art: &Art,
     folder: Option<&Path>,
 ) -> Result<()> {
-    Server::new(config, pixels, folder)?.run(io::stdin().lock(), io::stdout().lock())
+    Server::new(config, art, folder)?.run(io::stdin().lock(), io::stdout().lock())
 }
 
 fn error(id: &Value, code: i32, message: &str) -> Value {
@@ -44,14 +44,10 @@ fn error(id: &Value, code: i32, message: &str) -> Value {
 }
 
 impl<'a> Server<'a> {
-    fn new(
-        config: WgpuConfiguration,
-        pixels: &'a image::RgbaImage,
-        folder: Option<&Path>,
-    ) -> Result<Self> {
+    fn new(config: WgpuConfiguration, art: &'a Art, folder: Option<&Path>) -> Result<Self> {
         Ok(Self {
             config,
-            pixels,
+            art,
             gpu: None,
             folder: folder.map(Folder::new).transpose()?,
             phase: Phase::New,

@@ -131,9 +131,9 @@ struct Herd {
 }
 
 impl Herd {
-    fn new(device: &wgpu::Device, key: CreatureModel) -> Self {
+    fn new(device: &wgpu::Device, key: CreatureModel, ornate: bool) -> Self {
         let mut mesh = Vec::new();
-        key.append(&mut mesh, [0.; 3]);
+        key.append_with_style(&mut mesh, [0.; 3], ornate);
         Self {
             count: mesh.len() as u32,
             model: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -149,6 +149,7 @@ impl Herd {
 
 pub(super) struct Actors {
     pub contacts: Contacts,
+    pub(super) ornate: bool,
     bursts: VecDeque<Burst>,
     chips: Vec<Chip>,
     chip_buffer: Option<(wgpu::Buffer, u32)>,
@@ -171,9 +172,10 @@ pub(super) struct Actors {
 }
 
 impl Actors {
-    pub fn new(device: &wgpu::Device, contacts: Contacts) -> Self {
+    pub fn new(device: &wgpu::Device, contacts: Contacts, ornate: bool) -> Self {
         Self {
             contacts,
+            ornate,
             bursts: VecDeque::new(),
             chips: Vec::new(),
             chip_buffer: None,
@@ -255,7 +257,12 @@ impl Actors {
         }
         super::upload_mesh(&mut self.chip_buffer, &self.chips, device, queue);
         self.contacts.upload(device, queue);
-        crate::ending::mesh(&mut vertices, frame.encounter, frame.world.seed());
+        crate::ending::mesh_with_style(
+            &mut vertices,
+            frame.encounter,
+            frame.world.seed(),
+            self.ornate,
+        );
         crate::field_art::mesh(&mut vertices, frame.furnishings, frame.tick, |out, p| {
             columns.illuminate(out, p)
         });
@@ -370,7 +377,7 @@ impl Actors {
                         .to_array(),
                 );
             } else {
-                avatars::append_entity(vertices, entity);
+                avatars::append_entity(vertices, entity, self.ornate);
                 if let Body::FallingBlock { descent, .. } = entity.body {
                     columns.illuminate_at(&mut vertices[start..], entity.at);
                     interpolate(
@@ -403,7 +410,7 @@ impl Actors {
         let herd = self
             .creature_models
             .entry(key)
-            .or_insert_with(|| Herd::new(device, key));
+            .or_insert_with(|| Herd::new(device, key, self.ornate));
         let (motion, mut instance) = Motion::sample(
             self.previous_motion.get(&entity.id).copied(),
             entity.at,
@@ -477,6 +484,19 @@ impl Actors {
         }
         for herd in self.creature_models.values() {
             draw(herd);
+        }
+    }
+
+    // The cache contains one cast at a time. Keep movement history and
+    // in-flight block particles when the player changes the local artwork.
+    pub(super) fn set_look(&mut self, ornate: bool) {
+        if self.ornate != ornate {
+            self.ornate = ornate;
+            self.creature_models.clear();
+            #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+            if let Some(order) = &mut self.capture_order {
+                order.clear();
+            }
         }
     }
 

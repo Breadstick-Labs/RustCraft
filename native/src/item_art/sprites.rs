@@ -188,22 +188,46 @@ fn tool(id: u16) -> Option<(Tool, Rgb)> {
     Some((shape, material))
 }
 fn draw_tool(c: &mut Sprite, t: Tool, rgb: Rgb) {
-    c.line([2., 14.], [11., 5.], 2., shade(WOOD, 203));
-    c.line([2., 14.], [11., 5.], 1.3, [185, 131, 73]);
-    let ramp = [
-        shade(rgb, 116),
-        shade(rgb, 174),
-        rgb,
-        light(rgb, 74),
-        light(rgb, 160),
-        WOOD,
-    ];
+    c.line([2., 14.], [11., 5.], 2., [103, 60, 33]);
+    c.line([2., 14.], [11., 5.], 1.3, [187, 126, 67]);
+    c.stamp(
+        [2, 11],
+        &[b"..1", b".0.", b"1.."],
+        &[[144, 84, 44], [211, 152, 80]],
+    );
+    // Cool reflected edges on metal and gems, a broad matte highlight on stone.
+    let [deep, low, lit, bright] = match rgb {
+        WOOD => [[81, 42, 30], [111, 63, 34], [192, 134, 74], [233, 184, 112]],
+        STEEL => [
+            [66, 77, 96],
+            [113, 137, 154],
+            [219, 231, 225],
+            [254, 255, 238],
+        ],
+        GOLD => [
+            [129, 65, 28],
+            [187, 105, 23],
+            [255, 218, 92],
+            [255, 247, 170],
+        ],
+        DIAMOND => [
+            [21, 74, 96],
+            [33, 131, 145],
+            [122, 235, 216],
+            [212, 255, 238],
+        ],
+        _ => [
+            [68, 76, 85],
+            [101, 111, 116],
+            [166, 174, 163],
+            [201, 207, 185],
+        ],
+    };
+    let ramp = [deep, low, rgb, lit, bright, WOOD];
     match t {
         Tool::Pick => {
             // A shallow forged head with a bright bevel on both tips and a
             // recessed collar where the wooden shaft comes through.
-            let dark = shade(rgb, 152);
-            let highlight = rgb.map(|v| v.saturating_add(41));
             for (i, (top, bottom)) in [
                 (3, 4),
                 (2, 4),
@@ -220,9 +244,11 @@ fn draw_tool(c: &mut Sprite, t: Tool, rgb: Rgb) {
                 for y in top..bottom {
                     let x = i + 2;
                     let metal = if y == bottom - 1 && y != top {
-                        dark
-                    } else if y == top && (2..=4).contains(&i) {
-                        highlight
+                        low
+                    } else if y == top && i == 2 {
+                        bright
+                    } else if y == top && (3..=5).contains(&i) {
+                        lit
                     } else {
                         rgb
                     };
@@ -230,10 +256,11 @@ fn draw_tool(c: &mut Sprite, t: Tool, rgb: Rgb) {
                     c.pixels[15 - x][15 - y] = Some(metal);
                 }
             }
-            c.rect([9., 3.], [12., 6.], dark);
+            c.rect([9., 3.], [12., 6.], low);
             c.rect([9., 3.], [11., 5.], rgb);
             c.rect([11., 4.], [13., 6.], rgb);
             c.rect([11., 4.], [12., 5.], WOOD);
+            c.stamp([9, 3], &[b"10", b"0."], &[lit, bright]);
         }
 
         Tool::Axe => {
@@ -241,10 +268,10 @@ fn draw_tool(c: &mut Sprite, t: Tool, rgb: Rgb) {
                 [4, 1],
                 &[
                     b"..34432....",
-                    b".34432231..",
-                    b".432222231.",
-                    b".3222105231",
-                    b".3211001221",
+                    b".34332231..",
+                    b".432221221.",
+                    b".3221105231",
+                    b".3210001221",
                     b".31....011.",
                     b".2.........",
                 ],
@@ -256,12 +283,12 @@ fn draw_tool(c: &mut Sprite, t: Tool, rgb: Rgb) {
                 [7, 1],
                 &[
                     b"....3443",
-                    b"..343222",
-                    b".3322111",
-                    b".3220111",
-                    b"3210111.",
-                    b"1211121.",
-                    b".01121..",
+                    b"..343221",
+                    b".3322110",
+                    b".3221011",
+                    b"3210110.",
+                    b"1211221.",
+                    b".01111..",
                     b"..010...",
                 ],
                 &ramp,
@@ -291,10 +318,10 @@ fn draw_tool(c: &mut Sprite, t: Tool, rgb: Rgb) {
             c.stamp(
                 [4, 1],
                 &[
-                    b"233332....",
-                    b"..232332..",
-                    b"....12232.",
-                    b".....12131",
+                    b"233322....",
+                    b"..232331..",
+                    b"....11232.",
+                    b".....12031",
                     b".....05221",
                     b".......110",
                     b"........11",
@@ -314,14 +341,14 @@ fn draw(c: &mut Sprite, s: Stack) {
         259 => gear::striker(c),
         260 | 322 => food::apple(c, id == 322),
         261 => {
-            c.line([2., 14.], [6., 6.], 1.6, WOOD);
-            c.line([6., 6.], [14., 2.], 1.8, WOOD);
+            c.line([2., 14.], [6., 6.], 1.6, [180, 111, 56]);
+            c.line([6., 6.], [14., 2.], 1.8, [211, 146, 79]);
             c.line([2., 14.], [14., 2.], 0.55, WHITE);
         }
         262 => {
-            c.line([3., 14.], [13., 3.], 2.4, WOOD);
+            c.line([3., 14.], [13., 3.], 2.4, [168, 108, 57]);
             c.poly(&[[10., 3.], [15., 1.], [13., 6.]], STEEL);
-            c.line([2., 10.], [5., 13.], 1.5, WHITE);
+            c.line([2., 10.], [5., 13.], 1.5, [242, 233, 203]);
         }
         263 => materials::coal(c, s.meta & 1 != 0),
         264 => materials::diamond(c),
@@ -356,9 +383,24 @@ fn draw(c: &mut Sprite, s: Stack) {
         346 => {
             c.line([2., 14.], [12., 2.], 1.8, WOOD);
             c.circle([6., 12.], 1.8, STEEL);
+            c.stamp(
+                [5, 10],
+                &[b"32.", b"201", b"011", b"00."],
+                &[[62, 78, 96], [108, 130, 148], STEEL, WHITE],
+            );
             c.line([12., 2.], [14., 11.], 1., WHITE);
             c.rect([12., 9.], [15., 11.], [186, 56, 50]);
             c.rect([12., 11.], [15., 13.], WHITE);
+            c.stamp(
+                [12, 9],
+                &[b"20.", b"..0", b"3.1", b".11"],
+                &[
+                    [138, 39, 42],
+                    [142, 174, 179],
+                    [255, 116, 72],
+                    [250, 255, 236],
+                ],
+            );
         }
         347 => keepsakes::clock(c),
         348 => powders::glowstone(c),

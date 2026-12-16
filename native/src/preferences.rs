@@ -1,3 +1,4 @@
+use crate::textures::Look;
 use eframe::egui::{self, Key};
 use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
@@ -10,7 +11,6 @@ enum Section {
     Display,
     Audio,
     Controls,
-    #[cfg(not(target_arch = "wasm32"))]
     Packs,
     #[cfg(not(target_arch = "wasm32"))]
     Folders,
@@ -30,6 +30,7 @@ pub struct Preferences {
     pub sound: f32,
     pub music: f32,
     pub invert_y: bool,
+    pub look: Look,
     pub texture_pack: String,
     pub skin: String,
     #[cfg(not(target_arch = "wasm32"))]
@@ -110,6 +111,7 @@ impl Default for Preferences {
             sound: 0.7,
             music: 0.35,
             invert_y: false,
+            look: Look::Classic,
             texture_pack: String::new(),
             skin: String::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -219,8 +221,6 @@ impl Preferences {
 
     /// The caller persists settings when the panel closes.
     pub fn panel(&mut self, ctx: &egui::Context, root: &Path) -> bool {
-        #[cfg(target_arch = "wasm32")]
-        let _ = root;
         let mut done = self.waiting.is_none()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
         let screen = ctx.screen_rect().size();
@@ -239,7 +239,6 @@ impl Preferences {
                         (Section::Display, "Display"),
                         (Section::Audio, "Audio"),
                         (Section::Controls, "Controls"),
-                        #[cfg(not(target_arch = "wasm32"))]
                         (Section::Packs, "Packs"),
                         #[cfg(not(target_arch = "wasm32"))]
                         (Section::Folders, "Folders"),
@@ -275,7 +274,6 @@ impl Preferences {
                             Section::Display => self.display(ui),
                             Section::Audio => self.audio(ui),
                             Section::Controls => self.controls(ctx, ui),
-                            #[cfg(not(target_arch = "wasm32"))]
                             Section::Packs => self.texture_packs(ui, root),
                             #[cfg(not(target_arch = "wasm32"))]
                             Section::Folders => {
@@ -363,18 +361,40 @@ impl Preferences {
         ui.weak("Music controls Copper Lake on the title screen and the music in your world.");
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     fn texture_packs(&mut self, ui: &mut egui::Ui, root: &Path) {
-        egui::ComboBox::from_label("Texture pack")
+        ui.horizontal_wrapped(|ui| {
+            ui.strong("Built-in look");
+            for look in Look::ALL {
+                ui.selectable_value(&mut self.look, look, look.name());
+            }
+        });
+        ui.weak(match self.look {
+            Look::Classic => "Natural colors and simple, pixel-painted creatures.",
+            Look::Storybook => "Brighter terrain, patterned coats and more elaborate creatures.",
+        });
+        #[cfg(target_arch = "wasm32")]
+        let _ = root;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.custom_terrain(ui, root);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn custom_terrain(&mut self, ui: &mut egui::Ui, root: &Path) {
+        ui.separator();
+        egui::ComboBox::from_label("Terrain PNG")
             .width(ui.available_width().min(230.))
             .truncate()
             .selected_text(if self.texture_pack.is_empty() {
-                "RustCraft original"
+                "Use built-in terrain"
             } else {
                 &self.texture_pack
             })
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.texture_pack, String::new(), "RustCraft original");
+                ui.selectable_value(
+                    &mut self.texture_pack,
+                    String::new(),
+                    "Use built-in terrain",
+                );
                 for name in &self.packs {
                     ui.selectable_value(&mut self.texture_pack, name.clone(), name);
                 }
@@ -383,17 +403,25 @@ impl Preferences {
             if ui.button("Refresh packs").clicked() {
                 self.packs = crate::textures::installed(root);
             }
-            if ui.button("Export original atlas").clicked() {
+            if ui
+                .button(format!("Export {} atlas", self.look.name()))
+                .clicked()
+            {
+                let name = match self.look {
+                    Look::Classic => "Original.png",
+                    Look::Storybook => "Storybook.png",
+                };
                 let folder = root.join("texturepacks");
                 let result = fs::create_dir_all(&folder).and_then(|_| {
-                    let file = fs::File::create_new(folder.join("Original.png"))?;
-                    crate::textures::original()
+                    let file = fs::File::create_new(folder.join(name))?;
+                    self.look
+                        .terrain()
                         .write_to(&mut std::io::BufWriter::new(file), image::ImageFormat::Png)
                         .map_err(io::Error::other)
                 });
                 self.pack_notice = match result {
                     Ok(()) => {
-                        format!("Saved {}", folder.join("Original.png").display())
+                        format!("Saved {}", folder.join(name).display())
                     }
                     Err(e) => e.to_string(),
                 };
@@ -402,7 +430,7 @@ impl Preferences {
         });
         ui.add_space(7.);
         if self.pack_notice.is_empty() {
-            ui.weak("Edit a copy of the atlas in the texturepacks folder, then refresh this list.");
+            ui.weak("A PNG replaces only the terrain. Add it to texturepacks, then refresh.");
         } else {
             ui.label(&self.pack_notice);
         }
@@ -492,6 +520,7 @@ fn resetting_options_keeps_the_character_and_pack_catalog() {
         skin: "Orchard.png".into(),
         packs: vec!["Warm.png".into()],
         texture_pack: "Warm.png".into(),
+        look: Look::Storybook,
         view_chunks: 4,
         music: 0.,
         section: Section::Packs,
@@ -502,6 +531,7 @@ fn resetting_options_keeps_the_character_and_pack_catalog() {
     assert_eq!(prefs.skin, "Orchard.png");
     assert_eq!(prefs.packs, ["Warm.png"]);
     assert_eq!(prefs.section, Section::Packs);
+    assert_eq!(prefs.look, Look::Classic);
     assert!(prefs.waiting.is_none() && prefs.texture_pack.is_empty());
     assert_eq!(prefs.view_chunks, 8);
     assert_eq!(prefs.music, Preferences::default().music);
@@ -517,6 +547,8 @@ fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
     assert_eq!(prefs.world_resolution, 100);
     assert!(!prefs.vsync);
     assert!(prefs.clouds && prefs.view_bobbing);
+    assert_eq!(prefs.look, Look::Classic);
+    prefs.look = Look::Storybook;
     prefs.clouds = false;
     prefs.view_bobbing = false;
     prefs.vsync = true;
@@ -527,6 +559,7 @@ fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
     prefs.world_resolution = 75;
     prefs.save(root.path()).unwrap();
     let restored = Preferences::load(root.path());
+    assert_eq!(restored.look, Look::Storybook);
     assert_eq!(restored.view_chunks, 12);
     assert_eq!(restored.world_resolution, 75);
     assert!(restored.vsync);

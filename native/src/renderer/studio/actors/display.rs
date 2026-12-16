@@ -125,10 +125,11 @@ impl Display {
         let (mut life, mut view) = self.actor.at_origin(seed, self.frame);
         life.time = if self.night { 18000 } else { 6000 };
         let mut mesh = vec![];
+        let ornate = stage.gpu.actors.ornate;
         if let Some(entity) = life.entities.first() {
-            crate::avatars::append_entity(&mut mesh, entity);
+            crate::avatars::append_entity(&mut mesh, entity, ornate);
         } else {
-            crate::ending::mesh(&mut mesh, &view, seed);
+            crate::ending::mesh_with_style(&mut mesh, &view, seed, ornate);
         }
         let bounds = |mesh: &[crate::terrain::Vertex]| {
             mesh.iter().fold(
@@ -160,7 +161,7 @@ impl Display {
             adult.body = Body::Creature(kind);
             adult.fleece = 0;
             mesh.clear();
-            crate::avatars::append_entity(&mut mesh, &adult);
+            crate::avatars::append_entity(&mut mesh, &adult, ornate);
             (lo, hi) = bounds(&mesh);
         }
         let (center, radius) = if self.actor == Actor::Dragon {

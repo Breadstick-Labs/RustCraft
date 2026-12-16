@@ -1,8 +1,15 @@
 //! A pack is a 256 × 384 RGBA PNG in the player's texturepacks directory.
 //! Tiles are 16 × 16 pixels. Launch block n owns tiles 3n (side), 3n+1
 //! (top) and 3n+2 (underside), from left to right in rows of sixteen.
+mod building;
+mod currents;
+mod geology;
+mod grove;
+mod look;
+pub use look::{Art, Look};
 mod panels;
 mod plants;
+mod storybook;
 mod surfaces;
 pub(crate) mod variants;
 mod workshop;
@@ -71,14 +78,6 @@ fn grain(id: u32, x: u32, y: u32) -> u32 {
     v = v.wrapping_mul(0x85eb_ca6b);
     v ^ (v >> 13)
 }
-fn soil(x: u32, y: u32, n: u32) -> [u8; 3] {
-    match (grain(3, x / 2, y / 2) % 11, n % 9) {
-        (0, 0..=2) => [134, 119, 103],
-        (1..=3, 2..=5) => [101, 68, 48],
-        (_, 0) => [158, 115, 77],
-        _ => [129, 89, 57],
-    }
-}
 fn brick_mortar(x: u32, y: u32) -> bool {
     // Two staggered courses fit a half slab. One mortar row per
     // course keeps the joint a single texel wide across tile edges.
@@ -86,46 +85,59 @@ fn brick_mortar(x: u32, y: u32) -> bool {
 }
 
 fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
-    let n = grain(id, x, y);
-    let stone = [126, 131, 128];
-    let grass = [90, 146, 60];
-    let stone_joint =
-        (y.is_multiple_of(7) && (x + y) % 9 < 6) || (x + y / 5 * 3).is_multiple_of(11) && y % 7 < 4;
+    // Shapes built from the same material share its grain at joins.
+    let surface = match id {
+        53 | 85 | 107 => 5,
+        44 => 43,
+        108 => 45,
+        109 => 98,
+        113 | 114 => 112,
+        _ => id,
+    };
+    let n = grain(surface, x, y);
     let rgb = match id {
-        1 => {
-            if stone_joint {
-                [110, 116, 114]
-            } else {
-                stone
-            }
-        }
-        2 => {
-            let lip = 3 + grain(1, x / 2, 0) % 3 + grain(2, x, 0) % 2;
-            if face == 1 || (face == 0 && y < lip) {
-                match (grain(4, x / 2, y / 2) % 8 + n % 3) % 8 {
-                    0 | 1 => [76, 132, 55],
-                    2 => [108, 157, 67],
-                    _ => grass,
-                }
-            } else if face == 0 && y == lip {
-                [95, 71, 42]
-            } else {
-                soil(x, y, n)
-            }
-        }
-        3 => soil(x, y, n),
+        1
+        | 4
+        | 7
+        | 12..=16
+        | 19
+        | 21
+        | 22
+        | 24
+        | 41
+        | 42
+        | 48
+        | 49
+        | 56
+        | 57
+        | 67
+        | 73
+        | 74
+        | 78
+        | 80
+        | 82
+        | 87..=89
+        | 97
+        | 121 => return geology::pixel(id, face, x, y),
+        2
+        | 3
+        | 6
+        | 17
+        | 18
+        | 31
+        | 32
+        | 37..=40
+        | 51
+        | 59
+        | 81
+        | 83
+        | 99
+        | 100
+        | 103..=106
+        | 111
+        | 115 => return grove::pixel(id, face, x, y),
         60 => surfaces::farmland(face, x, y),
-        4 | 48 | 67 => {
-            if y.is_multiple_of(6) || (x + (y / 6) * 5).is_multiple_of(8) {
-                [68, 75, 74]
-            } else if id == 48 && n % 7 < 3 {
-                [90, 114, 62]
-            } else {
-                [119, 126, 123]
-            }
-        }
         5 | 53 | 85 | 107 => workshop::plank(x, y),
-        24 if y == 0 || y == 13 || y == 15 => [191, 164, 112],
         23 => workshop::dispenser(face, x, y),
         29 | 33 => workshop::piston(id == 29, face, x, y),
         25 => {
@@ -137,199 +149,16 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [119, 68, 51]
             }
         }
-        12 | 24 => {
-            if n % 8 < 2 {
-                [206, 180, 126]
-            } else {
-                [224, 204, 153]
-            }
-        }
-        14..=16 | 21 | 56 | 73 | 74 => {
-            if grain(id, x / 2, y / 2).is_multiple_of(5) && !n.is_multiple_of(6) {
-                match id {
-                    14 => [230, 179, 54],
-                    15 => [208, 161, 127],
-                    16 => [49, 53, 51],
-                    21 => [52, 82, 168],
-                    56 => [72, 207, 202],
-                    _ => [208, 48, 45],
-                }
-            } else {
-                stone
-            }
-        }
-        17 if face == 0 => {
-            if grain(2, x, y / 6).is_multiple_of(4) {
-                [82, 61, 41]
-            } else {
-                [126, 89, 53]
-            }
-        }
-        17 => {
-            let radius = x.abs_diff(7).max(y.abs_diff(8));
-            if radius.is_multiple_of(3) {
-                [132, 95, 55]
-            } else {
-                [182, 139, 81]
-            }
-        }
-        18 => {
-            // Offset small clusters on adjacent faces so a canopy has gaps
-            // and overlapping leaves instead of repeated holes in a row.
-            let cluster = grain(18 + face, (x + y % 2) / 3, y / 2);
-            let fleck = grain(30 + face, x, y);
-            if fleck % 7 == 1 || (cluster % 5 == 1 && fleck % 3 != 1) {
-                return [0; 4];
-            }
-            match (cluster % 5, fleck % 5) {
-                (0, _) | (1, 1) => [43, 84, 48],
-                (2, 0..=2) | (3, 4) => [94, 149, 68],
-                (_, 0 | 3) => [54, 102, 50],
-                _ => [73, 126, 57],
-            }
-        }
-        6 | 31 | 32 | 39 | 40 | 51 | 104..=106 | 111 | 115 => {
-            let Some(rgb) = plants::pixel(id, 0, x, y) else {
+        20 => {
+            let Some(rgb) = building::glass(x, y) else {
                 return [0; 4];
             };
             rgb
         }
-        37 | 38 | 59 | 83 => {
-            let d = x.abs_diff(7);
-            let stem = (7..=8).contains(&x);
-            let green = [94, 151, 56];
-            let leaf = [70, 126, 45];
-            match id {
-                37 | 38 if d <= 3 && y.abs_diff(6) + d < 5 => {
-                    if d < 2 && y.abs_diff(6) < 2 {
-                        [255, 213, 73]
-                    } else if id == 37 {
-                        [243, 178, 43]
-                    } else {
-                        [208, 58, 51]
-                    }
-                }
-                37 | 38 if (stem && y >= 6) || (y >= 9 && y == 10 + d) => green,
-                // The bottom two rows are visible from the first crop stage.
-                // The ears only appear as the plant grows through the tile.
-                59 => {
-                    let top = [3, 1, 4, 2][(x / 4) as usize];
-                    let side = x % 4;
-                    if y < top {
-                        return [0; 4];
-                    }
-                    match (side, y - top) {
-                        (1, 0..=5) | (2, 1 | 3 | 5) => [245, 200, 80],
-                        (0, 2 | 4) | (2, 2 | 4) => [192, 123, 41],
-                        (1, _) => [173, 134, 42],
-                        (0, 8 | 12) | (2, 7 | 11) | (3, 6 | 10) => [208, 163, 53],
-                        _ => return [0; 4],
-                    }
-                }
-                83 => {
-                    // Stagger the nodes on three parallel stalks. Narrow
-                    // highlights keep the cuttings readable from either side.
-                    let joint = (y + 3 * (x / 5)) % 8;
-                    match (x % 5, joint) {
-                        (1..=3, 0) => [63, 112, 45],
-                        (1..=3, 1) => [180, 210, 100],
-                        (1, _) => [91, 145, 59],
-                        (2, _) => [156, 195, 86],
-                        (3, _) => [128, 168, 70],
-                        (0, 6) | (4, 7) if x < 15 => leaf,
-                        _ => return [0; 4],
-                    }
-                }
-                _ => return [0; 4],
-            }
-        }
-        20 | 79 => {
-            if (x + y) % 17 == 1 || x == 0 || x == 15 || y == 0 || y == 15 {
-                [177, 221, 231]
-            } else if id != 79 {
-                return [0; 4];
-            } else {
-                [148, 193, 204]
-            }
-        }
-        7 => {
-            if n.is_multiple_of(4) {
-                [42, 42, 57]
-            } else {
-                [75, 73, 81]
-            }
-        }
-        13 => {
-            if n.is_multiple_of(4) {
-                [102, 94, 91]
-            } else {
-                [147, 139, 128]
-            }
-        }
-        19 => {
-            if grain(19, x / 2, y / 2).is_multiple_of(5) {
-                [169, 139, 46]
-            } else {
-                [216, 191, 88]
-            }
-        }
-        22 | 41 | 42 | 57 => {
-            let col: [u8; 3] = match id {
-                22 => [42, 81, 156],
-                41 => [228, 173, 52],
-                42 => [190, 195, 198],
-                _ => [60, 192, 184],
-            };
-            if x == 0 || y == 0 || (x + y) % 19 < 2 {
-                col.map(|v| v.saturating_add(38))
-            } else if x == 15 || y == 15 {
-                col.map(|v| v.saturating_sub(41))
-            } else {
-                col
-            }
-        }
-        35 => {
-            if (x + y / 2).is_multiple_of(3) {
-                [226, 221, 201]
-            } else {
-                [243, 238, 221]
-            }
-        }
-        43 | 44 => {
-            if y.is_multiple_of(8) {
-                [205, 209, 202]
-            } else if y % 8 == 7 {
-                [110, 115, 115]
-            } else {
-                [164, 168, 165]
-            }
-        }
-        45 | 98 | 108 | 109 | 112..=114 => {
-            let mortar = brick_mortar(x, y);
-            match id {
-                45 | 108 => {
-                    if mortar {
-                        [187, 163, 140]
-                    } else {
-                        [162, 84, 54]
-                    }
-                }
-                112..=114 => {
-                    if mortar {
-                        [59, 40, 46]
-                    } else {
-                        [87, 50, 51]
-                    }
-                }
-                _ => {
-                    if mortar {
-                        [85, 91, 88]
-                    } else {
-                        [142, 145, 137]
-                    }
-                }
-            }
-        }
+        79 => building::ice(x, y),
+        35 => building::wool(x, y),
+        43 | 44 => building::slab(face, x, y),
+        45 | 98 | 108 | 109 | 112..=114 => building::brick(id, x, y),
         46 if face == 0 => {
             if (5..11).contains(&y) {
                 [226, 209, 166]
@@ -340,13 +169,6 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         47 if face == 0 => workshop::shelf(x, y),
-        49 => {
-            if stone_joint {
-                [75, 57, 96]
-            } else {
-                [47, 42, 62]
-            }
-        }
         84 => {
             if face == 1 && (3..13).contains(&x) && (7..9).contains(&y) {
                 [27, 23, 21]
@@ -388,89 +210,12 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         47 => workshop::plank(x, y),
-        78 | 80 => [224, 235, 234],
-        81 if face != 0 => {
-            let radius = x.abs_diff(8) + y.abs_diff(8);
-            if radius < 5 {
-                [145, 177, 81]
-            } else if radius < 8 {
-                [87, 137, 55]
-            } else {
-                [51, 102, 57]
-            }
-        }
-        81 => match (x % 4, (y + x / 4 * 2) % 8) {
-            (1, 4) => [207, 193, 121],
-            (0, _) | (1, 5) => [48, 95, 45],
-            (1, _) => [103, 154, 67],
-            _ => [74, 129, 62],
-        },
-        88 => {
-            if grain(88, x / 3, y / 3).is_multiple_of(4) {
-                [79, 55, 45]
-            } else {
-                [114, 86, 72]
-            }
-        }
         110 => surfaces::mycelium(face, x, y),
         116 => surfaces::enchanting(face, x, y),
-        82 => [146, 156, 173],
         86 | 91 => workshop::pumpkin(id == 91, face, x, y),
-        103 => {
-            if x % 4 == 1 {
-                [83, 123, 50]
-            } else {
-                [130, 165, 52]
-            }
-        }
-        87 => {
-            if n.is_multiple_of(4) {
-                [104, 55, 56]
-            } else {
-                [138, 71, 68]
-            }
-        }
-        89 => {
-            if grain(8, x / 3, y / 3).is_multiple_of(4) {
-                [157, 99, 54]
-            } else {
-                [236, 189, 100]
-            }
-        }
-        // Low-frequency bands survive the distance fade on large fluid surfaces.
-        8 | 9 => {
-            let band = grain(9, x / 5, y / 2) % 11;
-            if band == 0 && y % 2 == 1 {
-                [97, 169, 195]
-            } else if band < 4 {
-                [43, 113, 161]
-            } else {
-                [53, 131, 177]
-            }
-        }
-        10 | 11 => {
-            let pool = grain(10, x / 3, y / 3) % 11;
-            if pool <= 1 {
-                [186, 52, 15]
-            } else if (x + 2 * y).is_multiple_of(7) || pool == 4 {
-                [255, 202, 63]
-            } else {
-                [252, 110, 20]
-            }
-        }
-        26 => {
-            if face == 2 || (face == 0 && y > 12) {
-                [101, 63, 37]
-            } else if (face == 1 && (x + y).is_multiple_of(8) && x.is_multiple_of(4))
-                || (face == 0 && y == 12)
-            {
-                [234, 222, 191]
-            } else if x == 1 || x == 14 {
-                [133, 33, 42]
-            } else {
-                [187, 51, 49]
-            }
-        }
+        8 | 9 => currents::water(x, y),
+        10 | 11 => currents::lava(x, y),
+        26 => building::quilt(face, x, y),
         27 | 28 | 66 => {
             if matches!(x, 2 | 3 | 12 | 13) {
                 if id == 27 {
@@ -497,16 +242,10 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         30 => {
-            if x.abs_diff(y) <= 1
-                || (x + y).abs_diff(15) <= 1
-                || x == 8
-                || y == 7
-                || matches!(x.abs_diff(7) + y.abs_diff(7), 4 | 9)
-            {
-                [210, 221, 220]
-            } else {
+            let Some(rgb) = currents::web(x, y) else {
                 return [0; 4];
-            }
+            };
+            rgb
         }
         34 | 36 => {
             if !(2..14).contains(&x) || y.is_multiple_of(6) {
@@ -547,13 +286,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [136, 82, 47]
             }
         }
-        90 => {
-            if (x + grain(90, y / 4, 0)) % 8 <= 1 {
-                [184, 76, 234]
-            } else {
-                [94, 48, 158]
-            }
-        }
+        90 | 119 => currents::portal(id == 119, x, y),
         92 => surfaces::cake(face, x, y),
         93 | 94 => {
             if x.abs_diff(8) <= 1 {
@@ -563,30 +296,8 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         95 => workshop::strongbox(face, x, y),
-        97 => stone,
-        99 => {
-            if n.is_multiple_of(17) {
-                [153, 105, 85]
-            } else {
-                [132, 86, 64]
-            }
-        }
-        100 => {
-            if grain(100, x / 3, y / 3).is_multiple_of(4) {
-                [242, 213, 179]
-            } else {
-                [186, 47, 46]
-            }
-        }
         117 => surfaces::stand(face, x, y),
         118 => surfaces::cauldron(face, x, y),
-        119 => {
-            if n.is_multiple_of(45) {
-                [151, 209, 199]
-            } else {
-                [18, 15, 35]
-            }
-        }
         120 => surfaces::portal_frame(face, x, y),
         126 | 127 => {
             let rim = x.min(15 - x).min(y.min(15 - y));
@@ -674,20 +385,13 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         122 => surfaces::dragon_egg(face, x, y),
-        121 => {
-            if grain(5, x / 2, y / 2).is_multiple_of(6) {
-                [176, 173, 117]
-            } else {
-                [216, 214, 163]
-            }
-        }
         _ => return [0; 4],
     };
     finish(rgb, n)
 }
 
 fn finish(rgb: [u8; 3], n: u32) -> [u8; 4] {
-    let offset = (n % 21) as i16 - 10;
+    let offset = (n % 9) as i16 - 4;
     [
         (rgb[0] as i16 + offset).clamp(0, 255) as u8,
         (rgb[1] as i16 + offset).clamp(0, 255) as u8,

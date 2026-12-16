@@ -102,7 +102,7 @@ impl Destination {
     pub fn record(
         &self,
         state: RenderState,
-        pixels: &image::RgbaImage,
+        art: &Art,
         film: &Script,
         preview: bool,
         mut progress: impl FnMut(u32, u32) -> Result<()>,
@@ -117,7 +117,7 @@ impl Destination {
             size,
             &mut progress,
             |pipe, stop, count| {
-                let mut reader = worker::Reader::new(state, size, pixels)?;
+                let mut reader = worker::Reader::new(state, size, art)?;
                 for n in 0..film.length {
                     let still = reader.seek(film, n, stop)?;
                     pipe.write_all(still.image.as_raw())

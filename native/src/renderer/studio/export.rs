@@ -17,7 +17,7 @@ const NAMES: [&str; 5] = ["inventory", "model", "drop", "hand", "explorer"];
 pub(super) fn run(
     config: WgpuConfiguration,
     dir: &Path,
-    pixels: &RgbaImage,
+    art: &Art,
     pack: Option<PathBuf>,
 ) -> Result<()> {
     fs::create_dir_all(dir)?;
@@ -29,7 +29,7 @@ pub(super) fn run(
     let info = state.adapter.get_info();
     println!("RustCraft Studio on {} ({:?})", info.name, info.backend);
     let ctx = egui::Context::default();
-    let mut stage = Stage::new(&ctx, state.clone(), pixels);
+    let mut stage = Stage::new(&ctx, state.clone(), art);
     let mut items = export_items(&ctx, &mut stage, dir, false)?;
     inspect_grips(&ctx, &mut stage, &mut items, dir)?;
     let night = export_items(&ctx, &mut stage, dir, true)?;
@@ -49,12 +49,13 @@ pub(super) fn run(
             state["name"]
         );
     }
+    let pixels = &art.terrain;
     pixels.save(dir.join("terrain.png"))?;
     let variants = textures::variants::row(pixels);
     variants.save(dir.join("variants.png"))?;
     item_art::sprite_sheet().save(dir.join("sprites.png"))?;
     drop(stage);
-    snapshot(&ctx, &state, pixels, pack, None)?.save(dir.join("studio.png"))?;
+    snapshot(&ctx, &state, art, pack, None)?.save(dir.join("studio.png"))?;
     // Protect the actual sheets as well as the per-pane comparisons.
     let mut files = std::collections::BTreeMap::new();
     for entry in dir.read_dir()? {
@@ -82,7 +83,7 @@ pub(super) fn run(
     }
     // A manifest means the export completed, including the UI snapshot.
     let manifest = json!({
-        "format": 1, "version": env!("CARGO_PKG_VERSION"), "adapter": info.name,
+        "format": 1, "look": art.look, "version": env!("CARGO_PKG_VERSION"), "adapter": info.name,
         "counts": {"items": items.len(), "night": night.len(), "states": states.len(),
             "undersides": states.len(), "connections": connected,
             "meals": items.iter().filter(|row| row.get("meal").is_some()).count()},
@@ -102,7 +103,7 @@ pub(super) fn preview(
     config: WgpuConfiguration,
     preview: Preview<'_>,
     path: &Path,
-    pixels: &RgbaImage,
+    art: &Art,
     pack: Option<PathBuf>,
 ) -> Result<()> {
     ensure!(
@@ -113,7 +114,7 @@ pub(super) fn preview(
     let image = snapshot(
         &egui::Context::default(),
         &headless(&config)?,
-        pixels,
+        art,
         pack,
         Some(preview),
     )?;
@@ -127,11 +128,11 @@ pub(super) fn preview(
 fn snapshot(
     ctx: &egui::Context,
     state: &RenderState,
-    pixels: &RgbaImage,
+    art: &Art,
     pack: Option<PathBuf>,
     selection: Option<Preview<'_>>,
 ) -> Result<RgbaImage> {
-    let mut studio = ui::Studio::new(ctx, state.clone(), pixels, pack);
+    let mut studio = ui::Studio::new(ctx, state.clone(), art, pack);
     if let Some(preview) = selection {
         studio.preview(preview)?;
     }
@@ -719,7 +720,7 @@ mod tests {
     fn pinned_basin_keeps_water_and_glass_visible_during_a_sip() {
         let ctx = egui::Context::default();
         let state = headless(&WgpuConfiguration::default()).unwrap();
-        let mut stage = Stage::new(&ctx, state, &textures::original());
+        let mut stage = Stage::new(&ctx, state, &Art::default());
         let entries = catalog::items();
         let find = |key: &str| entries.iter().find(|e| e.key == key).unwrap();
         let (glass, water) = (find("374:0"), find("373:0"));

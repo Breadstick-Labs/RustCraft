@@ -18,6 +18,7 @@ struct View {
 @group(0) @binding(3) var items: texture_2d<f32>;
 // MAX_OFFSETS in actors.rs includes 512 entities, 32 peers and the viewer.
 @group(0) @binding(4) var<uniform> offsets: array<vec4<f32>, 545>;
+@group(0) @binding(5) var coats: texture_2d<f32>;
 
 // Vertex packing in terrain.rs. Bits 9..17 between the tile and flags hold light.
 const TILE_MASK = 511u;
@@ -56,23 +57,42 @@ fn creature(
     @builtin(vertex_index) vertex: u32,
     @location(0) pos: vec3<f32>,
     @location(1) color: vec3<f32>,
-    @location(2) joint: u32,
+    @location(2) part: u32,
     @location(3) at: vec3<f32>,
     @location(4) lighting: u32,
     @location(5) previous: vec3<f32>,
     @location(6) stride: f32,
     @location(7) facing: vec2<f32>,
 ) -> Surface {
-    let tint = select(color, vec3(0.93, color.gb * 0.33), (lighting & 512u) != 0u);
+    let joint = part & 255u;
+    let size = select(1., 0.58, (lighting & 1024u) != 0u);
     var local = pos;
-    if joint < 2u {
-        // Pair opposite legs and pivot at the hip.
-        let swing = select(-stride, stride, joint == 1u);
-        let pivot = select(0.47, 0.2726, (lighting & 1024u) != 0u);
-        let z = sign(pos.z) * pivot * 0.68;
-        let limb = pos.yz - vec2(pivot, z);
-        local.y = pivot + limb.x * cos(swing) - limb.y * sin(swing);
-        local.z = z + limb.x * sin(swing) + limb.y * cos(swing);
+    if joint < 20u {
+        // Opposite diagonals of a quadruped pivot at the front/rear hips.
+        // The biped pivots are on the center line at the hip or shoulder.
+        var pivot = vec2(0.47, sign(pos.z) * (0.47 * 0.68));
+        var swing = select(-stride, stride, (joint & 1u) != 0u);
+        if joint >= 2u {
+            // Each successive pair has the same pivot. The player-grid
+            // characters use 1.8 times the pixel spacing of the others.
+            var height = 20.;
+            switch (joint / 2u) {
+                case 2u: { height = 39.; }
+                case 3u: { height = 36.; }
+                case 4u: { height = 64.; }
+                case 5u: { height = 36.; swing *= 0.36; }
+                case 6u: { height = 6.; swing *= 7. / 9.; }
+                case 7u: { height = 12. * 1.8; }
+                case 8u: { height = 22. * 1.8; }
+                case 9u: { height = 22. * 1.8; swing *= 0.36; }
+                default: {}
+            }
+            pivot = vec2(height / 32., 0.);
+        }
+        pivot *= size;
+        let limb = pos.yz - pivot;
+        local.y = pivot.x + limb.x * cos(swing) - limb.y * sin(swing);
+        local.z = pivot.y + limb.x * sin(swing) + limb.y * cos(swing);
     }
     let rotated = vec3(
         local.x * facing.y - local.z * facing.x,
@@ -80,7 +100,27 @@ fn creature(
         local.x * facing.x + local.z * facing.y,
     );
     let center = mix(previous, at, camera.range_data.y);
-    return surface(vertex, rotated + center, tint, 510u | ((lighting & 511u) << 9u));
+    var out = surface(vertex, rotated + center, color, (lighting & 511u) << 9u);
+    // Creature meshes consist of cuboids. Their surface is locked to the
+    // model through rotations, even during a stride or an interpolated move.
+    let face = (vertex / 6u) % 6u;
+    let painted = part != 0xffffffffu && part > 255u;
+    out.tile = (lighting & 512u) | select(0u, 1u, painted) | select(0u, 2u, joint == 254u);
+    // Cuboid base colors already carry 0.84 on non-top faces. Give the
+    // sides a cooler shadow and distinguish the underside from the front.
+    out.ambient = select(1., 0.87, face < 2u);
+    if face == 2u { out.ambient = 0.68; }
+    if face == 4u { out.ambient = 1.08; }
+    if painted {
+        out.face_uv = vec2<f32>(f32((part >> 8u) & 4095u), f32(part >> 20u)) / 16.;
+        if face == 3u { out.tile |= 4u; }
+    } else {
+        var plane = pos.xy;
+        if face < 2u { plane = pos.zy; }
+        if face == 2u || face == 3u { plane = pos.xz; }
+        out.face_uv = plane * (20. / size);
+    }
+    return out;
 }
 
 // ColumnVertex in terrain.rs. RGB and sunlight/torchlight use one byte each.
@@ -131,7 +171,11 @@ fn actor(
         }
         at += offset.xyz * (1. - camera.range_data.y) + camera.player_offset.xyz * offset.w;
     }
-    return moving_surface(vertex, at, color, tile);
+    var out = moving_surface(vertex, at, color, tile);
+    if (tile & TILE_MASK) == 510u {
+        out.light = 512u;
+    }
+    return out;
 }
 
 // Each particle is one instance. Orient its quad toward the camera, retaining
@@ -389,7 +433,7 @@ fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f
     if camera.realm.x > 0.5 {
         let nether = camera.realm.x < 1.5;
         let fog = select(vec3(0.085, 0.06, 0.12), vec3(0.29, 0.085, 0.05), nether);
-        let glow = select(f32(s.light & 15u) / 15., 0.7, s.light > 255u);
+        let glow = select(select(f32(s.light & 15u) / 15., 0.7, s.light > 255u), 1., s.light == 512u);
         let ambient = select(0.56, 0.34, nether);
         let mist = smoothstep(20., select(100., 62., nether), dist) * 0.95;
         return vec4(mix(base * mix(ambient, 1., glow), fog, mist), 1.);
@@ -400,7 +444,8 @@ fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f
     let lamplight = pow(f32(s.light & 15u) / 15., 1.4);
     let warm = vec3(1., 0.855, 0.665);
     let brightness = 0.045 + 0.955 * max(vec3(daylight), warm * lamplight);
-    let lit = base * select(brightness, max(vec3(camera.eye.w), warm * glow), s.light > 255u);
+    let ambient = select(brightness, max(vec3(camera.eye.w), warm * glow), s.light > 255u);
+    let lit = base * select(ambient, vec3(1.), s.light == 512u);
     let mist = smoothstep(0.49 * camera.range_data.x, 1.04 * camera.range_data.x, dist);
     return vec4(mix(lit, camera.eye.w * horizon(normalize(view)), mist * 0.97), 1.);
 }
@@ -439,6 +484,38 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     return vec4(base * shade * ambient, 1.);
 }
 
+// Keep the general terrain/item material independent of creature shading.
+// A single alpha channel encodes base coat, relative tint or opaque paint.
+@fragment
+fn creature_material(s: Surface) -> @location(0) vec4<f32> {
+    let view = s.pos - camera.eye.xyz;
+    let dist = length(view);
+    let uv = floor(s.face_uv);
+    var color = s.color;
+    if (s.tile & 1u) != 0u {
+        let ink = textureLoad(coats, vec2<i32>(uv), 0);
+        if ink.a > 0.75 {
+            color = ink.rgb * select(0.84, 1., (s.tile & 4u) != 0u);
+        } else if ink.a > 0.25 {
+            color *= ink.rgb;
+        }
+    }
+    // Coarse clusters under a finer broken edge, fading below pixel size.
+    let cluster = hash(vec3(floor(uv / 2.), 3.)) - 0.5;
+    let fleck = hash(vec3(uv, 1.)) - 0.5;
+    let grain = (0.09 * cluster + 0.08 * fleck) * (1. - smoothstep(8., 26., dist));
+    color *= (1. + grain) * s.ambient;
+    if (s.tile & 512u) != 0u {
+        color = vec3(0.93, color.gb * 0.33);
+    }
+    var lit = s;
+    if (s.tile & 2u) != 0u {
+        // Raise only the painted ember itself, preserving mist and water.
+        lit.light = 512u;
+    }
+    return illuminate(lit, color, view, dist);
+}
+
 @fragment
 fn material(s: Surface) -> @location(0) vec4<f32> {
     let normal = normalize(cross(dpdx(s.pos), dpdy(s.pos)));
@@ -471,8 +548,6 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
             discard;
         }
         base = pixel.rgb;
-    } else if tile == 510u {
-        base = s.color * (0.95 + 0.1 * hash(vec3(floor(s.face_uv * 8.), 0.)));
     } else if tile >= 400u && tile < 434u {
         base = skin_color(s, i32(tile - 400u));
     }

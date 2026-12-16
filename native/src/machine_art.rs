@@ -37,6 +37,11 @@ pub fn portable(b: Block) -> &'static [Vertex] {
     })
 }
 
+// Slightly vary the timber between ties. The running surface keeps
+// the same steel through straight sections and curves.
+const SLEEPERS: [[f32; 3]; 3] = [[0.44, 0.29, 0.17], [0.39, 0.25, 0.15], [0.46, 0.31, 0.18]];
+const STEEL: [f32; 3] = [0.59, 0.64, 0.67];
+
 pub fn device(
     mesh: &mut Vec<Vertex>,
     p: [f32; 3],
@@ -44,19 +49,24 @@ pub fn device(
     bend: Option<rustcraft_voxel::vehicles::RailBend>,
     rails: [bool; 4],
 ) {
-    let red = if matches!(
+    let powered = matches!(
         b,
         Block::LitWire
             | Block::ActiveRail
             | Block::ActiveDetectorRail
             | Block::OnLever
-            | Block::DownButton
             | Block::PoweredRepeater
             | Block::RedstoneTorch
-    ) {
-        [1., 0.16, 0.045]
+    );
+    let red = if powered {
+        [1., 0.23, 0.09]
     } else {
-        [0.43, 0.06, 0.045]
+        [0.46, 0.085, 0.075]
+    };
+    let ember = if powered {
+        [1., 0.72, 0.31]
+    } else {
+        [0.62, 0.14, 0.105]
     };
     if let Some(bend) = bend {
         use std::f32::consts::FRAC_PI_2;
@@ -77,14 +87,14 @@ pub fn device(
                 color,
             );
         };
-        for i in 0..3 {
+        for (i, sleeper) in SLEEPERS.into_iter().enumerate() {
             let angle = (i as f32 + 0.5) * FRAC_PI_2 / 3.;
             beam(
                 bend.point(angle, 0.09),
                 bend.point(angle, 0.91),
                 0.035,
                 0.055,
-                [0.39, 0.27, 0.14],
+                sleeper,
             );
         }
         for radius in [0.2, 0.8] {
@@ -94,7 +104,7 @@ pub fn device(
                     bend.point((i + 1) as f32 * FRAC_PI_2 / 6., radius),
                     0.082,
                     0.04,
-                    [0.52, 0.55, 0.58],
+                    STEEL,
                 );
             }
         }
@@ -111,17 +121,17 @@ pub fn device(
     };
     match b.launch_id() {
         27 | 28 | 66 => {
-            for z in [0.16, 0.49, 0.82] {
-                part([0.5, 0.035, z], [0.47, 0.035, 0.07], [0.39, 0.27, 0.14]);
+            for (z, sleeper) in [0.16, 0.49, 0.82].into_iter().zip(SLEEPERS) {
+                part([0.5, 0.035, z], [0.47, 0.035, 0.07], sleeper);
             }
             for x in [0.2, 0.8] {
                 part(
                     [x, 0.082, 0.5],
                     [0.04, 0.025, 0.5],
                     if b.launch_id() == 27 {
-                        [0.85, 0.65, 0.2]
+                        [0.89, 0.68, 0.26]
                     } else {
-                        [0.52, 0.55, 0.58]
+                        STEEL
                     },
                 );
             }
@@ -134,13 +144,13 @@ pub fn device(
                 part(
                     [0.5, 0.108, 0.49],
                     [0.192, 0.007, 0.054],
-                    [0.91, 0.61, 0.18],
+                    [0.96, 0.74, 0.33],
                 );
             } else if b.launch_id() == 28 {
                 // A separate, square contact makes a detector readable by
                 // shape next to a powered rail at the same light level.
                 part([0.5, 0.078, 0.5], [0.048, 0.013, 0.38], red);
-                part([0.5, 0.085, 0.5], [0.20, 0.015, 0.20], [0.62, 0.66, 0.68]);
+                part([0.5, 0.085, 0.5], [0.20, 0.015, 0.20], [0.72, 0.76, 0.76]);
                 part([0.5, 0.107, 0.5], [0.135, 0.008, 0.135], red);
             }
         }
@@ -149,9 +159,9 @@ pub fn device(
             part([0.5, 0.025, 0.5], [0.055, 0.018, 0.48], red);
         }
         69 => {
-            part([0.5, 0.052, 0.5], [0.28, 0.052, 0.22], [0.34, 0.36, 0.38]);
-            part([0.5, 0.12, 0.5], [0.25, 0.024, 0.19], [0.66, 0.67, 0.63]);
-            part([0.5, 0.166, 0.5], [0.095, 0.062, 0.093], [0.27, 0.29, 0.30]);
+            part([0.5, 0.052, 0.5], [0.28, 0.052, 0.22], [0.31, 0.34, 0.37]);
+            part([0.5, 0.12, 0.5], [0.25, 0.024, 0.19], [0.63, 0.65, 0.64]);
+            part([0.5, 0.166, 0.5], [0.095, 0.062, 0.093], [0.23, 0.26, 0.29]);
             let on = b == Block::OnLever;
             let start = mesh.len();
             cuboid(
@@ -160,7 +170,7 @@ pub fn device(
                 0.,
                 [0., 0.185, 0.],
                 [0.052, 0.185, 0.052],
-                [0.73, 0.48, 0.23],
+                [0.73, 0.50, 0.29],
             );
             cuboid(
                 mesh,
@@ -168,7 +178,7 @@ pub fn device(
                 0.,
                 [0., 0.397, 0.],
                 [0.072, 0.07, 0.072],
-                if on { red } else { [0.40, 0.22, 0.14] },
+                if on { red } else { [0.41, 0.24, 0.16] },
             );
             let tilt = glam::Quat::from_rotation_z(if on { -0.57 } else { 0.57 });
             let pivot = glam::Vec3::from(p) + glam::Vec3::new(0.5, 0.173, 0.5);
@@ -195,56 +205,55 @@ pub fn device(
             } else {
                 0.037
             };
-            part(
-                [0.5, h * 0.7, 0.5],
-                [w, h * 0.7, d],
-                if wood {
-                    [0.39, 0.23, 0.12]
-                } else {
-                    [0.34, 0.37, 0.39]
-                },
-            );
+            // At grazing angles a few hundredths of a block are hard to
+            // see. Darken the face in its socket and expose a warm rim.
+            let rim = if down {
+                [0.56, 0.24, 0.16]
+            } else if wood {
+                [0.40, 0.25, 0.15]
+            } else {
+                [0.31, 0.34, 0.37]
+            };
+            let shade = if down { 0.74 } else { 1. };
+            part([0.5, h * 0.7, 0.5], [w, h * 0.7, d], rim);
             if wood {
-                for (i, light) in [0.96, 1.0, 0.92].into_iter().enumerate() {
+                for (i, light) in [0.96, 1.0, 0.91].into_iter().enumerate() {
                     part(
                         [0.5, h * 1.7, 0.21 + i as f32 * 0.29],
                         [0.43, h * 0.3, 0.137],
-                        [0.74, 0.51, 0.28].map(|v| v * light),
+                        [0.73, 0.51, 0.30].map(|v| v * light * shade),
                     );
                 }
             } else {
+                let stone = if button {
+                    [0.70, 0.72, 0.70]
+                } else {
+                    [0.59, 0.61, 0.60]
+                };
                 part(
                     [0.5, h * 1.7, 0.5],
                     [w - 0.02, h * 0.3, d - 0.02],
-                    if button {
-                        [0.72, 0.74, 0.72]
-                    } else {
-                        [0.61, 0.64, 0.64]
-                    },
+                    stone.map(|v| v * shade),
                 );
             }
         }
         75 | 76 => {
-            part([0.5, 0.27, 0.5], [0.064, 0.27, 0.064], [0.56, 0.35, 0.18]);
-            part([0.5, 0.515, 0.5], [0.083, 0.035, 0.083], [0.28, 0.19, 0.15]);
+            part([0.5, 0.27, 0.5], [0.064, 0.27, 0.064], [0.59, 0.38, 0.21]);
+            part([0.5, 0.515, 0.5], [0.083, 0.035, 0.083], [0.25, 0.19, 0.17]);
             part([0.5, 0.61, 0.5], [0.108, 0.06, 0.108], red);
-            part(
-                [0.5, 0.703, 0.5],
-                [0.065, 0.033, 0.065],
-                if b == Block::RedstoneTorch {
-                    [1., 0.65, 0.27]
-                } else {
-                    [0.69, 0.19, 0.15]
-                },
-            );
+            part([0.5, 0.703, 0.5], [0.065, 0.033, 0.065], ember);
         }
         93 | 94 => {
-            part([0.5, 0.036, 0.5], [0.47, 0.036, 0.47], [0.41, 0.42, 0.44]);
-            part([0.5, 0.092, 0.5], [0.45, 0.02, 0.45], [0.81, 0.8, 0.73]);
+            part([0.5, 0.036, 0.5], [0.47, 0.036, 0.47], [0.36, 0.38, 0.41]);
+            part([0.5, 0.092, 0.5], [0.45, 0.02, 0.45], [0.82, 0.79, 0.70]);
             part([0.5, 0.118, 0.5], [0.035, 0.006, 0.39], red);
             for z in [0.27, 0.73] {
                 part([0.5, 0.18, z], [0.049, 0.067, 0.049], [0.49, 0.30, 0.18]);
-                part([0.5, 0.286, z], [0.078, 0.05, 0.078], red);
+                part(
+                    [0.5, 0.286, z],
+                    [0.078, 0.05, 0.078],
+                    if powered { [1., 0.38, 0.12] } else { red },
+                );
             }
         }
         _ => {}
@@ -277,12 +286,12 @@ pub(crate) fn cargo(kind: Kind) -> Option<(Block, [f32; 3])> {
 fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
     let mut part = |offset, half, color| cuboid(mesh, [0.; 3], 0., offset, half, color);
     if kind == Kind::Boat {
-        let hull = [0.54, 0.29, 0.13];
-        let keel = [0.32, 0.16, 0.09];
-        let rail = [0.82, 0.51, 0.24];
+        let hull = [0.55, 0.32, 0.17];
+        let keel = [0.32, 0.18, 0.12];
+        let rail = [0.80, 0.53, 0.28];
         part([0., 0.06, 0.], [0.39, 0.06, 0.71], keel);
-        for x in [-0.25, 0., 0.25] {
-            part([x, 0.13, 0.], [0.12, 0.01, 0.60], hull);
+        for (x, shade) in [(-0.25, 0.93), (0., 1.), (0.25, 0.88)] {
+            part([x, 0.13, 0.], [0.12, 0.01, 0.60], hull.map(|v| v * shade));
         }
         for sign in [-1., 1.] {
             // Step in at the bow and stern and leave room for the rider.
@@ -295,28 +304,36 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
         part(
             [0., 0.249, -0.04],
             [0.393, 0.026, 0.117],
-            [0.68, 0.39, 0.17],
+            [0.69, 0.44, 0.23],
         );
         // A spare paddle rests on the bench inside the gunwale.
-        part([-0.243, 0.295, 0.11], [0.023, 0.02, 0.46], rail);
+        part(
+            [-0.243, 0.295, 0.11],
+            [0.023, 0.02, 0.46],
+            [0.91, 0.69, 0.41],
+        );
         part([-0.243, 0.295, 0.54], [0.054, 0.026, 0.031], keel);
         part([-0.243, 0.295, -0.286], [0.029, 0.024, 0.034], keel);
         part(
             [-0.243, 0.295, -0.444],
             [0.076, 0.018, 0.098],
-            [0.88, 0.62, 0.29],
+            [0.93, 0.68, 0.35],
         );
         return;
     }
 
-    let chassis = [0.24, 0.28, 0.33];
-    let plate = [0.44, 0.51, 0.55];
-    let lip = [0.73, 0.78, 0.77];
-    let tire = [0.13, 0.16, 0.20];
+    let chassis = [0.23, 0.27, 0.30];
+    let plate = [0.43, 0.49, 0.54];
+    let lip = [0.75, 0.79, 0.79];
+    let tire = [0.14, 0.16, 0.19];
     part([0., 0.15, 0.], [0.403, 0.05, 0.426], chassis);
     for side in [-1., 1.] {
         part([side * 0.427, 0.255, 0.], [0.045, 0.091, 0.406], plate);
-        part([0., 0.255, side * 0.441], [0.472, 0.091, 0.035], plate);
+        part(
+            [0., 0.255, side * 0.441],
+            [0.472, 0.091, 0.035],
+            [0.49, 0.55, 0.59],
+        );
         part([side * 0.44, 0.373, 0.], [0.06, 0.027, 0.49], lip);
         part([0., 0.373, side * 0.44], [0.38, 0.027, 0.05], lip);
         for end in [-1., 1.] {
@@ -328,7 +345,7 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
             part(
                 [side * 0.454, 0.096, end * 0.288],
                 [0.012, 0.043, 0.044],
-                lip,
+                STEEL,
             );
             part(
                 [end * 0.295, 0.268, side * 0.481],
@@ -421,6 +438,27 @@ mod tests {
         }
         assert!(covered(Block::RedstoneWire, 0.23, 0.));
         assert!(!covered(Block::RedstoneWire, 0.23, 0.23));
+    }
+
+    #[test]
+    fn depressed_surfaces_still_read_from_above() {
+        // Looking down the face can hide most of the change in height.
+        let brightness = |block| {
+            portable(block)
+                .iter()
+                .map(|v| {
+                    let [r, g, b] = v.color;
+                    0.3 * r + 0.59 * g + 0.11 * b
+                })
+                .fold(0., f32::max)
+        };
+        for (up, down) in [
+            (Block::StoneButton, Block::DownButton),
+            (Block::StonePlate, Block::DownStonePlate),
+            (Block::WoodPlate, Block::DownWoodPlate),
+        ] {
+            assert!(brightness(up) - brightness(down) > 0.1, "{up:?}");
+        }
     }
 
     #[test]

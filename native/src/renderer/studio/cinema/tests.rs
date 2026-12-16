@@ -452,8 +452,8 @@ at 8 camera smooth 0.4, 1.4, 2.8 | 0, 0.5, 0 | 43
 ";
     let temp = tempfile::tempdir()?;
     let root = temp.path();
-    let pixels = textures::original();
-    let take = |source: &str, pixels: &image::RgbaImage, name: &str, range| -> Result<PathBuf> {
+    let pixels = Art::default();
+    let take = |source: &str, pixels: &Art, name: &str, range| -> Result<PathBuf> {
         let path = root.join(name);
         record(
             state.clone(),
@@ -489,7 +489,7 @@ at 8 camera smooth 0.4, 1.4, 2.8 | 0, 0.5, 0 | 43
 
     // Modify only the three Log tiles. Preserve grain and alpha, then go
     // through exactly the same atlas loader as --pack.
-    let mut wood = pixels.clone();
+    let mut wood = pixels.terrain.clone();
     for face in 0..3 {
         let tile = terrain::source_tile(Block::Log, face);
         for i in 0..256 {
@@ -510,7 +510,15 @@ at 8 camera smooth 0.4, 1.4, 2.8 | 0, 0.5, 0 | 43
         let mut file = fs::File::create_new(PathBuf::from(dir).join("wood.png"))?;
         loaded.write_to(&mut file, image::ImageFormat::Png)?;
     }
-    let art = take(source, &loaded, "art", None)?;
+    let art = take(
+        source,
+        &Art {
+            look: Look::Classic,
+            terrain: loaded,
+        },
+        "art",
+        None,
+    )?;
     manifest::compare(&first, &art, true)?;
     assert!(manifest::compare(&first, &art, false).is_err());
     let a = image::open(first.join("0000.png"))?.into_rgba8();

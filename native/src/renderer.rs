@@ -11,6 +11,7 @@ mod pipeline;
 #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
 pub(crate) mod studio;
 
+use crate::textures::{Art, Look};
 use actors::Actors;
 use camera::CameraUniform;
 use columns::Columns;
@@ -50,14 +51,14 @@ pub struct TerrainGpu {
 }
 
 impl TerrainGpu {
-    pub fn new(state: &RenderState, pixels: &image::RgbaImage) -> Self {
-        let (bindings, layout) = Bindings::new(state, pixels);
+    pub fn new(state: &RenderState, art: &Art) -> Self {
+        let (bindings, layout) = Bindings::new(state, &art.terrain);
         let (pipelines, contacts) = Pipelines::new(state, &layout);
         Self {
             columns: Columns::new(&state.device),
             hand: None,
             hand_vertices: Vec::new(),
-            actors: Actors::new(&state.device, contacts),
+            actors: Actors::new(&state.device, contacts, art.look == Look::Storybook),
             world_pass: WorldPass::new(state.target_format),
             bindings,
             pipelines,
@@ -92,8 +93,9 @@ impl TerrainGpu {
         self.actors.block_effect(debris::Burst::dust(cell, tick));
     }
 
-    pub fn upload_atlas(&self, queue: &wgpu::Queue, pixels: &image::RgbaImage) {
-        crate::textures::upload(queue, &self.bindings.atlas, pixels);
+    pub fn apply_art(&mut self, queue: &wgpu::Queue, art: &Art) {
+        self.actors.set_look(art.look == Look::Storybook);
+        crate::textures::upload(queue, &self.bindings.atlas, &art.terrain);
     }
 
     pub fn upload_skin(&self, queue: &wgpu::Queue, layer: u32, rgba: &[u8]) {

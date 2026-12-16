@@ -215,11 +215,7 @@ impl Selection {
     }
 }
 
-pub(super) fn run(
-    config: WgpuConfiguration,
-    pixels: &image::RgbaImage,
-    args: &[OsString],
-) -> Result<()> {
+pub(super) fn run(config: WgpuConfiguration, art: &Art, args: &[OsString]) -> Result<()> {
     match args {
         [mode, base, take, opts @ ..]
             if mode == "compare" && (opts.is_empty() || matches!(opts,[opt] if opt=="--art")) =>
@@ -240,7 +236,7 @@ pub(super) fn run(
             dest.validate(&script, !opts.is_empty())?;
             dest.record(
                 export::headless(&config)?,
-                pixels,
+                art,
                 &script,
                 !opts.is_empty(),
                 |_, _| Ok(()),
@@ -256,7 +252,7 @@ pub(super) fn run(
             let state = export::headless(&config)?;
             record(
                 state,
-                pixels,
+                art,
                 &source,
                 &script,
                 selection,
@@ -272,7 +268,7 @@ pub(super) fn run(
 // production order. The output number also handles a loop crossing a cut.
 fn shoot(
     state: RenderState,
-    pixels: &image::RgbaImage,
+    art: &Art,
     film: &Script,
     selection: Selection,
     mut progress: impl FnMut(u32, u32) -> Result<()>,
@@ -281,7 +277,7 @@ fn shoot(
     let selected = selection.frames(film)?;
     let size = selection.size(film);
     let info = state.adapter.get_info();
-    let mut renderer = Renderer::new(state, size, pixels)?;
+    let mut renderer = Renderer::new(state, size, art)?;
     let count = (0..film.length).filter(|&n| selected(n)).count() as u32;
     let mut frames = Vec::with_capacity(count as usize);
     println!(
@@ -325,7 +321,7 @@ fn shoot(
 
 fn record(
     state: RenderState,
-    pixels: &image::RgbaImage,
+    art: &Art,
     source: &str,
     film: &Script,
     selection: Selection,
@@ -341,20 +337,13 @@ fn record(
     );
     fs::File::create_new(dir.join("source.shot"))?.write_all(source.as_bytes())?;
     let info = state.adapter.get_info();
-    let frames = shoot(
-        state,
-        pixels,
-        film,
-        selection,
-        &mut progress,
-        |number, rgb| {
-            let path = dir.join(format!("{number:04}.png"));
-            let mut out = std::io::BufWriter::new(fs::File::create_new(&path)?);
-            rgb.write_to(&mut out, image::ImageFormat::Png)?;
-            out.flush()?;
-            Ok(())
-        },
-    )?;
+    let frames = shoot(state, art, film, selection, &mut progress, |number, rgb| {
+        let path = dir.join(format!("{number:04}.png"));
+        let mut out = std::io::BufWriter::new(fs::File::create_new(&path)?);
+        rgb.write_to(&mut out, image::ImageFormat::Png)?;
+        out.flush()?;
+        Ok(())
+    })?;
     let count = frames.len() as u32;
     Manifest {
         format: 1,
@@ -369,7 +358,8 @@ fn record(
             revision: option_env!("RUSTCRAFT_BUILD_SHA").map(String::from),
         }),
         script_sha256: hash(source.as_bytes()),
-        terrain_sha256: hash(pixels.as_raw()),
+        terrain_sha256: hash(art.terrain.as_raw()),
+        look: art.look,
         size: selection.size(film),
         selection,
         fps: film.fps,
@@ -405,7 +395,7 @@ fn capture() -> Result<()> {
     let preview = env::var_os("RUSTCRAFT_PROOF").is_some();
     record(
         export::headless(&WgpuConfiguration::default())?,
-        &textures::original(),
+        &Art::default(),
         source,
         &Script::parse(source)?,
         Selection {

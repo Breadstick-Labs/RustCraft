@@ -197,7 +197,7 @@ impl Editor {
         self.reload();
     }
 
-    fn compile(&mut self, ctx: &egui::Context, state: &RenderState, pixels: &image::RgbaImage) {
+    fn compile(&mut self, ctx: &egui::Context, state: &RenderState, art: &Art) {
         self.apply = false;
         self.playing = false;
         self.playback = None;
@@ -208,7 +208,7 @@ impl Editor {
                 let worker = Worker::new(
                     ctx.clone(),
                     state.clone(),
-                    pixels.clone(),
+                    art.clone(),
                     self.doc.text.clone(),
                     film.clone(),
                 );
@@ -398,7 +398,7 @@ impl Editor {
         &mut self,
         ctx: &egui::Context,
         state: &RenderState,
-        pixels: &image::RgbaImage,
+        art: &Art,
         pack_path: Option<&Path>,
         pack_message: Option<&Result<String, String>>,
     ) -> Tab {
@@ -410,14 +410,14 @@ impl Editor {
         let panel = egui::Frame::new().fill(PANEL).inner_margin(12);
         let tab = egui::TopBottomPanel::top("script controls")
             .frame(panel)
-            .show(ctx, |ui| self.toolbar(ui, pack_path))
+            .show(ctx, |ui| self.toolbar(ui, pack_path, art.look))
             .inner;
         if tab != Tab::Scripts {
             self.playing = false;
             return tab;
         }
         if self.apply {
-            self.compile(ctx, state, pixels);
+            self.compile(ctx, state, art);
         }
         egui::TopBottomPanel::bottom("script status")
             .frame(panel)

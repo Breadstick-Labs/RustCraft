@@ -48,7 +48,7 @@ struct Prepared {
 impl Prepared {
     fn new(
         state: RenderState,
-        pixels: &image::RgbaImage,
+        art: &Art,
         script: &Script,
         progress: impl FnMut(u32, u32) -> Result<()>,
     ) -> Result<Self> {
@@ -58,7 +58,7 @@ impl Prepared {
         let mut png = std::io::Cursor::new(Vec::new());
         let rows = shoot(
             state,
-            pixels,
+            art,
             script,
             Selection {
                 preview: true,
@@ -112,7 +112,7 @@ impl Preview {
     pub(super) fn seek(
         &mut self,
         state: &RenderState,
-        pixels: &image::RgbaImage,
+        art: &Art,
         script: &Script,
         number: u32,
         stop: &AtomicBool,
@@ -129,7 +129,7 @@ impl Preview {
                 ..Default::default()
             }
             .size(script);
-            self.reader = Some(Reader::new(state.clone(), size, pixels)?);
+            self.reader = Some(Reader::new(state.clone(), size, art)?);
         }
         self.reader.as_mut().unwrap().seek(script, number, stop)
     }
@@ -143,9 +143,9 @@ pub(super) struct Reader {
 }
 
 impl Reader {
-    pub fn new(state: RenderState, size: [u32; 2], pixels: &image::RgbaImage) -> Result<Self> {
+    pub fn new(state: RenderState, size: [u32; 2], art: &Art) -> Result<Self> {
         Ok(Self {
-            renderer: Renderer::new(state, size, pixels)?,
+            renderer: Renderer::new(state, size, art)?,
             cursor: None,
         })
     }
@@ -211,7 +211,7 @@ impl Worker {
     pub fn new(
         ctx: egui::Context,
         state: RenderState,
-        pixels: image::RgbaImage,
+        art: Art,
         source: String,
         script: Arc<Script>,
     ) -> Self {
@@ -237,27 +237,27 @@ impl Worker {
                 };
                 let reply = match request {
                     Request::Frame(n) => preview
-                        .seek(&state, &pixels, &script, n, &stop)
+                        .seek(&state, &art, &script, n, &stop)
                         .map(Reply::Still),
                     Request::Check => check(&script, progress)
                         .map(|_| Reply::Done(format!("Checked {}", frame_count(script.length)))),
                     Request::Prepare => {
                         preview = Preview::default();
-                        Prepared::new(state.clone(), &pixels, &script, progress).map(|take| {
+                        Prepared::new(state.clone(), &art, &script, progress).map(|take| {
                             preview.prepared = Some(take);
                             Reply::Prepared
                         })
                     }
                     Request::Movie(dest) => {
                         preview.reader = None;
-                        dest.record(state.clone(), &pixels, &script, false, progress)
+                        dest.record(state.clone(), &art, &script, false, progress)
                             .map(|_| Reply::Done(format!("Saved {}", dest.path.display())))
                     }
                     Request::Export(selection, dir) => {
                         preview.reader = None;
                         record(
                             state.clone(),
-                            &pixels,
+                            &art,
                             &source,
                             &script,
                             selection,

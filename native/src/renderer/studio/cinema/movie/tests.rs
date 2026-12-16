@@ -85,12 +85,12 @@ fn streaming_cancels_and_reports_script_errors_without_touching_saved_work() -> 
     fs::write(&output, b"keep")?;
     let dest = Destination::from_dialog(output.clone(), Format::WebM)?;
     let state = export::headless(&WgpuConfiguration::default())?;
-    let pixels = textures::original();
+    let art = Art::builtin(Look::Storybook);
     let mut counts = vec![];
     let error = dest
         .record(
             state.clone(),
-            &pixels,
+            &art,
             &Script::parse(WORKSHOP)?,
             true,
             |n, total| {
@@ -106,7 +106,7 @@ fn streaming_cancels_and_reports_script_errors_without_touching_saved_work() -> 
     assert_eq!(fs::read(&output)?, b"keep");
     let invalid = Script::parse(&format!("{STARTER}\nat 3 expect 0 0 0 Stone"))?;
     let error = dest
-        .record(state, &pixels, &invalid, true, |_, _| Ok(()))
+        .record(state, &art, &invalid, true, |_, _| Ok(()))
         .unwrap_err();
     assert!(format!("{error:#}").contains("Bench frame 3"), "{error:#}");
     assert_eq!(fs::read(output)?, b"keep");

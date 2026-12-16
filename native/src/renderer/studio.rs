@@ -10,6 +10,7 @@ mod tests;
 mod ui;
 
 use super::{ActorFrame, Columns, Landscape, TerrainGpu, upload_mesh};
+use crate::textures::{Art, Look};
 use crate::{held, item_art, skin, terrain, textures};
 use catalog::Entry;
 use eframe::{
@@ -29,7 +30,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--pack terrain.png] [--mcp [DIRECTORY] | actors [list] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [dye 0-15] [shorn] [walk] [front|side|back] [night] [field] [frame 0-79]]";
+pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--mcp [DIRECTORY] | actors [list] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [dye 0-15] [shorn] [walk] [front|side|back] [night] [field] [frame 0-79]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -49,14 +50,7 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     if matches!(args, [opt] if opt == "--smoke-test") {
         return cinema::smoke_test().map_err(Into::into);
     }
-    let (pack, args) = match args {
-        [flag, path, rest @ ..] if flag == "--pack" => (Some(PathBuf::from(path)), rest),
-        _ => (None, args),
-    };
-    let pixels = match &pack {
-        Some(path) => textures::load_png(path)?,
-        None => textures::original(),
-    };
+    let (art, pack, args) = pack::parse(args)?;
     let config = WgpuConfiguration {
         #[cfg(target_os = "windows")]
         wgpu_setup: crate::windows_gpu::setup(),
@@ -64,7 +58,7 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     };
     match args {
         [mode, rest @ ..] if mode == "--mcp" && rest.len() <= 1 => {
-            cinema::mcp::serve(config, &pixels, rest.first().map(Path::new))
+            cinema::mcp::serve(config, &art, rest.first().map(Path::new))
                 .map_err(|e| format!("{e:#}"))?;
         }
         [mode, cmd] if mode == "actors" && cmd == "list" => println!("{}", actors::listing()),
@@ -97,7 +91,7 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
                         cc.wgpu_render_state
                             .clone()
                             .ok_or("RustCraft Studio needs WGPU")?,
-                        &pixels,
+                        &art,
                         pack,
                     );
                     if actors {
@@ -110,9 +104,9 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
             )?;
         }
         [mode, ..] if mode == "check" || mode == "movie" || mode == "film" || mode == "compare" => {
-            cinema::run(config, &pixels, args).map_err(|e| format!("{e:#}"))?;
+            cinema::run(config, &art, args).map_err(|e| format!("{e:#}"))?;
         }
-        [mode, dir] if mode == "export" => export::run(config, Path::new(dir), &pixels, pack)?,
+        [mode, dir] if mode == "export" => export::run(config, Path::new(dir), &art, pack)?,
         [mode, key, path, rest @ ..]
             if mode == "preview"
                 && key.to_str().is_some_and(|key| {
@@ -121,7 +115,7 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
         {
             actors::preview(
                 &config,
-                &pixels,
+                &art,
                 key.to_str().ok_or(USAGE)?,
                 rest,
                 Path::new(path),
@@ -132,7 +126,7 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
             config,
             Preview::parse(key, rest)?,
             Path::new(path),
-            &pixels,
+            &art,
             pack,
         )?,
         _ => return Err(USAGE.into()),
@@ -452,10 +446,10 @@ impl Exhibit {
 }
 
 impl Stage {
-    fn new(ctx: &egui::Context, mut state: RenderState, pixels: &image::RgbaImage) -> Self {
-        item_art::install(ctx, pixels);
+    fn new(ctx: &egui::Context, mut state: RenderState, art: &Art) -> Self {
+        item_art::install(ctx, &art.terrain);
         state.target_format = wgpu::TextureFormat::Rgba8Unorm;
-        let mut gpu = TerrainGpu::new(&state, pixels);
+        let mut gpu = TerrainGpu::new(&state, art);
         gpu.upload_skin(&state.queue, 0, skin::ranger().as_raw());
         let mut world = World::new(73);
         for x in 0..WIDTH as i32 {

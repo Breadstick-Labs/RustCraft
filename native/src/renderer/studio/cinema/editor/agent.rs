@@ -1,7 +1,7 @@
 //! Explicit clipboard handoff. Studio never edits an MCP client's settings.
 use super::*;
 
-fn setup(folder: &Path, pack: Option<&Path>, codex: bool) -> Result<String> {
+fn setup(folder: &Path, pack: Option<&Path>, look: Look, codex: bool) -> Result<String> {
     let exe = std::env::current_exe()?;
     let mut args = vec![];
     if std::env::args_os()
@@ -9,6 +9,9 @@ fn setup(folder: &Path, pack: Option<&Path>, codex: bool) -> Result<String> {
         .is_some_and(|a| a == "--item-studio")
     {
         args.push(PathBuf::from("--item-studio"));
+    }
+    if look == Look::Storybook {
+        args.extend([PathBuf::from("--look"), PathBuf::from("storybook")]);
     }
     if let Some(pack) = pack {
         args.extend([PathBuf::from("--pack"), std::path::absolute(pack)?]);
@@ -45,7 +48,7 @@ impl Editor {
             .find_map(|&(key, _, text)| (text == self.saved).then_some(key))
     }
 
-    pub(super) fn agent_menu(&mut self, ui: &mut Ui, pack: Option<&Path>) {
+    pub(super) fn agent_menu(&mut self, ui: &mut Ui, pack: Option<&Path>, look: Look) {
         let menu = ui.menu_button("Agent", |ui| {
             ui.set_max_width(270.);
             ui.weak("Connect your agent to a folder of .shot files. It can read and save scripts there.");
@@ -58,7 +61,7 @@ impl Editor {
                     dialog = dialog.set_directory(dir);
                 }
                 if let Some(folder) = dialog.pick_folder() {
-                    self.note = setup(&folder, pack, codex)
+                    self.note = setup(&folder, pack, look, codex)
                         .map(|config| {
                             ui.ctx().copy_text(config);
                             if codex {
@@ -126,7 +129,7 @@ mod tests {
                 },
                 |ctx| {
                     egui::CentralPanel::default().show(ctx, |ui| {
-                        editor.toolbar(ui, None);
+                        editor.toolbar(ui, None, Look::Classic);
                     });
                 },
             )
@@ -180,18 +183,26 @@ mod tests {
         assert_eq!(editor.agent_name(), None);
         editor.save(&file)?;
         assert_eq!(editor.agent_name(), Some("Hello world.shot"));
-        let config: serde_json::Value = serde_json::from_str(&setup(&dir, None, false)?)?;
+        let config: serde_json::Value =
+            serde_json::from_str(&setup(&dir, None, Look::Classic, false)?)?;
         let server = &config["mcpServers"]["rustcraft-studio"];
         assert_eq!(server["args"], serde_json::json!(["--mcp", dir]));
         assert_eq!(
             server["command"],
             serde_json::json!(std::env::current_exe()?)
         );
-        let snippet = setup(&dir, Some(&dir.join("my pack.png")), true)?;
+        let snippet = setup(&dir, Some(&dir.join("my pack.png")), Look::Storybook, true)?;
         assert!(snippet.starts_with("[mcp_servers.rustcraft-studio]\ncommand = "));
         assert!(snippet.ends_with(&format!(
             "args = {}\n",
-            serde_json::json!(["--pack", dir.join("my pack.png"), "--mcp", dir])
+            serde_json::json!([
+                "--look",
+                "storybook",
+                "--pack",
+                dir.join("my pack.png"),
+                "--mcp",
+                dir
+            ])
         )));
         fs::write(&file, FLIGHT)?;
         editor.doc.text.push_str("\n// Second edit");

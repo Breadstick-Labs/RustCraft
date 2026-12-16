@@ -1,13 +1,13 @@
 //! Finishes for short blocks. Their sides start part of the way
 //! down a 16-pixel face, including when carried.
-use super::{grain, soil};
+use super::{grain, grove::soil};
 type Rgb = [u8; 3];
 
 pub(super) fn farmland(face: u32, x: u32, y: u32) -> Rgb {
     let n = grain(60, x, y);
     let lip = 2 + grain(60, x / 2, 0) % 2;
     if face == 2 || (face == 0 && y > lip) {
-        return soil(x, y, n);
+        return soil(x, y);
     }
     if face == 0 {
         return if y == lip {
@@ -34,7 +34,7 @@ pub(super) fn mycelium(face: u32, x: u32, y: u32) -> Rgb {
     let n = grain(110, x, y);
     let lip = 3 + grain(90, x / 2, 0) % 3 + u32::from(x % 5 == 1);
     if face == 2 || (face == 0 && y > lip) {
-        return soil(x, y, n);
+        return soil(x, y);
     }
     if face == 0 && y == lip {
         return [90, 66, 78];

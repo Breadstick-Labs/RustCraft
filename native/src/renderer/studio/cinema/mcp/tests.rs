@@ -41,7 +41,7 @@ fn call(server: &mut Server<'_>, tool: &str, args: Value) -> Result<Value> {
 
 #[test]
 fn handshake_and_line_recovery_do_not_leak_non_protocol_output() -> Result<()> {
-    let pixels = image::RgbaImage::default();
+    let pixels = Art::default();
     let mut server = Server::new(Default::default(), &pixels, None)?;
     let init = request("initialize", json!({"protocolVersion":"2025-06-18"}));
     let mut input = vec![b' '; MAX_LINE + 5];
@@ -86,7 +86,7 @@ fn handshake_and_line_recovery_do_not_leak_non_protocol_output() -> Result<()> {
 
 #[test]
 fn examples_are_read_only_and_bad_edits_are_recoverable() -> Result<()> {
-    let pixels = image::RgbaImage::default();
+    let pixels = Art::default();
     let mut server = Server::new(Default::default(), &pixels, None)?;
     connect(&mut server);
     let tools = server.dispatch(&request("tools/list", json!({}))).unwrap();
@@ -153,7 +153,7 @@ fn examples_are_read_only_and_bad_edits_are_recoverable() -> Result<()> {
 #[test]
 fn edits_must_rehearse_and_match_the_version_on_disk() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let pixels = image::RgbaImage::default();
+    let pixels = Art::default();
     let mut server = Server::new(Default::default(), &pixels, Some(dir.path()))?;
     connect(&mut server);
     let name = "First Flight red.shot";
@@ -288,7 +288,7 @@ fn folder_is_flat_and_shared_files_are_regular_shot_files() -> Result<()> {
 #[test]
 #[ignore = "needs a WGPU adapter"]
 fn mcp_preview_matches_the_film_at_the_hatch() -> Result<()> {
-    let pixels = textures::original();
+    let pixels = Art::default();
     let mut server = Server::new(Default::default(), &pixels, None)?;
     connect(&mut server);
     let mut previews = vec![];

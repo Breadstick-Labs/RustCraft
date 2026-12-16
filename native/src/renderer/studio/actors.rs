@@ -278,7 +278,13 @@ impl Actor {
             self,
             Self::Mob(
                 Mob::Creature {
-                    kind: Creature::Cow
+                    kind: Creature::Chicken
+                        | Creature::Zombie
+                        | Creature::Skeleton
+                        | Creature::Villager
+                        | Creature::Pigman
+                        | Creature::Enderman
+                        | Creature::Cow
                         | Creature::Mooshroom
                         | Creature::Sheep
                         | Creature::Pig
@@ -388,14 +394,14 @@ fn save(stage: &mut Stage, display: Display, path: &Path) -> Result<()> {
 
 pub(super) fn preview(
     config: &WgpuConfiguration,
-    pixels: &image::RgbaImage,
+    art: &Art,
     key: &str,
     options: &[OsString],
     path: &Path,
 ) -> Result<()> {
     let display = Display::parse(key, options)?;
     let state = export::headless(config)?;
-    let mut stage = Stage::new(&egui::Context::default(), state, pixels);
+    let mut stage = Stage::new(&egui::Context::default(), state, art);
     save(&mut stage, display, path)
 }
 

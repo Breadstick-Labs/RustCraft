@@ -75,7 +75,7 @@ impl Tab {
 
 pub(super) struct Studio {
     stage: Stage,
-    pixels: image::RgbaImage,
+    art: Art,
     editor: Option<cinema::Editor>,
     tab: Tab,
     bench: Option<actors::Workbench>,
@@ -101,12 +101,7 @@ pub(super) struct Studio {
 }
 
 impl Studio {
-    pub fn new(
-        ctx: &egui::Context,
-        state: RenderState,
-        pixels: &image::RgbaImage,
-        pack: Option<PathBuf>,
-    ) -> Self {
+    pub fn new(ctx: &egui::Context, state: RenderState, art: &Art, pack: Option<PathBuf>) -> Self {
         ctx.set_theme(egui::Theme::Dark);
         ctx.style_mut(|style| {
             style.visuals.panel_fill = PANEL;
@@ -118,7 +113,8 @@ impl Studio {
             style.spacing.button_padding = vec2(9., 6.);
             style.spacing.item_spacing = vec2(7., 6.);
         });
-        let stage = Stage::new(ctx, state, pixels);
+        let stage = Stage::new(ctx, state, art);
+        let pixels = &art.terrain;
         let targets = VIEWS.map(|v| {
             Target::new(
                 &stage.state,
@@ -132,7 +128,7 @@ impl Studio {
         let items = catalog::items();
         Self {
             stage,
-            pixels: pixels.clone(),
+            art: art.clone(),
             editor: None,
             tab: Tab::Items,
             bench: None,
@@ -264,43 +260,52 @@ impl Studio {
     }
 
     fn terrain(&mut self, ctx: &egui::Context, action: pack::Action) {
-        let path = match action {
+        let (look, path) = match action {
             pack::Action::Template(path) => {
                 self.pack_message = Some(
-                    pack::template(&path)
-                        .map(|_| format!("Saved original to {}", path.display()))
+                    pack::template(&path, self.art.look)
+                        .map(|_| format!("Saved {} to {}", self.art.look.name(), path.display()))
                         .map_err(|e| format!("Choose a new PNG file. {e:#}")),
                 );
                 ctx.request_repaint();
                 return;
             }
-            pack::Action::Reload => self.pack.clone(),
-            pack::Action::Original => None,
-            pack::Action::Open(path) => Some(path),
+            pack::Action::Look(look) => (look, self.pack.clone()),
+            pack::Action::Reload => (self.art.look, self.pack.clone()),
+            pack::Action::Original => (self.art.look, None),
+            pack::Action::Open(path) => (self.art.look, Some(path)),
         };
-        let result = path.as_deref().map(textures::load_png).transpose();
+        let changed = look != self.art.look;
+        // Changing the cast keeps an open PNG exactly as last previewed,
+        // including if an external editor has since removed the file.
+        let result = match &path {
+            Some(_) if changed => Ok(self.art.terrain.clone()),
+            Some(path) => textures::load_png(path),
+            None => Ok(look.terrain()),
+        };
         self.pack_message = Some(match result {
-            Ok(pixels) => {
-                let pixels = pixels.unwrap_or_else(textures::original);
-                self.stage
-                    .gpu
-                    .upload_atlas(&self.stage.state.queue, &pixels);
-                item_art::install(ctx, &pixels);
-                self.atlas = source(ctx, "Terrain source", &pixels);
-                self.variants = source(ctx, "Variant art", &textures::variants::row(&pixels));
-                self.pixels = pixels;
+            Ok(terrain) => {
+                self.art = Art { look, terrain };
+                self.stage.gpu.apply_art(&self.stage.state.queue, &self.art);
+                item_art::install(ctx, &self.art.terrain);
+                self.atlas = source(ctx, "Terrain source", &self.art.terrain);
+                self.variants = source(
+                    ctx,
+                    "Variant art",
+                    &textures::variants::row(&self.art.terrain),
+                );
                 self.pack = path;
                 if let Some(editor) = &mut self.editor {
                     editor.reload();
                 }
                 if let Some(bench) = &mut self.bench {
-                    bench.invalidate();
+                    bench.invalidate(&self.stage.state, changed);
                 }
                 self.rendered = None;
                 Ok(if self.pack.is_some() {
-                    "Loaded".into()
+                    format!("{} · custom terrain", look.name())
                 } else {
-                    "Using original terrain".into()
+                    format!("Using {}", look.name())
                 })
             }
             Err(err) => Err(format!("Kept previous atlas. {err}")),
@@ -332,7 +337,7 @@ impl Studio {
         ui.add_space(4.);
         ui.horizontal(|ui| {
             ui.heading(RichText::new("Studio").size(19.).strong());
-            if let Some(action) = pack::menu(ui, self.pack.is_some()) {
+            if let Some(action) = pack::menu(ui, self.pack.is_some(), self.art.look) {
                 self.terrain(ui.ctx(), action);
             }
         });
@@ -1083,7 +1088,7 @@ impl Studio {
             let tab = editor.show(
                 ctx,
                 &self.stage.state,
-                &self.pixels,
+                &self.art,
                 self.pack.as_deref(),
                 self.pack_message.as_ref(),
             );
@@ -1328,8 +1333,9 @@ mod tests {
         let state = export::headless(&WgpuConfiguration::default()).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("atlas.png");
-        let pixels = textures::original();
-        let mut studio = Studio::new(&ctx, state, &pixels, Some(path.clone()));
+        let art = Art::default();
+        let mut studio = Studio::new(&ctx, state, &art, Some(path.clone()));
+        let pixels = art.terrain;
         let frame = |ui: &mut Studio, events| {
             let _ = ctx.run(
                 egui::RawInput {
@@ -1567,12 +1573,18 @@ mod tests {
         wood[(48, 48)] = image::Rgba([112, 194, 187, 255]);
         wood.save(&alternate).unwrap();
         studio.terrain(&ctx, pack::Action::Open(alternate.clone()));
-        assert_eq!(studio.pixels, wood);
+        assert_eq!(studio.art.terrain, wood);
         studio.terrain(&ctx, pack::Action::Open(path.with_file_name("missing.png")));
         assert_eq!(studio.pack.as_ref(), Some(&alternate));
-        assert_eq!(studio.pixels, wood);
+        assert_eq!(studio.art.terrain, wood);
+        studio.terrain(&ctx, pack::Action::Look(Look::Storybook));
+        assert!(studio.stage.gpu.actors.ornate);
+        assert_eq!(studio.art.terrain, wood);
         studio.terrain(&ctx, pack::Action::Original);
         assert!(studio.pack.is_none());
-        assert_eq!(studio.pixels, pixels);
+        assert_eq!(studio.art.terrain, Look::Storybook.terrain());
+        studio.terrain(&ctx, pack::Action::Look(Look::Classic));
+        assert!(!studio.stage.gpu.actors.ornate);
+        assert_eq!(studio.art.terrain, pixels);
     }
 }

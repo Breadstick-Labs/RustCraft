@@ -1,7 +1,7 @@
 use super::*;
 
 impl Editor {
-    pub(super) fn toolbar(&mut self, ui: &mut Ui, pack_path: Option<&Path>) -> Tab {
+    pub(super) fn toolbar(&mut self, ui: &mut Ui, pack_path: Option<&Path>, look: Look) -> Tab {
         let mut tab = Tab::Scripts;
         let working = self.working();
         // A frame in flight is normal playback, so never dim the toolbar for it.
@@ -127,8 +127,8 @@ impl Editor {
                 }
             });
             ui.add_enabled_ui(!working, |ui| {
-                self.agent_menu(ui, pack_path);
-                if let Some(action) = pack::menu(ui, pack_path.is_some()) {
+                self.agent_menu(ui, pack_path, look);
+                if let Some(action) = pack::menu(ui, pack_path.is_some(), look) {
                     self.terrain = Some(action);
                 }
             });

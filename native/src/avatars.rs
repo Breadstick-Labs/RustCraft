@@ -1,6 +1,10 @@
 //! Player, held-item and moving entity geometry.
 mod animals;
 mod creatures;
+mod folk;
+pub(crate) mod paint;
+pub(crate) mod projectiles;
+mod wild;
 mod worn;
 
 pub use creatures::CreatureModel;
@@ -474,50 +478,14 @@ pub(crate) fn cuboid(
     }
 }
 
-pub fn append_entity(vertices: &mut Vec<Vertex>, e: &rustcraft_survival::life::Entity) {
+pub fn append_entity(
+    vertices: &mut Vec<Vertex>,
+    e: &rustcraft_survival::life::Entity,
+    ornate: bool,
+) {
     use rustcraft_survival::life::Body;
     match e.body {
-        Body::Missile { arrow, .. } => {
-            cuboid(
-                vertices,
-                e.at,
-                0.,
-                [0.; 3],
-                if arrow { [0.03, 0.03, 0.22] } else { [0.09; 3] },
-                if arrow {
-                    [0.45, 0.28, 0.14]
-                } else {
-                    [0.9, 0.93, 1.]
-                },
-            );
-        }
-        Body::Thrown { item, velocity } => {
-            let arrow = item == 262;
-            cuboid(
-                vertices,
-                e.at,
-                velocity[0].atan2(velocity[2]),
-                [0.; 3],
-                if arrow {
-                    [0.035, 0.035, 0.24]
-                } else {
-                    [0.1; 3]
-                },
-                if arrow {
-                    [0.47, 0.32, 0.16]
-                } else if matches!(item, 51 | 377) {
-                    [1., 0.38, 0.06]
-                } else if item == 373 {
-                    [0.65, 0.36, 0.86]
-                } else if item == 344 {
-                    [0.86, 0.80, 0.69]
-                } else if item == 368 {
-                    [0.12, 0.41, 0.39]
-                } else {
-                    [0.89, 0.95, 1.]
-                },
-            );
-        }
+        Body::Missile { .. } | Body::Thrown { .. } => projectiles::draw(vertices, e, ornate),
         Body::Vehicle(kind, yaw) => crate::machine_art::vehicle(vertices, e.at, yaw, kind),
         Body::FallingBlock { .. } | Body::PrimedTnt(_) => {
             let (id, flash) = match e.body {
@@ -540,7 +508,7 @@ pub fn append_entity(vertices: &mut Vec<Vertex>, e: &rustcraft_survival::life::E
         Body::Creature(_) | Body::Young(_) | Body::SaddledPig | Body::ChargedCreeper => {
             CreatureModel::of(e)
                 .expect("creature body")
-                .append(vertices, e.at);
+                .append_with_style(vertices, e.at, ornate);
         }
     }
 }
@@ -553,26 +521,39 @@ mod tests {
 
     #[test]
     fn small_split_bodies_retain_their_own_layers_and_stay_inside_their_target() {
-        for kind in [Creature::Slime, Creature::MagmaCube] {
-            let at = Vec3::new(-10.5, 64.125, 16.25);
-            let mut parts = Vec::new();
-            CreatureModel::Adult(kind, 0).append(&mut parts, at.to_array());
-            let split = parts.len();
-            CreatureModel::Young(kind, 0).append(&mut parts, at.to_array());
-            let (adult, small) = parts.split_at(split);
-            assert_eq!(small.len(), if kind == Creature::Slime { 36 } else { 144 });
-            assert_eq!(adult.len(), small.len());
-            for (a, b) in adult.iter().zip(small) {
-                let offset = Vec3::from(b.pos) - at;
-                assert!(offset.abs_diff_eq((Vec3::from(a.pos) - at) * 0.5, 1e-5));
-                assert!(offset.x.abs().max(offset.z.abs()) <= 0.3);
-                assert!((0. ..=0.55).contains(&offset.y));
-                assert_eq!(a.color, b.color);
-                assert_eq!(a.tile, b.tile);
+        for ornate in [false, true] {
+            for kind in [Creature::Slime, Creature::MagmaCube] {
+                let at = Vec3::new(-10.5, 64.125, 16.25);
+                let mut parts = Vec::new();
+                CreatureModel::Adult(kind, 0).append_with_style(&mut parts, at.to_array(), ornate);
+                let split = parts.len();
+                CreatureModel::Young(kind, 0).append_with_style(&mut parts, at.to_array(), ornate);
+                let (adult, small) = parts.split_at(split);
+                assert_eq!(small.len() % 36, 0);
+                // Classic paints a face directly on the shell. Storybook
+                // also sculpts a rim. Verify actual painted front vertices.
                 assert!(
-                    b.tile > 1,
-                    "split bodies cannot receive a walking leg joint"
+                    small.chunks_exact(36).any(|cube| cube[24..30]
+                        .iter()
+                        .all(|v| v.tile != u32::MAX && v.tile > 255)),
+                    "missing face for {kind:?}"
                 );
+                if ornate {
+                    assert!(small.len() > 4 * 36, "missing rim for {kind:?}");
+                }
+                assert_eq!(adult.len(), small.len());
+                for (a, b) in adult.iter().zip(small) {
+                    let offset = Vec3::from(b.pos) - at;
+                    assert!(offset.abs_diff_eq((Vec3::from(a.pos) - at) * 0.5, 1e-5));
+                    assert!(offset.x.abs().max(offset.z.abs()) <= 0.3);
+                    assert!((0. ..=0.55).contains(&offset.y));
+                    assert_eq!(a.color, b.color);
+                    assert_eq!(a.tile, b.tile);
+                    assert!(
+                        (b.tile & 255) > 1,
+                        "split bodies cannot receive a walking leg joint"
+                    );
+                }
             }
         }
     }
@@ -602,7 +583,7 @@ mod tests {
                 e.fleece = fleece;
                 e.at = [5.25, 64.125, -8.5];
                 let mut direct = Vec::new();
-                append_entity(&mut direct, &e);
+                append_entity(&mut direct, &e, false);
                 let at = Vec3::from(e.at);
                 let key = CreatureModel::of(&e).unwrap();
                 let model = models.entry(key).or_insert_with(|| {

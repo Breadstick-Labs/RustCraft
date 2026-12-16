@@ -58,14 +58,14 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             Actor::Mob(_) => {
                 let entity = &life.entities[0];
                 assert!(models.insert(CreatureModel::of(entity).unwrap()));
-                crate::avatars::append_entity(&mut mesh, entity);
+                crate::avatars::append_entity(&mut mesh, entity, false);
             }
             Actor::Projectile(p) => {
                 let entity = &life.entities[0];
                 assert_eq!(Projectile::parse(p.name()), Some(p));
                 assert!(projectiles.insert(serde_json::to_string(&entity.body)?));
                 assert!(CreatureModel::of(entity).is_none());
-                crate::avatars::append_entity(&mut mesh, entity);
+                crate::avatars::append_entity(&mut mesh, entity, false);
             }
             Actor::Dragon | Actor::Eye => {
                 assert!(life.entities.is_empty());
@@ -75,7 +75,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
                     assert_eq!(dragon.crystals, 0);
                     assert!(dragon.beam(73).is_none());
                 }
-                crate::ending::mesh(&mut mesh, &view, 73);
+                crate::ending::mesh_with_style(&mut mesh, &view, 73, false);
             }
         }
         assert!(
@@ -132,7 +132,7 @@ fn actor_options_preserve_valid_forms_and_reject_unknown_combinations() -> Resul
         ("mob:Sheep", "dye 0 dye 0"),
         ("mob:Wolf", "shorn"),
         ("mob:Blaze", "dye 1"),
-        ("mob:Chicken", "walk"),
+        ("mob:Slime", "walk"),
         ("mob:SaddledPig", "young"),
         ("mob:ChargedCreeper", "young"),
         ("mob:Dragon", "young"),
@@ -161,88 +161,121 @@ fn actor_options_preserve_valid_forms_and_reject_unknown_combinations() -> Resul
 #[ignore = "needs a WGPU adapter"]
 fn actor_images_are_visible_uncropped_repeatable_and_safe_to_save() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
-    let mut stage = Stage::new(&egui::Context::default(), state, &textures::original());
-    let mut adult_area = 0;
-    for actor in variants() {
-        let canvas = Display::new(actor).image(&mut stage)?;
-        let bg = canvas[(0, 0)];
-        let (w, h) = canvas.dimensions();
-        let mut visible = 0;
-        for (x, y, pixel) in canvas.enumerate_pixels() {
-            if *pixel != bg {
-                visible += 1;
-                assert!(
-                    x > 0 && x < w - 1 && y > 0 && y < h - 1,
-                    "cropped {actor:?}"
-                );
-            }
-        }
-        assert!(visible > 500, "empty {actor:?}");
-        if let Actor::Mob(Mob::Creature {
-            kind: Creature::Sheep,
-            young,
-            fleece: 0,
-        }) = actor
-        {
-            if young {
-                assert!(
-                    visible < adult_area / 2,
-                    "lamb auto-zoomed to the size of an adult"
-                );
+    let mut stage = Stage::new(&egui::Context::default(), state, &Art::default());
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut classic = Vec::new();
+    let zombie = Display::new(Actor::Mob(Mob::new(Creature::Zombie)));
+    let reference = zombie.image(&mut stage)?;
+    for look in Look::ALL {
+        stage.gpu.apply_art(&stage.state.queue, &Art::builtin(look));
+        let mut adult_area = 0;
+        for (i, actor) in variants().into_iter().enumerate() {
+            let canvas = Display::new(actor).image(&mut stage)?;
+            let mut hash = DefaultHasher::new();
+            canvas.as_raw().hash(&mut hash);
+            if look == Look::Classic {
+                classic.push(hash.finish());
             } else {
-                adult_area = visible;
+                assert_ne!(classic[i], hash.finish(), "unchanged {actor:?}");
+            }
+            let bg = canvas[(0, 0)];
+            let (w, h) = canvas.dimensions();
+            let mut visible = 0;
+            for (x, y, pixel) in canvas.enumerate_pixels() {
+                if *pixel != bg {
+                    visible += 1;
+                    assert!(
+                        x > 0 && x < w - 1 && y > 0 && y < h - 1,
+                        "cropped {actor:?}"
+                    );
+                }
+            }
+            assert!(visible > 500, "empty {actor:?} in {look:?}");
+            if actor.walks() && Actor::all().any(|a| a == actor) {
+                let mut display = Display::new(actor);
+                display.walk = true;
+                display.frame = 5;
+                assert!(
+                    canvas != display.image(&mut stage)?,
+                    "no stride {actor:?} in {look:?}"
+                );
+                display.frame += 20;
+                let repeat = display.image(&mut stage)?;
+                display.frame -= 20;
+                assert!(
+                    repeat == display.image(&mut stage)?,
+                    "unstable stride {actor:?}"
+                );
+            }
+            if let Actor::Mob(Mob::Creature {
+                kind: Creature::Sheep,
+                young,
+                fleece: 0,
+            }) = actor
+            {
+                if young {
+                    assert!(
+                        visible < adult_area / 2,
+                        "lamb auto-zoomed to the size of an adult"
+                    );
+                } else {
+                    adult_area = visible;
+                }
             }
         }
-    }
-    let mut dragon = preview("mob:Dragon", "front frame 6")?;
-    let up = dragon.image(&mut stage)?;
-    let reference = dragon.stage(&mut stage);
-    for frame in 0..display::FRAMES {
-        dragon.frame = frame;
-        let pose = dragon.stage(&mut stage);
-        assert_eq!(pose.center, reference.center);
-        assert_eq!(pose.radius, reference.radius);
-        let (_, view) = dragon.actor.at_origin(73, frame);
-        let mut mesh = Vec::new();
-        crate::ending::mesh(&mut mesh, &view, 73);
+        let mut dragon = preview("mob:Dragon", "front frame 6")?;
+        let up = dragon.image(&mut stage)?;
+        let reference = dragon.stage(&mut stage);
+        for frame in 0..display::FRAMES {
+            dragon.frame = frame;
+            let pose = dragon.stage(&mut stage);
+            assert_eq!(pose.center, reference.center);
+            assert_eq!(pose.radius, reference.radius);
+            let (_, view) = dragon.actor.at_origin(73, frame);
+            let mut mesh = Vec::new();
+            crate::ending::mesh_with_style(&mut mesh, &view, 73, look == Look::Storybook);
+            assert!(
+                mesh.iter()
+                    .all(|v| Vec3::from(v.pos).length() < pose.radius)
+            );
+        }
+        dragon.frame = 19;
+        assert!(up != dragon.image(&mut stage)?, "wings did not move");
+        preview("projectile:Eye", "")?.image(&mut stage)?;
+        dragon.frame = 6;
+        dragon.preset(display::angles(Actor::Dragon)[1].1);
+        assert_eq!(dragon.frame, 6);
+        assert!(up == dragon.image(&mut stage)?, "unstable wing pose");
+        let actor = preview("mob:Sheep", "young dye 4 walk frame 13 side field")?;
+        let sample = actor.image(&mut stage)?;
+        assert_eq!(sample.dimensions(), display::SIZE.into());
+        let mut other = actor;
+        other.frame = 3;
         assert!(
-            mesh.iter()
-                .all(|v| Vec3::from(v.pos).length() < pose.radius)
+            sample != other.image(&mut stage)?,
+            "walking pose did not change"
         );
+        other = actor;
+        other.night = true;
+        assert!(
+            sample != other.image(&mut stage)?,
+            "night lighting did not change"
+        );
+        preview("projectile:Egg", "")?.image(&mut stage)?;
+        assert!(sample == actor.image(&mut stage)?, "seek changed the frame");
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("actor 13.png");
+        save(&mut stage, actor, &path)?;
+        assert!(save(&mut stage, other, &path).is_err());
+        assert!(
+            sample == image::open(&path)?.to_rgba8(),
+            "existing preview changed"
+        );
+        assert!(save(&mut stage, actor, &temp.path().join("bad.jpg")).is_err());
     }
-    dragon.frame = 19;
-    assert!(up != dragon.image(&mut stage)?, "wings did not move");
-    preview("projectile:Eye", "")?.image(&mut stage)?;
-    dragon.frame = 6;
-    dragon.preset(display::angles(Actor::Dragon)[1].1);
-    assert_eq!(dragon.frame, 6);
-    assert!(up == dragon.image(&mut stage)?, "unstable wing pose");
-    let actor = preview("mob:Sheep", "young dye 4 walk frame 13 side field")?;
-    let sample = actor.image(&mut stage)?;
-    assert_eq!(sample.dimensions(), display::SIZE.into());
-    let mut other = actor;
-    other.frame = 3;
-    assert!(
-        sample != other.image(&mut stage)?,
-        "walking pose did not change"
-    );
-    other = actor;
-    other.night = true;
-    assert!(
-        sample != other.image(&mut stage)?,
-        "night lighting did not change"
-    );
-    preview("projectile:Egg", "")?.image(&mut stage)?;
-    assert!(sample == actor.image(&mut stage)?, "seek changed the frame");
-    let temp = tempfile::tempdir()?;
-    let path = temp.path().join("actor 13.png");
-    save(&mut stage, actor, &path)?;
-    assert!(save(&mut stage, other, &path).is_err());
-    assert!(
-        sample == image::open(&path)?.to_rgba8(),
-        "existing preview changed"
-    );
-    assert!(save(&mut stage, actor, &temp.path().join("bad.jpg")).is_err());
+    // Changing back must restore the previous mesh even on a warm stage.
+    stage.gpu.apply_art(&stage.state.queue, &Art::default());
+    assert!(reference == zombie.image(&mut stage)?);
     Ok(())
 }
 
@@ -252,7 +285,7 @@ fn actor_window_browses_mobs_and_projectiles() -> Result<()> {
     use egui::{Event, Key, Modifiers};
     let state = export::headless(&WgpuConfiguration::default())?;
     let ctx = egui::Context::default();
-    let mut studio = ui::Studio::new(&ctx, state.clone(), &textures::original(), None);
+    let mut studio = ui::Studio::new(&ctx, state.clone(), &Art::default(), None);
     studio.open_actors();
     let mut draw = |size, events: Vec<Event>| {
         export::Readback::new(&state, size).paint(&ctx, &state, |ctx| {
@@ -328,7 +361,7 @@ fn opening_an_actor_in_scripts_respects_unsaved_edits() -> Result<()> {
     use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Shape};
     let state = export::headless(&WgpuConfiguration::default())?;
     let ctx = egui::Context::default();
-    let mut studio = ui::Studio::new(&ctx, state, &textures::original(), None);
+    let mut studio = ui::Studio::new(&ctx, state, &Art::default(), None);
     ctx.style_mut(|style| style.animation_time = 0.);
     // Find buttons by their rendered text so the test follows layout changes.
     type Labels = Vec<(String, Pos2)>;

@@ -116,8 +116,16 @@ impl Workbench {
         self.playing = false;
         self.elapsed = 0.;
     }
-    pub fn invalidate(&mut self) {
+    pub fn invalidate(&mut self, state: &RenderState, changed_look: bool) {
         self.rendered = None;
+        if changed_look {
+            let mut renderer = state.renderer.write();
+            for row in &mut self.rows {
+                if let Some(texture) = row.thumbnail.take() {
+                    renderer.free_texture(&texture);
+                }
+            }
+        }
     }
 
     fn select(&mut self, index: usize) {

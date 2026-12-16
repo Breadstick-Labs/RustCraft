@@ -22,6 +22,8 @@ pub(super) struct Manifest {
     pub platform: Option<Platform>,
     pub script_sha256: String,
     pub terrain_sha256: String,
+    #[serde(default)]
+    pub look: Look,
     pub size: [u32; 2],
     #[serde(default)]
     pub selection: Selection,
@@ -153,6 +155,17 @@ pub(super) fn compare(base: &Path, take: &Path, art: bool) -> Result<()> {
             && a.shutter == b.shutter,
         "capture settings differ"
     );
+    if a.look != b.look {
+        ensure!(
+            art,
+            "built-in looks differ, compare with --art for an art review"
+        );
+        println!(
+            "Built-in look changed from {} to {}",
+            a.look.name(),
+            b.look.name()
+        );
+    }
     let mut changed = 0;
     let mut first = None;
     for frame in &b.frames {

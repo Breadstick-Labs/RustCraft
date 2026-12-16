@@ -239,13 +239,8 @@ impl Server<'_> {
             self.gpu = Some(export::headless(&self.config)?);
         }
         let state = self.gpu.as_ref().unwrap();
-        let still = worker::Preview::default().seek(
-            state,
-            self.pixels,
-            film,
-            n,
-            &AtomicBool::new(false),
-        )?;
+        let still =
+            worker::Preview::default().seek(state, self.art, film, n, &AtomicBool::new(false))?;
         let (shot, local) = film.locate(n);
         let mut png = io::Cursor::new(Vec::new());
         still.image.write_to(&mut png, image::ImageFormat::Png)?;

@@ -8,10 +8,10 @@ pub(super) struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(mut state: RenderState, size: [u32; 2], pixels: &image::RgbaImage) -> Result<Self> {
+    pub fn new(mut state: RenderState, size: [u32; 2], art: &Art) -> Result<Self> {
         state.target_format = wgpu::TextureFormat::Rgba8Unorm;
         let film = Film::new(&state, size)?;
-        let mut gpu = TerrainGpu::new(&state, pixels);
+        let mut gpu = TerrainGpu::new(&state, art);
         gpu.actors.begin_capture();
         Ok(Self { state, gpu, film })
     }

@@ -62,26 +62,31 @@ impl Bindings {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let items = device.create_texture_with_data(
-            &state.queue,
-            &wgpu::TextureDescriptor {
-                label: Some("Item sprites"),
-                size: wgpu::Extent3d {
-                    width: 256,
-                    height: 256,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            crate::item_art::sprite_sheet().as_raw(),
-        );
-        let items_view = items.create_view(&Default::default());
+        let sheet = |label, pixels: &image::RgbaImage| {
+            device
+                .create_texture_with_data(
+                    &state.queue,
+                    &wgpu::TextureDescriptor {
+                        label: Some(label),
+                        size: wgpu::Extent3d {
+                            width: pixels.width(),
+                            height: pixels.height(),
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    },
+                    wgpu::util::TextureDataOrder::LayerMajor,
+                    pixels.as_raw(),
+                )
+                .create_view(&Default::default())
+        };
+        let items_view = sheet("Item sprites", crate::item_art::sprite_sheet());
+        let coats = sheet("Creature coats", &crate::avatars::paint::sheet());
         let skins_view = skins.create_view(&Default::default());
         let atlas_view = atlas.create_view(&Default::default());
 
@@ -101,6 +106,7 @@ impl Bindings {
                 texture_binding(1, wgpu::TextureViewDimension::D2),
                 texture_binding(2, wgpu::TextureViewDimension::D2Array),
                 texture_binding(3, wgpu::TextureViewDimension::D2),
+                texture_binding(5, wgpu::TextureViewDimension::D2),
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
                     visibility: wgpu::ShaderStages::VERTEX,
@@ -132,6 +138,10 @@ impl Bindings {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(&items_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&coats),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
@@ -263,6 +273,7 @@ impl Pipelines {
                         "sky_vertex" => "sky",
                         "outline_vertex" => "outline_fragment",
                         "hand" => "hand_material",
+                        "creature" => "creature_material",
                         _ => "material",
                     }),
                     compilation_options: Default::default(),

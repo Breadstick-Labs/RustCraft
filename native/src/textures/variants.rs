@@ -1,6 +1,6 @@
 //! One extra GPU row for material variants. The PNG pack still has the
 //! same 384 faces. Material indices 400–433 select skins.
-use super::{Rgba, RgbaImage, grain, pixel};
+use super::{Look, Rgba, RgbaImage, grain, pixel, storybook};
 use rustcraft_voxel::Block::{self, *};
 
 pub(crate) const START: u32 = 384;
@@ -54,13 +54,29 @@ pub(crate) fn row(pixels: &RgbaImage) -> RgbaImage {
             let slot = index(block, face).unwrap();
             let tile = id * 3 + face;
             let source = |x, y| pixels[(tile % 16 * 16 + x, tile / 16 * 16 + y)];
-            let original =
-                (0..256).all(|i| source(i % 16, i / 16).0 == pixel(id, face, i % 16, i / 16));
+            // Identify an unedited face independently. Exporting and
+            // reloading either built-in pack must keep the authored
+            // variants while still honoring a single hand-edited face.
+            let builtin = Look::ALL.into_iter().find(|look| {
+                (0..256).all(|i| {
+                    let (x, y) = (i % 16, i / 16);
+                    let base = pixel(id, face, x, y);
+                    let expected = match look {
+                        Look::Classic => base,
+                        Look::Storybook => storybook::pixel(id, face, x, y, base),
+                    };
+                    source(x, y).0 == expected
+                })
+            });
             for y in 0..16 {
                 for x in 0..16 {
                     let raw = source(x, y);
-                    row[(slot * 16 + x, y)] = if original {
-                        Rgba(detail(block, face, x, y, raw.0))
+                    row[(slot * 16 + x, y)] = if let Some(look) = builtin {
+                        let detailed = detail(block, face, x, y, pixel(id, face, x, y));
+                        Rgba(match look {
+                            Look::Classic => detailed,
+                            Look::Storybook => storybook::pixel(id, face, x, y, detailed),
+                        })
                     } else if id == 6 && raw[0] > raw[1] {
                         raw
                     } else {
@@ -84,39 +100,7 @@ fn detail(block: Block, face: u32, x: u32, y: u32, base: [u8; 4]) -> [u8; 4] {
             };
             rgb
         }
-        SpruceLog if face == 0 => {
-            let strip = grain(3, x, (y + x % 4) / 7);
-            match (strip % 5, n % 9) {
-                (0, _) => [65, 44, 35],
-                (1, 0..=5) => [134, 91, 58],
-                (2, _) => [96, 62, 42],
-                _ => [107, 74, 51],
-            }
-        }
-        BirchLog if face == 0 => {
-            let offset = (x + 4 * (y / 4)) % 13;
-            if (y % 4 == 1 && offset < 5) || (y % 4 == 2 && offset == 2) {
-                [68, 62, 53]
-            } else if y.is_multiple_of(4) && offset < 4 {
-                [170, 157, 131]
-            } else if n.is_multiple_of(8) {
-                [199, 187, 157]
-            } else {
-                [229, 219, 186]
-            }
-        }
-        SpruceLog | BirchLog => {
-            let ring = x.abs_diff(8).max(y.abs_diff(7));
-            let birch = block == BirchLog;
-            match (birch, ring) {
-                (true, 7..) => [214, 201, 165],
-                (true, 2 | 5) => [185, 145, 87],
-                (true, _) => [226, 193, 133],
-                (false, 7..) => [81, 57, 39],
-                (false, 1 | 4) => [122, 76, 45],
-                _ => [167, 109, 61],
-            }
-        }
+        SpruceLog | BirchLog => super::grove::log(block.variant().into(), face, x, y),
         MossyStoneBricks => {
             let patch = grain(23 + face, (x + n % 2) / 3, (y + n % 3) / 3);
             let joint = base[0] < 100;
