@@ -8,6 +8,43 @@ impl Creature {
     }
 }
 
+impl Mob {
+    /// Use the same waterline and basin rim as players, with this animal's
+    /// body size. A passive pen must not generate the next column just for
+    /// a sample at its edge. An unloaded pen keeps its existing timer.
+    pub(super) fn quench(
+        self,
+        w: &mut World,
+        env: &mut crate::environment::Environment,
+        now: u64,
+        simulated: bool,
+    ) -> bool {
+        let p @ [x, _, z] = cell(self.at);
+        if !simulated && w.loaded(rustcraft_voxel::ChunkPos::at(x, z)).is_none() {
+            return false;
+        }
+        let body =
+            rustcraft_voxel::player::body_contact(self.at, self.radius(), self.height(), |q| {
+                if simulated {
+                    at(w, q)
+                } else {
+                    w.loaded_block(q).unwrap_or(Block::Air)
+                }
+            });
+        if body.water {
+            return true;
+        }
+        // An animal still alight on entry spends one measure. The vessel
+        // and all of its support faces stay in place.
+        if body.cauldron_water > 0 && env.set(w, now, p, Block::cauldron(body.cauldron_water - 1)) {
+            return true;
+        }
+        let top = (self.at[1] + self.height()).ceil() as i32;
+        env.weather.precipitation_from(w, [x, top, z])
+            == Some(crate::environment::Precipitation::Rain)
+    }
+}
+
 impl Life {
     /// Lightning can change a pig's body without creating a second resident.
     /// Keep the hit and the burn when a monster cannot occupy that space.

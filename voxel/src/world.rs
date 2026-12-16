@@ -108,6 +108,16 @@ impl World {
             .get(local(x), y as usize, local(z))
     }
 
+    /// Read a cell without generating a column for an inactive simulation.
+    /// Outside the vertical bounds the value is known even without a column.
+    pub fn loaded_block(&self, [x, y, z]: [i32; 3]) -> Option<Block> {
+        if !(0..HEIGHT as i32).contains(&y) {
+            return Some(Block::Air);
+        }
+        self.loaded(ChunkPos::at(x, z))
+            .map(|column| column.get(local(x), y as usize, local(z)))
+    }
+
     /// An explicit Chest override is a replacement even if the generated
     /// cell was also a chest. A write to another cell never changes its source.
     pub fn chest_source(&mut self, p: [i32; 3]) -> Option<crate::ChestSource> {

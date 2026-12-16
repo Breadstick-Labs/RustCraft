@@ -177,6 +177,14 @@ const title = (group,key,row) => {
   if (group==="meal_cue") return item(row.item)+" · release at tick "+key.split("/")[1];
   if (group==="wharf") return "Mill Counter · "+key.replaceAll("_"," ");
   if (group==="fishing_wait") return "Fishing · "+key;
+  if (group==="poultry_water") {
+    const [bird,site,tick,saved]=key.split("/");
+    return [bird,site.replaceAll("_"," "),"tick "+tick,saved==="true"?"reload":"live"].join(" · ");
+  }
+  if (group==="poultry_age") {
+    const [phase,hp,wet]=key.split("/");
+    return ["Chicken",phase,hp+" HP",wet==="true"?"in water":"dry"].join(" · ");
+  }
   if (row.name) return row.name.replace(/([a-z])([A-Z])/g,"$1 $2")+" · "+key;
   if (group==="pair") {
     const halves=row.material===26?["foot","head"]:["lower half","upper half"];
@@ -224,6 +232,11 @@ for (const group of Object.keys(cases).sort()) {
     if (["dispenser_save","dispenser_upper"].includes(group)) ids.push("item:23");
     if (group==="wharf") ids.push("item:124","item:125","item:297");
     if (group==="fishing_wait") ids.push("item:346");
+    if (group==="poultry_water" || group==="poultry_age") {
+      ids.push("entity:93","item:365","item:366");
+      if (group==="poultry_age") ids.push("item:344");
+      else if (facts.level!==null) ids.push("item:380");
+    }
     if (facts.entity) ids.push("entity:"+facts.entity);
     const direct="state:"+facts.name;
     if (["state","harvest","piston","transmission","mining_state"].includes(group) && reference?.pages[direct]) {

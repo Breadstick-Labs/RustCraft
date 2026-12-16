@@ -54,11 +54,11 @@ impl Contact {
 
 /// The maximum of the water mesh over the footprint occurs at a corner
 /// of the overlap or where the shared triangle edge cuts that rectangle.
-fn wet_top(world: &mut World, p: Vec3, cell: IVec3) -> f32 {
+fn wet_top(read: &mut impl FnMut([i32; 3]) -> Block, p: Vec3, cell: IVec3, radius: f32) -> f32 {
     let at = p - cell.as_vec3();
-    let lo = (at - Vec3::splat(HALF - EPS)).max(Vec3::ZERO);
-    let hi = (at + Vec3::splat(HALF - EPS)).min(Vec3::ONE);
-    let corners = crate::water::corners(cell.to_array(), |[x, y, z]| world.get(x, y, z));
+    let lo = (at - Vec3::splat(radius - EPS)).max(Vec3::ZERO);
+    let hi = (at + Vec3::splat(radius - EPS)).min(Vec3::ONE);
+    let corners = crate::water::corners(cell.to_array(), read);
     let h = |x, z| crate::water::height(corners, x, z);
     let mut top = h(lo.x, lo.z)
         .max(h(lo.x, hi.z))
@@ -72,16 +72,27 @@ fn wet_top(world: &mut World, p: Vec3, cell: IVec3) -> f32 {
 }
 
 pub fn contact(world: &mut World, feet: [f32; 3]) -> Contact {
+    body_contact(feet, HALF, super::HEIGHT, |[x, y, z]| world.get(x, y, z))
+}
+
+/// Intersect an upright body with the water mesh and open basins. The
+/// caller chooses whether a sample may load neighboring columns.
+pub fn body_contact(
+    feet: [f32; 3],
+    radius: f32,
+    height: f32,
+    mut read: impl FnMut([i32; 3]) -> Block,
+) -> Contact {
     let p = Vec3::from(feet);
-    let (lo, hi) = bounds(p);
+    let (lo, hi) = super::body_bounds(p, radius, height);
     let mut result = Contact::default();
     for x in lo.x..=hi.x {
         for z in lo.z..=hi.z {
             for y in lo.y..=hi.y {
-                let b = world.get(x, y, z);
+                let b = read([x, y, z]);
                 match b.launch_id() {
                     8 | 9 => {
-                        let top = wet_top(world, p, IVec3::new(x, y, z));
+                        let top = wet_top(&mut read, p, IVec3::new(x, y, z), radius);
                         result.water |= top > p.y + EPS;
                         result.swimming |= y as f32 <= p.y + 0.5 && top > p.y + 0.5;
                     }
@@ -93,7 +104,7 @@ pub fn contact(world: &mut World, feet: [f32; 3]) -> Contact {
                             if at.y >= lo.y - EPS
                                 && at.y < hi.y
                                 && [0, 2].into_iter().all(|i| {
-                                    at[i] - HALF >= lo[i] - EPS && at[i] + HALF <= hi[i] + EPS
+                                    at[i] - radius >= lo[i] - EPS && at[i] + radius <= hi[i] + EPS
                                 })
                             {
                                 result.cauldron_water = b.cauldron_level().unwrap();

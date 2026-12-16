@@ -13,6 +13,7 @@ from collections import Counter, defaultdict
 
 import climates
 import dynamics
+import fauna
 import interactions
 import mining
 import reference
@@ -392,6 +393,8 @@ def validate_samples(cases):
     interactions.validate_shelter(cases)
     climates.validate(cases)
     climates.validate_fishing(cases)
+    fauna.validate_water(cases)
+    fauna.validate_age(cases)
     interactions.validate_followers(cases)
     interactions.validate_conduction(cases)
     interactions.validate_surfaces(cases)

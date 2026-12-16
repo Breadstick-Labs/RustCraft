@@ -23,11 +23,14 @@ class ReportLinks(unittest.TestCase):
         pages = {key: dict(url=key, title=title) for key, title in [
             ("item:6", "Sapling"), ("item:10", "Lava"), ("item:296", "Wheat"),
             ("item:366", "Cooked Chicken"), ("item:264", "Diamond"),
+            ("entity:93", "Chicken"), ("item:365", "Raw Chicken"), ("item:344", "Egg"), ("item:380", "Cauldron"),
             ("item:44", "Slab"), ("variant:44:1", "Sandstone Slab")]}
         cases = dict(
             item={}, cart_meal={"cart/direct/366": dict(food=6), "cart/use/366": dict(food=0)},
             energy={"below": dict(food=10)}, family={"Cow/296": dict(food=296)},
             cart_focus={"Survival/23": dict(receiver=dict(id=264, meta=0))},
+            poultry_age={"birthday/1/true": dict(wait=6000)},
+            poultry_water={"Chick/low/20/false": dict(level=0), "Chicken/pool/19/false": dict(level=None)},
             journal_receipt={"cart/44:1": dict(belt=1)})
         data = dict(checks=[], reference=dict(pages=pages), cases=cases)
         result = subprocess.run(["node", "-e", script], input=json.dumps(data), text=True,
@@ -35,6 +38,9 @@ class ReportLinks(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), {
             "cart_meal/cart/direct/366": ["Cooked Chicken"], "cart_meal/cart/use/366": ["Cooked Chicken"],
             "energy/below": [], "family/Cow/296": ["Wheat"],
+            "poultry_age/birthday/1/true": ["Chicken", "Raw Chicken", "Cooked Chicken", "Egg"],
+            "poultry_water/Chick/low/20/false": ["Chicken", "Raw Chicken", "Cooked Chicken", "Cauldron"],
+            "poultry_water/Chicken/pool/19/false": ["Chicken", "Raw Chicken", "Cooked Chicken"],
             "cart_focus/Survival/23": ["Diamond"], "journal_receipt/cart/44:1": ["Sandstone Slab"]})
 
     def test_mining_time_units_change_without_rounding_the_penalties_or_wear(self):

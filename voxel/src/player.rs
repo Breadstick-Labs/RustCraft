@@ -4,7 +4,7 @@ mod contact;
 mod landing;
 mod pickup;
 pub use camera::third_person_eye;
-pub use contact::{Contact, Descent, contact, support};
+pub use contact::{Contact, Descent, body_contact, contact, support};
 pub(crate) use pickup::RADIUS as PICKUP_RADIUS;
 
 use crate::{Block, World, spawn};
@@ -475,11 +475,15 @@ impl Player {
     }
 }
 pub(crate) fn bounds(p: Vec3) -> (IVec3, IVec3) {
+    body_bounds(p, HALF, HEIGHT)
+}
+
+fn body_bounds(p: Vec3, radius: f32, height: f32) -> (IVec3, IVec3) {
     (
-        (p - Vec3::new(HALF, 0., HALF) + Vec3::splat(0.0001))
+        (p - Vec3::new(radius, 0., radius) + Vec3::splat(0.0001))
             .floor()
             .as_ivec3(),
-        (p + Vec3::new(HALF, HEIGHT, HALF) - Vec3::splat(0.0001))
+        (p + Vec3::new(radius, height, radius) - Vec3::splat(0.0001))
             .floor()
             .as_ivec3(),
     )

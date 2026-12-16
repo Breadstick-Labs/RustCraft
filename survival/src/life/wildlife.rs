@@ -374,15 +374,9 @@ impl Life {
                         !self.environment.sitting.contains(&mob.id)
                             && players.iter().any(|p| p.active && p.owner == id)
                     });
-                // Resolve rain before the burn pulse, even between damage ticks.
-                // Keep distant, unloaded pens on the existing timer.
+                // Resolve contact before both the burn pulse and maturation.
                 if !self.burning.is_empty() && self.burning.contains_key(&e.id) {
-                    let [x, _, z] = cell(mob.at);
-                    let top = (mob.at[1] + mob.height()).ceil() as i32;
-                    if (simulated || w.loaded(rustcraft_voxel::ChunkPos::at(x, z)).is_some())
-                        && self.environment.weather.precipitation_from(w, [x, top, z])
-                            == Some(crate::environment::Precipitation::Rain)
-                    {
+                    if mob.quench(w, &mut self.environment, now, simulated) {
                         self.burning.remove(&e.id);
                     } else if now.is_multiple_of(20) {
                         e.health -= 1;
