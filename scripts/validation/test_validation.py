@@ -268,6 +268,50 @@ class Evidence(unittest.TestCase):
         self.rule = {"group": "craft", "case": "8", "field": "output.count", "expected": 3,
                      "page": "wiki:Tile", "anchor": "Making", "revision": 7}
 
+    def test_reviews_fill_only_the_matching_gap_and_keep_real_disagreements(self):
+        missing = reference.measurement("craft", "8", "output count", 3, None, None, basis="Recipe diagram")
+        known = dict(missing, expected=2, status="different")
+        other = dict(missing, case="9")
+        for edits, answers in [({}, 1), ({"expected": 2}, 1), ({"revision": 8}, 2)]:
+            review, = reference.reviewed(self.db, self.case, [self.rule | edits])
+            result = reference.with_reviews([missing, known, other], iter([review]))
+            self.assertEqual(result[-3:], [known, other, review])
+            self.assertEqual(len(result), 2 + answers)
+        for change in [dict(observed=True), dict(group="smelt"), dict(field="shapeless")]:
+            item = missing | change
+            review, = reference.reviewed(self.db, self.case, [self.rule])
+            self.assertEqual(reference.with_reviews([item], [review]), [item, review])
+
+    def test_only_the_moving_carrier_can_use_its_own_unbreakable_header(self):
+        slug = "wiki:Piston/Technical_components"
+        self.db.execute("UPDATE node SET key=? WHERE id=2", (slug,))
+        line = "Moving Piston Hardness -1 Transparent Yes"
+        self.db.execute("UPDATE section SET anchor='Moving_piston',body=?", (line,))
+        page = dict(key=slug, title="Technical components", url="fixture", attrs={})
+        sample = dict(base=True, name="MovingPiston", material=36, hardness=None,
+                      light=0, instrument="Harp", pick=None)
+        cases = dict(state={"36": sample}, item={}, harvest={"36": {"ticks": None}})
+
+        def first():
+            return next(reference.properties(cases, {"state:" + sample["name"]: page}, self.db))
+
+        self.assertEqual(first()["status"], "match")
+        self.assertEqual(first()["url"], "fixture#Moving_piston")
+        self.assertEqual(first()["observed"], "unbreakable")
+        for changes in (dict(name="PistonHead"), dict(material=34), dict(base=False)):
+            with patch.dict(sample, changes):
+                self.assertEqual(first()["status"], "unknown")
+        with patch.dict(cases["harvest"]["36"], ticks=7):
+            self.assertEqual(first()["status"], "unknown")
+        with patch.dict(page, key="wiki:Tile"):
+            self.assertEqual(first()["status"], "unknown")
+        for changed in ("", "Piston Head Hardness -1", line + " Hardness 1.5", "Moving Piston Hardness -1.5"):
+            self.db.execute("UPDATE section SET body=?", (changed,))
+            self.assertEqual(first()["status"], "unknown")
+        self.db.execute("UPDATE section SET body=?", (line,))
+        self.db.execute("INSERT INTO section SELECT * FROM section")
+        self.assertEqual(first()["status"], "unknown")
+
     def test_review_is_scoped_to_a_pinned_section(self):
         for edits, status in [({}, "match"), ({"expected": 4}, "different"),
                               ({"anchor": "absent"}, "stale"), ({"revision": 8}, "stale")]:

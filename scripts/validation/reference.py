@@ -204,7 +204,23 @@ def material_page(links, item, meta=None):
     return links.get(f"item:{item}")
 
 
-def properties(cases, links):
+def moving_hardness(db, page):
+    """The carrier and the head share one article with separate property tables."""
+    if db is None or page["key"] != "wiki:Piston/Technical_components":
+        return None
+    rows = db.execute("""
+        SELECT s.body FROM node n JOIN section s ON n.id=s.node
+        WHERE n.key=? AND n.kind='wiki' AND s.anchor='Moving_piston'
+    """, (page["key"],)).fetchall()
+    if len(rows) != 1 or not rows[0][0]:
+        return None
+    header = rows[0][0].splitlines()[0]
+    if header.startswith("Moving Piston ") and re.findall(r"\bHardness (\S+)", header) == ["-1"]:
+        return -1
+    return None
+
+
+def properties(cases, links, db=None):
     for key, state in cases["state"].items():
         page = links.get("state:" + state["name"])
         if not page and state["base"]:
@@ -221,6 +237,13 @@ def properties(cases, links):
             if state["material"] == 0 and field != "light":
                 continue
             observed = state[field]
+            url = page["url"]
+            if (field == "hardness" and expected is None and key == "36"
+                    and state["base"] and state["name"] == "MovingPiston" and state["material"] == 36
+                    and observed is None and cases["harvest"][key]["ticks"] is None):
+                expected = moving_hardness(db, page)
+                if expected is not None:
+                    url += "#Moving_piston"
             if field == "hardness" and observed is None:
                 if expected == -1 and cases["harvest"][key]["ticks"] is None:
                     observed = "unbreakable"
@@ -228,7 +251,7 @@ def properties(cases, links):
                 else:
                     expected = None
             scope = None if state["base"] else "Property of the material linked to this block state."
-            yield measurement("state", key, field, observed, expected, page["url"], reason=scope)
+            yield measurement("state", key, field, observed, expected, url, reason=scope)
 
     # Technical blocks can share a page with their portable counterparts.
     technical = {s["material"] for s in cases["state"].values() if s["base"]
@@ -318,6 +341,26 @@ def reviewed(db, cases, entries):
                           basis="Reviewed section", reason=reason)
 
 
+def with_reviews(automatic, reviews):
+    """Resolve a gap only for the same observation with current, scoped evidence."""
+    def identity(check):
+        field = check["field"]
+        if check["basis"] == "Recipe diagram" and field == "output count":
+            field = "output.count"
+        return check["group"], check["case"], field
+
+    reviews = list(reviews)
+    answered = {identity(r): r for r in reviews if r["status"] in ("match", "different")}
+    results = []
+    for check in automatic:
+        review = answered.get(identity(check))
+        if (check["status"] == "unknown" and review is not None
+                and equal(check["observed"], review["observed"])):
+            continue
+        results.append(check)
+    return results + reviews
+
+
 def compare(cases, path, review_path):
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("PRAGMA query_only=ON")
@@ -326,12 +369,12 @@ def compare(cases, path, review_path):
         links = linked_pages(db)
         if not links:
             raise ValueError("no related pages in the supplied graph")
-        checks = list(properties(cases, links))
+        checks = list(properties(cases, links, db))
         checks.extend(recipes(db, cases, links))
         checks.extend(breaking(db, cases, links))
         if review_path:
             reviews = json.loads(review_path.read_text(encoding="utf8"))
-            checks.extend(reviewed(db, cases, reviews))
+            checks = with_reviews(checks, reviewed(db, cases, reviews))
         summary = {
             "date": json.loads(meta["archive"])["Date"], "source": json.loads(meta["source"]),
             "index_commit": json.loads(meta["commit"]),
