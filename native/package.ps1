@@ -25,7 +25,8 @@ try {
     $version = ($metadata.packages | Where-Object name -eq 'rustcraft-native').version
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a stable workspace version.' }
     $bin = Join-Path $metadata.target_directory $Profile
-    $out = [IO.Directory]::CreateDirectory((Join-Path (Get-Location) $OutputDirectory)).FullName
+    $out = [IO.Path]::GetFullPath($OutputDirectory, $PWD.ProviderPath)
+    [IO.Directory]::CreateDirectory($out) | Out-Null
     $staging = [IO.Directory]::CreateTempSubdirectory('rustcraft-package-').FullName
     $game = [IO.Directory]::CreateDirectory((Join-Path $staging 'game')).FullName
     $tools = [IO.Directory]::CreateDirectory((Join-Path $staging 'tools')).FullName

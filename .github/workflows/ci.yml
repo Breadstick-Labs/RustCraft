@@ -105,7 +105,7 @@ jobs:
           $os = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
           $platform = "$os-$($env:RUNNER_ARCH.ToLowerInvariant())"
           cargo build --locked --profile $env:PROFILE --workspace
-          ./native/package.ps1 -Platform $platform -Profile $env:PROFILE
+          ./native/package.ps1 -Platform $platform -Profile $env:PROFILE -OutputDirectory (Join-Path $PWD dist)
           if ($IsLinux) {
             $env:WGPU_BACKEND = 'vulkan'
             xvfb-run -a pwsh -NoProfile -NonInteractive -File ./native/check-package.ps1 -Platform $platform -Graphical
