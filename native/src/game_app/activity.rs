@@ -67,17 +67,16 @@ fn notice_text(note: Feedback) -> &'static str {
     }
 }
 
-fn meal_prompt(id: u16, touch: bool, shortcut: bool, aimed: bool) -> String {
+fn meal_prompt(id: u16, touch: bool, shortcut: bool) -> String {
     let drink = matches!(id, 335 | 373);
     if touch {
         return if drink { "Hold Drink" } else { "Hold Eat" }.into();
     }
-    // Use can open a station, feed a pet or transfer a stack to a cart.
-    let hold = match (shortcut, aimed) {
-        (true, true) => "Hold F",
-        (false, true) => "Aim away · Hold right-click",
-        (true, false) => "Hold right-click or F",
-        (false, false) => "Hold right-click",
+    // A clear block ray can still hit a vehicle or an animal.
+    let hold = if shortcut {
+        "Hold F"
+    } else {
+        "Aim away · Hold right-click"
     };
     let verb = if drink { "drink" } else { "eat" };
     format!("{hold} to {verb}")
@@ -250,10 +249,10 @@ impl Desktop {
         let food = self.explorer.vitals.food;
         let touch = crate::survival_ui::touch();
         let shortcut = self.prefs.eat_shortcut();
-        let hint = |id| meal_prompt(id, touch, shortcut, target.is_some());
+        let hint = |id| meal_prompt(id, touch, shortcut);
         let alternative = |main: String, id| {
             if (touch || shortcut) && stack.is_some_and(consumable_stack) {
-                format!("{main} · {}", meal_prompt(id, touch, shortcut, true))
+                format!("{main} · {}", meal_prompt(id, touch, shortcut))
             } else {
                 main
             }
@@ -282,7 +281,8 @@ impl Desktop {
                 Waiting(ready, required) => format!("Waiting for sleepers · {ready}/{required}"),
                 other => notice_text(other).to_owned(),
             }
-        } else if let Some(id) = held
+        } else if self.explorer.mount.is_none()
+            && let Some(id) = held
             && let Some(kind) = {
                 let mut p = self.player;
                 p.feet = (glam::Vec3::from(p.feet) + self.remote.offset).to_array();
@@ -319,13 +319,13 @@ impl Desktop {
                 } else {
                     hint(id)
                 }
-            } else if id == 296 || matches!(id, 295 | 361 | 362 | 124) {
+            } else if self.explorer.mount.is_none() && matches!(id, 296 | 295 | 361 | 362 | 124) {
                 let animal = match id {
                     296 => "animals",
                     124 => "sheep",
                     _ => "chickens",
                 };
-                format!("{press} to feed {animal}")
+                format!("Aim at {animal} to feed them")
             } else {
                 return;
             }
@@ -380,16 +380,16 @@ mod tests {
 
     #[test]
     fn a_target_never_prompts_a_player_to_deposit_their_meal() {
-        assert_eq!(meal_prompt(366, false, true, true), "Hold F to eat");
+        assert_eq!(meal_prompt(366, false, true), "Hold F to eat");
         assert_eq!(
-            meal_prompt(335, false, false, true),
+            meal_prompt(335, false, false),
             "Aim away · Hold right-click to drink"
         );
-        assert_eq!(meal_prompt(366, true, false, true), "Hold Eat");
-        assert_eq!(meal_prompt(373, true, true, true), "Hold Drink");
+        assert_eq!(meal_prompt(366, true, false), "Hold Eat");
+        assert_eq!(meal_prompt(373, true, true), "Hold Drink");
         assert_eq!(
-            meal_prompt(366, false, false, false),
-            "Hold right-click to eat"
+            meal_prompt(366, false, false),
+            "Aim away · Hold right-click to eat"
         );
     }
 

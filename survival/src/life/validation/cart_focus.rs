@@ -193,3 +193,77 @@ fn a_furnace_cart_rejects_nonfuel_without_loading_the_block_beyond_it() {
         assert!(spills(&l, BACK).is_empty());
     }
 }
+
+#[test]
+fn only_deliberate_use_transfers_a_serving_or_feed_into_a_cart_or_device() {
+    let front = [8, 116, 10];
+    for item in [366, 335, 373, 295, 361, 362, 296, 124] {
+        for direct in [false, true] {
+            if direct && !matches!(item, 366 | 335 | 373) {
+                continue;
+            }
+            for foreground in [false, true] {
+                let (mut w, mut l, id, p) = setup(VehicleKind::ChestCart, Block::Air);
+                if foreground {
+                    w.set(front[0], front[1], front[2], Block::Dispenser);
+                }
+                let cell = foreground.then_some(front);
+                let mut a = Explorer::default();
+                a.vitals.food = 0;
+                a.vitals.saturation = 0.;
+                a.pack.items.belt[0] = Some(Stack::one(item));
+                // A cart can intercept the press even with no selected block.
+                assert_eq!(l.feeding_target(&mut w, &p, cell, item), None);
+                let target = crate::placement::target(&mut w, &p, a.pack.items.belt[0]);
+                assert_eq!(target.map(|t| t.hit.0), cell);
+                let action = if direct { Command::Eat } else { Command::Use };
+                press(&mut w, &mut l, &mut a, &p, action, cell);
+                for tick in 1..=32 {
+                    l.time += 1;
+                    let aim = Aim {
+                        feet: p.feet,
+                        direction: p.forward().to_array(),
+                        slot: 0,
+                        hit: target.map(|t| t.hit),
+                        can_place: true,
+                    };
+                    l.act_from(
+                        &mut w,
+                        &mut a,
+                        aim,
+                        false,
+                        (tick == 32).then_some(Command::EndMeal),
+                        Some(&p),
+                    );
+                }
+                let mut saved = reload(&l);
+                let held = a.pack.items.belt[0];
+                let cart = saved.fleet.unload(id);
+                assert!(saved.fleet.unload(id).is_none());
+                let dispenser = spills(&saved, front);
+                let uses = a.journal.used.get(&item).copied().unwrap_or_default();
+                assert_eq!(cart, (!direct && !foreground).then_some((item, 0, 1)));
+                if !direct && foreground {
+                    assert_eq!(dispenser, [(front, item, 0, 1)]);
+                } else {
+                    assert!(dispenser.is_empty());
+                }
+                let container = match (direct, item) {
+                    (true, 335) => Some(Stack::one(325)),
+                    (true, 373) => Some(Stack::one(374)),
+                    _ => None,
+                };
+                assert_eq!(held, container);
+                assert_eq!(a.vitals.food, if direct && item == 366 { 6 } else { 0 });
+                assert_eq!(uses, if direct { 1 } else { 0 });
+                let action = if direct { "direct" } else { "use" };
+                let receiver = if foreground { "device" } else { "cart" };
+                record(
+                    "cart_meal",
+                    format!("{receiver}/{action}/{item}"),
+                    json!({"cart":cart,"dispenser":dispenser,"held":held,"food":a.vitals.food,"uses":uses}),
+                );
+            }
+        }
+    }
+}

@@ -154,6 +154,26 @@ class SharedStorage(TestCase):
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
                 interactions.validate_cart_focus(cases)
 
+    def test_storage_never_also_credits_a_meal(self):
+        rows = {}
+        for receiver in ("cart", "device"):
+            for item in (366, 335, 373, 295, 361, 362, 296, 124):
+                rows[f"{receiver}/use/{item}"] = dict(
+                    uses=0, food=0, held=None,
+                    cart=[item, 0, 1] if receiver == "cart" else None,
+                    dispenser=[[[8, 116, 10], item, 0, 1]] if receiver == "device" else [])
+            for item, food, container in [(366, 6, None), (335, 0, 325), (373, 0, 374)]:
+                rows[f"{receiver}/direct/{item}"] = dict(
+                    uses=1, food=food, held=dict(id=container, count=1, meta=0) if container else None,
+                    cart=None, dispenser=[])
+        cases = dict(cart_meal=rows)
+        interactions.validate_cart_meals(cases)
+        for key, field, bad in [("cart/direct/366", "cart", [366, 0, 1]),
+                                ("device/direct/335", "held", None), ("device/use/295", "uses", 1),
+                                ("device/direct/366", "food", 0)]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
+                interactions.validate_cart_meals(cases)
+
     def test_goals_follow_the_committed_transfer(self):
         rows = {"cart/334:0": dict(belt=2, drops=[], earned=True),
                 "unpack/57:0": dict(earned=True, made=9, cursor=9),

@@ -114,6 +114,26 @@ def validate_cart_focus(cases):
                stored=[264, 0, 1], spills=[], receiver=dict(id=264, meta=0, count=1))
 
 
+def validate_cart_meals(cases):
+    rows = cases.get("cart_meal", {})
+    consumables = (366, 335, 373)
+    feeds = (295, 361, 362, 296, 124)
+    require("cart_meal", rows.keys(),
+            (f"{receiver}/{action}/{i}" for receiver in ("cart", "device")
+             for action, items in (("direct", consumables), ("use", consumables + feeds))
+             for i in items))
+    for key, facts in rows.items():
+        target, action, item = key.split("/")
+        item = int(item)
+        direct = action == "direct"
+        held = {335: 325, 373: 374}.get(item) if direct else None
+        expect(facts, f"cart_meal/{key}", uses=int(direct),
+               food=6 if direct and item == 366 else 0,
+               cart=[item, 0, 1] if not direct and target == "cart" else None,
+               dispenser=[[[8, 116, 10], item, 0, 1]] if not direct and target == "device" else [],
+               held=dict(id=held, count=1, meta=0) if held else None)
+
+
 def validate_receipts(cases):
     goals = {"17:0": "mineWood", "17:1": "mineWood", "17:2": "mineWood", "264:0": "diamonds",
              "334:0": "killCow", "369:0": "blazeRod"}

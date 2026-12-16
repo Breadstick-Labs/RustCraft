@@ -401,6 +401,7 @@ def validate_samples(cases):
     interactions.validate_signs(cases)
     interactions.validate_maps(cases)
     interactions.validate_cart_focus(cases)
+    interactions.validate_cart_meals(cases)
     interactions.validate_return(cases)
     interactions.validate_direct_meals(cases)
     interactions.validate_tree_space(cases)
