@@ -272,8 +272,15 @@ impl Life {
                 }
             }
             actor.interaction.activity = Activity::Idle;
+            // A partial vote can wake another player before their landing
+            // or final exit check. Leave the unfinished descent to physics.
+            let wake = exit(world, head, foot, actor.bed_other_side);
+            if actor.falling || wake.is_none() {
+                actor.interaction.tell(Feedback::Interrupted, self.time);
+                continue;
+            }
             actor.reset_fall();
-            actor.wake_position = exit(world, head, foot, actor.bed_other_side);
+            actor.wake_position = wake;
             actor.interaction.tell(
                 if advance || self.rules.advance_time && dawn {
                     Feedback::Morning

@@ -244,6 +244,32 @@ fn the_host_owns_consumption_and_peers_see_bites_without_private_feedback() -> R
     Ok(())
 }
 
+// Aim at the mattress during the last airborne tick of this descent.
+fn fall_into_bed(r: &mut Realm) -> Result<()> {
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    for y in 117..128 {
+        layer.world.set(0, y, -2, Block::Air);
+    }
+    r.explorers.get_mut(&A).unwrap().vitals.food = 10;
+    r.online
+        .get_mut(&A)
+        .unwrap()
+        .player
+        .relocate([0.5, 126.5625, -1.5]);
+    for step in 1..=17 {
+        r.input(
+            &A,
+            Input {
+                pitch: -1.53,
+                command: (step == 17).then_some(Command::Use),
+                ..Default::default()
+            },
+        )?;
+        r.step();
+    }
+    Ok(())
+}
+
 #[test]
 fn using_a_bed_between_fall_and_impact_preserves_one_landing_across_wake_or_restart() -> Result<()>
 {
@@ -253,28 +279,8 @@ fn using_a_bed_between_fall_and_impact_preserves_one_landing_across_wake_or_rest
             let mut r = setup(dir.path())?;
             let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
             layer.life.rules.sleep_percentage = 50;
-            for y in 117..128 {
-                layer.world.set(0, y, -2, Block::Air);
-            }
-            let actor = r.explorers.get_mut(&A).unwrap();
-            actor.vitals.food = 10;
-            actor.vitals.health = health;
-            r.online
-                .get_mut(&A)
-                .unwrap()
-                .player
-                .relocate([0.5, 126.5625, -1.5]);
-            for step in 1..=17 {
-                r.input(
-                    &A,
-                    Input {
-                        pitch: -1.53,
-                        command: (step == 17).then_some(Command::Use),
-                        ..Input::default()
-                    },
-                )?;
-                r.step();
-            }
+            r.explorers.get_mut(&A).unwrap().vitals.health = health;
+            fall_into_bed(&mut r)?;
             let frame = snapshot(&r, A)?;
             assert!(frame.interaction.resting());
             assert!(frame.player.feet[1] > 116.5625);
@@ -456,5 +462,95 @@ fn a_late_frame_after_releasing_a_second_meal_preserves_the_finished_serving() -
             (32, ActionSound::Finish)
         ]
     );
+    Ok(())
+}
+
+#[test]
+fn a_short_sleep_still_requires_a_clear_exit_on_shared_dawn() -> Result<()> {
+    for blocked in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let mut r = setup(dir.path())?;
+        r.configure(crate::host::RuleOptions {
+            sleep_percentage: Some(50),
+            ..Default::default()
+        });
+        r.online
+            .get_mut(&B)
+            .unwrap()
+            .player
+            .relocate([4.5, 116., 0.5]);
+        use_bed(&mut r, A)?;
+        for _ in 0..96 {
+            r.step()
+        }
+        use_bed(&mut r, B)?;
+        r.step();
+        assert!(snapshot(&r, B)?.interaction.resting());
+        if blocked {
+            let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+            for x in 3..=5 {
+                for z in -4..=-1 {
+                    layer
+                        .life
+                        .change(&mut layer.world, [x, 117, z], Block::Stone);
+                }
+            }
+        }
+        for _ in 0..5 {
+            r.step()
+        }
+        let b = snapshot(&r, B)?;
+        assert_eq!(
+            b.interaction.message(b.simulation_clock),
+            Some(if blocked {
+                Feedback::Interrupted
+            } else {
+                Feedback::Morning
+            })
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_late_sleeper_keeps_their_landing_on_shared_dawn() -> Result<()> {
+    for (vote, reload) in [(false, false), (true, false), (true, true)] {
+        let dir = tempfile::tempdir()?;
+        let mut r = setup(dir.path())?;
+        let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+        layer.life.rules.sleep_percentage = if vote { 50 } else { 100 };
+        r.online
+            .get_mut(&B)
+            .unwrap()
+            .player
+            .relocate([4.5, 116., 0.5]);
+        use_bed(&mut r, B)?;
+        for _ in 0..85 {
+            r.step()
+        }
+        fall_into_bed(&mut r)?;
+        let first = snapshot(&r, A)?;
+        if reload {
+            r.checkpoint().write()?;
+            drop(r);
+            r = Realm::open(dir.path(), "resume", None)?;
+            r.join(A, "First".into(), 2)?;
+            r.join(B, "Second".into(), 2)?;
+        }
+        for _ in 0..110 {
+            r.step()
+        }
+        let f = snapshot(&r, A)?;
+        assert_eq!(f.explorer.vitals.health, 18);
+        if vote {
+            assert_eq!(first.clock, 24000);
+            assert!(!first.interaction.resting());
+            assert!(first.player.feet[1] > 116.5625);
+            assert_eq!(
+                first.interaction.message(first.simulation_clock),
+                Some(Feedback::Interrupted)
+            );
+        }
+    }
     Ok(())
 }
