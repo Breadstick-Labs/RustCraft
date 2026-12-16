@@ -395,6 +395,7 @@ def validate_samples(cases):
     interactions.validate_conduction(cases)
     interactions.validate_surfaces(cases)
     interactions.validate_upper_dispenser(cases)
+    interactions.validate_dispenser_saves(cases)
     dynamics.validate_energy(cases)
     dynamics.validate_effort(cases)
     interactions.validate_catalog_edit(cases)

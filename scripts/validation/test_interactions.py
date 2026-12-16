@@ -328,6 +328,24 @@ class DustConnections(TestCase):
 
 
 class Mounts(TestCase):
+    def test_dispensed_stack_survives_saving_on_the_firing_tick(self):
+        rows = {}
+        for keys in product(("east", "west", "north", "south"), ("Air", "Glass", "Stone", "Slab"),
+                            ("lever", "repeater", "dust")):
+            rows["/".join(keys)] = dict(
+                powered=8, delivered=12, recovered=[[4, 1], [5, 1], [35, 1]],
+                saves=[[t, [] if t < 12 else [[4, 1]]] for t in (6, 11, 12, 22, 28)])
+        cases = dict(dispenser_save=rows)
+        interactions.validate_dispenser_saves(cases)
+        lost = [[t, []] for t in (6, 11, 12, 22, 28)]
+        for field, bad in [("powered", 7), ("delivered", 13), ("saves", lost),
+                           ("recovered", [[4, 2], [5, 1], [35, 1]])]:
+            with patch.dict(rows["north/Air/dust"], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                interactions.validate_dispenser_saves(cases)
+        del rows["south/Slab/lever"]
+        with self.assertRaisesRegex(ValueError, "south/Slab/lever"):
+            interactions.validate_dispenser_saves(cases)
+
     def test_one_dispense_per_upper_edge_with_a_four_tick_delay(self):
         rows = {}
         cases = dict(dispenser_upper=rows)

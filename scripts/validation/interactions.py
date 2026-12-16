@@ -285,6 +285,17 @@ def validate_upper_dispenser(cases):
         expect(row, f"dispenser_upper/{key}", levels=levels, events=events)
 
 
+def validate_dispenser_saves(cases):
+    rows = cases.get("dispenser_save", {})
+    require("dispenser_save", rows.keys(), ("/".join(p) for p in product(
+        ("east", "west", "north", "south"), ("Air", "Glass", "Stone", "Slab"),
+        ("lever", "repeater", "dust"))))
+    for key, row in rows.items():
+        expect(row, f"dispenser_save/{key}", powered=8, delivered=12,
+               saves=[[6, []], [11, []], [12, [[4, 1]]], [22, [[4, 1]]], [28, [[4, 1]]]],
+               recovered=[[4, 1], [5, 1], [35, 1]])
+
+
 def validate_surfaces(cases):
     floors = cases.get("floor_mount", {})
     full = ("Stone", "DoubleSlab", "Glass", "Glowstone", "Ice", "SoulSand", "PistonHead",
