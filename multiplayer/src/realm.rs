@@ -419,10 +419,17 @@ impl Realm {
                         .travel
                         .or_else(|| actor.journey.contact(&mut layer.world, p.player.feet))
                 {
-                    layer.life.depart_world(&layer.world, actor, p.player.feet);
+                    // A Nether crossing needs an available return gate. Keep
+                    // the source session intact until all layers have stepped.
+                    let gate = !travel.return_home && travel.dest != Dimension::End;
+                    if !gate {
+                        layer.life.depart_world(&layer.world, actor, p.player.feet);
+                    }
                     transfers.push((
                         id,
+                        dim,
                         travel,
+                        gate,
                         outcome.travel.is_some() && matches!(cmd, Some(Command::Respawn)),
                     ));
                 }
@@ -467,7 +474,27 @@ impl Realm {
                 }
             }
         }
-        for (id, travel, respawn) in transfers {
+        for (id, source, travel, gate, respawn) in transfers {
+            if gate {
+                let residents = members
+                    .get(&travel.dest)
+                    .into_iter()
+                    .flatten()
+                    .map(|peer| self.online[peer].player.feet);
+                let dest = self.layers.get_mut(&travel.dest).unwrap();
+                let actor = self.explorers.get_mut(&id).unwrap();
+                if !dest.life.ensure_gate(&mut dest.world, travel, residents) {
+                    // Keep the contact cooldown so standing still doesn't
+                    // repeat an exhausted search every tick.
+                    actor.journey.dimension = source;
+                    continue;
+                }
+                let old = self.layers.get_mut(&source).unwrap();
+                old.life
+                    .depart_world(&old.world, actor, self.online[&id].player.feet);
+            }
+            members.get_mut(&source).unwrap().remove(&id);
+            members.entry(travel.dest).or_default().insert(id);
             let layer = self.layers.get_mut(&travel.dest).unwrap();
             let p = self.online.get_mut(&id).unwrap();
             let actor = self.explorers.get_mut(&id).unwrap();

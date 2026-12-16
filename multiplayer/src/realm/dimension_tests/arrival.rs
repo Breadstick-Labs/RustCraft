@@ -316,3 +316,165 @@ fn a_previous_visits_pearl_cannot_pull_a_returning_player_off_target() -> Result
     }
     Ok(())
 }
+
+#[test]
+fn new_gate_checks_live_bodies_even_before_their_first_frame() -> Result<()> {
+    for (present, x) in [(true, -13.5), (true, -14.05), (false, -13.5)] {
+        let dir = tempfile::tempdir()?;
+        let mut realm = Realm::open(dir.path(), "Resident", None)?;
+        let (a, b) = ([11; 32], [12; 32]);
+        realm.join(a, "Visitor".into(), 2)?;
+        let src = [-2, 116, -2];
+        let dest = portals::scale_nether(src, false);
+        let source = realm.layers.get_mut(&Dimension::Nether).unwrap();
+        source
+            .life
+            .gates
+            .push(portals::build_gate(&mut source.world, src));
+        realm.explorers.get_mut(&a).unwrap().journey.dimension = Dimension::Nether;
+        realm
+            .online
+            .get_mut(&a)
+            .unwrap()
+            .player
+            .relocate([-1.5, 116., -1.5]);
+        let layer = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+        for ([u, y, z], _) in portals::gate_layout(dest) {
+            layer
+                .world
+                .set(u, y, z, if y < 116 { Block::Obsidian } else { Block::Air });
+        }
+        for _ in 0..79 {
+            realm.step();
+        }
+        // Arrive on the last tick. The second pose overlaps the pillar
+        // with a shoulder even though the feet center is in another cell.
+        realm.join(b, "Resident".into(), 2)?;
+        let p = [x, 116., -15.5];
+        realm.online.get_mut(&b).unwrap().player.relocate(p);
+        if !present {
+            realm.leave(&b);
+        }
+        realm.step();
+        assert_eq!(realm.explorers[&a].journey.dimension, Dimension::Overworld);
+        let gates = &realm.layers[&Dimension::Overworld].life.gates;
+        assert_eq!(gates.len(), 1);
+        assert_eq!(gates[0] != dest, present);
+        if present {
+            assert_eq!(realm.online[&b].player.feet, p);
+        } else {
+            realm.join(b, "Resident".into(), 2)?;
+        }
+        for id in [a, b] {
+            assert!(
+                !realm.online[&id]
+                    .player
+                    .obstructed_by_edit(&realm.layers[&Dimension::Overworld].world)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_blocked_crossing_keeps_the_source_pack_until_a_fresh_attempt() -> Result<()> {
+    use rustcraft_survival::{Stack, progress::Goal};
+    let dir = tempfile::tempdir()?;
+    let mut realm = Realm::open(dir.path(), "Full landing", None)?;
+    let (a, b) = ([13; 32], [14; 32]);
+    realm.join(a, "Visitor".into(), 2)?;
+    realm.join(b, "Resident".into(), 2)?;
+    let src = [0, 116, 0];
+    let source = realm.layers.get_mut(&Dimension::Overworld).unwrap();
+    source
+        .life
+        .gates
+        .push(portals::build_gate(&mut source.world, src));
+    let start = [0.5, 116., 0.5];
+    realm.online.get_mut(&a).unwrap().player.relocate(start);
+    let actor = realm.explorers.get_mut(&a).unwrap();
+    actor.station = Station::Pack;
+    actor.pack.cursor = Some(Stack::one(264));
+    actor.pack.grid.slots[0] = Some(Stack::one(17));
+    for g in [
+        Goal::Pack,
+        Goal::Wood,
+        Goal::Bench,
+        Goal::Pick,
+        Goal::Furnace,
+        Goal::Iron,
+        Goal::Diamonds,
+    ] {
+        assert!(actor.journal.award(g));
+    }
+    // Leave one possible build, with the resident in a future pillar.
+    let dest = realm.layers.get_mut(&Dimension::Nether).unwrap();
+    for x in -16i32..=16 {
+        for z in -16i32..=16 {
+            if x == 0 || z == 0 || x.abs() == z.abs() || (x.abs() <= 3 && z.abs() <= 2) {
+                for y in 4..=125 {
+                    dest.world.set(x, y, z, Block::Bedrock);
+                }
+            }
+        }
+    }
+    for ([x, y, z], _) in portals::gate_layout(src) {
+        dest.world
+            .set(x, y, z, if y < 116 { Block::Obsidian } else { Block::Air });
+    }
+    realm.explorers.get_mut(&b).unwrap().journey.dimension = Dimension::Nether;
+    realm
+        .online
+        .get_mut(&b)
+        .unwrap()
+        .player
+        .relocate([2.5, 116., 0.5]);
+    for _ in 0..81 {
+        realm.step();
+    }
+    let actor = &realm.explorers[&a];
+    assert_eq!(actor.journey.dimension, Dimension::Overworld);
+    assert_eq!(realm.online[&a].player.feet, start);
+    assert_eq!(actor.station, Station::Pack);
+    assert_eq!(actor.pack.cursor, Some(Stack::one(264)));
+    assert_eq!(actor.pack.grid.slots[0], Some(Stack::one(17)));
+    assert!(!actor.journal.has(Goal::Nether));
+    let dest = realm.layers.get_mut(&Dimension::Nether).unwrap();
+    assert!(dest.life.gates.is_empty());
+    for ([x, y, z], _) in portals::gate_layout(src) {
+        assert_eq!(
+            dest.world.get(x, y, z),
+            if y < 116 { Block::Obsidian } else { Block::Air }
+        );
+    }
+    realm
+        .online
+        .get_mut(&b)
+        .unwrap()
+        .player
+        .relocate([2.5, 116., 1.5]);
+    realm
+        .online
+        .get_mut(&a)
+        .unwrap()
+        .player
+        .relocate([0.5, 116., 1.5]);
+    for _ in 0..10 {
+        realm.step();
+    }
+    realm.online.get_mut(&a).unwrap().player.relocate(start);
+    for _ in 0..80 {
+        realm.step();
+    }
+    let actor = &realm.explorers[&a];
+    assert_eq!(actor.journey.dimension, Dimension::Nether);
+    assert!(actor.journal.has(Goal::Nether));
+    assert_eq!(actor.station, Station::Closed);
+    assert_eq!(actor.pack.cursor, None);
+    assert_eq!(actor.pack.grid.slots[0], None);
+    assert_eq!(
+        actor.pack.items.belt[..2],
+        [Some(Stack::one(17)), Some(Stack::one(264))]
+    );
+    Ok(())
+}

@@ -1,6 +1,7 @@
 //! Find a destination in the edited world before committing terrain writes.
 use super::*;
 use rustcraft_voxel::{Block::*, HEIGHT, player::standing_on, realms::END_ARRIVAL};
+use std::collections::BTreeSet;
 
 fn ring(x: i32, z: i32, r: i32) -> impl Iterator<Item = [i32; 2]> {
     (-r..=r).flat_map(move |dx| {
@@ -12,8 +13,12 @@ fn ring(x: i32, z: i32, r: i32) -> impl Iterator<Item = [i32; 2]> {
 
 // Preserve placed blocks, liquids, ores, dungeon fixtures and all other
 // structures. Even the side landing strips must have a clear footprint.
-fn fits(w: &mut World, origin: Cell, carve: bool) -> bool {
+fn fits(w: &mut World, origin: Cell, carve: bool, occupied: &BTreeSet<Cell>) -> bool {
     portals::gate_layout(origin).all(|(p, new)| {
+        // Don't wall in a resident or start charging a field under their feet.
+        if new != Air && occupied.contains(&p) {
+            return false;
+        }
         let old = w.get(p[0], p[1], p[2]);
         old == Air
             || old == Obsidian && new == Obsidian
@@ -26,7 +31,7 @@ fn fits(w: &mut World, origin: Cell, carve: bool) -> bool {
     })
 }
 
-fn gate_site(w: &mut World, [x, y, z]: Cell) -> Option<Cell> {
+fn gate_site(w: &mut World, [x, y, z]: Cell, occupied: &BTreeSet<Cell>) -> Option<Cell> {
     // A usable natural floor or a clear apron just above one is preferable
     // to a floating platform. Never carve a player's edits to make a link.
     let positions = || {
@@ -50,7 +55,9 @@ fn gate_site(w: &mut World, [x, y, z]: Cell) -> Option<Cell> {
     for [u, v] in positions() {
         if let Some(h) = heights()
             .filter(|&h| {
-                w.get(u, h, v) == Air && w.get(u, h - 1, v).is_solid() && fits(w, [u, h, v], false)
+                w.get(u, h, v) == Air
+                    && w.get(u, h - 1, v).is_solid()
+                    && fits(w, [u, h, v], false, occupied)
             })
             .min_by_key(|h| h.abs_diff(y))
         {
@@ -62,7 +69,9 @@ fn gate_site(w: &mut World, [x, y, z]: Cell) -> Option<Cell> {
     for carve in [false, true] {
         for [u, v] in positions() {
             if let Some(h) = heights()
-                .filter(|&h| (carve || w.get(u, h, v) == Air) && fits(w, [u, h, v], carve))
+                .filter(|&h| {
+                    (carve || w.get(u, h, v) == Air) && fits(w, [u, h, v], carve, occupied)
+                })
                 .min_by_key(|h| h.abs_diff(y))
             {
                 return Some([u, h, v]);
@@ -131,13 +140,60 @@ impl Life {
         safe_ground(w, [x, y, z]).unwrap_or([x as f32 + 0.5, HEIGHT as f32, z as f32 + 0.5])
     }
 
-    pub(super) fn linked_landing(&mut self, w: &mut World, from: Cell, to_nether: bool) -> Point {
+    fn gate_target(from: Cell, to_nether: bool) -> Cell {
         let [x, y, z] = portals::scale_nether(from, to_nether);
-        let target = [
+        [
             x.clamp(-15_999_920, 15_999_920),
             y.clamp(4, 122),
             z.clamp(-15_999_920, 15_999_920),
-        ];
+        ]
+    }
+
+    fn nearby_gate(p: Cell, target: Cell) -> bool {
+        p[0].abs_diff(target[0]) <= 128 && p[2].abs_diff(target[2]) <= 128
+    }
+
+    fn build_link(
+        &mut self,
+        w: &mut World,
+        target: Cell,
+        occupied: &BTreeSet<Cell>,
+    ) -> Option<Cell> {
+        let p = gate_site(w, target, occupied)?;
+        for (cell, b) in portals::gate_layout(p) {
+            self.change(w, cell, b);
+        }
+        // Host preflight can rebuild an old entry before stale fields are pruned.
+        if !self.gates.contains(&p) {
+            self.gates.push(p);
+        }
+        Some(p)
+    }
+
+    /// The host calls this before closing the source inventory. On success
+    /// arrive() will reuse the link, without a second construction search.
+    pub fn ensure_gate(
+        &mut self,
+        w: &mut World,
+        travel: Travel,
+        residents: impl Iterator<Item = Point>,
+    ) -> bool {
+        let target = Self::gate_target(travel.from, travel.dest == Dimension::Nether);
+        if self
+            .gates
+            .iter()
+            .any(|&p| Self::nearby_gate(p, target) && portals::active_field(w, p).is_some())
+        {
+            return true;
+        }
+        let occupied = residents
+            .flat_map(rustcraft_voxel::player::occupied_cells)
+            .collect();
+        self.build_link(w, target, &occupied).is_some()
+    }
+
+    pub(super) fn linked_landing(&mut self, w: &mut World, from: Cell, to_nether: bool) -> Point {
+        let target = Self::gate_target(from, to_nether);
         let distance = |p: Cell| {
             p.into_iter()
                 .zip(target)
@@ -146,7 +202,7 @@ impl Life {
         };
         let mut found = None;
         self.gates.retain(|&p| {
-            if p[0].abs_diff(target[0]) > 128 || p[2].abs_diff(target[2]) > 128 {
+            if !Self::nearby_gate(p, target) {
                 return true;
             }
             if portals::active_field(w, p).is_none() {
@@ -161,15 +217,7 @@ impl Life {
             }
             true
         });
-        let pos = if let Some(p) = found {
-            p
-        } else if let Some(p) = gate_site(w, target) {
-            for (cell, b) in portals::gate_layout(p) {
-                self.change(w, cell, b);
-            }
-            self.gates.push(p);
-            p
-        } else {
+        let Some(pos) = found.or_else(|| self.build_link(w, target, &BTreeSet::new())) else {
             return safe_ground(w, target).unwrap_or_else(|| self.rescue_landing(w, target));
         };
         [pos[0] as f32 + 0.5, pos[1] as f32, pos[2] as f32 + 0.5]
