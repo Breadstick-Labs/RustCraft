@@ -163,6 +163,57 @@ impl Life {
         result
     }
 
+    // Mark a pair complete only when the youngster has a clear landing.
+    // Try the midpoint first, then places beside the parents on the same
+    // surface. A full pen can free up on a later tick of the same courtship.
+    pub(super) fn newborn_landing(&self, w: &mut World, young: Mob) -> Option<Point> {
+        use rustcraft_voxel::machines::PressureBody;
+
+        let center = terrain::landing(w, young, young.at, 0.6, 0.6)?;
+        let young = Mob {
+            at: center,
+            ..young
+        };
+        let available = |w: &mut World, child: Mob| {
+            // At an exact cell edge the opposite lip of a hole can satisfy
+            // the footprint test. Require support at the center as well.
+            at(w, cell(above(child.at, -0.01))).is_solid()
+                && self.room_for(child)
+                && !self.growth_players.iter().any(|&feet| {
+                    child
+                        .pressure_body()
+                        .overlaps(child.at, PressureBody::Player, feet)
+                })
+        };
+        if available(w, young) {
+            return Some(center);
+        }
+        let [x, y, z] = center;
+        for [dx, dz] in [
+            [0., 0.5],
+            [0., -0.5],
+            [0.5, 0.],
+            [-0.5, 0.],
+            [0.5, 0.5],
+            [-0.5, -0.5],
+            [0.5, -0.5],
+            [-0.5, 0.5],
+            [0., 1.],
+            [0., -1.],
+            [1., 0.],
+            [-1., 0.],
+        ] {
+            let at = [x + dx, y, z + dz];
+            if available(w, Mob { at, ..young })
+                && terrain::landing(w, young, at, 0., 0.).is_some()
+                && young.clear_slide(w, at, true)
+            {
+                return Some(at);
+            }
+        }
+        None
+    }
+
     pub(super) fn advance_pairs(&mut self, w: &mut World, partners: &BTreeMap<u64, (usize, Mob)>) {
         for (id, (other, mut ticks)) in std::mem::take(&mut self.families.pairs) {
             // A world action can remove an unrelated entity after the plans
@@ -200,7 +251,7 @@ impl Life {
                 && dist(a.at, b.at) <= 1.5 * 1.5
                 && clear_line(w, above(a.at, 0.5), above(b.at, 0.5))
             {
-                terrain::landing(w, young, young.at, 0.6, 0.6)
+                self.newborn_landing(w, young)
             } else {
                 None
             };

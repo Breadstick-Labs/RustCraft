@@ -26,6 +26,17 @@ impl PressureBody {
         }
     }
 
+    /// Test two bodies at their feet. Adjacent faces may touch.
+    pub fn overlaps(self, feet: [f32; 3], other: Self, at: [f32; 3]) -> bool {
+        let (radius, height) = self.dimensions();
+        let (other_radius, other_height) = other.dimensions();
+        let clearance = radius + other_radius;
+        (feet[0] - at[0]).abs() < clearance
+            && (feet[2] - at[2]).abs() < clearance
+            && feet[1] < at[1] + other_height
+            && at[1] < feet[1] + height
+    }
+
     /// Positive overlap with an isolated block, including inset cactus sides.
     pub fn intersects(self, feet: [f32; 3], cell: [i32; 3], block: Block) -> bool {
         use glam::Vec3;

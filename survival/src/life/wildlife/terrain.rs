@@ -67,12 +67,16 @@ impl Mob {
         self.height() * 0.85
     }
 
+    pub(super) fn pressure_body(self) -> rustcraft_voxel::machines::PressureBody {
+        rustcraft_voxel::machines::PressureBody::Creature {
+            radius: self.radius(),
+            height: self.height(),
+        }
+    }
+
     pub(super) fn overlaps(self, other: Mob) -> bool {
-        let clearance = self.radius() + other.radius();
-        (self.at[0] - other.at[0]).abs() < clearance
-            && (self.at[2] - other.at[2]).abs() < clearance
-            && self.at[1] < other.at[1] + other.height()
-            && other.at[1] < self.at[1] + self.height()
+        self.pressure_body()
+            .overlaps(self.at, other.pressure_body(), other.at)
     }
 
     pub(super) fn height(self) -> f32 {
@@ -140,34 +144,24 @@ fn crosses(
     true
 }
 
-impl Entity {
-    /// Short horizontal displacement has no step-up or detour. Keep the
-    /// original position if any part of the body would pass through terrain.
-    pub(in crate::life) fn displace(&mut self, w: &mut World, target: Point, terminal: bool) {
-        let Some(mob) = self.collision_body() else {
-            return;
-        };
+impl Mob {
+    /// Check the whole width at every point of a short horizontal move.
+    /// A newborn also needs a safe route to its landing spot.
+    pub(super) fn clear_slide(self, w: &mut World, target: Point, avoid_hazards: bool) -> bool {
         let delta: Point = std::array::from_fn(|i| target[i] - self.at[i]);
         // The normal maximum is 2.4 blocks. Bound the query even for an invalid direction.
         if delta[1] != 0. || !delta.iter().all(|d| d.abs() <= 3.) {
-            return;
+            return false;
         }
         let [x, y, z] = self.at;
-        let r = mob.radius();
+        let r = self.radius();
         let low = [x - r, y, z - r];
-        let high = [x + r, y + mob.height(), z + r];
+        let high = [x + r, y + self.height(), z + r];
         if high[1] > HEIGHT as f32 {
-            return;
+            return false;
         }
         let [x0, y0, z0] = cell([x.min(target[0]) - r, y, z.min(target[2]) - r]);
         let [x1, y1, z1] = cell([x.max(target[0]) + r, high[1], z.max(target[2]) + r]);
-        // Split groups must still be born on a safe path. Ordinary physical
-        // displacement does not make fire or fluids into solid barriers.
-        let splitting = terminal
-            && matches!(
-                self.body,
-                Body::Creature(Creature::Slime | Creature::MagmaCube)
-            );
         for x in x0..=x1 {
             for z in z0..=z1 {
                 for y in y0 - 1..=y1 {
@@ -176,7 +170,7 @@ impl Entity {
                         continue;
                     }
                     let base = [x, y, z];
-                    let obstacle = if splitting && mob.unsafe_cell(b) {
+                    let obstacle = if avoid_hazards && self.unsafe_cell(b) {
                         Block::Stone
                     } else {
                         b
@@ -186,12 +180,30 @@ impl Entity {
                         .iter()
                         .any(|part| crosses(low, high, delta, base, *part))
                     {
-                        return;
+                        return false;
                     }
                 }
             }
         }
-        self.at = target;
+        true
+    }
+}
+
+impl Entity {
+    /// Short horizontal displacement has no step-up or detour. Keep the
+    /// original position if any part of the body would pass through terrain.
+    pub(in crate::life) fn displace(&mut self, w: &mut World, target: Point, terminal: bool) {
+        let Some(mob) = self.collision_body() else {
+            return;
+        };
+        let splitting = terminal
+            && matches!(
+                self.body,
+                Body::Creature(Creature::Slime | Creature::MagmaCube)
+            );
+        if mob.clear_slide(w, target, splitting) {
+            self.at = target;
+        }
     }
 
     pub(super) fn collision_body(&self) -> Option<Mob> {
@@ -207,10 +219,7 @@ impl Entity {
         let Some(mob) = self.collision_body() else {
             return PressureBody::Loose;
         };
-        PressureBody::Creature {
-            radius: mob.radius(),
-            height: mob.height(),
-        }
+        mob.pressure_body()
     }
 }
 

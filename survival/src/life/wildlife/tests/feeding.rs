@@ -1,6 +1,7 @@
 //! Use the same crosshair, held stack and block ray as both graphical clients.
 use super::*;
 use crate::progress::Mode;
+mod nursery;
 mod validation;
 
 fn stack(id: u16, count: u8) -> Option<Stack> {
