@@ -60,3 +60,12 @@ def validate_body_paths(cases):
         expect(row, f"body_path/{key}", open=[True, True], water=[True, True],
                wall=[False, False], fence=[False, False], one_high=[small or kind in short]*2,
                two_high=[kind != "Enderman"]*2, side=[small or kind not in wide]*2)
+
+
+def validate_tree_space(cases):
+    rows = cases.get("tree_space", {})
+    require("tree_space", rows.keys(), ("6:0", "6:1", "6:2"))
+    for key, row in rows.items():
+        variant = int(key.split(":")[1])
+        expect(row, f"tree_space/{key}", item=6, variant=variant, rejected=3, used=1,
+               trunk=17, wood=variant)

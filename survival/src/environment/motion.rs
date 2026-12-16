@@ -45,15 +45,29 @@ impl Environment {
     }
 
     /// A saved position can be buried while the visitor is offline. Prefer
-    /// solid footing nearby. Only climb through a continuous loose column.
+    /// solid footing nearby. Only climb a continuous loose column or grown tree.
     pub(crate) fn clear_landing(w: &mut World, avatar: &mut player::Player) -> bool {
-        let Some(hit) =
-            player::occupied_cells(avatar.feet).find(|&p| w.edited_block(p).is_some_and(loose))
-        else {
+        use rustcraft_voxel::machines::PressureBody;
+        let tree = |b: Block| b.launch_id() == 17 || b.natural_leaves();
+        let Some((hit, block)) = player::occupied_cells(avatar.feet).find_map(|p| {
+            let b = w.edited_block(p)?;
+            let dry_plot =
+                b == Block::Dirt && (avatar.feet[1] - p[1] as f32 - 15. / 16.).abs() < 0.0001;
+            (loose(b)
+                || (dry_plot
+                    || tree(b)
+                    || matches!(b, Block::Melon | Block::Pumpkin | Block::Cactus))
+                    && PressureBody::Player.intersects(avatar.feet, p, b))
+            .then_some((p, b))
+        }) else {
             return false;
         };
         let [x, y, z] = avatar.feet.map(|v| v.floor() as i32);
-        for level in [y - 1, y] {
+        // A visitor on last night's cactus tip may need a step down.
+        for level in [y - 1, y]
+            .into_iter()
+            .chain((block == Block::Cactus).then_some(y - 2))
+        {
             for d in std::iter::once([0; 3]).chain(SIDES) {
                 if let Some(feet) = player::standing_on(w, add([x, level, z], d))
                     && (feet[1] - avatar.feet[1]).abs() <= 1.
@@ -65,8 +79,17 @@ impl Environment {
         }
         for level in hit[1]..HEIGHT as i32 {
             let p = [hit[0], level, hit[2]];
-            if !w.edited_block(p).is_some_and(loose) {
+            let Some(material) = w.edited_block(p) else {
                 break;
+            };
+            if loose(block) {
+                if !loose(material) {
+                    break;
+                }
+            } else if !tree(block) || !tree(material) || level - hit[1] > 7 {
+                break;
+            } else if !material.natural_leaves() {
+                continue;
             }
             if let Some(feet) = player::standing_on(w, p) {
                 avatar.relocate(feet);

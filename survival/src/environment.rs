@@ -1,6 +1,6 @@
 use crate::{
     Stack,
-    life::{Cell, Point},
+    life::{Cell, FarmOccupants, Point},
 };
 use rustcraft_voxel::{Block, HEIGHT, World, climate::Biome};
 use serde::{Deserialize, Serialize};
@@ -348,6 +348,25 @@ impl Environment {
         self.tick_phase(w, t, t % 24_000, players);
     }
     pub fn tick_phase(&mut self, w: &mut World, t: u64, hour: u64, players: &[Point]) {
+        self.tick_occupied(
+            w,
+            t,
+            hour,
+            players,
+            FarmOccupants {
+                players,
+                ..Default::default()
+            },
+        );
+    }
+    pub(crate) fn tick_occupied(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        hour: u64,
+        players: &[Point],
+        occupants: FarmOccupants<'_>,
+    ) {
         if self.migrate_1_2 {
             self.upgrade_states(w);
         }
@@ -382,7 +401,7 @@ impl Environment {
         }
         self.tick_gravity(w, t, players);
         self.tick_fluids(w, t, players);
-        self.tick_plants(w, t, hour, players);
+        self.tick_field(w, t, hour, players, occupants);
         if overworld && self.weather == Weather::Thunder {
             let roll = mix(w.seed() ^ t);
             if roll.is_multiple_of(960) {
@@ -402,7 +421,7 @@ impl Environment {
                 break;
             };
             if motion::nearby(players, p) {
-                self.update(w, t, p);
+                self.update(w, t, p, occupants);
             } else {
                 self.pending.schedule(t + 100, p);
             }
@@ -520,7 +539,7 @@ impl Environment {
         self.pending.schedule(t + 30 + r % 10, p);
     }
 
-    fn update(&mut self, w: &mut World, t: u64, p: Cell) {
+    fn update(&mut self, w: &mut World, t: u64, p: Cell, occupants: FarmOccupants<'_>) {
         let block = get(w, p);
         // Machine writes wake neighbors too, but can bypass set. Discard
         // counters left at a vacated position after the stroke.
@@ -541,7 +560,7 @@ impl Environment {
             return;
         }
         if block == Block::Farmland && get(w, add(p, [0, 1, 0])).is_solid() {
-            self.set(w, t, p, Block::Dirt);
+            self.compact_plot(w, t, p, occupants);
             return;
         }
         if block.cake_slices().is_some() && !get(w, down).is_solid() {

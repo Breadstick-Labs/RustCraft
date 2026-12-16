@@ -185,13 +185,30 @@ fn a_sapling_needs_clear_space_and_preserves_its_tree_type_across_a_seam() {
             ..Stack::one(351)
         };
         actor.pack.items.belt[0] = Some(meal);
+        // The shared NEAR pose actually intersects the lower crown of short trees.
+        let clear = Aim {
+            feet: [14.5, 111., 3.5],
+            ..aim(BASE)
+        };
         w.set(15, 113, 0, Block::Glass);
-        assert_eq!(use_on(&mut w, &mut life, &mut actor, BASE), None);
+        assert_eq!(
+            life.act(&mut w, &mut actor, clear, false, Some(Command::Use))
+                .changed,
+            None
+        );
         assert_eq!(actor.pack.items.belt[0], Some(meal));
         assert_eq!(w.get(15, 113, 0), Block::Glass);
         assert_eq!(w.get(15, 111, 0), Block::Air);
         w.set(15, 113, 0, Block::Air);
-        assert_eq!(use_on(&mut w, &mut life, &mut actor, BASE), Some(BASE));
+        if meta == 0 {
+            assert_eq!(use_on(&mut w, &mut life, &mut actor, BASE), None);
+            assert_eq!(actor.pack.items.belt[0], Some(meal));
+        }
+        assert_eq!(
+            life.act(&mut w, &mut actor, clear, false, Some(Command::Use))
+                .changed,
+            Some(BASE)
+        );
         assert_eq!(actor.pack.items.belt[0], None);
         assert_eq!(Some(w.get(15, 110, 0)), Block::from_item(17, meta));
         assert!((111..=118).any(|y| Some(w.get(16, y, 0)) == Block::from_item(18, meta)));
@@ -434,4 +451,79 @@ fn a_falling_stream_releases_one_pad_on_the_fifth_tick_through_reload() {
         );
         assert_eq!(drops(&life, 111).len(), usize::from(t >= 5));
     }
+}
+
+#[test]
+fn returning_to_a_grown_plot_never_digs_through_the_field_or_a_roof() {
+    use Block::*;
+    use rustcraft_voxel::player::Player;
+    for (plant, height) in [
+        (Cactus, 111.),
+        (Dirt, 109.9375),
+        (Pumpkin, 110.),
+        (Melon, 110.),
+        (Log, 110.),
+    ] {
+        let (mut w, mut life, _) = garden();
+        let mut player = Player::new(64);
+        player.relocate([15.5, height, 0.5]);
+        if plant == Cactus {
+            w.set(15, 109, 0, Sand);
+            w.set(15, 110, 0, Cactus);
+        }
+        if plant == Log {
+            for y in 110..=113 {
+                w.set(15, y, 0, Log);
+            }
+            for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+                w.set(15 + dx, 111, dz, Stone);
+            }
+            w.set(15, 114, 0, Stone);
+            assert!(!life.recover_player(&mut w, &mut player));
+            w.set(15, 114, 0, Leaves);
+        }
+        w.set(15, height as i32, 0, plant);
+        reload(&mut w, &mut life);
+        assert!(player.obstructed_by_edit(&w));
+        assert!(life.recover_player(&mut w, &mut player), "{plant:?}");
+        assert!(!player.obstructed_by_edit(&w));
+        assert_eq!(w.get(15, height as i32, 0), plant);
+        assert!(!life.recover_player(&mut w, &mut player));
+    }
+}
+
+#[test]
+fn a_living_creative_visitor_blocks_growth_but_a_death_screen_does_not() {
+    use rustcraft_voxel::player::Player;
+    let (mut w, mut life, mut actor) = garden();
+    w.set(15, 110, 0, Block::SpruceSapling);
+    let mut visitor = Explorer::default();
+    visitor.mode = Mode::Creative;
+    let mut p = Player::new(64);
+    p.relocate([15.5, 110., 0.5]);
+    let dose = Stack {
+        meta: 15,
+        ..Stack::one(351)
+    };
+    actor.pack.items.belt[0] = Some(dose);
+    let use_from = Aim {
+        feet: [15.5, 110., 3.5],
+        ..aim(BASE)
+    };
+    life.tick_players(&mut w, [(&visitor, &p)]);
+    assert_eq!(
+        life.act(&mut w, &mut actor, use_from, false, Some(Command::Use))
+            .changed,
+        None
+    );
+    assert_eq!(actor.pack.items.belt[0], Some(dose));
+    visitor.mode = Mode::Survival;
+    visitor.vitals.health = 0;
+    life.tick_players(&mut w, [(&visitor, &p)]);
+    assert_eq!(
+        life.act(&mut w, &mut actor, use_from, false, Some(Command::Use))
+            .changed,
+        Some(BASE)
+    );
+    assert!(actor.pack.items.belt[0].is_none());
 }

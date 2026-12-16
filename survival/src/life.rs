@@ -17,6 +17,7 @@ pub use gesture::{ActionSound, Gesture};
 pub mod combat;
 pub mod equipment;
 mod farming;
+pub(crate) use farming::FarmOccupants;
 mod fieldcraft;
 mod food;
 mod interactions;
@@ -226,6 +227,9 @@ pub struct Entity {
 pub struct Life {
     #[serde(skip)]
     occupied: Option<std::collections::BTreeSet<Cell>>,
+    // Active bodies in this dimension, refreshed before growth and after pushes.
+    #[serde(skip)]
+    growth_players: Vec<Point>,
     #[serde(default)]
     pub mill: Option<mill::Mill>,
     #[serde(default)]
@@ -666,8 +670,20 @@ impl Life {
             players
         };
         self.encounter_tick(w, players, vulnerable);
-        self.environment
-            .tick_phase(w, self.time, self.world_time() % DAY, players);
+        self.growth_players.clear();
+        self.growth_players
+            .extend(observers.iter().filter(|o| o.active).map(|o| o.feet));
+        self.environment.tick_occupied(
+            w,
+            self.time,
+            self.world_time() % DAY,
+            players,
+            FarmOccupants {
+                players: &self.growth_players,
+                entities: &self.entities,
+                user: None,
+            },
+        );
         if let Some(strike) = self.environment.lightning.filter(|s| s.tick == self.time) {
             self.strike_creatures(w, strike);
         }
@@ -678,6 +694,9 @@ impl Life {
             players,
             observers.iter().filter(|o| o.active).map(|o| o.feet),
         );
+        for feet in &mut self.growth_players {
+            *feet = w.after_push(*feet);
+        }
         self.environment.wake_shifted(w, self.time, &self.machines);
         self.release_detached(w);
         self.check_storage(w);

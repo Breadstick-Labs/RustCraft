@@ -3,6 +3,43 @@ use crate::environment::mix;
 
 pub(super) const TAMED_WOLF_HEALTH: u8 = 20;
 
+/// Inspect live bodies only on a solid growth attempt. Loose drops, projectiles
+/// and offline players do not reserve space. A scripted Use can precede a tick.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct FarmOccupants<'a> {
+    pub players: &'a [Point],
+    pub entities: &'a [Entity],
+    pub user: Option<Point>,
+}
+
+impl FarmOccupants<'_> {
+    pub fn blocks(self, p: Cell, b: Block) -> bool {
+        self.blocks_plan(&[(p, b)])
+    }
+
+    // Traverse the entity list once per tree, regardless of crown size.
+    pub fn blocks_plan(self, plan: &[(Cell, Block)]) -> bool {
+        use rustcraft_voxel::machines::PressureBody;
+        let intersects = |feet: Point, body: PressureBody| {
+            plan.iter().any(|&(p, b)| {
+                (feet[0] - p[0] as f32).abs() <= 2.
+                    && (feet[2] - p[2] as f32).abs() <= 2.
+                    && body.intersects(feet, p, b)
+            })
+        };
+        self.players
+            .iter()
+            .copied()
+            .chain(self.user)
+            .any(|feet| intersects(feet, PressureBody::Player))
+            || self.entities.iter().any(|e| {
+                e.health > 0
+                    && matches!(e.body, Body::Creature(_) | Body::Young(_))
+                    && intersects(e.at, e.pressure_body())
+            })
+    }
+}
+
 impl Creature {
     /// The same species rules drive lures and a direct feeding attempt.
     /// Ownership, health and cooldown are checked on the individual.
@@ -66,7 +103,17 @@ impl Life {
         if id == 351
             && a.pack.items.belt[aim.slot].is_some_and(|s| s.meta == 15)
             && (self.environment.fertilize(w, h)
-                || self.environment.grow_tree(w, self.time, h, soil))
+                || self.environment.grow_tree(
+                    w,
+                    self.time,
+                    h,
+                    soil,
+                    FarmOccupants {
+                        players: &self.growth_players,
+                        entities: &self.entities,
+                        user: Some(aim.feet),
+                    },
+                ))
         {
             consume(&mut a.pack.items.belt[aim.slot]);
             out.changed = Some(h);

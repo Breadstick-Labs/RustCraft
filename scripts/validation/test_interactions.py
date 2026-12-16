@@ -83,3 +83,17 @@ class Displacement(TestCase):
         del rows["Chicken/young"]
         with self.assertRaisesRegex(ValueError, "Chicken/young"):
             interactions.validate_body_paths(cases)
+
+
+class TreeGrowth(TestCase):
+    def test_tree_waits_for_all_bodies_then_uses_one_dose_and_keeps_species(self):
+        rows = {f"6:{i}": dict(item=6, variant=i, rejected=3, used=1, trunk=17, wood=i)
+                for i in range(3)}
+        cases = dict(tree_space=rows)
+        interactions.validate_tree_space(cases)
+        for key, fact, bad in [("6:0", "used", 2), ("6:1", "wood", 0), ("6:2", "rejected", 2)]:
+            with patch.dict(rows[key], {fact: bad}), self.assertRaisesRegex(ValueError, fact):
+                interactions.validate_tree_space(cases)
+        del rows["6:2"]
+        with self.assertRaisesRegex(ValueError, "6:2"):
+            interactions.validate_tree_space(cases)

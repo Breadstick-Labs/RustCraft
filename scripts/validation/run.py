@@ -384,6 +384,7 @@ def validate_samples(cases):
     validate_transactions(cases)
     validate_landings(cases)
     dynamics.validate_shore(cases)
+    interactions.validate_tree_space(cases)
     interactions.validate_body_paths(cases)
     dynamics.validate_device_sounds(cases)
     interactions.validate_farm_pairs(cases)

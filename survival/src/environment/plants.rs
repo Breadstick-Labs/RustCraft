@@ -239,7 +239,28 @@ impl Environment {
         self.migrate_1_2 = false;
     }
 
+    #[cfg(test)]
     pub(super) fn tick_plants(&mut self, w: &mut World, t: u64, hour: u64, players: &[Point]) {
+        self.tick_field(
+            w,
+            t,
+            hour,
+            players,
+            FarmOccupants {
+                players,
+                ..Default::default()
+            },
+        );
+    }
+
+    pub(super) fn tick_field(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        hour: u64,
+        players: &[Point],
+        occupants: FarmOccupants<'_>,
+    ) {
         let nearby = |pos: ChunkPos| {
             let (x, z) = (pos.x as f32 * WIDTH as f32, pos.z as f32 * WIDTH as f32);
             players
@@ -293,11 +314,23 @@ impl Environment {
         // but never deposit two levels in one vessel in a single tick.
         chosen.dedup_by(|a, b| a == b && get(w, *a).cauldron_level().is_some());
         for p in chosen {
-            self.plant_tick(w, t, hour, p);
+            self.advance_plant(w, t, hour, p, occupants);
         }
     }
 
+    #[cfg(test)]
     fn plant_tick(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) {
+        self.advance_plant(w, t, hour, p, FarmOccupants::default());
+    }
+
+    fn advance_plant(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        hour: u64,
+        p: Cell,
+        occupants: FarmOccupants<'_>,
+    ) {
         let b = get(w, p);
         if let Some(level) = b.cauldron_level() {
             // Three draws per 4096 cells at 20 Hz. Accept one quarter
@@ -319,7 +352,7 @@ impl Environment {
             return;
         }
         if b == Block::Farmland {
-            self.tick_soil(w, t, p);
+            self.tick_soil(w, t, p, occupants);
             return;
         }
         let above = add(p, UP);
@@ -350,7 +383,7 @@ impl Environment {
                 };
             }
         } else if matches!(b.launch_id(), 6 | 59 | 104 | 105) {
-            self.tick_seedling(w, t, hour, p, b, bits);
+            self.tick_seedling(w, t, hour, p, b, occupants);
         } else if b == Block::Vines && bits.is_multiple_of(4) {
             // Vines have one state per cell. Extend down a strand or onto a
             // neighboring backing, without overwriting another plant.
@@ -375,7 +408,7 @@ impl Environment {
             let age = self.growth.entry(p).or_default();
             if *age < 15 {
                 *age += 1;
-            } else {
+            } else if b != Block::Cactus || !occupants.blocks(above, b) {
                 self.growth.remove(&p);
                 // A cactus that grows into a side obstruction breaks on its
                 // subsequent support update. This is how a cactus farm harvests.
@@ -384,12 +417,25 @@ impl Environment {
         }
     }
 
-    fn tick_soil(&mut self, w: &mut World, t: u64, p: Cell) {
+    pub(super) fn compact_plot(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        occupants: FarmOccupants<'_>,
+    ) {
+        // A standing player occupies the top sixteenth of a tilled plot.
+        if !occupants.blocks(p, Block::Dirt) {
+            self.set(w, t, p, Block::Dirt);
+        }
+    }
+
+    fn tick_soil(&mut self, w: &mut World, t: u64, p: Cell, occupants: FarmOccupants<'_>) {
         // Positive moisture uses the existing per-cell growth journal.
         // Empty dry ground reverts one check after the last moisture drains.
         let cover = get(w, add(p, UP));
         if cover.is_solid() {
-            self.set(w, t, p, Block::Dirt);
+            self.compact_plot(w, t, p, occupants);
         } else if hydrated(w, self.weather, p) {
             self.growth.insert(p, 7);
         } else if let Some(age) = self.growth.get_mut(&p) {
@@ -398,11 +444,20 @@ impl Environment {
                 self.growth.remove(&p);
             }
         } else if !matches!(cover.launch_id(), 59 | 104 | 105) {
-            self.set(w, t, p, Block::Dirt);
+            self.compact_plot(w, t, p, occupants);
         }
     }
 
-    fn tick_seedling(&mut self, w: &mut World, t: u64, hour: u64, p: Cell, b: Block, bits: u64) {
+    fn tick_seedling(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        hour: u64,
+        p: Cell,
+        b: Block,
+        occupants: FarmOccupants<'_>,
+    ) {
+        let bits = roll(w.seed(), t, p);
         let sky = if crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld {
             (self.weather.daylight(hour) * 15.).round() as u8
         } else {
@@ -413,7 +468,7 @@ impl Environment {
                 && w.light_at(add(p, UP), sky) >= 9
                 && self.growth.insert(p, 1).is_some()
             {
-                self.grow_tree(w, t, p, b);
+                self.grow_tree(w, t, p, b, occupants);
             }
         } else if bits.is_multiple_of(crop_chance(w, self, p)) && w.light_at(p, sky) >= 9 {
             if let Some(age) = b.wheat_age() {
@@ -425,7 +480,7 @@ impl Environment {
             {
                 *stage += 1;
             } else {
-                self.grow_fruit(w, t, p, b, mix(bits));
+                self.grow_fruit(w, t, p, b, mix(bits), occupants);
             }
         }
     }
@@ -452,7 +507,15 @@ impl Environment {
         }
     }
 
-    fn grow_fruit(&mut self, w: &mut World, t: u64, p: Cell, stem: Block, bits: u64) {
+    fn grow_fruit(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        stem: Block,
+        bits: u64,
+        occupants: FarmOccupants<'_>,
+    ) {
         let fruit = if stem == Block::PumpkinStem {
             Block::Pumpkin
         } else {
@@ -462,7 +525,10 @@ impl Environment {
             return;
         }
         let q = add(p, SIDES[(bits % 4) as usize]);
-        if get(w, q) == Block::Air && garden_soil(get(w, add(q, DOWN))) {
+        if get(w, q) == Block::Air
+            && garden_soil(get(w, add(q, DOWN)))
+            && !occupants.blocks(q, fruit)
+        {
             self.set(w, t, q, fruit);
         }
     }
@@ -477,7 +543,14 @@ impl Environment {
         false
     }
 
-    pub(crate) fn grow_tree(&mut self, w: &mut World, t: u64, p: Cell, sapling: Block) -> bool {
+    pub(crate) fn grow_tree(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        p: Cell,
+        sapling: Block,
+        occupants: FarmOccupants<'_>,
+    ) -> bool {
         if sapling.launch_id() != 6
             || !(1..HEIGHT as i32).contains(&p[1])
             || get(w, p) != sapling
@@ -509,7 +582,7 @@ impl Environment {
         }
         let wood = Block::from_item(17, kind).unwrap();
         let leaves = Block::from_item(18, kind).unwrap();
-        let mut edits = Vec::new();
+        let mut edits = vec![(add(p, DOWN), Block::Dirt)];
         for dy in 0..=height {
             let radius: i32 = match (kind, height - dy) {
                 (_, 0) => 1,
@@ -538,7 +611,9 @@ impl Environment {
                 }
             }
         }
-        self.set(w, t, add(p, DOWN), Block::Dirt);
+        if occupants.blocks_plan(&edits) {
+            return false;
+        }
         for (q, block) in edits {
             self.set(w, t, q, block);
         }

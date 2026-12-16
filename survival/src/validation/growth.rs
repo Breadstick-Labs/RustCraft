@@ -79,3 +79,71 @@ fn planting_needs_a_clear_supported_destination_below_the_build_limit() {
         }
     }
 }
+
+#[test]
+fn a_tree_requires_room_for_the_user_other_players_and_living_animals() {
+    use crate::life::Creature;
+    const ROOT: [i32; 3] = [15, 110, 0];
+    let clear = [15.5, 110., 3.5];
+    let dose = Stack {
+        meta: 15,
+        ..Stack::one(351)
+    };
+    for (meta, sapling, trunk) in [
+        (0, Block::Sapling, Block::Log),
+        (1, Block::SpruceSapling, Block::SpruceLog),
+        (2, Block::BirchSapling, Block::BirchLog),
+    ] {
+        let mut world = World::new(64);
+        world.set(15, 109, 0, Block::Grass);
+        world.set(15, 110, 0, sapling);
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        let mut actor = Explorer::default();
+        actor.pack.items.belt[0] = Some(dose);
+        let apply = |world: &mut World, life: &mut Life, actor: &mut Explorer, feet| {
+            let aim = Aim {
+                feet,
+                direction: [0., -1., 0.],
+                slot: 0,
+                hit: Some((ROOT, [15, 111, 0])),
+                can_place: true,
+            };
+            life.act(world, actor, aim, false, Some(Command::Use))
+                .changed
+        };
+        let mut rejected = 0;
+        for case in 0..3 {
+            let mut feet = clear;
+            match case {
+                0 => feet = [15.5, 110., 0.5],
+                1 => life.tick(&mut world, &[clear, [16.15, 110., 0.5]]),
+                _ => {
+                    life.tick(&mut world, &[clear]);
+                    life.spawn_creature([15.5, 110., 0.5], Creature::Cow);
+                }
+            }
+            life.take_changes();
+            assert!(apply(&mut world, &mut life, &mut actor, feet).is_none());
+            assert_eq!(world.get(15, 109, 0), Block::Grass);
+            assert_eq!(world.get(15, 110, 0), sapling);
+            assert_eq!(actor.pack.items.belt[0], Some(dose));
+            assert!(!actor.journal.used.contains_key(&351));
+            assert!(life.take_changes().is_empty());
+            rejected += 1;
+        }
+        life.entities.clear();
+        life.drop_stack([15.5, 110., 0.5], Stack::one(4));
+        assert_eq!(apply(&mut world, &mut life, &mut actor, clear), Some(ROOT));
+        let log = world.get(15, 110, 0);
+        assert_eq!(log, trunk);
+        assert_eq!(actor.pack.items.belt[0], None);
+        assert_eq!(actor.journal.used[&351], 1);
+        record(
+            "tree_space",
+            format!("6:{meta}"),
+            json!({"item":6,"variant":meta,"rejected":rejected,"used":actor.journal.used[&351],"trunk":log.launch_id(),"wood":log.variant()}),
+        );
+    }
+}

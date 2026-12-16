@@ -21,6 +21,8 @@ mod dimension_tests;
 #[cfg(test)]
 mod gravity_tests;
 #[cfg(test)]
+mod growth_tests;
+#[cfg(test)]
 mod millwater_tests;
 #[cfg(test)]
 mod note_tests;

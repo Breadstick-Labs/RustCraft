@@ -63,7 +63,7 @@ fn an_old_wart_counter_cannot_duplicate_its_yield_under_a_flood_and_support_loss
         if old % 2 == 0 {
             env.set(&mut w, t, ROOT, Water);
         }
-        env.update(&mut w, t + 1, ROOT);
+        env.update(&mut w, t + 1, ROOT, Default::default());
         env.uproot(&mut w, t + 1, ROOT, NetherWart);
         assert!(env.crops.is_empty());
         assert_eq!(env.detached.len(), 1);
@@ -125,7 +125,7 @@ fn stems_respond_to_irrigation_light_and_any_matching_adjacent_fruit() {
             env.plant_tick(&mut w, t, 0, ROOT);
         }
         assert_eq!(w.get(16, 110, 0), fruit);
-        env.update(&mut w, 901, [16, 109, 0]);
+        env.update(&mut w, 901, [16, 109, 0], Default::default());
         assert_eq!(w.get(16, 109, 0), Dirt);
         assert_eq!(w.get(15, 109, 0), Farmland);
         assert_eq!(env.crop_age(ROOT, stem), 7);
@@ -173,16 +173,16 @@ fn saplings_reserve_headroom_before_mutating_the_ground_and_crossing_a_seam() {
         let y = HEIGHT as i32 - clearance;
         w.set(15, y - 1, 0, Grass);
         w.set(15, y, 0, sapling);
-        assert!(!env.grow_tree(&mut w, 0, [15, y, 0], sapling));
+        assert!(!env.grow_tree(&mut w, 0, [15, y, 0], sapling, Default::default()));
         w.set(15, 109, 0, Mycelium);
-        assert!(!env.grow_tree(&mut w, 0, ROOT, sapling));
+        assert!(!env.grow_tree(&mut w, 0, ROOT, sapling, Default::default()));
         w.set(15, 110, 0, sapling);
         w.set(15 + radius, 111, radius, Glass);
-        assert!(!env.grow_tree(&mut w, 0, ROOT, sapling));
+        assert!(!env.grow_tree(&mut w, 0, ROOT, sapling, Default::default()));
         assert_eq!(w.get(15, 109, 0), Mycelium);
         assert!(env.take_changes().is_empty());
         w.set(15 + radius, 111, radius, Air);
-        assert!(env.grow_tree(&mut w, 0, ROOT, sapling));
+        assert!(env.grow_tree(&mut w, 0, ROOT, sapling, Default::default()));
         assert_eq!(w.get(15, 109, 0), Dirt);
         assert_eq!(get(&mut w, ROOT), log);
         assert!(env.take_changes().iter().any(|q| q[0] >= 16));
@@ -233,9 +233,71 @@ fn a_hanging_vine_can_extend_but_loses_each_unbacked_section_once() {
     assert_eq!(w.get(15, 109, 0), Vines);
     let base = [15, 109, 0];
     env.set(&mut w, 301, [16, 110, 0], Air);
-    env.update(&mut w, 302, ROOT);
-    env.update(&mut w, 303, base);
+    env.update(&mut w, 302, ROOT, Default::default());
+    env.update(&mut w, 303, base, Default::default());
     assert_eq!(get(&mut w, ROOT), Air);
     assert_eq!(get(&mut w, base), Air);
     assert!(env.detached.is_empty());
+}
+
+#[test]
+fn solid_growth_waits_for_a_vacant_body_volume_across_reload() {
+    for (plant, soil, result, t, visitor) in [
+        (Sapling, Dirt, Log, 3564, [16.15, 110., 0.5]),
+        (BirchSapling, Dirt, BirchLog, 3564, [15.5, 110., 0.5]),
+        (SpruceSapling, Dirt, SpruceLog, 3564, [16.5, 115., 0.5]),
+        (PumpkinStem, Farmland, Pumpkin, 22015, [16.5, 110., 0.5]),
+        (MelonStem, Farmland, Melon, 22015, [16.5, 110., 0.5]),
+        (Cactus, Sand, Cactus, 14044, [15.5, 111., 0.5]),
+    ] {
+        let mut w = World::new(25);
+        let mut env = Environment::default();
+        w.set(15, 109, 0, soil);
+        let dest = if matches!(plant, PumpkinStem | MelonStem) {
+            w.set(16, 109, 0, Dirt);
+            assert!(env.plant(&mut w, 0, ROOT, plant));
+            assert!(env.fertilize(&mut w, ROOT));
+            [16, 110, 0]
+        } else {
+            w.set(15, 110, 0, plant);
+            env.growth
+                .insert(ROOT, if plant == Cactus { 15 } else { 1 });
+            if plant == Cactus { [15, 111, 0] } else { ROOT }
+        };
+        env.take_changes();
+        env.tick_plants(&mut w, t, 6000, &[visitor]);
+        assert_eq!(get(&mut w, ROOT), plant);
+        assert_eq!(get(&mut w, [15, 109, 0]), soil);
+        assert!(env.take_changes().is_empty(), "{plant:?}");
+        reload(&mut w, &mut env);
+        w.column(ChunkPos::at(15, 0));
+        // Replay the same random draw after the obstruction leaves.
+        env.tick_plants(&mut w, t, 6000, &[[19.5, 110., 0.5]]);
+        assert_eq!(get(&mut w, dest), result, "{plant:?}");
+    }
+}
+
+#[test]
+fn a_clear_inset_cactus_edge_and_a_non_solid_cane_tip_still_grow() {
+    for (plant, x) in [(Cactus, 16.23), (SugarCane, 15.5)] {
+        let mut w = World::new(25);
+        let mut env = Environment::default();
+        w.set(15, 109, 0, Sand);
+        w.set(14, 109, 0, Water);
+        w.set(15, 110, 0, plant);
+        env.growth.insert(ROOT, 15);
+        env.tick_plants(&mut w, 14044, 6000, &[[x, 111., 0.5]]);
+        assert_eq!(get(&mut w, [15, 111, 0]), plant);
+    }
+}
+
+#[test]
+fn the_top_sixteenth_of_a_dry_plot_waits_for_the_player_to_step_off() {
+    let mut w = World::new(25);
+    let mut env = Environment::default();
+    w.set(15, 110, 0, Farmland);
+    env.tick_plants(&mut w, 3564, 6000, &[[16.15, 110.9375, 0.5]]);
+    assert_eq!(get(&mut w, ROOT), Farmland);
+    env.tick_plants(&mut w, 3564, 6000, &[[16.30, 110.9375, 0.5]]);
+    assert_eq!(get(&mut w, ROOT), Dirt);
 }
