@@ -96,6 +96,7 @@ impl Life {
             && at(w, above) == Block::Air
             && self.change(w, h, Block::Farmland)
         {
+            out.field_action = Some(FieldAction::Till);
             wear_tool(&mut a.pack.items.belt[aim.slot], 1);
             a.journal.use_item(id);
             out.changed = Some(h);
@@ -119,6 +120,7 @@ impl Life {
             consume(&mut a.pack.items.belt[aim.slot]);
             a.journal.use_item(id);
             out.changed = Some(h);
+            out.field_action = Some(FieldAction::Grow);
             return true;
         }
         let bucket_at = if id == 325 { h } else { p };

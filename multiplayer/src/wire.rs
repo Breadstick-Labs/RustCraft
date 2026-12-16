@@ -160,6 +160,8 @@ pub struct Frame {
     pub mining_cell: Option<[i32; 3]>,
     /// Most recent accepted placement by this client (simulation tick, block state).
     pub placement: Option<(u64, u16)>,
+    /// Owner-only, oldest first, at most one per tick during SOUND_WINDOW.
+    pub field_actions: Vec<(u64, rustcraft_survival::life::FieldAction)>,
     pub furnishings: rustcraft_survival::furnishings::Furnishings,
     pub encounter: rustcraft_survival::encounter::View,
     pub generator: rustcraft_voxel::Generator,

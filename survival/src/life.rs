@@ -352,8 +352,18 @@ pub struct Aim {
     pub hit: Option<(Cell, Cell)>,
     pub can_place: bool,
 }
+/// An accepted action whose feedback cannot be inferred from a terrain edit.
+/// Ice can leave water behind, and stem growth can leave the block unchanged.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum FieldAction {
+    BreakIce(Cell),
+    Till,
+    Grow,
+}
+
 #[derive(Default)]
 pub struct Outcome {
+    pub field_action: Option<FieldAction>,
     pub changed: Option<Cell>,
     pub teleport: Option<Point>,
     pub travel: Option<crate::travel::Travel>,

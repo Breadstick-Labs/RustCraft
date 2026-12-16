@@ -1,7 +1,7 @@
 //! Server-side player sessions, simulation and per-client updates.
 use crate::wire::{Arrival, Dimension, Edit, Frame, Input, Peer};
 use anyhow::{Context, Result, ensure};
-use rustcraft_survival::life::{Aim, Command, Explorer, Life, Station};
+use rustcraft_survival::life::{Aim, Command, Explorer, FieldAction, Life, Station};
 use rustcraft_voxel::{ChunkPos, World, player::Player};
 use std::collections::{BTreeMap, HashMap};
 
@@ -69,6 +69,7 @@ struct Connected {
     input: Input,
     input_at: u64,
     placement: Option<(u64, u16)>,
+    field_actions: Vec<(u64, FieldAction)>,
     pending: crate::InputBuffer,
     wake_requested: bool,
 }
@@ -170,6 +171,7 @@ impl Realm {
         actor.journey.teleported(dest_dim);
         session.player.relocate(destination);
         session.placement = None;
+        session.field_actions.clear();
         session.input = Input {
             yaw: session.player.yaw,
             pitch: session.player.pitch,
@@ -236,6 +238,7 @@ impl Realm {
                 input_at: self.tick,
                 wake_requested: false,
                 placement: None,
+                field_actions: Vec::new(),
             },
         );
         Ok((
@@ -372,7 +375,17 @@ impl Realm {
                 if let Some(pos) = outcome.changed {
                     // Use can open, feed, play a note or change the hit block.
                     // A later patch at the adjacent cell proves none of these.
-                    if matches!(cmd, Some(Command::Use | Command::RepeatUse))
+                    if let Some(action) = outcome.field_action {
+                        // A direct Use may omit the placement hint. A supplied
+                        // hint must still agree with the server's current ray.
+                        if edit.is_none() || mine || place {
+                            let now = layer.life.time;
+                            p.field_actions.retain(|(tick, _)| {
+                                now.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
+                            });
+                            p.field_actions.push((now, action));
+                        }
+                    } else if matches!(cmd, Some(Command::Use | Command::RepeatUse))
                         && target.is_some_and(|t| t.destination == pos)
                         && !actor.interaction.sounded_use(layer.life.time)
                     {
@@ -446,6 +459,7 @@ impl Realm {
             let p = self.online.get_mut(&id).unwrap();
             let actor = self.explorers.get_mut(&id).unwrap();
             p.placement = None;
+            p.field_actions.clear();
             p.player = Player::in_world(&layer.world);
             p.player.feet = layer.life.arrive(&mut layer.world, actor, travel);
             let center = center(&p.player);
@@ -527,6 +541,14 @@ impl Realm {
             courting: layer.life.courting_animals(&entities),
             interaction: explorer.interaction,
             mining_cell: explorer.mining_cell(),
+            field_actions: p
+                .field_actions
+                .iter()
+                .copied()
+                .filter(|(tick, _)| {
+                    layer.life.time.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
+                })
+                .collect(),
             placement: p.placement.filter(|(tick, _)| {
                 layer.life.time.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
             }),

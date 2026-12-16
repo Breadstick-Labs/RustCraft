@@ -102,6 +102,9 @@ impl Life {
                 && self.remove_block(world, position, mined_block, Block::Air, aim.direction)
             {
                 out.changed = Some(position);
+                if mined_block == Block::Ice {
+                    out.field_action = Some(super::FieldAction::BreakIce(position));
+                }
                 actor.break_delay = 5;
             }
             return;
@@ -173,6 +176,9 @@ impl Life {
         };
         if !self.remove_block(world, position, mined_block, replacement, aim.direction) {
             return;
+        }
+        if mined_block == Block::Ice {
+            out.field_action = Some(super::FieldAction::BreakIce(position));
         }
         // The action decrements before checking. Only a multi-tick break
         // leaves five intervening ticks on a continuous hold.

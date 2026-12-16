@@ -8,7 +8,7 @@ use glam::{Vec2, Vec3};
 use rustcraft_net::{Arrival, Edit, Frame, Input, MAX_PEERS, Patch, Peer, SKIN_BYTES};
 use rustcraft_survival::{
     Furnace, Stack,
-    life::{Explorer, Life},
+    life::{Explorer, FieldAction, Life},
 };
 use rustcraft_voxel::{Block, ChunkPos, WIDTH, World, player::Player};
 use web_time::{Duration, Instant};
@@ -43,6 +43,32 @@ fn confirmed_placement(receipt: Option<(u64, u16)>, previous: u64, now: u64) -> 
         return None;
     }
     Block::from_state_id(state).filter(|&b| b != Block::Air)
+}
+
+fn confirmed_field_actions(
+    events: &[(u64, FieldAction)],
+    mut previous: u64,
+    now: u64,
+    feet: [f32; 3],
+) -> impl Iterator<Item = FieldAction> + '_ {
+    events
+        .iter()
+        .take(rustcraft_voxel::SOUND_WINDOW as usize)
+        .filter_map(move |&(tick, action)| {
+            if tick <= previous || tick > now || now - tick >= rustcraft_voxel::SOUND_WINDOW {
+                return None;
+            }
+            if let FieldAction::BreakIce(cell) = action {
+                let center = Vec3::from(cell.map(|i| i as f32 + 0.5));
+                if !(0..rustcraft_voxel::HEIGHT as i32).contains(&cell[1])
+                    || center.distance_squared(feet.into()) > 16. * 16.
+                {
+                    return None;
+                }
+            }
+            previous = tick;
+            Some(action)
+        })
 }
 
 // A column patch may include old edits, fluid updates or a whole machine.
@@ -337,7 +363,7 @@ impl Desktop {
         }
         self.blast_feedback(previous, &frame.blast_effects);
         self.tick = frame.tick as u32;
-        let swings = if frame.patches.is_empty() {
+        let mut swings = if frame.patches.is_empty() {
             Vec::new()
         } else {
             self.remote.pending_mine = self
@@ -351,6 +377,22 @@ impl Desktop {
                 self.remote.pending_mine.map(|(cell, _)| cell),
             )
         };
+        for action in confirmed_field_actions(
+            &frame.field_actions,
+            since,
+            self.life.time,
+            self.player.feet,
+        ) {
+            if let FieldAction::BreakIce(cell) = action {
+                // The same cell may also be under a peer's crosshair or
+                // still awaiting a patch in the local mining tracker.
+                swings.retain(|&(hit, _)| hit != cell);
+                self.remote.pending_mine = self.remote.pending_mine.filter(|&(hit, _)| hit != cell);
+            }
+            if self.gameplay_audio() {
+                self.field_feedback(action);
+            }
+        }
         for patch in frame.patches {
             self.apply_patch(patch);
         }
@@ -420,7 +462,11 @@ impl Desktop {
         {
             if let Some(([x, y, z], before)) = sound {
                 let after = self.world.get(x, y, z);
-                if before != after && after == Block::Air {
+                // Ice always uses a receipt, even when it leaves air.
+                // Melting and unrelated removals are never confirmation.
+                if before == Block::Ice && before != after {
+                    self.remote.pending_mine = None;
+                } else if before != after && after == Block::Air {
                     self.edit_feedback([x, y, z], before, after);
                     self.remote.pending_mine = None;
                 }
@@ -546,4 +592,35 @@ fn placement_receipts_are_recent_valid_and_new_to_this_scene() {
     assert_eq!(observe(111, 112, Block::Stone), None);
     assert_eq!(observe(112, 112, Block::Air), None);
     assert_eq!(confirmed_placement(Some((113, u16::MAX)), 112, 113), None);
+}
+
+#[test]
+fn field_feedback_filters_overlapping_baseline_old_and_invalid_receipts() {
+    use FieldAction::*;
+    let ice = BreakIce([0, 116, -2]);
+    let events = [
+        (10, Till),
+        (11, ice),
+        (11, ice),
+        (12, Grow),
+        (13, BreakIce([0, -1, 0])),
+        (14, BreakIce([500, 116, 0])),
+        (15, Till),
+    ];
+    let mut remote = RemoteView::default();
+    let mut receive = |now| {
+        let since = remote.previous_action_tick(now);
+        confirmed_field_actions(&events, since, now, [0.5, 116., 0.5]).collect::<Vec<_>>()
+    };
+    assert!(receive(10).is_empty());
+    assert_eq!(receive(12), [ice, Grow]);
+    assert!(receive(12).is_empty());
+    assert!(receive(11).is_empty());
+    assert!(receive(14).is_empty());
+    assert_eq!(receive(22), [Till]);
+    assert!(
+        confirmed_field_actions(&events, 0, 23, [0.; 3])
+            .next()
+            .is_none()
+    );
 }

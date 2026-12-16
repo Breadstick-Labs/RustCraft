@@ -2,7 +2,7 @@
 use super::{Desktop, Menu, input};
 use crate::{controller::Player, renderer::TerrainGpu};
 use eframe::egui;
-use rustcraft_survival::life::{Aim, Command};
+use rustcraft_survival::life::{Aim, Command, FieldAction};
 use rustcraft_voxel::Block;
 
 impl Desktop {
@@ -69,6 +69,13 @@ impl Desktop {
         }
         if volume > 0. {
             self.audio.blast(self.prefs.sound * volume);
+        }
+    }
+
+    pub(super) fn field_feedback(&mut self, action: FieldAction) {
+        self.audio.field(action, self.prefs.sound);
+        if let FieldAction::BreakIce(cell) = action {
+            self.break_effect(cell, Block::Ice);
         }
     }
 
@@ -212,7 +219,12 @@ impl Desktop {
             } else {
                 Block::Air
             };
-            if before == Block::Tnt && after == Block::Air && matches!(cmd, Some(Command::Use)) {
+            if let Some(action) = result.field_action {
+                self.field_feedback(action);
+            } else if before == Block::Tnt
+                && after == Block::Air
+                && matches!(cmd, Some(Command::Use))
+            {
                 self.audio.ignite(self.prefs.sound);
             } else if !self.explorer.interaction.sounded_use(self.life.time) {
                 self.edit_feedback(q, before, after);

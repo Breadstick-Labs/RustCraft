@@ -6,7 +6,7 @@ mod devices;
 mod footsteps;
 mod interaction;
 mod wildlife;
-use rustcraft_survival::life::{ActionSound, Explorer};
+use rustcraft_survival::life::{ActionSound, Explorer, FieldAction};
 use rustcraft_voxel::machines::Note;
 use std::f32::consts::TAU;
 #[cfg(not(target_arch = "wasm32"))]
@@ -19,6 +19,8 @@ enum Cue {
     Timber,
     Crunch,
     Glass,
+    Till,
+    Grow,
     Ignite,
     Blast,
     Button,
@@ -60,6 +62,8 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Dig => (233., 0.7, 0.065),
         Cue::Timber => (146., 0.37, 0.078),
         Cue::Crunch => (93., 0.94, 0.055),
+        Cue::Till => (119., 0.81, 0.045),
+        Cue::Grow => (372., 0.32, 0.049),
         Cue::Glass => (1320., 0.24, 0.11),
         Cue::Ignite => (860., 0.84, 0.17),
         Cue::Blast => (62., 0.54, 0.26),
@@ -80,7 +84,10 @@ fn render(t: Tone) -> Vec<f32> {
             let n = (state >> 8) as f32 / 8388608. - 1.;
             let time = i as f32 / RATE;
             let env = (1. - (-time * 720.).exp()) * (-time / decay).exp();
-            let phase = if matches!(t.cue, Cue::Blast) {
+            let phase = if matches!(t.cue, Cue::Grow) {
+                // A short rising tone over the initial rustle.
+                TAU * pitch * (time + 2. * time * time)
+            } else if matches!(t.cue, Cue::Blast) {
                 // A quick initial crack settling into a low rumble.
                 TAU * pitch * (time + 0.045 * (1. - (-30. * time).exp()))
             } else {
@@ -232,6 +239,13 @@ impl Audio {
             _ => Cue::Dig,
         };
         self.play(cue, if placed { 0.8 * gain } else { gain });
+    }
+    pub fn field(&mut self, action: FieldAction, gain: f32) {
+        match action {
+            FieldAction::BreakIce(_) => self.edit(false, rustcraft_voxel::Block::Ice, gain),
+            FieldAction::Till => self.play(Cue::Till, gain * 0.8),
+            FieldAction::Grow => self.play(Cue::Grow, gain * 0.55),
+        }
     }
     pub fn ignite(&mut self, gain: f32) {
         self.play(Cue::Ignite, gain * 0.65);
@@ -452,6 +466,36 @@ fn sparse_link_notes_skip_prearrival_history_in_each_scene() {
             );
         }
         assert!(matches!(rx.try_recv().unwrap().cue,Cue::Notes(bank) if bank==[(fresh,1.)]));
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+#[test]
+fn field_feedback_plays_one_material_or_action_sound_and_respects_mute() {
+    let (tx, rx) = mpsc::sync_channel(8);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    for action in [
+        FieldAction::BreakIce([1, 2, 3]),
+        FieldAction::Till,
+        FieldAction::Grow,
+    ] {
+        audio.field(action, 0.);
+        assert!(rx.try_recv().is_err());
+        audio.field(action, 0.5);
+        let tone = rx.try_recv().unwrap();
+        assert!(matches!(
+            (action, &tone.cue),
+            (FieldAction::BreakIce(_), Cue::Glass)
+                | (FieldAction::Till, Cue::Till)
+                | (FieldAction::Grow, Cue::Grow)
+        ));
+        assert!(tone.gain > 0. && tone.gain <= 0.5);
+        let samples = render(tone);
+        assert!(samples.iter().all(|v| v.is_finite() && v.abs() <= 1.));
+        assert!(samples.iter().any(|v| v.abs() > 0.02));
         assert!(rx.try_recv().is_err());
     }
 }
