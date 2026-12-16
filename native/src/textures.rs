@@ -79,6 +79,12 @@ fn soil(x: u32, y: u32, n: u32) -> [u8; 3] {
         _ => [129, 89, 57],
     }
 }
+fn brick_mortar(x: u32, y: u32) -> bool {
+    // Two staggered courses fit a half slab. One mortar row per
+    // course keeps the joint a single texel wide across tile edges.
+    y.is_multiple_of(4) || (x + (y / 4) * 4).is_multiple_of(8)
+}
+
 fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
     let n = grain(id, x, y);
     let stone = [126, 131, 128];
@@ -299,7 +305,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         45 | 98 | 108 | 109 | 112..=114 => {
-            let mortar = y.is_multiple_of(5) || (x + (y / 5) * 5).is_multiple_of(10);
+            let mortar = brick_mortar(x, y);
             match id {
                 45 | 108 => {
                     if mortar {
@@ -741,6 +747,21 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn brick_courses_continue_across_tiles_and_half_slabs() {
+        for y in 0..16 {
+            let joints = (0..16).filter(|&x| brick_mortar(x, y)).count();
+            assert_eq!(joints, if y % 4 == 0 { 16 } else { 2 });
+            for x in 0..16 {
+                let joint = brick_mortar(x, y);
+                assert_eq!(joint, brick_mortar(x + 16, y));
+                assert_eq!(joint, brick_mortar(x, y + 8));
+                assert_eq!(joint, brick_mortar(x + 4, y + 4));
+            }
+        }
+    }
+
     #[test]
     fn leaves_let_the_canopy_show_through_without_losing_its_silhouette() {
         for face in 0..3 {
