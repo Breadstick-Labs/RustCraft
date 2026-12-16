@@ -145,5 +145,7 @@ python3 -B -m unittest discover -s scripts/validation -p 'test_item_report.py'
 The input, pack reload and pinned waterline checks need a local WGPU adapter. Include them when a GPU is available.
 
 ```sh
-cargo test --locked --profile desktop -p rustcraft-native --features item-studio renderer::studio:: -- --include-ignored
+cargo test --locked --profile desktop -p rustcraft-native --features item-studio renderer::studio:: -- --include-ignored --skip studio::cinema::capture
 ```
+
+The [website recorder](../site/HERO.md#direct-and-capture) writes a separate sequence of frames and needs its own empty output folder. Run it separately to reproduce the film or gallery.
