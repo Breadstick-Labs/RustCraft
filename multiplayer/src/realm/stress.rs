@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 mod builds;
 mod clients;
+mod digests;
 use builds::{Build, Scenario};
 
 const SEED: u64 = 9472;
@@ -206,6 +207,11 @@ fn fixture(scenario: Scenario) -> (Layer, Build) {
 #[ignore = "unpaced single-player simulation baseline"]
 fn local() -> Result<()> {
     use Scenario::*;
+    use std::io::{BufWriter, Write};
+    let mut record = std::env::var_os("RUSTCRAFT_STRESS_DIGESTS")
+        .map(std::fs::File::create_new)
+        .transpose()?
+        .map(BufWriter::new);
     for scenario in [Control, Burst, Chain, Clock, Harvest, Spawners, Mixed] {
         let dir = tempfile::tempdir()?;
         let mut realm =
@@ -222,9 +228,13 @@ fn local() -> Result<()> {
             layer
                 .life
                 .tick_players(&mut layer.world, [(explorer, player)]);
-            layer.life.take_changes();
+            // Always drain edits here. Only the optional recorder needs to keep the list.
+            let changes = record.is_some().then_some(layer.life.take_changes());
             trial.samples.push(start.elapsed());
             trial.build.observe(layer, tick);
+            if let (Some(output), Some(cells)) = (&mut record, changes) {
+                digests::write(output, &trial.build, tick, layer, &cells, player.feet)?;
+            }
         }
         let stats = timing(&mut trial.samples);
         let smooth = stats.over_50_ms == 0;
@@ -237,6 +247,9 @@ fn local() -> Result<()> {
         if setting("RUSTCRAFT_STRESS_STRICT", 0, 0..=1) == 1 {
             ensure!(smooth, "missed local simulation target");
         }
+    }
+    if let Some(mut output) = record {
+        output.flush()?;
     }
     Ok(())
 }

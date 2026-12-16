@@ -28,7 +28,23 @@ This example fills all 32 slots with 16 QUIC and 16 WebSocket sessions. It runs 
 | `-Repeat 3` | Start three independent runs. Each recreates the world and all profiles. |
 | `-Profile release` | Use release optimization for tests and the standalone binary. The default is the workspace's optimized `desktop` profile. |
 | `-ReplayTerrain` | Record one client's block updates per host and replay them through the native terrain workers. Adds roughly the duration of the real-time hosts plus compilation. Requires the native build dependencies. |
+| `-RecordTicks` | Write four SHA-256 digests per local tick and fail if a repeat differs. Select `Local` or `All`. |
 | `-RequireSmooth` | Fail on a timing miss as well as on a functional failure. Leave off on noisy shared runners. |
+
+To compare simulation results across two launches, record the local fixtures twice.
+
+```powershell
+./scripts/stress-server.ps1 -Scenario Local -Scale 4 -Profile release -RecordTicks -Repeat 2
+```
+
+Each run writes a new `*.runN.sha256` file beside the measurements. Compare the files line by line to find the first difference. A row starts with the scenario and tick, followed by digests of the following data.
+
+1. Serialized machine state, including pending events
+2. Serialized entities
+3. Changed cell coordinates and state IDs, device sounds at three fixed positions and the result of resolving a push at the player's feet
+4. Saved terrain on tick 1, every 32nd tick and the last tick of the scenario. Other rows use the digest of zero bytes.
+
+Use the same scale, tick count, toolchain and platform for comparisons. A format change can alter the bytes even if play looks the same. Recording runs after each timed step and can perturb the next one. Leave it off for performance measurements.
 
 For a sustained test of the moving machines, run the following.
 
