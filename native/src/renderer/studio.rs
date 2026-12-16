@@ -29,7 +29,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--pack terrain.png] [--mcp [DIRECTORY] | actors [list] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [dye 0-15] [shorn] [walk] [front|side|back] [night] [field] [frame 0-79]]";
+pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--pack terrain.png] [--mcp [DIRECTORY] | actors [list] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [dye 0-15] [shorn] [walk] [front|side|back] [night] [field] [frame 0-79]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -73,6 +73,7 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
             || (args[0] == "edit"
                 && (args.len() <= 2 || matches!(args,[_,_,opt] if opt=="--prepare"))) =>
         {
+            cinema::recover_movies();
             let actors = matches!(args,[mode] if mode=="actors");
             let scripting = !args.is_empty() && !actors;
             let prepare = args.len() == 3;
@@ -108,7 +109,7 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 }),
             )?;
         }
-        [mode, ..] if mode == "check" || mode == "film" || mode == "compare" => {
+        [mode, ..] if mode == "check" || mode == "movie" || mode == "film" || mode == "compare" => {
             cinema::run(config, &pixels, args).map_err(|e| format!("{e:#}"))?;
         }
         [mode, dir] if mode == "export" => export::run(config, Path::new(dir), &pixels, pack)?,

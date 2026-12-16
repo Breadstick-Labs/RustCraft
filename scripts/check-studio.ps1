@@ -100,6 +100,7 @@ function Test-StudioVideo {
 film 1
 fps 24
 size 320 180
+start 2
 shot Timber 6
 world 73 8 95 8 1
 stage meadow 6 6
@@ -108,10 +109,15 @@ at 6 camera smooth 2,2,4 | 0,1,0 | 44
 place 0 0 0 Log
 at 3 break 0 0 0 Log
 '@ | Set-Content -LiteralPath (Join-Path $Directory 'video check.shot') -Encoding utf8NoBOM
+    $movies = [IO.Directory]::CreateDirectory((Join-Path $Directory 'Movies 100% %04d')).FullName
+    $sentinel = Join-Path $movies '0000.png'
+    [IO.File]::WriteAllText($sentinel, 'existing file')
     $codecs = [ordered]@{ webm = 'vp9'; mp4 = 'h264' }
     foreach ($format in $codecs.Keys) {
         Invoke-StudioCheck @('film', 'video check.shot', "take $format", "--$format")
-        $movie = Join-Path $Directory "take $format" "film.$format"
+        $reference = Join-Path $Directory "take $format" "film.$format"
+        $movie = Join-Path $movies "My 100% loop.$format"
+        Invoke-StudioCheck @('movie', 'video check.shot', $movie)
         $probe = ffprobe -v error -select_streams v:0 -count_frames -of json -show_entries stream=codec_name,width,height,avg_frame_rate,nb_read_frames $movie |
             ConvertFrom-Json
         $stream = $probe.streams[0]
@@ -119,13 +125,22 @@ at 3 break 0 0 0 Log
             $stream.avg_frame_rate -ne '24/1' -or $stream.nb_read_frames -ne '6') {
             throw "Incorrect encoded Studio video: $movie"
         }
+        # Compare decoded pixels, including the wrap across frame zero.
+        $fromPngs = ffmpeg -v error -nostdin -i $reference -map 0:v:0 -f hash -hash sha256 -
+        $direct = ffmpeg -v error -nostdin -i $movie -map 0:v:0 -f hash -hash sha256 -
+        if (!$direct -or $fromPngs -cne $direct) { throw "Movie differs from the recorded frames: $movie" }
     }
+    if ([IO.File]::ReadAllText($sentinel) -cne 'existing file' -or
+        @(Get-ChildItem -LiteralPath $movies -Force).Count -ne 3) {
+        throw 'A movie export left extra files or changed unrelated content.'
+    }
+    Write-Host 'Verified standalone WebM and MP4 movies and matching frame order.'
     Invoke-StudioCheck @('compare', 'take webm', 'take mp4')
 }
 
 if ((Invoke-StudioCheck @('--version')) -cne "RustCraft Studio $Version") { throw 'Incorrect Studio version.' }
 $usage = Invoke-StudioCheck @('--help')
-foreach ($entry in "RustCraft Studio $Version", 'rustcraft-studio', 'actors', '--mcp', '--webm', '--mp4') {
+foreach ($entry in "RustCraft Studio $Version", 'rustcraft-studio', 'actors', '--mcp', 'movie SCRIPT', '--webm', '--mp4') {
     if (!$usage.Contains($entry)) { throw "Missing $entry in Studio help." }
 }
 $catalog = Invoke-StudioCheck @('actors', 'list') | ConvertFrom-Json

@@ -84,7 +84,7 @@ The packaging script accepts an absolute `-OutputDirectory` or a path relative t
 
 The [Studio checks](../scripts/check-studio.ps1) run the extracted app with `--mcp` over standard input and output. They initialize the read-only server, list its tools and call `check_script` on `example:workshop`. See [Studio and agents](studio-agents.md) for the client setup.
 
-The Linux runner installs FFmpeg after checking the game package. For the same [video export](studio-video.md) check locally, add `-Video` to the Studio packaging command below. It needs a graphics adapter, FFmpeg with `libvpx-vp9` and `libx264`, and ffprobe. The check verifies the codec, dimensions, frame rate and decoded frame count for both files, then compares the exported PNGs. The archives include no encoder. The default package checks and PNG export work without FFmpeg.
+The Linux runner installs FFmpeg after checking the game package. For the same [video export](studio-video.md) check locally, add `-Video` to the Studio packaging command below. It needs a graphics adapter, FFmpeg with `libvpx-vp9` and `libx264`, and ffprobe. The check saves single movies in a folder with existing files, verifies the codecs, dimensions, frame rates and decoded frame counts, and checks the same loop against the movies and PNGs from the `film` command. The archives include no encoder. The default package checks and PNG export work without FFmpeg.
 
 For a local Intel Studio check on Apple silicon, build with `--target x86_64-apple-darwin` and pass `-Platform macos-x64` to the Studio packager. That combination reads the Intel target directory and requires Rosetta to run the extracted app. Both Mac builds undergo architecture and signature checks.
 

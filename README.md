@@ -50,7 +50,7 @@ Face the direction you want your stairs to rise. Click the top of a matching sla
 
 ## Make a film with RustCraft Studio
 
-[Download RustCraft Studio](https://rustcraft.breadsticklabs.com/#studio) separately for Windows, macOS or Linux. It runs on its own. Choose **Scripts → Examples → Before Nightfall** to load the homepage film. Select **Prepare** to render a preview on your computer, then **Play**. Start with **Workshop** to change a camera move or time a block break. Use **Actors** to inspect mobs and projectiles and open a shot with the selected model. Export PNG frames directly, or use a separate FFmpeg installation for WebM or MP4.
+[Download RustCraft Studio](https://rustcraft.breadsticklabs.com/#studio) separately for Windows, macOS or Linux. It runs on its own. Choose **Scripts → Examples → Before Nightfall** to load the homepage film. Select **Prepare** to render a preview on your computer, then **Play**. Start with **Workshop** to change a camera move or time a block break. Use **Actors** to inspect mobs and projectiles and open a shot with the selected model. With FFmpeg installed separately, choose **Export…** to save a single WebM video. The arrow beside it offers MP4 and separate PNG captures. PNGs work with Studio alone.
 
 [Inspect items and try a texture pack](docs/item-studio.md) · [Write your first shot](docs/shot-scripting.md#your-first-shot) · [Browse example scripts](examples/shots/) · [Direct a film with an agent](docs/studio-agents.md) · [Video export](docs/studio-video.md) · [Studio roadmap](docs/studio-roadmap.md)
 

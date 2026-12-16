@@ -55,15 +55,15 @@ The first camera key sets the starting position. The `smooth` on the destination
 | Find the matching line | Dots show `at` cues within the shot. Amber dots include camera keys. Hover to see the frame and line. **Show line N** in the source pane scrolls to the latest cue or the shot header. |
 | Check a camera | The shot name shows its local frame. **Frame** shows the output number. Hover over FOV and clock for the first camera sample and scene fingerprint. The displayed X and Z include the half-block centering offset. |
 | Change the terrain | **Terrain → Open PNG…** loads the same terrain pack in Scripts, Items and the Field stage in Actors. Press **F5** to reload that file, or choose **Use original** to switch back. |
-| Capture | **Export → Current frame**, **Preview film**, **Full film**, **WebM + frames** or **MP4 + frames**. Choose an empty folder for each take. |
+| Save a movie | Choose **Export…**, pick a filename and click **Save**. The arrow beside **Export…** also offers MP4 and separate PNG exports. |
 
-During playback, **Check all** and **Prepare** pause the film. Opening **Export** or **Agent** also pauses it at the selected frame. Studio finishes any frame already in progress before starting a job. Use **Cancel** to stop the job. Press **Play** or use Space outside text fields to resume.
+During playback, **Check all** and **Prepare** pause the film. Opening **Export…** or **Agent** also pauses it at the selected frame. Studio finishes any frame already in progress before starting a job. Use **Cancel** to stop the job. Press **Play** or use Space outside text fields to resume.
 
 A dot beside the script name marks unsaved edits. Studio asks before replacing a changed script or closing it. Choose **Keep editing** when switching scripts or **Keep Studio open** when closing to return and save your work.
 
 You can play immediately. If the preview slows down at a cut, choose **Prepare**. Playing and seeking then use the prepared frames without rebuilding the terrain. Editing the script, choosing **Apply**, successfully reloading a texture pack with **F5** or closing Studio discards this temporary file.
 
-Preview frames are at most 640 pixels on the longer side. Full film and current frame use the script’s resolution. Playback speed on your machine never changes the exported timing. To open a film and begin preparing it automatically, use the [launcher for your platform](item-studio.md#run-commands).
+Preview frames are at most 640 pixels on the longer side. Movie exports, **PNG sequence…** and **Current frame…** use the script’s resolution. Playback speed on your machine never changes the exported timing. To open a film and begin preparing it automatically, use the [launcher for your platform](item-studio.md#run-commands).
 
 ```sh
 ./rustcraft-studio edit examples/shots/before-nightfall.shot --prepare
@@ -93,26 +93,28 @@ To change the sheep on the left, find `mob fern Sheep dye 3`, replace `3` with `
 
 ## Make a video
 
-Apply your script, run **Check all**, then choose **Export** and select a new or empty folder. Use a separate folder for each take.
+**Export…** saves one WebM video. Choose the arrow beside it and **MP4 video…** for H.264. Install [FFmpeg](https://ffmpeg.org/download.html) separately and put it on your PATH before launching Studio. WebM uses `libvpx-vp9` and MP4 uses `libx264`. On macOS, Studio also checks the usual Homebrew locations. See [Video export and licensing](studio-video.md) for setup and sharing guidance.
 
-| Export | Result | What you need |
-| --- | --- | --- |
-| **WebM + frames** | `film.webm` with VP9, recommended for sharing on the web | FFmpeg with `libvpx-vp9` |
-| **MP4 + frames** | `film.mp4` for players and editors that need H.264 | FFmpeg with `libx264` |
-| **Full film** | The complete lossless PNG sequence | Studio alone |
+### Export Gallery at 1440p
 
-Both movie options keep the PNGs and produce a silent video at the script’s frame rate. Install FFmpeg separately and put `ffmpeg` on your PATH before launching Studio. On macOS, Studio also checks the usual Homebrew locations. Opening or playing a script never starts FFmpeg. See [Video export and licensing](studio-video.md) for setup and sharing guidance.
+1. Choose **Scripts → Examples → Gallery**. On line 4, change `size 1280 720` to `size 2560 1440` and choose **Apply**. Play or prepare a preview if you like.
+2. Click **Export…**. Choose any writable folder, keep `Gallery.webm` or give it another name, then click **Save**.
+3. Watch the frame count and percentage below the preview. Studio displays the saved path when it finishes. You get one silent, 7.3-second movie at 30 fps, with all 219 frames.
 
-From a terminal, choose one movie format per command. Omit both flags for PNGs alone.
+Studio feeds frames directly to FFmpeg. You can use **Cancel** while it renders or finishes the movie. If you confirmed replacing an existing movie, Studio keeps it until the new one is complete. If Studio quits unexpectedly, opening Studio again clears abandoned work. Reconnect an external drive first if it was disconnected during the save. Use **Save as…** separately to keep your script.
+
+For a terminal export, use `movie` with a new filename in an existing directory. The extension picks the format. Both formats need an even width and height. Add `--preview` for a smaller movie.
 
 ```sh
-./rustcraft-studio film examples/shots/workshop.shot workshop-webm --webm
-./rustcraft-studio film examples/shots/workshop.shot workshop-mp4 --mp4
+./rustcraft-studio movie examples/shots/workshop.shot "Workshop.webm"
+./rustcraft-studio movie examples/shots/workshop.shot "Workshop.mp4"
 ```
 
-Both formats require an even output width and height and the entire sequence. Add `--preview` for a smaller movie. Reserve `--range` and `--step` for PNG captures.
+### Export frames for editing or comparison
 
-The folder includes the exact script as `source.shot`. Studio writes `film.json` once the numbered images are complete. If encoding fails or you cancel it after this point, the sequence is still usable. Stopping earlier may leave a partial folder. Use a new folder for the next attempt. A single-frame export keeps its output number, so frame 24 is `0024.png`.
+Choose the arrow beside **Export…** and select **PNG sequence…**, **Current frame…** or **Preview PNGs · 640 px…**. These options work with Studio alone. Choose an empty folder for each take. Studio writes the numbered images, `source.shot` and `film.json`. A single frame keeps its output number, so frame 24 is `0024.png`. Cancelling a frame export leaves the images already written.
+
+The `film` command keeps this folder workflow for [comparing takes](#compare-two-takes). Add `--webm` or `--mp4` to also encode a complete take into `film.webm` or `film.mp4` inside that folder. Reserve `--range` and `--step` for PNGs alone.
 
 To add sound or edit a take, import the PNGs into a video editor as an image sequence. You can also encode existing frames directly. For Lamplight at 24 fps, run one of the following commands from the parent of the folder named `take`.
 

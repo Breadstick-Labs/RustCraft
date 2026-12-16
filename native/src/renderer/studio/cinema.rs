@@ -14,6 +14,8 @@ mod worker;
 
 pub(super) use editor::Editor;
 
+pub(super) use movie::recover as recover_movies;
+
 use super::*;
 use anyhow::{Context, Result, bail, ensure};
 use direction::{Camera, Frame, Scene};
@@ -25,7 +27,7 @@ use script::{Cue, Script, Set, Shot};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write};
 
-const USAGE: &str = "Use rustcraft-studio check SCRIPT, compare BASE TAKE [--art], or film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N]";
+const USAGE: &str = "Use rustcraft-studio check SCRIPT, compare BASE TAKE [--art], movie SCRIPT FILE.webm|FILE.mp4 [--preview], or film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N]";
 const STARTER: &str = "film 1
 fps 30
 shot Bench 60
@@ -228,6 +230,23 @@ pub(super) fn run(
             check(&Script::parse(&Script::read(Path::new(path))?)?, |_, _| {
                 Ok(())
             })
+        }
+        [mode, path, output, opts @ ..]
+            if mode == "movie" && (opts.is_empty() || matches!(opts,[opt] if opt=="--preview")) =>
+        {
+            recover_movies();
+            let script = Script::parse(&Script::read(Path::new(path))?)?;
+            let dest = movie::Destination::new(PathBuf::from(output), false)?;
+            dest.validate(&script, !opts.is_empty())?;
+            dest.record(
+                export::headless(&config)?,
+                pixels,
+                &script,
+                !opts.is_empty(),
+                |_, _| Ok(()),
+            )?;
+            println!("Saved {}", dest.path.display());
+            Ok(())
         }
         [mode, path, dir, rest @ ..] if mode == "film" => {
             let source = Script::read(Path::new(path))?;

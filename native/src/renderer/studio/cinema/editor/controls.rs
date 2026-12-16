@@ -71,32 +71,38 @@ impl Editor {
                 {
                     self.request(Request::Prepare);
                 }
-                let menu = ui.menu_button("Export", |ui| {
+                ui.spacing_mut().item_spacing.x = 2.;
+                if ui
+                    .add(egui::Button::new(RichText::new("Export…").strong().color(INK)).fill(MINT))
+                    .on_hover_text("Save a WebM video at the script’s resolution and frame rate")
+                    .clicked()
+                {
+                    self.export_movie(movie::Format::WebM);
+                }
+                let menu = ui.menu_button(RichText::new("⏷").color(MINT), |ui| {
+                    ui.set_min_width(172.);
+                    for (label, format) in [
+                        ("WebM video…", movie::Format::WebM),
+                        ("MP4 video…", movie::Format::Mp4),
+                    ] {
+                        if ui.button(label).clicked() {
+                            ui.close_menu();
+                            self.export_movie(format);
+                        }
+                    }
+                    ui.separator();
+                    ui.weak("Frame folders");
                     for (label, selection) in [
-                        ("Full film", Selection::default()),
+                        ("PNG sequence…", Selection::default()),
                         (
-                            "WebM + frames · FFmpeg",
-                            Selection {
-                                webm: true,
-                                ..Default::default()
-                            },
-                        ),
-                        (
-                            "MP4 + frames · FFmpeg",
-                            Selection {
-                                mp4: true,
-                                ..Default::default()
-                            },
-                        ),
-                        (
-                            "Current frame",
+                            "Current frame…",
                             Selection {
                                 range: Some((self.number, self.number)),
                                 ..Default::default()
                             },
                         ),
                         (
-                            "Preview film · 640 px",
+                            "Preview PNGs · 640 px…",
                             Selection {
                                 preview: true,
                                 ..Default::default()
@@ -106,7 +112,7 @@ impl Editor {
                         if ui.button(label).clicked() {
                             ui.close_menu();
                             if let Some(path) = rfd::FileDialog::new()
-                                .set_title("Choose an empty folder for the PNG sequence")
+                                .set_title("Choose an empty folder for PNGs and the script")
                                 .pick_folder()
                             {
                                 self.request(Request::Export(selection, path));
@@ -114,7 +120,8 @@ impl Editor {
                         }
                     }
                 });
-                // Freeze the frame while its export menu is open.
+                menu.response
+                    .on_hover_text("More export options · MP4 or PNG frames");
                 if menu.inner.is_some() {
                     self.playing = false;
                 }
@@ -130,6 +137,44 @@ impl Editor {
             }
         });
         tab
+    }
+
+    fn export_movie(&mut self, format: movie::Format) {
+        self.playing = false;
+        if let Err(e) = movie::Encoder::find(format) {
+            self.note = Err(format!("{e:#}"));
+            return;
+        }
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(format!("Export {} video", format.name()))
+            .set_can_create_directories(true)
+            .add_filter(format!("{} video", format.name()), &[format.extension()])
+            .set_file_name(self.movie_name(format));
+        if let Some(dir) = self.movie_dir.as_ref().filter(|d| d.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some(path) = dialog.save_file() {
+            match movie::Destination::from_dialog(path, format) {
+                Ok(dest) => {
+                    self.movie_dir = dest.path.parent().map(Path::to_owned);
+                    self.request(Request::Movie(dest));
+                }
+                Err(err) => self.note = Err(format!("{err:#}")),
+            }
+        }
+    }
+
+    pub(super) fn movie_name(&self, format: movie::Format) -> String {
+        let title = Path::new(&self.doc.title);
+        let stem = if title
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("shot"))
+        {
+            title.file_stem().and_then(|s| s.to_str()).unwrap_or("Film")
+        } else {
+            &self.doc.title
+        };
+        format!("{stem}.{}", format.extension())
     }
 }
 

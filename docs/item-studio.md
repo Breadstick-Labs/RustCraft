@@ -9,7 +9,7 @@ Studio is an optional desktop app. Use **Items** to inspect blocks, inventory ic
 1. Extract the archive for your computer. Open **RustCraft Studio.app** on macOS, **rustcraft-studio.exe** on Windows or **rustcraft-studio** on Linux. The window and image exports need a graphics adapter supported by WGPU.
 2. Select **Scripts** and press **Play**. In **Workshop**, Ada approaches the wood, breaks a log and puts a torch in its place. Pause and step from frame 29 to 30 to see the chips.
 3. Choose **Examples → Before Nightfall** for the homepage film. Select **Prepare** to render all previews in advance, then press **Play**. **Jump to shot → Timber** goes straight to the trees. Drag the timeline to inspect the action.
-4. Choose **Save as…** to keep your own copy. The [shot guide](shot-scripting.md) walks through a new scene, camera moves, interactions and making a video. **Items** takes you back to the catalog.
+4. Choose **Save as…** to keep a copy of the script. With FFmpeg installed, click **Export…** to save a WebM movie. The arrow beside it offers MP4 and separate PNG captures. See [Export Gallery at 1440p](shot-scripting.md#export-gallery-at-1440p) for a walkthrough.
 
 To work with a coding agent, open **Scripts → Agent**. Choose **Copy Codex setup…** for TOML or **Copy MCP setup…** for JSON and pick a scripts folder. The [agent guide](studio-agents.md) explains how to connect a client and request a change.
 

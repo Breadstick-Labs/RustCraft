@@ -12,6 +12,7 @@ pub(super) enum Request {
     Check,
     Prepare,
     Export(Selection, PathBuf),
+    Movie(movie::Destination),
 }
 
 #[derive(Clone)]
@@ -102,8 +103,7 @@ impl Prepared {
 
 #[derive(Default)]
 pub(super) struct Preview {
-    renderer: Option<Renderer>,
-    cursor: Option<Cursor>,
+    reader: Option<Reader>,
     cache: std::collections::VecDeque<Still>,
     prepared: Option<Prepared>,
 }
@@ -123,15 +123,44 @@ impl Preview {
         if let Some(prepared) = &mut self.prepared {
             return prepared.frame(number);
         }
-        if self.renderer.is_none() {
+        if self.reader.is_none() {
             let size = Selection {
                 preview: true,
                 ..Default::default()
             }
             .size(script);
-            self.renderer = Some(Renderer::new(state.clone(), size, pixels)?);
+            self.reader = Some(Reader::new(state.clone(), size, pixels)?);
         }
-        let renderer = self.renderer.as_mut().unwrap();
+        self.reader.as_mut().unwrap().seek(script, number, stop)
+    }
+}
+
+/// Playback and streaming export both visit frames in output order. Replaying
+/// from shot-local zero when we wrap keeps the history on both sides of a cut.
+pub(super) struct Reader {
+    renderer: Renderer,
+    cursor: Option<Cursor>,
+}
+
+impl Reader {
+    pub fn new(state: RenderState, size: [u32; 2], pixels: &image::RgbaImage) -> Result<Self> {
+        Ok(Self {
+            renderer: Renderer::new(state, size, pixels)?,
+            cursor: None,
+        })
+    }
+
+    pub fn seek(&mut self, script: &Script, number: u32, stop: &AtomicBool) -> Result<Still> {
+        let check = || -> Result<()> {
+            if stop.load(Ordering::Relaxed) {
+                return Err(
+                    std::io::Error::new(std::io::ErrorKind::Interrupted, "Cancelled").into(),
+                );
+            }
+            Ok(())
+        };
+        check()?;
+        let renderer = &mut self.renderer;
         let (index, local) = script.locate(number);
         let shot = &script.shots[index];
         if self
@@ -149,7 +178,7 @@ impl Preview {
         }
         let c = self.cursor.as_mut().unwrap();
         loop {
-            ensure!(!stop.load(Ordering::Relaxed), "Preview cancelled");
+            check()?;
             let f = c.next;
             let frame = step(script, shot, &mut c.scene, f)?;
             renderer.step(&c.scene, &frame);
@@ -193,10 +222,11 @@ impl Worker {
         std::thread::spawn(move || {
             let mut preview = Preview::default();
             for request in requests {
+                let streaming = matches!(request, Request::Movie(_));
                 let mut last = None;
                 let progress = |n, total| -> Result<()> {
                     ensure!(!stop.load(Ordering::Relaxed), "Cancelled");
-                    if last != Some(n) && (n % 4 == 0 || n + 1 >= total) {
+                    if last != Some(n) && (n % 4 == 0 || n + 1 >= total || streaming) {
                         last = Some(n);
                         results
                             .send(Reply::Progress(n, total))
@@ -218,9 +248,13 @@ impl Worker {
                             Reply::Prepared
                         })
                     }
+                    Request::Movie(dest) => {
+                        preview.reader = None;
+                        dest.record(state.clone(), &pixels, &script, false, progress)
+                            .map(|_| Reply::Done(format!("Saved {}", dest.path.display())))
+                    }
                     Request::Export(selection, dir) => {
-                        preview.renderer = None;
-                        preview.cursor = None;
+                        preview.reader = None;
                         record(
                             state.clone(),
                             &pixels,
@@ -234,8 +268,12 @@ impl Worker {
                     }
                 };
                 let reply = reply.unwrap_or_else(|err| {
-                    preview.cursor = None;
-                    Reply::Failed(format!("{err:#}"))
+                    preview.reader = None;
+                    if stop.load(Ordering::Relaxed) {
+                        Reply::Done("Cancelled".into())
+                    } else {
+                        Reply::Failed(format!("{err:#}"))
+                    }
                 });
                 if let Reply::Still(still) = &reply {
                     if preview.cache.len() >= 48 {

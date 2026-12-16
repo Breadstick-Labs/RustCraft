@@ -55,13 +55,14 @@ $launch from the extracted folder. Studio runs on its own.
 2. Choose Prepare for smoother playback, then press Play or drag the timeline.
 3. Try Workshop to edit a camera move or First Flight to follow an egg.
    Apply your changes and play again. Use Save as to keep your own copy.
-4. Under Export, choose Full film for numbered PNGs in an empty folder.
+4. With FFmpeg installed, click Export, choose a filename and click Save.
+   Watch progress below the preview. Studio saves one WebM video.
 5. Choose Actors to inspect the cast. In Items, choose Terrain to save
    the original atlas and preview your own textures.
 
-PNG export works with Studio alone. For video, install FFmpeg separately.
-Choose WebM + frames with libvpx-vp9 for the web, or MP4 + frames with
-libx264 when you need H.264. Editable scripts are in examples/shots.
+Use the arrow beside Export for MP4 or numbered PNGs. PNG export works
+with Studio alone. For movies, install FFmpeg separately with libvpx-vp9
+for WebM or libx264 for MP4. Editable scripts are in examples/shots.
 
 Read docs/item-studio.md for the workbench, docs/shot-scripting.md for
 the language and docs/studio-video.md for video export. To work on .shot

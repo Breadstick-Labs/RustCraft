@@ -193,3 +193,100 @@ fn save_as_and_switching_examples_protect_the_working_copy() -> Result<()> {
     assert!(reopened.replace.is_none());
     Ok(())
 }
+
+#[test]
+fn export_suggests_the_script_title_with_a_movie_extension() {
+    let mut editor = Editor::new();
+    editor.open_example("Gallery", GALLERY.into());
+    assert_eq!(editor.movie_name(movie::Format::WebM), "Gallery.webm");
+    editor.doc.title = "Gallery 1.5 · 100%.SHOT".into();
+    assert_eq!(
+        editor.movie_name(movie::Format::Mp4),
+        "Gallery 1.5 · 100%.mp4"
+    );
+}
+
+#[test]
+#[ignore = "needs WGPU and the optional local FFmpeg"]
+fn movie_progress_and_cancel_leave_playback_ready_to_retry() -> Result<()> {
+    if movie::Encoder::find(movie::Format::WebM).is_err() {
+        return Ok(());
+    }
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let ctx = egui::Context::default();
+    let pixels = textures::original();
+    let _studio = ui::Studio::new(&ctx, state.clone(), &pixels, None);
+    let mut editor = Editor::new();
+    editor.compile(&ctx, &state, &pixels);
+    let temp = tempfile::tempdir()?;
+    let movie = temp.path().join("My 100% movie.webm");
+    let draw = |e: &mut Editor, size| -> Result<image::RgbaImage> {
+        export::Readback::new(&state, size).paint(&ctx, &state, |ctx| {
+            e.show(ctx, &state, &pixels, None, None);
+        })
+    };
+    for cancel in [true, false] {
+        editor.number += 1;
+        editor.playing = true;
+        editor.request(Request::Frame(editor.number));
+        editor.request(Request::Movie(movie::Destination::new(
+            movie.clone(),
+            false,
+        )?));
+        assert!(!editor.playing && editor.working());
+        let until = std::time::Instant::now() + Duration::from_secs(60);
+        let mut observed = false;
+        let mut last = 0;
+        while editor.working() {
+            ensure!(std::time::Instant::now() < until, "movie timed out");
+            editor.poll(&ctx);
+            if let Err(err) = &editor.note {
+                bail!("{err}");
+            }
+            let p = editor.playback.as_ref().unwrap();
+            if let Some((n, total)) = p.progress {
+                assert!(n >= last && n <= total);
+                last = n;
+                assert_eq!(p.movie.as_deref(), Some("My 100% movie.webm"));
+                if !observed && n > 0 && n < total {
+                    observed = true;
+                    assert_eq!(temp.path().read_dir()?.count(), 0);
+                    if cancel {
+                        editor.playback.as_mut().unwrap().cancel_job();
+                    }
+                }
+                if !cancel
+                    && n >= total / 3
+                    && total != 0
+                    && let Some(dir) = std::env::var_os("RUSTCRAFT_SCRIPT_SCREENSHOTS")
+                {
+                    for (file, size) in [
+                        ("progress.png", [1280, 800]),
+                        ("compact-progress.png", [896, 630]),
+                    ] {
+                        let path = PathBuf::from(&dir).join(file);
+                        if !path.exists() {
+                            let mut file = fs::File::create_new(path)?;
+                            draw(&mut editor, size)?
+                                .write_to(&mut file, image::ImageFormat::Png)?;
+                        }
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(observed);
+        if cancel {
+            assert_eq!(editor.note.as_deref().unwrap(), "Cancelled");
+            assert_eq!(temp.path().read_dir()?.count(), 0);
+        } else {
+            assert!(movie.metadata()?.len() > 0);
+            assert_eq!(temp.path().read_dir()?.count(), 1);
+            assert_eq!(
+                editor.note.as_deref().unwrap(),
+                format!("Saved {}", movie.display())
+            );
+        }
+    }
+    Ok(())
+}

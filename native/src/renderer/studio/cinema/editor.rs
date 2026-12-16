@@ -30,7 +30,7 @@ struct Playback {
     busy: bool,
     // A user job can wait behind one preview frame. Never queue more frames.
     after_frame: Option<Request>,
-    encoding: Option<&'static str>,
+    movie: Option<String>,
     prepared: bool,
     progress: Option<(u32, u32)>,
 }
@@ -40,7 +40,7 @@ impl Playback {
         if self.after_frame.take().is_some() {
             // Drop only the queued job. The displayed frame still needs to finish.
             self.progress = None;
-            self.encoding = None;
+            self.movie = None;
         } else {
             self.worker.cancel.store(true, Ordering::Relaxed);
         }
@@ -50,6 +50,7 @@ impl Playback {
 pub(in crate::renderer::studio) struct Editor {
     pub(in crate::renderer::studio) terrain: Option<pack::Action>,
     doc: Document,
+    movie_dir: Option<PathBuf>,
     saved: String,
     replace: Option<Document>,
     playback: Option<Playback>,
@@ -68,6 +69,7 @@ impl Editor {
     pub fn new() -> Self {
         Self {
             terrain: None,
+            movie_dir: None,
             doc: Document {
                 title: "Workshop".into(),
                 text: WORKSHOP.into(),
@@ -89,8 +91,15 @@ impl Editor {
     }
 
     pub fn confirm_close(&mut self, ctx: &egui::Context) {
+        if self.exit {
+            if self.working() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            } else {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            return;
+        }
         if ctx.input(|i| i.viewport().close_requested())
-            && !self.exit
             && (self.doc.text != self.saved || self.working())
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -104,7 +113,11 @@ impl Editor {
                     ui.label("This script has unsaved changes.");
                 }
                 if self.working() {
-                    ui.label("Closing stops the current job. A partial export may remain.");
+                    if self.playback.as_ref().is_some_and(|p| p.movie.is_some()) {
+                        ui.label("Closing cancels the video export.");
+                    } else {
+                        ui.label("Closing stops the current job. Exported PNGs will remain.");
+                    }
                 }
                 ui.horizontal(|ui| {
                     if ui.button("Keep Studio open").clicked() {
@@ -112,7 +125,13 @@ impl Editor {
                     }
                     if ui.button("Discard and close").clicked() {
                         self.exit = true;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        self.close = false;
+                        if let Some(p) = &mut self.playback
+                            && p.progress.is_some()
+                        {
+                            p.cancel_job();
+                        }
+                        ctx.request_repaint();
                     }
                 });
             });
@@ -199,7 +218,7 @@ impl Editor {
                     shown: None,
                     busy: false,
                     after_frame: None,
-                    encoding: None,
+                    movie: None,
                     prepared: false,
                     progress: None,
                 });
@@ -297,6 +316,7 @@ impl Editor {
                 }
             }
             p.progress = None;
+            p.movie = None;
             p.busy = false;
         }
     }
@@ -314,8 +334,17 @@ impl Editor {
             self.prepare = false;
             self.due = 0.;
             self.note = Ok(String::new());
-            p.encoding = match &request {
-                Request::Export(selection, _) => selection.movie().map(|m| m.filename()),
+            p.movie = match &request {
+                Request::Movie(dest) => {
+                    self.note = Ok(format!("Exporting to {}", dest.path.display()));
+                    Some(
+                        dest.path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned(),
+                    )
+                }
                 _ => None,
             };
             p.progress = Some((0, 0));
@@ -430,7 +459,7 @@ impl Editor {
             .default_width((width * 0.43).max(300.))
             .resizable(true)
             .frame(panel.fill(INK))
-            .show(ctx, |ui| self.source(ui, working));
+            .show(ctx, |ui| self.source(ui, self.working()));
         egui::CentralPanel::default()
             .frame(panel)
             .show(ctx, |ui| self.monitor(ui));

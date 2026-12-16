@@ -2,6 +2,12 @@
 
 **You can script, play and export PNG frames with Studio alone.** For a movie, install [FFmpeg](https://ffmpeg.org/download.html) separately or import the frames into your editor. Studio runs FFmpeg as a separate program only when you choose video export. The download includes no FFmpeg binaries or libraries.
 
+## Save one video
+
+Click **Export…**, choose a location and filename, then click **Save**. Studio shows progress and saves a single WebM file. For MP4, choose **MP4 video…** from the arrow beside **Export…**. You can save beside other files. **Cancel** leaves existing videos alone. Studio cleans up unfinished work after an interruption.
+
+See [Export Gallery at 1440p](shot-scripting.md#export-gallery-at-1440p) for a walkthrough.
+
 ## Choose an export
 
 | Goal | Format | Encoder to look for |

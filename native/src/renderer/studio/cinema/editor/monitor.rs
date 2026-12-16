@@ -58,6 +58,36 @@ impl Editor {
                 MINT,
             );
         }
+        if let Some((n, total)) = p.progress {
+            let cancelling = p.worker.cancel.load(Ordering::Relaxed);
+            let cancel = if let Some(name) = &p.movie {
+                movie_progress(ui, name, n, total, cancelling)
+            } else {
+                ui.horizontal(|ui| {
+                    let stop = ui.add_enabled(!cancelling, egui::Button::new("Cancel"));
+                    let label = if cancelling {
+                        "Cancelling…".into()
+                    } else if total == 0 {
+                        "Preparing…".into()
+                    } else {
+                        format!("{n} / {total} frames")
+                    };
+                    ui.add(egui::ProgressBar::new(n as f32 / total.max(1) as f32).text(label));
+                    stop.clicked()
+                })
+                .inner
+            };
+            if cancel {
+                p.cancel_job();
+                self.note = Ok(if p.progress.is_none() {
+                    "Cancelled"
+                } else {
+                    "Cancelling…"
+                }
+                .into());
+            }
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
             ui.monospace(format!(
                 "{}  ·  frame {local} / {}",
@@ -80,24 +110,6 @@ impl Editor {
                 ));
             }
         });
-        if let Some((n, total)) = p.progress {
-            ui.horizontal(|ui| {
-                if ui.button("Cancel").clicked() {
-                    p.cancel_job();
-                    self.note = Ok("Cancelled".into());
-                }
-                ui.add(egui::ProgressBar::new(n as f32 / total.max(1) as f32).text(
-                    if n == total && total > 0 {
-                        format!("Encoding {}…", p.encoding.unwrap_or("movie"))
-                    } else if total == 0 {
-                        "Preparing…".into()
-                    } else {
-                        format!("{n} / {total} frames")
-                    },
-                ));
-            });
-            return;
-        }
         if !ui.ctx().wants_keyboard_input() {
             ui.input(|input| {
                 if input.key_pressed(Key::Space) {
@@ -192,6 +204,55 @@ impl Editor {
     }
 }
 
+// Hide the paused frame counter during export. The progress here is the
+// number of complete frames handed to the encoder, even while it buffers.
+fn movie_progress(ui: &mut Ui, name: &str, n: u32, total: u32, cancelling: bool) -> bool {
+    ui.add_space(6.);
+    let cancel = ui
+        .allocate_ui_with_layout(
+            vec2(ui.available_width(), 28.),
+            egui::Layout::right_to_left(egui::Align::Center),
+            |ui| {
+                let button = ui.add_enabled(!cancelling, egui::Button::new("Cancel"));
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let title = RichText::new(format!("Exporting {name}"))
+                        .strong()
+                        .size(16.);
+                    ui.add(egui::Label::new(title).truncate())
+                        .on_hover_text(name);
+                });
+                button.clicked()
+            },
+        )
+        .inner;
+    ui.add(
+        egui::ProgressBar::new(n as f32 / total.max(1) as f32)
+            .fill(MINT)
+            .desired_height(7.),
+    );
+    ui.horizontal(|ui| {
+        if cancelling || n == total {
+            ui.spinner();
+            ui.colored_label(
+                SOFT,
+                if cancelling {
+                    "Cancelling…"
+                } else if total == 0 {
+                    "Preparing video…"
+                } else {
+                    "Finishing video…"
+                },
+            );
+        } else {
+            ui.colored_label(SOFT, format!("{n} of {total} frames"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.colored_label(MINT, format!("{}%", 100 * n / total));
+            });
+        }
+    });
+    cancel
+}
+
 fn timeline(ui: &mut Ui, film: &Script, number: &mut u32) -> bool {
     let (rect, response) = ui.allocate_exact_size(
         vec2(ui.available_width(), 34.),
@@ -260,4 +321,36 @@ fn timeline(ui: &mut Ui, film: &Script, number: &mut u32) -> bool {
         return true;
     }
     false
+}
+
+#[test]
+fn compact_export_keeps_the_frame_count_and_percentage_in_view() {
+    let ctx = egui::Context::default();
+    let size = vec2(375., 142.);
+    let output = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.spacing_mut().button_padding = vec2(9., 6.);
+                ui.spacing_mut().item_spacing = vec2(7., 6.);
+                let name = format!("{}.webm", "Gallery".repeat(20));
+                assert!(!movie_progress(ui, &name, 73, 219, false));
+                assert!(ui.min_rect().bottom() <= size.y);
+            });
+        },
+    );
+    for label in ["Cancel", "73 of 219 frames", "33%"] {
+        assert!(
+            output
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, egui::Shape::Text(t) if
+                    t.galley.text() == label && s.clip_rect.contains_rect(t.visual_bounding_rect())
+                )),
+            "offscreen: {label}"
+        );
+    }
 }
