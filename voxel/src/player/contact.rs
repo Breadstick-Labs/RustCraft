@@ -37,6 +37,8 @@ pub(super) fn floor_below(world: &mut World, p: Vec3, reach: f32) -> Option<(f32
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Contact {
     pub water: bool,
+    /// Measures touching the player's feet. Not a fluid contact.
+    pub cauldron_water: u8,
     pub lava: bool,
     pub fire: bool,
     pub climbing: bool,
@@ -82,6 +84,21 @@ pub fn contact(world: &mut World, feet: [f32; 3]) -> Contact {
                         let top = wet_top(world, p, IVec3::new(x, y, z));
                         result.water |= top > p.y + EPS;
                         result.swimming |= y as f32 <= p.y + 0.5 && top > p.y + 0.5;
+                    }
+                    118 => {
+                        if let Some(water) = crate::shape::cauldron_water(b) {
+                            let at = p - Vec3::new(x as f32, y as f32, z as f32);
+                            let lo = Vec3::from_array(water.min.map(|v| f32::from(v) / 16.));
+                            let hi = Vec3::from_array(water.max.map(|v| f32::from(v) / 16.));
+                            if at.y >= lo.y - EPS
+                                && at.y < hi.y
+                                && [0, 2].into_iter().all(|i| {
+                                    at[i] - HALF >= lo[i] - EPS && at[i] + HALF <= hi[i] + EPS
+                                })
+                            {
+                                result.cauldron_water = b.cauldron_level().unwrap();
+                            }
+                        }
                     }
                     10 | 11 => result.lava = true,
                     51 => result.fire = true,
@@ -134,6 +151,25 @@ impl Descent {
 mod tests {
     use super::*;
     use crate::{Generator, player::Player};
+
+    #[test]
+    fn contained_water_never_counts_as_swimming_or_a_soft_landing() {
+        let mut w = World::with_generator(77, Generator::End);
+        for level in 1..=3 {
+            w.set(-3, 110, -2, Block::cauldron(level));
+            for (x, z, inside) in [
+                (-2.5, -1.5, true),
+                (-2.63, -1.5, false),
+                (-2.5, -1.37, false),
+            ] {
+                let feet = [x, 110.3125, z];
+                let body = contact(&mut w, feet);
+                assert_eq!(body.cauldron_water, if inside { level } else { 0 });
+                assert!(!body.water && !body.swimming && !body.breaks_fall());
+                assert!(!w.medium(feet).is_water());
+            }
+        }
+    }
 
     #[test]
     fn sloping_water_uses_the_footprint_but_not_the_air_above_it() {

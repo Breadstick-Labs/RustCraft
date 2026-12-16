@@ -199,3 +199,36 @@ class Notes(TestCase):
         cases["note_base"].clear()
         with self.assertRaisesRegex(ValueError, "note_base"):
             dynamics.validate_notes(cases)
+
+
+class Catchment(TestCase):
+    def test_coverage_and_observations(self):
+        names = ("clear rain thunder roof lid water distant desert snow end nether "
+                 "inside safe wall rim surface fall").split()
+        rows = {}
+        cases = {"catchment": rows}
+        for name, level in product(names, range(4)):
+            delta = 0
+            if name in ("rain", "thunder") and level != 3:
+                delta = 1
+            if name in ("inside", "fall") and level:
+                delta = -1
+            row = dict(water=level+delta, edit=delta != 0)
+            if name in names[:11]:
+                row.update(weather={"thunder": "Thunder", "clear": "Clear"}.get(name, "Rain"))
+            elif name == "fall":
+                row.update(health=13, fire=0 if level else 69, air=300)
+            elif name == "safe" or delta == -1:
+                row.update(health=20, fire=0, air=300)
+            else:
+                row.update(health=19, fire=99, air=300)
+            rows[f"{name}/{level}"] = row
+        dynamics.validate_catchment(cases)
+        for key, field, bad in [("roof/1", "water", 2), ("inside/3", "edit", False),
+                                ("rim/3", "fire", 0), ("fall/2", "health", 20),
+                                ("thunder/0", "weather", "Clear"), ("inside/1", "air", 299)]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                dynamics.validate_catchment(cases)
+        del rows["snow/2"]
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            dynamics.validate_catchment(cases)

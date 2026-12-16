@@ -68,7 +68,21 @@ impl Life {
             .gear
             .active(crate::alchemy::Effect::FireResistance)
             .is_some();
-        if fireproof {
+        if fireproof
+            || (body.cauldron_water > 0
+                && actor.vitals.health > 0
+                && actor.vitals.fire_ticks > 0
+                && !wet
+                && !body.lava
+                && !body.fire
+                && self.change(
+                    world,
+                    cell(feet),
+                    rustcraft_voxel::Block::cauldron(body.cauldron_water - 1),
+                ))
+        {
+            // Extinguish before the next burn pulse without making this a
+            // swim, interrupting the descent or masking an active hazard.
             actor.vitals.fire_ticks = 0;
         }
         actor.vitals.tick_with_heat(

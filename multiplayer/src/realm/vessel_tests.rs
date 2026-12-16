@@ -13,7 +13,12 @@ fn join(r: &mut Realm) -> Result<()> {
     Ok(())
 }
 
-fn view(r: &mut Realm, id: Id, viewer: &mut (Baseline, World), level: u8) -> Result<Explorer> {
+fn sync_vessel(
+    r: &mut Realm,
+    id: Id,
+    viewer: &mut (Baseline, World),
+    level: u8,
+) -> Result<Explorer> {
     let frame = r.frame(&id, &mut viewer.0)?;
     let frame: Frame = postcard::from_bytes(&postcard::to_allocvec(&frame)?)?;
     for patch in frame.patches {
@@ -33,9 +38,14 @@ fn view(r: &mut Realm, id: Id, viewer: &mut (Baseline, World), level: u8) -> Res
     assert_eq!(viewer.1.get(0, 116, -2), Block::cauldron(level));
     assert_eq!(viewer.1.get(0, 116, -1), Block::Air);
     assert_eq!(viewer.1.get(0, 116, -3), Block::Air);
+    Ok(frame.explorer)
+}
+
+fn view(r: &mut Realm, id: Id, viewer: &mut (Baseline, World), level: u8) -> Result<Explorer> {
+    let actor = sync_vessel(r, id, viewer, level)?;
     let screen = r.agent_view(&id, &crate::agent::Action::default())?;
     assert_eq!(screen["crosshair"]["water"], level);
-    Ok(frame.explorer)
+    Ok(actor)
 }
 
 #[test]
@@ -164,6 +174,57 @@ fn a_covered_cauldron_and_an_out_of_reach_floor_cannot_be_used_through_a_stale_f
         assert_eq!(view["crosshair"]["water"].as_u64(), reading);
         let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
         assert_eq!(layer.world.get(0, 116, -2), Block::cauldron(level));
+    }
+    Ok(())
+}
+
+#[test]
+fn rain_and_one_burning_guest_update_both_views_across_reload() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = Realm::open(dir.path(), "714", None)?;
+    r.mode = Mode::Survival;
+    join(&mut r)?;
+    let mut viewers = PLAYERS.map(|_| (Baseline::default(), World::new(714)));
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.life.rules.spawn_animals = false;
+    layer.life.rules.spawn_monsters = false;
+    layer.life.environment.tick(&mut layer.world, 1, &[]);
+    layer.life.time = 65722;
+    layer
+        .life
+        .change(&mut layer.world, SITE, Block::CauldronOne);
+    for (id, z) in PLAYERS.into_iter().zip([0, -4]) {
+        layer.world.set(0, 115, z, Block::Stone);
+        r.online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([0.5, 116., z as f32 + 0.5]);
+    }
+    for level in [1, 2] {
+        r.step();
+        for (id, viewer) in PLAYERS.into_iter().zip(&mut viewers) {
+            sync_vessel(&mut r, id, viewer, level)?;
+        }
+    }
+    let id = PLAYERS[0];
+    r.online
+        .get_mut(&id)
+        .unwrap()
+        .player
+        .relocate([0.5, 116.3125, -1.5]);
+    r.explorers.get_mut(&id).unwrap().vitals.fire_ticks = 100;
+    r.step();
+    for (id, viewer) in PLAYERS.into_iter().zip(&mut viewers) {
+        assert_eq!(sync_vessel(&mut r, id, viewer, 1)?.vitals.fire_ticks, 0);
+    }
+    r.checkpoint().write()?;
+    drop(r);
+    let mut r = Realm::open(dir.path(), "714", None)?;
+    join(&mut r)?;
+    for id in PLAYERS {
+        let mut fresh = (Baseline::default(), World::new(714));
+        assert_eq!(sync_vessel(&mut r, id, &mut fresh, 1)?.vitals.fire_ticks, 0);
     }
     Ok(())
 }

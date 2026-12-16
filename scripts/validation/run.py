@@ -391,6 +391,7 @@ def validate_samples(cases):
     dynamics.validate_water_updates(cases)
     dynamics.validate_pressure(cases)
     dynamics.validate_cauldrons(cases)
+    dynamics.validate_catchment(cases)
     workshops.validate_craft_gestures(cases)
     workshops.validate_generated_chests(cases)
     workshops.validate_brewing_visits(cases)

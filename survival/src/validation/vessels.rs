@@ -294,3 +294,121 @@ fn a_filled_vessel_breaks_into_one_empty_portable_item() {
         assert!(a.pack.items.belt[p.slot].is_none());
     }
 }
+
+// Fixed draws selected independently from the section sampler. Advance the
+// real weather clock across a clear-to-wet transition on the two storm seeds.
+#[test]
+fn rain_collects_once_only_in_a_warm_open_overworld_column() {
+    use crate::environment::{Environment, Weather};
+    for (name, seed, x, z, tick, sky) in [
+        ("rain", 714, 0, -2, 65724, Weather::Rain),
+        ("thunder", 1202, 0, -2, 66087, Weather::Thunder),
+        ("lid", 714, 0, -2, 65724, Weather::Rain),
+        ("roof", 714, 0, -2, 65724, Weather::Rain),
+        ("water", 714, 0, -2, 65724, Weather::Rain),
+        ("distant", 714, 0, -2, 65724, Weather::Rain),
+        ("clear", 330, 0, -2, 63, Weather::Clear),
+        ("desert", 49, -1002, 835, 72, Weather::Rain),
+        ("snow", 49, -826, -49, 32, Weather::Rain),
+        ("nether", 714, 0, -2, 65724, Weather::Rain),
+        ("end", 714, 0, -2, 65724, Weather::Rain),
+    ] {
+        let generator = match name {
+            "nether" => Generator::Nether,
+            "end" => Generator::End,
+            _ => Generator::CURRENT,
+        };
+        for level in 0..=3 {
+            let mut w = World::with_generator(seed, generator);
+            w.set(x, 116, z, Block::cauldron(level));
+            for y in 117..128 {
+                let b = match (name, y) {
+                    ("lid", 117) | ("roof", 126) => Block::Glass,
+                    ("water", 119) => Block::Water,
+                    _ => Block::Air,
+                };
+                w.set(x, y, z, b);
+            }
+            let mut env = Environment::default();
+            env.tick(&mut w, 1, &[]);
+            if matches!(name, "desert" | "snow" | "nether" | "end") {
+                env.weather = sky;
+            }
+            let dx = if name == "distant" { 256. } else { 0.5 };
+            let players = [[x as f32 + dx, 116., z as f32 + 0.5]; 2];
+            for t in tick - 10..=tick {
+                env.tick(&mut w, t, &players);
+            }
+            assert_eq!(env.weather, sky);
+            let after = w.get(x, 116, z);
+            let fill = matches!(name, "rain" | "thunder") && level < 3;
+            assert_eq!(after, Block::cauldron(level + u8::from(fill)), "{name}");
+            let edits = env.take_changes().contains(&[x, 116, z]);
+            assert_eq!(edits, fill);
+            record(
+                "catchment",
+                format!("{name}/{level}"),
+                json!({
+                    "weather":format!("{:?}",env.weather),"water":after.cauldron_level(),"edit":edits
+                }),
+            );
+        }
+    }
+}
+
+#[test]
+fn only_fire_inside_the_waterline_spends_a_measure() {
+    for level in 0..=3 {
+        let surface = (5 + 3 * level) as f32 / 16.;
+        for (name, x, y) in [
+            ("inside", 0.5, 0.3125),
+            ("safe", 0.5, 0.3125),
+            ("rim", 0.22, 1.),
+            ("wall", 0.34, 0.3125),
+            ("surface", 0.5, surface),
+            ("fall", 0.5, 10.3125),
+        ] {
+            let mut w = World::new(49);
+            w.set(0, 116, -2, Block::cauldron(level));
+            let mut a = Explorer::default();
+            let mut life = Life::default();
+            let mut p = Player::new(49);
+            p.relocate([x, 116. + y, -1.5]);
+            let falling = name == "fall";
+            a.vitals.fire_ticks = match name {
+                "safe" => 0,
+                "fall" => 99,
+                _ => 100,
+            };
+            for t in 1..=if falling { 30 } else { 1 } {
+                if !matches!(name, "wall" | "surface") {
+                    for _ in 0..3 {
+                        p.step(&mut w, Default::default(), false, 1. / 60.);
+                    }
+                }
+                let body = rustcraft_voxel::player::contact(&mut w, p.feet);
+                assert!(!body.water && !body.breaks_fall());
+                life.time = t;
+                life.tick_avatar(&mut w, &mut a, &mut p, false);
+            }
+            let quenched = level > 0 && matches!(name, "inside" | "fall");
+            let water = w.get(0, 116, -2).cauldron_level().unwrap();
+            assert_eq!(water, level - u8::from(quenched));
+            assert_eq!(a.vitals.fire_ticks == 0, quenched || name == "safe");
+            assert_eq!(a.vitals.air, 300);
+            let changes = life.take_changes();
+            assert_eq!(changes.len(), usize::from(quenched));
+            if falling {
+                assert_eq!(a.vitals.health, 13);
+            }
+            record(
+                "catchment",
+                format!("{name}/{level}"),
+                json!({
+                    "water":water,"edit":changes.contains(&SITE),"fire":a.vitals.fire_ticks,
+                    "air":a.vitals.air,"health":a.vitals.health
+                }),
+            );
+        }
+    }
+}

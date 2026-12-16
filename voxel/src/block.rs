@@ -558,9 +558,11 @@ impl Block {
             _ => None,
         }
     }
-    /// Plants and temporary ore light share the local random tick sampler.
+    /// Plants, temporary ore light and rain collectors share one sampler.
     pub const fn ticks_randomly(self) -> bool {
-        self.ticks_as_plant() || matches!(self, Self::GlowingOre)
+        self.ticks_as_plant()
+            || matches!(self, Self::GlowingOre)
+            || matches!(self.cauldron_level(), Some(0..=2))
     }
     pub const fn ticks_as_plant(self) -> bool {
         self.natural_leaves()

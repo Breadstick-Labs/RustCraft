@@ -1,4 +1,4 @@
-//! Sample only inhabited sections containing live plants or glowing ore. A random tick is
+//! Sample inhabited sections with plants, glowing ore or open vessels. A random tick is
 //! a chance for one voxel, independent of frame rate and player count.
 use super::*;
 use rustcraft_voxel::{ChunkPos, WIDTH};
@@ -289,6 +289,9 @@ impl Environment {
         // Hash table order, worker completion and joining a second player
         // must not change which plant wins a contested space.
         chosen.sort_unstable();
+        // Sampling is with replacement. Keep independent plant chances
+        // but never deposit two levels in one vessel in a single tick.
+        chosen.dedup_by(|a, b| a == b && get(w, *a).cauldron_level().is_some());
         for p in chosen {
             self.plant_tick(w, t, hour, p);
         }
@@ -296,6 +299,14 @@ impl Environment {
 
     fn plant_tick(&mut self, w: &mut World, t: u64, hour: u64, p: Cell) {
         let b = get(w, p);
+        if let Some(level) = b.cauldron_level() {
+            // Three draws per 4096 cells at 20 Hz. Accept one quarter
+            // of sampled wet ticks, about 4.55 minutes of rain per level.
+            if level < 3 && roll(w.seed(), t, p) >> 62 == 0 {
+                self.catch_rain(w, t, p, level);
+            }
+            return;
+        }
         if b == Block::GlowingOre {
             self.set(w, t, p, Block::RedstoneOre);
             return;
@@ -749,6 +760,19 @@ mod tests {
             assert_eq!(w.get(15, 115, 0), Block::Air);
             assert!(env.growth.is_empty());
         }
+    }
+
+    #[test]
+    fn duplicate_draws_in_one_section_add_only_one_measure() {
+        let mut w = World::new(49);
+        let mut env = Environment {
+            weather: Weather::Rain,
+            ..Default::default()
+        };
+        w.set(0, 116, -2, Block::Cauldron);
+        // Two of the three offsets select (0,116,-2) on this tick.
+        env.tick_plants(&mut w, 41_993_422, 6000, &[NEAR, NEAR]);
+        assert_eq!(w.get(0, 116, -2), Block::CauldronOne);
     }
 
     #[test]

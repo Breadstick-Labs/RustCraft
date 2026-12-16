@@ -195,3 +195,25 @@ def validate_notes(cases):
     expect(triggers["Creative"], "note_trigger/Creative", setting=0, ticks=[0])
     expect(triggers["power"], "note_trigger/power", setting=1, ticks=[1, 9])
     expect(triggers["range"], "note_trigger/range", events=257, local=[1, 1, 0])
+
+
+def validate_catchment(cases):
+    weather = {"rain": "Rain", "thunder": "Thunder", "clear": "Clear",
+               "lid": "Rain", "roof": "Rain", "water": "Rain", "distant": "Rain",
+               "desert": "Rain", "snow": "Rain", "end": "Rain", "nether": "Rain"}
+    contacts = ("inside", "safe", "wall", "rim", "surface", "fall")
+    rows = cases.get("catchment", {})
+    require("catchment", rows.keys(), combinations((*weather, *contacts), range(4)))
+    for key, row in rows.items():
+        name, token = key.split("/")
+        level = int(token)
+        if name in weather:
+            water = min(3, level + 1) if name in ("rain", "thunder") else level
+            expect(row, f"catchment/{key}", water=water, weather=weather[name], edit=water != level)
+        else:
+            spent = name in ("inside", "fall") and level > 0
+            extinguished = spent or name == "safe"
+            fire = 0 if extinguished else (69 if name == "fall" else 99)
+            health = 13 if name == "fall" else (20 if extinguished else 19)
+            expect(row, f"catchment/{key}", water=level-int(spent), air=300,
+                   health=health, fire=fire, edit=spent)

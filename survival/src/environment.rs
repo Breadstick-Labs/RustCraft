@@ -73,18 +73,21 @@ impl Weather {
             return None;
         }
         let [x, y, z] = feet.map(|n| n.floor() as i32);
-        let biome = world.surface(x, z).biome;
-        if matches!(biome, Biome::Desert | Biome::SandstoneBluffs)
-            || (y.saturating_add(2)..HEIGHT as i32).any(|h| world.get(x, h, z).is_solid())
-        {
-            return None;
-        }
-        Some(match biome {
+        let kind = self.local(world.surface(x, z).biome)?;
+        (y.saturating_add(2)..HEIGHT as i32)
+            .all(|h| !world.get(x, h, z).is_solid())
+            .then_some(kind)
+    }
+
+    fn local(self, biome: Biome) -> Option<Precipitation> {
+        match biome {
+            Biome::Desert | Biome::SandstoneBluffs => None,
+            _ if self == Weather::Clear => None,
             Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga | Biome::HighPeaks => {
-                Precipitation::Snow
+                Some(Precipitation::Snow)
             }
-            _ => Precipitation::Rain,
-        })
+            _ => Some(Precipitation::Rain),
+        }
     }
 
     pub fn daylight(self, time: u64) -> f32 {
@@ -421,6 +424,21 @@ impl Environment {
         }
     }
 
+    fn catch_rain(&mut self, w: &mut World, t: u64, p @ [x, y, z]: Cell, level: u8) {
+        // A vessel has no head clearance. Check from the lip, including
+        // overhead fluid, only for a winning draw in an inhabited section.
+        if self.weather != Weather::Clear
+            && crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld
+            && self.weather.local(w.surface(x, z).biome) == Some(Precipitation::Rain)
+            && (y + 1..HEIGHT as i32).all(|h| {
+                let b = w.get(x, h, z);
+                !b.is_solid() && !b.is_fluid()
+            })
+        {
+            self.set(w, t, p, Block::cauldron(level + 1));
+        }
+    }
+
     fn surface_weather(&mut self, w: &mut World, t: u64, hour: u64, p: Cell, biome: Biome) {
         let above = add(p, [0, 1, 0]);
         let cover = get(w, above);
@@ -430,7 +448,9 @@ impl Environment {
             Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga | Biome::HighPeaks
         );
 
-        if cover != Block::Air {
+        // The hollow rim cannot support a snow layer. Contained
+        // water never freezes or participates in the surface pass.
+        if cover != Block::Air || base.cauldron_level().is_some() {
             return;
         }
         let (target, replacement) =
@@ -723,6 +743,29 @@ mod tests {
         assert_eq!(outcome.changed, Some(p));
         assert_eq!(get(&mut w, p), Block::Fire);
         assert_eq!(player.pack.items.belt[0].unwrap().damage(), 1);
+    }
+
+    #[test]
+    fn a_cold_vessel_stays_open_beside_snow_and_ice() {
+        let mut w = World::new(7);
+        let mut env = Environment {
+            weather: Weather::Rain,
+            ..Default::default()
+        };
+        for x in 0..=5 {
+            let base = match x {
+                4 => Block::Stone,
+                5 => Block::Water,
+                _ => Block::cauldron(x as u8),
+            };
+            w.set(x, 116, 15, base);
+            env.surface_weather(&mut w, 18000, 18000, [x, 116, 15], Biome::FrozenRiver);
+            assert_eq!(w.get(x, 116, 15), if x == 5 { Block::Ice } else { base });
+            assert_eq!(
+                w.get(x, 117, 15),
+                if x == 4 { Block::SnowLayer } else { Block::Air }
+            );
+        }
     }
 
     #[test]
