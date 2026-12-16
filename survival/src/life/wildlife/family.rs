@@ -67,8 +67,30 @@ impl Life {
         else {
             return;
         };
-        let count = if roll.is_multiple_of(256) { 4 } else { 1 };
-        for _ in 0..count {
+        let mut remaining = if roll.is_multiple_of(256) { 4 } else { 1 };
+        if remaining == 4 {
+            // Keep the brood in the incoming cell. A single egg can hit a
+            // partial block, so check the path as well as the destination.
+            let [x, y, z] = pos;
+            let chick = Mob { at: pos, ..chick };
+            for [dx, dz] in [[0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25]] {
+                let place = [x.floor() + dx, y, z.floor() + dz];
+                if self.room_for_young(Mob { at: place, ..chick })
+                    && terrain::fits(w, chick, place)
+                    && chick.clear_slide(w, place, true)
+                {
+                    self.entity(
+                        place,
+                        Body::Young(Creature::Chicken),
+                        Creature::Chicken.max_hp(),
+                    );
+                    remaining -= 1;
+                }
+            }
+        }
+        // A blocked corner must not reduce the size of the brood. Keep
+        // any remaining chicks at the original, terrain-checked impact.
+        for _ in 0..remaining {
             self.entity(
                 pos,
                 Body::Young(Creature::Chicken),
@@ -163,12 +185,20 @@ impl Life {
         result
     }
 
+    fn room_for_young(&self, child: Mob) -> bool {
+        use rustcraft_voxel::machines::PressureBody;
+        self.room_for(child)
+            && !self.growth_players.iter().any(|&feet| {
+                child
+                    .pressure_body()
+                    .overlaps(child.at, PressureBody::Player, feet)
+            })
+    }
+
     // Mark a pair complete only when the youngster has a clear landing.
     // Try the midpoint first, then places beside the parents on the same
     // surface. A full pen can free up on a later tick of the same courtship.
     pub(super) fn newborn_landing(&self, w: &mut World, young: Mob) -> Option<Point> {
-        use rustcraft_voxel::machines::PressureBody;
-
         let center = terrain::landing(w, young, young.at, 0.6, 0.6)?;
         let young = Mob {
             at: center,
@@ -177,13 +207,7 @@ impl Life {
         let available = |w: &mut World, child: Mob| {
             // At an exact cell edge the opposite lip of a hole can satisfy
             // the footprint test. Require support at the center as well.
-            at(w, cell(above(child.at, -0.01))).is_solid()
-                && self.room_for(child)
-                && !self.growth_players.iter().any(|&feet| {
-                    child
-                        .pressure_body()
-                        .overlaps(child.at, PressureBody::Player, feet)
-                })
+            at(w, cell(above(child.at, -0.01))).is_solid() && self.room_for_young(child)
         };
         if available(w, young) {
             return Some(center);

@@ -330,12 +330,25 @@ fn a_hatching_egg_can_produce_a_brood_on_the_near_side_of_a_wall() {
     w.set(1, Y, 0, Block::Stone);
     let start = [0.98, Y as f32 + 0.2, 0.5];
     let mut totals = [0usize; 5];
+    let mut brood = None;
     for id in 1..=8192 {
         life.entities.clear();
         life.time = id;
         life.hatch_egg(&mut w, id, start, [1.64, start[1], 0.5]);
         totals[life.entities.len()] += 1;
-        for e in &life.entities {
+        if life.entities.len() == 4 {
+            brood = Some(id);
+        }
+        for (index, e) in life.entities.iter().enumerate() {
+            let chick = e.collision_body().unwrap();
+            for other in &life.entities[..index] {
+                assert!(
+                    !chick.overlaps(other.collision_body().unwrap()),
+                    "Chicks overlap at {:?} and {:?} after draw {id}",
+                    e.at,
+                    other.at
+                );
+            }
             assert!(matches!(e.body, Body::Young(Chicken)));
             assert_eq!(e.health, 4);
             assert!(e.at[0] < 1.);
@@ -352,6 +365,39 @@ fn a_hatching_egg_can_produce_a_brood_on_the_near_side_of_a_wall() {
         "{totals:?}"
     );
     assert!((15..=52).contains(&totals[4]), "{totals:?}");
+
+    // A busy hatch site must not change a four-chick draw or send a
+    // chick through the wall. Also check the same geometry at negative x.
+    let id = brood.unwrap();
+    let mut sample = Life::default();
+    for x in [0, -2] {
+        let point = [x as f32 + 0.98, start[1], 0.5];
+        let end = [x as f32 + 1.64, start[1], point[2]];
+        w.set(x + 1, Y, 0, Block::Stone);
+        for crowded in [false, true] {
+            sample.entities.clear();
+            sample.growth_players = if crowded {
+                vec![[x as f32 + 0.5, start[1], 0.5]]
+            } else {
+                Vec::new()
+            };
+            sample.time = id;
+            sample.hatch_egg(&mut w, id, point, end);
+            assert_eq!(sample.entities.len(), 4);
+            for (i, e) in sample.entities.iter().enumerate() {
+                assert_eq!(cell(e.at), [x, Y, 0]);
+                let chick = e.collision_body().unwrap();
+                assert!(terrain::fits(&mut w, chick, e.at));
+                if !crowded {
+                    assert!(
+                        sample.entities[..i]
+                            .iter()
+                            .all(|other| !chick.overlaps(other.collision_body().unwrap()))
+                    );
+                }
+            }
+        }
+    }
     let mut throws = 0;
     for _ in 0..128 {
         life.entities.clear();
