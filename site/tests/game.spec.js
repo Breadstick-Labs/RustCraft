@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { registerServingTests } from './servings.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { X509Certificate, createHash } from 'node:crypto'
@@ -15,7 +16,10 @@ if (!!cert !== !!key) throw new Error('Supply both test WSS certificate and key'
 const pin = cert && process.env.RUSTCRAFT_TEST_WSS_PIN === '1' &&
   createHash('sha256').update(new X509Certificate(readFileSync(cert))
     .publicKey.export({ type: 'spki', format: 'der' })).digest('base64')
-test.skip(!live && !existsSync('dist/play/engine/rustcraft_bg.wasm'), 'Build the browser engine first')
+const missingGame = !live && !existsSync('dist/play/engine/rustcraft_bg.wasm')
+const servingsReport = process.env.RUSTCRAFT_SERVINGS_REPORT
+if (missingGame && servingsReport) throw new Error('Build the browser engine before replaying a validation report')
+test.skip(missingGame, 'Build the browser engine first')
 test.use({
   viewport: { width: 1280, height: 720 },
   launchOptions: {
@@ -1078,6 +1082,10 @@ async function survivalFixture(page, setup, capture = false) {
     })
     db.close()
   }, data)
+  await reopenWorld(page)
+}
+
+async function reopenWorld(page) {
   await page.reload()
   await screen(page, 'title')
   await page.mouse.click(640, 356)
@@ -1091,6 +1099,12 @@ async function saveAndLeave(page) {
   await screen(page, 'paused')
   await page.mouse.click(640, 450)
   await screen(page, 'title')
+}
+
+if (servingsReport) {
+  registerServingTests(servingsReport, {
+    survivalFixture, reopenWorld, saveAndLeave, savedWorld, screen, frames,
+  })
 }
 
 for (const station of ['furnace', 'stand']) {

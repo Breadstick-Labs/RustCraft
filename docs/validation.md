@@ -73,6 +73,35 @@ The Rust probes also run in `cargo test --locked --profile desktop --workspace`.
 | Eating and drinking | Release Use on each of ticks 1 to 33 for every food and milk. Check the raised hand tick, timestamps for bites, sips and completion, the item left in the slot, and the actual hunger gain. | These probes check the shared cues and inventory. Mixer tests and graphical sessions cover the resulting audio and frames. |
 | Survival | Timed conditions, brewing transitions, enchantment ranks, goal prerequisites, grazing, breeding and ownership. | Each case names a particular setup. A goal dependency check alone cannot prove an entire playthrough. |
 
+## Replay every food and drink in Chromium
+
+First run the simulation above and [build the browser client](delivery.md#check-a-release-locally) from the same checkout. Install the site dependencies and Playwright Chromium as in that guide. From `site`, run the optional sweep with a fresh report.
+
+```sh
+RUSTCRAFT_SERVINGS_REPORT=../target/validation/report/report.json npm run test:browser -- --grep @servings
+```
+
+In PowerShell, use the following commands in `site`.
+
+```powershell
+$env:RUSTCRAFT_SERVINGS_REPORT = "../target/validation/report/report.json"
+try {
+    npm run test:browser -- --grep @servings
+} finally {
+    Remove-Item Env:RUSTCRAFT_SERVINGS_REPORT
+}
+```
+
+To check only cooked chicken, change the filter to `--grep '@servings .* 366:0$'`. The full 1.5.0 run covers 16 foods, milk and 32 drinkable bottles with both keyboard and emulated touch input. Each of the 98 trials starts with a fresh browser profile and a Survival world. The test places a dispenser, cancels a serving after the first audible cue, saves and reloads, then finishes the serving while aiming at the dispenser. A final ordinary Use must put a stone in the dispenser.
+
+The replay cross-checks the simulation's serving list and cue schedule. It checks the action label, the order and nonzero signal of the audio buffers, the saved inventory, hunger, use count and returned container. Use the simulation for exact tick boundaries. Chromium may paint several game ticks in one frame. These tests use emulated controls and Web Audio buffers and cannot detect a muted speaker or a physical touchscreen fault.
+
+## Replay feeding and breeding in Chromium
+
+With the same setup, change the filter to `--grep @families`. The 40 trials cover each of nine farm animal and feed combinations and all six meats accepted by owned wolves. Each run tries to feed the first adult twice before aiming at the second one. Both mouse and touch must leave the hungry player's food bar unchanged. The save and reload must preserve a single youngster, the parents' cooldowns and any inherited ownership.
+
+The remaining trials use cooked chicken while facing a wolf. Use must respect ownership and sitting, heal an injured pet first and advance a pup's growth. The dedicated **F** or touch **Eat** action must feed the player. To run both sweeps, use `--grep '@servings|@families'`.
+
 ## Compare local references
 
 A local SQLite graph and a separate file of manually reviewed expectations are optional. Keep them, their source material and generated reports outside version control. The public tests use synthetic fixtures. To generate the comparison without a review file, omit `--reviews`.
@@ -121,7 +150,7 @@ Read the source before choosing an expectation. Deriving it from the observed re
 
 ## Replay the shared workshop
 
-The restored workshop test compares solo, WebSocket and native observations, including the pulse on the Tideglass gauge. Follow the [browser build instructions](delivery.md#check-a-release-locally) to compile the WebAssembly client and server, refresh the site assets and install Playwright Chromium. Initialize the [local traffic table](../site/TRAFFIC.md) once to keep the test server log clear. Then run the hosted browser check from the repository root.
+The restored workshop test compares solo, WebSocket and native observations, including the pulse on the Tideglass gauge. Follow the [browser build instructions](delivery.md#check-a-release-locally) to compile the WebAssembly client and server, refresh the site assets and install Playwright Chromium. Playwright initializes its own [local traffic table](../site/TRAFFIC.md) when it starts Wrangler. Then run the hosted browser check from the repository root.
 
 ```sh
 RUSTCRAFT_WORKSHOP_BROWSER=1 cargo test --locked --profile desktop -p rustcraft-net --lib recovered_workshop
