@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { archives, tools, server, sums, tagPattern, workspaceTag } from '../../scripts/release.mjs'
+import { archives, tools, studio, server, sums, tagPattern, workspaceTag } from '../../scripts/release.mjs'
 import { metadata } from './metadata.mjs'
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)))
@@ -29,6 +29,12 @@ const fields = {
   silicon: assets + archives[1],
   intel: assets + archives[2],
   linux: assets + archives[3],
+  studioWindows: assets + studio[0],
+  studioSilicon: assets + studio[1],
+  studioIntel: assets + studio[2],
+  studioLinux: assets + studio[3],
+  studioGuide: github + '/blob/' + tag + '/docs/item-studio.md',
+  scriptGuide: github + '/blob/' + tag + '/docs/shot-scripting.md',
   toolsWindows: assets + tools[0],
   toolsSilicon: assets + tools[1],
   toolsIntel: assets + tools[2],

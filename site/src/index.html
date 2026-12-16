@@ -22,6 +22,7 @@
         <a href="#game">The game</a>
         <a href="#music" hidden>Music</a>
         <a href="#screenshots">Gallery</a>
+        <a href="#studio">Studio</a>
         <a href="#server">Multiplayer</a>
       </nav>
       <a href="{{github}}" class="repo inline-flex items-center gap-2">
@@ -179,6 +180,7 @@
           <div class="flex flex-wrap gap-x-6 gap-y-2">
             <a class="text-link" href="{{release}}">Release notes ↗</a>
             <a class="text-link" href="{{checksums}}">SHA-256 checksums ↓</a>
+            <a class="text-link" href="#studio">QA Studio ↓</a>
             <a class="text-link" href="#tools">Server and agent tools ↓</a>
           </div>
         </div>
@@ -191,6 +193,32 @@
             <span>macOS <small>Intel · Open RustCraft.app</small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
           <a id="linux" href="{{linux}}"><svg aria-hidden="true"><use href="/icons.svg#linux"/></svg>
             <span>Linux <small>x64 · Run ./rustcraft</small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
+          <p class="mt-4 text-sm text-mist">Mac builds use ad hoc signatures. Apple has not notarized them.</p>
+        </div>
+      </div>
+    </section>
+    <section id="studio" aria-labelledby="studio-title" class="band">
+      <div class="wrap split">
+        <div>
+          <p class="eyebrow">Optional download · {{version}}</p>
+          <h2 id="studio-title">RustCraft QA Studio</h2>
+          <p>Make your own version of <strong>Before Nightfall</strong>, the film above. Open it in <strong>Scripts → Examples</strong>, move the camera, direct the cast and export PNG frames or an MP4 with FFmpeg.</p>
+          <p>Studio runs without the game. You can also inspect items and preview custom terrain textures.</p>
+          {{access}}
+          <div class="flex flex-wrap gap-x-6 gap-y-2">
+            <a class="text-link" href="{{studioGuide}}">Studio guide ↗</a>
+            <a class="text-link" href="{{scriptGuide}}">Write a script ↗</a>
+          </div>
+        </div>
+        <div class="downloads">
+          <a aria-label="Download QA Studio for Windows x64, ZIP" href="{{studioWindows}}"><svg aria-hidden="true"><use href="/icons.svg#windows"/></svg>
+            <span>Windows <small>x64 · Open <code class="font-sans whitespace-nowrap">rustcraft-studio.exe</code></small></span>ZIP<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
+          <a aria-label="Download QA Studio for macOS Apple silicon, TAR.GZ" href="{{studioSilicon}}"><svg aria-hidden="true"><use href="/icons.svg#apple"/></svg>
+            <span>macOS <small>Apple silicon · Open <code class="font-sans whitespace-nowrap">RustCraft Studio.app</code></small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
+          <a aria-label="Download QA Studio for macOS Intel, TAR.GZ" href="{{studioIntel}}"><svg aria-hidden="true"><use href="/icons.svg#apple"/></svg>
+            <span>macOS <small>Intel · Open <code class="font-sans whitespace-nowrap">RustCraft Studio.app</code></small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
+          <a aria-label="Download QA Studio for Linux x64, TAR.GZ" href="{{studioLinux}}"><svg aria-hidden="true"><use href="/icons.svg#linux"/></svg>
+            <span>Linux <small>x64 · Run <code class="font-sans whitespace-nowrap">./rustcraft-studio</code></small></span>TAR.GZ<svg aria-hidden="true"><use href="/icons.svg#download"/></svg></a>
           <p class="mt-4 text-sm text-mist">Mac builds use ad hoc signatures. Apple has not notarized them.</p>
         </div>
       </div>

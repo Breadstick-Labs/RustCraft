@@ -112,6 +112,25 @@ jobs:
           } else {
             ./native/check-package.ps1 -Platform $platform -Graphical:$IsWindows
           }
+      - name: Package and test standalone QA Studio
+        shell: pwsh
+        env:
+          PROFILE: ${{ github.event_name == 'pull_request' && 'desktop' || 'release' }}
+          WGPU_BACKEND: ${{ runner.os == 'Windows' && 'dx12' || runner.os == 'Linux' && 'vulkan' || '' }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $os = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
+          $platform = "$os-$($env:RUNNER_ARCH.ToLowerInvariant())"
+          cargo build --locked --profile $env:PROFILE -p rustcraft-native --features item-studio --bin rustcraft-studio
+          ./scripts/package-studio.ps1 -Platform $platform -Profile $env:PROFILE -OutputDirectory (Join-Path $PWD dist/studio) -Graphical:(!$IsMacOS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-studio-${{ matrix.runner }}
+          path: dist/studio/RustCraft-studio-*
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
       - name: Update a running copy and check rollback using the Windows package
         if: runner.os == 'Windows'
         run: cargo test --locked --profile desktop -p rustcraft-native updates::install::tests::local_package -- --ignored --exact --nocapture

@@ -239,6 +239,33 @@ mod tests {
     }
 
     #[test]
+    fn studio_and_tools_are_never_selected_as_player_updates() {
+        let installed = Version::new(1, 4, 1);
+        for platform in [
+            Platform::Windows,
+            Platform::AppleSilicon,
+            Platform::IntelMac,
+            Platform::Linux,
+        ] {
+            let mut release = metadata("v1.5.0");
+            let mut player = release.assets.pop().unwrap();
+            player.name = platform.archive().into();
+            for prefix in ["RustCraft-studio-", "RustCraft-tools-"] {
+                let mut extra = metadata("v1.5.0").assets.pop().unwrap();
+                extra.name = platform.archive().replacen("RustCraft-", prefix, 1);
+                extra.size = 100;
+                release.assets.push(extra);
+            }
+            assert!(release.select(platform, &installed).is_err());
+            release.assets.push(player);
+            let target = release.select(platform, &installed).unwrap().unwrap();
+            assert_eq!(target.size, 3);
+            assert_eq!(target.version, Version::new(1, 5, 0));
+            assert_eq!(target.platform, platform);
+        }
+    }
+
+    #[test]
     fn strictly_newer_stable_releases_only() {
         assert!(select(&metadata("v1.10.0")).unwrap().is_some());
         for tag in ["v1.9.9", "v1.2.12"] {

@@ -11,8 +11,9 @@ export const archives = [
   'RustCraft-linux-x64.tar.gz',
 ]
 export const tools = archives.map(name => name.replace('RustCraft-', 'RustCraft-tools-'))
+export const studio = archives.map(name => name.replace('RustCraft-', 'RustCraft-studio-'))
 export const web = 'RustCraft-web.tar.gz'
-export const packages = [...archives, ...tools, web]
+export const packages = [...archives, ...tools, ...studio, web]
 export const sums = 'SHA256SUMS.txt'
 export const server = 'compose.yaml'
 export const tagPattern = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { archives, tools, server, sums, workspaceTag } from '../../scripts/release.mjs'
+import { archives, tools, studio, server, sums, workspaceTag } from '../../scripts/release.mjs'
 
 test('Worker serves the site, security headers, assets and custom 404', async ({ page, request }) => {
   const errors = []
@@ -30,15 +30,31 @@ test('all downloads are from one native release even without scripts', async ({ 
   const tag = process.env.RUSTCRAFT_TAG || workspaceTag()
   const repo = process.env.GITHUB_REPOSITORY ?? 'Breadstick-Labs/RustCraft'
   const prefix = 'https://github.com/' + repo + '/releases/download/' + tag + '/'
-  const expected = [...archives, ...tools, sums, server]
+  const expected = [...archives, ...tools, ...studio, sums, server]
   await expect(page.locator('.version')).toHaveText('Version ' + tag.slice(1))
   await expect(page.locator('.version')).toHaveAttribute('href', 'https://github.com/' + repo + '/releases/tag/' + tag)
   await expect(page.locator('#screenshots a[href*="/docs/"]')).toHaveCount(0)
   await expect(page.locator('#screenshots .clip:visible')).toHaveCount(0)
   await expect(page.locator('#tools a')).toHaveCount(4)
+  const section = page.getByRole('region', { name: 'RustCraft QA Studio' })
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Studio' }).click()
+  await expect(section).toBeInViewport()
+  await expect(section).toContainText('Optional download · Version ' + tag.slice(1))
+  await expect(section).toContainText('Studio runs without the game')
+  for (const [i, platform] of ['Windows x64', 'macOS Apple silicon', 'macOS Intel', 'Linux x64'].entries()) {
+    const link = section.getByRole('link', { name: 'Download QA Studio for ' + platform })
+    await expect(link).toHaveAttribute('href', prefix + studio[i])
+    await expect(link).toBeVisible()
+  }
+  const docs = 'https://github.com/' + repo + '/blob/' + tag + '/docs/'
+  await expect(section.getByRole('link', { name: /Studio guide/ })).toHaveAttribute('href', docs + 'item-studio.md')
+  await expect(section.getByRole('link', { name: /Write a script/ })).toHaveAttribute('href', docs + 'shot-scripting.md')
+  await expect(page.locator('#download .downloads a')).toHaveCount(4)
   const files = await page.locator('a[href*="/releases/download/"]').evaluateAll(links => links.map(a => a.href))
   expect(files.sort()).toEqual(expected.map(name => prefix + name).sort())
-  await expect(page.locator('.notice')).toHaveCount(process.env.RUSTCRAFT_PRIVATE === 'true' ? 1 : 0)
+  const notices = process.env.RUSTCRAFT_PRIVATE === 'true' ? 1 : 0
+  await expect(page.locator('#download .notice')).toHaveCount(notices)
+  await expect(section.locator('.notice')).toHaveCount(notices)
   const image = 'ghcr.io/' + repo.split('/')[0].toLowerCase() + '/rustcraft-server:' + tag.slice(1)
   await expect(page.locator('details[open] summary')).toHaveText('Pull and run directly')
   await expect(page.locator('details[open] .command code')).toHaveText([
@@ -120,6 +136,10 @@ for (const [width, columns] of [[320, 1], [390, 1], [768, 2], [1024, 3], [1440, 
     await expect(visible.first()).toBeFocused()
     await page.getByRole('link', { name: 'Download game' }).click()
     await expect(page.locator('#windows')).toBeInViewport()
+    await page.getByRole('link', { name: 'QA Studio ↓' }).click()
+    await expect(page.locator('#studio-title')).toBeInViewport()
+    await expect(page.getByRole('link', { name: /Download QA Studio for Windows/ })).toBeInViewport()
+    await expect(page.locator('audio')).toHaveJSProperty('paused', true)
     await page.getByRole('link', { name: 'Host a server' }).click()
     const run = page.getByRole('button', { name: /Copy docker run/ })
     const settings = page.getByRole('checkbox', { name: /Load settings from server.env/ })

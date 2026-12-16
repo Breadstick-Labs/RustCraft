@@ -171,6 +171,7 @@
   dialog video { @apply absolute inset-x-0 top-0 w-full aspect-video object-contain }
   dialog::backdrop { background: #030a13e6 }
   .band { @apply border-y border-line bg-ridge }
+  .band + .band { border-top: 0 }
   .split { @apply grid gap-14 py-20; grid-template-columns: .85fr 1.15fr }
   .split h2 { @apply mt-3 mb-6 }
   .split > div:first-child > p:not(.eyebrow), .setup p { @apply text-mist text-[17px] leading-relaxed mb-5 max-w-prose }
@@ -223,7 +224,7 @@
 }
 @media (width < 880px) {
   header { height: 68px }
-  nav { gap: 1rem }
+  nav { gap: .7rem }
   nav a { font-size: 14px }
   .hero-copy p { max-width: 23em }
   .hero::before { background: linear-gradient(90deg, #091525e0, #08192d88 50%, transparent 88%) }

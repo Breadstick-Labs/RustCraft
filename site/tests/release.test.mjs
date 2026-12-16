@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { archives as players, tools, packages as archives, server, stage, sums, verify, checkNextVersion, workspaceTag } from '../../scripts/release.mjs'
+import { archives as players, tools, studio, packages as archives, server, stage, sums, verify, checkNextVersion, workspaceTag } from '../../scripts/release.mjs'
 
 const compose = readFileSync('../compose.yaml', 'utf8')
 const tag = workspaceTag()
@@ -36,13 +36,15 @@ function files(t) {
   return dir
 }
 
-test('the updater keeps the four player paths and standalone tools ship separately', () => {
+test('the updater keeps the four player paths while standalone tools and QA Studio ship separately', () => {
   assert.deepEqual(players, [
     'RustCraft-windows-x64.zip', 'RustCraft-macos-arm64.tar.gz',
     'RustCraft-macos-x64.tar.gz', 'RustCraft-linux-x64.tar.gz',
   ])
   assert.deepEqual(tools, players.map(file => file.replace('RustCraft-', 'RustCraft-tools-')))
-  for (const name of [...players, ...tools]) assert.ok(archives.includes(name))
+  assert.deepEqual(studio, players.map(file => file.replace('RustCraft-', 'RustCraft-studio-')))
+  for (const name of [...players, ...tools, ...studio]) assert.ok(archives.includes(name))
+  assert.equal(new Set(archives).size, archives.length)
 })
 
 test('stages both native and browser archives with a pinned standalone server and verifiable hashes', t => {
@@ -65,6 +67,9 @@ test('fails closed on missing, unexpected or empty files and unpinned images', t
   writeFileSync(join(dir, 'host.key'), 'fixture')
   assert.throws(() => stage(dir, compose, image), /exactly/)
   rmSync(join(dir, 'host.key'))
+  rmSync(join(dir, studio[1]))
+  assert.throws(() => stage(dir, compose, image), /RustCraft-studio-macos-arm64/)
+  writeFileSync(join(dir, studio[1]), 'fixture')
   rmSync(join(dir, archives[0]))
   assert.throws(() => stage(dir, compose, image), /exactly/)
   writeFileSync(join(dir, archives[0]), '')
@@ -84,6 +89,7 @@ test('only a published matching tag with every uploaded checksum can reach the s
   assert.throws(() => verify(dir, tag, valid, true))
   for (const invalid of [
     { draft: true }, { prerelease: true }, { tag_name: 'legacy-web-v2' }, { assets: assets.slice(1) },
+    { assets: assets.map(asset => asset.name === studio[0] ? { ...asset, digest: 'sha256:' + 'f'.repeat(64) } : asset) },
     { assets: [...assets, assets[0]] }, { assets: [...assets, { name: 'world.rcnet' }] },
     { assets: [assets[0], ...assets.slice(0, -1)] },
     ...[{ state: 'new' }, { size: 0 }, { digest: 'sha256:bad' }].map(change => ({

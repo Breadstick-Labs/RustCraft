@@ -61,7 +61,7 @@ Review the updated preview after editing. The publishing job regenerates the bod
 
 Keep changes entirely under `site/` to skip native builds, server tests and release publication. The [change detector](../scripts/ci-scope.mjs) compares the whole pull request from its merge base or the entire push to `main`. Moving a file into or out of `site/` counts as a mixed change.
 
-On a pull request, **Gate** requires website checks to pass. Game changes also require packaged Windows and Linux clients, Windows workspace tests, an AMD64 server smoke test and the browser build with a matching test server. Two graphical clients join a local host on each desktop platform under test. Windows runs DirectX 12 and Linux runs Vulkan under Xvfb. Pull requests never publish.
+On a pull request, **Gate** requires website checks to pass. Game changes also require packaged Windows and Linux clients and QA Studio apps, Windows workspace tests, an AMD64 server smoke test and the browser build with a matching test server. Two graphical clients join a local host on each desktop platform under test. Windows runs DirectX 12 and Linux runs Vulkan under Xvfb. Pull requests never publish.
 
 If a site edit merges while a game build is running, the tested game commit can still publish when it is an ancestor of `main` and only site or maintenance files changed. The queued site run then deploys the newer website against that release. Newer game changes or divergent history block both older publications. Maintenance edits alone leave both eligible.
 
@@ -72,20 +72,25 @@ On `main`, site changes, retries and manual runs can reuse GitHub’s latest sta
 | Stage | Evidence required |
 | --- | --- |
 | Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and test offline survival, directory health, private agent connection and server recovery. Verify Mac architectures and ad hoc signatures. Check two graphical peers on Windows and Linux. On Windows also check format, Clippy and workspace tests. |
+| QA Studio | Build the separate Studio executable on the same four platforms. Extract each package, verify its files and version, then run the packaged app’s smoke test and check every bundled script. Require the same scene digests for the built-in and editable scripts. On Windows and Linux compare a short recording to an independent seek across a block break. |
 | Server | Build on Linux AMD64 and ARM64. On each platform use the actual image to test a denied invite, two clients, chat, permissions, shutdown and recovery. Check both images’ source revisions and platforms before upload. |
 | Browser and site | Lint and build the WebAssembly client, package its JS bindings and engine, build the matching server and run the website checks. Test a saved world, a browser joining a private server, media playback and downloads in Chromium. |
-| GitHub | Combine both server architectures. Pin the digest in a standalone `compose.yaml`, pull without credentials and wait for a healthy server with a private invite. Stage four player archives, four standalone tools archives, `RustCraft-web.tar.gz`, Compose and `SHA256SUMS.txt` in a draft. Compare uploaded sizes and SHA-256 digests. Promote the tested image under the version, `main` and `latest`, publish the stable release and check GitHub’s latest release again. |
+| GitHub | Combine both server architectures. Pin the digest in a standalone `compose.yaml`, pull without credentials and wait for a healthy server with a private invite. Stage four player archives, four QA Studio archives, four standalone tools archives, `RustCraft-web.tar.gz`, Compose and `SHA256SUMS.txt` in a draft. Compare uploaded sizes and SHA-256 digests. Promote the tested image under the version, `main` and `latest`, publish the stable release and check GitHub’s latest release again. |
 | Cloudflare | Rebuild against that release, verify the downloaded web engine archive and deploy the static assets with both secrets configured. With `RUSTCRAFT_SITE_URL` set, compare live home and game HTML, security headers and WebAssembly bytes to the build. Superseded commits skip deployment. |
 
 The packaging script accepts an absolute `-OutputDirectory` or a path relative to the repository root. The default is `dist`. When checking a custom output folder, pass the same absolute path to `check-package.ps1 -Directory`.
 
-The player archives keep their original filenames for the in-game updater. The matching `RustCraft-tools-<platform>` archives contain the server, directory and agent. Both sets carry `Version.txt` and `Revision.txt`. Each desktop and web archive includes the project `LICENSE`. The macOS app also has a copy under `Contents/Resources`. The package check compares raw archive entries with the expected file list before extracting them. This catches AppleDouble sidecars that macOS may hide. Both container images include it at `/usr/share/doc/rustcraft/LICENSE`. Match clients and servers by release. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
+[QA Studio](item-studio.md) ships in `RustCraft-studio-<platform>` archives. The [Studio packager](../scripts/package-studio.ps1) includes the creator guides and example scripts in the same relative paths as this repository. It checks the extracted application from a temporary folder without a game installation before copying the tested archive to the output directory. For a pull request, download the `native-studio-<runner>` artifact to try Studio separately. The game updater only installs player archives.
+
+For a local Intel Studio check on Apple silicon, build with `--target x86_64-apple-darwin` and pass `-Platform macos-x64` to the Studio packager. That combination reads the Intel target directory and requires Rosetta to run the extracted app. Both Mac builds undergo architecture and signature checks.
+
+The player archives keep their original filenames for the in-game updater. The matching `RustCraft-tools-<platform>` archives contain the server, directory and agent. All three sets of desktop archives carry `Version.txt` and, in CI, `Revision.txt`. Each desktop and web archive includes the project `LICENSE`. Each macOS app also has a copy under `Contents/Resources`. The package check compares raw archive entries with the expected file list before extracting them. This catches AppleDouble sidecars that macOS may hide. Both container images include it at `/usr/share/doc/rustcraft/LICENSE`. Match clients and servers by release. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
 
 The workflow uses [standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and is subject to the account’s Actions billing settings.
 
 ## Desktop updates
 
-The [native updater](../native/src/updates.rs) reads the [latest public GitHub release](https://api.github.com/repos/Breadstick-Labs/RustCraft/releases/latest) over HTTPS. Every stable release must include all four archives in [the release allowlist](../scripts/release.mjs). The client matches its own OS and CPU architecture, checks for a strictly newer stable version and constructs the same tagged download link as the website. It sends no GitHub credentials, world data or player identifiers. The title screen stays usable if GitHub is offline or rate-limits the request.
+The [native updater](../native/src/updates.rs) reads the [latest public GitHub release](https://api.github.com/repos/Breadstick-Labs/RustCraft/releases/latest) over HTTPS. Every stable release must include all four player archives in [the release allowlist](../scripts/release.mjs). The client matches its own OS and CPU architecture, checks for a strictly newer stable version and constructs the same tagged download link as the website. It sends no GitHub credentials, world data or player identifiers. The title screen stays usable if GitHub is offline or rate-limits the request.
 
 Only a player request downloads the archive. The updater checks its exact size and SHA-256 against GitHub’s asset metadata before reading any entries. The release job compares that digest with the archive used to produce `SHA256SUMS.txt`. This checks integrity and relies on the repository and GitHub for trust. It does not authenticate the publisher independently.
 
@@ -99,18 +104,20 @@ Git, the pinned Rust toolchain, PowerShell 7.3 or later, Node.js 24 and Docker w
 
 ```sh
 cargo fmt --all --check
-cargo clippy --locked --profile desktop --workspace --all-targets -- -D warnings
-cargo test --locked --profile desktop --workspace
+cargo clippy --locked --profile desktop --workspace --all-targets --features rustcraft-native/item-studio -- -D warnings
+cargo test --locked --profile desktop --workspace --features rustcraft-native/item-studio
 cargo build --locked --release --workspace
 pwsh -File native/package.ps1 -Profile release -Platform macos-arm64
 pwsh -File native/check-package.ps1 -Platform macos-arm64 -Graphical
+cargo build --locked --release -p rustcraft-native --features item-studio --bin rustcraft-studio
+pwsh -File scripts/package-studio.ps1 -Platform macos-arm64 -Profile release -Graphical
 cargo test --locked --profile desktop -p rustcraft-native updates::install::tests::local_package -- --ignored --exact --nocapture
 ./scripts/check-server-container.sh
 ```
 
 The update test runs a disposable client from a temporary folder, forces a failed restart, verifies rollback and then installs and smoke-tests the package in `dist/`. Windows CI runs it with every native build. To check all four current public downloads without running them, use `cargo test --locked --profile desktop -p rustcraft-native updates::release::tests::published_clients -- --ignored --exact --nocapture`.
 
-For a headless Linux check, install `mesa-vulkan-drivers`, `xvfb` and `xauth` on Ubuntu. After packaging, run `WGPU_BACKEND=vulkan xvfb-run -a pwsh -NoProfile -File native/check-package.ps1 -Platform linux-x64 -Graphical`. This exercises the compiled terrain shaders during a real session. Omit `-Graphical` to check just the archives, offline play and services. The container script uses a disposable Compose project and a loopback port. It removes its own test saves. The [server guide](server.md) describes normal hosting and backups.
+For a headless Linux check, install `mesa-vulkan-drivers`, `xvfb` and `xauth` on Ubuntu. After packaging, run `WGPU_BACKEND=vulkan xvfb-run -a pwsh -NoProfile -File native/check-package.ps1 -Platform linux-x64 -Graphical`. This exercises the compiled terrain shaders during a real session. Omit `-Graphical` when running without a graphics adapter. The player check still exercises offline play and services. The Studio check still runs the example scripts without rendering. The container script uses a disposable Compose project and a loopback port. It removes its own test saves. The [server guide](server.md) describes normal hosting and backups.
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -129,7 +136,7 @@ Keep the CLI version equal to `wasm-bindgen` in [native/Cargo.toml](../native/Ca
 
 ## Verify and recover
 
-- Open the release from the job summary and compare all four player and four tools links on the Worker to its tag. Confirm the checksums download and that an extracted player starts. A private release requires a signed-in browser with repo access.
+- Open the release from the job summary and compare the four player, four QA Studio and four tools links on the Worker to its tag. Confirm the checksums download and launch the extracted game and Studio independently. A private release requires a signed-in browser with repo access.
 - Save `compose.yaml` in an empty folder and follow [Start with Docker](server.md#start-with-docker). Verify two profiles can join and a restart preserves the world. Back up saves before upgrading.
 - To revert the site, use the previous Worker version in Cloudflare’s deployment history. Players can always choose an earlier release manually. Download its matching Compose file, stop the running server and restore a compatible backup if needed. Changing the site never migrates saves.
 - If any build or verification fails, investigate that job before retrying. The main publication step depends on the entire test matrix. A failed registry upload may leave a build-specific image, and a failed GitHub upload may leave a draft. Verify the job ID and release tag before cleaning up.
