@@ -40,7 +40,7 @@ impl DeviceSound {
 
 impl DeviceEvent {
     const HISTORY: usize = 512;
-    pub const WINDOW: u64 = 5;
+    pub const WINDOW: u64 = crate::SOUND_WINDOW;
     pub const PER_LISTENER: usize = 32;
 
     pub fn radius(self) -> f32 {
@@ -104,10 +104,10 @@ mod tests {
         assert_eq!(m.audible_devices(13, b).count(), 1);
         assert_eq!(m.audible_devices(13, a).count(), DeviceEvent::PER_LISTENER);
         assert_eq!(
-            m.audible_devices(16, a).next().unwrap().sound,
+            m.audible_devices(19, a).next().unwrap().sound,
             DeviceSound::Lever(false)
         );
-        assert_eq!(m.audible_devices(17, a).count(), 0);
-        assert_eq!(m.audible_devices(18, b).count(), 0);
+        assert_eq!(m.audible_devices(20, a).count(), 0);
+        assert_eq!(m.audible_devices(21, b).count(), 0);
     }
 }

@@ -169,6 +169,10 @@ fn only_nearby_listeners_receive_the_door_and_its_motion_is_not_replayed_after_r
     assert_eq!(frame.devices[0].sound, DeviceSound::WoodDoor(true));
     assert_eq!(snapshot(&r, A)?.devices, frame.devices);
     assert_eq!(snapshot(&r, A)?.placement, None);
+    for _ in 0..7 {
+        r.step();
+        assert_eq!(snapshot(&r, B)?.devices, frame.devices);
+    }
     r.online
         .get_mut(&B)
         .unwrap()

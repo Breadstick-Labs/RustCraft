@@ -7,10 +7,15 @@ use std::f32::consts::TAU;
 #[derive(Default)]
 pub struct Chime {
     through: Option<u64>,
-    heard: Vec<Note>,
 }
 
 impl Chime {
+    /// History in the first network snapshot can predate this listener.
+    /// Establish the baseline even if a later frame supersedes this one.
+    pub fn begin_scene(&mut self, clock: u64) {
+        self.through = Some(clock);
+    }
+
     pub fn update(
         &mut self,
         audio: &mut Audio,
@@ -23,18 +28,15 @@ impl Chime {
         let elapsed = self
             .through
             .map_or(Note::WINDOW, |last| clock.wrapping_sub(last));
-        if elapsed > u64::MAX / 2 {
+        if elapsed == 0 || elapsed > u64::MAX / 2 {
             return;
-        }
-        if elapsed != 0 {
-            self.heard.clear();
         }
         let mut fresh = Vec::new();
         for (note, level) in Note::audible(notes, clock, feet) {
-            if clock.wrapping_sub(note.tick) >= elapsed.max(1) || self.heard.contains(&note) {
+            if clock.wrapping_sub(note.tick) >= elapsed || fresh.iter().any(|(old, _)| *old == note)
+            {
                 continue;
             }
-            self.heard.push(note);
             if gain > 0. {
                 fresh.push((note, level));
             }

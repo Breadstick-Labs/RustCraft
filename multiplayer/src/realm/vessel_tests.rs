@@ -306,10 +306,10 @@ fn use_is_not_a_placement_receipt_and_accepted_placements_are_private() -> Resul
     let f = read(&r, b)?;
     let expected = Some((f.simulation_clock, Block::Cobblestone.state_id()));
     assert_eq!(f.placement, expected);
-    for _ in 0..4 {
+    for _ in 0..7 {
         r.step();
+        assert_eq!(read(&r, b)?.placement, expected);
     }
-    assert_eq!(read(&r, b)?.placement, expected);
     r.step();
     assert_eq!(read(&r, b)?.placement, None);
     Ok(())

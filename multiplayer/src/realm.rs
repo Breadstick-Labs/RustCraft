@@ -515,9 +515,9 @@ impl Realm {
             courting: layer.life.courting_animals(&entities),
             interaction: explorer.interaction,
             mining_cell: explorer.mining_cell(),
-            placement: p
-                .placement
-                .filter(|(tick, _)| layer.life.time.wrapping_sub(*tick) < 5),
+            placement: p.placement.filter(|(tick, _)| {
+                layer.life.time.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
+            }),
             chat: vec![],
             generator: layer.world.generator(),
             clock: layer.life.world_time(),

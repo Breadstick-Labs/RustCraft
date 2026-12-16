@@ -12,7 +12,12 @@ impl Audio {
         let Some((tick, sound)) = gesture.sound else {
             return;
         };
-        if !(previous < tick && tick <= now && now - tick < 5 && distance < 16. && gain > 0.) {
+        if !(previous < tick
+            && tick <= now
+            && now - tick < rustcraft_voxel::SOUND_WINDOW
+            && distance < 16.
+            && gain > 0.)
+        {
             return;
         }
         let level = gain * (1. - distance.max(0.) / 16.);
@@ -179,10 +184,10 @@ mod tests {
         for (prev, now, meters, gain) in [
             (17, 18, 0., 1.),
             (8, 16, 0., 1.),
-            (15, 23, 0., 1.),
+            (15, 25, 0., 1.),
             (16, 19, 16., 1.),
             (16, 17, 0., 0.),
-            (16, 18, 8., 1.),
+            (16, 24, 8., 1.),
         ] {
             audio.gesture(gesture, prev, now, meters, gain);
         }

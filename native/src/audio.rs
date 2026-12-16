@@ -376,3 +376,82 @@ fn a_large_chord_uses_one_queue_entry_and_late_replies_cannot_replay_it() {
         assert!(rx.try_recv().is_err());
     }
 }
+
+#[test]
+fn sparse_link_actions_keep_their_original_tick_and_do_not_repeat() {
+    use rustcraft_survival::life::Gesture;
+    use rustcraft_voxel::machines::{DeviceEvent, DeviceSound};
+    let (tx, rx) = mpsc::sync_channel(4);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    for sound in [
+        ActionSound::PourWater,
+        ActionSound::DrawWater,
+        ActionSound::Bite,
+        ActionSound::Sip,
+        ActionSound::Finish,
+        ActionSound::Gulp,
+    ] {
+        for gap in [5, 6, 8, 9] {
+            let gesture = Gesture {
+                sound: Some((101, sound)),
+                ..Default::default()
+            };
+            let event = DeviceEvent {
+                at: [0; 3],
+                tick: 101,
+                sound: DeviceSound::Lever(true),
+            };
+            let now = 100 + gap;
+            for (previous, at) in [(100, now), (now, now), (now, now - 2), (now, now + 1)] {
+                audio.gesture(gesture, previous, at, 0., 1.);
+                audio.devices(std::iter::once(event), previous, at, [0.5; 3], 1.);
+            }
+            if gap <= 8 {
+                assert!(matches!(rx.try_recv().unwrap().cue,Cue::Action(s) if s==sound));
+                assert!(matches!(rx.try_recv().unwrap().cue,Cue::Devices(d) if d==[(event,1.)]));
+            }
+            assert!(rx.try_recv().is_err());
+        }
+    }
+}
+
+#[test]
+fn sparse_link_notes_skip_prearrival_history_in_each_scene() {
+    use rustcraft_voxel::machines::Instrument;
+    let (tx, rx) = mpsc::sync_channel(4);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    let mut chime = crate::chime::Chime::default();
+    let note = |tick| Note {
+        at: [0; 3],
+        tick,
+        pitch: 12,
+        instrument: Instrument::Harp,
+    };
+    for (start, coalesced) in [(1000, false), (20, true)] {
+        chime.begin_scene(start);
+        let past = note(start - 1);
+        let at_join = note(start);
+        let fresh = note(start + 1);
+        if !coalesced {
+            chime.update(&mut audio, &[past, at_join], start, [0.5; 3], 1.);
+            assert!(rx.try_recv().is_err());
+        }
+        for tick in [start + 6, start + 6, start + 2, start + 8] {
+            chime.update(
+                &mut audio,
+                &[past, at_join, fresh, fresh],
+                tick,
+                [0.5; 3],
+                1.,
+            );
+        }
+        assert!(matches!(rx.try_recv().unwrap().cue,Cue::Notes(bank) if bank==[(fresh,1.)]));
+        assert!(rx.try_recv().is_err());
+    }
+}

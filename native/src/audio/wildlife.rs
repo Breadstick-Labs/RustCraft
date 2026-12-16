@@ -131,7 +131,10 @@ impl Nearby {
             if now <= tick {
                 return None;
             }
-            if now - tick > 4 || previous.distance_squared(listener) > 64. {
+            // A gap of N ticks can contain events at most N - 1 ticks old.
+            if now - tick > rustcraft_voxel::SOUND_WINDOW
+                || previous.distance_squared(listener) > 64.
+            {
                 self.residents.clear();
             }
         }

@@ -53,7 +53,7 @@ impl Interaction {
             }
         }
         if let Some((feedback, tick)) = self.notice
-            && now.wrapping_sub(tick) < 5
+            && now.wrapping_sub(tick) < rustcraft_voxel::SOUND_WINDOW
         {
             use Feedback::*;
             let sound = match feedback {
@@ -132,7 +132,11 @@ mod tests {
             );
             assert_eq!(a.interaction.sounded_use(71), expected.is_some());
             assert!(!a.interaction.sounded_use(72));
-            assert!(a.interaction.gesture(76).sound.is_none());
+            assert_eq!(
+                a.interaction.gesture(78).sound,
+                expected.map(|sound| (71, sound))
+            );
+            assert!(a.interaction.gesture(79).sound.is_none());
         }
     }
 

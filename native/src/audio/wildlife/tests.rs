@@ -99,16 +99,16 @@ fn superseded_snapshots_gaps_scene_changes_and_mute_cannot_replay() {
         (10, 3, 1.),
         (9, 2, 1.),
         (11, 4, 1.),
-        (16, 2, 1.),
-        (17, 1, 0.),
-        (18, 1, 1.),
+        (20, 2, 1.),
+        (21, 1, 0.),
+        (22, 1, 1.),
     ] {
         e.health = hp;
         a.wildlife(std::slice::from_ref(&e), tick, [0.; 3], volume);
     }
     a.pause();
     e.health = 0;
-    a.wildlife(std::slice::from_ref(&e), 19, [0.; 3], 1.);
+    a.wildlife(std::slice::from_ref(&e), 23, [0.; 3], 1.);
     a.reset_wildlife();
     e.health = 4;
     a.wildlife(std::slice::from_ref(&e), 1, [0.; 3], 1.);
@@ -299,5 +299,25 @@ fn voice_bank_is_bounded_varied_and_linear_through_the_real_mixer_path() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn sparse_link_preserves_nearby_idle_and_motion_without_replaying() {
+    for gap in [1, 4, 5, 6, 8] {
+        let mut scene = Nearby::default();
+        let mut cow = resident(Body::Creature(Cow));
+        let (mut idle, mut motion) = (0, 0);
+        for tick in (0..=600).step_by(gap) {
+            cow.at[0] = ((tick % 160) as f32 - 80.).abs() * 0.07;
+            if let Some(v) = listen(&mut scene, &cow, tick) {
+                idle += i32::from(v.sound == Sound::Idle);
+                motion += i32::from(v.sound == Sound::Motion);
+            }
+            assert!(listen(&mut scene, &cow, tick).is_none());
+            assert!(listen(&mut scene, &cow, tick.saturating_sub(1)).is_none());
+        }
+        println!("gap={gap} idle={idle} motion={motion}");
+        assert!(idle > 0 && motion > 0);
     }
 }

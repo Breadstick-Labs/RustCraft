@@ -29,3 +29,7 @@ pub mod player;
 pub mod shape;
 pub mod vehicles;
 pub mod water;
+
+/// Keep short world sounds across a sparse reply, up to one bite interval
+/// (400 ms). This limits age independently from the per-listener caps.
+pub const SOUND_WINDOW: u64 = 8;

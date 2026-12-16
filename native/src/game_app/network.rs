@@ -39,7 +39,7 @@ impl RemoteView {
 
 fn confirmed_placement(receipt: Option<(u64, u16)>, previous: u64, now: u64) -> Option<Block> {
     let (tick, state) = receipt?;
-    if !(previous < tick && tick <= now && now - tick < 5) {
+    if !(previous < tick && tick <= now && now - tick < rustcraft_voxel::SOUND_WINDOW) {
         return None;
     }
     Block::from_state_id(state).filter(|&b| b != Block::Air)
@@ -316,6 +316,9 @@ impl Desktop {
         self.life.environment.weather = frame.weather;
         self.life.environment.lightning = frame.lightning;
         self.player.feet = frame.player.feet;
+        if self.remote.action_clock.is_none() {
+            self.chime.begin_scene(self.life.time);
+        }
         let since = self.remote.previous_action_tick(self.life.time);
         self.action_sounds(since, &frame.peers, newest);
         if self.gameplay_audio() {
@@ -535,7 +538,11 @@ fn placement_receipts_are_recent_valid_and_new_to_this_scene() {
     for now in [103, 101, 103, 104] {
         assert_eq!(observe(now, 102, Block::WoodDoor), None);
     }
-    assert_eq!(observe(110, 105, Block::Stone), None);
+    assert_eq!(observe(110, 105, Block::Stone), Some(Block::Stone));
+    assert_eq!(
+        confirmed_placement(Some((105, Block::Stone.state_id())), 104, 113),
+        None
+    );
     assert_eq!(observe(111, 112, Block::Stone), None);
     assert_eq!(observe(112, 112, Block::Air), None);
     assert_eq!(confirmed_placement(Some((113, u16::MAX)), 112, 113), None);

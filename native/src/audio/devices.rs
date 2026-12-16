@@ -175,7 +175,7 @@ mod tests {
             event(15, Piston(false), 9),
             event(12, Button(true), 12),
             event(12, Button(true), 0),
-            event(10, Dispense, 0),
+            event(7, Dispense, 0),
         ];
         let mut play =
             |previous, gain| audio.devices(events.into_iter(), previous, 15, [0.5; 3], gain);
@@ -183,7 +183,7 @@ mod tests {
         play(16, 1.);
         play(10, 0.);
         assert!(rx.try_recv().is_err());
-        play(9, 1.);
+        play(6, 1.);
         let tone = rx.try_recv().unwrap();
         assert!(rx.try_recv().is_err());
         let Cue::Devices(ref samples) = tone.cue else {
