@@ -54,6 +54,21 @@ summary b,.row b {flex:0 0 36%;overflow-wrap:anywhere}
 pre {background:#f4f6f3;border-radius:6px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;max-height:350px;overflow:auto}
 a {color:var(--green);text-underline-offset:3px;overflow-wrap:anywhere}
 .detail p {margin-bottom:10px;overflow-wrap:anywhere}
+.mining {grid-column:1/-1;min-width:0}
+.mining+div {grid-column:1/-1}
+.mining .hint {display:none;font-size:13px}
+@media (max-width:800px) {
+  .mining .hint {display:block}
+}
+.mining .scroll {max-width:100%;overflow:auto}
+.mining p {max-width:82ch}
+.mining button {padding:6px 12px;margin-bottom:6px}
+.mining table {border-spacing:0;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+.mining caption {text-align:left;color:var(--muted);padding:5px 0}
+.mining th,.mining td {padding:6px 10px;border-bottom:1px solid var(--border);text-align:right}
+.mining tr:nth-child(even) {background:#f4f6f3}
+.mining tbody tr:hover {background:#e5f4ea}
+.mining th:first-child {text-align:left;position:sticky;left:0;background:#ebf2ee;min-width:112px}
 .check {padding:9px 0;border-bottom:1px solid var(--border)}
 .check .chip {margin-right:8px}
 .check code {display:block;padding-top:4px;overflow-wrap:anywhere}
@@ -209,11 +224,12 @@ for (const group of Object.keys(cases).sort()) {
     if (group==="fishing_wait") ids.push("item:346");
     if (facts.entity) ids.push("entity:"+facts.entity);
     const direct="state:"+facts.name;
-    if (["state","harvest","piston","transmission"].includes(group) && reference?.pages[direct]) {
+    if (["state","harvest","piston","transmission","mining_state"].includes(group) && reference?.pages[direct]) {
       ids.splice(0,ids.length,direct,"item:"+facts.material);
     }
     const pages=Array.from(new Map(ids.map(id=>reference?.pages[id]).filter(Boolean).map(p=>[p.url,p])).values());
-    const words=[name,group,key,...ids,...pages.map(p=>p.title),JSON.stringify(facts)].join(" ").toLowerCase();
+    const tools=group==="mining_state" ? Object.keys(facts.tools).map(id=>id==="0"?"Bare hand":item(id)) : [];
+    const words=[name,group,key,...tools,...ids,...pages.map(p=>p.title),JSON.stringify(facts)].join(" ").toLowerCase();
     rows.push({group,key,name,facts,comparisons,pages,words});
   }
 }
@@ -249,12 +265,70 @@ for (const key of ["match","different","unknown","stale"]) {
   if (reference && (key!=="stale" || totals.stale)) metric(label(key,totals[key]),totals[key]||0,key);
 }
 if(reference) metric(statuses.unchecked,rows.filter(r=>!r.comparisons.length).length,"unchecked");
+function miningValues(sample, seconds) {
+  const timing = field => seconds ? (sample[field]/20).toFixed(2) : String(sample[field]);
+  return [sample.speed+"×",sample.harvestable ? "Yes" : "No",
+    ...["ground","air","swim","both","repeat"].map(timing),String(sample.wear)];
+}
+function miningTable(row) {
+  const panel=node("div",undefined,"mining");
+  const entries=Object.entries(row.facts.tools);
+  entries.sort(([a,x],[b,y])=>(y?.speed||0)-(x?.speed||0)||Number(a)-Number(b));
+  const state=cases.state[row.key];
+  const caseLink=(group,title)=>{
+    const a=node("a",title);
+    a.href="#"+new URLSearchParams({group,case:row.key});
+    return a;
+  };
+  panel.append(caseLink("state","Block properties")," · ",caseLink("harvest","Harvest and drops"));
+  if (entries.every(([,v])=>!v)) {
+    panel.append(node("p","No normal break with any of the "+entries.length+" selections in this state."));
+    return panel;
+  }
+  const info=node("p","Hardness "+state.hardness+". Speed is the tool multiplier. Grade shows whether the tool meets the harvest requirement. Air and water each reduce work per tick to one fifth. Repeat measures a second dry block while holding the button.");
+  const table=node("table"), caption=node("caption"), toggle=node("button");
+  const scroller=node("div",undefined,"scroll");
+  scroller.tabIndex=0;
+  scroller.role="region";
+  scroller.setAttribute("aria-label","Break times by tool");
+  const head=table.createTHead().insertRow();
+  for (const text of ["Tool","Speed","Grade","Dry","Air","Water","Both","Repeat","Wear"]) {
+    const th=node("th",text);
+    th.scope="col";
+    head.append(th);
+  }
+  table.prepend(caption);
+  const body=table.createTBody();
+  let seconds=false;
+  function show() {
+    caption.textContent="Break times in "+(seconds?"seconds":"ticks")+" · 20 ticks per second";
+    toggle.textContent=seconds?"Show ticks":"Show seconds";
+    body.replaceChildren();
+    for (const [id,trial] of entries) {
+      const tr=body.insertRow(), name=node("th",id==="0"?"Bare hand":item(id));
+      name.scope="row";
+      tr.append(name);
+      for (const value of miningValues(trial, seconds)) tr.append(node("td",value));
+    }
+  }
+  toggle.onclick=()=>{seconds=!seconds;show();};
+  show();
+  scroller.append(table);
+  panel.append(info,toggle,node("p","Scroll sideways to compare all conditions.","hint"),scroller);
+  return panel;
+}
 function detail(row) {
   const box=node("div",undefined,"detail");
   const left=node("div"), right=node("div");
   const permalink=node("a","Link to this case");
   permalink.href="#"+new URLSearchParams({group:row.group,case:row.key});
-  left.append(node("h2","Simulation"),permalink,node("pre",JSON.stringify(row.facts,null,2)));
+  left.append(node("h2","Simulation"),permalink);
+  if (row.group!=="mining_state") left.append(node("pre",JSON.stringify(row.facts,null,2)));
+  if (["state","harvest"].includes(row.group) && cases.mining_state?.[row.key]) {
+    const times=node("a","Compare break times by tool");
+    times.href="#"+new URLSearchParams({group:"mining_state",case:row.key});
+    left.append(times);
+  }
   right.append(node("h2","Reference"));
   for(const page of row.pages) {
     const p=node("p");
@@ -272,7 +346,9 @@ function detail(row) {
     if (c.url) field.append(link("Source revision ↗",c.url));
     right.append(field);
   }
-  box.append(left,right);
+  box.append(left);
+  if (row.group==="mining_state") box.append(miningTable(row));
+  box.append(right);
   return box;
 }
 function render(offset=0) {

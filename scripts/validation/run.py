@@ -14,6 +14,7 @@ from collections import Counter, defaultdict
 import climates
 import dynamics
 import interactions
+import mining
 import reference
 from checks import expect, require
 import workshops
@@ -128,11 +129,8 @@ def validate_layouts(craft):
 
 
 def validate_mining(cases, states):
-    tools = [0, 359, 270, 271, 269, 290, 274, 275, 273, 291, 257, 258, 256, 292,
-             278, 279, 277, 293, 285, 286, 284, 294]
-    conditions = ("ground", "air", "swim", "both")
     require("mining_cycle", cases.get("mining_cycle", {}).keys(),
-            (f"{tool}/{condition}" for tool in tools for condition in conditions))
+            (f"{tool}/{condition}" for tool in mining.TOOLS for condition in mining.CONDITIONS))
     for key, facts in cases["mining_cycle"].items():
         expect(facts, f"mining_cycle/{key}", states=states)
     expect(cases["mining_cycle"]["0/both"], "mining_cycle/0/both", longest=125000)
@@ -582,14 +580,12 @@ def validate(cases):
     require("materials", (s["material"] for s in cases["state"].values() if s["base"]),
             [0] + [int(row["id"]) for row in items if row["block_key"]])
     require("tools", cases["tools"].keys(), (row["id"] for row in items if row["block_key"]))
-    tool_names = ["hand", "shears"] + [
-        f"{tier}_{kind}" for tier in ("wood", "stone", "iron", "diamond", "gold")
-        for kind in ("pick", "axe", "shovel", "hoe")
-    ]
+    tool_names = mining.TOOLS.values()
     for key, result in cases["tools"].items():
         for field in ("ticks", "drops"):
             require(f"tools/{key}/{field}", result[field].keys(), tool_names)
     validate_mining(cases, registry["states"])
+    mining.validate_state_times(cases)
     require("craft", cases["craft"].keys(), map(str, range(registry["recipes"])))
     recipes = [*rows(CATALOG / "recipes.csv"), *rows(ROOT / "survival/recipes.csv")]
     require("smelt", cases["smelt"].keys(),

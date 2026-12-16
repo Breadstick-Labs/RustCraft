@@ -42,9 +42,22 @@ fn player(w: &mut World, wet: bool, grounded: bool) -> Player {
     p
 }
 
+#[derive(Default, Clone, serde::Serialize)]
+struct BreakTimes {
+    speed: u32,
+    harvestable: bool,
+    ground: u64,
+    air: u64,
+    swim: u64,
+    both: u64,
+    repeat: u64,
+    wear: u16,
+}
+
 #[test]
 fn every_tool_finishes_the_advertised_work_and_observes_held_cadence() {
     let mut w = World::new(77);
+    let mut trials = vec![std::collections::BTreeMap::new(); Block::ALL.len()];
     for (condition, wet, ground) in [
         ("ground", false, true),
         ("swim", true, true),
@@ -64,6 +77,9 @@ fn every_tool_finishes_the_advertised_work_and_observes_held_cadence() {
                 let aim = aim(b.is_upper_door());
                 let id = b.launch_id();
                 let query = harvest(id, tool, wet, ground).filter(|_| !b.is_hall_fixture());
+                let sample = trials[usize::from(b.state_id())]
+                    .entry(tool)
+                    .or_insert(None);
                 let Some(rate) = query else {
                     place(&mut w, b);
                     let out = life.act_from(&mut w, &mut a, aim, true, None, Some(&p));
@@ -81,11 +97,12 @@ fn every_tool_finishes_the_advertised_work_and_observes_held_cadence() {
                 longest = longest.max(rate.ticks);
                 edits += 1;
                 instant += usize::from(rate.ticks == 1);
-                let mut first_wear = 0;
+                let times = sample.get_or_insert_with(BreakTimes::default);
                 for cycle in 0..=u32::from(ground && !wet) {
                     place(&mut w, b);
                     let delay = if cycle == 1 && rate.ticks > 1 { 5 } else { 0 };
                     let total = rate.ticks + delay;
+                    let start = life.time;
                     for tick in 1..=total {
                         life.time += 1;
                         let progress = a.progress;
@@ -102,11 +119,32 @@ fn every_tool_finishes_the_advertised_work_and_observes_held_cadence() {
                         }
                     }
                     let wear = a.pack.items.belt[0].map_or(0, Stack::damage);
-                    if cycle == 0 {
-                        first_wear = wear;
-                    } else {
-                        assert_eq!(wear, 2 * first_wear, "{b:?} {tool}");
+                    let measured = life.time - start;
+                    match (cycle, wet, ground) {
+                        (0, false, true) => {
+                            // Normal dry progress uses 50 work units per unit of tool speed.
+                            // Capture the rate separately from the elapsed actor ticks.
+                            let dry = super::digging(id, tool, 0, false, true).unwrap();
+                            assert_eq!(dry.per_tick % 50, 0);
+                            times.speed = dry.per_tick / 50;
+                            times.harvestable = dry.harvestable;
+                            times.ground = measured;
+                            times.wear = wear;
+                        }
+                        (0, false, false) => times.air = measured,
+                        (0, true, true) => times.swim = measured,
+                        (0, true, false) => times.both = measured,
+                        _ => times.repeat = measured,
                     }
+                    assert_eq!(
+                        wear,
+                        if cycle == 0 {
+                            times.wear
+                        } else {
+                            2 * times.wear
+                        },
+                        "{b:?} {tool}"
+                    );
                     assert!(
                         life.entities
                             .iter()
@@ -122,6 +160,13 @@ fn every_tool_finishes_the_advertised_work_and_observes_held_cadence() {
                 }),
             );
         }
+    }
+    for (b, tools) in Block::ALL.iter().zip(trials) {
+        record(
+            "mining_state",
+            b.state_id(),
+            json!({"name": format!("{b:?}"), "material": b.launch_id(), "tools": tools}),
+        );
     }
 }
 

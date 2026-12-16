@@ -36,3 +36,15 @@ class ReportLinks(unittest.TestCase):
             "cart_meal/cart/direct/366": ["Cooked Chicken"], "cart_meal/cart/use/366": ["Cooked Chicken"],
             "energy/below": [], "family/Cow/296": ["Wheat"],
             "cart_focus/Survival/23": ["Diamond"], "journal_receipt/cart/44:1": ["Sandstone Slab"]})
+
+    def test_mining_time_units_change_without_rounding_the_penalties_or_wear(self):
+        html = Path(__file__).with_name("report.html").read_text(encoding="utf-8")
+        script = html[html.index("function miningValues"):html.index("function miningTable")] + """
+            const row={speed:2,harvestable:true,ground:23,air:113,swim:113,both:563,repeat:28,wear:1};
+            console.log(JSON.stringify([miningValues(row,false),miningValues(row,true)]));
+        """
+        result = subprocess.run(["node", "-e", script], text=True, encoding="utf-8",
+                                capture_output=True, check=True, timeout=15)
+        self.assertEqual(json.loads(result.stdout), [
+            ["2×", "Yes", "23", "113", "113", "563", "28", "1"],
+            ["2×", "Yes", "1.15", "5.65", "5.65", "28.15", "1.40", "1"]])

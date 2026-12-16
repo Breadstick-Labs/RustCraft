@@ -1,0 +1,75 @@
+"""Boundary tests for the four-condition hold probes."""
+
+import copy
+import unittest
+
+import mining
+
+
+class BreakTimes(unittest.TestCase):
+    def setUp(self):
+        grade = {key: name == "wood_pick" for key, name in mining.TOOLS.items()}
+        trials = {
+            key: dict(speed=2, harvestable=True, ground=23, air=113, swim=113, both=563,
+                      repeat=28, wear=1) if can_collect else
+            dict(speed=1, harvestable=False, ground=150, air=750, swim=750, both=3750,
+                 repeat=155, wear=int(key != "0"))
+            for key, can_collect in grade.items()
+        }
+        state = dict(material=1, name="Stone", hardness=1.5)
+        self.cases = dict(
+            state={"1": state},
+            tools={"1": dict(ticks={name: trials[key]["ground"] for key, name in mining.TOOLS.items()})},
+            harvest={"1": dict(tool=270, ticks=23)},
+            mining_state={"1": {**state, "tools": trials}},
+            mining_cycle={
+                f"{key}/{condition}": dict(states=1, edits=1, instant=0, longest=row[condition])
+                for key, row in trials.items() for condition in mining.CONDITIONS
+            })
+        mining.validate_state_times(self.cases)
+
+    def test_even_an_internally_consistent_bad_time_fails_the_independent_clock(self):
+        for field, value in [
+            ("ground", 22), ("swim", 115), ("air", 112), ("both", 564), ("both", 575),
+            ("wear", True), ("wear", 0), ("speed", 3), ("speed", 1), ("repeat", 23),
+            ("harvestable", 1), ("harvestable", False),
+        ]:
+            cases = copy.deepcopy(self.cases)
+            cases["mining_state"]["1"]["tools"]["270"][field] = value
+            if field in mining.CONDITIONS:
+                cases["mining_cycle"]["270/" + field]["longest"] = value
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                mining.validate_state_times(cases)
+
+    def test_rejects_missing_state_tool_break_and_changed_totals(self):
+        for key in ("state", "tool", "missing", "cycle", "harvest", "material"):
+            cases = copy.deepcopy(self.cases)
+            rows = cases["mining_state"]
+            if key == "state":
+                rows.clear()
+            elif key == "tool":
+                del rows["1"]["tools"]["0"]
+            elif key == "missing":
+                rows["1"]["tools"]["0"] = None
+            elif key == "cycle":
+                cases["mining_cycle"]["359/both"]["edits"] = 0
+            elif key == "harvest":
+                cases["harvest"]["1"]["ticks"] = 22
+            else:
+                rows["1"]["material"] = 7
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                mining.validate_state_times(cases)
+
+    def test_a_protected_fixture_can_share_a_material_with_an_ordinary_block(self):
+        cases = self.cases
+        cases["state"]["2"] = dict(name="TideSeal", material=126, hardness=0.8)
+        cases["tools"]["126"] = dict(ticks={name: 24 for name in mining.TOOLS.values()})
+        cases["harvest"]["2"] = dict(tool=278, ticks=None)
+        cases["mining_state"]["2"] = dict(name="TideSeal", material=126,
+                                          tools=dict.fromkeys(mining.TOOLS))
+        for counts in cases["mining_cycle"].values():
+            counts["states"] = 2
+        mining.validate_state_times(cases)
+        cases["mining_state"]["2"]["tools"]["0"] = cases["mining_state"]["1"]["tools"]["0"]
+        with self.assertRaises(ValueError):
+            mining.validate_state_times(cases)
