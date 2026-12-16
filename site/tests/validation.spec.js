@@ -71,3 +71,21 @@ test('an incomplete report shows the failed probe and removes the scoring contro
   await expect(page.locator('main')).toContainText('Saved 3 observations')
   await expect(page.locator('#totals')).toHaveCount(0)
 })
+
+test('a case link finds its exact page and opens only that measurement', async ({ page }) => {
+  const stroke = Object.fromEntries(Array.from({ length: 36 }, (_, n) => ['[0, 1, 0]/' + n, { n }]))
+  await show(page, { cases: { ...cases, stroke } })
+  await page.getByLabel('Search cases').fill('south')
+  const link = '#group=stroke&case=%5B0%2C+1%2C+0%5D%2F32'
+  await page.evaluate(hash => { location.hash = hash }, link)
+  await expect(page.getByLabel('Case group')).toHaveValue('stroke')
+  await expect(page.locator('#range')).toHaveText('31–36 of 36 cases')
+  await expect(page.locator('details[open] pre')).toContainText('"n": 32')
+  await expect(page.getByRole('link', { name: 'Link to this case' })).toHaveAttribute('href', link)
+  await expect(page.locator('details[open] summary')).toBeFocused()
+  await page.evaluate(() => { location.hash = '#group=stroke&case=missing' })
+  await expect(page.locator('#selection')).toContainText('no such case')
+  await expect(page.locator('details[open]')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Reset filters' }).click()
+  await expect(page.locator('#selection')).toBeHidden()
+})

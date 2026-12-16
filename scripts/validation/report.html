@@ -211,14 +211,14 @@ if (reference) {
 }
 let status="",start=0;
 const size=30;
-function selectStatus(value) {
+function selectStatus(value,offset=0) {
   status=value;
   if (status==="unchecked") {
     $("basis").value="";
     $("fields").value="";
   }
   for(const button of $("totals").children) button.setAttribute("aria-pressed",button.dataset.status===status);
-  render();
+  render(offset);
 }
 function metric(label,count,key) {
   const b=node("button");
@@ -235,7 +235,9 @@ if(reference) metric(statuses.unchecked,rows.filter(r=>!r.comparisons.length).le
 function detail(row) {
   const box=node("div",undefined,"detail");
   const left=node("div"), right=node("div");
-  left.append(node("h2","Simulation"),node("pre",JSON.stringify(row.facts,null,2)));
+  const permalink=node("a","Link to this case");
+  permalink.href="#"+new URLSearchParams({group:row.group,case:row.key});
+  left.append(node("h2","Simulation"),permalink,node("pre",JSON.stringify(row.facts,null,2)));
   right.append(node("h2","Reference"));
   for(const page of row.pages) {
     const p=node("p");
@@ -287,6 +289,7 @@ function render(offset=0) {
       count+=comparisons.length;
     }
   }
+  $("selection").hidden=true;
   if (reference) {
     if (field && !fields.has(field)) fields.set(field,0);
     const options=Array.from(fields).sort(([a],[b])=>a.localeCompare(b));
@@ -336,7 +339,29 @@ function changePage(offset) {
 }
 $("prev").onclick=()=>changePage(Math.max(0,start-size));
 $("next").onclick=()=>changePage(start+size);
-selectStatus("");
+// File URLs work offline. Resolve the full case name within its group,
+// including names containing spaces, slashes or bracketed directions.
+function openLink() {
+  const params=new URLSearchParams(location.hash.slice(1));
+  const group=params.get("group")||"", key=params.get("case");
+  for (const id of ["search","fields","basis"]) $(id).value="";
+  const entries=rows.filter(row=>row.group===group);
+  $("groups").value=entries.length?group:"";
+  const index=entries.findIndex(row=>row.key===key);
+  const offset=index<0?0:Math.floor(index/size)*size;
+  selectStatus("",offset);
+  if ((group&&!entries.length) || (key!==null&&index<0)) {
+    $("selection").hidden=false;
+    $("selection").textContent="This report has no such case or group. Check the revision.";
+  } else if (index>=0) {
+    const entry=$("list").children[index-offset];
+    entry.open=true;
+    entry.querySelector("summary").focus({preventScroll:true});
+    entry.scrollIntoView({block:"start"});
+  }
+}
+window.addEventListener("hashchange",openLink);
+openLink();
 }
 </script>
 </html>
