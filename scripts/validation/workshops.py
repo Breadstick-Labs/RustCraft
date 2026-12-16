@@ -22,7 +22,7 @@ def validate_furnace_credit(cases):
                break_xp=9 - taken, orbs=int(taken != 9))
     require("smelt_swap", cases.get("smelt_swap", {}).keys(), "left right drag key quick spread".split())
     for key, row in cases["smelt_swap"].items():
-        merge = key in ("quick", "spread")
+        merge = key in ("quick", "spread", "right")
         expect(row, f"smelt_swap/{key}", pairs=289, prior_ticks=199, rejected=272 if merge else 0,
                kept=17 if merge else 23, reset=0 if merge else 266)
 

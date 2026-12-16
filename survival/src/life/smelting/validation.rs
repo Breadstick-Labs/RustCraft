@@ -281,6 +281,9 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         .collect();
     assert_eq!(inputs.len(), 17);
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
+        // A secondary click is a single deposit. Only an explicit
+        // whole-stack gesture can change an already occupied input.
+        let merge_only = matches!(route, "right" | "spread" | "quick");
         let (mut reset, mut kept, mut rejected) = (0, 0, 0);
         for &(old, product) in &inputs {
             let (mut hot, mut w, _, second) = start(old, Stack::one(263));
@@ -309,7 +312,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
                     }
                 };
                 click(&mut l, &mut w, &mut b, cmd);
-                let ignored = old != new && matches!(route, "spread" | "quick");
+                let ignored = old != new && merge_only;
                 let topped = old == new && route != "key";
                 let carried = if cursor {
                     b.pack.cursor
@@ -357,7 +360,6 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
                 }
             }
         }
-        let merge_only = matches!(route, "spread" | "quick");
         assert_eq!(
             (reset, kept, rejected),
             if merge_only {

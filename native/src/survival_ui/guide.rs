@@ -289,6 +289,9 @@ fn detail(
                     plan.output.count
                 ));
             }
+            if plan.requires_fire() {
+                ui.colored_label(GOLD, "Fire drops no item. Chain armor is in Creative.");
+            }
             if plan.shapeless {
                 ui.weak("Any arrangement");
             }
@@ -371,7 +374,13 @@ fn diagram(ui: &mut Ui, plan: &Plan, uses: bool) -> Option<Stack> {
             if enabled && response.clicked() {
                 link = Some(Stack { count: 1, ..s });
             }
-            response.on_hover_text(name(Some(s)));
+            response.on_hover_text(
+                plan.cells
+                    .get(id)
+                    .copied()
+                    .flatten()
+                    .map_or_else(|| name(Some(s)), |ingredient| ingredient.label()),
+            );
         }
     };
     for y in 0..plan.side {

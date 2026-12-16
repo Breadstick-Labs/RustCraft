@@ -245,3 +245,21 @@ class YoungAnimals(TestCase):
                                    (rows["Creative/362/clear/crouched/-1/48"], "hand", 1)]:
             with patch.dict(target, {field: bad}), self.assertRaisesRegex(ValueError, field):
                 interactions.validate_young_aim(cases)
+
+
+class CreativeInventory(TestCase):
+    def test_return_and_replacement_require_the_original_stack(self):
+        rows = {}
+        def stack(id_, count=1, meta=0):
+            return {"id": id_, "count": count, "meta": meta}
+        for i in range(9):
+            for kind, s in [("empty", None), ("count", stack(17, 2)), ("item", stack(264)),
+                            ("variant", stack(17, 1, 2))]:
+                for action, out in [("return", None), ("assign", stack(1, 64))]:
+                    rows[f"{i}/{action}/{kind}"] = dict(kept=s, result=out, cursor=stack(4))
+        cases = dict(catalog_edit=rows)
+        interactions.validate_catalog_edit(cases)
+        for key, field, bad in [("8/return/item", "kept", None), ("0/assign/count", "kept", stack(17)),
+                                ("6/assign/variant", "result", None), ("7/return/empty", "cursor", None)]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
+                interactions.validate_catalog_edit(cases)

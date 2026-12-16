@@ -188,3 +188,15 @@ def validate_young_aim(cases):
         grew = sight == "clear"
         expect(row, key, item=int(seed), age=2400 if grew else 0, ready=False,
                used=int(grew), hand=2-int(grew and mode != "Creative"), spills=[])
+
+
+def validate_catalog_edit(cases):
+    kept = {"item": dict(id=264, count=1, meta=0), "empty": None,
+            "variant": dict(id=17, count=1, meta=2), "count": dict(id=17, count=2, meta=0)}
+    rows = cases.get("catalog_edit", {})
+    require("catalog_edit", rows.keys(), (f"{pos}/{action}/{state}" for pos, action, state in
+                                         product(range(9), ("return", "assign"), kept)))
+    for key, row in rows.items():
+        _, action, state = key.split("/")
+        result = None if action == "return" else dict(id=1, count=64, meta=0)
+        expect(row, key, kept=kept[state], result=result, cursor=dict(id=4, count=1, meta=0))

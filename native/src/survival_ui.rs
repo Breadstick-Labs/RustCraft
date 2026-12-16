@@ -2,11 +2,13 @@ mod belt;
 mod catalog;
 mod guide;
 mod inventory;
+#[cfg(test)]
+mod palette_tests;
 mod sweep;
 use eframe::egui::{self, Align2, Color32};
 use rustcraft_survival::{
-    Furnace, Slot, Stack, creative, item,
-    labels::name,
+    Furnace, Slot, Stack, creative,
+    labels::{durability, name},
     life::{Command, Explorer, Station},
 };
 
@@ -102,6 +104,26 @@ fn grid_button(
     interact(button, value, index, &mut grid.cmd);
 }
 
+// Leave a visible mark even when the last point is narrower than a pixel.
+fn wear_width(track: f32, remaining: f32) -> f32 {
+    if remaining > 0. {
+        (track * remaining).max(2.).min(track)
+    } else {
+        0.
+    }
+}
+
+#[test]
+fn first_and_last_points_are_visible_even_on_compact_slots() {
+    for track in [15., 19., 34.] {
+        assert_eq!(wear_width(track, 1.), track);
+        assert!(wear_width(track, 1561. / 1562.) < track);
+        assert_eq!(wear_width(track, 0.5), track / 2.);
+        assert_eq!(wear_width(track, 1. / 1562.), 2.);
+        assert_eq!(wear_width(track, 0.), 0.);
+    }
+}
+
 pub(crate) fn paint_slot(
     painter: &egui::Painter,
     rect: egui::Rect,
@@ -129,11 +151,11 @@ pub(crate) fn paint_slot(
                 Color32::WHITE,
             );
         }
-        if let Some(def) = item(s.id)
-            && def.wear > 0
-            && s.damage() > 0
+        if s.damage() > 0
+            && let Some(points) = durability(s)
         {
-            let remaining = (1. - f32::from(s.damage()) / f32::from(def.wear)).clamp(0., 1.);
+            let remaining = f32::from(points.remaining) / f32::from(points.total);
+            let fill = wear_width(side - 6., remaining);
             let base = rect.left_bottom() + egui::vec2(3., -4.);
             painter.rect_filled(
                 egui::Rect::from_min_size(base, egui::vec2(side - 6., 2.)),
@@ -141,7 +163,7 @@ pub(crate) fn paint_slot(
                 Color32::BLACK,
             );
             painter.rect_filled(
-                egui::Rect::from_min_size(base, egui::vec2((side - 6.) * remaining, 2.)),
+                egui::Rect::from_min_size(base, egui::vec2(fill, 2.)),
                 0.,
                 Color32::from_rgb(
                     (210. * (1. - remaining)) as u8,
@@ -186,6 +208,9 @@ fn interact(button: egui::Response, value: Option<Stack>, index: Slot, cmd: &mut
         if let Some(s) = value
             && s.id != 373
         {
+            if let Some(points) = durability(s) {
+                ui.label(points.to_string());
+            }
             for (name, level) in s.spells().names() {
                 ui.label(format!("{name} {level}"));
             }
@@ -217,15 +242,82 @@ fn interact(button: egui::Response, value: Option<Stack>, index: Slot, cmd: &mut
         });
     }
 }
+
+/// The catalog and belt live in separate egui areas. A drag can still have
+/// a payload after the originating button, slot or cursor has changed.
+struct PalettePress {
+    button: egui::PointerButton,
+    cursor: Option<Stack>,
+    belt: [Option<Stack>; 9],
+}
+
 #[derive(Default)]
 pub struct Palette {
+    press: Option<PalettePress>,
     query: String,
     pub typing: bool,
     entries: Vec<(u16, Stack, String)>,
     panel: inventory::Panel,
 }
 impl Palette {
+    fn valid_gesture(&mut self, ctx: &egui::Context, actor: &Explorer) -> bool {
+        use egui::{Event, PointerButton};
+        if self
+            .press
+            .as_ref()
+            .is_some_and(|p| p.cursor != actor.pack.cursor || p.belt != actor.pack.items.belt)
+        {
+            self.press = None;
+        }
+        let valid = ctx.input(|input| {
+            if !input.focused {
+                self.press = None;
+                return false;
+            }
+            let mut released = false;
+            for event in &input.events {
+                match *event {
+                    Event::PointerButton {
+                        button,
+                        pressed: true,
+                        ..
+                    } => {
+                        if self.press.take().is_none()
+                            && matches!(button, PointerButton::Primary | PointerButton::Secondary)
+                        {
+                            self.press = Some(PalettePress {
+                                button,
+                                cursor: actor.pack.cursor,
+                                belt: actor.pack.items.belt,
+                            });
+                        }
+                    }
+                    Event::PointerButton {
+                        button,
+                        pressed: false,
+                        ..
+                    } => {
+                        released = self.press.take().is_some_and(|p| p.button == button);
+                    }
+                    Event::PointerGone => self.press = None,
+                    Event::WindowFocused(false) => {
+                        self.press = None;
+                        return false;
+                    }
+                    _ => {}
+                }
+            }
+            // Number keys and accessibility activation need no pointer release.
+            !input.pointer.any_released() || released
+        });
+        if self.press.is_none() && egui::DragAndDrop::has_payload_of_type::<DragStack>(ctx) {
+            egui::DragAndDrop::clear_payload(ctx);
+        }
+        valid
+    }
+
     pub fn cancel_drag(&mut self) {
+        self.press = None;
         self.panel.drag = None;
         self.panel.press = None;
     }
@@ -275,6 +367,9 @@ impl Palette {
                     );
                     self.typing = input.has_focus();
                     let update = input.changed();
+                    if update {
+                        self.press = None;
+                    }
                     if update || (self.entries.is_empty() && self.query.is_empty()) {
                         self.refresh();
                     }
@@ -321,10 +416,12 @@ impl Palette {
                                         )
                                     });
                                     let response = response.on_hover_text(label);
-                                    response.dnd_set_drag_payload(DragStack {
-                                        stack: *stack,
-                                        source: DragSource::Catalog(*index),
-                                    });
+                                    if response.drag_started_by(egui::PointerButton::Primary) {
+                                        response.dnd_set_drag_payload(DragStack {
+                                            stack: *stack,
+                                            source: DragSource::Catalog(*index),
+                                        });
+                                    }
                                     if let Some(payload) =
                                         response.dnd_release_payload::<DragStack>()
                                         && let DragSource::Slot(slot @ Slot::Belt(_)) =
@@ -395,11 +492,13 @@ pub fn hud(
     chest: Option<&[Option<Stack>]>,
 ) -> Option<Command> {
     let mut cmd = None;
-    let creative = actor.mode == rustcraft_survival::progress::Mode::Creative;
+    let catalog_open = matches!(actor.station, Station::Pack)
+        && actor.mode == rustcraft_survival::progress::Mode::Creative;
     if matches!(actor.station, Station::Closed)
         || actor.vitals.health == 0
         || palette.panel.guide.is_some()
-        || creative && matches!(actor.station, Station::Pack) && palette.panel.press.is_some()
+        || !catalog_open && palette.press.is_some()
+        || catalog_open && palette.panel.press.is_some()
     {
         palette.cancel_drag();
         if egui::DragAndDrop::has_payload_of_type::<DragStack>(ctx) {
@@ -417,9 +516,7 @@ pub fn hud(
         }
         return None;
     }
-    if matches!(actor.station, Station::Closed)
-        || (creative && matches!(actor.station, Station::Pack))
-    {
+    if matches!(actor.station, Station::Closed) || catalog_open {
         belt::draw(ctx, actor, *active, &mut cmd);
     }
     if actor.vitals.health == 0 {
@@ -439,10 +536,11 @@ pub fn hud(
     if matches!(actor.station, Station::Closed) {
         return None;
     }
-    if matches!(actor.station, Station::Pack)
-        && actor.mode == rustcraft_survival::progress::Mode::Creative
-    {
-        let action = palette.show(ctx, *active).or(cmd);
+    if catalog_open {
+        let mut action = palette.show(ctx, *active).or(cmd);
+        if !palette.valid_gesture(ctx, actor) && !matches!(action, Some(Command::Close)) {
+            action = None;
+        }
         inventory::carried(ctx, actor.pack.cursor);
         match action {
             Some(Command::Click(Slot::Belt(index), _)) if touch() => {
@@ -453,7 +551,21 @@ pub fn hud(
             | Some(Command::Click(Slot::Belt(index), _)) => *active = index as usize,
             _ => {}
         }
-        return action;
+        // The host can receive another change after the last rendered
+        // frame. Bind destructive catalog actions to the displayed stack.
+        return match action {
+            Some(Command::CreativeAssign(index, slot)) => Some(Command::CatalogSlot {
+                slot,
+                index: Some(index),
+                expected: *actor.pack.items.belt.get(usize::from(slot))?,
+            }),
+            Some(Command::QuickMove(Slot::Belt(slot))) => Some(Command::CatalogSlot {
+                slot,
+                index: None,
+                expected: *actor.pack.items.belt.get(usize::from(slot))?,
+            }),
+            other => other,
+        };
     }
     palette.panel.touch = touch();
     inventory::panel(

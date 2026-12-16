@@ -347,3 +347,73 @@ fn a_sweep_rechecks_the_live_cursor_slots_and_station_once() {
     g.run(Command::Close);
     assert_eq!(g.actor.pack.items.belt[0], stack(5, 2));
 }
+
+#[test]
+fn place_one_never_exchanges_an_unlike_stack_but_primary_still_swaps() {
+    let dirt = Stack::one(3);
+    let diamonds = stack(264, 64).unwrap();
+    let dyed = Stack {
+        meta: 14,
+        count: 32,
+        ..Stack::one(35)
+    };
+    for (station, slot, old, new) in [
+        (None, Belt(2), dirt, diamonds),
+        (None, Bag(0), Stack::one(35), dyed),
+        (None, Grid(4), dirt, diamonds),
+        (None, Armor(0), Stack::one(298), Stack::one(310)),
+        (Some(Block::CraftingTable), Grid(8), dirt, diamonds),
+        (Some(Block::Chest), Chest(4), dirt, diamonds),
+        (
+            Some(Block::Furnace),
+            SmeltInput,
+            Stack::one(15),
+            Stack::one(14),
+        ),
+        (Some(Block::Furnace), Fuel, Stack::one(263), Stack::one(5)),
+        (
+            Some(Block::BrewingStand),
+            Brew(0),
+            Stack::one(373),
+            Stack {
+                meta: 16,
+                ..Stack::one(373)
+            },
+        ),
+        (
+            Some(Block::BrewingStand),
+            Brew(3),
+            Stack::one(353),
+            Stack::one(372),
+        ),
+    ] {
+        let mut g = Session::open(station);
+        g.actor.pack.cursor = Some(old);
+        g.run(Command::Click(slot, false));
+        assert_eq!(g.actor.pack.cursor, None, "{slot:?}");
+        g.actor.pack.cursor = Some(new);
+        g.run(Command::Click(slot, true));
+        assert_eq!(g.actor.pack.cursor, Some(new), "{slot:?}");
+        g.run(Command::Click(slot, false));
+        assert_eq!(g.actor.pack.cursor, Some(old), "{slot:?}");
+        g.run(Command::Click(Bag(20), false));
+        g.run(Command::Click(slot, false));
+        assert_eq!(g.actor.pack.cursor, Some(new), "{slot:?}");
+    }
+}
+
+#[test]
+fn secondary_splits_rounding_up_and_places_at_most_one() {
+    let mut g = Session::open(None);
+    g.actor.pack.items.belt[0] = stack(5, 9);
+    g.actor.pack.items.bag[1] = stack(5, 63);
+    g.run(Command::Click(Belt(0), true));
+    assert_eq!(g.actor.pack.items.belt[0], stack(5, 4));
+    for (slot, left) in [(Bag(0), 4), (Bag(1), 3), (Bag(1), 3), (Belt(0), 2)] {
+        g.run(Command::Click(slot, true));
+        assert_eq!(g.actor.pack.cursor, stack(5, left));
+    }
+    assert_eq!(g.actor.pack.items.bag[0], stack(5, 1));
+    assert_eq!(g.actor.pack.items.bag[1], stack(5, 64));
+    assert_eq!(g.actor.pack.items.belt[0], stack(5, 5));
+}

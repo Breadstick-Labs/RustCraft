@@ -83,6 +83,25 @@ pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
 
 impl Life {
     pub(super) fn transfer_action(&mut self, actor: &mut Explorer, cmd: Command) -> bool {
+        let cmd = match cmd {
+            Command::CatalogSlot {
+                slot,
+                expected,
+                index,
+            } => {
+                if actor.mode != Mode::Creative
+                    || !matches!(actor.station, Station::Pack)
+                    || actor.pack.items.belt.get(usize::from(slot)) != Some(&expected)
+                {
+                    return true;
+                }
+                match index {
+                    Some(index) => Command::CreativeAssign(index, slot),
+                    None => Command::QuickMove(Slot::Belt(slot)),
+                }
+            }
+            other => other,
+        };
         if !matches!(
             cmd,
             Command::Spread(_)

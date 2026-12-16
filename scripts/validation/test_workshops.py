@@ -22,14 +22,15 @@ class Workshops(unittest.TestCase):
                                                  break_xp=left, orbs=int(left > 0))
         swaps = {}
         for op in ("left", "right", "drag", "key", "quick", "spread"):
-            free = op in ("left", "right", "drag", "key")
+            free = op in ("left", "drag", "key")
             swaps[op] = dict(pairs=289, prior_ticks=199, rejected=0 if free else 272,
                              kept=23 if free else 17, reset=266 if free else 0)
         cases = dict(smelt_xp=xp, smelt={k: dict(output=v["output"]) for k, v in xp.items()},
                      smelt_take=grabs, smelt_swap=swaps)
         workshops.validate_furnace_credit(cases)
         for row, field in [(xp["365"], "second_xp"), (grabs["quick/0"], "taken_xp"),
-                           (grabs["drag/1"], "break_xp"), (swaps["key"], "reset")]:
+                           (grabs["drag/1"], "break_xp"), (swaps["key"], "reset"),
+                           (swaps["right"], "rejected")]:
             with patch.dict(row, {field: row[field] + 1}), self.assertRaisesRegex(ValueError, field):
                 workshops.validate_furnace_credit(cases)
         del grabs["right/64"]

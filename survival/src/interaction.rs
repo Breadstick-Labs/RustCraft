@@ -77,6 +77,11 @@ impl Pack {
             if let Some(target) = dest
                 && !hand.matches(*target)
             {
+                // Place one may arrive after a different stack fills the
+                // destination. Only a whole-stack gesture can swap it.
+                if secondary {
+                    return false;
+                }
                 std::mem::swap(dest, cursor);
                 return true;
             }

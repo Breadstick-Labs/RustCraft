@@ -284,3 +284,49 @@ fn two_generated_halves_share_one_loot_view_across_restarts() -> Result<()> {
     assert_eq!(inventory(&reopened, &saved), original);
     Ok(())
 }
+
+#[test]
+fn delayed_single_deposit_cannot_exchange_a_stack_with_another_players_deposit() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut game = Realm::open(dir.path(), "33", None)?;
+    station(&mut game, Block::Chest)?;
+    let send = |game: &mut Realm, id, command| {
+        game.input(
+            &id,
+            Input {
+                command: Some(command),
+                ..Default::default()
+            },
+        )
+    };
+    for (id, x) in [(READER, 15.15), (BUILDER, 15.85)] {
+        game.online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([x, 110., 18.5]);
+        send(&mut game, id, Command::Use)?;
+    }
+    game.step();
+    let mut view = Baseline::default();
+    let before = game.frame(&BUILDER, &mut view)?;
+    assert_eq!(before.chest.unwrap()[0], None);
+    let carried = Stack {
+        count: 64,
+        ..Stack::one(264)
+    };
+    let deposit = Stack::one(3);
+    game.explorers.get_mut(&READER).unwrap().pack.cursor = Some(deposit);
+    game.explorers.get_mut(&BUILDER).unwrap().pack.cursor = Some(carried);
+    send(&mut game, READER, Command::Click(Slot::Chest(0), false))?;
+    for _ in 0..4 {
+        game.step();
+    }
+    send(&mut game, BUILDER, Command::Click(Slot::Chest(0), true))?;
+    game.step();
+    let after = game.frame(&BUILDER, &mut view)?;
+    assert_eq!(after.chest.unwrap()[0], Some(deposit));
+    assert_eq!(after.explorer.pack.cursor, Some(carried));
+    assert!(game.explorers[&READER].pack.cursor.is_none());
+    Ok(())
+}

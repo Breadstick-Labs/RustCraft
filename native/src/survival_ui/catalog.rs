@@ -11,6 +11,8 @@ impl Ingredient {
     pub fn label(self) -> String {
         if self.any && matches!(self.stack.id, 6 | 17 | 18 | 35 | 44 | 98 | 263 | 351) {
             format!("Any {}", item(self.stack.id).unwrap().name)
+        } else if !self.any && self.stack.id == 261 && self.stack.meta == 0 {
+            "Bow (undamaged, unenchanted)".into()
         } else {
             labels::name(Some(self.stack))
         }
@@ -71,6 +73,10 @@ impl Plan {
             side: 1,
             shapeless: false,
         }
+    }
+
+    pub fn requires_fire(&self) -> bool {
+        self.cells.iter().flatten().any(|i| i.stack.id == 51)
     }
 
     pub fn station(&self) -> &'static str {
@@ -220,5 +226,77 @@ mod tests {
             [(5, 3), (280, 2)]
         );
         assert!(book.items.iter().all(|e| !e.label.contains('?')));
+    }
+
+    #[test]
+    fn guide_distinguishes_exact_inputs_from_examples() {
+        let book = Catalog::new();
+        let input = |output, id| {
+            book.plans
+                .iter()
+                .find(|p| p.output.id == output)
+                .unwrap()
+                .cells
+                .iter()
+                .flatten()
+                .find(|i| i.stack.id == id)
+                .copied()
+                .unwrap()
+        };
+        let bow = input(23, 261);
+        assert_eq!(bow.label(), "Bow (undamaged, unenchanted)");
+        for meta in [0, 1, 384, 1 << 13] {
+            assert_eq!(
+                bow.accepts(Stack {
+                    meta,
+                    ..Stack::one(261)
+                }),
+                meta == 0
+            );
+        }
+        let bed = input(355, 35);
+        let dye = book
+            .plans
+            .iter()
+            .find(|p| p.output.id == 35 && p.output.meta == 15)
+            .unwrap();
+        let white = dye
+            .cells
+            .iter()
+            .flatten()
+            .find(|i| i.stack.id == 35)
+            .unwrap();
+        assert_eq!(bed.label(), "Any Wool");
+        assert_eq!(white.label(), "White Wool");
+        for meta in 0..16 {
+            let wool = Stack {
+                meta,
+                ..Stack::one(35)
+            };
+            assert!(bed.accepts(wool));
+            assert_eq!(white.accepts(wool), meta == 0);
+        }
+    }
+
+    #[test]
+    fn fire_recipes_have_creative_armor_and_no_mined_ingredient() {
+        let mut ids: Vec<_> = Catalog::new()
+            .plans
+            .iter()
+            .filter(|p| p.requires_fire())
+            .map(|p| p.output.id)
+            .collect();
+        ids.sort();
+        assert_eq!(ids, [302, 303, 304, 305]);
+        for id in ids {
+            assert!(creative::PALETTE.contains(&(id, 0)));
+        }
+        assert!(!creative::PALETTE.contains(&(51, 0)));
+        assert!(
+            rustcraft_survival::harvest(51, 0, false, true)
+                .unwrap()
+                .drop
+                .is_none()
+        );
     }
 }

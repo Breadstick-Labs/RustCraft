@@ -101,6 +101,13 @@ pub enum Command {
         expected: [char; 15],
         text: [char; 15],
     },
+    /// A graphical catalog gesture can replace a slot or return its contents.
+    /// Never discard a different stack that arrived before the gesture.
+    CatalogSlot {
+        slot: u8,
+        expected: Option<Stack>,
+        index: Option<u16>,
+    },
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {

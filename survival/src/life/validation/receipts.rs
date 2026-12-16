@@ -214,6 +214,96 @@ fn only_committed_unpacking_counts() {
 }
 
 #[test]
+fn delayed_catalog_actions_only_touch_the_displayed_stack() {
+    let mut w = World::new(1);
+    let mut life = Life::default();
+    let mut a = Explorer {
+        mode: Mode::Creative,
+        station: Station::Pack,
+        ..Default::default()
+    };
+    let cursor = Stack::one(4);
+    a.pack.cursor = Some(cursor);
+    let expected = Stack::one(17);
+    let variants = [
+        ("item", Some(Stack::one(264))),
+        (
+            "variant",
+            Some(Stack {
+                meta: 2,
+                ..expected
+            }),
+        ),
+        (
+            "count",
+            Some(Stack {
+                count: 2,
+                ..expected
+            }),
+        ),
+        ("empty", None),
+    ];
+    let index = crate::creative::search("1")
+        .find(|(_, s, _)| s.id == 1)
+        .unwrap()
+        .0;
+    for slot in 0..9u8 {
+        let pos = usize::from(slot);
+        for (kind, live) in variants {
+            for (what, index) in [("return", None), ("assign", Some(index))] {
+                a.pack.items.belt[pos] = live;
+                let command = |expected| Command::CatalogSlot {
+                    slot,
+                    expected,
+                    index,
+                };
+                let original = a.pack.clone();
+                act(&mut life, &mut w, &mut a, command(Some(expected)));
+                assert_eq!(a.pack.items, original.items);
+                assert_eq!(a.pack.cursor, Some(cursor));
+                let kept = a.pack.items.belt[pos];
+                act(&mut life, &mut w, &mut a, command(live));
+                let result = a.pack.items.belt[pos];
+                assert_eq!(
+                    result,
+                    index.and_then(|i| crate::creative::stack(i as usize))
+                );
+                assert_eq!(a.pack.cursor, Some(cursor));
+                record(
+                    "catalog_edit",
+                    format!("{slot}/{what}/{kind}"),
+                    json!({
+                        "kept":kept,"result":result,"cursor":a.pack.cursor
+                    }),
+                );
+            }
+        }
+    }
+    // A late catalog command cannot make a stack after closing or
+    // entering the survival pack, even when the expected slot is empty.
+    a.pack.items.belt[0] = None;
+    for (station, mode) in [
+        (Station::Closed, Mode::Creative),
+        (Station::Pack, Mode::Survival),
+        (Station::Pack, Mode::Hardcore),
+    ] {
+        a.station = station;
+        a.mode = mode;
+        act(
+            &mut life,
+            &mut w,
+            &mut a,
+            Command::CatalogSlot {
+                slot: 0,
+                expected: None,
+                index: Some(index),
+            },
+        );
+        assert!(a.pack.items.belt[0].is_none());
+    }
+}
+
+#[test]
 fn catalog_creation_is_not_a_receipt() {
     let mut a = Explorer {
         station: Station::Pack,
