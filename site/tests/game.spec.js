@@ -393,6 +393,16 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
 test.describe('touch controls', () => {
   test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
 
+  async function controlPaint(page) {
+    await page.addInitScript(() => {
+      const next = window.requestAnimationFrame.bind(window)
+      window.requestAnimationFrame = fn => next(function paint(t) {
+        if (window.pausePaint) next(paint)
+        else fn(t)
+      })
+    })
+  }
+
   test('a cancelled touch keeps the meal and a held Use feeds a hungry player', async ({ page, context }) => {
     await survivalFixture(page, info => {
       info.explorer.pack.items.belt[0] = { id: 366, count: 1, meta: 0 }
@@ -441,13 +451,7 @@ test.describe('touch controls', () => {
   test('Eat bypasses a dispenser in reach while Use loads it', async ({ page, context }) => {
     // A slow display can deliver a cancellation and a second deliberate
     // press before the game draws another frame.
-    await page.addInitScript(() => {
-      const next = window.requestAnimationFrame.bind(window)
-      window.requestAnimationFrame = fn => next(function paint(t) {
-        if (window.pausePaint) next(paint)
-        else fn(t)
-      })
-    })
+    await controlPaint(page)
     await survivalFixture(page, info => {
       const belt = info.explorer.pack.items.belt
       belt[0] = { id: 23, count: 1, meta: 0 }
@@ -541,6 +545,7 @@ test.describe('touch controls', () => {
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.setViewportSize({ width: 844, height: 390 })
+    await controlPaint(page)
     await page.addInitScript(() => {
       Element.prototype.requestPointerLock = () => { window.triedToLock = true }
     })
@@ -633,13 +638,31 @@ test.describe('touch controls', () => {
     const stick = { id: 1, x: 79, y: 213 }
     const look = { id: 2, x: 451, y: 105 }
     const jump = { id: 3, x: 795, y: 292 }
-    await touch('touchStart', stick, look, jump)
-    await touch('touchMove', { ...stick, y: 183 }, { ...look, x: 515 }, jump)
-    await expect(control('walk')).toHaveClass(/sprint/)
-    await expect(control('jump')).toHaveClass(/pressed/)
-    await frames(page, 6)
-    await touch('touchCancel')
+    // Hold Jump through one launch. Six paints plus the browser round trips
+    // can span multiple landings on a software GPU. Each simulation frame
+    // advances at most 100 ms, so bound the press while checking all fingers.
+    await page.evaluate(() => { window.pausePaint = true })
+    try {
+      await touch('touchStart', stick, look, jump)
+      await touch('touchMove', { ...stick, y: 183 }, { ...look, x: 515 }, jump)
+      await expect(control('walk')).toHaveClass(/sprint/)
+      await expect(control('jump')).toHaveClass(/pressed/)
+      await page.evaluate(() => new Promise(resolve => {
+        let remaining = 4
+        window.pausePaint = false
+        requestAnimationFrame(function sample() {
+          if (--remaining) return requestAnimationFrame(sample)
+          window.pausePaint = true
+          resolve()
+        })
+      }))
+      await touch('touchCancel')
+    } finally {
+      await page.evaluate(() => { window.pausePaint = false })
+    }
     await expect(page.locator('#touch .pressed, #touch .sprint')).toHaveCount(0)
+    // Let the player reach the ground again to catch a stuck jump button.
+    await Promise.all([frames(page, 12), page.waitForTimeout(900)])
     const moved = await save()
     expect(moved.info.life.entities.some(e => e.id === drops[0].id)).toBe(false)
     expect(moved.info.explorer.pack.items.belt[2]).toEqual(held)
@@ -757,13 +780,7 @@ test.describe('touch controls', () => {
 
   test('Creative uses the time between taps even if both arrive before the next frame', async ({ page, context }) => {
     await page.setViewportSize({ width: 390, height: 700 })
-    await page.addInitScript(() => {
-      const request = window.requestAnimationFrame.bind(window)
-      window.requestAnimationFrame = callback => request(function draw(time) {
-        if (window.holdFrame) request(draw)
-        else callback(time)
-      })
-    })
+    await controlPaint(page)
     await page.goto('/play/')
     await screen(page, 'title')
     await page.touchscreen.tap(194, 277)
@@ -779,7 +796,7 @@ test.describe('touch controls', () => {
     const pair = async gap => {
       // Deliver two complete taps to the overlay during one delayed frame.
       // Set the input timestamps explicitly so the GPU speed cannot affect the gap.
-      await page.evaluate(() => { window.holdFrame = true })
+      await page.evaluate(() => { window.pausePaint = true })
       const start = Date.now() / 1000 - 0.6
       try {
         for (const delay of [0, gap]) {
@@ -788,7 +805,7 @@ test.describe('touch controls', () => {
           await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: timestamp + 0.05 })
         }
       } finally {
-        await page.evaluate(() => { window.holdFrame = false })
+        await page.evaluate(() => { window.pausePaint = false })
       }
       await frames(page, 6)
       await page.getByRole('button', { name: 'Pause' }).tap()
