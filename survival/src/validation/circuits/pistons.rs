@@ -41,6 +41,7 @@ fn all_states_survive_a_sticky_stroke_or_are_explicitly_displaced() {
             | 103..=106
             | 111
             | 115
+            | 122
             | 124 => ("displace", PistonHeadEast, Air, Air),
             7
             | 23
@@ -196,6 +197,7 @@ fn displaced_controls_drop_once_without_resetting_the_device_at_the_outlet() {
         (JackOLantern, 91),
         (Melon, 360),
         (Cobweb, 287),
+        (DragonEgg, 122),
         (Cake, 0),
         (SnowLayer, 0),
         (Fire, 0),

@@ -153,7 +153,7 @@ class Gravity(TestCase):
                         impact=14 if path == "head" else 16)
             for path, at, tile, drop in [
                 ("ceiling", 3, 0, True), ("retract", 25, material, False),
-                ("chest", 14, 54, False), ("shift", 25, 34, False),
+                ("chest", 14, 54, False), ("shift", 17 if material == 122 else 25, 34, material == 122),
                 ("filled", 15, 1, True), ("torch", 14, 50, True),
             ]:
                 cases["gravity_edit"][f"{block}/{path}"] = dict(
@@ -164,6 +164,7 @@ class Gravity(TestCase):
             ("gravity_visit", "Gravel/1/head", "terrain", 13),
             ("gravity_visit", "DragonEgg/123/tangent", "drops", [122]),
             ("gravity_visit", "Sand/123/corner", "impact", 14),
+            ("gravity_edit", "DragonEgg/shift", "drops", []),
             ("gravity_edit", "Sand/chest", "stored", None),
             ("gravity_edit", "Sand/retract", "terrain", 0),
             ("gravity_edit", "Gravel/filled", "drops", [13, 13]),

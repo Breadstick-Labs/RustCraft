@@ -405,7 +405,10 @@ fn every_passive_material_relays_the_same_signal_from_each_side() {
             "{block:?}: {signals:?}"
         );
         match block {
-            Stone | Planks | Dirt | Wool | Cobblestone => assert!(conducts, "{block:?}"),
+            Stone | Planks | Dirt | Wool | Cobblestone | NoteBlock => {
+                assert!(conducts, "{block:?}")
+            }
+            _ if block.launch_id() == 23 => assert!(conducts, "{block:?}"),
             Glass | Air | Slab | Fence | Leaves | Water | Lava => assert!(!conducts, "{block:?}"),
             _ => {}
         }
@@ -446,6 +449,122 @@ fn a_full_size_receiver_cannot_bridge_a_gap_before_registration() {
                 read(&mut w, gauge),
                 Tideglass,
                 "{device:?} registered={registered}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_repeater_drives_one_cell_through_a_dispenser_or_note_block() {
+    use Block::*;
+    let mut w = World::new(42);
+    for (_, d) in SIDES {
+        let [switch, input, middle, receiver, beyond] = [-2, -1, 0, 1, 2].map(|i| seam(d, i));
+        for &b in Block::ALL
+            .iter()
+            .filter(|b| matches!(b.launch_id(), 23 | 25))
+        {
+            for registered in [false, true] {
+                let mut m = Machines::default();
+                for [x, y, z] in [switch, input, middle, receiver, beyond] {
+                    w.set(x, y - 1, z, Stone);
+                }
+                place(&mut w, &mut m, switch, Lever, d);
+                place(&mut w, &mut m, input, Repeater, d);
+                if registered {
+                    place(&mut w, &mut m, middle, b, b.device_front().unwrap_or(d));
+                    if b.launch_id() == 23 {
+                        for item in [4, 5] {
+                            assert!(m.load_dispenser(&mut w, middle, item, 0, 64));
+                        }
+                    }
+                } else {
+                    w.set(middle[0], middle[1], middle[2], b);
+                }
+                place(&mut w, &mut m, receiver, NoteBlock, d);
+                place(&mut w, &mut m, beyond, Tideglass, d);
+                let mut notes = Vec::new();
+                let mut actions = Vec::new();
+                for t in 0..=14 {
+                    if t == 0 || t == 7 {
+                        assert!(m.interact(&mut w, switch, t));
+                    }
+                    if t == 4 || t == 8 {
+                        resume(&mut m);
+                    }
+                    m.tick(&mut w, t);
+                    let high = (2..9).contains(&t);
+                    assert_eq!(m.signal(input) > 0, high);
+                    assert_eq!(m.signal(middle) > 0, registered && high);
+                    assert_eq!(
+                        m.signal(receiver) > 0,
+                        high,
+                        "{b:?} {d:?} registered={registered} t={t}"
+                    );
+                    assert_eq!(m.signal(beyond), 0);
+                    for event in m.take_effects() {
+                        match event {
+                            Effect::Note { at, .. } => notes.push((t, at)),
+                            Effect::Dispense {
+                                item, direction, ..
+                            } => actions.push((t, item, direction)),
+                            _ => panic!("{event:?}"),
+                        }
+                    }
+                }
+                let mut expected = vec![(2, receiver)];
+                if registered && b == NoteBlock {
+                    expected.push((2, middle));
+                }
+                notes.sort_unstable();
+                expected.sort_unstable();
+                assert_eq!(notes, expected);
+                if registered && b.launch_id() == 23 {
+                    assert_eq!(actions, [(6, 4, b.device_front().unwrap_or(d))]);
+                } else {
+                    assert!(actions.is_empty());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_relay_releases_dust_on_driver_removal_and_rejects_a_side_facing_driver() {
+    use Block::*;
+    for b in [Dispenser, NoteBlock] {
+        let mut w = World::new(42);
+        let mut m = Machines::default();
+        let [switch, input, load, wire, end] = [-2, -1, 0, 1, 2].map(|i| seam(EAST, i));
+        for [x, y, z] in [switch, input, load, wire, end] {
+            w.set(x, y - 1, z, Stone);
+        }
+        place(&mut w, &mut m, switch, Lever, EAST);
+        place(&mut w, &mut m, input, Repeater, EAST);
+        place(&mut w, &mut m, load, b, EAST);
+        place(&mut w, &mut m, wire, RedstoneWire, EAST);
+        place(&mut w, &mut m, end, RedstoneWire, EAST);
+        assert!(m.interact(&mut w, switch, 0));
+        for t in 0..=12 {
+            if t == 5 {
+                place(&mut w, &mut m, input, Air, EAST);
+                resume(&mut m);
+            }
+            if t == 7 {
+                let side = [0, 0, 1];
+                place(&mut w, &mut m, input, Repeater, side);
+                let driver = [input[0], input[1], input[2] - 1];
+                w.set(driver[0], driver[1] - 1, driver[2], Stone);
+                place(&mut w, &mut m, driver, Lever, side);
+                assert!(m.interact(&mut w, driver, t));
+            }
+            m.tick(&mut w, t);
+            let on = (2..5).contains(&t);
+            assert_eq!(m.signal(input) > 0, on || t >= 9);
+            assert_eq!(m.signal(load) > 0, on);
+            assert_eq!(
+                [m.signal(wire), m.signal(end)],
+                if on { [15, 14] } else { [0, 0] }
             );
         }
     }

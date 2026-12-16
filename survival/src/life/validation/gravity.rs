@@ -155,7 +155,7 @@ fn edits_and_strokes_between_release_and_landing_keep_one_unit_and_their_content
             ("chest", 14),
             ("filled", 15),
             ("ceiling", 3),
-            ("shift", 25),
+            ("shift", if b == DragonEgg { 17 } else { 25 }),
             ("retract", 25),
         ] {
             let (mut w, mut l, observer) = shaft(y, b);
@@ -168,6 +168,7 @@ fn edits_and_strokes_between_release_and_landing_keep_one_unit_and_their_content
                 w.set(16, y - 2, 15, Stone);
             }
             let mut last = 0;
+            let mut drop_at = None;
             for tick in 1..=30 {
                 match (case, tick) {
                     ("torch", 6) => assert!(l.change(&mut w, p, Torch)),
@@ -193,11 +194,15 @@ fn edits_and_strokes_between_release_and_landing_keep_one_unit_and_their_content
                     resume(&mut w, &mut l);
                 }
                 l.take_changes();
+                if !drops(&l).is_empty() {
+                    drop_at.get_or_insert(tick);
+                }
                 if check_unit(&mut w, &l, y, b) {
                     last = tick;
                 }
             }
-            assert_eq!(last + 1, finish, "{case}");
+            let settled = drop_at.unwrap_or(last + 1);
+            assert_eq!(settled, finish, "{b:?}/{case}");
             let base = at(&mut w, p);
             match case {
                 "torch" => assert_eq!(base, Torch),
@@ -209,20 +214,26 @@ fn edits_and_strokes_between_release_and_landing_keep_one_unit_and_their_content
                 }
                 "filled" => assert_eq!([base, w.get(15, y + 1, 15)], [Stone; 2]),
                 "ceiling" => assert_eq!([w.get(15, y + 3, 15), w.get(15, y + 4, 15)], [Stone; 2]),
-                "shift" => assert_eq!([base, w.get(16, y - 1, 15)], [PistonHeadEast, b]),
+                "shift" => assert_eq!(
+                    [base, w.get(16, y - 1, 15)],
+                    [PistonHeadEast, if b == DragonEgg { Air } else { b }]
+                ),
                 "retract" => assert_eq!(base, b),
                 _ => unreachable!(),
             }
             let stacks = drops(&l);
             assert_eq!(
                 stacks.len(),
-                usize::from(matches!(case, "torch" | "filled" | "ceiling"))
+                usize::from(
+                    matches!(case, "torch" | "filled" | "ceiling")
+                        || (b == DragonEgg && case == "shift")
+                )
             );
             record(
                 "gravity_edit",
                 format!("{b:?}/{case}"),
                 json!({
-                    "material":b.launch_id(),"finish":last+1,"terrain":base.launch_id(),"drops":stacks,
+                    "material":b.launch_id(),"finish":settled,"terrain":base.launch_id(),"drops":stacks,
                     "stored":l.chest(p).and_then(|c| c[4])
                 }),
             );

@@ -170,9 +170,12 @@ def validate_gravity(cases):
         block, path = key.split("/")
         material = LOOSE[block]
         finish, terrain = obstacles[path]
+        dislodged = path == "shift" and block == "DragonEgg"
+        if dislodged:
+            finish = 17
         expect(row, f"gravity_edit/{key}", material=material, finish=finish,
                terrain=material if terrain is None else terrain,
-               drops=[material] if path in ("torch", "filled", "ceiling") else [],
+               drops=[material] if dislodged or path in ("torch", "filled", "ceiling") else [],
                stored=dict(id=264, count=7, meta=0) if path == "chest" else None)
 
 

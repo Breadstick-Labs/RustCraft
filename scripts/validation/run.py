@@ -367,7 +367,7 @@ def validate_samples(cases):
         "wake": "use walk damage broken leave unsafe",
         "cooked": "Chicken Pig Cow Mooshroom",
         "displaced": ("RedstoneWire RedstoneTorch Repeater Lever StoneButton StonePlate WoodPlate "
-                      "Torch Ladder Pumpkin JackOLantern Melon Cobweb Cake SnowLayer Fire"),
+                      "Torch Ladder Pumpkin JackOLantern Melon Cobweb Cake SnowLayer Fire DragonEgg"),
         "container": "furnace 282/Survival 282/Creative 335/Survival 335/Creative",
         "support": "Stone Planks Glass Slab Leaves Fence Air",
         "mount": ("RedstoneWire Repeater StonePlate WoodPlate PoweredRail DetectorRail Rail "

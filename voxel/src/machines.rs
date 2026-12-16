@@ -498,15 +498,16 @@ impl Machines {
     }
     fn power(&self, w: &mut World, q: Cell, p: Cell) -> u8 {
         let mut best = self.source(q, p);
-        if best > 0 || self.nodes.contains_key(&q) {
+        if best > 0 || self.nodes.get(&q).is_some_and(|n| !matches!(n.id, 23 | 25)) {
             return best;
         }
-        // A dormant device has no source, but its full cube must not
-        // relay a neighbor's signal either. Only passive opaque supports
-        // can carry power through to a second cell.
+        // A repeater aimed into a dispenser or note block powers its
+        // neighbors even before registration. Read only the driver here.
+        // The receiver's own activation must never feed another cell.
         let support = read(w, q);
+        let repeater_only = matches!(tag(support), 23 | 25);
         if !support.is_solid()
-            || is_device(tag(support))
+            || (is_device(tag(support)) && !repeater_only)
             || crate::lighting::opacity(support) < 15
             || !crate::shape::at(support, [Block::Air; 4], true).full()
         {
@@ -518,6 +519,7 @@ impl Machines {
                 continue;
             }
             if let Some(n) = self.nodes.get(&r)
+                && (!repeater_only || n.id == 93)
                 && n.powered_support(r) == Some(q)
                 && !(n.id == 55 && self.nodes.get(&p).is_some_and(|target| target.id == 55))
             {
