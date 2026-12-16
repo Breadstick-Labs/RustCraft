@@ -2,7 +2,7 @@
 
 The [review ledger](item-audit-1.5.0.csv) covers **699 unique keys** in 137 groups. Each of the 384 stacks and 315 serialized states has an observation and a follow-up. The verdict records the first inspection. Read the follow-up for the result of the art pass.
 
-Use `ID:meta` for a stack and `#N` for a state in [Item Studio](../item-studio.md). The number spaces differ. For example, `123:0` is Tideglass and `#123` is live wire. One stack key covers the day and night cards.
+Use `ID:meta` for a stack and `#N` for a state in [RustCraft Studio](../item-studio.md). The number spaces differ. For example, `123:0` is Tideglass and `#123` is live wire. One stack key covers the day and night cards.
 
 ## Results
 
@@ -38,7 +38,7 @@ The six new plates face east, west, up, down, south and north in order from `#30
 
 The following findings describe the original 690 keys at `79dcca5`, before the new directional heads, filled cauldrons and visual fixes. The first 128 rows of the ledger preserve the observations.
 
-[Item Studio](../item-studio.md) enumerated 265 item definitions, 270 Creative choices and 384 unique stacks, including 69 reachable bottle variants. The review covered 24 day sheets, 24 night sheets and eight state sheets. Each stack was checked in both light settings at slot size and enlarged, placed or centered, on the ground, in the first-person crop and on an explorer. The 306 state cards show two daytime angles and a night view. Air is the reference.
+[RustCraft Studio](../item-studio.md) enumerated 265 item definitions, 270 Creative choices and 384 unique stacks, including 69 reachable bottle variants. The review covered 24 day sheets, 24 night sheets and eight state sheets. Each stack was checked in both light settings at slot size and enlarged, placed or centered, on the ground, in the first-person crop and on an explorer. The 306 state cards show two daytime angles and a night view. Air is the reference.
 
 | Baseline finding | Stacks | States | Meaning |
 | --- | ---: | ---: | --- |

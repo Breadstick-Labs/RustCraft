@@ -1,6 +1,6 @@
-# Direct a film with RustCraft QA Studio
+# Direct a film with RustCraft Studio
 
-[Open QA Studio](item-studio.md#try-a-scene) · [Play and edit](#play-and-edit) · [Make a video](#make-a-video) · [Compare two takes](#compare-two-takes) · [Language reference](#language-reference)
+[Open Studio](item-studio.md#try-a-scene) · [Play and edit](#play-and-edit) · [Make a video](#make-a-video) · [Compare two takes](#compare-two-takes) · [Language reference](#language-reference)
 
 A `.shot` file describes a film as a sequence of shots. You choose a seed, place blocks, cast actors and tell the camera where to look. Studio rebuilds each shot in memory, including the movement and edits before the frame you request. Keep the script to film the same action with new artwork.
 
@@ -54,10 +54,12 @@ The first camera key sets the starting position. The `smooth` on the destination
 | Find a moment | Click or drag the timeline, change **Frame** or choose **Jump to shot**. **Prev** and **Next** step one frame. Left and right arrows work outside text fields. |
 | Find the matching line | Dots show `at` cues within the shot. Amber dots include camera keys. Hover to see the frame and line. **Show line N** in the source pane scrolls to the latest cue or the shot header. |
 | Check a camera | The shot name shows its local frame. **Frame** shows the output number. Hover over FOV and clock for the first camera sample and scene fingerprint. The displayed X and Z include the half-block centering offset. |
-| Change the terrain | **Terrain → Open PNG…** loads the same terrain pack in Scripts and Items. Press **F5** to reload that file, or choose **Use original** to switch back. |
-| Capture | **Export → Current frame**, **Preview film**, **Full film** or **MP4 + frames**. Choose an empty folder for each take. |
+| Change the terrain | **Terrain → Open PNG…** loads the same terrain pack in Scripts, Items and the Field stage in Actors. Press **F5** to reload that file, or choose **Use original** to switch back. |
+| Capture | **Export → Current frame**, **Preview film**, **Full film**, **WebM + frames** or **MP4 + frames**. Choose an empty folder for each take. |
 
-A dot beside the script name marks unsaved edits. Studio asks before replacing a changed script or closing it. Choose **Keep Studio open** to return and save your work.
+During playback, **Check all** and **Prepare** pause the film. Opening **Export** or **Agent** also pauses it at the selected frame. Studio finishes any frame already in progress before starting a job. Use **Cancel** to stop the job. Press **Play** or use Space outside text fields to resume.
+
+A dot beside the script name marks unsaved edits. Studio asks before replacing a changed script or closing it. Choose **Keep editing** when switching scripts or **Keep Studio open** when closing to return and save your work.
 
 You can play immediately. If the preview slows down at a cut, choose **Prepare**. Playing and seeking then use the prepared frames without rebuilding the terrain. Editing the script, choosing **Apply**, successfully reloading a texture pack with **F5** or closing Studio discards this temporary file.
 
@@ -67,36 +69,59 @@ Preview frames are at most 640 pixels on the longer side. Full film and current 
 ./rustcraft-studio edit examples/shots/before-nightfall.shot --prepare
 ```
 
+### Work with a coding agent
+
+1. Open **Agent** and choose **Copy Codex setup…** for a TOML entry or **Copy MCP setup…** for JSON. Select an existing folder of scripts your agent can read and save. Follow the [Studio agent guide](studio-agents.md) to connect your Model Context Protocol (MCP) client.
+2. Save your script directly in that folder or open a built-in example. Go to the frame you want to change and choose **Agent → Copy request**. Paste the prompt into your agent chat and describe the edit. The prompt includes the filename or example ID and the current frame. For saved files it also includes the source hash so the agent can check it has the same version. It asks the agent to check the film, preview the change and save a new copy.
+3. Use **Open…** to inspect that copy. If your current file changed on disk, choose **Agent → Reload from disk**. Studio asks before replacing an unsaved draft.
+
 ### Examples to borrow from
 
 | Script | What to look for |
 | --- | --- |
 | [Workshop](../examples/shots/workshop.shot) | A moving camera, two hand actions, wood chips at frame 30 and a torch at 53. |
 | [Homecoming](../examples/shots/doorway.shot) | First person. Open a door, walk inside, close it and start a meal. Check both halves of the door after opening. |
+| [First Flight](../examples/shots/flight.shot) | A four-second camera move follows an egg over a farm and settles at the chick’s height. |
 | [Before Nightfall](../examples/shots/before-nightfall.shot) | The 24-second homepage film. Six staged shots, an orbit around a time-lapse build and a loop point inside a moving shot. |
 | [Gallery](../examples/shots/gallery.shot) | A flock, a meal, a bed pose and single-frame stills. The chick appears at frame 74. |
 
+### Follow the egg in First Flight
+
+Choose **Examples → First Flight**, set **Frame** to 53 and press **Next**. At frame 54, **Show line N** takes you to `at 54 recast pip young Chicken`. The egg becomes a chick. The next line puts its feet on the ground. The actor keeps the name `pip` and follows the remaining pose keys. Step back with **Prev** to see the egg again.
+
+To change the sheep on the left, find `mob fern Sheep dye 3`, replace `3` with `14` and press **Apply**. Use the [Actors tab](item-studio.md#inspect-actors) to look up other wool colors or start a new film with a different species.
+
 ## Make a video
 
-For a ready-to-share video, choose **Export → MP4 + frames** and an empty folder. Studio writes a silent H.264 video called `film.mp4` alongside the original PNGs and script. This option requires an even width and height and a separate installation of FFmpeg with libx264. Put `ffmpeg` on your PATH before launching Studio. On macOS, Studio also checks the usual Homebrew locations.
+Apply your script, run **Check all**, then choose **Export** and select a new or empty folder. Use a separate folder for each take.
+
+| Export | Result | What you need |
+| --- | --- | --- |
+| **WebM + frames** | `film.webm` with VP9, recommended for sharing on the web | FFmpeg with `libvpx-vp9` |
+| **MP4 + frames** | `film.mp4` for players and editors that need H.264 | FFmpeg with `libx264` |
+| **Full film** | The complete lossless PNG sequence | Studio alone |
+
+Both movie options keep the PNGs and produce a silent video at the script’s frame rate. Install FFmpeg separately and put `ffmpeg` on your PATH before launching Studio. On macOS, Studio also checks the usual Homebrew locations. Opening or playing a script never starts FFmpeg. See [Video export and licensing](studio-video.md) for setup and sharing guidance.
+
+From a terminal, choose one movie format per command. Omit both flags for PNGs alone.
 
 ```sh
-./rustcraft-studio film examples/shots/workshop.shot workshop-video --mp4
+./rustcraft-studio film examples/shots/workshop.shot workshop-webm --webm
+./rustcraft-studio film examples/shots/workshop.shot workshop-mp4 --mp4
 ```
 
-Use `--preview --mp4` for a small movie. MP4 export needs the entire sequence, so leave off `--range` and `--step`. Only the operator can request encoding. Opening a script never runs FFmpeg. For the exact color grade of the website film, follow [the hero production guide](https://github.com/Breadstick-Labs/RustCraft/blob/v1.5.0/site/HERO.md).
+Both formats require an even output width and height and the entire sequence. Add `--preview` for a smaller movie. Reserve `--range` and `--step` for PNG captures.
 
-To work without FFmpeg or use your own encoder, export a lossless image sequence.
+The folder includes the exact script as `source.shot`. Studio writes `film.json` once the numbered images are complete. If encoding fails or you cancel it after this point, the sequence is still usable. Stopping earlier may leave a partial folder. Use a new folder for the next attempt. A single-frame export keeps its output number, so frame 24 is `0024.png`.
 
-1. Apply your script and run **Check all**. Choose **Export → Full film** and select a fresh folder called `take`.
-2. Wait for Studio to finish. The folder contains numbered PNGs, a copy of the exact script as `source.shot` and a `film.json` manifest. The manifest marks a complete image sequence, even if later video encoding fails. A single-frame export keeps its output number, so frame 24 is `0024.png`. Cancellation or an error may leave a partial folder. Use a new folder for the next attempt.
-3. Import the PNGs as an image sequence at the script’s `fps` in a video editor. Add audio there if you like. With FFmpeg and libx264 installed separately, the following command makes a silent MP4 for Lamplight. Run it from the parent of `take`.
+To add sound or edit a take, import the PNGs into a video editor as an image sequence. You can also encode existing frames directly. For Lamplight at 24 fps, run one of the following commands from the parent of the folder named `take`.
 
 ```sh
+ffmpeg -framerate 24 -i take/%04d.png -an -c:v libvpx-vp9 -b:v 0 -crf 28 -pix_fmt yuv420p lamplight.webm
 ffmpeg -framerate 24 -i take/%04d.png -an -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart lamplight.mp4
 ```
 
-Match `-framerate` to the script. Use `30` for the bundled films. Choose even dimensions for this MP4 format. A sparse export leaves gaps in its numbering, so use a full export for this command.
+Match `-framerate` to the script. Use `30` for the bundled films. For the exact color grade of the website film, follow [the hero production guide](https://github.com/Breadstick-Labs/RustCraft/blob/v1.5.0/site/HERO.md).
 
 ### Add a second shot
 
@@ -118,6 +143,13 @@ camera 3.5, 1.2, -1.4 - walk | 0.25, 0.65, 1.55 - walk | 43
 ```
 
 The adult sheep, lamb and camera all use `walk`. It travels from 0 toward 5 over the shot, easing into and out of the move. Subtracting the same value from each Z coordinate keeps the camera beside the pair. Try changing `5` to `3` for a shorter walk.
+
+To change the fleece during the walk, append two cues to Together. At local frame 24 (output 96) the adult loses its wool. At local frame 48 (output 120) it gets a red coat. The lamb and camera keep moving on the same paths.
+
+```text
+at 24 recast Fern mob Sheep shorn
+at 48 recast Fern mob Sheep dye 14
+```
 
 ## Compare two takes
 
@@ -210,7 +242,7 @@ at 70 camera cut 1, 1.5, 3 | 0, 1, 0 | 50
 
 The first triple is the eye. The second is the point to look at. The final number is the vertical field of view in degrees, 1–160. Camera and actor coordinates are relative to the center of the origin block on X and Z and its bottom on Y. Keep the eye inside drawn columns and out of solid cells throughout the move. Give the eye and aim different positions. For an overhead shot, try `camera 0, 7, 0 | 0, 0, 0 | 45`. In a perfectly vertical view, −Z points to the top of the frame.
 
-For a first-person shot, declare a player and use `pov Kai 70` in place of the camera track. The optional field of view defaults to 70°. The view follows the player’s pose. Standing eye height is 1.62 blocks, crouching height 1.50. Keep the viewpoint player visible and awake.
+For a first-person shot in Lamplight, remove both camera lines and insert `pov Kai 70` just after `pose Kai`. Declare the player before using `pov`. The optional field of view defaults to 70°. The view follows the player’s pose. Standing eye height is 1.62 blocks, crouching height 1.50. Keep the viewpoint player visible and awake.
 
 `clock VALUE` controls the sky. It defaults to 6000, accepts values from 0 to 16,777,216 and truncates to whole ticks. Try 700 for morning or 12800 for dusk. Studio derives clear-weather brightness from this clock. To specify brightness separately, use `daylight VALUE` in the range 0–1.
 
@@ -218,17 +250,21 @@ A track starts at 0. Add keys in increasing frame order for that track. On the *
 
 ### Cast and actions
 
-Declare each actor before its first cue. Every actor needs an initial `pose`, even if you hide it at first.
+Declare each actor before its first cue. Every actor needs an initial `pose`, even if you hide it at first. In [Actors](item-studio.md#inspect-actors), choose **Open in Scripts** for a complete 60-frame example or **Copy actor** to paste just the declaration and pose into a shot. A preview key such as `mob:Sheep` becomes `mob Fern Sheep` in the script, where `Fern` is a name you choose.
 
 | Command | Meaning |
 | --- | --- |
 | `player NAME OUTFIT` | Choose `keeper`, `coast` or `grove`. |
-| `mob NAME KIND` or `young NAME KIND` | Cast an adult or young creature. |
+| `mob NAME KIND` or `young NAME KIND` | Cast an adult or young creature. Use `young` for the small slime and magma cube. |
+| `mob NAME Sheep [dye N] [shorn]` | Choose wool color 0–15 (default 0) and optionally remove the fleece. The same options work with `young`. |
+| `mob NAME SaddledPig` or `mob NAME ChargedCreeper` | Cast a special adult model. Each has a single form. |
+| `mob NAME Dragon` | Stage one visible dragon at a time. Its center follows the pose, starting toward +Z and turning with horizontal motion. The wings follow the shot clock. This pose leaves the terrain intact and omits encounter crystals. |
+| `projectile NAME KIND` | Stage a moving prop, such as `projectile pip Egg`. Use `pose` to draw its path. |
 | `drop NAME STACK` | Put an item in the scene as an actor. |
-| `pose NAME X,Y,Z` | Position a creature or drop. For a player use `pose NAME X,Y,Z,YAW,PITCH`. |
+| `pose NAME X,Y,Z` | Position a creature, projectile or drop. For a player use `pose NAME X,Y,Z,YAW,PITCH`. |
 | `show NAME on` or `off` | Show or hide an actor. Actors start visible. |
-| `recast NAME TYPE VALUE` | Replace a creature or drop on its existing track. For example, `at 74 recast third young Chicken`. |
-| `hearts NAME on` or `off` | Show or clear hearts on an adult creature. |
+| `recast NAME TYPE VALUE` | After frame 0, switch a non-player actor to `mob`, `young`, `projectile` or `drop` on its existing track. Include the new kind or stack and any appearance options. |
+| `hearts NAME on` or `off` | Show or clear hearts on an ordinary adult creature. Turn them off before switching to a young, special or non-creature model. |
 | `hold NAME STACK` or `none` | Equip or clear a player’s hand. |
 | `swing NAME [PHASE]` | Start a six-tick swing. An optional expression can drive the phase from 6 down to 0. |
 | `crouch NAME on` or `off` | Toggle the crouching pose. |
@@ -239,6 +275,8 @@ Declare each actor before its first cue. Every actor needs an initial `pose`, ev
 Player poses use feet position and radians. Yaw 0 faces −Z. Yaw `pi/2` faces +X. Positive pitch looks up. Keep pitch between `-pi/2` and `pi/2`. Use a single cue per property per actor per frame. `hold` and `meal` share the hand track.
 
 Creature kinds are `Blaze`, `CaveSpider`, `Chicken`, `Cow`, `Creeper`, `Enderman`, `Ghast`, `MagmaCube`, `Mooshroom`, `Pig`, `Pigman`, `Sheep`, `Silverfish`, `Skeleton`, `Slime`, `SnowGolem`, `Spider`, `Squid`, `Villager`, `Wolf` and `Zombie`.
+
+Projectile kinds are `Eye`, `Arrow`, `Snowball`, `Egg`, `Pearl`, `Splash`, `GhastFireball`, `BlazeFireball`, `SkeletonArrow` and `GolemSnowball`. The model follows its pose keys. Studio uses the direction of travel for models with a heading. Script landings and transformations explicitly, as in [First Flight](../examples/shots/flight.shot). There is no automatic gravity, collision or hatching.
 
 ### Expressions and timing
 

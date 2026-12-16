@@ -1,5 +1,6 @@
-//! QA Studio. The window and batch review sheets share
+//! Studio. The window and batch review sheets share
 //! this stage and the game's actual landscape, actor, and hand passes.
+mod actors;
 mod catalog;
 mod cinema;
 mod export;
@@ -28,7 +29,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--pack terrain.png] [export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | film SCRIPT DIRECTORY [--preview] [--mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]]]";
+pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--pack terrain.png] [--mcp [DIRECTORY] | actors [list] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [dye 0-15] [shorn] [walk] [front|side|back] [night] [field] [frame 0-79]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -38,6 +39,11 @@ const HAND_FRAMES: [(&str, [u32; 2]); 4] = [
     ("9:16", [144, 256]),
     ("21:9", [448, 192]),
 ];
+
+fn studio_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../../assets/studio.png"))
+        .expect("valid embedded Studio icon")
+}
 
 pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     if matches!(args, [opt] if opt == "--smoke-test") {
@@ -57,11 +63,18 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
         ..Default::default()
     };
     match args {
+        [mode, rest @ ..] if mode == "--mcp" && rest.len() <= 1 => {
+            cinema::mcp::serve(config, &pixels, rest.first().map(Path::new))
+                .map_err(|e| format!("{e:#}"))?;
+        }
+        [mode, cmd] if mode == "actors" && cmd == "list" => println!("{}", actors::listing()),
         args if args.is_empty()
+            || matches!(args,[mode] if mode=="actors")
             || (args[0] == "edit"
                 && (args.len() <= 2 || matches!(args,[_,_,opt] if opt=="--prepare"))) =>
         {
-            let scripting = !args.is_empty();
+            let actors = matches!(args,[mode] if mode=="actors");
+            let scripting = !args.is_empty() && !actors;
             let prepare = args.len() == 3;
             let path = args.get(1).map(PathBuf::from);
             let options = eframe::NativeOptions {
@@ -71,20 +84,24 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 viewport: egui::ViewportBuilder::default()
                     .with_inner_size([1240., 800.])
                     .with_min_inner_size([900., 630.])
-                    .with_icon(crate::preview::app_icon()),
+                    .with_icon(studio_icon()),
                 ..Default::default()
             };
             eframe::run_native(
-                "RustCraft QA Studio",
+                "RustCraft Studio",
                 options,
                 Box::new(move |cc| {
                     let mut studio = ui::Studio::new(
                         &cc.egui_ctx,
-                        cc.wgpu_render_state.clone().ok_or("QA Studio needs WGPU")?,
+                        cc.wgpu_render_state
+                            .clone()
+                            .ok_or("RustCraft Studio needs WGPU")?,
                         &pixels,
                         pack,
                     );
-                    if scripting {
+                    if actors {
+                        studio.open_actors();
+                    } else if scripting {
                         studio.open_scripts(path.as_deref(), prepare);
                     }
                     Ok(Box::new(studio))
@@ -95,6 +112,21 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
             cinema::run(config, &pixels, args).map_err(|e| format!("{e:#}"))?;
         }
         [mode, dir] if mode == "export" => export::run(config, Path::new(dir), &pixels, pack)?,
+        [mode, key, path, rest @ ..]
+            if mode == "preview"
+                && key.to_str().is_some_and(|key| {
+                    key.starts_with("mob:") || key.starts_with("projectile:")
+                }) =>
+        {
+            actors::preview(
+                &config,
+                &pixels,
+                key.to_str().ok_or(USAGE)?,
+                rest,
+                Path::new(path),
+            )
+            .map_err(|e| format!("{e:#}"))?;
+        }
         [mode, key, path, rest @ ..] if mode == "preview" => export::preview(
             config,
             Preview::parse(key, rest)?,
@@ -753,7 +785,7 @@ fn texture(
     extra: wgpu::TextureUsages,
 ) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("QA Studio"),
+        label: Some("Studio"),
         size: wgpu::Extent3d {
             width,
             height,
@@ -811,7 +843,7 @@ impl Target {
 
     fn begin<'a>(&self, encoder: &'a mut wgpu::CommandEncoder) -> wgpu::RenderPass<'a> {
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("QA Studio scene"),
+            label: Some("Studio scene"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &self.color,
                 resolve_target: None,

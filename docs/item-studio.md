@@ -1,8 +1,8 @@
-# RustCraft QA Studio
+# RustCraft Studio
 
-**[Download QA Studio](https://rustcraft.breadsticklabs.com/#studio)** · [Write your first shot](shot-scripting.md#your-first-shot) · [Test a texture pack](#test-a-terrain-pack) · [Compare catalog exports](#compare-a-change)
+**[Download RustCraft Studio](https://rustcraft.breadsticklabs.com/#studio)** · [Write your first shot](shot-scripting.md#your-first-shot) · [Inspect actors](#inspect-actors) · [Test a texture pack](#test-a-terrain-pack) · [Compare catalog exports](#compare-a-change) · [Work with an agent](studio-agents.md)
 
-QA Studio is an optional desktop app. Use **Items** to inspect blocks, inventory icons, outfits and hand poses. Use **Scripts** to stage a scene, direct a camera and export a sequence of frames or a [video](shot-scripting.md#make-a-video). Both views use RustCraft’s renderer and a temporary world in memory. You can work offline without installing the game, choosing a player profile, opening a save or connecting to a server.
+Studio is an optional desktop app. Use **Items** to inspect blocks, inventory icons, outfits and hand poses. Choose **Actors** to explore mobs and projectiles. Use **Scripts** to stage a scene, direct a camera and export a sequence of frames or a [video](shot-scripting.md#make-a-video). All three views use RustCraft’s renderer and a temporary world in memory. You can work offline without installing the game, choosing a player profile, opening a save or connecting to a server.
 
 ## Try a scene
 
@@ -10,6 +10,8 @@ QA Studio is an optional desktop app. Use **Items** to inspect blocks, inventory
 2. Select **Scripts** and press **Play**. In **Workshop**, Ada approaches the wood, breaks a log and puts a torch in its place. Pause and step from frame 29 to 30 to see the chips.
 3. Choose **Examples → Before Nightfall** for the homepage film. Select **Prepare** to render all previews in advance, then press **Play**. **Jump to shot → Timber** goes straight to the trees. Drag the timeline to inspect the action.
 4. Choose **Save as…** to keep your own copy. The [shot guide](shot-scripting.md) walks through a new scene, camera moves, interactions and making a video. **Items** takes you back to the catalog.
+
+To work with a coding agent, open **Scripts → Agent**. Choose **Copy Codex setup…** for TOML or **Copy MCP setup…** for JSON and pick a scripts folder. The [agent guide](studio-agents.md) explains how to connect a client and request a change.
 
 ## Run commands
 
@@ -25,7 +27,7 @@ Run `./rustcraft-studio --help` for usage, `--version` for the release number or
 
 ## Inspect a case
 
-Search by name, decimal item ID (`35`), exact stack (`35:9`) or serialized block state (`#301`). The default scope includes items outside the Creative palette. Click either key beside the heading to copy the stack or state ID.
+In **Items**, search by name, decimal item ID (`35`), exact stack (`35:9`) or serialized block state (`#301`). The default scope includes items outside the Creative palette. Click either key beside the heading to copy the stack or state ID.
 
 Select **Placed states** to browse the serialized registry, or type `#` followed by a state number to enter that list. Clear the search to step through orientations, fill levels and growth stages with the arrow keys. In this scope a bare number also selects a state. Search for an exact material such as `35:2` to see just the matching variant. The other views show that material stack. **Browse material stack** returns to the item list. `#0` shows the empty stage and has no inventory stack.
 
@@ -57,9 +59,54 @@ To compare held items against a particular block, search for a state such as `#3
 
 The inventory area uses the game slot painter at ordinary and enlarged sizes. The second slot shows the maximum stack or a partially worn item where applicable. The explorer wears armor in its slot and carries other items. For planting, pouring, signs, pictures and vehicles, the main view shows the corresponding world object. A centered model uses the unposed grip geometry and hand material. Texture tiles show source pixels before shading, tint and procedural additions. A tile alone can differ from the finished object.
 
+## Inspect actors
+
+Choose **Actors → Mobs** and search for `mob:Sheep`. Switch between **Adult** and **Young**. Studio keeps the adult framing so you can judge the change in size. Hover over the wool swatches to see each color’s name and number, then select color 3. Choose the **Side** view, select **Walk** and press **Play**. Pause on frame 7 and toggle **Shorn** to compare the same stride with and without wool. Switch off **Shorn** to edit the color again.
+
+Choose **Field** to see the animal against terrain, or **Isolated** for a plain background. Try **Day** and **Night**. **Save PNG…** writes the current view at 1024 × 768 without controls. Choose a fresh filename.
+
+| Control | Action |
+| --- | --- |
+| **All**, **Mobs**, **Projectiles** | Filter the list. Click the key in the inspector to copy it for the command line. |
+| Ctrl/Cmd + F, Esc | Focus search, clear the search text |
+| Arrow keys, **Prev**, **Next** | Browse the filtered list outside text fields |
+| 1–4 or the thumbnails | Select **Angle**, **Front**, **Side** or **Back** |
+| Drag, scroll | Orbit the model, zoom in or out |
+| Space, frame slider | Toggle playback, scrub frames 0–79 at 20 fps |
+| R, double-click, **Reset** | Reset the view and animation while keeping the chosen actor and appearance |
+
+**Turntable** takes four seconds per revolution. **Walk** keeps the camera still and repeats a stride every 20 frames. It’s available for sheep, cows, mooshrooms, pigs, saddled pigs and wolves. A view preset resets the turntable to frame 0 and keeps the current frame in Walk.
+
+The 34 rows cover **117 actor previews** across 21 ordinary species, two special forms, the dragon and ten projectiles.
+
+| Actors | Previews |
+| --- | --- |
+| 20 species other than sheep | 40 across two sizes. Slime and magma cube use **Large** and **Small**. |
+| Sheep | 64 across two sizes, 16 colors and two fleece states. A shorn sheep keeps its color even though you can’t see it. |
+| **Saddled Pig** and **Charged Creeper** | Two special adult forms |
+| **Ender Dragon** | One flying model. Scrub the wings independently of the game’s encounter. |
+| **Projectiles** | Ten models including the flying Eye and the egg from [First Flight](../examples/shots/flight.shot) |
+
+**Open in Scripts** starts a two-second example with your chosen actor. **Copy shot** puts the complete example on the clipboard. Both use a preset camera. Studio asks before replacing an unsaved script. To add the actor to a film you’re already writing, choose **Copy actor**, switch to **Scripts** and paste the declaration and pose into your shot. If the name is taken, rename it on both lines. See [Cast and actions](shot-scripting.md#cast-and-actions) to move the actor or change its appearance mid-shot.
+
+### Reproduce a view from a terminal
+
+Use `./rustcraft-studio actors` to open this tab directly. The following commands list the available keys and save individual previews.
+
+```sh
+./rustcraft-studio actors list
+./rustcraft-studio preview mob:Sheep lamb.png young dye 3 walk side frame 7
+./rustcraft-studio preview mob:Sheep shorn.png young dye 3 shorn walk side frame 7
+./rustcraft-studio preview mob:SaddledPig saddle.png walk field front frame 10
+./rustcraft-studio preview mob:ChargedCreeper charged.png night field
+./rustcraft-studio preview projectile:Egg egg.png side
+```
+
+`actors list` prints JSON with case-sensitive keys and the `young`, `fleece` and `walk` options supported by each mob. The default view is isolated in daylight at the angled preset, frame 0. Pick one of `front`, `side` or `back` to change the starting angle. On a turntable, `frame N` rotates the camera from that angle. Use `young` for either a young or small form. Only sheep accept `dye 0` through `dye 15` and `shorn`.
+
 ## Test a terrain pack
 
-In either view, choose **Terrain → Save original PNG…**. Save a new file called `wood.png`. This gives you RustCraft’s unmodified 256 × 384 terrain atlas, with 16 × 16 tiles. Studio refuses to overwrite an existing template.
+In any view, choose **Terrain → Save original PNG…**. Save a new file called `wood.png`. This gives you RustCraft’s unmodified 256 × 384 terrain atlas, with 16 × 16 tiles. Studio refuses to overwrite an existing template.
 
 Open the new PNG in a pixel editor. For a bark test, edit tile `terrain:51`, the fourth tile in the fourth row. Counting from zero at the top left, that is X = 48–63 and Y = 48–63. The next two tiles hold the log’s cut ends. Retain the atlas dimensions and transparency. The game fills missing workshop tiles when loading older packs.
 
@@ -69,15 +116,17 @@ Choose **Terrain → Open PNG…** to preview `wood.png`. Use **Terrain → Use 
 ./rustcraft-studio --pack wood.png
 ```
 
-Search for `17:0` to inspect a log or `terrain:51` for the items that use its bark. Hover over the source tiles to see the unlit pixels. Switch to **Scripts** and play **Workshop**. Save a change to `wood.png` in your pixel editor, then press **F5** in Studio. Both views use the reloaded terrain. A failed reload leaves the last valid texture in place. [Compare two takes](shot-scripting.md#compare-two-takes) to check that the new artwork kept the staging and timing.
+In **Items**, search for `17:0` to inspect a log or `terrain:51` for the items that use its bark. Hover over the source tiles to see the unlit pixels. Switch to **Scripts** and play **Workshop**. Save a change to `wood.png` in your pixel editor, then press **F5** in Studio. The new terrain appears in **Items**, **Scripts** and the **Field** stage in **Actors**. A failed reload leaves the last valid texture in place. [Compare two takes](shot-scripting.md#compare-two-takes) to check that the new artwork kept the staging and timing.
 
 Leaves illustrate the difference between source art and final shading. Oak uses the pack’s colors directly. Spruce and birch use the same cutouts and derive their brightness from the pack. Their cool and yellow-green hues come from the game palette.
 
-A pack changes terrain faces. The game generates item sprites in Rust, so changing their source requires a rebuild. You can stage creatures in a script, including the [gallery flock](../examples/shots/gallery.shot). See the [Studio roadmap](studio-roadmap.md) for proposed texture editing and mob inspection tools.
+A terrain pack changes block faces. Keep the script fixed when comparing artwork. For example, changing a sheep’s `dye` number in First Flight changes the actor’s state, so even `compare --art` will report a different scene.
+
+The game generates item sprites and mob models in Rust. Changing their source requires a rebuild. See the [Studio roadmap](studio-roadmap.md) for plans to paint terrain and add mob textures to packs.
 
 ## Save one view or a full baseline
 
-Use a new filename in an existing directory for a preview or an empty directory for an export. Quote `#` keys in the terminal so the shell passes them to Studio. A preview writes a PNG of the viewer with the chosen case selected. Run the commands you need.
+Use a new filename in an existing directory for a preview or an empty directory for an export. Quote `#` keys in the terminal so the shell passes them to Studio. An item or block preview captures the viewer with the chosen case selected. The batch export and HTML report cover **Items**. Use [actor previews](#reproduce-a-view-from-a-terminal) for mobs and projectiles.
 
 ```sh
 ./rustcraft-studio preview 355:0 bed.png
@@ -109,7 +158,7 @@ python3 scripts/validation/item_report.py target/studio/baseline
 
 Open `target/studio/baseline/index.html` in a browser. No web server or external resources are needed. Click a case heading for a direct link. Back restores the current filters and page, including after a tile lookup. Zoom enlarges both strips of a comparison. Scrolling either strip moves the other to the same position.
 
-Day and night cards link to one another. To connect blocks to the exact stack and Creative pick result, run the gameplay probes from the same checkout and supply their report to QA Studio.
+Day and night cards link to one another. To connect blocks to the exact stack and Creative pick result, run the gameplay probes from the same checkout and supply their report to Studio.
 
 ```sh
 python3 -B scripts/validation/run.py
@@ -185,7 +234,7 @@ cargo test --locked --profile desktop -p rustcraft-native --features item-studio
 python3 -B -m unittest discover -s scripts/validation -p 'test_item_report.py'
 ```
 
-The input, pack reload, pinned waterline and scripted rendering checks need a local WGPU adapter. Include them when a GPU is available.
+The input, pack reload, pinned waterline, actor preview and scripted rendering checks need a local WGPU adapter. Include them when a GPU is available.
 
 ```sh
 cargo test --locked --profile desktop -p rustcraft-native --features item-studio renderer::studio:: -- --include-ignored --skip studio::cinema::capture

@@ -1,6 +1,24 @@
 use super::*;
 
 #[test]
+fn window_icons_are_distinct_transparent_marks() {
+    let game = crate::preview::app_icon();
+    let studio = studio_icon();
+    assert_ne!(game.rgba, studio.rgba);
+    for icon in [game, studio] {
+        assert_eq!((icon.width, icon.height), (192, 192));
+        let side = icon.width as usize;
+        for i in [0, side - 1, side * (side - 1), side * side - 1] {
+            assert_eq!(icon.rgba[i * 4 + 3], 0);
+        }
+        let alpha = icon.rgba.as_chunks::<4>().0.iter().map(|p| p[3]);
+        // The resized editor glyph has antialiased edges and near-opaque fills.
+        assert!(alpha.clone().filter(|&a| a == 0).count() > side * side / 3);
+        assert!(alpha.filter(|&a| a >= 250).count() > side * side / 2);
+    }
+}
+
+#[test]
 fn every_equipped_piece_keeps_its_material_as_the_explorer_moves() {
     for id in 298..=317 {
         let mut peer = explorer(Stack::one(id), Controls::default());

@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][ValidateSet('windows-x64','linux-x64','macos-arm64','macos-x64')][string]$Platform,
     [string]$OutputDirectory = 'dist',
     [ValidateSet('desktop','release')][string]$Profile = 'desktop',
-    [switch]$Graphical
+    [switch]$Graphical,
+    [switch]$Video
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -14,26 +15,6 @@ $os = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux'
 # pass lipo, signature checks and an actual launch through Rosetta.
 $intelOnArm = $IsMacOS -and $arch -eq 'arm64' -and $Platform -eq 'macos-x64'
 if ($Platform -ne "$os-$arch" -and !$intelOnArm) { throw "Expected $Platform, running on $os-$arch" }
-
-# Wait for the actual exit code even with a Windows GUI subsystem executable.
-function Invoke-StudioCheck([string[]]$Arguments) {
-    $start = [Diagnostics.ProcessStartInfo]::new()
-    $start.FileName = Join-Path $unpacked $executable
-    $start.WorkingDirectory = $unpacked
-    $start.UseShellExecute = $false
-    $start.RedirectStandardOutput = $true
-    foreach ($arg in $Arguments) { $start.ArgumentList.Add($arg) }
-    $process = [Diagnostics.Process]::Start($start)
-    try {
-        $output = $process.StandardOutput.ReadToEndAsync()
-        if (!$process.WaitForExit(180000)) {
-            $process.Kill()
-            throw "Packaged QA Studio timed out running $Arguments"
-        }
-        if ($process.ExitCode -ne 0) { throw "Packaged QA Studio failed running $Arguments ($($process.ExitCode))" }
-        $output.GetAwaiter().GetResult().Trim()
-    } finally { $process.Dispose() }
-}
 
 $work = [IO.Directory]::CreateTempSubdirectory('rustcraft-studio-').FullName
 Push-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
@@ -48,8 +29,10 @@ try {
     $bin = if ($intelOnArm) { Join-Path $metadata.target_directory 'x86_64-apple-darwin' } else { $metadata.target_directory }
     $source = Join-Path $bin $Profile $name
     $executable = if ($IsMacOS) { 'RustCraft Studio.app/Contents/MacOS/rustcraft-studio' } else { $name }
-    $examples = @('workshop', 'doorway', 'before-nightfall', 'gallery') | ForEach-Object { "examples/shots/$_.shot" }
-    $content = @('LICENSE', 'docs/item-studio.md', 'docs/shot-scripting.md', 'docs/studio-roadmap.md') + $examples
+    $examples = @('workshop', 'doorway', 'before-nightfall', 'gallery', 'flight') | ForEach-Object { "examples/shots/$_.shot" }
+    $guides = @('docs/item-studio.md', 'docs/shot-scripting.md', 'docs/studio-video.md',
+        'docs/studio-agents.md', 'docs/studio-roadmap.md')
+    $content = @('LICENSE') + $guides + $examples
     foreach ($file in $content) {
         $target = Join-Path $stage $file
         [IO.Directory]::CreateDirectory((Split-Path -Parent $target)) | Out-Null
@@ -64,34 +47,41 @@ try {
     }
     $launch = if ($IsWindows) { 'Open rustcraft-studio.exe' } elseif ($IsMacOS) { 'Open RustCraft Studio.app' } else { 'Run ./rustcraft-studio' }
     @"
-RustCraft QA Studio $version
+RustCraft Studio $version
 
 $launch from the extracted folder. Studio runs on its own.
 
 1. Select Scripts, then Examples and Before Nightfall.
-2. Press Play to watch the film, or drag the timeline to a frame.
-3. Try Workshop to edit a short camera move. Apply your changes and play again.
-4. Use Save as to keep a copy. Export writes numbered PNGs into an empty folder.
-5. For MP4 + frames, install FFmpeg with libx264 separately.
-6. Open Terrain to save the original atlas or preview another terrain PNG.
+2. Choose Prepare for smoother playback, then press Play or drag the timeline.
+3. Try Workshop to edit a camera move or First Flight to follow an egg.
+   Apply your changes and play again. Use Save as to keep your own copy.
+4. Under Export, choose Full film for numbered PNGs in an empty folder.
+5. Choose Actors to inspect the cast. In Items, choose Terrain to save
+   the original atlas and preview your own textures.
 
-Read docs/item-studio.md for the item workbench and docs/shot-scripting.md
-for the language and command line. Editable scripts are in examples/shots.
+PNG export works with Studio alone. For video, install FFmpeg separately.
+Choose WebM + frames with libvpx-vp9 for the web, or MP4 + frames with
+libx264 when you need H.264. Editable scripts are in examples/shots.
+
+Read docs/item-studio.md for the workbench, docs/shot-scripting.md for
+the language and docs/studio-video.md for video export. To work on .shot
+scripts with an agent, see docs/studio-agents.md for the built-in --mcp mode.
 "@ | Set-Content -LiteralPath (Join-Path $stage 'Quick Start.txt') -Encoding utf8NoBOM
 
     if ($IsMacOS) {
         $bundle = 'RustCraft Studio.app/Contents'
         $contents = Join-Path $stage $bundle
-        $expected += @("$bundle/Info.plist", "$bundle/Resources/RustCraft.icns", "$bundle/Resources/LICENSE",
+        $expected += @("$bundle/Info.plist", "$bundle/Resources/studio.icns", "$bundle/Resources/LICENSE",
             "$bundle/_CodeSignature/CodeResources")
         [IO.Directory]::CreateDirectory((Join-Path $contents 'MacOS')) | Out-Null
         $resources = [IO.Directory]::CreateDirectory((Join-Path $contents 'Resources')).FullName
-        Copy-Item -LiteralPath native/assets/icon.icns -Destination (Join-Path $resources 'RustCraft.icns')
+        Copy-Item -LiteralPath native/assets/studio.icns -Destination $resources
         Copy-Item -LiteralPath LICENSE -Destination $resources
         $plist = Join-Path $contents 'Info.plist'
         Copy-Item -LiteralPath native/Info.plist -Destination $plist
         $fields = @{ CFBundleVersion = $version; CFBundleShortVersionString = $version; CFBundleExecutable = $name
-                     CFBundleIdentifier = 'org.breadsticklabs.rustcraft.studio'; CFBundleName = 'RustCraft QA Studio' }
+                     CFBundleIdentifier = 'org.breadsticklabs.rustcraft.studio'; CFBundleName = 'RustCraft Studio'
+                     CFBundleIconFile = 'studio.icns' }
         foreach ($key in $fields.Keys) { plutil -replace $key -string $fields[$key] $plist }
     }
     $binary = Join-Path $stage $executable
@@ -119,6 +109,17 @@ for the language and command line. Editable scripts are in examples/shots.
         $after = Get-FileHash -LiteralPath (Join-Path $unpacked $file)
         if ($before.Hash -ne $after.Hash) { throw "Corrupt Studio file: $file" }
     }
+    # The extracted guides are usable offline. Check local file links
+    # against this package's allowlist, including case on Windows and Mac.
+    $linkTargets = $content + @('examples/shots/')
+    foreach ($guide in $guides) {
+        $body = Get-Content -Raw -LiteralPath (Join-Path $unpacked $guide)
+        foreach ($link in [regex]::Matches($body, '\]\((?![a-z]+:)([^#)\s]+)(?:#[^)]*)?\)')) {
+            $path = [IO.Path]::GetFullPath($link.Groups[1].Value, (Join-Path $unpacked 'docs'))
+            $relative = [IO.Path]::GetRelativePath($unpacked, $path).Replace('\', '/')
+            if ($linkTargets -cnotcontains $relative) { throw "Missing target linked by $guide ($relative)" }
+        }
+    }
     if ($IsMacOS) {
         $cpu = if ($Platform -eq 'macos-x64') { 'x86_64' } else { 'arm64' }
         lipo (Join-Path $unpacked $executable) -verify_arch $cpu
@@ -128,21 +129,14 @@ for the language and command line. Editable scripts are in examples/shots.
             if ($value -cne $fields[$key]) { throw "Unexpected $key in Studio app." }
         }
     }
-    if ((Invoke-StudioCheck @('--version')) -cne "RustCraft QA Studio $version") { throw 'Incorrect Studio version.' }
-    $embedded = Invoke-StudioCheck @('--smoke-test')
-    foreach ($example in $examples) {
-        $report = Invoke-StudioCheck @('check', $example)
-        if (!$report -or !$embedded.Contains($report)) { throw "Bundled example differs from Studio: $example" }
-        Write-Host $report
+    if ($IsWindows) {
+        $properties = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $unpacked $executable))
+        if ($properties.ProductName -cne 'RustCraft Studio' -or $properties.OriginalFilename -cne $name) {
+            throw 'Incorrect Studio executable metadata.'
+        }
     }
-    if ($Graphical) {
-        # Seek across a block break in a second process on the same adapter.
-        $workshop = 'examples/shots/workshop.shot'
-        Invoke-StudioCheck @('film', $workshop, 'sequence', '--preview', '--range', '29', '31')
-        Invoke-StudioCheck @('film', $workshop, 'seek', '--preview', '--range', '31', '31')
-        Invoke-StudioCheck @('compare', 'sequence', 'seek')
-        if (!(Test-Path -LiteralPath (Join-Path $unpacked 'seek/0031.png'))) { throw 'Missing Studio preview.' }
-    }
+    & (Join-Path $PSScriptRoot 'check-studio.ps1') -Directory $unpacked -Executable $executable -Version $version `
+        -Examples $examples -Graphical:$Graphical -Video:$Video
     [IO.Directory]::CreateDirectory($out) | Out-Null
     Copy-Item -LiteralPath $archive -Destination $out -Force
     Write-Host "Verified $(Split-Path -Leaf $archive)"

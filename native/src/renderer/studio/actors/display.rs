@@ -1,0 +1,289 @@
+//! Fixed camera and exercise frames shared by the window and clean PNG export.
+use super::*;
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+pub(super) const SIZE: [u32; 2] = [1024, 768];
+pub(super) const FRAMES: u32 = 80;
+
+pub(super) fn angles(actor: Actor) -> [(&'static str, [f32; 2]); 4] {
+    // A higher, straighter view lets the dragon's far wing clear the shoulder.
+    let angle = if actor == Actor::Dragon {
+        [PI - 0.44, 0.50]
+    } else {
+        [PI - 0.70, 0.22]
+    };
+    [
+        ("Angle", angle),
+        ("Front", [PI, 0.]),
+        ("Side", [FRAC_PI_2, 0.]),
+        ("Back", [0., 0.]),
+    ]
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct Display {
+    pub actor: Actor,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub zoom: f32,
+    pub frame: u32,
+    pub walk: bool,
+    pub field: bool,
+    pub night: bool,
+}
+
+impl Display {
+    pub fn new(actor: Actor) -> Self {
+        let [yaw, pitch] = angles(actor)[0].1;
+        Self {
+            actor,
+            yaw,
+            pitch,
+            zoom: 0.,
+            frame: 0,
+            walk: false,
+            field: false,
+            night: false,
+        }
+    }
+
+    pub fn parse(key: &str, options: &[OsString]) -> Result<Self> {
+        let mut display = Self::new(Actor::parse(key)?);
+        let mut young = false;
+        let mut appearance = String::new();
+        let mut angle = false;
+        let mut frame = false;
+        let mut opts = options.iter().map(|s| s.to_str().unwrap_or(""));
+        while let Some(opt) = opts.next() {
+            match opt {
+                "young" if !young => young = true,
+                "shorn" => appearance.push_str(" shorn"),
+                "dye" => {
+                    let n = opts
+                        .next()
+                        .and_then(|s| s.parse::<u8>().ok())
+                        .context("dye needs a wool color from 0 to 15")?;
+                    appearance.push_str(&format!(" dye {n}"));
+                }
+                "front" | "side" | "back" if !angle => {
+                    display.yaw = match opt {
+                        "front" => PI,
+                        "side" => FRAC_PI_2,
+                        _ => 0.,
+                    };
+                    display.pitch = 0.;
+                    angle = true;
+                }
+                "field" if !display.field => display.field = true,
+                "night" if !display.night => display.night = true,
+                "walk" if !display.walk && display.actor.walks() => display.walk = true,
+                "frame" if !frame => {
+                    display.frame = opts
+                        .next()
+                        .and_then(|s| s.parse().ok())
+                        .filter(|&n| n < FRAMES)
+                        .context("choose a frame from 0 to 79")?;
+                    frame = true;
+                }
+                _ => bail!("Unknown, duplicate or unsupported actor preview option '{opt}'"),
+            }
+        }
+        if young || !appearance.is_empty() {
+            let Actor::Mob(mob) = display.actor else {
+                bail!("Young and fleece options are unavailable for this model")
+            };
+            display.actor = Actor::Mob(Mob::parse(&format!("{}{appearance}", mob.name()), young)?);
+        }
+        Ok(display)
+    }
+
+    pub fn preset(&mut self, angle: [f32; 2]) {
+        [self.yaw, self.pitch] = angle;
+        self.zoom = 0.;
+        if !self.fixed_angle() {
+            self.frame = 0;
+        }
+    }
+
+    pub fn fixed_angle(self) -> bool {
+        self.walk || self.actor == Actor::Dragon
+    }
+
+    fn orbit(self) -> f32 {
+        self.yaw
+            + if self.fixed_angle() {
+                0.
+            } else {
+                TAU * self.frame as f32 / FRAMES as f32
+            }
+    }
+
+    // Frame the actual mesh, including appendages below the origin and special
+    // layers. Use a fixed bounding sphere so rotation never pumps the zoom.
+    pub fn stage(self, stage: &mut Stage) -> Model {
+        let seed = stage.world.seed();
+        let (mut life, mut view) = self.actor.at_origin(seed, self.frame);
+        life.time = if self.night { 18000 } else { 6000 };
+        let mut mesh = vec![];
+        if let Some(entity) = life.entities.first() {
+            crate::avatars::append_entity(&mut mesh, entity);
+        } else {
+            crate::ending::mesh(&mut mesh, &view, seed);
+        }
+        let bounds = |mesh: &[crate::terrain::Vertex]| {
+            mesh.iter().fold(
+                (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+                |(low, high), vertex| {
+                    let pos = Vec3::from(vertex.pos);
+                    (low.min(pos), high.max(pos))
+                },
+            )
+        };
+        let (mut lo, mut hi) = bounds(&mesh);
+        let size = hi - lo;
+        let lift = |lo: Vec3| match self.actor {
+            Actor::Projectile(_) | Actor::Eye => 1.35,
+            Actor::Dragon => 3.,
+            Actor::Mob(_) => (-lo.y).max(0.),
+        };
+        let origin = FEET + Vec3::Y * lift(lo);
+        // Keep the adult framing when changing size or removing wool. Fitting
+        // the child separately would enlarge it until it looked like the adult.
+        if let Actor::Mob(Mob::Creature {
+            kind,
+            young,
+            fleece,
+        }) = self.actor
+            && (young || fleece & 16 != 0)
+        {
+            let mut adult = life.entities[0].clone();
+            adult.body = Body::Creature(kind);
+            adult.fleece = 0;
+            mesh.clear();
+            crate::avatars::append_entity(&mut mesh, &adult);
+            (lo, hi) = bounds(&mesh);
+        }
+        let (center, radius) = if self.actor == Actor::Dragon {
+            // Hold the camera on the torso. The eight-block wings reach
+            // farther as they flap, so reserve space for the whole cycle.
+            (Vec3::ZERO, 8.75)
+        } else {
+            let center = (lo + hi) * 0.5;
+            let radius = mesh
+                .iter()
+                .map(|v| (Vec3::from(v.pos) - center).length_squared())
+                .fold(0., f32::max)
+                .sqrt();
+            (center, radius)
+        };
+        let focus = FEET + Vec3::Y * lift(lo) + center;
+        let mut update = |life: &Life, view: &encounter::View, count: usize| {
+            stage.gpu.update_actors(
+                &stage.state.device,
+                &stage.state.queue,
+                ActorFrame {
+                    peers: &[],
+                    entities: &life.entities[..count],
+                    courting: &[],
+                    notes: &[],
+                    listener: [0.; 3],
+                    view_yaw: 0.,
+                    encounter: view,
+                    furnishings: &life.furnishings,
+                    tick: life.time,
+                    world: &stage.world,
+                },
+            );
+        };
+        // Forget any preceding selection. Replay the short approach so the real
+        // gait shader receives the same motion after a scrub and after playback.
+        update(&life, &Default::default(), 0);
+        if let Some(dragon) = &mut view.dragon {
+            dragon.position = origin.to_array();
+        }
+        view.eyes.fill(origin.to_array());
+        let steps = if self.walk { self.frame % 20 } else { 0 };
+        for n in (0..=steps).rev() {
+            if let Some(entity) = life.entities.first_mut() {
+                entity.at = (origin + Vec3::Z * (n as f32 * TAU / 120.)).to_array();
+            }
+            update(&life, &view, life.entities.len());
+        }
+        Model {
+            center: focus,
+            radius,
+            size,
+            clock: life.time,
+            daylight: life.daylight(),
+        }
+    }
+
+    pub fn image(self, stage: &mut Stage) -> Result<image::RgbaImage> {
+        let model = self.stage(stage);
+        let state = stage.state.clone();
+        export::Readback::new(&state, SIZE).scene(&state, |target| model.draw(stage, target, self))
+    }
+}
+
+pub(super) struct Model {
+    pub(super) center: Vec3,
+    pub(super) radius: f32,
+    pub size: Vec3,
+    clock: u64,
+    daylight: f32,
+}
+
+impl Model {
+    pub fn draw(&self, stage: &mut Stage, target: &Target, display: Display) {
+        let pitch = if display.field {
+            display.pitch.max(0.)
+        } else {
+            display.pitch
+        };
+        let orbit = Quat::from_rotation_y(display.orbit()) * Quat::from_rotation_x(-pitch);
+        let fov = 32_f32.to_radians();
+        // The dragon sphere already includes clearance around both wingtips.
+        let padding = if display.actor == Actor::Dragon {
+            1.02
+        } else {
+            1.16
+        };
+        let distance = self.radius * padding / ((fov * 0.5).sin() * display.zoom.exp());
+        let mut eye = self.center + orbit * Vec3::Z * distance;
+        if display.field {
+            eye.y = eye.y.max(FEET.y + 0.045);
+        }
+        let scene = Landscape {
+            view: Mat4::perspective_rh(fov, target.aspect, 0.01, 150.)
+                * Mat4::look_at_rh(eye, self.center, Vec3::Y),
+            eye,
+            clock: self.clock,
+            daylight: self.daylight,
+            hand: None,
+            player_offset: None,
+            clouds: false,
+            medium: Block::Air,
+            resolution: 100,
+            benchmark_drawn: None,
+            dimension: Default::default(),
+            radius: 8,
+            damage: 0.,
+            target: None,
+            light: None,
+        };
+        let state = &stage.state;
+        let gpu = &mut stage.gpu;
+        scene.upload_view(gpu, &state.device, &state.queue, 1.);
+        let mut encoder = state.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = target.begin(&mut encoder);
+            if display.field {
+                scene.draw(gpu, &mut pass);
+            } else {
+                pass.set_bind_group(0, &gpu.bindings.group, &[]);
+                gpu.actors.draw(&mut pass, &gpu.pipelines);
+            }
+        }
+        state.queue.submit([encoder.finish()]);
+    }
+}

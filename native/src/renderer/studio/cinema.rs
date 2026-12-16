@@ -1,8 +1,9 @@
-//! Offline shot scripting for the native QA tool. No save, network or game loop.
+//! Offline shot scripting for the native Studio app. No save, network or game loop.
 mod direction;
 mod editor;
 mod expr;
 mod manifest;
+pub(super) mod mcp;
 mod movie;
 mod render;
 mod script;
@@ -19,13 +20,12 @@ use direction::{Camera, Frame, Scene};
 use glam::{IVec3, vec3};
 use manifest::{Exposure, Manifest};
 use render::Renderer;
-use rustcraft_survival::life::Creature;
 use rustcraft_voxel::Generator;
 use script::{Cue, Script, Set, Shot};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write};
 
-const USAGE: &str = "Use rustcraft-studio check SCRIPT, compare BASE TAKE [--art], or film SCRIPT DIRECTORY [--preview] [--mp4] [--range FIRST LAST] [--step N]";
+const USAGE: &str = "Use rustcraft-studio check SCRIPT, compare BASE TAKE [--art], or film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N]";
 const STARTER: &str = "film 1
 fps 30
 shot Bench 60
@@ -40,6 +40,20 @@ const HERO: &str = include_str!("../../../../examples/shots/before-nightfall.sho
 const GALLERY: &str = include_str!("../../../../examples/shots/gallery.shot");
 const DOORWAY: &str = include_str!("../../../../examples/shots/doorway.shot");
 const WORKSHOP: &str = include_str!("../../../../examples/shots/workshop.shot");
+const FLIGHT: &str = include_str!("../../../../examples/shots/flight.shot");
+// The editor, smoke tests and agent server expose the same editable examples.
+const EXAMPLES: &[(&str, &str, &str)] = &[
+    ("example:workshop", "Workshop", WORKSHOP),
+    ("example:doorway", "Homecoming", DOORWAY),
+    ("example:flight", "First Flight", FLIGHT),
+    ("example:before-nightfall", "Before Nightfall", HERO),
+    ("example:gallery", "Gallery", GALLERY),
+];
+
+#[cfg(test)]
+pub(super) fn parse_example(source: &str) -> Result<()> {
+    Script::parse(source).map(|_| ())
+}
 
 fn check_fov(fov: f32) -> Result<()> {
     ensure!(
@@ -67,7 +81,11 @@ fn frame_count(n: u32) -> String {
     format!("{n} frame{}", if n == 1 { "" } else { "s" })
 }
 
-fn check(film: &Script, mut progress: impl FnMut(u32, u32) -> Result<()>) -> Result<()> {
+fn rehearse(
+    film: &Script,
+    mut progress: impl FnMut(u32, u32) -> Result<()>,
+) -> Result<Vec<String>> {
+    let mut digests = Vec::with_capacity(film.shots.len());
     for shot in &film.shots {
         let mut scene = Scene::new(shot)?;
         let mut last = String::new();
@@ -75,6 +93,13 @@ fn check(film: &Script, mut progress: impl FnMut(u32, u32) -> Result<()>) -> Res
             progress(shot.begin + local, film.length)?;
             last = step(film, shot, &mut scene, local)?.digest;
         }
+        digests.push(last);
+    }
+    Ok(digests)
+}
+
+fn check(film: &Script, progress: impl FnMut(u32, u32) -> Result<()>) -> Result<()> {
+    for (shot, last) in film.shots.iter().zip(rehearse(film, progress)?) {
         println!("{} · {} · {last}", shot.name, frame_count(shot.length));
     }
     println!(
@@ -94,7 +119,7 @@ fn check(film: &Script, mut progress: impl FnMut(u32, u32) -> Result<()>) -> Res
 }
 
 pub(super) fn smoke_test() -> Result<()> {
-    for source in [WORKSHOP, DOORWAY, HERO, GALLERY] {
+    for &(_, _, source) in EXAMPLES {
         check(&Script::parse(source)?, |_, _| Ok(()))?;
     }
     Ok(())
@@ -103,6 +128,8 @@ pub(super) fn smoke_test() -> Result<()> {
 #[derive(Default, Clone, Copy, serde::Serialize, serde::Deserialize)]
 struct Selection {
     preview: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    webm: bool,
     #[serde(default)]
     mp4: bool,
     range: Option<(u32, u32)>,
@@ -115,8 +142,13 @@ impl Selection {
         let mut selection = Self::default();
         while !args.is_empty() {
             match args {
-                [opt, rest @ ..] if opt == "--mp4" && !selection.mp4 => {
-                    selection.mp4 = true;
+                [opt, rest @ ..] if opt == "--webm" || opt == "--mp4" => {
+                    ensure!(
+                        selection.movie().is_none(),
+                        "choose only one movie option, --webm or --mp4"
+                    );
+                    selection.webm = opt == "--webm";
+                    selection.mp4 = opt == "--mp4";
                     args = rest;
                 }
                 [opt, rest @ ..] if opt == "--preview" && !selection.preview => {
@@ -137,15 +169,28 @@ impl Selection {
         Ok(selection)
     }
 
+    fn movie(self) -> Option<movie::Format> {
+        if self.webm {
+            Some(movie::Format::WebM)
+        } else if self.mp4 {
+            Some(movie::Format::Mp4)
+        } else {
+            None
+        }
+    }
+
     fn frames(self, film: &Script) -> Result<impl Fn(u32) -> bool> {
-        if self.mp4 {
+        ensure!(!(self.webm && self.mp4), "choose either WebM or MP4");
+        if let Some(format) = self.movie() {
             ensure!(
                 self.range.is_none() && self.stride.is_none(),
-                "MP4 needs a full film without --range or --step"
+                "{} needs a full film without --range or --step",
+                format.name()
             );
             ensure!(
                 self.size(film).iter().all(|x| x.is_multiple_of(2)),
-                "MP4 needs an even width and height"
+                "{} needs an even width and height",
+                format.name()
             );
         }
         let (first, last) = self.range.unwrap_or((0, film.length - 1));
@@ -269,7 +314,7 @@ fn record(
     mut progress: impl FnMut(u32, u32) -> Result<()>,
 ) -> Result<()> {
     let _ = selection.frames(film)?;
-    let encoder = selection.mp4.then(movie::encoder).transpose()?;
+    let encoder = selection.movie().map(movie::Encoder::find).transpose()?;
     fs::create_dir_all(dir)?;
     ensure!(
         dir.read_dir()?.next().is_none(),
@@ -317,10 +362,13 @@ fn record(
     }
     .write(dir)?;
     println!("Saved {} to {}", frame_count(count), dir.display());
-    if let Some(executable) = encoder {
-        println!("Encoding film.mp4 with {}", executable.display());
-        movie::encode(&executable, dir, film, progress)
-            .context("PNG sequence saved. Could not finish film.mp4")?;
+    if let Some(encoder) = encoder {
+        encoder.encode(dir, film, progress).with_context(|| {
+            format!(
+                "PNG sequence saved. Could not finish {}",
+                encoder.format.filename()
+            )
+        })?;
     }
     Ok(())
 }

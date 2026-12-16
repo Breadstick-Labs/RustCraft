@@ -1,4 +1,4 @@
-"""Make a local, searchable review of one or two Item Studio exports."""
+"""Make a local, searchable review of one or two RustCraft Studio exports."""
 import argparse
 from collections import Counter
 import csv
@@ -139,7 +139,7 @@ def validate_connections(data, sheets):
 def read_export(folder, root):
     data = json.loads((folder / "catalog.json").read_text(encoding="utf-8"))
     if data["format"] != 1:
-        raise ValueError("Unsupported Item Studio format")
+        raise ValueError("Unsupported RustCraft Studio format")
     if "tile_sha256" in data:
         expected = {f"{atlas}:{i}" for atlas, size in (("terrain", 384), ("sprite", 256))
                     for i in range(size)}

@@ -128,6 +128,115 @@ fn camera_samples_do_not_repeat_gameplay_and_frames_do_not_leak_between_shots() 
 }
 
 #[test]
+fn staged_models_change_on_cue_without_renumbering_the_cast() -> Result<()> {
+    let film = Script::parse(&format!(
+        "{BASIC}
+projectile pip Egg
+pose pip 0,1,0
+at 2 pose pip linear 0,1,1
+at 3 show pip off
+at 4 show pip on
+at 5 recast pip young Chicken
+at 6 recast pip mob Sheep shorn dye 14
+at 7 recast pip mob Sheep dye 3
+at 8 recast pip mob ChargedCreeper
+at 9 recast pip mob SaddledPig
+at 10 recast pip drop 50
+at 11 recast pip projectile Eye
+mob second Cow
+pose second -1,0,-1
+"
+    ))?;
+    let shot = &film.shots[0];
+    let mut first = Scene::new(shot)?;
+    let mut replay = Scene::new(shot)?;
+    for n in 0..12 {
+        let a = step(&film, shot, &mut first, n)?;
+        let b = step(&film, shot, &mut replay, n)?;
+        assert_eq!(a.digest, b.digest);
+        let cast = &first.life.entities;
+        assert_eq!(cast.last().unwrap().id, 2);
+        assert_eq!(first.encounter.eyes.len(), usize::from(n == 11));
+        if n == 3 || n == 11 {
+            assert_eq!(cast.len(), 1);
+            continue;
+        }
+        let pip = &cast[0];
+        assert_eq!(pip.id, 1);
+        assert_eq!(
+            pip.fleece,
+            match n {
+                6 => 30,
+                7 => 3,
+                _ => 0,
+            }
+        );
+        match (n, pip.body) {
+            (0 | 4, Body::Thrown { velocity, .. }) => assert_eq!(velocity, [1., 0., 0.]),
+            (1 | 2, Body::Thrown { velocity, .. }) => assert_eq!(velocity, [0., 0., 0.5]),
+            (5, Body::Young(_))
+            | (6 | 7, Body::Creature(_))
+            | (8, Body::ChargedCreeper)
+            | (9, Body::SaddledPig)
+            | (10, Body::Drop(_)) => (),
+            _ => panic!("Unexpected actor at {n}: {pip:?}"),
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn dragon_and_eye_follow_the_shot_clock_without_advancing_the_encounter() -> Result<()> {
+    let source = format!(
+        "{BASIC}
+mob d Dragon
+pose d 0,6,0
+at 4 pose d linear 2,6,0
+at 9 show d off
+projectile e Eye
+pose e 0,2,0
+at 10 show e off
+"
+    );
+    let film = Script::parse(&source)?;
+    let shot = &film.shots[0];
+    let mut scene = Scene::new(shot)?;
+    let mut last = String::new();
+    for n in 0..12 {
+        let frame = step(&film, shot, &mut scene, n)?;
+        last = frame.digest;
+        assert!(scene.life.entities.is_empty());
+        assert_eq!(scene.encounter.eyes.len(), usize::from(n < 10));
+        assert_eq!(scene.encounter.dragon.is_some(), n < 9);
+        if let Some(d) = &scene.encounter.dragon {
+            assert_eq!(d.crystals, 0);
+            assert_eq!(d.wing_phase(), frame.tick as f32 * 0.24);
+            assert_eq!(d.position, [8.5 + 0.5 * n.min(4) as f32, 101., 8.5]);
+            if n > 0 {
+                assert_eq!(d.velocity, [0.5, 0., 0.]);
+            }
+        }
+    }
+    assert_eq!(last, rehearse(&film, |_, _| Ok(()))?[0]);
+    let blank = Script::parse(BASIC)?;
+    assert_ne!(last, rehearse(&blank, |_, _| Ok(()))?[0]);
+    for suffix in [
+        "mob f Dragon\npose f 1,1,1",
+        "hearts d on",
+        "at 4 recast e young Dragon",
+        "at 4 recast e mob Sheep dye 16",
+        "at 4 recast e mob Pig shorn",
+        "at 4 recast e projectile Unknown",
+    ] {
+        assert!(
+            check_text(&format!("{source}{suffix}\n")).is_err(),
+            "{suffix}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn reject_invalid_scripts_without_touching_a_gpu() {
     for text in [
         "film 2",
@@ -227,6 +336,11 @@ fn selection_is_in_output_order_and_never_clamps_mistakes() -> Result<()> {
     let parse =
         |s: &str| Selection::parse(&s.split_whitespace().map(OsString::from).collect::<Vec<_>>());
     for args in [
+        "--webm --webm",
+        "--webm --mp4",
+        "--mp4 --webm",
+        "--webm --range 0 9",
+        "--step 1 --webm",
         "--mp4 --mp4",
         "--mp4 --range 0 9",
         "--mp4 --step 2",
@@ -250,6 +364,69 @@ fn selection_is_in_output_order_and_never_clamps_mistakes() -> Result<()> {
         (0..720).filter(|&n| selected(n)).collect::<Vec<_>>(),
         [702, 705, 708]
     );
+    Ok(())
+}
+
+#[test]
+fn movie_selection_keeps_existing_png_and_mp4_manifests_readable() -> Result<()> {
+    let mut script = Script::parse(HERO)?;
+    script.size = [1023, 576];
+    let legacy: Selection =
+        serde_json::from_str(r#"{"preview":false,"range":null,"stride":null}"#)?;
+    assert_eq!(legacy.movie(), None);
+    assert!(legacy.frames(&script)?(0));
+    let mut conflict = legacy;
+    conflict.mp4 = true;
+    conflict.webm = true;
+    assert!(conflict.frames(&script).is_err());
+
+    for (flag, format) in [
+        ("--webm", movie::Format::WebM),
+        ("--mp4", movie::Format::Mp4),
+    ] {
+        let mut selection = Selection::parse(&[flag.into()])?;
+        assert_eq!(selection.movie(), Some(format));
+        // Only the output size matters. A downscaled preview can be even.
+        assert!(selection.frames(&script).is_err());
+        selection.preview = true;
+        assert_eq!(selection.size(&script), [640, 360]);
+        assert!(selection.frames(&script)?(719));
+        let json = serde_json::to_value(selection)?;
+        assert_eq!(json.get("webm").is_some(), flag == "--webm");
+        assert_eq!(
+            serde_json::from_value::<Selection>(json)?.movie(),
+            Some(format)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "exercises the optional FFmpeg process when installed"]
+fn failed_or_cancelled_encoding_preserves_the_source_sequence() -> Result<()> {
+    let script = Script::parse(BASIC)?;
+    let folder = tempfile::tempdir()?;
+    let dir = folder.path().join("test 100% %04d");
+    fs::create_dir(&dir)?;
+    let png = dir.join("0000.png");
+    fs::write(&png, b"invalid frame")?;
+    for format in [movie::Format::WebM, movie::Format::Mp4] {
+        // The existing Studio GPU checks also run on systems without FFmpeg.
+        let Ok(encoder) = movie::Encoder::find(format) else {
+            continue;
+        };
+        let cancelled = encoder
+            .encode(&dir, &script, |n, total| {
+                assert_eq!((n, total), (script.length, script.length));
+                bail!("cancelled")
+            })
+            .unwrap_err();
+        assert_eq!(cancelled.to_string(), "cancelled");
+        let failure = encoder.encode(&dir, &script, |_, _| Ok(())).unwrap_err();
+        assert!(failure.to_string().contains(format.name()), "{failure:#}");
+        assert_eq!(fs::read(&png)?, b"invalid frame");
+        assert_eq!(dir.read_dir()?.count(), 1);
+    }
     Ok(())
 }
 

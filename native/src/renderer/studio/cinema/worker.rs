@@ -101,7 +101,7 @@ impl Prepared {
 }
 
 #[derive(Default)]
-struct Preview {
+pub(super) struct Preview {
     renderer: Option<Renderer>,
     cursor: Option<Cursor>,
     cache: std::collections::VecDeque<Still>,
@@ -109,7 +109,7 @@ struct Preview {
 }
 
 impl Preview {
-    fn seek(
+    pub(super) fn seek(
         &mut self,
         state: &RenderState,
         pixels: &image::RgbaImage,

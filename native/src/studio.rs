@@ -1,4 +1,4 @@
-//! Standalone QA Studio. Share the game's art and render passes directly.
+//! Standalone Studio. Share the game's art and render passes directly.
 //! No game startup, save slots, multiplayer clients or update installer.
 #![allow(
     dead_code,
@@ -17,12 +17,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
         [arg] if arg == "--version" || arg == "-V" => {
-            println!("RustCraft QA Studio {}", env!("CARGO_PKG_VERSION"));
+            println!("RustCraft Studio {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         [arg] if arg == "--help" || arg == "-h" => {
             println!(
-                "RustCraft QA Studio {}\n\n{}\n\nOpen without arguments for the catalog, or use edit to open the script editor.\nUse --smoke-test to check the built-in examples without a GPU.",
+                "RustCraft Studio {}\n\n{}\n\nOpen without arguments for the catalog, or use edit to open the script editor.\nUse --smoke-test to check the built-in examples without a GPU.",
                 env!("CARGO_PKG_VERSION"),
                 renderer::studio::USAGE
             );

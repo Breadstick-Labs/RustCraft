@@ -47,6 +47,62 @@ fn rehearse_edit_and_seek_in_the_studio_window() -> Result<()> {
     wait(&mut editor)?;
     draw(&mut editor, size)?;
     screen(draw(&mut editor, size)?, "workshop.png")?;
+    // On Homecoming the expensive uncached frames made the toolbar alternate
+    // between its disabled and active colors several times a second.
+    let mut home = Editor::new();
+    home.doc.text = DOORWAY.into();
+    home.saved.clone_from(&home.doc.text);
+    home.compile(&ctx, &state, &pixels);
+    wait(&mut home)?;
+    home.playing = true;
+    let toolbar = |e: &mut Editor| -> Result<image::RgbaImage> {
+        export::Readback::new(&state, [1280, 72]).paint(&ctx, &state, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                e.toolbar(ui, None);
+            });
+        })
+    };
+    toolbar(&mut home)?;
+    let idle = toolbar(&mut home)?;
+    home.number = 1;
+    home.request(Request::Frame(1));
+    assert!(home.playback.as_ref().unwrap().busy);
+    assert!(
+        idle == toolbar(&mut home)?,
+        "toolbar changed while waiting for a frame"
+    );
+    home.request(Request::Check);
+    assert!(!home.playing && home.working());
+    assert!(home.playback.as_ref().unwrap().after_frame.is_some());
+    wait(&mut home)?;
+    assert_eq!(home.note.as_deref().unwrap(), "Checked 120 frames");
+    assert!(!home.working());
+    // Cancelling a queued job must not discard the editor or poison the
+    // preview worker's cancellation flag for subsequent playback.
+    home.number = 11;
+    home.request(Request::Frame(11));
+    home.request(Request::Prepare);
+    home.playback.as_mut().unwrap().cancel_job();
+    wait(&mut home)?;
+    let preview = home.playback.as_ref().unwrap();
+    assert!(!preview.prepared && !home.working());
+    assert_eq!(preview.shown.as_ref().unwrap().0, 11);
+    let temp = tempfile::tempdir()?;
+    let export = Selection {
+        preview: true,
+        range: Some((2, 2)),
+        ..Default::default()
+    };
+    home.number = 2;
+    home.request(Request::Frame(2));
+    home.request(Request::Export(export, temp.path().to_owned()));
+    wait(&mut home)?;
+    assert!(temp.path().join("0002.png").is_file());
+    home.number = 3;
+    home.request(Request::Frame(3));
+    home.request(Request::Prepare);
+    wait(&mut home)?;
+    assert!(home.playback.as_ref().unwrap().prepared);
     let digest = editor
         .playback
         .as_ref()
@@ -106,10 +162,7 @@ fn rehearse_edit_and_seek_in_the_studio_window() -> Result<()> {
     assert!(editor.playback.is_none());
     assert!(editor.note.as_ref().unwrap_err().contains("broken"));
     editor.doc.text = editor.saved.clone();
-    editor.replace(Document {
-        title: "Before Nightfall".into(),
-        text: HERO.into(),
-    });
+    editor.open_example("Before Nightfall", HERO.into());
     assert!(!editor.help);
     editor.number = 124;
     draw(&mut editor, size)?;
@@ -126,10 +179,7 @@ fn save_as_and_switching_examples_protect_the_working_copy() -> Result<()> {
     let path = temp.path().join("my film.shot");
     let mut editor = Editor::new();
     editor.doc.text.push_str("\n// Direction notes.\n");
-    editor.replace(Document {
-        title: "New".into(),
-        text: STARTER.into(),
-    });
+    editor.open_example("New", STARTER.into());
     assert!(editor.replace.is_some());
     assert_ne!(editor.doc.text, editor.saved);
     editor.replace = None;

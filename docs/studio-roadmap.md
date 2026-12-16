@@ -1,13 +1,13 @@
-# QA Studio roadmap
+# RustCraft Studio roadmap
 
-These are proposals for releases after 1.5.0. For the tools available today, see [QA Studio](item-studio.md) and the [shot scripting guide](shot-scripting.md).
+In 1.5.0, you can [try a terrain pack](item-studio.md#test-a-terrain-pack), [inspect actors](item-studio.md#inspect-actors) and [stage a film](shot-scripting.md). This roadmap proposes what to build next.
 
-The terrain editor and the mob catalog can start in parallel. Give creators a way to repaint bark, replay the same log break and share a working pack. Give artists a way to inspect every mob from a fixed camera before changing the game’s models. Combine the tools once the first mob textures are ready.
+Build terrain painting and model comparisons in parallel. A creator should be able to repaint bark, replay the same log break and share a working pack. An artist should be able to compare every mob from a fixed camera before changing the game’s models. Bring the two workflows together once the first mob textures are ready.
 
 | Area | In 1.5.0 | Next deliverable |
 | --- | --- | --- |
 | Terrain | Save an original template, preview a local atlas in **Terrain** or with `--pack`, reload with F5 and export review sheets. | Open, edit, compare and export a playable PNG in Studio. |
-| Mobs | Stage a `mob` or `young` actor in a shot, move it with `pose` and change its role with `recast`. | Browse species and forms without writing a script. Export repeatable views for art review. |
+| Actors | Inspect 107 mob forms and ten projectile models. Save a clean PNG or open the actor in Scripts. Use `recast` to change its appearance or role. | Export the full catalog and compare two builds at matching scale and pose. |
 | Mob materials | The engine builds colored meshes in Rust. The terrain PNG has no mob faces. | Define editable parts and texture coordinates, then support optional mob art in packs. |
 
 ## Texture packs
@@ -38,21 +38,22 @@ Write to a temporary file beside the destination, reopen it through the game loa
 
 ## Mobs
 
-### 1. Catalog the models before changing them
+### 1. Compare models between builds
 
-Add a **Mobs** view with species search, a form selector, orbit, zoom, day/night and a one-block scale reference. Include front, side, rear and three-quarter presets. Let creators pause a walk or turn on a precise frame and copy the selected actor into a shot. Feed scripted positions and ticks through the game’s `CreatureModel`, `Motion` and instanced renderer so reopening a frame recreates the same gait.
+Start from the [Actors catalog](item-studio.md#inspect-actors). Studio already offers search, fixed views, turntables, a walk cycle for six models and script examples. The next step is a batch comparison that lets an artist answer two questions. Did the intended model improve at gameplay distance? Did an unrelated model change?
+
+Record the existing **Angle**, **Front**, **Side** and **Back** views for every form. Store each baseline’s camera, floor height and frame and reuse them for the candidate. Fitting a camera to the new mesh could conceal a change in scale. Show a one-block reference and allow a temporary close-up. Compare daylight and night views side by side. Give the report a stable key for each species, size, fleece state or projectile. Include the model version, mesh fingerprint, image hash and render environment. Keep this report separate from the [item sheets](item-studio.md#build-the-optional-html-report) so the current item comparisons keep working.
 
 | Coverage | Review cases |
 | --- | --- |
-| Species | All 21 entries of `Creature` in `survival/src/life.rs`. Use stable species names and form keys. Cross-check against `survival/src/life/wildlife/tests/validation.rs`. |
-| Size | Adult and young render paths. Label forms that only exist for staging. Slime and magma cube use half-size split forms. |
-| Appearance | Sheep in all 16 colors, shorn and woolly, at both sizes. Include the saddled pig and charged creeper. Keep visually identical states individually addressable. |
-| Motion and environment | Walking and turning, courtship markers, water for squid, open air for flying creatures and a close-up of the feet on level ground. |
-| Encounter | Give the dragon a separate fixture using `ending::mesh` and an encounter snapshot. Its wings and crystals follow encounter state outside the ordinary creature list. |
+| Species | Check the 21 species against `Creature` in `survival/src/life.rs` and the wildlife validation tests. Flag new species missing from the catalog. |
+| Size | Compare adult and young models at the same scale. Label forms only available for staging. Include half-size slime and magma cube forms. |
+| Appearance | Review all 16 colors on woolly and shorn sheep of both sizes, plus the saddled pig and charged creeper. Retain separate keys for visually identical states. |
+| Motion and environment | Pause at the same point in a stride, check ground contact and courtship markers, and review squid in water and flying creatures in open air. |
+| Projectiles | Check all ten models from fixed angles and in motion. Include the transition from egg to chick. |
+| Encounter | Keep the staged dragon and flying Eye in sync with the encounter renderer. Add an island scene to test crystal positions and beams alongside the wing cycle. |
 
-Reuse `mob`, `young` and `pose` when adding actors to a script. Extend the language with explicit appearance cues for dye, shearing, saddles and charge. Reject unsupported combinations with a line number. Keep previous scripts and actor IDs stable, and include appearance changes in the scene fingerprint.
-
-**Test all 106 current model keys** for visible geometry. These cover 20 non-sheep species at two sizes, 32 fleece states at two sizes and two special bodies. Export keyed views, camera settings, mesh and image fingerprints into a separate mob report. Keep the existing item sheets compatible with `scripts/validation/item_report.py`, which validates a fixed set of filenames. Verify that the live preview, a single-frame seek and sequential playback agree. [Gallery](../examples/shots/gallery.shot) frames 73–75 cover the chick’s arrival and the change in courtship markers.
+**Test all 117 configurations** for visible geometry and consistent framing. Verify that seeking directly to a scripted frame and playing through it yield the same pose. Use [First Flight](../examples/shots/flight.shot) frames 53–55 for a change between model families and [Gallery](../examples/shots/gallery.shot) frames 73–75 for a new chick and a change in courtship markers. Run a second comparison with one deliberately altered model to confirm the report identifies every affected view.
 
 ### 2. Prepare the base art refresh
 

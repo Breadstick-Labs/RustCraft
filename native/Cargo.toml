@@ -8,13 +8,13 @@ default-run = "rustcraft-native"
 # Both entry points share the renderer. Run the common test suite once.
 [[bin]]
 name = "rustcraft-studio"
-path = "src/qa_studio.rs"
+path = "src/studio.rs"
 required-features = ["item-studio"]
 test = false
 bench = false
 
 [features]
-item-studio = []
+item-studio = ["rustcraft-survival/studio"]
 
 [dependencies]
 rustcraft-survival = {path = "../survival"}
@@ -30,6 +30,7 @@ tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+base64 = "0.22"
 web-time = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -61,7 +62,6 @@ js-sys = "0.3"
 web-sys = { version = "0.3", features = [
   "Window", "Storage", "HtmlCanvasElement", "WebSocket", "BinaryType", "MessageEvent", "Url",
 ] }
-base64 = "0.22"
 ed25519-dalek = "3"
 postcard = {version = "1", default-features = false, features = ["alloc"]}
 getrandom = {version = "0.4", features = ["wasm_js"]}

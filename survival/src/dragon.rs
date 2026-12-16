@@ -55,6 +55,19 @@ impl Dragon {
             shattered: 0,
         }
     }
+    /// Render a scripted flying pose without advancing a live encounter,
+    /// choosing targets, breaking terrain or placing island crystals.
+    #[cfg(feature = "studio")]
+    pub fn staged(seed: u64, position: [f32; 3], velocity: [f32; 3], age: u64) -> Self {
+        Self {
+            position,
+            velocity,
+            age,
+            crystals: 0,
+            ..Self::new(seed)
+        }
+    }
+
     pub fn crystal_positions(seed: u64) -> [[f32; 3]; 10] {
         pillars(seed).map(|[x, y, z, _]| [x as f32 + 0.5, y as f32 + 1.8, z as f32 + 0.5])
     }

@@ -1,0 +1,403 @@
+//! Model catalog shared by the interactive bench, batch previews and shot scripts.
+//! Render snapshot bodies and the End encounter through their in-world paths.
+//! Inventory art can look different from the in-world model.
+mod bench;
+mod display;
+use super::*;
+use anyhow::{Context, Result, bail, ensure};
+pub(super) use bench::Workbench;
+use display::Display;
+use rustcraft_survival::{dragon::Dragon, encounter, life::Creature};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mob {
+    Creature {
+        kind: Creature,
+        young: bool,
+        fleece: u8,
+    },
+    SaddledPig,
+    ChargedCreeper,
+}
+
+// Keep the names identical to Creature's serde spelling. An added species needs
+// a catalog entry and a decision about any special appearance controls.
+macro_rules! species {
+    ($($kind:ident),+ $(,)?) => {
+        const SPECIES: &[Creature] = &[$(Creature::$kind),+];
+        fn species_name(kind: Creature) -> &'static str {
+            match kind { $(Creature::$kind => stringify!($kind)),+ }
+        }
+    };
+}
+
+species!(
+    Blaze, CaveSpider, Chicken, Cow, Creeper, Enderman, Ghast, MagmaCube, Mooshroom, Pig, Pigman,
+    Sheep, Silverfish, Skeleton, Slime, SnowGolem, Spider, Squid, Villager, Wolf, Zombie,
+);
+
+impl Mob {
+    const fn new(kind: Creature) -> Self {
+        Self::Creature {
+            kind,
+            young: false,
+            fleece: 0,
+        }
+    }
+
+    fn all() -> impl Iterator<Item = Self> {
+        SPECIES
+            .iter()
+            .copied()
+            .map(Self::new)
+            .chain([Self::SaddledPig, Self::ChargedCreeper])
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Creature { kind, .. } => species_name(kind),
+            Self::SaddledPig => "SaddledPig",
+            Self::ChargedCreeper => "ChargedCreeper",
+        }
+    }
+
+    pub(super) fn parse(spec: &str, young: bool) -> Result<Self> {
+        let mut words = spec.split_whitespace();
+        let name = words.next().context("choose a mob species")?;
+        let mut mob = Self::all()
+            .find(|m| m.name() == name)
+            .with_context(|| format!("unknown mob '{name}'. See actors list"))?;
+        if let Self::Creature {
+            kind,
+            young: age,
+            fleece,
+        } = &mut mob
+        {
+            *age = young;
+            let mut dye = false;
+            while let Some(opt) = words.next() {
+                ensure!(
+                    *kind == Creature::Sheep,
+                    "{name} takes no appearance options"
+                );
+                match opt {
+                    "shorn" if *fleece & 16 == 0 => *fleece |= 16,
+                    "dye" if !dye => {
+                        let value: u8 = words
+                            .next()
+                            .and_then(|n| n.parse().ok())
+                            .filter(|&n| n <= 15)
+                            .context("dye needs a color from 0 to 15")?;
+                        *fleece |= value;
+                        dye = true;
+                    }
+                    _ => bail!("invalid or duplicate '{opt}'. Use Sheep [dye 0–15] [shorn]"),
+                }
+            }
+        } else {
+            ensure!(
+                !young && words.next().is_none(),
+                "{name} has one adult form"
+            );
+        }
+        Ok(mob)
+    }
+
+    pub(super) fn body(self) -> Body {
+        match self {
+            Self::Creature {
+                kind, young: true, ..
+            } => Body::Young(kind),
+            Self::Creature { kind, .. } => Body::Creature(kind),
+            Self::SaddledPig => Body::SaddledPig,
+            Self::ChargedCreeper => Body::ChargedCreeper,
+        }
+    }
+
+    pub(super) fn fleece(self) -> u8 {
+        match self {
+            Self::Creature { fleece, .. } => fleece,
+            _ => 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Projectile {
+    Arrow,
+    Snowball,
+    Egg,
+    Pearl,
+    Splash,
+    GhastFireball,
+    BlazeFireball,
+    SkeletonArrow,
+    GolemSnowball,
+}
+
+impl Projectile {
+    pub(super) const ALL: [Self; 9] = [
+        Self::Arrow,
+        Self::Snowball,
+        Self::Egg,
+        Self::Pearl,
+        Self::Splash,
+        Self::GhastFireball,
+        Self::BlazeFireball,
+        Self::SkeletonArrow,
+        Self::GolemSnowball,
+    ];
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Arrow => "Arrow",
+            Self::Snowball => "Snowball",
+            Self::Egg => "Egg",
+            Self::Pearl => "Pearl",
+            Self::Splash => "Splash",
+            Self::GhastFireball => "GhastFireball",
+            Self::BlazeFireball => "BlazeFireball",
+            Self::SkeletonArrow => "SkeletonArrow",
+            Self::GolemSnowball => "GolemSnowball",
+        }
+    }
+
+    pub(super) fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.name() == name)
+    }
+
+    pub(super) fn body(self, velocity: [f32; 3]) -> Body {
+        let item = match self {
+            Self::SkeletonArrow | Self::GolemSnowball => {
+                return Body::Missile {
+                    velocity,
+                    arrow: self == Self::SkeletonArrow,
+                };
+            }
+            Self::Arrow => 262,
+            Self::Snowball => 332,
+            Self::Egg => 344,
+            Self::Pearl => 368,
+            Self::Splash => 373,
+            Self::GhastFireball => 51,
+            Self::BlazeFireball => 377,
+        };
+        Body::Thrown { velocity, item }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Actor {
+    Mob(Mob),
+    Projectile(Projectile),
+    Dragon,
+    Eye,
+}
+
+impl Actor {
+    fn all() -> impl Iterator<Item = Self> {
+        Mob::all()
+            .map(Self::Mob)
+            .chain([Self::Dragon])
+            .chain(Projectile::ALL.into_iter().map(Self::Projectile))
+            .chain([Self::Eye])
+    }
+
+    fn is_mob(self) -> bool {
+        matches!(self, Self::Mob(_) | Self::Dragon)
+    }
+
+    fn parse(key: &str) -> Result<Self> {
+        Self::all()
+            .find(|actor| actor.key() == key)
+            .with_context(|| {
+                format!("Unknown actor '{key}'. Use mob:NAME or projectile:NAME from actors list")
+            })
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Mob(m) => m.name(),
+            Self::Projectile(p) => p.name(),
+            Self::Dragon => "Dragon",
+            Self::Eye => "Eye",
+        }
+    }
+
+    fn key(self) -> String {
+        let group = if self.is_mob() { "mob" } else { "projectile" };
+        format!("{group}:{}", self.name())
+    }
+
+    fn title(self) -> String {
+        match self {
+            Self::Dragon => "Ender Dragon".into(),
+            Self::Eye => "Flying Eye".into(),
+            Self::Projectile(Projectile::Pearl) => "Ender pearl".into(),
+            Self::Projectile(Projectile::Splash) => "Splash potion".into(),
+            _ => {
+                let mut words = String::new();
+                for c in self.name().chars() {
+                    if c.is_uppercase() && !words.is_empty() {
+                        words.push(' ');
+                    }
+                    words.push(c);
+                }
+                words
+            }
+        }
+    }
+
+    // Measure the model at the origin before moving it onto the turntable.
+    fn at_origin(self, seed: u64, frame: u32) -> (Life, encounter::View) {
+        let mut life = Life::default();
+        let mut view = encounter::View::default();
+        match self {
+            Self::Mob(mob) => {
+                life.entity([0.; 3], mob.body(), 1);
+                life.entities[0].fleece = mob.fleece();
+            }
+            Self::Projectile(p) => {
+                life.entity([0.; 3], p.body([0., 0., -1.]), 1);
+            }
+            Self::Dragon => {
+                view.dragon = Some(Dragon::staged(
+                    seed,
+                    [0.; 3],
+                    [0., 0., -1.],
+                    u64::from(frame),
+                ));
+            }
+            Self::Eye => view.eyes.push([0.; 3]),
+        }
+        (life, view)
+    }
+
+    fn walks(self) -> bool {
+        matches!(
+            self,
+            Self::Mob(
+                Mob::Creature {
+                    kind: Creature::Cow
+                        | Creature::Mooshroom
+                        | Creature::Sheep
+                        | Creature::Pig
+                        | Creature::Wolf,
+                    ..
+                } | Mob::SaddledPig
+            )
+        )
+    }
+
+    fn snippet(self) -> String {
+        match self {
+            Self::Mob(mob) => {
+                let form = if matches!(mob.body(), Body::Young(_)) {
+                    "young"
+                } else {
+                    "mob"
+                };
+                let mut line = format!("{form} fern {}", mob.name());
+                if mob.fleece() & 15 != 0 {
+                    line.push_str(&format!(" dye {}", mob.fleece() & 15));
+                }
+                if mob.fleece() & 16 != 0 {
+                    line.push_str(" shorn");
+                }
+                let y = if matches!(
+                    mob,
+                    Mob::Creature {
+                        kind: Creature::Ghast,
+                        ..
+                    }
+                ) {
+                    1
+                } else {
+                    0
+                };
+                line.push_str(&format!("\npose fern 0, {y}, 0"));
+                line
+            }
+            Self::Projectile(p) => format!("projectile orb {}\npose orb -1, 1.2, 0", p.name()),
+            Self::Dragon => "mob D Dragon\npose D 0, 6, -2".into(),
+            Self::Eye => "projectile E Eye\npose E -1, 1.2, 0".into(),
+        }
+    }
+
+    fn shot(self) -> String {
+        let (field, camera, end) = match self {
+            Self::Mob(_) => (
+                8,
+                "camera -3, 1.8, -5.5 | 0, 1.05, 0 | 43\nat 60 camera smooth 3, 1.6, -5.5 | 0, 1.05, 0 | 43",
+                "",
+            ),
+            Self::Dragon => (
+                22,
+                "camera -8, 10, 16 | 0, 6, 0 | 42\nat 60 camera smooth 7, 8, 18 | 0, 6, 0 | 42",
+                "\nat 60 pose D linear 0, 6, 2",
+            ),
+            Self::Projectile(_) | Self::Eye => (
+                8,
+                "camera 0, 1.6, 3 | 0, 1.2, 0 | 43",
+                if self == Self::Eye {
+                    "\nat 60 pose E linear 1, 1.2, 0"
+                } else {
+                    "\nat 60 pose orb linear 1, 1.2, 0"
+                },
+            ),
+        };
+        format!(
+            "film 1\nsize 960 540\nfps 30\n\nshot Study 60\nworld 16427 805 69 -660 2\nstage meadow {field} {field}\n{camera}\n{}{end}\n",
+            self.snippet()
+        )
+    }
+}
+
+pub(super) fn listing() -> serde_json::Value {
+    use serde_json::json;
+    let mut mobs = Vec::new();
+    let mut projectiles = Vec::new();
+    for actor in Actor::all() {
+        if actor.is_mob() {
+            mobs.push(json!({
+                "name":actor.name(),"key":actor.key(),
+                "young":matches!(actor,Actor::Mob(Mob::Creature{..})),
+                "fleece":matches!(actor,Actor::Mob(Mob::Creature{kind:Creature::Sheep,..})),
+                "walk":actor.walks()
+            }));
+        } else {
+            projectiles.push(json!({"name":actor.name(),"key":actor.key()}));
+        }
+    }
+    json!({"format":1,"size":display::SIZE,"frames":display::FRAMES,"fps":20,"mobs":mobs,"projectiles":projectiles})
+}
+
+fn save(stage: &mut Stage, display: Display, path: &Path) -> Result<()> {
+    ensure!(
+        path.extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("png")),
+        "Choose a .png file"
+    );
+    let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
+    let pixels = display.image(stage)?;
+    pixels.write_to(&mut temp, image::ImageFormat::Png)?;
+    temp.persist_noclobber(path)
+        .context("Choose a new file in an existing directory")?;
+    Ok(())
+}
+
+pub(super) fn preview(
+    config: &WgpuConfiguration,
+    pixels: &image::RgbaImage,
+    key: &str,
+    options: &[OsString],
+    path: &Path,
+) -> Result<()> {
+    let display = Display::parse(key, options)?;
+    let state = export::headless(config)?;
+    let mut stage = Stage::new(&egui::Context::default(), state, pixels);
+    save(&mut stage, display, path)
+}
+
+#[cfg(test)]
+mod tests;

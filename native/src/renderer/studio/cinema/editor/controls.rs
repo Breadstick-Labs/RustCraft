@@ -1,39 +1,30 @@
 use super::*;
 
 impl Editor {
-    pub(super) fn toolbar(&mut self, ui: &mut Ui, custom: bool) -> bool {
-        let mut back = false;
+    pub(super) fn toolbar(&mut self, ui: &mut Ui, pack_path: Option<&Path>) -> Tab {
+        let mut tab = Tab::Scripts;
         let working = self.working();
-        let ready = self.playback.as_ref().is_some_and(|p| !p.busy);
+        // A frame in flight is normal playback, so never dim the toolbar for it.
+        let ready = self.playback.is_some() && !working;
         ui.horizontal_wrapped(|ui| {
-            back = ui
-                .add_enabled(!working, egui::Button::new("‹  Items"))
-                .clicked();
-            ui.heading("Shot scripts");
-            ui.separator();
+            if ui.available_width() < 970. {
+                ui.spacing_mut().button_padding.x = 6.;
+                ui.spacing_mut().item_spacing.x = 5.;
+            }
             ui.add_enabled_ui(!working, |ui| {
+                tab = Tab::Scripts.selector(ui);
+                ui.separator();
                 if ui
                     .button("New")
                     .on_hover_text("Start a shot with a log and a moving camera")
                     .clicked()
                 {
-                    self.replace(Document {
-                        title: "Untitled".into(),
-                        text: STARTER.into(),
-                    });
+                    self.open_example("Untitled", STARTER.into());
                 }
                 ui.menu_button("Examples", |ui| {
-                    for (name, text) in [
-                        ("Workshop", WORKSHOP),
-                        ("Homecoming", DOORWAY),
-                        ("Before Nightfall", HERO),
-                        ("Gallery", GALLERY),
-                    ] {
+                    for &(_, name, text) in EXAMPLES {
                         if ui.button(name).clicked() {
-                            self.replace(Document {
-                                title: name.into(),
-                                text: text.into(),
-                            });
+                            self.open_example(name, text.into());
                             ui.close_menu();
                         }
                     }
@@ -80,9 +71,16 @@ impl Editor {
                 {
                     self.request(Request::Prepare);
                 }
-                ui.menu_button("Export", |ui| {
+                let menu = ui.menu_button("Export", |ui| {
                     for (label, selection) in [
                         ("Full film", Selection::default()),
+                        (
+                            "WebM + frames · FFmpeg",
+                            Selection {
+                                webm: true,
+                                ..Default::default()
+                            },
+                        ),
                         (
                             "MP4 + frames · FFmpeg",
                             Selection {
@@ -116,9 +114,14 @@ impl Editor {
                         }
                     }
                 });
+                // Freeze the frame while its export menu is open.
+                if menu.inner.is_some() {
+                    self.playing = false;
+                }
             });
             ui.add_enabled_ui(!working, |ui| {
-                if let Some(action) = pack::menu(ui, custom) {
+                self.agent_menu(ui, pack_path);
+                if let Some(action) = pack::menu(ui, pack_path.is_some()) {
                     self.terrain = Some(action);
                 }
             });
@@ -126,7 +129,7 @@ impl Editor {
                 self.help = true;
             }
         });
-        back
+        tab
     }
 }
 

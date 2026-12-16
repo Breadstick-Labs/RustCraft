@@ -27,7 +27,7 @@ pub(super) fn run(
     );
     let state = headless(&config)?;
     let info = state.adapter.get_info();
-    println!("QA Studio on {} ({:?})", info.name, info.backend);
+    println!("RustCraft Studio on {} ({:?})", info.name, info.backend);
     let ctx = egui::Context::default();
     let mut stage = Stage::new(&ctx, state.clone(), pixels);
     let mut items = export_items(&ctx, &mut stage, dir, false)?;
@@ -142,7 +142,7 @@ pub(super) fn headless(config: &WgpuConfiguration) -> Result<RenderState> {
     let rt = tokio::runtime::Builder::new_current_thread().build()?;
     let instance = rt.block_on(config.wgpu_setup.new_instance());
     rt.block_on(RenderState::create(config, &instance, None, None, 1, false))
-        .context("QA Studio needs a WGPU adapter")
+        .context("RustCraft Studio needs a WGPU adapter")
 }
 
 fn hashes(
@@ -590,7 +590,7 @@ impl Readback {
         );
         assert!((size[0] * 4).is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
         let buffer = state.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("QA Studio readback"),
+            label: Some("Studio readback"),
             size: u64::from(size[0] * size[1] * 4),
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -643,6 +643,43 @@ impl Readback {
             });
             renderer.render(&mut pass.forget_lifetime(), &shapes, &self.screen);
         }
+        self.copy(&mut encoder);
+        queue.submit(cmds.into_iter().chain([encoder.finish()]));
+        // An editor can replace an image in the same frame it stops showing it.
+        // Match egui's window backend and submit its pending writes first.
+        for id in &frame.textures_delta.free {
+            renderer.free_texture(id);
+        }
+        self.pixels(device)
+    }
+
+    // Draw a clean 3D view directly into the same readback surface.
+    pub(super) fn scene(
+        &self,
+        state: &RenderState,
+        draw: impl FnOnce(&Target),
+    ) -> Result<RgbaImage> {
+        let [w, h] = self.screen.size_in_pixels;
+        let depth = texture(
+            &state.device,
+            [w, h],
+            wgpu::TextureFormat::Depth24Plus,
+            wgpu::TextureUsages::empty(),
+        );
+        let image = Target {
+            color: self.target.create_view(&Default::default()),
+            depth: depth.create_view(&Default::default()),
+            aspect: w as f32 / h as f32,
+        };
+        draw(&image);
+        let mut encoder = state.device.create_command_encoder(&Default::default());
+        self.copy(&mut encoder);
+        state.queue.submit([encoder.finish()]);
+        self.pixels(&state.device)
+    }
+
+    fn copy(&self, encoder: &mut wgpu::CommandEncoder) {
+        let [w, _] = self.screen.size_in_pixels;
         encoder.copy_texture_to_buffer(
             self.target.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -655,12 +692,10 @@ impl Readback {
             },
             self.target.size(),
         );
-        queue.submit(cmds.into_iter().chain([encoder.finish()]));
-        // An editor can replace an image in the same frame it stops showing it.
-        // Match egui's window backend and submit its pending writes first.
-        for id in &frame.textures_delta.free {
-            renderer.free_texture(id);
-        }
+    }
+
+    fn pixels(&self, device: &wgpu::Device) -> Result<RgbaImage> {
+        let [w, h] = self.screen.size_in_pixels;
         let (tx, rx) = std::sync::mpsc::channel();
         let slice = self.buffer.slice(..);
         slice.map_async(wgpu::MapMode::Read, move |result| {

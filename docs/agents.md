@@ -1,5 +1,7 @@
 # Play RustCraft from an agent
 
+For scripted films, use the [Studio MCP server](studio-agents.md) to edit a shot, check timing and preview frames. This guide covers a player in a live world.
+
 `rustcraft-agent` is one headless player. Your model or script decides what to do. The executable handles login, real-time input and a compact first-person view. It needs no display, GPU, microphone, model API key or desktop client. Use a matching RustCraft host. The published preview predates text sessions.
 
 ## Start in a minute

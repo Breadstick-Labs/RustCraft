@@ -1,11 +1,12 @@
 //! Script editing and frame-accurate playback in the Studio window.
+mod agent;
 mod controls;
 mod monitor;
 mod source;
 #[cfg(test)]
 mod tests;
 
-use super::super::ui::{INK, MINT, PANEL, SELECTED, SOFT};
+use super::super::ui::{INK, MINT, PANEL, SELECTED, SOFT, Tab};
 use super::*;
 use egui::{Color32, FontId, Key, RichText, Ui, vec2};
 use std::{
@@ -19,6 +20,7 @@ const GOLD: Color32 = Color32::from_rgb(248, 198, 118);
 struct Document {
     title: String,
     text: String,
+    path: Option<PathBuf>,
 }
 
 struct Playback {
@@ -26,8 +28,23 @@ struct Playback {
     worker: Worker,
     shown: Option<(u32, egui::TextureHandle, Camera, String)>,
     busy: bool,
+    // A user job can wait behind one preview frame. Never queue more frames.
+    after_frame: Option<Request>,
+    encoding: Option<&'static str>,
     prepared: bool,
     progress: Option<(u32, u32)>,
+}
+
+impl Playback {
+    fn cancel_job(&mut self) {
+        if self.after_frame.take().is_some() {
+            // Drop only the queued job. The displayed frame still needs to finish.
+            self.progress = None;
+            self.encoding = None;
+        } else {
+            self.worker.cancel.store(true, Ordering::Relaxed);
+        }
+    }
 }
 
 pub(in crate::renderer::studio) struct Editor {
@@ -54,6 +71,7 @@ impl Editor {
             doc: Document {
                 title: "Workshop".into(),
                 text: WORKSHOP.into(),
+                path: None,
             },
             saved: WORKSHOP.into(),
             replace: None,
@@ -81,7 +99,7 @@ impl Editor {
         }
         if self.close {
             let modal = egui::Modal::new("close studio".into()).show(ctx, |ui| {
-                ui.heading("Close QA Studio?");
+                ui.heading("Close Studio?");
                 if self.doc.text != self.saved {
                     ui.label("This script has unsaved changes.");
                 }
@@ -104,6 +122,14 @@ impl Editor {
         }
     }
 
+    pub fn open_example(&mut self, title: &str, text: String) {
+        self.replace(Document {
+            title: title.into(),
+            text,
+            path: None,
+        });
+    }
+
     pub fn open(&mut self, path: &Path) {
         match Script::read(path) {
             Ok(text) => self.replace(Document {
@@ -113,6 +139,7 @@ impl Editor {
                     .to_string_lossy()
                     .into_owned(),
                 text,
+                path: Some(path.to_owned()),
             }),
             Err(err) => {
                 self.apply = false;
@@ -171,6 +198,8 @@ impl Editor {
                     worker,
                     shown: None,
                     busy: false,
+                    after_frame: None,
+                    encoding: None,
                     prepared: false,
                     progress: None,
                 });
@@ -193,7 +222,16 @@ impl Editor {
         let mut file = tempfile::NamedTempFile::new_in(path.parent().context("Select a folder")?)?;
         file.write_all(self.doc.text.as_bytes())?;
         file.flush()?;
+        if let Some(original) = &self.doc.path
+            && (path == original || same_file::is_same_file(path, original).unwrap_or(false))
+        {
+            ensure!(
+                Script::read(original)? == self.saved,
+                "Script changed on disk. Save under a new name or reload from disk."
+            );
+        }
         file.persist(path)?;
+        self.doc.path = Some(path.to_owned());
         self.saved = self.doc.text.clone();
         self.doc.title = path
             .file_name()
@@ -234,6 +272,15 @@ impl Editor {
                         ctx.load_texture("Film preview", image, egui::TextureOptions::LINEAR)
                     };
                     p.shown = Some((still.number, texture, still.camera, still.digest));
+                    if let Some(job) = p.after_frame.take() {
+                        if p.worker.send.send(job).is_ok() {
+                            continue;
+                        } else {
+                            self.playback = None;
+                            self.note = Err("Renderer stopped. Apply to restart.".into());
+                            return;
+                        }
+                    }
                 }
                 Reply::Prepared => {
                     p.prepared = true;
@@ -243,7 +290,7 @@ impl Editor {
                 Reply::Failed(e) => {
                     self.playing = false;
                     self.note = Err(e);
-                    if p.progress.is_none() {
+                    if p.progress.is_none() || p.after_frame.is_some() {
                         self.playback = None;
                         return;
                     }
@@ -258,13 +305,24 @@ impl Editor {
         let Some(p) = &mut self.playback else {
             return;
         };
-        if p.busy {
+        let frame = matches!(request, Request::Frame(_));
+        if p.progress.is_some() || (frame && p.busy) {
             return;
         }
-        if !matches!(request, Request::Frame(_)) {
+        if !frame {
             self.playing = false;
+            self.prepare = false;
+            self.due = 0.;
             self.note = Ok(String::new());
+            p.encoding = match &request {
+                Request::Export(selection, _) => selection.movie().map(|m| m.filename()),
+                _ => None,
+            };
             p.progress = Some((0, 0));
+            if p.busy {
+                p.after_frame = Some(request);
+                return;
+            }
         }
         p.worker.cancel.store(false, Ordering::Relaxed);
         if p.worker.send.send(request).is_ok() {
@@ -314,20 +372,20 @@ impl Editor {
         pixels: &image::RgbaImage,
         pack_path: Option<&Path>,
         pack_message: Option<&Result<String, String>>,
-    ) -> bool {
+    ) -> Tab {
         self.poll(ctx);
         let working = self.working();
         if !working && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Enter)) {
             self.reload();
         }
         let panel = egui::Frame::new().fill(PANEL).inner_margin(12);
-        let back = egui::TopBottomPanel::top("script controls")
+        let tab = egui::TopBottomPanel::top("script controls")
             .frame(panel)
-            .show(ctx, |ui| self.toolbar(ui, pack_path.is_some()))
+            .show(ctx, |ui| self.toolbar(ui, pack_path))
             .inner;
-        if back {
+        if tab != Tab::Scripts {
             self.playing = false;
-            return true;
+            return tab;
         }
         if self.apply {
             self.compile(ctx, state, pixels);
@@ -409,6 +467,6 @@ impl Editor {
                 });
         }
         self.advance(ctx);
-        false
+        Tab::Scripts
     }
 }

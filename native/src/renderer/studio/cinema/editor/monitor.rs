@@ -2,12 +2,17 @@ use super::*;
 
 impl Editor {
     pub(super) fn monitor(&mut self, ui: &mut Ui) {
-        let Some(p) = &self.playback else {
+        let Some(p) = &mut self.playback else {
             ui.centered_and_justified(|ui| ui.label("Apply the script to see the scene here."));
             return;
         };
         let film = &p.film;
-        let (i, local) = film.locate(self.number);
+        let displayed = if self.playing {
+            p.shown.as_ref().map_or(self.number, |s| s.0)
+        } else {
+            self.number
+        };
+        let (i, local) = film.locate(displayed);
         let shot = &film.shots[i];
         ui.horizontal_wrapped(|ui| {
             ui.heading(&shot.name);
@@ -60,7 +65,7 @@ impl Editor {
                 shot.length - 1
             ));
             if let Some((n, _, camera, digest)) = &p.shown
-                && *n == self.number
+                && *n == displayed
             {
                 ui.label(
                     RichText::new(format!(
@@ -78,11 +83,12 @@ impl Editor {
         if let Some((n, total)) = p.progress {
             ui.horizontal(|ui| {
                 if ui.button("Cancel").clicked() {
-                    p.worker.cancel.store(true, Ordering::Relaxed);
+                    p.cancel_job();
+                    self.note = Ok("Cancelled".into());
                 }
                 ui.add(egui::ProgressBar::new(n as f32 / total.max(1) as f32).text(
                     if n == total && total > 0 {
-                        "Encoding film.mp4…".into()
+                        format!("Encoding {}…", p.encoding.unwrap_or("movie"))
                     } else if total == 0 {
                         "Preparing…".into()
                     } else {

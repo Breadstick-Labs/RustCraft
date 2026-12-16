@@ -1,0 +1,464 @@
+use super::*;
+use crate::avatars::CreatureModel;
+use std::collections::HashSet;
+
+// Include every renderer cache key even when two bodies have identical art.
+fn variants() -> Vec<Actor> {
+    let mut actors = Vec::new();
+    for actor in Actor::all() {
+        if let Actor::Mob(Mob::Creature { kind, .. }) = actor {
+            for young in [false, true] {
+                let colors = if kind == Creature::Sheep { 32 } else { 1 };
+                for fleece in 0..colors {
+                    actors.push(Actor::Mob(Mob::Creature {
+                        kind,
+                        young,
+                        fleece,
+                    }));
+                }
+            }
+        } else {
+            actors.push(actor);
+        }
+    }
+    actors
+}
+
+fn preview(key: &str, options: &str) -> Result<Display> {
+    Display::parse(
+        key,
+        &options
+            .split_whitespace()
+            .map(OsString::from)
+            .collect::<Vec<_>>(),
+    )
+}
+
+#[test]
+fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> {
+    let list = listing();
+    assert_eq!(list["mobs"].as_array().unwrap().len(), 24);
+    assert_eq!(list["projectiles"].as_array().unwrap().len(), 10);
+    let mut keys = HashSet::new();
+    for actor in Actor::all() {
+        assert!(keys.insert(actor.key()));
+        assert_eq!(Actor::parse(&actor.key())?, actor);
+        if let Actor::Mob(Mob::Creature { kind, .. }) = actor {
+            assert_eq!(serde_json::to_value(kind)?, actor.name());
+        }
+    }
+    assert_eq!(keys.len(), 34);
+    assert_eq!(variants().len(), 117);
+    let mut models = HashSet::new();
+    let mut projectiles = HashSet::new();
+    for actor in variants() {
+        let (life, view) = actor.at_origin(73, 0);
+        let mut mesh = Vec::new();
+        match actor {
+            Actor::Mob(_) => {
+                let entity = &life.entities[0];
+                assert!(models.insert(CreatureModel::of(entity).unwrap()));
+                crate::avatars::append_entity(&mut mesh, entity);
+            }
+            Actor::Projectile(p) => {
+                let entity = &life.entities[0];
+                assert_eq!(Projectile::parse(p.name()), Some(p));
+                assert!(projectiles.insert(serde_json::to_string(&entity.body)?));
+                assert!(CreatureModel::of(entity).is_none());
+                crate::avatars::append_entity(&mut mesh, entity);
+            }
+            Actor::Dragon | Actor::Eye => {
+                assert!(life.entities.is_empty());
+                assert_eq!(view.dragon.is_some(), actor == Actor::Dragon);
+                assert_eq!(view.eyes.len(), usize::from(actor == Actor::Eye));
+                if let Some(dragon) = &view.dragon {
+                    assert_eq!(dragon.crystals, 0);
+                    assert!(dragon.beam(73).is_none());
+                }
+                crate::ending::mesh(&mut mesh, &view, 73);
+            }
+        }
+        assert!(
+            !mesh.is_empty() && mesh.iter().all(|v| Vec3::from(v.pos).is_finite()),
+            "{actor:?}"
+        );
+    }
+    assert_eq!((models.len(), projectiles.len()), (106, 9));
+    Ok(())
+}
+
+#[test]
+fn actor_options_preserve_valid_forms_and_reject_unknown_combinations() -> Result<()> {
+    let view = preview(
+        "mob:Sheep",
+        "side dye 14 field young night shorn frame 79 walk",
+    )?;
+    assert_eq!(
+        view.actor,
+        Actor::Mob(Mob::parse("Sheep shorn dye 14", true)?)
+    );
+    assert_eq!(view.frame, 79);
+    assert!(view.walk && view.field && view.night);
+    let body = |actor: Actor| actor.at_origin(73, 0).0.entities.swap_remove(0).body;
+    assert!(matches!(body(view.actor), Body::Young(Creature::Sheep)));
+    assert!(matches!(
+        body(preview("mob:SaddledPig", "walk")?.actor),
+        Body::SaddledPig
+    ));
+    assert!(matches!(
+        body(preview("mob:ChargedCreeper", "front")?.actor),
+        Body::ChargedCreeper
+    ));
+    assert!(matches!(
+        body(preview("projectile:Arrow", "")?.actor),
+        Body::Thrown { item: 262, .. }
+    ));
+    assert!(matches!(
+        body(preview("projectile:SkeletonArrow", "")?.actor),
+        Body::Missile { arrow: true, .. }
+    ));
+    assert!(matches!(
+        body(preview("projectile:GolemSnowball", "")?.actor),
+        Body::Missile { arrow: false, .. }
+    ));
+    assert_eq!(preview("mob:Dragon", "side frame 32")?.actor, Actor::Dragon);
+    assert_eq!(preview("projectile:Eye", "field")?.actor, Actor::Eye);
+    for (key, options) in [
+        ("mob:Sheep", "dye -1"),
+        ("mob:Sheep", "dye 16"),
+        ("mob:Sheep", "dye"),
+        ("mob:Sheep", "shorn shorn"),
+        ("mob:Sheep", "young young"),
+        ("mob:Sheep", "dye 0 dye 0"),
+        ("mob:Wolf", "shorn"),
+        ("mob:Blaze", "dye 1"),
+        ("mob:Chicken", "walk"),
+        ("mob:SaddledPig", "young"),
+        ("mob:ChargedCreeper", "young"),
+        ("mob:Dragon", "young"),
+        ("mob:Dragon", "walk"),
+        ("mob:Dragon", "shorn"),
+        ("mob:Eye", ""),
+        ("projectile:Dragon", ""),
+        ("projectile:Eye", "dye 2"),
+        ("mob:Wrong", ""),
+        ("projectile:Egg", "young"),
+        ("projectile:Splash", "shorn"),
+        ("projectile:Egg", "dye 0"),
+        ("projectile:Pearl", "front back"),
+        ("projectile:Egg", "walk"),
+        ("projectile:Egg", "field field"),
+        ("projectile:Arrow", "frame 80"),
+        ("projectile:Unknown", ""),
+        ("mob:Sheep", "frame 1 frame 2"),
+    ] {
+        assert!(preview(key, options).is_err(), "{key} {options}");
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn actor_images_are_visible_uncropped_repeatable_and_safe_to_save() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut stage = Stage::new(&egui::Context::default(), state, &textures::original());
+    let mut adult_area = 0;
+    for actor in variants() {
+        let canvas = Display::new(actor).image(&mut stage)?;
+        let bg = canvas[(0, 0)];
+        let (w, h) = canvas.dimensions();
+        let mut visible = 0;
+        for (x, y, pixel) in canvas.enumerate_pixels() {
+            if *pixel != bg {
+                visible += 1;
+                assert!(
+                    x > 0 && x < w - 1 && y > 0 && y < h - 1,
+                    "cropped {actor:?}"
+                );
+            }
+        }
+        assert!(visible > 500, "empty {actor:?}");
+        if let Actor::Mob(Mob::Creature {
+            kind: Creature::Sheep,
+            young,
+            fleece: 0,
+        }) = actor
+        {
+            if young {
+                assert!(
+                    visible < adult_area / 2,
+                    "lamb auto-zoomed to the size of an adult"
+                );
+            } else {
+                adult_area = visible;
+            }
+        }
+    }
+    let mut dragon = preview("mob:Dragon", "front frame 6")?;
+    let up = dragon.image(&mut stage)?;
+    let reference = dragon.stage(&mut stage);
+    for frame in 0..display::FRAMES {
+        dragon.frame = frame;
+        let pose = dragon.stage(&mut stage);
+        assert_eq!(pose.center, reference.center);
+        assert_eq!(pose.radius, reference.radius);
+        let (_, view) = dragon.actor.at_origin(73, frame);
+        let mut mesh = Vec::new();
+        crate::ending::mesh(&mut mesh, &view, 73);
+        assert!(
+            mesh.iter()
+                .all(|v| Vec3::from(v.pos).length() < pose.radius)
+        );
+    }
+    dragon.frame = 19;
+    assert!(up != dragon.image(&mut stage)?, "wings did not move");
+    preview("projectile:Eye", "")?.image(&mut stage)?;
+    dragon.frame = 6;
+    dragon.preset(display::angles(Actor::Dragon)[1].1);
+    assert_eq!(dragon.frame, 6);
+    assert!(up == dragon.image(&mut stage)?, "unstable wing pose");
+    let actor = preview("mob:Sheep", "young dye 4 walk frame 13 side field")?;
+    let sample = actor.image(&mut stage)?;
+    assert_eq!(sample.dimensions(), display::SIZE.into());
+    let mut other = actor;
+    other.frame = 3;
+    assert!(
+        sample != other.image(&mut stage)?,
+        "walking pose did not change"
+    );
+    other = actor;
+    other.night = true;
+    assert!(
+        sample != other.image(&mut stage)?,
+        "night lighting did not change"
+    );
+    preview("projectile:Egg", "")?.image(&mut stage)?;
+    assert!(sample == actor.image(&mut stage)?, "seek changed the frame");
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("actor 13.png");
+    save(&mut stage, actor, &path)?;
+    assert!(save(&mut stage, other, &path).is_err());
+    assert!(
+        sample == image::open(&path)?.to_rgba8(),
+        "existing preview changed"
+    );
+    assert!(save(&mut stage, actor, &temp.path().join("bad.jpg")).is_err());
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn actor_window_browses_mobs_and_projectiles() -> Result<()> {
+    use egui::{Event, Key, Modifiers};
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let ctx = egui::Context::default();
+    let mut studio = ui::Studio::new(&ctx, state.clone(), &textures::original(), None);
+    studio.open_actors();
+    let mut draw = |size, events: Vec<Event>| {
+        export::Readback::new(&state, size).paint(&ctx, &state, |ctx| {
+            ctx.input_mut(|i| i.events.extend(events.clone()));
+            studio.show(ctx);
+        })
+    };
+    let key = |key, modifiers| {
+        vec![Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }]
+    };
+    let save = |image: &image::RgbaImage, name: &str| -> Result<()> {
+        if let Some(dir) = std::env::var_os("RUSTCRAFT_ACTOR_SCREENSHOTS") {
+            let mut file = std::fs::File::create_new(PathBuf::from(dir).join(name))?;
+            image.write_to(&mut file, image::ImageFormat::Png)?;
+        }
+        Ok(())
+    };
+    let full = [1280, 800];
+    let small = [896, 630];
+    draw(full, vec![])?;
+    let sheep = draw(full, vec![])?;
+    save(&sheep, "actors.png")?;
+    draw(full, key(Key::Num3, Modifiers::NONE))?;
+    let side = draw(full, vec![])?;
+    let center =
+        |img: &image::RgbaImage| image::imageops::crop_imm(img, 390, 100, 490, 390).to_image();
+    assert!(center(&sheep) != center(&side), "view did not change");
+    draw(full, key(Key::R, Modifiers::NONE))?;
+    assert!(
+        center(&sheep) == center(&draw(full, vec![])?),
+        "reset did not restore the view"
+    );
+    draw(small, vec![])?;
+    save(&draw(small, vec![])?, "actors-small.png")?;
+    draw(full, key(Key::F, Modifiers::COMMAND))?;
+    draw(full, vec![Event::Text("projectile:Egg".into())])?;
+    let egg = draw(full, vec![])?;
+    save(&egg, "projectile.png")?;
+    assert!(
+        center(&sheep) != center(&egg),
+        "search did not change the model"
+    );
+    for (query, file) in [("mob:Dragon", "dragon.png"), ("projectile:Eye", "eye.png")] {
+        draw(full, key(Key::Escape, Modifiers::NONE))?;
+        draw(full, key(Key::F, Modifiers::COMMAND))?;
+        draw(full, vec![Event::Text(query.into())])?;
+        let image = draw(full, vec![])?;
+        assert!(center(&image) != center(&egg));
+        save(&image, file)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn all_copy_shot_examples_use_the_shared_language() -> Result<()> {
+    for actor in variants() {
+        let shot = actor.shot();
+        assert!(shot.contains(&actor.snippet()));
+        cinema::parse_example(&shot).with_context(|| format!("{actor:?}"))?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn opening_an_actor_in_scripts_respects_unsaved_edits() -> Result<()> {
+    use egui::{Event, Modifiers, PointerButton, Pos2, Rect, Shape};
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let ctx = egui::Context::default();
+    let mut studio = ui::Studio::new(&ctx, state, &textures::original(), None);
+    ctx.style_mut(|style| style.animation_time = 0.);
+    // Find buttons by their rendered text so the test follows layout changes.
+    type Labels = Vec<(String, Pos2)>;
+    let clock = std::time::Instant::now();
+    let mut frame = |events| -> Labels {
+        let raw = egui::RawInput {
+            time: Some(clock.elapsed().as_secs_f64()),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280., 800.))),
+            events,
+            ..Default::default()
+        };
+        ctx.run(raw, |ctx| studio.show(ctx))
+            .shapes
+            .into_iter()
+            .filter_map(|s| {
+                if let Shape::Text(t) = s.shape {
+                    Some((t.galley.text().to_owned(), t.pos + t.galley.size() * 0.5))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+    let click = |frame: &mut dyn FnMut(Vec<Event>) -> Labels, label: &str| -> Result<()> {
+        frame(vec![]);
+        let labels = frame(vec![]);
+        let pos = labels
+            .iter()
+            .find(|(text, _)| text == label || (label == "film 1" && text.starts_with(label)))
+            .map(|(_, pos)| *pos)
+            .with_context(|| format!("Cannot find {label}"))?;
+        frame(vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(vec![Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        Ok(())
+    };
+    for label in ["Actors", "Young", "Shorn", "Open in Scripts", "film 1"] {
+        click(&mut frame, label)?;
+    }
+    assert!(
+        frame(vec![])
+            .iter()
+            .any(|(s, _)| s.contains("young fern Sheep shorn"))
+    );
+    frame(vec![Event::Text("draft-kept".into())]);
+    assert!(frame(vec![]).iter().any(|(s, _)| s.contains("draft-kept")));
+    for label in [
+        "Items",
+        "Actors",
+        "Projectiles",
+        "Egg",
+        "Open in Scripts",
+        "Keep editing",
+    ] {
+        click(&mut frame, label)?;
+    }
+    assert!(frame(vec![]).iter().any(|(s, _)| s.contains("draft-kept")));
+    for label in ["Actors", "Open in Scripts", "Discard and open"] {
+        click(&mut frame, label)?;
+    }
+    let final_text = frame(vec![]);
+    assert!(
+        final_text
+            .iter()
+            .any(|(s, _)| s.contains("projectile orb Egg"))
+    );
+    assert!(!final_text.iter().any(|(s, _)| s.contains("draft-kept")));
+    // Switching groups selects the first row. Prev wraps to the encounter
+    // model at the end of each list, even when the last selection was offscreen.
+    for (group, source) in [
+        ("Mobs", "mob D Dragon"),
+        ("Projectiles", "projectile E Eye"),
+    ] {
+        for label in ["Actors", group, "Prev", "Open in Scripts"] {
+            click(&mut frame, label)?;
+        }
+        if frame(vec![]).iter().any(|(s, _)| s == "Discard and open") {
+            click(&mut frame, "Discard and open")?;
+        }
+        assert!(
+            frame(vec![]).iter().any(|(s, _)| s.contains(source)),
+            "{source}"
+        );
+        // Optional wall-clock rehearsal. Drive the real editor buttons and
+        // wait for each rendered frame label, including on an uncached take.
+        if std::env::var_os("RUSTCRAFT_ACTOR_PLAYBACK").is_some() {
+            use std::time::{Duration, Instant};
+            let wait_for =
+                |draw: &mut dyn FnMut(Vec<Event>) -> Labels, needle: &str| -> Result<()> {
+                    let until = Instant::now() + Duration::from_secs(30);
+                    while Instant::now() < until {
+                        if draw(vec![]).iter().any(|(s, _)| s.starts_with(needle)) {
+                            return Ok(());
+                        }
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    bail!("Preview timed out waiting for {needle}");
+                };
+            wait_for(&mut frame, "FOV ")?;
+            for prepared in [false, true] {
+                if prepared {
+                    click(&mut frame, "Start")?;
+                    wait_for(&mut frame, "FOV ")?;
+                    let prepare = Instant::now();
+                    click(&mut frame, "Prepare")?;
+                    wait_for(&mut frame, "Prepared")?;
+                    eprintln!("{source} prepare {:.3}s", prepare.elapsed().as_secs_f64());
+                }
+                click(&mut frame, "▶  Play")?;
+                // Play requests the first frame immediately. Measure the
+                // intervals between subsequent frame presentations.
+                wait_for(&mut frame, "Study  ·  frame 1 /")?;
+                let start = Instant::now();
+                for n in 2..60 {
+                    wait_for(&mut frame, &format!("Study  ·  frame {n} /"))?;
+                }
+                let elapsed = start.elapsed().as_secs_f64();
+                eprintln!(
+                    "{source} prepared={prepared} actual {:.2} fps for 58 presented intervals in {elapsed:.3}s",
+                    58. / elapsed
+                );
+                click(&mut frame, "Pause")?;
+            }
+        }
+    }
+    Ok(())
+}

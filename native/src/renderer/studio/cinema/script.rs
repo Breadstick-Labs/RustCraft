@@ -1,5 +1,6 @@
 //! One versioned text format for the editor, offline renderer and CPU checks.
 use super::*;
+use actors::{Mob, Projectile};
 use expr::Expr;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -64,7 +65,16 @@ pub(super) enum Cue {
 
 pub(super) enum Part {
     Player(&'static str),
-    Entity(Steps<Body>),
+    Entity(Steps<Model>),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Model {
+    Creature(Mob),
+    Drop(Stack),
+    Projectile(Projectile),
+    Dragon,
+    Eye,
 }
 
 #[derive(Clone, Copy)]
@@ -215,16 +225,18 @@ fn stack(s: &str) -> Result<Stack> {
         .with_context(|| format!("unknown Studio stack '{s}'"))
 }
 
-fn body(cmd: &str, kind: &str) -> Result<Body> {
-    if cmd == "drop" {
-        return Ok(Body::Drop(stack(kind)?));
-    }
-    let kind: Creature = serde_json::from_value(serde_json::Value::String(kind.into()))?;
-    match cmd {
-        "mob" => Ok(Body::Creature(kind)),
-        "young" => Ok(Body::Young(kind)),
-        _ => bail!("choose mob, young or drop"),
-    }
+fn model(cmd: &str, spec: &str) -> Result<Model> {
+    Ok(match cmd {
+        "drop" => Model::Drop(stack(spec)?),
+        "mob" if spec == "Dragon" => Model::Dragon,
+        "projectile" if spec == "Eye" => Model::Eye,
+        "mob" | "young" => Model::Creature(Mob::parse(spec, cmd == "young")?),
+        "projectile" => Model::Projectile(
+            Projectile::parse(spec)
+                .with_context(|| format!("unknown projectile '{spec}'. See actors list"))?,
+        ),
+        _ => bail!("choose mob, young, projectile or drop"),
+    })
 }
 
 fn point(x: &str, y: &str, z: &str) -> Result<IVec3> {
@@ -417,7 +429,7 @@ impl Shot {
                 self.remesh = Some(interval);
                 Ok(())
             }
-            "player" | "mob" | "young" | "drop" => self.add_actor(cmd, args),
+            "player" | "mob" | "young" | "drop" | "projectile" => self.add_actor(cmd, args),
             "pov" => self.attach_camera(args),
             _ => self.cue(line, cmd, args, vars, volume),
         }
@@ -524,7 +536,7 @@ impl Shot {
     }
 
     fn add_actor(&mut self, cmd: &str, args: &str) -> Result<()> {
-        let [name, kind] = fields(args)?;
+        let (name, kind) = word(args);
         identifier(name)?;
         ensure!(self.role(name).is_err(), "duplicate actor '{name}'");
         let players = self
@@ -545,7 +557,7 @@ impl Shot {
                 self.cast.len() - players < crate::renderer::actors::MAX_ACTORS,
                 "too many entities"
             );
-            Part::Entity(Steps(BTreeMap::from([(0, body(cmd, kind)?)])))
+            Part::Entity(Steps(BTreeMap::from([(0, model(cmd, kind)?)])))
         };
         self.cast.push(Role {
             name: name.into(),
@@ -619,12 +631,13 @@ impl Shot {
             "clock" => self.clock.add(frame, line, args, vars)?,
             "daylight" => self.daylight.add(frame, line, args, vars)?,
             "recast" => {
-                let [name, kind, model] = fields(args)?;
+                let (name, rest) = word(args);
+                let (kind, spec) = word(rest);
                 let i = self.role(name)?;
                 let Part::Entity(track) = &mut self.cast[i].part else {
-                    bail!("recast needs a creature or drop")
+                    bail!("recast needs a creature, projectile or drop")
                 };
-                track.add(frame, body(kind, model)?)?;
+                track.add(frame, model(kind, spec)?)?;
             }
             "pose" | "show" | "hearts" | "hold" | "meal" | "crouch" | "swing" | "sleep"
             | "wake" => self.actor_cue(line, frame, cmd, args, vars)?,

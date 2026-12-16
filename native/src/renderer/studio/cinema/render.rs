@@ -51,7 +51,7 @@ impl Renderer {
                 notes: &[],
                 listener: (Vec3::from(frame.cameras[0].eye) + scene.origin.as_vec3()).to_array(),
                 view_yaw: 0.,
-                encounter: &Default::default(),
+                encounter: &scene.encounter,
                 furnishings: &scene.life.furnishings,
                 tick: frame.tick,
                 world: &scene.world,

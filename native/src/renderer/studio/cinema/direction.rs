@@ -1,7 +1,7 @@
 //! Shot-local, fixed-rate simulation. Advancing a frame never requires a GPU.
 //! A seek replays every edit and actor snapshot leading up to the target.
 use super::*;
-use script::{Part, Prop, Role};
+use script::{Model, Part, Prop, Role};
 use std::collections::BTreeSet;
 
 const CENTER: Vec3 = Vec3::new(0.5, 0., 0.5);
@@ -12,9 +12,12 @@ pub(super) struct Scene {
     pub order: Vec<ChunkPos>,
     pub peers: Vec<Peer>,
     pub life: Life,
+    pub encounter: rustcraft_survival::encounter::View,
     pub courting: Vec<u64>,
     pub viewer: Option<Peer>,
     skins: Vec<Option<Vec<u8>>>,
+    // Only visible consecutive poses contribute to the model's facing.
+    motion: Vec<Option<(Vec3, Vec3)>>,
     dirty: BTreeSet<ChunkPos>,
     trace: Sha256,
     next: u32,
@@ -50,9 +53,11 @@ impl Scene {
             order: vec![],
             peers: vec![],
             life: Life::default(),
+            encounter: Default::default(),
             courting: vec![],
             viewer: None,
             skins: vec![],
+            motion: vec![None; shot.cast.len()],
             dirty: BTreeSet::new(),
             trace: Sha256::new(),
             next: 0,
@@ -246,6 +251,11 @@ impl Scene {
             &self.life.entities,
             &self.courting,
         ))?);
+        // Keep existing film fingerprints unchanged when no encounter is staged.
+        if self.encounter.dragon.is_some() || !self.encounter.eyes.is_empty() {
+            self.trace.update(b"\0encounter\0");
+            self.trace.update(serde_json::to_vec(&self.encounter)?);
+        }
         for (p, b) in &frame.effects {
             self.trace.update(bytemuck::bytes_of(p));
             self.trace.update(b.state_id().to_le_bytes());
@@ -268,6 +278,8 @@ impl Scene {
         self.peers.clear();
         self.viewer = None;
         self.life.entities.clear();
+        self.encounter.dragon = None;
+        self.encounter.eyes.clear();
         self.courting.clear();
         let mut id = 0;
         for (i, role) in shot.cast.iter().enumerate() {
@@ -276,6 +288,7 @@ impl Scene {
                 id += 1;
             }
             if matches!(role.visible.at(frame), Some((_, false))) {
+                self.motion[i] = None;
                 ensure!(!pov, "cannot hide the pov player");
                 continue;
             }
@@ -318,15 +331,61 @@ impl Scene {
                     }
                 }
                 Part::Entity(ref track) => {
-                    let body = *track.at(frame).unwrap().1;
-                    self.life.entity(
-                        (self.origin.as_vec3() + local + CENTER).to_array(),
-                        body,
-                        10,
-                    );
+                    let (start, model) = track.at(frame).unwrap();
+                    let position = (self.origin.as_vec3() + local + CENTER).to_array();
+                    let hearts = matches!(role.hearts.at(frame), Some((_, true)));
+                    let mut facing = |default: Vec3| {
+                        // Preserve the heading when an actor stops. A new model or
+                        // an arrival after a hidden span starts from its default.
+                        let direction = match self.motion[i] {
+                            Some((from, prior)) if start != frame => {
+                                let delta = local - from;
+                                if delta == Vec3::ZERO
+                                    || (matches!(model, Model::Dragon)
+                                        && delta.x == 0.
+                                        && delta.z == 0.)
+                                {
+                                    prior
+                                } else {
+                                    delta
+                                }
+                            }
+                            _ => default,
+                        };
+                        self.motion[i] = Some((local, direction));
+                        direction.to_array()
+                    };
+                    let (body, fleece) = match *model {
+                        Model::Creature(mob) => (mob.body(), mob.fleece()),
+                        Model::Drop(stack) => (Body::Drop(stack), 0),
+                        Model::Projectile(projectile) => (projectile.body(facing(Vec3::X)), 0),
+                        Model::Dragon => {
+                            ensure!(!hearts, "hearts need an adult creature");
+                            ensure!(
+                                self.encounter.dragon.is_none(),
+                                "only one dragon can be visible"
+                            );
+                            self.encounter.dragon =
+                                Some(rustcraft_survival::dragon::Dragon::staged(
+                                    shot.seed,
+                                    position,
+                                    facing(Vec3::Z),
+                                    tick(frame, fps),
+                                ));
+                            continue;
+                        }
+                        Model::Eye => {
+                            ensure!(!hearts, "hearts need an adult creature");
+                            self.encounter.eyes.push(position);
+                            continue;
+                        }
+                    };
+                    self.life.entity(position, body, 10);
                     // Hidden actors keep their identity across arrivals and exits.
-                    self.life.entities.last_mut().unwrap().id = id;
-                    if matches!(role.hearts.at(frame), Some((_, true))) {
+                    let entity = self.life.entities.last_mut().unwrap();
+                    entity.id = id;
+                    entity.fleece = fleece;
+                    if hearts {
                         ensure!(
                             matches!(body, Body::Creature(_)),
                             "hearts need an adult creature"

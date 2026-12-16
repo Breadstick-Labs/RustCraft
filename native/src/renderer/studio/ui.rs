@@ -42,11 +42,43 @@ impl Filter {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Tab {
+    Items,
+    Actors,
+    Scripts,
+}
+
+impl Tab {
+    pub(super) fn selector(self, ui: &mut Ui) -> Self {
+        let mut selected = self;
+        for (tab, label, tip) in [
+            (Self::Items, "Items", "Inspect items, blocks and hand poses"),
+            (Self::Actors, "Actors", "Inspect mobs and projectiles"),
+            (
+                Self::Scripts,
+                "Scripts",
+                "Direct a scene, check frames and record a film",
+            ),
+        ] {
+            if ui
+                .selectable_label(tab == self, label)
+                .on_hover_text(tip)
+                .clicked()
+            {
+                selected = tab;
+            }
+        }
+        selected
+    }
+}
+
 pub(super) struct Studio {
     stage: Stage,
     pixels: image::RgbaImage,
     editor: Option<cinema::Editor>,
-    scripting: bool,
+    tab: Tab,
+    bench: Option<actors::Workbench>,
     wardrobe: skin::Wardrobe,
     targets: [(Target, egui::TextureId); 4],
     atlas: egui::TextureHandle,
@@ -102,7 +134,8 @@ impl Studio {
             stage,
             pixels: pixels.clone(),
             editor: None,
-            scripting: false,
+            tab: Tab::Items,
+            bench: None,
             wardrobe: skin::Wardrobe::new(ctx, skin::ranger()),
             targets,
             sprites: item_art::sprite_texture(ctx),
@@ -260,6 +293,9 @@ impl Studio {
                 if let Some(editor) = &mut self.editor {
                     editor.reload();
                 }
+                if let Some(bench) = &mut self.bench {
+                    bench.invalidate();
+                }
                 self.rendered = None;
                 Ok(if self.pack.is_some() {
                     "Loaded".into()
@@ -295,20 +331,20 @@ impl Studio {
     fn browser(&mut self, ui: &mut Ui) -> bool {
         ui.add_space(4.);
         ui.horizontal(|ui| {
-            ui.heading(RichText::new("QA Studio").size(19.).strong());
-            if ui
-                .button(RichText::new("Scripts").color(MINT))
-                .on_hover_text("Direct a scene, check frames and record a film")
-                .clicked()
-            {
-                self.open_scripts(None, false);
-                ui.ctx().request_repaint();
-            }
+            ui.heading(RichText::new("Studio").size(19.).strong());
             if let Some(action) = pack::menu(ui, self.pack.is_some()) {
                 self.terrain(ui.ctx(), action);
             }
         });
+        let tab = ui.horizontal(|ui| self.tab.selector(ui)).inner;
+        self.navigate(tab, ui.ctx());
         ui.add_space(4.);
+        if self.tab == Tab::Actors {
+            return self.bench.as_mut().unwrap().browser(ui, &mut self.stage);
+        }
+        if self.tab == Tab::Scripts {
+            return true;
+        }
         let search = ui.add(
             egui::TextEdit::singleline(&mut self.query)
                 .hint_text("Name, ID, ID:meta or #state")
@@ -997,9 +1033,36 @@ impl Studio {
         self.elapsed = 0.;
     }
 
+    fn navigate(&mut self, tab: Tab, ctx: &egui::Context) {
+        if self.tab == tab {
+            return;
+        }
+        match tab {
+            Tab::Items => {
+                if let Some(bench) = &mut self.bench {
+                    bench.pause();
+                }
+                self.tab = Tab::Items;
+            }
+            Tab::Actors => self.open_actors(),
+            Tab::Scripts => self.open_scripts(None, false),
+        }
+        ctx.request_repaint();
+    }
+
+    pub(super) fn open_actors(&mut self) {
+        self.playing = false;
+        self.tab = Tab::Actors;
+        self.bench
+            .get_or_insert_with(|| actors::Workbench::new(&self.stage.state));
+    }
+
     pub(super) fn open_scripts(&mut self, path: Option<&Path>, prepare: bool) {
         self.playing = false;
-        self.scripting = true;
+        if let Some(bench) = &mut self.bench {
+            bench.pause();
+        }
+        self.tab = Tab::Scripts;
         let editor = self.editor.get_or_insert_with(cinema::Editor::new);
         if let Some(path) = path {
             editor.open(path);
@@ -1015,17 +1078,17 @@ impl Studio {
         {
             self.reload(ctx);
         }
-        if self.scripting {
+        if self.tab == Tab::Scripts {
             let editor = self.editor.as_mut().unwrap();
-            if editor.show(
+            let tab = editor.show(
                 ctx,
                 &self.stage.state,
                 &self.pixels,
                 self.pack.as_deref(),
                 self.pack_message.as_ref(),
-            ) {
-                self.scripting = false;
-                ctx.request_repaint();
+            );
+            if tab != Tab::Scripts {
+                self.navigate(tab, ctx);
             } else if let Some(action) = editor.terrain.take() {
                 self.terrain(ctx, action);
             }
@@ -1038,10 +1101,26 @@ impl Studio {
             .frame(frame)
             .show(ctx, |ui| self.browser(ui))
             .inner;
+        if self.tab == Tab::Scripts {
+            return;
+        }
         if !result {
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.centered_and_justified(|ui| ui.heading("Try another name or ID"));
             });
+            return;
+        }
+        if self.tab == Tab::Actors {
+            if let Some((title, text)) = self.bench.as_mut().unwrap().show(
+                ctx,
+                &mut self.stage,
+                frame,
+                self.pack_message.as_ref(),
+            ) {
+                self.open_scripts(None, false);
+                self.editor.as_mut().unwrap().open_example(title, text);
+                ctx.request_repaint();
+            }
             return;
         }
         if !ctx.wants_keyboard_input() {
@@ -1149,7 +1228,7 @@ fn source(ctx: &egui::Context, name: &str, image: &image::RgbaImage) -> egui::Te
     )
 }
 
-fn heading(ui: &mut Ui, text: &str) {
+pub(super) fn heading(ui: &mut Ui, text: &str) {
     ui.add_space(6.);
     ui.label(
         RichText::new(text)

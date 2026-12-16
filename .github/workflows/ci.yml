@@ -112,7 +112,10 @@ jobs:
           } else {
             ./native/check-package.ps1 -Platform $platform -Graphical:$IsWindows
           }
-      - name: Package and test standalone QA Studio
+      - name: Install an external encoder for the Studio video checks
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Package and test standalone RustCraft Studio
         shell: pwsh
         env:
           PROFILE: ${{ github.event_name == 'pull_request' && 'desktop' || 'release' }}
@@ -122,7 +125,7 @@ jobs:
           $os = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
           $platform = "$os-$($env:RUNNER_ARCH.ToLowerInvariant())"
           cargo build --locked --profile $env:PROFILE -p rustcraft-native --features item-studio --bin rustcraft-studio
-          ./scripts/package-studio.ps1 -Platform $platform -Profile $env:PROFILE -OutputDirectory (Join-Path $PWD dist/studio) -Graphical:(!$IsMacOS)
+          ./scripts/package-studio.ps1 -Platform $platform -Profile $env:PROFILE -OutputDirectory (Join-Path $PWD dist/studio) -Graphical:(!$IsMacOS) -Video:$IsLinux
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-studio-${{ matrix.runner }}
