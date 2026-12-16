@@ -311,18 +311,7 @@ fn draw(c: &mut Sprite, s: Stack) {
     }
     match id {
         259 => gear::striker(c),
-        260 | 322 => {
-            let color = if id == 322 { GOLD } else { [220, 61, 42] };
-            c.circle([5.5, 8.], 4., color);
-            c.circle([10.5, 8.], 4., color);
-            c.poly(
-                &[[2., 9.], [14., 9.], [11., 14.], [6., 14.]],
-                shade(color, 214),
-            );
-            c.line([4., 8.], [6., 6.], 1.3, WHITE);
-            c.line([8., 5.], [9., 1.], 1.5, WOOD);
-            c.rect([10., 2.], [13., 4.], [97, 159, 65]);
-        }
+        260 | 322 => food::apple(c, id == 322),
         261 => {
             c.line([2., 14.], [6., 6.], 1.6, WOOD);
             c.line([6., 6.], [14., 2.], 1.8, WOOD);
@@ -378,13 +367,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         }
         295 | 361 | 362 => harvest::seeds(c, id),
         296 => harvest::wheat(c),
-        297 => {
-            c.line([5., 11.], [11., 6.], 7., [145, 75, 27]);
-            c.line([5., 10.], [11., 5.], 6., [225, 157, 71]);
-            for (x, y) in [(5., 8.), (8., 6.), (10., 4.)] {
-                c.line([x, y], [x + 1., y + 2.], 1.25, [169, 94, 39]);
-            }
-        }
+        297 => food::bread(c),
         298..=317 => gear::armor(c, id),
         318 => materials::flint(c),
         319 | 320 => food::pork(c, id == 320),
@@ -416,13 +399,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         354 => food::cake(c),
         355 => fittings::bed(c),
         356 => fittings::repeater(c),
-        357 => {
-            c.circle([8., 8.], 6., [185, 116, 52]);
-            c.circle([7., 7.], 5.25, [218, 160, 84]);
-            for (x, y) in [(5., 5.), (10., 4.), (8., 8.), (4., 9.), (10., 11.)] {
-                c.rect([x, y], [x + 2., y + 2.], [79, 41, 28]);
-            }
-        }
+        357 => food::cookie(c),
         358 => keepsakes::map(c),
         359 => gear::shears(c),
         360 | 382 => food::melon(c, id == 382),
@@ -434,12 +411,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         371 => materials::nugget(c),
         372 => harvest::wart(c),
         373 | 374 => bottles::draw(c, s, false),
-        375 => {
-            c.circle([8., 8.], 5.8, [108, 43, 56]);
-            c.circle([8., 7.], 4., [206, 64, 69]);
-            c.rect([7., 4.], [9., 10.], INK);
-            c.rect([9., 4.], [11., 6.], WHITE);
-        }
+        375 => food::spider_eye(c),
         376 => materials::fermented_eye(c),
         378 => materials::magma(c),
         379 => fittings::stand(c),
