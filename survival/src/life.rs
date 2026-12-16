@@ -428,6 +428,9 @@ impl Life {
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
+        if old == Block::EndPortalFrame || b == Block::EndPortalFrame {
+            self.forget_frame(p);
+        }
         // Finish a direct pour now. A second player can place and use a
         // new controller here before the next world step.
         self.release_detached(w);

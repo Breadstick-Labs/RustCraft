@@ -96,12 +96,20 @@ impl Encounter {
 }
 
 impl Life {
+    pub(super) fn forget_frame(&mut self, p: Cell) {
+        if let Some(portal) = &mut self.encounter.portal {
+            portal.forget(p);
+        }
+    }
+
     pub(crate) fn encounter_tick(&mut self, w: &mut World, players: &[Point], targets: &[Point]) {
         if players.is_empty() {
             return;
         }
-        if w.generator().structures() && self.encounter.portal.is_none() {
-            self.encounter.portal = Some(PortalEyes::generated(w.seed()));
+        if let Some(portal) = &mut self.encounter.portal {
+            portal.reconcile(w);
+        } else if w.generator().structures() {
+            self.encounter.portal = Some(PortalEyes::for_world(w));
         }
         if w.generator() == Generator::End {
             if self.rules.allows_monsters()
@@ -259,7 +267,7 @@ impl Life {
                     let portal = self
                         .encounter
                         .portal
-                        .get_or_insert_with(|| PortalEyes::generated(w.seed()));
+                        .get_or_insert_with(|| PortalEyes::for_world(w));
                     match portal.insert(w, p) {
                         InsertResult::Invalid | InsertResult::Duplicate => return true,
                         InsertResult::Opened([x, y, z]) => {
@@ -281,6 +289,7 @@ impl Life {
                 } else {
                     return true;
                 }
+                actor.journal.use_item(item);
                 crate::inventory::take_one(&mut actor.pack.items.belt[aim.slot]);
                 true
             }
@@ -319,7 +328,7 @@ impl Life {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CraftGrid, Inventory, travel::Dimension};
+    use crate::{CraftGrid, Inventory, progress::Mode, travel::Dimension};
     use rustcraft_voxel::{portals, strongholds};
 
     fn aim(p: Point, hit: Option<(Cell, Cell)>) -> Aim {
@@ -330,6 +339,194 @@ mod tests {
             hit,
             can_place: true,
         }
+    }
+
+    #[test]
+    fn locator_credit_tracks_launch_and_first_insert_even_when_the_hand_is_restored() {
+        let feet = [0.5, 110., 0.5];
+        let frame = [2, 111, 0];
+        for mode in [Mode::Survival, Mode::Creative, Mode::Hardcore] {
+            let mut world = World::new(73);
+            world.set(2, 111, 0, Block::EndPortalFrame);
+            let mut life = Life::default();
+            let mut actor = Explorer::default();
+            actor.mode = mode;
+            actor.pack.items.belt[0] = Some(Stack {
+                count: 3,
+                ..Stack::one(381)
+            });
+            let hit = Some((frame, [1, 111, 0]));
+            for (target, uses) in [(None, 1), (hit, 2), (hit, 2)] {
+                life.act(
+                    &mut world,
+                    &mut actor,
+                    aim(feet, target),
+                    false,
+                    Some(Command::Use),
+                );
+                assert_eq!(life.encounter.eyes.len(), 1);
+                if target.is_some() {
+                    assert!(life.encounter.portal.as_ref().unwrap().filled(frame));
+                }
+                let spent = if mode == Mode::Creative {
+                    0
+                } else {
+                    uses as u8
+                };
+                assert_eq!(actor.pack.items.belt[0].unwrap().count, 3 - spent);
+                assert_eq!(
+                    actor.journal.used.get(&381),
+                    Some(&uses),
+                    "{mode:?} {target:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn refused_locator_launch_preserves_hand_and_journal() {
+        let feet = [0.5, 110., 0.5];
+        for generator in [
+            Generator::WILDERNESS,
+            Generator::Nether,
+            Generator::End,
+            Generator::CURRENT,
+        ] {
+            let mut world = World::with_generator(73, generator);
+            let mut life = Life::default();
+            let count = if generator.structures() { 64 } else { 0 };
+            life.encounter
+                .eyes
+                .resize(count, FlyingEye::throw(73, feet, 1));
+            for mode in [Mode::Survival, Mode::Creative] {
+                let mut actor = Explorer::default();
+                actor.mode = mode;
+                actor.pack.items.belt[0] = Some(Stack::one(381));
+                life.act(
+                    &mut world,
+                    &mut actor,
+                    aim(feet, None),
+                    false,
+                    Some(Command::Use),
+                );
+                assert_eq!(life.encounter.eyes.len(), count);
+                assert_eq!(actor.pack.items.belt[0], Some(Stack::one(381)));
+                assert!(!actor.journal.used.contains_key(&381));
+            }
+        }
+    }
+
+    #[test]
+    fn creative_removal_retires_only_the_old_frame_even_across_reload() {
+        use rustcraft_voxel::player::Player;
+        let mut world = World::new(73);
+        let mut life = Life::default();
+        let mut player = Player::new(73);
+        player.feet = [-0.5, 110., 2.5];
+        player.yaw = 0.;
+        player.pitch = 0.;
+        let frame = [-1, 111, -1];
+        let back = [-1, 111, -2];
+        world.set(-1, 109, 2, Block::Stone);
+        world.set(-1, 111, -2, Block::Stone);
+        world.set(-1, 111, -1, Block::EndPortalFrame);
+        let mut builder = Explorer::default();
+        builder.mode = Mode::Creative;
+        let mut visitor = Explorer::default();
+        visitor.owner = 2;
+        visitor.pack.items.belt[0] = Some(Stack {
+            count: 2,
+            ..Stack::one(381)
+        });
+        let press =
+            |w: &mut World, life: &mut Life, actor: &mut Explorer, target, cmd: Option<Command>| {
+                let hit = player.target(w).unwrap();
+                assert_eq!(hit.cell.to_array(), target);
+                let aim = Aim {
+                    feet: player.feet,
+                    direction: player.forward().to_array(),
+                    slot: 0,
+                    hit: Some((target, hit.previous.to_array())),
+                    can_place: !player.overlaps(hit.previous),
+                };
+                life.act_from(w, actor, aim, cmd.is_none(), cmd, Some(&player))
+            };
+        let visible = |l: &Life| l.encounter.view(player.feet).filled.contains(&frame);
+        let pick = Some(Command::PickBlock);
+        let use_item = Some(Command::Use);
+        press(&mut world, &mut life, &mut builder, frame, pick);
+        assert_eq!(builder.pack.items.belt[0], Some(Stack::one(120)));
+        press(&mut world, &mut life, &mut visitor, frame, use_item);
+        assert!(visible(&life));
+        press(&mut world, &mut life, &mut visitor, frame, None);
+        assert!(visible(&life));
+        press(&mut world, &mut life, &mut builder, frame, None);
+        assert!(!visible(&life));
+        assert_eq!(world.get(-1, 111, -1), Block::Air);
+
+        let mut bytes = Vec::new();
+        world.snapshot().write_to(&mut bytes).unwrap();
+        world = World::from_bytes(&bytes).unwrap();
+        let save = serde_json::to_vec(&(life, builder, visitor)).unwrap();
+        (life, builder, visitor) = serde_json::from_slice(&save).unwrap();
+        assert!(!visible(&life));
+        press(&mut world, &mut life, &mut builder, back, use_item);
+        assert_eq!(world.get(-1, 111, -1), Block::EndPortalFrame);
+        assert!(!visible(&life));
+        assert_eq!(visitor.pack.items.belt[0], Some(Stack::one(381)));
+        assert_eq!(visitor.journal.used.get(&381), Some(&1));
+        assert!(!builder.journal.used.contains_key(&381));
+        assert_eq!(builder.journal.used.get(&120), Some(&1));
+        assert_eq!(builder.pack.items.belt[0], Some(Stack::one(120)));
+        assert!(life.entities.is_empty());
+        for actor in [&visitor, &builder] {
+            let items = &actor.pack.items;
+            assert!(
+                items.belt[1..]
+                    .iter()
+                    .chain(&items.bag)
+                    .all(Option::is_none)
+            );
+            assert_eq!(actor.journal.bits(), 0);
+        }
+        press(&mut world, &mut life, &mut visitor, frame, use_item);
+        assert_eq!(visitor.pack.items.belt[0], None);
+        assert_eq!(visitor.journal.used.get(&381), Some(&2));
+        assert!(visible(&life));
+    }
+
+    #[test]
+    fn legacy_frame_cleanup_preserves_real_fills_without_loading_columns() {
+        let mut world = World::new(73);
+        let mut life = Life::default();
+        let mut portal = PortalEyes::generated(world.seed());
+        let natural = *portal.positions().next().unwrap();
+        let removed = [-33, 111, -17];
+        let kept = [47, 111, 31];
+        for [x, y, z] in [removed, kept] {
+            world.set(x, y, z, Block::EndPortalFrame);
+            assert_eq!(portal.insert(&mut world, [x, y, z]), InsertResult::Added);
+        }
+        world.set(-33, 111, -17, Block::Air);
+        life.encounter.portal = Some(portal);
+        let mut bytes = Vec::new();
+        world.snapshot().write_to(&mut bytes).unwrap();
+        world = World::from_bytes(&bytes).unwrap();
+        life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        let columns = world.loaded_count();
+        life.encounter_tick(&mut world, &[[0., 110., 0.]], &[]);
+        let portal = life.encounter.portal.as_ref().unwrap();
+        assert_eq!(world.loaded_count(), columns);
+        assert!(!portal.filled(removed));
+        assert!(portal.filled(kept));
+        assert!(portal.filled(natural));
+
+        // An edit before lazy initialization must also retire a generated fill.
+        let mut fresh = Life::default();
+        assert!(fresh.change(&mut world, natural, Block::Air));
+        assert!(fresh.change(&mut world, natural, Block::EndPortalFrame));
+        fresh.encounter_tick(&mut world, &[[0., 110., 0.]], &[]);
+        assert!(!fresh.encounter.portal.as_ref().unwrap().filled(natural));
     }
 
     #[test]
@@ -384,6 +581,7 @@ mod tests {
             usize::from(count - actor.pack.items.belt[0].unwrap().count),
             remaining
         );
+        assert_eq!(actor.journal.used.get(&381), Some(&(1 + remaining as u32)));
         let travel = actor
             .journey
             .contact(&mut world, [feet[0], 25., feet[2]])

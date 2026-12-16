@@ -7,6 +7,8 @@ type Pos = [i32; 3];
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct PortalEyes {
     inserted: BTreeSet<Pos>,
+    #[serde(skip)]
+    checked: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +39,34 @@ impl PortalEyes {
         }
         eyes
     }
+    pub(crate) fn for_world(w: &World) -> Self {
+        let mut eyes = if w.generator().structures() {
+            Self::generated(w.seed())
+        } else {
+            Self::default()
+        };
+        // A placed frame does not inherit the generated socket at that coordinate.
+        eyes.inserted.retain(|&p| w.edited_block(p).is_none());
+        eyes.checked = true;
+        eyes
+    }
+
+    pub(crate) fn reconcile(&mut self, w: &World) {
+        if !self.checked {
+            // Older saves can still show an eye over air. Inspect persisted
+            // edits once without loading remote strongholds.
+            self.inserted.retain(|&p| match w.edited_block(p) {
+                Some(block) => block == Block::EndPortalFrame,
+                None => w.generator().structures(),
+            });
+            self.checked = true;
+        }
+    }
+
+    pub(crate) fn forget(&mut self, p: Pos) {
+        self.inserted.remove(&p);
+    }
+
     pub fn positions(&self) -> impl Iterator<Item = &Pos> {
         self.inserted.iter()
     }
@@ -54,6 +84,13 @@ impl PortalEyes {
             && frames.iter().all(|cell| self.inserted.contains(cell))
         {
             portals::open_end(w, center);
+            // The field replaces nine cells directly, bypassing Life::change.
+            let [x, y, z] = center;
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    self.forget([x + dx, y, z + dz]);
+                }
+            }
             return InsertResult::Opened(center);
         }
         InsertResult::Added
@@ -132,10 +169,15 @@ mod tests {
             assert_eq!(eyes.insert(&mut w, *p), InsertResult::Added);
         }
         assert_eq!(w.get(x, 25, z), Block::Air);
+        let inner = [x + 1, 25, z];
+        w.set(x + 1, 25, z, Block::EndPortalFrame);
+        assert_eq!(eyes.insert(&mut w, inner), InsertResult::Added);
         assert_eq!(
             eyes.insert(&mut w, frames[11]),
             InsertResult::Opened([x, 25, z])
         );
+        assert!(!eyes.filled(inner));
+        assert!(frames.into_iter().all(|frame| eyes.filled(frame)));
         for dx in -1..=1 {
             for dz in -1..=1 {
                 assert_eq!(w.get(x + dx, 25, z + dz), Block::EndPortal);
