@@ -126,6 +126,19 @@ struct Icons {
     atlas: egui::TextureHandle,
     visible: [bool; STATES],
 }
+
+// Face a flat cutout toward the viewer at slot size. Projecting a lily
+// pad like a solid block compresses its notch and veins into a few rows.
+fn flat_icon_face(block: rustcraft_voxel::Block) -> Option<u32> {
+    if block == rustcraft_voxel::Block::LilyPad {
+        Some(1)
+    } else if crate::terrain::plant(block) || matches!(block.launch_id(), 65 | 101 | 102) {
+        Some(0)
+    } else {
+        None
+    }
+}
+
 // Bake the faces for every block state, including variants. This is only
 // done on pack changes. Shared tile indices keep slabs and stair faces in sync.
 fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) {
@@ -136,6 +149,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     for &block in Block::ALL {
         let id = block as usize;
         let mut available = true;
+        let flat = flat_icon_face(block);
         for face in 0..3 {
             let packed = crate::terrain::face_tile(block, face);
             let tile = packed & 511;
@@ -156,7 +170,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                     out[(dest % 16 * 16 + x, dest / 16 * 16 + y)] = pixel;
                 }
             }
-            available &= painted || face == 2;
+            // A pack may leave unused faces completely transparent.
+            available &= painted || flat.map_or(face == 2, |required| face != required);
         }
         visible[id] = available;
     }
@@ -273,8 +288,13 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
         }
         return true;
     }
-    if crate::terrain::plant(block) || matches!(s.id, 65 | 101 | 102) {
-        c.p.image(icon.texture, c.r, uv(0, 0., 0., 16., 16.), Color32::WHITE);
+    if let Some(face) = flat_icon_face(block) {
+        c.p.image(
+            icon.texture,
+            c.r,
+            uv(face as usize, 0., 0., 16., 16.),
+            Color32::WHITE,
+        );
         return true;
     }
     let shape = rustcraft_voxel::shape::item(block);
@@ -436,6 +456,26 @@ fn inventory_pixels_follow_pack_edits_and_differentiate_variants() {
     assert_ne!(face(Block::BrickSlab), face(Block::WoodenSlab));
     assert_ne!(face(Block::BlueWool), face(Block::RedWool));
     assert!(visible[Block::Rose as usize]);
+}
+
+#[test]
+fn flat_icons_only_require_the_face_shown_in_the_slot() {
+    use rustcraft_voxel::Block;
+    let mut pack = image::RgbaImage::new(256, 384);
+    for (block, face) in [
+        (Block::LilyPad, 1),
+        (Block::Rose, 0),
+        (Block::Ladder, 0),
+        (Block::Stone, 1),
+    ] {
+        let tile = crate::terrain::source_tile(block, face) & 511;
+        pack[(tile % 16 * 16, tile / 16 * 16)] = image::Rgba([50, 123, 42, 255]);
+    }
+    let (_, visible) = icon_pixels(&pack);
+    assert!(visible[Block::LilyPad as usize]);
+    assert!(visible[Block::Rose as usize]);
+    assert!(visible[Block::Ladder as usize]);
+    assert!(!visible[Block::Stone as usize]);
 }
 
 #[test]
