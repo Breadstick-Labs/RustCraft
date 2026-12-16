@@ -194,6 +194,53 @@ pub(super) fn torch(face: u32, x: u32, y: u32) -> Rgb {
     }
 }
 
+// Rolled iron rim and short feet in the portable vessel's palette.
+// The top also supplies the bottom of the bowl. The side wraps inside
+// it, so the three marks line up with the water at 8, 11 and 14.
+pub(super) fn cauldron(face: u32, x: u32, y: u32) -> Rgb {
+    let edge = x.min(15 - x);
+    let rim = edge.min(y.min(15 - y));
+    let shadow = [31, 33, 46];
+    let iron = [59, 65, 79];
+    let steel = [90, 100, 110];
+    let light = [132, 148, 156];
+    let glint = [172, 188, 190];
+    if face == 1 {
+        return match rim {
+            0 if (3..=7).contains(&x) || (3..=7).contains(&y) => glint,
+            0 => light,
+            1 => steel,
+            2 => shadow,
+            _ => [44, 49, 61],
+        };
+    }
+    if face == 2 {
+        return match (edge, y.min(15 - y), rim) {
+            (1..=2, 1..=2, _) => steel,
+            (0..=3, 0..=3, _) | (_, _, 3) => shadow,
+            (_, _, 4) => iron,
+            _ => [43, 47, 57],
+        };
+    }
+    match (edge, y) {
+        (3..=6, 0) => glint,
+        (_, 0) => light,
+        (_, 1) => steel,
+        (7, 2 | 5 | 8) => light,
+        (7, 3 | 6 | 9) => shadow,
+        (_, 2 | 6 | 12) => shadow,
+        (2, 4) => glint,
+        (2, 5) => shadow,
+        (_, 4 | 11) => steel,
+        (_, 5) => [74, 81, 94],
+        (1..=3, 13..=14) => iron,
+        (_, 13..=15) => shadow,
+        (0, _) | (_, 3 | 10) => [45, 50, 63],
+        (1..=2, 7..=9) => steel,
+        _ => iron,
+    }
+}
+
 pub(super) fn stand(face: u32, x: u32, y: u32) -> Rgb {
     let a = x.min(15 - x);
     let b = y.min(15 - y);
@@ -257,6 +304,17 @@ pub(super) fn dragon_egg(face: u32, x: u32, y: u32) -> Rgb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_water_height_reaches_a_mark_inside_the_cauldron() {
+        use rustcraft_voxel::{Block, shape::cauldron_water};
+        for level in 1..=3 {
+            let water = cauldron_water(Block::cauldron(level)).unwrap();
+            let row = 16 - u32::from(water.max[1]);
+            assert!(cauldron(0, 7, row)[1] > cauldron(0, 6, row)[1] + 40);
+            assert!(cauldron(0, 7, row)[1] > cauldron(0, 7, row + 1)[1] + 60);
+        }
+    }
 
     #[test]
     fn decoration_lands_on_visible_faces() {

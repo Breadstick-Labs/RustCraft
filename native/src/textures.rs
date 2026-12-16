@@ -581,13 +581,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             }
         }
         117 => surfaces::stand(face, x, y),
-        118 => {
-            if matches!(y, 0 | 1 | 5 | 12 | 15) {
-                [112, 119, 121]
-            } else {
-                [58, 65, 72]
-            }
-        }
+        118 => surfaces::cauldron(face, x, y),
         119 => {
             if n.is_multiple_of(45) {
                 [151, 209, 199]

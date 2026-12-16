@@ -278,7 +278,19 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
         return true;
     }
     let shape = rustcraft_voxel::shape::item(block);
-    for bounds in crate::terrain::visual_parts(block, &shape) {
+    let parts = crate::terrain::visual_parts(block, &shape);
+    // The slot painter has no depth buffer. Finish with the two nearest
+    // walls so the far rim cannot cut through the sides of the bowl.
+    let basin;
+    let parts = if s.id == 118
+        && let [base, west, east, north, south] = parts
+    {
+        basin = [*base, *west, *north, *south, *east];
+        &basin[..]
+    } else {
+        parts
+    };
+    for bounds in parts {
         let [left, right, top] =
             [2, 0, 1].map(|axis| crate::terrain::part_face(block, bounds, axis, true) as usize);
         let [x, y, z] = bounds.min.map(f32::from);
