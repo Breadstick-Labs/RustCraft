@@ -562,13 +562,7 @@ fn paint_card(ctx: &egui::Context, entry: &Entry, images: [egui::TextureId; 4]) 
     );
     let square = |x, y, size| Rect::from_min_size(pos2(x, y), egui::Vec2::splat(size));
     slot(&p, square(8., 40., 42.), entry.stack);
-    let mut sample = entry.stack;
-    let def = rustcraft_survival::item(sample.id).unwrap();
-    sample.count = def.limit;
-    if def.wear > 0 {
-        sample.meta = u64::from(def.wear / 2);
-    }
-    slot(&p, square(8., 106., 42.), sample);
+    slot(&p, square(8., 106., 42.), entry.slot_sample());
     item_art::icon(&p, square(56., 32., 128.), entry.stack);
     for (i, id) in images.into_iter().enumerate() {
         let hand = VIEWS[i] == View::Hand;

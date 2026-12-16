@@ -115,6 +115,18 @@ fn automatic(block: Block) -> Block {
 }
 
 impl Entry {
+    // Preserve the damage used by existing review sheets. The last
+    // surviving damage value is one less than the number of points.
+    pub fn slot_sample(&self) -> Stack {
+        let mut sample = self.stack;
+        let def = item(sample.id).unwrap();
+        sample.count = def.limit;
+        if def.wear > 0 {
+            sample.meta = u64::from(def.wear / 2);
+        }
+        sample
+    }
+
     pub fn placed(&self) -> Option<Block> {
         self.block.map(automatic)
     }

@@ -2,6 +2,7 @@ use super::*;
 use egui::{
     Align2, Color32, FontId, Key, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
+use rustcraft_survival::labels::durability;
 
 const INK: Color32 = Color32::from_rgb(18, 23, 30);
 const PANEL: Color32 = Color32::from_rgb(27, 34, 43);
@@ -468,24 +469,16 @@ impl Studio {
             item_art::icon(ui.painter(), rect.shrink(4.), stack);
             ui.vertical(|ui| {
                 for second in [false, true] {
-                    let mut s = stack;
-                    if second {
-                        s.count = def.limit;
-                        if def.wear > 0 {
-                            s.meta = u64::from(def.wear / 2);
-                        }
-                        if s == stack {
-                            continue;
-                        }
+                    let s = if second { entry.slot_sample() } else { stack };
+                    if second && s == stack {
+                        continue;
                     }
                     let (rect, response) = ui.allocate_exact_size(vec2(52., 52.), Sense::hover());
                     slot(ui.painter(), rect, s);
-                    response.on_hover_text(if !second {
-                        "Single"
-                    } else if def.wear > 0 {
-                        "Half worn"
-                    } else {
-                        "Full stack"
+                    response.on_hover_text(match durability(s) {
+                        Some(points) => points.to_string(),
+                        None if second => "Full stack".into(),
+                        None => "Single".into(),
                     });
                 }
             });
@@ -731,7 +724,7 @@ impl Studio {
                     ("ID", stack.id.to_string()),
                     ("Metadata", stack.meta.to_string()),
                     ("Stack limit", def.limit.to_string()),
-                    ("Durability", def.wear.to_string()),
+                    ("Durability", durability_value(stack)),
                     ("Fuel ticks", def.fuel.to_string()),
                     ("Creative", if creative { "Yes" } else { "No" }.into()),
                 ] {
@@ -1056,6 +1049,13 @@ impl eframe::App for Studio {
     }
 }
 
+fn durability_value(stack: Stack) -> String {
+    durability(stack).map_or_else(
+        || "No wear".into(),
+        |points| format!("{} points", points.total),
+    )
+}
+
 fn display_size(index: usize) -> [u32; 2] {
     if index == 0 {
         return [1024, 576];
@@ -1107,6 +1107,35 @@ fn tile_image(ui: &mut Ui, atlas: &egui::TextureHandle, tile: u32, width: f32, k
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn durability_shows_total_points_and_preserves_sample_damage() {
+        for entry in catalog::items() {
+            let stack = entry.stack;
+            let def = rustcraft_survival::item(stack.id).unwrap();
+            let sample = entry.slot_sample();
+            assert_eq!(sample.count, def.limit);
+            if def.wear == 0 {
+                assert_eq!(durability_value(stack), "No wear", "{}", entry.key);
+                assert_eq!(sample.meta, stack.meta);
+                continue;
+            }
+            let total = def.wear + 1;
+            assert_eq!(
+                durability_value(stack),
+                format!("{total} points"),
+                "{}",
+                entry.key
+            );
+            let mut worn = Some(stack);
+            rustcraft_survival::wear_tool(&mut worn, def.wear / 2);
+            assert_eq!(Some(sample), worn, "{}", entry.key);
+            assert_eq!(durability_value(sample), durability_value(stack));
+            let points = durability(sample).unwrap();
+            assert_eq!(points.remaining, total - sample.damage());
+            assert!((1..total).contains(&points.remaining));
+        }
+    }
 
     #[test]
     fn catalog_names_fit_beside_their_icons() {
