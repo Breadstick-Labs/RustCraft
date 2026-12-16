@@ -338,33 +338,8 @@ fn draw(c: &mut Sprite, s: Stack) {
         265 | 266 => materials::ingot(c, id == 266),
         280 | 352 | 369 => materials::rod(c, id),
         281 | 282 => food::bowl(c, id == 282),
-        287 => {
-            for (a, b) in [
-                ([2., 11.], [4., 6.]),
-                ([4., 6.], [11., 4.]),
-                ([11., 4.], [14., 8.]),
-                ([14., 8.], [10., 12.]),
-                ([10., 12.], [5., 11.]),
-                ([5., 11.], [7., 7.]),
-                ([7., 7.], [11., 8.]),
-            ] {
-                c.line(a, b, 1.6, WHITE);
-            }
-        }
-        288 => {
-            c.poly(
-                &[
-                    [2., 13.],
-                    [5., 6.],
-                    [11., 2.],
-                    [14., 2.],
-                    [12., 8.],
-                    [6., 12.],
-                ],
-                WHITE,
-            );
-            c.line([2., 14.], [12., 4.], 1., STEEL);
-        }
+        287 => materials::string(c),
+        288 => materials::feather(c),
         289 | 331 | 348 | 353 | 377 => {
             let color = match id {
                 289 => [109, 115, 118],
@@ -454,22 +429,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         363 | 364 => food::beef(c, id == 364),
         365 | 366 => food::chicken(c, id == 366),
         367 => food::spoiled(c),
-        368 | 381 => {
-            c.circle([8., 8.], 6.5, [29, 73, 83]);
-            c.circle(
-                [7., 7.],
-                5.25,
-                if id == 381 {
-                    [135, 191, 68]
-                } else {
-                    [49, 169, 146]
-                },
-            );
-            if id == 381 {
-                c.rect([7., 4.], [9., 12.], INK);
-            }
-            c.line([4., 6.], [6., 4.], 1.5, WHITE);
-        }
+        368 => materials::pearl(c),
         370 => materials::tear(c),
         371 => materials::nugget(c),
         372 => harvest::wart(c),
@@ -484,6 +444,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         378 => materials::magma(c),
         379 => fittings::stand(c),
         380 => fittings::cauldron(c),
+        381 => materials::eye(c),
         2256..=2266 => keepsakes::disc(c, id),
         _ => {}
     }
