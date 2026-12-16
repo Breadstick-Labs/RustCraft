@@ -30,8 +30,12 @@ def collect(lines):
         _, sep, content = line.partition("RC_CASE ")
         if not sep:
             continue
-        row = json.loads(content)
+        row = reference.decode(content)
         group, key = row["group"], row["case"]
+        if not all(isinstance(value, str) and value.strip() for value in (group, key)):
+            raise ValueError("expected nonempty strings as group and case identifiers")
+        if not isinstance(row["facts"], dict) or not row["facts"]:
+            raise ValueError(f"empty observation {group}/{key}")
         if key in cases[group]:
             raise ValueError(f"duplicate case {group}/{key}")
         cases[group][key] = row["facts"]
@@ -74,7 +78,8 @@ def rows(path):
 def validate_content(cases, items, recipes):
     for row in items:
         key = row["id"]
-        expect(cases["item"][key], f"item/{key}", limit=int(row["max_stack"]),
+        expect(cases["item"][key], f"item/{key}", name=row.get("reference_name") or row["name"],
+               limit=int(row["max_stack"]),
                durability=int(row["max_damage_value"]), fuel=int(row["fuel_ticks"]))
         if int(row["fuel_ticks"]):
             expect(cases["fuel"][key], f"fuel/{key}", burn_ticks=int(row["fuel_ticks"]))
@@ -477,7 +482,63 @@ def validate_health(cases):
         expect(facts, f"health/{key}", at_zero=0, after_regeneration=facts["health"])
 
 
+def validate_species(cases, world):
+    # The launch catalog uses older labels for five species. A permutation
+    # of valid IDs would otherwise attach the wrong article to each case.
+    aliases = {"PigZombie": "Pigman", "LavaSlime": "MagmaCube", "EnderDragon": "Dragon",
+               "MushroomCow": "Mooshroom", "SnowMan": "SnowGolem"}
+    roster = {}
+    for row in world:
+        if row["registry"] == "entity" and row["launch_role"] == "reachable mob type":
+            name = row["reference_name"]
+            key = aliases.get(name, name)
+            if key in roster or int(row["id"]) in roster.values():
+                raise ValueError(f"duplicate species {key}")
+            roster[key] = int(row["id"])
+    require("encounter", cases["encounter"].keys(), ["Dragon"])
+    expect(cases["encounter"]["Dragon"], "encounter/Dragon", entity=roster.pop("Dragon"))
+    for group in ("mob", "loot", "health", "sight"):
+        require(group, cases[group].keys(), roster.keys())
+        for name, entity in roster.items():
+            expect(cases[group][name], f"{group}/{name}", entity=entity)
+    forms = {"Wolf": "wild", "Zombie": "ordinary", "Pigman": "ordinary",
+             "Slime": "large", "MagmaCube": "large"}
+    for name in roster:
+        expect(cases["health"][name], f"health/{name}", form=forms.get(name, "adult"))
+        expect(cases["loot"][name], f"loot/{name}", samples=256,
+               offspring=[2, 4] if name in {"Slime", "MagmaCube"} else [0, 0])
+    husbandry = {"wolf": "Wolf", "saddle": "Pig", "sheep": "Sheep"}
+    for group in ("cooked", "family", "husbandry"):
+        for key, row in cases[group].items():
+            name = key.split("/")[0]
+            if group == "husbandry":
+                name = husbandry[name]
+            expect(row, f"{group}/{key}", entity=roster[name])
+
+
+def validate_signal_names(cases):
+    # Check lookup keys separately from the matrix of numeric observations.
+    names = {}
+    seen = set()
+    for state in cases["state"].values():
+        name = state["name"]
+        if name in seen:
+            raise ValueError(f"duplicate state name {name}")
+        seen.add(name)
+        if state["base"]:
+            names[name] = state["material"]
+    for key, row in cases["circuit"].items():
+        if key.count("/") != 2:
+            raise ValueError(f"invalid circuit key {key}")
+        source, receiver, direction = key.split("/")
+        expect(row, f"circuit/{key}", source=names[source], receiver=names[receiver],
+               direction=direction)
+    for key, row in cases["inverter"].items():
+        expect(row, f"inverter/{key}", source=names[key])
+
+
 def validate(cases):
+    require("registry", cases["registry"].keys(), ["live"])
     validate_samples(cases)
     validate_health(cases)
     registry = cases["registry"]["live"]
@@ -554,17 +615,8 @@ def validate(cases):
         expect(cases["enchantment"][key], f"enchantment/{key}", name=row["reference_name"],
                ranks=list(range(int(row["min_level"]), int(row["max_level"]) + 1)))
 
-    species = [int(r["id"]) for r in world
-               if r["registry"] == "entity" and r["launch_role"] == "reachable mob type"]
-    encounter = [entry["entity"] for entry in cases["encounter"].values()]
-    for group in ("mob", "loot", "health", "sight"):
-        require(group, [s["entity"] for s in cases[group].values()] + encounter, species)
-    for name, facts in cases["mob"].items():
-        if any(cases[group][name]["entity"] != facts["entity"] for group in ("loot", "health", "sight")):
-            raise ValueError(f"species mismatch for {name}")
-        expect(cases["loot"][name], f"loot/{name}", samples=256,
-               offspring=[2, 4] if name in {"Slime", "MagmaCube"} else [0, 0])
-
+    validate_species(cases, world)
+    validate_signal_names(cases)
     inputs = (28, 55, 69, 70, 72, 76, 77, 93)
     outputs = (23, 25, 27, 29, 33, 46, 55, 64, 71, 93, 96, 107, 123)
     require("circuit", ((row["source"], row["receiver"], row["direction"])
@@ -626,6 +678,9 @@ def main():
         if args.graph:
             stage = "Reference comparison"
             data["reference"], data["checks"] = reference.compare(cases, args.graph, args.reviews)
+        stage = "Checkout"
+        if git("rev-parse", "HEAD") != data["commit"]:
+            raise ValueError("Checkout revision changed during validation")
     except Exception as error:
         # A failed run must never leave the last green report in its place.
         # Keep partial observations for debugging without scoring them.
@@ -644,6 +699,9 @@ def main():
     print("  ".join(f"{k} {len(v)}" for k, v in sorted(cases.items())))
     counts = Counter(c["status"] for c in data["checks"])
     if args.graph:
+        indexed = data["reference"].get("index_commit")
+        if indexed and indexed != data["commit"]:
+            print(f"Graph indexed at {indexed}, simulation at {data['commit']}", file=sys.stderr)
         print("Reference measurements · " + "  ".join(f"{k} {v}" for k, v in sorted(counts.items())))
     else:
         print("Simulation only. Supply --graph to compare local references.")

@@ -22,6 +22,85 @@ class Probes(unittest.TestCase):
         with self.assertRaises(ValueError):
             run.collect(["RC_CASE {"])
 
+    def test_empty_and_duplicate_fields_cannot_hide_in_one_record(self):
+        for facts in ('{}', '{"limit":64,"limit":1}', '{"pick":{"id":1,"id":2}}'):
+            with self.subTest(facts=facts), self.assertRaises(ValueError):
+                run.collect(['RC_CASE {"group":"item","case":"1","facts":' + facts + '}'])
+
+    def test_invalid_numbers_and_ambiguous_inputs_cannot_hide_a_failed_run(self):
+        for literal in ("Infinity", "-Infinity", "NaN", "1e400"):
+            with self.subTest(literal=literal), self.assertRaisesRegex(ValueError, "non-finite"):
+                run.collect(['RC_CASE {"group":"item","case":"1","facts":{"mass":' + literal + '}}'])
+        for key in (1, None, "", "   "):
+            record = {"group": "item", "case": key, "facts": {"limit": 1}}
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "identifiers"):
+                run.collect(["RC_CASE " + json.dumps(record)])
+        with self.assertRaisesRegex(ValueError, "duplicate JSON field expected"):
+            reference.decode('[{"expected":0,"expected":1}]')
+        self.assertEqual(reference.decode('{"height":1e-1,"x":-1}'), {"height": 0.1, "x": -1})
+
+    def test_species_identity_is_independent_of_observed_ids(self):
+        world = [dict(registry="entity", launch_role="reachable mob type", id=str(n),
+                      reference_name=k) for n, k in [(63, "EnderDragon"), (90, "Pig"), (95, "Wolf")]]
+        cases = {group: {"Pig": dict(entity=90), "Wolf": dict(entity=95)}
+                 for group in ("mob", "health", "sight", "loot")}
+        for row in cases["loot"].values():
+            row.update(samples=256, offspring=[0, 0])
+        cases["health"]["Pig"]["form"] = "adult"
+        cases["health"]["Wolf"]["form"] = "wild"
+        cases.update(encounter={"Dragon": dict(entity=63)}, family={"Pig/296": dict(entity=90)},
+                     cooked={"Pig": dict(entity=90)}, husbandry={"wolf": dict(entity=95)})
+        run.validate_species(cases, world)
+        for group in ("family", "cooked", "husbandry"):
+            row = next(iter(cases[group].values()))
+            with patch.dict(row, entity=63), self.assertRaisesRegex(ValueError, group):
+                run.validate_species(cases, world)
+        with patch.dict(cases["health"]["Wolf"], form="adult"), self.assertRaisesRegex(ValueError, "form"):
+            run.validate_species(cases, world)
+        for group in ("mob", "health", "sight", "loot"):
+            cases[group]["Wolf"]["entity"], cases[group]["Pig"]["entity"] = 90, 95
+        with self.assertRaisesRegex(ValueError, "entity"):
+            run.validate_species(cases, world)
+
+    def test_signal_key_and_state_name_match_observed_matrix(self):
+        states = {"1": dict(name="A", material=1, base=True), "2": dict(name="B", material=2, base=True)}
+        sample = dict(source=1, receiver=2, direction="west")
+        cases = dict(state=states, circuit={"A/B/west": sample}, inverter={"A": dict(source=1)})
+        run.validate_signal_names(cases)
+        with patch.dict(states["2"], name="A"), self.assertRaisesRegex(ValueError, "duplicate state"):
+            run.validate_signal_names(cases)
+        with patch.dict(sample, direction="east"), self.assertRaisesRegex(ValueError, "direction"):
+            run.validate_signal_names(cases)
+
+    def test_graph_commit_warning_keeps_unknowns_unscored(self):
+        with (
+            patch("sys.argv", ["run.py", "--graph", "local", "--strict"]),
+            patch.object(run, "git", return_value="current"),
+            patch.object(run, "simulate", return_value={"registry": {"live": {"version": "v"}}}),
+            patch.object(run, "validate"),
+            patch.object(reference, "compare", return_value=({"index_commit": "older"}, [{"status": "unknown"}])),
+            patch.object(run, "write_report") as save,
+            redirect_stdout(StringIO()),
+            redirect_stderr(StringIO()) as warnings,
+        ):
+            run.main()
+        self.assertIn("Graph indexed at older, simulation at current", warnings.getvalue())
+        self.assertEqual(save.call_args.args[0]["checks"], [{"status": "unknown"}])
+
+    def test_changed_checkout_cannot_score_a_run(self):
+        with (
+            patch("sys.argv", ["run.py"]),
+            patch.object(run, "git", side_effect=["old", "", "new"]),
+            patch.object(run, "simulate", return_value={"registry": {"live": {"version": "v"}}}),
+            patch.object(run, "validate"),
+            patch.object(run, "write_report") as save,
+            self.assertRaisesRegex(ValueError, "revision changed"),
+        ):
+            run.main()
+        report, = save.call_args.args
+        self.assertEqual(report["failure"]["stage"], "Checkout")
+        self.assertFalse(report["checks"])
+
     def test_coverage_compares_identity_and_multiplicity(self):
         run.require("states", ["a", "b", "b"], ["b", "b", "a"])
         with self.assertRaisesRegex(ValueError, "Missing.*b.*extra.*a"):
@@ -144,16 +223,18 @@ class Probes(unittest.TestCase):
             run.validate_mining(cases, 306)
 
     def test_content_compares_grid_metadata_quantities_and_fuel(self):
-        items = [dict(id="7", max_stack="2", max_damage_value="0", fuel_ticks="10")]
+        items = [dict(id="7", reference_name="Tile", max_stack="2", max_damage_value="0", fuel_ticks="10")]
         rows = [dict(type="shaped", width="2", height="1", input_id_meta_count="- | 7:-1:1",
                      output_id_meta_count="8:1:2"),
                 dict(type="furnace", input_id_meta_count="7:-1:1", output_id_meta_count="8:0:1")]
-        cases = {"item": {"7": dict(limit=2, durability=0, fuel=10)},
+        cases = {"item": {"7": dict(name="Tile", limit=2, durability=0, fuel=10)},
                  "fuel": {"7": dict(burn_ticks=10)},
                  "craft": {"0": dict(inputs=[[0, 0], [7, -1]], width=2, height=1,
                                      output=dict(id=8, meta=1, count=2))},
                  "smelt": {"7": dict(output=dict(id=8, meta=0, count=1))}}
         run.validate_content(cases, items, rows)
+        with patch.dict(cases["item"]["7"], name="Other"), self.assertRaisesRegex(ValueError, "name"):
+            run.validate_content(cases, items, rows)
         for facts, field in [(cases["craft"]["0"], "inputs"), (cases["smelt"]["7"], "output"),
                              (cases["item"]["7"], "limit"), (cases["fuel"]["7"], "burn_ticks")]:
             with patch.dict(facts, {field: None}), self.assertRaisesRegex(ValueError, field):

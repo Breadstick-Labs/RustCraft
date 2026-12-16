@@ -10,6 +10,25 @@ import sqlite3
 from urllib.parse import quote
 
 
+def decode(content):
+    """Reject ambiguous keys and values that cannot be written to a JSON report."""
+    def distinct(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate JSON field {key}")
+            result[key] = value
+        return result
+
+    def finite(literal):
+        value = float(literal)
+        if not isfinite(value):
+            raise ValueError(f"non-finite JSON number {literal}")
+        return value
+
+    return json.loads(content, object_pairs_hook=distinct, parse_float=finite, parse_constant=finite)
+
+
 def number(text):
     if re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", text):
         return float(text)
@@ -373,11 +392,11 @@ def compare(cases, path, review_path):
         checks.extend(recipes(db, cases, links))
         checks.extend(breaking(db, cases, links))
         if review_path:
-            reviews = json.loads(review_path.read_text(encoding="utf8"))
+            reviews = decode(review_path.read_text(encoding="utf8"))
             checks = with_reviews(checks, reviewed(db, cases, reviews))
         summary = {
-            "date": json.loads(meta["archive"])["Date"], "source": json.loads(meta["source"]),
-            "index_commit": json.loads(meta["commit"]),
+            "date": decode(meta["archive"])["Date"], "source": decode(meta["source"]),
+            "index_commit": decode(meta["commit"]),
             "pages": {k: {"title": page["title"], "url": page["url"]} for k, page in links.items()},
         }
         return summary, checks
