@@ -65,7 +65,7 @@ cd target/desktop
 
 For private servers, set `RUSTCRAFT_JOIN_CODE` in the agent's environment. Use `--fingerprint` with the host's verified certificate fingerprint to check its identity before sending the invite.
 
-[Agent setup, controls and fairness](docs/agents.md) includes an MCP configuration and a [multi-agent example](examples/agent_party.py). In an extracted package, see `Agents.md` and `agent_party.py` beside the executables.
+[Agent setup, controls and fairness](docs/agents.md) includes an MCP configuration and a [multi-agent example](examples/agent_party.py). The examples live in the repository.
 
 ## Play
 
@@ -73,7 +73,7 @@ For private servers, set `RUSTCRAFT_JOIN_CODE` in the agent's environment. Use `
 
 With a mouse, click the scene to capture the pointer and press **Esc** to pause. If the browser declines mouse capture, use the arrow keys or hold **Alt** (Option on Mac) and move the mouse to look around. Use **Save and return to title** before closing the tab. Worlds stay in this browser profile’s IndexedDB on this site. Clearing site data removes them. The browser offers the built-in outfits and textures. Desktop supports local PNGs, texture packs and hosting.
 
-[Download the latest version](https://rustcraft.breadsticklabs.com/#download) or open [GitHub’s latest release](https://github.com/Breadstick-Labs/RustCraft/releases/latest). Each desktop archive includes the player, headless agent, dedicated server, optional directory and guides. Verify the archive against the matching `SHA256SUMS.txt` before extracting it. `RustCraft-web.tar.gz` contains the browser engine used by the website.
+[Download the latest version](https://rustcraft.breadsticklabs.com/#download) or open [GitHub’s latest release](https://github.com/Breadstick-Labs/RustCraft/releases/latest). Choose the player archive for your computer below. To run a dedicated server, directory or headless agent, download the matching [standalone tools](https://rustcraft.breadsticklabs.com/#tools) separately. Verify the archive against the matching `SHA256SUMS.txt` before extracting it. `RustCraft-web.tar.gz` contains the browser engine used by the website.
 
 | Computer | Archive | Start the game |
 | --- | --- | --- |
@@ -116,7 +116,7 @@ Hardcore uses Hard difficulty and ends on death. You can review your journal and
 
 If you’re playing 1.3.0 or earlier, [download the latest release](https://rustcraft.breadsticklabs.com/#download) once. From 1.3.1 onward, RustCraft checks GitHub Releases in the background at launch. Choose **Download and verify** to fetch the matching build, then **Install and restart** on the title screen. **Later** lets you keep playing. Click the version button at the bottom left to return or check again. Quitting discards an uninstalled download.
 
-Back up your worlds before upgrading. Only the client changes. Your worlds, settings, server tools and guides stay in place. The title screen shows the installed client version. The archive’s `Version.txt` still describes the original download. For updated tools, a renamed or read-only installation, or a failed check, use the [manual download](https://rustcraft.breadsticklabs.com/#download). You can keep playing offline.
+Back up your worlds before upgrading. Only the client changes. Your worlds, settings, server tools and guides stay in place. The title screen shows the installed client version. The archive’s `Version.txt` still describes the original download. For a renamed or read-only installation or a failed check, use the [manual download](https://rustcraft.breadsticklabs.com/#download). You can keep playing offline.
 
 ### Desktop world folders
 
@@ -145,13 +145,13 @@ docker compose exec server cat /data/join-code
 
 From a source checkout, use `docker compose up -d --build --wait` for the first command to build locally. In **Join game**, paste the code into **Private join code**, enter `127.0.0.1:45210` in **Direct IP and UDP port** and choose **Direct connect**. The separate **Join by code** button uses a directory. Run `docker compose down` to save and stop. Keep the same project folder and volume to resume.
 
-In a browser on the host computer, open **Join game**, enter `ws://127.0.0.1:45211` and the same invite, then choose **Connect**. On a phone, tablet or another computer use a trusted `wss://` address. Configure the dedicated server with `RUSTCRAFT_WEB_TLS_CERT` and `RUSTCRAFT_WEB_TLS_KEY` or use a TLS reverse proxy. The [server guide](docs/server.md) covers networking, certificates, administration, backups and troubleshooting. Extracted archives include `Server.md` and `server.env.example`.
+In a browser on the host computer, open **Join game**, enter `ws://127.0.0.1:45211` and the same invite, then choose **Connect**. On a phone, tablet or another computer use a trusted `wss://` address. Configure the dedicated server with `RUSTCRAFT_WEB_TLS_CERT` and `RUSTCRAFT_WEB_TLS_KEY` or use a TLS reverse proxy. The [server guide](docs/server.md) covers networking, certificates, administration, backups and troubleshooting. Download the [settings template](server.env.example) separately.
 
 ### Run without Docker
 
-Launch `./rustcraft-server --world shared-world --seed Highlands --private` in the extracted folder. On Windows use `.\rustcraft-server.exe`. The invitation is in `shared-world/join-code`. Type `stop` to checkpoint and shut down. Supply `--import PATH_TO_TERRAIN_RCV` on first creation to import terrain edits. A non-loopback bind requires an explicit access choice.
+Launch `./rustcraft-server --world shared-world --seed Highlands --private` in the extracted standalone tools folder. On Windows use `.\rustcraft-server.exe`. The invitation is in `shared-world/join-code`. Type `stop` to checkpoint and shut down. Supply `--import PATH_TO_TERRAIN_RCV` on first creation to import terrain edits. A non-loopback bind requires an explicit access choice.
 
-For optional discovery, run `rustcraft-directory --bind 127.0.0.1:50051` locally. Remote directories require TLS. See the [directory guide](discovery/README.md) or `Directory.md` in the archive. Direct gameplay uses QUIC. The client accepts `--join IP:PORT` for open servers. Set different `RUSTCRAFT_DATA_DIR` profiles for multiple clients on one machine.
+For optional discovery, run `rustcraft-directory --bind 127.0.0.1:50051` locally. Remote directories require TLS. See the [directory guide](discovery/README.md). Direct gameplay uses QUIC. The client accepts `--join IP:PORT` for open servers. Set different `RUSTCRAFT_DATA_DIR` profiles for multiple clients on one machine.
 
 When starting a dedicated server, use `--difficulty peaceful|easy|normal|hard`, `--spawn-animals true|false`, `--spawn-monsters true|false`, `--pvp true|false`, and `--advance-time true|false` to change its gameplay rules. Omitted values come from the saved world. New worlds default to Normal with spawning and player combat enabled.
 

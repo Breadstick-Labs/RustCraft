@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { packages as archives, server, stage, sums, verify, checkNextVersion, workspaceTag } from '../../scripts/release.mjs'
+import { archives as players, tools, packages as archives, server, stage, sums, verify, checkNextVersion, workspaceTag } from '../../scripts/release.mjs'
 
 const compose = readFileSync('../compose.yaml', 'utf8')
 const tag = workspaceTag()
@@ -35,6 +35,15 @@ function files(t) {
   for (const name of archives) writeFileSync(join(dir, name), 'fixture for ' + name)
   return dir
 }
+
+test('the updater keeps the four player paths and standalone tools ship separately', () => {
+  assert.deepEqual(players, [
+    'RustCraft-windows-x64.zip', 'RustCraft-macos-arm64.tar.gz',
+    'RustCraft-macos-x64.tar.gz', 'RustCraft-linux-x64.tar.gz',
+  ])
+  assert.deepEqual(tools, players.map(file => file.replace('RustCraft-', 'RustCraft-tools-')))
+  for (const name of [...players, ...tools]) assert.ok(archives.includes(name))
+})
 
 test('stages both native and browser archives with a pinned standalone server and verifiable hashes', t => {
   const dir = files(t)

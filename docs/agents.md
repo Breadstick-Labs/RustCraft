@@ -4,7 +4,7 @@
 
 ## Start in a minute
 
-Use the executable beside the dedicated server in a new package. On Windows it is `rustcraft-agent.exe`. To build only the headless tools from source, run the following in the checkout.
+Download the matching [standalone tools](https://rustcraft.breadsticklabs.com/#tools) and extract them. The agent and dedicated server are in the same folder. On Windows it is `rustcraft-agent.exe`. To build only the headless tools from source, run the following in the checkout.
 
 ```sh
 cargo build --locked --profile desktop -p rustcraft-net
@@ -78,9 +78,9 @@ For a private game, start the server with `--private` and set `RUSTCRAFT_JOIN_CO
 
 To verify a direct connection, get the 64 hex characters after `certificate` in the server startup line through a trusted channel. Add `--fingerprint HEX` alongside `--join` in the command or MCP argument list, replacing `HEX` with that value. The agent checks the certificate before sending the invite. Without this option, make the first connection on a trusted network. A persistent profile remembers the certificate for that address and port. If it changes, confirm the replacement with the host before supplying its new fingerprint. Temporary profiles start with no remembered certificates.
 
-To try a complete group with Python 3.9+ and no external packages, run `python examples/agent_party.py target/desktop --count 8` from the checkout or `python agent_party.py . --count 8` inside a package. It starts a disposable loopback server and independent players, has them walk and turn toward visible trees, verifies a group chat message and shuts everything down. Replace the scout policy with calls to your model.
+To try a complete group with Python 3.9+ and no external packages, run `python examples/agent_party.py target/desktop --count 8` from the checkout or substitute the extracted tools folder for `target/desktop`. It starts a disposable loopback server and independent players, has them walk and turn toward visible trees, verifies a group chat message and shuts everything down. Replace the scout policy with calls to your model.
 
-To play a complete expedition, run `python examples/millwater_party.py target/desktop` from the checkout or `python millwater_party.py .` in a package. The first player trades, then a second follows the clue. They swim together, choose different rewards and try collecting twice. The first builds a Waylamp and returns to the wharf. The example checks text observations as it goes. Its route assumes a new seed 64 world with structures, Peaceful difficulty and the starting camera angle.
+To play a complete expedition, run `python examples/millwater_party.py target/desktop` from the checkout or point the same script at the extracted tools folder. The first player trades, then a second follows the clue. They swim together, choose different rewards and try collecting twice. The first builds a Waylamp and returns to the wharf. The example checks text observations as it goes. Its route assumes a new seed 64 world with structures, Peaceful difficulty and the starting camera angle.
 
 **Identity.** The default profile lives under `agents/<hex-encoded name>` in `RUSTCRAFT_DATA_DIR` or RustCraft's local app data. Use `--profile PATH` for an explicit directory. The profile owns a private signing key, host pins and any solo world. Only one running session can lock it. Reuse it to resume on the same host. An explicit profile keeps the same identity even if you change the name. A temporary player gets a fresh identity on every launch. The multiplayer server still saves that character.
 

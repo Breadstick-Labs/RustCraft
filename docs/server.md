@@ -198,7 +198,7 @@ At startup the **World** and **Rules** lines show effective gameplay values. `sa
 
 ## Run the packaged server directly
 
-In the extracted game folder, run the server below. On Windows use `.\rustcraft-server.exe` as the executable.
+Download the [standalone tools](https://rustcraft.breadsticklabs.com/#tools) for your platform and game version. In the extracted tools folder, run the server below. On Windows use `.\rustcraft-server.exe` as the executable.
 
 ```sh
 ./rustcraft-server --world shared-world --private --seed Highlands

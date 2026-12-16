@@ -74,10 +74,10 @@ On `main`, site changes, retries and manual runs can reuse GitHub’s latest sta
 | Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and test offline survival, directory health, private agent connection and server recovery. Verify Mac architectures and ad hoc signatures. On Windows also check format, Clippy, workspace tests and two graphical peers. |
 | Server | Build on Linux AMD64 and ARM64. On each platform use the actual image to test a denied invite, two clients, chat, permissions, shutdown and recovery. Check both images’ source revisions and platforms before upload. |
 | Browser and site | Lint and build the WebAssembly client, package its JS bindings and engine, build the matching server and run the website checks. Test a saved world, a browser joining a private server, media playback and downloads in Chromium. |
-| GitHub | Combine both server architectures. Pin the digest in a standalone `compose.yaml`, pull without credentials and wait for a healthy server with a private invite. Stage four native archives, `RustCraft-web.tar.gz`, Compose and `SHA256SUMS.txt` in a draft. Compare uploaded sizes and SHA-256 digests. Promote the tested image under the version, `main` and `latest`, publish the stable release and check GitHub’s latest release again. |
+| GitHub | Combine both server architectures. Pin the digest in a standalone `compose.yaml`, pull without credentials and wait for a healthy server with a private invite. Stage four player archives, four standalone tools archives, `RustCraft-web.tar.gz`, Compose and `SHA256SUMS.txt` in a draft. Compare uploaded sizes and SHA-256 digests. Promote the tested image under the version, `main` and `latest`, publish the stable release and check GitHub’s latest release again. |
 | Cloudflare | Rebuild against that release, verify the downloaded web engine archive and deploy the static assets with both secrets configured. With `RUSTCRAFT_SITE_URL` set, compare live home and game HTML, security headers and WebAssembly bytes to the build. Superseded commits skip deployment. |
 
-The player archives carry `Version.txt` and `Revision.txt`. Each desktop and web archive includes the project `LICENSE`. The macOS app also has a copy under `Contents/Resources`. Both container images include it at `/usr/share/doc/rustcraft/LICENSE`. Match clients and servers by release. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
+The player archives keep their original filenames for the in-game updater. The matching `RustCraft-tools-<platform>` archives contain the server, directory and agent. Both sets carry `Version.txt` and `Revision.txt`. Each desktop and web archive includes the project `LICENSE`. The macOS app also has a copy under `Contents/Resources`. The package check compares raw archive entries with the expected file list before extracting them. This catches AppleDouble sidecars that macOS may hide. Both container images include it at `/usr/share/doc/rustcraft/LICENSE`. Match clients and servers by release. Mac archives have ad hoc signatures only. Developer ID signing, notarization and Windows publisher signing require separate credentials.
 
 The workflow uses [standard hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) and is subject to the account’s Actions billing settings.
 
@@ -93,7 +93,7 @@ For [publisher signing](https://github.com/Breadstick-Labs/RustCraft/issues/60),
 
 ## Check a release locally
 
-Git, the pinned Rust toolchain, PowerShell 7, Node.js 24 and Docker with Compose are required for the complete set of checks. Use the [development instructions](../README.md#development) to install the platform dependencies. From the repository root, substitute the native platform for `macos-arm64` below. Other values are `macos-x64`, `linux-x64` and `windows-x64`.
+Git, the pinned Rust toolchain, PowerShell 7.3 or later, Node.js 24 and Docker with Compose are required for the complete set of checks. Use the [development instructions](../README.md#development) to install the platform dependencies. From the repository root, substitute the native platform for `macos-arm64` below. Other values are `macos-x64`, `linux-x64` and `windows-x64`.
 
 ```sh
 cargo fmt --all --check
@@ -127,7 +127,7 @@ Keep the CLI version equal to `wasm-bindgen` in [native/Cargo.toml](../native/Ca
 
 ## Verify and recover
 
-- Open the release from the job summary and compare all four platform links on the Worker to its tag. Confirm the checksums download and that an extracted player starts. A private release requires a signed-in browser with repo access.
+- Open the release from the job summary and compare all four player and four tools links on the Worker to its tag. Confirm the checksums download and that an extracted player starts. A private release requires a signed-in browser with repo access.
 - Save `compose.yaml` in an empty folder and follow [Start with Docker](server.md#start-with-docker). Verify two profiles can join and a restart preserves the world. Back up saves before upgrading.
 - To revert the site, use the previous Worker version in Cloudflare’s deployment history. Players can always choose an earlier release manually. Download its matching Compose file, stop the running server and restore a compatible backup if needed. Changing the site never migrates saves.
 - If any build or verification fails, investigate that job before retrying. The main publication step depends on the entire test matrix. A failed registry upload may leave a build-specific image, and a failed GitHub upload may leave a draft. Verify the job ID and release tag before cleaning up.
