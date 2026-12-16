@@ -1146,6 +1146,62 @@ test('a short tap keeps a full bottle and holding Use drinks it at full food', a
   expect(speed.ticks).toBeLessThanOrEqual(3600)
 })
 
+test('till and grow a crop once, then reload with the remaining fertilizer', async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    window.farmSounds = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const buffer = this.buffer
+      if (buffer?.sampleRate === 24000 && [6480, 7056].includes(buffer.length) &&
+          buffer.getChannelData(0).some(sample => Math.abs(sample) > 0.001)) {
+        window.farmSounds.push(buffer.length)
+      }
+      return start.apply(this, args)
+    }
+  })
+  await survivalFixture(page, info => {
+    info.player.pitch = -0.74
+    Object.assign(info.explorer.vitals, { health: 20, food: 7, saturation: 0, exhaustion: 3.99 })
+    info.explorer.pack.items.belt.splice(0, 3,
+      { id: 290, meta: 0, count: 1 },
+      { id: 295, meta: 0, count: 1 },
+      { id: 351, meta: 15, count: 2 })
+  })
+  const use = async key => {
+    await page.keyboard.press(key)
+    await frames(page, 3)
+    await page.mouse.click(640, 360, { button: 'right' })
+    await frames(page, 6)
+  }
+  const heard = () => page.evaluate(() => window.farmSounds)
+  await use('Digit1')
+  await expect.poll(heard).toEqual([6480])
+  await use('Digit1')
+  await use('Digit2')
+  await use('Digit3')
+  await expect.poll(heard).toEqual([6480, 7056])
+  await use('Digit3')
+  await page.screenshot({ path: test.info().outputPath('ripe-wheat.png') })
+  await saveAndLeave(page)
+  expect(await heard()).toEqual([6480, 7056])
+  const { info } = await savedWorld(page)
+  expect(info.explorer.pack.items.belt.slice(0, 3)).toEqual([
+    { id: 290, meta: 1, count: 1 }, null, { id: 351, meta: 15, count: 1 },
+  ])
+  expect(info.explorer.vitals.food).toBe(7)
+  expect(info.explorer.vitals.exhaustion).toBeCloseTo(3.99)
+  await page.reload()
+  await screen(page, 'title')
+  await page.mouse.click(640, 356)
+  await screen(page, 'load')
+  await page.mouse.click(552, 354)
+  await screen(page, 'solo')
+  await use('Digit3')
+  expect(await heard()).toEqual([])
+  await saveAndLeave(page)
+  expect((await savedWorld(page)).info.explorer.pack.items.belt[2]).toEqual({ id: 351, meta: 15, count: 1 })
+})
+
 test('a door sounds once on opening and closing, and stays silent on reload', async ({ page }) => {
   await page.addInitScript(() => {
     const start = AudioBufferSourceNode.prototype.start
