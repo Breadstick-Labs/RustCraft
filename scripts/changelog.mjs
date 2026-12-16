@@ -76,8 +76,10 @@ export function releaseNotes({ repo, tag, sha, ...changes }) {
       version + ' for your desktop. Browser worlds stay on this device. Browsers can join a compatible server. Use a desktop or dedicated server to host.',
     changelog({ repo, tag, ...changes }),
     '### Downloads',
-    'Choose the player archive for your computer. The optional RustCraft-tools download includes the dedicated server, directory and headless agent. Use matching client and server builds. Back up existing worlds before upgrading.',
-    '[Playing RustCraft](' + tree + '/README.md#play) · [Docker quickstart](' + tree + '/docs/server.md)',
+    'Choose the player archive for your computer to play or host from the title screen. Use matching client and server builds. Back up existing worlds before upgrading.',
+    '- Download **RustCraft-studio** separately to inspect items, preview a scripted scene or record a sequence of frames. Studio runs without the player.\n' +
+      '- The optional **RustCraft-tools** download includes the dedicated server, directory and headless agent.',
+    '[Playing RustCraft](' + tree + '/README.md#play) · [Scripting a scene](' + tree + '/docs/shot-scripting.md) · [Docker quickstart](' + tree + '/docs/server.md)',
     'The public server image is ' + image + '. The standalone compose.yaml pins the tested Linux x64 and ARM64 server image by digest. Verify downloads with SHA256SUMS.txt. macOS builds are ad hoc signed and are not notarized.',
   ].join('\n\n') + '\n'
   if (/rustcraft\.[\w-]+\.workers\.dev/i.test(body)) throw Error('Use the production RustCraft domain')

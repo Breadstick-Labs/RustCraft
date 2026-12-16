@@ -46,6 +46,15 @@ test('maintainer edits replace automatic titles and keep manual upgrade guidance
   assert.throws(() => releaseNotes({ ...input, notes: '- https://rustcraft.retired.workers.dev/play/' }), /production/)
 })
 
+test('downloads distinguish the player, standalone Studio and server tools', () => {
+  const input = { ...release, tag: 'v1.5.0' }
+  const downloads = releaseNotes(input).split('### Downloads')[1]
+  assert.match(downloads, /player archive.*host from the title screen/)
+  assert.match(downloads, /RustCraft-studio.*Studio runs without the player\./)
+  assert.match(downloads, /RustCraft-tools.*dedicated server, directory and headless agent/)
+  assert.ok(downloads.includes('https://github.com/' + input.repo + '/blob/' + input.sha + '/docs/shot-scripting.md'))
+})
+
 test('player actions stay visible while build tooling and internal fixes are filtered', () => {
   const notes = changelog({ ...release, pulls: [
     { number: 1, title: 'Build a flood harvester' },
