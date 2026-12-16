@@ -315,10 +315,10 @@ impl Life {
                 }
             }
             brain.step(w, e, &senses, speed, &mut actions, &mut searches);
-            if me.kind == Creature::Sheep
-                && brain.graze(w, e, &senses)
-                && self.environment.shorn.remove(&me.id)
-            {
+            if me.kind == Creature::Sheep && brain.graze(w, e, &senses) {
+                // A completed graze clears both records even in a checkpoint
+                // that only has the appearance bit.
+                self.environment.shorn.remove(&me.id);
                 e.fleece &= 15;
             }
         }

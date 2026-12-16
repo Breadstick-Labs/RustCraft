@@ -36,6 +36,10 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
         Sip => 0.21,
         Gulp => 0.28,
         Bond => 0.41,
+        FillMilk => 0.32,
+        FillBowl => 0.26,
+        Brush => 0.19,
+        Shear => 0.24,
     };
     let mut state = tone.variant.wrapping_mul(0x9e37_79b9) | 1;
     let detune = [1., 0.91, 1.12][tone.variant as usize % 3];
@@ -77,6 +81,30 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
                     }
                     v
                 }
+                FillMilk | FillBowl => {
+                    // Two drops and the ring of a hollow vessel.
+                    let metal = sound == FillMilk;
+                    let ring = if metal { 1316. } else { 540. };
+                    let s = (t - 0.092).max(0.);
+                    let drop = |x: f32, pitch: f32| {
+                        (TAU * x * (pitch + 2100. * x) * detune).sin() * envelope(x, 0.11)
+                    };
+                    let ring = (TAU * ring * detune * t).sin() * envelope(t, duration);
+                    0.65 * drop(t, 290.)
+                        + 0.53 * drop(s, 187.)
+                        + 0.28 * ring
+                        + low * envelope(t, duration)
+                }
+                Brush => {
+                    // A short dry sweep across the fleece.
+                    let s = (t - 0.076).max(0.);
+                    (grain + low * 0.4) * (envelope(t, 0.12) + 0.7 * envelope(s, 0.11))
+                }
+                Shear => {
+                    let s = (t - 0.081).max(0.);
+                    let snip = (TAU * 1690. * s * detune).sin() * envelope(s, 0.067);
+                    grain * (envelope(t, 0.132) + 1.35 * envelope(s, 0.156)) + 0.32 * snip
+                }
                 Bond => {
                     let second = (t - 0.105).max(0.);
                     0.4 * ((TAU * 493.88 * t).sin() * envelope(t, 0.25)
@@ -96,7 +124,9 @@ mod tests {
     #[test]
     fn action_cues_have_distinct_variants_silent_edges_and_linear_gain() {
         use ActionSound::*;
-        for sound in [Bite, Feed, Finish, Sip, Gulp, Bond] {
+        for sound in [
+            Bite, Feed, Finish, Sip, Gulp, Bond, FillMilk, FillBowl, Brush, Shear,
+        ] {
             let samples = |gain, variant| {
                 super::super::render(Tone {
                     cue: Cue::Action(sound),

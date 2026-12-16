@@ -77,6 +77,14 @@ pub enum Feedback {
     Waiting(u8, u8),
     NoSkip,
     FinishedBottle,
+    Milked,
+    StewReady,
+    Dyed,
+    Sheared,
+    NeedsGrass,
+    NeedsAdult,
+    SameDye,
+    NeedsMooshroom,
 }
 
 /// Sent to the controlling client only. A loaded save has no held buttons.

@@ -246,11 +246,45 @@ impl Life {
             self.feed(a, slot, i, kind, held);
             return true;
         }
+        // Reserve the press even on a young or already harvested animal.
+        // A second visitor can be aiming at the same mooshroom after the
+        // first has already turned it into a cow during this tick.
+        if matches!(
+            (kind, held),
+            (Creature::Sheep, 351 | 359) | (Creature::Cow | Creature::Mooshroom, 281 | 325 | 359)
+        ) {
+            let notice = if young {
+                Feedback::NeedsAdult
+            } else if kind == Creature::Sheep
+                && (e.fleece & 16 != 0 || self.environment.shorn.contains(&e.id))
+            {
+                Feedback::NeedsGrass
+            } else if kind == Creature::Cow && held != 325 {
+                Feedback::NeedsMooshroom
+            } else if held == 351
+                && a.pack.items.belt[slot]
+                    .is_some_and(|s| s.meta < 16 && e.fleece == 15 - s.meta as u8)
+            {
+                Feedback::SameDye
+            } else if self.harvest_animal(a, slot, i, kind, held) {
+                let used = a.journal.used.entry(held).or_default();
+                *used = used.saturating_add(1);
+                match held {
+                    325 => Feedback::Milked,
+                    281 => Feedback::StewReady,
+                    351 => Feedback::Dyed,
+                    _ => Feedback::Sheared,
+                }
+            } else {
+                return true;
+            };
+            a.interaction.tell(notice, self.time);
+            return true;
+        }
         if young && kind != Creature::Wolf {
             return false;
         }
         let id = e.id;
-        let at = e.at;
         match (kind, held) {
             (Creature::Pig, 329) if !self.saddles.contains_key(&id) => {
                 self.saddles.insert(id, None);
@@ -298,67 +332,76 @@ impl Life {
                 }
                 true
             }
-            (Creature::Cow | Creature::Mooshroom, 325) => {
-                if a.mode == crate::progress::Mode::Creative {
-                    if let Some(s) = a.pack.items.insert(Stack::one(335)) {
-                        self.drop_stack(at, s);
-                    }
-                } else {
-                    a.pack.items.belt[slot] = Some(Stack::one(335));
-                }
-                true
-            }
-            (Creature::Mooshroom, 281) => {
-                if a.mode != crate::progress::Mode::Creative {
-                    consume(&mut a.pack.items.belt[slot]);
-                }
-                if let Some(s) = a.pack.items.insert(Stack::one(282)) {
-                    self.drop_stack(at, s);
-                }
-                true
-            }
-            (Creature::Sheep, 351) => {
-                let dye = a.pack.items.belt[slot].map_or(0, |s| s.meta as u8);
-                if dye < 16
-                    && !self.environment.shorn.contains(&id)
-                    && self.entities[i].fleece != 15 - dye
-                {
-                    self.entities[i].fleece = 15 - dye;
-                    consume(&mut a.pack.items.belt[slot]);
-                }
-                true
-            }
-            (Creature::Sheep | Creature::Mooshroom, 359) => {
-                if kind == Creature::Sheep && !self.environment.shorn.insert(id) {
-                    return false;
-                }
-                if kind == Creature::Sheep {
-                    self.entities[i].fleece |= 16;
-                }
-                if kind == Creature::Mooshroom {
-                    self.environment.love.remove(&id);
-                    self.entities[i].body = Body::Creature(Creature::Cow);
-                }
-                self.drop_stack(
-                    at,
-                    Stack {
-                        id: if kind == Creature::Sheep { 35 } else { 40 },
-                        meta: if kind == Creature::Sheep {
-                            u64::from(self.entities[i].fleece & 15)
-                        } else {
-                            0
-                        },
-                        count: if kind == Creature::Sheep {
-                            1 + (mix(id ^ self.time) % 3) as u8
-                        } else {
-                            5
-                        },
-                    },
-                );
-                wear_tool(&mut a.pack.items.belt[slot], 1);
-                true
-            }
             _ => false,
         }
+    }
+
+    /// Report success only after committing the resource and its cost.
+    fn harvest_animal(
+        &mut self,
+        a: &mut Explorer,
+        slot: usize,
+        i: usize,
+        kind: Creature,
+        held: u16,
+    ) -> bool {
+        use Creature::*;
+        let Some(tool) = a.pack.items.belt[slot].filter(|s| s.valid()) else {
+            return false;
+        };
+        let creative = a.mode == crate::progress::Mode::Creative;
+        let animal = &self.entities[i];
+        let id = animal.id;
+        let at = animal.at;
+        match (kind, held) {
+            (Cow | Mooshroom, 325) | (Mooshroom, 281) => {
+                let product = Stack::one(if held == 325 { 335 } else { 282 });
+                if !creative && tool.count == 1 {
+                    // The last container fills in the hand even if a slot
+                    // earlier on the belt is empty.
+                    a.pack.items.belt[slot] = Some(product);
+                } else {
+                    if !creative {
+                        consume(&mut a.pack.items.belt[slot]);
+                    }
+                    if let Some(left) = a.pack.items.insert(product) {
+                        self.drop_stack(at, left);
+                    }
+                }
+            }
+            (Sheep, 351) if tool.meta < 16 => {
+                let color = 15 - tool.meta as u8;
+                self.entities[i].fleece = color;
+                if !creative {
+                    consume(&mut a.pack.items.belt[slot]);
+                }
+            }
+            (Sheep | Mooshroom, 359) => {
+                let harvest = if kind == Sheep {
+                    let color = animal.fleece & 15;
+                    self.environment.shorn.insert(id);
+                    self.entities[i].fleece = color | 16;
+                    Stack {
+                        id: 35,
+                        meta: u64::from(color),
+                        count: 1 + (mix(id ^ self.time) % 3) as u8,
+                    }
+                } else {
+                    self.environment.love.remove(&id);
+                    self.entities[i].body = Body::Creature(Cow);
+                    Stack {
+                        id: 40,
+                        meta: 0,
+                        count: 5,
+                    }
+                };
+                self.drop_stack(at, harvest);
+                if !creative {
+                    wear_tool(&mut a.pack.items.belt[slot], 1);
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 }

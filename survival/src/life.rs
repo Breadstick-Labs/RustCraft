@@ -503,6 +503,12 @@ impl Life {
                     && self.saddles.contains_key(&e.id)
                 {
                     e.body = Body::SaddledPig;
+                } else if matches!(e.body, Body::Creature(Creature::Sheep))
+                    && self.environment.shorn.contains(&e.id)
+                {
+                    // Older saves can have the shearing record without the
+                    // appearance byte. Both peers must see the missing coat.
+                    e.fleece |= 16;
                 } else if self.charged_creepers.contains(&e.id) {
                     e.body = Body::ChargedCreeper;
                 }

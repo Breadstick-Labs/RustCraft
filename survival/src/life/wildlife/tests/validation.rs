@@ -5,6 +5,7 @@ use crate::{progress::Mode, validation::record};
 use Creature::*;
 use brain::Focus;
 use serde_json::json;
+mod ranch;
 
 const SPECIES: &[Creature] = &[
     Zombie, Sheep, Cow, Pig, Chicken, Mooshroom, Spider, Creeper, Wolf, Squid, Villager, SnowGolem,

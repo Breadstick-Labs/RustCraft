@@ -29,6 +29,8 @@ mod pressure_tests;
 #[cfg(test)]
 mod push_tests;
 mod pvp;
+#[cfg(test)]
+mod ranch_tests;
 mod replication;
 #[cfg(test)]
 mod rest_tests;

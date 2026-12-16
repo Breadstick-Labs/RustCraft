@@ -12,6 +12,7 @@ import sys
 from collections import Counter, defaultdict
 
 import dynamics
+import interactions
 import reference
 from checks import expect, require
 import workshops
@@ -383,6 +384,7 @@ def validate_samples(cases):
     validate_transactions(cases)
     validate_landings(cases)
     dynamics.validate_shore(cases)
+    interactions.validate_ranch(cases)
     dynamics.validate_notes(cases)
     dynamics.validate_gravity(cases)
     dynamics.validate_water_updates(cases)

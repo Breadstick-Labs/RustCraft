@@ -45,7 +45,7 @@ impl Life {
                 }
             }
             Body::Creature(Sheep) => {
-                if !self.environment.shorn.remove(&e.id) {
+                if !self.environment.shorn.remove(&e.id) && e.fleece & 16 == 0 {
                     self.drop_stack(
                         e.at,
                         Stack {

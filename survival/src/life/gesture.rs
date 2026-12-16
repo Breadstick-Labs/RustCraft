@@ -10,6 +10,10 @@ pub enum ActionSound {
     Gulp,
     Feed,
     Bond,
+    FillMilk,
+    FillBowl,
+    Brush,
+    Shear,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -49,6 +53,10 @@ impl Interaction {
                 Drank | FinishedBottle => Some(ActionSound::Gulp),
                 Fed | Healed | Grew | Taming => Some(ActionSound::Feed),
                 Tamed | Born => Some(ActionSound::Bond),
+                Milked => Some(ActionSound::FillMilk),
+                StewReady => Some(ActionSound::FillBowl),
+                Dyed => Some(ActionSound::Brush),
+                Sheared => Some(ActionSound::Shear),
                 _ => None,
             };
             if let Some(sound) = sound {

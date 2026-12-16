@@ -74,6 +74,10 @@ impl Explorer {
             self.gear.effects.clear();
             self.poison = 0;
             self.pack.items.belt[slot] = Some(Stack::one(325));
+            if self.mode != Mode::Creative {
+                let count = self.journal.used.entry(id).or_default();
+                *count = count.saturating_add(1);
+            }
             return;
         }
         let Some((points, modifier)) = nutrition(id) else {
