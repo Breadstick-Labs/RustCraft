@@ -10,6 +10,7 @@ impl Audio {
         feet: [f32; 3],
         explorer: &Explorer,
         sound: f32,
+        ticks: u64,
     ) {
         if explorer.flying
             || explorer.mount.is_some()
@@ -24,8 +25,17 @@ impl Audio {
             return;
         };
         let distance = (feet[0] - prev[0]).hypot(feet[2] - prev[2]);
-        // A sprint with Speed II covers ~0.40 blocks per host tick.
-        if distance > 0.5 || (feet[1] - prev[1]).abs() > 1. {
+        // Repeated frames don't spend a stride. Corrections, teleports
+        // and gaps past the host's five-tick input timeout start afresh.
+        if ticks == 0 && feet == prev {
+            return;
+        }
+        // Speed II can reach 0.40 blocks per host tick. Include a fixed
+        // margin for rounding and uneven substep boundaries.
+        if !(1..=5).contains(&ticks)
+            || distance > 0.42 * ticks as f32 + 0.08
+            || (feet[1] - prev[1]).abs() > 1.
+        {
             self.stride = 0.;
             return;
         }
@@ -118,14 +128,26 @@ mod tests {
             explorer.vitals.air -= 1;
             audio.update(&explorer, sound, 0.);
             for i in 0..=8 {
-                audio.footsteps(&mut world, [0.5, 116., -0.25 * i as f32], &explorer, sound);
+                audio.footsteps(
+                    &mut world,
+                    [0.5, 116., -0.25 * i as f32],
+                    &explorer,
+                    sound,
+                    1,
+                );
             }
             explorer.vitals.health -= 1;
             explorer.vitals.air = 300;
             audio.update(&explorer, sound, 0.);
             world.set(0, 116, -4, Block::Water);
             for i in 9..=16 {
-                audio.footsteps(&mut world, [0.5, 116., -0.25 * i as f32], &explorer, sound);
+                audio.footsteps(
+                    &mut world,
+                    [0.5, 116., -0.25 * i as f32],
+                    &explorer,
+                    sound,
+                    1,
+                );
             }
             if sound > 0. {
                 let step = rx.try_recv().unwrap();
@@ -150,7 +172,7 @@ mod tests {
                 player.yaw = 0.;
                 let actor = Explorer::default();
                 let (mut audio, rx) = capture();
-                audio.footsteps(&mut world, player.feet, &actor, 1.);
+                audio.footsteps(&mut world, player.feet, &actor, 1., 1);
                 let mut count = 0;
                 for tick in 1..=if online { 80 } else { 240 } {
                     if online {
@@ -163,7 +185,7 @@ mod tests {
                     } else {
                         player.step(&mut world, glam::Vec2::Y, jump, 1. / 60.);
                     }
-                    audio.footsteps(&mut world, player.feet, &actor, 1.);
+                    audio.footsteps(&mut world, player.feet, &actor, 1., 1);
                     // Uneven draw cadence and repeated views cannot add distance.
                     for _ in 0..tick % 4 {
                         audio.update(&actor, 1., 0.);
@@ -205,7 +227,7 @@ mod tests {
                     actor.vitals.health -= 1;
                 }
                 audio.update(&actor, 1., 0.);
-                audio.footsteps(&mut world, [0.5, 115.5, -0.25 * i as f32], &actor, 1.);
+                audio.footsteps(&mut world, [0.5, 115.5, -0.25 * i as f32], &actor, 1., 1);
                 if i == 10 {
                     assert!(matches!(rx.try_recv().unwrap().cue, Cue::Hurt));
                 }
@@ -218,16 +240,53 @@ mod tests {
     }
 
     #[test]
+    fn sparse_frames_preserve_the_walk_and_ignore_warps_and_repeated_snapshots() {
+        let actor = Explorer::default();
+        for depth in [0, 1] {
+            let mut world = lane(depth);
+            for gap in [1, 2, 3, 5] {
+                let (mut audio, rx) = capture();
+                let mut played = 0;
+                for t in (0..=60).step_by(gap) {
+                    let point = [0.5, 116., -(t as f32) * 0.2];
+                    audio.footsteps(&mut world, point, &actor, 1., gap as u64);
+                    audio.footsteps(&mut world, point, &actor, 1., 0);
+                    for tone in rx.try_iter() {
+                        assert!(matches!(
+                            (depth, tone.cue),
+                            (0, Cue::Step) | (1, Cue::Water)
+                        ));
+                        played += 1;
+                    }
+                }
+                assert_eq!(played, 6, "depth={depth}, gap={gap}");
+                // A warp in one sample, a plausible distance over a stale
+                // interval and a same-tick correction cannot add steps.
+                for (z, ticks) in [(-6., 5), (-7.8, 6), (-9.8, 0), (-10., 1)] {
+                    audio.footsteps(&mut world, [0.5, 116., z], &actor, 1., ticks);
+                }
+                assert!(rx.try_recv().is_err());
+            }
+        }
+    }
+
+    #[test]
     fn stationary_and_discontinuous_positions_never_build_a_stride() {
         let mut world = lane(0);
         let actor = Explorer::default();
         let (mut audio, rx) = capture();
         for z in [0., -1., -2., -3., -4., -5., -5., -5.] {
-            audio.footsteps(&mut world, [0.5, 116., z], &actor, 1.);
+            audio.footsteps(&mut world, [0.5, 116., z], &actor, 1., 1);
         }
         let mut missing = World::new(123);
         for i in 0..15 {
-            audio.footsteps(&mut missing, [0.5, 116., -5. - i as f32 * 0.2], &actor, 1.);
+            audio.footsteps(
+                &mut missing,
+                [0.5, 116., -5. - i as f32 * 0.2],
+                &actor,
+                1.,
+                1,
+            );
         }
         assert_eq!(missing.loaded_count(), 0);
         assert_eq!(audio.stride, 0.);

@@ -241,13 +241,14 @@ impl Desktop {
         matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none()
     }
 
-    fn footsteps(&mut self) {
+    fn footsteps(&mut self, ticks: u64) {
         if self.gameplay_audio() {
             self.audio.footsteps(
                 &mut self.world,
                 self.player.feet,
                 &self.explorer,
                 self.prefs.sound,
+                ticks,
             );
         }
     }

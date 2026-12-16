@@ -580,7 +580,7 @@ fn explorer(stack: Stack, controls: Controls) -> Peer {
             };
             Interaction {
                 activity,
-                notice: None,
+                ..Default::default()
             }
             .gesture((t * MEAL_TICKS as f32).round() as u64)
         })

@@ -389,3 +389,72 @@ fn a_hit_and_natural_healing_on_the_same_tick_interrupt_sleep() -> Result<()> {
     assert_eq!(snapshot(&r, A)?.clock, 24000);
     Ok(())
 }
+
+#[test]
+fn a_late_frame_after_releasing_a_second_meal_preserves_the_finished_serving() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    let a = r.explorers.get_mut(&A).unwrap();
+    a.vitals.food = 0;
+    a.vitals.saturation = 0.;
+    a.pack.items.belt[0] = Some(Stack {
+        count: 2,
+        ..Stack::one(366)
+    });
+    let mut seen = Vec::new();
+    let mut last = 0;
+    let mut started = 0;
+    for t in 0..=42 {
+        let command = match t {
+            0 => Some(Command::Eat),
+            33 => Some(Command::EndMeal),
+            _ => None,
+        };
+        r.input(
+            &A,
+            Input {
+                command,
+                ..Default::default()
+            },
+        )?;
+        r.step();
+        // Deliberately miss completion itself, then sample duplicate
+        // owner and listener snapshots while the newer hint is active.
+        if t == 32 {
+            continue;
+        }
+        let mine = snapshot(&r, A)?;
+        let peer = snapshot(&r, B)?;
+        let now = mine.simulation_clock;
+        if t == 0 {
+            started = now;
+        }
+        let cue = mine.interaction.gesture(now).sound;
+        assert_eq!(peer.peers[0].gesture.sound, cue);
+        if let Some((at, sound)) = cue
+            && at > last
+        {
+            seen.push((at - started, sound));
+        }
+        if t == 33 {
+            assert_eq!(mine.interaction.message(now), Some(Feedback::Hold));
+            assert_eq!(mine.explorer.pack.items.belt[0].unwrap().count, 1);
+            assert_eq!(mine.explorer.vitals.food, 6);
+            assert_eq!(cue, Some((started + 32, ActionSound::Finish)));
+        }
+        if t >= 40 {
+            assert_eq!(cue, None);
+        }
+        last = now;
+    }
+    assert_eq!(
+        seen,
+        [
+            (8, ActionSound::Bite),
+            (16, ActionSound::Bite),
+            (24, ActionSound::Bite),
+            (32, ActionSound::Finish)
+        ]
+    );
+    Ok(())
+}

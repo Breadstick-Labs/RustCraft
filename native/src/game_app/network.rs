@@ -356,7 +356,7 @@ impl Desktop {
         }
         // Sample each confirmed step after its terrain arrives. View prediction
         // and eased corrections must never count as additional distance.
-        self.footsteps();
+        self.footsteps(self.life.time.saturating_sub(since));
         // Predict only the view, against the terrain the server just confirmed.
         // Never overwrite the server position with the rendered position.
         self.remote.motion.receive(

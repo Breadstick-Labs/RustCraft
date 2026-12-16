@@ -16,6 +16,15 @@ fn ease(x: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+// The same transition drives the camera and the overlay, regardless
+// of whether a completed rest was allowed to advance the sky.
+fn wake_tick(notice: Option<(Feedback, u64)>) -> Option<u64> {
+    match notice {
+        Some((Feedback::Morning | Feedback::Rested | Feedback::NoSkip, at)) => Some(at),
+        _ => None,
+    }
+}
+
 // Keep screen-reader announcements and the on-screen HUD in sync.
 fn notice_text(note: Feedback) -> &'static str {
     use Feedback::*;
@@ -124,9 +133,7 @@ impl Desktop {
         }
         if let Activity::Resting { started, .. } = self.explorer.interaction.activity {
             ease(self.action_fraction(started, REST_TICKS) * 3.5)
-        } else if let Some((Feedback::Morning | Feedback::Rested, at)) =
-            self.explorer.interaction.notice
-        {
+        } else if let Some(at) = wake_tick(self.explorer.interaction.notice) {
             1. - ease(self.action_fraction(at, 14))
         } else {
             0.
@@ -137,7 +144,7 @@ impl Desktop {
         let interaction = self.explorer.interaction;
         let (t, closing) = if let Activity::Resting { started, .. } = interaction.activity {
             (self.action_fraction(started, REST_TICKS), true)
-        } else if let Some((Feedback::Morning | Feedback::Rested, at)) = interaction.notice {
+        } else if let Some(at) = wake_tick(interaction.notice) {
             let wake = self.action_fraction(at, 14);
             if wake >= 1. {
                 return false;
@@ -358,6 +365,18 @@ impl Desktop {
 mod tests {
     use super::*;
     use rustcraft_survival::Stack;
+
+    #[test]
+    fn completed_rests_share_the_wake_transition_even_without_a_time_change() {
+        use Feedback::*;
+        for outcome in [Morning, Rested, NoSkip] {
+            assert_eq!(wake_tick(Some((outcome, 101))), Some(101));
+        }
+        for other in [Interrupted, NightOnly, Unsafe, Waiting(1, 2), BedBlocked] {
+            assert_eq!(wake_tick(Some((other, 101))), None);
+        }
+        assert_eq!(wake_tick(None), None);
+    }
 
     #[test]
     fn a_target_never_prompts_a_player_to_deposit_their_meal() {

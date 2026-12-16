@@ -180,7 +180,7 @@ impl Desktop {
                 self.input.sprint,
             );
             effort.apply(&mut self.explorer);
-            self.footsteps();
+            self.footsteps(1);
             self.stride.advance(
                 start,
                 self.player.feet,

@@ -94,6 +94,9 @@ pub enum Feedback {
 pub struct Interaction {
     pub activity: Activity,
     pub notice: Option<(Feedback, u64)>,
+    /// A hint such as Hold can replace the label before the next frame.
+    /// Preserve the last audible action independently until its tick expires.
+    pub last_sound: Option<(u64, super::ActionSound)>,
 }
 
 impl Interaction {
@@ -112,6 +115,9 @@ impl Interaction {
     }
 
     pub(super) fn tell(&mut self, note: Feedback, time: u64) {
+        if let Some(sound) = note.sound() {
+            self.last_sound = Some((time, sound));
+        }
         self.notice = Some((note, time));
     }
 }

@@ -26,6 +26,25 @@ pub struct Gesture {
     pub sound: Option<(u64, ActionSound)>,
 }
 
+impl Feedback {
+    pub(super) fn sound(self) -> Option<ActionSound> {
+        use Feedback::*;
+        match self {
+            Ate(_, _) => Some(ActionSound::Finish),
+            Drank | FinishedBottle => Some(ActionSound::Gulp),
+            Fed | Healed | Grew | Taming => Some(ActionSound::Feed),
+            Tamed | Born => Some(ActionSound::Bond),
+            Milked => Some(ActionSound::FillMilk),
+            StewReady => Some(ActionSound::FillBowl),
+            Dyed => Some(ActionSound::Brush),
+            Sheared => Some(ActionSound::Shear),
+            DrewWater => Some(ActionSound::DrawWater),
+            PouredWater => Some(ActionSound::PourWater),
+            _ => None,
+        }
+    }
+}
+
 impl Interaction {
     /// These Use actions can edit a block, but their own sound replaces
     /// the usual placement or break cue only on the transaction tick.
@@ -52,26 +71,13 @@ impl Interaction {
                 gesture.sound = Some((started + (elapsed / 8) * 8, sound));
             }
         }
-        if let Some((feedback, tick)) = self.notice
+        if let Some((tick, sound)) = self.last_sound
             && now.wrapping_sub(tick) < rustcraft_voxel::SOUND_WINDOW
+            && gesture
+                .sound
+                .is_none_or(|(at, _)| now.wrapping_sub(tick) <= now.wrapping_sub(at))
         {
-            use Feedback::*;
-            let sound = match feedback {
-                Ate(_, _) => Some(ActionSound::Finish),
-                Drank | FinishedBottle => Some(ActionSound::Gulp),
-                Fed | Healed | Grew | Taming => Some(ActionSound::Feed),
-                Tamed | Born => Some(ActionSound::Bond),
-                Milked => Some(ActionSound::FillMilk),
-                StewReady => Some(ActionSound::FillBowl),
-                Dyed => Some(ActionSound::Brush),
-                Sheared => Some(ActionSound::Shear),
-                DrewWater => Some(ActionSound::DrawWater),
-                PouredWater => Some(ActionSound::PourWater),
-                _ => None,
-            };
-            if let Some(sound) = sound {
-                gesture.sound = Some((tick, sound));
-            }
+            gesture.sound = Some((tick, sound));
         }
         gesture
     }
