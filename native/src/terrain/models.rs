@@ -21,7 +21,7 @@ fn shape_at(p: [i32; 3], block: Block, read: &impl Fn([i32; 3]) -> Block) -> Sha
     shape::at(block, neighbors, false)
 }
 
-// An opaque partial block can have zero skylight at its center even
+// An opaque model or spawner can have zero skylight at its center even
 // when the ground around its base is in direct sunlight. A weak local
 // glow (the dragon egg) must not hide the daylight channel.
 // Sample the exposed rim in the plane of the face, channel by channel.
@@ -34,7 +34,9 @@ pub(super) fn surface_light(
     let mut light = field.sample(p);
     if light >> 4 == 0 {
         let block = read(p);
-        if !partial_block(block) || rustcraft_voxel::lighting::opacity(block) != 15 {
+        if !(partial_block(block) || block == Block::Spawner)
+            || rustcraft_voxel::lighting::opacity(block) != 15
+        {
             return light;
         }
         for side in [(axis + 1) % 3, (axis + 2) % 3] {
@@ -170,6 +172,31 @@ pub(super) fn append(
 mod tests {
     use super::*;
     use rustcraft_voxel::{Generator, World};
+
+    #[test]
+    fn the_ground_remains_visible_through_an_open_cage() {
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-513, 512);
+        world.set(-513, 121, 512, Block::Grass);
+        for cover in [Block::Spawner, Block::Stone] {
+            world.set(-513, 122, 512, cover);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let floor = mesh
+                .iter()
+                .filter(|v| v.material & 511 == face_tile(Block::Grass, 1) as u16);
+            if cover == Block::Spawner {
+                let floor: Vec<_> = floor.collect();
+                assert_eq!(floor.len(), 4);
+                assert!(
+                    floor
+                        .iter()
+                        .all(|v| v.position()[1] == 122. && v.color_light[3] >> 4 > 0)
+                );
+            } else {
+                assert_eq!(floor.count(), 0);
+            }
+        }
+    }
 
     #[test]
     fn basin_levels_add_only_an_upward_water_quad_inside_the_iron_walls() {
