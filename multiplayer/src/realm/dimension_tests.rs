@@ -607,6 +607,19 @@ fn two_players_cross_seam_gate_independently_and_restart() -> Result<()> {
     realm.online.get_mut(&first).unwrap().player.feet = feet;
     realm.online.get_mut(&second).unwrap().player.feet = [-15.5, 99., 14.5];
     assert_eq!(realm.frame(&first, &mut cursor)?.peers.len(), 1);
+    let pose = Input {
+        yaw: 1.75,
+        pitch: -0.38,
+        slot: 6,
+        ..Default::default()
+    };
+    realm.input(&first, pose)?;
+    let still_facing = |player: rustcraft_voxel::player::Player| {
+        assert_eq!(
+            (player.yaw, player.pitch, player.slot),
+            (pose.yaw, pose.pitch, usize::from(pose.slot))
+        );
+    };
     for _ in 0..80 {
         realm.step();
     }
@@ -614,7 +627,12 @@ fn two_players_cross_seam_gate_independently_and_restart() -> Result<()> {
     assert_eq!(frame.generator, Generator::Nether);
     assert!(frame.peers.is_empty());
     assert!(realm.frame(&second, &mut other)?.peers.is_empty());
-    let nether_feet = frame.player.feet;
+    still_facing(frame.player);
+    // A no-input sample after arriving must not reset the restored pose.
+    realm.step();
+    let settled = realm.frame(&first, &mut cursor)?;
+    still_facing(settled.player);
+    let nether_feet = settled.player.feet;
     let layer = realm.layers.get_mut(&Dimension::Nether).unwrap();
     assert_eq!(
         layer.world.get(-2, nether_feet[1] as i32, 1),
@@ -626,6 +644,7 @@ fn two_players_cross_seam_gate_independently_and_restart() -> Result<()> {
     let mut realm = Realm::open(dir.path(), "another seed", None)?;
     let (resumed, mut cursor) = realm.join(first, "Traveler".into(), 2)?;
     assert_eq!(resumed.dimension, Dimension::Nether);
+    still_facing(resumed.player);
     assert_eq!(resumed.player.feet, nether_feet);
     assert_eq!(
         realm
@@ -655,6 +674,7 @@ fn two_players_cross_seam_gate_independently_and_restart() -> Result<()> {
     realm.step();
     let frame = realm.frame(&first, &mut cursor)?;
     assert_eq!(frame.explorer.journey.dimension, Dimension::Overworld);
+    assert_eq!(frame.player.slot, 0, "respawning still starts a fresh life");
     assert_eq!(frame.generator, realm.frame(&second, &mut other)?.generator);
     assert_eq!(
         realm

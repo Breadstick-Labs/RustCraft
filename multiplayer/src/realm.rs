@@ -74,6 +74,25 @@ struct Connected {
     wake_requested: bool,
 }
 
+impl Connected {
+    /// Discard old-world commands without changing where the player is
+    /// looking or which stack is equipped on the first idle tick.
+    fn relocate(&mut self, feet: [f32; 3]) {
+        self.player.relocate(feet);
+        self.player.sneaking = false;
+        self.placement = None;
+        self.field_actions.clear();
+        self.input = Input {
+            yaw: self.player.yaw,
+            pitch: self.player.pitch,
+            slot: self.player.slot as u8,
+            ..Default::default()
+        };
+        self.pending = crate::InputBuffer::from(self.input);
+        self.wake_requested = false;
+    }
+}
+
 struct Layer {
     world: World,
     life: Life,
@@ -169,17 +188,7 @@ impl Realm {
         }
         actor.reset_fall();
         actor.journey.teleported(dest_dim);
-        session.player.relocate(destination);
-        session.placement = None;
-        session.field_actions.clear();
-        session.input = Input {
-            yaw: session.player.yaw,
-            pitch: session.player.pitch,
-            slot: session.player.slot as u8,
-            ..Default::default()
-        };
-        session.pending = crate::InputBuffer::from(session.input);
-        session.wake_requested = false;
+        session.relocate(destination);
         Ok(())
     }
     pub fn configure(&mut self, patch: crate::host::RuleOptions) {
@@ -411,7 +420,11 @@ impl Realm {
                         .or_else(|| actor.journey.contact(&mut layer.world, p.player.feet))
                 {
                     layer.life.depart_world(&layer.world, actor, p.player.feet);
-                    transfers.push((id, travel));
+                    transfers.push((
+                        id,
+                        travel,
+                        outcome.travel.is_some() && matches!(cmd, Some(Command::Respawn)),
+                    ));
                 }
             }
             layer.life.finish_sleep_tick(
@@ -454,14 +467,14 @@ impl Realm {
                 }
             }
         }
-        for (id, travel) in transfers {
+        for (id, travel, respawn) in transfers {
             let layer = self.layers.get_mut(&travel.dest).unwrap();
             let p = self.online.get_mut(&id).unwrap();
             let actor = self.explorers.get_mut(&id).unwrap();
-            p.placement = None;
-            p.field_actions.clear();
-            p.player = Player::in_world(&layer.world);
-            p.player.feet = layer.life.arrive(&mut layer.world, actor, travel);
+            if respawn {
+                p.player = Player::in_world(&layer.world);
+            }
+            p.relocate(layer.life.arrive(&mut layer.world, actor, travel));
             let center = center(&p.player);
             for dx in -1..=1 {
                 for dz in -1..=1 {
@@ -475,8 +488,6 @@ impl Realm {
                     );
                 }
             }
-            p.input = Default::default();
-            p.pending = Default::default();
         }
     }
     pub fn set_skin(&mut self, id: Id, rgba: Vec<u8>) {

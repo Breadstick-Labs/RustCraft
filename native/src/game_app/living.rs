@@ -249,9 +249,12 @@ impl Desktop {
             self.life
                 .depart_world(&self.world, &mut self.explorer, self.player.feet);
             let feet = slot.travel(&mut self.world, &mut self.life, &mut self.explorer, travel);
-            self.player = Player::in_world(&self.world);
-            self.player.feet = feet;
-
+            if result.travel.is_some() && matches!(cmd, Some(Command::Respawn)) {
+                self.player = Player::in_world(&self.world);
+            }
+            self.player.relocate(feet);
+            self.player.sneaking = false;
+            self.input.reset_commands();
             self.reset_scene();
         }
         if self.explorer.mode == rustcraft_survival::progress::Mode::Hardcore
