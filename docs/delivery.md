@@ -61,7 +61,7 @@ Review the updated preview after editing. The publishing job regenerates the bod
 
 Keep changes entirely under `site/` to skip native builds, server tests and release publication. The [change detector](../scripts/ci-scope.mjs) compares the whole pull request from its merge base or the entire push to `main`. Moving a file into or out of `site/` counts as a mixed change.
 
-On a pull request, **Gate** requires website checks to pass. Game changes also require Windows packaging and workspace tests, an AMD64 server smoke test and the browser build with a matching test server. Pull requests never publish.
+On a pull request, **Gate** requires website checks to pass. Game changes also require packaged Windows and Linux clients, Windows workspace tests, an AMD64 server smoke test and the browser build with a matching test server. Two graphical clients join a local host on each desktop platform under test. Windows runs DirectX 12 and Linux runs Vulkan under Xvfb. Pull requests never publish.
 
 If a site edit merges while a game build is running, the tested game commit can still publish when it is an ancestor of `main` and only site or maintenance files changed. The queued site run then deploys the newer website against that release. Newer game changes or divergent history block both older publications. Maintenance edits alone leave both eligible.
 
@@ -71,7 +71,7 @@ On `main`, site changes, retries and manual runs can reuse GitHub’s latest sta
 
 | Stage | Evidence required |
 | --- | --- |
-| Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and test offline survival, directory health, private agent connection and server recovery. Verify Mac architectures and ad hoc signatures. On Windows also check format, Clippy, workspace tests and two graphical peers. |
+| Desktop | Build the locked release workspace on Windows x64, Linux x64, Apple silicon and Intel Mac. Extract each archive and test offline survival, directory health, private agent connection and server recovery. Verify Mac architectures and ad hoc signatures. Check two graphical peers on Windows and Linux. On Windows also check format, Clippy and workspace tests. |
 | Server | Build on Linux AMD64 and ARM64. On each platform use the actual image to test a denied invite, two clients, chat, permissions, shutdown and recovery. Check both images’ source revisions and platforms before upload. |
 | Browser and site | Lint and build the WebAssembly client, package its JS bindings and engine, build the matching server and run the website checks. Test a saved world, a browser joining a private server, media playback and downloads in Chromium. |
 | GitHub | Combine both server architectures. Pin the digest in a standalone `compose.yaml`, pull without credentials and wait for a healthy server with a private invite. Stage four player archives, four standalone tools archives, `RustCraft-web.tar.gz`, Compose and `SHA256SUMS.txt` in a draft. Compare uploaded sizes and SHA-256 digests. Promote the tested image under the version, `main` and `latest`, publish the stable release and check GitHub’s latest release again. |
@@ -108,7 +108,7 @@ cargo test --locked --profile desktop -p rustcraft-native updates::install::test
 
 The update test runs a disposable client from a temporary folder, forces a failed restart, verifies rollback and then installs and smoke-tests the package in `dist/`. Windows CI runs it with every native build. To check all four current public downloads without running them, use `cargo test --locked --profile desktop -p rustcraft-native updates::release::tests::published_clients -- --ignored --exact --nocapture`.
 
-Omit `-Graphical` on headless machines. The container script uses a disposable Compose project and a loopback port. It removes its own test saves. The [server guide](server.md) describes normal hosting and backups.
+For a headless Linux check, install `mesa-vulkan-drivers`, `xvfb` and `xauth` on Ubuntu. After packaging, run `WGPU_BACKEND=vulkan xvfb-run -a pwsh -NoProfile -File native/check-package.ps1 -Platform linux-x64 -Graphical`. This exercises the compiled terrain shaders during a real session. Omit `-Graphical` to check just the archives, offline play and services. The container script uses a disposable Compose project and a loopback port. It removes its own test saves. The [server guide](server.md) describes normal hosting and backups.
 
 ```sh
 rustup target add wasm32-unknown-unknown

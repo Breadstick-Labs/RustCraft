@@ -286,7 +286,9 @@ fn selection_color(base: vec3<f32>, inside: vec3<f32>, normal: vec3<f32>) -> vec
         }
         // Original fracture map. Each nibble is the first of ten damage
         // stages at which that texel appears. Zero stays intact.
-        let rows = array<vec2<u32>, 16>(
+        // Both dynamic lookups need the same addressable table. With a let,
+        // Naga 24 emits an undefined SPIR-V store target on Vulkan.
+        var rows = array<vec2<u32>, 16>(
             vec2(0x00008000u, 0x000a0000u),
             vec2(0x90000700u, 0x00090000u),
             vec2(0x08900070u, 0x00700000u),

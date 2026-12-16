@@ -61,8 +61,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Keep the existing Windows PR check. Build every archive for a release.
-        runner: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025"]' || '["windows-2025","ubuntu-24.04","macos-15","macos-15-intel"]') }}
+        # Test packaged DirectX and Vulkan clients before merge.
+        runner: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025","ubuntu-24.04"]' || '["windows-2025","ubuntu-24.04","macos-15","macos-15-intel"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,7 +80,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libgl1-mesa-dev libasound2-dev mesa-vulkan-drivers xvfb xauth
       - name: Check formatting
         if: runner.os == 'Windows'
         run: cargo fmt --all --check
@@ -106,7 +106,12 @@ jobs:
           $platform = "$os-$($env:RUNNER_ARCH.ToLowerInvariant())"
           cargo build --locked --profile $env:PROFILE --workspace
           ./native/package.ps1 -Platform $platform -Profile $env:PROFILE
-          ./native/check-package.ps1 -Platform $platform -Graphical:$IsWindows
+          if ($IsLinux) {
+            $env:WGPU_BACKEND = 'vulkan'
+            xvfb-run -a pwsh -NoProfile -NonInteractive -File ./native/check-package.ps1 -Platform $platform -Graphical
+          } else {
+            ./native/check-package.ps1 -Platform $platform -Graphical:$IsWindows
+          }
       - name: Update a running copy and check rollback using the Windows package
         if: runner.os == 'Windows'
         run: cargo test --locked --profile desktop -p rustcraft-native updates::install::tests::local_package -- --ignored --exact --nocapture
