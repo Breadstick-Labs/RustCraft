@@ -28,6 +28,7 @@ fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
             let mut finished = 0;
             let mut sounds = Vec::new();
             let mut cutoffs = Vec::new();
+            let mut replays = 0;
             let mut held = None;
             let mut health = 0;
             let mut ticks = 0;
@@ -40,7 +41,8 @@ fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
                 let mut life = Life::default();
                 let mut cues = Vec::new();
                 let mut active = 0;
-                for tick in 0..=37 {
+                let mut frames = Vec::new();
+                for tick in 0..=40 {
                     life.time = 39 + tick;
                     let cmd = if tick == 0 {
                         Some(Command::Use)
@@ -49,6 +51,7 @@ fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
                     };
                     life.act(&mut w, &mut actor, AIM, false, cmd);
                     let gesture = actor.interaction.gesture(life.time);
+                    frames.push(gesture);
                     let raised = !thrown && tick < release.min(32);
                     assert_eq!(
                         gesture.meal_tick,
@@ -109,6 +112,7 @@ fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
                     }
                 }
                 assert_eq!(cues, expected_cues, "{key} release {release}");
+                replays += crate::validation::sparse_cues(39, &frames, &cues);
                 if thrown || release == 32 {
                     sounds = cues;
                     held = actor.pack.items.belt[0].map(|s| (s.id, s.meta));
@@ -121,7 +125,7 @@ fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
                 key,
                 json!({"meta":meta,"mode":format!("{mode:?}"),
                 "thrown":count,"held":held,"health":health,"ticks":ticks,
-                "cancelled":cancelled,"finished":finished,"sounds":sounds,"cutoffs":cutoffs}),
+                "cancelled":cancelled,"finished":finished,"replays":replays,"sounds":sounds,"cutoffs":cutoffs}),
             );
         }
     }

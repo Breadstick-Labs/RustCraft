@@ -70,13 +70,15 @@ class Workshops(unittest.TestCase):
                     health=14 if creative or splash else 2,
                     ticks=0 if splash else 32, cancelled=0 if splash else 31,
                     finished=0 if splash else 2, cutoffs=[] if splash else [16] * 4,
+                    replays=36 if splash else 1188,
                     sounds=[] if splash else [[8, "Sip"], [16, "Sip"], [24, "Sip"], [32, "Gulp"]])
         workshops.validate_bottle_use(cases)
         for key, field, bad in [
             ("Survival/8236", "ticks", 31), ("Creative/8236", "held", [374, 0]),
             ("Survival/8236", "held", None), ("Hardcore/8236", "health", 8),
             ("Survival/16384", "thrown", 0), ("Creative/16384", "held", None),
-            ("Creative/8236", "cutoffs", [15] * 4), ("Survival/16384", "cutoffs", [16]),
+            ("Survival/8236", "replays", 36), ("Creative/8236", "cutoffs", [15] * 4),
+            ("Survival/16384", "cutoffs", [16]),
             ("Hardcore/8236", "sounds", []), ("Hardcore/8236", "cancelled", 30),
         ]:
             with patch.dict(cases["bottle_use"][key], {field: bad}), self.assertRaisesRegex(ValueError, field):

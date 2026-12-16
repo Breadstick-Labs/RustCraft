@@ -6,6 +6,34 @@ use rustcraft_survival::life::{ActionSound, Gesture};
 const RATE: f32 = 24_000.;
 
 impl Audio {
+    /// Two keepers can receive the same birth notification. A bond has a
+    /// single mono sound, so use the loudest copy per tick. Keep independent
+    /// voices, bites and sips on their normal per-participant path.
+    pub fn gestures(
+        &mut self,
+        events: impl IntoIterator<Item = (Gesture, f32)>,
+        previous: u64,
+        now: u64,
+        gain: f32,
+    ) {
+        let mut bonds = [0_f32; rustcraft_voxel::SOUND_WINDOW as usize];
+        for (gesture, distance) in events {
+            if let Some((tick, ActionSound::Bond)) = gesture.sound {
+                if let Some((_, level)) = gesture.audible(previous, now, distance) {
+                    let loudest = &mut bonds[(now - tick) as usize];
+                    *loudest = loudest.max(level);
+                }
+            } else {
+                self.gesture(gesture, previous, now, distance, gain);
+            }
+        }
+        if gain.is_finite() && gain > 0. {
+            for level in bonds.into_iter().rev().filter(|v| *v > 0.) {
+                self.play(Cue::Action(ActionSound::Bond), level * gain);
+            }
+        }
+    }
+
     /// A reply may repeat a simulation tick or skip right over a cue.
     /// Only play events crossed by this clock step, once per participant.
     pub fn gesture(&mut self, gesture: Gesture, previous: u64, now: u64, distance: f32, gain: f32) {
@@ -160,6 +188,54 @@ mod tests {
                 assert_ne!(full, samples(1., 2));
                 assert_ne!(full, samples(1., 3));
             }
+        }
+    }
+
+    #[test]
+    fn joint_birth_has_one_chime_but_separate_feedings_and_later_chimes_survive() {
+        use ActionSound::{Bond, Feed};
+        let (tx, rx) = mpsc::sync_channel(10);
+        let mut audio = Audio {
+            tx: Some(tx),
+            ..Default::default()
+        };
+        let at = |tick, sound| Gesture {
+            sound: Some((tick, sound)),
+            ..Default::default()
+        };
+        let batch = [
+            (at(91, Bond), 0.), // expired
+            (at(100, Bond), 8.),
+            (at(100, Bond), 4.),
+            (at(100, Bond), f32::NAN),
+            (at(101, Bond), 16.),
+            (at(101, Feed), 4.),
+            (at(101, Feed), 8.),
+            (at(102, Bond), 0.),
+            (at(102, Bond), 12.),
+            (at(103, Bond), 0.), // future
+        ];
+        for (last, volume) in [(90, 0.), (90, f32::NAN), (102, 1.)] {
+            audio.gestures(batch, last, 102, volume);
+            assert!(rx.try_recv().is_err());
+        }
+        for reverse in [false, true] {
+            let mut inputs = batch;
+            if reverse {
+                inputs.reverse();
+            }
+            audio.gestures(inputs, 90, 102, 0.5);
+            let mut feedings = 0;
+            let mut bonds = vec![];
+            for tone in rx.try_iter() {
+                match tone.cue {
+                    Cue::Action(Bond) => bonds.push(tone.gain),
+                    Cue::Action(Feed) => feedings += 1,
+                    _ => panic!("unexpected action sound"),
+                }
+            }
+            assert_eq!(feedings, 2);
+            assert_eq!(bonds, [0.375, 0.5]);
         }
     }
 

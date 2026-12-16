@@ -43,6 +43,33 @@ pub(crate) fn cue_cutoff(gesture: crate::life::Gesture, now: u64) -> u8 {
     cutoff
 }
 
+/// Sample at every phase of each period that fits in the sound history.
+/// A cancelled action can disappear from the hand before the next reply.
+pub(crate) fn sparse_cues(
+    start: u64,
+    frames: &[crate::life::Gesture],
+    expected: &[(u64, crate::life::ActionSound)],
+) -> usize {
+    let mut replays = 0;
+    for interval in 1..=rustcraft_voxel::SOUND_WINDOW as usize {
+        for phase in 0..interval {
+            let mut previous = start - 1;
+            let mut heard = Vec::new();
+            for (tick, frame) in frames.iter().enumerate().skip(phase).step_by(interval) {
+                let now = start + tick as u64;
+                if let Some((sound, _)) = frame.audible(previous, now, 0.) {
+                    heard.push((frame.sound.unwrap().0 - start, sound));
+                }
+                assert!(frame.audible(now, now, 0.).is_none());
+                previous = now;
+            }
+            assert_eq!(heard, expected, "period {interval} phase {phase}");
+            replays += 1;
+        }
+    }
+    replays
+}
+
 #[test]
 fn registry_size() {
     record(

@@ -31,18 +31,13 @@ impl Desktop {
         if !playing {
             return;
         }
-        self.audio.gesture(
-            self.explorer.interaction.gesture(now),
-            previous,
-            now,
-            0.,
-            gain,
-        );
-        for peer in peers {
+        let local = (self.explorer.interaction.gesture(now), 0.);
+        let nearby = peers.iter().map(|peer| {
             let distance = glam::Vec3::from(feet).distance(peer.feet.into());
-            self.audio
-                .gesture(peer.gesture, previous, now, distance, gain);
-        }
+            (peer.gesture, distance)
+        });
+        self.audio
+            .gestures(std::iter::once(local).chain(nearby), previous, now, gain);
     }
 
     pub(super) fn blast_feedback(&mut self, previous: u64, effects: &[(u64, [i32; 3])]) {

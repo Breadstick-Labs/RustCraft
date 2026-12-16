@@ -120,12 +120,12 @@ class Probes(unittest.TestCase):
                 done = tick >= 32
                 cases["meal_cue"][f"{item}/{tick}"] = dict(
                     item=item, active=min(tick, 32), completed=done, sounds=sounds.copy(),
-                    cutoffs=[16] * len(sounds),
+                    cutoffs=[16] * len(sounds), replays=36,
                     in_hand=container if done else item, food_gain=food if done else 0)
         run.validate_meal_cues(cases)
         for key, field, value in [("366/31", "sounds", [[31, "Finish"]]),
                                   ("366/32", "cutoffs", [16, 16, 16, 17]),
-                                  ("366/32", "food_gain", 0), ("335/32", "in_hand", 335),
+                                  ("366/9", "replays", 35), ("366/32", "food_gain", 0), ("335/32", "in_hand", 335),
                                   ("335/1", "active", 32), ("366/8", "completed", 0)]:
             with patch.dict(cases["meal_cue"][key], {field: value}), self.assertRaisesRegex(ValueError, field):
                 run.validate_meal_cues(cases)

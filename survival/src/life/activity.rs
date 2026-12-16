@@ -196,12 +196,28 @@ impl Life {
                     return false;
                 }
                 let released = matches!(cmd, Some(Command::EndMeal));
-                if self.time.wrapping_sub(started) < MEAL_TICKS {
+                let elapsed = self.time.wrapping_sub(started);
+                if elapsed < MEAL_TICKS {
                     if released {
-                        a.interaction.tell(Feedback::Hold, self.time);
+                        // A held stack queues the next serving immediately.
+                        // Until its first bite, keep the receipt for the
+                        // serving that actually completed.
+                        let just_finished = elapsed <= 8
+                            && matches!(a.interaction.notice,
+                                Some((Feedback::Ate(..), at)) if at == started);
+                        if !just_finished {
+                            a.interaction.tell(Feedback::Hold, self.time);
+                        }
                     } else {
                         a.serving = serving;
                         a.interaction.activity = action;
+                        // A cancellation between snapshots must not erase
+                        // a bite already earned on a previous world tick.
+                        if let Some(cue) = a.interaction.gesture(self.time).sound
+                            && cue.0 == self.time
+                        {
+                            a.interaction.last_sound = Some(cue);
+                        }
                     }
                     return true;
                 }

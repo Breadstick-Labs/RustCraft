@@ -425,7 +425,7 @@ fn a_late_frame_after_releasing_a_second_meal_preserves_the_finished_serving() -
         )?;
         r.step();
         // Deliberately miss completion itself, then sample duplicate
-        // owner and listener snapshots while the newer hint is active.
+        // owner and listener snapshots after the queued serving is released.
         if t == 32 {
             continue;
         }
@@ -443,7 +443,7 @@ fn a_late_frame_after_releasing_a_second_meal_preserves_the_finished_serving() -
             seen.push((at - started, sound));
         }
         if t == 33 {
-            assert_eq!(mine.interaction.message(now), Some(Feedback::Hold));
+            assert_eq!(mine.interaction.message(now), Some(Feedback::Ate(366, 6)));
             assert_eq!(mine.explorer.pack.items.belt[0].unwrap().count, 1);
             assert_eq!(mine.explorer.vitals.food, 6);
             assert_eq!(cue, Some((started + 32, ActionSound::Finish)));
@@ -550,6 +550,55 @@ fn a_late_sleeper_keeps_their_landing_on_shared_dawn() -> Result<()> {
                 first.interaction.message(first.simulation_clock),
                 Some(Feedback::Interrupted)
             );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn cancelling_after_a_bite_or_sip_keeps_it_in_delayed_owner_and_observer_frames() -> Result<()> {
+    for (item, sound) in [
+        (366, ActionSound::Bite),
+        (335, ActionSound::Sip),
+        (373, ActionSound::Sip),
+    ] {
+        let dir = tempfile::tempdir()?;
+        let mut realm = setup(dir.path())?;
+        let explorer = realm.explorers.get_mut(&A).unwrap();
+        explorer.vitals.food = 2;
+        explorer.vitals.saturation = 0.;
+        explorer.pack.items.belt[0] = Some(Stack::one(item));
+        for tick in 0..=16 {
+            let command = match tick {
+                0 => Some(Command::Eat),
+                9 => Some(Command::EndMeal),
+                _ => None,
+            };
+            realm.input(
+                &A,
+                Input {
+                    command,
+                    ..Default::default()
+                },
+            )?;
+            realm.step();
+            if tick < 9 {
+                continue;
+            }
+            let owner = snapshot(&realm, A)?;
+            let now = owner.simulation_clock;
+            let private = owner.interaction.gesture(now);
+            let public = snapshot(&realm, B)?.peers[0].gesture;
+            for gesture in [private, public] {
+                assert_eq!(gesture.meal_tick, None);
+                let origin = now - tick;
+                let expected = (tick < 16).then_some((sound, 1.));
+                assert_eq!(gesture.audible(origin + 7, now, 0.), expected);
+                assert!(gesture.audible(origin + 8, now, 0.).is_none());
+            }
+            assert_eq!(owner.interaction.message(now), Some(Feedback::Hold));
+            assert_eq!(owner.explorer.pack.items.belt[0], Some(Stack::one(item)));
+            assert_eq!(owner.explorer.vitals.food, 2);
         }
     }
     Ok(())

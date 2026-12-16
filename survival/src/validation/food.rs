@@ -213,6 +213,7 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
             let key = format!("{id}/{release}");
             let mut sounds = Vec::new();
             let mut cutoffs = Vec::new();
+            let mut frames = Vec::new();
             let mut active = 0;
             // Start off the global eight-tick boundary. Stale feedback can
             // span snapshots, but never count one sound more than once.
@@ -226,6 +227,7 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
                 };
                 life.act(&mut world, &mut actor, AIM, false, command);
                 let gesture = actor.interaction.gesture(life.time);
+                frames.push(gesture);
                 let in_progress = tick < release.min(32);
                 assert_eq!(
                     gesture.meal_tick,
@@ -265,12 +267,13 @@ fn nearby_meal_cues_follow_the_actual_serving_at_every_release_boundary() {
                 }
             }
             let held = actor.pack.items.belt[0].map(|item| item.id);
+            let replays = super::sparse_cues(start, &frames, &sounds);
             record(
                 "meal_cue",
                 key,
                 json!({
                     "item":id,"active":active,"completed":held != Some(id),
-                    "in_hand":held,"food_gain":actor.vitals.food - 2,"sounds":sounds,"cutoffs":cutoffs
+                    "in_hand":held,"food_gain":actor.vitals.food - 2,"replays":replays,"sounds":sounds,"cutoffs":cutoffs
                 }),
             );
         }
