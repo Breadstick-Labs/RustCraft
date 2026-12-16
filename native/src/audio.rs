@@ -110,7 +110,6 @@ fn gameplay_starts_music_and_respects_independent_gains() {
 
 #[derive(Default)]
 pub struct Audio {
-    pub pending_edit: Option<(rustcraft_net::Edit, Instant)>,
     #[cfg(not(target_arch = "wasm32"))]
     tx: Option<SyncSender<Tone>>,
     wildlife: wildlife::Nearby,

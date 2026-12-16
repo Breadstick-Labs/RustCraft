@@ -38,6 +38,8 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
         Bond => 0.41,
         FillMilk => 0.32,
         FillBowl => 0.26,
+        DrawWater => 0.29,
+        PourWater => 0.36,
         Brush => 0.19,
         Shear => 0.24,
     };
@@ -95,6 +97,18 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
                         + 0.28 * ring
                         + low * envelope(t, duration)
                 }
+                DrawWater | PourWater => {
+                    // A rising pair of bubbles for a draw, a falling stream
+                    // with a wider noise tail when tipping water out.
+                    let draw = sound == DrawWater;
+                    let u = (t - if draw { 0.080 } else { 0.129 }).max(0.);
+                    let bubble = |s: f32, f: f32| {
+                        (TAU * s * (f + 970. * s) * detune).sin() * envelope(s, 0.135)
+                    };
+                    0.51 * bubble(t, if draw { 246. } else { 417. })
+                        + 0.46 * bubble(u, if draw { 463. } else { 192. })
+                        + (low + grain * 0.65) * envelope(t, duration)
+                }
                 Brush => {
                     // A short dry sweep across the fleece.
                     let s = (t - 0.076).max(0.);
@@ -125,7 +139,8 @@ mod tests {
     fn action_cues_have_distinct_variants_silent_edges_and_linear_gain() {
         use ActionSound::*;
         for sound in [
-            Bite, Feed, Finish, Sip, Gulp, Bond, FillMilk, FillBowl, Brush, Shear,
+            Bite, Feed, Finish, Sip, Gulp, Bond, FillMilk, FillBowl, Brush, Shear, DrawWater,
+            PourWater,
         ] {
             let samples = |gain, variant| {
                 super::super::render(Tone {

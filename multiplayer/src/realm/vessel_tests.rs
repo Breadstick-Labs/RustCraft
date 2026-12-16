@@ -1,6 +1,6 @@
 //! Competing presses, framed inventories and sparse world updates.
 use super::*;
-use rustcraft_survival::{Stack, progress::Mode};
+use rustcraft_survival::{Stack, life::ActionSound, progress::Mode};
 use rustcraft_voxel::Block;
 
 const PLAYERS: [Id; 2] = [[1; 32], [2; 32]];
@@ -108,6 +108,21 @@ fn two_players_at_opposite_rims_share_the_last_measure_and_reload_it() -> Result
             r.step();
             let mut received = 0;
             for (id, viewer) in PLAYERS.into_iter().zip(&mut viewers) {
+                let f = r.frame(&id, &mut Baseline::default())?;
+                let f: Frame = postcard::from_bytes(&postcard::to_allocvec(&f)?)?;
+                assert_eq!(f.placement, None);
+                let now = f.simulation_clock;
+                let expected = if matches!(hands[slot], 325 | 374) {
+                    ActionSound::DrawWater
+                } else {
+                    ActionSound::PourWater
+                };
+                let heard = std::iter::once(f.interaction.gesture(now))
+                    .chain(f.peers.iter().map(|p| p.gesture))
+                    .filter_map(|g| g.sound)
+                    .filter(|&(tick, _)| tick == now)
+                    .collect::<Vec<_>>();
+                assert_eq!(heard, vec![(now, expected); accepted]);
                 let a = view(&mut r, id, viewer, water)?;
                 let held = a.pack.items.belt[slot].unwrap();
                 if held == Stack::one(output) {
@@ -126,6 +141,10 @@ fn two_players_at_opposite_rims_share_the_last_measure_and_reload_it() -> Result
                 for ((id, viewer), items) in PLAYERS.into_iter().zip(&mut viewers).zip(saved) {
                     *viewer = (Baseline::default(), World::new(49));
                     let a = view(&mut r, id, viewer, water)?;
+                    let f = r.frame(&id, &mut Baseline::default())?;
+                    assert_eq!(f.placement, None);
+                    assert!(f.interaction.gesture(f.simulation_clock).sound.is_none());
+                    assert!(f.peers.iter().all(|p| p.gesture.sound.is_none()));
                     assert_eq!(a.mode, mode);
                     assert_eq!(a.pack.items, items);
                 }
@@ -226,5 +245,72 @@ fn rain_and_one_burning_guest_update_both_views_across_reload() -> Result<()> {
         let mut fresh = (Baseline::default(), World::new(714));
         assert_eq!(sync_vessel(&mut r, id, &mut fresh, 1)?.vitals.fire_ticks, 0);
     }
+    Ok(())
+}
+
+#[test]
+fn use_is_not_a_placement_receipt_and_accepted_placements_are_private() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = Realm::open(dir.path(), "49", None)?;
+    join(&mut r)?;
+    let [a, b] = PLAYERS;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    for z in -4..=2 {
+        for y in 115..=120 {
+            layer
+                .world
+                .set(0, y, z, if y == 115 { Block::Stone } else { Block::Air });
+        }
+    }
+    for id in PLAYERS {
+        r.online
+            .get_mut(&id)
+            .unwrap()
+            .player
+            .relocate([0.5, 116., 0.8]);
+        r.explorers.get_mut(&id).unwrap().pack.items.belt[0] = Some(Stack::one(4));
+    }
+    let use_item = Input {
+        pitch: -0.45,
+        command: Some(Command::Use),
+        edit: Some(Edit::Place([0, 116, -1])),
+        ..Default::default()
+    };
+    let read = |r: &Realm, id| -> Result<Frame> {
+        let f = r.frame(&id, &mut Baseline::default())?;
+        Ok(postcard::from_bytes(&postcard::to_allocvec(&f)?)?)
+    };
+    for block in [Block::WoodDoor, Block::Lever, Block::NoteBlock] {
+        let l = r.layers.get_mut(&Dimension::Overworld).unwrap();
+        l.life.change(&mut l.world, SITE, block);
+        l.life
+            .machines
+            .edit(&mut l.world, SITE, [0., 0., -1.], [0, -1, 0]);
+        r.input(&a, use_item)?;
+        r.step();
+        assert_eq!(read(&r, a)?.placement, None, "{block:?}");
+        assert_eq!(
+            r.layers
+                .get_mut(&Dimension::Overworld)
+                .unwrap()
+                .world
+                .get(0, 116, -1),
+            Block::Air
+        );
+    }
+    let l = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    l.life.change(&mut l.world, SITE, Block::Stone);
+    r.input(&b, use_item)?;
+    r.step();
+    assert_eq!(read(&r, a)?.placement, None);
+    let f = read(&r, b)?;
+    let expected = Some((f.simulation_clock, Block::Cobblestone.state_id()));
+    assert_eq!(f.placement, expected);
+    for _ in 0..4 {
+        r.step();
+    }
+    assert_eq!(read(&r, b)?.placement, expected);
+    r.step();
+    assert_eq!(read(&r, b)?.placement, None);
     Ok(())
 }

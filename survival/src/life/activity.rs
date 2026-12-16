@@ -85,6 +85,8 @@ pub enum Feedback {
     NeedsAdult,
     SameDye,
     NeedsMooshroom,
+    DrewWater,
+    PouredWater,
 }
 
 /// Sent to the controlling client only. A loaded save has no held buttons.

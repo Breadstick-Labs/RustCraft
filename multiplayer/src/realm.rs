@@ -64,6 +64,7 @@ struct Connected {
     player: Player,
     input: Input,
     input_at: u64,
+    placement: Option<(u64, u16)>,
     pending: crate::InputBuffer,
     wake_requested: bool,
 }
@@ -155,6 +156,7 @@ impl Realm {
         actor.reset_fall();
         actor.journey.teleported(dest_dim);
         session.player.relocate(destination);
+        session.placement = None;
         session.input = Input {
             yaw: session.player.yaw,
             pitch: session.player.pitch,
@@ -220,6 +222,7 @@ impl Realm {
                 }),
                 input_at: self.tick,
                 wake_requested: false,
+                placement: None,
             },
         );
         Ok((
@@ -355,6 +358,17 @@ impl Realm {
                         .life
                         .act_from(&mut layer.world, actor, aim, mine, cmd, Some(&p.player));
                 if let Some(pos) = outcome.changed {
+                    // Use can open, feed, play a note or change the hit block.
+                    // A later patch at the adjacent cell proves none of these.
+                    if matches!(cmd, Some(Command::Use | Command::RepeatUse))
+                        && target.is_some_and(|t| t.destination == pos)
+                        && !actor.interaction.sounded_use(layer.life.time)
+                    {
+                        let block = layer.world.get(pos[0], pos[1], pos[2]);
+                        if block != rustcraft_voxel::Block::Air {
+                            p.placement = Some((layer.life.time, block.state_id()));
+                        }
+                    }
                     layer.revision += 1;
                     layer
                         .revisions
@@ -419,6 +433,7 @@ impl Realm {
             let layer = self.layers.get_mut(&travel.dest).unwrap();
             let p = self.online.get_mut(&id).unwrap();
             let actor = self.explorers.get_mut(&id).unwrap();
+            p.placement = None;
             p.player = Player::in_world(&layer.world);
             p.player.feet = layer.life.arrive(&mut layer.world, actor, travel);
             let center = center(&p.player);
@@ -500,6 +515,9 @@ impl Realm {
             courting: layer.life.courting_animals(&entities),
             interaction: explorer.interaction,
             mining_cell: explorer.mining_cell(),
+            placement: p
+                .placement
+                .filter(|(tick, _)| layer.life.time.wrapping_sub(*tick) < 5),
             chat: vec![],
             generator: layer.world.generator(),
             clock: layer.life.world_time(),

@@ -158,6 +158,8 @@ pub struct Patch {
 pub struct Frame {
     pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
+    /// Most recent accepted placement by this client (simulation tick, block state).
+    pub placement: Option<(u64, u16)>,
     pub furnishings: rustcraft_survival::furnishings::Furnishings,
     pub encounter: rustcraft_survival::encounter::View,
     pub generator: rustcraft_voxel::Generator,

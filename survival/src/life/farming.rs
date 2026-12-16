@@ -78,6 +78,14 @@ impl Life {
         {
             a.pack.items.belt[aim.slot] = Some(Stack::one(result));
             out.changed = Some(bucket_at);
+            if result == 326 {
+                a.interaction.tell(Feedback::DrewWater, self.time);
+            } else if id == 326
+                && (w.generator() != rustcraft_voxel::Generator::Nether
+                    || a.mode != crate::progress::Mode::Creative)
+            {
+                a.interaction.tell(Feedback::PouredWater, self.time);
+            }
             return true;
         }
         false

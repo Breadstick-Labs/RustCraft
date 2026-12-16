@@ -442,6 +442,14 @@ impl Life {
                     && self.change(w, h, Block::cauldron(level))
                 {
                     out.changed = Some(h);
+                    a.interaction.tell(
+                        if matches!(item, 326 | 373) {
+                            Feedback::DrewWater
+                        } else {
+                            Feedback::PouredWater
+                        },
+                        self.time,
+                    );
                     if a.mode != crate::progress::Mode::Creative {
                         let result = Stack::one(item);
                         if hand.count == 1 {
@@ -518,16 +526,20 @@ impl Life {
                                 .iter()
                                 .chain(&items.bag)
                                 .any(|s| *s == Some(water))
+                                && items.insert(water).is_none()
                             {
-                                items.insert(water);
+                                a.interaction.tell(Feedback::DrewWater, self.time);
                             }
-                        } else if glass.count == 1 {
-                            items.belt[slot] = Some(water);
                         } else {
-                            consume(&mut items.belt[slot]);
-                            if let Some(s) = items.insert(water) {
-                                self.drop_stack(aim.feet, s);
+                            if glass.count == 1 {
+                                items.belt[slot] = Some(water);
+                            } else {
+                                consume(&mut items.belt[slot]);
+                                if let Some(s) = items.insert(water) {
+                                    self.drop_stack(aim.feet, s);
+                                }
                             }
+                            a.interaction.tell(Feedback::DrewWater, self.time);
                         }
                     }
                     return true;

@@ -26,6 +26,8 @@ fn notice_text(note: Feedback) -> &'static str {
         Full => "Food full · 20/20",
         Drank => "Milk · Effects cleared",
         FinishedBottle => "Drink finished",
+        DrewWater => "Collected water",
+        PouredWater => "Poured water",
         Milked => "Bucket filled · Milk",
         StewReady => "Bowl filled · Mushroom stew",
         Dyed => "Fleece dyed",

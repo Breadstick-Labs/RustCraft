@@ -214,7 +214,7 @@ impl Desktop {
             };
             if before == Block::Tnt && after == Block::Air && matches!(cmd, Some(Command::Use)) {
                 self.audio.ignite(self.prefs.sound);
-            } else {
+            } else if !self.explorer.interaction.sounded_use(self.life.time) {
                 self.edit_feedback(q, before, after);
             }
             self.scene.invalidate(q[0], q[2]);

@@ -14,6 +14,8 @@ pub enum ActionSound {
     FillBowl,
     Brush,
     Shear,
+    DrawWater,
+    PourWater,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -25,6 +27,12 @@ pub struct Gesture {
 }
 
 impl Interaction {
+    /// These Use actions can edit a block, but their own sound replaces
+    /// the usual placement or break cue only on the transaction tick.
+    pub fn sounded_use(&self, now: u64) -> bool {
+        matches!(self.notice, Some((Feedback::DrewWater | Feedback::PouredWater | Feedback::Ate(354, _), at)) if at == now)
+    }
+
     pub fn gesture(&self, now: u64) -> Gesture {
         let mut gesture = Gesture::default();
         if let Activity::Resting { head, foot, .. } = self.activity {
@@ -57,6 +65,8 @@ impl Interaction {
                 StewReady => Some(ActionSound::FillBowl),
                 Dyed => Some(ActionSound::Brush),
                 Sheared => Some(ActionSound::Shear),
+                DrewWater => Some(ActionSound::DrawWater),
+                PouredWater => Some(ActionSound::PourWater),
                 _ => None,
             };
             if let Some(sound) = sound {
@@ -75,6 +85,91 @@ mod tests {
         life::{Aim, Command, Explorer, Life},
     };
     use rustcraft_voxel::World;
+
+    #[test]
+    fn successful_water_transfers_and_cake_replace_the_edit_sound_once() {
+        use ActionSound::*;
+        use rustcraft_voxel::Block::*;
+        let mut world = World::new(47);
+        let hit = [0, 116, -2];
+        let next = [0, 116, -1];
+        let aim = Aim {
+            feet: [0.5, 116., 0.5],
+            direction: [0., 0., -1.],
+            slot: 0,
+            hit: Some((hit, next)),
+            can_place: true,
+        };
+        for (block, item, expected) in [
+            (Water, 325, Some(DrawWater)),
+            (Water, 374, Some(DrawWater)),
+            (Stone, 326, Some(PourWater)),
+            (CauldronFull, 325, Some(DrawWater)),
+            (CauldronOne, 325, None),
+            (CauldronOne, 374, Some(DrawWater)),
+            (Cauldron, 374, None),
+            (Cauldron, 326, Some(PourWater)),
+            (CauldronOne, 373, Some(PourWater)),
+            (CauldronFull, 373, None),
+            (Cake, 4, Some(Finish)),
+            (CakeOne, 4, Some(Finish)),
+            (Stone, 4, None),
+        ] {
+            let mut life = Life {
+                time: 71,
+                ..Default::default()
+            };
+            let mut a = Explorer::default();
+            a.vitals.food = 4;
+            a.pack.items.belt[0] = Some(Stack::one(item));
+            world.set(0, 116, -2, block);
+            world.set(0, 116, -1, Air);
+            life.act(&mut world, &mut a, aim, false, Some(Command::Use));
+            assert_eq!(
+                a.interaction.gesture(71).sound,
+                expected.map(|sound| (71, sound)),
+                "{block:?} held {item}"
+            );
+            assert_eq!(a.interaction.sounded_use(71), expected.is_some());
+            assert!(!a.interaction.sounded_use(72));
+            assert!(a.interaction.gesture(76).sound.is_none());
+        }
+    }
+
+    #[test]
+    fn creative_glass_only_sounds_if_a_new_bottle_fits() {
+        let mut world = World::new(47);
+        world.set(0, 116, -2, rustcraft_voxel::Block::Water);
+        for full in [false, true] {
+            let mut actor = Explorer {
+                mode: crate::progress::Mode::Creative,
+                ..Default::default()
+            };
+            if full {
+                actor.pack.items.belt.fill(Some(Stack::one(4)));
+                actor.pack.items.bag.fill(Some(Stack::one(4)));
+            }
+            actor.pack.items.belt[0] = Some(Stack::one(374));
+            let mut life = Life::default();
+            for tick in 1..=2 {
+                life.time = tick;
+                life.act(
+                    &mut world,
+                    &mut actor,
+                    Aim {
+                        feet: [0.5, 116., 0.5],
+                        direction: [0., 0., -1.],
+                        slot: 0,
+                        hit: Some(([0, 116, -2], [0, 116, -1])),
+                        can_place: true,
+                    },
+                    false,
+                    Some(Command::Use),
+                );
+                assert_eq!(actor.interaction.sounded_use(tick), !full && tick == 1);
+            }
+        }
+    }
 
     #[test]
     fn picking_up_another_chicken_preserves_the_current_bite() {
