@@ -16,7 +16,7 @@ Share a cake with friends. Each serving restores two hunger points, and aiming a
 
 Select food on the hotbar and **hold right-click**, **F** or the touch **Use** button until the progress bar fills. A serving takes 1.6 seconds. Release early to cancel or keep holding for another serving. **F** eats directly when you're facing a workstation. A custom movement or inventory binding on **F** takes priority. Ordinary food needs room in the food meter.
 
-Use a bed at night or during a thunderstorm. Rest takes just over five seconds. Move or use it again to get up early. Finishing a rest sets your return point at the pillow.
+Use a bed at night or during a thunderstorm. Rest takes just over five seconds. Move or use it again to get up early. Using a nearby bed sets your return point at the pillow, even in daylight.
 
 Watch the belt for Hunger after eating raw chicken or rotten flesh. Drink milk to clear active effects. Feed an injured tame wolf meat to help it recover, or bring shorn sheep to grass so their wool can grow back.
 

@@ -65,6 +65,7 @@ struct Connected {
     input: Input,
     input_at: u64,
     pending: crate::InputBuffer,
+    wake_requested: bool,
 }
 
 struct Layer {
@@ -161,6 +162,7 @@ impl Realm {
             ..Default::default()
         };
         session.pending = crate::InputBuffer::from(session.input);
+        session.wake_requested = false;
         Ok(())
     }
     pub fn configure(&mut self, patch: crate::host::RuleOptions) {
@@ -217,6 +219,7 @@ impl Realm {
                     ..Default::default()
                 }),
                 input_at: self.tick,
+                wake_requested: false,
             },
         );
         Ok((
@@ -257,6 +260,9 @@ impl Realm {
             "Invalid player input"
         );
         let p = self.online.get_mut(id).context("Unknown player")?;
+        // Keep the wake edge even if a neutral packet supersedes motion before step().
+        p.wake_requested |=
+            self.explorers[id].interaction.resting() && (input.movement != [0, 0] || input.jump);
         p.pending.push(input);
         p.input_at = self.tick;
         Ok(())
@@ -313,8 +319,9 @@ impl Realm {
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
                 p.player.apply_push(&layer.world);
                 let actor = self.explorers.entry(id).or_default();
-                let moving =
-                    p.input.movement != [0, 0] || p.input.jump && actor.interaction.resting();
+                let wake = std::mem::take(&mut p.wake_requested);
+                let moving = p.input.movement != [0, 0]
+                    || (p.input.jump || wake) && actor.interaction.resting();
                 layer
                     .life
                     .tick_avatar(&mut layer.world, actor, &mut p.player, moving);

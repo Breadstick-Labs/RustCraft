@@ -231,6 +231,7 @@ impl Life {
             } => {
                 if mining
                     || a.moving
+                    || a.vitals.damaged_since_rest
                     || a.vitals.health < health
                     || dist(aim.feet, center(head)) > 49.
                     || !self.valid_rest(w, head, foot, a.mode)

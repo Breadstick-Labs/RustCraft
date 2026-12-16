@@ -209,7 +209,28 @@ impl PlayInput {
             self.use_pressed = false;
             self.placement = Default::default();
         }
-        let edit = self.pointer_edit(input, explorer, selected, prefs);
+        #[cfg(target_arch = "wasm32")]
+        let cancelled = crate::web::touch_cancel_use();
+        #[cfg(not(target_arch = "wasm32"))]
+        let cancelled = false;
+        let edit = self.pointer_edit(input, explorer, selected, prefs, cancelled);
+        // A tap can end before the next survival tick or network sample.
+        // Preserve the wake request without replaying motion after waking.
+        if explorer.interaction.resting()
+            && matches!(self.use_edges.front(), None | Some(Command::EndMeal))
+            && !self.use_pressed
+            && [
+                Binding::Forward,
+                Binding::Back,
+                Binding::Left,
+                Binding::Right,
+                Binding::Jump,
+            ]
+            .into_iter()
+            .any(|key| just_pressed(input, prefs.key(key)))
+        {
+            self.command.get_or_insert(Command::CancelWeapon);
+        }
         FrameInput {
             walk,
             jump: input.key_down(jump_key),
@@ -313,21 +334,18 @@ impl PlayInput {
         explorer: &Explorer,
         slot: usize,
         prefs: &Preferences,
+        cancelled: bool,
     ) -> Option<EditIntent> {
         let held = explorer.pack.items.belt[slot];
         let holdable = held.is_some_and(|stack| combat::holdable(stack.id));
         let meal = held.is_some_and(consumable_stack);
-        #[cfg(target_arch = "wasm32")]
-        let cancelled = crate::web::touch_cancel_use();
-        #[cfg(not(target_arch = "wasm32"))]
-        let cancelled = false;
         if cancelled {
             self.meal_buttons = 0;
             self.repeat_placement = false;
             self.use_pressed = false;
             self.placement = Default::default();
             self.use_edges.clear();
-            if meal || holdable {
+            if (meal || holdable) && !explorer.interaction.resting() {
                 self.use_edges.push_back(Command::CancelWeapon);
             }
         }

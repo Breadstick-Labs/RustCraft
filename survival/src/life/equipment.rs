@@ -186,7 +186,7 @@ impl Explorer {
         };
         let accepted = self.vitals.accept_hit(damage);
         let damage = self.gear.reduce_damage(accepted, protection, physical);
-        self.vitals.health = self.vitals.health.saturating_sub(damage);
+        self.vitals.lose_health(damage);
     }
     pub fn reset_fall(&mut self) {
         self.last_height = None;

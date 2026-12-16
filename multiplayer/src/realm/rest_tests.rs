@@ -313,3 +313,79 @@ fn using_a_bed_between_fall_and_impact_preserves_one_landing_across_wake_or_rest
     }
     Ok(())
 }
+
+#[test]
+fn a_released_move_or_jump_still_wakes_before_the_final_vote() -> Result<()> {
+    for jump in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let mut r = setup(dir.path())?;
+        r.leave(&B);
+        use_bed(&mut r, A)?;
+        for _ in 0..101 {
+            r.step();
+        }
+        let feet = r.online[&A].player.feet;
+        r.input(
+            &A,
+            Input {
+                movement: if jump { [0, 0] } else { [0, 1] },
+                jump,
+                ..Default::default()
+            },
+        )?;
+        r.input(&A, Input::default())?;
+        r.step();
+        let f = snapshot(&r, A)?;
+        assert_eq!(f.clock, 15102);
+        assert!(!f.interaction.resting());
+        assert_eq!(
+            f.interaction.message(f.simulation_clock),
+            Some(Feedback::Interrupted)
+        );
+        r.step();
+        assert_eq!(r.online[&A].player.feet, feet);
+        use_bed(&mut r, A)?;
+        r.step();
+        r.step();
+        assert!(snapshot(&r, A)?.interaction.resting());
+    }
+    Ok(())
+}
+
+#[test]
+fn a_hit_and_natural_healing_on_the_same_tick_interrupt_sleep() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    r.leave(&B);
+    let actor = r.explorers.get_mut(&A).unwrap();
+    actor.vitals.health = 19;
+    use_bed(&mut r, A)?;
+    for _ in 0..79 {
+        r.step();
+    }
+    assert!(snapshot(&r, A)?.interaction.resting());
+    let actor = r.explorers.get_mut(&A).unwrap();
+    r.layers
+        .get_mut(&Dimension::Overworld)
+        .unwrap()
+        .life
+        .hit_player(actor, r.online[&A].player.feet, 1, false);
+    assert_eq!(actor.vitals.health, 18);
+    r.step();
+    let f = snapshot(&r, A)?;
+    assert_eq!(f.explorer.vitals.health, 19);
+    assert!(!f.interaction.resting());
+    assert_eq!(
+        f.interaction.message(f.simulation_clock),
+        Some(Feedback::Interrupted)
+    );
+    // The first hit is over. An ignored repeat during recovery cannot wake a new rest.
+    use_bed(&mut r, A)?;
+    r.step();
+    r.explorers.get_mut(&A).unwrap().vitals.hit(1);
+    for _ in 0..101 {
+        r.step();
+    }
+    assert_eq!(snapshot(&r, A)?.clock, 24000);
+    Ok(())
+}

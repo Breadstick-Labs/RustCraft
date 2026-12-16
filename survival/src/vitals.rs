@@ -19,6 +19,9 @@ pub struct Vitals {
     food_timer: u8,
     hurt_ticks: u8,
     last_hit: u8,
+    // Reset on bed entry. Healing later in the same tick must not erase a hit.
+    #[serde(skip)]
+    pub(crate) damaged_since_rest: bool,
 }
 
 impl Default for Vitals {
@@ -33,6 +36,7 @@ impl Default for Vitals {
             food_timer: 0,
             hurt_ticks: 0,
             last_hit: 0,
+            damaged_since_rest: false,
         }
     }
 }
@@ -65,7 +69,11 @@ impl Vitals {
     }
     pub fn hit(&mut self, damage: u8) {
         let applied = self.accept_hit(damage);
-        self.health = self.health.saturating_sub(applied);
+        self.lose_health(applied);
+    }
+    pub(crate) fn lose_health(&mut self, damage: u8) {
+        self.damaged_since_rest |= damage > 0 && self.health > 0;
+        self.health = self.health.saturating_sub(damage);
     }
     pub(crate) fn accept_hit(&mut self, damage: u8) -> u8 {
         if damage == 0 || self.health == 0 {
@@ -134,7 +142,7 @@ impl Vitals {
             0
         };
         let accepted = self.accept_hit(heat);
-        self.health = self.health.saturating_sub(reduce(accepted, fire || lava));
+        self.lose_health(reduce(accepted, fire || lava));
         // A lethal contact wins even when natural recovery is due on this tick.
         if self.health == 0 {
             return;

@@ -421,3 +421,89 @@ fn note_block_takes_one_tune_per_click_and_one_preview_per_primary_press() {
         assert_eq!(s.world.get(0, 116, -1), Block::Air);
     }
 }
+
+fn asleep_with_food() -> Session {
+    let mut s = Session::with_stack(366, 1);
+    s.explorer.vitals.food = 10;
+    s.life.set_world_time(15000);
+    s.world.set(0, 116, -2, Block::BedFootNorth);
+    s.world.set(0, 116, -3, Block::BedHeadNorth);
+    s.frame(vec![secondary(true), secondary(false)]);
+    s.tick();
+    s.tick();
+    assert!(s.explorer.interaction.resting());
+    s
+}
+
+#[test]
+fn cancelled_touch_use_with_food_cannot_wake_a_sleeper() {
+    let mut s = asleep_with_food();
+    for sleeping in [true, false] {
+        // touch.js removes an unsampled press and sends a release and cancel flag.
+        s.ctx.begin_pass(egui::RawInput {
+            events: vec![secondary(false)],
+            ..Default::default()
+        });
+        s.ctx.input(|input| {
+            s.input
+                .pointer_edit(input, &s.explorer, 0, &Preferences::default(), true);
+        });
+        let _ = s.ctx.end_pass();
+        s.tick();
+        assert_eq!(s.explorer.interaction.resting(), sleeping);
+        assert!(!s.explorer.interaction.eating());
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(366)));
+        if sleeping {
+            s.frame(vec![secondary(true), secondary(false)]);
+            s.tick();
+            s.tick();
+            assert!(!s.explorer.interaction.resting());
+            s.frame(vec![f_key(true)]);
+            s.tick();
+            assert!(s.explorer.interaction.eating());
+        }
+    }
+}
+
+#[test]
+fn a_move_or_jump_tap_between_samples_wakes_a_sleeper_once() {
+    for online in [false, true] {
+        for key in [Key::W, Key::Space] {
+            let mut s = asleep_with_food();
+            // The harmless release from entering bed with a meal must not eat the tap.
+            if key == Key::Space {
+                s.input.use_edges.push_back(Command::EndMeal);
+            }
+            s.ctx.begin_pass(egui::RawInput {
+                events: [true, false]
+                    .map(|pressed| egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: Default::default(),
+                    })
+                    .into(),
+                ..Default::default()
+            });
+            let frame = s.ctx.input(|input| {
+                s.input
+                    .sample(input, &Preferences::default(), &mut s.explorer, 0, online)
+            });
+            let _ = s.ctx.end_pass();
+            for _ in 0..3 {
+                s.input.physics_input(frame.walk, frame.jump);
+            }
+            s.tick();
+            assert!(!s.explorer.interaction.resting());
+            assert_eq!(
+                s.explorer.interaction.message(s.life.time),
+                Some(Feedback::Interrupted)
+            );
+            if key == Key::Space {
+                assert!(matches!(s.input.next_command(), Some(Command::EndMeal)));
+            }
+            assert!(s.input.next_command().is_none());
+        }
+    }
+}

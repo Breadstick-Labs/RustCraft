@@ -168,6 +168,7 @@ impl Life {
             if let Some(seats) = &mut self.occupied {
                 seats.insert(head);
             }
+            actor.vitals.damaged_since_rest = false;
             actor.interaction.notice = None;
             actor.interaction.activity = Activity::Resting {
                 started: self.time,
@@ -227,7 +228,8 @@ impl Life {
             else {
                 continue;
             };
-            if !self.valid_rest(world, head, foot, actor.mode)
+            if actor.vitals.damaged_since_rest
+                || !self.valid_rest(world, head, foot, actor.mode)
                 || (self.time.wrapping_sub(started) >= REST_TICKS
                     && exit(world, head, foot, actor.bed_other_side).is_none())
             {
