@@ -23,6 +23,7 @@ mod food;
 mod interactions;
 mod legacy;
 mod loot;
+mod maps;
 mod mechanisms;
 pub mod mill;
 mod mining;
@@ -133,6 +134,8 @@ pub struct Explorer {
     pub mount: Option<Ride>,
     #[serde(default)]
     pub chart: Vec<u8>,
+    #[serde(skip)]
+    chart_key: Option<(crate::travel::Dimension, u64)>,
     #[serde(skip)]
     moving: bool,
     pub bed: Option<Cell>,
@@ -574,6 +577,8 @@ impl Life {
     }
 
     pub fn depart(&mut self, actor: &mut Explorer, feet: Point) {
+        actor.chart.clear();
+        actor.chart_key = None;
         self.furnishings.lines.remove(&actor.owner);
         actor.weapon = None;
         if let Some(id) = actor.mount.take() {
@@ -1106,6 +1111,10 @@ impl Life {
         let pressed = matches!(cmd, Some(Command::Attack));
         let active = matches!(a.station, Station::Closed)
             && a.journey.ending != crate::encounter::Ending::Reading;
+        // Bind before Creative snapshots the hand for Use or Attack.
+        if active {
+            self.survey_map(w, a, aim.slot, aim.feet);
+        }
         // Only a placement press can arm repeats. An ignored repeat acts like
         // an idle tick so holding Use cannot interrupt a meal or a rest.
         let original = a.pack.items.belt.get(aim.slot).copied().flatten();

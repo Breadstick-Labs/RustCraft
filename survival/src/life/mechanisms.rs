@@ -632,19 +632,6 @@ impl Life {
             out.teleport = Some(destination);
             return true;
         }
-        let hand = &mut a.pack.items.belt[aim.slot];
-        if let Some(s) = hand
-            && s.id == 358
-        {
-            if self.time.is_multiple_of(10) || a.chart.is_empty() {
-                let p = cell(aim.feet);
-                let mut map_id = u16::try_from(s.meta).unwrap_or(0);
-                a.chart = self.atlas.survey(w, &mut map_id, [p[0], p[2]]);
-                s.meta = u64::from(map_id);
-            }
-        } else {
-            a.chart.clear();
-        }
         self.check_pig_ride(a);
         if let Some(id) = a.mount {
             if matches!(cmd, Some(Command::Use)) || a.vitals.health == 0 {

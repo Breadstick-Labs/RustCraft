@@ -93,6 +93,10 @@ pub struct Atlas {
     sheets: Vec<MapSheet>,
 }
 impl Atlas {
+    pub fn contains(&self, id: u16) -> bool {
+        id != 0 && usize::from(id) <= self.sheets.len()
+    }
+
     /// Map zero is a freshly crafted, unbound map. All holders of a bound map share its survey.
     pub fn survey(&mut self, w: &World, id: &mut u16, p: [i32; 2]) -> Vec<u8> {
         if *id == 0 {

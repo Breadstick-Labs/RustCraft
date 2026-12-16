@@ -18,6 +18,9 @@ impl Stack {
     }
 
     pub fn spells(self) -> crate::enchant::Enchantments {
+        if self.id == 358 {
+            return Default::default();
+        }
         crate::enchant::Enchantments(self.meta >> 13)
     }
     pub fn damage(self) -> u16 {

@@ -78,6 +78,8 @@ pub fn name(stack: Option<Stack>) -> String {
                         )
                     },
                 )
+        } else if let Some(dimension) = s.map_dimension() {
+            format!("{base} · {dimension:?} #{}", s.meta as u16)
         } else if s.spells().0 != 0 {
             format!("Enchanted {base}")
         } else {

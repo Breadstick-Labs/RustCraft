@@ -30,6 +30,13 @@ pub fn hud(
                 .inner_margin(8)
                 .show(ui, |ui| match held {
                     Some(358) => {
+                        if let Some(origin) =
+                            actor.pack.items.belt[player.slot].and_then(|s| s.map_dimension())
+                            && origin != actor.journey.dimension
+                        {
+                            ui.label(format!("Map of {origin:?}"));
+                            return;
+                        }
                         ui.label("Survey map · north ↑");
                         let (r, _) =
                             ui.allocate_exact_size(egui::vec2(124., 124.), egui::Sense::hover());

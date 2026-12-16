@@ -170,3 +170,23 @@ class SharedStorage(TestCase):
                                 ("furnace/264:0", "xp", [2, 1])]:
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
                 interactions.validate_receipts(cases)
+
+
+class Survey(TestCase):
+    def test_visitors_do_not_replace_the_local_survey(self):
+        layers = ("Overworld", "Nether", "End")
+        rows = {}
+        for number, dim in enumerate(layers, 1):
+            local = (number << 16) | 1
+            rows[f"creative-{dim}"] = dict(first=local, second=local+1, first_pixel=1)
+            rows[f"legacy-{dim}"] = dict(old=1, bound=local, extra_sheet=False)
+            for origin, layer in enumerate(layers, 1):
+                rows[f"{layer}-{dim}"] = dict(sheet=origin*65536+1, local=local, returned_pixel=1,
+                                              saved_pixel=12 if layer == dim else 1)
+        cases = dict(map=rows)
+        interactions.validate_maps(cases)
+        for key, field, bad in [("Nether-End", "saved_pixel", 12), ("End-End", "sheet", 1),
+                                ("End-Overworld", "returned_pixel", 12), ("legacy-End", "extra_sheet", True),
+                                ("creative-Overworld", "second", 65537)]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
+                interactions.validate_maps(cases)

@@ -129,3 +129,20 @@ def validate_receipts(cases):
         else:
             expect(facts, label, cursor=1, remaining=1, fresh=True, saved=[False, True],
                    goal=goals[key.split("/")[1]])
+
+
+def validate_maps(cases):
+    rows = cases.get("map", {})
+    layers = {"Overworld": 65537, "Nether": 131073, "End": 196609}
+    require("map", rows.keys(), (f"{kind}-{dest}" for kind, dest in
+                                 product((*layers, "creative", "legacy"), layers)))
+    for key, row in rows.items():
+        source, dest = key.split("-")
+        local = layers[dest]
+        if source == "legacy":
+            expect(row, key, old=1, bound=local, extra_sheet=False)
+        elif source == "creative":
+            expect(row, key, first=local, second=local + 1, first_pixel=1)
+        else:
+            expect(row, key, sheet=layers[source], local=local,
+                   saved_pixel=12 if source == dest else 1, returned_pixel=1)

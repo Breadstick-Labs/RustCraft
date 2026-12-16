@@ -150,11 +150,13 @@ impl Realm {
         let dest_dim = self.explorers[&target].journey.dimension;
         let session = self.online.get_mut(&id).context("Player is offline")?;
         let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
-        self.layers
+        let layer = self
+            .layers
             .get_mut(&actor.journey.dimension)
-            .expect("loaded dimension")
+            .expect("loaded dimension");
+        layer
             .life
-            .depart(actor, session.player.feet);
+            .depart_world(&layer.world, actor, session.player.feet);
         if actor.journey.dimension != dest_dim {
             self.layers
                 .get_mut(&dest_dim)
@@ -394,7 +396,7 @@ impl Realm {
                         .travel
                         .or_else(|| actor.journey.contact(&mut layer.world, p.player.feet))
                 {
-                    layer.life.depart(actor, p.player.feet);
+                    layer.life.depart_world(&layer.world, actor, p.player.feet);
                     transfers.push((id, travel));
                 }
             }

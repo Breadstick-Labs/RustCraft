@@ -234,7 +234,8 @@ impl Desktop {
             })
             && let Some(slot) = &mut self.slot
         {
-            self.life.depart(&mut self.explorer, self.player.feet);
+            self.life
+                .depart_world(&self.world, &mut self.explorer, self.player.feet);
             let feet = slot.travel(&mut self.world, &mut self.life, &mut self.explorer, travel);
             self.player = Player::in_world(&self.world);
             self.player.feet = feet;
