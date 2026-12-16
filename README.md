@@ -14,7 +14,7 @@ Start a **RustCraft 1.5** world with seed **64** and [explore the Uplands](docs/
 
 Share a cake with friends. Each serving restores two hunger points, and aiming at the cake shows how many slices remain. Aim at Tideglass to see the exact signal strength in a circuit.
 
-Select food on the hotbar and **hold right-click**, **F** or the touch **Use** button until the progress bar fills. A serving takes 1.6 seconds. Release early to cancel or keep holding for another serving. **F** eats directly when you're facing a workstation. A custom movement or inventory binding on **F** takes priority. Ordinary food needs room in the food meter.
+Select food on the hotbar and **hold F** or the touch **Eat** button until the progress bar fills. Drinks show **Drink**. A serving takes 1.6 seconds. Release early to cancel or keep holding for another serving. Holding right-click or touch **Use** also works when you're aiming away from stations, animals and vehicles. A custom movement or inventory binding on **F** takes priority. Ordinary food needs room in the food meter.
 
 Use a bed at night or during a thunderstorm. Rest takes just over five seconds. Move or use it again to get up early. Using a nearby bed sets your return point at the pillow, even in daylight.
 
@@ -97,7 +97,7 @@ Hold the primary mouse button on a log until it breaks and walk over the drop. O
 | Shift | Crouch at a ledge or descend during Creative flight |
 | Ctrl + forward, or double-tap forward | Sprint while sufficiently fed |
 | Primary mouse button | Hold to mine a block or click to attack |
-| F | Hold to eat the selected food or drink milk |
+| F | Hold to eat the selected food or drink milk, water or a potion |
 | Secondary mouse button | Use a held item, place a block or open a station. Hold to draw a bow or guard with a sword |
 | Mouse wheel | Step through the hotbar one slot at a time, wrapping between 1 and 9 |
 | 1–9 / E / Q | Select a hotbar slot / open inventory or Creative palette / drop one item |

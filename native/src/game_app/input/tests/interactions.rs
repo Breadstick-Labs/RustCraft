@@ -97,7 +97,7 @@ impl Session {
 }
 
 #[test]
-fn every_food_reaches_a_starving_player_through_both_controls() {
+fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
     let foods = [
         (260, 4),
         (282, 6),
@@ -124,24 +124,27 @@ fn every_food_reaches_a_starving_player_through_both_controls() {
         .collect();
     assert_eq!(registered, foods.map(|(id, _)| id));
     for (id, points) in foods {
-        for shortcut in [false, true] {
+        for action in ["mouse", "keyboard", "touch"] {
             let mut s = Session::with_stack(id, 1);
-            let event = |pressed| {
-                if shortcut {
-                    f_key(pressed)
-                } else {
-                    secondary(pressed)
+            let edge = |s: &mut Session, pressed| match action {
+                "touch" => {
+                    let label = if id == 335 { "Drink" } else { "Eat" };
+                    assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), label);
+                    s.input.touch_meal(&s.explorer, 0, pressed);
+                    s.frame(vec![]);
                 }
+                "keyboard" => s.frame(vec![f_key(pressed)]),
+                _ => s.frame(vec![secondary(pressed)]),
             };
-            // F must bypass the station that Use would normally open.
-            if shortcut {
-                s.world.set(0, 116, -2, Block::Chest);
+            // Direct controls must bypass a station even if Use would take the food.
+            if action != "mouse" {
+                s.world.set(0, 116, -2, Block::Dispenser);
                 assert_eq!(
                     s.player.target(&mut s.world).unwrap().cell.to_array(),
                     [0, 116, -2]
                 );
             }
-            s.frame(vec![event(true)]);
+            edge(&mut s, true);
             for t in 0..MEAL_TICKS {
                 for _ in 0..t % 4 {
                     s.frame(vec![]);
@@ -149,12 +152,12 @@ fn every_food_reaches_a_starving_player_through_both_controls() {
                 s.tick();
                 assert!(
                     s.explorer.interaction.eating(),
-                    "item {id} at {t} shortcut {shortcut}"
+                    "item {id} at {t} via {action}"
                 );
                 assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(id)));
                 assert_eq!(s.explorer.vitals.food, 0);
             }
-            s.frame(vec![event(false)]);
+            edge(&mut s, false);
             s.tick();
             assert!(!s.explorer.interaction.eating());
             assert_eq!(s.explorer.vitals.food, points, "item {id}");
@@ -164,6 +167,7 @@ fn every_food_reaches_a_starving_player_through_both_controls() {
                 _ => None,
             };
             assert_eq!(s.explorer.pack.items.belt[0], container.map(Stack::one));
+            assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "");
             if id != 335 {
                 assert_eq!(s.explorer.journal.used[&id], 1);
                 assert_eq!(
@@ -309,6 +313,9 @@ fn all_brewed_drinks_finish_at_full_food_and_splash_bottles_leave_on_press() {
         s.explorer.vitals.food = 20;
         s.explorer.vitals.saturation = 5.;
         if meta & 0x4000 != 0 {
+            assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "");
+            s.input.touch_meal(&s.explorer, 0, true);
+            assert!(s.input.next_command().is_none());
             s.frame(vec![secondary(true)]);
             s.tick();
             assert!(!s.explorer.interaction.eating());
@@ -321,6 +328,7 @@ fn all_brewed_drinks_finish_at_full_food_and_splash_bottles_leave_on_press() {
             );
             continue;
         }
+        assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "Drink");
         drinks += 1;
         for (button, release) in [(secondary as fn(bool) -> _, 31), (f_key, 32)] {
             s.frame(vec![button(true)]);
@@ -438,6 +446,7 @@ fn asleep_with_food() -> Session {
 #[test]
 fn cancelled_touch_use_with_food_cannot_wake_a_sleeper() {
     let mut s = asleep_with_food();
+    assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "");
     for sleeping in [true, false] {
         // touch.js removes an unsampled press and sends a release and cancel flag.
         s.ctx.begin_pass(egui::RawInput {

@@ -54,6 +54,10 @@ a { color: #ffac6e; font-weight: bold }
   height: var(--side); display: flex; align-items: center; justify-content: center;
   flex-direction: column; gap: 2px; text-shadow: 0 1px 2px #000;
 }
+#actions [data-action="consume"] {
+  position: absolute; bottom: calc(100% + 8px); right: 0;
+  width: var(--side); height: 44px; color: #ffdfa9; background: #252234e6;
+}
 #actions svg { color: #ffd297 }
 #stick {
   position: absolute; bottom: var(--base); left: var(--edge);

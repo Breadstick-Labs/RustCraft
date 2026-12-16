@@ -5,9 +5,10 @@ const stick = document.getElementById('stick')
 const belt = document.getElementById('touch-belt')
 const dismiss = document.getElementById('dismiss-chat')
 const pick = pad.querySelector('[data-action="pick"]')
+const meal = pad.querySelector('[data-action="consume"]')
 const contacts = new Map()
 const held = new Set()
-const continuous = new Set(['sneak', 'jump', 'mine', 'use'])
+const continuous = new Set(['sneak', 'jump', 'mine', 'use', 'consume'])
 let events = []
 let enabled = matchMedia('(pointer: coarse)').matches
 let sprint = false
@@ -30,6 +31,13 @@ export function touch_jump_pair() {
   const pair = jumpPair
   jumpPair = undefined
   return pair
+}
+
+// The current stack determines which direct action is available. Keep the
+// same button and pointer capture while a serving is in progress.
+export function touch_meal(label) {
+  if (meal.hidden !== !label) meal.hidden = !label
+  if (label && meal.textContent !== label) meal.textContent = label
 }
 
 // Use the dimensions of the actual Rust-drawn hotbar, including GUI zoom.
@@ -75,7 +83,7 @@ function release(id, event) {
       const index = events.lastIndexOf('+' + control)
       if (index !== -1 && held.has(control)) events.splice(index, 1)
     }
-    if (action === 'use') cancelledUse = true
+    if (action === 'use' || action === 'consume') cancelledUse = true
   }
   if (action === 'jump' && event?.type !== 'pointerup') {
     lastJump = undefined

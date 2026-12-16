@@ -56,12 +56,52 @@ fn notice_text(note: Feedback) -> &'static str {
     }
 }
 
+fn meal_prompt(id: u16, touch: bool, shortcut: bool, aimed: bool) -> String {
+    let drink = matches!(id, 335 | 373);
+    if touch {
+        return if drink { "Hold Drink" } else { "Hold Eat" }.into();
+    }
+    // Use can open a station, feed a pet or transfer a stack to a cart.
+    let hold = match (shortcut, aimed) {
+        (true, true) => "Hold F",
+        (false, true) => "Aim away · Hold right-click",
+        (true, false) => "Hold right-click or F",
+        (false, false) => "Hold right-click",
+    };
+    let verb = if drink { "drink" } else { "eat" };
+    format!("{hold} to {verb}")
+}
+
+fn current_notice(note: Feedback, stack: Option<rustcraft_survival::Stack>, food: u8) -> bool {
+    let Some(hand) = stack.filter(|s| consumable_stack(*s)) else {
+        return !matches!(note, Feedback::Hold | Feedback::Full);
+    };
+    let full = food >= 20 && !matches!(hand.id, 322 | 335 | 373);
+    match note {
+        Feedback::Hold => !full,
+        Feedback::Full => full,
+        _ => true,
+    }
+}
+
 impl Desktop {
+    fn visible_notice(&self) -> Option<Feedback> {
+        self.explorer
+            .interaction
+            .message(self.life.time)
+            .filter(|n| {
+                current_notice(
+                    *n,
+                    self.explorer.pack.items.belt[self.player.slot],
+                    self.explorer.vitals.food,
+                )
+            })
+    }
     #[cfg(target_arch = "wasm32")]
     pub(super) fn interaction_label(&self) -> &'static str {
         let interaction = self.explorer.interaction;
         match interaction.activity {
-            Activity::Idle => interaction.message(self.life.time).map_or("", notice_text),
+            Activity::Idle => self.visible_notice().map_or("", notice_text),
             other => other.label(),
         }
     }
@@ -200,24 +240,18 @@ impl Desktop {
         let held = stack.map(|s| s.id);
         let food = self.explorer.vitals.food;
         let touch = crate::survival_ui::touch();
-        let hold = if touch {
-            "Hold Use"
-        } else if self.prefs.eat_shortcut() {
-            "Hold right-click or F"
-        } else {
-            "Hold right-click"
-        };
-        let hint = |id| {
-            let verb = if matches!(id, 335 | 373) {
-                "drink"
+        let shortcut = self.prefs.eat_shortcut();
+        let hint = |id| meal_prompt(id, touch, shortcut, target.is_some());
+        let alternative = |main: String, id| {
+            if (touch || shortcut) && stack.is_some_and(consumable_stack) {
+                format!("{main} · {}", meal_prompt(id, touch, shortcut, true))
             } else {
-                "eat"
-            };
-            format!("{hold} to {verb}")
+                main
+            }
         };
         let press = if touch { "Tap Use" } else { "Right-click" };
         let mut meter = None;
-        let notice = activity.message(self.life.time);
+        let notice = self.visible_notice();
         let label = if let Activity::Eating {
             started, item: id, ..
         } = activity.activity
@@ -229,10 +263,9 @@ impl Desktop {
                 let action = if id == 335 { "Drinking" } else { "Eating" };
                 format!("{action} · {}", item(id).map_or("Meal", |d| d.name))
             }
-        } else if let Some(note) = notice {
+        } else if let Some(note) = notice.filter(|n| *n != Feedback::Hold) {
             use Feedback::*;
             match note {
-                Hold => hint(held.unwrap_or(0)),
                 Ate(id, gain) => format!(
                     "{}   +{gain}   ·   Food {food}/20",
                     item(id).map_or("Meal", |d| d.name)
@@ -257,17 +290,18 @@ impl Desktop {
                 Wolf => "wolf",
                 _ => "animal",
             };
-            if consumable(id) && !touch && self.prefs.eat_shortcut() && food < 20 {
-                format!("{press} to feed {name} · Hold F to eat")
+            let feed = format!("{press} to feed {name}");
+            if consumable(id) && food < 20 {
+                alternative(feed, id)
             } else {
-                format!("{press} to feed {name}")
+                feed
             }
-        } else if let Some(hand) = self.explorer.pack.items.belt[self.player.slot]
+        } else if let Some(hand) = stack
             && let Some(hint) =
                 rustcraft_survival::life::equipment::cauldron_hint(block, hand, press)
         {
-            hint
-        } else if self.explorer.mode != Mode::Creative
+            alternative(hint, hand.id)
+        } else if (self.explorer.mode != Mode::Creative || notice == Some(Feedback::Hold))
             && let Some(id) = held
         {
             if stack.is_some_and(consumable_stack) {
@@ -315,5 +349,43 @@ impl Desktop {
                 Color32::from_rgb(253, 182, 82),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustcraft_survival::Stack;
+
+    #[test]
+    fn a_target_never_prompts_a_player_to_deposit_their_meal() {
+        assert_eq!(meal_prompt(366, false, true, true), "Hold F to eat");
+        assert_eq!(
+            meal_prompt(335, false, false, true),
+            "Aim away · Hold right-click to drink"
+        );
+        assert_eq!(meal_prompt(366, true, false, true), "Hold Eat");
+        assert_eq!(meal_prompt(373, true, true, true), "Hold Drink");
+        assert_eq!(
+            meal_prompt(366, false, false, false),
+            "Hold right-click to eat"
+        );
+    }
+
+    #[test]
+    fn meal_prompts_expire_when_the_selected_stack_or_hunger_changes() {
+        let chicken = Some(Stack::one(366));
+        for stack in [None, Some(Stack::one(1))] {
+            assert!(!current_notice(Feedback::Hold, stack, 0));
+            assert!(!current_notice(Feedback::Full, stack, 20));
+            assert!(current_notice(Feedback::Ate(366, 6), stack, 6));
+        }
+        for id in [322, 335, 373] {
+            assert!(!current_notice(Feedback::Full, Some(Stack::one(id)), 20));
+        }
+        assert!(current_notice(Feedback::Hold, chicken, 0));
+        assert!(current_notice(Feedback::Full, chicken, 20));
+        assert!(!current_notice(Feedback::Full, chicken, 19));
+        assert!(!current_notice(Feedback::Hold, chicken, 20));
     }
 }

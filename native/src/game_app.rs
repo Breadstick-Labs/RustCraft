@@ -276,7 +276,12 @@ impl eframe::App for Desktop {
                 0.8 // egui's normal desktop and menu threshold
             };
         });
-        crate::web::touch_input(ctx, input, &self.prefs);
+        crate::web::touch_input(ctx, input, &self.prefs, |pressed| {
+            if self.menu == Menu::Play {
+                self.input
+                    .touch_meal(&self.explorer, self.player.slot, pressed);
+            }
+        });
     }
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
@@ -310,6 +315,12 @@ impl eframe::App for Desktop {
             self.audio.click(self.prefs.sound);
         }
         self.debug_hud(ctx, dt);
+        #[cfg(target_arch = "wasm32")]
+        crate::web::touch_meal(if self.menu == Menu::Play && crate::web::touch_mode() {
+            input::PlayInput::touch_meal_label(&self.explorer, self.player.slot)
+        } else {
+            ""
+        });
         #[cfg(target_arch = "wasm32")]
         crate::web::screen(
             match self.menu {

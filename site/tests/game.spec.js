@@ -438,6 +438,87 @@ test.describe('touch controls', () => {
     expect(info.explorer.journal.used['366']).toBe(1)
   })
 
+  test('Eat bypasses a dispenser in reach while Use loads it', async ({ page, context }) => {
+    await survivalFixture(page, info => {
+      const belt = info.explorer.pack.items.belt
+      belt[0] = { id: 23, count: 1, meta: 0 }
+      belt[1] = { id: 366, count: 1, meta: 0 }
+      belt[2] = { id: 1, count: 1, meta: 0 }
+      belt[3] = { id: 373, count: 1, meta: 0 }
+      info.explorer.vitals.food = 0
+      info.explorer.vitals.saturation = 0
+      info.player.pitch = -0.78
+    })
+    const desktop = page.viewportSize()
+    await page.setViewportSize({ width: 844, height: 390 })
+    await frames(page)
+    await page.touchscreen.tap(422, 195)
+    const world = page.locator('#world')
+    const use = page.locator('#touch [data-action=use]')
+    const meal = page.locator('#touch [data-action=consume]')
+    const select = async slot => {
+      await page.getByRole('button', { name: 'Hotbar slot ' + slot }).tap()
+      await frames(page)
+    }
+    await expect(use).toBeVisible()
+    await expect(meal).toBeHidden()
+    await use.tap()
+    await frames(page, 5)
+    await select(4)
+    await expect(meal).toBeVisible()
+    await expect(meal).toHaveText('Drink')
+    // An OS resize resets gestures. The action must still be hittable.
+    for (const [width, height] of [[320, 568], [810, 304], [844, 390]]) {
+      await page.setViewportSize({ width, height })
+      await frames(page)
+      const accessible = await meal.evaluate(button => {
+        const { x, y, width, height } = button.getBoundingClientRect()
+        return width >= 44 && height >= 44 &&
+          document.elementFromPoint(x + width / 2, y + height / 2) === button
+      })
+      expect(accessible).toBe(true)
+    }
+    await select(2)
+    await expect(meal).toHaveText('Eat')
+    await meal.tap()
+    await expect(world).toHaveAttribute('aria-description', 'Hold to finish')
+    await select(3)
+    await expect(meal).toBeHidden()
+    await expect(world).not.toHaveAttribute('aria-description')
+    await select(2)
+    const box = await meal.boundingBox()
+    const session = await context.newCDPSession(page)
+    const touch = type => session.send('Input.dispatchTouchEvent', {
+      type, touchPoints: type === 'touchStart' ? [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] : [],
+    })
+    await touch('touchStart')
+    await expect(world).toHaveAttribute('aria-description', 'Eating')
+    await touch('touchCancel')
+    await expect(world).not.toHaveAttribute('aria-description')
+    await touch('touchStart')
+    await expect(world).toHaveAttribute('aria-description', 'Eating')
+    await page.screenshot({ path: test.info().outputPath('touch-eating.png') })
+    await expect(world).toHaveAttribute('aria-description', 'Meal finished', { timeout: 45000 })
+    await touch('touchEnd')
+    await expect(meal).toBeHidden()
+    // Deposit stone from the same position to verify the crosshair.
+    await select(3)
+    await use.tap()
+    await frames(page, 5)
+    await page.locator('#touch [data-action=pause]').tap()
+    await screen(page, 'paused')
+    await page.setViewportSize(desktop)
+    await frames(page)
+    await page.touchscreen.tap(640, 450)
+    await screen(page, 'title')
+    const { info } = await savedWorld(page)
+    expect(info.explorer.vitals.food).toBe(6)
+    expect(info.explorer.pack.items.belt.slice(0, 3)).toEqual([null, null, null])
+    expect(info.explorer.journal.used['366']).toBe(1)
+    expect(info.life.machines.nodes.filter(([, n]) => n.id === 23).map(([, n]) => n.magazine))
+      .toEqual([[[1, 0, 1]]])
+  })
+
   test('a phone can build and mine, then move, look and jump together without mouse capture', async ({ page, context }) => {
     const errors = []
     page.on('pageerror', error => errors.push(error.message))

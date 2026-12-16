@@ -328,6 +328,40 @@ impl PlayInput {
         (selected != slot).then_some(selected)
     }
 
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(super) fn touch_meal_label(explorer: &Explorer, slot: usize) -> &'static str {
+        if locked(explorer) || explorer.interaction.resting() {
+            return "";
+        }
+        match explorer.pack.items.belt[slot].filter(|s| consumable_stack(*s)) {
+            Some(s) if matches!(s.id, 335 | 373) => "Drink",
+            Some(_) => "Eat",
+            None => "",
+        }
+    }
+
+    // This direct action stays available if a keyboard binding claims F.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(super) fn touch_meal(&mut self, explorer: &Explorer, slot: usize, pressed: bool) {
+        if !pressed || !Self::touch_meal_label(explorer, slot).is_empty() {
+            self.meal_edge(pressed, 4, Command::Eat);
+        }
+    }
+
+    fn meal_edge(&mut self, pressed: bool, button: u8, start: Command) {
+        if pressed {
+            if self.meal_buttons == 0 {
+                self.use_edges.push_back(start);
+            }
+            self.meal_buttons |= button;
+        } else if self.meal_buttons & button != 0 {
+            self.meal_buttons &= !button;
+            if self.meal_buttons == 0 {
+                self.use_edges.push_back(Command::EndMeal);
+            }
+        }
+    }
+
     fn pointer_edit(
         &mut self,
         input: &egui::InputState,
@@ -372,17 +406,7 @@ impl PlayInput {
                     }
                     _ => continue,
                 };
-                if pressed {
-                    if self.meal_buttons == 0 {
-                        self.use_edges.push_back(start);
-                    }
-                    self.meal_buttons |= button;
-                } else if self.meal_buttons & button != 0 {
-                    self.meal_buttons &= !button;
-                    if self.meal_buttons == 0 {
-                        self.use_edges.push_back(Command::EndMeal);
-                    }
-                }
+                self.meal_edge(pressed, button, start);
             }
         } else {
             self.meal_buttons = 0;
