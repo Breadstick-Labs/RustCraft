@@ -97,3 +97,26 @@ class TreeGrowth(TestCase):
         del rows["6:2"]
         with self.assertRaisesRegex(ValueError, "6:2"):
             interactions.validate_tree_space(cases)
+
+
+class DirectMeals(TestCase):
+    def test_every_target_keeps_the_meal_separate_from_normal_use(self):
+        servings = {"366:0": [6, None, 1], "282:0": [6, 281, 1],
+                    "335:0": [0, 325, 1], "373:0": [0, 374, 1]}
+        rows = {key: dict(completed=4, cancelled=4, servings=servings.copy())
+                for key in ["state/23", "body/Wolf/adult", "body/Wolf/equipped",
+                            "body/Pig/equipped", "body/Sheep/equipped"]}
+        cases = dict(state={"23": {}}, body_path={"Wolf/adult": {}}, direct_meal=rows,
+                     food={"366": dict(food_gain=6, container=None), "282": dict(food_gain=6, container=281)},
+                     bottle={"0": {}, "16384": {}})
+        interactions.validate_direct_meals(cases)
+        for key in rows:
+            with patch.dict(rows[key], cancelled=3), self.assertRaisesRegex(ValueError, "cancelled"):
+                interactions.validate_direct_meals(cases)
+            for stack, result in [("366:0", [0, None, 1]), ("373:0", [0, None, 1]),
+                                  ("335:0", [0, 325, 2]), ("373:16384", [0, None, 1])]:
+                with patch.dict(rows[key]["servings"], {stack: result}), self.assertRaisesRegex(ValueError, stack):
+                    interactions.validate_direct_meals(cases)
+        del rows["body/Wolf/adult"]
+        with self.assertRaisesRegex(ValueError, "Wolf/adult"):
+            interactions.validate_direct_meals(cases)

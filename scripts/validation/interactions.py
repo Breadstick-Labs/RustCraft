@@ -69,3 +69,22 @@ def validate_tree_space(cases):
         variant = int(key.split(":")[1])
         expect(row, f"tree_space/{key}", item=6, variant=variant, rejected=3, used=1,
                trunk=17, wood=variant)
+
+
+def validate_direct_meals(cases):
+    targets = ["state/" + k for k in cases["state"]] + ["body/" + k for k in cases["body_path"]]
+    targets += [f"body/{k}/equipped" for k in ("Sheep", "Pig", "Wolf")]
+    servings = {f"{k}:0": [r["food_gain"], r["container"], 1] for k, r in cases["food"].items()}
+    servings["335:0"] = [0, 325, 1]
+    for meta in cases["bottle"]:
+        if not int(meta) & 0x4000:
+            servings["373:" + meta] = [0, 374, 1]
+    rows = cases.get("direct_meal", {})
+    require("direct_meal", rows.keys(), targets)
+    for key, row in rows.items():
+        label = f"direct_meal/{key}"
+        expect(row, label, cancelled=len(servings), completed=len(servings))
+        actual = row.get("servings", {})
+        require(label, actual.keys(), servings.keys())
+        for stack, result in servings.items():
+            expect(actual, label, **{stack: result})

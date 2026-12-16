@@ -6,6 +6,7 @@ use Creature::*;
 use brain::Focus;
 use serde_json::json;
 mod clearance;
+mod direct_meals;
 mod ranch;
 
 const SPECIES: &[Creature] = &[
