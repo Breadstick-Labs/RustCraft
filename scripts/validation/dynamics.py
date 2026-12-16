@@ -246,3 +246,45 @@ def validate_device_sounds(cases):
                              radius=8 if kind == "Piston" else 16, volume_percent=volume)
                         for t, active in ((1, "true"), (release, "false"))]
         expect(row, f"device_sound/{key}", events=expected)
+
+
+# Fixed-length solo routes, after collision. Columns are duration in ticks,
+# horizontal and vertical movement in mm, exhaustion in thousandths and jumps.
+EFFORT = {
+    "walk": (20, 4400, 0, 0, 0), "hungry": (20, 4400, 0, 0, 0),
+    "meal": (20, 880, 0, 0, 0), "sneak": (20, 1320, 0, 0, 0),
+    "wall": (20, 0, 0, 0, 0), "sprint_wall": (20, 0, 0, 0, 0),
+    "sprint": (20, 5720, 0, 572, 0), "diagonal": (20, 5720, 0, 572, 0),
+    "slide": (20, 4045, 0, 404, 0), "slow_floor": (20, 2860, 0, 286, 0),
+    "creative": (20, 5720, 0, 0, 0), "hardcore": (20, 5720, 0, 572, 0),
+    "blocked_jump": (20, 0, 0, 0, 0), "jump": (1, 0, 375, 50, 1),
+    "sprint_jump": (1, 286, 375, 200, 1), "held_jump": (20, 0, 1362, 100, 2),
+    "fall": (20, 5720, -12200, 0, 0), "piston": (3, 1000, 0, 0, 0),
+    "swim": (20, 2800, 0, 28, 0), "fast_swim": (20, 3640, 0, 36, 0),
+    "rise": (20, 0, 3000, 30, 0), "sink": (20, 0, -1517, 0, 0),
+    "drift": (20, 1390, 0, 14, 0), "swim_wall": (20, 0, 0, 0, 0),
+    "downstream": (20, 4190, 0, 42, 0), "upstream": (20, 1410, 0, 14, 0),
+}
+
+
+def validate_effort(cases):
+    routes = cases.get("effort", {})
+    require("effort", routes.keys(), EFFORT.keys())
+    for key, (ticks, distance, dy, spent, jumps) in EFFORT.items():
+        expect(routes[key], f"effort/{key}", ticks=ticks, distance_mm=distance, dy_mm=dy,
+               exhaustion_milli=spent, jumps=jumps)
+
+
+def validate_energy(cases):
+    rows = cases.get("energy", {})
+    expected = {
+        "impact": dict(health=18, spent=100), "blocked": dict(health=20, spent=0),
+        "fall": dict(health=18, spent=0), "dig": dict(completed=1, spent=5),
+        "below": dict(food=10, saturation=0.5, balance=3875),
+        "at": dict(food=10, saturation=0, balance=0),
+        "over": dict(food=9, saturation=0, balance=125),
+        "carry": dict(food=8, saturation=0, balance=0),
+    }
+    require("energy", rows.keys(), expected.keys())
+    for key, facts in expected.items():
+        expect(rows[key], key, **facts)

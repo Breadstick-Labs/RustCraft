@@ -271,3 +271,37 @@ class Devices(TestCase):
         rows["power/blocked/east"] = rows["power/piston/east"]
         with self.assertRaisesRegex(ValueError, "blocked/east"):
             dynamics.validate_device_sounds(cases)
+
+
+class Effort(TestCase):
+    def test_cost_requires_actual_movement(self):
+        fields = ["ticks", "distance_mm", "dy_mm", "exhaustion_milli", "jumps"]
+        rows = {name: dict(zip(fields, values)) for name, values in dynamics.EFFORT.items()}
+        cases = dict(effort=rows)
+        self.assertEqual(len(rows), 26)
+        self.assertEqual(sum(row["jumps"] for row in rows.values()), 4)
+        dynamics.validate_effort(cases)
+        for key, field, wrong in [("drift", "exhaustion_milli", 0), ("sprint_wall", "exhaustion_milli", 240),
+                                  ("blocked_jump", "jumps", 1), ("sprint_jump", "exhaustion_milli", 50),
+                                  ("meal", "distance_mm", 4400), ("fall", "dy_mm", 0)]:
+            with patch.dict(rows[key], {field: wrong}), self.assertRaisesRegex(ValueError, key):
+                dynamics.validate_effort(cases)
+        del rows["upstream"]
+        with self.assertRaisesRegex(ValueError, "upstream"):
+            dynamics.validate_effort(cases)
+
+
+class Energy(TestCase):
+    def test_charges_and_carry(self):
+        rows = dict(impact=dict(health=18, spent=100), blocked=dict(health=20, spent=0),
+                    fall=dict(health=18, spent=0), dig=dict(completed=1, spent=5))
+        for name, food, saturation, carry in [("below", 10, 0.5, 3875), ("at", 10, 0, 0),
+                                               ("over", 9, 0, 125), ("carry", 8, 0, 0)]:
+            rows[name] = dict(food=food, saturation=saturation, balance=carry)
+        cases = dict(energy=rows)
+        dynamics.validate_energy(cases)
+        for key, field, bad in [("impact", "spent", 300), ("blocked", "spent", 100),
+                                ("fall", "spent", 300), ("dig", "spent", 25),
+                                ("at", "saturation", 0.5), ("carry", "food", 9)]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
+                dynamics.validate_energy(cases)

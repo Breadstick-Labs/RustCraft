@@ -38,6 +38,15 @@ pub struct Player {
     #[serde(skip)]
     pub sneaking: bool,
 }
+/// Motion resolved by one physical step. The sweep excludes pushes and
+/// relocations, which can happen between two samples of a player's feet.
+#[derive(Clone, Copy, Default)]
+pub struct Stride {
+    pub ground: f32,
+    pub swim: f32,
+    pub jumped: bool,
+}
+
 pub struct Hit {
     pub cell: IVec3,
     pub previous: IVec3,
@@ -149,7 +158,7 @@ impl Player {
         jump: bool,
         dt: f32,
         speed: f32,
-    ) {
+    ) -> Stride {
         self.resolve_overlap(world);
         let p = Vec3::from(self.feet);
         let forward = Vec3::new(self.yaw.sin(), 0., -self.yaw.cos());
@@ -176,7 +185,11 @@ impl Player {
             } else {
                 4.4
             };
-        if jump && support(world, self.feet).is_some() {
+        // A fresh spawn or a removed floor can disagree with the last
+        // grounded flag. Always check the launch surface on a jump.
+        let supported = !jump && was_grounded
+            || (jump || input != Vec2::ZERO) && support(world, self.feet).is_some();
+        if jump && supported {
             self.velocity = 8.3;
             self.grounded = false;
         }
@@ -224,7 +237,9 @@ impl Player {
                 }
             }
         }
-        if let Some(current) = world.water_current(self.feet, 0.5) {
+        let intended = delta;
+        let flow = world.water_current(self.feet, 0.5);
+        if let Some(current) = flow {
             delta += Vec3::from(current) * (1.39 * dt);
         }
         let incoming = self.velocity;
@@ -242,6 +257,37 @@ impl Player {
             if bed && !self.sneaking && !landed.breaks_fall() && incoming < -2.4 {
                 self.velocity = -incoming * 0.75;
             }
+        }
+        let mut moved = Vec3::from(self.feet) - p;
+        if !wet && flow.is_some() {
+            // Don't turn slow wading or shallow drift into a dry sprint.
+            for axis in [0, 2] {
+                moved[axis] = (moved[axis] * intended[axis].signum())
+                    .max(0.)
+                    .min(intended[axis].abs());
+            }
+        }
+        if wet {
+            // Water can carry the swimmer in either direction. Measure
+            // the actual sweep, including a current, without billing a
+            // passive sink in still water or a slide off a ladder.
+            if !jump || ladder || web {
+                let current = flow.map_or(0., |v| v[1] * (1.39 * dt));
+                moved.y = (moved.y * current.signum()).clamp(0., current.abs());
+            }
+            return Stride {
+                swim: moved.length(),
+                ..Stride::default()
+            };
+        }
+        Stride {
+            ground: if supported && self.grounded && !ladder && !web {
+                moved.x.hypot(moved.z)
+            } else {
+                0.
+            },
+            jumped: jump && supported && !ladder && !web && moved.y > 0.,
+            swim: 0.,
         }
     }
 

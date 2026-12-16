@@ -384,6 +384,8 @@ def validate_samples(cases):
     validate_transactions(cases)
     validate_landings(cases)
     dynamics.validate_shore(cases)
+    dynamics.validate_energy(cases)
+    dynamics.validate_effort(cases)
     interactions.validate_catalog_edit(cases)
     interactions.validate_young_aim(cases)
     interactions.validate_uses(cases)

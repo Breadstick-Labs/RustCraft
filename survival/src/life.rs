@@ -27,6 +27,8 @@ mod maps;
 mod mechanisms;
 pub mod mill;
 mod mining;
+mod movement;
+pub use movement::{Effort, PHYSICS_HZ};
 mod pickups;
 mod player;
 mod smelting;
@@ -121,8 +123,6 @@ pub struct Explorer {
     placing: Option<(usize, u16, u64)>,
     #[serde(default)]
     pub trail: trail::Trail,
-    #[serde(skip)]
-    pub jump_held: bool,
     #[serde(default)]
     pub mode: crate::progress::Mode,
     #[serde(default)]
@@ -1336,7 +1336,7 @@ impl Life {
                         &mut a.pack.items.belt[aim.slot],
                         crate::contact_wear(id, false),
                     );
-                    a.vitals.exhaust(0.3);
+                    a.vitals.exhaust(0.1);
                 }
                 return out;
             }

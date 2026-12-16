@@ -270,7 +270,6 @@ impl PlayInput {
         if just_pressed(input, jump) {
             if !online {
                 self.jump_pending = true;
-                explorer.journal.jumps += 1;
             }
             if self.double_jump() && explorer.mode == Mode::Creative {
                 self.command = Some(Command::ToggleFlight);

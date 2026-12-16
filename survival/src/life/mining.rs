@@ -222,7 +222,7 @@ impl Life {
             }
             wear_tool(&mut actor.pack.items.belt[aim.slot], damage);
         }
-        actor.vitals.exhaust(0.025);
+        actor.vitals.exhaust(0.005);
     }
 
     /// A piston breaks fragile materials at the source, but loose stacks

@@ -68,14 +68,16 @@ impl Vitals {
         }
     }
     pub fn hit(&mut self, damage: u8) {
-        let applied = self.accept_hit(damage);
+        let applied = self.accept_hit(damage, false);
         self.lose_health(applied);
     }
     pub(crate) fn lose_health(&mut self, damage: u8) {
         self.damaged_since_rest |= damage > 0 && self.health > 0;
         self.health = self.health.saturating_sub(damage);
     }
-    pub(crate) fn accept_hit(&mut self, damage: u8) -> u8 {
+    /// Only a distinct, armor-eligible impact has an exertion cost.
+    /// Falling, drowning, starvation and lingering effects bypass it.
+    pub(crate) fn accept_hit(&mut self, damage: u8, physical: bool) -> u8 {
         if damage == 0 || self.health == 0 {
             return 0;
         }
@@ -87,7 +89,9 @@ impl Vitals {
         };
         if applied > 0 {
             self.last_hit = damage;
-            self.exhaust(0.3);
+            if physical {
+                self.exhaust(0.1);
+            }
         }
         applied
     }
@@ -141,13 +145,13 @@ impl Vitals {
         } else {
             0
         };
-        let accepted = self.accept_hit(heat);
+        let accepted = self.accept_hit(heat, fire || lava);
         self.lose_health(reduce(accepted, fire || lava));
         // A lethal contact wins even when natural recovery is due on this tick.
         if self.health == 0 {
             return;
         }
-        if self.exhaustion > 4.0 {
+        if self.exhaustion >= 4.0 {
             self.exhaustion -= 4.0;
             if self.saturation > 0.0 {
                 self.saturation = (self.saturation - 1.0).max(0.0)

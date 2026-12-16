@@ -119,9 +119,6 @@ impl Life {
         {
             actor.vitals.hit(4);
         }
-        if actor.moving {
-            actor.vitals.exhaust(0.002);
-        }
         let support = rustcraft_voxel::player::support(world, feet);
         let landing = motion
             .touchdown
@@ -241,7 +238,6 @@ impl Explorer {
         self.pig_peak = None;
         self.falling = false;
         self.moving = false;
-        self.jump_held = false;
         self.break_delay = 0;
         self.swing = 0;
     }

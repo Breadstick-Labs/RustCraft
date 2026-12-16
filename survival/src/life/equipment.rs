@@ -184,7 +184,7 @@ impl Explorer {
         } else {
             damage
         };
-        let accepted = self.vitals.accept_hit(damage);
+        let accepted = self.vitals.accept_hit(damage, physical);
         let damage = self.gear.reduce_damage(accepted, protection, physical);
         self.vitals.lose_health(damage);
     }

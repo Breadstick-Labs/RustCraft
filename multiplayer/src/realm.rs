@@ -19,6 +19,8 @@ mod descent_tests;
 #[cfg(test)]
 mod dimension_tests;
 #[cfg(test)]
+mod effort_tests;
+#[cfg(test)]
 mod gravity_tests;
 #[cfg(test)]
 mod growth_tests;
@@ -307,16 +309,14 @@ impl Realm {
                     }
                 }
                 let actor = self.explorers.get_mut(&id).expect("connected explorer");
-                let Some(sprint) = p.input.step_player(&mut layer.world, &mut p.player, actor)
-                else {
-                    continue;
-                };
-                if p.input.jump && !actor.jump_held {
-                    actor.journal.jumps += 1;
-                }
-                actor.jump_held = p.input.jump;
-                if sprint {
-                    actor.vitals.exhaust(0.01);
+                if let Some(steps) = p
+                    .input
+                    .player_strides(&mut layer.world, &mut p.player, actor)
+                {
+                    // Match the solo controller's rounding and save boundaries.
+                    for step in steps {
+                        step.apply(actor);
+                    }
                 }
             }
             if layer.life.rules.pvp {
@@ -334,8 +334,9 @@ impl Realm {
                 p.player.apply_push(&layer.world);
                 let actor = self.explorers.entry(id).or_default();
                 let wake = std::mem::take(&mut p.wake_requested);
-                let moving = p.input.movement != [0, 0]
-                    || (p.input.jump || wake) && actor.interaction.resting();
+                let moving = matches!(actor.station, Station::Closed)
+                    && (p.input.movement != [0, 0]
+                        || (p.input.jump || wake) && actor.interaction.resting());
                 layer
                     .life
                     .tick_avatar(&mut layer.world, actor, &mut p.player, moving);

@@ -6,6 +6,7 @@ mod circuits;
 mod crafting;
 mod descent;
 mod duration;
+mod effort;
 mod environment;
 mod food;
 mod goals;

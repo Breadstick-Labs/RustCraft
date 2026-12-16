@@ -1,4 +1,6 @@
 //! Route one frame of play to the server or the fixed-step local simulation.
+#[cfg(test)]
+mod effort_tests;
 use super::{
     Desktop, Menu,
     input::{self, FrameInput},
@@ -9,13 +11,22 @@ use glam::Vec2;
 use rustcraft_survival::{
     encounter::Ending,
     life::{Command, Station},
-    progress::Mode,
 };
 
-pub(super) const PHYSICS_HZ: f32 = 60.;
+pub(super) use rustcraft_survival::life::PHYSICS_HZ;
 pub(super) const PHYSICS_STEP: f32 = 1. / PHYSICS_HZ;
 // Survival and world simulation run at 20 Hz.
 pub(super) const STEPS_PER_TICK: u32 = 3;
+
+// Recover the final step when rounding frame deltas (e.g. 144 Hz)
+// leaves less than a tenth of a microsecond to the 60 Hz boundary.
+fn take_step(elapsed: &mut f32) -> bool {
+    if *elapsed < PHYSICS_STEP - 1e-7 {
+        return false;
+    }
+    *elapsed = (*elapsed - PHYSICS_STEP).max(0.);
+    true
+}
 
 impl Desktop {
     pub(super) fn capture(&mut self, ctx: &egui::Context, on: bool) {
@@ -149,44 +160,32 @@ impl Desktop {
     }
 
     pub(super) fn advance_local(&mut self, ctx: &egui::Context, dt: f32, frame: FrameInput) {
-        let input_locked = input::locked(&self.explorer);
         let previous = self.player.feet;
         self.elapsed += dt.min(0.1);
-        while self.elapsed >= PHYSICS_STEP {
+        while take_step(&mut self.elapsed) {
             let start = self.player.feet;
             self.previous_feet = Some(start);
-            let (walk, jump) = self.input.physics_input(frame.walk, frame.jump);
-            if self.explorer.interaction.resting() {
-                self.player.settle(&mut self.world, PHYSICS_STEP);
-            } else if self.explorer.flying && self.explorer.mode == Mode::Creative {
-                self.player.fly(
-                    &mut self.world,
-                    walk,
-                    f32::from(jump) - f32::from(self.input.descend && !input_locked),
-                    PHYSICS_STEP,
-                );
-            } else if self.explorer.mount.is_none() {
-                let sprint = self
-                    .explorer
-                    .running(self.input.sprint, walk.y, self.input.descend);
-                if sprint && self.tick.is_multiple_of(STEPS_PER_TICK) {
-                    self.explorer.vitals.exhaust(0.01);
-                }
-                self.player.step_with_speed(
-                    &mut self.world,
-                    walk,
-                    jump,
-                    PHYSICS_STEP,
-                    self.explorer.movement_speed(sprint),
-                );
-            }
+            let input_locked = input::locked(&self.explorer);
+            let (walk, jump) = if input_locked {
+                (Vec2::ZERO, false)
+            } else {
+                self.input.physics_input(frame.walk, frame.jump)
+            };
+            let effort = self.explorer.move_player(
+                &mut self.world,
+                &mut self.player,
+                walk.to_array(),
+                jump,
+                self.input.descend && !input_locked,
+                self.input.sprint,
+            );
+            effort.apply(&mut self.explorer);
             self.footsteps();
             self.stride.advance(
                 start,
                 self.player.feet,
                 self.player.grounded() && !self.explorer.flying && self.explorer.mount.is_none(),
             );
-            self.elapsed -= PHYSICS_STEP;
             self.tick = self.tick.wrapping_add(1);
             if self.tick.is_multiple_of(STEPS_PER_TICK) {
                 self.advance_survival(
