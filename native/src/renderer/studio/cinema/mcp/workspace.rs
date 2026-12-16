@@ -133,15 +133,32 @@ impl Folder {
         read(&open(&self.path(name)?)?)
     }
 
+    // Windows cannot atomically replace an open destination with MoveFileEx.
+    // Serialize the short check-and-publish step with a separate, exclusive
+    // handle. A process exit also releases it. Never open an existing lock.
+    #[cfg(windows)]
+    fn update_guard(&self) -> Result<fs::File> {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+        fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
+            .open(self.root()?.join(".rustcraft-studio-write.lock"))
+            .context("Cannot reserve the scripts folder for an update. Read the script again before saving")
+    }
+
     pub fn save(&self, name: &str, text: &str, expected: Option<&str>) -> Result<()> {
         let path = self.path(name)?;
         let mut temp = tempfile::NamedTempFile::new_in(self.root()?)?;
         temp.write_all(text.as_bytes())?;
         temp.flush()?;
         if let Some(expected) = expected {
-            // Lock the version we read, then verify it is still the named file.
-            // Other MCP servers cannot win an overlapping update to that version.
-            let previous = open(&path)?;
+            #[cfg(windows)]
+            let _guard = self.update_guard()?;
+            let previous = open(&path).context("Open the script for a version check")?;
+            #[cfg(not(windows))]
             fs2::FileExt::try_lock_exclusive(&previous)
                 .context("Script is busy. Read it again before saving")?;
             ensure!(
@@ -152,8 +169,13 @@ impl Folder {
             );
             let permissions = previous.metadata()?.permissions();
             ensure!(!permissions.readonly(), "Script is read-only");
+            #[cfg(not(windows))]
             temp.as_file().set_permissions(permissions)?;
-            temp.persist(&path).map_err(|e| e.error)?;
+            #[cfg(windows)]
+            drop(previous);
+            temp.persist(&path)
+                .map_err(|e| e.error)
+                .context("Replace the checked script")?;
         } else {
             temp.persist_noclobber(&path).map_err(|e| e.error).context(
                 "Choose a new filename or read the existing file and supply its expected_sha256",

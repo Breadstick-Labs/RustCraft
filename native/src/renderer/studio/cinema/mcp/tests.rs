@@ -200,6 +200,34 @@ fn edits_must_rehearse_and_match_the_version_on_disk() -> Result<()> {
 }
 
 #[test]
+fn only_one_server_can_replace_the_same_script_version() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let name = "Shared shot.shot";
+    let path = dir.path().join(name);
+    fs::write(&path, FLIGHT)?;
+    let expected = hash(FLIGHT.as_bytes());
+    let a = Folder::new(dir.path())?;
+    let b = Folder::new(dir.path())?;
+    let start = std::sync::Barrier::new(2);
+    let (one, two) = std::thread::scope(|scope| {
+        let one = scope.spawn(|| {
+            start.wait();
+            a.save(name, WORKSHOP, Some(&expected))
+        });
+        start.wait();
+        let two = b.save(name, DOORWAY, Some(&expected));
+        (one.join().unwrap(), two)
+    });
+    assert_ne!(one.is_ok(), two.is_ok(), "{one:?}, {two:?}");
+    assert_eq!(
+        fs::read_to_string(&path)?,
+        if one.is_ok() { WORKSHOP } else { DOORWAY }
+    );
+    assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+    Ok(())
+}
+
+#[test]
 fn folder_is_flat_and_shared_files_are_regular_shot_files() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path().join("Shared");
