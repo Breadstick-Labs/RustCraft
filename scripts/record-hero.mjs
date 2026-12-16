@@ -37,7 +37,7 @@ function options(args) {
 }
 
 function record({ dir, pack, verify }) {
-  const run = (app, args) => execFileSync(app, args, { cwd: root, stdio: 'inherit' })
+  const run = (app, args, cwd = root) => execFileSync(app, args, { cwd, stdio: 'inherit' })
   const read = (app, args) => execFileSync(app, args, { encoding: 'utf8' })
   mkdirSync(dir, { recursive: true })
   if (readdirSync(dir).length) throw new Error('Choose a new or empty output directory.')
@@ -59,13 +59,14 @@ function record({ dir, pack, verify }) {
       take.frames.length !== 720 || take.frames.some((f, n) => f.number !== n)) {
     throw new Error('Incomplete take or changed master settings. Review the hero script.')
   }
+  // FFmpeg treats every % in the input path as a pattern, including folder names.
   run('ffmpeg', [
-    '-nostdin', '-n', '-v', 'error', '-framerate', '30', '-i', join(frames, '%04d.png'),
+    '-nostdin', '-n', '-v', 'error', '-framerate', '30', '-i', '%04d.png',
     '-frames:v', '720', '-vf',
     'eq=contrast=1.035:saturation=1.045:brightness=0.012,vignette=PI/6,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
     '-an', '-c:v', 'libx264', '-crf', '14', '-preset', 'medium', '-colorspace', 'bt709',
     '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', movie
-  ])
+  ], frames)
   const { streams } = JSON.parse(read('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', movie]))
   const v = streams[0]
   if (streams.length !== 1 || v.codec_name !== 'h264' || v.width !== 1920 || v.height !== 1080 ||
@@ -86,7 +87,7 @@ function record({ dir, pack, verify }) {
     const keys = pack ? ['scene'] : Object.keys(result)
     for (const key of keys) {
       if (result[key] !== reference[key]) {
-        throw new Error(`Changed ${key} hash. Compare takes on the same adapter, driver, toolchain and encoder.`)
+        throw new Error(`Changed ${key} hash. Compare takes on the same CPU architecture, adapter, driver, toolchain and encoder.`)
       }
     }
     console.log(pack ? 'Verified staging. Artwork changes allowed.' : 'Verified the original 1.5.0 master.')
