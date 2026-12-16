@@ -8,6 +8,10 @@ const PANEL: Color32 = Color32::from_rgb(27, 34, 43);
 const SOFT: Color32 = Color32::from_rgb(158, 175, 192);
 const MINT: Color32 = Color32::from_rgb(139, 225, 188);
 const SELECTED: Color32 = Color32::from_rgb(40, 69, 69);
+const CATALOG_WIDTH: f32 = 268.;
+const PANEL_MARGIN: i8 = 14;
+const NAME_OFFSET: f32 = 46.;
+const NAME_SIZE: f32 = 14.;
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 enum Filter {
@@ -403,12 +407,12 @@ impl Studio {
                         item.stack,
                     );
                 }
-                let at = rect.min + vec2(46., 3.);
+                let at = rect.min + vec2(NAME_OFFSET, 3.);
                 p.text(
                     at,
                     Align2::LEFT_TOP,
                     name,
-                    FontId::proportional(14.),
+                    FontId::proportional(NAME_SIZE),
                     Color32::WHITE,
                 );
                 p.text(
@@ -960,10 +964,10 @@ impl Studio {
         if ctx.input(|i| i.key_pressed(Key::F5)) {
             self.reload(ctx);
         }
-        let frame = egui::Frame::new().fill(PANEL).inner_margin(14);
+        let frame = egui::Frame::new().fill(PANEL).inner_margin(PANEL_MARGIN);
         let result = egui::SidePanel::left("catalog")
             .resizable(false)
-            .exact_width(254.)
+            .exact_width(CATALOG_WIDTH)
             .frame(frame)
             .show(ctx, |ui| self.browser(ui))
             .inner;
@@ -1103,6 +1107,37 @@ fn tile_image(ui: &mut Ui, atlas: &egui::TextureHandle, tile: u32, width: f32, k
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_names_fit_beside_their_icons() {
+        let items = catalog::items();
+        let states = catalog::states(&items);
+        let available = CATALOG_WIDTH - 2. * f32::from(PANEL_MARGIN) - NAME_OFFSET;
+        // Glyph advances round differently at fractional display scales.
+        for scale in [1., 1.2, 1.25, 1.5, 1.75, 2.] {
+            let ctx = egui::Context::default();
+            ctx.set_pixels_per_point(scale);
+            let _ = ctx.run(egui::RawInput::default(), |ctx| {
+                let painter = ctx.debug_painter();
+                let names = items
+                    .iter()
+                    .map(|i| &i.name)
+                    .chain(states.iter().map(|s| &s.name));
+                for name in names {
+                    let label = painter.layout_no_wrap(
+                        name.clone(),
+                        FontId::proportional(NAME_SIZE),
+                        Color32::WHITE,
+                    );
+                    let width = label.size().x;
+                    assert!(
+                        width <= available,
+                        "{name} needs {width} of {available} points at {scale}x"
+                    );
+                }
+            });
+        }
+    }
 
     #[test]
     #[ignore = "needs a WGPU adapter"]
