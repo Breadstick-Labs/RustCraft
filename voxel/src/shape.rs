@@ -22,11 +22,20 @@ impl Bounds {
         self.intersection(origin, dir, reach).map(|(t, _)| t)
     }
     pub(crate) fn intersection(self, origin: Vec3, dir: Vec3, reach: f32) -> Option<(f32, usize)> {
+        self.sweep(origin, dir, reach, 0.)
+    }
+    pub(crate) fn sweep(
+        self,
+        origin: Vec3,
+        dir: Vec3,
+        reach: f32,
+        radius: f32,
+    ) -> Option<(f32, usize)> {
         let mut face = None;
         let (mut enter, mut exit) = (0f32, reach);
         for i in 0..3 {
-            let lo = self.min[i] as f32 / 16.;
-            let hi = self.max[i] as f32 / 16.;
+            let lo = self.min[i] as f32 / 16. - radius;
+            let hi = self.max[i] as f32 / 16. + radius;
             if dir[i].abs() < 0.000001 {
                 if origin[i] < lo || origin[i] > hi {
                     return None;

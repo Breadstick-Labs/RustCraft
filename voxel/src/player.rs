@@ -1,7 +1,9 @@
+mod camera;
 pub mod checkpoint;
 mod contact;
 mod landing;
 mod pickup;
+pub use camera::third_person_eye;
 pub use contact::{Contact, Descent, contact, support};
 pub(crate) use pickup::RADIUS as PICKUP_RADIUS;
 

@@ -77,6 +77,37 @@ fn camera_offset(previous: [f32; 3], current: [f32; 3], elapsed: f32) -> glam::V
     step * ((elapsed * PHYSICS_HZ).clamp(0., 1.) - 1.)
 }
 
+// The actor mesh is uploaded on a world tick. The solo player can take
+// several physics steps between uploads. Apply only the displacement since
+// that mesh, plus the render adjustment shared with the eye.
+fn offset_from_mesh(uploaded: [f32; 3], current: [f32; 3], sample: glam::Vec3) -> glam::Vec3 {
+    (glam::Vec3::from(current) - glam::Vec3::from(uploaded)) + sample
+}
+
+#[test]
+fn the_camera_and_local_mesh_share_each_physics_sample_and_host_correction() {
+    use glam::Vec3;
+    let mut feet = Vec3::new(8., 100., -2.);
+    let mut uploaded = feet;
+    for step in 0..12 {
+        if step % 3 == 0 {
+            uploaded = feet;
+        }
+        let prior = feet;
+        feet += Vec3::new(0.08, 0.03, -0.1816);
+        for phase in [0., 0.25, 0.5, 0.75, 1.] {
+            let sample = camera_offset(prior.into(), feet.into(), phase / PHYSICS_HZ);
+            let mesh = uploaded + offset_from_mesh(uploaded.into(), feet.into(), sample);
+            assert!(mesh.abs_diff_eq(feet + sample, 0.00001));
+        }
+        let prediction = Vec3::new(0.023, -0.114, 0.37);
+        assert_eq!(
+            offset_from_mesh(feet.into(), feet.into(), prediction),
+            prediction
+        );
+    }
+}
+
 #[test]
 fn camera_tracks_substeps_and_snaps_on_large_movements() {
     let start = [2., 65., 4.];
@@ -170,15 +201,20 @@ impl Desktop {
         })
     }
 
-    pub(super) fn camera_pose(&mut self) -> (glam::Vec3, glam::Vec3) {
-        let mut eye = self.player.eye();
+    fn viewer_offset(&self) -> glam::Vec3 {
         if self.online.playing {
-            eye += self.remote.offset;
+            self.remote.offset
         } else if matches!(self.menu, Menu::Play)
             && let Some(previous) = self.previous_feet
         {
-            eye += camera_offset(previous, self.player.feet, self.elapsed);
+            camera_offset(previous, self.player.feet, self.elapsed)
+        } else {
+            glam::Vec3::ZERO
         }
+    }
+
+    pub(super) fn camera_pose(&mut self) -> (glam::Vec3, glam::Vec3) {
+        let mut eye = self.player.eye() + self.viewer_offset();
         let mut view = self.player;
         let settle = self.recline();
         if self.view_mode == ViewMode::FirstPerson && settle > 0. {
@@ -197,15 +233,7 @@ impl Desktop {
         } else {
             -forward
         };
-        let mut pos = eye;
-        for i in 1..=16 {
-            let p = eye - look * (i as f32 * 0.23);
-            let c = p.floor().as_ivec3();
-            if self.world.get(c.x, c.y, c.z).is_solid() {
-                break;
-            }
-            pos = p;
-        }
+        let pos = rustcraft_voxel::player::third_person_eye(&mut self.world, eye, -look);
         (pos, look)
     }
 
@@ -256,18 +284,20 @@ impl Desktop {
         }
         let [x, _, z] = eye.floor().as_ivec3().to_array();
         let center = ChunkPos::at(x, z);
-        {
+        let player_offset = {
             let mut renderer = self.renderer.renderer.write();
-            self.scene.prepare(
-                &mut self.world,
-                center,
-                renderer
-                    .callback_resources
-                    .get_mut::<TerrainGpu>()
-                    .expect("GPU initialized"),
-                &self.renderer.device,
-            );
-        }
+            let gpu = renderer
+                .callback_resources
+                .get_mut::<TerrainGpu>()
+                .expect("GPU initialized");
+            self.scene
+                .prepare(&mut self.world, center, gpu, &self.renderer.device);
+            if self.view_mode == ViewMode::FirstPerson {
+                glam::Vec3::ZERO
+            } else {
+                offset_from_mesh(gpu.viewer_feet(), self.player.feet, self.viewer_offset())
+            }
+        };
         if self.menu == Menu::Loading {
             if self.scene.spawn_progress() < 1. {
                 self.lake.paint(ctx, ctx.input(|i| i.time) as f32);
@@ -320,7 +350,7 @@ impl Desktop {
         });
         let cb = Landscape {
             hand,
-            player_offset: self.remote.offset,
+            player_offset,
             clouds: self.prefs.clouds,
             medium: self.world.medium(eye.to_array()),
             resolution: self.prefs.world_resolution,

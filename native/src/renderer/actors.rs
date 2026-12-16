@@ -192,6 +192,10 @@ impl Actors {
         }
     }
 
+    pub fn viewer_feet(&self) -> [f32; 3] {
+        self.gait[MAX_PEERS].feet
+    }
+
     pub fn interpolation(&self) -> f32 {
         (self.sampled.elapsed().as_secs_f32() * 20.).min(1.)
     }

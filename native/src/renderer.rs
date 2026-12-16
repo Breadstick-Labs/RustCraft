@@ -64,6 +64,10 @@ impl TerrainGpu {
         }
     }
 
+    pub fn viewer_feet(&self) -> [f32; 3] {
+        self.actors.viewer_feet()
+    }
+
     pub fn update_actors(
         &mut self,
         device: &wgpu::Device,
