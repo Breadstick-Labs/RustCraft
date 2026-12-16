@@ -4,6 +4,22 @@ use rustcraft_voxel::{
     vehicles::VehicleKind,
 };
 
+// A downward outlet can start a stack inside the supporting floor.
+// Keep ordinary drops on the machine side of that floor. As with a failed
+// bucket, prefer the top. Never move an existing drop.
+fn loose_outlet(w: &mut World, target: Cell, direction: Cell) -> Point {
+    if direction != [0, -1, 0] || (target[1] >= 0 && !at(w, target).is_solid()) {
+        return center(target);
+    }
+    let [x, y, z] = target;
+    let above = [x, y + 2, z];
+    if above[1] < HEIGHT as i32 && !at(w, above).is_solid() {
+        center(above)
+    } else {
+        center([x, y + 1, z])
+    }
+}
+
 impl Life {
     pub fn throw_item(
         &mut self,
@@ -286,11 +302,16 @@ impl Life {
                     if let Some(kind) = crate::alchemy::splash_meta(bottle) {
                         self.throw_bottle(center(at), direction.map(|n| n as f32), kind, None);
                     } else {
-                        self.drop_stack(center(at), bottle);
+                        self.drop_stack(loose_outlet(w, at, direction), bottle);
                     }
                 }
-                Effect::Dispense { at, item, meta, .. } => self.drop_stack(
-                    center(at),
+                Effect::Dispense {
+                    at,
+                    item,
+                    meta,
+                    direction,
+                } => self.drop_stack(
+                    loose_outlet(w, at, direction),
                     Stack {
                         id: item,
                         meta,
@@ -757,3 +778,6 @@ fn craft_ray(
 
 #[cfg(test)]
 mod push_tests;
+
+#[cfg(test)]
+mod outlet_tests;
