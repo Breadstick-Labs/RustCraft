@@ -31,6 +31,9 @@ pub(super) enum EditIntent {
 pub(super) struct FrameInput {
     pub walk: Vec2,
     pub jump: bool,
+    // Online draws may come and go between sends. A suppressed frame
+    // (menu, chat, pause or sleep) clears any unsent tap.
+    pub jump_press: Option<bool>,
     pub look: egui::Vec2,
     pub slot: Option<usize>,
     pub edit: Option<EditIntent>,
@@ -240,6 +243,7 @@ impl PlayInput {
         FrameInput {
             walk,
             jump: input.key_down(jump_key),
+            jump_press: (!explorer.interaction.resting()).then(|| just_pressed(input, jump_key)),
             look,
             slot: selection,
             edit,

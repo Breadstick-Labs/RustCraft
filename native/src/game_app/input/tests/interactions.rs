@@ -552,3 +552,80 @@ fn a_move_or_jump_tap_between_samples_wakes_a_sleeper_once() {
         }
     }
 }
+
+#[test]
+fn online_jump_taps_between_packets_leave_exactly_one_launch() {
+    use crate::connection::Controls;
+    use rustcraft_net::{Input, TICK_DURATION};
+
+    let mut baseline = None;
+    for (press, release, held_ticks) in [
+        (&[true, false][..], &[][..], 0),
+        (&[true], &[false], 0),
+        (&[true, false, true, false], &[], 0),
+        (&[true, false], &[true, false], 0),
+        (&[true], &[false], 10),
+    ] {
+        let mut s = Session::with_stack(4, 1);
+        s.explorer.vitals.food = 10;
+        let mut controls = Controls::default();
+        let mut draw = |edges: &[bool], controls: &mut Controls| {
+            s.ctx.begin_pass(egui::RawInput {
+                events: edges
+                    .iter()
+                    .map(|&pressed| egui::Event::Key {
+                        key: Key::Space,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: Default::default(),
+                    })
+                    .collect(),
+                ..Default::default()
+            });
+            let frame = s.ctx.input(|i| {
+                s.input
+                    .sample(i, &Preferences::default(), &mut s.explorer, 0, true)
+            });
+            let _ = s.ctx.end_pass();
+            controls.push_frame(
+                Input {
+                    jump: frame.jump,
+                    ..Default::default()
+                },
+                frame.jump_press,
+            );
+        };
+        draw(press, &mut controls);
+        let start = Instant::now();
+        let inputs: Vec<_> = (0..20)
+            .map(|tick| {
+                if tick == held_ticks {
+                    draw(release, &mut controls);
+                }
+                let now = start + tick * TICK_DURATION;
+                controls.sample(now, now).unwrap().input
+            })
+            .collect();
+        let mut live = s.player;
+        let mut heights = Vec::new();
+        for (tick, input) in inputs.into_iter().enumerate() {
+            assert_eq!(input.jump, tick == 0 || tick < held_ticks as usize);
+            input.step_player(&mut s.world, &mut s.player, &s.explorer);
+            for _ in 0..3 {
+                s.explorer
+                    .move_player(&mut s.world, &mut live, [0., 0.], input.jump, false, false)
+                    .apply(&mut s.explorer);
+            }
+            assert_eq!(s.player.feet, live.feet);
+            heights.push(live.feet[1]);
+        }
+        assert!(heights[0] > 116. && live.grounded());
+        assert_eq!(s.explorer.journal.jumps, 1);
+        let cost = serde_json::json!(s.explorer.vitals)["exhaustion"]
+            .as_f64()
+            .unwrap();
+        assert!((cost - 0.05).abs() < 1e-6);
+        assert_eq!(*baseline.get_or_insert_with(|| heights.clone()), heights);
+    }
+}

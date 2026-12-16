@@ -428,9 +428,12 @@ impl Online {
             .as_ref()
             .is_some_and(|c| c.chat.try_send(text).is_ok())
     }
-    pub fn input(&mut self, input: Input) {
+    pub fn input(&mut self, input: Input, jump_press: Option<bool>) {
         if let Some(c) = &self.connection
-            && c.input.lock().expect("input mutex").push(input)
+            && c.input
+                .lock()
+                .expect("input mutex")
+                .push_frame(input, jump_press)
         {
             c.changed.notify_one();
         }

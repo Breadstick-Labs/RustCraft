@@ -4,7 +4,7 @@ mod movement;
 use super::{Desktop, Menu, input};
 use crate::connection::Update;
 use eframe::egui;
-use glam::{Vec2, Vec3};
+use glam::Vec3;
 use rustcraft_net::{Arrival, Edit, Frame, Input, MAX_PEERS, Patch, Peer, SKIN_BYTES};
 use rustcraft_survival::{
     Furnace, Stack,
@@ -173,12 +173,14 @@ impl Desktop {
         )
     }
 
-    pub(super) fn send_network_input(
-        &mut self,
-        walk: Vec2,
-        jump: bool,
-        edit: Option<input::EditIntent>,
-    ) {
+    pub(super) fn send_network_input(&mut self, frame: input::FrameInput) {
+        let input::FrameInput {
+            walk,
+            jump,
+            edit,
+            jump_press,
+            ..
+        } = frame;
         let command = self.input.next_command();
         // A place packet without a command is itself a fresh Use in the
         // protocol. Never turn a deferred press or a repeat into two uses.
@@ -209,17 +211,20 @@ impl Desktop {
         ) {
             self.remote.pending_mine = None;
         }
-        self.online.input(Input {
-            movement: [walk.x as i8, walk.y as i8],
-            jump,
-            descend: self.input.descend,
-            sprint: self.input.sprint,
-            yaw: self.player.yaw,
-            pitch: self.player.pitch,
-            slot: self.player.slot as u8,
-            edit,
-            command,
-        });
+        self.online.input(
+            Input {
+                movement: [walk.x as i8, walk.y as i8],
+                jump,
+                descend: self.input.descend,
+                sprint: self.input.sprint,
+                yaw: self.player.yaw,
+                pitch: self.player.pitch,
+                slot: self.player.slot as u8,
+                edit,
+                command,
+            },
+            jump_press,
+        );
     }
 
     pub(super) fn leave_network(&mut self, ctx: &egui::Context) {

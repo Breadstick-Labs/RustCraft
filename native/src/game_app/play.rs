@@ -57,7 +57,7 @@ impl Desktop {
         if self.online.playing && self.chat_controls(ctx) {
             self.input.descend = false;
             self.input.sprint = false;
-            self.send_network_input(Vec2::ZERO, false, None);
+            self.send_network_input(FrameInput::default());
             return;
         }
         ctx.input(|i| {
@@ -69,7 +69,7 @@ impl Desktop {
         if self.pause_requested(ctx) {
             self.pause(ctx);
             if self.online.playing {
-                self.send_network_input(Vec2::ZERO, false, None);
+                self.send_network_input(FrameInput::default());
             }
             self.save();
             return;
@@ -92,7 +92,7 @@ impl Desktop {
             self.player.slot = slot;
         }
         if self.online.playing {
-            self.send_network_input(frame.walk, frame.jump, frame.edit);
+            self.send_network_input(frame);
         } else {
             self.advance_local(ctx, dt, frame);
         }
