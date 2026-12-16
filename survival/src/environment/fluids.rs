@@ -90,7 +90,21 @@ impl WaterPaths {
 }
 
 impl Environment {
-    pub(super) fn check_cane(&mut self, w: &mut World, t: u64, p: Cell) {
+    pub(super) fn water_removed(&mut self, w: &mut World, t: u64, p: Cell) {
+        // A wave due at a dry outlet belongs to the supply that scheduled
+        // it. If the last inlet closes, a later pour needs its own delay.
+        // Keep the deadline for a still-fed outlet or a receding stream.
+        self.water.cancel(p);
+        for d in SIDES.into_iter().chain([[0, -1, 0]]) {
+            let q = add(p, d);
+            if self.water.scheduled.contains_key(&q) {
+                let block = get(w, q);
+                if !block.is_water() && Self::source(w, q, block) != Some(Block::Water) {
+                    self.water.cancel(q);
+                }
+            }
+        }
+
         // Cane roots sit one level above the four possible irrigation cells.
         for d in SIDES {
             let q = add(add(p, d), [0, 1, 0]);
@@ -104,7 +118,9 @@ impl Environment {
     /// without running a second edit on the head or newly pushed block.
     pub(crate) fn piston_displaced(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
         if b.is_water() {
-            self.check_cane(w, t, p);
+            self.water_removed(w, t, p);
+        } else {
+            self.water.cancel(p);
         }
         self.flow.remove(&p);
         self.growth.remove(&p);

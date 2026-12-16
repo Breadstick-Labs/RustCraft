@@ -120,3 +120,30 @@ def validate_pressure(cases):
     require("detector_cross", moving.keys(), combinations(carts, ("east", "west", "north", "south")))
     for key, row in moving.items():
         expect(row, f"detector_cross/{key}", center=4, rise=3, release=23)
+
+
+def validate_water_updates(cases):
+    parts = {"RedstoneWire": (55, 331), "Repeater": (93, 356), "RedstoneTorch": (76, 76),
+             "Lever": (69, 69), "StoneButton": (77, 77), "Torch": (50, 50)}
+    replacement = cases.get("wash_replace", {})
+    require("wash_replace", replacement.keys(), combinations(parts, ("StoneButton", "Dispenser")))
+    for key, row in replacement.items():
+        old, new = key.split("/")
+        block, item = parts[old]
+        dispense = new == "Dispenser"
+        drops = [item, 264] if dispense else [item]
+        expect(row, f"wash_replace/{key}", material=block,
+               drops=[dict(id=i, meta=0, count=1) for i in drops],
+               delivery=7 if dispense else None, high_ticks=0 if dispense else 19)
+    supported = cases.get("wash_support", {})
+    require("wash_support", supported.keys(),
+            combinations(("Trapdoor", "Piston"), sorted(parts.keys() - {"RedstoneWire"})))
+    for key, row in supported.items():
+        block, item = parts[key.split("/")[1]]
+        expect(row, f"wash_support/{key}", drops=[dict(id=item, meta=0, count=1)], material=block)
+    arrivals = {"continuous": 5, "swap": 8, "gap": 9}
+    flows = cases.get("wash_inlet", {})
+    require("wash_inlet", flows.keys(), combinations(("above", "side"), arrivals))
+    for key, row in flows.items():
+        expect(row, f"wash_inlet/{key}", washed_at=arrivals[key.split("/")[1]],
+               material=77, drops=[dict(id=77, meta=0, count=1)])

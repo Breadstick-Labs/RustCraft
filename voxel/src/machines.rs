@@ -230,6 +230,10 @@ pub struct Machines {
     // until the simulation has turned them into persistent item entities.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     spills: Vec<(Cell, u16, u64, u8)>,
+    // A retracting head or opening door bypasses the environment editor.
+    // Support checks must survive a save before the next frame is sent.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    lost_supports: BTreeSet<Cell>,
     #[serde(skip)]
     changed: BTreeSet<Cell>,
     #[serde(skip)]
@@ -297,6 +301,9 @@ impl Machines {
     }
     pub fn take_changes(&mut self) -> impl Iterator<Item = Cell> {
         std::mem::take(&mut self.changed).into_iter()
+    }
+    pub fn take_lost_supports(&mut self) -> BTreeSet<Cell> {
+        std::mem::take(&mut self.lost_supports)
     }
     pub fn take_effects(&mut self) -> Vec<Effect> {
         std::mem::take(&mut self.effects)
@@ -593,8 +600,12 @@ impl Machines {
         strength
     }
     fn write(&mut self, w: &mut World, p: Cell, b: Block) {
+        let lost_support = !b.is_solid() && read(w, p).is_solid();
         if w.set(p[0], p[1], p[2], b) {
             self.changed.insert(p);
+            if lost_support {
+                self.lost_supports.insert(p);
+            }
         }
     }
     pub fn tick(&mut self, w: &mut World, time: u64) {

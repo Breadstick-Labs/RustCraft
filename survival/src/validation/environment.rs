@@ -2,6 +2,7 @@ use super::record;
 use crate::life::{Body, Cell, Life};
 use rustcraft_voxel::{Block, Generator, World};
 use serde_json::json;
+mod wash;
 
 const NEAR: [f32; 3] = [12.5, 113., 12.5];
 const SIDES: [(&str, Cell); 4] = [

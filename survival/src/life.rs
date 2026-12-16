@@ -388,7 +388,9 @@ impl Life {
         if !self.environment.set(w, self.time, p, b) {
             return false;
         }
-        self.release_mounts(w);
+        // Finish a direct pour now. A second player can place and use a
+        // new controller here before the next world step.
+        self.release_detached(w);
         // Retire the previous owner, including stale records under empty
         // terrain in older saves. Relighting or rotating preserves ownership.
         if (storage::has_station_data(old) || storage::has_station_data(b))
@@ -589,6 +591,8 @@ impl Life {
     }
 
     fn step_world(&mut self, w: &mut World, players: &[Point], observers: &[wildlife::Observer]) {
+        // A hand-operated door may have opened after the last machine step.
+        self.release_mounts(w);
         self.time = self.time.wrapping_add(1);
         if !self.rules.advance_time {
             self.day_offset = self.day_offset.wrapping_sub(1);
@@ -685,6 +689,13 @@ impl Life {
         self.alchemy.finish_step(&self.entities, self.time);
     }
     fn release_mounts(&mut self, w: &mut World) {
+        for p in self.machines.take_lost_supports() {
+            // A piston can already have filled the gap in the same stroke.
+            // Its original attachments were handled by the move itself.
+            if !at(w, p).is_solid() {
+                self.environment.machine_opened(self.time, p);
+            }
+        }
         for p in std::mem::take(&mut self.environment.lost_supports) {
             for q in self.machines.mounted_controls(w, p) {
                 if let Some(stack) = crate::placement::pick(at(w, q))
@@ -699,13 +710,16 @@ impl Life {
     fn release_detached(&mut self, w: &mut World) {
         self.release_mounts(w);
         for (p, stack) in std::mem::take(&mut self.environment.detached) {
-            if stack.id == 50 {
+            // Older saves can have a pickup pending at an already rebuilt
+            // cell. Keep the new orientation, timer, contents and light.
+            if stack.id == 50 && at(w, p).launch_id() != 50 {
                 self.torches.remove(&p);
             }
             if matches!(
                 stack.id,
                 27 | 28 | 69 | 70 | 72 | 76 | 77 | 96 | 324 | 330 | 331 | 356
-            ) {
+            ) && matches!(at(w, p).launch_id(), 0 | 8..=11)
+            {
                 self.machines.edit(w, p, [0.; 3], [0, -1, 0]);
             }
             self.drop_stack(center(p), stack);

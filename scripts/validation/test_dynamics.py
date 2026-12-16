@@ -105,3 +105,37 @@ class Pressure(TestCase):
         del cases["detector_park"]["FurnaceCart/diagonal/reload"]
         with self.assertRaisesRegex(ValueError, "FurnaceCart/diagonal/reload"):
             dynamics.validate_pressure(cases)
+
+
+class WaterUpdates(TestCase):
+    def test_spill_cannot_remove_the_next_owner_or_duplicate_a_pickup(self):
+        cases = dict(wash_inlet={}, wash_support={}, wash_replace={})
+        for block, material, drop in [
+            ("RedstoneWire", 55, 331), ("Lever", 69, 69), ("Repeater", 93, 356),
+            ("StoneButton", 77, 77), ("RedstoneTorch", 76, 76), ("Torch", 50, 50),
+        ]:
+            drops = [dict(id=drop, count=1, meta=0)]
+            for support in ("Piston", "Trapdoor"):
+                if block != "RedstoneWire":
+                    cases["wash_support"][f"{support}/{block}"] = dict(material=material, drops=drops)
+            cases["wash_replace"][f"{block}/Dispenser"] = dict(
+                material=material, drops=drops + [dict(id=264, count=1, meta=0)], delivery=7, high_ticks=0)
+            cases["wash_replace"][f"{block}/StoneButton"] = dict(
+                material=material, drops=drops, delivery=None, high_ticks=19)
+        for face in ("above", "side"):
+            for flow, at in (("continuous", 5), ("gap", 9), ("swap", 8)):
+                cases["wash_inlet"][f"{face}/{flow}"] = dict(
+                    material=77, drops=[dict(id=77, count=1, meta=0)], washed_at=at)
+        dynamics.validate_water_updates(cases)
+        for group, key, field, bad in [
+            ("wash_inlet", "side/gap", "washed_at", 5),
+            ("wash_support", "Piston/Torch", "drops", []),
+            ("wash_replace", "Repeater/StoneButton", "high_ticks", 0),
+            ("wash_replace", "RedstoneTorch/Dispenser", "delivery", None),
+            ("wash_replace", "RedstoneWire/Dispenser", "drops", [dict(id=55, count=2, meta=0)]),
+        ]:
+            with patch.dict(cases[group][key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                dynamics.validate_water_updates(cases)
+        del cases["wash_inlet"]["above/swap"]
+        with self.assertRaisesRegex(ValueError, "above/swap"):
+            dynamics.validate_water_updates(cases)

@@ -131,6 +131,12 @@ struct Updates {
 }
 
 impl Updates {
+    fn cancel(&mut self, p: Cell) {
+        if let Some(time) = self.scheduled.remove(&p) {
+            self.due.remove(&(time, p));
+        }
+    }
+
     fn schedule(&mut self, time: u64, p: Cell) {
         if let Some(&old) = self.scheduled.get(&p) {
             if old <= time {
@@ -252,6 +258,13 @@ impl Environment {
     pub fn mark(&mut self, p: Cell) {
         self.changed.insert(p);
     }
+    pub(crate) fn machine_opened(&mut self, time: u64, p: Cell) {
+        // A head may have blocked an empty outlet before its incoming
+        // wave arrived. Reopening it starts a fresh water delay.
+        self.water.cancel(p);
+        self.wake(time, p);
+        self.lost_supports.push(p);
+    }
     pub fn take_changes(&mut self) -> Vec<Cell> {
         std::mem::take(&mut self.changed).into_iter().collect()
     }
@@ -267,7 +280,9 @@ impl Environment {
                 self.harvest(w.seed(), t, p, old);
             }
             if old.is_water() && !b.is_water() {
-                self.check_cane(w, t, p);
+                self.water_removed(w, t, p);
+            } else if b.is_solid() {
+                self.water.cancel(p);
             }
             if b != Block::FlowingLava {
                 self.flow.remove(&p);
