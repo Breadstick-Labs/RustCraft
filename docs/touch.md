@@ -11,7 +11,7 @@ Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to 
 | Left stick | Push to walk, including diagonally. Push all the way forward to sprint when your hunger allows. |
 | Open space | Drag to turn and aim the crosshair. You can move and look at the same time. The name of the targeted block appears below the top controls. |
 | **Mine** | Tap to attack or hold to break a block. Drag while holding to adjust your aim. |
-| **Use** | Place the selected block, interact with a station or use an item. Hold to place repeatedly or draw a bow. |
+| **Use** | Place the selected block, interact with a station or use an item. A click-only accessibility control can send one tap, including to wake up. Hold to place repeatedly or draw a bow. |
 | **Eat** or **Drink** | Hold for 1.6 seconds. This button appears for food, milk, water and drinkable potions. Tap **Use** to feed animals or put items into a dispenser. |
 | **Jump** | Jump or swim up. Double-tap in Creative to toggle flight. Hold while flying to rise. |
 | **Crouch** | Hold to sneak or fly downward. |

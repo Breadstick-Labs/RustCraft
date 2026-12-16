@@ -4,6 +4,7 @@ import { installTouch, showTouch, touch_mode } from './touch.js'
 
 const canvas = document.getElementById('world')
 const hint = document.getElementById('capture')
+const announcements = document.getElementById('game-activity')
 const title = new Audio('/copper-lake.mp3')
 title.loop = true
 title.volume = 0
@@ -88,6 +89,9 @@ export function screen(name, activity, unsaved, resting) {
   unsavedCheckpoint = unsaved
   if (canvas.dataset.screen !== name) canvas.dataset.screen = name
   if ((canvas.getAttribute('aria-description') || '') !== activity) {
+    // A canvas description change alone may be silent while focus stays
+    // in the game. Only update the live region on a real change of text.
+    if (announcements) announcements.textContent = activity
     if (activity) canvas.setAttribute('aria-description', activity)
     else canvas.removeAttribute('aria-description')
   }

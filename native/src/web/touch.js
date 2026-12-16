@@ -127,6 +127,16 @@ export function installTouch(canvas, delta, onPointer) {
     button.setAttribute('aria-label', 'Hotbar slot ' + i)
     belt.append(button)
   }
+  // Keyboard and assistive activations can arrive as a click with no
+  // pointer sequence. A touch or pen was already handled on its own edges.
+  pad.querySelector('[data-action="use"]').addEventListener('click', event => {
+    if (!enabled || pad.hidden || event.detail || event.pointerType || event.sourceCapabilities?.firesTouchEvents) return
+    consume(event)
+    if (held.has('use') || events.includes('+use')) return
+    canvas.focus({ preventScroll: true })
+    set('use', true)
+    set('use', false)
+  })
   // Every finger retains its initial role until lifted. In particular, moving
   // a camera drag across a button must never start mining or place a block.
   document.addEventListener('pointerdown', event => {

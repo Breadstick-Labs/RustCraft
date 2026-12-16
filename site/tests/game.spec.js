@@ -403,6 +403,50 @@ test.describe('touch controls', () => {
     })
   }
 
+  test('a click-only Use wakes a touch player without repeating a finger tap', async ({ page }) => {
+    await survivalFixture(page, info => {
+      info.life.day_offset = 15500
+      info.life.rules.spawn_monsters = false
+      info.explorer.pack.items.belt[0] = { id: 355, count: 1, meta: 0 }
+      info.player.pitch = -0.78
+    })
+    const canvas = page.locator('#world')
+    const use = page.locator('#touch [data-action=use]')
+    const resting = 'Resting · Tap Use to wake'
+    await page.setViewportSize({ width: 844, height: 390 })
+    await frames(page)
+    await page.touchscreen.tap(422, 195)
+    await expect(use).toBeVisible()
+    await use.tap()
+    await frames(page, 5)
+    await expect(canvas).not.toHaveAttribute('data-resting', '')
+    await use.tap()
+    await expect(canvas).toHaveAttribute('aria-description', resting)
+    const announcements = page.locator('#game-activity[aria-live=polite][aria-atomic=true]')
+    await expect(announcements).toHaveText(resting)
+    // Some browsers send a compatibility click after a real tap. It must
+    // neither wake the player nor use the bed again after the actual wake.
+    const followup = () => use.evaluate(button => {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      button.dispatchEvent(new PointerEvent('click', { bubbles: true, pointerType: 'touch' }))
+    })
+    await followup()
+    await frames(page, 5)
+    await expect(canvas).toHaveAttribute('aria-description', resting)
+    await use.evaluate(button => button.click())
+    await frames(page, 6)
+    await expect(canvas).not.toHaveAttribute('data-resting', '', { timeout: 1800 })
+    await expect(announcements).not.toHaveText(resting)
+    await followup()
+    await frames(page, 6)
+    await expect(canvas).not.toHaveAttribute('data-resting', '')
+    // A second ordinary touch cycle still responds once in each direction.
+    await use.tap()
+    await expect(announcements).toHaveText(resting)
+    await use.tap()
+    await expect(canvas).not.toHaveAttribute('aria-description', resting, { timeout: 1800 })
+  })
+
   test('a cancelled touch keeps the meal and a held Use feeds a hungry player', async ({ page, context }) => {
     await survivalFixture(page, info => {
       info.explorer.pack.items.belt[0] = { id: 366, count: 1, meta: 0 }
@@ -1539,6 +1583,7 @@ test('use a placed bed, wake early, then rest to dawn', async ({ page }) => {
   await page.screenshot({ path: test.info().outputPath('evening.png') })
   await use()
   await expect(canvas).toHaveAttribute('aria-description', resting)
+  await expect(page.locator('#game-activity')).toHaveText(resting)
   await expect(captureHint).toBeHidden()
   await use()
   await expect(canvas).not.toHaveAttribute('aria-description', resting)
