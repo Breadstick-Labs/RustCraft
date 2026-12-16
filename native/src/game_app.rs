@@ -347,12 +347,9 @@ impl eframe::App for Desktop {
                 Menu::Paused => "paused",
                 Menu::Fallen => "fallen",
             },
-            if matches!(self.menu, Menu::Play) {
-                self.interaction_label()
-            } else {
-                ""
-            },
+            &self.interaction_label(),
             self.saves.protect_tab(self.menu, self.slot.is_some()),
+            self.menu == Menu::Play && self.explorer.interaction.resting(),
         );
         if let Some(smoke) = &mut self.smoke
             && smoke.frame(

@@ -122,6 +122,72 @@ fn camera_tracks_substeps_and_snaps_on_large_movements() {
     assert_eq!(camera_offset(start, [5.; 3], 0.), glam::Vec3::ZERO);
 }
 
+// A bed can be several blocks from the point where Use was pressed.
+// Center the view on the mattress and look down in both external modes.
+// If a nearby wall crowds the view, try the nearer clear shoulder.
+fn resting_view(
+    world: &mut rustcraft_voxel::World,
+    head: [i32; 3],
+    foot: [i32; 3],
+    yaw: f32,
+    facing: bool,
+    settle: f32,
+) -> (glam::Vec3, glam::Vec3) {
+    use glam::Vec3;
+    let point = |cell: [i32; 3]| Vec3::from(cell.map(|i| i as f32));
+    let center = (point(head) + point(foot)) * 0.5 + Vec3::new(0.5, 0.87, 0.5);
+    let mut best = (center, Vec3::NEG_Z);
+    let mut distance = 0.;
+    for turn in [0., 0.9, -0.9] {
+        let angle = yaw + turn;
+        let side = Vec3::new(angle.sin(), 0., -angle.cos());
+        let away =
+            (if facing { side } else { -side } + Vec3::Y * (0.56 + 0.2 * settle)).normalize();
+        let eye = rustcraft_voxel::player::third_person_eye(world, center, away);
+        let visible = eye.distance_squared(center);
+        if visible >= distance {
+            best = (eye, -away);
+            distance = visible;
+        }
+        if distance >= 2.4 * 2.4 {
+            break;
+        }
+    }
+    best
+}
+
+#[test]
+fn both_external_views_follow_the_mattress_and_stay_inside_the_room() {
+    use glam::Vec3;
+    use rustcraft_voxel::{Block, World};
+    let mut world = World::new(79);
+    for (x, z) in [(0, 1), (1, 0), (-1, 0), (0, -1), (0, 0)] {
+        let foot = [5 + x, 116, 5 + z];
+        let center = Vec3::new(5.5 + x as f32 * 0.5, 116.87, 5.5 + z as f32 * 0.5);
+        for facing in [false, true] {
+            for yaw in [0., 1.2, 2.4, -0.8] {
+                for settle in [0., 0.25, 1.] {
+                    let (eye, look) =
+                        resting_view(&mut world, [5, 116, 5], foot, yaw, facing, settle);
+                    let offset = center - eye;
+                    assert!(look.y < -0.4 && eye.y > center.y);
+                    assert!(offset.length() > 3.6 && offset.length() < 3.7);
+                    assert!(look.abs_diff_eq(offset.normalize(), 0.00001));
+                    let heading = Vec3::new(yaw.sin(), 0., -yaw.cos());
+                    assert_eq!(look.dot(heading) < 0., facing);
+                }
+            }
+        }
+    }
+    for x in 0..11 {
+        for z in 0..11 {
+            world.set(x, 118, z, Block::Stone);
+        }
+    }
+    let (eye, _) = resting_view(&mut world, [5, 116, 5], [5, 116, 6], 0., true, 1.);
+    assert!(eye.y > 117. && eye.y < 118.);
+}
+
 impl Desktop {
     /// The streamer and GPU caches refer to the same world and dimension.
     pub(super) fn reset_scene(&mut self) {
@@ -227,6 +293,16 @@ impl Desktop {
             || !matches!(self.menu, Menu::Play | Menu::Paused)
         {
             return (eye, forward);
+        }
+        if let Activity::Resting { head, foot, .. } = self.explorer.interaction.activity {
+            return resting_view(
+                &mut self.world,
+                head,
+                foot,
+                view.yaw,
+                self.view_mode == ViewMode::Facing,
+                settle,
+            );
         }
         let look = if self.view_mode == ViewMode::Behind {
             forward

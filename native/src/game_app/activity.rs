@@ -29,6 +29,40 @@ fn wake_tick(notice: Option<(Feedback, u64)>) -> Option<u64> {
 }
 
 // Keep screen-reader announcements and the on-screen HUD in sync.
+fn sleep_caption(note: Option<Feedback>) -> std::borrow::Cow<'static, str> {
+    match note {
+        Some(Feedback::Waiting(ready, required)) => {
+            format!("Waiting for sleepers · {ready}/{required}").into()
+        }
+        _ => "Resting".into(),
+    }
+}
+
+fn wake_hint(touch: bool) -> &'static str {
+    if touch {
+        "Tap Use to wake"
+    } else {
+        "Right-click to wake"
+    }
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+fn rest_description(note: Option<Feedback>, touch: bool) -> String {
+    format!("{} · {}", sleep_caption(note), wake_hint(touch))
+}
+
+#[test]
+fn rest_descriptions_include_the_live_count_and_input_for_the_device() {
+    assert_eq!(
+        rest_description(None, false),
+        "Resting · Right-click to wake"
+    );
+    assert_eq!(
+        rest_description(Some(Feedback::Waiting(1, 3)), true),
+        "Waiting for sleepers · 1/3 · Tap Use to wake"
+    );
+}
+
 fn notice_text(note: Feedback) -> &'static str {
     use Feedback::*;
     match note {
@@ -171,11 +205,19 @@ impl Desktop {
             })
     }
     #[cfg(target_arch = "wasm32")]
-    pub(super) fn interaction_label(&self) -> &'static str {
+    pub(super) fn interaction_label(&self) -> std::borrow::Cow<'static, str> {
+        if self.menu != Menu::Play {
+            return "".into();
+        }
         let interaction = self.displayed_interaction();
         match interaction.activity {
-            Activity::Idle => self.visible_notice().map_or("", notice_text),
-            other => other.label(),
+            Activity::Idle => self.visible_notice().map_or("", notice_text).into(),
+            Activity::Resting { .. } => rest_description(
+                interaction.message(self.life.time),
+                crate::survival_ui::touch(),
+            )
+            .into(),
+            other => other.label().into(),
         }
     }
 
@@ -224,7 +266,10 @@ impl Desktop {
             Color32::from_rgba_unmultiplied(4, 7, 18, (255. * shade) as u8),
         );
         if closing && !self.hide_hud {
-            let center = area.center();
+            let mut center = area.center();
+            if self.view_mode != super::view::ViewMode::FirstPerson {
+                center.y += 0.25 * area.height();
+            }
             let ink = Color32::from_rgb(247, 235, 206);
             let hint = Color32::from_rgb(190, 208, 224);
             let radius = 92_f32.min(area.width() * 0.25);
@@ -257,24 +302,10 @@ impl Desktop {
                 7.6,
                 Color32::from_rgb(18, 25, 47),
             );
-            let caption = match interaction.message(self.life.time) {
-                Some(Feedback::Waiting(ready, required)) => {
-                    format!("Waiting for sleepers · {ready}/{required}")
-                }
-                _ => "Resting".to_owned(),
-            };
+            let caption = sleep_caption(interaction.message(self.life.time));
             for (y, label, font, color) in [
-                (1., caption.as_str(), 21., ink),
-                (
-                    30.,
-                    if crate::survival_ui::touch() {
-                        "Tap Use to wake"
-                    } else {
-                        "Right-click to wake"
-                    },
-                    14.,
-                    hint,
-                ),
+                (1., caption.as_ref(), 21., ink),
+                (30., wake_hint(crate::survival_ui::touch()), 14., hint),
             ] {
                 let at = center + egui::vec2(0., y);
                 p.text(

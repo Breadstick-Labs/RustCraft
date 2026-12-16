@@ -1279,7 +1279,7 @@ test('a short tap cancels eating and a held food shortcut finishes one serving',
   expect(info.explorer.journal.used['366']).toBe(1)
 })
 
-test('a short tap keeps a full bottle and holding Use drinks it at full food', async ({ page }) => {
+async function drinkAtFullFood(page, image, id, meta) {
   await page.addInitScript(() => {
     const start = AudioBufferSourceNode.prototype.start
     window.drinkCues = []
@@ -1297,7 +1297,7 @@ test('a short tap keeps a full bottle and holding Use drinks it at full food', a
     }
   })
   await survivalFixture(page, info => {
-    info.explorer.pack.items.belt[0] = { id: 373, count: 1, meta: 8194 }
+    info.explorer.pack.items.belt[0] = { id, count: 1, meta }
     info.explorer.vitals.food = 20
     info.explorer.vitals.health = 20
     info.player.pitch = 0.9
@@ -1306,24 +1306,34 @@ test('a short tap keeps a full bottle and holding Use drinks it at full food', a
   await page.mouse.click(640, 360, { button: 'right' })
   await expect(canvas).toHaveAttribute('aria-description', 'Hold to finish')
   await page.mouse.down({ button: 'right' })
-  await expect(canvas).toHaveAttribute('aria-description', 'Drinking')
+  await expect(canvas).toHaveAttribute('aria-description', id === 335 ? 'Drinking milk' : 'Drinking')
   await frames(page, 6)
-  await page.screenshot({ path: test.info().outputPath('drinking.png') })
-  await expect(canvas).toHaveAttribute('aria-description', 'Drink finished', { timeout: 20000 })
+  await page.screenshot({ path: test.info().outputPath(image + '.png') })
+  await expect(canvas).toHaveAttribute('aria-description', id === 335 ? 'Milk · Effects cleared' : 'Drink finished', { timeout: 20000 })
   await page.mouse.up({ button: 'right' })
   const cues = await page.evaluate(() => window.drinkCues)
   expect(cues.map(c => c.kind)).toEqual(['sip', 'sip', 'sip', 'gulp'])
   expect(cues.every(c => c.peak > 0 && c.peak < 1)).toBe(true)
   await saveAndLeave(page)
   const { info } = await savedWorld(page)
-  expect(info.explorer.pack.items.belt[0]).toEqual({ id: 374, count: 1, meta: 0 })
+  expect(info.explorer.pack.items.belt[0]).toEqual({ id: id === 335 ? 325 : 374, count: 1, meta: 0 })
   expect(info.explorer.vitals.food).toBe(20)
-  expect(info.explorer.journal.used['373']).toBe(1)
-  const [speed] = info.explorer.gear.effects
+  expect(info.explorer.journal.used[id]).toBe(1)
+  return info.explorer.gear.effects
+}
+
+test('a short tap keeps a full bottle and holding Use drinks it at full food', async ({ page }) => {
+  const [speed] = await drinkAtFullFood(page, 'drinking', 373, 8194)
   expect(speed.effect).toBe('Speed')
   expect(speed.ticks).toBeGreaterThan(0)
   expect(speed.ticks).toBeLessThanOrEqual(3600)
 })
+
+for (const [name, id] of [['water', 373], ['milk', 335]]) {
+  test('a full player can finish ' + name + ' and keep the empty container', async ({ page }) => {
+    expect(await drinkAtFullFood(page, name, id, 0)).toEqual([])
+  })
+}
 
 test('till and grow a crop once, then reload with the remaining fertilizer', async ({ page }) => {
   await page.addInitScript(() => {
@@ -1523,21 +1533,22 @@ test('use a placed bed, wake early, then rest to dawn', async ({ page }) => {
     await frames(page, 5)
   }
   const captureHint = page.locator('#capture')
+  const resting = 'Resting · Right-click to wake'
   await use()
   await expect(captureHint).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('evening.png') })
   await use()
-  await expect(canvas).toHaveAttribute('aria-description', 'Resting')
+  await expect(canvas).toHaveAttribute('aria-description', resting)
   await expect(captureHint).toBeHidden()
   await use()
-  await expect(canvas).not.toHaveAttribute('aria-description', 'Resting')
+  await expect(canvas).not.toHaveAttribute('aria-description', resting)
   await expect(captureHint).toBeVisible()
   await use()
-  await expect(canvas).toHaveAttribute('aria-description', 'Resting')
+  await expect(canvas).toHaveAttribute('aria-description', resting)
   await expect(captureHint).toBeHidden()
   await frames(page, 16)
   await page.screenshot({ path: test.info().outputPath('resting.png') })
-  await expect(canvas).not.toHaveAttribute('aria-description', 'Resting', { timeout: 40000 })
+  await expect(canvas).not.toHaveAttribute('aria-description', resting, { timeout: 40000 })
   await frames(page, 40)
   await expect(captureHint).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('daybreak.png') })

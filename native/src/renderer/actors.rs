@@ -274,6 +274,12 @@ impl Actors {
             let (last, stride) = gait.sample(&peer.name, peer.feet, blend);
             let start = vertices.len();
             avatars::append_peer(vertices, peer, layer, stride);
+            if let Some((head, _)) = peer.gesture.bed {
+                // This pose is already fixed to a world cell. A walking
+                // offset or shadow at the old standing spot would drift.
+                columns.illuminate(&mut vertices[start..], head.map(|v| v as f32 + 0.5));
+                continue;
+            }
             columns.illuminate(&mut vertices[start..], peer.feet);
             let offset = if local {
                 // Use the same per-draw translation as the camera, exactly once.
