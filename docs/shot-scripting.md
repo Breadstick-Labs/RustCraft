@@ -40,7 +40,7 @@ Choose **Apply**, **Check all**, then **Start** and **Play**. The three-second f
 - **Change the timing.** Move `at 20` to `at 32` and all three `at 24` lines to `at 36`. The action happens half a second later.
 - **Catch a mistake.** Change just the `expect` line from `Torch` to `Log` and run **Apply → Check all**. The error identifies the shot, frame and line where Studio found a torch instead of a log. Undo the change and apply again.
 
-The first camera key sets the starting position. The `smooth` on the destination key eases the move in and out. Frame 72 marks the end of the move. The 72 images you export are numbered 0 through 71.
+The first camera key sets the starting position. The `smooth` on the destination key eases the move in and out. Frame 72 marks the end of the move. The film has 72 frames, numbered 0 through 71.
 
 ## Play and edit
 
@@ -316,4 +316,5 @@ For shutter sample `i` starting at 0, Studio evaluates `t = frame + (i + 0.5) * 
 - Use 16–4096 pixels per side and at most 8,847,360 pixels per frame. A graphics adapter with lower texture or readback limits may require a smaller size.
 - World origins allow X and Z within ±1,000,000 and Y from 0 through 127. Keep edits inside the world height and within `16 × radius` blocks of the origin on X and Z. Leave vertical room for the whole stage.
 - For a camera error, inspect the reported local frame and the keys on either side. Move the eye, add an intermediate key or make a cut through an obstacle. For an unknown block or stack, copy the correct key from **Items**.
-- If an export fails, check the destination is empty and has space for all frames. Try a preview or a short range before the full take.
+- If a movie fails to save, check that FFmpeg supports the [encoder for your format](studio-video.md#choose-an-export). Choose a writable folder and check free space on both the system drive and the destination drive. You can save a movie alongside other files.
+- For a PNG sequence, choose an empty folder with enough space for all frames. Try a preview or a short range before the full take.
