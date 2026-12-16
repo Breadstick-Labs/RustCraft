@@ -1,6 +1,15 @@
 use super::*;
 
 #[test]
+fn a_bare_movie_name_has_a_directory_for_cross_volume_publication() -> Result<()> {
+    let name = format!("Take {}.webm", uuid::Uuid::new_v4());
+    let dest = Destination::new(PathBuf::from(&name), false)?;
+    assert_eq!(dest.path, env::current_dir()?.join(name));
+    assert!(dest.path.parent().unwrap().is_absolute());
+    Ok(())
+}
+
+#[test]
 fn movie_filenames_use_the_selected_format_and_guard_existing_files() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let name = dir.path().join("Gallery 100% %04d");

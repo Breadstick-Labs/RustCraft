@@ -134,6 +134,11 @@ at 3 break 0 0 0 Log
         @(Get-ChildItem -LiteralPath $movies -Force).Count -ne 3) {
         throw 'A movie export left extra files or changed unrelated content.'
     }
+    $bare = 'Bare name.webm'
+    Invoke-StudioCheck @('movie', 'video check.shot', $bare, '--preview')
+    if (!(Test-Path -LiteralPath (Join-Path $Directory $bare) -PathType Leaf)) {
+        throw 'A bare movie filename must save in the current directory.'
+    }
     Write-Host 'Verified standalone WebM and MP4 movies and matching frame order.'
     Invoke-StudioCheck @('compare', 'take webm', 'take mp4')
 }

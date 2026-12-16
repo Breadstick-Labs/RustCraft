@@ -40,6 +40,9 @@ pub(in crate::renderer::studio::cinema) struct Destination {
 
 impl Destination {
     pub fn new(path: PathBuf, replace: bool) -> Result<Self> {
+        // Resolve the complete filename first. For a bare CLI name, parent()
+        // alone would be empty when publishing to a different volume.
+        let path = std::path::absolute(path)?;
         let format = [Format::WebM, Format::Mp4]
             .into_iter()
             .find(|f| {
@@ -53,9 +56,7 @@ impl Destination {
             "Movie already exists. Choose a new filename."
         );
         ensure!(
-            std::path::absolute(&path)?
-                .parent()
-                .is_some_and(Path::is_dir),
+            path.parent().is_some_and(Path::is_dir),
             "Choose an existing folder for the movie"
         );
         Ok(Self {
