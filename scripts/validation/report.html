@@ -158,6 +158,9 @@ const item = id => cases.item[id]?.name || String(id);
 const title = (group,key,row) => {
   if (group==="brew") return item(row.ingredient)+" · "+row.input+" → "+row.output;
   if (group==="bottle") return (row.dose?.effect||"Plain bottle")+" · "+key;
+  if (["cart_meal","use_receipt"].includes(group)) return item(key.split("/").at(-1))+" · "+key;
+  if (group==="meal_cue") return item(row.item)+" · release at tick "+key.split("/")[1];
+  if (group==="fishing_wait") return "Fishing · "+key;
   if (row.name) return row.name.replace(/([a-z])([A-Z])/g,"$1 $2")+" · "+key;
   if (group==="pair") {
     const halves=row.material===26?["foot","head"]:["lower half","upper half"];
@@ -183,13 +186,27 @@ for (const group of Object.keys(cases).sort()) {
     const name=title(group,key,facts);
     const comparisons=byCase.get(group+"/"+key)||[];
     const ids=[];
-    if (["fuel","smelt","item","food","meal_effect","tools","wear"].includes(group)) ids.push("item:"+key);
+    if (["fuel","smelt","smelt_xp","item","food","meal_effect","tools","wear"].includes(group)) ids.push("item:"+key);
     if (group==="enchantment") ids.push("enchantment:"+key);
     const material=(id,meta)=>reference?.pages["variant:"+id+":"+meta]?"variant:"+id+":"+meta:"item:"+id;
     if (facts.output?.id) ids.push(material(facts.output.id,facts.output.meta));
     for (const input of facts.ingredients||[]) ids.push("item:"+input);
     if (group==="craft") for (const [input,meta] of facts.inputs) if (input) ids.push(material(input,meta));
-    for (const k of ["material","source","receiver","item","ingredient","food"]) if (facts[k]) ids.push("item:"+facts[k]);
+    for (const k of ["material","source","receiver","item","ingredient"]) {
+      if (Number.isInteger(facts[k]) && facts[k]>0) ids.push("item:"+facts[k]);
+    }
+    // In family trials food is an item ID. A meal or exertion row uses
+    // the same name for hunger points, which must never become a link.
+    if (group==="family") ids.push("item:"+facts.food);
+    if (["cart_meal","use_receipt","plant"].includes(group)) ids.push("item:"+key.split("/").at(-1));
+    if (group==="cart_focus" && facts.receiver?.id) ids.push(material(facts.receiver.id,facts.receiver.meta));
+    if (group==="journal_receipt") {
+      const [id,meta]=key.split("/")[1].split(":");
+      ids.push(material(id,meta));
+    }
+    if (["bottle_use","timed_drink"].includes(group)) ids.push("item:373");
+    if (["dispenser_save","dispenser_upper"].includes(group)) ids.push("item:23");
+    if (group==="fishing_wait") ids.push("item:346");
     if (facts.entity) ids.push("entity:"+facts.entity);
     const direct="state:"+facts.name;
     if (["state","harvest","piston","transmission"].includes(group) && reference?.pages[direct]) {

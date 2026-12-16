@@ -1,0 +1,38 @@
+"""Exercise the offline viewer's lookup with the same data shapes as a full report."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import unittest
+
+
+@unittest.skipUnless(shutil.which("node"), "The viewer uses JavaScript")
+class ReportLinks(unittest.TestCase):
+    def test_food_counts_slots_and_metadata_have_distinct_meanings(self):
+        html = Path(__file__).with_name("report.html").read_text(encoding="utf-8")
+        start = html.index("const rows=[],byCase")
+        end = html.index("if (reference) {", html.index("rows.push(", start))
+        script = """
+        const data=JSON.parse(require('fs').readFileSync(0,'utf8'));
+        const {cases,reference,checks}=data;
+        const $=()=>({add(){}}),Option=class {};
+        """ + html[start:end] + """
+        console.log(JSON.stringify(Object.fromEntries(rows.map(r => [
+            r.group+'/'+r.key,r.pages.map(p=>p.title)]))));
+        """
+        pages = {key: dict(url=key, title=title) for key, title in [
+            ("item:6", "Sapling"), ("item:10", "Lava"), ("item:296", "Wheat"),
+            ("item:366", "Cooked Chicken"), ("item:264", "Diamond"),
+            ("item:44", "Slab"), ("variant:44:1", "Sandstone Slab")]}
+        cases = dict(
+            item={}, cart_meal={"cart/direct/366": dict(food=6), "cart/use/366": dict(food=0)},
+            energy={"below": dict(food=10)}, family={"Cow/296": dict(food=296)},
+            cart_focus={"Survival/23": dict(receiver=dict(id=264, meta=0))},
+            journal_receipt={"cart/44:1": dict(belt=1)})
+        data = dict(checks=[], reference=dict(pages=pages), cases=cases)
+        result = subprocess.run(["node", "-e", script], input=json.dumps(data), text=True,
+                                capture_output=True, check=True, timeout=15)
+        self.assertEqual(json.loads(result.stdout), {
+            "cart_meal/cart/direct/366": ["Cooked Chicken"], "cart_meal/cart/use/366": ["Cooked Chicken"],
+            "energy/below": [], "family/Cow/296": ["Wheat"],
+            "cart_focus/Survival/23": ["Diamond"], "journal_receipt/cart/44:1": ["Sandstone Slab"]})
