@@ -11,7 +11,7 @@ const MAX_UPLOADS: usize = 8;
 const UPLOAD_BUDGET: std::time::Duration = std::time::Duration::from_micros(750);
 const MAX_UPLOAD_BYTES: usize = 2 * 1024 * 1024;
 
-fn neighbors(p: ChunkPos) -> [ChunkPos; 8] {
+pub(crate) fn neighbors(p: ChunkPos) -> [ChunkPos; 8] {
     [
         (-1, 0),
         (1, 0),

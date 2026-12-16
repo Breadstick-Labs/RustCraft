@@ -1,6 +1,8 @@
 //! Development-only item bench. The window and batch review sheets share
 //! this stage and the game's actual landscape, actor, and hand passes.
 mod catalog;
+#[cfg(test)]
+mod cinema;
 mod export;
 #[cfg(test)]
 mod tests;
