@@ -87,6 +87,7 @@ def validate_bottle_use(cases):
         held = [373, meta] if creative else None if splash else [374, 0]
         cues = [] if splash else [[8, "Sip"], [16, "Sip"], [24, "Sip"], [32, "Gulp"]]
         expect(row, f"bottle_use/{key}", meta=meta, mode=mode, held=held, sounds=cues,
+               cutoffs=[16] * len(cues),
                health=expected_health, thrown=int(splash), ticks=0 if splash else 32,
                cancelled=0 if splash else 31, finished=0 if splash else 2)
 

@@ -25,6 +25,23 @@ pub(crate) fn record(group: &str, case: impl Display, facts: impl Serialize) {
     }
 }
 
+/// Probe the same listener path used by Web Audio and the native mixer.
+/// Record the first silent block for this event, including early releases.
+pub(crate) fn cue_cutoff(gesture: crate::life::Gesture, now: u64) -> u8 {
+    let (at, expected) = gesture.sound.unwrap();
+    assert_eq!(at, now);
+    let cutoff = (0..=64_u8)
+        .find(|&distance| gesture.audible(now - 1, now, distance.into()).is_none())
+        .expect("gesture is silent beyond the local area");
+    assert_eq!(cutoff, 16);
+    for block in 0..=32 {
+        let expected =
+            (block < cutoff).then(|| (expected, f32::from(cutoff - block) / f32::from(cutoff)));
+        assert_eq!(gesture.audible(now - 1, now, block.into()), expected);
+    }
+    cutoff
+}
+
 #[test]
 fn registry_size() {
     record(

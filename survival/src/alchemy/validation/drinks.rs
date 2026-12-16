@@ -27,6 +27,7 @@ fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
             let mut cancelled = 0;
             let mut finished = 0;
             let mut sounds = Vec::new();
+            let mut cutoffs = Vec::new();
             let mut held = None;
             let mut health = 0;
             let mut ticks = 0;
@@ -59,6 +60,9 @@ fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
                         && time == life.time
                     {
                         cues.push((tick, sound));
+                        if release == 32 {
+                            cutoffs.push(crate::validation::cue_cutoff(gesture, life.time));
+                        }
                     }
                     let done = !thrown && release >= 32 && tick >= 32;
                     let expected = if creative || (!done && !thrown) {
@@ -117,7 +121,7 @@ fn holding_a_drink_until_the_last_tick_preserves_the_item_and_the_effect() {
                 key,
                 json!({"meta":meta,"mode":format!("{mode:?}"),
                 "thrown":count,"held":held,"health":health,"ticks":ticks,
-                "cancelled":cancelled,"finished":finished,"sounds":sounds}),
+                "cancelled":cancelled,"finished":finished,"sounds":sounds,"cutoffs":cutoffs}),
             );
         }
     }

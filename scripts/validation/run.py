@@ -351,6 +351,7 @@ def validate_meal_cues(cases):
         serving = cases["food"].get(item)
         container = 325 if milk else serving["container"]
         expect(row, f"meal_cue/{key}", item=int(item), sounds=sounds, active=min(tick, 32),
+               cutoffs=[16] * len(sounds),
                food_gain=serving["food_gain"] if finished and not milk else 0,
                in_hand=container if finished else int(item), completed=finished)
 

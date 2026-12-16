@@ -9,19 +9,12 @@ impl Audio {
     /// A reply may repeat a simulation tick or skip right over a cue.
     /// Only play events crossed by this clock step, once per participant.
     pub fn gesture(&mut self, gesture: Gesture, previous: u64, now: u64, distance: f32, gain: f32) {
-        let Some((tick, sound)) = gesture.sound else {
-            return;
-        };
-        if !(previous < tick
-            && tick <= now
-            && now - tick < rustcraft_voxel::SOUND_WINDOW
-            && distance < 16.
-            && gain > 0.)
+        if gain.is_finite()
+            && gain > 0.
+            && let Some((sound, level)) = gesture.audible(previous, now, distance)
         {
-            return;
+            self.play(Cue::Action(sound), level * gain);
         }
-        let level = gain * (1. - distance.max(0.) / 16.);
-        self.play(Cue::Action(sound), level);
     }
 }
 
@@ -166,6 +159,46 @@ mod tests {
             if sound != Bond {
                 assert_ne!(full, samples(1., 2));
                 assert_ne!(full, samples(1., 3));
+            }
+        }
+    }
+
+    #[test]
+    fn meal_gain_reaches_silence_exactly_at_the_range_boundary() {
+        use ActionSound::*;
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut audio = Audio {
+            tx: Some(tx),
+            ..Default::default()
+        };
+        for sound in [Bite, Finish, Sip, Gulp] {
+            let event = Gesture {
+                sound: Some((72, sound)),
+                ..Default::default()
+            };
+            for distance in [0., 0.5, 8., 15., 15.999, 16_f32.next_down()] {
+                audio.gesture(event, 70, 74, distance, 0.75);
+                let tone = rx.try_recv().unwrap();
+                assert!(matches!(tone.cue, Cue::Action(cue) if cue == sound));
+                assert_eq!(tone.gain, 0.75 * (16. - distance) / 16.);
+                assert!(tone.gain > 0.);
+                assert!(rx.try_recv().is_err());
+            }
+            for distance in [
+                16.,
+                16_f32.next_up(),
+                16.001,
+                23.,
+                f32::INFINITY,
+                f32::NEG_INFINITY,
+                f32::NAN,
+            ] {
+                audio.gesture(event, 70, 74, distance, 1.);
+                assert!(rx.try_recv().is_err());
+            }
+            for gain in [0., -0.5, f32::NAN, f32::INFINITY] {
+                audio.gesture(event, 70, 74, 0., gain);
+                assert!(rx.try_recv().is_err());
             }
         }
     }

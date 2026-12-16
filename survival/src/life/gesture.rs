@@ -26,6 +26,24 @@ pub struct Gesture {
     pub sound: Option<(u64, ActionSound)>,
 }
 
+impl Gesture {
+    /// New action heard by this observer and its linear gain before volume settings.
+    /// Each reply can span several ticks or repeat the previous snapshot.
+    pub fn audible(self, previous: u64, now: u64, distance: f32) -> Option<(ActionSound, f32)> {
+        let (tick, sound) = self.sound?;
+        if previous < tick
+            && tick <= now
+            && now - tick < rustcraft_voxel::SOUND_WINDOW
+            && distance.is_finite()
+            && distance < 16.
+        {
+            Some((sound, 1. - distance.max(0.) / 16.))
+        } else {
+            None
+        }
+    }
+}
+
 impl Feedback {
     pub(super) fn sound(self) -> Option<ActionSound> {
         use Feedback::*;
