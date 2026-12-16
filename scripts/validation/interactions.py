@@ -169,3 +169,22 @@ def validate_uses(cases):
     for key, row in rows.items():
         mode, _, item = key.split("/")
         expect(row, key, rejected=0, uses=1, saved=1, hand=int(item) if mode == "Creative" else None)
+
+
+def validate_young_aim(cases):
+    focus = {"Chicken": 295, "Cow": 296, "Pig": 296, "Sheep": 124, "Mooshroom": 296, "Wolf": 366}
+    faces = cases.get("young_feed", {})
+    require("young_feed", faces.keys(), focus.keys())
+    for kind, row in faces.items():
+        expect(row, kind, item=focus[kind], hint=kind, age=2400, used=1, spills=[], hand=1)
+
+    modes = ("Survival", "Hardcore", "Creative")
+    chicks = cases.get("chick_feed", {})
+    dimensions = (modes, (295, 296, 361, 362), ("wall", "clear"), ("standing", "crouched"),
+                  (-1, 0, 1), (12, 22, 30, 40, 48))
+    require("chick_feed", chicks.keys(), ("/".join(map(str, parts)) for parts in product(*dimensions)))
+    for key, row in chicks.items():
+        mode, seed, sight, *_ = key.split("/")
+        grew = sight == "clear"
+        expect(row, key, item=int(seed), age=2400 if grew else 0, ready=False,
+               used=int(grew), hand=2-int(grew and mode != "Creative"), spills=[])

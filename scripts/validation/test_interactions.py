@@ -222,3 +222,26 @@ class JournalUse(TestCase):
                                 ("Hardcore/record/2266", "saved", 2), ("Survival/picture/321", "rejected", 1)]:
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
                 interactions.validate_uses(cases)
+
+
+class YoungAnimals(TestCase):
+    def test_body_parts_and_wall_occlusion(self):
+        faces = {kind: dict(item=item, hint=kind, age=2400, used=1, hand=1, spills=[])
+                 for kind, item in [("Pig", 296), ("Cow", 296), ("Sheep", 124), ("Chicken", 295),
+                                    ("Wolf", 366), ("Mooshroom", 296)]}
+        rows = {}
+        for mode, seed, sight in product(("Hardcore", "Creative", "Survival"),
+                                         [295, 296, 361, 362], ("wall", "clear")):
+            for pose, y, h in product(["standing", "crouched"], range(-1, 2), [12, 22, 30, 40, 48]):
+                hand = 2 if mode == "Creative" or sight == "wall" else 1
+                rows[f"{mode}/{seed}/{sight}/{pose}/{y}/{h}"] = dict(
+                    item=seed, hand=hand, ready=False, age=2400*(sight == "clear"),
+                    used=int(sight == "clear"), spills=[])
+        cases = dict(young_feed=faces, chick_feed=rows)
+        interactions.validate_young_aim(cases)
+        for target, field, bad in [(faces["Wolf"], "hint", None), (faces["Sheep"], "age", 0),
+                                   (rows["Hardcore/296/wall/crouched/1/40"], "used", 1),
+                                   (rows["Survival/295/clear/standing/0/12"], "ready", True),
+                                   (rows["Creative/362/clear/crouched/-1/48"], "hand", 1)]:
+            with patch.dict(target, {field: bad}), self.assertRaisesRegex(ValueError, field):
+                interactions.validate_young_aim(cases)

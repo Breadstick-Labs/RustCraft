@@ -244,14 +244,32 @@ impl Life {
                 Cow | Sheep | Mooshroom => (0.45, 1.4),
                 _ => continue,
             };
-            if e.health > 0
-                && let Some(d) = combat::contact(
-                    eye,
-                    direction,
-                    e.at,
-                    radius * scale + 0.1,
-                    height * scale + 0.1,
-                )
+            if e.health == 0 {
+                continue;
+            }
+            let mut distance = combat::contact(
+                eye,
+                direction,
+                e.at,
+                radius * scale + 0.1,
+                height * scale + 0.1,
+            );
+            if matches!(e.body, Body::Young(_)) {
+                // The renderer turns each animal independently. Extend the
+                // usual box only where its moving parts can project past it.
+                let bands: &[(f32, f32, f32)] = match kind {
+                    Chicken => &[(0.30, 0.35, 0.25)],             // beak
+                    _ => &[(0., 0.39, 0.40), (0.38, 0.68, 0.45)], // legs and head
+                };
+                for &(bottom, top, reach) in bands {
+                    let mut base = e.at;
+                    base[1] += bottom;
+                    if let Some(d) = turned_part(eye, direction, base, reach, top - bottom) {
+                        distance = Some(distance.map_or(d, |old| old.min(d)));
+                    }
+                }
+            }
+            if let Some(d) = distance
                 && d < closest.map_or(limit, |(_, distance)| distance)
             {
                 closest = Some((index, d));
@@ -486,4 +504,24 @@ impl Life {
         }
         true
     }
+}
+
+/// First intersection with a vertical cylinder swept by a turning model.
+/// Start at the bounding box and discard the empty corners. Distances stay
+/// on the original ray so a nearer block or resident can still win.
+fn turned_part(eye: Point, dir: Point, base: Point, radius: f32, height: f32) -> Option<f32> {
+    let t = combat::contact(eye, dir, base, radius, height)?;
+    let x = eye[0] - base[0] + t * dir[0];
+    let z = eye[2] - base[2] + t * dir[2];
+    let outside = x * x + z * z - radius * radius;
+    if outside <= 0. {
+        return Some(t);
+    }
+    let approach = -(x * dir[0] + z * dir[2]);
+    let discriminant = approach * approach - outside * (dir[0] * dir[0] + dir[2] * dir[2]);
+    if approach <= 0. || discriminant < 0. {
+        return None;
+    }
+    let enter = t + outside / (approach + discriminant.sqrt());
+    (enter <= 4. && (0. ..=height).contains(&(eye[1] - base[1] + enter * dir[1]))).then_some(enter)
 }

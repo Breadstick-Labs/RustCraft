@@ -114,3 +114,63 @@ fn quadruped(vertices: &mut Vec<Vertex>, at: Point, kind: Creature, fleece: u8) 
         }
     }
 }
+
+#[test]
+fn young_model_edges_can_be_aimed_at_as_the_animal_turns() {
+    use super::CreatureModel;
+    use Creature::*;
+    use rustcraft_survival::life::{Body, Life};
+    use rustcraft_voxel::{World, player::Player};
+    let mut w = World::new(7);
+    let mut p = Player::new(7);
+    let (mut total, mut misses) = (0, 0);
+    for (kind, food) in [
+        (Chicken, 295),
+        (Cow, 296),
+        (Pig, 296),
+        (Sheep, 124),
+        (Mooshroom, 296),
+        (Wolf, 366),
+    ] {
+        let mut life = Life::default();
+        let mut vertices = Vec::new();
+        life.entity([0., 116., 0.], Body::Young(kind), 4);
+        CreatureModel::Young(kind, 0).append(&mut vertices, [0.; 3]);
+        let (mut rays, mut failed) = (0, 0);
+        // Sample every cuboid corner from a side-on ray. Rotate the model
+        // through a full turn, including both extremes of its leg swing.
+        let (parts, remainder) = vertices.as_chunks::<36>();
+        assert!(remainder.is_empty() && !parts.is_empty());
+        for corner in parts.iter().flat_map(|b| b[..12].iter()) {
+            for stride in [-0.45_f32, 0., 0.45] {
+                let [x, mut y, mut z] = corner.pos;
+                if corner.tile < 2 {
+                    let hip = 0.2726;
+                    let pivot = z.signum() * hip * 0.68;
+                    let (s, c) = if corner.tile == 1 { stride } else { -stride }.sin_cos();
+                    (y, z) = (
+                        hip + (y - hip) * c - (z - pivot) * s,
+                        pivot + (y - hip) * s + (z - pivot) * c,
+                    );
+                }
+                for turn in 0..24 {
+                    let (s, c) = (std::f32::consts::TAU * turn as f32 / 24.).sin_cos();
+                    let side = x * c - z * s;
+                    let depth = x * s + z * c;
+                    p.feet = [side, 116., depth + 2.];
+                    p.yaw = 0.;
+                    p.pitch = (y - 1.62).atan2(2.);
+                    rays += 1;
+                    if life.feeding_target(&mut w, &p, None, food) != Some(kind) {
+                        failed += 1;
+                    }
+                }
+            }
+        }
+        println!("{kind:?} model rays={rays} misses={failed}");
+        misses += failed;
+        total += rays;
+    }
+    assert_eq!(total, 75_168);
+    assert_eq!(misses, 0);
+}
