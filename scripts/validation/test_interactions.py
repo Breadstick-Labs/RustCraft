@@ -328,6 +328,27 @@ class DustConnections(TestCase):
 
 
 class Mounts(TestCase):
+    def test_one_dispense_per_upper_edge_with_a_four_tick_delay(self):
+        rows = {}
+        cases = dict(dispenser_upper=rows)
+        for side, cap, route in product(
+                ("east", "west", "north", "south"), ("Stone", "Glass", "Air", "Slab"),
+                ("wall", "overhead", "end", "repeater", "parallel", "outward")):
+            frames, events = [0] * 12, []
+            if route not in ("parallel", "outward"):
+                if route == "repeater":
+                    frames, events = [0]*3 + [15]*6 + [0]*3, [[7, 4], [19, 5]]
+                else:
+                    frames, events = [0] + [15]*6 + [0]*5, [[5, 4], [17, 5]]
+            rows[f"{side}/{cap}/{route}"] = dict(levels=frames*2, events=events)
+        interactions.validate_upper_dispenser(cases)
+        for key, field, bad in [("east/Air/parallel", "events", [[5, 4]]),
+                                ("west/Slab/end", "events", [[5, 4]]),
+                                ("north/Glass/repeater", "levels", [0]*24),
+                                ("south/Stone/overhead", "events", [[5, 4], [17, 4]])]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
+                interactions.validate_upper_dispenser(cases)
+
     def test_floor_shape_facing_and_refunds_survive_reload(self):
         floors, faces, loss = {}, {}, {}
         cases = dict(floor_mount=floors, face_mount=faces, mount_loss=loss)

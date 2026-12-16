@@ -14,8 +14,8 @@ enum Phase {
 }
 
 impl Machines {
-    // Neither an upper door half nor the space above a piston forms
-    // a connection on its own. Dust running past it stays isolated.
+    // An upper door half or the space above a piston or dispenser
+    // does not turn a passing line toward the device.
     fn upper_powered(&self, w: &mut World, p: Cell) -> bool {
         let above = offset(p, [0, 1, 0], 1);
         NEIGHBORS.into_iter().any(|d| {
@@ -304,7 +304,7 @@ impl Machines {
         }
         let next = match id {
             123 => self.adjacent(w, p),
-            64 | 71 => {
+            23 | 64 | 71 => {
                 if self.adjacent(w, p) > 0 || self.upper_powered(w, p) {
                     15
                 } else {

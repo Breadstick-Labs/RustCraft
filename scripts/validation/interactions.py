@@ -268,6 +268,23 @@ def validate_conduction(cases):
         expect(row, f"wire_floor/{key}", placed=[key in supports]*2)
 
 
+def validate_upper_dispenser(cases):
+    rows = cases.get("dispenser_upper", {})
+    layouts = ("wall", "overhead", "end", "parallel", "repeater", "outward")
+    require("dispenser_upper", rows.keys(), ("/".join(p) for p in product(
+        ("east", "west", "north", "south"), ("Air", "Glass", "Stone", "Slab"), layouts)))
+    for key, row in rows.items():
+        layout = key.split("/")[-1]
+        start = {"wall": 1, "overhead": 1, "end": 1, "repeater": 3}.get(layout)
+        levels = [0] * 24
+        events = []
+        if start:
+            for t, item in ((start, 4), (start + 12, 5)):
+                levels[t:t+6] = [15] * 6
+                events.append([t+4, item])
+        expect(row, f"dispenser_upper/{key}", levels=levels, events=events)
+
+
 def validate_surfaces(cases):
     floors = cases.get("floor_mount", {})
     full = ("Stone", "DoubleSlab", "Glass", "Glowstone", "Ice", "SoulSand", "PistonHead",
