@@ -18,7 +18,8 @@ impl Furnace {
         }
     }
 
-    fn product(&self) -> Option<Stack> {
+    /// The next product if the current recipe fits the result slot, regardless of fuel.
+    pub fn product(&self) -> Option<Stack> {
         let id = self.input?.id;
         let i = SMELTING.binary_search_by_key(&id, |r| r.0).ok()?;
         let product = SMELTING[i].1;

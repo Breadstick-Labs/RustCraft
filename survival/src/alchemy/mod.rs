@@ -140,6 +140,11 @@ impl BrewingStand {
         (reagent, products)
     }
 
+    /// Number of bottles that would change with the current ingredient.
+    pub fn brewable_bottles(&self) -> usize {
+        self.products().1.iter().flatten().count()
+    }
+
     /// An atomic compatible swap keeps the batch. Two separate gestures
     /// cannot carry work across a missing reagent or an empty stand, even
     /// when both arrive in one host tick.

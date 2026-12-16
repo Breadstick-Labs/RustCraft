@@ -1,5 +1,6 @@
 //! Survival stations share one bag, carried stack, and hotbar.
 use super::*;
+mod station;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tap {
@@ -262,25 +263,23 @@ pub(super) fn panel(
                                         &mut actions,
                                     );
                                 });
-                                for (i, bottle) in b.bottles.iter().enumerate() {
-                                    ui.vertical(|ui| {
-                                        ui.label("Bottle");
-                                        grid_button(
-                                            ui,
-                                            *bottle,
-                                            Slot::Brew(i as u8),
-                                            false,
-                                            &mut actions,
-                                        );
+                                ui.add_space(10.);
+                                ui.vertical(|ui| {
+                                    ui.label("Bottles");
+                                    ui.horizontal(|ui| {
+                                        for (i, bottle) in b.bottles.iter().enumerate() {
+                                            grid_button(
+                                                ui,
+                                                *bottle,
+                                                Slot::Brew(i as u8),
+                                                false,
+                                                &mut actions,
+                                            );
+                                        }
                                     });
-                                }
+                                });
                             });
-                            if b.remaining > 0 {
-                                ui.add(
-                                    egui::ProgressBar::new(1. - f32::from(b.remaining) / 400.)
-                                        .text("Brewing"),
-                                );
-                            }
+                            station::brewing(ui, b);
                         }
                     } else if matches!(actor.station, Station::Enchant(_)) {
                         ui.label("Pick up equipment, then choose an enchantment cost.");
@@ -316,21 +315,23 @@ pub(super) fn panel(
                         }
                     } else if let Some(f) = furnace {
                         ui.horizontal(|ui| {
+                            let compact = ui.available_width() < 280.;
+                            ui.spacing_mut().item_spacing.x = if compact { 6. } else { 12. };
                             for (label, slot, v) in [
                                 ("Input", Slot::SmeltInput, f.input),
                                 ("Fuel", Slot::Fuel, f.fuel),
                                 ("Result", Slot::SmeltResult, f.output),
                             ] {
                                 ui.vertical(|ui| {
-                                    ui.label(label);
+                                    ui.label(egui::RichText::new(label).size(if compact {
+                                        14.
+                                    } else {
+                                        16.
+                                    }));
                                     grid_button(ui, v, slot, false, &mut actions);
                                 });
                             }
-                            ui.add(
-                                egui::ProgressBar::new(f32::from(f.cook_ticks) / 200.)
-                                    .desired_width(90.)
-                                    .text("Smelting"),
-                            );
+                            station::smelting(ui, f);
                         });
                     } else if matches!(actor.station, Station::Pack) {
                         equipment(

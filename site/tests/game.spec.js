@@ -1049,6 +1049,74 @@ async function saveAndLeave(page) {
   await screen(page, 'title')
 }
 
+for (const station of ['furnace', 'stand']) {
+  test('Shift-click starts a batch in the ' + station, async ({ page }) => {
+    const cooking = station === 'furnace'
+    await survivalFixture(page, info => {
+      info.player.pitch = -0.62
+      info.player.yaw = Math.atan(0.5)
+      Object.assign(info.explorer.vitals, { health: 20, food: 7, saturation: 0, exhaustion: 0 })
+      const ids = cooking ? [61, 365, 263] : [379, 373, 372]
+      info.explorer.pack.items.belt.splice(0, 3, ...ids.map(id => ({ id, count: 1, meta: 0 })))
+    })
+    const shot = label => page.screenshot({
+      path: test.info().outputPath(station + '-' + label + '.png'),
+      clip: { x: 420, y: 148, width: 440, height: 424 },
+    })
+    for (let i = 0; i < 2; i++) {
+      await page.mouse.click(640, 360, { button: 'right' })
+      await frames(page, 7)
+    }
+    await screen(page, 'inventory')
+    const move = async (x, y) => {
+      await page.keyboard.down('Shift')
+      await page.mouse.click(x, y)
+      await frames(page, 4)
+      await page.keyboard.up('Shift')
+    }
+    const belt = cooking ? 481 : 491
+    await move(511, belt)
+    await shot('waiting')
+    await move(554, belt)
+    await shot('active')
+    if (cooking) {
+      // Finish a real 200-tick batch and eat the result while facing the furnace.
+      // Slow renderers limit the amount of simulation time per frame.
+      await Promise.all([frames(page, 128), page.waitForTimeout(11000)])
+      await shot('finished')
+      await move(574, 291)
+    }
+    await page.keyboard.press('e')
+    await screen(page, 'solo')
+    if (cooking) {
+      await page.keyboard.press('Digit1')
+      await frames(page)
+      await page.keyboard.down('f')
+      await Promise.all([frames(page, 26), page.waitForTimeout(2100)])
+      await page.keyboard.up('f')
+      await frames(page)
+    }
+    await saveAndLeave(page)
+    const { info } = await savedWorld(page)
+    expect(info.explorer.pack.items.belt.slice(0, 3)).toEqual([null, null, null])
+    expect(info.explorer.pack.cursor).toBeNull()
+    if (cooking) {
+      const furnace = info.life.furnaces[0][1]
+      expect(furnace).toMatchObject({ input: null, fuel: null, output: null, cook_ticks: 0 })
+      expect(furnace.burn_left).toBeGreaterThan(0)
+      expect(info.explorer.vitals.food).toBe(13)
+      expect(info.explorer.journal.used['366']).toBe(1)
+    } else {
+      const stand = info.life.brewing[0][1]
+      expect(stand.bottles).toEqual([{ id: 373, count: 1, meta: 0 }, null, null])
+      expect(stand.ingredient).toEqual({ id: 372, count: 1, meta: 0 })
+      expect(stand.active_ingredient).toBe(372)
+      expect(stand.remaining).toBeGreaterThan(0)
+      expect(stand.remaining).toBeLessThan(400)
+    }
+  })
+}
+
 test('pausing again during a save flushes the latest slot and releases the tab warning', async ({ page }) => {
   await survivalFixture(page, () => {})
   // Delay delivery of one real transaction completion. The store is still
