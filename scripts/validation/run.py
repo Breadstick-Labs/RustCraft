@@ -389,6 +389,7 @@ def validate_samples(cases):
     validate_transactions(cases)
     validate_landings(cases)
     dynamics.validate_shore(cases)
+    interactions.validate_shelter(cases)
     interactions.validate_followers(cases)
     interactions.validate_conduction(cases)
     dynamics.validate_energy(cases)

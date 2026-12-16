@@ -206,3 +206,70 @@ fn swimming_follows_the_lure_only_while_selected() {
     assert_eq!(advance(&mut life, 0, 20), stop);
     assert_ne!(life.brains[&id].plan.goal, Goal::Follow);
 }
+
+// A real destination requires both dry footing and overhead cover. Reload
+// after the first choice to exercise the stored plan as well as the search.
+#[test]
+fn nearer_shelter_requires_a_safe_place_to_stand_even_after_a_reload() {
+    for kind in [Zombie, Skeleton, Villager] {
+        for scenario in ["clear", "flood", "gap", "lost_roof", "lost_floor"] {
+            let (mut life, mut w) = arena();
+            if kind != Villager {
+                life.set_world_time(1000);
+            }
+            let id = add(&mut life, kind, 0, 0);
+            w.set(3, Y + 2, 0, Block::Stone);
+            w.set(-1, Y + 2, 0, Block::Stone);
+            match scenario {
+                "flood" => {
+                    w.set(-1, Y, 0, Block::Water);
+                }
+                "gap" => {
+                    w.set(-1, Y - 1, 0, Block::Air);
+                }
+                _ => {}
+            }
+            let (mut viewer, p) = player(42, -12);
+            viewer.mode = Mode::Creative;
+            life.tick_players(&mut w, [(&viewer, &p)]);
+            let first = cell(life.brains[&id].plan.destination);
+            let initially_safe = !matches!(scenario, "flood" | "gap");
+            assert_eq!(
+                first,
+                [if initially_safe { -1 } else { 3 }, Y, 0],
+                "{kind:?} {scenario}"
+            );
+            match scenario {
+                "lost_roof" => {
+                    w.set(-1, Y + 2, 0, Block::Air);
+                }
+                "lost_floor" => {
+                    w.set(-1, Y - 1, 0, Block::Air);
+                }
+                _ => {}
+            }
+            let mut life: Life =
+                serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            for _ in 1..55 {
+                life.tick_players(&mut w, [(&viewer, &p)]);
+            }
+            let [x, y, z] = cell(mob(&life, id).at);
+            assert_eq!(
+                [x, y, z],
+                [if scenario == "clear" { -1 } else { 3 }, Y, 0],
+                "{kind:?} {scenario}"
+            );
+            let dry = !w.get(x, y, z).is_fluid() && w.get(x, y - 1, z).is_solid();
+            let covered = w.get(x, y + 2, z).is_solid();
+            assert!(dry && covered);
+            record(
+                "shelter",
+                format!("{kind:?}/{scenario}"),
+                json!({
+                    "entity":expected(kind).0, "day":life.world_time() < 12_000,
+                    "first_x":first[0],"final_x":x,"dry":dry,"covered":covered
+                }),
+            );
+        }
+    }
+}

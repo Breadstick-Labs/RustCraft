@@ -248,3 +248,15 @@ def validate_followers(cases):
         tick = row["bank_tick"]
         if type(tick) is not int or not 13 < tick <= 110:
             raise ValueError(f"follow_water/{name}/bank_tick outside the post-reload window")
+
+
+def validate_shelter(cases):
+    rows = cases.get("shelter", {})
+    kinds = {"Zombie": 54, "Skeleton": 51, "Villager": 120}
+    layouts = ("clear", "gap", "flood", "lost_floor", "lost_roof")
+    require("shelter", rows.keys(), (f"{name}/{scene}" for name, scene in product(kinds, layouts)))
+    for key, row in rows.items():
+        name, scene = key.split("/")
+        expect(row, f"shelter/{key}", entity=kinds[name], day=name != "Villager",
+               first_x=3 if scene in ("gap", "flood") else -1, final_x=-1 if scene == "clear" else 3,
+               dry=True, covered=True)

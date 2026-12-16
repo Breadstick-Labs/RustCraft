@@ -3,6 +3,8 @@ use super::*;
 use brain::Focus;
 use terrain::{landing, water};
 
+const HOME_STOP: f32 = 0.5;
+
 impl Brain {
     /// Count time spent actually grazing, not travel or time spent behind
     /// an obstacle. Grass stays intact, including player-built pastures.
@@ -138,7 +140,7 @@ impl Brain {
                 return plan;
             }
             return Plan::go(Goal::Shelter, self.home, 0.08)
-                .within(0.5)
+                .within(HOME_STOP)
                 .until(s.now + 55);
         }
         if let Some(point) = s.work {
@@ -149,20 +151,38 @@ impl Brain {
     }
 
     pub(super) fn shelter(&self, w: &mut World, s: &Senses) -> Option<Plan> {
-        if self.plan.goal == Goal::Shelter && self.plan.until > s.now {
-            return Some(self.plan);
-        }
         let me = s.me;
+        let roof =
+            |w: &mut World, [x, y, z]: Cell| (y + 2..=y + 5).any(|h| w.get(x, h, z).is_solid());
+        if self.plan.goal == Goal::Shelter && self.plan.until > s.now {
+            let dest = self.plan.destination;
+            // A villager's fallback trip home doesn't require a roof.
+            let home =
+                me.kind == Creature::Villager && dest == self.home && self.plan.stop == HOME_STOP;
+            if home || roof(w, cell(dest)) && landing(w, me, dest, 0., 0.).is_some() {
+                return Some(self.plan);
+            }
+        }
         let [x, y, z] = cell(me.at);
-        let dest = neighborhood(x, z, 5)
-            .filter(|&[x, z]| {
-                !w.get(x, y, z).is_solid()
-                    && !w.get(x, y + 1, z).is_solid()
-                    && (y + 2..=y + 5).any(|h| w.get(x, h, z).is_solid())
-            })
-            .min_by_key(|&[a, b]| (x - a).pow(2) + (z - b).pow(2))?;
-        let point = [dest[0] as f32 + 0.5, me.at[1], dest[1] as f32 + 0.5];
-        landing(w, me, point, 1.25, 1.).map(|p| Plan::go(Goal::Shelter, p, 0.09).until(s.now + 60))
+        let mut nearest = None;
+        let mut best = i32::MAX;
+        for [a, b] in neighborhood(x, z, 5) {
+            let distance = (x - a).pow(2) + (z - b).pow(2);
+            if distance >= best
+                || w.get(a, y, b).is_solid()
+                || w.get(a, y + 1, b).is_solid()
+                || !roof(w, [a, y, b])
+            {
+                continue;
+            }
+            // A roof over a pool or a hole must not hide a usable one.
+            let point = [a as f32 + 0.5, me.at[1], b as f32 + 0.5];
+            if let Some(p) = landing(w, me, point, 1.25, 1.) {
+                nearest = Some(p);
+                best = distance;
+            }
+        }
+        nearest.map(|p| Plan::go(Goal::Shelter, p, 0.09).until(s.now + 60))
     }
 
     pub(super) fn wolf(&self, w: &mut World, s: &Senses) -> Plan {
