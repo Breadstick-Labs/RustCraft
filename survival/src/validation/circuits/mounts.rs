@@ -392,3 +392,48 @@ fn a_powered_stroke_against_either_half_retries_after_the_pair_is_removed() {
         }
     }
 }
+
+#[test]
+fn dust_needs_a_supported_top_face_even_when_clicking_a_neighbor() {
+    use Block::*;
+    let mut w = World::new(7);
+    let part = [16, 116, 0];
+    let floor = [16, 115, 0];
+    let wall = [15, 116, 0];
+    w.set(15, 116, 0, Stone);
+    for (base, allowed) in [
+        (Stone, true),
+        (DoubleSlab, true),
+        (Glass, true),
+        (Glowstone, true),
+        (SoulSand, true),
+        (PistonHeadUp, true),
+        (Leaves, false),
+        (PlacedBirchLeaves, false),
+        (Slab, false),
+        (WoodenSlab, false),
+        (Fence, false),
+        (GlassPane, false),
+        (LilyPad, false),
+        (Cauldron, false),
+        (CauldronFull, false),
+        (PistonHeadEast, false),
+    ] {
+        let mut outcomes = Vec::new();
+        for hit in [floor, wall] {
+            let mut life = Life::default();
+            w.set(16, 115, 0, base);
+            w.set(16, 116, 0, Air);
+            let left = put(&mut life, &mut w, 331, hit, part);
+            let placed = read(&mut w, part) == RedstoneWire;
+            assert_eq!(placed, allowed, "{base:?} {hit:?}");
+            assert_eq!(left, (!allowed).then(|| Stack::one(331)));
+            outcomes.push(placed);
+        }
+        record(
+            "wire_floor",
+            format!("{base:?}"),
+            json!({"placed":outcomes}),
+        );
+    }
+}

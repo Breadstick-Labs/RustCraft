@@ -200,3 +200,36 @@ def validate_catalog_edit(cases):
         _, action, state = key.split("/")
         result = None if action == "return" else dict(id=1, count=64, meta=0)
         expect(row, key, kept=kept[state], result=result, cursor=dict(id=4, count=1, meta=0))
+
+
+def validate_conduction(cases):
+    sides = ("north", "east", "south", "west")
+    ends = cases.get("wire_end", {})
+    rear = ("through", "side_back", "capped")
+    disconnected = ("weak", "glass", "reverse", "parallel", "corner", "raised",
+                    "recess", "side_lock", "two_blocks")
+    layouts = rear + disconnected + ("last_unit",)
+    require("wire_end", ends.keys(), (f"{d}/{name}" for d, name in product(sides, layouts)))
+    for key, row in ends.items():
+        name = key.split("/")[1]
+        # The switch is on for ticks 1 through 8. Repeaters add two ticks.
+        power, start = (15, 3) if name in rear else (int(name == "last_unit"), 1)
+        levels = [power if start <= tick < start+8 else 0 for tick in range(13)]
+        expect(row, f"wire_end/{key}", levels=levels)
+
+    branches = cases.get("wire_branch_load", {})
+    events = {"Dispenser": [5, 16], "NoteBlock": [1, 12], "Repeater": []}
+    require("wire_branch_load", branches.keys(), (f"{d}/{name}" for d, name in product(sides, events)))
+    for key, row in branches.items():
+        receiver = key.split("/")[1]
+        delay = 2 if receiver == "Repeater" else 0
+        levels = [15 if 1 <= t < 7 or 12 <= t < 18 else 0 for t in range(-delay, 23-delay)]
+        expect(row, f"wire_branch_load/{key}", levels=levels, events=events[receiver])
+
+    floors = cases.get("wire_floor", {})
+    supports = ("Stone", "Glass", "DoubleSlab", "Glowstone", "PistonHeadUp", "SoulSand")
+    blocked = ("Cauldron", "CauldronFull", "Fence", "GlassPane", "Leaves", "LilyPad",
+               "PistonHeadEast", "PlacedBirchLeaves", "Slab", "WoodenSlab")
+    require("wire_floor", floors.keys(), supports + blocked)
+    for key, row in floors.items():
+        expect(row, f"wire_floor/{key}", placed=[key in supports]*2)

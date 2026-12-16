@@ -125,10 +125,11 @@ pub(crate) fn prepare(
     {
         return None;
     }
-    if let Some([dx, dy, dz]) = b.support()
-        && !w.get(at[0] + dx, at[1] + dy, at[2] + dz).is_solid()
-    {
-        return None;
+    if let Some([dx, dy, dz]) = b.support() {
+        let base = w.get(at[0] + dx, at[1] + dy, at[2] + dz);
+        if !base.is_solid() || (b.launch_id() == 55 && !wire_floor(base)) {
+            return None;
+        }
     }
     if matches!(b.launch_id(), 26 | 92) && !w.get(at[0], at[1] - 1, at[2]).is_solid() {
         return None;
@@ -139,6 +140,18 @@ pub(crate) fn prepare(
         return None;
     }
     Some((b, offset))
+}
+
+// A top face can span the cell even when the block is hollow underneath.
+fn wire_floor(floor: Block) -> bool {
+    match floor.launch_id() {
+        18 => false, // foliage
+        88 => true,  // soul sand
+        _ => rustcraft_voxel::shape::at(floor, [Block::Air; 4], true)
+            .parts()
+            .iter()
+            .any(|part| part.min[0] == 0 && part.min[2] == 0 && part.max == [16; 3]),
+    }
 }
 
 pub fn pick(block: Block) -> Option<Stack> {

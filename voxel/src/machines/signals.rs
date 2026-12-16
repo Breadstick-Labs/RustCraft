@@ -190,9 +190,13 @@ impl Machines {
             self.receivers.insert(p);
         }
         let node = self.nodes.get_mut(&p).unwrap();
-        if node.signal != next {
+        let previous = node.signal;
+        if previous != next {
             node.signal = next;
             self.wake_neighbors(p, true);
+        }
+        if id == 55 && (next > 0 || previous > 0) {
+            self.wake_wire_loads(p, Some(w));
         }
     }
 

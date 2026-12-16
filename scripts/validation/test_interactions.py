@@ -263,3 +263,38 @@ class CreativeInventory(TestCase):
                                 ("6/assign/variant", "result", None), ("7/return/empty", "cursor", None)]:
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
                 interactions.validate_catalog_edit(cases)
+
+
+class DustConnections(TestCase):
+    def test_power_release_events_and_support_in_every_orientation(self):
+        ends, branches, floors = {}, {}, {}
+        for side in ("east", "west", "north", "south"):
+            for name in ("capped", "through", "side_back"):
+                ends[f"{side}/{name}"] = dict(levels=[0]*3 + [15]*8 + [0]*2)
+            for name in ("parallel", "corner", "glass", "recess", "weak",
+                         "side_lock", "two_blocks", "raised", "reverse"):
+                ends[f"{side}/{name}"] = dict(levels=[0]*13)
+            ends[f"{side}/last_unit"] = dict(levels=[0] + [1]*8 + [0]*4)
+            pulse = [15]*6 + [0]*5 + [15]*6
+            branches[f"{side}/Repeater"] = dict(levels=[0]*3 + pulse + [0]*3, events=[])
+            branches[f"{side}/NoteBlock"] = dict(levels=[0] + pulse + [0]*5, events=[1, 12])
+            branches[f"{side}/Dispenser"] = dict(levels=[0] + pulse + [0]*5, events=[5, 16])
+        for name in "Stone Glass DoubleSlab PistonHeadUp Glowstone SoulSand".split():
+            floors[name] = dict(placed=[True, True])
+        for name in ("Fence", "GlassPane", "Leaves", "PistonHeadEast", "PlacedBirchLeaves",
+                     "LilyPad", "Slab", "WoodenSlab", "Cauldron", "CauldronFull"):
+            floors[name] = dict(placed=[False, False])
+        cases = dict(wire_branch_load=branches, wire_end=ends, wire_floor=floors)
+        interactions.validate_conduction(cases)
+        for rows, key, field, bad in [
+            (branches, "east/Dispenser", "events", [5, 5, 16]),
+            (branches, "south/Repeater", "levels", branches["south/NoteBlock"]["levels"]),
+            (ends, "north/side_lock", "levels", ends["north/side_back"]["levels"]),
+            (ends, "west/last_unit", "levels", [0]*13),
+            (floors, "GlassPane", "placed", [False, True]),
+        ]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                interactions.validate_conduction(cases)
+        del branches["east/Repeater"]
+        with self.assertRaisesRegex(ValueError, "east/Repeater"):
+            interactions.validate_conduction(cases)

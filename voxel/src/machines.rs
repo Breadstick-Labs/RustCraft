@@ -338,6 +338,9 @@ impl Machines {
         {
             self.wake(support);
         }
+        if old.id == 55 && old.signal > 0 {
+            self.wake_wire_loads(p, None);
+        }
         Some(old)
     }
     pub fn edit(&mut self, w: &mut World, p: Cell, look: [f32; 3], support: Cell) {
@@ -500,6 +503,65 @@ impl Machines {
             _ => 0,
         }
     }
+    /// A wire beside a passive cube can end against that face. A branch
+    /// across its axis turns it away, including steps on the adjacent row.
+    fn wire_end(&self, w: &mut World, wire: Cell, [x, _, z]: Cell) -> bool {
+        let across = [z, 0, x];
+        for sign in [-1, 1] {
+            let side = offset(wire, across, sign);
+            if let Some(n) = self.nodes.get(&side) {
+                match n.id {
+                    55 | 69 | 70 | 72 | 76 | 77 | 28 => return false,
+                    93 if n.facing == across || n.facing == across.map(|v| -v) => return false,
+                    _ => (),
+                }
+            }
+            for dy in [-1, 1] {
+                if self
+                    .nodes
+                    .get(&offset(side, [0, dy, 0], 1))
+                    .is_some_and(|n| n.id == 55)
+                    && read(w, side).is_solid() == (dy == 1)
+                    && (dy < 0 || !read(w, offset(wire, [0, 1, 0], 1)).is_solid())
+                {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    // Adding a branch can change a wire's direction without changing
+    // its level. Refresh nearby loads only, never the dust network.
+    fn wake_wire_loads(&mut self, p: Cell, mut world: Option<&mut World>) {
+        for d in NEIGHBORS.into_iter().filter(|d| d[1] == 0) {
+            let q = offset(p, d, 1);
+            if self.nodes.contains_key(&q) {
+                continue;
+            }
+            for e in NEIGHBORS {
+                let r = offset(q, e, 1);
+                let Some(n) = self.nodes.get(&r) else {
+                    continue;
+                };
+                if matches!(n.id, 55 | 28 | 69 | 70 | 72 | 77) {
+                    continue;
+                }
+                // Avoid waking an idle piston across empty space. A removed
+                // wire can release an extended piston but cannot start one.
+                if matches!(n.id, 29 | 33)
+                    && n.signal == 0
+                    && !world
+                        .as_deref_mut()
+                        .is_some_and(|w| self.power(w, q, r) > 0)
+                {
+                    continue;
+                }
+                self.enqueue(r, n.id);
+            }
+        }
+    }
+
     fn power(&self, w: &mut World, q: Cell, p: Cell) -> u8 {
         let mut best = self.source(q, p);
         if best > 0 || self.nodes.get(&q).is_some_and(|n| !matches!(n.id, 23 | 25)) {
@@ -523,11 +585,13 @@ impl Machines {
                 continue;
             }
             if let Some(n) = self.nodes.get(&r)
+                && n.signal > best
                 && (!repeater_only || n.id == 93)
-                && n.powered_support(r) == Some(q)
                 && !(n.id == 55 && self.nodes.get(&p).is_some_and(|target| target.id == 55))
+                && (n.powered_support(r) == Some(q)
+                    || (n.id == 55 && d[1] == 0 && self.wire_end(w, r, d)))
             {
-                best = best.max(n.signal);
+                best = n.signal;
             }
         }
         best
