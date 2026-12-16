@@ -942,7 +942,7 @@ test('hold to eat cooked chicken while starving, even on the first pointer captu
     AudioBufferSourceNode.prototype.start = function (...args) {
       const sample = this.buffer
       if (sample?.sampleRate === 24000 &&
-          (Math.abs(sample.length - 4080) <= 1 || Math.abs(sample.length - 9120) <= 1)) {
+          (sample.length === 4080 || sample.length === 9120)) {
         const pcm = sample.getChannelData(0)
         window.mealCues.push({
           kind: sample.length < 5000 ? 'bite' : 'finish',
@@ -1008,7 +1008,7 @@ test('a short tap keeps a full bottle and holding Use drinks it at full food', a
     AudioBufferSourceNode.prototype.start = function (...args) {
       const sample = this.buffer
       if (sample?.sampleRate === 24000 &&
-          (Math.abs(sample.length - 5040) <= 1 || Math.abs(sample.length - 6720) <= 1)) {
+          (sample.length === 5040 || sample.length === 6720)) {
         const pcm = sample.getChannelData(0)
         window.drinkCues.push({
           kind: sample.length < 6000 ? 'sip' : 'gulp',
@@ -1045,6 +1045,50 @@ test('a short tap keeps a full bottle and holding Use drinks it at full food', a
   expect(speed.effect).toBe('Speed')
   expect(speed.ticks).toBeGreaterThan(0)
   expect(speed.ticks).toBeLessThanOrEqual(3600)
+})
+
+test('a tuned note sounds once per press and a tap plays the saved pitch', async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    window.workshopNotes = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      // Single notes have a 300 ms envelope. Keep playback intact and
+      // count positive crossings to measure the string's pitch.
+      const buffer = this.buffer
+      if (buffer?.sampleRate === 24000 && buffer.length === 7200) {
+        const pcm = buffer.getChannelData(0)
+        let cycles = 0
+        for (let i = 1; i < pcm.length; i++) {
+          if (pcm[i - 1] <= 0 && pcm[i] > 0) cycles++
+        }
+        window.workshopNotes.push(cycles)
+      }
+      return start.apply(this, args)
+    }
+  })
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 25, count: 1, meta: 0 }
+    info.player.pitch = -0.78
+  })
+  const click = async button => {
+    await page.mouse.click(640, 360, { button })
+    await frames(page, 4)
+  }
+  await click('right')
+  await click('right')
+  await expect.poll(() => page.evaluate(() => window.workshopNotes.length)).toBe(1)
+  await page.screenshot({ path: test.info().outputPath('note.png') })
+  await click('right')
+  await expect.poll(() => page.evaluate(() => window.workshopNotes.length)).toBe(2)
+  await click('left')
+  await expect.poll(() => page.evaluate(() => window.workshopNotes.length)).toBe(3)
+  const [first, second, tap] = await page.evaluate(() => window.workshopNotes)
+  expect(first).toBeGreaterThan(0)
+  expect(second).toBeGreaterThan(first)
+  expect(tap).toBe(second)
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.life.machines.nodes.filter(([, n]) => n.id === 25).map(([, n]) => n.setting)).toEqual([2])
 })
 
 test('feed both chickens with seeds and save a new chick', async ({ page }) => {

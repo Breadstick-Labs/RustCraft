@@ -1,5 +1,6 @@
 //! Batch shared creature models separately from dynamic geometry such as
 //! players, world items and block particles.
+mod signals;
 use web_time::Instant;
 
 use super::{
@@ -216,6 +217,13 @@ impl Actors {
         self.offsets.clear();
         self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.append_entities(&mut vertices, device, columns, &frame);
+        signals::append(
+            &mut vertices,
+            frame.notes,
+            frame.tick,
+            frame.listener,
+            frame.view_yaw,
+        );
         if !self.offsets.is_empty() {
             queue.write_buffer(&bindings.offsets, 0, bytemuck::cast_slice(&self.offsets));
         }

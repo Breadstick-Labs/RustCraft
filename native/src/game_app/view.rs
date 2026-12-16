@@ -138,6 +138,8 @@ impl Desktop {
                     peers,
                     entities,
                     courting,
+                    notes: &self.life.notes,
+                    listener: self.player.feet,
                     view_yaw: self.player.yaw,
                     encounter: &self.encounter,
                     furnishings: &self.furnishings,

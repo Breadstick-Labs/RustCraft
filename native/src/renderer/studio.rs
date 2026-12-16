@@ -405,6 +405,8 @@ impl Stage {
                 peers: peer.as_slice(),
                 entities: &life.entities,
                 courting: &[],
+                notes: &[],
+                listener: [0.; 3],
                 view_yaw: 0.,
                 encounter: &Default::default(),
                 furnishings: &life.furnishings,
