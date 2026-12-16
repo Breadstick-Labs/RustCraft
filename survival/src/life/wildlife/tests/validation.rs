@@ -5,6 +5,7 @@ use crate::{progress::Mode, validation::record};
 use Creature::*;
 use brain::Focus;
 use serde_json::json;
+mod clearance;
 mod ranch;
 
 const SPECIES: &[Creature] = &[

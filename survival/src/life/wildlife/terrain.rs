@@ -57,6 +57,12 @@ pub(super) fn clear_line(w: &mut World, start: Point, end: Point) -> bool {
 }
 
 impl Mob {
+    fn unsafe_cell(self, b: Block) -> bool {
+        b == Block::Cactus
+            || (!self.kind.fireproof()
+                && matches!(b, Block::Fire | Block::Lava | Block::FlowingLava))
+    }
+
     pub(super) fn eye_height(self) -> f32 {
         self.height() * 0.85
     }
@@ -104,13 +110,102 @@ fn collision_parts(w: &mut World, [x, y, z]: Cell, b: Block) -> rustcraft_voxel:
     rustcraft_voxel::shape::at(b, neighbors, true)
 }
 
+/// Horizontal overlap must last for a nonempty interval on both axes at
+/// once. Face contact is free, even while sliding along a wall or floor.
+fn crosses(
+    low: Point,
+    high: Point,
+    delta: Point,
+    base: Cell,
+    part: rustcraft_voxel::shape::Bounds,
+) -> bool {
+    let (mut enter, mut exit) = (0f32, 1f32);
+    for i in [1, 0, 2] {
+        let a = base[i] as f32 + f32::from(part.min[i]) / 16.;
+        let b = base[i] as f32 + f32::from(part.max[i]) / 16.;
+        if delta[i] == 0. {
+            if high[i] <= a || low[i] >= b {
+                return false;
+            }
+        } else {
+            let t0 = (a - high[i]) / delta[i];
+            let t1 = (b - low[i]) / delta[i];
+            enter = enter.max(t0.min(t1));
+            exit = exit.min(t0.max(t1));
+            if enter >= exit {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 impl Entity {
+    /// Short horizontal displacement has no step-up or detour. Keep the
+    /// original position if any part of the body would pass through terrain.
+    pub(in crate::life) fn displace(&mut self, w: &mut World, target: Point, terminal: bool) {
+        let Some(mob) = self.collision_body() else {
+            return;
+        };
+        let delta: Point = std::array::from_fn(|i| target[i] - self.at[i]);
+        // The normal maximum is 2.4 blocks. Bound the query even for an invalid direction.
+        if delta[1] != 0. || !delta.iter().all(|d| d.abs() <= 3.) {
+            return;
+        }
+        let [x, y, z] = self.at;
+        let r = mob.radius();
+        let low = [x - r, y, z - r];
+        let high = [x + r, y + mob.height(), z + r];
+        if high[1] > HEIGHT as f32 {
+            return;
+        }
+        let [x0, y0, z0] = cell([x.min(target[0]) - r, y, z.min(target[2]) - r]);
+        let [x1, y1, z1] = cell([x.max(target[0]) + r, high[1], z.max(target[2]) + r]);
+        // Split groups must still be born on a safe path. Ordinary physical
+        // displacement does not make fire or fluids into solid barriers.
+        let splitting = terminal
+            && matches!(
+                self.body,
+                Body::Creature(Creature::Slime | Creature::MagmaCube)
+            );
+        for x in x0..=x1 {
+            for z in z0..=z1 {
+                for y in y0 - 1..=y1 {
+                    let b = w.get(x, y, z);
+                    if b == Block::Air || (y < y0 && !matches!(b.launch_id(), 85 | 107 | 113)) {
+                        continue;
+                    }
+                    let base = [x, y, z];
+                    let obstacle = if splitting && mob.unsafe_cell(b) {
+                        Block::Stone
+                    } else {
+                        b
+                    };
+                    if collision_parts(w, base, obstacle)
+                        .parts()
+                        .iter()
+                        .any(|part| crosses(low, high, delta, base, *part))
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+        self.at = target;
+    }
+
+    fn collision_body(&self) -> Option<Mob> {
+        match self.body {
+            Body::Creature(kind) => Some(Mob::unowned(kind, self.at, false)),
+            Body::Young(kind) => Some(Mob::unowned(kind, self.at, true)),
+            _ => None,
+        }
+    }
+
     pub(in crate::life) fn pressure_body(&self) -> rustcraft_voxel::machines::PressureBody {
         use rustcraft_voxel::machines::PressureBody;
-        let mob = match self.body {
-            Body::Creature(kind) => Mob::unowned(kind, self.at, false),
-            Body::Young(kind) => Mob::unowned(kind, self.at, true),
-            _ => return PressureBody::Loose,
+        let Some(mob) = self.collision_body() else {
+            return PressureBody::Loose;
         };
         PressureBody::Creature {
             radius: mob.radius(),
@@ -234,10 +329,7 @@ pub(super) fn fits(w: &mut World, me: Mob, p: Point) -> bool {
                 if b == Block::Air || (y < y0 && !matches!(b.launch_id(), 85 | 107 | 113)) {
                     continue;
                 }
-                if b == Block::Cactus
-                    || (!me.kind.fireproof()
-                        && matches!(b, Block::Fire | Block::Lava | Block::FlowingLava))
-                {
+                if me.unsafe_cell(b) {
                     return false;
                 }
                 let base = [x, y, z];

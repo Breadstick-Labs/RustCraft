@@ -992,11 +992,7 @@ impl Life {
                 e.at[1],
                 e.at[2] + aim.direction[2] * distance,
             ];
-            if !at(w, cell(target)).is_solid()
-                && (damage < e.health || e.clear_split_path(w, target))
-            {
-                e.at = target;
-            }
+            e.displace(w, target, damage >= e.health);
         }
         if spells.level(20) > 0
             && !self.alchemy.fireproof(e.id)

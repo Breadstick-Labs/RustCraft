@@ -44,3 +44,19 @@ def validate_farm_pairs(cases):
         _, item, mode, _ = key.split("/")
         hand = dict(id=int(item), count=3 if mode == "Creative" else 1, meta=0)
         expect(row, f"farm_pair/{key}", separated=True, hand=hand, parents=2, young=1)
+
+
+def validate_body_paths(cases):
+    rows = cases.get("body_path", {})
+    young = {"Chicken", "Sheep", "Pig", "Mooshroom", "Cow", "Wolf", "Slime", "MagmaCube"}
+    adults = set(cases["health"])
+    require("body_path", rows.keys(),
+            [name + "/adult" for name in adults] + [name + "/young" for name in young])
+    short = {"Chicken", "Wolf", "Squid", "Slime", "MagmaCube", "Spider", "CaveSpider", "Silverfish"}
+    wide = {"Ghast", "Spider", "Slime", "MagmaCube"}
+    for key, row in rows.items():
+        kind, form = key.split("/")
+        small = form == "young"
+        expect(row, f"body_path/{key}", open=[True, True], water=[True, True],
+               wall=[False, False], fence=[False, False], one_high=[small or kind in short]*2,
+               two_high=[kind != "Enderman"]*2, side=[small or kind not in wide]*2)

@@ -64,3 +64,22 @@ class FarmPairs(TestCase):
         del rows["Cow/296/Creative/lane"]
         with self.assertRaisesRegex(ValueError, "Cow/296/Creative/lane"):
             interactions.validate_farm_pairs(cases)
+
+
+class Displacement(TestCase):
+    def test_full_sweeps_in_both_directions_include_every_recorded_form(self):
+        young = ("Pig", "Chicken", "Cow", "Wolf", "Mooshroom", "Sheep", "MagmaCube", "Slime")
+        rows = {}
+        cases = dict(body_path=rows, health={"Enderman": {}, "Ghast": {}})
+        for key in ["Enderman/adult", "Ghast/adult"] + [k + "/young" for k in young]:
+            rows[key] = dict(open=[True]*2, water=[True]*2, wall=[False]*2,
+                             fence=[False]*2, one_high=[key.endswith("/young")]*2,
+                             two_high=[key != "Enderman/adult"]*2, side=[key != "Ghast/adult"]*2)
+        interactions.validate_body_paths(cases)
+        for key, field in [("Pig/young", "fence"), ("Ghast/adult", "side"),
+                           ("Enderman/adult", "two_high"), ("Slime/young", "wall")]:
+            with patch.dict(rows[key], {field: [False, True]}), self.assertRaisesRegex(ValueError, key):
+                interactions.validate_body_paths(cases)
+        del rows["Chicken/young"]
+        with self.assertRaisesRegex(ValueError, "Chicken/young"):
+            interactions.validate_body_paths(cases)

@@ -8,24 +8,6 @@ impl Creature {
     }
 }
 
-impl Entity {
-    /// A clear destination alone could put a whole group on the other side
-    /// of a wall. Keep the original center if the parent cannot move there.
-    pub(in crate::life) fn clear_split_path(&self, w: &mut World, target: Point) -> bool {
-        let Body::Creature(kind @ (Slime | MagmaCube)) = self.body else {
-            return true;
-        };
-        let parent = Mob::unowned(kind, self.at, false);
-        // At most 2.4 blocks of displacement, sampled inside the body radius.
-        (1..=12).all(|step| {
-            let at = std::array::from_fn(|i| {
-                self.at[i] + (target[i] - self.at[i]) * (step as f32 / 12.)
-            });
-            terrain::fits(w, parent, at)
-        })
-    }
-}
-
 impl Life {
     /// Lightning can change a pig's body without creating a second resident.
     /// Keep the hit and the burn when a monster cannot occupy that space.
