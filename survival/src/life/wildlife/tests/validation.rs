@@ -10,6 +10,7 @@ mod direct_meals;
 mod follow;
 mod ranch;
 mod water;
+mod yields;
 
 const SPECIES: &[Creature] = &[
     Zombie, Sheep, Cow, Pig, Chicken, Mooshroom, Spider, Creeper, Wolf, Squid, Villager, SnowGolem,

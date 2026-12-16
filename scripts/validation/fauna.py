@@ -40,3 +40,49 @@ def validate_age(cases):
                 raise ValueError(f"{label} first egg clock out of bounds")
         else:
             expect(row, label, wait=0 if hp else None)
+
+
+# The base quantity and extra units are separate rolls. The outer
+# outcomes of a nonzero bonus have half the weight of inner outcomes.
+SAMPLES = 65536
+BONUS = ((1,), (1, 1), (1, 2, 1), (1, 2, 2, 1))
+
+
+def _quantity(label, counts, base, bonus):
+    if (not isinstance(counts, list) or len(counts) != 7
+            or any(type(n) is not int or n < 0 for n in counts) or sum(counts) != SAMPLES):
+        raise ValueError(f"{label} needs one count for each quantity and all {SAMPLES} trials")
+    total = len(base) * sum(bonus)
+    for amount, observed in enumerate(counts):
+        weight = sum(bonus[amount - n] for n in base if 0 <= amount - n < len(bonus))
+        # Six binomial standard deviations. Impossible or guaranteed
+        # outcomes have zero variance and must match exactly.
+        residual = observed * total - SAMPLES * weight
+        if residual**2 > 36 * SAMPLES * weight * (total - weight):
+            raise ValueError(f"{label} quantity {amount} observed {observed} of {SAMPLES}, expected {weight}/{total}")
+
+
+def validate_yields(cases):
+    rows = cases.get("farm_yield", {})
+    products = {"Chicken": (93, 365, 288), "Cow": (92, 363, 334),
+                "Mooshroom": (96, 363, 334), "Pig": (90, 319, None)}
+    require("farm_yield", rows.keys(), (f"{kind}/{i}/{form}" for kind, i, form in product(
+        products, range(4), ("raw", "cooked"))))
+    for key, row in rows.items():
+        kind, i, form = key.split("/")
+        label = "farm_yield/" + key
+        entity, raw, byproduct = products[kind]
+        bonus = BONUS[int(i)]
+        expect(row, label, entity=entity, samples=SAMPLES, item=raw + (form == "cooked"))
+        _quantity(label, row.get("counts"), (1,) if kind == "Chicken" else (1, 2, 3), bonus)
+        if byproduct is None:
+            expect(row, label, extra=None)
+        else:
+            extra = row.get("extra")
+            if not isinstance(extra, dict):
+                raise ValueError(f"{label} missing byproduct")
+            expect(extra, label + "/extra", item=byproduct)
+            _quantity(label + "/extra", extra.get("counts"), (0, 1, 2), bonus)
+        if form == "cooked":
+            ordinary = rows[f"{kind}/{i}/raw"]
+            expect(row, label, counts=ordinary.get("counts"), extra=ordinary.get("extra"))

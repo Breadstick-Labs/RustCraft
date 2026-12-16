@@ -22,13 +22,14 @@ class ReportLinks(unittest.TestCase):
         """
         pages = {key: dict(url=key, title=title) for key, title in [
             ("item:6", "Sapling"), ("item:10", "Lava"), ("item:296", "Wheat"),
-            ("item:366", "Cooked Chicken"), ("item:264", "Diamond"),
+            ("item:366", "Cooked Chicken"), ("item:264", "Diamond"), ("item:288", "Feather"),
             ("entity:93", "Chicken"), ("item:365", "Raw Chicken"), ("item:344", "Egg"), ("item:380", "Cauldron"),
             ("item:44", "Slab"), ("variant:44:1", "Sandstone Slab")]}
         cases = dict(
             item={}, cart_meal={"cart/direct/366": dict(food=6), "cart/use/366": dict(food=0)},
             energy={"below": dict(food=10)}, family={"Cow/296": dict(food=296)},
             cart_focus={"Survival/23": dict(receiver=dict(id=264, meta=0))},
+            farm_yield={"Chicken/2/cooked": dict(item=366, extra=dict(item=288), entity=93)},
             poultry_age={"birthday/1/true": dict(wait=6000)},
             poultry_water={"Chick/low/20/false": dict(level=0), "Chicken/pool/19/false": dict(level=None)},
             journal_receipt={"cart/44:1": dict(belt=1)})
@@ -38,6 +39,7 @@ class ReportLinks(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), {
             "cart_meal/cart/direct/366": ["Cooked Chicken"], "cart_meal/cart/use/366": ["Cooked Chicken"],
             "energy/below": [], "family/Cow/296": ["Wheat"],
+            "farm_yield/Chicken/2/cooked": ["Cooked Chicken", "Feather", "Chicken"],
             "poultry_age/birthday/1/true": ["Chicken", "Raw Chicken", "Cooked Chicken", "Egg"],
             "poultry_water/Chick/low/20/false": ["Chicken", "Raw Chicken", "Cooked Chicken", "Cauldron"],
             "poultry_water/Chicken/pool/19/false": ["Chicken", "Raw Chicken", "Cooked Chicken"],

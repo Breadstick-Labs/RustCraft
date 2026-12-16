@@ -69,6 +69,11 @@ a {color:var(--green);text-underline-offset:3px;overflow-wrap:anywhere}
 .mining tr:nth-child(even) {background:#f4f6f3}
 .mining tbody tr:hover {background:#e5f4ea}
 .mining th:first-child {text-align:left;position:sticky;left:0;background:#ebf2ee;min-width:112px}
+.yield h3 {margin:15px 0 5px}
+.quantity {display:grid;grid-template-columns:2em 1fr 4em 4.7em;gap:5px;align-items:center;padding:5px 0;font-size:14px;font-variant-numeric:tabular-nums}
+.quantity span {text-align:right}
+.track,.track div {height:9px;background:#e7ede6;border-radius:3px}
+.track div {background:var(--green)}
 .check {padding:9px 0;border-bottom:1px solid var(--border)}
 .check .chip {margin-right:8px}
 .check code {display:block;padding-top:4px;overflow-wrap:anywhere}
@@ -177,6 +182,11 @@ const title = (group,key,row) => {
   if (group==="meal_cue") return item(row.item)+" · release at tick "+key.split("/")[1];
   if (group==="wharf") return "Mill Counter · "+key.replaceAll("_"," ");
   if (group==="fishing_wait") return "Fishing · "+key;
+  if (group==="farm_yield") {
+    const [kind,level]=key.split("/");
+    const names=[row,row.extra].filter(Boolean).map(p=>item(p.item));
+    return [kind,"Bonus "+level,...names].join(" · ");
+  }
   if (group==="poultry_water") {
     const [bird,site,tick,saved]=key.split("/");
     return [bird,site.replaceAll("_"," "),"tick "+tick,saved==="true"?"reload":"live"].join(" · ");
@@ -237,6 +247,7 @@ for (const group of Object.keys(cases).sort()) {
       if (group==="poultry_age") ids.push("item:344");
       else if (facts.level!==null) ids.push("item:380");
     }
+    if (group==="farm_yield" && facts.extra) ids.push("item:"+facts.extra.item);
     if (facts.entity) ids.push("entity:"+facts.entity);
     const direct="state:"+facts.name;
     if (["state","harvest","piston","transmission","mining_state"].includes(group) && reference?.pages[direct]) {
@@ -332,13 +343,40 @@ function miningTable(row) {
   panel.append(info,toggle,node("p","Scroll sideways to compare all conditions.","hint"),scroller);
   return panel;
 }
+function yieldPanel(row) {
+  const [kind,level,form]=row.key.split("/");
+  const panel=node("div",undefined,"yield");
+  const samples=row.facts.samples;
+  const other=form==="raw"?"cooked":"raw";
+  const flip=node("a","See the "+other+" sample");
+  flip.href="#"+new URLSearchParams({group:row.group,case:[kind,level,other].join("/")});
+  panel.append(node("p",samples.toLocaleString()+" paired trials per form. Each bar shows the share of trials giving that many items."),flip);
+  for (const product of [row.facts,row.facts.extra].filter(Boolean)) {
+    const name=item(product.item);
+    const mean=product.counts.reduce((sum,n,i)=>sum+n*i,0)/samples;
+    panel.append(node("h3",name+" · mean "+mean.toFixed(3)));
+    product.counts.forEach((n,i)=>{
+      if (!n && i) return;
+      const share=(100*n/samples).toFixed(2)+"%";
+      const line=node("div",undefined,"quantity");
+      const track=node("div",undefined,"track"), bar=node("div");
+      track.setAttribute("aria-hidden","true");
+      bar.style.width=share;
+      track.append(bar);
+      line.append(node("b",i+"×"),track,node("span",n.toLocaleString()),node("span",share));
+      panel.append(line);
+    });
+  }
+  return panel;
+}
 function detail(row) {
   const box=node("div",undefined,"detail");
   const left=node("div"), right=node("div");
   const permalink=node("a","Link to this case");
   permalink.href="#"+new URLSearchParams({group:row.group,case:row.key});
   left.append(node("h2","Simulation"),permalink);
-  if (row.group!=="mining_state") left.append(node("pre",JSON.stringify(row.facts,null,2)));
+  if (row.group==="farm_yield") left.append(yieldPanel(row));
+  else if (row.group!=="mining_state") left.append(node("pre",JSON.stringify(row.facts,null,2)));
   if (["state","harvest"].includes(row.group) && cases.mining_state?.[row.key]) {
     const times=node("a","Compare break times by tool");
     times.href="#"+new URLSearchParams({group:"mining_state",case:row.key});

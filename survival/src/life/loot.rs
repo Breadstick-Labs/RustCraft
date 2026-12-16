@@ -12,7 +12,12 @@ impl Life {
         // Give each item its own draw. A second drop or a cooked variant
         // must not change how many units of another item the player gets.
         let roll = |salt: u64, choices: u8| (mix(entropy ^ salt) % u64::from(choices)) as u8;
-        let bonus = |id: u16| roll(u64::from(id) | 1 << 32, looting.min(3) + 1);
+        // Round the bonus to a whole unit. Give each interior quantity
+        // two tickets and each endpoint one, preserving the mean and cap.
+        let bonus = |id: u16| match looting.min(3) {
+            0 => 0,
+            level => roll(u64::from(id) | 1 << 32, 2 * level).div_ceil(2),
+        };
         let mut give = |id: u16, count: u8| {
             if count > 0 {
                 self.drop_stack(e.at, Stack { id, count, meta: 0 });

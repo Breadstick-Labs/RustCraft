@@ -55,3 +55,50 @@ class PoultryChecks(TestCase):
         del rows["birthday/2/true"]
         with self.assertRaisesRegex(ValueError, "coverage"):
             fauna.validate_age(cases)
+
+
+class YieldChecks(TestCase):
+    @staticmethod
+    def fixture():
+        def measured(parts, start):
+            counts = [0] * start + [round(65536 * n / sum(parts)) for n in parts]
+            counts += [0] * (7 - len(counts))
+            counts[start] += 65536 - sum(counts)
+            return counts
+        single = [[1], [1, 1], [1, 2, 1], [1, 2, 2, 1]]
+        triple = [[1, 1, 1], [1, 2, 2, 1], [1, 3, 4, 3, 1], [1, 3, 5, 5, 3, 1]]
+        rows = {}
+        for kind, entity, raw, byproduct in [("Chicken", 93, 365, 288), ("Pig", 90, 319, None),
+                                              ("Cow", 92, 363, 334), ("Mooshroom", 96, 363, 334)]:
+            for level, form in product(range(4), ("raw", "cooked")):
+                food = single if kind == "Chicken" else triple
+                extra = dict(item=byproduct, counts=measured(triple[level], 0)) if byproduct else None
+                rows[f"{kind}/{level}/{form}"] = dict(
+                    entity=entity, samples=65536, item=raw + (form == "cooked"),
+                    counts=measured(food[level], 1), extra=extra)
+        return rows
+
+    def test_quantity_bias_is_visible_even_when_mean_and_range_are_right(self):
+        rows = self.fixture()
+        fauna.validate_yields({"farm_yield": rows})
+        for form in ("raw", "cooked"):
+            rows["Chicken/3/" + form]["counts"] = [0, 16384, 16384, 16384, 16384, 0, 0]
+        with self.assertRaisesRegex(ValueError, "quantity"):
+            fauna.validate_yields({"farm_yield": rows})
+
+    def test_invalid_products_counts_and_unpaired_draws(self):
+        for key, field, bad in [
+            ("Cow/2/cooked", "extra", None), ("Chicken/0/raw", "counts", [1, 65535, 0, 0, 0, 0, 0]),
+            ("Chicken/1/cooked", "counts", [0, 32767, 32769, 0, 0, 0, 0]),
+            ("Chicken/0/raw", "counts", [False, 65536, 0, 0, 0, 0, 0]),
+            ("Mooshroom/2/raw", "samples", 65535), ("Pig/1/cooked", "item", 319),
+            ("Cow/1/raw", "extra", dict(item=334, counts=[0, 0, 0, 65536, 0, 0, 0])),
+        ]:
+            rows = self.fixture()
+            rows[key][field] = bad
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "farm_yield"):
+                fauna.validate_yields({"farm_yield": rows})
+        rows = self.fixture()
+        del rows["Mooshroom/3/raw"]
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            fauna.validate_yields({"farm_yield": rows})

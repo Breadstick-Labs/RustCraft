@@ -395,6 +395,7 @@ def validate_samples(cases):
     climates.validate_fishing(cases)
     fauna.validate_water(cases)
     fauna.validate_age(cases)
+    fauna.validate_yields(cases)
     interactions.validate_followers(cases)
     interactions.validate_conduction(cases)
     interactions.validate_surfaces(cases)
