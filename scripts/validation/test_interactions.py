@@ -267,7 +267,7 @@ class CreativeInventory(TestCase):
 
 class DustConnections(TestCase):
     def test_power_release_events_and_support_in_every_orientation(self):
-        ends, branches, floors = {}, {}, {}
+        ends, branches, floors, upper = {}, {}, {}, {}
         for side in ("east", "west", "north", "south"):
             for name in ("capped", "through", "side_back"):
                 ends[f"{side}/{name}"] = dict(levels=[0]*3 + [15]*8 + [0]*2)
@@ -275,6 +275,11 @@ class DustConnections(TestCase):
                          "side_lock", "two_blocks", "raised", "reverse"):
                 ends[f"{side}/{name}"] = dict(levels=[0]*13)
             ends[f"{side}/last_unit"] = dict(levels=[0] + [1]*8 + [0]*4)
+            for load in ("Piston", "StickyPiston", "WoodDoor", "IronDoor"):
+                for name in ("parallel", "bend", "junction"):
+                    upper[f"{side}/{load}/{name}"] = dict(levels=[0]*21)
+                upper[f"{side}/{load}/end"] = dict(levels=[0] + [15]*15 + [0]*5)
+                upper[f"{side}/{load}/edit"] = dict(levels=[0] + [15]*5 + [0]*5 + [15]*5 + [0]*5)
             pulse = [15]*6 + [0]*5 + [15]*6
             branches[f"{side}/Repeater"] = dict(levels=[0]*3 + pulse + [0]*3, events=[])
             branches[f"{side}/NoteBlock"] = dict(levels=[0] + pulse + [0]*5, events=[1, 12])
@@ -284,7 +289,7 @@ class DustConnections(TestCase):
         for name in ("Fence", "GlassPane", "Leaves", "PistonHeadEast", "PlacedBirchLeaves",
                      "LilyPad", "Slab", "WoodenSlab", "Cauldron", "CauldronFull"):
             floors[name] = dict(placed=[False, False])
-        cases = dict(wire_branch_load=branches, wire_end=ends, wire_floor=floors)
+        cases = dict(wire_branch_load=branches, wire_end=ends, wire_floor=floors, wire_upper=upper)
         interactions.validate_conduction(cases)
         for rows, key, field, bad in [
             (branches, "east/Dispenser", "events", [5, 5, 16]),
@@ -292,6 +297,8 @@ class DustConnections(TestCase):
             (ends, "north/side_lock", "levels", ends["north/side_back"]["levels"]),
             (ends, "west/last_unit", "levels", [0]*13),
             (floors, "GlassPane", "placed", [False, True]),
+            (upper, "south/Piston/parallel", "levels", upper["south/Piston/end"]["levels"]),
+            (upper, "west/WoodDoor/edit", "levels", [0]*21),
         ]:
             with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, field):
                 interactions.validate_conduction(cases)

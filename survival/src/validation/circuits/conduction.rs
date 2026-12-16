@@ -193,3 +193,88 @@ fn branching_a_live_line_releases_the_load_until_the_branch_is_removed() {
         }
     }
 }
+
+#[test]
+fn upper_dust_needs_an_endpoint_even_after_a_live_branch_edit() {
+    for (side, d) in SIDES {
+        let across = [d[2], 0, -d[0]];
+        let load = seam(d, 0);
+        let at = |x, z| add(add(seam(d, x), [0, 1, 0]), across.map(|v| v * z));
+        for device in [Piston, StickyPiston, WoodDoor, IronDoor] {
+            for layout in ["end", "parallel", "bend", "junction", "edit"] {
+                let mut w = World::new(71);
+                let mut m = Machines::default();
+                place(&mut w, &mut m, add(load, DOWN), Stone, d);
+                place(&mut w, &mut m, load, device, across);
+                let wire = at(1, 0);
+                let tap = at(1, 1);
+                let switch = if layout == "parallel" {
+                    at(1, -1)
+                } else {
+                    at(2, 0)
+                };
+                for cell in [wire, tap, switch, at(1, -1)] {
+                    place(&mut w, &mut m, add(cell, DOWN), Glass, d);
+                }
+                place(&mut w, &mut m, wire, RedstoneWire, d);
+                place(&mut w, &mut m, switch, Lever, d);
+                if matches!(layout, "parallel" | "bend" | "junction") {
+                    place(&mut w, &mut m, tap, RedstoneWire, across);
+                }
+                if layout == "junction" {
+                    place(&mut w, &mut m, at(1, -1), RedstoneWire, across);
+                }
+                let mut levels = Vec::new();
+                for t in 0..21 {
+                    if t == 1 || t == 16 {
+                        assert!(m.interact(&mut w, switch, t));
+                    }
+                    if layout == "edit" && matches!(t, 6 | 11) {
+                        place(
+                            &mut w,
+                            &mut m,
+                            tap,
+                            if t == 6 { RedstoneWire } else { Air },
+                            across,
+                        );
+                    }
+                    if matches!(t, 3 | 6 | 9 | 11 | 14 | 17) {
+                        resume(&mut m);
+                    }
+                    if layout == "edit" && matches!(t, 6 | 11) {
+                        // Re-sample the upper input on a genuine neighbor update.
+                        // A distant branch edit need not wake an idle piston.
+                        place(
+                            &mut w,
+                            &mut m,
+                            seam(d, -1),
+                            if t == 6 { Dirt } else { Air },
+                            d,
+                        );
+                    }
+                    m.tick(&mut w, t);
+                    let powered = (1..16).contains(&t);
+                    let active =
+                        powered && (layout == "end" || layout == "edit" && !(6..11).contains(&t));
+                    levels.push(m.signal(load));
+                    assert_eq!(m.signal(wire), 15 * u8::from(powered));
+                    assert_eq!(
+                        m.signal(load),
+                        15 * u8::from(active),
+                        "{side} {layout} {device:?} tick {t}"
+                    );
+                    if matches!(device, Piston | StickyPiston) {
+                        assert_eq!(read(&mut w, add(load, across)).is_piston_head(), active);
+                    } else {
+                        assert_eq!(read(&mut w, at(0, 0)).is_open_door(), active);
+                    }
+                }
+                record(
+                    "wire_upper",
+                    format!("{side}/{device:?}/{layout}"),
+                    json!({"levels":levels}),
+                );
+            }
+        }
+    }
+}

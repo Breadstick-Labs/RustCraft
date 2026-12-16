@@ -14,6 +14,25 @@ enum Phase {
 }
 
 impl Machines {
+    // Neither an upper door half nor the space above a piston forms
+    // a connection on its own. Dust running past it stays isolated.
+    fn upper_powered(&self, w: &mut World, p: Cell) -> bool {
+        let above = offset(p, [0, 1, 0], 1);
+        NEIGHBORS.into_iter().any(|d| {
+            if d == [0, -1, 0] {
+                return false;
+            }
+            let q = offset(above, d, 1);
+            if d[1] == 0
+                && let Some(node) = self.nodes.get(&q)
+                && node.id == 55
+            {
+                return node.signal > 0 && self.wire_end(w, q, d);
+            }
+            self.power(w, q, above) > 0
+        })
+    }
+
     pub(super) fn enqueue(&mut self, p: Cell, id: u16) {
         match id {
             28 | 69 | 70 | 72 | 77 => self.dirty.insert(p),
@@ -286,7 +305,7 @@ impl Machines {
         let next = match id {
             123 => self.adjacent(w, p),
             64 | 71 => {
-                if self.adjacent(w, p) > 0 || self.adjacent(w, offset(p, [0, 1, 0], 1)) > 0 {
+                if self.adjacent(w, p) > 0 || self.upper_powered(w, p) {
                     15
                 } else {
                     0
@@ -296,12 +315,11 @@ impl Machines {
                 let directly_powered = NEIGHBORS
                     .into_iter()
                     .any(|d| d != facing && self.power(w, offset(p, d, 1), p) != 0);
-                // Pistons also sample the neighbours of the air space above.
-                let above = offset(p, [0, 1, 0], 1);
-                let quasi = NEIGHBORS
-                    .into_iter()
-                    .any(|d| d != [0, -1, 0] && self.power(w, offset(above, d, 1), above) != 0);
-                if directly_powered || quasi { 15 } else { 0 }
+                if directly_powered || self.upper_powered(w, p) {
+                    15
+                } else {
+                    0
+                }
             }
             _ => {
                 if self.adjacent(w, p) > 0 {

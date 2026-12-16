@@ -226,6 +226,19 @@ def validate_conduction(cases):
         levels = [15 if 1 <= t < 7 or 12 <= t < 18 else 0 for t in range(-delay, 23-delay)]
         expect(row, f"wire_branch_load/{key}", levels=levels, events=events[receiver])
 
+    upper = cases.get("wire_upper", {})
+    devices = ("Piston", "StickyPiston", "WoodDoor", "IronDoor")
+    shapes = ("end", "parallel", "bend", "junction", "edit")
+    require("wire_upper", upper.keys(), ("/".join(key) for key in product(sides, devices, shapes)))
+    for key, row in upper.items():
+        shape = key.split("/")[-1]
+        levels = [0]*21
+        if shape in ("end", "edit"):
+            levels[1:16] = [15]*15
+        if shape == "edit":
+            levels[6:11] = [0]*5
+        expect(row, f"wire_upper/{key}", levels=levels)
+
     floors = cases.get("wire_floor", {})
     supports = ("Stone", "Glass", "DoubleSlab", "Glowstone", "PistonHeadUp", "SoulSand")
     blocked = ("Cauldron", "CauldronFull", "Fence", "GlassPane", "Leaves", "LilyPad",
