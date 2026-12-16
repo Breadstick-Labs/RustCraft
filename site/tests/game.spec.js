@@ -439,6 +439,15 @@ test.describe('touch controls', () => {
   })
 
   test('Eat bypasses a dispenser in reach while Use loads it', async ({ page, context }) => {
+    // A slow display can deliver a cancellation and a second deliberate
+    // press before the game draws another frame.
+    await page.addInitScript(() => {
+      const next = window.requestAnimationFrame.bind(window)
+      window.requestAnimationFrame = fn => next(function paint(t) {
+        if (window.pausePaint) next(paint)
+        else fn(t)
+      })
+    })
     await survivalFixture(page, info => {
       const belt = info.explorer.pack.items.belt
       belt[0] = { id: 23, count: 1, meta: 0 }
@@ -496,6 +505,15 @@ test.describe('touch controls', () => {
     await touch('touchCancel')
     await expect(world).not.toHaveAttribute('aria-description')
     await touch('touchStart')
+    await expect(world).toHaveAttribute('aria-description', 'Eating')
+    await page.evaluate(() => { window.pausePaint = true })
+    try {
+      await touch('touchCancel')
+      await touch('touchStart')
+    } finally {
+      await page.evaluate(() => { window.pausePaint = false })
+    }
+    await frames(page, 6)
     await expect(world).toHaveAttribute('aria-description', 'Eating')
     await page.screenshot({ path: test.info().outputPath('touch-eating.png') })
     await expect(world).toHaveAttribute('aria-description', 'Meal finished', { timeout: 45000 })

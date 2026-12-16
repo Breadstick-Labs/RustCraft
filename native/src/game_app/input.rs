@@ -49,6 +49,8 @@ pub(super) struct PlayInput {
     use_pressed: bool,
     repeat_placement: bool,
     meal_buttons: u8,
+    #[cfg(any(target_arch = "wasm32", test))]
+    touch_meals: VecDeque<bool>,
     wheel_remainder: f32,
     placement: RepeatPlacement,
     forward_tap: Option<Instant>,
@@ -82,6 +84,8 @@ impl PlayInput {
         self.wheel_remainder = 0.;
         self.descend = false;
         self.sprint = false;
+        #[cfg(any(target_arch = "wasm32", test))]
+        self.touch_meals.clear();
         self.meal_buttons = 0;
         self.repeat_placement = false;
         self.use_edges.clear();
@@ -198,6 +202,8 @@ impl PlayInput {
         let selection = self.hotbar(input, slot);
         let selected = selection.unwrap_or(slot);
         if selected != slot {
+            #[cfg(any(target_arch = "wasm32", test))]
+            self.touch_meals.clear();
             self.use_edges.clear();
             self.meal_buttons = 0;
             self.repeat_placement = false;
@@ -344,7 +350,9 @@ impl PlayInput {
     #[cfg(any(target_arch = "wasm32", test))]
     pub(super) fn touch_meal(&mut self, explorer: &Explorer, slot: usize, pressed: bool) {
         if !pressed || !Self::touch_meal_label(explorer, slot).is_empty() {
-            self.meal_edge(pressed, 4, Command::Eat);
+            // The raw hook runs before pointer cancellation. Retain the
+            // surviving edges until any old gesture has been cleared.
+            self.touch_meals.push_back(pressed);
         }
     }
 
@@ -381,6 +389,12 @@ impl PlayInput {
             self.use_edges.clear();
             if (meal || holdable) && !explorer.interaction.resting() {
                 self.use_edges.push_back(Command::CancelWeapon);
+            }
+        }
+        #[cfg(any(target_arch = "wasm32", test))]
+        while let Some(pressed) = self.touch_meals.pop_front() {
+            if meal {
+                self.meal_edge(pressed, 4, Command::Eat);
             }
         }
         if meal {

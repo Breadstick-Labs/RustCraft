@@ -185,6 +185,42 @@ fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
 }
 
 #[test]
+fn cancellation_and_a_fresh_direct_hold_between_frames_preserve_only_the_new_gesture() {
+    for id in [366, 335, 373] {
+        let mut s = Session::with_stack(id, 1);
+        s.input.touch_meal(&s.explorer, 0, true);
+        s.frame(vec![]);
+        s.tick();
+        assert!(s.explorer.interaction.eating());
+        // The old finger was cancelled. A new finger pressed Eat or Drink
+        // before the OS gave the game another chance to paint.
+        s.input.touch_meal(&s.explorer, 0, false);
+        s.input.touch_meal(&s.explorer, 0, true);
+        s.ctx.begin_pass(Default::default());
+        s.ctx.input(|input| {
+            s.input
+                .pointer_edit(input, &s.explorer, 0, &Preferences::default(), true);
+        });
+        let _ = s.ctx.end_pass();
+        s.tick();
+        assert!(!s.explorer.interaction.eating());
+        for _ in 0..=MEAL_TICKS {
+            s.tick();
+        }
+        let left = s.explorer.pack.items.belt[0].map(|slot| slot.id);
+        assert_eq!(
+            left,
+            match id {
+                335 => Some(325),
+                373 => Some(374),
+                _ => None,
+            }
+        );
+        assert_eq!(s.explorer.journal.used.get(&id), Some(&1));
+    }
+}
+
+#[test]
 fn a_release_pause_or_slot_switch_on_the_last_incomplete_tick_keeps_the_meal() {
     for action in 0..3 {
         let mut s = Session::with_stack(366, 1);
