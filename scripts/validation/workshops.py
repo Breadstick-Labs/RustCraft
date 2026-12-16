@@ -135,3 +135,34 @@ def validate_craft_gestures(cases):
         if room == "double":
             made = 8 if action == "quick" else 4
         expect(row, f"craft_gesture/{key}", made=made, logs=3 - made // 4, recovered=made)
+
+
+def validate_wharf(cases):
+    # Encode only the two variable slots. Every other slot contains stone.
+    def item(number, count=1):
+        return dict(id=number, meta=0, count=count)
+
+    stone = item(1)
+    one, pair, spare = (item(124, n) for n in (1, 2, 3))
+    loaf, loaves, almost, room, full = (item(297, n) for n in (1, 2, 63, 62, 64))
+    visits = {
+        "last": ([pair, stone], [loaves, stone], "Sold"),
+        "split": ([one, one], [one, one], "NeedReeds"),
+        "merge": ([spare, room], [one, full], "Sold"),
+        "overflow": ([pair, almost], [loaf, full], "Sold"),
+        "partial": ([spare, almost], [spare, almost], "Full"),
+        "full": ([spare, stone], [spare, stone], "Full"),
+        "free": ([spare, None], [one, loaves], "Sold"),
+        "creative": ([pair, None], [pair, None], None),
+        "spare_desk": ([pair, None], [pair, None], "WrongDesk"),
+        "blocked": ([pair, None], [pair, None], None),
+        "sheep": ([pair, None], [one, None], None),
+    }
+    samples = cases.get("wharf", {})
+    require("wharf", samples.keys(), visits.keys())
+    for key, (before, after, notice) in visits.items():
+        sold = notice == "Sold"
+        hit = [26, 67, -1] if key == "blocked" else [27 if key == "spare_desk" else 26, 66, -2]
+        expect(samples[key], f"wharf/{key}", before=before, after=after, hit=hit, notice=notice,
+               stock=int(not sold), buyer=7 if sold else None, fed=key == "sheep", clue=sold,
+               mode="Creative" if key == "creative" else "Survival")

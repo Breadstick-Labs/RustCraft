@@ -422,6 +422,7 @@ def validate_samples(cases):
     dynamics.validate_catchment(cases)
     workshops.validate_craft_gestures(cases)
     workshops.validate_generated_chests(cases)
+    workshops.validate_wharf(cases)
     workshops.validate_brewing_visits(cases)
     workshops.validate_bottle_use(cases)
     workshops.validate_furnace_credit(cases)

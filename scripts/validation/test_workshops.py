@@ -6,6 +6,26 @@ import workshops
 
 
 class Workshops(unittest.TestCase):
+    def test_wharf_rejects_basket_sales_for_partial_stacks_and_foreground_animals(self):
+        with self.assertRaisesRegex(ValueError, "wharf coverage"):
+            workshops.validate_wharf({})
+        # Capture the independent expectations
+        # so the mutations below change one fact at a time.
+        rows = {}
+        def remember(_, label, **expected):
+            rows[label.split("/")[1]] = expected
+        from collections import defaultdict
+        with patch.object(workshops, "expect", side_effect=remember), patch.object(workshops, "require"):
+            workshops.validate_wharf({"wharf": defaultdict(dict)})
+        self.assertEqual(len(rows), 11)
+        workshops.validate_wharf({"wharf": rows})
+        for key, change in [("partial", dict(buyer=7)), ("sheep", dict(stock=0)),
+                            ("blocked", dict(fed=True)), ("split", dict(clue=True)),
+                            ("last", dict(after=rows["last"]["before"]))]:
+            invalid = rows | {key: rows[key] | change}
+            with self.subTest(case=key), self.assertRaisesRegex(ValueError, f"wharf/{key}"):
+                workshops.validate_wharf({"wharf": invalid})
+
     def test_furnace_counts_products_and_split_rewards_once(self):
         xp = {}
         for rate, ids in [(2, [4, 12, 16]), (3, [17]), (4, [21]), (6, [337]),

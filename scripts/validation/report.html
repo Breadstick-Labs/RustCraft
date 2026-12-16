@@ -175,6 +175,7 @@ const title = (group,key,row) => {
   if (group==="bottle") return (row.dose?.effect||"Plain bottle")+" · "+key;
   if (["cart_meal","use_receipt"].includes(group)) return item(key.split("/").at(-1))+" · "+key;
   if (group==="meal_cue") return item(row.item)+" · release at tick "+key.split("/")[1];
+  if (group==="wharf") return "Mill Counter · "+key.replaceAll("_"," ");
   if (group==="fishing_wait") return "Fishing · "+key;
   if (row.name) return row.name.replace(/([a-z])([A-Z])/g,"$1 $2")+" · "+key;
   if (group==="pair") {
@@ -221,6 +222,7 @@ for (const group of Object.keys(cases).sort()) {
     }
     if (["bottle_use","timed_drink"].includes(group)) ids.push("item:373");
     if (["dispenser_save","dispenser_upper"].includes(group)) ids.push("item:23");
+    if (group==="wharf") ids.push("item:124","item:125","item:297");
     if (group==="fishing_wait") ids.push("item:346");
     if (facts.entity) ids.push("entity:"+facts.entity);
     const direct="state:"+facts.name;
