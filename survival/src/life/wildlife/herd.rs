@@ -5,6 +5,18 @@ use terrain::{landing, water};
 
 const HOME_STOP: f32 = 0.5;
 
+// Stop short of pushing both heads through each other. Chickens have
+// shorter bodies. Partners on a step still need to get closer in X/Z
+// to meet the three-dimensional birth distance.
+fn court(me: Mob, mate: Point) -> Plan {
+    let stop = if me.kind == Creature::Chicken || me.at[1] != mate[1] {
+        0.95
+    } else {
+        1.49
+    };
+    Plan::go(Goal::Court, mate, 0.09).within(stop)
+}
+
 impl Brain {
     /// Count time spent actually grazing, not travel or time spent behind
     /// an obstacle. Grass stays intact, including player-built pastures.
@@ -42,7 +54,7 @@ impl Brain {
             return Plan::escape(me, wolf.at, 0.105);
         }
         if let Some(mate) = s.mate {
-            return Plan::go(Goal::Court, mate, 0.09).within(0.95);
+            return court(me, mate);
         }
         if me.young
             && let Some(parent) = s.closest(18., |m| !m.young && m.kind == me.kind)
@@ -199,7 +211,7 @@ impl Brain {
                 return chase(enemy, 0.15);
             }
             if let Some(mate) = s.mate {
-                return Plan::go(Goal::Court, mate, 0.09).within(0.95);
+                return court(me, mate);
             }
             return Plan::go(Goal::Follow, owner.feet, 0.13).within(2.5);
         }

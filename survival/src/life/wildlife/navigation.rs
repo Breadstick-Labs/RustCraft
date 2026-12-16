@@ -96,6 +96,14 @@ impl Navigation {
             self.route.pop();
         }
         let destination = self.route.last().copied().unwrap_or(plan.destination);
+        // Both partners advance from the same snapshot. Split the remaining
+        // distance after speed effects, with a little slack for rounding.
+        let stride = if plan.goal == Goal::Court && e.at[1] == plan.destination[1] {
+            let remaining = horizontal(e.at, plan.destination) - plan.stop;
+            stride.min((remaining + 0.01) * 0.5)
+        } else {
+            stride
+        };
         let next = towards(e.at, destination, stride);
         if let Some(place) = walk_step(w, me, e.at, next, cube) {
             e.at = place;

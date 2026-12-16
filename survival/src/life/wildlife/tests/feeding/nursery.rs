@@ -1,6 +1,64 @@
 use super::*;
 
 #[test]
+fn approaching_partners_share_the_last_step_even_with_swiftness() {
+    use Creature::*;
+    for kind in [Wolf, Cow, Sheep, Pig, Mooshroom, Chicken] {
+        for swift in [false, true] {
+            let (mut life, mut w) = arena();
+            let (farmer, p) = player(123, 0);
+            let a = add(&mut life, kind, -1, -2);
+            let b = add(&mut life, kind, 1, -2);
+            for id in [a, b] {
+                life.environment.love.insert(id, 600);
+                if kind == Wolf {
+                    life.environment.owner.insert(id, farmer.owner);
+                }
+            }
+            if swift {
+                life.alchemy.bottles.insert(50, 16418);
+                life.alchemy.tick(
+                    &[Impact {
+                        projectile: 50,
+                        item: 373,
+                        at: point(0, -2),
+                        owner: Some(farmer.owner),
+                    }],
+                    &mut life.entities,
+                    &life.environment.owner,
+                );
+                life.alchemy.finish_step(&life.entities, life.time);
+                for id in [a, b] {
+                    assert_eq!(life.alchemy.speed(id), 1.4);
+                }
+            }
+
+            // The adult skull reaches 0.70 blocks forward and 0.23 to
+            // either side. The noses may touch, but the heads must not merge.
+            let clearance = if kind == Chicken {
+                0.84
+            } else {
+                2. * 0.70_f32.hypot(0.23)
+            };
+            for t in 1..=50 {
+                life.tick_players(&mut w, [(&farmer, &p)]);
+                let gap = dist(mob(&life, a).at, mob(&life, b).at).sqrt();
+                assert!(
+                    gap >= clearance,
+                    "{kind:?} swift={swift} tick {t} gap {gap}"
+                );
+                if t == 2 {
+                    life = reload(&life);
+                    life.entities.reverse();
+                }
+                assert_eq!(life.entities.len(), if t < 50 { 2 } else { 3 });
+            }
+            assert!(matches!(life.entities[2].body, Body::Young(k) if k == kind));
+        }
+    }
+}
+
+#[test]
 fn newborn_has_room_between_or_beside_both_parents_after_reloading() {
     use Creature::*;
     for (kind, feed) in [
@@ -69,17 +127,51 @@ fn newborn_has_room_between_or_beside_both_parents_after_reloading() {
 }
 
 #[test]
+fn open_ground_leaves_room_beside_the_pair_and_a_lane_keeps_the_midpoint() {
+    let (mut life, mut w) = arena();
+    let center = point(0, 0);
+    let calf = Mob::unowned(Creature::Cow, center, true);
+    // The clear direction is diagonal, not aligned with a world axis.
+    let parents = [[0., center[1], 0.], [1., center[1], 1.]];
+    for at in parents {
+        life.entity(at, Body::Creature(Creature::Cow), 10);
+    }
+    let side = life.newborn_landing(&mut w, calf, parents).unwrap();
+    for p in parents {
+        assert!(dist(p, side) >= 1.);
+    }
+    assert!(dist(side, center) <= 1.);
+    life.growth_players.push(side);
+    let opposite = life.newborn_landing(&mut w, calf, parents).unwrap();
+    assert!(dist(side, opposite) > 1.);
+    assert!(dist(opposite, center) <= 1.);
+
+    let (mut life, mut w) = arena();
+    let parents = [[-0.24, center[1], 0.5], [1.24, center[1], 0.5]];
+    for at in parents {
+        life.entity(at, Body::Creature(Creature::Cow), 10);
+    }
+    for z in [-1, 1] {
+        w.set(0, Y, z, Block::Stone);
+    }
+    assert_eq!(life.newborn_landing(&mut w, calf, parents), Some(center));
+}
+
+#[test]
 fn occupied_landing_uses_a_clear_neighbor_and_waits_in_a_closed_pen() {
     let (mut life, mut w) = arena();
     let center = point(0, 0);
     let calf = Mob::unowned(Creature::Cow, center, true);
-    assert_eq!(life.newborn_landing(&mut w, calf), Some(center));
+    assert_eq!(
+        life.newborn_landing(&mut w, calf, [center; 2]),
+        Some(center)
+    );
     life.growth_players.push(center);
-    let side = life.newborn_landing(&mut w, calf).unwrap();
+    let side = life.newborn_landing(&mut w, calf, [center; 2]).unwrap();
     assert_ne!(side, center);
     assert_eq!(side[1], center[1]);
     life.entity(side, Body::Young(Creature::Cow), 10);
-    let second = life.newborn_landing(&mut w, calf).unwrap();
+    let second = life.newborn_landing(&mut w, calf, [center; 2]).unwrap();
     assert_ne!(second, center);
     assert_ne!(second, side);
     for x in -1..=1 {
@@ -89,17 +181,17 @@ fn occupied_landing_uses_a_clear_neighbor_and_waits_in_a_closed_pen() {
             }
         }
     }
-    assert_eq!(life.newborn_landing(&mut w, calf), None);
+    assert_eq!(life.newborn_landing(&mut w, calf, [center; 2]), None);
     // A gap over water, a hole or a hot surface is not a safe way out.
     for block in [Block::Water, Block::Fire, Block::Cactus, Block::Lava] {
         w.set(1, Y, 0, block);
-        assert_eq!(life.newborn_landing(&mut w, calf), None);
+        assert_eq!(life.newborn_landing(&mut w, calf, [center; 2]), None);
     }
     w.set(1, Y, 0, Block::Air);
     w.set(1, Y - 1, 0, Block::Air);
-    assert_eq!(life.newborn_landing(&mut w, calf), None);
+    assert_eq!(life.newborn_landing(&mut w, calf, [center; 2]), None);
     w.set(1, Y - 1, 0, Block::Stone);
-    let through = life.newborn_landing(&mut w, calf).unwrap();
+    let through = life.newborn_landing(&mut w, calf, [center; 2]).unwrap();
     assert_eq!(cell(through), [1, Y, 0]);
 }
 
