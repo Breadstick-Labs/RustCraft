@@ -237,14 +237,25 @@ impl Desktop {
         }
     }
 
-    fn update_audio(&mut self, home: bool) {
-        if matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none() {
-            self.audio.update(
+    fn gameplay_audio(&self) -> bool {
+        matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none()
+    }
+
+    fn footsteps(&mut self) {
+        if self.gameplay_audio() {
+            self.audio.footsteps(
+                &mut self.world,
                 self.player.feet,
                 &self.explorer,
                 self.prefs.sound,
-                self.prefs.music,
             );
+        }
+    }
+
+    fn update_audio(&mut self, home: bool) {
+        if self.gameplay_audio() {
+            self.audio
+                .update(&self.explorer, self.prefs.sound, self.prefs.music);
         } else {
             self.audio.pause();
         }

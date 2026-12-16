@@ -178,6 +178,7 @@ impl Desktop {
                     self.explorer.movement_speed(sprint),
                 );
             }
+            self.footsteps();
             self.stride.advance(
                 start,
                 self.player.feet,

@@ -2,6 +2,7 @@
 //! run off the render thread. A missing output device leaves the game playable.
 #[cfg(not(target_arch = "wasm32"))]
 use rodio::{OutputStreamBuilder, Source, buffer::SamplesBuffer};
+mod footsteps;
 mod interaction;
 mod wildlife;
 use rustcraft_survival::life::{ActionSound, Explorer};
@@ -95,74 +96,16 @@ fn gameplay_starts_music_and_respects_independent_gains() {
         ..Default::default()
     };
     let explorer = Explorer::default();
-    audio.update([0.; 3], &explorer, 1., 0.);
+    audio.update(&explorer, 1., 0.);
     assert!(rx.try_recv().is_err());
-    audio.update([0.; 3], &explorer, 0., 0.35);
+    audio.update(&explorer, 0., 0.35);
     let tone = rx.try_recv().unwrap();
     assert!(matches!(tone.cue, Cue::Music) && render(tone).iter().any(|v| v.abs() > 0.02));
     audio.edit(true, rustcraft_voxel::Block::Stone, 0.);
-    audio.update([0.; 3], &explorer, 1., 0.35);
+    audio.update(&explorer, 1., 0.35);
     assert!(rx.try_recv().is_err());
     audio.edit(true, rustcraft_voxel::Block::Stone, 1.);
     assert!(matches!(rx.try_recv().unwrap().cue, Cue::Place));
-}
-
-#[test]
-fn dry_steps_sit_below_action_cues_and_follow_the_effects_slider() {
-    for sound in [0., 0.7, 1.] {
-        let (tx, rx) = mpsc::sync_channel(8);
-        let mut audio = Audio {
-            tx: Some(tx),
-            ..Default::default()
-        };
-        let mut explorer = Explorer::default();
-        for x in 0..=2 {
-            audio.update([x as f32, 10., 0.], &explorer, sound, 0.);
-        }
-        if sound == 0. {
-            assert!(rx.try_recv().is_err());
-            continue;
-        }
-        let step = rx.try_recv().unwrap();
-        assert!(matches!(step.cue, Cue::Step));
-        assert!((step.gain - 0.4 * sound).abs() < f32::EPSILON);
-        assert!(rx.try_recv().is_err());
-
-        explorer.vitals.air -= 1;
-        explorer.vitals.health -= 1;
-        audio.update([3., 10., 0.], &explorer, sound, 0.);
-        audio.update([4., 10., 0.], &explorer, sound, 0.);
-        let hurt = rx.try_recv().unwrap();
-        let water = rx.try_recv().unwrap();
-        assert!(matches!(hurt.cue, Cue::Hurt) && hurt.gain == sound);
-        assert!(matches!(water.cue, Cue::Water) && water.gain == sound);
-        assert!(rx.try_recv().is_err());
-    }
-}
-
-#[test]
-fn flight_discards_stride_and_landing_starts_a_new_one() {
-    let (tx, rx) = mpsc::sync_channel(16);
-    let mut audio = Audio {
-        tx: Some(tx),
-        ..Default::default()
-    };
-    let mut explorer = Explorer::default();
-    audio.update([0., 10., 0.], &explorer, 1., 0.);
-    audio.update([1.5, 10., 0.], &explorer, 1., 0.);
-    explorer.flying = true;
-    explorer.vitals.health -= 1;
-    for x in 2..9 {
-        audio.update([x as f32, 10., 0.], &explorer, 1., 0.);
-    }
-    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Hurt));
-    assert!(rx.try_recv().is_err());
-    explorer.flying = false;
-    audio.update([9., 10., 0.], &explorer, 1., 0.);
-    audio.update([10., 10., 0.], &explorer, 1., 0.);
-    assert!(rx.try_recv().is_err());
-    audio.update([11., 10., 0.], &explorer, 1., 0.);
-    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Step));
 }
 
 #[derive(Default)]
@@ -294,7 +237,7 @@ impl Audio {
     pub fn blast(&mut self, gain: f32) {
         self.play(Cue::Blast, gain);
     }
-    pub fn update(&mut self, feet: [f32; 3], explorer: &Explorer, sound: f32, music: f32) {
+    pub fn update(&mut self, explorer: &Explorer, sound: f32, music: f32) {
         let now = Instant::now();
         self.ambient.set(music);
         let health = explorer.vitals.health;
@@ -304,24 +247,6 @@ impl Audio {
             .is_some_and(|hp| health < hp)
         {
             self.play(Cue::Hurt, sound);
-        }
-        if explorer.flying || explorer.mount.is_some() {
-            self.previous_feet = None;
-            self.stride = 0.;
-        } else if let Some(prev) = self.previous_feet.replace(feet) {
-            let d = (feet[0] - prev[0]).hypot(feet[2] - prev[2]);
-            if d < 2. && (feet[1] - prev[1]).abs() < 0.08 {
-                self.stride += d;
-                if self.stride > 1.8 {
-                    self.stride = 0.;
-                    if explorer.vitals.air < 300 {
-                        self.play(Cue::Water, sound);
-                    } else {
-                        // Keep the repeated walking cue about 8 dB below full-gain actions.
-                        self.play(Cue::Step, sound * 0.4);
-                    }
-                }
-            }
         }
         if music > 0.
             && self
@@ -355,7 +280,7 @@ fn title_only_starts_once_and_live_music_fades_between_screens() {
     assert!(matches!(rx.try_recv().unwrap().cue, Cue::Title));
     assert_eq!(audio.fader.gain(), 0.25);
     audio.title(0.);
-    audio.update([0.; 3], &Explorer::default(), 0., 0.75);
+    audio.update(&Explorer::default(), 0., 0.75);
     assert_eq!(audio.fader.gain(), 0.);
     assert_eq!(audio.ambient.gain(), 0.75);
     assert!(rx.try_recv().is_err());
