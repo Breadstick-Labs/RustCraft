@@ -9,6 +9,21 @@ const DARK: Rgb = [77, 43, 31];
 const STEEL: Rgb = [92, 107, 119];
 const PIN: Rgb = [245, 184, 73];
 
+// Set each warm pin into a joint so the open cells stay clear when
+// viewed against grass. A lighter inner edge survives small slot sizes.
+pub(super) fn spawner(x: u32, y: u32) -> Option<Rgb> {
+    let (a, b) = (x.min(15 - x), y.min(15 - y));
+    match (a, b) {
+        (1, 1) | (5, 5) => Some(PIN),
+        (1, 2) | (2, 1) => Some([185, 96, 43]),
+        (0, _) | (_, 0) => Some([38, 49, 62]),
+        (1, _) | (_, 1) if x == 1 || y == 1 => Some([124, 150, 158]),
+        (1, _) | (_, 1) => Some(STEEL),
+        (5, _) | (_, 5) => Some([65, 83, 97]),
+        _ => None,
+    }
+}
+
 pub(super) fn door(wood: bool, face: u32, x: u32, y: u32) -> Option<Rgb> {
     let (edge, trim, base, light) = if wood {
         (DARK, [107, 57, 30], TIMBER, HONEY)
@@ -136,6 +151,13 @@ mod tests {
 
     #[test]
     fn openings_have_empty_centers_and_framed_edges() {
+        for x in [3, 8, 12] {
+            for y in [3, 8, 12] {
+                assert!(spawner(x, y).is_none());
+                assert!(spawner(5, y).is_some());
+                assert!(spawner(x, 10).is_some());
+            }
+        }
         for wood in [true, false] {
             assert!(door(wood, 1, 5, 5).is_none());
             assert!(door(wood, 0, 5, 5).is_some());

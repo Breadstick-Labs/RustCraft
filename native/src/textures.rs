@@ -360,8 +360,9 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         }
         58 => workshop::table(face, x, y),
         50 => surfaces::torch(face, x, y),
-        64 | 65 | 71 | 96 | 101 | 102 => {
+        52 | 64 | 65 | 71 | 96 | 101 | 102 => {
             let paint = match id {
+                52 => panels::spawner(x, y),
                 64 | 71 => panels::door(id == 64, face, x, y),
                 65 => panels::ladder(face, x, y),
                 96 => panels::hatch(x, y),
@@ -506,15 +507,6 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
                 [85, 84, 73]
             } else {
                 [168, 116, 67]
-            }
-        }
-        52 => {
-            if x.is_multiple_of(5) || y.is_multiple_of(5) {
-                [52, 63, 75]
-            } else if n % 21 == 7 {
-                [218, 122, 44]
-            } else {
-                return [0; 4];
             }
         }
         55 => {
