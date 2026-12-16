@@ -6,22 +6,60 @@ The site ships the encoded files in [public/hero](public/hero/) and the link ima
 
 ## Direct and capture
 
-The 1.5.0 shoot uses the renderer and assets from gameplay revision `39dea71`. The old recorder revision `923b80d` was unavailable, so this version reconstructs the six shots from the 1.2.1 film, its frame counts and its seeds. Keep the [recorder](../native/src/renderer/studio/cinema.rs), [sets](../native/src/renderer/studio/cinema/sets.rs) and [camera paths](../native/src/renderer/studio/cinema/direction.rs) together. They compile only in native Item Studio tests.
+The [Before Nightfall script](../examples/shots/before-nightfall.shot) is the shot list, action and camera source for this loop. In [QA Studio](../docs/item-studio.md), choose **Scripts → Examples → Before Nightfall**. Use [the language guide](../docs/shot-scripting.md) to change a keyframe or rehearse a cut. For an artwork refresh, leave the script unchanged and use a separate output directory for each take.
 
-The recorder draws the real terrain, sky, avatars, particles and creatures without the HUD. The two peers wear the Shore Scout and Lantern Keeper outfits. Their movements and the edits are staged in disposable wilderness worlds. The film compresses construction and time of day. The game ships without these sets.
+The 1.5.0 master used the renderer and assets from gameplay revision `39dea71`. The old recorder revision `923b80d` was unavailable, so the 1.5.0 shoot reconstructed the six shots from the 1.2.1 film, its frame counts and seeds. The script preserves the 1.5.0 staging, including the original dusk brightness calculation. The [recorder](../native/src/renderer/studio/cinema.rs) draws the game’s terrain, sky, avatars, particles and creatures without the HUD. The explorers wear the Shore Scout and Lantern Keeper outfits. The [sets](../native/src/renderer/studio/cinema/sets.rs) exist in disposable wilderness worlds. The script compresses construction and time of day.
 
-| Production order | Frames at 30 fps | Direction |
-| --- | ---: | --- |
-| Dawn | 108 | Seed 21333. Follow both players through the flowers toward the sunrise. |
-| Timber | 75 | Seed 16427. Move close enough to see the wood chips. |
-| Rise | 180 | Orbit the site as the floor, walls, roof, chimney, lights and garden appear. |
-| Porch | 87 | Hold on the finished house. Have the players turn together. |
-| Crossing | 114 | Seed 37338. Lift the camera over the bridge. |
-| Charge | 156 | Return to seed 16427. Reveal the crowd, then pass behind the timber post. |
+| Shot | Frames at 30 fps | Output frames, inclusive | Direction |
+| --- | ---: | --- | --- |
+| Dawn | 108 | 705–719, then 0–92 | Seed 21333. Follow both players through the flowers toward sunrise. |
+| Timber | 75 | 93–167 | Seed 16427. Move close enough to see the wood chips. |
+| Rise | 180 | 168–347 | Orbit the site as the floor, walls, roof, chimney, lights and garden appear. |
+| Porch | 87 | 348–434 | Hold on the finished house. Have the players turn together. |
+| Crossing | 114 | 435–548 | Seed 37338. Lift the camera over the bridge. |
+| Charge | 156 | 549–704 | Return to seed 16427. Reveal the crowd, then pass behind the timber post. |
 
-The recorder places the export boundary 15 frames into Dawn. Frames 719 and 0 are consecutive moments on the same moving camera path. Keep the action on the right to clear the desktop headline. Review the scaffold ascent and descent, roof, bridge, gate and timber wipe at both phone and ultrawide widths.
+`start 15` puts the export boundary 15 frames into Dawn. Output frames 719 and 0 are local frames 14 and 15 on one continuous move. Review that seam, the timber wipe at 704–705 and both sides of every cut. Sample frames 45, 124, 300, 395, 485 and 641 to check all six shots. Keep the action on the right to clear the desktop headline. Review the scaffold ascent and descent, roof, bridge, gate and wipe at phone and ultrawide widths.
 
-Use the repository Rust toolchain, a wgpu graphics adapter, FFmpeg and ffprobe. Start with an empty output directory. For a sparse 640 × 360 proof, set `RUSTCRAFT_PROOF=1` and use a separate destination. From the repository root, run the following for the full master.
+### Record a local master
+
+From the repository root use the pinned Rust toolchain, a WGPU graphics adapter, Node 24, FFmpeg with libx264 and ffprobe. Choose a fresh output directory. The [recording script](../scripts/record-hero.mjs) renders the frames to `target/cinema/frames` and grades `target/cinema/before-nightfall.mp4`. It leaves published assets untouched.
+
+```sh
+node scripts/record-hero.mjs target/cinema --verify
+```
+
+`--verify` checks the scene, decoded pixels and graded MP4 against the 1.5.0 master. The reference machine used an Apple M2 Pro with Metal, Rust 1.100.1 in the `desktop` profile and FFmpeg 9.0.1 with libx264. GPU, driver, compiler and encoder differences can affect the hashes. Omit `--verify` to record a local baseline on a different setup.
+
+| Reference | SHA-256 |
+| --- | --- |
+| Scene | `52cef754e6d444027202f5ae4ac39c9310d2ecd63886714421efe6ed52626b8e` |
+| Decoded RGBA | `f462f396a88aa8bf94b116402603c32253592317e5783e00539d14b6acd27f94` |
+| Graded MP4 | `5f98707aeec6ebe209bca8bb4b0125babab8715ae78964bd5fe53a97a40f1381` |
+
+For the first two rows, concatenate the 720 corresponding lowercase hex hashes from `film.json` in output order without separators, then hash that ASCII string. Each PNG combines three camera exposures at 3840 × 2160 into one 1920 × 1080 image. For each local frame `f`, samples `i = 0, 1, 2` use `f + (i + 0.5) * 0.55 / 3`. Actors advance once per frame at sample zero. Studio checks camera clearance at each exposure.
+
+### Rehearse a few frames or change the artwork
+
+Build the standalone tool. `--preview` changes the dimensions and `--step` skips output files. Both keep the timing, actor updates and camera samples. Use the full-resolution range for a strict comparison with the master frames.
+
+```sh
+cargo build --locked --profile desktop -p rustcraft-native --features item-studio --bin rustcraft-studio
+target/desktop/rustcraft-studio film examples/shots/before-nightfall.shot target/cinema-proof --preview --step 15
+target/desktop/rustcraft-studio film examples/shots/before-nightfall.shot target/cinema-timber --range 93 167
+target/desktop/rustcraft-studio compare target/cinema/frames target/cinema-timber
+```
+
+For a new terrain atlas, `--pack` with `--verify` checks the reference staging only. [Compare the takes](../docs/shot-scripting.md#compare-two-takes) to count changed images and inspect the result before replacing any website files.
+
+```sh
+node scripts/record-hero.mjs target/cinema-wood --pack path/to/terrain.png --verify
+target/desktop/rustcraft-studio compare target/cinema/frames target/cinema-wood/frames --art
+```
+
+### Reproduce the grade manually
+
+The existing ignored capture test also renders the script. Use this as an alternative in a fresh directory. With `RUSTCRAFT_PROOF=1` the test writes sparse preview frames, so leave that variable unset for the encoder.
 
 ```sh
 RUSTCRAFT_FILM="$PWD/target/cinema/frames" cargo test --locked --profile desktop \
@@ -31,8 +69,6 @@ ffmpeg -framerate 30 -i target/cinema/frames/%04d.png -frames:v 720 \
   -an -c:v libx264 -crf 14 -preset medium -colorspace bt709 -color_primaries bt709 \
   -color_trc bt709 -movflags +faststart target/cinema/before-nightfall.mp4
 ```
-
-Each frame combines three camera exposures at 3840 × 2160 into one 1920 × 1080 PNG. Actors advance once per frame. The recorder checks the camera against loaded blocks and uses the game’s clear-weather lighting. The 1.5.0 master used for the site has SHA-256 `5f98707aeec6ebe209bca8bb4b0125babab8715ae78964bd5fe53a97a40f1381`. GPU, encoder and toolchain differences can affect pixels and hashes.
 
 ## Encode and publish the website assets
 

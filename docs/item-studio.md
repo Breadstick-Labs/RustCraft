@@ -1,12 +1,27 @@
-# RustCraft Item Studio
+# RustCraft QA Studio
 
-Open the developer catalog from the repository root. The native client needs a WGPU adapter. Normal packages omit the feature and WebAssembly excludes it even when the feature is selected.
+**[Download QA Studio](https://rustcraft.breadsticklabs.com/#studio)** · [Write your first shot](shot-scripting.md#your-first-shot) · [Test a texture pack](#test-a-terrain-pack) · [Compare catalog exports](#compare-a-change)
 
-```sh
-cargo run --locked --profile desktop -p rustcraft-native --features item-studio -- --item-studio
-```
+QA Studio is an optional desktop app. Use **Items** to inspect blocks, inventory icons, outfits and hand poses. Use **Scripts** to stage a scene, direct a camera and export a sequence of frames or a [video](shot-scripting.md#make-a-video). Both views use RustCraft’s renderer and a temporary world in memory. You can work offline without installing the game, choosing a player profile, opening a save or connecting to a server.
 
-The viewer runs on a small in-memory world. It never selects a gameplay profile, opens a save or connects to a host. Its terrain, lighting, pickup, explorer and first-person passes share the desktop game's rendering code. The preview camera and the fixed floor are test fixtures.
+## Try a scene
+
+1. Extract the archive for your computer. Open **RustCraft Studio.app** on macOS, **rustcraft-studio.exe** on Windows or **rustcraft-studio** on Linux. The window and image exports need a graphics adapter supported by WGPU.
+2. Select **Scripts** and press **Play**. In **Workshop**, Ada approaches the wood, breaks a log and puts a torch in its place. Pause and step from frame 29 to 30 to see the chips.
+3. Choose **Examples → Before Nightfall** for the homepage film. Select **Prepare** to render all previews in advance, then press **Play**. **Jump to shot → Timber** goes straight to the trees. Drag the timeline to inspect the action.
+4. Choose **Save as…** to keep your own copy. The [shot guide](shot-scripting.md) walks through a new scene, camera moves, interactions and making a video. **Items** takes you back to the catalog.
+
+## Run commands
+
+For batch renders, open a terminal in the extracted folder. Whenever a command begins with `./rustcraft-studio`, use the launcher for your platform.
+
+| Platform | Example |
+| --- | --- |
+| Linux | `./rustcraft-studio edit examples/shots/workshop.shot` |
+| Windows PowerShell | `.\rustcraft-studio.exe edit examples/shots/workshop.shot` |
+| macOS Terminal | `"./RustCraft Studio.app/Contents/MacOS/rustcraft-studio" edit examples/shots/workshop.shot` |
+
+Run `./rustcraft-studio --help` for usage, `--version` for the release number or `--smoke-test` to rehearse the bundled scripts without a GPU. For a source checkout, see [Build from source](#build-from-source). The release includes scripts and these guides alongside the app. The catalog HTML report and gameplay checks later in this guide use additional tools from the [source repository](https://github.com/Breadstick-Labs/RustCraft).
 
 ## Inspect a case
 
@@ -36,48 +51,65 @@ The **Item** and **Worn** tiles show the loose sprite and the material sampled b
 
 For a paired bed, the source list includes the plank frame and wool pillow. Try `terrain:105` to find wool and every bed with a pillow. The original single-cell bed (`#26`) only displays the mattress. Where code supplies the placed colors, Studio names the drawing function. For instance, editing a rail's assigned terrain tile leaves the colors drawn by `machine_art::device` unchanged.
 
-Select **Food and drinks**, then switch on **Eat**, **Drink** or **Drink milk**. The progress slider scrubs the same action in first person and on the explorer. Space plays the meal at game speed. Browse to another food to compare at the same tick, or choose another kind of item to leave the pose. The studio drives the hand and observer gesture without consuming an item.
+Select **Food and drinks**, then switch on **Eat**, **Drink** or **Drink milk**. The progress slider scrubs the same action in first person and on the explorer. Space plays the meal at game speed. Browse to another food to compare at the same tick, or choose another kind of item to leave the pose. Studio drives the hand and observer gesture without consuming an item.
 
 To compare held items against a particular block, search for a state such as `#312` and select **Pin in first person**. Studio returns to the stack list. Choose `374:0` for the empty glass, then `373:0` and **Drink**. The background keeps the selected water level while the other panes follow the current item. A pin uses the standing player's camera and a single placed block at ground height. It leaves the exported regression sheets unchanged. In portrait, the close view crops the sides of the cauldron to keep the lowest waterline visible.
 
 The inventory area uses the game slot painter at ordinary and enlarged sizes. The second slot shows the maximum stack or a partially worn item where applicable. The explorer wears armor in its slot and carries other items. For planting, pouring, signs, pictures and vehicles, the main view shows the corresponding world object. A centered model uses the unposed grip geometry and hand material. Texture tiles show source pixels before shading, tint and procedural additions. A tile alone can differ from the finished object.
 
-Use a PNG from a working directory to test a terrain pack. It goes through the game's 256 × 384 atlas loader, including its fallback for missing workshop tiles. Edit the file and press F5 to reload it. A failed reload leaves the last valid texture in place. Item sprites are generated in Rust, so changes to their source require a rebuild.
+## Test a terrain pack
 
-For leaves, the oak face uses the pack's colors directly. Spruce and birch use the same cutouts and derive shading from the pack's brightness. Their cool and yellow-green hues come from the game palette. Compare the atlas view with the finished icon to inspect this tint.
+In either view, choose **Terrain → Save original PNG…**. Save a new file called `wood.png`. This gives you RustCraft’s unmodified 256 × 384 terrain atlas, with 16 × 16 tiles. Studio refuses to overwrite an existing template.
+
+Open the new PNG in a pixel editor. For a bark test, edit tile `terrain:51`, the fourth tile in the fourth row. Counting from zero at the top left, that is X = 48–63 and Y = 48–63. The next two tiles hold the log’s cut ends. Retain the atlas dimensions and transparency. The game fills missing workshop tiles when loading older packs.
+
+Choose **Terrain → Open PNG…** to preview `wood.png`. Use **Terrain → Use original** to return to the default art at the same frame. You can also load the pack at startup.
 
 ```sh
-target/desktop/rustcraft-native --item-studio --pack path/to/terrain.png
+./rustcraft-studio --pack wood.png
 ```
+
+Search for `17:0` to inspect a log or `terrain:51` for the items that use its bark. Hover over the source tiles to see the unlit pixels. Switch to **Scripts** and play **Workshop**. Save a change to `wood.png` in your pixel editor, then press **F5** in Studio. Both views use the reloaded terrain. A failed reload leaves the last valid texture in place. [Compare two takes](shot-scripting.md#compare-two-takes) to check that the new artwork kept the staging and timing.
+
+Leaves illustrate the difference between source art and final shading. Oak uses the pack’s colors directly. Spruce and birch use the same cutouts and derive their brightness from the pack. Their cool and yellow-green hues come from the game palette.
+
+A pack changes terrain faces. The game generates item sprites in Rust, so changing their source requires a rebuild. You can stage creatures in a script, including the [gallery flock](../examples/shots/gallery.shot). See the [Studio roadmap](studio-roadmap.md) for proposed texture editing and mob inspection tools.
 
 ## Save one view or a full baseline
 
-The following commands assume the feature-enabled binary from the first step. On Windows use `target/desktop/rustcraft-native.exe`. A subsequent default build can replace the binary, so rebuild with `--features item-studio` when switching back. Use a new filename for a preview or an empty directory for an export.
+Use a new filename in an existing directory for a preview or an empty directory for an export. Quote `#` keys in the terminal so the shell passes them to Studio. A preview writes a PNG of the viewer with the chosen case selected. Run the commands you need.
 
 ```sh
-target/desktop/rustcraft-native --item-studio preview 355:0 target/bed.png
-target/desktop/rustcraft-native --item-studio preview '#301' target/slice.png
-target/desktop/rustcraft-native --item-studio preview '#312' target/low-water.png
-target/desktop/rustcraft-native --item-studio preview '#0' target/empty.png
-target/desktop/rustcraft-native --item-studio preview 32:0 target/portrait.png 9:16
-target/desktop/rustcraft-native --item-studio preview 260:0 target/bite.png 9:16 meal
-target/desktop/rustcraft-native --item-studio preview 335:0 target/sip.png explorer meal
-target/desktop/rustcraft-native --item-studio preview 373:8193 target/drink.png 9:16 meal
-target/desktop/rustcraft-native --item-studio preview 374:0 target/glass.png 16:9 at '#314'
-target/desktop/rustcraft-native --item-studio preview 373:0 target/raised.png 9:16 meal at '#312'
-target/desktop/rustcraft-native --item-studio preview '#286' target/base.png underside
-target/desktop/rustcraft-native --item-studio preview 66:0 target/bend.png corner
-target/desktop/rustcraft-native --item-studio preview 85:0 target/fence.png row-x
-target/desktop/rustcraft-native --item-studio preview 45:0 target/brick-wall.png wall
-target/desktop/rustcraft-native --item-studio preview 98:0 target/stone-floor.png floor
-target/desktop/rustcraft-native --item-studio preview 303:0 target/chain.png explorer set
-target/desktop/rustcraft-native --item-studio export target/studio/baseline
+./rustcraft-studio preview 355:0 bed.png
+./rustcraft-studio preview '#301' slice.png
+./rustcraft-studio preview '#312' low-water.png
+./rustcraft-studio preview '#0' empty.png
+./rustcraft-studio preview 32:0 portrait.png 9:16
+./rustcraft-studio preview 260:0 bite.png 9:16 meal
+./rustcraft-studio preview 335:0 sip.png explorer meal
+./rustcraft-studio preview 373:8193 drink.png 9:16 meal
+./rustcraft-studio preview 374:0 glass.png 16:9 at '#314'
+./rustcraft-studio preview 373:0 raised.png 9:16 meal at '#312'
+./rustcraft-studio preview '#286' base.png underside
+./rustcraft-studio preview 66:0 bend.png corner
+./rustcraft-studio preview 85:0 fence.png row-x
+./rustcraft-studio preview 45:0 brick-wall.png wall
+./rustcraft-studio preview 98:0 stone-floor.png floor
+./rustcraft-studio preview 303:0 chain.png explorer set
+./rustcraft-studio export target/studio/baseline
+```
+
+### Build the optional HTML report
+
+Run the Python steps from a source checkout. If you exported from a downloaded app, substitute the full path to that export for `target/studio/baseline`.
+
+```sh
 python3 scripts/validation/item_report.py target/studio/baseline
 ```
 
 Open `target/studio/baseline/index.html` in a browser. No web server or external resources are needed. Click a case heading for a direct link. Back restores the current filters and page, including after a tile lookup. Zoom enlarges both strips of a comparison. Scrolling either strip moves the other to the same position.
 
-Day and night cards link to one another. To connect blocks to the exact stack and Creative pick result, run the gameplay probes from the same checkout and supply their report to Item Studio.
+Day and night cards link to one another. To connect blocks to the exact stack and Creative pick result, run the gameplay probes from the same checkout and supply their report to QA Studio.
 
 ```sh
 python3 -B scripts/validation/run.py
@@ -107,10 +139,10 @@ The empty cauldron (`#118`) and its three water levels (`#312` through `#314`) s
 
 ## Compare a change
 
-After rebuilding with the same feature, export to another directory. The tool matches cases by identity, independent of sheet order. Keep both directories together when sharing a local comparison.
+For scripted captures, [compare takes](shot-scripting.md#compare-two-takes). To compare the item catalog, export the candidate to a new directory, then run the report from the source checkout. The tool matches cases by identity, independent of sheet order. Keep both directories together when sharing a local comparison.
 
 ```sh
-target/desktop/rustcraft-native --item-studio export target/studio/candidate
+./rustcraft-studio export target/studio/candidate
 python3 scripts/validation/item_report.py target/studio/candidate --baseline target/studio/baseline --check
 ```
 
@@ -124,7 +156,7 @@ Coverage counts pixels whose RGB differs by more than four levels in at least on
 
 ## Carry review notes across exports
 
-The [1.5.0 audit](validation/item-audit-1.5.0.md) includes a [CSV review](validation/item-audit-1.5.0.csv) with observations and follow-ups for all 384 stacks and 315 states.
+The [1.5.0 audit](https://github.com/Breadstick-Labs/RustCraft/blob/v1.5.0/docs/validation/item-audit-1.5.0.md) includes a [CSV review](https://github.com/Breadstick-Labs/RustCraft/blob/v1.5.0/docs/validation/item-audit-1.5.0.csv) with observations and follow-ups for all 384 stacks and 315 states.
 
 Pass `--notes path/to/review.csv` to the report. Use the following header and one observation per related group. Each key must appear at most once. Stack notes cover both lighting conditions. State IDs start with `#`, including `#0` for air. The optional follow-up records how a later pass addressed the finding.
 
@@ -135,6 +167,17 @@ keys,subject,verdict,observation,follow_up
 
 The catalog combines the live item registry, Creative palette, block variants, crafting and smelting outputs, and the reachable brewing graph. Stack counts, wear and enchantments do not create extra model identities. Facing, activation and growth belong to the separate block-state list. For a new material, add any new metadata source to `renderer/studio/catalog.rs` and extend its coverage tests. Keep new mesh and icon logic in the game so both viewers see it.
 
+## Build from source
+
+Run the following from the repository root with the [development prerequisites](https://github.com/Breadstick-Labs/RustCraft#development).
+
+```sh
+cargo run --locked --profile desktop -p rustcraft-native --features item-studio --bin rustcraft-studio
+cargo run --locked --profile desktop -p rustcraft-native --features item-studio -- --item-studio
+```
+
+These are alternative launch commands. The first starts the standalone tool. Use `target/desktop/rustcraft-studio` in place of `./rustcraft-studio` in these guides. The second opens Studio through the existing `target/desktop/rustcraft-native --item-studio` entry point. Append the same subcommands to either launcher. Add `.exe` to binary names on Windows. Building the default game again can replace that local binary, so specify `--features item-studio` when rebuilding the development viewer. The regular player downloads and browser game omit the Studio tools.
+
 ## Verify changes to the viewer
 
 ```sh
@@ -142,10 +185,10 @@ cargo test --locked --profile desktop -p rustcraft-native --features item-studio
 python3 -B -m unittest discover -s scripts/validation -p 'test_item_report.py'
 ```
 
-The input, pack reload and pinned waterline checks need a local WGPU adapter. Include them when a GPU is available.
+The input, pack reload, pinned waterline and scripted rendering checks need a local WGPU adapter. Include them when a GPU is available.
 
 ```sh
 cargo test --locked --profile desktop -p rustcraft-native --features item-studio renderer::studio:: -- --include-ignored --skip studio::cinema::capture
 ```
 
-The [website recorder](../site/HERO.md#direct-and-capture) writes a separate sequence of frames and needs its own empty output folder. Run it separately to reproduce the film or gallery.
+The [website recorder](https://github.com/Breadstick-Labs/RustCraft/blob/v1.5.0/site/HERO.md#direct-and-capture) writes a separate sequence of frames and needs its own empty output folder. Run it separately to reproduce the film or gallery.

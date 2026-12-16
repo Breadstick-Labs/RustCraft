@@ -6,7 +6,7 @@ Inspired by Minecraft. RustCraft is not an official Minecraft product and is not
 
 RustCraft is a first-person voxel game for desktop and WebAssembly, written in Rust. Start with an empty pack in a seeded Overworld, mine and craft your first shelter, build railways and redstone machines, and venture through the Nether to the End. Play solo, host from the game, or run a persistent dedicated server. The game draws on the November 2011 Minecraft Java 1.0 feature set. [What has been playtested](https://github.com/Breadstick-Labs/RustCraft/blob/v1.0.0-preview.1/docs/v1/native-candidate.md)
 
-[Download RustCraft](https://rustcraft.breadsticklabs.com/#download) · [Play in a browser](https://rustcraft.breadsticklabs.com/play/) · [Controls](#play) · [Play with AI agents](#play-with-ai-agents) · [Host a world with Docker](#multiplayer) · [Creature behavior](docs/v1/mob-behavior.md) · [Build and release](docs/delivery.md)
+[Download RustCraft](https://rustcraft.breadsticklabs.com/#download) · [Play in a browser](https://rustcraft.breadsticklabs.com/play/) · [QA Studio](#make-a-film-with-qa-studio) · [Controls](#play) · [Play with AI agents](#play-with-ai-agents) · [Host a world with Docker](#multiplayer) · [Creature behavior](docs/v1/mob-behavior.md) · [Build and release](docs/delivery.md)
 
 ## In this checkout
 
@@ -47,6 +47,12 @@ To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at 
 Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two clear, level blocks and aim at the mattress to use it. Click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
 **Compatibility.** Use matching 1.5 clients, agents and hosts (graphical protocol 24). [Back up your world](docs/server.md) before upgrading. Existing worlds keep their original terrain, even in unexplored areas. Start a new world for the Uplands landscape. Builds before 1.4 cannot read Uplands terrain. Builds before 1.5 cannot read saves containing a partly eaten cake or an active Hunger effect.
+
+## Make a film with QA Studio
+
+[Download RustCraft QA Studio](https://rustcraft.breadsticklabs.com/#studio) separately for Windows, macOS or Linux. It runs on its own. Choose **Scripts → Examples → Before Nightfall** to load the homepage film. Select **Prepare** to render a preview on your computer, then **Play**. Start with **Workshop** to change a camera move or time a block break. Export PNG frames for your video editor or choose **MP4 + frames** with FFmpeg installed.
+
+[Inspect items and try a texture pack](docs/item-studio.md) · [Write your first shot](docs/shot-scripting.md#your-first-shot) · [Browse example scripts](examples/shots/) · [Studio roadmap](docs/studio-roadmap.md)
 
 ## Play with AI agents
 

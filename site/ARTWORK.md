@@ -21,12 +21,13 @@ The eight 1.5.0 cards give short instructions directly on the page. Four open si
 | Grow a golden field | Gallery | 218 | |
 | Bridge the gorge | Hero | 485 | |
 
-Keep the frames from the [hero shoot](HERO.md#direct-and-capture). The gallery uses the same GPU recorder for staged scenes of the new artwork, animal care, meal gestures and bed poses. The mining sequence uses the standard player’s first-person preview with its HUD. Run these commands from the checkout root with an empty gallery output directory. Substitute the matching player binary if using an extracted release.
+Keep the frames from the [hero shoot](HERO.md#direct-and-capture). [Gallery](../examples/shots/gallery.shot) uses the same in-engine recorder for the flock, meal, bed, portal and field. Its five shots total 219 frames. In [QA Studio](../docs/shot-scripting.md), select **Scripts → Examples → Gallery** for a preview. The mining sequence comes from the native player’s first-person demo, including its HUD.
+
+Run these commands from the checkout root with an empty gallery output directory. For an extracted release, use the matching [standalone Studio launcher](../docs/item-studio.md#run-commands) for `film` and the player executable for `--window-smoke`.
 
 ```sh
-RUSTCRAFT_FILM="$PWD/target/cinema/gallery" RUSTCRAFT_GALLERY=1 \
-  cargo test --locked --profile desktop -p rustcraft-native --features item-studio \
-  studio::cinema::capture -- --ignored --nocapture
+cargo run --locked --profile desktop -p rustcraft-native --features item-studio --bin rustcraft-studio -- \
+  film examples/shots/gallery.shot target/cinema/gallery
 cargo build --locked --profile desktop -p rustcraft-native
 demo="$PWD/target/cinema/native/demo"
 mkdir -p "$demo"
@@ -34,6 +35,8 @@ RUSTCRAFT_DATA_DIR="$demo/profile" RUSTCRAFT_PREVIEW_DIR="$demo" RUSTCRAFT_PREVI
   target/desktop/rustcraft-native --window-smoke
 node site/scripts/render-gallery.mjs target/cinema
 ```
+
+For the original capture test, replace the `cargo run` step with `RUSTCRAFT_FILM="$PWD/target/cinema/gallery" RUSTCRAFT_GALLERY=1 cargo test --locked --profile desktop -p rustcraft-native --features item-studio studio::cinema::capture -- --ignored --nocapture`. Both paths use the Gallery script.
 
 The [encoder](scripts/render-gallery.mjs) writes 1280 × 720 WebP images at quality 87 and silent VP9 videos at 30 fps. It checks each clip’s length. On a machine without libwebp, the 1.5.0 capture used the same RGB and Sharp fallback as the hero. Confirm the chick, the roof, the ore break and the two different meal gestures in the finished clips. Run `npm run test:browser -- tests/website.spec.js` from `site/` for the responsive gallery and opt-in audio checks.
 
