@@ -116,6 +116,7 @@ impl Player {
         blocked_by(
             |x, y, z| world.edited_block([x, y, z]).unwrap_or(Block::Air),
             self.feet.into(),
+            self.feet.into(),
         )
     }
     pub fn valid(&self) -> bool {
@@ -349,7 +350,7 @@ impl Player {
             for axis in [0, 2, 1] {
                 let mut next = p;
                 next[axis] += stride[axis];
-                if blocked(world, next) {
+                if blocked_by(|x, y, z| world.get(x, y, z), p, next) {
                     if axis != 1 && can_step && delta[axis] != 0. {
                         for rise in [0.125, 0.25, 0.375, 0.5] {
                             let raised = next + Vec3::Y * rise;
@@ -488,9 +489,29 @@ pub fn occupied_cells(feet: [f32; 3]) -> impl Iterator<Item = [i32; 3]> {
         .flat_map(move |x| (lo.z..=hi.z).flat_map(move |z| (lo.y..=hi.y).map(move |y| [x, y, z])))
 }
 fn blocked(world: &mut World, p: Vec3) -> bool {
-    blocked_by(|x, y, z| world.get(x, y, z), p)
+    blocked_by(|x, y, z| world.get(x, y, z), p, p)
 }
-fn blocked_by(mut get: impl FnMut(i32, i32, i32) -> Block, p: Vec3) -> bool {
+// A door can swing through a standing player. During a single-axis sweep
+// allow a step back out on the player's own side of that panel. Static
+// queries pass the same position twice and still see the obstruction.
+fn leaving_door(panel: crate::shape::Bounds, from: Vec3, to: Vec3) -> bool {
+    let axis = if panel.min[0] == 0 && panel.max[0] == 16 {
+        2
+    } else {
+        0
+    };
+    let mid = (panel.min[axis] + panel.max[axis]) as f32 / 32.;
+    let step = to[axis] - from[axis];
+    // Resolve an exact tie toward the inside of the door's own cell.
+    let side = if from[axis] == mid {
+        0.5 - mid
+    } else {
+        from[axis] - mid
+    };
+    side * step > 0.
+}
+
+fn blocked_by(mut get: impl FnMut(i32, i32, i32) -> Block, from: Vec3, p: Vec3) -> bool {
     let (lo, hi) = bounds(p);
     let a = p - Vec3::new(HALF, 0., HALF) + Vec3::splat(0.0001);
     let b = p + Vec3::new(HALF, HEIGHT, HALF) - Vec3::splat(0.0001);
@@ -507,7 +528,11 @@ fn blocked_by(mut get: impl FnMut(i32, i32, i32) -> Block, p: Vec3) -> bool {
                 if shape_from(&mut get, cell, block, true)
                     .parts()
                     .iter()
-                    .any(|s| s.overlaps(a - base, b - base))
+                    .any(|s| {
+                        s.overlaps(a - base, b - base)
+                            && !(matches!(block.launch_id(), 64 | 71)
+                                && leaving_door(*s, from - base, p - base))
+                    })
                 {
                     return true;
                 }

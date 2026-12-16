@@ -425,12 +425,19 @@ impl Machines {
         }
     }
     pub fn interact(&mut self, w: &mut World, p: Cell, time: u64) -> bool {
-        let p = if read(w, p).is_upper_door() {
-            offset(p, [0, -1, 0], 1)
+        let hit = read(w, p);
+        let (p, block) = if hit.is_upper_door() {
+            // Before neighbor cleanup, a partial door can stand above an
+            // unrelated device. Only its own lower half may receive Use.
+            let lower = offset(p, [0, -1, 0], 1);
+            let base = read(w, lower);
+            if base != hit.door_state(false, hit.is_open_door()) {
+                return false;
+            }
+            (lower, base)
         } else {
-            p
+            (p, hit)
         };
-        let block = read(w, p);
         let id = tag(block);
         if id == 25
             && let Some(pitch) = self.tune_note(w, p)

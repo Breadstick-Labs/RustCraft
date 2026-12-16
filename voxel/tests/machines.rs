@@ -153,3 +153,28 @@ fn blast_primes_nearby_tnt_and_leaves_hard_boundary_intact() {
         [Effect::Blast(ref b)] if b.at==[17,119,0]
     ));
 }
+
+#[test]
+fn isolated_door_tops_cannot_use_the_wrong_controller() {
+    let base = [0, 116, 0];
+    let top = [0, 117, 0];
+    for (upper, unrelated) in [
+        (Block::UpperWoodDoor, Block::NoteBlock),
+        (Block::UpperIronDoor, Block::Lever),
+        (Block::UpperIronDoor, Block::WoodDoor),
+        (Block::UpperWoodDoor, Block::WoodDoorEast),
+        (Block::UpperWoodDoor, Block::UpperWoodDoor),
+    ] {
+        let (mut w, mut m) = (World::new(44), Machines::default());
+        w.set(0, 115, 0, Block::Stone);
+        w.set(0, 116, 0, unrelated);
+        w.set(0, 117, 0, upper);
+        assert!(!m.interact(&mut w, top, 1));
+        m.tick(&mut w, 1);
+        assert_eq!(m.note_pitch(base), 0);
+        assert_eq!(w.get(0, 116, 0), unrelated);
+        assert_eq!(w.get(0, 117, 0), upper);
+        assert!(m.take_effects().is_empty());
+        assert!(m.audible_devices(1, [0., 116., 0.]).next().is_none());
+    }
+}
