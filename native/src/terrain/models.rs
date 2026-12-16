@@ -49,6 +49,28 @@ pub(super) fn surface_light(
     light
 }
 
+// Only the top of the pool is exposed. The iron walls fill the perimeter
+// and the normal translucent water pass draws this surface over the base.
+pub(super) fn basin_surface(
+    mesh: &mut Vec<ColumnVertex>,
+    pos: ChunkPos,
+    [x, y, z]: [i32; 3],
+    bounds: Bounds,
+    light: u8,
+) {
+    let [left, _, near] = bounds.min;
+    let [right, level, far] = bounds.max;
+    let x = (pos.x * WIDTH as i32 + x) as f32;
+    let z = (pos.z * WIDTH as i32 + z) as f32;
+    let height = y as f32 + f32::from(level) / 16.;
+    let tile = face_tile(Block::Water, 1);
+    let rgb = color(Block::Water, 1, true);
+    for (u, v) in [(left, near), (left, far), (right, far), (right, near)] {
+        let point = [x + f32::from(u) / 16., height, z + f32::from(v) / 16.];
+        mesh.push(ColumnVertex::new(point, rgb, tile, light, 0));
+    }
+}
+
 fn covered(bounds: &Bounds, other: &[Bounds], axis: usize, positive: bool, plane: u8) -> bool {
     other.iter().any(|part| {
         let contact = if positive { part.min } else { part.max };
@@ -148,6 +170,41 @@ pub(super) fn append(
 mod tests {
     use super::*;
     use rustcraft_voxel::{Generator, World};
+
+    #[test]
+    fn basin_levels_add_only_an_upward_water_quad_inside_the_iron_walls() {
+        let mut w = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-513, 512);
+        let mut dry = Vec::new();
+        for level in 0..=3 {
+            w.set(-513, 122, 512, Block::cauldron(level));
+            let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+            let split = mesh
+                .iter()
+                .position(ColumnVertex::water)
+                .unwrap_or(mesh.len());
+            let (walls, water) = mesh.split_at(split);
+            if level == 0 {
+                assert!(water.is_empty());
+                dry = walls.to_vec();
+                continue;
+            }
+            assert_eq!(
+                bytemuck::cast_slice::<_, u8>(walls),
+                bytemuck::cast_slice::<_, u8>(&dry)
+            );
+            assert_eq!(water.len(), 4);
+            let y = 122. + f32::from(5 + 3 * level) / 16.;
+            for (vertex, [x, z]) in water
+                .iter()
+                .zip([[2., 2.], [2., 14.], [14., 14.], [14., 2.]])
+            {
+                assert_eq!(vertex.position(), [-513. + x / 16., y, 512. + z / 16.]);
+                assert_eq!(vertex.material & 511, face_tile(Block::Water, 1) as u16);
+                assert_eq!(vertex.color_light[3] >> 4, 15);
+            }
+        }
+    }
 
     #[test]
     fn egg_shell_and_ground_rim_receive_sky_alongside_the_eggs_own_light() {

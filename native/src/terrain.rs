@@ -422,6 +422,15 @@ pub fn mesh_column(
                             mask[here] = (block, light, 0);
                         } else if axis == 0 && positive {
                             models::append(&mut mesh, pos, p, block, &read, &field);
+                            if let Some(bounds) = rustcraft_voxel::shape::cauldron_water(block) {
+                                models::basin_surface(
+                                    &mut water_mesh,
+                                    pos,
+                                    p,
+                                    bounds,
+                                    field.sample(p),
+                                );
+                            }
                         }
                         continue;
                     }
