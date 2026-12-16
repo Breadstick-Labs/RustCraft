@@ -47,6 +47,10 @@ impl Spread {
     }
 }
 
+fn shared(slot: Slot) -> bool {
+    matches!(slot, Slot::Chest(_) | Slot::SmeltInput | Slot::Fuel)
+}
+
 enum Output {
     Cursor,
     Slot(Slot),
@@ -195,10 +199,19 @@ impl Life {
         if source.is_some_and(|s| !accepts(to, s)) || target.is_some_and(|s| !accepts(from, s)) {
             return;
         }
+        let original = (source, *target);
         if swap {
             std::mem::swap(&mut source, target);
         } else if source.is_some() {
             Pack::transfer(&mut source, target, false);
+        }
+        let destination = *target;
+        // Either direction can withdraw during a swap. Moving between
+        // two shared slots or sorting private slots never counts.
+        if shared(from) && matches!(to, Slot::Belt(_) | Slot::Bag(_)) {
+            actor.journal.withdrawn(original.0, source);
+        } else if shared(to) && matches!(from, Slot::Belt(_) | Slot::Bag(_)) {
+            actor.journal.withdrawn(original.1, destination);
         }
         // Both slots were resolved on this tick. No other player can change
         // the station during this command.
@@ -286,6 +299,9 @@ impl Life {
         let mut carried = Some(stack);
         if !matches!(from, Slot::Belt(_) | Slot::Bag(_)) {
             carried = actor.pack.items.insert(stack);
+            if shared(from) {
+                actor.journal.withdrawn(Some(stack), carried);
+            }
         } else {
             let mut targets = Vec::new();
             match actor.station {

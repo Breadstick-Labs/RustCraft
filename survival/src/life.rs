@@ -1180,18 +1180,9 @@ impl Life {
         if active
             && matches!(cmd, Some(Command::Use))
             && !self.arrivals.contains_key(&a.owner)
-            && let Some(out) = self.boat_use(w, a, aim, player)
+            && let Some(out) = self.vehicle_use(w, a, aim, player)
         {
             return out;
-        }
-        if active
-            && matches!(cmd, Some(Command::Use))
-            && original.is_some_and(|s| s.id == 263)
-            && a.mount.is_none()
-            && !self.arrivals.contains_key(&a.owner)
-            && self.fuel_cart(w, a, aim, player)
-        {
-            return Outcome::default();
         }
         if active && matches!(cmd, Some(Command::Use)) && self.load_device(w, a, aim) {
             return Outcome::default();

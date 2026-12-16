@@ -138,3 +138,35 @@ class Returns(TestCase):
                                 (throws["new-visit"], "other_owner", None)]:
             with patch.dict(row, {field: bad}), self.assertRaisesRegex(ValueError, field):
                 interactions.validate_return(cases)
+
+
+class SharedStorage(TestCase):
+    def test_a_cart_keeps_priority_and_a_repeat_cannot_deposit_twice(self):
+        rows = {}
+        for mode, hand in [("Survival", 1), ("Creative", 2)]:
+            for block in [23, 84, 116, 54, 58, 61]:
+                rows[f"{mode}/{block}"] = dict(hand=hand, stored=[264, 0, 1], spills=[],
+                                              receiver=dict(id=264, meta=0, count=1))
+        cases = dict(cart_focus=rows)
+        interactions.validate_cart_focus(cases)
+        for key, field, bad in [("Creative/23", "hand", 1), ("Survival/61", "spills", [[264, 0, 1]]),
+                                ("Survival/84", "stored", [264, 0, 2]), ("Creative/116", "receiver", None)]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
+                interactions.validate_cart_focus(cases)
+
+    def test_goals_follow_the_committed_transfer(self):
+        rows = {"cart/334:0": dict(belt=2, drops=[], earned=True),
+                "unpack/57:0": dict(earned=True, made=9, cursor=9),
+                "furnace/264:0": dict(second=True, xp=[1, 2], saved=[True, False])}
+        for id_, goal, variants in [(17, "mineWood", 3), (264, "diamonds", 1),
+                                    (334, "killCow", 1), (369, "blazeRod", 1)]:
+            for meta in range(variants):
+                rows[f"chest/{id_}:{meta}"] = dict(goal=goal, fresh=True, cursor=1,
+                                                  remaining=1, saved=[False, True])
+        cases = dict(journal_receipt=rows)
+        interactions.validate_receipts(cases)
+        for key, field, bad in [("chest/17:1", "saved", [True, True]), ("chest/369:0", "goal", "diamonds"),
+                                ("cart/334:0", "belt", 1), ("unpack/57:0", "earned", False),
+                                ("furnace/264:0", "xp", [2, 1])]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, key):
+                interactions.validate_receipts(cases)

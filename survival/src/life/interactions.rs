@@ -39,7 +39,9 @@ impl Life {
             Station::Chest(position) => {
                 if let Slot::Chest(index) = slot {
                     if let Some(dest) = self.storage_slot(position, index) {
+                        let before = *dest;
                         Pack::transfer(&mut actor.pack.cursor, dest, right);
+                        actor.journal.withdrawn(before, *dest);
                     }
                 } else if matches!(slot, Slot::Belt(_) | Slot::Bag(_)) {
                     actor.pack.click(slot, right, false, None);
@@ -77,9 +79,14 @@ impl Life {
                 if slot == Slot::SmeltResult {
                     self.collect_smelted(actor, position);
                 } else {
-                    actor
-                        .pack
-                        .click(slot, right, false, Some(self.forge(position)));
+                    let forge = self.forge(position);
+                    let before = (forge.input, forge.fuel);
+                    actor.pack.click(slot, right, false, Some(forge));
+                    match slot {
+                        Slot::SmeltInput => actor.journal.withdrawn(before.0, forge.input),
+                        Slot::Fuel => actor.journal.withdrawn(before.1, forge.fuel),
+                        _ => {}
+                    }
                 }
             }
             _ => self.close(actor, feet),

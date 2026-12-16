@@ -520,32 +520,6 @@ impl Life {
         }
     }
 
-    /// Refuelling takes priority over a station behind the cart. Once the
-    /// cart has been targeted, a full tank still consumes the interaction.
-    pub(super) fn fuel_cart(
-        &mut self,
-        w: &mut World,
-        a: &mut Explorer,
-        aim: Aim,
-        player: Option<&rustcraft_voxel::player::Player>,
-    ) -> bool {
-        let (eye, reach) = craft_ray(w, aim, player);
-        let Some(v) = self.fleet.target(eye, aim.direction, reach) else {
-            return false;
-        };
-        if v.kind != VehicleKind::FurnaceCart {
-            return false;
-        }
-        let hand = &mut a.pack.items.belt[aim.slot];
-        if hand.is_some_and(|s| s.id == 263 && s.meta <= 1 && s.valid())
-            && self.fleet.fuel(v.id, aim.direction)
-            && a.mode != crate::progress::Mode::Creative
-        {
-            consume(hand);
-        }
-        true
-    }
-
     /// A peer may remove the vehicle after this passenger's own tick.
     pub fn validate_ride(&self, a: &mut Explorer) {
         if let Some(Ride::Craft(ticket)) = a.mount
@@ -567,9 +541,10 @@ impl Life {
         }
     }
 
-    /// A boat in front of a station owns the press. In particular, Use
-    /// to leave the boat must not drink or spend whatever is in hand.
-    pub(super) fn boat_use(
+    /// Resolve a fresh press before any device behind the vehicle. Even
+    /// a full cart or occupied seat consumes the press. Only a miss falls
+    /// through to the background block.
+    pub(super) fn vehicle_use(
         &mut self,
         w: &mut World,
         a: &mut Explorer,
@@ -577,7 +552,11 @@ impl Life {
         player: Option<&rustcraft_voxel::player::Player>,
     ) -> Option<Outcome> {
         if let Some(Ride::Craft(ticket)) = a.mount {
-            let exit = self.fleet.boat_exit(w, ticket, aim.direction)?;
+            let exit = if self.fleet.rider_kind(ticket) == Some(VehicleKind::Cart) {
+                [aim.feet[0], aim.feet[1] + 0.7, aim.feet[2]]
+            } else {
+                self.fleet.boat_exit(w, ticket, aim.direction)?
+            };
             self.fleet.dismount(ticket);
             a.mount = None;
             return Some(Outcome {
@@ -590,13 +569,45 @@ impl Life {
         }
         let (eye, reach) = craft_ray(w, aim, player);
         let v = self.fleet.target(eye, aim.direction, reach)?;
-        if v.kind != VehicleKind::Boat {
-            return None;
-        }
         let mut out = Outcome::default();
-        if let Some((ticket, seat)) = self.fleet.board_boat(w, v.id, self.time) {
-            a.mount = Some(Ride::Craft(ticket));
-            out.teleport = Some(seat);
+        let hand = &mut a.pack.items.belt[aim.slot];
+        let free = a.mode == crate::progress::Mode::Creative;
+        match v.kind {
+            VehicleKind::Boat => {
+                if let Some((ticket, seat)) = self.fleet.board_boat(w, v.id, self.time) {
+                    a.mount = Some(Ride::Craft(ticket));
+                    out.teleport = Some(seat);
+                }
+            }
+            VehicleKind::Cart => {
+                a.mount = self.fleet.board(v.id, self.time).map(Ride::Craft);
+            }
+            VehicleKind::FurnaceCart => {
+                if hand.is_some_and(|s| s.id == 263 && s.meta <= 1 && s.valid())
+                    && self.fleet.fuel(v.id, aim.direction)
+                    && !free
+                {
+                    consume(hand);
+                }
+            }
+            VehicleKind::ChestCart => {
+                if let Some(s) = *hand {
+                    if let Some(def) = crate::item(s.id)
+                        && (1..=def.limit).contains(&s.count)
+                        && self.fleet.store(v.id, s.id, s.meta, def.limit)
+                        && !free
+                    {
+                        consume(hand);
+                    }
+                } else if let Some((id, meta, count)) = self.fleet.unload(v.id) {
+                    let cargo = Stack { id, meta, count };
+                    let left = a.pack.items.insert(cargo);
+                    a.journal.withdrawn(Some(cargo), left);
+                    if let Some(s) = left {
+                        self.drop_stack(aim.feet, s);
+                    }
+                }
+            }
         }
         Some(out)
     }
@@ -678,42 +689,14 @@ impl Life {
         }
         let hand = &mut a.pack.items.belt[aim.slot];
         let (eye, reach) = craft_ray(w, aim, player);
-        if let Some(v) = self.fleet.target(eye, aim.direction, reach) {
-            if matches!(cmd, Some(Command::Attack)) {
-                for (id, meta, count) in self.fleet.break_vehicle(v.id) {
-                    self.drop_stack(v.at, Stack { id, meta, count });
-                }
-            } else {
-                match v.kind {
-                    // Boat boarding ran before the background station.
-                    VehicleKind::Boat => {}
-                    VehicleKind::Cart => {
-                        a.mount = self.fleet.board(v.id, self.time).map(Ride::Craft);
-                    }
-                    // Coal and charcoal were handled before station use.
-                    VehicleKind::FurnaceCart => {}
-                    VehicleKind::ChestCart => {
-                        if let Some(s) = *hand {
-                            if self.fleet.store(
-                                v.id,
-                                s.id,
-                                s.meta,
-                                crate::item(s.id).map_or(1, |d| d.limit),
-                            ) {
-                                consume(hand);
-                            }
-                        } else if let Some((id, meta, count)) = self.fleet.unload(v.id)
-                            && let Some(s) = a.pack.items.insert(Stack { id, meta, count })
-                        {
-                            self.drop_stack(aim.feet, s);
-                        }
-                    }
-                }
+        if matches!(cmd, Some(Command::Attack)) {
+            let Some(v) = self.fleet.target(eye, aim.direction, reach) else {
+                return false;
+            };
+            for (id, meta, count) in self.fleet.break_vehicle(v.id) {
+                self.drop_stack(v.at, Stack { id, meta, count });
             }
             return true;
-        }
-        if !matches!(cmd, Some(Command::Use)) {
-            return false;
         }
         if let Some(s) = *hand
             && matches!(s.id, 332 | 344 | 368)

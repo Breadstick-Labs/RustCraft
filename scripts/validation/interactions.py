@@ -103,3 +103,29 @@ def validate_return(cases):
         expect(row, f"return_throw/{key}", teleport=[8.5, 116, 0.5] if resumed else None,
                health=15 if resumed else 20, pending=resumed, other_owner=8,
                other_arrival=[8.5, 116, 0.5], egg_owner=7)
+
+
+def validate_cart_focus(cases):
+    rows = cases.get("cart_focus", {})
+    require("cart_focus", rows.keys(), (f"{mode}/{block}" for mode, block in product(
+        ("Survival", "Creative"), (23, 54, 58, 61, 84, 116))))
+    for key, facts in rows.items():
+        expect(facts, f"cart_focus/{key}", hand=2 if key.startswith("Creative/") else 1,
+               stored=[264, 0, 1], spills=[], receiver=dict(id=264, meta=0, count=1))
+
+
+def validate_receipts(cases):
+    goals = {"17:0": "mineWood", "17:1": "mineWood", "17:2": "mineWood", "264:0": "diamonds",
+             "334:0": "killCow", "369:0": "blazeRod"}
+    others = {"cart/334:0": dict(belt=2, drops=[], earned=True),
+              "unpack/57:0": dict(cursor=9, made=9, earned=True),
+              "furnace/264:0": dict(saved=[True, False], second=True, xp=[1, 2])}
+    rows = cases.get("journal_receipt", {})
+    require("journal_receipt", rows.keys(), [*others] + ["chest/" + key for key in goals])
+    for key, facts in rows.items():
+        label = f"journal_receipt/{key}"
+        if key in others:
+            expect(facts, label, **others[key])
+        else:
+            expect(facts, label, cursor=1, remaining=1, fresh=True, saved=[False, True],
+                   goal=goals[key.split("/")[1]])
