@@ -613,11 +613,11 @@ test.describe('touch controls', () => {
     expect(placed.info.player.slot).toBe(2)
     expect(placed.info.player.pitch).toBeLessThan(initial.info.player.pitch - 0.5)
     const held = placed.info.explorer.pack.items.belt[2]
+    expect(held, 'Creative tap should fill the selected slot').toMatchObject({ count: 64 })
     expect(placed.info.explorer.journal.used[held.id]).toBe(1)
     const drops = placed.info.life.entities.filter(e => e.body.Drop?.id === held.id)
     expect(drops).toHaveLength(1)
     expect(drops[0].body.Drop.count).toBe(1)
-    expect(held.count).toBe(64)
     // A throw saved before its pickup delay expires must stay a throw on reload.
     if (drops[0].age < 40) expect(placed.info.life.pickups[drops[0].id].tossed).toBe(true)
     expect(placed.terrain.length).toBeGreaterThan(initial.terrain.length)

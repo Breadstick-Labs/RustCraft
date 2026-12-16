@@ -247,6 +247,8 @@ fn interact(button: egui::Response, value: Option<Stack>, index: Slot, cmd: &mut
 /// a payload after the originating button, slot or cursor has changed.
 struct PalettePress {
     button: egui::PointerButton,
+    origin: egui::Pos2,
+    saw_touch: bool,
     cursor: Option<Stack>,
     belt: [Option<Stack>; 9],
 }
@@ -275,18 +277,44 @@ impl Palette {
                 return false;
             }
             let mut released = false;
-            for event in &input.events {
+            for (index, event) in input.events.iter().enumerate() {
                 match *event {
                     Event::PointerButton {
                         button,
+                        pos,
                         pressed: true,
                         ..
                     } => {
+                        // eframe sends pointerdown, then mirrors the primary
+                        // press immediately before Touch::Start. Keep the
+                        // original slot snapshot. A mirror cannot resurrect
+                        // a cancelled or stale press.
+                        if button == PointerButton::Primary
+                            && let Some(Event::Touch {
+                                phase: egui::TouchPhase::Start,
+                                pos: finger,
+                                ..
+                            }) = input.events.get(index + 1)
+                        {
+                            if let Some(press) = self.press.as_mut()
+                                && press.button == button
+                                && !press.saw_touch
+                                && press.origin == pos
+                                && pos == *finger
+                            {
+                                press.saw_touch = true;
+                            } else {
+                                self.press = None;
+                            }
+                            continue;
+                        }
                         if self.press.take().is_none()
                             && matches!(button, PointerButton::Primary | PointerButton::Secondary)
                         {
                             self.press = Some(PalettePress {
                                 button,
+                                origin: pos,
+                                saw_touch: false,
                                 cursor: actor.pack.cursor,
                                 belt: actor.pack.items.belt,
                             });
@@ -299,7 +327,11 @@ impl Palette {
                     } => {
                         released = self.press.take().is_some_and(|p| p.button == button);
                     }
-                    Event::PointerGone => self.press = None,
+                    Event::PointerGone
+                    | Event::Touch {
+                        phase: egui::TouchPhase::Cancel,
+                        ..
+                    } => self.press = None,
                     Event::WindowFocused(false) => {
                         self.press = None;
                         return false;

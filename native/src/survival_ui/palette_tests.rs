@@ -160,3 +160,64 @@ fn creative_drag_requires_an_uninterrupted_press_on_the_same_inventory() {
         ));
     }
 }
+
+#[test]
+fn a_browser_touch_echo_preserves_the_original_catalog_press() {
+    // eframe dispatches pointerdown now, then a second primary press
+    // alongside touchstart. Only the real pointerup should commit.
+    let ctx = egui::Context::default();
+    let mut palette = Palette::default();
+    let mut actor = Explorer::default();
+    let start = Pos2::new(218., 123.);
+    let touch = |pos, phase| Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(1),
+        phase,
+        pos,
+        force: None,
+    };
+    let mut frame = |actor: &Explorer, events| {
+        let mut released = false;
+        let _ = ctx.run(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                released = palette.valid_gesture(ctx, actor);
+            },
+        );
+        released
+    };
+    for scenario in ["single", "changed", "second", "cancelled", "mouse"] {
+        actor.pack.items.belt[0] = None;
+        frame(&actor, vec![button(start, Primary, true)]);
+        let point = if scenario == "second" {
+            start + Vec2::X * 48.
+        } else {
+            start
+        };
+        let mut echo = vec![button(point, Primary, true)];
+        if scenario != "mouse" {
+            echo.push(touch(point, egui::TouchPhase::Start));
+        }
+        frame(&actor, echo);
+        if scenario == "changed" {
+            actor.pack.items.belt[0] = Some(Stack::one(17));
+        }
+        if scenario == "cancelled" {
+            frame(&actor, vec![touch(start, egui::TouchPhase::Cancel)]);
+        }
+        let accepted = frame(&actor, vec![button(point, Primary, false)]);
+        assert_eq!(accepted, scenario == "single", "{scenario}");
+        // A trailing touchend from the same finger cannot assign twice.
+        assert!(!frame(
+            &actor,
+            vec![
+                button(point, Primary, false),
+                Event::PointerGone,
+                touch(point, egui::TouchPhase::End),
+            ]
+        ));
+    }
+}
