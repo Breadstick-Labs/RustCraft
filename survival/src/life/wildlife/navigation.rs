@@ -59,6 +59,24 @@ impl Navigation {
             e.health = 0;
             return;
         }
+        if plan.goal == Goal::Follow
+            && stride > 0.
+            && ground == Some(me.at[1])
+            && !s.ridden
+            && !me.young
+            && matches!(
+                me.kind,
+                Creature::Cow
+                    | Creature::Sheep
+                    | Creature::Mooshroom
+                    | Creature::Pig
+                    | Creature::Chicken
+            )
+            && let Some(place) = follow_spacing(w, s, plan, stride)
+        {
+            e.at = place;
+            return;
+        }
         if stride == 0. || plan.reached(e.at) || (cube && ground.is_some() && self.vertical == 0.) {
             return;
         }
@@ -93,6 +111,66 @@ impl Navigation {
             self.retry_at = s.now + cooldown + s.draw(w) % 10;
         }
     }
+}
+
+/// At the food stop, leave enough room for separate crosshair targets.
+/// Use the shared start-of-tick positions. Never push another body or
+/// spend a detour search on a neighbor. Queue if neither side is safe.
+fn follow_spacing(w: &mut World, s: &Senses, plan: Plan, stride: f32) -> Option<Point> {
+    let me = s.me;
+    let p = me.at;
+    if horizontal(p, plan.destination) > 3.5 {
+        return None;
+    }
+    let gap = if me.kind == Creature::Chicken {
+        0.75
+    } else {
+        1.15
+    };
+    let nearby = |m: &Mob| !m.young && m.kind == me.kind && m.at[1] == p[1];
+    let other = s.closest(gap + stride, nearby)?;
+    let d = horizontal(p, other.at);
+    let next = towards(p, plan.destination, stride);
+    if plan.reached(p) {
+        if d >= gap {
+            return None;
+        }
+    } else if horizontal(next, other.at) >= d.min(gap) {
+        return None;
+    }
+
+    let dx = next[0] - p[0];
+    let dz = next[2] - p[2];
+    let side = (p[0] - other.at[0]) * dz - (p[2] - other.at[2]) * dx;
+    let sign = if side < 0. || (side == 0. && me.id < other.id) {
+        -1.
+    } else {
+        1.
+    };
+    let sides = [(dz * sign, -dx * sign), (-dz * sign, dx * sign)];
+    // Back up only to untangle an existing overlap. A follower with
+    // enough room in a narrow gate should simply wait for the leader.
+    let back = if dx.abs() > dz.abs() {
+        (-dx, 0.)
+    } else {
+        (0., -dz)
+    };
+    let behind = horizontal(p, plan.destination)
+        .total_cmp(&horizontal(other.at, plan.destination))
+        .then(me.id.cmp(&other.id))
+        .is_gt();
+    for (x, z) in sides.into_iter().chain((d < gap && behind).then_some(back)) {
+        let q = [p[0] + x, p[1], p[2] + z];
+        if horizontal(q, other.at) > d
+            && !s.neighbors().any(|m| {
+                m.id != me.id && nearby(&m) && dist(q, m.at) < dist(p, m.at).min(gap * gap)
+            })
+            && landing(w, me, q, 0., 0.).is_some()
+        {
+            return Some(q);
+        }
+    }
+    Some(p)
 }
 
 fn horizontal(a: Point, b: Point) -> f32 {

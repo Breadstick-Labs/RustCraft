@@ -1,6 +1,7 @@
 //! Use the same crosshair, held stack and block ray as both graphical clients.
 use super::*;
 use crate::progress::Mode;
+mod validation;
 
 fn stack(id: u16, count: u8) -> Option<Stack> {
     Some(Stack {
@@ -636,5 +637,79 @@ fn creative_milking_keeps_the_container_and_the_result() {
         assert_eq!(a.pack.items.belt[0], stack(tool, 1));
         assert_eq!(a.pack.items.belt[1], stack(product, 1));
         assert_eq!(life.entities.len(), 1);
+    }
+}
+
+#[test]
+fn a_full_frame_prioritizes_nearby_bodies_and_never_feeds_a_hidden_one() {
+    let (mut life, mut w) = arena();
+    let (mut farmer, mut p) = player(4, 0);
+    p.yaw = 0.;
+    p.pitch = -0.4;
+    farmer.pack.items.belt[0] = stack(296, 3);
+    for _ in 0..1500 {
+        life.drop_stack(point(1, 0), Stack::one(3));
+    }
+    let cow = add(&mut life, Creature::Cow, 0, -2);
+    let view = |l: &Life| {
+        l.visible(p.feet)
+            .into_iter()
+            .map(|e| e.id)
+            .collect::<Vec<_>>()
+    };
+    let ids = view(&life);
+    assert_eq!(ids.len(), 512);
+    assert_eq!(ids[0], cow);
+    life.entities.reverse();
+    assert_eq!(view(&life), ids);
+    point_use(&mut life, &mut w, &mut farmer, &p);
+    assert!(life.environment.love.contains_key(&cow));
+    life.environment.love.clear();
+    // Even more than a frame of nearer animals. None intersect the ray.
+    for _ in 0..512 {
+        add(&mut life, Creature::Chicken, 1, 0);
+    }
+    assert!(!view(&life).contains(&cow));
+    assert!(life.feeding_target(&mut w, &p, None, 296).is_none());
+    point_use(&mut life, &mut w, &mut farmer, &p);
+    assert_eq!(farmer.pack.items.belt[0], stack(296, 2));
+    assert!(life.environment.love.is_empty());
+}
+
+#[test]
+fn follower_sidestep_needs_level_support_and_clearance_in_both_orders() {
+    for obstacle in [Block::Air, Block::Dispenser, Block::Piston, Block::Chest] {
+        let (mut life, mut w) = arena();
+        let (mut farmer, p) = player(23, 0);
+        farmer.pack.items.belt[0] = stack(296, 2);
+        for x in [-1, 1] {
+            for z in -6..=1 {
+                if obstacle == Block::Air {
+                    for y in Y - 4..Y {
+                        w.set(x, y, z, Block::Air);
+                    }
+                } else {
+                    w.set(x, Y, z, obstacle);
+                }
+            }
+        }
+        let first = add(&mut life, Creature::Cow, 0, -2);
+        let second = add(&mut life, Creature::Cow, 0, -2);
+        let mut reverse = life.clone();
+        reverse.entities.reverse();
+        for _ in 0..80 {
+            life.tick_players(&mut w, [(&farmer, &p)]);
+            reverse.tick_players(&mut w, [(&farmer, &p)]);
+            for id in [first, second] {
+                let pos = mob(&life, id).at;
+                assert_eq!(pos, mob(&reverse, id).at);
+                assert_eq!(pos[1], p.feet[1]);
+                assert_eq!(pos[0].floor(), 0.);
+                let animal = Mob::unowned(Creature::Cow, pos, false);
+                assert!(terrain::fits(&mut w, animal, pos));
+            }
+        }
+        let d = dist(mob(&life, first).at, mob(&life, second).at);
+        assert!(d > 1., "{obstacle:?} {d}");
     }
 }

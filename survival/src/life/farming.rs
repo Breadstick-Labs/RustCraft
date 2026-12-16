@@ -123,6 +123,7 @@ impl Life {
         }
         let i = self.nearest_animal(
             w,
+            player.feet,
             player.eye().to_array(),
             player.forward().to_array(),
             target,
@@ -146,12 +147,19 @@ impl Life {
         let eye = player.map_or([aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]], |p| {
             p.eye().to_array()
         });
-        self.nearest_animal(w, eye, aim.direction, aim.hit.map(|(cell, _)| cell))
+        self.nearest_animal(
+            w,
+            aim.feet,
+            eye,
+            aim.direction,
+            aim.hit.map(|(cell, _)| cell),
+        )
     }
 
     fn nearest_animal(
         &self,
         w: &mut World,
+        feet: Point,
         eye: Point,
         direction: Point,
         hit: Option<Cell>,
@@ -191,7 +199,23 @@ impl Life {
                 closest = Some((index, d));
             }
         }
-        closest.map(|(index, _)| index)
+        let (index, _) = closest?;
+        // Only rebuild a frame when it could have overflowed. Even in
+        // packed pens the host must not spend food on a hidden animal.
+        if self.entities.len()
+            + self.defeated.len()
+            + self.fleet.views().count()
+            + self.environment.falling_blocks().count()
+            + self.machines.primed(self.time).count()
+            <= Self::VIEW_LIMIT
+        {
+            return Some(index);
+        }
+        let id = self.entities[index].id;
+        self.visible(feet)
+            .iter()
+            .any(|e| e.id == id && !matches!(e.body, Body::Vehicle(..)))
+            .then_some(index)
     }
 
     fn feed(&mut self, a: &mut Explorer, slot: usize, i: usize, kind: Creature, held: u16) {

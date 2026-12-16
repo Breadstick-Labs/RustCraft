@@ -470,6 +470,8 @@ impl Life {
     pub fn drop_stack(&mut self, at: Point, s: Stack) {
         self.entity(at, Body::Drop(s), 1)
     }
+    const VIEW_LIMIT: usize = 512;
+
     pub fn visible(&self, feet: Point) -> Vec<Entity> {
         // A removed block must not vanish mid-fall or mid-countdown when
         // a busy farm has already filled the snapshot with loose items.
@@ -527,7 +529,43 @@ impl Life {
                         age: 0,
                     }),
             );
-        moving.chain(residents).take(512).collect()
+        // Keep the ordinary frame in insertion order. On overflow, protect
+        // moving blocks and bodies within reach (including their far face),
+        // then spend the remaining slots nearest the viewer. Vehicle and
+        // resident IDs come from separate counters.
+        const LIMIT: usize = Life::VIEW_LIMIT;
+        let priority = |e: &Entity| {
+            let d = dist(e.at, feet);
+            let class = match e.body {
+                Body::PrimedTnt(_) | Body::FallingBlock { .. } => 0,
+                Body::Drop(_) => 2,
+                _ if d <= 6. * 6. && e.health > 0 => 1,
+                _ => 2,
+            };
+            (
+                class,
+                d.to_bits(),
+                e.id,
+                matches!(e.body, Body::Vehicle(..)),
+            )
+        };
+        let mut stream = moving.chain(residents);
+        let mut frame: Vec<_> = stream.by_ref().take(LIMIT).collect();
+        // Bound scratch space even when a farm has thousands of drops.
+        let mut overflow = false;
+        for e in stream {
+            overflow = true;
+            frame.push(e);
+            if frame.len() == 2 * LIMIT {
+                frame.select_nth_unstable_by_key(LIMIT, priority);
+                frame.truncate(LIMIT);
+            }
+        }
+        if overflow {
+            frame.sort_unstable_by_key(priority);
+            frame.truncate(LIMIT);
+        }
+        frame
     }
 
     pub fn depart(&mut self, actor: &mut Explorer, feet: Point) {

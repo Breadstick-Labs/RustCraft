@@ -41,3 +41,26 @@ class AnimalCare(TestCase):
         del cases["ranch_dye"]["Survival/14"]
         with self.assertRaisesRegex(ValueError, "Survival/14"):
             interactions.validate_ranch(cases)
+
+
+class FarmPairs(TestCase):
+    def test_all_feeds_produce_one_birth_with_the_right_cost_in_both_pens(self):
+        rows = {}
+        for animal, feeds in (("Cow", [296]), ("Sheep", [296, 124]), ("Mooshroom", [296]),
+                              ("Chicken", [296, 295, 361, 362]), ("Pig", [296])):
+            for feed, mode, pen in product(feeds, ["Creative", "Survival", "Hardcore"], ["lane", "gate"]):
+                hand = dict(id=feed, count=3 if mode == "Creative" else 1, meta=0)
+                rows[f"{animal}/{feed}/{mode}/{pen}"] = dict(separated=True, hand=hand, young=1, parents=2)
+        cases = dict(farm_pair=rows)
+        interactions.validate_farm_pairs(cases)
+        for key, field, bad in [
+            ("Pig/296/Survival/lane", "separated", False),
+            ("Sheep/124/Hardcore/gate", "parents", 1),
+            ("Chicken/361/Creative/lane", "hand", dict(id=361, count=1, meta=0)),
+            ("Mooshroom/296/Survival/gate", "young", 2),
+        ]:
+            with patch.dict(rows[key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                interactions.validate_farm_pairs(cases)
+        del rows["Cow/296/Creative/lane"]
+        with self.assertRaisesRegex(ValueError, "Cow/296/Creative/lane"):
+            interactions.validate_farm_pairs(cases)

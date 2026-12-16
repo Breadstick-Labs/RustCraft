@@ -31,3 +31,16 @@ def validate_ranch(cases):
         expect(row, f"ranch_container/{key}", item=item, uses=1, product=filled["id"],
                slot=slot, hand=hand, drops=[filled] if slot is None else [],
                sound="FillMilk" if item == 325 else "FillBowl")
+
+
+def validate_farm_pairs(cases):
+    feeds = ("Cow/296", "Mooshroom/296", "Pig/296", "Sheep/124", "Sheep/296",
+             "Chicken/295", "Chicken/296", "Chicken/361", "Chicken/362")
+    modes = ("Survival", "Creative", "Hardcore")
+    rows = cases.get("farm_pair", {})
+    require("farm_pair", rows.keys(),
+            ("/".join(parts) for parts in product(feeds, modes, ("lane", "gate"))))
+    for key, row in rows.items():
+        _, item, mode, _ = key.split("/")
+        hand = dict(id=int(item), count=3 if mode == "Creative" else 1, meta=0)
+        expect(row, f"farm_pair/{key}", separated=True, hand=hand, parents=2, young=1)
