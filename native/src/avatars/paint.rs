@@ -55,21 +55,25 @@ impl Patch {
     }
 }
 
-// Reserve five rows per family so an edit never shifts another family's UVs.
-const FAMILY: usize = 80;
+// The 12-bit coordinates address 256 × 256 pixels. Reserve six rows
+// for livestock and five each for wildlife and villagers.
+const WILD: usize = 96;
+const FOLK: usize = WILD + 80;
+const CAPACITY: usize = 256;
 const fn origin(id: usize) -> [u32; 2] {
     [id as u32 % 16 * 16, id as u32 / 16 * 16]
 }
 
 pub(crate) fn sheet() -> RgbaImage {
-    let mut sheet = RgbaImage::new(256, 240);
-    for (group, patches) in [animals::COATS, wild::HIDES, folk::CLOTH]
-        .into_iter()
-        .enumerate()
-    {
-        assert!(patches.len() <= FAMILY);
+    let mut sheet = RgbaImage::new(256, 256);
+    for (start, end, patches) in [
+        (0, WILD, animals::COATS),
+        (WILD, FOLK, wild::HIDES),
+        (FOLK, CAPACITY, folk::CLOTH),
+    ] {
+        assert!(start + patches.len() <= end);
         for (i, patch) in patches.iter().enumerate() {
-            patch.write(&mut sheet, group * FAMILY + i);
+            patch.write(&mut sheet, start + i);
         }
     }
     sheet
@@ -84,17 +88,11 @@ pub(super) fn coat_flipped(vertices: &mut [Vertex], face: Face, index: usize) {
 }
 
 pub(super) fn hide(vertices: &mut [Vertex], face: Face, index: usize) {
-    apply(vertices, face, FAMILY + index, &wild::HIDES[index], false);
+    apply(vertices, face, WILD + index, &wild::HIDES[index], false);
 }
 
 pub(super) fn cloth(vertices: &mut [Vertex], face: Face, index: usize) {
-    apply(
-        vertices,
-        face,
-        2 * FAMILY + index,
-        &folk::CLOTH[index],
-        false,
-    );
+    apply(vertices, face, FOLK + index, &folk::CLOTH[index], false);
 }
 
 fn apply(vertices: &mut [Vertex], face: Face, id: usize, patch: &Patch, flipped: bool) {
@@ -133,7 +131,7 @@ mod tests {
         super::super::cuboid(&mut mesh, [0.; 3], 0., [0.; 3], [0.5; 3], [1.; 3]);
         let mut pixels = sheet();
         let pattern = Patch::new(&["Ab.", ".bA"], &[0x123456, 0xabbcde]);
-        let id = 3 * FAMILY - 1;
+        let id = CAPACITY - 1;
         pattern.write(&mut pixels, id);
         for (i, face) in [
             Face::NegX,
@@ -164,12 +162,12 @@ mod tests {
                 let uv = ((v.tile >> 12) & 255, v.tile >> 24);
                 assert_eq!(
                     uv,
-                    (240 + 2 * u32::from(right > 0.), 224 + u32::from(down > 0.))
+                    (240 + 2 * u32::from(right > 0.), 240 + u32::from(down > 0.))
                 );
                 assert_eq!(v.tile & 255, joint & 255);
             }
         }
-        assert_eq!(pixels[(240, 224)].0, [0x12, 0x34, 0x56, 255]);
-        assert_eq!(pixels[(241, 224)].0, [0xab, 0xbc, 0xde, 128]);
+        assert_eq!(pixels[(240, 240)].0, [0x12, 0x34, 0x56, 255]);
+        assert_eq!(pixels[(241, 240)].0, [0xab, 0xbc, 0xde, 128]);
     }
 }

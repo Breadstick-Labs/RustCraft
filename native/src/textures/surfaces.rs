@@ -228,15 +228,17 @@ pub(super) fn cauldron(face: u32, x: u32, y: u32) -> Rgb {
         (_, 1) => steel,
         (7, 2 | 5 | 8) => light,
         (7, 3 | 6 | 9) => shadow,
-        (_, 2 | 6 | 12) => shadow,
-        (2, 4) => glint,
+        // Plain iron between rim and foot keeps the three fill marks
+        // separate from the silhouette of the water surface.
+        (_, 2 | 12) => shadow,
+        (2, 4) => light,
         (2, 5) => shadow,
-        (_, 4 | 11) => steel,
-        (_, 5) => [74, 81, 94],
         (1..=3, 13..=14) => iron,
         (_, 13..=15) => shadow,
         (0, _) | (_, 3 | 10) => [45, 50, 63],
-        (1..=2, 7..=9) => steel,
+        (_, 11) => [77, 86, 99],
+        (1, 4..=9) => steel,
+        (2, 6..=9) | (3, 4..=7) => [72, 80, 92],
         _ => iron,
     }
 }

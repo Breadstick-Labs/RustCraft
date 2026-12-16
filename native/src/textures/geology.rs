@@ -6,28 +6,9 @@ mod rock;
 use minerals::*;
 use rock::*;
 
-struct Tile {
-    colors: &'static [u32],
-    rows: [&'static [u8; 16]; 16],
-}
-
-impl Tile {
-    // A dot exposes the underlying stone. The map never punches a hole
-    // through a solid block, even when two layers share the same seams.
-    fn layer(&self, x: usize, y: usize) -> Option<u32> {
-        match self.rows[y][x] {
-            b'.' => None,
-            index => Some(self.colors[usize::from(index - b'0')]),
-        }
-    }
-
-    fn solid(&self, x: usize, y: usize) -> u32 {
-        self.layer(x, y).expect("an opaque base in every cell")
-    }
-}
+use super::Tile;
 
 pub(super) fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
-    let (x, y) = (x as usize, y as usize);
     // Shift the cuts through a boulder. Only the matrix wraps on ore
     // faces, so a crystal near an edge stays intact on an isolated block.
     let (u, v) = match face {
@@ -41,7 +22,7 @@ pub(super) fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             2 => (15 - x, y),
             _ => (x, y),
         };
-        tile.layer(i, j).unwrap_or_else(|| STONE.solid(u, v))
+        tile.sample(i, j).unwrap_or_else(|| STONE.solid(u, v))
     };
     let rgb = match id {
         1 | 97 => STONE.solid(u, v),
@@ -59,7 +40,7 @@ pub(super) fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         24 => PAVING.solid(x, y),
         41 => GOLD_BLOCK.solid(x, y),
         42 => IRON_BLOCK.solid(x, y),
-        48 => MOSS.layer(u, v).unwrap_or_else(|| COBBLE.solid(u, v)),
+        48 => MOSS.sample(u, v).unwrap_or_else(|| COBBLE.solid(u, v)),
         49 => OBSIDIAN.solid(u, v),
         56 => deposit(&DIAMOND),
         57 => DIAMOND_BLOCK.solid(x, y),
@@ -73,7 +54,7 @@ pub(super) fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         121 => END.solid(u, v),
         _ => unreachable!("unhandled geological material {id}"),
     };
-    let [_, r, g, b] = rgb.to_be_bytes();
+    let [r, g, b] = rgb;
     [r, g, b, 255]
 }
 

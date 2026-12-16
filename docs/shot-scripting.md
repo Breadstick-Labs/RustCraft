@@ -54,14 +54,15 @@ The first camera key sets the starting position. The `smooth` on the destination
 | Find a moment | Click or drag the timeline, change **Frame** or choose **Jump to shot**. **Prev** and **Next** step one frame. Left and right arrows work outside text fields. |
 | Find the matching line | Dots show `at` cues within the shot. Amber dots include camera keys. Hover to see the frame and line. **Show line N** in the source pane scrolls to the latest cue or the shot header. |
 | Check a camera | The shot name shows its local frame. **Frame** shows the output number. Hover over FOV and clock for the first camera sample and scene fingerprint. The displayed X and Z include the half-block centering offset. |
-| Change the terrain | **Terrain → Open PNG…** loads the same terrain pack in Scripts, Items and the Field stage in Actors. Press **F5** to reload that file, or choose **Use original** to switch back. |
+| Switch artwork | Choose **Look → Classic** or **Look → Storybook**. The script and frame stay the same. Any open terrain PNG continues to override the built-in terrain. |
+| Change the terrain | **Terrain → Open PNG…** loads the same terrain pack in Scripts, Items and the Field stage in Actors. Press **F5** to reload that file, or choose **Use original** or **Use Storybook terrain** to switch back. |
 | Save a movie | Choose **Export…**, pick a filename and click **Save**. The arrow beside **Export…** also offers MP4 and separate PNG exports. |
 
 During playback, **Check all** and **Prepare** pause the film. Opening **Export…** or **Agent** also pauses it at the selected frame. Studio finishes any frame already in progress before starting a job. Use **Cancel** to stop the job. Press **Play** or use Space outside text fields to resume.
 
 A dot beside the script name marks unsaved edits. Studio asks before replacing a changed script or closing it. Choose **Keep editing** when switching scripts or **Keep Studio open** when closing to return and save your work.
 
-You can play immediately. If the preview slows down at a cut, choose **Prepare**. Playing and seeking then use the prepared frames without rebuilding the terrain. Editing the script, choosing **Apply**, successfully reloading a texture pack with **F5** or closing Studio discards this temporary file.
+You can play immediately. If the preview slows down at a cut, choose **Prepare**. Playing and seeking then use the prepared frames without rebuilding the terrain. Editing the script, choosing **Apply**, changing looks, successfully reloading a texture pack with **F5** or closing Studio discards this temporary file.
 
 Preview frames are at most 640 pixels on the longer side. Movie exports, **PNG sequence…** and **Current frame…** use the script’s resolution. Playback speed on your machine never changes the exported timing. To open a film and begin preparing it automatically, use the [launcher for your platform](item-studio.md#run-commands).
 
@@ -166,6 +167,13 @@ Use a terminal in the extracted Studio folder. Replace `./rustcraft-studio` with
 
 `check` runs the script without a GPU. `film` uses the game renderer. `compare` checks the saved script against its own hash, verifies the PNGs and compares timing, staging, cameras and decoded pixels for the requested frames. It exits with an error on a mismatch.
 
+To compare Classic with Storybook, start with the original take above. The look is a render option, so you can reuse the script.
+
+```sh
+./rustcraft-studio --look storybook film examples/shots/workshop.shot storybook
+./rustcraft-studio compare original storybook --art
+```
+
 To try a [new wood texture](item-studio.md#test-a-terrain-pack), keep the script and change only the atlas. Put `--pack` before the command.
 
 ```sh
@@ -184,7 +192,7 @@ For fast checks use `--range FIRST LAST` (inclusive output numbers), `--step N` 
 ./rustcraft-studio film examples/shots/before-nightfall.shot proof --preview --step 15
 ```
 
-For repeat captures, keep the Studio build, source, atlas and graphics environment the same. `film.json` records the operating system, CPU architecture of the app, graphics adapter, backend, film settings and hashes of the source and terrain atlas. It also records the graphics driver and build revision when available. Each frame includes its output number, shot, local frame, tick, first camera sample, cumulative scene hash and decoded RGBA hash. The scene hash covers the starting terrain, edit history, actor state and shutter samples. The actual atlas stays separate. Save your pack alongside the takes.
+For repeat captures, keep the Studio build, source, look, atlas and graphics environment the same. `film.json` records the operating system, CPU architecture of the app, graphics adapter, backend, built-in look, film settings and hashes of the source and terrain atlas. It also records the graphics driver and build revision when available. Each frame includes its output number, shot, local frame, tick, first camera sample, cumulative scene hash and decoded RGBA hash. The scene hash covers the starting terrain, edit history, actor state and shutter samples. The actual atlas stays separate. Save your pack alongside the takes.
 
 Studio flags differences in the recorded environments and still runs the same comparison. Even on one Mac, an Intel build running under Rosetta can round camera calculations differently from an Apple silicon build. For an exact match, reuse the same native build on the same machine. GPU, driver, compiler and math library changes can affect the result. The renderer and world generator can change between releases. Video encoders can vary even when every PNG matches.
 

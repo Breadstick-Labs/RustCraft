@@ -1,11 +1,12 @@
 //! Original doors, rails and cutout panels. Keep their open pixels
 //! transparent in the atlas so the same openings survive every view.
-use super::grain;
 type Rgb = [u8; 3];
 
-const HONEY: Rgb = [209, 142, 74];
-const TIMBER: Rgb = [149, 87, 42];
-const DARK: Rgb = [77, 43, 31];
+const HONEY: Rgb = [197, 147, 91];
+const TIMBER: Rgb = [163, 111, 65];
+const RECESS: Rgb = [126, 84, 52];
+const DARK: Rgb = [96, 62, 42];
+const BRASS: Rgb = [224, 170, 86];
 const STEEL: Rgb = [92, 107, 119];
 const PIN: Rgb = [245, 184, 73];
 
@@ -24,73 +25,76 @@ pub(super) fn spawner(x: u32, y: u32) -> Option<Rgb> {
     }
 }
 
+// Shared four-light opening. The three outer texels wrap onto the
+// exposed ends of an open hatch and must remain completely solid.
+fn opening(a: u32, b: u32) -> bool {
+    (3..=6).contains(&a) && (3..=6).contains(&b)
+}
+
 pub(super) fn door(wood: bool, face: u32, x: u32, y: u32) -> Option<Rgb> {
     let (edge, trim, base, light) = if wood {
-        (DARK, [107, 57, 30], TIMBER, HONEY)
+        (DARK, RECESS, TIMBER, HONEY)
     } else {
-        ([53, 60, 72], STEEL, [147, 161, 168], [199, 211, 211])
+        (
+            [69, 80, 88],
+            [104, 117, 125],
+            [149, 161, 166],
+            [192, 202, 203],
+        )
     };
-    if face == 2 {
-        return Some(if x.is_multiple_of(5) { trim } else { base });
-    }
     let a = x.min(15 - x);
     let b = y.min(15 - y);
-    if face == 1 && (3..=6).contains(&a) && (3..=6).contains(&b) {
+    if face == 2 {
+        // A three-texel end cap runs along either axis after rotation.
+        return Some(if a.min(b) == 0 { trim } else { base });
+    }
+    let upper = face == 1;
+    if upper && opening(a, b) {
         return None;
     }
-    let panel = if wood && grain(34, x, y / 5).is_multiple_of(4) {
-        [169, 100, 50]
-    } else {
-        base
-    };
+    // Continue the two stiles through the waist. The halves share one
+    // broad rail, with the outer edge only at the head and sill.
+    let end = if upper { y } else { 15 - y };
     Some(match (x, y) {
-        (1..=3, 2 | 13) => STEEL,
+        (2, 2 | 13) => [148, 154, 149],
+        (1 | 3, 2 | 13) => [70, 80, 85],
         (1, 3 | 14) => edge,
-        (11..=13, 2..=4) if face == 0 => {
-            if x == 13 || y == 4 {
-                edge
-            } else {
-                PIN
-            }
-        }
-        _ if a == 0 || b == 0 => edge,
+        (11, 2) if !upper => [245, 207, 124],
+        (11..=12, 2..=3) if !upper => BRASS,
+        (11..=13, 2..=4) if !upper => edge,
+        _ if a == 0 || end == 0 => edge,
+        _ if x == 1 || (upper && end == 1) => light,
+        _ if x == 14 || b < 2 => base,
         _ if a == 2 || b == 2 => trim,
-        _ if a == 1 || b == 1 => {
-            if x == 1 || y == 1 {
-                light
-            } else {
-                base
-            }
-        }
-        _ if face == 1 => {
-            if x == 7 || y == 7 {
-                light
-            } else {
-                trim
-            }
-        }
+        // Crossing bars in the window pick up light on the same edges.
+        _ if upper && (x == 7 || y == 7) => light,
+        _ if upper => base,
         _ if x == 3 || y == 3 => light,
         _ if x == 12 || y == 12 => trim,
-        (7, _) if wood => trim,
-        (8, _) if wood => [187, 110, 54],
-        (4 | 11, 4 | 11) => light,
-        _ => panel,
+        // The bottom is a pair of vertical boards or one rolled plate.
+        (7, _) if wood => RECESS,
+        (8, _) if wood => [186, 134, 76],
+        (5, 4..=8) | (10, 8..=11) if wood => [149, 99, 58],
+        (6, 9..=11) | (9, 5..=7) if wood => [178, 126, 71],
+        (4 | 11, 4 | 11) if !wood => trim,
+        (4..=10, 5) if !wood => [163, 175, 179],
+        _ => base,
     })
 }
 
 pub(super) fn ladder(face: u32, x: u32, y: u32) -> Option<Rgb> {
     if face != 0 {
-        return Some(if face == 1 { HONEY } else { [117, 69, 41] });
+        return Some(if face == 1 { HONEY } else { RECESS });
     }
     let a = x.min(15 - x);
     Some(match (a, y % 4) {
-        (1, 1) => PIN,
-        (1, 2) => [115, 69, 39],
+        (1, 1) => BRASS,
+        (1, 2) => RECESS,
         (0, _) => DARK,
-        (1, _) => [191, 123, 63],
+        (1, _) => [184, 134, 78],
         (2, _) => TIMBER,
-        (_, 1) => [240, 180, 100],
-        (_, 2) => [171, 103, 52],
+        (_, 1) => [213, 162, 96],
+        (_, 2) => [157, 105, 60],
         _ => return None,
     })
 }
@@ -98,49 +102,57 @@ pub(super) fn ladder(face: u32, x: u32, y: u32) -> Option<Rgb> {
 pub(super) fn hatch(x: u32, y: u32) -> Option<Rgb> {
     let a = x.min(15 - x);
     let b = y.min(15 - y);
-    if (3..=6).contains(&a) && (3..=6).contains(&b) {
+    if opening(a, b) {
         return None;
     }
     Some(match (x, y) {
-        (2 | 13, 1) => PIN,
-        (1..=3 | 12..=14, 1 | 2) => STEEL,
+        (2 | 13, 1) => BRASS,
+        (1..=3 | 12..=14, 1) => STEEL,
+        (1..=3 | 12..=14, 2) => [70, 80, 85],
         (6..=9, 13) => DARK,
-        (6..=9, 14) => PIN,
+        (6 | 9, 14) => [183, 130, 68],
+        (7 | 8, 14) => BRASS,
         _ if a == 0 || b == 0 => DARK,
+        _ if a == 2 || b == 2 => RECESS,
         _ if x == 1 || y == 1 || x == 7 || y == 7 => HONEY,
-        _ if a == 2 || b == 2 => [119, 65, 37],
         _ => TIMBER,
     })
 }
 
 pub(super) fn bars(face: u32, x: u32, y: u32) -> Option<Rgb> {
-    if face != 0 {
-        return Some(if face == 1 { [170, 183, 187] } else { STEEL });
+    if face == 1 {
+        return Some([166, 178, 183]);
     }
-    let a = x.min(15 - x);
-    let b = y.min(15 - y);
-    let post = matches!(a, 0 | 3 | 4 | 7);
-    Some(match (b, post) {
-        // Carry the horizontal rails to the solid caps at both edges.
-        (0 | 7, true) => [202, 202, 175],
-        (0 | 7, false) => [153, 173, 182],
-        (1, _) => [66, 80, 91],
-        (_, true) if matches!(x, 0 | 3 | 7 | 11) => [170, 182, 187],
-        (_, true) => STEEL,
+    // The solid two-texel end material also appears on the central
+    // post. Carry both rails across that join in connected runs.
+    let post = matches!(x.min(15 - x), 0 | 3 | 4 | 7);
+    Some(match y {
+        0 | 7 if post => [186, 194, 194],
+        0 | 7 => [150, 164, 171],
+        8 | 15 => [103, 118, 128],
+        1 | 14 => [70, 82, 92],
+        _ if face == 2 => STEEL,
+        _ if matches!(x, 0 | 3 | 7 | 11) => [156, 169, 175],
+        _ if post => STEEL,
         _ => return None,
     })
 }
 
 pub(super) fn pane(face: u32, x: u32, y: u32) -> Option<Rgb> {
-    let light = [191, 234, 240];
-    let shade = [123, 189, 205];
+    // Use the glass block's blue-green edges with shorter glints at
+    // either end of the connected sheet.
+    let light = [187, 227, 233];
+    let shade = [143, 196, 210];
     match (face, x, y) {
-        (1, _, _) | (0, 0, _) | (0, _, 0) => Some(light),
-        (2, _, _) | (0, 15, _) | (0, _, 15) => Some(shade),
+        (1, _, _) => Some(light),
+        (2, _, _) => Some(shade),
+        (_, 0 | 15, 0 | 15) => Some([125, 180, 195]),
+        (_, 0, _) | (_, _, 0) => Some(light),
+        (_, 15, _) | (_, _, 15) => Some(shade),
         _ if (x + y == 7 || x + y == 20) && (3..=12).contains(&x) && (2..=12).contains(&y) => {
-            Some(light)
+            Some([214, 241, 243])
         }
-        _ if x + y == 23 && (10..=12).contains(&x) => Some(shade),
+        _ if x + y == 23 && (10..=12).contains(&x) => Some([173, 214, 228]),
         _ => None,
     }
 }
@@ -177,5 +189,40 @@ mod tests {
         assert!(pane(0, 15, 7).is_some());
         assert!(ladder(0, 8, 7).is_none());
         assert!(ladder(0, 8, 6).is_some());
+    }
+
+    #[test]
+    fn two_door_halves_share_a_rail_and_line_up_with_the_hatch_cutouts() {
+        let window = |v| matches!(v, 3..=6 | 9..=12);
+        for x in 0..16 {
+            for wood in [true, false] {
+                assert_eq!(door(wood, 1, x, 15), door(wood, 0, x, 0));
+                for y in 0..16 {
+                    let through = window(x) && window(y);
+                    assert_eq!(door(wood, 1, x, y).is_none(), through);
+                    assert_eq!(hatch(x, y).is_none(), through);
+                    assert!(door(wood, 0, x, y).is_some());
+                    assert!(door(wood, 2, x, y).is_some());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn connected_rails_cross_the_central_post_and_all_caps_stay_solid() {
+        for x in [7, 8] {
+            for y in [0, 1, 7, 8, 14, 15] {
+                assert_eq!(bars(0, x, y), bars(2, x, y));
+            }
+        }
+        for face in [1, 2] {
+            for x in 0..16 {
+                for y in 0..16 {
+                    assert!(bars(face, x, y).is_some());
+                    assert!(pane(face, x, y).is_some());
+                    assert!(ladder(face, x, y).is_some());
+                }
+            }
+        }
     }
 }

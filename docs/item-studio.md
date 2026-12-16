@@ -4,6 +4,12 @@
 
 Studio is an optional desktop app. Use **Items** to inspect blocks, inventory icons, outfits and hand poses. Choose **Actors** to explore mobs and projectiles. Use **Scripts** to stage a scene, direct a camera and export a sequence of frames or a [video](shot-scripting.md#make-a-video). All three views use RustCraft’s renderer and a temporary world in memory. You can work offline without installing the game, choosing a player profile, opening a save or connecting to a server.
 
+## Choose a look
+
+Open **Look** in Items, Actors or Scripts. **Classic** starts with simple forms and quieter colors. **Storybook** adds patterned coats, more detailed models and brighter terrain. Both use the same inventory sprites. Switching looks keeps the selected actor, view and script. A custom terrain PNG stays active until you choose the built-in terrain again.
+
+In the game, open **Settings → Packs**, choose a look and select **Done**. This preference stays on your device. Studio starts in Classic unless you pass `--look storybook`. It runs independently of the game's settings.
+
 ## Try a scene
 
 1. Extract the archive for your computer. Open **RustCraft Studio.app** on macOS, **rustcraft-studio.exe** on Windows or **rustcraft-studio** on Linux. The window and image exports need a graphics adapter supported by WGPU.
@@ -70,12 +76,14 @@ Choose **Field** to see the animal against terrain, or **Isolated** for a plain 
 | **All**, **Mobs**, **Projectiles** | Filter the list. Click the key in the inspector to copy it for the command line. |
 | Ctrl/Cmd + F, Esc | Focus search, clear the search text |
 | Arrow keys, **Prev**, **Next** | Browse the filtered list outside text fields |
-| 1–4 or the thumbnails | Select **Angle**, **Front**, **Side** or **Back** |
+| 1–5 or the thumbnails | Select **Angle**, **Front**, **Side**, **Back** or **Iso** |
 | Drag, scroll | Orbit the model, zoom in or out |
 | Space, frame slider | Toggle playback, scrub frames 0–79 at 20 fps |
 | R, double-click, **Reset** | Reset the view and animation while keeping the chosen actor and appearance |
 
-**Turntable** takes four seconds per revolution. **Walk** keeps the camera still and repeats a stride every 20 frames. It’s available for sheep, cows, mooshrooms, pigs, saddled pigs and wolves. A view preset resets the turntable to frame 0 and keeps the current frame in Walk.
+**Iso** uses parallel projection. The far side stays at the same scale as the near side, making it easier to compare the proportions of the head, shoulders and legs. The readout below the preview gives width, height and depth in blocks. Studio fits each species to its own frame. To compare sizes across species, place them together in a script.
+
+**Turntable** takes four seconds per revolution. **Walk** keeps the camera still and repeats a stride every 20 frames. Walk works with chickens, cows, mooshrooms, pigs, saddled pigs, sheep, wolves, zombies, skeletons, pigmen, villagers and Endermen. A view preset resets the turntable to frame 0 and keeps the current frame in Walk.
 
 The 34 rows cover **117 actor previews** across 21 ordinary species, two special forms, the dragon and ten projectiles.
 
@@ -95,6 +103,8 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 
 ```sh
 ./rustcraft-studio actors list
+./rustcraft-studio preview mob:Wolf wolf.png iso
+./rustcraft-studio --look storybook preview mob:Wolf wolf-book.png iso
 ./rustcraft-studio preview mob:Sheep lamb.png young dye 3 walk side frame 7
 ./rustcraft-studio preview mob:Sheep shorn.png young dye 3 shorn walk side frame 7
 ./rustcraft-studio preview mob:SaddledPig saddle.png walk field front frame 10
@@ -102,18 +112,19 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio preview projectile:Egg egg.png side
 ```
 
-`actors list` prints JSON with case-sensitive keys and the `young`, `fleece` and `walk` options supported by each mob. The default view is isolated in daylight at the angled preset, frame 0. Pick one of `front`, `side` or `back` to change the starting angle. On a turntable, `frame N` rotates the camera from that angle. Use `young` for either a young or small form. Only sheep accept `dye 0` through `dye 15` and `shorn`.
+`actors list` prints JSON with case-sensitive keys and the `young`, `fleece` and `walk` options supported by each mob. The default view is isolated in daylight at the angled preset, frame 0. Pick one of `front`, `side`, `back` or `iso` to change the starting angle. On a turntable, `frame N` rotates the camera from that angle. Use `young` for either a young or small form. Only sheep accept `dye 0` through `dye 15` and `shorn`.
 
 ## Test a terrain pack
 
-In any view, choose **Terrain → Save original PNG…**. Save a new file called `wood.png`. This gives you RustCraft’s unmodified 256 × 384 terrain atlas, with 16 × 16 tiles. Studio refuses to overwrite an existing template.
+In Classic, choose **Terrain → Save original PNG…**. In Storybook, choose **Terrain → Save Storybook PNG…**. Save a new file called `wood.png`. This gives you RustCraft’s unmodified 256 × 384 terrain atlas, with 16 × 16 tiles. Studio refuses to overwrite an existing template.
 
 Open the new PNG in a pixel editor. For a bark test, edit tile `terrain:51`, the fourth tile in the fourth row. Counting from zero at the top left, that is X = 48–63 and Y = 48–63. The next two tiles hold the log’s cut ends. Retain the atlas dimensions and transparency. The game fills missing workshop tiles when loading older packs.
 
-Choose **Terrain → Open PNG…** to preview `wood.png`. Use **Terrain → Use original** to return to the default art at the same frame. You can also load the pack at startup.
+Choose **Terrain → Open PNG…** to preview `wood.png`. Use **Terrain → Use original** or **Use Storybook terrain** to return to the current look’s built-in terrain at the same frame. You can also load the pack at startup.
 
 ```sh
 ./rustcraft-studio --pack wood.png
+./rustcraft-studio --look storybook --pack wood.png actors
 ```
 
 In **Items**, search for `17:0` to inspect a log or `terrain:51` for the items that use its bark. Hover over the source tiles to see the unlit pixels. Switch to **Scripts** and play **Workshop**. Save a change to `wood.png` in your pixel editor, then press **F5** in Studio. The new terrain appears in **Items**, **Scripts** and the **Field** stage in **Actors**. A failed reload leaves the last valid texture in place. [Compare two takes](shot-scripting.md#compare-two-takes) to check that the new artwork kept the staging and timing.

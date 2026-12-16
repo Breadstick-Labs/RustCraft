@@ -145,6 +145,35 @@ fn percentage<'a>(
         })
 }
 
+// Preview built-in materials without changing the active world atlas. Only
+// keep this nine-tile strip in egui, even while a custom PNG is installed.
+fn terrain_sample(ui: &mut egui::Ui, look: Look) {
+    // Grass, logs, leaves, planks, books, chest lid, bricks, glass and water.
+    const FACES: [u32; 9] = [6, 51, 54, 15, 141, 163, 294, 60, 27];
+    const WIDTH: usize = FACES.len() * 16;
+    let key = egui::Id::new(("look-sample", look.name()));
+    let image = ui
+        .ctx()
+        .data(|d| d.get_temp::<egui::TextureHandle>(key))
+        .unwrap_or_else(|| {
+            let atlas = look.terrain();
+            let strip = image::RgbaImage::from_fn(WIDTH as u32, 16, |x, y| {
+                let tile = FACES[(x / 16) as usize];
+                atlas[(tile % 16 * 16 + x % 16, tile / 16 * 16 + y)]
+            });
+            let image = ui.ctx().load_texture(
+                look.name(),
+                egui::ColorImage::from_rgba_unmultiplied([WIDTH, 16], strip.as_raw()),
+                egui::TextureOptions::NEAREST,
+            );
+            ui.ctx().data_mut(|d| d.insert_temp(key, image.clone()));
+            image
+        });
+    let width = ui.available_width().min(432.);
+    ui.image((image.id(), egui::vec2(width, width / FACES.len() as f32)))
+        .on_hover_text("A sample of the built-in terrain");
+}
+
 impl Preferences {
     pub fn load(root: &Path) -> Self {
         #[cfg(target_arch = "wasm32")]
@@ -368,9 +397,10 @@ impl Preferences {
                 ui.selectable_value(&mut self.look, look, look.name());
             }
         });
-        ui.weak(match self.look {
-            Look::Classic => "Natural colors and simple, pixel-painted creatures.",
-            Look::Storybook => "Brighter terrain, patterned coats and more elaborate creatures.",
+        terrain_sample(ui, self.look);
+        ui.label(match self.look {
+            Look::Classic => "Simple shapes and natural colors.",
+            Look::Storybook => "Brighter terrain and patterned coats.",
         });
         #[cfg(target_arch = "wasm32")]
         let _ = root;
@@ -596,7 +626,7 @@ fn settings_navigation_and_close_are_always_visible() {
         };
         let _ = draw();
         let output = draw();
-        for label in [
+        let mut labels = vec![
             "Settings",
             "Display",
             "Audio",
@@ -605,7 +635,11 @@ fn settings_navigation_and_close_are_always_visible() {
             "Folders",
             "Restore defaults",
             "Done",
-        ] {
+        ];
+        if page == Section::Packs {
+            labels.extend(["Classic", "Storybook"]);
+        }
+        for label in labels {
             assert!(
                 output.shapes.iter().any(|shape| {
                     let egui::Shape::Text(text) = &shape.shape else {

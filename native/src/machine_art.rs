@@ -267,7 +267,9 @@ pub fn vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind) {
         build_vehicle(&mut vertices, kind);
         vertices
     });
-    let turn = glam::Quat::from_rotation_y(-yaw);
+    // Fleet measures yaw from +Z toward +X with dx.atan2(dz).
+    // The hull and cargo fronts already face +Z in model space.
+    let turn = glam::Quat::from_rotation_y(yaw);
     let center = glam::Vec3::from(p);
     mesh.extend(model.iter().map(|v| Vertex {
         pos: (center + turn * glam::Vec3::from(v.pos)).to_array(),
@@ -286,16 +288,18 @@ pub(crate) fn cargo(kind: Kind) -> Option<(Block, [f32; 3])> {
 fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
     let mut part = |offset, half, color| cuboid(mesh, [0.; 3], 0., offset, half, color);
     if kind == Kind::Boat {
-        let hull = [0.55, 0.32, 0.17];
-        let keel = [0.32, 0.18, 0.12];
-        let rail = [0.80, 0.53, 0.28];
-        part([0., 0.06, 0.], [0.39, 0.06, 0.71], keel);
+        let hull = [0.62, 0.36, 0.18];
+        let keel = [0.39, 0.215, 0.13];
+        let rail = [0.83, 0.57, 0.29];
+        // The keel doubles as the lower plank on both ends, inset just
+        // below the honey-colored course so the seam catches light.
+        part([0., 0.06, 0.], [0.39, 0.06, 0.787], keel);
         for (x, shade) in [(-0.25, 0.93), (0., 1.), (0.25, 0.88)] {
             part([x, 0.13, 0.], [0.12, 0.01, 0.60], hull.map(|v| v * shade));
         }
         for sign in [-1., 1.] {
             // Step in at the bow and stern and leave room for the rider.
-            part([0., 0.20, sign * 0.70], [0.396, 0.145, 0.10], hull);
+            part([0., 0.23, sign * 0.70], [0.396, 0.115, 0.10], hull);
             part([0., 0.37, sign * 0.70], [0.41, 0.03, 0.10], rail);
             part([sign * 0.403, 0.15, 0.], [0.033, 0.09, 0.60], keel);
             part([sign * 0.432, 0.277, 0.], [0.05, 0.068, 0.60], hull);
@@ -306,25 +310,21 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
             [0.393, 0.026, 0.117],
             [0.69, 0.44, 0.23],
         );
-        // A spare paddle rests on the bench inside the gunwale.
-        part(
-            [-0.243, 0.295, 0.11],
-            [0.023, 0.02, 0.46],
-            [0.91, 0.69, 0.41],
-        );
-        part([-0.243, 0.295, 0.54], [0.054, 0.026, 0.031], keel);
-        part([-0.243, 0.295, -0.286], [0.029, 0.024, 0.034], keel);
-        part(
-            [-0.243, 0.295, -0.444],
-            [0.076, 0.018, 0.098],
-            [0.93, 0.68, 0.35],
-        );
+        // Stow the paddle diagonally across the bench. Keep its blade
+        // inside the gunwale and below the passenger's feet.
+        let mut paddle = |z, half, color| {
+            cuboid(mesh, [0., 0.307, 0.], 0.53, [0., 0., z], half, color);
+        };
+        paddle(0.066, [0.030, 0.032, 0.395], [0.89, 0.61, 0.29]);
+        paddle(0.467, [0.069, 0.037, 0.038], keel);
+        paddle(-0.302, [0.055, 0.035, 0.036], keel);
+        paddle(-0.417, [0.09, 0.026, 0.121], [0.98, 0.75, 0.43]);
         return;
     }
 
     let chassis = [0.23, 0.27, 0.30];
-    let plate = [0.43, 0.49, 0.54];
-    let lip = [0.75, 0.79, 0.79];
+    let plate = [0.50, 0.57, 0.61];
+    let lip = [0.78, 0.83, 0.82];
     let tire = [0.14, 0.16, 0.19];
     part([0., 0.15, 0.], [0.403, 0.05, 0.426], chassis);
     for side in [-1., 1.] {
@@ -332,19 +332,21 @@ fn build_vehicle(mesh: &mut Vec<Vertex>, kind: Kind) {
         part(
             [0., 0.255, side * 0.441],
             [0.472, 0.091, 0.035],
-            [0.49, 0.55, 0.59],
+            [0.55, 0.61, 0.64],
         );
         part([side * 0.44, 0.373, 0.], [0.06, 0.027, 0.49], lip);
         part([0., 0.373, side * 0.44], [0.38, 0.027, 0.05], lip);
         for end in [-1., 1.] {
+            // The tire spans the runner at ±0.30. Set the hub into its
+            // outer face so it remains visible below the chassis.
             part(
-                [side * 0.383, 0.096, end * 0.288],
-                [0.061, 0.096, 0.099],
+                [side * 0.32, 0.096, end * 0.288],
+                [0.073, 0.096, 0.099],
                 tire,
             );
             part(
-                [side * 0.454, 0.096, end * 0.288],
-                [0.012, 0.043, 0.044],
+                [side * 0.422, 0.079, end * 0.288],
+                [0.039, 0.043, 0.044],
                 STEEL,
             );
             part(
@@ -389,27 +391,87 @@ mod tests {
             (Kind::ChestCart, 0.61, 0.49, Some(54 * 3)),
             (Kind::FurnaceCart, 0.62, 0.49, Some(61 * 3)),
         ] {
-            for yaw in [0., 0.82] {
+            // Project onto the world heading used by Fleet, including
+            // diagonal steering and the midpoints of rail bends.
+            for [dx, dz] in [
+                [0., 1.],
+                [1., 0.],
+                [1., 1.],
+                [-3., 4.],
+                [3., -4.],
+                [-1., -1.],
+            ] {
+                let forward = Vec3::new(dx, 0., dz).normalize();
+                let right = Vec3::Y.cross(forward);
                 let at = Vec3::new(3., 4., -3.);
                 let mut mesh = Vec::new();
-                vehicle(&mut mesh, at.to_array(), yaw, kind);
-                let to_local = glam::Quat::from_rotation_y(yaw);
+                vehicle(&mut mesh, at.to_array(), dx.atan2(dz), kind);
                 let mut low = Vec3::splat(f32::INFINITY);
                 let mut high = -low;
                 let mut front = 0;
                 for v in mesh {
-                    let p = to_local * (Vec3::from(v.pos) - at);
+                    let offset = Vec3::from(v.pos) - at;
+                    let p = Vec3::new(offset.dot(right), offset.y, offset.dot(forward));
                     assert!(p.is_finite());
                     low = low.min(p);
                     high = high.max(p);
                     if tile == Some(v.tile & 511) {
                         front += 1;
-                        assert!(p.z > 0.3);
+                        assert!(p.z > 0.3, "{kind:?} facing {forward:?}");
                     }
                 }
                 assert!(low.abs_diff_eq(Vec3::new(-0.5, 0., -length), 0.00001));
                 assert!(high.abs_diff_eq(Vec3::new(0.5, height, length), 0.00001));
                 assert_eq!(front, if tile.is_some() { 6 } else { 0 });
+            }
+        }
+    }
+
+    #[test]
+    fn both_axles_cover_the_running_surfaces_of_the_track() {
+        use glam::Vec3;
+        let bounds = |part: &[Vertex; 36]| {
+            part.iter().map(|v| Vec3::from(v.pos)).fold(
+                (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+                |(lo, hi), p| (lo.min(p), hi.max(p)),
+            )
+        };
+        for kind in [Kind::Cart, Kind::ChestCart, Kind::FurnaceCart] {
+            let mut cart = Vec::new();
+            // Fleet places the bottom of each wheel at this height.
+            vehicle(&mut cart, [0., 0.14, 0.], 0., kind);
+            let wheels: Vec<_> = cart
+                .as_chunks::<36>()
+                .0
+                .iter()
+                .map(bounds)
+                .filter(|(lo, _)| (lo.y - 0.14).abs() < 1e-5)
+                .collect();
+            assert_eq!(wheels.len(), 4);
+            for block in [Block::Rail, Block::PoweredRail, Block::DetectorRail] {
+                let mut track = Vec::new();
+                device(&mut track, [-0.5, 0., -0.5], block, None, [false; 4]);
+                // Both steel and brass runners span a full track cell.
+                let runners = track
+                    .as_chunks::<36>()
+                    .0
+                    .iter()
+                    .map(bounds)
+                    .filter(|(lo, hi)| hi.z - lo.z > 0.99);
+                assert_eq!(runners.clone().count(), 2);
+                for (a, b) in runners {
+                    for end in [-1., 1.] {
+                        assert!(
+                            wheels.iter().any(|(lo, hi)| {
+                                lo.x <= a.x
+                                    && hi.x >= b.x
+                                    && end * lo.z > 0.
+                                    && (0. ..0.04).contains(&(lo.y - b.y))
+                            }),
+                            "{kind:?} on {block:?}"
+                        );
+                    }
+                }
             }
         }
     }

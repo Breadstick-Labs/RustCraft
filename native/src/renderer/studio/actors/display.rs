@@ -5,7 +5,11 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 pub(super) const SIZE: [u32; 2] = [1024, 768];
 pub(super) const FRAMES: u32 = 80;
 
-pub(super) fn angles(actor: Actor) -> [(&'static str, [f32; 2]); 4] {
+// Parallel projection exposes the dimensions of the far side without
+// foreshortening. The fifth view keeps a 2:1 diamond on the ground.
+const ISO: [f32; 2] = [PI + PI / 4., PI / 6.];
+
+pub(super) fn angles(actor: Actor) -> [(&'static str, [f32; 2]); 5] {
     // A higher, straighter view lets the dragon's far wing clear the shoulder.
     let angle = if actor == Actor::Dragon {
         [PI - 0.44, 0.50]
@@ -17,6 +21,7 @@ pub(super) fn angles(actor: Actor) -> [(&'static str, [f32; 2]); 4] {
         ("Front", [PI, 0.]),
         ("Side", [FRAC_PI_2, 0.]),
         ("Back", [0., 0.]),
+        ("Iso", ISO),
     ]
 }
 
@@ -26,6 +31,7 @@ pub(super) struct Display {
     pub yaw: f32,
     pub pitch: f32,
     pub zoom: f32,
+    pub parallel: bool,
     pub frame: u32,
     pub walk: bool,
     pub field: bool,
@@ -40,6 +46,7 @@ impl Display {
             yaw,
             pitch,
             zoom: 0.,
+            parallel: false,
             frame: 0,
             walk: false,
             field: false,
@@ -64,6 +71,11 @@ impl Display {
                         .and_then(|s| s.parse::<u8>().ok())
                         .context("dye needs a wool color from 0 to 15")?;
                     appearance.push_str(&format!(" dye {n}"));
+                }
+                "iso" if !angle => {
+                    [display.yaw, display.pitch] = ISO;
+                    display.parallel = true;
+                    angle = true;
                 }
                 "front" | "side" | "back" if !angle => {
                     display.yaw = match opt {
@@ -99,6 +111,7 @@ impl Display {
 
     pub fn preset(&mut self, angle: [f32; 2]) {
         [self.yaw, self.pitch] = angle;
+        self.parallel = angle == ISO;
         self.zoom = 0.;
         if !self.fixed_angle() {
             self.frame = 0;
@@ -254,9 +267,15 @@ impl Model {
         if display.field {
             eye.y = eye.y.max(FEET.y + 0.045);
         }
+        let projection = if display.parallel {
+            let half = self.radius * padding / display.zoom.exp();
+            let width = half * target.aspect;
+            Mat4::orthographic_rh(-width, width, -half, half, 0.01, 150.)
+        } else {
+            Mat4::perspective_rh(fov, target.aspect, 0.01, 150.)
+        };
         let scene = Landscape {
-            view: Mat4::perspective_rh(fov, target.aspect, 0.01, 150.)
-                * Mat4::look_at_rh(eye, self.center, Vec3::Y),
+            view: projection * Mat4::look_at_rh(eye, self.center, Vec3::Y),
             eye,
             clock: self.clock,
             daylight: self.daylight,

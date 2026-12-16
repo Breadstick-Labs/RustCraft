@@ -4,7 +4,7 @@ use super::Tile;
 // Split shale with cool recessed flakes and warmer intact faces.
 pub(super) const STONE: Tile = Tile {
     colors: &[0x61696e, 0x6e7578, 0x767e80, 0x7f8584, 0x848885, 0x8c908b],
-    rows: [
+    rows: &[
         b"3333322122334544",
         b"4533222223344443",
         b"4443323355544333",
@@ -29,7 +29,7 @@ pub(super) const COBBLE: Tile = Tile {
     colors: &[
         0x444b51, 0x52595c, 0x5e6668, 0x6a7174, 0x737a7b, 0x7b8382, 0x878d8c, 0x919693, 0x9ea19a,
     ],
-    rows: [
+    rows: &[
         b"5315456276166715",
         b"6325543266516406",
         b"2113321255401134",
@@ -54,7 +54,7 @@ pub(super) const MOSS: Tile = Tile {
     colors: &[
         0x334832, 0x455c39, 0x536e3c, 0x648342, 0x748f49, 0x90a959, 0xaaba6c,
     ],
-    rows: [
+    rows: &[
         b"..1.3...22....1.",
         b".341..2341..34..",
         b"442353.01..14554",
@@ -79,7 +79,7 @@ pub(super) const BEDROCK: Tile = Tile {
     colors: &[
         0x20222d, 0x303240, 0x3b3e48, 0x474952, 0x55565d, 0x636469, 0x727376,
     ],
-    rows: [
+    rows: &[
         b"0133344431210021",
         b"1144455322132232",
         b"3443422210133533",
@@ -104,7 +104,7 @@ pub(super) const SAND: Tile = Tile {
     colors: &[
         0xbda26f, 0xc8b27e, 0xd6c08d, 0xddca98, 0xe3d1a1, 0xead9aa, 0xf2e3bb,
     ],
-    rows: [
+    rows: &[
         b"3344543232333322",
         b"2343322124333433",
         b"3333223434553343",
@@ -129,7 +129,7 @@ pub(super) const SANDSTONE: Tile = Tile {
     colors: &[
         0xaf895c, 0xbf9b68, 0xccae78, 0xd6bd87, 0xdfc996, 0xe8d6a7, 0xf6e6ba,
     ],
-    rows: [
+    rows: &[
         b"4455544555544455",
         b"3434444434433434",
         b"2343211333343322",
@@ -154,7 +154,7 @@ pub(super) const PAVING: Tile = Tile {
     colors: &[
         0xbd9868, 0xc8a974, 0xd0b581, 0xdac38e, 0xe1cd9e, 0xe9d7a9, 0xf2e2b9,
     ],
-    rows: [
+    rows: &[
         b"3444455444445442",
         b"4555444444655543",
         b"4544434444544433",
@@ -179,7 +179,7 @@ pub(super) const GRAVEL: Tile = Tile {
     colors: &[
         0x554f50, 0x6b6362, 0x776f69, 0x817970, 0x8e857b, 0x9e9487, 0xada496, 0xc1b9aa,
     ],
-    rows: [
+    rows: &[
         b"4234335465412264",
         b"3155622352344334",
         b"5624324652105562",
@@ -202,7 +202,7 @@ pub(super) const GRAVEL: Tile = Tile {
 // Cool, soft laminations run through wet clay.
 pub(super) const CLAY: Tile = Tile {
     colors: &[0x707d93, 0x808da3, 0x8e9ab0, 0x959fb4, 0x9ca8b9, 0xabb3c0],
-    rows: [
+    rows: &[
         b"3344432333322233",
         b"3333321222343334",
         b"2233222233443332",
@@ -227,7 +227,7 @@ pub(super) const SNOW: Tile = Tile {
     colors: &[
         0xc0d3df, 0xcadde7, 0xd7e6ef, 0xe4eff2, 0xebf4f5, 0xf7faf6, 0xfffefa,
     ],
-    rows: [
+    rows: &[
         b"4444432333345554",
         b"4332233333344444",
         b"3322333444443333",
@@ -252,7 +252,7 @@ pub(super) const SPONGE: Tile = Tile {
     colors: &[
         0x8e6426, 0xb2822c, 0xc69938, 0xd5b544, 0xe3c655, 0xf2d46a, 0xf9e388,
     ],
-    rows: [
+    rows: &[
         b"4533344543333443",
         b"4411153320143144",
         b"3230263442541455",
@@ -277,7 +277,7 @@ pub(super) const OBSIDIAN: Tile = Tile {
     colors: &[
         0x191825, 0x211e31, 0x2b263d, 0x302b44, 0x3d3357, 0x534175, 0x6c5698,
     ],
-    rows: [
+    rows: &[
         b"3211112344310222",
         b"2101233432101223",
         b"2123433211023323",
@@ -302,7 +302,7 @@ pub(super) const NETHERRACK: Tile = Tile {
     colors: &[
         0x4e2934, 0x66313a, 0x75353a, 0x87413e, 0x944a43, 0xa85b4e, 0xb47561,
     ],
-    rows: [
+    rows: &[
         b"2344532201123333",
         b"1212331012432112",
         b"2210132135643023",
@@ -327,7 +327,7 @@ pub(super) const SOUL_SAND: Tile = Tile {
     colors: &[
         0x38252b, 0x49302e, 0x543b36, 0x62463d, 0x735346, 0x835f50, 0x976e59,
     ],
-    rows: [
+    rows: &[
         b"5433423443212344",
         b"3432245544334543",
         b"2333453321243332",
@@ -352,7 +352,7 @@ pub(super) const GLOWSTONE: Tile = Tile {
     colors: &[
         0x844723, 0xad632c, 0xc98139, 0xdd9a44, 0xe9b555, 0xfad471, 0xffe89a, 0xfff7cd,
     ],
-    rows: [
+    rows: &[
         b"6223431246620125",
         b"3201232157631266",
         b"1245521245411245",
@@ -377,7 +377,7 @@ pub(super) const END: Tile = Tile {
     colors: &[
         0x9b9a64, 0xa5a970, 0xb6b97f, 0xcbc990, 0xd7d69e, 0xe2e2af, 0xeceabf,
     ],
-    rows: [
+    rows: &[
         b"3455544333443334",
         b"4334343323355444",
         b"5443212234355544",

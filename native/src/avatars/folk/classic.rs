@@ -65,7 +65,7 @@ fn skeleton(m: &mut Model<'_>) {
         m.joint(start, HIP + leg);
         let arm = m.mark();
         m.part([side * 5, 18, 0], [2, 12, 2], bone);
-        m.pose(arm, [side * 5, 22, 0], [12, 0, 0]);
+        m.pose(arm, [side * 5, 22, 0], [30 + 5 * side, 0, 0]);
         m.joint(arm, SHOULDER + 1 - leg);
     }
 }
@@ -91,40 +91,43 @@ fn boar(m: &mut Model<'_>) {
     m.part([0, 28, 0], [8, 8, 8], rose).art(Front, Hide);
     m.part([0, 26, -5], [4, 3, 2], 0xe39581).art(Front, Snout);
     for (arm, side) in [(0, -1), (1, 1)] {
-        m.part([side * 4, 30, 1], [2, 3, 2], 0xb77065);
+        let ear = m.mark();
+        m.part([side * 5, 30, 1], [3, 4, 2], 0xb77065);
+        m.pose(ear, [side * 4, 31, 1], [0, 0, 15 * side]);
         let start = m.mark();
-        m.part([side * 6, 18, 0], [4, 12, 4], rose);
-        m.pose(start, [side * 6, 22, 0], [18, 0, 0]);
+        m.part([side * 6, 18, 0], [4, 12, 4], rose)
+            .art(Front, Bristle);
+        m.pose(start, [side * 6, 22, 0], [40 + 15 * side, 0, 0]);
         m.joint(start, SHOULDER + 1 - arm);
     }
 }
 
 fn villager(m: &mut Model<'_>) {
     breeches(m);
-    m.part([0, 17, 0], [8, 14, 5], 0x855138).art(Front, Robe);
-    m.part([0, 28, 0], [8, 8, 8], 0xc8835e)
+    m.part([0, 16, 0], [9, 16, 6], 0x855138).art(Front, Robe);
+    m.part([0, 29, 0], [8, 10, 8], 0xc8835e)
         .art(Front, Keeper)
         .art(Back, Hair)
         .art(Top, Hair)
         .art(NegX, Sideburn)
         .art(PosX, Sideburn);
     m.part([0, 26, -5], [2, 3, 2], 0xb97651);
-    for (arm, side) in [(0, -1), (1, 1)] {
+    // The merchant rests both hands at the waist, even during a stride.
+    for side in [-1, 1] {
         let start = m.mark();
-        let x = side * 6;
-        m.part([x, 19, 0], [4, 10, 4], 0x985e40);
-        m.part([x, 13, 0], [4, 2, 4], 0xbf7b56);
-        m.pose(start, [x, 22, 0], [7, 0, 0]);
-        m.joint(start, SHOULDER + 1 - arm);
+        m.part([side * 6, 19, 0], [4, 8, 4], 0x91583e);
+        m.pose(start, [side * 6, 22, 0], [36, 0, 0]);
+        m.part([side * 5, 17, -5], [6, 4, 4], 0x79472f);
     }
+    m.part([0, 17, -5], [4, 3, 3], 0xbf7b56);
 }
 
 fn porter(m: &mut Model<'_>) {
-    m.part([0, 6, 0], [14, 12, 14], 0xe3ebec)
+    m.part([0, 6, 0], [12, 12, 12], 0xe3ebec)
         .art(Front, Coalface);
     m.part([0, 17, 0], [10, 10, 10], 0xeaf1f2)
         .art(Front, Coalface);
-    m.part([0, 27, 0], [10, 10, 10], 0xdf792a)
+    m.part([0, 27, 0], [11, 10, 11], 0xdf792a)
         .art(Front, Jack)
         .art(Back, Rind)
         .art(PosX, Rind)
@@ -132,22 +135,25 @@ fn porter(m: &mut Model<'_>) {
         .art(Top, Cap);
     for side in [-1, 1] {
         let start = m.mark();
-        m.part([side * 9, 18, 0], [10, 2, 2], 0x81533b);
-        m.pose(start, [side * 4, 18, 0], [0, 0, side * 10]);
+        m.part([side * 9, 18, 0], [10, 1, 1], 0x81533b)
+            .art(Front, Twig);
+        m.pose(start, [side * 4, 18, 0], [0, 0, -side * 63]);
     }
 }
 
 fn watcher(m: &mut Model<'_>) {
-    let shade = 0x1c1928;
-    m.part([0, 52, 0], [14, 26, 8], shade);
-    m.part([0, 74, 0], [16, 18, 16], shade).art(Front, Midnight);
+    // A cooler edge on the limbs separates them from the trunk
+    // in shade, without adding another layer around the silhouette.
+    let shade = 0x342d49;
+    m.part([0, 54, 0], [15, 26, 8], shade);
+    m.part([0, 76, 0], [16, 18, 16], shade).art(Front, Midnight);
     for (leg, side) in [(0, -1), (1, 1)] {
         let start = m.mark();
-        m.part([side * 4, 20, 0], [5, 40, 5], shade);
+        m.part([side * 4, 21, 0], [5, 42, 5], 0x2b2840);
         m.joint(start, HIGH_HIP + leg);
         let arm = m.mark();
-        m.part([side * 10, 44, 0], [6, 42, 6], shade);
+        m.part([side * 10, 43, 0], [5, 46, 5], 0x3b3651);
         m.joint(arm, HIGH_SHOULDER + 1 - leg);
-        m.part([side * 5, 73, -8], [6, 2, 1], 0xd1a0f8).glow();
+        m.part([side * 5, 75, -8], [6, 2, 1], 0xd1a0f8).glow();
     }
 }

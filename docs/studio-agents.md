@@ -12,7 +12,7 @@ RustCraft Studio includes a local [Model Context Protocol (MCP) server](https://
 
 4. Choose **Open…** in Studio and open the new copy. Press **Play**. If you explicitly asked to update an existing file, use **Agent → Reload from disk**. Studio asks before discarding a draft. **Apply** compiles the text currently in the editor.
 
-For your own scene, use **Save as…** directly in the shared folder first. **Copy request** copies the filename, saved source hash and current frame, or an example ID and current frame. It includes neither the full script nor its folder. For a different folder, update the setup. A selected terrain pack is included in the copied configuration. Restart the MCP server after changing the pack on disk.
+For your own scene, use **Save as…** directly in the shared folder first. **Copy request** copies the filename, saved source hash and current frame, or an example ID and current frame. It includes neither the full script nor its folder. For a different folder, update the setup. The copied configuration includes the selected look and any custom terrain path. After switching looks or changing paths, copy the setup again. Restart the MCP server to pick up new arguments or changes to the PNG on disk.
 
 ## Connect without the window
 
@@ -36,7 +36,7 @@ On Linux, use the path to `rustcraft-studio`. On Windows, use the path to `rustc
 }
 ```
 
-Omit the directory argument for read-only examples and in-memory drafts. To preview a specific terrain atlas, start the argument list with `"--pack", "/path/to/terrain.png"` before `"--mcp"`. Only the operator can choose these paths. Studio uses standard input and output, with no listening port, account or model API key. The client may send tool results to its model provider. Share only scripts and images you intend it to see.
+Omit the directory argument for read-only examples and in-memory drafts. For Storybook, add `"--look", "storybook"` before `"--mcp"`. Classic is the default. To preview a specific terrain atlas, start the argument list with `"--pack", "/path/to/terrain.png"` before `"--mcp"`. Only the operator can choose these paths. Studio uses standard input and output, with no listening port, account or model API key. The client may send tool results to its model provider. Share only scripts and images you intend it to see.
 
 ## Tools
 

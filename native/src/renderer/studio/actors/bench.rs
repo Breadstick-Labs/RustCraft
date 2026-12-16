@@ -84,7 +84,7 @@ pub(in crate::renderer::studio) struct Workbench {
     rendered: Option<Display>,
     dimensions: Vec3,
     image: (Target, egui::TextureId),
-    angles: [(Target, egui::TextureId); 4],
+    angles: [(Target, egui::TextureId); 5],
     playing: bool,
     elapsed: f32,
     notice: Option<Result<String, String>>,
@@ -251,7 +251,7 @@ impl Workbench {
                 if i.key_pressed(Key::R) {
                     self.reset();
                 }
-                for (key, (_, angle)) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4]
+                for (key, (_, angle)) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5]
                     .into_iter()
                     .zip(angles(self.display.actor))
                 {
@@ -319,7 +319,7 @@ impl Workbench {
         }
         ui.colored_label(
             SOFT,
-            "Model colors come from the game. Terrain packs affect the field.",
+            "Switch looks above the actor list. A terrain PNG changes the field.",
         );
         ui::heading(ui, "STAGE");
         ui.horizontal(|ui| {
@@ -453,7 +453,8 @@ impl Workbench {
                     }
                 });
                 let width = ui.available_width();
-                let thumb = ((width - 3. * ui.spacing().item_spacing.x) / 4.).floor();
+                let count = self.angles.len() as f32;
+                let thumb = ((width - (count - 1.) * ui.spacing().item_spacing.x) / count).floor();
                 let strip = (thumb * 0.75).min(106.) + 24.;
                 let height = (ui.available_height() - strip - 110.).max(115.);
                 let (rect, response) =
@@ -550,7 +551,7 @@ impl Workbench {
                         }
                     }
                 });
-                ui.colored_label(SOFT, "1–4 views  ·  Arrows browse  ·  Space plays");
+                ui.colored_label(SOFT, "1–5 views  ·  Arrows browse  ·  Space plays");
             });
         open.then(|| (self.display.actor.name(), self.display.actor.shot()))
     }

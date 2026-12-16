@@ -98,6 +98,10 @@ fn actor_options_preserve_valid_forms_and_reject_unknown_combinations() -> Resul
         Actor::Mob(Mob::parse("Sheep shorn dye 14", true)?)
     );
     assert_eq!(view.frame, 79);
+    let iso = preview("mob:Wolf", "frame 5 iso")?;
+    assert_eq!(iso, preview("mob:Wolf", "iso frame 5")?);
+    assert!(iso.parallel && iso.frame == 5);
+    assert!(!view.parallel);
     assert!(view.walk && view.field && view.night);
     let body = |actor: Actor| actor.at_origin(73, 0).0.entities.swap_remove(0).body;
     assert!(matches!(body(view.actor), Body::Young(Creature::Sheep)));
@@ -131,6 +135,9 @@ fn actor_options_preserve_valid_forms_and_reject_unknown_combinations() -> Resul
         ("mob:Sheep", "young young"),
         ("mob:Sheep", "dye 0 dye 0"),
         ("mob:Wolf", "shorn"),
+        ("mob:Wolf", "iso iso"),
+        ("mob:Wolf", "front iso"),
+        ("mob:Wolf", "iso back"),
         ("mob:Blaze", "dye 1"),
         ("mob:Slime", "walk"),
         ("mob:SaddledPig", "young"),
@@ -178,19 +185,28 @@ fn actor_images_are_visible_uncropped_repeatable_and_safe_to_save() -> Result<()
             } else {
                 assert_ne!(classic[i], hash.finish(), "unchanged {actor:?}");
             }
-            let bg = canvas[(0, 0)];
-            let (w, h) = canvas.dimensions();
-            let mut visible = 0;
-            for (x, y, pixel) in canvas.enumerate_pixels() {
-                if *pixel != bg {
-                    visible += 1;
-                    assert!(
-                        x > 0 && x < w - 1 && y > 0 && y < h - 1,
-                        "cropped {actor:?}"
-                    );
+            let coverage = |canvas: &image::RgbaImage, angle: &str| {
+                let bg = canvas[(0, 0)];
+                let (w, h) = canvas.dimensions();
+                let mut visible = 0;
+                for (x, y, pixel) in canvas.enumerate_pixels() {
+                    if *pixel != bg {
+                        visible += 1;
+                        assert!(
+                            x > 0 && x < w - 1 && y > 0 && y < h - 1,
+                            "cropped {actor:?} in {look:?} at {angle}"
+                        );
+                    }
                 }
+                assert!(visible > 500, "empty {actor:?} in {look:?} at {angle}");
+                visible
+            };
+            let visible = coverage(&canvas, "angle");
+            if Actor::all().any(|a| a == actor) {
+                let mut iso = Display::new(actor);
+                iso.preset(display::angles(actor)[4].1);
+                coverage(&iso.image(&mut stage)?, "iso");
             }
-            assert!(visible > 500, "empty {actor:?} in {look:?}");
             if actor.walks() && Actor::all().any(|a| a == actor) {
                 let mut display = Display::new(actor);
                 display.walk = true;
@@ -319,6 +335,10 @@ fn actor_window_browses_mobs_and_projectiles() -> Result<()> {
     let center =
         |img: &image::RgbaImage| image::imageops::crop_imm(img, 390, 100, 490, 390).to_image();
     assert!(center(&sheep) != center(&side), "view did not change");
+    draw(full, key(Key::Num5, Modifiers::NONE))?;
+    let iso = draw(full, vec![])?;
+    save(&iso, "actors-iso.png")?;
+    assert!(center(&iso) != center(&side) && center(&iso) != center(&sheep));
     draw(full, key(Key::R, Modifiers::NONE))?;
     assert!(
         center(&sheep) == center(&draw(full, vec![])?),

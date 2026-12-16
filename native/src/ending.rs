@@ -56,12 +56,15 @@ fn crystal(v: &mut Vec<Vertex>, at: [f32; 3], t: f32, ornate: bool) {
         let (s, c) = (t + i as f32 * std::f32::consts::FRAC_PI_3).sin_cos();
         Vec3::new(s, 0., c)
     });
+    // The smooth Classic silhouette takes up some of the space reserved
+    // for orbiting chips in Storybook.
+    let radius = if ornate { 0.59 } else { 0.74 };
     let bright = [0.76, 1., 0.96];
     for i in 0..6 {
         let a = ring[i];
         let b = ring[(i + 1) % 6];
-        let upper = |d: Vec3| p + d * 0.59 + Vec3::Y * 0.09;
-        let lower = |d: Vec3| p + d * 0.59 - Vec3::Y * 0.09;
+        let upper = |d: Vec3| p + d * radius + Vec3::Y * 0.09;
+        let lower = |d: Vec3| p + d * radius - Vec3::Y * 0.09;
         let crown = [[0.27, 0.68, 0.89], [0.52, 0.88, 0.96], [0.55, 0.49, 0.91]][i % 3];
         let base = [[0.27, 0.17, 0.54], [0.53, 0.32, 0.76]][i % 2];
         triangle(v, [upper(a), upper(b), p + Vec3::Y * 0.93], crown);
@@ -205,7 +208,16 @@ mod tests {
         }
         let mut gems = Vec::new();
         for step in 0..20 {
-            crystal(&mut gems, [0.; 3], step as f32 * 0.1, step % 2 == 0);
+            let start = gems.len();
+            let ornate = step % 2 == 0;
+            crystal(&mut gems, [0.; 3], step as f32 * 0.1, ornate);
+            if !ornate {
+                for face in gems[start..].as_chunks::<3>().0 {
+                    let [a, b, c] = face.map(|v| Vec3::from(v.pos));
+                    assert!((b - a).cross(c - a).dot(a) > 0.);
+                    assert!([a, b, c].iter().any(|p| p.x.hypot(p.z) > 0.7));
+                }
+            }
         }
         assert!(!gems.is_empty());
         assert!(

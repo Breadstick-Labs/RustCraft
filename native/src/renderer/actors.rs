@@ -43,6 +43,8 @@ fn courtship_marker(vertices: &mut Vec<Vertex>, entity: &Entity, tick: u64, yaw:
     let phase = ((tick % 32 + entity.id % 32) % 32) as f32 * std::f32::consts::TAU / 32.;
     let height = match entity.body {
         Body::Creature(Creature::Chicken) => 1.13,
+        Body::Creature(Creature::Sheep) => 1.60,
+        Body::Creature(Creature::Cow | Creature::Mooshroom) => 1.70,
         _ => 1.55,
     } + phase.sin() * 0.05;
     let unit = 0.038 + 0.003 * (phase * 2.).cos();
@@ -78,10 +80,11 @@ fn heart_faces_the_camera_and_floats_clear_of_the_head() {
     ] {
         life.entity([0.; 3], Body::Creature(kind), 4);
         let e = life.entities.last().unwrap();
-        let base = if kind == Creature::Chicken {
-            0.84
-        } else {
-            1.24
+        let base = match kind {
+            Creature::Chicken => 0.84,
+            Creature::Sheep => 1.30,
+            Creature::Cow | Creature::Mooshroom => 1.41,
+            _ => 1.24,
         };
         for step in 0..32 {
             let yaw = step as f32 * std::f32::consts::TAU / 32.;

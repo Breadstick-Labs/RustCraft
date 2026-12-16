@@ -43,12 +43,13 @@ pub(super) fn append(v: &mut Vec<Vertex>, dragon: &Dragon, ornate: bool) {
     let start = v.len();
     let phase = dragon.wing_phase();
     let beat = phase.sin();
-    block(v, [0., 0.03, 0.45], [1.08, 0.86, 1.48], art.hide);
+    let (chest, depth) = if ornate { (0.45, 1.48) } else { (0.23, 1.26) };
+    block(v, [0., 0.03, chest], [1.08, 0.86, depth], art.hide);
     block(v, [0., 0.02, -1.48], [0.88, 0.69, 0.96], art.hide);
-    block(v, [0., 0.18, 1.29], [1.18, 0.77, 0.50], art.plate);
-    block(v, [0., 0.27, 2.18], [0.71, 0.61, 0.65], art.hide);
-    block(v, [0., 0.41, 3.03], [0.54, 0.50, 0.64], art.plate);
     if ornate {
+        block(v, [0., 0.18, 1.29], [1.18, 0.77, 0.50], art.plate);
+        block(v, [0., 0.27, 2.18], [0.71, 0.61, 0.65], art.hide);
+        block(v, [0., 0.41, 3.03], [0.54, 0.50, 0.64], art.plate);
         for (z, y, width) in [
             (1.47, -0.79, 0.78),
             (0.59, -0.84, 0.84),
@@ -58,7 +59,12 @@ pub(super) fn append(v: &mut Vec<Vertex>, dragon: &Dragon, ornate: bool) {
             block(v, [0., y, z], [width, 0.12, 0.42], art.plate);
         }
     } else {
-        block(v, [0., -0.84, 0.59], [0.81, 0.09, 1.26], art.plate);
+        // Set the chest back to expose the slender stepped neck without
+        // moving the face off its encounter position.
+        block(v, [0., 0.18, 0.89], [1.18, 0.77, 0.50], art.plate);
+        block(v, [0., 0.27, 1.89], [0.62, 0.56, 0.62], art.hide);
+        block(v, [0., 0.41, 2.96], [0.45, 0.46, 0.71], art.plate);
+        block(v, [0., -0.84, 0.37], [0.81, 0.09, 1.04], art.plate);
     }
     for (z, y, height) in [
         (3., 0.83, 0.34),
@@ -82,7 +88,7 @@ pub(super) fn append(v: &mut Vec<Vertex>, dragon: &Dragon, ornate: bool) {
             block(v, [0., y, z], [width, 0.105, 0.25], shade);
         }
     } else {
-        block(v, [0., -0.35, 2.35], [0.60, 0.11, 0.49], art.plate);
+        block(v, [0., -0.30, 1.95], [0.51, 0.11, 0.50], art.plate);
     }
     head(v, art);
     tail(v, phase, art);
@@ -101,28 +107,24 @@ pub(super) fn append(v: &mut Vec<Vertex>, dragon: &Dragon, ornate: bool) {
             }
         }
         wing(v, side, phase, art);
-        for z in [1.28, -1.43] {
+        let foreleg = if ornate { 1.28 } else { 0.88 };
+        for z in [foreleg, -1.43] {
             if !ornate {
-                let foot_y = -1.47 + 0.09 * beat;
-                block(v, [side * 1.02, -0.73, z], [0.34, 0.51, 0.38], art.plate);
-                block(
-                    v,
-                    [side * 1.08, -1.23, z - 0.27],
-                    [0.24, 0.29, 0.28],
-                    art.hide,
-                );
-                block(
-                    v,
-                    [side * 1.08, foot_y, z - 0.13],
-                    [0.26, 0.17, 0.40],
-                    art.plate,
-                );
-                block(
-                    v,
-                    [side * 1.08, foot_y - 0.08, z + 0.30],
-                    [0.19, 0.075, 0.08],
-                    art.horn,
-                );
+                // Fold the forelegs under the breast and trail the hind
+                // feet. The ankle follows the beat without opening a gap.
+                let front = z > 0.;
+                let hip = vec3(side * 0.90, -0.28, z);
+                let knee = if front {
+                    vec3(side * 1.07, -0.87, z - 0.55)
+                } else {
+                    vec3(side * 1.13, -1.06, z - 0.18)
+                };
+                let ankle = knee + vec3(0., 0.07 * beat - 0.16, if front { 0.48 } else { -0.84 });
+                let toes = ankle + vec3(0., -0.05, if front { 0.28 } else { -0.36 });
+                taper(v, hip, knee, 0.34, 0.27, art.plate);
+                taper(v, knee - (ankle - knee) * 0.19, ankle, 0.22, 0.16, art.hide);
+                taper(v, ankle.lerp(knee, 0.16), toes, 0.18, 0.14, art.plate);
+                block(v, toes.to_array(), [0.14, 0.07, 0.08], art.horn);
                 continue;
             }
             let hip = vec3(side * 0.84, -0.37, z);
@@ -161,18 +163,23 @@ fn head(v: &mut Vec<Vertex>, art: &Scales) {
     for s in [-1., 1.] {
         // Wrap the eyes onto the temples for a readable side profile.
         block(v, [s * 0.64, 0.65, 4.53], [0.195, 0.17, 0.19], INK);
+        // Lay the pupil between two strips of iris. At landscape-camera
+        // distances, two thin faces drawn on top of one another compete
+        // for depth and one pupil can disappear as the camera moves.
         let start = v.len();
-        block(v, [s * 0.68, 0.64, 4.56], [0.17, 0.085, 0.18], art.iris);
+        for (x, half) in [(0.555, 0.055), (0.770, 0.08)] {
+            block(v, [s * x, 0.64, 4.62], [half, 0.085, 0.19], art.iris);
+        }
         if art.ornate {
             block(
                 v,
-                [s * 0.74, 0.67, 4.744],
-                [0.045, 0.045, 0.015],
+                [s * 0.75, 0.67, 4.825],
+                [0.04, 0.04, 0.045],
                 [0.94, 1., 0.86],
             );
         }
         luminous(&mut v[start..]);
-        block(v, [s * 0.639, 0.65, 4.743], [0.035, 0.074, 0.009], INK);
+        block(v, [s * 0.65, 0.64, 4.62], [0.04, 0.085, 0.19], INK);
         block(v, [s * 0.68, 0.83, 4.44], [0.20, 0.09, 0.32], art.plate);
         block(v, [s * 0.35, 0.49, 5.33], [0.095, 0.093, 0.11], INK);
         block(v, [s * 0.46, 0.105, 5.29], [0.078, 0.12, 0.10], art.horn);
@@ -216,9 +223,14 @@ fn tail(v: &mut Vec<Vertex>, phase: f32, art: &Scales) {
     for i in 1..=7 {
         let u = i as f32;
         let wave = phase * 0.32 - u * 0.51;
+        let arch = if art.ornate {
+            0.
+        } else {
+            0.42 * (u * 0.64).sin() + 0.08 * u
+        };
         let to = vec3(
             wave.sin() * u * 0.19,
-            0.05 + wave.cos() * u * 0.054,
+            0.05 + arch + wave.cos() * u * 0.054,
             -2.10 - u * 0.76,
         );
         let radius = 0.65 - u * 0.074;
@@ -291,7 +303,7 @@ fn wing(v: &mut Vec<Vertex>, side: f32, phase: f32, art: &Scales) {
     let reach = tip_beat * tip_beat;
     let p = |x, y, z| vec3(side * x, y, z);
     let root = p(0.75, 0.38, -2.08);
-    let shoulder = p(0.81, 0.61, 1.36);
+    let shoulder = p(0.81, 0.61, if art.ornate { 1.36 } else { 0.96 });
     let elbow = p(2.32, 0.82 + beat * 0.54, 0.82);
     let wrist = p(3.82 - reach * 0.13, 1.32 + beat * 1.21, 2.03);
     if !art.ornate {
@@ -299,11 +311,11 @@ fn wing(v: &mut Vec<Vertex>, side: f32, phase: f32, art: &Scales) {
         // The outer panels still lag the wrist on each change of direction.
         let x = 7.78 - reach * 0.44;
         let y = 0.51 + tip_beat * 2.57;
-        let tip = p(x, y, 0.62);
-        let aft = p(x, y - 0.13, -1.82);
-        let step = p(5.74, 0.56 + tip_beat * 1.91, -1.82);
-        let outer = p(5.74, 0.52 + tip_beat * 1.91, -2.84);
-        let inner = p(3.47, 0.47 + tip_beat * 1.13, -2.84);
+        let tip = p(x, y, -0.14);
+        let aft = p(x, y - 0.13, -2.46);
+        let step = p(5.74, 0.56 + tip_beat * 1.91, -2.46);
+        let outer = p(5.74, 0.52 + tip_beat * 1.91, -3.10);
+        let inner = p(3.47, 0.47 + tip_beat * 1.13, -3.10);
         let canvas = [0.34, 0.29, 0.43];
         membrane(v, root, shoulder, wrist, canvas);
         membrane(v, root, wrist, inner, canvas);

@@ -533,7 +533,7 @@ mod tests {
                 // Classic paints a face directly on the shell. Storybook
                 // also sculpts a rim. Verify actual painted front vertices.
                 assert!(
-                    small.chunks_exact(36).any(|cube| cube[24..30]
+                    small.as_chunks::<36>().0.iter().any(|cube| cube[24..30]
                         .iter()
                         .all(|v| v.tile != u32::MAX && v.tile > 255)),
                     "missing face for {kind:?}"

@@ -1,20 +1,6 @@
 //! The original 16-pixel cutouts. A digit selects a palette color and a
 //! dot leaves a hole in both the in-world silhouette and the inventory icon.
-pub(super) struct Tile {
-    pub(super) colors: &'static [u32],
-    pub(super) rows: &'static [&'static [u8; 16]; 16],
-}
-
-impl Tile {
-    pub(super) fn sample(&self, x: u32, y: u32) -> Option<[u8; 3]> {
-        let mark = self.rows[y as usize][x as usize];
-        if mark == b'.' {
-            return None;
-        }
-        let [_, r, g, b] = self.colors[usize::from(mark - b'0')].to_be_bytes();
-        Some([r, g, b])
-    }
-}
+use super::Tile;
 
 pub(super) fn pixel(id: u32, variant: u32, x: u32, y: u32) -> Option<[u8; 3]> {
     let plant = match (id, variant) {

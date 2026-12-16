@@ -3,9 +3,11 @@
 //! (top) and 3n+2 (underside), from left to right in rows of sixteen.
 mod building;
 mod currents;
+mod devices;
 mod geology;
 mod grove;
 mod look;
+mod millwater;
 pub use look::{Art, Look};
 mod panels;
 mod plants;
@@ -71,6 +73,28 @@ pub(crate) fn load_png(path: &Path) -> io::Result<RgbaImage> {
     }
     Ok(atlas)
 }
+// Face-sized indexed art. A dot reveals the material below, or air for
+// a cutout. Row lengths and tile height are checked at compile time.
+struct Tile {
+    colors: &'static [u32],
+    rows: &'static [&'static [u8; 16]; 16],
+}
+
+impl Tile {
+    fn sample(&self, x: u32, y: u32) -> Option<[u8; 3]> {
+        let mark = self.rows[y as usize][x as usize];
+        if mark == b'.' {
+            return None;
+        }
+        let [_, r, g, b] = self.colors[usize::from(mark - b'0')].to_be_bytes();
+        Some([r, g, b])
+    }
+
+    fn solid(&self, x: u32, y: u32) -> [u8; 3] {
+        self.sample(x, y).expect("an opaque base in every cell")
+    }
+}
+
 fn grain(id: u32, x: u32, y: u32) -> u32 {
     let mut v =
         x.wrapping_mul(0x9e37_79b9) ^ y.wrapping_mul(0x85eb_ca6b) ^ id.wrapping_mul(0xc2b2_ae35);
@@ -84,17 +108,20 @@ fn brick_mortar(x: u32, y: u32) -> bool {
     y.is_multiple_of(4) || (x + (y / 4) * 4).is_multiple_of(8)
 }
 
-fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
-    // Shapes built from the same material share its grain at joins.
-    let surface = match id {
+// Keep joints continuous between slabs, stairs, gates and full blocks.
+fn material(id: u32) -> u32 {
+    match id {
         53 | 85 | 107 => 5,
         44 => 43,
         108 => 45,
         109 => 98,
         113 | 114 => 112,
         _ => id,
-    };
-    let n = grain(surface, x, y);
+    }
+}
+
+fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
+    let n = grain(material(id), x, y);
     let rgb = match id {
         1
         | 4
@@ -140,15 +167,7 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         5 | 53 | 85 | 107 => workshop::plank(x, y),
         23 => workshop::dispenser(face, x, y),
         29 | 33 => workshop::piston(id == 29, face, x, y),
-        25 => {
-            if x < 2 || y < 2 || x > 13 || y > 13 {
-                [80, 47, 29]
-            } else if (x + y).is_multiple_of(2) {
-                [176, 107, 67]
-            } else {
-                [119, 68, 51]
-            }
-        }
+        25 | 84 => workshop::music(id == 84, face, x, y),
         20 => {
             let Some(rgb) = building::glass(x, y) else {
                 return [0; 4];
@@ -159,33 +178,8 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         35 => building::wool(x, y),
         43 | 44 => building::slab(face, x, y),
         45 | 98 | 108 | 109 | 112..=114 => building::brick(id, x, y),
-        46 if face == 0 => {
-            if (5..11).contains(&y) {
-                [226, 209, 166]
-            } else if x.is_multiple_of(5) {
-                [106, 45, 36]
-            } else {
-                [196, 78, 57]
-            }
-        }
+        46 => workshop::bundle(face, x, y),
         47 if face == 0 => workshop::shelf(x, y),
-        84 => {
-            if face == 1 && (3..13).contains(&x) && (7..9).contains(&y) {
-                [27, 23, 21]
-            } else if x == 0 || y == 0 || x == 15 || y == 15 {
-                [87, 54, 34]
-            } else if face == 0 && (3..13).contains(&x) && (3..13).contains(&y) {
-                if (x + y).is_multiple_of(2) {
-                    [68, 48, 40]
-                } else {
-                    [125, 86, 55]
-                }
-            } else if y == 2 || y == 13 {
-                [167, 118, 61]
-            } else {
-                [142, 84, 48]
-            }
-        }
         58 => workshop::table(face, x, y),
         50 => surfaces::torch(face, x, y),
         52 | 64 | 65 | 71 | 96 | 101 | 102 => {
@@ -202,13 +196,6 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         }
         54 => workshop::chest(face, x, y),
         61 | 62 => workshop::furnace(id == 62, face, x, y),
-        46 => {
-            if (5..11).contains(&x) && (5..11).contains(&y) {
-                [53, 45, 45]
-            } else {
-                [197, 70, 46]
-            }
-        }
         47 => workshop::plank(x, y),
         110 => surfaces::mycelium(face, x, y),
         116 => surfaces::enchanting(face, x, y),
@@ -217,29 +204,10 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         10 | 11 => currents::lava(x, y),
         26 => building::quilt(face, x, y),
         27 | 28 | 66 => {
-            if matches!(x, 2 | 3 | 12 | 13) {
-                if id == 27 {
-                    [230, 172, 53]
-                } else {
-                    [178, 187, 184]
-                }
-            } else if id == 27 && matches!(x, 5..=10) && matches!(y, 7 | 8) {
-                [230, 154, 48]
-            } else if id == 28 && (5..=10).contains(&x) && (5..=10).contains(&y) {
-                if matches!(x, 5 | 10) || matches!(y, 5 | 10) {
-                    [159, 168, 173]
-                } else {
-                    [165, 47, 32]
-                }
-            } else if (id == 27 && matches!(x, 5 | 10) || id == 28 && matches!(x, 7 | 8))
-                && (1..=14).contains(&y)
-            {
-                [165, 47, 32]
-            } else if matches!(y % 5, 2 | 3) {
-                [138, 87, 39]
-            } else {
+            let Some(rgb) = devices::rail(id, x, y) else {
                 return [0; 4];
-            }
+            };
+            rgb
         }
         30 => {
             let Some(rgb) = currents::web(x, y) else {
@@ -247,142 +215,24 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
             };
             rgb
         }
-        34 | 36 => {
-            if !(2..14).contains(&x) || y.is_multiple_of(6) {
-                [85, 84, 73]
-            } else {
-                [168, 116, 67]
-            }
-        }
+        34 | 36 | 63 | 68..=70 | 72 | 75..=77 | 93 | 94 => devices::face(id, face, x, y),
         55 => {
-            if x.abs_diff(8) < 2 || y.abs_diff(8) < 2 {
-                [151, 39, 25]
-            } else {
+            let Some(rgb) = devices::wire(x, y) else {
                 return [0; 4];
-            }
-        }
-        63 | 68 | 72 => {
-            if y % 5 == 1 {
-                [117, 73, 44]
-            } else {
-                [182, 126, 71]
-            }
-        }
-        69 | 70 | 77 => {
-            if y == 0 || x == 0 {
-                [182, 183, 167]
-            } else {
-                [130, 135, 128]
-            }
-        }
-        75 | 76 => {
-            if y <= 5 {
-                if id == 75 {
-                    [85, 28, 24]
-                } else {
-                    [255, 64, 37]
-                }
-            } else {
-                [136, 82, 47]
-            }
+            };
+            rgb
         }
         90 | 119 => currents::portal(id == 119, x, y),
         92 => surfaces::cake(face, x, y),
-        93 | 94 => {
-            if x.abs_diff(8) <= 1 {
-                [146, 38, 29]
-            } else {
-                [155, 160, 149]
-            }
-        }
         95 => workshop::strongbox(face, x, y),
         117 => surfaces::stand(face, x, y),
         118 => surfaces::cauldron(face, x, y),
         120 => surfaces::portal_frame(face, x, y),
-        126 | 127 => {
-            let rim = x.min(15 - x).min(y.min(15 - y));
-            let dx = (x * 2).abs_diff(15) / 2;
-            let dy = (y * 2).abs_diff(15) / 2;
-            let brass = [217, 155, 70];
-            if rim == 0 {
-                [49, 46, 51]
-            } else if rim == 1 && (dx.min(dy) < 2 || dx.min(dy) >= 5) {
-                brass
-            } else if face == 2 {
-                [82, 65, 63]
-            } else if id == 126 {
-                if (y >= 6 && dx == 4) || (y < 6 && y == 2 + dx) || (y == 12 && dx <= 4) {
-                    [211, 255, 245]
-                } else if dx + dy <= 2 {
-                    [70, 246, 225]
-                } else if dx == 5 || y == 3 + dx {
-                    [22, 64, 94]
-                } else {
-                    [31, 123, 152]
-                }
-            } else if dx * dx + dy * dy <= 5 || dx == 0 || dy == 0 || (dx == dy && dx <= 4) {
-                [255, 249, 185]
-            } else if dx * dx + dy * dy < 20 {
-                [255, 159, 43]
-            } else {
-                [171, 65, 35]
-            }
-        }
-        124 => {
-            // Three seed heads above bent, broad leaves.
-            let blade = x.abs_diff(7) + y.abs_diff(15);
-            if matches!((x, y), (2..=4, 4..=7) | (6..=8, 1..=5) | (11..=13, 3..=6)) {
-                if (x + y).is_multiple_of(3) {
-                    [252, 239, 157]
-                } else {
-                    [241, 165, 43]
-                }
-            } else if (x == 7 && y >= 6) || (x == 3 && y >= 8) || (x == 12 && y >= 7) {
-                [194, 177, 64]
-            } else if y >= 8 && (6..=9).contains(&blade) {
-                [107, 158, 53]
-            } else if y >= 11 && (2..=5).contains(&blade) {
-                [68, 121, 49]
-            } else {
+        123..=127 => {
+            let Some(rgb) = millwater::pixel(id, face, x, y) else {
                 return [0; 4];
-            }
-        }
-        125 => {
-            // A sheaf and a tied band on a painted wood panel.
-            let edge = x.min(15 - x).min(y.min(15 - y));
-            let dx = x.abs_diff(7);
-            if edge == 0 {
-                [74, 43, 31]
-            } else if edge == 1 {
-                [184, 116, 54]
-            } else if face == 2 {
-                [124, 81, 47]
-            } else if (9..=10).contains(&y) && dx <= 3 {
-                [239, 96, 58]
-            } else if (3..=12).contains(&y)
-                && (dx == 0 || dx == y.abs_diff(9) / 2 + 1 || (y == 5 && dx <= 3))
-            {
-                [255, 214, 106]
-            } else if x.is_multiple_of(4) {
-                [16, 58, 63]
-            } else {
-                [28, 93, 97]
-            }
-        }
-        123 => {
-            // Frosted lens, cut metal rim and three etched wave marks.
-            let rim = x.min(15 - x).min(y.min(15 - y));
-            if rim == 0 || rim == 2 {
-                [37, 60, 67]
-            } else if rim == 1 {
-                [189, 139, 77]
-            } else if face == 2 {
-                [62, 84, 91]
-            } else if (y + u32::from(x % 6 < 3)).is_multiple_of(3) && (4..12).contains(&x) {
-                [218, 251, 255]
-            } else {
-                [69, 158, 164]
-            }
+            };
+            rgb
         }
         122 => surfaces::dragon_egg(face, x, y),
         _ => return [0; 4],
@@ -462,6 +312,43 @@ mod tests {
                 assert_eq!(joint, brick_mortar(x + 16, y));
                 assert_eq!(joint, brick_mortar(x, y + 8));
                 assert_eq!(joint, brick_mortar(x + 4, y + 4));
+            }
+        }
+    }
+
+    #[test]
+    fn both_looks_share_cutouts_and_join_matching_materials() {
+        let classic = Look::Classic.terrain();
+        let storybook = Look::Storybook.terrain();
+        for (a, b) in classic.pixels().zip(storybook.pixels()) {
+            assert_eq!(a[3], b[3]);
+        }
+        for art in [&classic, &storybook] {
+            for (id, parent) in [
+                (97, 1),
+                (67, 4),
+                (78, 80),
+                (53, 5),
+                (85, 5),
+                (107, 5),
+                (44, 43),
+                (108, 45),
+                (109, 98),
+                (113, 112),
+                (114, 112),
+            ] {
+                for face in 0..3 {
+                    let tile = |n: u32| {
+                        let slot = n * 3 + face;
+                        image::imageops::crop_imm(art, slot % 16 * 16, slot / 16 * 16, 16, 16)
+                            .to_image()
+                    };
+                    assert_eq!(
+                        tile(id),
+                        tile(parent),
+                        "blocks {id}/{parent} on face {face}"
+                    );
+                }
             }
         }
     }

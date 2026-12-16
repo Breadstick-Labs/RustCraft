@@ -179,8 +179,7 @@ fn direction(from: Grid, to: Grid) -> Vec3 {
 fn wild_meshes_fit_their_stages_and_keep_static_joints() {
     use super::CreatureModel;
     use Creature::*;
-    // Reserve room for articulated extremities such as the spiders'
-    // outspread toes, without lifting the body into the cell above.
+    // Include articulation at the ends of the legs and trailing arms.
     for (kind, charged, reach, ceiling) in [
         (Blaze, false, 0.5, 1.6),
         (CaveSpider, false, 0.45, 0.65),
@@ -199,13 +198,20 @@ fn wild_meshes_fit_their_stages_and_keep_static_joints() {
             CreatureModel::Adult(kind, 0)
         };
         for ornate in [false, true] {
+            // Classic's larger cloud fills more of the four-block
+            // selection volume. Storybook keeps its compact lantern.
+            let (reach, ceiling) = if kind == Ghast && !ornate {
+                (2., 4.)
+            } else {
+                (reach, ceiling)
+            };
             let mut mesh = vec![];
             model.append_with_style(&mut mesh, [0.; 3], ornate);
             assert!(
                 !mesh.is_empty() && mesh.len().is_multiple_of(36),
                 "{kind:?}"
             );
-            for triangle in mesh.chunks_exact(3) {
+            for triangle in mesh.as_chunks::<3>().0 {
                 let p = |i: usize| Vec3::from(triangle[i].pos);
                 assert!(
                     (p(1) - p(0)).cross(p(2) - p(0)).length_squared() > 0.,
@@ -227,6 +233,33 @@ fn wild_meshes_fit_their_stages_and_keep_static_joints() {
             if !matches!(kind, Blaze | Ghast | Squid) {
                 assert!(mesh.iter().any(|v| v.pos[1] == 0.), "{kind:?} floats");
             }
+        }
+    }
+}
+
+#[test]
+fn classic_bodies_stay_selectable_through_a_full_turn() {
+    use super::CreatureModel;
+    use Creature::*;
+    use rustcraft_survival::life::{Body, Life};
+
+    for kind in [
+        Blaze, CaveSpider, Spider, Silverfish, Creeper, Ghast, Slime, MagmaCube, Squid,
+    ] {
+        let mut life = Life::default();
+        life.entity([0.; 3], Body::Creature(kind), 1);
+        let mut mesh = vec![];
+        CreatureModel::Adult(kind, 0).append_with_style(&mut mesh, [0.; 3], false);
+        for v in mesh {
+            // Rotate each vertex to its widest projection. The game applies
+            // the same selection margin on both horizontal axes.
+            let [x, y, z] = v.pos;
+            let eye = [x.hypot(z), y, 3.];
+            assert!(
+                life.creature_target(eye, [0., 0., -1.], 4.).is_some(),
+                "{kind:?} beyond its selection box at {:?}",
+                v.pos
+            );
         }
     }
 }

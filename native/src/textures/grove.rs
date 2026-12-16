@@ -1,9 +1,6 @@
 //! Natural terrain. Place the shapes first, then add a few levels of grain
 //! so tiny leaves and stems survive when sampled at a distance.
-use super::{
-    grain,
-    plants::{self, Tile},
-};
+use super::{Tile, grain, plants};
 
 pub(super) fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
     let color = match (id, face) {
@@ -33,9 +30,7 @@ pub(super) fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
     };
     // Grass and bare dirt share the same grains on their exposed soil.
     let material = if id == 2 { 3 } else { id };
-    let offset = (grain(material, x, y) % 9) as i8 - 4;
-    let [r, g, b] = rgb.map(|v| v.saturating_add_signed(offset));
-    [r, g, b, 255]
+    super::finish(rgb, grain(material, x, y))
 }
 
 // Farmland and mycelium expose this same subsoil below their own edging.

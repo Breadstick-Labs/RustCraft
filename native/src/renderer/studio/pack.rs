@@ -46,7 +46,7 @@ pub(super) enum Action {
 
 pub(super) fn menu(ui: &mut egui::Ui, custom: bool, look: Look) -> Option<Action> {
     let mut action = None;
-    ui.menu_button("Terrain", |ui| {
+    ui.menu_button(format!("Look  ·  {}", look.name()), |ui| {
         ui.strong("Built-in look");
         for choice in Look::ALL {
             if ui.selectable_label(choice == look, choice.name()).clicked() {
@@ -59,7 +59,8 @@ pub(super) fn menu(ui: &mut egui::Ui, custom: bool, look: Look) -> Option<Action
         if custom {
             ui.weak("The open PNG overrides terrain only.");
         }
-        ui.separator();
+    });
+    ui.menu_button("Terrain", |ui| {
         if ui.button("Open PNG…").clicked() {
             ui.close_menu();
             action = dialog().pick_file().map(Action::Open);

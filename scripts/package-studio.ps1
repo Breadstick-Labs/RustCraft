@@ -57,8 +57,9 @@ $launch from the extracted folder. Studio runs on its own.
    Apply your changes and play again. Use Save as to keep your own copy.
 4. With FFmpeg installed, click Export, choose a filename and click Save.
    Watch progress below the preview. Studio saves one WebM video.
-5. Choose Actors to inspect the cast. In Items, choose Terrain to save
-   the original atlas and preview your own textures.
+5. Choose Actors to inspect the cast. Press 5 for the Iso view. Switch
+   between Classic and Storybook in Look. Use Terrain to save the selected
+   atlas or preview your own textures.
 
 Use the arrow beside Export for MP4 or numbered PNGs. PNG export works
 with Studio alone. For movies, install FFmpeg separately with libvpx-vp9

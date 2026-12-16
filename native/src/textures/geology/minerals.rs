@@ -4,7 +4,7 @@ use super::Tile;
 // Dense charcoal pockets have split faces and a dull blue sheen.
 pub(super) const COAL: Tile = Tile {
     colors: &[0x535960, 0x181b23, 0x232631, 0x303541, 0x414853, 0x5c626a],
-    rows: [
+    rows: &[
         b"................",
         b"...430..........",
         b"..54210.31.43...",
@@ -27,7 +27,7 @@ pub(super) const COAL: Tile = Tile {
 // Thin streaks of rusty iron branch across the grain.
 pub(super) const IRON: Tile = Tile {
     colors: &[0x596163, 0x915941, 0xb47958, 0xd3956b, 0xe6b387, 0xf2d0a7],
-    rows: [
+    rows: &[
         b"................",
         b"......3210......",
         b"...43000........",
@@ -50,7 +50,7 @@ pub(super) const IRON: Tile = Tile {
 // Small broken nuggets with yellow cores and orange shadows.
 pub(super) const GOLD: Tile = Tile {
     colors: &[0x596164, 0x985416, 0xc77c1b, 0xeca72b, 0xffd857, 0xfff2b5],
-    rows: [
+    rows: &[
         b"................",
         b"..42.........32.",
         b".5431...431..10.",
@@ -75,7 +75,7 @@ pub(super) const LAPIS: Tile = Tile {
     colors: &[
         0x535d69, 0x172e5a, 0x1e4284, 0x2a55aa, 0x457cd2, 0x70ade4, 0xefb950,
     ],
-    rows: [
+    rows: &[
         b"................",
         b".....421........",
         b".....210.....54.",
@@ -98,7 +98,7 @@ pub(super) const LAPIS: Tile = Tile {
 // Faceted cyan crystals with sharp, nearly white highlights.
 pub(super) const DIAMOND: Tile = Tile {
     colors: &[0x536064, 0x105368, 0x118595, 0x19bdc4, 0x6ceadf, 0xd6fff4],
-    rows: [
+    rows: &[
         b"................",
         b"..43.......4....",
         b"..321.....543...",
@@ -123,7 +123,7 @@ pub(super) const REDSTONE: Tile = Tile {
     colors: &[
         0x5b5b61, 0x6d1b29, 0x9e222c, 0xc32e2c, 0xee4b35, 0xff8656, 0x873237,
     ],
-    rows: [
+    rows: &[
         b"................",
         b"...43..31.......",
         b"..531..26...43..",
@@ -155,7 +155,7 @@ pub(super) const IRON_BLOCK: Tile = Tile {
     colors: &[
         0x666d79, 0x858e9b, 0x9fa8b1, 0xb4bdc3, 0xc3ccce, 0xd5dbda, 0xe6e9e3, 0xf4f6ed,
     ],
-    rows: [
+    rows: &[
         b"5666666666655553",
         b"6755555555544431",
         b"6544455555544331",
@@ -180,7 +180,7 @@ pub(super) const GOLD_BLOCK: Tile = Tile {
     colors: &[
         0x99511f, 0xb26b21, 0xcd8224, 0xe79f29, 0xf2b837, 0xfbd455, 0xffe78a, 0xfff9cf,
     ],
-    rows: [
+    rows: &[
         b"4566666555555652",
         b"6754444444444330",
         b"6455555555566421",
@@ -205,7 +205,7 @@ pub(super) const LAPIS_BLOCK: Tile = Tile {
     colors: &[
         0x142747, 0x1a3664, 0x22447f, 0x2a5299, 0x2c5baf, 0x3670be, 0x6297c4, 0xd5ad55,
     ],
-    rows: [
+    rows: &[
         b"4555554555555542",
         b"5333344433334421",
         b"5333444433444321",
@@ -230,7 +230,7 @@ pub(super) const DIAMOND_BLOCK: Tile = Tile {
     colors: &[
         0x145968, 0x127e8d, 0x129ea9, 0x20babc, 0x46d3ca, 0x74e5d7, 0xa0f4e8, 0xd6fff3,
     ],
-    rows: [
+    rows: &[
         b"4566666666666653",
         b"5765555555555621",
         b"6576555555556231",

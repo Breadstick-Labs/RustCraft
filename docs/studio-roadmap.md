@@ -6,9 +6,9 @@ Build terrain painting and model comparisons in parallel. A creator should be ab
 
 | Area | In 1.5.0 | Next deliverable |
 | --- | --- | --- |
-| Terrain | Save an original template, preview a local atlas in **Terrain** or with `--pack`, reload with F5 and export review sheets. | Open, edit, compare and export a playable PNG in Studio. |
+| Terrain | Save a Classic or Storybook template, preview a local atlas in **Terrain** or with `--pack`, reload with F5 and export review sheets. | Open, edit, compare and export a playable PNG in Studio. |
 | Actors | Inspect 107 mob forms and ten projectile models. Save a clean PNG or open the actor in Scripts. Use `recast` to change its appearance or role. | Export the full catalog and compare two builds at matching scale and pose. |
-| Mob materials | The engine builds colored meshes in Rust. The terrain PNG has no mob faces. | Define editable parts and texture coordinates, then support optional mob art in packs. |
+| Mob materials | Classic and Storybook use shared meshes with painted faces. Terrain PNGs cover blocks only. | Define editable parts and texture coordinates, then support optional mob art in packs. |
 
 ## Texture packs
 
@@ -40,9 +40,9 @@ Write to a temporary file beside the destination, reopen it through the game loa
 
 ### 1. Compare models between builds
 
-Start from the [Actors catalog](item-studio.md#inspect-actors). Studio already offers search, fixed views, turntables, a walk cycle for six models and script examples. The next step is a batch comparison that lets an artist answer two questions. Did the intended model improve at gameplay distance? Did an unrelated model change?
+Start from the [Actors catalog](item-studio.md#inspect-actors). Studio already offers search, fixed views, turntables, a walk cycle for twelve models and script examples. The next step is a batch comparison that lets an artist answer two questions. Did the intended model improve at gameplay distance? Did an unrelated model change?
 
-Record the existing **Angle**, **Front**, **Side** and **Back** views for every form. Store each baseline’s camera, floor height and frame and reuse them for the candidate. Fitting a camera to the new mesh could conceal a change in scale. Show a one-block reference and allow a temporary close-up. Compare daylight and night views side by side. Give the report a stable key for each species, size, fleece state or projectile. Include the model version, mesh fingerprint, image hash and render environment. Keep this report separate from the [item sheets](item-studio.md#build-the-optional-html-report) so the current item comparisons keep working.
+Record the existing **Angle**, **Front**, **Side**, **Back** and **Iso** views for every form. Store each baseline’s camera, floor height and frame and reuse them for the candidate. Fitting a camera to the new mesh could conceal a change in scale. Show a one-block reference and allow a temporary close-up. Compare daylight and night views side by side. Give the report a stable key for each species, size, fleece state or projectile. Include the model version, mesh fingerprint, image hash and render environment. Keep this report separate from the [item sheets](item-studio.md#build-the-optional-html-report) so the current item comparisons keep working.
 
 | Coverage | Review cases |
 | --- | --- |
@@ -55,13 +55,13 @@ Record the existing **Angle**, **Front**, **Side** and **Back** views for every 
 
 **Test all 117 configurations** for visible geometry and consistent framing. Verify that seeking directly to a scripted frame and playing through it yield the same pose. Use [First Flight](../examples/shots/flight.shot) frames 53–55 for a change between model families and [Gallery](../examples/shots/gallery.shot) frames 73–75 for a new chick and a change in courtship markers. Run a second comparison with one deliberately altered model to confirm the report identifies every affected view.
 
-### 2. Prepare the base art refresh
+### 2. Make the built-in art inspectable
 
-Start with sheep and chickens from Gallery. They exercise wool tint, moving legs, a compact bird silhouette and a change of age. Name each model part, define its pivot and mark the texture rectangle for every face. Let artists select a face in 3D, see its pixels on a flat template and switch between original and revised art. Review silhouettes at gameplay distance, facial detail up close, leg separation in motion, seams, fleece tint and readability against daylight and dusk.
+The built-in looks are now selectable in Studio and in the game. To add part inspection, start with sheep and chickens from Gallery. They exercise wool tint, moving legs, a compact bird silhouette and a change of age. Name each model part, define its pivot and mark the texture rectangle for every face. Let artists select a face in 3D, see its pixels on a flat template and switch between original and revised art. Review silhouettes at gameplay distance, facial detail up close, leg separation in motion, seams, fleece tint and readability against daylight and dusk.
 
 The creature shader in `native/src/voxel.wgsl` uses the vertex tile field for leg joints. Preserve joint data independently of texture coordinates. Keep per-instance lighting, facing, stride and damage tint, and share geometry across repeated creatures. Use one model definition for Studio, desktop and browser rendering. Keep actor identity, collision, movement, saved worlds and network messages stable throughout the art pass.
 
-**Review each family** with before/after sheets and a short walking shot. Check ground contact, interaction targets and the clearance between hearts and heads. Check saddle alignment when the pig joins the art pass. Run the existing young-animal targeting, split-body and shared-model tests. Measure frame time, draw calls and GPU memory on a repeated herd and a mixed crowd before expanding to more species.
+**Review each family** with before/after sheets and a short walking shot. Check ground contact, interaction targets and the clearance between hearts and heads. Check saddle alignment on saddled pigs. Run the existing young-animal targeting, split-body and shared-model tests. Measure frame time, draw calls and GPU memory on a repeated herd and a mixed crowd before expanding to more species.
 
 ### 3. Add mob textures to packs
 

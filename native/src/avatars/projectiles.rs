@@ -52,22 +52,25 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
     let yaw = if horizontal > 0. { -x.atan2(-z) } else { 0. };
     let pitch = y.atan2(horizontal);
     let rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
-    model.append(vertices, e.at, rotation, ornate);
+    model.append(vertices, e.at, Mat3::from_quat(rotation), ornate);
 }
 
 // An inserted eye shows the same iris on the upward face of its socket.
 pub(crate) fn eye(vertices: &mut Vec<Vertex>, at: Point, inserted: bool, ornate: bool) {
-    let rotation = if inserted {
-        Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)
+    let transform = if inserted {
+        Mat3::from_quat(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+    } else if ornate {
+        Mat3::IDENTITY
     } else {
-        Quat::IDENTITY
+        // In flight the Classic eye is the size of other thrown items.
+        // It fills a half-block socket once placed.
+        Mat3::from_diagonal(Vec3::splat(0.5))
     };
-    Model::Eye.append(vertices, at, rotation, ornate);
+    Model::Eye.append(vertices, at, transform, ornate);
 }
 
 impl Model {
-    fn append(self, out: &mut Vec<Vertex>, at: Point, rotation: Quat, ornate: bool) {
-        let transform = Mat3::from_quat(rotation);
+    fn append(self, out: &mut Vec<Vertex>, at: Point, transform: Mat3, ornate: bool) {
         let at = Vec3::from(at);
         out.extend(self.mesh(ornate).iter().map(|vertex| Vertex {
             pos: (at + transform * Vec3::from(vertex.pos)).to_array(),
@@ -154,6 +157,7 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
     // Trim off the outline used by flat inventory icons. At a grazing
     // angle a single outline pixel would become a dark stripe on the shell.
     let (id, size, extent) = match model {
+        Model::Egg if !ornate => (344, [0.090, 0.112, 0.090], [3.95, 5.95]),
         Model::Egg => (344, [0.082, 0.116, 0.082], [3.95, 5.95]),
         // The wider Classic corners otherwise touch the pearl’s dark rim.
         Model::Pearl => (368, [0.104; 3], [if ornate { 5.95 } else { 5.30 }; 2]),
@@ -397,7 +401,16 @@ fn splash(out: &mut Vec<Vertex>, ornate: bool) {
             [0.58, -1.],
         ]
     } else {
-        &[[-1., -1.], [-1., 1.], [1., 1.], [1., -1.]]
+        &[
+            [-0.42, -1.],
+            [-1., -0.42],
+            [-1., 0.42],
+            [-0.42, 1.],
+            [0.42, 1.],
+            [1., 0.42],
+            [1., -0.42],
+            [0.42, -1.],
+        ]
     };
     // Each row starts a band of glass, fluid or cork, bottom to top.
     let [base, dose, rim] = if ornate {
@@ -419,16 +432,15 @@ fn splash(out: &mut Vec<Vertex>, ornate: bool) {
         ]
     } else {
         &[
-            (-0.102, 0.062, base),
-            (-0.083, 0.062, base),
-            (-0.083, 0.082, dose),
-            (-0.009, 0.082, rim),
-            (0.003, 0.082, glass),
-            (0.032, 0.082, shine),
-            (0.032, 0.034, [0.41, 0.61, 0.69]),
-            (0.060, 0.034, glass),
-            (0.060, 0.045, glass),
-            (0.077, 0.045, glass),
+            (-0.115, 0.045, base),
+            (-0.093, 0.074, dose),
+            (-0.024, 0.074, rim),
+            (-0.011, 0.074, glass),
+            (0.020, 0.055, shine),
+            (0.029, 0.030, [0.41, 0.61, 0.69]),
+            (0.060, 0.030, glass),
+            (0.060, 0.040, glass),
+            (0.077, 0.040, glass),
         ]
     };
     for (i, &[x, z]) in outline.iter().enumerate() {
@@ -459,7 +471,9 @@ fn splash(out: &mut Vec<Vertex>, ornate: bool) {
             if !ornate && x < 0. {
                 continue;
             }
-            let front = Vec3::new(x * sign, y, 0.083 * sign);
+            let radius = if ornate { 0.083 } else { 0.075 };
+            let x = if ornate { x } else { 0.022 };
+            let front = Vec3::new(x * sign, y, radius * sign);
             let u = Vec3::X * (r * sign);
             let v = Vec3::Y * h;
             mark(out, front, u, v, shine);
@@ -510,6 +524,7 @@ fn fireball(out: &mut Vec<Vertex>, blaze: bool, ornate: bool) {
             [0.27, 0.12, 0.15],
         )
     };
+    let start = out.len();
     let radius = if blaze { 0.082 } else { 0.124 };
     let outline = if ornate {
         [
@@ -574,13 +589,11 @@ fn fireball(out: &mut Vec<Vertex>, blaze: bool, ornate: bool) {
                 (gold, fire),
             ]
         } else {
-            let wall = [rust, fire, rust, ash, rust, fire, ash, fire][i];
-            [
-                (gold, gold),
-                (fire, fire),
-                (wall, if i % 3 == 0 { fire } else { wall }),
-                (fire, rust),
-            ]
+            // Use one shade across both triangles of each broad facet.
+            let ember = Vec3::from(fire).lerp(Vec3::from(rust), 0.4).to_array();
+            let wall = [fire, ember, fire, rust, ember, fire, ember, fire][i];
+            let rear = [ember, fire, ember, rust, fire, ember, fire, ember][i];
+            [(gold, gold), (fire, fire), (wall, wall), (rear, rear)]
         };
         for (n, (light, shade)) in bands.into_iter().enumerate() {
             face(out, [a[n], a[n + 1], b[n + 1]], shade);
@@ -595,23 +608,54 @@ fn fireball(out: &mut Vec<Vertex>, blaze: bool, ornate: bool) {
             rust,
         );
     }
-    // Separate, stepped wisps carry the silhouette in the direction of travel.
+    if !ornate {
+        // A broad root tucked under the shell narrows to an offset, square
+        // tip. Stagger the tips around the central flame and shed one ember.
+        let wisp = |out: &mut Vec<Vertex>, root: [f32; 2], tip: [f32; 2], end: f32, color| {
+            let first = out.len();
+            block(out, [0.; 3], [1.; 3], color);
+            for v in &mut out[first..] {
+                let [x, y, z] = v.pos;
+                let ([cx, cy], half, depth) = if z < 0. {
+                    (root, 0.25, radius * 0.43)
+                } else {
+                    (tip, 0.06, end)
+                };
+                v.pos = [(cx + x * half) * radius, (cy + y * half) * radius, depth];
+            }
+        };
+        wisp(out, [-0.39, 0.65], [-0.65, 0.56], 0.123, fire);
+        wisp(out, [-0.32, -0.66], [-0.51, -0.39], 0.149, fire);
+        let bright = out.len();
+        wisp(out, [0.64, 0.25], [0.39, 0.43], 0.172, gold);
+        block(
+            out,
+            [-0.70 * radius, 0.46 * radius, 0.166],
+            [0.10 * radius; 3],
+            fire,
+        );
+        luminous(&mut out[bright..]);
+
+        // Keep the wisps and the core in proportion. Bake the larger Classic
+        // cinder into the cache once, before applying any flight transforms.
+        let core_radius = if blaze { 0.095 } else { 0.24 };
+        let scale = core_radius / radius;
+        for vertex in &mut out[start..] {
+            vertex.pos = vertex.pos.map(|x| x * scale);
+        }
+        return;
+    }
+    // Storybook leaves a bright spark behind each lick of flame.
     for (i, z, half, color) in [
         (0, 0.092, 0.066, fire),
         (2, 0.062, 0.055, gold),
         (5, 0.108, 0.079, fire),
         (7, 0.057, 0.043, rust),
     ] {
-        if !ornate && i == 7 {
-            continue;
-        }
         let [x, y] = outline[i];
         let center = Vec3::new(x * radius * 0.84, y * radius * 0.84, z);
         let start = out.len();
         block(out, center.to_array(), [0.019, 0.019, half], color);
-        if !ornate && i != 2 {
-            continue;
-        }
         let spark = center + Vec3::new(x * 0.012, y * 0.012, half + 0.037);
         block(
             out,
@@ -669,6 +713,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn classic_projectiles_keep_their_relative_sizes_in_world_space() {
+        fn width(v: &[Vertex]) -> f32 {
+            let (lo, hi) = v
+                .iter()
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| {
+                    (lo.min(p.pos[0]), hi.max(p.pos[0]))
+                });
+            hi - lo
+        }
+        let mut iris = Vec::new();
+        eye(&mut iris, [0.; 3], false, false);
+        assert!((0.24..0.27).contains(&width(&iris)));
+        for ornate in [false, true] {
+            iris.clear();
+            eye(&mut iris, [0.; 3], true, ornate);
+            assert!((0.49..0.51).contains(&width(&iris)));
+        }
+
+        let flare = width(Model::Blaze.mesh(false));
+        let cinder = width(Model::Ghast.mesh(false));
+        assert!((0.18..0.22).contains(&flare));
+        assert!((0.46..0.52).contains(&cinder) && cinder > 2. * flare);
     }
 
     #[test]

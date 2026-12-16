@@ -67,12 +67,27 @@ fn creature(
     let joint = part & 255u;
     let size = select(1., 0.58, (lighting & 1024u) != 0u);
     var local = pos;
-    if joint < 20u {
+    if joint < 28u {
         // Opposite diagonals of a quadruped pivot at the front/rear hips.
         // The biped pivots are on the center line at the hip or shoulder.
         var pivot = vec2(0.47, sign(pos.z) * (0.47 * 0.68));
         var swing = select(-stride, stride, (joint & 1u) != 0u);
-        if joint >= 2u {
+        if joint >= 26u {
+            pivot = vec2(20., sign(pos.z) * 10.) / 32.;
+        } else if joint >= 22u {
+            // Lambs and pups have shorter bodies as well as a smaller scale.
+            let back = pos.z > 0.;
+            let young = size < 1.;
+            let sheep = vec2(select(12., 8., young),
+                select(select(-4., 8., back), select(-3., 5., back), young));
+            let wolf = vec2(select(7., 5., young),
+                select(select(-5.5, 5.5, back), select(-3., 4., back), young));
+            pivot = select(sheep, wolf, joint >= 24u) / 17.5;
+        } else if joint >= 20u {
+            // Short pig legs are offset from the centre of the model.
+            let rear = select(19., 9., size < 1.);
+            pivot = vec2(12., select(-5., rear, pos.z > 0.)) / 32.;
+        } else if joint >= 2u {
             // Each successive pair has the same pivot. The player-grid
             // characters use 1.8 times the pixel spacing of the others.
             var height = 20.;
@@ -108,9 +123,8 @@ fn creature(
     out.tile = (lighting & 512u) | select(0u, 1u, painted) | select(0u, 2u, joint == 254u);
     // Cuboid base colors already carry 0.84 on non-top faces. Give the
     // sides a cooler shadow and distinguish the underside from the front.
-    out.ambient = select(1., 0.87, face < 2u);
+    out.ambient = select(1., 0.76, face < 2u);
     if face == 2u { out.ambient = 0.68; }
-    if face == 4u { out.ambient = 1.08; }
     if painted {
         out.face_uv = vec2<f32>(f32((part >> 8u) & 4095u), f32(part >> 20u)) / 16.;
         if face == 3u { out.tile |= 4u; }
@@ -503,7 +517,9 @@ fn creature_material(s: Surface) -> @location(0) vec4<f32> {
     // Coarse clusters under a finer broken edge, fading below pixel size.
     let cluster = hash(vec3(floor(uv / 2.), 3.)) - 0.5;
     let fleck = hash(vec3(uv, 1.)) - 0.5;
-    let grain = (0.09 * cluster + 0.08 * fleck) * (1. - smoothstep(8., 26., dist));
+    // Do not bury hand-painted clusters behind procedural colour noise.
+    let strength = select(1., 0.30, (s.tile & 1u) != 0u);
+    let grain = strength * (0.09 * cluster + 0.08 * fleck) * (1. - smoothstep(8., 26., dist));
     color *= (1. + grain) * s.ambient;
     if (s.tile & 512u) != 0u {
         color = vec3(0.93, color.gb * 0.33);
