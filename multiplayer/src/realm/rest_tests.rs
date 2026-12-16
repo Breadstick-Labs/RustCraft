@@ -51,6 +51,59 @@ fn snapshot(r: &Realm, id: Id) -> Result<Frame> {
     let f = r.frame(&id, &mut Baseline::default())?;
     Ok(postcard::from_bytes(&postcard::to_allocvec(&f)?)?)
 }
+
+#[test]
+fn only_the_owner_receives_placement_hints_and_the_peer_sees_the_actual_rest() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut r = setup(dir.path())?;
+    let layer = r.layers.get_mut(&Dimension::Overworld).unwrap();
+    layer.world.set(0, 116, -2, Block::Air);
+    layer.world.set(0, 116, -3, Block::Air);
+    layer.world.set(0, 115, -3, Block::Air);
+    r.explorers.get_mut(&A).unwrap().pack.items.belt[0] = Some(Stack::one(355));
+    for (note, hand) in [
+        (Some(Feedback::BedSite), Some(Stack::one(355))),
+        (None, None),
+        (Some(Feedback::AimBed), None),
+    ] {
+        r.input(
+            &A,
+            Input {
+                pitch: -0.78,
+                command: Some(Command::Use),
+                ..Default::default()
+            },
+        )?;
+        r.step();
+        let a = snapshot(&r, A)?;
+        let b = snapshot(&r, B)?;
+        assert_eq!(a.interaction.message(a.simulation_clock), note);
+        assert_eq!(a.explorer.pack.items.belt[0], hand);
+        assert_eq!(a.explorer.bed, None);
+        assert!(!a.interaction.resting());
+        assert_eq!(b.interaction.message(b.simulation_clock), None);
+        assert_eq!(b.peers[0].gesture.bed, None);
+        assert_eq!(b.peers[0].gesture.sound, None);
+        if note == Some(Feedback::BedSite) {
+            r.layers
+                .get_mut(&Dimension::Overworld)
+                .unwrap()
+                .world
+                .set(0, 115, -3, Block::Stone);
+        }
+    }
+    use_bed(&mut r, A)?;
+    r.step();
+    let a = snapshot(&r, A)?;
+    assert_eq!(a.interaction.message(a.simulation_clock), None);
+    assert!(a.interaction.resting());
+    assert_eq!(
+        snapshot(&r, B)?.peers[0].gesture.bed,
+        Some(([0, 116, -3], [0, 116, -2]))
+    );
+    Ok(())
+}
+
 #[test]
 fn same_bed_has_one_occupant_and_last_sleeper_advances_one_dawn() -> Result<()> {
     let dir = tempfile::tempdir()?;

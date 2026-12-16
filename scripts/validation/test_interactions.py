@@ -66,6 +66,28 @@ class FarmPairs(TestCase):
             interactions.validate_farm_pairs(cases)
 
 
+class BedPlacement(TestCase):
+    def test_hit_and_cost_in_each_direction(self):
+        rows = {}
+        for direction, x, z in (("south", 0, 2), ("west", -2, 0), ("north", 0, -2), ("east", 2, 0)):
+            for mode, item, obstacle in product(("Survival", "Hardcore", "Creative"), (26, 355), ("occupied", "ledge")):
+                rows[f"{direction}/{mode}/{item}/{obstacle}"] = dict(
+                    material=26, item=item, uses=1, refusal="BedSite", low="AimBed",
+                    remaining=int(mode == "Creative"), floor=[x, 115, z],
+                    placed=[x, 116, z], mattress=[x, 116, z], resting=True,
+                    checkpoint=[x*3//2, 116, z*3//2])
+        cases = {"bed_placement": rows}
+        interactions.validate_bed_placement(cases)
+        target = rows["west/Creative/355/ledge"]
+        for name, value in (("low", None), ("remaining", 0), ("uses", 2),
+                            ("mattress", target["floor"]), ("checkpoint", target["placed"])):
+            with patch.dict(target, {name: value}), self.assertRaisesRegex(ValueError, name):
+                interactions.validate_bed_placement(cases)
+        del rows["east/Hardcore/26/occupied"]
+        with self.assertRaisesRegex(ValueError, "east/Hardcore/26/occupied"):
+            interactions.validate_bed_placement(cases)
+
+
 class Displacement(TestCase):
     def test_full_sweeps_in_both_directions_include_every_recorded_form(self):
         young = ("Pig", "Chicken", "Cow", "Wolf", "Mooshroom", "Sheep", "MagmaCube", "Slime")

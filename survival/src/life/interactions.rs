@@ -1,8 +1,8 @@
 //! Inventory, workstation and block interactions. Recheck the block and distance
 //! on every click, since another player can remove a station while it is open.
 use super::{
-    Aim, Block, Cell, Explorer, Furnace, HEIGHT, Life, Outcome, Pack, Point, Slot, Stack, Station,
-    World, at, consume,
+    Aim, Block, Cell, Explorer, Feedback, Furnace, HEIGHT, Life, Outcome, Pack, Point, Slot, Stack,
+    Station, World, at, consume,
 };
 
 pub(super) const STATION_REACH_SQUARED: f32 = 6.0 * 6.0;
@@ -142,7 +142,27 @@ impl Life {
                 _ => {}
             }
         }
-        self.try_placement(world, actor, aim, held, out)
+        if self.try_placement(world, actor, aim, held, out) {
+            return true;
+        }
+        // Explain only a fresh press that did nothing. A ray between
+        // the legs still reaches the floor, including a station below.
+        let Some(([x, y, z], adjacent)) = aim.hit else {
+            return false;
+        };
+        if held.and_then(crate::placement::block) == Some(Block::Bed) {
+            actor.interaction.tell(Feedback::BedSite, self.time);
+            return true;
+        }
+        if held.is_none()
+            && adjacent == [x, y.saturating_add(1), z]
+            && crate::travel::Dimension::of(world) == crate::travel::Dimension::Overworld
+            && at(world, adjacent).launch_id() == 26
+        {
+            actor.interaction.tell(Feedback::AimBed, self.time);
+            return true;
+        }
+        false
     }
 
     pub(super) fn try_placement(
@@ -164,6 +184,13 @@ impl Life {
         {
             consume(&mut actor.pack.items.belt[aim.slot]);
             actor.journal.use_item(stack.id);
+            // A held repeat can succeed before the first message expires.
+            if matches!(
+                actor.interaction.notice,
+                Some((Feedback::BedSite | Feedback::AimBed, _))
+            ) {
+                actor.interaction.notice = None;
+            }
             out.changed = Some(placed);
             return true;
         }

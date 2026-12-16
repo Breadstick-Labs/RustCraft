@@ -46,6 +46,22 @@ def validate_farm_pairs(cases):
         expect(row, f"farm_pair/{key}", separated=True, hand=hand, parents=2, young=1)
 
 
+def validate_bed_placement(cases):
+    rows = cases.get("bed_placement", {})
+    offsets = dict(north=(0, -1), east=(1, 0), south=(0, 1), west=(-1, 0))
+    modes = ("Survival", "Hardcore", "Creative")
+    require("bed_placement", rows.keys(),
+            ("/".join(parts) for parts in product(offsets, modes, ("26", "355"), ("ledge", "occupied"))))
+    for key, row in rows.items():
+        direction, mode, item, _ = key.split("/")
+        dx, dz = offsets[direction]
+        foot = [2 * dx, 116, 2 * dz]
+        expect(row, f"bed_placement/{key}", material=26, item=int(item), uses=1,
+               refusal="BedSite", low="AimBed", remaining=int(mode == "Creative"),
+               floor=[2 * dx, 115, 2 * dz], mattress=foot, placed=foot,
+               checkpoint=[3 * dx, 116, 3 * dz], resting=True)
+
+
 def validate_body_paths(cases):
     rows = cases.get("body_path", {})
     young = {"Chicken", "Sheep", "Pig", "Mooshroom", "Cow", "Wolf", "Slime", "MagmaCube"}

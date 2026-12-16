@@ -87,6 +87,8 @@ pub enum Feedback {
     NeedsMooshroom,
     DrewWater,
     PouredWater,
+    BedSite,
+    AimBed,
 }
 
 /// Sent to the controlling client only. A loaded save has no held buttons.

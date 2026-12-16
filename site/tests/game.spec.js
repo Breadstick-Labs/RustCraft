@@ -1564,6 +1564,26 @@ test('feed both chickens with seeds and save a new chick', async ({ page }) => {
   }
 })
 
+test('trying to place a bed over a ledge explains the refusal and keeps the item', async ({ page }) => {
+  await survivalFixture(page, info => {
+    info.life.day_offset = 15500
+    info.life.rules.spawn_monsters = false
+    info.explorer.pack.items.belt[0] = { id: 355, count: 1, meta: 0 }
+    info.player.yaw = 0
+    info.player.pitch = -0.78
+  })
+  const hint = 'Beds need two clear spaces on level ground'
+  await page.mouse.click(640, 360, { button: 'right' })
+  await expect(page.locator('#world')).toHaveAttribute('aria-description', hint)
+  await expect(page.locator('#game-activity')).toHaveText(hint)
+  await page.screenshot({ path: test.info().outputPath('ledge.png') })
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  expect(info.explorer.pack.items.belt[0]).toEqual({ id: 355, count: 1, meta: 0 })
+  expect(info.explorer.journal.used['355']).toBeUndefined()
+  expect(info.explorer.bed).toBeFalsy()
+})
+
 test('use a placed bed, wake early, then rest to dawn', async ({ page }) => {
   await survivalFixture(page, info => {
     info.life.day_offset = 15500

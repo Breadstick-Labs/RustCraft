@@ -44,7 +44,7 @@ Middle-click a block to pick its inventory form in Creative. Hold the secondary 
 
 To trigger the in-game TNT block, select **Flint and Steel** (item 259), aim at the block itself and right-click or tap **Use**. The block flashes for four seconds. Plain **Flint** (318) is a crafting ingredient.
 
-Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two supported spaces or click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
+Face the direction you want your stairs to rise. Click the top of a matching slab to make a full block. Place a bed on two clear, level blocks and aim at the mattress to use it. Click a wall to attach a ladder, torch or hatch. Removing a support releases the attached item. Furnaces face you when placed and glow while smelting.
 
 **Compatibility.** Use matching 1.5 clients, agents and hosts (graphical protocol 24). [Back up your world](docs/server.md) before upgrading. Existing worlds keep their original terrain, even in unexplored areas. Start a new world for the Uplands landscape. Builds before 1.4 cannot read Uplands terrain. Builds before 1.5 cannot read saves containing a partly eaten cake or an active Hunger effect.
 

@@ -466,6 +466,35 @@ fn note_block_takes_one_tune_per_click_and_one_preview_per_primary_press() {
     }
 }
 
+#[test]
+fn a_bed_over_a_ledge_stays_in_hand_until_placed_then_aim_picks_the_mattress() {
+    let mut s = Session::with_stack(355, 1);
+    s.player.pitch = -0.78;
+    s.life.set_world_time(15500);
+    s.world.set(0, 115, -3, Block::Air);
+    let press = |s: &mut Session| {
+        s.frame(vec![secondary(true), secondary(false)]);
+        s.tick();
+        s.tick();
+        s.explorer.interaction.message(s.life.time)
+    };
+    assert_eq!(press(&mut s), Some(Feedback::BedSite));
+    assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(355)));
+    assert_eq!(s.world.get(0, 116, -2), Block::Air);
+    s.world.set(0, 115, -3, Block::Stone);
+    assert_eq!(press(&mut s), None);
+    assert_eq!(s.explorer.pack.items.belt[0], None);
+    assert_eq!(s.world.get(0, 116, -2), Block::BedFootNorth);
+    assert_eq!(s.world.get(0, 116, -3), Block::BedHeadNorth);
+    assert_eq!(press(&mut s), Some(Feedback::AimBed));
+    assert!(s.explorer.bed.is_none());
+    assert!(!s.explorer.interaction.resting());
+    s.player.pitch = -0.55;
+    assert_eq!(press(&mut s), None);
+    assert!(s.explorer.interaction.resting());
+    assert_eq!(s.explorer.bed, Some([0, 116, -3]));
+}
+
 fn asleep_with_food() -> Session {
     let mut s = Session::with_stack(366, 1);
     s.explorer.vitals.food = 10;

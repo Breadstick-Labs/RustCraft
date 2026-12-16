@@ -417,6 +417,7 @@ def validate_samples(cases):
     interactions.validate_body_paths(cases)
     dynamics.validate_device_sounds(cases)
     interactions.validate_farm_pairs(cases)
+    interactions.validate_bed_placement(cases)
     interactions.validate_ranch(cases)
     dynamics.validate_notes(cases)
     dynamics.validate_gravity(cases)

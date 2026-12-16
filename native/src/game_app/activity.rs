@@ -92,6 +92,8 @@ fn notice_text(note: Feedback) -> &'static str {
         Taming => "The wolf is still wary",
         NotOwner => "Only the owner can do that",
         WolfFull => "Stand your wolf up to breed",
+        BedSite => "Beds need two clear spaces on level ground",
+        AimBed => "Aim a little higher at the mattress",
         BedBlocked => "Bed is missing a half or there’s no room to wake",
         TooFar => "Move closer to the bed",
         Occupied => "Someone is already sleeping here",
@@ -120,6 +122,11 @@ fn meal_prompt(id: u16, touch: bool, shortcut: bool) -> String {
 }
 
 fn current_notice(note: Feedback, stack: Option<rustcraft_survival::Stack>, food: u8) -> bool {
+    match note {
+        Feedback::BedSite => return stack.is_some_and(|s| matches!(s.id, 26 | 355)),
+        Feedback::AimBed => return stack.is_none(),
+        _ => {}
+    }
     let Some(hand) = stack.filter(|s| consumable_stack(*s)) else {
         return !matches!(note, Feedback::Hold | Feedback::Full);
     };
@@ -459,6 +466,24 @@ impl Desktop {
 mod tests {
     use super::*;
     use rustcraft_survival::Stack;
+
+    #[test]
+    fn placement_and_aim_hints_leave_with_the_hand_that_triggered_them() {
+        for id in [26, 355] {
+            let bed = Some(Stack::one(id));
+            assert!(current_notice(Feedback::BedSite, bed, 20));
+            assert!(!current_notice(Feedback::AimBed, bed, 20));
+        }
+        let food = Some(Stack::one(366));
+        assert!(!current_notice(Feedback::BedSite, food, 0));
+        assert!(!current_notice(Feedback::AimBed, food, 0));
+        assert!(!current_notice(Feedback::BedSite, None, 20));
+        assert!(current_notice(Feedback::AimBed, None, 20));
+        assert_ne!(
+            notice_text(Feedback::AimBed),
+            notice_text(Feedback::BedSite)
+        );
+    }
 
     #[test]
     fn completed_rests_share_the_wake_transition_even_without_a_time_change() {
