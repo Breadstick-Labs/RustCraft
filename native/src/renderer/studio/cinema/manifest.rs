@@ -2,12 +2,24 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
+// The same physical adapter can run both arm64 and Intel builds. Transcendental
+// math in camera tracks and transforms can differ between those processes.
+#[derive(Serialize, Deserialize, PartialEq)]
+pub(super) struct Platform {
+    pub os: String,
+    pub arch: String,
+    pub driver: String,
+    pub driver_info: String,
+    pub revision: Option<String>,
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Manifest {
     pub format: u8,
     pub version: String,
     pub adapter: String,
     pub backend: String,
+    pub platform: Option<Platform>,
     pub script_sha256: String,
     pub terrain_sha256: String,
     pub size: [u32; 2],
@@ -113,6 +125,25 @@ impl Manifest {
 pub(super) fn compare(base: &Path, take: &Path, art: bool) -> Result<()> {
     let a = Manifest::read(base)?;
     let b = Manifest::read(take)?;
+    if a.platform != b.platform
+        || a.adapter != b.adapter
+        || a.backend != b.backend
+        || a.version != b.version
+    {
+        // Report provenance separately. Never weaken camera, scene or pixel checks.
+        eprintln!(
+            "Render environments differ. For an exact repeat use the same Studio build, CPU architecture, graphics adapter and driver."
+        );
+        for (label, capture) in [("Reference", &a), ("Take", &b)] {
+            eprintln!(
+                "{label}  Studio {:?}  {:?} / {:?}  {}",
+                capture.version,
+                capture.adapter,
+                capture.backend,
+                serde_json::to_string(&capture.platform)?
+            );
+        }
+    }
     ensure!(
         a.fps == b.fps
             && a.length == b.length

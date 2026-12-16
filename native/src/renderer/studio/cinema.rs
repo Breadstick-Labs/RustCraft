@@ -297,6 +297,13 @@ fn record(
         version: env!("CARGO_PKG_VERSION").into(),
         adapter: info.name,
         backend: format!("{:?}", info.backend),
+        platform: Some(manifest::Platform {
+            os: std::env::consts::OS.into(),
+            arch: std::env::consts::ARCH.into(),
+            driver: info.driver,
+            driver_info: info.driver_info,
+            revision: option_env!("RUSTCRAFT_BUILD_SHA").map(String::from),
+        }),
         script_sha256: hash(source.as_bytes()),
         terrain_sha256: hash(pixels.as_raw()),
         size: selection.size(film),

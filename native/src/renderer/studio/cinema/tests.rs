@@ -346,6 +346,16 @@ at 8 camera smooth 0.4, 1.4, 2.8 | 0, 0.5, 0 | 43
     assert!(manifest::compare(&first, &art, true).is_err());
     let path = again.join("film.json");
     let original = fs::read(&path)?;
+    let mut legacy: serde_json::Value = serde_json::from_slice(&original)?;
+    assert_eq!(legacy["platform"]["os"], std::env::consts::OS);
+    assert_eq!(legacy["platform"]["arch"], std::env::consts::ARCH);
+    assert_eq!(
+        legacy["platform"]["driver"],
+        state.adapter.get_info().driver
+    );
+    legacy.as_object_mut().unwrap().remove("platform");
+    fs::write(&path, serde_json::to_vec(&legacy)?)?;
+    manifest::compare(&first, &again, false)?;
     let mut incomplete: Manifest = serde_json::from_slice(&original)?;
     incomplete.frames.pop();
     fs::write(&path, serde_json::to_vec(&incomplete)?)?;

@@ -150,9 +150,9 @@ For fast checks use `--range FIRST LAST` (inclusive output numbers), `--step N` 
 ./rustcraft-studio film examples/shots/before-nightfall.shot proof --preview --step 15
 ```
 
-For repeat captures, keep the engine version, source, atlas and graphics environment the same. `film.json` records the adapter and backend, film settings and hashes of the source and terrain atlas. Each frame includes its output number, shot, local frame, tick, first camera sample, cumulative scene hash and decoded RGBA hash. The scene hash covers the starting terrain, edit history, actor state and shutter samples. The actual atlas stays separate. Save your pack alongside the takes.
+For repeat captures, keep the Studio build, source, atlas and graphics environment the same. `film.json` records the operating system, CPU architecture of the app, graphics adapter, backend, film settings and hashes of the source and terrain atlas. It also records the graphics driver and build revision when available. Each frame includes its output number, shot, local frame, tick, first camera sample, cumulative scene hash and decoded RGBA hash. The scene hash covers the starting terrain, edit history, actor state and shutter samples. The actual atlas stays separate. Save your pack alongside the takes.
 
-The renderer and world generator can change between releases. GPU, driver, compiler and math library differences can affect pixels or floating-point values. Video encoders can vary even when every PNG matches.
+Studio flags differences in the recorded environments and still runs the same comparison. Even on one Mac, an Intel build running under Rosetta can round camera calculations differently from an Apple silicon build. For an exact match, reuse the same native build on the same machine. GPU, driver, compiler and math library changes can affect the result. The renderer and world generator can change between releases. Video encoders can vary even when every PNG matches.
 
 ## Language reference
 
