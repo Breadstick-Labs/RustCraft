@@ -85,6 +85,19 @@ fn preview_options_reject_unsupported_cameras_and_actions() {
     assert!(parse("9:16", "unknown").is_err());
     assert!(parse("underside", "meal").is_err());
     assert!(parse("corner", "meal").is_err());
+    let at =
+        |args: &[&str]| Preview::parse(&key, &args.iter().map(OsString::from).collect::<Vec<_>>());
+    let sip = at(&["9:16", "meal", "at", "#312"]).unwrap();
+    assert_eq!(sip.pin, Some(Block::CauldronOne));
+    assert!(sip.meal && sip.ratio == 2);
+    for args in [
+        ["explorer", "at", "#1"],
+        ["16:9", "at", "#0"],
+        ["16:9", "at", "1:0"],
+        ["16:9", "at", "#9999"],
+    ] {
+        assert!(at(&args).is_err());
+    }
     for pattern in Neighbors::PATTERNS {
         let options = [pattern.name().into()];
         assert_eq!(Preview::parse(&key, &options).unwrap().neighbors, pattern);

@@ -139,6 +139,7 @@ impl Studio {
             self.controls.meal = None;
             self.controls.pose = None;
             self.controls.armor_set = false;
+            self.controls.pin = None;
         }
         self.controls.state = Some(state);
         self.controls.grip = false;
@@ -164,6 +165,7 @@ impl Studio {
             "A matching set needs a piece of armor"
         );
         self.controls.armor_set = preview.armor_set;
+        self.controls.pin = preview.pin;
         if preview.neighbors != Neighbors::Solo {
             anyhow::ensure!(
                 self.controls
@@ -430,6 +432,21 @@ impl Studio {
         true
     }
 
+    fn pin(&mut self, block: Option<Block>) {
+        self.controls.pin = block;
+        self.selected = View::Hand;
+        self.controls.pitch = 0.;
+        self.controls.yaw = 0.;
+        self.controls.zoom = 0.;
+        // Keep the exact background state while switching to an item list.
+        if self.filter == Filter::States {
+            self.filter = Filter::All;
+            self.query.clear();
+            self.controls.state = None;
+            self.scroll = true;
+        }
+    }
+
     fn inspect(&mut self, ui: &mut Ui) {
         if self.air_control() {
             heading(ui, "EMPTY STAGE");
@@ -652,6 +669,28 @@ impl Studio {
             self.controls.underside = false;
         }
         let wearable = entry.tiles.worn.is_some();
+        let creative = entry.creative;
+        let block = self
+            .controls
+            .state
+            .or_else(|| entry.placed())
+            .filter(|&b| b != Block::Air);
+        if let Some(pinned) = self.controls.pin {
+            heading(ui, "FIRST PERSON");
+            ui.label(format!("#{} {pinned:?}", pinned.state_id()));
+            if ui.button("Unpin block").clicked() {
+                self.pin(None);
+            }
+        }
+        if block.is_some()
+            && self.controls.pin != block
+            && ui
+                .button("Pin in first person")
+                .on_hover_text("Keep this block in front of the player as you browse items.")
+                .clicked()
+        {
+            self.pin(block);
+        }
         if wearable
             && ui
                 .checkbox(&mut self.controls.armor_set, "Wear matching set")
@@ -681,7 +720,7 @@ impl Studio {
                     ("Stack limit", def.limit.to_string()),
                     ("Durability", def.wear.to_string()),
                     ("Fuel ticks", def.fuel.to_string()),
-                    ("Creative", if entry.creative { "Yes" } else { "No" }.into()),
+                    ("Creative", if creative { "Yes" } else { "No" }.into()),
                 ] {
                     ui.colored_label(SOFT, key);
                     ui.monospace(value);
@@ -812,7 +851,7 @@ impl Studio {
             self.controls.yaw -= delta.x * 0.012;
             self.controls.pitch = (self.controls.pitch + delta.y * 0.01).clamp(-0.45, 1.2);
         }
-        if response.hovered() && self.selected != View::Hand {
+        if response.hovered() && (self.selected != View::Hand || self.controls.pin.is_some()) {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             self.controls.zoom = (self.controls.zoom + scroll * 0.005).clamp(-0.65, 0.85);
         }
@@ -845,9 +884,15 @@ impl Studio {
         };
         preview(ui, self.selected, rect);
         ui.label(
-            RichText::new("Drag to orbit   ·   1–4 views   ·   Arrows browse   ·   Space animates")
-                .size(12.)
-                .color(SOFT),
+            RichText::new(
+                if self.selected == View::Hand && self.controls.pin.is_some() {
+                    "Drag to look   ·   Scroll to step closer or back   ·   R resets"
+                } else {
+                    "Drag to orbit   ·   1–4 views   ·   Arrows browse   ·   Space animates"
+                },
+            )
+            .size(12.)
+            .color(SOFT),
         );
         ui.add_space(4.);
         ui.horizontal(|ui| {
@@ -1108,6 +1153,7 @@ mod tests {
                 view: View::Hand,
                 ratio: 2,
                 meal: true,
+                pin: None,
                 armor_set: false,
                 underside: false,
                 neighbors: Neighbors::Solo,
@@ -1129,6 +1175,7 @@ mod tests {
                     view: View::Hand,
                     ratio: 2,
                     meal: true,
+                    pin: None,
                     armor_set: false,
                     underside: false,
                     neighbors: Neighbors::Solo,
@@ -1163,22 +1210,31 @@ mod tests {
         studio.focus_key("#286").unwrap();
         frame(&mut studio, vec![]);
         let placed = studio.controls.state.unwrap();
-        assert_eq!(studio.stage.placed, Some((placed, Y, Neighbors::Solo)));
+        assert_eq!(
+            studio.stage.display.placed,
+            Some((placed, Y, Neighbors::Solo))
+        );
         press(&mut studio, Key::U, egui::Modifiers::NONE);
         assert!(studio.controls.underside && !studio.controls.grip);
         assert_eq!(
-            studio.stage.placed,
+            studio.stage.display.placed,
             Some((placed, studio.controls.stage_y(), Neighbors::Solo))
         );
         press(&mut studio, Key::U, egui::Modifiers::NONE);
-        assert_eq!(studio.stage.placed, Some((placed, Y, Neighbors::Solo)));
+        assert_eq!(
+            studio.stage.display.placed,
+            Some((placed, Y, Neighbors::Solo))
+        );
         for option in ["corner", "cross", "row-z", "row-x"] {
             let key = OsString::from("#85");
             let preview = Preview::parse(&key, &[option.into()]).unwrap();
             let neighbors = preview.neighbors;
             studio.preview(preview).unwrap();
             frame(&mut studio, vec![]);
-            assert_eq!(studio.stage.placed, Some((Block::Fence, Y, neighbors)));
+            assert_eq!(
+                studio.stage.display.placed,
+                Some((Block::Fence, Y, neighbors))
+            );
             for &[x, z] in Neighbors::Cross.offsets() {
                 assert_eq!(studio.stage.world.get(8 + x, Y, 8 + z), Block::Air);
             }
@@ -1198,7 +1254,10 @@ mod tests {
         studio.focus_key("#0").unwrap();
         frame(&mut studio, vec![]);
         assert!(studio.air_control());
-        assert_eq!(studio.stage.placed, Some((Block::Air, Y, Neighbors::Solo)));
+        assert_eq!(
+            studio.stage.display.placed,
+            Some((Block::Air, Y, Neighbors::Solo))
+        );
         assert!(studio.rendered.unwrap().0.is_none());
         press(&mut studio, Key::ArrowLeft, egui::Modifiers::NONE);
         assert_eq!(studio.controls.state.as_ref(), Block::ALL.last());
@@ -1211,6 +1270,39 @@ mod tests {
         press(&mut studio, Key::R, egui::Modifiers::NONE);
         assert_eq!(studio.controls.state, Some(Block::MagentaWool));
         assert_eq!(studio.items[studio.current].key, "35:2");
+        studio.focus_key("#312").unwrap();
+        studio.pin(studio.controls.state);
+        assert!(studio.filter == Filter::All);
+        assert_eq!(studio.selected, View::Hand);
+        studio.focus_key("326:0").unwrap();
+        studio.inspect_hand(2);
+        frame(&mut studio, vec![]);
+        assert_eq!(
+            studio.stage.display.placed,
+            Some((Block::Water, Y, Neighbors::Solo))
+        );
+        assert_eq!(
+            studio.stage.pinned.as_ref().unwrap().placed,
+            Some((Block::CauldronOne, Y, Neighbors::Solo))
+        );
+        assert_eq!(studio.stage.world.get(8, Y, 8), Block::Air);
+        frame(
+            &mut studio,
+            vec![
+                egui::Event::PointerMoved(pos2(440., 250.)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: vec2(0., -120.),
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert!(studio.controls.zoom < 0.);
+        studio.focus_key("374:0").unwrap();
+        assert_eq!(studio.controls.pin, Some(Block::CauldronOne));
+        press(&mut studio, Key::R, egui::Modifiers::NONE);
+        assert_eq!(studio.controls.pin, None);
+        studio.focus_key("#138").unwrap();
         studio.query = "cake".into();
         frame(&mut studio, vec![]);
         assert_eq!(studio.controls.state, Some(Block::Cake));

@@ -690,6 +690,67 @@ mod tests {
     use image::Rgba;
 
     #[test]
+    #[ignore = "needs a WGPU adapter"]
+    fn pinned_basin_keeps_water_and_glass_visible_during_a_sip() {
+        let ctx = egui::Context::default();
+        let state = headless(&WgpuConfiguration::default()).unwrap();
+        let mut stage = Stage::new(&ctx, state, &textures::original());
+        let entries = catalog::items();
+        let find = |key: &str| entries.iter().find(|e| e.key == key).unwrap();
+        let (glass, water) = (find("374:0"), find("373:0"));
+        for (ratio, [w, h]) in HAND_FRAMES {
+            let (target, id) = Target::new(&stage.state, [w, h]);
+            let output = Readback::new(&stage.state, [w.next_multiple_of(64), h]);
+            let mut frame = |entry, controls| {
+                stage.render(&target, entry, View::Hand, controls);
+                output
+                    .paint(&ctx, &stage.state, |ctx| {
+                        ctx.layer_painter(egui::LayerId::background()).image(
+                            id,
+                            Rect::from_min_size(pos2(0., 0.), vec2(w as f32, h as f32)),
+                            Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                            Color32::WHITE,
+                        );
+                    })
+                    .unwrap()
+            };
+            for night in [false, true] {
+                let mut controls = Controls {
+                    night,
+                    pin: Some(Block::Cauldron),
+                    ..Default::default()
+                };
+                let dry = frame(Some(glass), controls);
+                let mut previous = 0;
+                for level in 1..=3 {
+                    controls.pin = Some(Block::cauldron(level));
+                    let empty = frame(None, controls);
+                    let mut held = frame(Some(glass), controls);
+                    let mut sip = frame(
+                        Some(water),
+                        Controls {
+                            meal: Some(0.5),
+                            ..controls
+                        },
+                    );
+                    let pool = held
+                        .pixels()
+                        .zip(dry.pixels())
+                        .filter(|(a, b)| a != b)
+                        .count();
+                    assert!(pool > previous, "level {level} at {ratio}, night {night}");
+                    previous = pool;
+                    for image in [&mut held, &mut sip] {
+                        let (visible, gap) = isolate_grip(image, &empty);
+                        assert!(visible > 0 && gap == Some(0), "{ratio}");
+                    }
+                    assert_ne!(held, sip);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn only_visible_hand_changes_affect_coverage() {
         let empty = RgbaImage::new(WIDTH, HEIGHT);
         let mut card = empty.clone();

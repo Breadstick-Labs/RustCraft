@@ -26,7 +26,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [underside | row-x | row-z | corner | cross | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal]]]";
+const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [underside | row-x | row-z | corner | cross | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -175,6 +175,7 @@ struct Preview<'a> {
     view: View,
     ratio: usize,
     meal: bool,
+    pin: Option<Block>,
     armor_set: bool,
     underside: bool,
     neighbors: Neighbors,
@@ -182,6 +183,17 @@ struct Preview<'a> {
 
 impl<'a> Preview<'a> {
     fn parse(key: &'a std::ffi::OsStr, options: &[OsString]) -> Result<Self, &'static str> {
+        let (options, pin) = match options {
+            [rest @ .., marker, key] if marker == "at" => {
+                let state = key
+                    .to_str()
+                    .and_then(catalog::state_query)
+                    .filter(|&b| b != Block::Air)
+                    .ok_or("Choose a non-air #state after at")?;
+                (rest, Some(state))
+            }
+            _ => (options, None),
+        };
         let meal = matches!(options, [_, action] if action == "meal");
         let armor_set = matches!(options, [view, action] if view == "explorer" && action == "set");
         let underside = matches!(options, [view] if view == "underside");
@@ -204,8 +216,12 @@ impl<'a> Preview<'a> {
                     .ok_or(USAGE)?,
             ),
         };
+        if pin.is_some() && view != View::Hand {
+            return Err(USAGE);
+        }
         Ok(Self {
             key: key.to_str().ok_or(USAGE)?,
+            pin,
             view,
             ratio,
             meal,
@@ -228,6 +244,7 @@ struct Controls {
     armor_set: bool,
     pose: Option<u8>,
     state: Option<Block>,
+    pin: Option<Block>,
     grip: bool,
     underside: bool,
     neighbors: Neighbors,
@@ -265,14 +282,84 @@ struct Stage {
     state: RenderState,
     gpu: TerrainGpu,
     world: World,
-    display: Columns,
-    placed: Option<(Block, i32, Neighbors)>,
+    display: Exhibit,
+    pinned: Option<Exhibit>,
 }
 
 fn mesh(state: &RenderState, world: &World, columns: &mut Columns) {
     let (vertices, light) = terrain::mesh_column(POS, world.loaded(POS).unwrap(), [None; 8]);
     columns.upload(&state.device, POS, &vertices, light);
     columns.set_order(POS, &[POS]);
+}
+
+// A pinned first-person background can differ from the model tile.
+// Cache the two independently to avoid remeshing while scrubbing a pose.
+struct Exhibit {
+    columns: Columns,
+    placed: Option<(Block, i32, Neighbors)>,
+}
+
+impl Exhibit {
+    fn new(state: &RenderState) -> Self {
+        Self {
+            columns: Columns::new(&state.device),
+            placed: None,
+        }
+    }
+
+    fn place(
+        &mut self,
+        state: &RenderState,
+        world: &mut World,
+        block: Block,
+        y: i32,
+        neighbors: Neighbors,
+    ) {
+        if self.placed == Some((block, y, neighbors)) {
+            return;
+        }
+        self.placed = Some((block, y, neighbors));
+        // Mesh both halves together, then leave the floor clear for pickups.
+        let at = [8, y, 8];
+        let support = match block.launch_id() {
+            59 | 104 | 105 => Block::Farmland,
+            81 => Block::Sand,
+            111 => Block::Water,
+            115 => Block::SoulSand,
+            _ => Block::Grass,
+        };
+        // In underside mode the air below the block lets the game's
+        // mesher emit its lower faces, including downward devices.
+        if y == Y {
+            world.set(8, Y - 1, 8, support);
+        }
+        world.set(8, y, 8, block);
+        if matches!(block.launch_id(), 64 | 71) {
+            rustcraft_voxel::machines::Machines::default().edit(
+                world,
+                at,
+                [0., 0., 1.],
+                [0, -1, 0],
+            );
+        }
+        let bed = block.bed_partner(at);
+        if let Some(([x, y, z], other)) = bed {
+            world.set(x, y, z, other);
+        }
+        for &[x, z] in neighbors.offsets() {
+            world.set(8 + x, y, 8 + z, block);
+        }
+        mesh(state, world, &mut self.columns);
+        for &[x, z] in neighbors.offsets() {
+            world.set(8 + x, y, 8 + z, Block::Air);
+        }
+        if let Some(([x, y, z], _)) = bed {
+            world.set(x, y, z, Block::Air);
+        }
+        world.set(8, y, 8, Block::Air);
+        world.set(8, y + 1, 8, Block::Air);
+        world.set(8, Y - 1, 8, Block::Grass);
+    }
 }
 
 impl Stage {
@@ -291,75 +378,44 @@ impl Stage {
             }
         }
         mesh(&state, &world, &mut gpu.columns);
-        let display = Columns::new(&state.device);
+        let display = Exhibit::new(&state);
         Self {
             state,
             gpu,
             display,
             world,
-            placed: None,
+            pinned: None,
         }
-    }
-
-    fn place(&mut self, block: Block, y: i32, neighbors: Neighbors) {
-        if self.placed == Some((block, y, neighbors)) {
-            return;
-        }
-        self.placed = Some((block, y, neighbors));
-        // Mesh both halves together, then leave the floor clear for pickups.
-        let at = [8, y, 8];
-        let support = match block.launch_id() {
-            59 | 104 | 105 => Block::Farmland,
-            81 => Block::Sand,
-            111 => Block::Water,
-            115 => Block::SoulSand,
-            _ => Block::Grass,
-        };
-        // In underside mode the air below the block lets the game's
-        // mesher emit its lower faces, including downward devices.
-        if y == Y {
-            self.world.set(8, Y - 1, 8, support);
-        }
-        self.world.set(8, y, 8, block);
-        if matches!(block.launch_id(), 64 | 71) {
-            rustcraft_voxel::machines::Machines::default().edit(
-                &mut self.world,
-                at,
-                [0., 0., 1.],
-                [0, -1, 0],
-            );
-        }
-        let bed = block.bed_partner(at);
-        if let Some(([x, y, z], other)) = bed {
-            self.world.set(x, y, z, other);
-        }
-        for &[x, z] in neighbors.offsets() {
-            self.world.set(8 + x, y, 8 + z, block);
-        }
-        mesh(&self.state, &self.world, &mut self.display);
-        for &[x, z] in neighbors.offsets() {
-            self.world.set(8 + x, y, 8 + z, Block::Air);
-        }
-        if let Some(([x, y, z], _)) = bed {
-            self.world.set(x, y, z, Block::Air);
-        }
-        self.world.set(8, y, 8, Block::Air);
-        self.world.set(8, y + 1, 8, Block::Air);
-        self.world.set(8, Y - 1, 8, Block::Grass);
     }
 
     fn render(&mut self, image: &Target, entry: Option<&Entry>, view: View, controls: Controls) {
         let stack = entry.map(|e| e.stack);
-        let block = controls.state.or_else(|| entry?.placed());
-        let showcase = view == View::Model && !controls.grip;
-        let placed = showcase && block.is_some();
-        if let Some(b) = block.filter(|_| placed) {
-            debug_assert!(controls.neighbors.supports(b));
-            self.place(b, controls.stage_y(), controls.neighbors);
-            std::mem::swap(&mut self.gpu.columns, &mut self.display);
-        }
         let state = &self.state;
         let gpu = &mut self.gpu;
+        let showcase = view == View::Model && !controls.grip;
+        let hand = view == View::Hand;
+        let block = if hand {
+            controls.pin
+        } else {
+            controls.state.or_else(|| entry?.placed())
+        };
+        let y = if hand { Y } else { controls.stage_y() };
+        let mut exhibit = None;
+        if let Some(b) = block.filter(|_| showcase || hand) {
+            let (display, neighbors) = if hand {
+                (
+                    self.pinned.get_or_insert_with(|| Exhibit::new(state)),
+                    Neighbors::Solo,
+                )
+            } else {
+                (&mut self.display, controls.neighbors)
+            };
+            debug_assert!(neighbors.supports(b));
+            display.place(state, &mut self.world, b, y, neighbors);
+            std::mem::swap(&mut gpu.columns, &mut display.columns);
+            exhibit = Some(display);
+        }
+        let placed = exhibit.is_some();
         let aspect = image.aspect;
         let mut life = Life::default();
         life.time = if controls.night { 18000 } else { 6000 } + controls.tick % 3000;
@@ -373,7 +429,6 @@ impl Stage {
         // The terrain reserves cells for signs. The board, post and
         // inscription are supplied by the world's furnishings instead.
         if placed && matches!(block, Some(Block::StandingSign | Block::WallSign)) {
-            let y = controls.stage_y();
             let at = [8, y, 8];
             let support = if block == Some(Block::WallSign) {
                 [8, y, 7]
@@ -457,8 +512,8 @@ impl Stage {
             }
         }
         state.queue.submit([encoder.finish()]);
-        if placed {
-            std::mem::swap(&mut gpu.columns, &mut self.display);
+        if let Some(display) = exhibit {
+            std::mem::swap(&mut gpu.columns, &mut display.columns);
         }
     }
 }
@@ -510,6 +565,28 @@ fn explorer(stack: Stack, controls: Controls) -> Peer {
 }
 
 fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> (Vec3, Mat4) {
+    if view == View::Hand
+        && let Some(target) = controls.pin
+    {
+        // Look down from the standing player's actual eye and FOV. Step
+        // close to see over the cauldron rim even at its lowest waterline.
+        let (height, distance): (f32, f32) = if target.cauldron_level().is_some() {
+            (0.79, 1.12)
+        } else if matches!(target.launch_id(), 64 | 71) && !target.is_upper_door() {
+            (1., 2.25)
+        } else if target.bed_partner([8, Y, 8]).is_some() {
+            (0.35, 2.6)
+        } else {
+            (0.5, 1.8)
+        };
+        let distance = (distance / controls.zoom.exp()).clamp(1.05, 4.5);
+        let mut player = rustcraft_voxel::player::Player::new(73);
+        player.feet = (FEET + Quat::from_rotation_y(controls.yaw) * Vec3::Z * distance).to_array();
+        player.yaw = -controls.yaw;
+        let aim = (FEET.y + height - player.eye().y).atan2(distance);
+        player.pitch = (aim - controls.pitch).clamp(-1.55, 1.55);
+        return (player.eye(), player.camera(aspect));
+    }
     let (mut focus, distance, yaw, mut pitch) = match view {
         View::Model => (FEET + Vec3::Y * 0.47, 2.85, 0.62, 0.45),
         View::Drop => (FEET + Vec3::Y * 0.25, 0.91, -0.32, 0.38),

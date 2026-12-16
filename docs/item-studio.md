@@ -20,6 +20,7 @@ Select **Placed states** to browse the serialized registry, or type `#` followed
 | Arrow keys, Prev, Next | Move through filtered results outside the search field |
 | 1–4 or the thumbnails | Select placed/model, ground pickup, first person or explorer |
 | First-person menu | Choose 16:9, 4:3, 9:16 or 21:9 to inspect the full frame |
+| Pin in first person | Keep the current placed block in front of the player while changing stacks. Scroll to step closer or back, then choose Unpin block or Reset to clear it. |
 | Drag, scroll | Orbit and zoom. In first person, drag changes the background and the hand retains its game projection. |
 | Space, Night, R | Animate the selected view, switch lighting, reset camera and pose |
 | Hover or click a source tile | Magnify raw pixels or find all related stacks |
@@ -34,6 +35,8 @@ Select **Wearable armor** to inspect an equipped piece. **Wear matching set** pu
 The **Item** and **Worn** tiles show the loose sprite and the material sampled by the worn panels. For example, search `sprite:151` to find all four articles of chain armor. In both viewers, selecting a tile finds its other uses.
 
 Select **Food and drinks**, then switch on **Eat**, **Drink** or **Drink milk**. The progress slider scrubs the same action in first person and on the explorer. Space plays the meal at game speed. Browse to another food to compare at the same tick, or choose another kind of item to leave the pose. The studio drives the hand and observer gesture without consuming an item.
+
+To compare held items against a particular block, search for a state such as `#312` and select **Pin in first person**. Studio returns to the stack list. Choose `374:0` for the empty glass, then `373:0` and **Drink**. The background keeps the selected water level while the other panes follow the current item. A pin uses the standing player's camera and a single placed block at ground height. It leaves the exported regression sheets unchanged. In portrait, the close view crops the sides of the cauldron to keep the lowest waterline visible.
 
 The inventory area uses the game slot painter at ordinary and enlarged sizes. The second slot shows the maximum stack or a partially worn item where applicable. The explorer wears armor in its slot and carries other items. For planting, pouring, signs, pictures and vehicles, the main view shows the corresponding world object. A centered model uses the unposed grip geometry and hand material. Texture tiles show source pixels before shading, tint and procedural additions. A tile alone can differ from the finished object.
 
@@ -58,6 +61,8 @@ target/desktop/rustcraft-native --item-studio preview 32:0 target/portrait.png 9
 target/desktop/rustcraft-native --item-studio preview 260:0 target/bite.png 9:16 meal
 target/desktop/rustcraft-native --item-studio preview 335:0 target/sip.png explorer meal
 target/desktop/rustcraft-native --item-studio preview 373:8193 target/drink.png 9:16 meal
+target/desktop/rustcraft-native --item-studio preview 374:0 target/glass.png 16:9 at '#314'
+target/desktop/rustcraft-native --item-studio preview 373:0 target/raised.png 9:16 meal at '#312'
 target/desktop/rustcraft-native --item-studio preview '#286' target/base.png underside
 target/desktop/rustcraft-native --item-studio preview 66:0 target/bend.png corner
 target/desktop/rustcraft-native --item-studio preview 85:0 target/fence.png row-x
@@ -131,8 +136,8 @@ cargo test --locked --profile desktop -p rustcraft-native --features item-studio
 python3 -B -m unittest discover -s scripts/validation -p 'test_item_report.py'
 ```
 
-The interactive input and reload test needs a local WGPU adapter. Run it separately when a GPU is available.
+The input, pack reload and pinned waterline checks need a local WGPU adapter. Include them when a GPU is available.
 
 ```sh
-cargo test --locked --profile desktop -p rustcraft-native --features item-studio renderer::studio::ui::tests::studio_controls_and_pack_reload -- --ignored --exact
+cargo test --locked --profile desktop -p rustcraft-native --features item-studio renderer::studio:: -- --include-ignored
 ```
