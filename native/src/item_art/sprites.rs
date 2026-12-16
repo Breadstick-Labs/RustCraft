@@ -8,6 +8,7 @@ mod gear;
 mod harvest;
 mod keepsakes;
 mod materials;
+mod powders;
 
 pub(super) fn origin(s: Stack) -> [u32; 2] {
     let tile = match s.id {
@@ -329,42 +330,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         281 | 282 => food::bowl(c, id == 282),
         287 => materials::string(c),
         288 => materials::feather(c),
-        289 | 331 | 348 | 353 | 377 => {
-            let color = match id {
-                289 => [109, 115, 118],
-                331 => [215, 42, 36],
-                348 => [252, 210, 72],
-                353 => WHITE,
-                _ => [248, 122, 30],
-            };
-            c.poly(
-                &[
-                    [1., 12.],
-                    [4., 8.],
-                    [8., 6.],
-                    [12., 8.],
-                    [15., 12.],
-                    [12., 14.],
-                    [3., 14.],
-                ],
-                shade(color, 166),
-            );
-            c.poly(
-                &[
-                    [1., 12.],
-                    [6., 6.],
-                    [10., 5.],
-                    [14., 11.],
-                    [10., 10.],
-                    [7., 12.],
-                ],
-                color,
-            );
-            for (x, y) in [(5., 4.), (9., 2.), (12., 6.), (10., 9.)] {
-                c.rect([x, y], [x + 1., y + 1.], color);
-            }
-            c.line([4., 10.], [7., 7.], 1., shade(WHITE, 220));
-        }
+        289 => powders::ash(c),
         295 | 361 | 362 => harvest::seeds(c, id),
         296 => harvest::wheat(c),
         297 => food::bread(c),
@@ -377,6 +343,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         325..=327 | 335 => fittings::bucket(c, id),
         328 | 342 | 343 => fittings::cart(c, id),
         329 => fittings::saddle(c),
+        331 => powders::redstone(c),
         332 | 337 | 341 => materials::ball(c, id),
         333 => fittings::boat(c),
         334 => fittings::leather(c),
@@ -394,8 +361,10 @@ fn draw(c: &mut Sprite, s: Stack) {
             c.rect([12., 11.], [15., 13.], WHITE);
         }
         347 => keepsakes::clock(c),
+        348 => powders::glowstone(c),
         349 | 350 => food::fish(c, id == 350),
         351 => materials::dye(c, s.meta),
+        353 => powders::sugar(c),
         354 => food::cake(c),
         355 => fittings::bed(c),
         356 => fittings::repeater(c),
@@ -413,6 +382,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         373 | 374 => bottles::draw(c, s, false),
         375 => food::spider_eye(c),
         376 => materials::fermented_eye(c),
+        377 => powders::blaze(c),
         378 => materials::magma(c),
         379 => fittings::stand(c),
         380 => fittings::cauldron(c),
@@ -486,6 +456,7 @@ fn unrelated_items_do_not_share_a_cutout() {
         &[354, 355, 356, 379, 380][..],
         &[263, 264, 318, 351, 370, 378],
         &[289, 332, 337, 341, 344, 371, 376],
+        &[289, 331, 348, 353, 377],
         &[259, 359],
         &[280, 352, 369],
         &[296, 338, 372],
