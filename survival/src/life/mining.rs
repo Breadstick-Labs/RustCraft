@@ -12,7 +12,8 @@ pub(super) struct Mining {
     owner: Cell,
     material: Block,
     slot: usize,
-    tool: Option<Stack>,
+    // A pickup can add to the stack while the same hand keeps digging.
+    tool: Option<(u16, u64)>,
     work: u32,
 }
 
@@ -132,7 +133,7 @@ impl Life {
             owner: position,
             material,
             slot: aim.slot,
-            tool: held,
+            tool: held.map(|stack| (stack.id, stack.meta)),
             work: 0,
         };
         let mining = actor.mining.get_or_insert(start);
@@ -141,7 +142,7 @@ impl Life {
             || (mining.material != material
                 && mining.material.mining_state() != material.mining_state())
             || mining.slot != aim.slot
-            || mining.tool != held
+            || mining.tool != start.tool
         {
             *mining = start;
         }

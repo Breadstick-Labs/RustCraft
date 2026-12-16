@@ -126,7 +126,14 @@ class Probes(unittest.TestCase):
         names = "CoalOre IronOre GoldOre LapisOre DiamondOre RedstoneOre GlowingOre Spawner"
         rewards = {f"{name}/{mode}": {} for name in names.split()
                    for mode in ("pick", "silk", "hand", "creative")}
-        cases = dict(mining_cycle=cycles, mining_signal=signals, mining_xp=rewards)
+        pickups = {key: dict(finish=150 if i < 4 else 159, count_at_10=count)
+                   for i, (key, count) in enumerate(zip(
+                       "steady single stream other empty slot variant item last".split(),
+                       (1, 2, 2, 1, 1, 1, 1, 1, 0)))}
+        cases = dict(mining_cycle=cycles, mining_signal=signals, mining_xp=rewards,
+                     mining_pickup=pickups)
+        with patch.dict(pickups["stream"], finish=159), self.assertRaisesRegex(ValueError, "finish"):
+            run.validate_mining(cases, 306)
         run.validate_mining(cases, 306)
         for group in cases:
             wrong = cases[group].copy()

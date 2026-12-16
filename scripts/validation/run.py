@@ -129,6 +129,12 @@ def validate_mining(cases, states):
     for key, facts in cases["mining_cycle"].items():
         expect(facts, f"mining_cycle/{key}", states=states)
     expect(cases["mining_cycle"]["0/both"], "mining_cycle/0/both", longest=125000)
+    pickups = {"steady": (150, 1), "single": (150, 2), "stream": (150, 2),
+               "other": (150, 1), "empty": (159, 1), "slot": (159, 1),
+               "variant": (159, 1), "item": (159, 1), "last": (159, 0)}
+    require("mining_pickup", cases.get("mining_pickup", {}).keys(), pickups.keys())
+    for key, (finish, count) in pickups.items():
+        expect(cases["mining_pickup"][key], f"mining_pickup/{key}", finish=finish, count_at_10=count)
     times = {"0": 24, "270": 12, "274": 6, "257": 4, "278": 3, "285": 2, "279": 24}
     require("mining_signal", cases.get("mining_signal", {}).keys(), times.keys())
     for key, ticks in times.items():

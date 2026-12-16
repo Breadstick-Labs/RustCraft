@@ -126,6 +126,88 @@ fn every_tool_finishes_the_advertised_work_and_observes_held_cadence() {
 }
 
 #[test]
+fn pickups_extend_the_held_stack_without_restarting_a_break() {
+    for (case, finish, count) in [
+        ("steady", 150, 1),
+        ("single", 150, 2),
+        ("stream", 150, 2),
+        ("other", 150, 1),
+        ("empty", 159, 1),
+        ("slot", 159, 1),
+        ("variant", 159, 1),
+        ("item", 159, 1),
+        ("last", 159, 0),
+    ] {
+        let mut world = World::new(77);
+        let mut p = player(&mut world, false, true);
+        p.yaw = 0.;
+        p.pitch = 0.;
+        world.set(15, 116, -15, Block::Air);
+        place(&mut world, Block::Stone);
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        let mut a = Explorer::default();
+        a.pack.items.belt[0] = match case {
+            "empty" => None,
+            "variant" => Some(Stack::one(35)),
+            _ => Some(Stack::one(3)),
+        };
+        if matches!(case, "single" | "stream" | "empty" | "other") {
+            life.drop_stack(FEET, Stack::one(if case == "other" { 4 } else { 3 }));
+        }
+        let mut observed = None;
+        for time in 1u32..=finish {
+            if case == "stream" && time.is_multiple_of(10) {
+                life.drop_stack(FEET, Stack::one(3));
+            }
+            life.tick(&mut world, &[FEET]);
+            life.tick_avatar(&mut world, &mut a, &mut p, false);
+            if time == 10 {
+                match case {
+                    "slot" => {
+                        p.slot = 1;
+                        a.pack.items.belt[1] = a.pack.items.belt[0];
+                    }
+                    "variant" => a.pack.items.belt[0].as_mut().unwrap().meta = 1,
+                    "item" => a.pack.items.belt[0] = Some(Stack::one(4)),
+                    "last" => a.pack.items.belt[0] = None,
+                    _ => (),
+                }
+                observed = Some(a.pack.items.belt[p.slot].map_or(0, |s| s.count));
+            }
+            let mut aim = aim(false);
+            aim.slot = p.slot;
+            let hit = crate::placement::target(&mut world, &p, a.pack.items.belt[p.slot]).unwrap();
+            assert_eq!(Some(hit.hit), aim.hit);
+            let before = a.progress;
+            let out = life.act_from(&mut world, &mut a, aim, true, None, Some(&p));
+            assert_eq!(
+                out.changed,
+                (time == finish).then_some(CELL),
+                "{case}/{time}"
+            );
+            if time != finish {
+                assert_eq!(
+                    a.progress < before,
+                    time == 10 && finish == 159,
+                    "{case}/{time}"
+                );
+            }
+        }
+        assert_eq!(observed, Some(count));
+        if case == "stream" {
+            assert!(a.pack.items.belt[0].unwrap().count >= 15);
+        }
+        record(
+            "mining_pickup",
+            case,
+            json!({"finish":finish, "count_at_10":observed}),
+        );
+    }
+}
+
+#[test]
 fn changing_gauge_strength_cannot_rewind_a_break() {
     let mut w = World::new(55);
     let switch = [16, 116, -16];
