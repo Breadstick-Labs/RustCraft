@@ -1,7 +1,7 @@
 //! Server-ticked boats, rideable carts, cargo carts and coal-fired push carts.
 use crate::{
     Block, World,
-    machines::{Cell, Machines},
+    machines::{Cell, Machines, PressureBody},
 };
 use serde::{Deserialize, Serialize};
 mod boat;
@@ -375,13 +375,14 @@ impl Fleet {
             if v.view.kind == VehicleKind::Boat {
                 v.sail(w, &mut boats, &mut uproot);
             } else {
-                let level = (p[1] - 1..=p[1] + 1).find(|&y| rail(w.get(p[0], y, p[2])));
+                let level = [p[1], p[1] - 1, p[1] + 1]
+                    .into_iter()
+                    .find(|&y| rail(w.get(p[0], y, p[2])));
                 let Some(y) = level else {
                     v.speed = 0.;
                     continue;
                 };
                 let track = w.get(p[0], y, p[2]);
-                m.contact(w, [p[0], y, p[2]], true, false, time);
                 let driven = v.fuel > 0;
                 if driven {
                     v.fuel -= 1;
@@ -445,6 +446,16 @@ impl Fleet {
                 v.view.at[1] = y as f32 + 0.14 + progress.max(0.) * dy as f32;
             }
             v.view.yaw = v.dir[0].atan2(v.dir[1]);
+        }
+        // Sample the position visible at the end of this step, including
+        // bends, stops and parked vehicles outside the motion radius.
+        for v in self.views() {
+            let body = if v.kind == VehicleKind::Boat {
+                PressureBody::Boat
+            } else {
+                PressureBody::Cart
+            };
+            m.press(w, v.at, body, time);
         }
         for (id, p, d) in pushers {
             for v in &mut self.crafts {

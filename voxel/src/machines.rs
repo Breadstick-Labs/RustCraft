@@ -7,6 +7,8 @@ pub use blast::Blast;
 mod devices;
 mod push;
 pub use push::Stroke;
+mod pressure;
+pub use pressure::PressureBody;
 mod signals;
 pub type Cell = [i32; 3];
 // Share the 50 ms tick with players, circuits and entity effects. Use a
@@ -515,30 +517,6 @@ impl Machines {
         }
         n.magazine.push((id, meta, 1));
         true
-    }
-    pub fn contact(&mut self, w: &mut World, p: Cell, cart: bool, loose: bool, time: u64) {
-        let b = read(w, p);
-        if !match tag(b) {
-            28 => cart,
-            70 => !loose && !cart,
-            72 => true,
-            _ => false,
-        } {
-            return;
-        }
-        let n = self.nodes.entry(p).or_insert_with(|| Node::new(b));
-        let changed = !n.manual;
-        n.manual = true;
-        if n.pending.is_none_or(|(due, _)| due <= time) {
-            // Sample on whole seconds from the initial contact. Continued
-            // contact at the deadline keeps the signal high without a glitch.
-            let due = time + 20;
-            n.pending = Some((due, 0));
-            self.due.entry(due).or_default().insert(p);
-        }
-        if changed {
-            self.wake(p);
-        }
     }
     fn source(&self, p: Cell, target: Cell) -> u8 {
         let Some(n) = self.nodes.get(&p) else {

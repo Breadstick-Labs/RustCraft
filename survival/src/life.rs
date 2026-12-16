@@ -618,7 +618,11 @@ impl Life {
         }
         self.reconcile_saddles();
         self.release_detached(w);
-        self.step_machines(w, players);
+        self.step_observed_machines(
+            w,
+            players,
+            observers.iter().filter(|o| o.active).map(|o| o.feet),
+        );
         self.release_detached(w);
         self.check_storage(w);
         self.tick_furnishings(w, players);

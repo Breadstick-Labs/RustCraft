@@ -104,6 +104,21 @@ fn collision_parts(w: &mut World, [x, y, z]: Cell, b: Block) -> rustcraft_voxel:
     rustcraft_voxel::shape::at(b, neighbors, true)
 }
 
+impl Entity {
+    pub(in crate::life) fn pressure_body(&self) -> rustcraft_voxel::machines::PressureBody {
+        use rustcraft_voxel::machines::PressureBody;
+        let mob = match self.body {
+            Body::Creature(kind) => Mob::unowned(kind, self.at, false),
+            Body::Young(kind) => Mob::unowned(kind, self.at, true),
+            _ => return PressureBody::Loose,
+        };
+        PressureBody::Creature {
+            radius: mob.radius(),
+            height: mob.height(),
+        }
+    }
+}
+
 /// A natural spawn needs a solid, stable floor. Partial furniture,
 /// treetops, hazards and luminous blocks can be walked on but are not
 /// spawn sites. Soul sand supports the whole footprint at its actual height.

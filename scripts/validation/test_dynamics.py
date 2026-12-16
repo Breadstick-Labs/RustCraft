@@ -74,3 +74,34 @@ class Basins(TestCase):
         del cases["cauldron"]["Creative/0/373"]
         with self.assertRaisesRegex(ValueError, "Creative/0/373"):
             dynamics.validate_cauldrons(cases)
+
+
+class Pressure(TestCase):
+    def test_edges_handoffs_and_departure_use_the_original_clock(self):
+        cases = dict(plate_overlap={}, plate_handoff={}, detector_park={}, detector_cross={})
+        for plate, block, accepted in [
+            ("StonePlate", 70, 5), ("WoodPlate", 72, 7), ("DetectorRail", 28, 0),
+        ]:
+            for i, kind in enumerate("calf player chicken sheep ghast egg pickup".split()):
+                cases["plate_overlap"][f"{plate}/{kind}"] = dict(
+                    active=14 if i < accepted else 0, trials=42, material=block)
+        cases["plate_handoff"] = {"StonePlate/pickup": dict(notes=[1], release=21),
+                                  "WoodPlate/pickup": dict(notes=[1], release=41)}
+        for cart in ("FurnaceCart", "Cart", "ChestCart"):
+            for path in ("north", "south", "east", "west"):
+                cases["detector_cross"][f"{cart}/{path}"] = dict(center=4, rise=3, release=23)
+            for path, state in product(("west", "east", "diagonal"), ("reload", "evict", "warm")):
+                cases["detector_park"][f"{cart}/{path}/{state}"] = dict(notes=[1], drops=[4], release=61)
+        dynamics.validate_pressure(cases)
+        for group, case, field, bad in [
+            ("plate_overlap", "WoodPlate/egg", "active", 0),
+            ("plate_overlap", "StonePlate/pickup", "active", 14),
+            ("detector_park", "Cart/west/warm", "drops", [4, 24]),
+            ("detector_cross", "ChestCart/north", "rise", 4),
+            ("plate_handoff", "WoodPlate/pickup", "notes", [1, 21]),
+        ]:
+            with patch.dict(cases[group][case], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                dynamics.validate_pressure(cases)
+        del cases["detector_park"]["FurnaceCart/diagonal/reload"]
+        with self.assertRaisesRegex(ValueError, "FurnaceCart/diagonal/reload"):
+            dynamics.validate_pressure(cases)

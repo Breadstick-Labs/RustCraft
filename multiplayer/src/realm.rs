@@ -21,6 +21,8 @@ mod dimension_tests;
 #[cfg(test)]
 mod millwater_tests;
 #[cfg(test)]
+mod pressure_tests;
+#[cfg(test)]
 mod push_tests;
 mod pvp;
 mod replication;

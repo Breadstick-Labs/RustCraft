@@ -36,7 +36,7 @@ pub(super) struct Observer {
     eye: Point,
     gaze: Point,
     held: u16,
-    active: bool,
+    pub(super) active: bool,
     pub(super) vulnerable: bool,
 }
 

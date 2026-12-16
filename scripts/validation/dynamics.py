@@ -94,3 +94,29 @@ def validate_cauldrons(cases):
         hand = held if mode == "Creative" else result
         expect(row, f"cauldron/{key}", water=water, state=states[water],
                hand={"id": hand, "count": 1, "meta": 0}, used=int(water != before), adjacent=0)
+
+
+def validate_pressure(cases):
+    materials = {"StonePlate": 70, "WoodPlate": 72, "DetectorRail": 28}
+    living = ("player", "sheep", "calf", "ghast", "chicken")
+    overlaps = cases.get("plate_overlap", {})
+    require("plate_overlap", overlaps.keys(), combinations(materials, (*living, "pickup", "egg")))
+    for key, row in overlaps.items():
+        plate, visitor = key.split("/")
+        closes = plate == "WoodPlate" or (plate == "StonePlate" and visitor in living)
+        expect(row, f"plate_overlap/{key}", active=14 if closes else 0, trials=42,
+               material=materials[plate])
+    swaps = cases.get("plate_handoff", {})
+    require("plate_handoff", swaps.keys(), ("StonePlate/pickup", "WoodPlate/pickup"))
+    for key, row in swaps.items():
+        expect(row, f"plate_handoff/{key}", notes=[1], release=41 if key.startswith("Wood") else 21)
+    carts = ("Cart", "ChestCart", "FurnaceCart")
+    parked = cases.get("detector_park", {})
+    require("detector_park", parked.keys(),
+            combinations(carts, ("east", "west", "diagonal"), ("warm", "evict", "reload")))
+    for key, row in parked.items():
+        expect(row, f"detector_park/{key}", notes=[1], drops=[4], release=61)
+    moving = cases.get("detector_cross", {})
+    require("detector_cross", moving.keys(), combinations(carts, ("east", "west", "north", "south")))
+    for key, row in moving.items():
+        expect(row, f"detector_cross/{key}", center=4, rise=3, release=23)

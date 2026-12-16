@@ -171,19 +171,28 @@ impl Life {
             }
         }
     }
+    #[cfg(test)]
     pub(super) fn step_machines(&mut self, w: &mut World, players: &[Point]) {
+        self.step_observed_machines(w, players, players.iter().copied());
+    }
+
+    pub(super) fn step_observed_machines(
+        &mut self,
+        w: &mut World,
+        players: &[Point],
+        active: impl Iterator<Item = Point>,
+    ) {
         if !self.machines.is_empty() {
-            for &pos in players {
-                self.machines.contact(w, cell(pos), false, false, self.time);
-            }
-            for e in &self.entities {
-                self.machines.contact(
+            for pos in active {
+                self.machines.press(
                     w,
-                    cell(e.at),
-                    false,
-                    !matches!(e.body, Body::Creature(_) | Body::Young(_)),
+                    pos,
+                    rustcraft_voxel::machines::PressureBody::Player,
                     self.time,
                 );
+            }
+            for e in self.entities.iter().filter(|e| e.health > 0) {
+                self.machines.press(w, e.at, e.pressure_body(), self.time);
             }
         }
         self.fleet
