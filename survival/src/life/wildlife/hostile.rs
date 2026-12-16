@@ -179,6 +179,8 @@ impl Brain {
             if let Some(dest) = landing(w, me, [x, around[1], z], 3., 2.)
                 && s.players.iter().all(|p| dist(dest, p.feet) > 1.)
                 && s.neighbors().all(|m| dist(dest, m.at) > 0.75)
+                && (self.kind != Creature::Wolf
+                    || s.moved_pets.iter().all(|&p| dist(dest, p) > 0.75))
             {
                 return Some(dest);
             }

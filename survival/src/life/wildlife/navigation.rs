@@ -80,7 +80,9 @@ impl Navigation {
         if stride == 0. || plan.reached(e.at) || (cube && ground.is_some() && self.vertical == 0.) {
             return;
         }
-        if water(at(w, cell(e.at))) {
+        let feet = e.at;
+        let afloat = water(at(w, cell(feet)));
+        if afloat {
             let up = above(e.at, 0.32);
             if fits(w, me, up) {
                 e.at = up;
@@ -98,6 +100,20 @@ impl Navigation {
         if let Some(place) = walk_step(w, me, e.at, next, cube) {
             e.at = place;
             return;
+        }
+        // A flooded pen offers no dry landing. During a bob the feet
+        // can briefly rise above the water by up to one buoyancy step.
+        if plan.goal == Goal::Follow && (afloat || ground.is_none()) {
+            let level = if afloat { feet } else { above(feet, -0.32) };
+            let wet_step = [next[0], level[1], next[2]];
+            if (afloat || water(at(w, cell(level))))
+                && water(at(w, cell(wet_step)))
+                && fits(w, me, wet_step)
+                && fits(w, me, next)
+            {
+                e.at = next;
+                return;
+            }
         }
         if matches!(me.kind, Creature::Spider | Creature::CaveSpider) && climb(w, me, next) {
             // When unsupported, overcome this tick's normal settling as well.

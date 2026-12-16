@@ -152,6 +152,7 @@ pub(super) fn push_entities(
 struct Senses<'a> {
     me: Mob,
     others: &'a [(usize, Mob)],
+    moved_pets: &'a [Point],
     players: &'a [Observer],
     now: u64,
     night: bool,
@@ -264,6 +265,7 @@ impl Life {
         let partners = self.partners(w, &mobs);
         let mut actions = Vec::new();
         let mut searches = DETOURS_PER_TICK;
+        let mut moved_pets = Vec::new();
         // Rotate priority so the same individuals cannot take every search.
         let first = (now as usize).wrapping_mul(usize::from(DETOURS_PER_TICK)) % mobs.len().max(1);
         for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
@@ -272,6 +274,7 @@ impl Life {
             let senses = Senses {
                 me,
                 others: &mobs,
+                moved_pets: &moved_pets,
                 mate,
                 players,
                 now,
@@ -320,6 +323,11 @@ impl Life {
                 // that only has the appearance bit.
                 self.environment.shorn.remove(&me.id);
                 e.fleece &= 15;
+            }
+            // Keep the shared perception snapshot intact. A second pet
+            // regrouping this tick must also see earlier arrival sites.
+            if me.kind == Creature::Wolf && me.owner.is_some() && e.at != me.at {
+                moved_pets.push(e.at);
             }
         }
         self.resolve_actions(w, actions);

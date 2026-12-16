@@ -298,3 +298,21 @@ class DustConnections(TestCase):
         del branches["east/Repeater"]
         with self.assertRaisesRegex(ValueError, "east/Repeater"):
             interactions.validate_conduction(cases)
+
+
+class Regrouping(TestCase):
+    def test_wolves_arrive_separately_and_followers_can_exit_a_pool(self):
+        packs = {str(n): dict(owners=1, trials=128, arrivals=n*128, overlaps=0) for n in [2, 3, 5]}
+        swimmers = ("Pig", "Sheep", "Cow", "Chicken", "Wolf", "Mooshroom")
+        lane = {name: dict(entity=i, bank_tick=50, lure_count=1, owner=name == "Wolf")
+                for i, name in zip([90, 91, 92, 93, 95, 96], swimmers)}
+        cases = dict(pet_arrival=packs, follow_water=lane)
+        interactions.validate_followers(cases)
+        for row, field, value in [
+            (packs["3"], "arrivals", 383), (packs["5"], "overlaps", 1),
+            (lane["Pig"], "bank_tick", 13), (lane["Sheep"], "bank_tick", 111),
+            (lane["Cow"], "bank_tick", None), (lane["Wolf"], "owner", False),
+            (lane["Chicken"], "lure_count", 0),
+        ]:
+            with patch.dict(row, {field: value}), self.assertRaisesRegex(ValueError, field):
+                interactions.validate_followers(cases)

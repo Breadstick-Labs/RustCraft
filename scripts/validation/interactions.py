@@ -233,3 +233,18 @@ def validate_conduction(cases):
     require("wire_floor", floors.keys(), supports + blocked)
     for key, row in floors.items():
         expect(row, f"wire_floor/{key}", placed=[key in supports]*2)
+
+
+def validate_followers(cases):
+    packs = cases.get("pet_arrival", {})
+    require("pet_arrival", packs.keys(), ("2", "3", "5"))
+    for key, row in packs.items():
+        expect(row, f"pet_arrival/{key}", owners=1, trials=128, arrivals=int(key)*128, overlaps=0)
+    lane = cases.get("follow_water", {})
+    species = {"Pig": 90, "Sheep": 91, "Cow": 92, "Chicken": 93, "Wolf": 95, "Mooshroom": 96}
+    require("follow_water", lane.keys(), species.keys())
+    for name, row in lane.items():
+        expect(row, f"follow_water/{name}", entity=species[name], lure_count=1, owner=name == "Wolf")
+        tick = row["bank_tick"]
+        if type(tick) is not int or not 13 < tick <= 110:
+            raise ValueError(f"follow_water/{name}/bank_tick outside the post-reload window")
