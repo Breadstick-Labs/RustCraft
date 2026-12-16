@@ -26,7 +26,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [underside | row-x | row-z | corner | cross | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]]]";
+const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [underside | row-x | row-z | corner | cross | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -122,10 +122,19 @@ enum Neighbors {
     RowZ,
     Corner,
     Cross,
+    Wall,
+    Floor,
 }
 
 impl Neighbors {
-    const PATTERNS: [Self; 4] = [Self::RowX, Self::RowZ, Self::Corner, Self::Cross];
+    // Only the four physical connections belong on connections.png.
+    const CONNECTIONS: [Self; 4] = [Self::RowX, Self::RowZ, Self::Corner, Self::Cross];
+
+    fn patterns() -> impl Iterator<Item = Self> {
+        Self::CONNECTIONS
+            .into_iter()
+            .chain([Self::Wall, Self::Floor])
+    }
 
     fn name(self) -> &'static str {
         match self {
@@ -134,16 +143,42 @@ impl Neighbors {
             Self::RowZ => "row-z",
             Self::Corner => "corner",
             Self::Cross => "cross",
+            Self::Wall => "wall",
+            Self::Floor => "floor",
         }
     }
 
-    fn offsets(self) -> &'static [[i32; 2]] {
+    fn offsets(self) -> &'static [[i32; 3]] {
+        // The selected cell is always the origin. Grow the wall upward
+        // from its center foot so the existing floor can stay in place.
+        const WALL: [[i32; 3]; 8] = [
+            [-1, 0, 0],
+            [1, 0, 0],
+            [-1, 1, 0],
+            [0, 1, 0],
+            [1, 1, 0],
+            [-1, 2, 0],
+            [0, 2, 0],
+            [1, 2, 0],
+        ];
+        const FLOOR: [[i32; 3]; 8] = [
+            [-1, 0, -1],
+            [0, 0, -1],
+            [1, 0, -1],
+            [-1, 0, 0],
+            [1, 0, 0],
+            [-1, 0, 1],
+            [0, 0, 1],
+            [1, 0, 1],
+        ];
         match self {
             Self::Solo => &[],
-            Self::RowX => &[[-1, 0], [1, 0]],
-            Self::RowZ => &[[0, -1], [0, 1]],
-            Self::Corner => &[[-1, 0], [0, -1]],
-            Self::Cross => &[[-1, 0], [1, 0], [0, -1], [0, 1]],
+            Self::RowX => &[[-1, 0, 0], [1, 0, 0]],
+            Self::RowZ => &[[0, 0, -1], [0, 0, 1]],
+            Self::Corner => &[[-1, 0, 0], [0, 0, -1]],
+            Self::Cross => &[[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]],
+            Self::Wall => &WALL,
+            Self::Floor => &FLOOR,
         }
     }
 
@@ -154,15 +189,21 @@ impl Neighbors {
             Self::RowZ => "Row along Z",
             Self::Corner => "Corner",
             Self::Cross => "Four-way",
+            Self::Wall => "Wall 3 × 3",
+            Self::Floor => "Floor 3 × 3",
         }
     }
 
     fn supports(self, block: Block) -> bool {
-        if rustcraft_voxel::shape::connected(block) {
-            return true;
-        }
         match self {
             Self::Solo => true,
+            Self::Wall | Self::Floor => {
+                block.is_solid()
+                    && !terrain::partial_block(block)
+                    && !terrain::plant(block)
+                    && !crate::machine_art::special(block)
+            }
+            _ if rustcraft_voxel::shape::connected(block) => true,
             Self::RowX | Self::RowZ => matches!(block.launch_id(), 27 | 28 | 52 | 66),
             Self::Corner => block.launch_id() == 66,
             Self::Cross => false,
@@ -197,8 +238,7 @@ impl<'a> Preview<'a> {
         let meal = matches!(options, [_, action] if action == "meal");
         let armor_set = matches!(options, [view, action] if view == "explorer" && action == "set");
         let underside = matches!(options, [view] if view == "underside");
-        let neighbors = Neighbors::PATTERNS
-            .into_iter()
+        let neighbors = Neighbors::patterns()
             .find(|p| matches!(options, [view] if view == p.name()))
             .unwrap_or_default();
         if options.len() > 1 && !meal && !armor_set {
@@ -346,12 +386,12 @@ impl Exhibit {
         if let Some(([x, y, z], other)) = bed {
             world.set(x, y, z, other);
         }
-        for &[x, z] in neighbors.offsets() {
-            world.set(8 + x, y, 8 + z, block);
+        for &[x, dy, z] in neighbors.offsets() {
+            world.set(8 + x, y + dy, 8 + z, block);
         }
         mesh(state, world, &mut self.columns);
-        for &[x, z] in neighbors.offsets() {
-            world.set(8 + x, y, 8 + z, Block::Air);
+        for &[x, dy, z] in neighbors.offsets() {
+            world.set(8 + x, y + dy, 8 + z, Block::Air);
         }
         if let Some(([x, y, z], _)) = bed {
             world.set(x, y, z, Block::Air);
@@ -587,7 +627,7 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
         player.pitch = (aim - controls.pitch).clamp(-1.55, 1.55);
         return (player.eye(), player.camera(aspect));
     }
-    let (mut focus, distance, yaw, mut pitch) = match view {
+    let (mut focus, distance, mut yaw, mut pitch) = match view {
         View::Model => (FEET + Vec3::Y * 0.47, 2.85, 0.62, 0.45),
         View::Drop => (FEET + Vec3::Y * 0.25, 0.91, -0.32, 0.38),
         View::Explorer => (FEET + Vec3::Y * 0.92, 3.5, 2.65, 0.14),
@@ -595,6 +635,7 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
     };
     let mut distance = distance;
     if view == View::Model
+        && !controls.grip
         && let Some(b) = block
     {
         focus.y += (controls.stage_y() - Y) as f32;
@@ -604,13 +645,25 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
             // Clear the front wall even when only one measure remains.
             pitch = 0.94;
         }
-        if controls.neighbors != Neighbors::Solo {
-            focus.y -= if matches!(b.launch_id(), 27 | 28 | 66) {
-                0.4
-            } else {
-                0.
-            };
-            distance = 5.1;
+        match controls.neighbors {
+            Neighbors::Wall => {
+                focus.y = FEET.y + (controls.stage_y() - Y) as f32 + 1.5;
+                yaw = 0.18;
+                pitch = if controls.underside { -0.55 } else { 0.16 };
+                distance = 5.85;
+            }
+            Neighbors::Floor => {
+                yaw = 0.16;
+                pitch = if controls.underside { -1.22 } else { 1.22 };
+                distance = 6.35;
+            }
+            Neighbors::Solo => {}
+            _ => {
+                if matches!(b.launch_id(), 27 | 28 | 66) {
+                    focus.y -= 0.4;
+                }
+                distance = 5.1;
+            }
         }
         if matches!(b.launch_id(), 64 | 71) && !b.is_upper_door() {
             focus.y += 0.5;

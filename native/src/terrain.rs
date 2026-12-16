@@ -268,7 +268,7 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
         }
     }
 }
-const fn partial_block(b: Block) -> bool {
+pub(crate) const fn partial_block(b: Block) -> bool {
     rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),

@@ -475,7 +475,7 @@ fn export_connections(
         return Ok(0);
     }
     let mut sheet = RgbaImage::new(
-        width * Neighbors::PATTERNS.len() as u32,
+        width * Neighbors::CONNECTIONS.len() as u32,
         height * count as u32,
     );
     let state = stage.state.clone();
@@ -487,7 +487,7 @@ fn export_connections(
             continue;
         }
         let mut digests = std::collections::BTreeMap::new();
-        for (col, neighbors) in Neighbors::PATTERNS.into_iter().enumerate() {
+        for (col, neighbors) in Neighbors::CONNECTIONS.into_iter().enumerate() {
             if !neighbors.supports(b) {
                 continue;
             }

@@ -98,7 +98,7 @@ fn preview_options_reject_unsupported_cameras_and_actions() {
     ] {
         assert!(at(&args).is_err());
     }
-    for pattern in Neighbors::PATTERNS {
+    for pattern in Neighbors::patterns() {
         let options = [pattern.name().into()];
         assert_eq!(Preview::parse(&key, &options).unwrap().neighbors, pattern);
     }
@@ -128,9 +128,50 @@ fn matching_armor_sets_fill_all_slots_without_altering_the_selected_stack() {
 }
 
 #[test]
+fn repeated_surfaces_use_nine_cells_and_leave_the_grip_centered() {
+    for pattern in [Neighbors::Wall, Neighbors::Floor] {
+        assert!(pattern.supports(Block::Bricks));
+        assert!(pattern.supports(Block::Glass));
+        for non_cube in [
+            Block::Air,
+            Block::Water,
+            Block::Fence,
+            Block::Rose,
+            Block::Bed,
+            Block::Slab,
+            Block::DragonEgg,
+        ] {
+            assert!(!pattern.supports(non_cube));
+        }
+        let mut cells = std::collections::BTreeSet::from([[0, 0, 0]]);
+        cells.extend(pattern.offsets().iter().copied());
+        assert_eq!(cells.len(), 9);
+        for x in -1..=1 {
+            for t in -1..=1 {
+                let at = if pattern == Neighbors::Wall {
+                    [x, t + 1, 0]
+                } else {
+                    [x, 0, t]
+                };
+                assert!(cells.contains(&at));
+            }
+        }
+        let grip = Controls {
+            grip: true,
+            neighbors: pattern,
+            ..Default::default()
+        };
+        assert_eq!(
+            camera(View::Model, Some(Block::Bricks), 1., grip),
+            camera(View::Model, None, 1., Controls::default())
+        );
+    }
+}
+
+#[test]
 fn connection_previews_fit_the_default_camera_and_keep_other_views_unchanged() {
     for &b in Block::ALL {
-        for pattern in Neighbors::PATTERNS {
+        for pattern in Neighbors::patterns() {
             if !pattern.supports(b) {
                 continue;
             }
@@ -146,10 +187,10 @@ fn connection_previews_fit_the_default_camera_and_keep_other_views_unchanged() {
                     );
                 }
                 let (_, view) = camera(View::Model, Some(b), aspect, controls);
-                for &[x, z] in pattern.offsets() {
+                for &[x, y, z] in pattern.offsets() {
                     for dx in [-0.5, 0.5] {
                         for dz in [-0.5, 0.5] {
-                            let corner = FEET + Vec3::new(x as f32 + dx, 0., z as f32 + dz);
+                            let corner = FEET + Vec3::new(x as f32 + dx, y as f32, z as f32 + dz);
                             for h in [
                                 0.,
                                 if matches!(b.launch_id(), 27 | 28 | 66) {

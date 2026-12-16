@@ -25,7 +25,7 @@ Select **Placed states** to browse the serialized registry, or type `#` followed
 | Space, Night, R | Animate the selected view, switch lighting, reset camera and pose |
 | Hover or click a source tile | Magnify raw pixels or find all related stacks |
 | Placed state | Override the world model while retaining the same stack in the other panes. Choose Air for an empty stage. |
-| Connections | Show a row on either axis, a corner or a four-way join. Options depend on the selected block. |
+| Layout | Inspect a 3 × 3 wall or floor for full blocks. Connected blocks offer rows, a corner or a four-way join where applicable. |
 | U or Inspect underside | Lift a block above the floor and look up at it. Drag to orbit or press U again to return to placement. |
 | Inspect grip model | Center the carried mesh instead of placing a block or a vehicle |
 | Pose | Scrub the swing and try the alternate pose where available |
@@ -68,6 +68,8 @@ target/desktop/rustcraft-native --item-studio preview 373:0 target/raised.png 9:
 target/desktop/rustcraft-native --item-studio preview '#286' target/base.png underside
 target/desktop/rustcraft-native --item-studio preview 66:0 target/bend.png corner
 target/desktop/rustcraft-native --item-studio preview 85:0 target/fence.png row-x
+target/desktop/rustcraft-native --item-studio preview 45:0 target/brick-wall.png wall
+target/desktop/rustcraft-native --item-studio preview 98:0 target/stone-floor.png floor
 target/desktop/rustcraft-native --item-studio preview 303:0 target/chain.png explorer set
 target/desktop/rustcraft-native --item-studio export target/studio/baseline
 python3 scripts/validation/item_report.py target/studio/baseline
@@ -96,6 +98,8 @@ The viewer also indexes 16 derived faces in `variants.png`, a 256 × 16 strip. T
 The export includes the viewer snapshot, the atlases and three sets of contact sheets. Each item card shows slots, enlarged icon, placement or model, ground pickup, the lower-right quarter of a 448 × 252 first-person frame, and an explorer. Night uses the same camera positions. State cards show the day view, the opposite view, night and the underside. The fourth pane removes supports in the test scene so the game can draw otherwise hidden faces. Older baselines still compare the three shared panes.
 
 `catalog.json` lists stable keys, source hashes, render adapter, sheet names, rectangles, per-pane pixel hashes and first-person coverage. Keep generated evidence under `target/` or another local scratch directory.
+
+To check texture seams, select **Wall 3 × 3** or **Floor 3 × 3** in the live layout menu. Each uses nine real cells so you can inspect joints, shadows and repeats while turning the camera. Browse another full block to keep that layout, or select **Isolated** to return to one cell. The `wall` and `floor` preview commands capture these layouts on demand. The batch export keeps the single-block views for comparisons.
 
 Select **Connected blocks** and expand **Connected views** for the matching state. Studio places neighboring cells in the test world and lets the game choose the geometry. Fences, bars and panes support `row-x`, `row-z`, `corner` and `cross`. Standard rails support both rows and a bend. Detector and powered rails support straight rows. Use the two rows of spawners (`#52`) to check the interior lattice where cages touch. The optional sheet `connections.png` has separate hashes for every supported arrangement. Older exports still compare the shared isolated views.
 

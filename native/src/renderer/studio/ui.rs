@@ -172,7 +172,7 @@ impl Studio {
                     .state
                     .or(self.items[self.current].block)
                     .is_some_and(|b| preview.neighbors.supports(b)),
-                "This block does not support {} connections",
+                "This block does not support the {} layout",
                 preview.neighbors.name()
             );
         }
@@ -637,13 +637,14 @@ impl Studio {
             if !self.controls.neighbors.supports(active) {
                 self.controls.neighbors = Neighbors::Solo;
             }
-            if Neighbors::RowX.supports(active) {
+            if Neighbors::patterns().any(|pattern| pattern.supports(active)) {
                 let old = self.controls.neighbors;
                 egui::ComboBox::from_id_salt("neighbors")
                     .width(ui.available_width())
-                    .selected_text(format!("Connections · {}", old.label()))
+                    .selected_text(format!("Layout · {}", old.label()))
                     .show_ui(ui, |ui| {
-                        for pattern in std::iter::once(Neighbors::Solo).chain(Neighbors::PATTERNS) {
+                        for pattern in std::iter::once(Neighbors::Solo).chain(Neighbors::patterns())
+                        {
                             if pattern.supports(active) {
                                 ui.selectable_value(
                                     &mut self.controls.neighbors,
@@ -1243,11 +1244,27 @@ mod tests {
                 studio.stage.display.placed,
                 Some((Block::Fence, Y, neighbors))
             );
-            for &[x, z] in Neighbors::Cross.offsets() {
-                assert_eq!(studio.stage.world.get(8 + x, Y, 8 + z), Block::Air);
+            for &[x, dy, z] in Neighbors::Cross.offsets() {
+                assert_eq!(studio.stage.world.get(8 + x, Y + dy, 8 + z), Block::Air);
             }
         }
         studio.focus_key("#1").unwrap();
+        assert_eq!(studio.controls.neighbors, Neighbors::Solo);
+        for option in ["wall", "floor"] {
+            let key = OsString::from("45:0");
+            let preview = Preview::parse(&key, &[option.into()]).unwrap();
+            let layout = preview.neighbors;
+            studio.preview(preview).unwrap();
+            frame(&mut studio, vec![]);
+            assert_eq!(
+                studio.stage.display.placed,
+                Some((Block::Bricks, Y, layout))
+            );
+            for &[x, y, z] in layout.offsets() {
+                assert_eq!(studio.stage.world.get(8 + x, Y + y, 8 + z), Block::Air);
+            }
+        }
+        studio.focus_key("#85").unwrap();
         assert_eq!(studio.controls.neighbors, Neighbors::Solo);
         assert!(
             studio
