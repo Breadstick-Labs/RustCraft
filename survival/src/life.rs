@@ -1250,12 +1250,6 @@ impl Life {
         {
             a.pack.items.belt[aim.slot] = Some(s);
         }
-        if using
-            && result.changed.is_some()
-            && let Some(s) = original
-        {
-            *a.journal.used.entry(s.id).or_default() += 1;
-        }
         result
     }
     fn act_survival(

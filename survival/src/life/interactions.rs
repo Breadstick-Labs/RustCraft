@@ -163,6 +163,7 @@ impl Life {
             && let Some(placed) = self.place_stack(world, aim, hit, stack)
         {
             consume(&mut actor.pack.items.belt[aim.slot]);
+            actor.journal.use_item(stack.id);
             out.changed = Some(placed);
             return true;
         }

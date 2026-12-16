@@ -441,6 +441,7 @@ impl Life {
                     && hand.valid()
                     && self.change(w, h, Block::cauldron(level))
                 {
+                    a.journal.use_item(hand.id);
                     out.changed = Some(h);
                     a.interaction.tell(
                         if matches!(item, 326 | 373) {
@@ -485,6 +486,7 @@ impl Life {
                 (Some(259), Block::Tnt) => {
                     if self.machines.prime(w, h, self.time) {
                         wear_tool(&mut a.pack.items.belt[slot], 1);
+                        a.journal.use_item(259);
                         out.changed = Some(h);
                     }
                     return true;
@@ -504,12 +506,14 @@ impl Life {
                             }
                         }
                         wear_tool(&mut a.pack.items.belt[slot], 1);
+                        a.journal.use_item(259);
                         out.changed = Some(origin);
                     } else if aim.can_place
                         && at(w, p) == Block::Air
                         && self.change(w, p, Block::Fire)
                     {
                         wear_tool(&mut a.pack.items.belt[slot], 1);
+                        a.journal.use_item(259);
                         out.changed = Some(p);
                     }
                     return true;
@@ -528,6 +532,7 @@ impl Life {
                                 .any(|s| *s == Some(water))
                                 && items.insert(water).is_none()
                             {
+                                a.journal.use_item(glass.id);
                                 a.interaction.tell(Feedback::DrewWater, self.time);
                             }
                         } else {
@@ -539,6 +544,7 @@ impl Life {
                                     self.drop_stack(aim.feet, s);
                                 }
                             }
+                            a.journal.use_item(glass.id);
                             a.interaction.tell(Feedback::DrewWater, self.time);
                         }
                     }
@@ -575,6 +581,7 @@ impl Life {
                 Some(a.owner),
             );
             a.pack.items.belt[slot] = None;
+            a.journal.use_item(373);
             return true;
         }
         false

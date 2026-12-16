@@ -97,6 +97,7 @@ impl Life {
             && self.change(w, h, Block::Farmland)
         {
             wear_tool(&mut a.pack.items.belt[aim.slot], 1);
+            a.journal.use_item(id);
             out.changed = Some(h);
             return true;
         }
@@ -116,6 +117,7 @@ impl Life {
                 ))
         {
             consume(&mut a.pack.items.belt[aim.slot]);
+            a.journal.use_item(id);
             out.changed = Some(h);
             return true;
         }
@@ -124,6 +126,7 @@ impl Life {
             && let Some(result) = self.use_bucket(w, bucket_at, id)
         {
             a.pack.items.belt[aim.slot] = Some(Stack::one(result));
+            a.journal.use_item(id);
             out.changed = Some(bucket_at);
             if result == 326 {
                 a.interaction.tell(Feedback::DrewWater, self.time);
@@ -309,7 +312,7 @@ impl Life {
         };
         if matches!(note, Feedback::Healed | Feedback::Grew | Feedback::Fed) {
             consume(&mut a.pack.items.belt[slot]);
-            *a.journal.used.entry(held).or_default() += 1;
+            a.journal.use_item(held);
         }
         a.interaction.tell(note, self.time);
     }
@@ -346,8 +349,7 @@ impl Life {
             {
                 Feedback::SameDye
             } else if self.harvest_animal(a, slot, i, kind, held) {
-                let used = a.journal.used.entry(held).or_default();
-                *used = used.saturating_add(1);
+                a.journal.use_item(held);
                 match held {
                     325 => Feedback::Milked,
                     281 => Feedback::StewReady,
@@ -367,6 +369,7 @@ impl Life {
         match (kind, held) {
             (Creature::Pig, 329) if !self.saddles.contains_key(&id) => {
                 self.saddles.insert(id, None);
+                a.journal.use_item(held);
                 consume(&mut a.pack.items.belt[slot]);
                 true
             }
@@ -387,7 +390,7 @@ impl Life {
                     return true;
                 }
                 consume(&mut a.pack.items.belt[slot]);
-                *a.journal.used.entry(held).or_default() += 1;
+                a.journal.use_item(held);
                 if mix(self.time ^ id).is_multiple_of(3) {
                     if a.owner == 0 {
                         a.owner = mix(self.time ^ id ^ 49311).max(1);

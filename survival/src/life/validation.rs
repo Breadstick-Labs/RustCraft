@@ -9,6 +9,7 @@ mod pressure;
 mod receipts;
 mod signs;
 mod sites;
+mod uses;
 use super::*;
 use crate::{
     alchemy::{Effect, dose},

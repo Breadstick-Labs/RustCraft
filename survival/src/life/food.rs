@@ -65,8 +65,7 @@ impl Explorer {
             }
             if self.mode != Mode::Creative {
                 self.pack.items.belt[slot] = Some(Stack::one(374));
-                let count = self.journal.used.entry(id).or_default();
-                *count = count.saturating_add(1);
+                self.journal.use_item(id);
             }
             return;
         }
@@ -75,8 +74,7 @@ impl Explorer {
             self.poison = 0;
             self.pack.items.belt[slot] = Some(Stack::one(325));
             if self.mode != Mode::Creative {
-                let count = self.journal.used.entry(id).or_default();
-                *count = count.saturating_add(1);
+                self.journal.use_item(id);
             }
             return;
         }
@@ -95,13 +93,12 @@ impl Explorer {
             return;
         }
         // Include the saved meal count to keep the sequence stable across saves.
-        let count = self.journal.used.entry(id).or_default();
-        *count = count.saturating_add(1);
+        let count = self.journal.use_item(id);
         let risk = || {
             mix(seed
                 ^ self.owner.rotate_left(19)
                 ^ u64::from(id).rotate_left(48)
-                ^ u64::from(*count))
+                ^ u64::from(count))
                 % 10
         };
         let (effect, ticks) = match id {

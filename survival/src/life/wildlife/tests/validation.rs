@@ -600,6 +600,41 @@ fn a_wounded_tame_wolf_accepts_food_only_from_its_owner() {
 }
 
 #[test]
+fn saddling_receives_credit_once_and_mounting_uses_no_saddle() {
+    for mode in [Mode::Survival, Mode::Creative, Mode::Hardcore] {
+        let (mut life, mut w) = arena();
+        let (mut actor, _) = player(7, 0);
+        actor.mode = mode;
+        actor.pack.items.belt[0] = Some(Stack::one(329));
+        life.act(&mut w, &mut actor, near(0), false, Some(Command::Use));
+        let rejected = actor.journal.used.get(&329).copied().unwrap_or_default();
+        assert_eq!(rejected, 0);
+        life.entity(point(0, 0), Body::Creature(Pig), 10);
+        life.act(&mut w, &mut actor, near(0), false, Some(Command::Use));
+        let hand = actor.pack.items.belt[0].map(|s| s.id);
+        let credited = actor.journal.used.get(&329).copied().unwrap_or_default();
+        assert_eq!(hand, (mode == Mode::Creative).then_some(329));
+        assert_eq!(life.saddles.len(), 1);
+        assert_eq!(credited, 1);
+        actor.pack.items.belt[0] = Some(Stack::one(329));
+        for cmd in [Command::RepeatUse, Command::Use] {
+            life.act(&mut w, &mut actor, near(0), false, Some(cmd));
+        }
+        assert!(actor.mount.is_some());
+        assert_eq!(actor.pack.items.belt[0], Some(Stack::one(329)));
+        let saved: Explorer = serde_json::from_slice(&serde_json::to_vec(&actor).unwrap()).unwrap();
+        assert_eq!(saved.journal.used[&329], 1);
+        record(
+            "use_receipt",
+            format!("{mode:?}/saddle/329"),
+            json!({
+                "hand":hand, "rejected":rejected, "uses":credited, "saved":saved.journal.used[&329]
+            }),
+        );
+    }
+}
+
+#[test]
 fn saddles_are_recovered_once_when_a_pig_is_lost() {
     let (mut life, mut w) = arena();
     let (mut actor, _) = player(7, 0);

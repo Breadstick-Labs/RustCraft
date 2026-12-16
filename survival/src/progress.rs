@@ -80,6 +80,13 @@ impl Progress {
         self.earned |= 1 << g as u8;
         true
     }
+    /// Record a committed use, including when the player keeps the item.
+    /// A terrain edit alone is insufficient evidence of an item use.
+    pub(crate) fn use_item(&mut self, id: u16) -> u32 {
+        let count = self.used.entry(id).or_default();
+        *count = count.saturating_add(1);
+        *count
+    }
     pub fn picked_up(&mut self, id: u16) {
         let g = match id {
             17 => Goal::Wood,

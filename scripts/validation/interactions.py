@@ -158,3 +158,14 @@ def validate_signs(cases):
         lines[index] = "β" * 15
         lines[(index + 1) % 4] = "海" * 15
         expect(row, key, kept="水"*15, neighbor="海"*15, saved=lines, closed=True, clean=True)
+
+
+def validate_uses(cases):
+    rows = cases.get("use_receipt", {})
+    items = ["post/323", "wall/323", "picture/321", "saddle/329"]
+    items += [f"record/{n}" for n in range(2256, 2267)]
+    modes = ("Creative", "Survival", "Hardcore")
+    require("use_receipt", rows.keys(), (f"{mode}/{key}" for mode, key in product(modes, items)))
+    for key, row in rows.items():
+        mode, _, item = key.split("/")
+        expect(row, key, rejected=0, uses=1, saved=1, hand=int(item) if mode == "Creative" else None)

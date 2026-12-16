@@ -585,9 +585,11 @@ impl Life {
             VehicleKind::FurnaceCart => {
                 if hand.is_some_and(|s| s.id == 263 && s.meta <= 1 && s.valid())
                     && self.fleet.fuel(v.id, aim.direction)
-                    && !free
                 {
-                    consume(hand);
+                    a.journal.use_item(263);
+                    if !free {
+                        consume(hand);
+                    }
                 }
             }
             VehicleKind::ChestCart => {
@@ -690,6 +692,7 @@ impl Life {
         {
             let start = std::array::from_fn(|i| eye[i] + aim.direction[i] * 0.45);
             self.throw_item(start, aim.direction, s.id, Some(a.owner));
+            a.journal.use_item(s.id);
             consume(hand);
             return true;
         }
@@ -709,6 +712,7 @@ impl Life {
                     .launch(w, VehicleKind::Boat, h, aim.direction)
                     .is_some()
             {
+                a.journal.use_item(held);
                 consume(hand);
             }
             return true;
@@ -720,6 +724,7 @@ impl Life {
                 .or_else(|| self.fleet.launch(w, kind, p, aim.direction))
                 .is_some()
             {
+                a.journal.use_item(held);
                 consume(hand);
             }
             return true;

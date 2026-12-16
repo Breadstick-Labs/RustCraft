@@ -93,14 +93,16 @@ impl Life {
                     }
                 } else {
                     let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
-                    self.furnishings.cast(
+                    if self.furnishings.cast(
                         w,
                         a.owner,
                         eye,
                         aim.direction,
                         self.time,
                         self.environment.weather != crate::environment::Weather::Clear,
-                    );
+                    ) {
+                        a.journal.use_item(id);
+                    }
                 }
             }
             Command::Use | Command::Attack => {
@@ -145,6 +147,7 @@ impl Life {
                                 started: self.time,
                             },
                         );
+                        a.journal.use_item(id);
                         if !free {
                             consume(&mut a.pack.items.belt[aim.slot]);
                         }
@@ -157,9 +160,11 @@ impl Life {
                     if self
                         .furnishings
                         .picture(p, [delta[0] as i8, delta[2] as i8], w.seed())
-                        && !free
                     {
-                        consume(&mut a.pack.items.belt[aim.slot]);
+                        a.journal.use_item(id);
+                        if !free {
+                            consume(&mut a.pack.items.belt[aim.slot]);
+                        }
                     }
                 } else if id == 323
                     && delta[1] >= 0
@@ -176,6 +181,7 @@ impl Life {
                         self.furnishings.signs.insert(p, Default::default());
                         self.furnishings.attachments.insert(p, h);
                         self.open_sign(a, p);
+                        a.journal.use_item(id);
                         if !free {
                             consume(&mut a.pack.items.belt[aim.slot]);
                         }

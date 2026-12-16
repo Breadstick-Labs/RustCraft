@@ -152,10 +152,12 @@ fn a_blocked_launch_or_seat_never_spends_the_boat_or_issues_a_ticket() {
         use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use));
         assert_eq!(a.pack.items.belt[0], Some(Stack::one(333)));
         assert!(l.fleet.views().next().is_none());
+        assert!(!a.journal.used.contains_key(&333));
         assert_eq!(w.get(0, y, 3), block);
         w.set(0, y, 3, Air);
         use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use));
         assert_eq!(l.fleet.views().count(), 1);
+        assert_eq!(a.journal.used.get(&333), Some(&1));
         w.set(0, y, 3, block);
         use_item(&mut w, &mut l, &mut a, &p, Some(Command::Use));
         assert!(a.mount.is_none());
