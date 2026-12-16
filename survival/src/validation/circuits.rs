@@ -37,6 +37,44 @@ fn read(world: &mut World, [x, y, z]: Cell) -> Block {
     world.get(x, y, z)
 }
 
+#[test]
+fn saves_and_orphaned_inventories_keep_coordinate_order() {
+    let mut cells = Vec::new();
+    for x in [-17, -16, 15, 16] {
+        for y in [102, 107] {
+            for z in [-17, 16] {
+                cells.push([x, y, z]);
+            }
+        }
+    }
+    let mut world = World::new(666);
+    let mut devices = Machines::default();
+    let mut expected = Vec::new();
+    for (i, &p) in cells.iter().enumerate().rev() {
+        place(&mut world, &mut devices, p, Block::Dispenser, EAST);
+        assert!(devices.load_dispenser(&mut world, p, 35, i as u64, 64));
+        world.set(p[0], p[1], p[2], Block::Bedrock);
+        expected.push((p, 35, i as u64, 1));
+    }
+    expected.reverse();
+
+    let saved = serde_json::to_vec(&devices).unwrap();
+    let table = serde_json::to_value(&devices).unwrap();
+    let positions: Vec<_> = table["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| &row[0])
+        .collect();
+    assert_eq!(json!(positions), json!(cells));
+    resume(&mut devices);
+    assert_eq!(serde_json::to_vec(&devices).unwrap(), saved);
+    devices.check_storage(&world);
+    assert_eq!(devices.take_spills(), expected);
+    devices.check_storage(&world);
+    assert!(devices.is_empty() && devices.take_spills().is_empty());
+}
+
 // Each switch and receiver straddles a chunk boundary. Exercise both
 // ordering directions on each axis so sorted work queues cannot mask a bug.
 #[test]

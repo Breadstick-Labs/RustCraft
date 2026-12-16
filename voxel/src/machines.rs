@@ -1,7 +1,7 @@
 //! Event-driven redstone and mechanism state. Ordinary terrain carries no circuit allocation.
 use crate::{Block, HEIGHT, World};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 mod blast;
 pub use blast::Blast;
 mod devices;
@@ -170,7 +170,7 @@ pub enum Effect {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Machines {
     #[serde(with = "node_table")]
-    nodes: BTreeMap<Cell, Node>,
+    nodes: HashMap<Cell, Node>,
     dirty: BTreeSet<Cell>,
     // Persist every phase if a large build crosses the per-tick work limit.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
@@ -205,10 +205,14 @@ pub struct Machines {
 mod node_table {
     use super::*;
     use serde::{Deserializer, Serializer};
-    pub fn serialize<S: Serializer>(map: &BTreeMap<Cell, Node>, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_seq(map.iter())
+    // Circuit lookups dominate dense clocks. Only saves need the ordered
+    // table. The work queues still process cells in coordinate order.
+    pub fn serialize<S: Serializer>(map: &HashMap<Cell, Node>, s: S) -> Result<S::Ok, S::Error> {
+        let mut entries: Vec<_> = map.iter().collect();
+        entries.sort_unstable_by_key(|&(&p, _)| p);
+        s.collect_seq(entries)
     }
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<BTreeMap<Cell, Node>, D::Error> {
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<HashMap<Cell, Node>, D::Error> {
         Ok(Vec::<(Cell, Node)>::deserialize(d)?.into_iter().collect())
     }
 }
@@ -303,7 +307,7 @@ impl Machines {
                 self.receivers.insert(p);
             }
         }
-        let stale: Vec<_> = self
+        let mut stale: Vec<_> = self
             .nodes
             .iter()
             .filter_map(|(&p, node)| {
@@ -312,6 +316,8 @@ impl Machines {
                 .then_some(p)
             })
             .collect();
+        // The order of dropped stacks affects their persistent entity IDs.
+        stale.sort_unstable();
         for p in stale {
             self.remove_node(p);
             self.wake(p);
@@ -499,17 +505,6 @@ impl Machines {
         n.magazine.push((id, meta, 1));
         true
     }
-    fn source(&self, p: Cell, target: Cell) -> u8 {
-        let Some(n) = self.nodes.get(&p) else {
-            return 0;
-        };
-        match n.id {
-            55 | 69 | 70 | 72 | 77 | 28 => n.signal,
-            76 if target != offset(p, n.attachment, 1) => n.signal,
-            93 if target == offset(p, n.facing, 1) => n.signal,
-            _ => 0,
-        }
-    }
     /// A wire beside a passive cube can end against that face. A branch
     /// across its axis turns it away, including steps on the adjacent row.
     fn wire_end(&self, w: &mut World, wire: Cell, [x, _, z]: Cell) -> bool {
@@ -570,13 +565,19 @@ impl Machines {
     }
 
     fn power(&self, w: &mut World, q: Cell, p: Cell) -> u8 {
-        let mut best = self.source(q, p);
-        if best > 0 || self.nodes.get(&q).is_some_and(|n| !matches!(n.id, 23 | 25)) {
-            return best;
+        if let Some(node) = self.nodes.get(&q) {
+            match node.id {
+                55 | 69 | 70 | 72 | 77 | 28 => return node.signal,
+                76 if p != offset(q, node.attachment, 1) => return node.signal,
+                93 if p == offset(q, node.facing, 1) => return node.signal,
+                23 | 25 => (),
+                _ => return 0,
+            }
         }
         // A repeater aimed into a dispenser or note block powers its
         // neighbors even before registration. Read only the driver here.
         // The receiver's own activation must never feed another cell.
+        let mut best = 0;
         let support = read(w, q);
         let repeater_only = matches!(tag(support), 23 | 25);
         if !support.is_solid()
