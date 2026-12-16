@@ -250,6 +250,7 @@ fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
         let mut bounds = std::collections::BTreeMap::new();
         let mut seen = BTreeSet::new();
         let mut split = (u8::MAX, 0);
+        let mut sizes = BTreeSet::new();
         const SAMPLES: u64 = 256;
         for time in 0..SAMPLES {
             let mut life = Life {
@@ -285,15 +286,12 @@ fn each_species_has_a_distinct_outcome_and_only_valid_pickups() {
                 *max = (*max).max(n);
             }
             split = (split.0.min(offspring), split.1.max(offspring));
-            assert_eq!(
-                offspring,
-                if matches!(kind, Slime | MagmaCube) {
-                    2
-                } else {
-                    0
-                },
-                "{kind:?}"
-            );
+            sizes.insert(offspring);
+        }
+        if matches!(kind, Slime | MagmaCube) {
+            assert_eq!(sizes, BTreeSet::from([2, 3, 4]), "{kind:?}");
+        } else {
+            assert_eq!(sizes, BTreeSet::from([0]), "{kind:?}");
         }
         assert!(
             seen.iter().copied().eq(items.iter().map(|entry| entry.0)),

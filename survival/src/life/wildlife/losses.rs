@@ -8,6 +8,24 @@ impl Creature {
     }
 }
 
+impl Entity {
+    /// A clear destination alone could put a whole group on the other side
+    /// of a wall. Keep the original center if the parent cannot move there.
+    pub(in crate::life) fn clear_split_path(&self, w: &mut World, target: Point) -> bool {
+        let Body::Creature(kind @ (Slime | MagmaCube)) = self.body else {
+            return true;
+        };
+        let parent = Mob::unowned(kind, self.at, false);
+        // At most 2.4 blocks of displacement, sampled inside the body radius.
+        (1..=12).all(|step| {
+            let at = std::array::from_fn(|i| {
+                self.at[i] + (target[i] - self.at[i]) * (step as f32 / 12.)
+            });
+            terrain::fits(w, parent, at)
+        })
+    }
+}
+
 impl Life {
     /// Lightning can change a pig's body without creating a second resident.
     /// Keep the hit and the burn when a monster cannot occupy that space.
@@ -55,7 +73,7 @@ impl Life {
         let id = e.id;
         self.creature_loot(&e, looting);
         if let Body::Creature(kind @ (Slime | MagmaCube)) = e.body {
-            self.split_cube(w, kind, e.at);
+            self.split_cube(w, kind, e.at, id);
         }
         self.environment.love.remove(&id);
         self.environment.cooldown.remove(&id);
@@ -73,36 +91,39 @@ impl Life {
         self.defeated.push((self.time + 4, e));
     }
 
-    fn split_cube(&mut self, w: &mut World, kind: Creature, at: Point) {
-        // Keep the children inside the parent's footprint. Prefer opposite
-        // sides but check actual clearance after knockback or a world edit.
+    fn split_cube(&mut self, w: &mut World, kind: Creature, at: Point, id: u64) {
+        // Match the simulation's per-individual draw. Removing a different
+        // parent first must not change the size of this group.
+        let draw = mix(w.seed() ^ id.rotate_left(31) ^ self.time);
+        let mut remaining = 2 + draw % 3;
         let child = Mob::unowned(kind, at, true);
-        let mut first = None;
+        if !terrain::fits(w, child, at) {
+            return;
+        }
+        // Four non-overlapping corners fit inside the original footprint.
+        // Prefer opposite corners, then try edges and center in a tight space.
         for [dx, dz] in [
-            [-0.22, 0.],
-            [0.22, 0.],
-            [0., -0.22],
-            [0., 0.22],
             [-0.22, -0.22],
             [0.22, 0.22],
             [0.22, -0.22],
             [-0.22, 0.22],
+            [-0.22, 0.],
+            [0.22, 0.],
+            [0., -0.22],
+            [0., 0.22],
             [0., 0.],
         ] {
             let candidate = Mob {
                 at: [at[0] + dx, at[1], at[2] + dz],
                 ..child
             };
-            if first.is_some_and(|old| candidate.overlaps(old))
-                || !terrain::fits(w, candidate, candidate.at)
-            {
-                continue;
+            if terrain::fits(w, candidate, candidate.at) && self.room_for(candidate) {
+                self.entity(candidate.at, Body::Young(kind), 2);
+                remaining -= 1;
+                if remaining == 0 {
+                    break;
+                }
             }
-            self.entity(candidate.at, Body::Young(kind), 2);
-            if first.is_some() {
-                break;
-            }
-            first = Some(candidate);
         }
     }
 }

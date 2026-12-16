@@ -547,6 +547,8 @@ def validate(cases):
     for name, facts in cases["mob"].items():
         if any(cases[group][name]["entity"] != facts["entity"] for group in ("loot", "health", "sight")):
             raise ValueError(f"species mismatch for {name}")
+        expect(cases["loot"][name], f"loot/{name}", samples=256,
+               offspring=[2, 4] if name in {"Slime", "MagmaCube"} else [0, 0])
 
     inputs = (28, 55, 69, 70, 72, 76, 77, 93)
     outputs = (23, 25, 27, 29, 33, 46, 55, 64, 71, 93, 96, 107, 123)

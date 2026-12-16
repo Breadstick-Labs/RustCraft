@@ -50,7 +50,10 @@ impl Life {
     }
 
     fn unoccupied(&self, kind: Creature, feet: Point) -> bool {
-        let candidate = Mob::unowned(kind, feet, false);
+        self.room_for(Mob::unowned(kind, feet, false))
+    }
+
+    pub(super) fn room_for(&self, candidate: Mob) -> bool {
         !self.entities.iter().filter(|e| e.health > 0).any(|e| {
             let other = match e.body {
                 Body::Creature(k) => Mob::unowned(k, e.at, false),
