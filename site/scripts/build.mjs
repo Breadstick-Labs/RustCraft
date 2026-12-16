@@ -35,6 +35,8 @@ const fields = {
   studioLinux: assets + studio[3],
   studioGuide: github + '/blob/' + tag + '/docs/item-studio.md',
   scriptGuide: github + '/blob/' + tag + '/docs/shot-scripting.md',
+  videoGuide: github + '/blob/' + tag + '/docs/studio-video.md',
+  agentGuide: github + '/blob/' + tag + '/docs/studio-agents.md',
   toolsWindows: assets + tools[0],
   toolsSilicon: assets + tools[1],
   toolsIntel: assets + tools[2],
@@ -59,6 +61,7 @@ if (playable) {
 writeFileSync('dist/robots.txt', meta.robots)
 writeFileSync('dist/sitemap.xml', meta.sitemap)
 copyFileSync('../native/assets/icon.png', 'dist/icon.png')
+copyFileSync('../native/assets/studio.png', 'dist/studio.png')
 copyFileSync('../server.env.example', 'dist/server.env.example')
 copyFileSync('../LICENSE', 'dist/license.txt')
 mkdirSync('dist/fonts')

@@ -6,7 +6,7 @@ The site ships the encoded files in [public/hero](public/hero/) and the link ima
 
 ## Direct and capture
 
-The [Before Nightfall script](../examples/shots/before-nightfall.shot) is the shot list, action and camera source for this loop. In [QA Studio](../docs/item-studio.md), choose **Scripts → Examples → Before Nightfall**. Use [the language guide](../docs/shot-scripting.md) to change a keyframe or rehearse a cut. For an artwork refresh, leave the script unchanged and use a separate output directory for each take.
+The [Before Nightfall script](../examples/shots/before-nightfall.shot) is the shot list, action and camera source for this loop. In [RustCraft Studio](../docs/item-studio.md), choose **Scripts → Examples → Before Nightfall**. Use [the language guide](../docs/shot-scripting.md) to change a keyframe or rehearse a cut. For an artwork refresh, leave the script unchanged and use a separate output directory for each take.
 
 The 1.5.0 master used the renderer and assets from gameplay revision `39dea71`. The old recorder revision `923b80d` was unavailable, so the 1.5.0 shoot reconstructed the six shots from the 1.2.1 film, its frame counts and seeds. The script preserves the 1.5.0 staging, including the original dusk brightness calculation. The [recorder](../native/src/renderer/studio/cinema.rs) draws the game’s terrain, sky, avatars, particles and creatures without the HUD. The explorers wear the Shore Scout and Lantern Keeper outfits. The [sets](../native/src/renderer/studio/cinema/sets.rs) exist in disposable wilderness worlds. The script compresses construction and time of day.
 

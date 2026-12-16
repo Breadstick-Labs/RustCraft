@@ -1,4 +1,4 @@
-// Run after both Item Studio captures and the native demo. See site/ARTWORK.md.
+// Run after both RustCraft Studio captures and the native demo. See site/ARTWORK.md.
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { join, resolve } from 'node:path'

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { changelog, mergedSince, releaseNotes } from '../../scripts/changelog.mjs'
@@ -50,9 +50,21 @@ test('downloads distinguish the player, standalone Studio and server tools', () 
   const input = { ...release, tag: 'v1.5.0' }
   const downloads = releaseNotes(input).split('### Downloads')[1]
   assert.match(downloads, /player archive.*host from the title screen/)
-  assert.match(downloads, /RustCraft-studio.*Studio runs without the player\./)
+  assert.match(downloads, /RustCraft Studio.*Studio runs without the player\./)
   assert.match(downloads, /RustCraft-tools.*dedicated server, directory and headless agent/)
-  assert.ok(downloads.includes('https://github.com/' + input.repo + '/blob/' + input.sha + '/docs/shot-scripting.md'))
+  for (const guide of ['item-studio', 'shot-scripting', 'studio-video', 'studio-agents']) {
+    assert.ok(downloads.includes('https://github.com/' + input.repo + '/blob/' + input.sha + '/docs/' + guide + '.md'))
+  }
+})
+
+test('Studio 1.5.0 release notes link the bundled guides and First Flight', () => {
+  const notes = readFileSync(new URL('../../docs/releases/1.5.0.md', import.meta.url), 'utf8')
+  const prefix = 'https://github.com/Breadstick-Labs/RustCraft/blob/v1.5.0/'
+  for (const file of ['docs/item-studio.md', 'docs/shot-scripting.md', 'docs/studio-video.md',
+    'docs/studio-agents.md', 'examples/shots/flight.shot']) {
+    assert.ok(notes.includes('](' + prefix + file + ')'), file)
+    assert.ok(existsSync(new URL('../../' + file, import.meta.url)), file)
+  }
 })
 
 test('player actions stay visible while build tooling and internal fixes are filtered', () => {

@@ -36,7 +36,7 @@ function files(t) {
   return dir
 }
 
-test('the updater keeps the four player paths while standalone tools and QA Studio ship separately', () => {
+test('the updater keeps the four player paths while standalone tools and Studio ship separately', () => {
   assert.deepEqual(players, [
     'RustCraft-windows-x64.zip', 'RustCraft-macos-arm64.tar.gz',
     'RustCraft-macos-x64.tar.gz', 'RustCraft-linux-x64.tar.gz',

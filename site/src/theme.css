@@ -174,6 +174,8 @@
   .band + .band { border-top: 0 }
   .split { @apply grid gap-14 py-20; grid-template-columns: .85fr 1.15fr }
   .split h2 { @apply mt-3 mb-6 }
+  #studio-title { @apply flex items-center gap-3 }
+  #studio-title img { @apply shrink-0; width: clamp(2.25rem, 4vw, 3rem); height: auto }
   .split > div:first-child > p:not(.eyebrow), .setup p { @apply text-mist text-[17px] leading-relaxed mb-5 max-w-prose }
   .split > div:first-child > p.notice { @apply text-parchment text-base }
   .text-link, .setup a { @apply inline-block font-semibold text-copper underline-offset-4 hover:underline }

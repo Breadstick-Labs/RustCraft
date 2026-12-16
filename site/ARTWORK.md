@@ -4,7 +4,18 @@
 
 The [hero production guide](HERO.md) covers the in-engine shoot, the three WebM encodes, frame-zero WebP posters, the H.264 fallback and link previews. The home page uses the sunrise shot for sharing. The browser player uses the cabin.
 
-The site uses the game icon from `native/assets/icon.png`.
+## App icons
+
+The game uses the transparent crystal cube from the original Studio window. RustCraft Studio adds a mint code editor to the front of the cube. The window, website and Windows marks keep their transparent backgrounds. The Mac bundles use a dark navy Finder tile (`#102235`) because Finder put a gray tile behind both transparent icons on macOS 27.
+
+| App | Window and website | Windows | macOS |
+| --- | --- | --- | --- |
+| RustCraft | [icon.png](../native/assets/icon.png) | [icon.ico](../native/assets/icon.ico) | [icon.icns](../native/assets/icon.icns) |
+| RustCraft Studio | [studio.png](../native/assets/studio.png) | [studio.ico](../native/assets/studio.ico) | [studio.icns](../native/assets/studio.icns) |
+
+The built-in imagegen tool edited `native/assets/icon.png` with this prompt for Studio. The desktop and site PNGs are 192 × 192. The Windows icons include seven sizes from 16 to 256 pixels. For the Mac icons, use Apple’s Icon Composer with the solid navy fill, a single unglazed layer scaled to 88.5% and no shadow. Package the 824-pixel rendition centered on a transparent 1024-pixel canvas. Keep the small sizes from the Mac asset compiler and use `iconutil` to include regular and double-resolution images through 1024 pixels.
+
+> Use case: precise-object-edit. Create a single square transparent PNG app icon for RustCraft Studio, the code editor and filmmaking companion to RustCraft. The reference is our 192x192 transparent pixel art game mark. Preserve its identity: the same three angular glowing copper-orange crystals, original dark navy and slate teal cube, dark one-pixel outline, same isometric perspective, flat limited palette and chunky clean pixel grid. Add a strong, compact IDE cue on the lower front of the cube: a dark ink rectangular mini code editor with a thin mint-teal border, a simple top title strip with two little amber square controls, and a large clearly legible mint pixel-code glyph </> in its center. It replaces most of the cube front detail, attached to the cube with the three crystal tops still unobscured and identifiable. Readable as an IDE icon even at small sizes. Keep the cohesive centered silhouette and nearly fill the canvas with a small transparent margin. Bold handcrafted retro pixel art. Strictly square hard stair-stepped edges, flat solid colors. No words, no initials, no extra glyphs, no drop shadow, no gradients, no gloss, no rounded app background, no full-canvas box. Real transparent alpha outside the art, never gray or checkerboard.
 
 ## In the game
 
@@ -21,7 +32,7 @@ The eight 1.5.0 cards give short instructions directly on the page. Four open si
 | Grow a golden field | Gallery | 218 | |
 | Bridge the gorge | Hero | 485 | |
 
-Keep the frames from the [hero shoot](HERO.md#direct-and-capture). [Gallery](../examples/shots/gallery.shot) uses the same in-engine recorder for the flock, meal, bed, portal and field. Its five shots total 219 frames. In [QA Studio](../docs/shot-scripting.md), select **Scripts → Examples → Gallery** for a preview. The mining sequence comes from the native player’s first-person demo, including its HUD.
+Keep the frames from the [hero shoot](HERO.md#direct-and-capture). [Gallery](../examples/shots/gallery.shot) uses the same in-engine recorder for the flock, meal, bed, portal and field. Its five shots total 219 frames. In [RustCraft Studio](../docs/shot-scripting.md), select **Scripts → Examples → Gallery** for a preview. The mining sequence comes from the native player’s first-person demo, including its HUD.
 
 Run these commands from the checkout root with an empty gallery output directory. For an extracted release, use the matching [standalone Studio launcher](../docs/item-studio.md#run-commands) for `film` and the player executable for `--window-smoke`.
 
