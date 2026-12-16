@@ -272,13 +272,13 @@ const fn partial_block(b: Block) -> bool {
     rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 34 | 50 | 53 | 54 | 64 | 65 | 67 | 71 | 81 | 85 | 92 | 96 | 101 | 102 | 107
+            26 | 34 | 50 | 52 | 53 | 54 | 64 | 65 | 67 | 71 | 81 | 85 | 92 | 96 | 101 | 102 | 107
                 ..=109 | 111 | 113 | 114 | 117 | 118 | 122
         )
 }
 mod details;
 mod models;
-pub(crate) use details::{part_face, visual_parts};
+pub(crate) use details::{mesh_parts, part_face, visual_parts};
 
 // Lookup per solid face in the plane just outside it. On a straight edge
 // both neighboring faces see the same samples, even across a column border.

@@ -240,7 +240,7 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
         let height = parts.iter().map(|part| part.max[1]).max().unwrap_or(16);
         let center = Vec3::new(8., f32::from(height) / 2., 8.);
         let turn = glam::Quat::from_rotation_y(-yaw);
-        for part in parts {
+        for (part, inward) in crate::terrain::mesh_parts(b, parts) {
             let start = out.len();
             let low = Vec3::from(part.min.map(f32::from));
             let high = Vec3::from(part.max.map(f32::from));
@@ -275,6 +275,9 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
                     *face = order.map(|k| original[k]);
                 }
                 let side = crate::terrain::part_face(b, part, i / 2, i % 2 == 1);
+                if inward {
+                    face.reverse();
+                }
                 for v in face {
                     if crop {
                         v.project_face(i / 2);
@@ -352,6 +355,21 @@ fn portable_doors_have_a_full_upper_and_lower_panel() {
                 assert!((face[2].pos[1] - face[0].pos[1] - 0.14).abs() < 0.00001);
                 assert_eq!(face[0].pos[1] < 0., panel == 0);
             }
+        }
+    }
+}
+
+#[test]
+fn carried_cage_has_a_recessed_inward_lattice_as_it_turns() {
+    for yaw in [0., 1.2] {
+        let mut mesh = Vec::new();
+        miniature(&mut mesh, [0.; 3], yaw, rustcraft_survival::Stack::one(52));
+        assert_eq!(mesh.len(), 72);
+        for (index, triangle) in mesh.as_chunks::<3>().0.iter().enumerate() {
+            let [a, b, c] = triangle.map(|v| Vec3::from(v.pos));
+            let distance = (b - a).cross(c - a).normalize().dot(a);
+            let expected = if index < 12 { 0.14 } else { -0.14 * 7. / 8. };
+            assert!((distance - expected).abs() < 0.00001);
         }
     }
 }

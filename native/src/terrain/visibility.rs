@@ -24,7 +24,6 @@ const SHAPES: [Shape; Block::ALL.len()] = {
             Block::Air => Shape::Air,
             b if b.is_water() => Shape::Water,
             Block::Glass => Shape::Glass,
-            Block::Spawner => Shape::Cutout,
             b if b.launch_id() == 18 => Shape::Cutout,
             b if layer_height(b).is_some() => Shape::Layer,
             b if plant(b) || partial_block(b) || crate::machine_art::special(b) => Shape::Model,
@@ -56,7 +55,7 @@ impl Row {
             Shape::Air => return,
             Shape::Water => self.water |= bit,
             Shape::Glass => self.glass |= bit,
-            // Keep the trunk behind open leaves and the floor under a cage.
+            // Keep the trunk behind open leaves.
             Shape::Cutout => {}
             Shape::Layer | Shape::Model => {
                 if matches!(shape, Shape::Layer) {
@@ -253,7 +252,6 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
                         && (neighbor == Block::Air
                             || custom(neighbor)
                             || neighbor.launch_id() == 18
-                            || neighbor == Block::Spawner
                             || (neighbor.is_water() && !block.is_water())
                             || (neighbor == Block::Glass && block != neighbor))
                 });

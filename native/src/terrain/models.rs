@@ -34,9 +34,7 @@ pub(super) fn surface_light(
     let mut light = field.sample(p);
     if light >> 4 == 0 {
         let block = read(p);
-        if !(partial_block(block) || block == Block::Spawner)
-            || rustcraft_voxel::lighting::opacity(block) != 15
-        {
+        if !partial_block(block) || rustcraft_voxel::lighting::opacity(block) != 15 {
             return light;
         }
         for side in [(axis + 1) % 3, (axis + 2) % 3] {
@@ -98,7 +96,7 @@ pub(super) fn append(
     ];
     let shape = shape_at(p, block, read);
     let parts = visual_parts(block, &shape);
-    for part in parts {
+    for (part, inward) in mesh_parts(block, parts) {
         let material = match (block.launch_id(), part.min[1], part.max[1]) {
             (26, 9, _) => Block::Wool,
             (26, _, 3) => Block::Planks,
@@ -126,7 +124,7 @@ pub(super) fn append(
                             && (neighbor == block
                                 || !matches!(
                                     neighbor.launch_id(),
-                                    64 | 65 | 71 | 96 | 101 | 102 | 111
+                                    52 | 64 | 65 | 71 | 96 | 101 | 102 | 111
                                 ))
                             && covered(
                                 part,
@@ -142,15 +140,17 @@ pub(super) fn append(
                     continue;
                 }
                 let light = if rustcraft_voxel::lighting::opacity(block) == 15 {
-                    let sample = surface_light(outside, axis, field, read);
+                    let sample = surface_light(if inward { p } else { outside }, axis, field, read);
                     (sample & 0xf0) | (sample & 15).max(block.emission())
                 } else {
                     field.sample(p)
                 };
                 let face = part_face(material, part, axis, positive);
                 let tile = face_tile(material, face);
-                let rgb = color(material, axis, positive);
-                let order = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
+                let facing = positive != inward;
+                let rgb = color(material, axis, facing);
+                let order = if facing { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
+                let shade = if inward { 2 } else { 0 };
                 for i in order {
                     let mut point = part.min;
                     point[axis] = plane;
@@ -161,7 +161,7 @@ pub(super) fn append(
                         point[v] = part.max[v];
                     }
                     let xyz = std::array::from_fn(|i| base[i] as f32 + f32::from(point[i]) / 16.);
-                    mesh.push(ColumnVertex::new(xyz, rgb, tile, light, 0));
+                    mesh.push(ColumnVertex::new(xyz, rgb, tile, light, shade));
                 }
             }
         }
@@ -172,6 +172,45 @@ pub(super) fn append(
 mod tests {
     use super::*;
     use rustcraft_voxel::{Generator, World};
+
+    #[test]
+    fn cages_keep_six_inward_panels_and_expose_their_neighbors() {
+        use glam::Vec3;
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(8, 8);
+        world.set(8, 122, 8, Block::Spawner);
+        world.set(8, 121, 8, Block::Grass);
+        world.set(9, 121, 8, Block::Grass);
+        for (neighbor, outer, inner) in [
+            (Block::Air, 5, 6),
+            (Block::Stone, 4, 6),
+            (Block::Slab, 5, 6),
+            (Block::Spawner, 8, 12),
+        ] {
+            world.set(9, 122, 8, neighbor);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let mut counts = [0; 2];
+            let mut behind = 0;
+            for quad in mesh.as_chunks::<4>().0 {
+                let tile = u32::from(quad[0].material & 511);
+                let [a, b, c, _] = quad.map(|v| Vec3::from(v.position()));
+                let normal = (b - a).cross(c - a).normalize();
+                if tile / 3 == 52 {
+                    let center = Vec3::new(if a.x > 9. { 9.5 } else { 8.5 }, 122.5, 8.5);
+                    let distance = normal.dot(a - center);
+                    assert!(distance == 0.5 || distance == -7. / 16.);
+                    counts[usize::from(distance < 0.)] += 1;
+                } else if a.x == 9. && normal == -Vec3::X && tile == face_tile(neighbor, 0) {
+                    behind += 1;
+                }
+            }
+            assert_eq!(counts, [outer, inner], "{neighbor:?}");
+            assert_eq!(
+                behind,
+                usize::from(matches!(neighbor, Block::Stone | Block::Slab))
+            );
+        }
+    }
 
     #[test]
     fn the_ground_remains_visible_through_an_open_cage() {

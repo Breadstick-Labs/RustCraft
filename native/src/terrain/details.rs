@@ -45,6 +45,17 @@ const fn piece(min: [u8; 3], max: [u8; 3]) -> Bounds {
     Bounds { min, max }
 }
 
+// In perspective the far lattice is visible through the near one. Keep
+// its inward faces one texel clear of the ground and adjoining blocks.
+// The small inventory projection only needs the outer silhouette.
+pub(crate) fn mesh_parts(block: Block, parts: &[Bounds]) -> impl Iterator<Item = (&Bounds, bool)> {
+    const LINING: Bounds = piece([1; 3], [15; 3]);
+    parts
+        .iter()
+        .map(|part| (part, false))
+        .chain((block == Block::Spawner).then_some((&LINING, true)))
+}
+
 // Rounded stair steps at the shoulders and crown. Draw disjoint strips
 // from back to front so the slot painter can use the same ordering.
 const EGG: [Bounds; 39] = {
