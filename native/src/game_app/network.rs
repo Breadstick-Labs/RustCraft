@@ -289,7 +289,7 @@ impl Desktop {
         self.life.environment.weather = frame.weather;
         self.life.environment.lightning = frame.lightning;
         self.player.feet = frame.player.feet;
-        self.action_sounds(previous, &frame.peers);
+        self.action_sounds(previous, &frame.peers, newest);
         self.blast_feedback(previous, &frame.blast_effects);
         self.tick = frame.tick as u32;
         let swings = if frame.patches.is_empty() {
@@ -329,6 +329,9 @@ impl Desktop {
             }
         }
         self.mining_feedback(self.remote.mining_cell);
+        if newest {
+            self.wildlife_sounds(&frame.entities);
+        }
         if needs_actor_upload(newest, &frame.peers) {
             let mut peers = frame.peers;
             peers.extend(self.self_avatar());

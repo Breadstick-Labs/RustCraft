@@ -55,11 +55,18 @@ fn delay(seed: u64, t: u64, owner: u64, wet: bool) -> u64 {
     40 + mixed % if wet { 230 } else { 480 }
 }
 pub(crate) fn near<T>(map: &BTreeMap<Cell, T>, feet: Point) -> impl Iterator<Item = (&Cell, &T)> {
+    within(map, feet, 32)
+}
+pub(crate) fn within<T>(
+    map: &BTreeMap<Cell, T>,
+    feet: Point,
+    radius: u32,
+) -> impl Iterator<Item = (&Cell, &T)> {
     let [x, y, z] = feet.map(|v| v.floor() as i32);
-    let lo = [x - 32, i32::MIN, i32::MIN];
-    let hi = [x + 32, i32::MAX, i32::MAX];
+    let lo = [x - radius as i32, i32::MIN, i32::MIN];
+    let hi = [x + radius as i32, i32::MAX, i32::MAX];
     map.range(lo..=hi)
-        .filter(move |(p, _)| p[1].abs_diff(y) <= 32 && p[2].abs_diff(z) <= 32)
+        .filter(move |(p, _)| p[1].abs_diff(y) <= radius && p[2].abs_diff(z) <= radius)
 }
 fn nearby<T: Clone>(map: &BTreeMap<Cell, T>, feet: Point) -> BTreeMap<Cell, T> {
     let mut entries: Vec<_> = near(map, feet).collect();

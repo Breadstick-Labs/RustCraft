@@ -1,0 +1,178 @@
+use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Instrument {
+    Harp,
+    Bass,
+    Drum,
+    Snare,
+    Hat,
+}
+
+impl Instrument {
+    pub fn above(block: Block) -> Self {
+        // Wooden and masonry slabs share their launch IDs.
+        if matches!(block, Block::WoodenSlab | Block::DoubleWoodenSlab) {
+            return Self::Bass;
+        }
+        match block.launch_id() {
+            5 | 17 | 25 | 47 | 53 | 54 | 58 | 63..=65 | 68 | 72 | 84..=86 | 96 | 99 | 100 | 107 => {
+                Self::Bass
+            }
+            12 | 13 | 88 => Self::Snare,
+            20 | 89 | 102 => Self::Hat,
+            1
+            | 4
+            | 7
+            | 14..=16
+            | 21..=24
+            | 43..=45
+            | 48
+            | 49
+            | 52
+            | 56
+            | 61
+            | 62
+            | 67
+            | 73
+            | 74
+            | 87
+            | 98
+            | 108
+            | 109
+            | 112..=114
+            | 116
+            | 120
+            | 121 => Self::Drum,
+            _ => Self::Harp,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Note {
+    pub tick: u64,
+    pub at: Cell,
+    pub pitch: u8,
+    pub instrument: Instrument,
+}
+
+impl Note {
+    pub const WINDOW: u64 = 10;
+    pub const RADIUS: f32 = 48.;
+
+    /// Share the same sphere, clock and listener budget on the host and
+    /// both clients. A burst in another room must not silence a new tap.
+    /// Newest first, with distance attenuation relative to the block center.
+    pub fn audible(
+        notes: &[Self],
+        now: u64,
+        feet: [f32; 3],
+    ) -> impl Iterator<Item = (Self, f32)> + '_ {
+        notes
+            .iter()
+            .rev()
+            .filter_map(move |&note| {
+                if now.wrapping_sub(note.tick) >= Self::WINDOW {
+                    return None;
+                }
+                let d2 = feet
+                    .into_iter()
+                    .zip(note.at)
+                    .map(|(a, b)| (a - (b as f32 + 0.5)).powi(2))
+                    .sum::<f32>();
+                (d2 < Self::RADIUS * Self::RADIUS).then(|| (note, 1. - d2.sqrt() / Self::RADIUS))
+            })
+            .take(128)
+    }
+}
+
+impl Machines {
+    pub fn note_pitch(&self, p: Cell) -> u8 {
+        self.nodes
+            .get(&p)
+            .filter(|n| n.id == 25)
+            .map_or(0, |n| n.setting % 25)
+    }
+
+    /// Return the tuned pitch to the caller. Player actions can play it
+    /// immediately without waiting for (or flushing) the next circuit step.
+    pub fn tune_note(&mut self, w: &mut World, p: Cell) -> Option<u8> {
+        if read(w, p) != Block::NoteBlock {
+            return None;
+        }
+        if self.nodes.get(&p).is_none_or(|n| n.id != 25) {
+            self.edit(w, p, [0.; 3], [0, -1, 0]);
+        }
+        let pitch = (self.note_pitch(p) + 1) % 25;
+        self.nodes.get_mut(&p)?.setting = pitch;
+        self.wake(p);
+        Some(pitch)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Block::*;
+
+    #[test]
+    fn material_variants_select_the_expected_family() {
+        for base in [
+            WoodenSlab,
+            DoubleWoodenSlab,
+            BrownMushroomBlock,
+            RedMushroomBlock,
+            WoodStairsWest,
+        ] {
+            assert_eq!(Instrument::above(base), Instrument::Bass);
+        }
+        for base in [
+            DoubleStoneBrickSlab,
+            Spawner,
+            NetherFence,
+            NetherStairs,
+            NetherStairsEast,
+            EnchantingTable,
+            EndPortalFrame,
+        ] {
+            assert_eq!(Instrument::above(base), Instrument::Drum);
+        }
+        assert_eq!(Instrument::above(Air), Instrument::Harp);
+        assert_eq!(Instrument::above(GlassPane), Instrument::Hat);
+        assert_eq!(Instrument::above(Gravel), Instrument::Snare);
+    }
+
+    #[test]
+    fn the_listeners_budget_keeps_the_latest_nearby_notes() {
+        let mut bank: Vec<_> = (0..256)
+            .map(|i| Note {
+                at: [i % 16, 116, i / 16],
+                tick: 1,
+                pitch: 0,
+                instrument: Instrument::Harp,
+            })
+            .collect();
+        bank.push(Note {
+            at: [0, 116, -1],
+            tick: 2,
+            pitch: 12,
+            instrument: Instrument::Bass,
+        });
+        bank.push(Note {
+            at: [34, 116, 34],
+            tick: 2,
+            ..bank[0]
+        });
+        let nearby: Vec<_> = Note::audible(&bank, 2, [0.5, 116.5, 0.5])
+            .map(|(n, _)| n)
+            .collect();
+        assert_eq!(nearby.len(), 128);
+        assert!(
+            nearby
+                .iter()
+                .copied()
+                .eq(bank[129..257].iter().rev().copied())
+        );
+    }
+}

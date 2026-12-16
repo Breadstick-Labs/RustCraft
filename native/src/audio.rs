@@ -3,6 +3,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use rodio::{OutputStreamBuilder, Source, buffer::SamplesBuffer};
 mod interaction;
+mod wildlife;
 use rustcraft_survival::life::{ActionSound, Explorer};
 use rustcraft_voxel::machines::Note;
 use std::f32::consts::TAU;
@@ -10,7 +11,6 @@ use std::f32::consts::TAU;
 use std::sync::mpsc::{self, SyncSender};
 use web_time::{Duration, Instant};
 
-#[derive(Clone, Copy)]
 enum Cue {
     Step,
     Dig,
@@ -26,7 +26,8 @@ enum Cue {
     Music,
     Title,
     Action(ActionSound),
-    Note(Note),
+    Notes(Vec<(Note, f32)>),
+    Wildlife(wildlife::Voice),
 }
 struct Tone {
     cue: Cue,
@@ -64,7 +65,8 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Hurt => (78., 0.19, 0.12),
         Cue::Water => (420., 0.77, 0.09),
         Cue::Action(sound) => return interaction::render(t, sound),
-        Cue::Note(note) => return crate::chime::voice(note, t.gain),
+        Cue::Notes(notes) => return crate::chime::render(&notes, t.gain),
+        Cue::Wildlife(voice) => return wildlife::render(voice, t.gain),
         Cue::Music | Cue::Title => unreachable!(),
     };
     let mut state = t.variant.wrapping_mul(991).wrapping_add(1);
@@ -168,6 +170,7 @@ pub struct Audio {
     pub pending_edit: Option<(rustcraft_net::Edit, Instant)>,
     #[cfg(not(target_arch = "wasm32"))]
     tx: Option<SyncSender<Tone>>,
+    wildlife: wildlife::Nearby,
     previous_feet: Option<[f32; 3]>,
     previous_health: Option<u8>,
     stride: f32,
@@ -267,8 +270,8 @@ impl Audio {
         }
         self.title = gain > 0.;
     }
-    pub fn note(&mut self, note: Note, gain: f32) {
-        self.play(Cue::Note(note), gain);
+    pub fn notes(&mut self, notes: Vec<(Note, f32)>, gain: f32) {
+        self.play(Cue::Notes(notes), gain);
     }
     pub fn click(&mut self, gain: f32) {
         self.play(Cue::Button, gain * 0.55);
@@ -330,6 +333,7 @@ impl Audio {
         }
     }
     pub fn pause(&mut self) {
+        self.reset_wildlife();
         self.ambient.set(0.);
         self.previous_feet = None;
         self.previous_health = None;
@@ -382,14 +386,66 @@ fn muted_or_repeated_notes_never_open_a_second_stream_or_replay() {
     };
     let c = Note {
         tick: 8,
-        at: [32, 0, 0],
+        at: [48, 0, 0],
         ..a
     };
     for (now, gain) in [(7, 0.), (8, 0.5), (9, 1.), (20, 1.)] {
         chime.update(&mut audio, &[a, b, c], now, [0.5; 3], gain);
     }
     let played = rx.try_recv().unwrap();
-    assert!(matches!(played.cue, Cue::Note(n) if n==b));
-    assert_eq!(played.gain, 0.1);
+    assert!(matches!(&played.cue, Cue::Notes(notes) if notes == &[(b, 1.)]));
+    assert_eq!(played.gain, 0.5);
+    let samples = render(played);
+    assert!(samples.iter().any(|s| s.abs() > 0.05));
+    assert!(samples.iter().all(|s| s.abs() <= 0.1));
     assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn a_large_chord_uses_one_queue_entry_and_late_replies_cannot_replay_it() {
+    use rustcraft_voxel::machines::Instrument;
+    let (tx, rx) = mpsc::sync_channel(1);
+    let mut audio = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    let mut chime = crate::chime::Chime::default();
+    let mut events: Vec<_> = (-12..=12)
+        .map(|x| Note {
+            tick: 20,
+            at: [x, 0, 0],
+            pitch: 15,
+            instrument: Instrument::Harp,
+        })
+        .collect();
+    events.insert(0, events[0]);
+    let feet = [0.5; 3];
+    chime.update(&mut audio, &events, 29, feet, 1.);
+    let tone = rx.try_recv().unwrap();
+    let Cue::Notes(ref chord) = tone.cue else {
+        panic!()
+    };
+    assert_eq!(chord.len(), 25);
+    assert_eq!(chord[12].1, 1.);
+    assert_eq!(chord[0].1, 0.75);
+    assert_eq!(chord[24].1, 0.75);
+    let samples = render(tone);
+    assert!(samples.iter().all(|s| s.abs() <= 1.));
+    assert!(samples.iter().any(|s| s.abs() > 0.99));
+    for clock in [29, 30, 20, 29] {
+        chime.update(&mut audio, &events, clock, feet, 1.);
+        assert!(rx.try_recv().is_err());
+    }
+    // The same note on each subsequent tick must play each time.
+    for tick in [31, 32] {
+        let n = Note {
+            tick,
+            at: [0; 3],
+            ..events[0]
+        };
+        chime.update(&mut audio, &[n, n], tick, feet, 1.);
+        assert!(matches!(rx.try_recv().unwrap().cue, Cue::Notes(bank) if bank == [(n,1.)]));
+        chime.update(&mut audio, &[n], tick, feet, 1.);
+        assert!(rx.try_recv().is_err());
+    }
 }

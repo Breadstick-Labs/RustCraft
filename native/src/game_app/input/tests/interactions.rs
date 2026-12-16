@@ -388,3 +388,36 @@ fn a_held_pointer_fills_once_through_the_cauldron_opening_but_never_through_a_co
         assert_eq!(s.world.get(0, 116, -2), Block::cauldron(after));
     }
 }
+
+#[test]
+fn note_block_takes_one_tune_per_click_and_one_preview_per_primary_press() {
+    let primary = |pressed| egui::Event::PointerButton {
+        pos: egui::Pos2::ZERO,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for held in [5, 366] {
+        let mut s = Session::with_stack(held, 1);
+        s.world.set(0, 116, -2, Block::NoteBlock);
+        for events in [
+            vec![secondary(true)],
+            vec![],
+            vec![secondary(false)],
+            vec![secondary(true), secondary(false)],
+            vec![primary(true)],
+            vec![],
+            vec![],
+            vec![primary(false)],
+            vec![primary(true), primary(false)],
+        ] {
+            s.frame(events);
+            s.tick();
+        }
+        let heard: Vec<_> = s.life.notes.iter().map(|n| (n.tick, n.pitch)).collect();
+        assert_eq!(heard, [(1, 1), (4, 2), (5, 2), (9, 2)]);
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(held)));
+        assert!(!s.explorer.interaction.eating());
+        assert_eq!(s.world.get(0, 116, -1), Block::Air);
+    }
+}

@@ -23,6 +23,8 @@ mod gravity_tests;
 #[cfg(test)]
 mod millwater_tests;
 #[cfg(test)]
+mod note_tests;
+#[cfg(test)]
 mod pressure_tests;
 #[cfg(test)]
 mod push_tests;
@@ -494,19 +496,17 @@ impl Realm {
             clock: layer.life.world_time(),
             simulation_clock: layer.life.time,
             blast_effects: layer.life.blast_effects(p.player.feet),
-            notes: layer
-                .life
-                .notes
-                .iter()
-                .filter(|n| {
-                    n.at.iter()
-                        .zip(p.player.feet)
-                        .map(|(a, b)| (*a as f32 + 0.5 - b).powi(2))
-                        .sum::<f32>()
-                        <= 32. * 32.
-                })
-                .copied()
-                .collect(),
+            notes: {
+                let mut notes: Vec<_> = rustcraft_voxel::machines::Note::audible(
+                    &layer.life.notes,
+                    layer.life.time,
+                    p.player.feet,
+                )
+                .map(|(note, _)| note)
+                .collect();
+                notes.reverse();
+                notes
+            },
             chest: if let Station::Chest(p) = explorer.station {
                 layer.life.chest_view(p)
             } else {

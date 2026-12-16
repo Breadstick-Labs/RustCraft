@@ -95,6 +95,7 @@ impl Desktop {
     /// The streamer and GPU caches refer to the same world and dimension.
     pub(super) fn reset_scene(&mut self) {
         self.chime = Default::default();
+        self.audio.reset_wildlife();
         self.previous_feet = None;
         self.remote = Default::default();
         self.stride = Default::default();
@@ -107,6 +108,13 @@ impl Desktop {
             .get_mut::<TerrainGpu>()
             .expect("GPU initialized")
             .clear();
+    }
+
+    pub(super) fn wildlife_sounds(&mut self, entities: &[Entity]) {
+        if matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none() {
+            self.audio
+                .wildlife(entities, self.life.time, self.player.feet, self.prefs.sound);
+        }
     }
 
     pub(super) fn upload_actors(&self, peers: &[Peer], entities: &[Entity]) {

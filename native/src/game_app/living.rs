@@ -6,15 +6,31 @@ use rustcraft_survival::life::{Aim, Command};
 use rustcraft_voxel::Block;
 
 impl Desktop {
-    pub(super) fn action_sounds(&mut self, previous: u64, peers: &[rustcraft_net::Peer]) {
-        if !matches!(self.menu, Menu::Play) || self.benchmark.is_some() || self.smoke.is_some() {
-            return;
-        }
+    pub(super) fn action_sounds(
+        &mut self,
+        previous: u64,
+        peers: &[rustcraft_net::Peer],
+        newest: bool,
+    ) {
+        let playing =
+            matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none();
         let now = self.life.time;
         let gain = self.prefs.sound;
         let feet = self.player.feet;
-        self.chime
-            .update(&mut self.audio, &self.life.notes, now, feet, gain);
+        // Overlapping replies in one poll carry the same note history.
+        // Schedule it once, keeping the spacing between missed ticks.
+        if newest {
+            self.chime.update(
+                &mut self.audio,
+                &self.life.notes,
+                now,
+                feet,
+                if playing { gain } else { 0. },
+            );
+        }
+        if !playing {
+            return;
+        }
         self.audio.gesture(
             self.explorer.interaction.gesture(now),
             previous,
@@ -246,11 +262,13 @@ impl Desktop {
         }
         self.encounter = self.life.encounter.view(self.player.feet);
         self.furnishings = self.life.furnishings.view(p);
-        self.action_sounds(self.life.time.saturating_sub(1), &[]);
+        self.action_sounds(self.life.time.saturating_sub(1), &[], true);
         self.mining_feedback(self.explorer.mining_cell());
         let avatar = self.self_avatar();
 
-        self.upload_actors(avatar.as_slice(), &self.life.visible(p));
+        let entities = self.life.visible(p);
+        self.wildlife_sounds(&entities);
+        self.upload_actors(avatar.as_slice(), &entities);
         self.saves.dirty = true;
     }
 }

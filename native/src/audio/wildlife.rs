@@ -1,0 +1,213 @@
+//! Listen to the same visible residents as the renderer. Observations are
+//! transient, keyed by resident ID, never by the order in a snapshot.
+use super::{Audio, Cue};
+use glam::Vec3;
+use rustcraft_survival::life::{Body, Creature, Creature::*, Entity};
+use std::collections::HashMap;
+
+mod voice;
+pub(super) use voice::render;
+#[cfg(test)]
+mod tests;
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Sound {
+    Motion,
+    Idle,
+    Hurt,
+    Lost,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Voice {
+    kind: Creature,
+    young: bool,
+    sound: Sound,
+    seed: u32,
+}
+
+struct Track {
+    kind: Creature,
+    at: Vec3,
+    health: u8,
+    tick: u64,
+    stride: f32,
+    idle: u64,
+}
+
+#[derive(Default)]
+pub(super) struct Nearby {
+    last: Option<(u64, Vec3)>,
+    residents: HashMap<u64, Track>,
+    next_motion: u64,
+    next_voice: u64,
+    next_idle: u64,
+}
+
+fn draw(id: u64, tick: u64) -> u32 {
+    let x = id.wrapping_mul(0x9e3779b97f4a7c15) ^ tick;
+    let x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    (x ^ (x >> 31)) as u32
+}
+
+impl Track {
+    fn listen(&mut self, now: u64, at: Vec3, health: u8, id: u64) -> Option<Sound> {
+        let ticks = now - self.tick;
+        if ticks == 0 {
+            return None;
+        }
+        self.tick = now;
+        let delta = at - std::mem::replace(&mut self.at, at);
+        let before = std::mem::replace(&mut self.health, health);
+        // The simulation shows a defeated body briefly. A missing ID can
+        // just as easily mean a crowded snapshot or a change of distance.
+        if health == 0 {
+            return (before > 0 && self.kind != Creeper).then_some(Sound::Lost);
+        }
+        if health < before {
+            self.idle = now.saturating_add(130 + u64::from(draw(id, now) % 128));
+            return Some(Sound::Hurt);
+        }
+        if now >= self.idle && !matches!(self.kind, Creeper | SnowGolem | Slime | MagmaCube) {
+            self.idle = self
+                .idle
+                .saturating_add(130 + u64::from(draw(id, self.idle) % 128));
+            return Some(Sound::Idle);
+        }
+
+        // No support bit travels on the wire. Count short level strides,
+        // swimming strokes and the start of an upward hop, never a warp.
+        let distance = delta.x.hypot(delta.z);
+        if distance > 0.27 * ticks as f32 {
+            self.stride = 0.;
+            return None;
+        }
+        let spacing = match self.kind {
+            Blaze | Ghast | Creeper | Enderman => return None,
+            Slime | MagmaCube => {
+                let lift = if self.kind == Slime { 0.24 } else { 0.32 };
+                return ((delta.y - lift).abs() < 0.001).then_some(Sound::Motion);
+            }
+            Squid => 1.7,
+            Chicken | Silverfish | CaveSpider => 0.78,
+            Cow | Mooshroom => 1.42,
+            _ => 1.16,
+        };
+        if self.kind == Squid && delta.length() <= 0.3 * ticks as f32 {
+            self.stride += delta.length();
+        } else if delta.y.abs() < 0.055 {
+            self.stride += distance;
+        }
+        if self.stride >= spacing {
+            self.stride %= spacing;
+            return Some(Sound::Motion);
+        }
+        None
+    }
+}
+
+impl Audio {
+    pub fn reset_wildlife(&mut self) {
+        self.wildlife = Nearby::default();
+    }
+
+    pub fn wildlife(&mut self, entities: &[Entity], now: u64, feet: [f32; 3], volume: f32) {
+        if let Some((voice, level)) = self.wildlife.sample(entities, now, feet, volume) {
+            self.play(Cue::Wildlife(voice), level);
+        }
+    }
+}
+
+impl Nearby {
+    fn sample(
+        &mut self,
+        entities: &[Entity],
+        now: u64,
+        feet: [f32; 3],
+        volume: f32,
+    ) -> Option<(Voice, f32)> {
+        let listener = Vec3::from(feet);
+        if let Some((tick, previous)) = self.last {
+            if now <= tick {
+                return None;
+            }
+            if now - tick > 4 || previous.distance_squared(listener) > 64. {
+                self.residents.clear();
+            }
+        }
+        self.last = Some((now, listener));
+        if !volume.is_finite() || volume <= 0. || !listener.is_finite() {
+            self.residents.clear();
+            return None;
+        }
+
+        let mut chosen: Option<(Voice, f32)> = None;
+        // Match the Life::visible limit even for a larger incoming list.
+        for e in entities.iter().take(512) {
+            let (kind, young) = match e.body {
+                Body::Creature(k) => (k, false),
+                Body::Young(k) => (k, true),
+                Body::SaddledPig => (Pig, false),
+                Body::ChargedCreeper => (Creeper, false),
+                _ => continue,
+            };
+            let at = Vec3::from(e.at);
+            let d2 = listener.distance_squared(at);
+            if !d2.is_finite() || d2 >= 16. * 16. {
+                continue;
+            }
+            let first = || Track {
+                kind,
+                at,
+                tick: now,
+                health: e.health,
+                stride: 0.,
+                // Anchor to the simulation second. Adjacent join frames
+                // get the same first call, still at least 45 ticks away.
+                idle: (now - now % 20).saturating_add(64 + u64::from(draw(e.id, now / 20) % 100)),
+            };
+            let track = self.residents.entry(e.id).or_insert_with(first);
+            if track.kind != kind {
+                *track = first();
+            }
+            // A sparse frame can cross a due time. Retain the intended
+            // inflection and next due time instead of drifting each call.
+            let due = track.idle;
+            let Some(sound) = track.listen(now, at, e.health, e.id) else {
+                continue;
+            };
+            // Consume every transition, even when another resident gets
+            // the slot. A crowded pasture never builds a backlog of calls.
+            let (range, level) = match sound {
+                Sound::Motion if now >= self.next_motion => (9., 0.27),
+                Sound::Idle if now >= self.next_idle => (16., 0.62),
+                Sound::Hurt | Sound::Lost if now >= self.next_voice => (16., 0.9),
+                _ => continue,
+            };
+            let seed = draw(e.id, if sound == Sound::Idle { due } else { now });
+            let gain = level * (1. - d2.sqrt() / range);
+            if gain > 0. && chosen.is_none_or(|(v, g)| (sound, gain, seed) > (v.sound, g, v.seed)) {
+                chosen = Some((
+                    Voice {
+                        kind,
+                        young,
+                        sound,
+                        seed,
+                    },
+                    gain,
+                ));
+            }
+        }
+        self.residents.retain(|_, t| t.tick == now);
+        let (voice, gain) = chosen?;
+        match voice.sound {
+            Sound::Motion => self.next_motion = now.saturating_add(5),
+            Sound::Idle => self.next_idle = now.saturating_add(42),
+            Sound::Hurt | Sound::Lost => {
+                self.next_voice = now.saturating_add(5);
+                self.next_idle = now.saturating_add(42);
+            }
+        }
+        Some((voice, gain * volume.min(1.)))
+    }
+}

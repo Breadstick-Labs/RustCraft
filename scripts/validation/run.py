@@ -377,6 +377,7 @@ def validate_samples(cases):
     validate_transactions(cases)
     validate_landings(cases)
     dynamics.validate_shore(cases)
+    dynamics.validate_notes(cases)
     dynamics.validate_gravity(cases)
     dynamics.validate_water_updates(cases)
     dynamics.validate_pressure(cases)

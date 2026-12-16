@@ -151,7 +151,9 @@ impl Life {
         let serving = a.serving.take();
         let action = a.interaction.activity;
         if action == Activity::Idle {
-            return matches!(cmd, Some(Command::EndMeal));
+            // Releasing Use after tuning with food can arrive one tick
+            // after a primary press. Keep the ongoing mining stroke.
+            return !mining && matches!(cmd, Some(Command::EndMeal));
         }
         let cmd = cmd.filter(|c| !matches!(c, Command::RepeatUse));
         a.interaction.activity = Activity::Idle;

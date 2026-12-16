@@ -173,3 +173,28 @@ class Gravity(TestCase):
         del cases["gravity_edit"]["DragonEgg/shift"]
         with self.assertRaisesRegex(ValueError, "DragonEgg/shift"):
             dynamics.validate_gravity(cases)
+
+
+class Notes(TestCase):
+    def test_cover_mutes_sound_without_blocking_tuning(self):
+        state = dict(name="Sand", material=12, instrument="Snare")
+        base = dict(state, pitches=[i % 25 for i in range(1, 27)], saved=12, uncovered=1,
+                    events=[26, 0, 0, 0])
+        triggers = {"Survival": dict(setting=1, ticks=[0, 2, 4, 6]),
+                    "Hardcore": dict(setting=1, ticks=[0, 2, 4, 6]),
+                    "Creative": dict(setting=0, ticks=[0]),
+                    "power": dict(setting=1, ticks=[1, 9]),
+                    "range": dict(events=257, local=[1, 1, 0])}
+        cases = dict(state={"12": state}, note_base={"12": base}, note_trigger=triggers)
+        dynamics.validate_notes(cases)
+        for row, field, bad in [
+            (base, "instrument", "Harp"), (base, "pitches", list(range(1, 27))),
+            (base, "events", [26, 26, 0, 0]), (base, "saved", 0), (base, "uncovered", 0),
+            (triggers["Survival"], "ticks", [0, 2, 3, 4, 5, 6]),
+            (triggers["power"], "ticks", [1]), (triggers["range"], "local", [0, 0, 0]),
+        ]:
+            with patch.dict(row, {field: bad}), self.assertRaisesRegex(ValueError, field):
+                dynamics.validate_notes(cases)
+        cases["note_base"].clear()
+        with self.assertRaisesRegex(ValueError, "note_base"):
+            dynamics.validate_notes(cases)

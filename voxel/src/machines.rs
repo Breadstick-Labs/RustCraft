@@ -5,11 +5,13 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 mod blast;
 pub use blast::Blast;
 mod devices;
+mod notes;
 mod push;
 pub use push::Stroke;
 mod pressure;
 pub use pressure::PressureBody;
 mod signals;
+pub use notes::{Instrument, Note};
 pub type Cell = [i32; 3];
 // Share the 50 ms tick with players, circuits and entity effects. Use a
 // deterministic work limit so replay and checkpoint recovery agree.
@@ -140,51 +142,6 @@ impl Node {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Instrument {
-    Harp,
-    Bass,
-    Drum,
-    Snare,
-    Hat,
-}
-impl Instrument {
-    pub fn above(block: Block) -> Self {
-        match block.launch_id() {
-            5 | 17 | 25 | 47 | 53 | 54 | 58 | 63..=65 | 68 | 72 | 84..=86 | 96 | 107 => Self::Bass,
-            12 | 13 | 88 => Self::Snare,
-            20 | 89 | 102 => Self::Hat,
-            1
-            | 4
-            | 7
-            | 14..=16
-            | 21..=24
-            | 43..=45
-            | 48
-            | 49
-            | 56
-            | 61
-            | 62
-            | 67
-            | 73
-            | 74
-            | 87
-            | 98
-            | 108
-            | 109
-            | 112
-            | 121 => Self::Drum,
-            _ => Self::Harp,
-        }
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Note {
-    pub tick: u64,
-    pub at: Cell,
-    pub pitch: u8,
-    pub instrument: Instrument,
-}
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
     Unmounted {
@@ -468,7 +425,13 @@ impl Machines {
         };
         let block = read(w, p);
         let id = tag(block);
-        if !matches!(id, 25 | 64 | 69 | 77 | 93 | 96 | 107) {
+        if id == 25
+            && let Some(pitch) = self.tune_note(w, p)
+        {
+            self.effects.push(Effect::Note { at: p, pitch });
+            return true;
+        }
+        if !matches!(id, 64 | 69 | 77 | 93 | 96 | 107) {
             return false;
         }
         let n = self
@@ -476,13 +439,6 @@ impl Machines {
             .entry(p)
             .or_insert_with(|| Node::new(Block::from_launch_id(id).unwrap()));
         match id {
-            25 => {
-                n.setting = (n.setting + 1) % 25;
-                self.effects.push(Effect::Note {
-                    at: p,
-                    pitch: n.setting,
-                });
-            }
             // A hand action changes the door itself. It lasts until the
             // next power edge, even if the current input is held high.
             64 | 96 | 107 => {

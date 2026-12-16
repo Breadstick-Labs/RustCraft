@@ -21,7 +21,7 @@ impl Machines {
             25 if on => {
                 self.effects.push(Effect::Note {
                     at: p,
-                    pitch: self.nodes[&p].setting,
+                    pitch: self.note_pitch(p),
                 });
                 return;
             }

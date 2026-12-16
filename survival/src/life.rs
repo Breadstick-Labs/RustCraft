@@ -1269,6 +1269,16 @@ impl Life {
                 }
                 return out;
             }
+            // A fresh press can arrive between mining samples. Holding on
+            // the same face advances the break without repeating the note.
+            if let Some((p, _)) = aim.hit
+                && (attack || a.mining_cell() != Some(p))
+                && a.break_delay == 0
+                && a.mode != crate::progress::Mode::Creative
+                && at(w, p) == Block::NoteBlock
+            {
+                self.play_note(w, p, self.machines.note_pitch(p));
+            }
         }
         if mining && a.break_delay == 0 && matches!(a.station, Station::Closed) {
             self.mine(w, a, aim, player, held, &mut out);

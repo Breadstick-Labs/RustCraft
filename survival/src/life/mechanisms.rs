@@ -1,5 +1,8 @@
 use super::*;
-use rustcraft_voxel::{machines::Effect, vehicles::VehicleKind};
+use rustcraft_voxel::{
+    machines::{Effect, Instrument, Note},
+    vehicles::VehicleKind,
+};
 
 impl Life {
     pub fn throw_item(
@@ -171,6 +174,19 @@ impl Life {
             }
         }
     }
+    pub(super) fn play_note(&mut self, w: &mut World, p: Cell, pitch: u8) {
+        let [x, y, z] = p;
+        if at(w, p) != Block::NoteBlock || w.get(x, y + 1, z) != Block::Air {
+            return;
+        }
+        self.notes.push(Note {
+            tick: self.time,
+            at: p,
+            pitch,
+            instrument: Instrument::above(w.get(x, y - 1, z)),
+        });
+    }
+
     #[cfg(test)]
     pub(super) fn step_machines(&mut self, w: &mut World, players: &[Point]) {
         self.step_observed_machines(w, players, players.iter().copied());
@@ -203,7 +219,8 @@ impl Life {
             .tick_with_actors(w, self.time, players, |w, stroke| {
                 wildlife::push_entities(&mut self.entities, &self.environment, self.time, w, stroke)
             });
-        self.notes.retain(|n| self.time.saturating_sub(n.tick) < 10);
+        self.notes
+            .retain(|n| self.time.wrapping_sub(n.tick) < Note::WINDOW);
         for event in self.machines.take_effects() {
             match event {
                 Effect::Unmounted { at, block } => {
@@ -280,21 +297,7 @@ impl Life {
                         count: 1,
                     },
                 ),
-                Effect::Note { at, pitch } => {
-                    if self.notes.len() < 128 && w.get(at[0], at[1] + 1, at[2]) == Block::Air {
-                        let instrument = rustcraft_voxel::machines::Instrument::above(w.get(
-                            at[0],
-                            at[1] - 1,
-                            at[2],
-                        ));
-                        self.notes.push(rustcraft_voxel::machines::Note {
-                            tick: self.time,
-                            at,
-                            pitch,
-                            instrument,
-                        });
-                    }
-                }
+                Effect::Note { at, pitch } => self.play_note(w, at, pitch),
                 Effect::Blast(blast) => self.apply_blast(w, blast),
             }
         }
@@ -749,6 +752,10 @@ impl Life {
             {
                 consume(hand);
             }
+            return true;
+        }
+        if let Some(pitch) = self.machines.tune_note(w, h) {
+            self.play_note(w, h, pitch);
             return true;
         }
         self.machines.interact(w, h, self.time)

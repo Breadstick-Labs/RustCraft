@@ -174,3 +174,21 @@ def validate_gravity(cases):
                terrain=material if terrain is None else terrain,
                drops=[material] if path in ("torch", "filled", "ceiling") else [],
                stored=dict(id=264, count=7, meta=0) if path == "chest" else None)
+
+
+def validate_notes(cases):
+    bases = cases.get("note_base", {})
+    require("note_base", bases.keys(), cases["state"].keys())
+    pitches = list(range(1, 25)) + [0, 1]
+    for key, row in bases.items():
+        state = cases["state"][key]
+        expect(row, f"note_base/{key}", name=state["name"], material=state["material"],
+               instrument=state["instrument"], pitches=pitches, saved=12, uncovered=1,
+               events=[26, 0, 0, 0])
+    triggers = cases.get("note_trigger", {})
+    require("note_trigger", triggers.keys(), ("Survival", "Hardcore", "Creative", "power", "range"))
+    for mode in ("Survival", "Hardcore"):
+        expect(triggers[mode], f"note_trigger/{mode}", setting=1, ticks=[0, 2, 4, 6])
+    expect(triggers["Creative"], "note_trigger/Creative", setting=0, ticks=[0])
+    expect(triggers["power"], "note_trigger/power", setting=1, ticks=[1, 9])
+    expect(triggers["range"], "note_trigger/range", events=257, local=[1, 1, 0])

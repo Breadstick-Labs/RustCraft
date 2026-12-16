@@ -1,5 +1,5 @@
 use super::*;
-use crate::furnishings::{Picture, Record, near};
+use crate::furnishings::{Picture, Record, near, within};
 use rustcraft_voxel::machines::{Instrument, Note};
 
 impl Explorer {
@@ -218,7 +218,9 @@ impl Life {
                     }
                 }
             }
-            for (&p, rec) in near(&self.furnishings.records, feet) {
+            // Records emit the same notes. Include every audible source
+            // even when no second player is standing closer to it.
+            for (&p, rec) in within(&self.furnishings.records, feet, Note::RADIUS as u32) {
                 if at(w, p) != Block::Jukebox {
                     records.push(p);
                     continue;
