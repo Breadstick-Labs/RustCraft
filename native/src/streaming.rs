@@ -1,3 +1,4 @@
+pub(crate) use crate::terrain::neighbors;
 use crate::terrain::{ColumnVertex, mesh_column};
 use crate::workers::Workers;
 use rustcraft_voxel::{ChunkPos, Column, World};
@@ -10,23 +11,6 @@ pub const VIEW_DISTANCE: i32 = 8;
 const MAX_UPLOADS: usize = 8;
 const UPLOAD_BUDGET: std::time::Duration = std::time::Duration::from_micros(750);
 const MAX_UPLOAD_BYTES: usize = 2 * 1024 * 1024;
-
-pub(crate) fn neighbors(p: ChunkPos) -> [ChunkPos; 8] {
-    [
-        (-1, 0),
-        (1, 0),
-        (0, -1),
-        (0, 1),
-        (-1, -1),
-        (1, -1),
-        (-1, 1),
-        (1, 1),
-    ]
-    .map(|(dx, dz)| ChunkPos {
-        x: p.x.saturating_add(dx),
-        z: p.z.saturating_add(dz),
-    })
-}
 
 fn near(p: ChunkPos, center: ChunkPos, radius: i32) -> bool {
     p.x.abs_diff(center.x) <= radius as u32 && p.z.abs_diff(center.z) <= radius as u32

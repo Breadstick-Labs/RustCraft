@@ -1,0 +1,414 @@
+//! Script editing and frame-accurate playback in the Studio window.
+mod controls;
+mod monitor;
+mod source;
+#[cfg(test)]
+mod tests;
+
+use super::super::ui::{INK, MINT, PANEL, SELECTED, SOFT};
+use super::*;
+use egui::{Color32, FontId, Key, RichText, Ui, vec2};
+use std::{
+    sync::{Arc, atomic::Ordering, mpsc::TryRecvError},
+    time::Duration,
+};
+use worker::{Reply, Request, Worker};
+
+const GOLD: Color32 = Color32::from_rgb(248, 198, 118);
+
+struct Document {
+    title: String,
+    text: String,
+}
+
+struct Playback {
+    film: Arc<Script>,
+    worker: Worker,
+    shown: Option<(u32, egui::TextureHandle, Camera, String)>,
+    busy: bool,
+    prepared: bool,
+    progress: Option<(u32, u32)>,
+}
+
+pub(in crate::renderer::studio) struct Editor {
+    pub(in crate::renderer::studio) terrain: Option<pack::Action>,
+    doc: Document,
+    saved: String,
+    replace: Option<Document>,
+    playback: Option<Playback>,
+    number: u32,
+    playing: bool,
+    due: f64,
+    apply: bool,
+    prepare: bool,
+    help: bool,
+    close: bool,
+    exit: bool,
+    note: Result<String, String>,
+}
+
+impl Editor {
+    pub fn new() -> Self {
+        Self {
+            terrain: None,
+            doc: Document {
+                title: "Workshop".into(),
+                text: WORKSHOP.into(),
+            },
+            saved: WORKSHOP.into(),
+            replace: None,
+            playback: None,
+            number: 0,
+            playing: false,
+            due: 0.,
+            apply: true,
+            prepare: false,
+            help: false,
+            close: false,
+            exit: false,
+            note: Ok(String::new()),
+        }
+    }
+
+    pub fn confirm_close(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.exit
+            && (self.doc.text != self.saved || self.working())
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.playing = false;
+            self.close = true;
+        }
+        if self.close {
+            let modal = egui::Modal::new("close studio".into()).show(ctx, |ui| {
+                ui.heading("Close QA Studio?");
+                if self.doc.text != self.saved {
+                    ui.label("This script has unsaved changes.");
+                }
+                if self.working() {
+                    ui.label("Closing stops the current job. A partial export may remain.");
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Keep Studio open").clicked() {
+                        self.close = false;
+                    }
+                    if ui.button("Discard and close").clicked() {
+                        self.exit = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                });
+            });
+            if modal.should_close() {
+                self.close = false;
+            }
+        }
+    }
+
+    pub fn open(&mut self, path: &Path) {
+        match Script::read(path) {
+            Ok(text) => self.replace(Document {
+                title: path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                text,
+            }),
+            Err(err) => {
+                self.apply = false;
+                self.note = Err(format!("{err:#}"));
+            }
+        }
+    }
+
+    pub fn prepare_on_open(&mut self) {
+        self.prepare = self.apply;
+    }
+
+    pub fn working(&self) -> bool {
+        self.playback.as_ref().is_some_and(|p| p.progress.is_some())
+    }
+
+    pub fn reload(&mut self) {
+        self.playing = false;
+        self.prepare = false;
+        self.apply = true;
+    }
+
+    fn replace(&mut self, doc: Document) {
+        self.playing = false;
+        if self.doc.text != self.saved {
+            self.replace = Some(doc);
+        } else {
+            self.load(doc);
+        }
+    }
+
+    fn load(&mut self, doc: Document) {
+        self.number = 0;
+        self.saved = doc.text.clone();
+        self.doc = doc;
+        self.reload();
+    }
+
+    fn compile(&mut self, ctx: &egui::Context, state: &RenderState, pixels: &image::RgbaImage) {
+        self.apply = false;
+        self.playing = false;
+        self.playback = None;
+        match Script::parse(&self.doc.text) {
+            Ok(script) => {
+                let film = Arc::new(script);
+                self.number = self.number.min(film.length - 1);
+                let worker = Worker::new(
+                    ctx.clone(),
+                    state.clone(),
+                    pixels.clone(),
+                    self.doc.text.clone(),
+                    film.clone(),
+                );
+                self.playback = Some(Playback {
+                    film,
+                    worker,
+                    shown: None,
+                    busy: false,
+                    prepared: false,
+                    progress: None,
+                });
+                self.note = Ok(String::new());
+            }
+            Err(e) => self.note = Err(format!("{e:#}")),
+        }
+    }
+
+    fn save(&mut self, path: &Path) -> Result<()> {
+        ensure!(
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("shot")),
+            "Choose a .shot file"
+        );
+        ensure!(
+            self.doc.text.len() <= script::MAX_SOURCE,
+            "Script exceeds 512 KiB"
+        );
+        let mut file = tempfile::NamedTempFile::new_in(path.parent().context("Select a folder")?)?;
+        file.write_all(self.doc.text.as_bytes())?;
+        file.flush()?;
+        file.persist(path)?;
+        self.saved = self.doc.text.clone();
+        self.doc.title = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        Ok(())
+    }
+
+    fn poll(&mut self, ctx: &egui::Context) {
+        let Some(p) = &mut self.playback else {
+            return;
+        };
+        while p.busy {
+            let reply = match p.worker.replies.try_recv() {
+                Ok(r) => r,
+                Err(TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(80));
+                    break;
+                }
+                Err(TryRecvError::Disconnected) => {
+                    Reply::Failed("Renderer stopped. Apply to restart.".into())
+                }
+            };
+            match reply {
+                Reply::Progress(n, total) => {
+                    p.progress = Some((n, total));
+                    continue;
+                }
+                Reply::Still(still) => {
+                    let [w, h] = [still.image.width() as usize, still.image.height() as usize];
+                    let image =
+                        egui::ColorImage::from_rgba_unmultiplied([w, h], still.image.as_raw());
+                    let texture = if let Some((_, mut old, ..)) = p.shown.take() {
+                        old.set(image, egui::TextureOptions::LINEAR);
+                        old
+                    } else {
+                        ctx.load_texture("Film preview", image, egui::TextureOptions::LINEAR)
+                    };
+                    p.shown = Some((still.number, texture, still.camera, still.digest));
+                }
+                Reply::Prepared => {
+                    p.prepared = true;
+                    self.note = Ok("Preview ready. Press Play or Space.".into());
+                }
+                Reply::Done(msg) => self.note = Ok(msg),
+                Reply::Failed(e) => {
+                    self.playing = false;
+                    self.note = Err(e);
+                    if p.progress.is_none() {
+                        self.playback = None;
+                        return;
+                    }
+                }
+            }
+            p.progress = None;
+            p.busy = false;
+        }
+    }
+
+    fn request(&mut self, request: Request) {
+        let Some(p) = &mut self.playback else {
+            return;
+        };
+        if p.busy {
+            return;
+        }
+        if !matches!(request, Request::Frame(_)) {
+            self.playing = false;
+            self.note = Ok(String::new());
+            p.progress = Some((0, 0));
+        }
+        p.worker.cancel.store(false, Ordering::Relaxed);
+        if p.worker.send.send(request).is_ok() {
+            p.busy = true;
+        } else {
+            self.playback = None;
+            self.note = Err("Renderer stopped. Apply to restart.".into());
+        }
+    }
+
+    fn advance(&mut self, ctx: &egui::Context) {
+        let Some(p) = &self.playback else {
+            return;
+        };
+        if p.busy {
+            return;
+        }
+        if p.shown.as_ref().is_none_or(|s| s.0 != self.number) {
+            self.request(Request::Frame(self.number));
+        } else if std::mem::take(&mut self.prepare) {
+            self.request(Request::Prepare);
+        } else if self.playing {
+            let now = ctx.input(|i| i.time);
+            if now >= self.due {
+                self.number = (self.number + 1) % p.film.length;
+                // Anchor playback to the clock while always presenting every
+                // frame. Never speed up to catch up after a slow render.
+                let interval = 1. / f64::from(p.film.fps);
+                self.due = if self.due == 0. || now - self.due > interval {
+                    now + interval
+                } else {
+                    self.due + interval
+                };
+                self.request(Request::Frame(self.number));
+            } else {
+                ctx.request_repaint_after(Duration::from_secs_f64(self.due - now));
+            }
+        } else {
+            self.due = 0.;
+        }
+    }
+
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        state: &RenderState,
+        pixels: &image::RgbaImage,
+        pack_path: Option<&Path>,
+        pack_message: Option<&Result<String, String>>,
+    ) -> bool {
+        self.poll(ctx);
+        let working = self.working();
+        if !working && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Enter)) {
+            self.reload();
+        }
+        let panel = egui::Frame::new().fill(PANEL).inner_margin(12);
+        let back = egui::TopBottomPanel::top("script controls")
+            .frame(panel)
+            .show(ctx, |ui| self.toolbar(ui, pack_path.is_some()))
+            .inner;
+        if back {
+            self.playing = false;
+            return true;
+        }
+        if self.apply {
+            self.compile(ctx, state, pixels);
+        }
+        egui::TopBottomPanel::bottom("script status")
+            .frame(panel)
+            .show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(path) = pack_path {
+                        let name = path.file_name().unwrap_or_default().to_string_lossy();
+                        ui.colored_label(MINT, format!("{name}  ·  F5 reload"));
+                        ui.separator();
+                    }
+                    match pack_message {
+                        Some(Err(err)) => {
+                            ui.colored_label(Color32::LIGHT_RED, err);
+                        }
+                        Some(Ok(msg)) if !msg.is_empty() && pack_path.is_none() => {
+                            ui.colored_label(MINT, msg);
+                        }
+                        _ => {}
+                    }
+                    match &self.note {
+                        Ok(msg) if msg.is_empty() => {
+                            ui.colored_label(
+                                SOFT,
+                                "Ctrl/Cmd + Enter to apply    ·    Space to play    ·    Arrow keys to step",
+                            );
+                        }
+                        Ok(msg) => {
+                            ui.colored_label(MINT, msg);
+                        }
+                        Err(e) => {
+                            ui.colored_label(Color32::LIGHT_RED, e);
+                        }
+                    }
+                });
+            });
+        let width = ctx.screen_rect().width();
+        egui::SidePanel::left("script text")
+            .width_range(300.0..=(width - 440.).max(300.))
+            .default_width((width * 0.43).max(300.))
+            .resizable(true)
+            .frame(panel.fill(INK))
+            .show(ctx, |ui| self.source(ui, working));
+        egui::CentralPanel::default()
+            .frame(panel)
+            .show(ctx, |ui| self.monitor(ui));
+        if self.replace.is_some() {
+            let mut discard = false;
+            let mut keep = false;
+            let r = egui::Modal::new("replace draft".into()).show(ctx, |ui| {
+                ui.heading("Replace unsaved script?");
+                ui.label("Open the selected script and discard these edits?");
+                ui.horizontal(|ui| {
+                    keep = ui.button("Keep editing").clicked();
+                    discard = ui.button("Discard and open").clicked();
+                });
+            });
+            if discard {
+                let doc = self.replace.take().unwrap();
+                self.load(doc);
+            } else if keep || r.should_close() {
+                self.replace = None;
+            }
+        }
+        if self.help {
+            egui::Window::new("Writing a shot")
+                .open(&mut self.help)
+                .resizable(true)
+                .default_width(470.)
+                .show(ctx, |ui| {
+                    ui.label("Choose New or Workshop. Edit the source, apply it, then check all frames.");
+                    ui.label("Each shot starts with a fresh seeded world at local frame zero.");
+                    ui.monospace(STARTER);
+                    ui.label("Set the camera eye, aim and vertical FOV in degrees. Choose cut, linear or smooth on the destination key.");
+                    ui.label("Player poses use feet, yaw and pitch in radians. Use ID:meta for items and block names or #state for edits.");
+                    ui.label("See docs/shot-scripting.md for all commands.");
+                });
+        }
+        self.advance(ctx);
+        false
+    }
+}

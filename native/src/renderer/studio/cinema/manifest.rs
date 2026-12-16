@@ -1,0 +1,167 @@
+//! Keep a reproducible take separate from its artwork and encoder.
+use super::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Manifest {
+    pub format: u8,
+    pub version: String,
+    pub adapter: String,
+    pub backend: String,
+    pub script_sha256: String,
+    pub terrain_sha256: String,
+    pub size: [u32; 2],
+    #[serde(default)]
+    pub selection: Selection,
+    pub fps: u32,
+    pub samples: u32,
+    pub shutter: f32,
+    pub length: u32,
+    pub start: u32,
+    pub frames: Vec<Exposure>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Exposure {
+    pub number: u32,
+    pub shot: String,
+    pub local: u32,
+    pub tick: u64,
+    pub camera: Camera,
+    pub scene_sha256: String,
+    pub rgba_sha256: String,
+}
+
+impl Manifest {
+    pub fn write(&self, dir: &Path) -> Result<()> {
+        // Mark completion only after every PNG and the entire manifest are flushed.
+        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+        let mut out = std::io::BufWriter::new(&mut temp);
+        serde_json::to_writer_pretty(&mut out, self)?;
+        out.flush()?;
+        drop(out);
+        temp.persist_noclobber(dir.join("film.json"))?;
+        Ok(())
+    }
+
+    fn read(dir: &Path) -> Result<Self> {
+        use std::io::Read;
+        let path = dir.join("film.json");
+        let mut bytes = Vec::new();
+        fs::File::open(&path)
+            .with_context(|| format!("open completed take {}", path.display()))?
+            .take(64 * 1024 * 1024)
+            .read_to_end(&mut bytes)?;
+        let take: Self = serde_json::from_slice(&bytes)?;
+        let source = Script::read(&dir.join("source.shot"))?;
+        ensure!(
+            hash(source.as_bytes()) == take.script_sha256,
+            "source.shot has changed in {}",
+            dir.display()
+        );
+        let film = Script::parse(&source)?;
+        let selected = take.selection.frames(&film)?;
+        ensure!(
+            take.format == 1
+                && take.length == film.length
+                && take.fps == film.fps
+                && take.start == film.start
+                && take.samples == film.samples
+                && take.shutter == film.shutter
+                && take.size == take.selection.size(&film)
+                && !take.frames.is_empty(),
+            "invalid capture settings in {}",
+            path.display()
+        );
+        let mut numbers = (0..film.length).filter(|&n| selected(n));
+        for row in &take.frames {
+            let n = row.number;
+            ensure!(numbers.next() == Some(n), "invalid output frame {n}");
+            let (i, local) = film.locate(n);
+            ensure!(
+                film.shots[i].name == row.shot
+                    && local == row.local
+                    && row.tick == u64::from(local) * 20 / u64::from(film.fps),
+                "invalid shot timing for frame {n}"
+            );
+        }
+        ensure!(numbers.next().is_none(), "incomplete frame selection");
+        Ok(take)
+    }
+
+    fn verify(&self, dir: &Path, row: &Exposure) -> Result<()> {
+        let file = dir.join(format!("{:04}.png", row.number));
+        let reader = image::ImageReader::open(&file)
+            .with_context(|| format!("open {}", file.display()))?
+            .with_guessed_format()?;
+        ensure!(
+            reader.format() == Some(image::ImageFormat::Png)
+                && reader.into_dimensions()? == self.size.into(),
+            "unexpected dimensions or format for {}",
+            file.display()
+        );
+        let img = image::open(&file)?.into_rgba8();
+        ensure!(
+            hash(img.as_raw()) == row.rgba_sha256,
+            "pixels have changed in {}",
+            file.display()
+        );
+        Ok(())
+    }
+}
+
+pub(super) fn compare(base: &Path, take: &Path, art: bool) -> Result<()> {
+    let a = Manifest::read(base)?;
+    let b = Manifest::read(take)?;
+    ensure!(
+        a.fps == b.fps
+            && a.length == b.length
+            && a.start == b.start
+            && a.size == b.size
+            && a.samples == b.samples
+            && a.shutter == b.shutter,
+        "capture settings differ"
+    );
+    let mut changed = 0;
+    let mut first = None;
+    for frame in &b.frames {
+        let n = frame.number;
+        let i = a
+            .frames
+            .binary_search_by_key(&n, |f| f.number)
+            .map_err(|_| anyhow::anyhow!("missing reference for frame {n}"))?;
+        let original = &a.frames[i];
+        ensure!(
+            original.shot == frame.shot
+                && original.local == frame.local
+                && original.camera == frame.camera
+                && original.scene_sha256 == frame.scene_sha256,
+            "scene changed at output frame {n} ({} frame {})",
+            frame.shot,
+            frame.local
+        );
+        a.verify(base, original)?;
+        b.verify(take, frame)?;
+        if original.rgba_sha256 != frame.rgba_sha256 {
+            changed += 1;
+            first.get_or_insert(n);
+        }
+    }
+    println!(
+        "{} matched scene and timing · {changed} changed {} · terrain atlas {}",
+        frame_count(b.frames.len() as u32),
+        if changed == 1 { "image" } else { "images" },
+        if a.terrain_sha256 == b.terrain_sha256 {
+            "unchanged"
+        } else {
+            "changed"
+        }
+    );
+    if let Some(n) = first {
+        ensure!(
+            art,
+            "pixel changes begin at frame {n}. Use --art to allow artwork changes"
+        );
+    }
+    Ok(())
+}

@@ -4,11 +4,11 @@ use egui::{
 };
 use rustcraft_survival::labels::durability;
 
-const INK: Color32 = Color32::from_rgb(18, 23, 30);
-const PANEL: Color32 = Color32::from_rgb(27, 34, 43);
-const SOFT: Color32 = Color32::from_rgb(158, 175, 192);
-const MINT: Color32 = Color32::from_rgb(139, 225, 188);
-const SELECTED: Color32 = Color32::from_rgb(40, 69, 69);
+pub(super) const INK: Color32 = Color32::from_rgb(18, 23, 30);
+pub(super) const PANEL: Color32 = Color32::from_rgb(27, 34, 43);
+pub(super) const SOFT: Color32 = Color32::from_rgb(158, 175, 192);
+pub(super) const MINT: Color32 = Color32::from_rgb(139, 225, 188);
+pub(super) const SELECTED: Color32 = Color32::from_rgb(40, 69, 69);
 const CATALOG_WIDTH: f32 = 268.;
 const PANEL_MARGIN: i8 = 14;
 const NAME_OFFSET: f32 = 46.;
@@ -44,6 +44,9 @@ impl Filter {
 
 pub(super) struct Studio {
     stage: Stage,
+    pixels: image::RgbaImage,
+    editor: Option<cinema::Editor>,
+    scripting: bool,
     wardrobe: skin::Wardrobe,
     targets: [(Target, egui::TextureId); 4],
     atlas: egui::TextureHandle,
@@ -97,6 +100,9 @@ impl Studio {
         let items = catalog::items();
         Self {
             stage,
+            pixels: pixels.clone(),
+            editor: None,
+            scripting: false,
             wardrobe: skin::Wardrobe::new(ctx, skin::ranger()),
             targets,
             sprites: item_art::sprite_texture(ctx),
@@ -219,19 +225,47 @@ impl Studio {
     }
 
     fn reload(&mut self, ctx: &egui::Context) {
-        let Some(path) = self.pack.as_ref() else {
-            return;
+        if self.pack.is_some() {
+            self.terrain(ctx, pack::Action::Reload);
+        }
+    }
+
+    fn terrain(&mut self, ctx: &egui::Context, action: pack::Action) {
+        let path = match action {
+            pack::Action::Template(path) => {
+                self.pack_message = Some(
+                    pack::template(&path)
+                        .map(|_| format!("Saved original to {}", path.display()))
+                        .map_err(|e| format!("Choose a new PNG file. {e:#}")),
+                );
+                ctx.request_repaint();
+                return;
+            }
+            pack::Action::Reload => self.pack.clone(),
+            pack::Action::Original => None,
+            pack::Action::Open(path) => Some(path),
         };
-        self.pack_message = Some(match textures::load_png(path) {
+        let result = path.as_deref().map(textures::load_png).transpose();
+        self.pack_message = Some(match result {
             Ok(pixels) => {
+                let pixels = pixels.unwrap_or_else(textures::original);
                 self.stage
                     .gpu
                     .upload_atlas(&self.stage.state.queue, &pixels);
                 item_art::install(ctx, &pixels);
                 self.atlas = source(ctx, "Terrain source", &pixels);
                 self.variants = source(ctx, "Variant art", &textures::variants::row(&pixels));
+                self.pixels = pixels;
+                self.pack = path;
+                if let Some(editor) = &mut self.editor {
+                    editor.reload();
+                }
                 self.rendered = None;
-                Ok("Reloaded".to_owned())
+                Ok(if self.pack.is_some() {
+                    "Loaded".into()
+                } else {
+                    "Using original terrain".into()
+                })
             }
             Err(err) => Err(format!("Kept previous atlas. {err}")),
         });
@@ -261,8 +295,18 @@ impl Studio {
     fn browser(&mut self, ui: &mut Ui) -> bool {
         ui.add_space(4.);
         ui.horizontal(|ui| {
-            ui.heading(RichText::new("Item Studio").size(22.).strong());
-            ui.label(RichText::new("DEV").monospace().color(MINT));
+            ui.heading(RichText::new("QA Studio").size(19.).strong());
+            if ui
+                .button(RichText::new("Scripts").color(MINT))
+                .on_hover_text("Direct a scene, check frames and record a film")
+                .clicked()
+            {
+                self.open_scripts(None, false);
+                ui.ctx().request_repaint();
+            }
+            if let Some(action) = pack::menu(ui, self.pack.is_some()) {
+                self.terrain(ui.ctx(), action);
+            }
         });
         ui.add_space(4.);
         let search = ui.add(
@@ -953,9 +997,39 @@ impl Studio {
         self.elapsed = 0.;
     }
 
+    pub(super) fn open_scripts(&mut self, path: Option<&Path>, prepare: bool) {
+        self.playing = false;
+        self.scripting = true;
+        let editor = self.editor.get_or_insert_with(cinema::Editor::new);
+        if let Some(path) = path {
+            editor.open(path);
+            if prepare {
+                editor.prepare_on_open();
+            }
+        }
+    }
+
     pub(super) fn show(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.key_pressed(Key::F5)) {
+        if ctx.input(|i| i.key_pressed(Key::F5))
+            && !self.editor.as_ref().is_some_and(cinema::Editor::working)
+        {
             self.reload(ctx);
+        }
+        if self.scripting {
+            let editor = self.editor.as_mut().unwrap();
+            if editor.show(
+                ctx,
+                &self.stage.state,
+                &self.pixels,
+                self.pack.as_deref(),
+                self.pack_message.as_ref(),
+            ) {
+                self.scripting = false;
+                ctx.request_repaint();
+            } else if let Some(action) = editor.terrain.take() {
+                self.terrain(ctx, action);
+            }
+            return;
         }
         let frame = egui::Frame::new().fill(PANEL).inner_margin(PANEL_MARGIN);
         let result = egui::SidePanel::left("catalog")
@@ -1025,15 +1099,12 @@ impl Studio {
                         if ui.button("Reload  ·  F5").clicked() {
                             self.reload(ctx);
                         }
-                        match &self.pack_message {
-                            Some(Ok(message)) => {
-                                ui.colored_label(MINT, message);
-                            }
-                            Some(Err(err)) => {
-                                ui.colored_label(Color32::LIGHT_RED, err);
-                            }
-                            None => {}
-                        }
+                    }
+                    if let Some(message) = &self.pack_message {
+                        match message {
+                            Ok(message) => ui.colored_label(MINT, message),
+                            Err(err) => ui.colored_label(Color32::LIGHT_RED, err),
+                        };
                     }
                 })
             });
@@ -1046,6 +1117,9 @@ impl Studio {
 impl eframe::App for Studio {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.show(ctx);
+        if let Some(editor) = &mut self.editor {
+            editor.confirm_close(ctx);
+        }
     }
 }
 
@@ -1409,5 +1483,17 @@ mod tests {
         press(&mut studio, Key::F5, egui::Modifiers::NONE);
         assert_ne!(studio.atlas.id(), atlas);
         assert!(matches!(studio.pack_message, Some(Ok(_))));
+        let alternate = path.with_file_name("alternate.png");
+        let mut wood = pixels.clone();
+        wood[(48, 48)] = image::Rgba([112, 194, 187, 255]);
+        wood.save(&alternate).unwrap();
+        studio.terrain(&ctx, pack::Action::Open(alternate.clone()));
+        assert_eq!(studio.pixels, wood);
+        studio.terrain(&ctx, pack::Action::Open(path.with_file_name("missing.png")));
+        assert_eq!(studio.pack.as_ref(), Some(&alternate));
+        assert_eq!(studio.pixels, wood);
+        studio.terrain(&ctx, pack::Action::Original);
+        assert!(studio.pack.is_none());
+        assert_eq!(studio.pixels, pixels);
     }
 }

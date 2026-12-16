@@ -1,6 +1,24 @@
 //! Merge adjacent visible faces before uploading a column to the GPU.
 use rustcraft_voxel::{Block, ChunkPos, Column, HEIGHT, WIDTH, water};
 
+// Cardinal sides first, then the corner neighbors used by the lighting solver.
+pub(crate) fn neighbors(p: ChunkPos) -> [ChunkPos; 8] {
+    [
+        (-1, 0),
+        (1, 0),
+        (0, -1),
+        (0, 1),
+        (-1, -1),
+        (1, -1),
+        (-1, 1),
+        (1, 1),
+    ]
+    .map(|(dx, dz)| ChunkPos {
+        x: p.x.saturating_add(dx),
+        z: p.z.saturating_add(dz),
+    })
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {

@@ -1,0 +1,27 @@
+// First-person camera, alternating movement and hand actions.
+film 1
+size 960 540
+fps 30
+shutter 3 0.4
+
+shot Homecoming 120
+world 16427 805 69 -660 3
+stage interior
+clock 12800
+
+player Lee grove
+pov Lee 70
+pose Lee 9, 0, 0 | -pi/2, -0.12
+at 32 pose Lee smooth 5.75, 0, 0 | -pi/2, -0.28
+at 46 pose Lee cut 5.75, 0, 0 | -pi/2, -0.28
+at 86 pose Lee smooth 1, 0, 0 | -pi/2, -0.05
+at 114 pose Lee smooth 1, 0, 0 | -0.32, -0.22
+hold Lee 50
+at 36 swing Lee
+at 40 use 4 1 0
+at 40 expect 4 0 0 OpenWoodDoorEast
+at 40 expect 4 1 0 UpperOpenWoodDoorEast
+at 84 use 4 0 0
+at 84 expect 4 0 0 WoodDoorEast
+at 90 hold Lee 260
+at 96 meal Lee 260

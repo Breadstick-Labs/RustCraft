@@ -1,9 +1,9 @@
-//! Development-only item bench. The window and batch review sheets share
+//! QA Studio. The window and batch review sheets share
 //! this stage and the game's actual landscape, actor, and hand passes.
 mod catalog;
-#[cfg(test)]
 mod cinema;
 mod export;
+mod pack;
 #[cfg(test)]
 mod tests;
 mod ui;
@@ -28,7 +28,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "Usage: --item-studio [--pack terrain.png] [export DIRECTORY | preview KEY FILE.png [underside | row-x | row-z | corner | cross | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]]]";
+pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--pack terrain.png] [export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | film SCRIPT DIRECTORY [--preview] [--mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -40,6 +40,9 @@ const HAND_FRAMES: [(&str, [u32; 2]); 4] = [
 ];
 
 pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
+    if matches!(args, [opt] if opt == "--smoke-test") {
+        return cinema::smoke_test().map_err(Into::into);
+    }
     let (pack, args) = match args {
         [flag, path, rest @ ..] if flag == "--pack" => (Some(PathBuf::from(path)), rest),
         _ => (None, args),
@@ -54,7 +57,13 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
         ..Default::default()
     };
     match args {
-        [] => {
+        args if args.is_empty()
+            || (args[0] == "edit"
+                && (args.len() <= 2 || matches!(args,[_,_,opt] if opt=="--prepare"))) =>
+        {
+            let scripting = !args.is_empty();
+            let prepare = args.len() == 3;
+            let path = args.get(1).map(PathBuf::from);
             let options = eframe::NativeOptions {
                 renderer: eframe::Renderer::Wgpu,
                 wgpu_options: config,
@@ -66,19 +75,24 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
                 ..Default::default()
             };
             eframe::run_native(
-                "RustCraft · Item Studio",
+                "RustCraft QA Studio",
                 options,
                 Box::new(move |cc| {
-                    Ok(Box::new(ui::Studio::new(
+                    let mut studio = ui::Studio::new(
                         &cc.egui_ctx,
-                        cc.wgpu_render_state
-                            .clone()
-                            .ok_or("Item Studio needs WGPU")?,
+                        cc.wgpu_render_state.clone().ok_or("QA Studio needs WGPU")?,
                         &pixels,
                         pack,
-                    )))
+                    );
+                    if scripting {
+                        studio.open_scripts(path.as_deref(), prepare);
+                    }
+                    Ok(Box::new(studio))
                 }),
             )?;
+        }
+        [mode, ..] if mode == "check" || mode == "film" || mode == "compare" => {
+            cinema::run(config, &pixels, args).map_err(|e| format!("{e:#}"))?;
         }
         [mode, dir] if mode == "export" => export::run(config, Path::new(dir), &pixels, pack)?,
         [mode, key, path, rest @ ..] if mode == "preview" => export::preview(
@@ -739,7 +753,7 @@ fn texture(
     extra: wgpu::TextureUsages,
 ) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("Item Studio"),
+        label: Some("QA Studio"),
         size: wgpu::Extent3d {
             width,
             height,
@@ -797,7 +811,7 @@ impl Target {
 
     fn begin<'a>(&self, encoder: &'a mut wgpu::CommandEncoder) -> wgpu::RenderPass<'a> {
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Item Studio scene"),
+            label: Some("QA Studio scene"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &self.color,
                 resolve_target: None,
@@ -826,5 +840,5 @@ impl Target {
 
 fn slot(p: &egui::Painter, rect: egui::Rect, stack: Stack) {
     p.rect_filled(rect, 2., egui::Color32::from_rgb(43, 44, 61));
-    crate::survival_ui::paint_slot(p, rect, rustcraft_survival::Slot::Belt(0), Some(stack));
+    item_art::paint_slot(p, rect, rustcraft_survival::Slot::Belt(0), Some(stack));
 }

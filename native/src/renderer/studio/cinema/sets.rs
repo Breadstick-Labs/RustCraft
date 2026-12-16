@@ -2,7 +2,12 @@
 use super::*;
 use Block::*;
 
-impl Shoot {
+impl Scene {
+    fn set(&mut self, x: i32, y: i32, z: i32, material: Block) {
+        let p = self.origin + IVec3::new(x, y, z);
+        self.world.set(p.x, p.y, p.z, material);
+    }
+
     fn meadow(&mut self, rx: i32, rz: i32) {
         for x in -rx..=rx {
             for z in -rz..=rz {
@@ -49,9 +54,11 @@ impl Shoot {
             self.set(x, y, z, Log);
         }
     }
-    pub(super) fn build(&mut self, shot: Shot) {
-        match shot {
-            Dawn => {
+    pub(super) fn build(&mut self, set: Set) {
+        match set {
+            Set::Meadow(x, z) => self.meadow(x, z),
+            Set::Tree(x, z, h) => self.tree(x, z, h),
+            Set::Ridge => {
                 self.meadow(15, 8);
                 for x in 16..22 {
                     for z in -8..=8 {
@@ -78,7 +85,7 @@ impl Shoot {
                     }
                 }
             }
-            Timber => {
+            Set::Grove => {
                 self.meadow(13, 11);
                 for x in -2..=3 {
                     for z in 0..=4 {
@@ -99,9 +106,9 @@ impl Shoot {
                     self.set(x, 0, 2, if x < 0 { Flower } else { Rose });
                 }
             }
-            Crossing => self.bridge(),
-            Charge => self.gate(),
-            Flock | Field => {
+            Set::Bridge => self.bridge(),
+            Set::Gate => self.gate(),
+            Set::Farm => {
                 self.meadow(13, 14);
                 for (x, z, h) in [(-6, -3, 6), (7, -8, 6), (-10, 6, 6)] {
                     self.tree(x, z, h);
@@ -143,7 +150,7 @@ impl Shoot {
                     self.set(x, 0, -4, Flower);
                 }
             }
-            Portal => {
+            Set::Portal => {
                 self.meadow(11, 12);
                 for x in -1..=2 {
                     for y in -1..=3 {
@@ -186,7 +193,7 @@ impl Shoot {
                     }
                 }
             }
-            Rise | Porch | Supper | Rest => {
+            Set::Lot | Set::Cottage | Set::Interior => {
                 self.meadow(13, 14);
                 for x in -4..=10 {
                     for z in -5..=5 {
@@ -196,12 +203,15 @@ impl Shoot {
                 for (x, z, h) in [(-8, -12, 6), (11, -11, 7), (-5, 13, 5)] {
                     self.tree(x, z, h);
                 }
-                if shot != Rise {
-                    for f in 0..180 {
-                        self.house(f);
+                if set != Set::Lot {
+                    let mut cells = Vec::new();
+                    cottage(|at, x, y, z, b| cells.push((at, x, y, z, b)));
+                    cells.sort_by_key(|cell| cell.0);
+                    for (_, x, y, z, b) in cells {
+                        self.set(x, y, z, b);
                     }
                 }
-                if matches!(shot, Supper | Rest) {
+                if set == Set::Interior {
                     for x in -3..=3 {
                         self.set(
                             x,
@@ -227,162 +237,6 @@ impl Shoot {
                         self.set(x, 0, -2, BedFootNorth);
                     }
                 }
-            }
-        }
-    }
-
-    pub(super) fn edits(&mut self, shot: Shot, f: i32, tick: u64) {
-        if shot == Timber {
-            for (cut, x, y) in [(18, -1, 1), (34, 1, 1), (48, -1, 0), (62, 1, 0)] {
-                if f == cut {
-                    let p = self.origin + glam::ivec3(x, y, 0);
-                    self.set(x, y, 0, Air);
-                    self.gpu.block_effect(p.to_array(), Log, tick, None);
-                    self.refresh();
-                }
-            }
-        }
-        if shot == Rise {
-            self.house(f);
-            if f % 2 == 0 || f == 179 {
-                self.refresh();
-            }
-        }
-    }
-
-    // Assemble the frame course by course, then glaze and light the porch.
-    fn house(&mut self, f: i32) {
-        let mut place = |at, x, y, z, b| {
-            if at == f {
-                self.set(x, y, z, b);
-            }
-        };
-        for x in -4..=5_i32 {
-            for z in -5..=5_i32 {
-                let wall = x.abs() == 4 || z.abs() == 5;
-                place(
-                    5 + (x + 4) * 2 + (z + 5) / 2,
-                    x,
-                    -1,
-                    z,
-                    if wall { StoneBricks } else { Planks },
-                );
-                if !wall || x > 4 {
-                    continue;
-                }
-                for y in 0..4 {
-                    let post =
-                        (x.abs() == 4 && matches!(z.abs(), 1 | 5)) || (z.abs() == 5 && x == 0);
-                    let opening = (x.abs() == 4 && matches!(z.abs(), 2 | 3))
-                        || (z.abs() == 5 && x.abs() == 2);
-                    let b = if post {
-                        Log
-                    } else if x == 4 && z == 0 && y < 2 {
-                        if y == 0 {
-                            WoodDoorEast
-                        } else {
-                            UpperWoodDoorEast
-                        }
-                    } else if opening && matches!(y, 1 | 2) {
-                        Glass
-                    } else if y == 0 {
-                        StoneBricks
-                    } else if y == 3 {
-                        Log
-                    } else {
-                        Planks
-                    };
-                    place(28 + y * 12 + (x + 4) + (z + 5) / 3, x, y, z, b);
-                }
-            }
-        }
-        for z in -5..=5_i32 {
-            let rise = 5 - z.abs();
-            for x in [-4, 4] {
-                for y in 0..rise {
-                    place(
-                        77 + y * 5 + rise,
-                        x,
-                        4 + y,
-                        z,
-                        if y == 1 && z == 0 {
-                            Glass
-                        } else if z == 0 || y == 0 {
-                            Log
-                        } else {
-                            Planks
-                        },
-                    );
-                }
-            }
-        }
-        for side in [-1, 1] {
-            for x in -5..=5_i32 {
-                for i in 0..=6 {
-                    let roof = match (x.abs() == 5, side) {
-                        (true, 1) => StoneBrickStairsNorth,
-                        (true, _) => StoneBrickStairs,
-                        (false, 1) => BrickStairsNorth,
-                        _ => BrickStairs,
-                    };
-                    place(
-                        91 + i * 6 + (x + 5) / 2,
-                        x,
-                        3 + i,
-                        side * (6 - i),
-                        if i == 6 { StoneBricks } else { roof },
-                    );
-                }
-            }
-            for y in 0..=8 {
-                place(67 + y * 3, 6, y, side * 5, Log);
-                place(137 - y * 2, 6, y, side * 5, Air);
-            }
-            for z in 2..=6 {
-                for x in 6..=8 {
-                    place(
-                        147 + x + z,
-                        x,
-                        0,
-                        z * side,
-                        if (z + x) % 2 == 0 { Rose } else { Flower },
-                    );
-                }
-                place(150 + z, 9, 0, z * side, Fence);
-            }
-            for x in 5..=9 {
-                place(150 + x, x, 0, 7 * side, Fence);
-            }
-            for z in [1, 5] {
-                place(143 + z, 5, 2, z * side, WallTorchEast);
-            }
-            place(162, 9, 0, side * 2, Log);
-            place(163, 9, 1, side * 2, Torch);
-            place(148, 2, 1, side * 2, Torch);
-            place(147, 2, 0, side * 2, Planks);
-        }
-        for y in 4..=9 {
-            place(
-                130 + y,
-                -2,
-                y,
-                -3,
-                if y == 9 { StoneBricks } else { Bricks },
-            );
-        }
-        for x in 6..=13 {
-            for z in -1..=1 {
-                place(
-                    153 + x,
-                    x,
-                    -1,
-                    z,
-                    if (x + z) % 5 == 0 {
-                        StoneBricks
-                    } else {
-                        Gravel
-                    },
-                );
             }
         }
     }
@@ -508,6 +362,137 @@ impl Shoot {
         }
         for y in 0..=7 {
             self.set(3, y, 9, Log);
+        }
+    }
+}
+
+// The same blueprint can be placed in full or scheduled over a span of frames.
+pub(super) fn cottage(mut place: impl FnMut(i32, i32, i32, i32, Block)) {
+    for x in -4..=5_i32 {
+        for z in -5..=5_i32 {
+            let wall = x.abs() == 4 || z.abs() == 5;
+            place(
+                5 + (x + 4) * 2 + (z + 5) / 2,
+                x,
+                -1,
+                z,
+                if wall { StoneBricks } else { Planks },
+            );
+            if !wall || x > 4 {
+                continue;
+            }
+            for y in 0..4 {
+                let post = (x.abs() == 4 && matches!(z.abs(), 1 | 5)) || (z.abs() == 5 && x == 0);
+                let opening =
+                    (x.abs() == 4 && matches!(z.abs(), 2 | 3)) || (z.abs() == 5 && x.abs() == 2);
+                let b = if post {
+                    Log
+                } else if x == 4 && z == 0 && y < 2 {
+                    if y == 0 {
+                        WoodDoorEast
+                    } else {
+                        UpperWoodDoorEast
+                    }
+                } else if opening && matches!(y, 1 | 2) {
+                    Glass
+                } else if y == 0 {
+                    StoneBricks
+                } else if y == 3 {
+                    Log
+                } else {
+                    Planks
+                };
+                place(28 + y * 12 + (x + 4) + (z + 5) / 3, x, y, z, b);
+            }
+        }
+    }
+    for z in -5..=5_i32 {
+        let rise = 5 - z.abs();
+        for x in [-4, 4] {
+            for y in 0..rise {
+                place(
+                    77 + y * 5 + rise,
+                    x,
+                    4 + y,
+                    z,
+                    if y == 1 && z == 0 {
+                        Glass
+                    } else if z == 0 || y == 0 {
+                        Log
+                    } else {
+                        Planks
+                    },
+                );
+            }
+        }
+    }
+    for side in [-1, 1] {
+        for x in -5..=5_i32 {
+            for i in 0..=6 {
+                let roof = match (x.abs() == 5, side) {
+                    (true, 1) => StoneBrickStairsNorth,
+                    (true, _) => StoneBrickStairs,
+                    (false, 1) => BrickStairsNorth,
+                    _ => BrickStairs,
+                };
+                place(
+                    91 + i * 6 + (x + 5) / 2,
+                    x,
+                    3 + i,
+                    side * (6 - i),
+                    if i == 6 { StoneBricks } else { roof },
+                );
+            }
+        }
+        for y in 0..=8 {
+            place(67 + y * 3, 6, y, side * 5, Log);
+            place(137 - y * 2, 6, y, side * 5, Air);
+        }
+        for z in 2..=6 {
+            for x in 6..=8 {
+                place(
+                    147 + x + z,
+                    x,
+                    0,
+                    z * side,
+                    if (z + x) % 2 == 0 { Rose } else { Flower },
+                );
+            }
+            place(150 + z, 9, 0, z * side, Fence);
+        }
+        for x in 5..=9 {
+            place(150 + x, x, 0, 7 * side, Fence);
+        }
+        for z in [1, 5] {
+            place(143 + z, 5, 2, z * side, WallTorchEast);
+        }
+        place(162, 9, 0, side * 2, Log);
+        place(163, 9, 1, side * 2, Torch);
+        place(148, 2, 1, side * 2, Torch);
+        place(147, 2, 0, side * 2, Planks);
+    }
+    for y in 4..=9 {
+        place(
+            130 + y,
+            -2,
+            y,
+            -3,
+            if y == 9 { StoneBricks } else { Bricks },
+        );
+    }
+    for x in 6..=13 {
+        for z in -1..=1 {
+            place(
+                153 + x,
+                x,
+                -1,
+                z,
+                if (x + z) % 5 == 0 {
+                    StoneBricks
+                } else {
+                    Gravel
+                },
+            );
         }
     }
 }

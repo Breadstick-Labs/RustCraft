@@ -154,6 +154,10 @@ pub(super) struct Actors {
     chip_buffer: Option<(wgpu::Buffer, u32)>,
     gait: [Gait; MAX_PEERS + 1],
     sampled: Instant,
+    // A staged shoot advances exactly once per output frame. Keep model
+    // submission in first-appearance order for coincident surfaces.
+    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    capture_order: Option<Vec<CreatureModel>>,
     motion: HashMap<u64, Motion>,
     previous_motion: HashMap<u64, Motion>,
     offsets: Vec<[f32; 4]>,
@@ -175,6 +179,8 @@ impl Actors {
             chip_buffer: None,
             gait: std::array::from_fn(|_| Gait::default()),
             sampled: Instant::now(),
+            #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+            capture_order: None,
             motion: HashMap::new(),
             previous_motion: HashMap::new(),
             offsets: Vec::new(),
@@ -196,7 +202,16 @@ impl Actors {
         self.gait[MAX_PEERS].feet
     }
 
+    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    pub(super) fn begin_capture(&mut self) {
+        self.capture_order = Some(Vec::new());
+    }
+
     pub fn interpolation(&self) -> f32 {
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        if self.capture_order.is_some() {
+            return 1.;
+        }
         (self.sampled.elapsed().as_secs_f32() * 20.).min(1.)
     }
 
@@ -379,6 +394,12 @@ impl Actors {
         key: CreatureModel,
     ) -> [f32; 3] {
         let light = columns.light_at(entity.at).map_or(511, u32::from);
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        if let Some(order) = &mut self.capture_order
+            && !self.creature_models.contains_key(&key)
+        {
+            order.push(key);
+        }
         let herd = self
             .creature_models
             .entry(key)
@@ -426,12 +447,7 @@ impl Actors {
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) -> usize {
         pass.set_pipeline(&pipelines.creatures);
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
-        for herd in self.creature_models.values() {
-            if !herd.range.is_empty() {
-                pass.set_vertex_buffer(0, herd.model.slice(..));
-                pass.draw(0..herd.count, herd.range.clone());
-            }
-        }
+        self.draw_herds(pass);
         if let Some((buffer, count)) = &self.dynamic_mesh {
             pass.set_pipeline(&pipelines.actors);
             pass.set_vertex_buffer(0, buffer.slice(..));
@@ -445,7 +461,30 @@ impl Actors {
         self.staging.len()
     }
 
+    fn draw_herds(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let mut draw = |herd: &Herd| {
+            if !herd.range.is_empty() {
+                pass.set_vertex_buffer(0, herd.model.slice(..));
+                pass.draw(0..herd.count, herd.range.clone());
+            }
+        };
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        if let Some(order) = &self.capture_order {
+            for key in order {
+                draw(&self.creature_models[key]);
+            }
+            return;
+        }
+        for herd in self.creature_models.values() {
+            draw(herd);
+        }
+    }
+
     pub fn clear(&mut self) {
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        if let Some(order) = &mut self.capture_order {
+            order.clear();
+        }
         self.contacts.clear();
         self.creature_models.clear();
         self.bursts.clear();

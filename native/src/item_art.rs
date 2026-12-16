@@ -3,6 +3,8 @@
 use eframe::egui::{self, Color32, Painter, Rect, Stroke};
 use rustcraft_survival::Stack;
 mod fixtures;
+mod slot;
+pub(crate) use slot::paint_slot;
 mod sprites;
 pub(crate) use sprites::open_bottle;
 

@@ -27,7 +27,7 @@ pub(super) fn run(
     );
     let state = headless(&config)?;
     let info = state.adapter.get_info();
-    println!("Item Studio on {} ({:?})", info.name, info.backend);
+    println!("QA Studio on {} ({:?})", info.name, info.backend);
     let ctx = egui::Context::default();
     let mut stage = Stage::new(&ctx, state.clone(), pixels);
     let mut items = export_items(&ctx, &mut stage, dir, false)?;
@@ -140,15 +140,9 @@ fn snapshot(
 
 pub(super) fn headless(config: &WgpuConfiguration) -> Result<RenderState> {
     let rt = tokio::runtime::Builder::new_current_thread().build()?;
-    rt.block_on(RenderState::create(
-        config,
-        &wgpu::Instance::default(),
-        None,
-        None,
-        1,
-        false,
-    ))
-    .context("Item Studio needs a WGPU adapter")
+    let instance = rt.block_on(config.wgpu_setup.new_instance());
+    rt.block_on(RenderState::create(config, &instance, None, None, 1, false))
+        .context("QA Studio needs a WGPU adapter")
 }
 
 fn hashes(
@@ -580,14 +574,14 @@ fn paint_card(ctx: &egui::Context, entry: &Entry, images: [egui::TextureId; 4]) 
     }
 }
 
-struct Readback {
+pub(super) struct Readback {
     target: wgpu::Texture,
     buffer: wgpu::Buffer,
     screen: ScreenDescriptor,
 }
 
 impl Readback {
-    fn new(state: &RenderState, size: [u32; 2]) -> Self {
+    pub(super) fn new(state: &RenderState, size: [u32; 2]) -> Self {
         let target = texture(
             &state.device,
             size,
@@ -596,7 +590,7 @@ impl Readback {
         );
         assert!((size[0] * 4).is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
         let buffer = state.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Item Studio readback"),
+            label: Some("QA Studio readback"),
             size: u64::from(size[0] * size[1] * 4),
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -611,7 +605,7 @@ impl Readback {
         }
     }
 
-    fn paint(
+    pub(super) fn paint(
         &self,
         ctx: &egui::Context,
         state: &RenderState,
@@ -649,9 +643,6 @@ impl Readback {
             });
             renderer.render(&mut pass.forget_lifetime(), &shapes, &self.screen);
         }
-        for id in &frame.textures_delta.free {
-            renderer.free_texture(id);
-        }
         encoder.copy_texture_to_buffer(
             self.target.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
@@ -665,6 +656,11 @@ impl Readback {
             self.target.size(),
         );
         queue.submit(cmds.into_iter().chain([encoder.finish()]));
+        // An editor can replace an image in the same frame it stops showing it.
+        // Match egui's window backend and submit its pending writes first.
+        for id in &frame.textures_delta.free {
+            renderer.free_texture(id);
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         let slice = self.buffer.slice(..);
         slice.map_async(wgpu::MapMode::Read, move |result| {

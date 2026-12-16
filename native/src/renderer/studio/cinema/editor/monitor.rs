@@ -1,0 +1,257 @@
+use super::*;
+
+impl Editor {
+    pub(super) fn monitor(&mut self, ui: &mut Ui) {
+        let Some(p) = &self.playback else {
+            ui.centered_and_justified(|ui| ui.label("Apply the script to see the scene here."));
+            return;
+        };
+        let film = &p.film;
+        let (i, local) = film.locate(self.number);
+        let shot = &film.shots[i];
+        ui.horizontal_wrapped(|ui| {
+            ui.heading(&shot.name);
+            ui.label(
+                RichText::new(format!(
+                    "{} × {}   ·   {} fps   ·   {:.2} s",
+                    film.size[0],
+                    film.size[1],
+                    film.fps,
+                    film.length as f64 / f64::from(film.fps)
+                ))
+                .color(SOFT),
+            );
+        });
+        let (rect, _) = ui.allocate_exact_size(
+            vec2(
+                ui.available_width(),
+                (ui.available_height() - 166.).max(140.),
+            ),
+            egui::Sense::hover(),
+        );
+        ui.painter().rect_filled(rect, 3., INK);
+        if let Some((_, image, _, _)) = &p.shown {
+            let size = image.size_vec2();
+            let scale = (rect.width() / size.x).min(rect.height() / size.y);
+            ui.painter().image(
+                image.id(),
+                egui::Rect::from_center_size(rect.center(), size * scale),
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+                Color32::WHITE,
+            );
+        }
+        if p.shown.is_none()
+            || (!self.playing && p.shown.as_ref().is_some_and(|s| s.0 != self.number))
+        {
+            let badge = egui::Rect::from_center_size(rect.center(), vec2(166., 32.));
+            ui.painter().rect_filled(badge, 4., INK);
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                format!("Rendering frame {}", self.number),
+                FontId::proportional(14.),
+                MINT,
+            );
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.monospace(format!(
+                "{}  ·  frame {local} / {}",
+                shot.name,
+                shot.length - 1
+            ));
+            if let Some((n, _, camera, digest)) = &p.shown
+                && *n == self.number
+            {
+                ui.label(
+                    RichText::new(format!(
+                        "FOV {:.1}°   ·   clock {}",
+                        camera.fov, camera.clock
+                    ))
+                    .color(SOFT),
+                )
+                .on_hover_text(format!(
+                    "Eye {:?}\nAim {:?}\nScene {digest}",
+                    camera.eye, camera.aim
+                ));
+            }
+        });
+        if let Some((n, total)) = p.progress {
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    p.worker.cancel.store(true, Ordering::Relaxed);
+                }
+                ui.add(egui::ProgressBar::new(n as f32 / total.max(1) as f32).text(
+                    if n == total && total > 0 {
+                        "Encoding film.mp4…".into()
+                    } else if total == 0 {
+                        "Preparing…".into()
+                    } else {
+                        format!("{n} / {total} frames")
+                    },
+                ));
+            });
+            return;
+        }
+        if !ui.ctx().wants_keyboard_input() {
+            ui.input(|input| {
+                if input.key_pressed(Key::Space) {
+                    self.playing = !self.playing;
+                }
+                if input.key_pressed(Key::ArrowLeft) {
+                    self.playing = false;
+                    self.number = self.number.saturating_sub(1);
+                }
+                if input.key_pressed(Key::ArrowRight) {
+                    self.playing = false;
+                    self.number = (self.number + 1).min(film.length - 1);
+                }
+            });
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add(
+                    egui::Button::new(
+                        RichText::new(if self.playing { "Pause" } else { "▶  Play" })
+                            .strong()
+                            .color(INK),
+                    )
+                    .fill(MINT),
+                )
+                .clicked()
+            {
+                self.playing = !self.playing;
+            }
+            if ui.button("Prev").clicked() {
+                self.playing = false;
+                self.number = self.number.saturating_sub(1);
+            }
+            if ui.button("Next").clicked() {
+                self.playing = false;
+                self.number = (self.number + 1).min(film.length - 1);
+            }
+            ui.label("Frame");
+            if ui
+                .add(egui::DragValue::new(&mut self.number).range(0..=film.length - 1))
+                .changed()
+            {
+                self.playing = false;
+            }
+            ui.label(format!("/ {}", film.length - 1));
+            ui.monospace(format!(
+                "{:02}:{:02}:{:02}",
+                self.number / film.fps / 60,
+                self.number / film.fps % 60,
+                self.number % film.fps
+            ));
+        });
+        if timeline(ui, film, &mut self.number) {
+            self.playing = false;
+        }
+        ui.horizontal_wrapped(|ui| {
+            egui::ComboBox::from_id_salt("shots")
+                .selected_text("Jump to shot")
+                .width(146.)
+                .show_ui(ui, |ui| {
+                    for scene in &film.shots {
+                        if ui
+                            .selectable_label(
+                                false,
+                                format!("{}   ·   {} frames", scene.name, scene.length),
+                            )
+                            .clicked()
+                        {
+                            self.number = film.number(scene, 0);
+                            self.playing = false;
+                        }
+                    }
+                });
+            if ui.button("Start").clicked() {
+                self.playing = false;
+                self.number = 0;
+            }
+            ui.label(
+                RichText::new(format!(
+                    "Seed {}   ·   {} {}",
+                    shot.seed,
+                    shot.cast.len(),
+                    if shot.cast.len() == 1 {
+                        "actor"
+                    } else {
+                        "actors"
+                    }
+                ))
+                .color(SOFT),
+            );
+        });
+    }
+}
+
+fn timeline(ui: &mut Ui, film: &Script, number: &mut u32) -> bool {
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(ui.available_width(), 34.),
+        egui::Sense::click_and_drag(),
+    );
+    let x = |n: u32| rect.left() + rect.width() * n as f32 / film.length as f32;
+    let painter = ui.painter();
+    let (current, _) = film.locate(*number);
+    for (i, shot) in film.shots.iter().enumerate() {
+        let start = film.number(shot, 0);
+        let end = start + shot.length;
+        for (lo, hi) in [
+            (start, end.min(film.length)),
+            (0, end.saturating_sub(film.length)),
+        ] {
+            if hi == lo {
+                continue;
+            }
+            let tile = egui::Rect::from_min_max(
+                egui::pos2(x(lo), rect.top()),
+                egui::pos2(x(hi), rect.bottom()),
+            )
+            .shrink(1.);
+            if tile.width() <= 0. {
+                continue;
+            }
+            painter.rect_filled(tile, 3., if current == i { SELECTED } else { INK });
+            if tile.width() > shot.name.len() as f32 * 7. + 10. {
+                painter.text(
+                    tile.center(),
+                    egui::Align2::CENTER_CENTER,
+                    &shot.name,
+                    FontId::proportional(12.),
+                    if current == i { MINT } else { SOFT },
+                );
+            }
+        }
+    }
+    let position = |pos: egui::Pos2| {
+        (((pos.x - rect.left()) / rect.width() * film.length as f32) as u32).min(film.length - 1)
+    };
+    for shot in &film.shots {
+        for (local, (_, cmd)) in &shot.markers {
+            let n = film.number(shot, *local);
+            let tone = if cmd.contains("camera") { GOLD } else { SOFT };
+            let center = egui::pos2((x(n) + x(n + 1)) * 0.5, rect.bottom() - 4.);
+            painter.circle_filled(center, 1.65, tone);
+        }
+    }
+    if let Some(pos) = response.hover_pos() {
+        let n = position(pos);
+        let (i, local) = film.locate(n);
+        let shot = &film.shots[i];
+        let mut label = format!("{} · frame {local}  /  output {n}", shot.name);
+        if let Some((line, cmd)) = shot.markers.get(&local) {
+            label.push_str(&format!("\nLine {line} · {cmd}"));
+        }
+        response.clone().on_hover_text(label);
+    }
+    let head = x(*number) + rect.width() * 0.5 / film.length as f32;
+    painter.vline(head, rect.y_range(), egui::Stroke::new(2_f32, MINT));
+    if (response.clicked() || response.dragged())
+        && let Some(pos) = response.interact_pointer_pos()
+    {
+        *number = position(pos);
+        return true;
+    }
+    false
+}

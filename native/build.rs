@@ -6,12 +6,22 @@ fn main() -> std::io::Result<()> {
     }
     println!("cargo:rerun-if-changed=assets/icon.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let studio = std::env::var_os("CARGO_FEATURE_ITEM_STUDIO").is_some();
+        let (product, description, filename) = if studio {
+            (
+                "RustCraft QA Studio",
+                "RustCraft QA Studio",
+                "rustcraft-studio.exe",
+            )
+        } else {
+            ("RustCraft", "RustCraft desktop game", "RustCraft.exe")
+        };
         winresource::WindowsResource::new()
             .set_icon("assets/icon.ico")
-            .set("ProductName", "RustCraft")
+            .set("ProductName", product)
             .set("CompanyName", "Breadstick Labs")
-            .set("FileDescription", "RustCraft desktop game")
-            .set("OriginalFilename", "RustCraft.exe")
+            .set("FileDescription", description)
+            .set("OriginalFilename", filename)
             .compile()?;
     }
     Ok(())

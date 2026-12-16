@@ -1,0 +1,145 @@
+use super::*;
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn rehearse_edit_and_seek_in_the_studio_window() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let ctx = egui::Context::default();
+    let pixels = textures::original();
+    let mut catalog = ui::Studio::new(&ctx, state.clone(), &pixels, None);
+    let mut editor = Editor::new();
+    let draw = |e: &mut Editor, size| -> Result<image::RgbaImage> {
+        export::Readback::new(&state, size).paint(&ctx, &state, |ctx| {
+            e.show(ctx, &state, &pixels, None, None);
+        })
+    };
+    let wait = |e: &mut Editor| -> Result<()> {
+        e.advance(&ctx);
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            e.poll(&ctx);
+            if let Err(err) = &e.note {
+                bail!("{err}");
+            }
+            if !e.playback.as_ref().unwrap().busy {
+                break;
+            }
+            ensure!(std::time::Instant::now() < until, "preview timed out");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
+    };
+    let screen = |img: image::RgbaImage, name: &str| -> Result<()> {
+        if let Some(path) = std::env::var_os("RUSTCRAFT_SCRIPT_SCREENSHOTS") {
+            let mut file = fs::File::create_new(PathBuf::from(path).join(name))?;
+            img.write_to(&mut file, image::ImageFormat::Png)?;
+        }
+        Ok(())
+    };
+    let size = [1280, 800];
+    screen(
+        export::Readback::new(&state, size).paint(&ctx, &state, |ctx| catalog.show(ctx))?,
+        "items.png",
+    )?;
+    draw(&mut editor, size)?;
+    wait(&mut editor)?;
+    editor.number = 33;
+    wait(&mut editor)?;
+    draw(&mut editor, size)?;
+    screen(draw(&mut editor, size)?, "workshop.png")?;
+    let digest = editor
+        .playback
+        .as_ref()
+        .unwrap()
+        .shown
+        .as_ref()
+        .unwrap()
+        .3
+        .clone();
+    editor.request(Request::Prepare);
+    wait(&mut editor)?;
+    assert!(editor.playback.as_ref().unwrap().prepared);
+    editor.number = 18;
+    wait(&mut editor)?;
+    editor.number = 33;
+    wait(&mut editor)?;
+    assert_eq!(
+        editor.playback.as_ref().unwrap().shown.as_ref().unwrap().3,
+        digest
+    );
+    // Check the real keyboard path and the transition from the final
+    // frame to frame zero in the cached player.
+    editor.number = 89;
+    wait(&mut editor)?;
+    let press = |e: &mut Editor, key: Key| {
+        let raw = egui::RawInput {
+            events: [true, false]
+                .map(|pressed| egui::Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        let _ = ctx.run(raw, |ctx| {
+            e.show(ctx, &state, &pixels, None, None);
+        });
+    };
+    press(&mut editor, Key::Space);
+    assert!(editor.playing);
+    assert_eq!(editor.number, 0);
+    wait(&mut editor)?;
+    press(&mut editor, Key::Space);
+    assert!(!editor.playing);
+    press(&mut editor, Key::ArrowRight);
+    wait(&mut editor)?;
+    assert_eq!(editor.number, 1);
+    press(&mut editor, Key::ArrowLeft);
+    wait(&mut editor)?;
+    assert_eq!(editor.number, 0);
+    editor.doc.text.push_str("\nat 45 broken\n");
+    editor.reload();
+    draw(&mut editor, size)?;
+    assert!(editor.playback.is_none());
+    assert!(editor.note.as_ref().unwrap_err().contains("broken"));
+    editor.doc.text = editor.saved.clone();
+    editor.replace(Document {
+        title: "Before Nightfall".into(),
+        text: HERO.into(),
+    });
+    assert!(!editor.help);
+    editor.number = 124;
+    draw(&mut editor, size)?;
+    wait(&mut editor)?;
+    screen(draw(&mut editor, size)?, "nightfall.png")?;
+    draw(&mut editor, [896, 630])?;
+    screen(draw(&mut editor, [896, 630])?, "small.png")?;
+    Ok(())
+}
+
+#[test]
+fn save_as_and_switching_examples_protect_the_working_copy() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("my film.shot");
+    let mut editor = Editor::new();
+    editor.doc.text.push_str("\n// Direction notes.\n");
+    editor.replace(Document {
+        title: "New".into(),
+        text: STARTER.into(),
+    });
+    assert!(editor.replace.is_some());
+    assert_ne!(editor.doc.text, editor.saved);
+    editor.replace = None;
+    assert!(editor.save(&temp.path().join("my film.png")).is_err());
+    editor.save(&path)?;
+    assert_eq!(editor.saved, Script::read(&path)?);
+    let mut reopened = Editor::new();
+    reopened.open(&path);
+    assert_eq!(reopened.saved, editor.saved);
+    assert_eq!(reopened.doc.title, "my film.shot");
+    assert!(reopened.replace.is_none());
+    Ok(())
+}

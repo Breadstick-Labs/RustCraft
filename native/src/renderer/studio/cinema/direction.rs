@@ -1,274 +1,457 @@
-//! Camera paths and performer marks for the film and gallery. Angles are in radians except lens FOV.
+//! Shot-local, fixed-rate simulation. Advancing a frame never requires a GPU.
+//! A seek replays every edit and actor snapshot leading up to the target.
 use super::*;
-use std::f32::consts::{FRAC_PI_2, PI};
-fn ease(x: f32) -> f32 {
-    let a = x.clamp(0., 1.);
-    a * a * (3. - 2. * a)
+use script::{Part, Prop, Role};
+use std::collections::BTreeSet;
+
+const CENTER: Vec3 = Vec3::new(0.5, 0., 0.5);
+
+pub(super) struct Scene {
+    pub world: World,
+    pub origin: IVec3,
+    pub order: Vec<ChunkPos>,
+    pub peers: Vec<Peer>,
+    pub life: Life,
+    pub courting: Vec<u64>,
+    pub viewer: Option<Peer>,
+    skins: Vec<Option<Vec<u8>>>,
+    dirty: BTreeSet<ChunkPos>,
+    trace: Sha256,
+    next: u32,
 }
-impl Shoot {
-    fn walk(&mut self, i: usize, feet: Vec3, yaw: f32) {
-        let peer = &mut self.peers[i];
-        peer.feet = (self.origin.as_vec3() + Vec3::new(0.5, 0., 0.5) + feet).to_array();
-        peer.yaw = yaw;
-        peer.pitch = 0.;
-        peer.held = None;
-        peer.swing = 0;
-        peer.gesture = Default::default();
-    }
 
-    fn actor(&mut self, at: Vec3, body: Body) {
-        self.life.entity(
-            (self.origin.as_vec3() + at + vec3(0.5, 0., 0.5)).to_array(),
-            body,
-            10,
-        );
-    }
+#[derive(Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Camera {
+    pub eye: [f32; 3],
+    pub aim: [f32; 3],
+    pub fov: f32,
+    pub clock: u64,
+    pub daylight: f32,
+}
 
-    pub(super) fn direct(&mut self, shot: Shot, t: f32, length: f32) -> Camera {
-        self.life = Life::default();
-        self.courting.clear();
-        let u = t / length;
-        let a = ease(u);
-        let (eye, aim, fov, clock) = match shot {
-            Dawn => {
-                let x = 11.7 * u - 1.8;
-                self.walk(0, vec3(x + 0.5, 0., -1.), FRAC_PI_2);
-                self.walk(1, vec3(x, 0., 1.), FRAC_PI_2);
-                self.actor(
-                    vec3(10. + 1.6 * u, 0., 3.3),
-                    Body::Creature(Creature::Sheep),
-                );
-                let eye = vec3(
-                    -6.78 + (x + 1.88 - 3. * a) * ease((t - 11.) / 15.),
-                    1.12 + 1.05 * a,
-                    -2. + 1.45 * ease(t / 25.) - 0.25 * a,
-                );
-                (
-                    eye,
-                    vec3(x, 1.13 + 0.32 * a, -1.32 - 0.23 * a),
-                    46.,
-                    655. + 110. * u,
-                )
-            }
-            Timber => {
-                self.walk(0, vec3(-1.65, 0., 1.17), 0.43);
-                self.walk(1, vec3(2.27, 0., 0.72), -1.08);
-                for (i, p) in self.peers.iter_mut().enumerate() {
-                    p.held = Some(Stack::one(271));
-                    p.swing = 6 - (((t + if i == 0 { 2. } else { 0. }) * 2. / 3.) as u8 % 6);
-                    p.pitch = if t < 38. {
-                        0.06
-                    } else if t < 63. {
-                        -0.5
-                    } else {
-                        0.55
-                    };
+pub(super) struct Frame {
+    pub tick: u64,
+    pub cameras: Vec<Camera>,
+    pub effects: Vec<([i32; 3], Block)>,
+    pub refresh: BTreeSet<ChunkPos>,
+    pub digest: String,
+}
+
+fn tick(frame: u32, fps: u32) -> u64 {
+    u64::from(frame) * 20 / u64::from(fps)
+}
+
+impl Scene {
+    pub fn new(shot: &Shot) -> Result<Self> {
+        let origin = shot.origin;
+        let mut scene = Self {
+            world: World::with_generator(shot.seed, Generator::WILDERNESS),
+            origin,
+            order: vec![],
+            peers: vec![],
+            life: Life::default(),
+            courting: vec![],
+            viewer: None,
+            skins: vec![],
+            dirty: BTreeSet::new(),
+            trace: Sha256::new(),
+            next: 0,
+        };
+        let center = ChunkPos::at(origin.x, origin.z);
+        let radius = shot.radius;
+        for x in -radius - 1..=radius + 1 {
+            for z in -radius - 1..=radius + 1 {
+                let pos = ChunkPos {
+                    x: center.x + x,
+                    z: center.z + z,
+                };
+                scene.world.column(pos);
+                if x.abs() <= radius && z.abs() <= radius {
+                    scene.order.push(pos);
                 }
-                (
-                    vec3(-3.6 + 4.85 * a, 0.82 + 0.65 * a, 5.53 + 1.16 * a),
-                    vec3(-0.57, 1.05, 0.4),
-                    42.,
-                    2650. + 300. * u,
-                )
             }
-            Rise => {
-                let angle = 1.43 - 1.74 * a;
-                let lift = (PI * u).sin();
-                let radius = 20.5 + 5.3 * lift;
-                for (i, side) in [1., -1.].into_iter().enumerate() {
-                    let ramp = ((t - 66.) / 3.)
-                        .clamp(0., 9.)
-                        .min(((137. - t) / 2.).clamp(0., 9.));
-                    let roof = ease((t - 90.) / 14.) * (1. - ease((t - 107.) / 13.));
-                    let x = 6. + 2. * ease((t - 139.) / 22.);
-                    let z = side * (5. - 3.9 * ease((t - 139.) / 19.));
-                    self.walk(
-                        i,
-                        vec3(x, ramp, z),
-                        -FRAC_PI_2 + side * (0.38 + 0.68 * roof),
-                    );
-                    let p = &mut self.peers[i];
-                    p.held = Some(Stack::one(if t > 90. { 45 } else { 17 }));
-                    p.swing = 6 - (t as u8 % 6);
-                    p.pitch = -0.48;
-                }
-                let eye = vec3(radius * angle.cos(), 4.2 + 12. * lift, radius * angle.sin());
-                let aim = vec3(-angle.sin() * 4.5, 1.25 + 2.85 * a, angle.cos() * 4.5);
-                (eye, aim, 46., 3600. + 7890. * u)
-            }
-            Porch => {
-                let turn = ease((t - 12.) / 24.);
-                for (i, side) in [-1., 1.].into_iter().enumerate() {
-                    self.walk(
-                        i,
-                        vec3(8.2 + 1.35 * ease((t - 35.) / 38.), 0., side * 0.96),
-                        -FRAC_PI_2 + PI * turn * side,
-                    );
-                    self.peers[i].held = Some(Stack::one(50));
-                    self.peers[i].pitch = 0.24 * (1. - turn);
-                }
-                (
-                    vec3(16.4 + 6.5 * a, 1.65 + 3.7 * a, 3.5 - 6.8 * a),
-                    vec3(6., 2.75 + 0.85 * a, 2.2 + 0.85 * a),
-                    49.,
-                    11450. + 1490. * u,
-                )
-            }
-            Crossing => {
-                let z = 13. - 19. * u;
-                self.walk(0, vec3(-0.86, 0., z - 0.55), 0.);
-                self.walk(1, vec3(0.86, 0., z), 0.);
-                let angle = 1.54 * a;
-                let eye = vec3(
-                    -0.21 + 13. * angle.sin() * a,
-                    1.54 + 15. * a,
-                    z + (4.5 + 2. * a) * angle.cos(),
-                );
-                (
-                    eye,
-                    vec3(-1.15 + 0.9 * a, 1., z - 0.6 + 3.1 * a),
-                    46.,
-                    12600. + 300. * u,
-                )
-            }
-            Charge => {
-                let z = 12. - 14.5 * u;
-                self.walk(0, vec3(1.06, 0., z - 0.25), 0.);
-                self.walk(1, vec3(-1.06, 0., z), 0.);
-                for i in 0..18 {
-                    let kind = match i % 7 {
-                        0 => Creature::Blaze,
-                        1 | 4 => Creature::Zombie,
-                        3 => Creature::Creeper,
-                        _ => Creature::Skeleton,
-                    };
-                    let p = vec3(
-                        (i % 6) as f32 * 1.03 - 2.53,
-                        0.,
-                        -10.9 - 1.73 * (i / 6) as f32 + 6.9 * u + 0.5 * (i as f32 * 8.7).sin(),
-                    );
-                    self.actor(p, Body::Creature(kind));
-                }
-                let rise = ease((t - 35.) / 66.);
-                let wipe = ease((t - 120.) / 34.);
-                let eye = vec3(
-                    -0.8 + 0.4 * rise + 3.45 * wipe,
-                    1.3 + 4. * rise - 2.09 * wipe,
-                    z + 5.5 + 3. * rise + 3.76 * wipe,
-                );
-                (
-                    eye,
-                    vec3(-1.05 + 0.1 * rise, 1.35 + 0.5 * rise, z - 1.8),
-                    44.,
-                    12850. + 350. * u,
-                )
-            }
-            Flock => {
-                self.walk(0, vec3(-1.74, 0., -0.95), 2.16);
-                self.peers[0].pitch = -0.39;
-                self.peers[0].held = Some(Stack::one(295));
-                self.peers[0].swing = 6_u8.saturating_sub((t * 0.5) as u8);
-                self.walk(1, vec3(-3.3, 0., -8.), -1.);
-                self.peers[1].held = Some(Stack::one(296));
-                for side in [-1., 1.] {
-                    self.actor(
-                        vec3(
-                            0.25 + side * (1.25 - 0.62 * ease(t / 69.)),
-                            0.,
-                            -0.55 + 0.8 * u,
-                        ),
-                        Body::Creature(Creature::Chicken),
-                    );
-                    if t < 74. {
-                        self.courting.push(self.life.entities.last().unwrap().id);
+        }
+        scene
+            .order
+            .sort_by_key(|p| (p.x - center.x).pow(2) + (p.z - center.z).pow(2));
+        for &set in &shot.sets {
+            scene.build(set);
+        }
+
+        // Fingerprint actual voxels (including the lighting border), not their
+        // textures. A changed generator or set must not pass as a new atlas.
+        scene.trace.update(serde_json::to_vec(&(
+            shot.seed,
+            origin.to_array(),
+            radius,
+            shot.remesh(),
+        ))?);
+        let ids = std::array::from_fn(|i| Block::ALL[i].state_id().to_le_bytes());
+        let mut row = Vec::with_capacity(WIDTH * HEIGHT * WIDTH * 2);
+        for x in center.x - radius - 1..=center.x + radius + 1 {
+            for z in center.z - radius - 1..=center.z + radius + 1 {
+                let col = scene.world.loaded(ChunkPos { x, z }).unwrap();
+                row.clear();
+                for y in 0..HEIGHT {
+                    for z in 0..WIDTH {
+                        row.extend_from_slice(col.map_row(y, z, &ids).as_flattened());
                     }
                 }
-                if t >= 74. {
-                    self.actor(
-                        vec3(0.18, 0., 0.25 + 0.98 * ease((t - 74.) / 46.)),
-                        Body::Young(Creature::Chicken),
-                    );
-                }
-                self.actor(
-                    vec3(2.56 - 0.5 * u, 0., -2.6),
-                    Body::Creature(Creature::Sheep),
-                );
-                (
-                    vec3(1.12 - 1.84 * a, 1.18 + 0.27 * a, 3.54),
-                    vec3(-0.13, 0.72, 0.),
-                    42.,
-                    2800.,
-                )
+                scene.trace.update(&row);
             }
-            Supper => {
-                for (i, x) in [-0.93, 0.89].into_iter().enumerate() {
-                    self.walk(i, vec3(x, 0., -0.58), if i == 0 { 2.42 } else { -2.55 });
-                    let item = if i == 0 { 364 } else { 335 };
-                    let p = &mut self.peers[i];
-                    let elapsed = (t * 2. / 3.) as u64;
-                    let start = if i == 0 { 4 } else { 21 };
-                    if elapsed < start + MEAL_TICKS {
-                        p.held = Some(Stack::one(item));
-                        if elapsed >= start {
-                            p.gesture = Interaction {
-                                activity: Activity::Eating {
-                                    started: start,
-                                    item,
-                                    slot: 0,
-                                },
-                                ..Default::default()
+        }
+        for role in &shot.cast {
+            scene.skins.push(if let Part::Player(style) = role.part {
+                scene
+                    .trace
+                    .update(serde_json::to_vec(&(&role.name, style))?);
+                Some(skin::load(Path::new(""), style)?.into_raw())
+            } else {
+                None
+            });
+        }
+        Ok(scene)
+    }
+
+    fn changed(&mut self, p: IVec3, b: Block) {
+        self.trace.update(bytemuck::bytes_of(&p.to_array()));
+        self.trace.update(b.state_id().to_le_bytes());
+        let pos = ChunkPos::at(p.x, p.z);
+        self.dirty.insert(pos);
+    }
+
+    fn edit(&mut self, cue: &Cue, frame: &mut Frame) -> Result<()> {
+        match *cue {
+            Cue::Paint(lo, hi, b) => {
+                for x in lo.x..=hi.x {
+                    for y in lo.y..=hi.y {
+                        for z in lo.z..=hi.z {
+                            let p = self.origin + IVec3::new(x, y, z);
+                            if self.world.set(p.x, p.y, p.z, b) {
+                                self.changed(p, b);
                             }
-                            .gesture(elapsed);
                         }
                     }
                 }
-                (
-                    vec3(-0.8 + 1.5 * a, 1.31, 2.64),
-                    vec3(0., 1.01, -0.58),
-                    43.,
-                    12600.,
-                )
             }
-            Rest => {
-                for (i, x) in [-2, 0].into_iter().enumerate() {
-                    self.walk(i, vec3(x as f32, 0., -2.), 0.);
-                    let p = self.origin + glam::ivec3(x, 0, -3);
-                    self.peers[i].gesture.bed =
-                        Some((p.to_array(), (p + glam::IVec3::Z).to_array()));
+            Cue::Expect(local, b) | Cue::Break(local, b) => {
+                let p = self.origin + local;
+                let found = self
+                    .world
+                    .loaded_block(p.to_array())
+                    .context("unloaded edit")?;
+                ensure!(found == b, "expected {b:?} at {local:?}, found {found:?}");
+                if matches!(cue, Cue::Break(..)) {
+                    self.world.set(p.x, p.y, p.z, Block::Air);
+                    self.changed(p, Block::Air);
+                    frame.effects.push((p.to_array(), b));
                 }
-                (
-                    vec3(1.40, 2.95, 0.15),
-                    vec3(-1.08, 0.88, -2.55),
-                    48.,
-                    15000.,
-                )
             }
-            Portal => {
-                self.walk(0, vec3(-1.55, 0., 1.82), 0.62);
-                self.walk(1, vec3(1.77, 0., 0.43), -0.65);
-                self.peers[0].held = Some(Stack::one(50));
-                self.peers[1].held = Some(Stack::one(278));
-                (vec3(-2.7, 1.13, 6.7), vec3(0.24, 1.71, -0.3), 44., 13230.)
+            Cue::Use(local) => {
+                let p = self.origin + local;
+                let b = self
+                    .world
+                    .loaded_block(p.to_array())
+                    .context("unloaded interaction")?;
+                ensure!(
+                    matches!(b.launch_id(), 64 | 96 | 107)
+                        && self
+                            .life
+                            .machines
+                            .interact(&mut self.world, p.to_array(), frame.tick),
+                    "use needs a wooden door, trapdoor or gate at {local:?}, found {b:?}"
+                );
+                self.changed(p, self.world.loaded_block(p.to_array()).unwrap());
+                if b.launch_id() == 64 {
+                    let other = if b.is_upper_door() {
+                        p - IVec3::Y
+                    } else {
+                        p + IVec3::Y
+                    };
+                    self.changed(other, self.world.loaded_block(other.to_array()).unwrap());
+                }
             }
-            Field => {
-                self.walk(0, vec3(-1., 0., -8.32), -1.32);
-                self.walk(1, vec3(-3., 0., -10.26), 1.56);
-                self.peers[0].held = Some(Stack::one(296));
-                self.peers[1].held = Some(Stack::one(292));
-                (
-                    vec3(1.96, 3.32, -5.65),
-                    vec3(-1.42, 0.92, -8.48),
-                    45.,
-                    11450.,
-                )
-            }
+        }
+        Ok(())
+    }
+
+    pub fn advance(&mut self, film: &Script, shot: &Shot, f: u32) -> Result<Frame> {
+        ensure!(
+            f == self.next && f < shot.length,
+            "expected next local frame {}",
+            self.next
+        );
+        self.next += 1;
+        let mut frame = Frame {
+            tick: tick(f, film.fps),
+            cameras: Vec::with_capacity(film.samples as usize),
+            effects: vec![],
+            refresh: BTreeSet::new(),
+            digest: String::new(),
         };
-        let center = vec3(0.5, 0., 0.5);
-        Camera {
-            eye: eye + center,
-            aim: aim + center,
+        if let Some(cues) = shot.events.get(&f) {
+            for (line, cue) in cues {
+                self.edit(cue, &mut frame)
+                    .with_context(|| format!("line {line}"))?;
+            }
+        }
+        if f.is_multiple_of(shot.remesh()) || f + 1 == shot.length {
+            // Include diagonal neighbors for the lighting solver.
+            for pos in std::mem::take(&mut self.dirty) {
+                frame.refresh.insert(pos);
+                frame.refresh.extend(terrain::neighbors(pos));
+            }
+            let center = ChunkPos::at(self.origin.x, self.origin.z);
+            frame.refresh.retain(|p| {
+                (p.x - center.x).abs() <= shot.radius && (p.z - center.z).abs() <= shot.radius
+            });
+        }
+
+        let mut vars = Vec::with_capacity(shot.vars.len() + expr::BUILTINS.len());
+        let mut costumes = vec![];
+        for sample in 0..film.samples {
+            let t = f as f32 + (sample as f32 + 0.5) * film.shutter / film.samples as f32;
+            vars.clear();
+            vars.extend([
+                t,
+                t / shot.length as f32,
+                f as f32,
+                frame.tick as f32,
+                std::f32::consts::PI,
+            ]);
+            for binding in &shot.vars {
+                match binding {
+                    script::Binding::Scalar(e) => vars.push(e.eval(&vars)?),
+                    script::Binding::SinCos(e) => {
+                        // Pair the two evaluations just as a native orbit does.
+                        // Separate libm calls can differ by one unit in the last place.
+                        let (s, c) = e.eval(&vars)?.sin_cos();
+                        vars.extend([s, c]);
+                    }
+                }
+            }
+            if sample == 0 {
+                self.actors(shot, f, film.fps, &vars, &mut costumes)?;
+            }
+            frame.cameras.push(self.camera(shot, &vars)?);
+        }
+        // A cumulative digest retains past movement, debris and delayed remesh
+        // history even when an export writes just one frame.
+        self.trace.update(serde_json::to_vec(&(
+            f,
+            frame.tick,
+            &frame.cameras,
+            &self.peers,
+            &self.viewer,
+            &self.life.entities,
+            &self.courting,
+        ))?);
+        for (p, b) in &frame.effects {
+            self.trace.update(bytemuck::bytes_of(p));
+            self.trace.update(b.state_id().to_le_bytes());
+        }
+        frame.digest = hex::encode(self.trace.clone().finalize());
+        for (peer, i) in self.peers.iter_mut().zip(costumes) {
+            peer.skin.clone_from(&self.skins[i]);
+        }
+        Ok(frame)
+    }
+
+    fn actors(
+        &mut self,
+        shot: &Shot,
+        frame: u32,
+        fps: u32,
+        vars: &[f32],
+        costumes: &mut Vec<usize>,
+    ) -> Result<()> {
+        self.peers.clear();
+        self.viewer = None;
+        self.life.entities.clear();
+        self.courting.clear();
+        let mut id = 0;
+        for (i, role) in shot.cast.iter().enumerate() {
+            let pov = shot.pov.is_some_and(|(index, _)| index == i);
+            if matches!(role.part, Part::Entity(_)) {
+                id += 1;
+            }
+            if matches!(role.visible.at(frame), Some((_, false))) {
+                ensure!(!pov, "cannot hide the pov player");
+                continue;
+            }
+            let [x, y, z, yaw, pitch] = role.pose.sample(vars)?;
+            let local = vec3(x, y, z);
+            ensure!(
+                local.is_finite()
+                    && x.abs().max(z.abs()) <= (shot.radius * WIDTH as i32) as f32
+                    && y.abs() <= 256.
+                    && yaw.is_finite()
+                    && pitch.abs() <= std::f32::consts::FRAC_PI_2,
+                "invalid position or angle for {}",
+                role.name
+            );
+            match role.part {
+                Part::Player(_) => {
+                    let mut peer = role.player(self.origin, frame, fps, vars)?;
+                    peer.feet = (self.origin.as_vec3() + CENTER + local).to_array();
+                    peer.yaw = yaw;
+                    peer.pitch = pitch;
+                    if let Some((head, foot)) = peer.gesture.bed {
+                        let b = self.world.loaded_block(head).context("unloaded bed")?;
+                        ensure!(
+                            b.is_bed_head()
+                                && b.bed_partner(head).is_some_and(|(at, block)| at == foot
+                                    && self.world.loaded_block(foot) == Some(block)),
+                            "invalid bed for {}",
+                            role.name
+                        );
+                    }
+                    if pov {
+                        ensure!(
+                            peer.gesture.bed.is_none(),
+                            "pov needs a standing or crouching player"
+                        );
+                        self.viewer = Some(peer);
+                    } else {
+                        costumes.push(i);
+                        self.peers.push(peer);
+                    }
+                }
+                Part::Entity(ref track) => {
+                    let body = *track.at(frame).unwrap().1;
+                    self.life.entity(
+                        (self.origin.as_vec3() + local + CENTER).to_array(),
+                        body,
+                        10,
+                    );
+                    // Hidden actors keep their identity across arrivals and exits.
+                    self.life.entities.last_mut().unwrap().id = id;
+                    if matches!(role.hearts.at(frame), Some((_, true))) {
+                        ensure!(
+                            matches!(body, Body::Creature(_)),
+                            "hearts need an adult creature"
+                        );
+                        self.courting.push(id);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn camera(&self, shot: &Shot, vars: &[f32]) -> Result<Camera> {
+        let (eye, aim, fov) = if let Some((index, fov)) = shot.pov {
+            let [x, y, z, yaw, pitch] = shot.cast[index].pose.sample(vars)?;
+            let mut player = rustcraft_voxel::player::Player::new(shot.seed);
+            player.feet = (CENTER + vec3(x, y, z)).to_array();
+            player.yaw = yaw;
+            player.pitch = pitch;
+            player.sneaking = self.viewer.as_ref().unwrap().sneak;
+            (player.eye(), player.eye() + player.forward(), fov)
+        } else {
+            let [x, y, z, a, b, c, fov] = shot.camera.sample(vars)?;
+            (vec3(x, y, z) + CENTER, vec3(a, b, c) + CENTER, fov)
+        };
+        let clock = if shot.clock.is_empty() {
+            6000.
+        } else {
+            shot.clock.sample(vars)?[0]
+        };
+        ensure!((0.0..=16_777_216.).contains(&clock), "clock out of range");
+        check_fov(fov)?;
+        ensure!(
+            eye.is_finite()
+                && aim.is_finite()
+                && eye.abs().max_element() <= 512.
+                && aim.abs().max_element() <= 1_000_000.
+                && (aim - eye).length_squared() > 1e-10,
+            "invalid camera direction (use different eye and aim points)"
+        );
+        let cell = eye.floor().as_ivec3() + self.origin;
+        let block = self
+            .world
+            .loaded_block(cell.to_array())
+            .context("camera outside loaded world")?;
+        let pos = ChunkPos::at(cell.x, cell.z);
+        ensure!(
+            self.order.contains(&pos),
+            "camera outside drawn columns at {cell:?}"
+        );
+        ensure!(
+            !block.is_solid(),
+            "camera obstructed by {block:?} at {cell:?}"
+        );
+        let daylight = if shot.daylight.is_empty() {
+            rustcraft_survival::environment::Weather::Clear.daylight(clock as u64)
+        } else {
+            shot.daylight.sample(vars)?[0]
+        };
+        ensure!(
+            (0.0..=1.).contains(&daylight),
+            "daylight must be between 0 and 1"
+        );
+        Ok(Camera {
+            daylight,
+            eye: eye.to_array(),
+            aim: aim.to_array(),
             fov,
             clock: clock as u64,
+        })
+    }
+}
+
+impl Role {
+    fn player(&self, origin: IVec3, frame: u32, fps: u32, vars: &[f32]) -> Result<Peer> {
+        let now = tick(frame, fps);
+        let mut peer = Peer {
+            skin: None,
+            name: self.name.clone(),
+            yaw: 0.,
+            pitch: 0.,
+            feet: [0.; 3],
+            armor: [0; 4],
+            swing: 0,
+            weapon_pose: None,
+            sneak: matches!(self.crouch.at(frame), Some((_, true))),
+            gesture: Default::default(),
+            held: None,
+        };
+        if let Some((at, prop)) = self.prop.at(frame) {
+            match *prop {
+                Prop::Held(stack) => peer.held = stack,
+                Prop::Meal(stack) => {
+                    let started = tick(at, fps);
+                    if now - started < MEAL_TICKS {
+                        peer.held = Some(stack);
+                        peer.gesture = Interaction {
+                            activity: Activity::Eating {
+                                started,
+                                item: stack.id,
+                                slot: 0,
+                            },
+                            ..Default::default()
+                        }
+                        .gesture(now);
+                    }
+                }
+            }
         }
+        if let Some((_, Some((head, foot)))) = self.bed.at(frame) {
+            ensure!(
+                peer.gesture.meal_tick.is_none(),
+                "cannot sleep during a meal"
+            );
+            peer.gesture.bed = Some(((origin + *head).to_array(), (origin + *foot).to_array()));
+        }
+        if let Some((at, phase)) = self.swing.at(frame) {
+            peer.swing = if let Some(e) = phase {
+                let n = e.eval(vars)?;
+                ensure!((0.0..=6.).contains(&n), "swing must be between 0 and 6");
+                n as u8
+            } else {
+                6_u64.saturating_sub(now - tick(at, fps)) as u8
+            };
+        }
+        Ok(peer)
     }
 }

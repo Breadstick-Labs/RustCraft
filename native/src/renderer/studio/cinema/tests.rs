@@ -1,0 +1,357 @@
+use super::*;
+use std::ffi::OsString;
+
+const BASIC: &str =
+    "film 1\nshot Test 12\nworld 73 8 95 8 1\nstage meadow 6 6\ncamera 0,2,5 | 0,1,0 | 48\n";
+
+fn check_text(source: &str) -> Result<()> {
+    check(&Script::parse(source)?, |_, _| Ok(()))
+}
+
+#[test]
+fn hero_cuts_keep_the_two_sides_of_the_loop_adjacent() -> Result<()> {
+    let film = Script::parse(HERO)?;
+    assert_eq!(
+        (film.length, film.fps, film.start, film.size),
+        (720, 30, 15, [1920, 1080])
+    );
+    assert_eq!((film.samples, film.shutter), (3, 0.55));
+    let mut output = vec![false; 720];
+    for (i, (name, first, length)) in [
+        ("Dawn", 705, 108),
+        ("Timber", 93, 75),
+        ("Rise", 168, 180),
+        ("Porch", 348, 87),
+        ("Crossing", 435, 114),
+        ("Charge", 549, 156),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let shot = &film.shots[i];
+        assert_eq!(
+            (&*shot.name, film.number(shot, 0), shot.length),
+            (name, first, length)
+        );
+        for f in 0..length {
+            let n = film.number(shot, f);
+            assert!(!std::mem::replace(&mut output[n as usize], true));
+            assert_eq!(film.locate(n), (i, f));
+        }
+    }
+    assert!(output.into_iter().all(|x| x));
+    assert_eq!(film.locate(719), (0, 14));
+    assert_eq!(film.locate(0), (0, 15));
+    let gallery = Script::parse(GALLERY)?;
+    assert_eq!((gallery.length, gallery.size), (219, [1280, 720]));
+    assert_eq!(gallery.locate(216), (2, 0));
+    Ok(())
+}
+
+#[test]
+fn seeded_world_cameras_and_interactions_rehearse_without_an_adapter() -> Result<()> {
+    check_text(STARTER)?;
+    smoke_test()
+}
+
+#[test]
+fn expressions_tracks_and_cues_share_a_local_clock() -> Result<()> {
+    let film = Script::parse(&format!(
+        "{BASIC}
+let offset = 1 + 4*2 - 6/3
+let s, c = sincos(pi/2)
+clock 6000 + floor(t)*2
+daylight 0.25
+at 10 daylight linear 0.75
+at 10 camera smooth offset,2,5 | s,c,0 | 60
+player A coast
+pose A 0,0,-1 | 0,0
+at 10 pose A linear 2,0,-1 | pi,-0.25
+at 2 hold A 35:9
+at 3 swing A
+at 4 crouch A on
+at 4 place 0 0 0 #7
+at 5 break 0 0 0 Log
+at 5 expect 0 0 0 Air
+at 6 hold A none
+at 9 crouch A off"
+    ))?;
+    let shot = &film.shots[0];
+    let mut scene = Scene::new(shot)?;
+    for n in 0..12 {
+        let frame = step(&film, shot, &mut scene, n)?;
+        assert_eq!(frame.tick, u64::from(n) * 2 / 3);
+        let peer = &scene.peers[0];
+        assert_eq!(peer.sneak, (4..9).contains(&n));
+        assert_eq!(
+            peer.held.map(|s| (s.id, s.meta)),
+            (2..6).contains(&n).then_some((35, 9))
+        );
+        assert_eq!(!frame.effects.is_empty(), n == 5);
+        if n == 5 {
+            let c = frame.cameras[0];
+            assert_eq!(
+                (c.eye, c.fov, c.clock, c.daylight),
+                ([4., 2., 5.5], 54., 6010, 0.5)
+            );
+            assert_eq!(peer.feet, [9.5, 95., 7.5]);
+            assert_eq!(peer.swing, 5);
+            assert_eq!(peer.pitch, -0.125);
+        }
+        if n >= 10 {
+            assert_eq!(frame.cameras[0].fov, 60.);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn camera_samples_do_not_repeat_gameplay_and_frames_do_not_leak_between_shots() -> Result<()> {
+    let shot = "world 73 8 95 8 1\nstage meadow 6 6\nplace 0 0 0 Log\nat 1 break 0 0 0 Log\nplayer A keeper\npose A u,0,0 | 0,0\ncamera t,2,5 | 0,1,0 | 45\n";
+    let film = Script::parse(&format!(
+        "film 1\nfps 24\nshutter 4 1\nshot One 4\n{shot}shot Two 4\n{shot}"
+    ))?;
+    let mut replay = vec![];
+    for shot in &film.shots {
+        let mut scene = Scene::new(shot)?;
+        for f in 0..shot.length {
+            let frame = step(&film, shot, &mut scene, f)?;
+            assert_eq!(frame.cameras.len(), 4);
+            assert_eq!(frame.cameras[3].eye[0], f as f32 + 1.375);
+            assert_eq!(scene.peers[0].feet[0], 8.5 + (f as f32 + 0.125) / 4.);
+            assert_eq!(frame.effects.len(), usize::from(f == 1));
+            replay.push(frame.digest);
+        }
+    }
+    assert_eq!(&replay[..4], &replay[4..]);
+    Ok(())
+}
+
+#[test]
+fn reject_invalid_scripts_without_touching_a_gpu() {
+    for text in [
+        "film 2",
+        "fps 24\nfilm 1",
+        "film 1\nfps 121",
+        "film 1\nshutter 0 0",
+        "film 1\nsize 4096 4096",
+        "film 1\nsize 4294967295 5",
+        "film 1\nshot A 36001",
+        "film 1\nshot B 7\nworld 42 -2147483648 70 0",
+        "film 1\nshot NoStage 12\ncamera 2,2,2|1,1,1|60",
+    ] {
+        assert!(Script::parse(text).is_err(), "{text}");
+    }
+    for cue in [
+        "at 0 camera 1,2,3|1,2,4|40",
+        "at 13 camera 1,2,3|1,2,4|40",
+        "at 12 use 1 2 3",
+        "at 2 clock 9000",
+        "hold nobody 7",
+        "at 1 break 0 0 0 Air",
+        "fill 1 0 0 0 0 0 Dirt",
+        "fill -99 0 0 2 0 0 Log",
+        "place 0 -2147483648 0 Air",
+        "stage tree -2147483648 0 3",
+        "stage meadow 1 -2147483648",
+        "place 0 0 0 Unobtainium",
+        "place 0 0 0 #99999",
+        "build cottage 0",
+        "remesh 0",
+        "remesh 2\nremesh 1",
+        "world 55 0 4 0",
+        "let t = 9",
+        "let bad = unknown",
+        "let bad = max(6)",
+        "let bad = random()",
+        "let bad = ----------------------------1",
+        "let bad = 309 + 😅",
+        "exec film",
+        "player Test unknown",
+        "player Bob coast\npov Bob",
+        "player Bob keeper\npose Bob 0,0,0|0,0\nmeal Bob 1",
+        "mob A Sheep\nhold A 99",
+        "mob B Sheep\npose B 0,0,0\nshow B on\nshow B off",
+        "player Sara coast\nplayer Sara keeper",
+        "shot Test 1",
+    ] {
+        let error = Script::parse(&format!("{BASIC}{cue}")).err().expect(cue);
+        assert!(error.to_string().contains("line "), "{cue}: {error}");
+    }
+    assert!(Script::parse(&"z".repeat(script::MAX_SOURCE + 1)).is_err());
+    assert!(Script::parse(&format!("{BASIC}let x = 1{}", "+1".repeat(65))).is_err());
+}
+
+#[test]
+fn report_faults_with_shot_frame_and_source_context() {
+    check_text(&BASIC.replace("0,2,5", "0,6,0")).unwrap();
+    for (cue, expected) in [
+        ("at 5 break 0 0 0 Log", "line 6: expected Log"),
+        ("at 5 use 0 0 0", "line 6: use needs"),
+        ("at 5 place 0 2 5 Stone", "camera obstructed"),
+        ("at 5 camera 3,1,2|3,1,2|40", "camera direction"),
+        ("at 5 camera 3,1,2|3,1,1|0", "field of view"),
+        ("at 5 camera 65,1,0|0,1,0|45", "outside loaded world"),
+        (
+            "clock 50 / (frame - 5) + 100",
+            "line 6: non-finite expression",
+        ),
+        ("daylight 1\nat 5 daylight 2", "daylight must be"),
+        (
+            "player Tim coast\npose Tim 0,0,0 | 0,0\nat 5 sleep Tim 0 0 0 1 0 0",
+            "invalid bed",
+        ),
+    ] {
+        let err = check_text(&format!("{BASIC}{cue}"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("Test frame 5 (output 5)") && err.contains(expected),
+            "{cue}: {err}"
+        );
+    }
+    let source = BASIC
+        .replace("film 1", "film 1\nshutter 2 1")
+        .replace("camera 0,2,5", "place 1 2 5 Log\ncamera t,2,5");
+    assert!(
+        check_text(&source)
+            .unwrap_err()
+            .to_string()
+            .contains("frame 0 (output 0): camera obstructed")
+    );
+}
+
+#[test]
+fn selection_is_in_output_order_and_never_clamps_mistakes() -> Result<()> {
+    let script = Script::parse(HERO)?;
+    let parse =
+        |s: &str| Selection::parse(&s.split_whitespace().map(OsString::from).collect::<Vec<_>>());
+    for args in [
+        "--mp4 --mp4",
+        "--mp4 --range 0 9",
+        "--mp4 --step 2",
+        "--step 0",
+        "--range 25 0",
+        "--range 0 720",
+        "--preview --preview",
+        "--range 3",
+        "--step 1 --step 2",
+        "--other",
+    ] {
+        assert!(
+            parse(args).and_then(|s| s.frames(&script)).is_err(),
+            "{args}"
+        );
+    }
+    let s = parse("--step 3 --preview --range 702 710")?;
+    assert_eq!(s.size(&script), [640, 360]);
+    let selected = s.frames(&script)?;
+    assert_eq!(
+        (0..720).filter(|&n| selected(n)).collect::<Vec<_>>(),
+        [702, 705, 708]
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn reshoot_after_a_texture_change_and_seek_past_debris() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let source = "film 1
+size 323 185
+shutter 3 0.55
+shot Proof 8
+world 73 8 95 8 1
+stage meadow 12 12
+place 0 0 0 Log
+at 3 break 0 0 0 Log
+at 4 expect 0 0 0 Air
+player Lee coast
+pose Lee 1.25, 0, 0.2 | -1,0
+at 8 pose Lee linear 0.95, 0, 0.35 | -1,-0.25
+at 2 swing Lee
+camera -0.2, 1.6, 2.8 | 0, 0.5, 0 | 45
+at 8 camera smooth 0.4, 1.4, 2.8 | 0, 0.5, 0 | 43
+";
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let pixels = textures::original();
+    let take = |source: &str, pixels: &image::RgbaImage, name: &str, range| -> Result<PathBuf> {
+        let path = root.join(name);
+        record(
+            state.clone(),
+            pixels,
+            source,
+            &Script::parse(source)?,
+            Selection {
+                range,
+                ..Default::default()
+            },
+            &path,
+            |_, _| Ok(()),
+        )?;
+        Ok(path)
+    };
+    let first = take(source, &pixels, "first", None)?;
+    assert!(take(source, &pixels, "first", None).is_err());
+    let again = take(source, &pixels, "again", None)?;
+    manifest::compare(&first, &again, false)?;
+    let seek = take(source, &pixels, "seek", Some((5, 5)))?;
+    manifest::compare(&first, &seek, false)?;
+    assert_eq!(
+        fs::read(first.join("0005.png"))?,
+        fs::read(seek.join("0005.png"))?
+    );
+    let drift = take(
+        &source.replace("0.4, 1.4", "0.5, 1.4"),
+        &pixels,
+        "drift",
+        Some((5, 5)),
+    )?;
+    assert!(manifest::compare(&first, &drift, true).is_err());
+
+    // Modify only the three Log tiles. Preserve grain and alpha, then go
+    // through exactly the same atlas loader as --pack.
+    let mut wood = pixels.clone();
+    for face in 0..3 {
+        let tile = terrain::source_tile(Block::Log, face);
+        for i in 0..256 {
+            let px = &mut wood[(tile % 16 * 16 + i % 16, tile / 16 * 16 + i / 16)];
+            let value = px[0];
+            px.0 = [
+                value / 2,
+                value.saturating_add(34),
+                value.saturating_add(38),
+                px[3],
+            ];
+        }
+    }
+    let pack = root.join("wood.png");
+    wood.save(&pack)?;
+    let loaded = textures::load_png(&pack)?;
+    if let Some(dir) = std::env::var_os("RUSTCRAFT_SCRIPT_SCREENSHOTS") {
+        let mut file = fs::File::create_new(PathBuf::from(dir).join("wood.png"))?;
+        loaded.write_to(&mut file, image::ImageFormat::Png)?;
+    }
+    let art = take(source, &loaded, "art", None)?;
+    manifest::compare(&first, &art, true)?;
+    assert!(manifest::compare(&first, &art, false).is_err());
+    let a = image::open(first.join("0000.png"))?.into_rgba8();
+    let b = image::open(art.join("0000.png"))?.into_rgba8();
+    assert_eq!(a.dimensions(), (323, 185));
+    assert_eq!(a[(0, 0)], b[(0, 0)]);
+    assert_ne!(a[(161, 92)], b[(161, 92)]);
+
+    fs::copy(first.join("0001.png"), art.join("0000.png"))?;
+    assert!(manifest::compare(&first, &art, true).is_err());
+    let path = again.join("film.json");
+    let original = fs::read(&path)?;
+    let mut incomplete: Manifest = serde_json::from_slice(&original)?;
+    incomplete.frames.pop();
+    fs::write(&path, serde_json::to_vec(&incomplete)?)?;
+    assert!(manifest::compare(&first, &again, false).is_err());
+    fs::write(path, original)?;
+    fs::write(again.join("source.shot"), "film 1")?;
+    assert!(manifest::compare(&first, &again, false).is_err());
+    Ok(())
+}

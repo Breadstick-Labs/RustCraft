@@ -3,6 +3,15 @@ name = "rustcraft-native"
 version.workspace = true
 edition = "2024"
 publish = false
+default-run = "rustcraft-native"
+
+# Both entry points share the renderer. Run the common test suite once.
+[[bin]]
+name = "rustcraft-studio"
+path = "src/qa_studio.rs"
+required-features = ["item-studio"]
+test = false
+bench = false
 
 [features]
 item-studio = []
