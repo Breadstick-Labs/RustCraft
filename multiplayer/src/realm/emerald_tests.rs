@@ -175,6 +175,10 @@ async fn emerald_ore_mined_in_place_replicates_and_keeps_its_reward_once() -> Re
     let mut world = World::with_generator(arrival.seed, arrival.generator);
     assert_eq!(arrival.seed, 79);
     host.console("give Miner 278 1").await?;
+    // Take at least one tick at spawn before teleporting down to either mine.
+    let spawn = miner.exchange(Input::default()).await?;
+    assert_eq!(spawn.explorer.vitals.health, 20);
+    assert_eq!(spawn.explorer.pack.items.belt[0], Some(Stack::one(278)));
     let mut saved = Default::default();
     let mut total = 0;
     for (site, grade) in [
@@ -198,14 +202,19 @@ async fn emerald_ore_mined_in_place_replicates_and_keeps_its_reward_once() -> Re
                     }
                 }
             }
-            realm.online.values_mut().next().unwrap().relocate([
-                x as f32 + 0.5,
-                y as f32 - 1.,
-                z as f32 + 3.5,
-            ]);
+            // As in Realm::teleport_to, clear the survival fall origin as
+            // well as the player's motion before changing altitude.
+            let (id, session) = realm.online.iter_mut().next().unwrap();
+            realm.explorers.get_mut(id).unwrap().reset_fall();
+            session.relocate([x as f32 + 0.5, y as f32 - 1., z as f32 + 3.5]);
         })
         .await;
-        miner.exchange(Input::default()).await?;
+        let arrived = miner.exchange(Input::default()).await?;
+        assert_eq!(
+            arrived.explorer.vitals.health, spawn.explorer.vitals.health,
+            "{site:?}"
+        );
+        assert_eq!(arrived.explorer.pack.items.belt[0].unwrap().id, 278);
         let mut completed = false;
         for _ in 0..45 {
             let f = miner
