@@ -8,14 +8,27 @@ const announcements = document.getElementById('game-activity')
 const title = new Audio('/copper-lake.mp3')
 title.loop = true
 title.volume = 0
-let audio, ambient, active = false, musicLevel = 0, titleLevel = 0
+let audio, ambient, mix, active = false, musicLevel = 0, titleLevel = 0
 function unlock() {
   active = true
   if (!audio && window.AudioContext) {
     audio = new AudioContext()
+    // Match audio/output.rs. Preserve the quiet part of the mix exactly
+    // and bend simultaneous loud events gently below full scale. Leave
+    // room for a fourfold overload before the WaveShaper input saturates.
+    mix = audio.createGain()
+    mix.gain.value = 0.25
+    const limit = audio.createWaveShaper()
+    limit.curve = Float32Array.from({ length: 4097 }, (_, i) => {
+      const x = (i - 2048) / 512
+      const excess = Math.abs(x) - 0.625
+      return excess <= 0 ? x : Math.sign(x) * (0.625 + 0.3125 * excess / (0.3125 + excess))
+    })
+    mix.connect(limit)
+    limit.connect(audio.destination)
     ambient = audio.createGain()
     ambient.gain.value = musicLevel
-    ambient.connect(audio.destination)
+    ambient.connect(mix)
   }
   if (audio?.state === 'suspended' || audio?.state === 'interrupted') audio.resume().catch(() => {})
   if (titleLevel > 0 && title.paused) title.play().catch(() => {})
@@ -36,7 +49,7 @@ export function play_samples(samples, rate, music) {
   buffer.copyToChannel(samples, 0)
   const source = audio.createBufferSource()
   source.buffer = buffer
-  source.connect(music ? ambient : audio.destination)
+  source.connect(music ? ambient : mix)
   source.start()
 }
 

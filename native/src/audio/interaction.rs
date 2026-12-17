@@ -73,13 +73,15 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
     let detune = [1., 0.91, 1.12][tone.variant as usize % 3];
     let mut low = 0.;
     let mut high = 0.;
+    let mut smooth = 0.;
     (0..(RATE * duration) as usize)
         .map(|i| {
             state = state.wrapping_mul(1664525).wrapping_add(1013904223);
             let noise = (state >> 8) as f32 / 8388608. - 1.;
             low += (noise - low) * 0.069;
             high += (noise - high) * 0.51;
-            let grain = high - low;
+            smooth += (high - smooth) * 0.47;
+            let grain = smooth - low;
             let t = i as f32 / RATE;
             let value = match sound {
                 Bite | Feed | Finish => {
@@ -151,7 +153,7 @@ pub(super) fn render(tone: Tone, sound: ActionSound) -> Vec<f32> {
                         + (TAU * 739.99 * second).sin() * envelope(second, 0.30))
                 }
             };
-            value * 0.27 * tone.gain
+            value * 0.23 * tone.gain
         })
         .collect()
 }

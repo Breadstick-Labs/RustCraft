@@ -152,15 +152,7 @@ impl Desktop {
         let [x, y, z] = cell;
         let block = self.world.get(x, y, z);
         self.input.last_dig = Some((cell, tick));
-        self.audio.edit(
-            false,
-            if matches!(block.launch_id(), 20 | 79 | 102) {
-                Block::Stone
-            } else {
-                block
-            },
-            self.prefs.sound * 0.32,
-        );
+        self.audio.mine(block, self.prefs.sound);
         let point = (eye + dir * (d - 0.075)).to_array();
         self.renderer
             .renderer

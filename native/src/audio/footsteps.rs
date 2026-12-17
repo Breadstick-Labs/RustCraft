@@ -1,7 +1,7 @@
 //! Accumulate horizontal travel at physics or host cadence, independently of rendering.
-use super::{Audio, Cue};
+use super::{Audio, Cue, Impact};
 use rustcraft_survival::life::Explorer;
-use rustcraft_voxel::{ChunkPos, World, player};
+use rustcraft_voxel::{Block, ChunkPos, World, player};
 
 impl Audio {
     pub fn footsteps(
@@ -57,20 +57,18 @@ impl Audio {
         }
         // Binary player snapshots omit grounded. Use the same footprint as
         // movement, including partial floors and the surface of flowing water.
-        let wet = player::contact(world, feet).water;
-        if !wet && player::support(world, feet).is_none() {
+        let surface = if player::contact(world, feet).water {
+            Block::Water
+        } else if let Some(block) = player::support(world, feet) {
+            block
+        } else {
             self.stride = 0.;
             return;
-        }
+        };
         self.stride += distance;
         if self.stride >= 1.8 {
             self.stride -= 1.8;
-            if wet {
-                self.play(Cue::Water, sound);
-            } else {
-                // Keep repeated walking about 8 dB below full-gain actions.
-                self.play(Cue::Step, sound * 0.4);
-            }
+            self.play(Cue::Contact(Impact::Step, surface), sound);
         }
     }
 }
@@ -81,7 +79,7 @@ mod tests {
     use crate::audio::Tone;
     use rustcraft_net::Input;
     use rustcraft_survival::life::Ride;
-    use rustcraft_voxel::{Block, player::Player};
+    use rustcraft_voxel::player::Player;
     use std::sync::mpsc;
 
     fn capture() -> (Audio, mpsc::Receiver<Tone>) {
@@ -151,12 +149,23 @@ mod tests {
             }
             if sound > 0. {
                 let step = rx.try_recv().unwrap();
-                assert!(matches!(step.cue, Cue::Step));
-                assert!((step.gain - 0.4 * sound).abs() < f32::EPSILON);
+                assert!(matches!(step.cue, Cue::Contact(Impact::Step, Block::Stone)));
+                assert_eq!(step.gain, sound);
+                let peak = |tone| {
+                    crate::audio::render(tone)
+                        .into_iter()
+                        .map(f32::abs)
+                        .fold(0., f32::max)
+                };
+                assert!(peak(step) < 0.08 * sound);
                 let hurt = rx.try_recv().unwrap();
                 assert!(matches!(hurt.cue, Cue::Hurt) && hurt.gain == sound);
                 let water = rx.try_recv().unwrap();
-                assert!(matches!(water.cue, Cue::Water) && water.gain == sound);
+                assert!(
+                    matches!(water.cue, Cue::Contact(Impact::Step, Block::Water))
+                        && water.gain == sound
+                );
+                assert!(peak(water) < 0.08 * sound);
             }
             assert!(rx.try_recv().is_err());
         }
@@ -193,9 +202,12 @@ mod tests {
                     for tone in rx.try_iter() {
                         count += 1;
                         if depth > 0 {
-                            assert!(matches!(tone.cue, Cue::Water));
+                            assert!(matches!(tone.cue, Cue::Contact(Impact::Step, Block::Water)));
                         } else {
-                            assert!(matches!(tone.cue, Cue::Step) && player.grounded());
+                            assert!(
+                                matches!(tone.cue, Cue::Contact(Impact::Step, Block::Stone))
+                                    && player.grounded()
+                            );
                         }
                     }
                 }
@@ -232,7 +244,10 @@ mod tests {
                     assert!(matches!(rx.try_recv().unwrap().cue, Cue::Hurt));
                 }
                 if i == 22 {
-                    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Step));
+                    assert!(matches!(
+                        rx.try_recv().unwrap().cue,
+                        Cue::Contact(Impact::Step, _)
+                    ));
                 }
                 assert!(rx.try_recv().is_err());
             }
@@ -254,7 +269,8 @@ mod tests {
                     for tone in rx.try_iter() {
                         assert!(matches!(
                             (depth, tone.cue),
-                            (0, Cue::Step) | (1, Cue::Water)
+                            (0, Cue::Contact(Impact::Step, Block::Stone))
+                                | (1, Cue::Contact(Impact::Step, Block::Water))
                         ));
                         played += 1;
                     }

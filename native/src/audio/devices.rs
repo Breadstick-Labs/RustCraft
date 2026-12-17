@@ -80,7 +80,7 @@ pub(super) fn render(events: &[(DeviceEvent, f32)], gain: f32, mut seed: u32) ->
         let start = (e.tick - first) as usize * PER_TICK;
         let len = RATE * ms / 1000;
         out.resize(out.len().max(start + len), 0_f32);
-        let amplitude = gain * level * e.sound.volume() * 0.32;
+        let amplitude = gain * level * e.sound.volume() * 0.25;
         let mut filtered = 0.;
         for (i, value) in out[start..start + len].iter_mut().enumerate() {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);

@@ -6,8 +6,13 @@ mod collections;
 mod devices;
 mod footsteps;
 mod interaction;
+mod materials;
+#[cfg(not(target_arch = "wasm32"))]
+mod output;
 mod wildlife;
+use materials::Impact;
 use rustcraft_survival::life::{ActionSound, Explorer, FieldAction};
+use rustcraft_voxel::Block;
 use rustcraft_voxel::machines::Note;
 use std::f32::consts::TAU;
 #[cfg(not(target_arch = "wasm32"))]
@@ -15,19 +20,13 @@ use std::sync::mpsc::{self, SyncSender};
 use web_time::{Duration, Instant};
 
 enum Cue {
-    Step,
-    Dig,
-    Timber,
-    Crunch,
-    Glass,
+    Contact(Impact, Block),
     Till,
     Grow,
     Ignite,
     Blast,
     Button,
-    Place,
     Hurt,
-    Water,
     Music,
     Title,
     Action(ActionSound),
@@ -60,19 +59,13 @@ fn render(t: Tone) -> Vec<f32> {
             .collect();
     }
     let (pitch, noise, decay) = match t.cue {
-        Cue::Step => (88., 0.68, 0.037),
-        Cue::Dig => (233., 0.7, 0.065),
-        Cue::Timber => (146., 0.37, 0.078),
-        Cue::Crunch => (93., 0.94, 0.055),
-        Cue::Till => (119., 0.81, 0.045),
+        Cue::Contact(hit, block) => return materials::render(hit, block, t.gain, t.variant),
+        Cue::Till => return materials::render(Impact::Place, Block::Dirt, t.gain, t.variant),
         Cue::Grow => (372., 0.32, 0.049),
-        Cue::Glass => (1320., 0.24, 0.11),
-        Cue::Ignite => (860., 0.84, 0.17),
-        Cue::Blast => (62., 0.54, 0.26),
-        Cue::Button => (392., 0.13, 0.039),
-        Cue::Place => (122., 0.45, 0.051),
-        Cue::Hurt => (78., 0.19, 0.12),
-        Cue::Water => (420., 0.77, 0.09),
+        Cue::Ignite => (673., 0.88, 0.13),
+        Cue::Blast => (58., 0.54, 0.22),
+        Cue::Button => (392., 0.13, 0.035),
+        Cue::Hurt => (99., 0.27, 0.098),
         Cue::Action(sound) => return interaction::render(t, sound),
         Cue::Collections(events) => return collections::render(&events, t.gain, t.variant),
         Cue::Devices(events) => return devices::render(&events, t.gain, t.variant),
@@ -81,11 +74,23 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Music | Cue::Title => unreachable!(),
     };
     let mut state = t.variant.wrapping_mul(991).wrapping_add(1);
+    let mut low = 0.;
+    let mut smooth = 0.;
+    let variation = (t.variant.wrapping_mul(0x9e37_79b9) >> 16) as f32 / 65535. - 0.5;
+    let pitch = pitch * (1. + variation * 0.10);
     (0..(RATE * decay * 6.) as usize)
         .map(|i| {
             state = state.wrapping_mul(1664525).wrapping_add(1013904223);
             let n = (state >> 8) as f32 / 8388608. - 1.;
             let time = i as f32 / RATE;
+            // Darken the tail of the initial crack as the rumble takes over.
+            let filter = if matches!(t.cue, Cue::Blast) {
+                0.095 + 0.36 * (-34. * time).exp()
+            } else {
+                0.42
+            };
+            low += (n - low) * filter;
+            smooth += (low - smooth) * filter;
             let env = (1. - (-time * 720.).exp()) * (-time / decay).exp();
             let phase = if matches!(t.cue, Cue::Grow) {
                 // A short rising tone over the initial rustle.
@@ -93,10 +98,13 @@ fn render(t: Tone) -> Vec<f32> {
             } else if matches!(t.cue, Cue::Blast) {
                 // A quick initial crack settling into a low rumble.
                 TAU * pitch * (time + 0.045 * (1. - (-30. * time).exp()))
+            } else if matches!(t.cue, Cue::Hurt) {
+                TAU * pitch * (time + 0.018 * (1. - (-46. * time).exp()))
             } else {
                 TAU * pitch * time
             };
-            (phase.sin() * (1. - noise) + noise * n) * env * t.gain * 0.3
+            let ring = phase.sin() + 0.18 * (phase * 1.93).sin();
+            (ring * (1. - noise) + noise * smooth * 1.21) * env * t.gain * 0.245
         })
         .collect()
 }
@@ -118,7 +126,10 @@ fn gameplay_starts_music_and_respects_independent_gains() {
     audio.update(&explorer, 1., 0.35);
     assert!(rx.try_recv().is_err());
     audio.edit(true, rustcraft_voxel::Block::Stone, 1.);
-    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Place));
+    assert!(matches!(
+        rx.try_recv().unwrap().cue,
+        Cue::Contact(Impact::Place, Block::Stone)
+    ));
 }
 
 #[derive(Default)]
@@ -172,13 +183,14 @@ impl Audio {
                         match OutputStreamBuilder::open_default_stream() {
                             Ok(mut stream) => {
                                 stream.log_on_drop(false);
-                                stream.mixer().add(crate::score::Lake::new(fader.clone()));
-                                output = Some(stream);
+                                let (bus, source) = output::mix(fader.clone());
+                                stream.mixer().add(source);
+                                output = Some((stream, bus));
                             }
                             Err(e) => eprintln!("RustCraft audio output unavailable: {e}"),
                         }
                     }
-                    let Some(device) = &output else {
+                    let Some((_stream, bus)) = &output else {
                         continue;
                     };
                     if matches!(tone.cue, Cue::Title) {
@@ -196,11 +208,9 @@ impl Audio {
                                     gain += (fader.gain() - gain) * 0.09;
                                     source.set_factor(gain);
                                 });
-                        device.mixer().add(music);
+                        bus.add(music);
                     } else {
-                        device
-                            .mixer()
-                            .add(SamplesBuffer::new(1, 24_000, render(tone)));
+                        bus.add(SamplesBuffer::new(1, 24_000, render(tone)));
                     }
                 }
             });
@@ -231,17 +241,12 @@ impl Audio {
     pub fn click(&mut self, gain: f32) {
         self.play(Cue::Button, gain * 0.55);
     }
-    pub fn edit(&mut self, placed: bool, block: rustcraft_voxel::Block, gain: f32) {
-        let cue = match block.launch_id() {
-            5 | 17 | 25 | 47 | 53 | 54 | 58 | 64 | 65 | 72 | 84 | 85 | 96 | 107 => Cue::Timber,
-            2 | 3 | 6 | 12 | 13 | 18 | 31 | 35 | 37..=40 | 59 | 60 | 78 | 80 | 82 | 83 => {
-                Cue::Crunch
-            }
-            20 | 79 | 102 if !placed => Cue::Glass,
-            _ if placed => Cue::Place,
-            _ => Cue::Dig,
-        };
-        self.play(cue, if placed { 0.8 * gain } else { gain });
+    pub fn edit(&mut self, placed: bool, block: Block, gain: f32) {
+        let hit = if placed { Impact::Place } else { Impact::Break };
+        self.play(Cue::Contact(hit, block), gain);
+    }
+    pub fn mine(&mut self, block: Block, gain: f32) {
+        self.play(Cue::Contact(Impact::Tap, block), gain);
     }
     pub fn field(&mut self, action: FieldAction, gain: f32) {
         match action {
@@ -491,8 +496,10 @@ fn field_feedback_plays_one_material_or_action_sound_and_respects_mute() {
         let tone = rx.try_recv().unwrap();
         assert!(matches!(
             (action, &tone.cue),
-            (FieldAction::BreakIce(_), Cue::Glass)
-                | (FieldAction::Till, Cue::Till)
+            (
+                FieldAction::BreakIce(_),
+                Cue::Contact(Impact::Break, Block::Ice)
+            ) | (FieldAction::Till, Cue::Till)
                 | (FieldAction::Grow, Cue::Grow)
         ));
         assert!(tone.gain > 0. && tone.gain <= 0.5);
