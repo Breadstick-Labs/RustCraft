@@ -93,13 +93,19 @@ fn carving(index: usize, x: i32, y: i32) -> i32 {
     let rim = u.min(v);
     let lit = x.min(y) < (15 - x).min(15 - y);
     match index {
-        // Stepped square around a raised octagonal boss.
-        0 => match (rim, u + v) {
-            (0, _) | (3, _) | (_, 8..=9) => -48,
-            (1 | 4, _) if lit => 42,
-            (_, 13..=14) => -28,
-            (_, 11..=12) if lit => 56,
-            _ => 6,
+        // A continuous square reveal surrounds a recessed panel. Light
+        // the inside bevel from the opposite side of the outer rim.
+        0 => match rim {
+            0 => -24,
+            1 if lit => 32,
+            1 => -12,
+            2 => 9,
+            3 => -26,
+            4 if lit => -14,
+            4 => 26,
+            5 if lit => 23,
+            5 => -8,
+            _ => 0,
         },
         1 => match rim {
             0 => -23,
@@ -133,11 +139,18 @@ fn carving(index: usize, x: i32, y: i32) -> i32 {
             if index == 7 {
                 let fissure = [4, 5, 5, 6, 6, 7, 7, 6, 6, 7, 8, 8, 9, 9, 8, 8][y as usize];
                 if x == fissure || (6..=11).contains(&x) && x + y == 14 {
-                    return -83;
+                    return -42;
                 }
                 if x == fissure + 1 {
-                    return 58;
+                    return 13;
                 }
+                // The dark parent needs a narrower light range than the
+                // red and cream bricks or every joint reads as a crack.
+                return match (edge, y % height) {
+                    (0, _) | (_, 0) => -23,
+                    (_, 1) | (1, _) => cut + 13,
+                    _ => cut - 3,
+                };
             }
             match (edge, y % height) {
                 (0, _) | (_, 0) => -54,

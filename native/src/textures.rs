@@ -117,7 +117,7 @@ fn brick_mortar(x: u32, y: u32) -> bool {
 fn material(id: u32) -> u32 {
     match id {
         53 | 85 | 107 => 5,
-        44 => 43,
+        43 | 44 => 1,
         108 => 45,
         109 => 98,
         113 | 114 => 112,
@@ -184,7 +184,10 @@ fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
         }
         79 => building::ice(x, y),
         35 => building::wool(x, y),
-        43 | 44 => building::slab(face, x, y),
+        // Keep the two launch slots editable in packs. Built-in stone
+        // slabs expose the same rough cut as their source block. The
+        // polished bevel belongs to the separate smooth stone recipe.
+        43 | 44 => return geology::pixel(1, face, x, y),
         45 | 98 | 108 | 109 | 112..=114 => building::brick(id, x, y),
         46 => workshop::bundle(face, x, y),
         47 if face == 0 => workshop::shelf(x, y),
@@ -345,7 +348,8 @@ mod tests {
                 (53, 5),
                 (85, 5),
                 (107, 5),
-                (44, 43),
+                (43, 1),
+                (44, 1),
                 (108, 45),
                 (109, 98),
                 (113, 112),

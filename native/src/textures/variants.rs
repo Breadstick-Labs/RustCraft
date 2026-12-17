@@ -28,6 +28,10 @@ pub(crate) fn tint(mut rgba: Rgba<u8>, block: Block) -> Rgba<u8> {
     let intensity = if block.launch_id() == 18 {
         // Even dark and bright custom packs retain their tonal order.
         0.42 * 255. + 0.4 * luma + (2.7 * luma - 0.62 * 255.).clamp(0., 0.68 * 255.)
+    } else if crate::terrain::tile_index(crate::terrain::source_tile(block, 0)) / 3 == 5 {
+        // The joints sit just below the board midtones. Separate the
+        // two while retaining the pack's grain in deep shade and sun.
+        0.49 * 255. + 0.4 * luma + (1.7 * luma - 0.56 * 255.).clamp(0., 0.43 * 255.)
     } else {
         140. + 0.85 * luma
     };
@@ -151,6 +155,30 @@ mod tests {
                 assert_eq!(tint(base, block)[3], alpha);
                 assert_eq!(tint(base, block), tint(base, block.placed()));
             }
+        }
+    }
+
+    #[test]
+    fn plank_grain_and_alpha_match_every_slab_cut() {
+        for board in [SprucePlanks, BirchPlanks] {
+            let mut forms = 0;
+            for &cut in Block::ALL {
+                if cut.slab().is_none_or(|slab| slab.source != board) {
+                    continue;
+                }
+                forms += 1;
+                for alpha in [0, 96, 255] {
+                    let values = [0, 32, 88, 124, 164, 202, 255].map(|luma| {
+                        let sample = Rgba([luma, luma, luma, alpha]);
+                        let pixel = tint(sample, cut);
+                        assert_eq!(pixel, tint(sample, board));
+                        assert_eq!(pixel[3], alpha);
+                        pixel[2]
+                    });
+                    assert!(values.windows(2).all(|w| w[0] < w[1]));
+                }
+            }
+            assert_eq!(forms, 5);
         }
     }
 

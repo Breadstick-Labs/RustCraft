@@ -354,7 +354,8 @@ fn block_color(
     // Keep the same ramp in textures::variants::tint for inventory icons.
     let luma = dot(texel.rgb, vec3(0.30, 0.59, 0.11));
     let foliage = 0.42 + 0.4 * luma + clamp(2.7 * luma - 0.62, 0., 0.68);
-    let tint = select(0.55 + 0.85 * luma, foliage, id == 18u);
+    let plank = 0.49 + 0.4 * luma + clamp(1.7 * luma - 0.56, 0., 0.43);
+    let tint = select(select(0.55 + 0.85 * luma, plank, id == 5u), foliage, id == 18u);
     let color = select(
         texel.rgb * face,
         s.color * tint,

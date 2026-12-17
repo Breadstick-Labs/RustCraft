@@ -643,6 +643,43 @@ fn bed_quilts_keep_their_color_in_both_looks_and_have_dedicated_item_sprites() {
 }
 
 #[test]
+fn stone_slab_slots_still_honor_custom_faces_independently() {
+    use rustcraft_voxel::Block;
+    let mut pack = crate::textures::Look::Classic.terrain();
+    for id in [43, 44] {
+        for face in 0..3 {
+            let tile = id * 3 + face;
+            for i in 0..256 {
+                pack[(tile % 16 * 16 + i % 16, tile / 16 * 16 + i / 16)] =
+                    image::Rgba([id as u8, face as u8, i as u8, 255]);
+            }
+        }
+    }
+    let (atlas, _) = icon_pixels(&pack);
+    let mut checked = 0;
+    for &b in Block::ALL {
+        let id = b.launch_id();
+        if matches!(id, 43 | 44) && b.variant() == 0 {
+            checked += 1;
+            for face in 0..3 {
+                let tile = icon_tile(b, face);
+                assert_eq!(
+                    crate::terrain::face_tile(b, face as u32),
+                    u32::from(id) * 3 + face as u32
+                );
+                for i in 0..256 {
+                    assert_eq!(
+                        atlas[icon_texel(tile as u32, i % 16, i / 16)].0,
+                        [id as u8, face as u8, i as u8, 255]
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 5);
+}
+
+#[test]
 fn plank_icons_retain_the_pack_grain_in_both_looks() {
     use rustcraft_voxel::Block::{BirchPlanks, Planks, SprucePlanks};
     for look in crate::textures::Look::ALL {
@@ -660,7 +697,12 @@ fn plank_icons_retain_the_pack_grain_in_both_looks() {
                     range.1 = range.1.max(pixel[1]);
                     total += u32::from(pixel[1]);
                 }
-                assert!(range.1 - range.0 > 12, "{look:?} {block:?} face {face}");
+                // A low-contrast board reads as a solid brown or cream
+                // cube once its grooves are reduced to a few slot pixels.
+                assert!(
+                    range.1 - range.0 >= 30,
+                    "{look:?} {block:?} face {face} {range:?}"
+                );
                 total / 256
             });
             assert!(
