@@ -47,6 +47,9 @@ pub(crate) fn mode_select(ui: &mut egui::Ui, mode: &mut Mode, structures: &mut b
 
 impl Desktop {
     pub(super) fn menu_escape(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|i| super::input::just_pressed(i, Key::Escape)) {
+            return;
+        }
         if self.journal.open && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
         {
             self.journal.open = false;

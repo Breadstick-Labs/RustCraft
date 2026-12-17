@@ -11,7 +11,7 @@ use rustcraft_survival::{
     placement,
     progress::Mode,
 };
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 const SWING: Duration = Duration::from_millis(300);
 
@@ -42,6 +42,11 @@ pub(super) struct FrameInput {
 #[derive(Default)]
 pub(super) struct PlayInput {
     pub command: Option<Command>,
+    // Leave egui's original held state intact for Shift-click, text and drag.
+    modal_keys: HashSet<Key>,
+    modal_shift: bool,
+    modal_ctrl: bool,
+    weapon_pressed: bool,
     inventory: VecDeque<Command>,
     pub mine_held: bool,
     pub last_dig: Option<([i32; 3], u64)>,
@@ -63,6 +68,10 @@ pub(super) struct PlayInput {
     walk_pending: Vec2,
 }
 
+pub(super) fn lost_focus(input: &egui::InputState) -> bool {
+    !input.focused || input.events.contains(&egui::Event::WindowFocused(false))
+}
+
 pub(super) fn just_pressed(input: &egui::InputState, key: Key) -> bool {
     input.events.iter().any(|event| {
         matches!(event,
@@ -78,7 +87,27 @@ impl PlayInput {
         (if walk == Vec2::ZERO { tap } else { walk }, jump || pressed)
     }
 
-    pub fn reset_pointer(&mut self) {
+    /// Changing owners ends all gameplay gestures. Remember what the UI
+    /// held until release, including controls pressed while the UI was open.
+    pub fn suspend(&mut self, input: &egui::InputState) {
+        self.reset_pointer();
+        self.modal_keys.clone_from(&input.keys_down);
+        self.modal_shift = input.modifiers.shift;
+        self.modal_ctrl = input.modifiers.ctrl;
+        if matches!(
+            self.command,
+            Some(Command::Attack | Command::PickBlock | Command::Toss | Command::ToggleFlight)
+        ) {
+            self.command = None;
+        }
+    }
+
+    fn key_down(&self, input: &egui::InputState, key: Key) -> bool {
+        input.key_down(key) && !self.modal_keys.contains(&key)
+    }
+
+    fn reset_pointer(&mut self) {
+        self.weapon_pressed = false;
         self.jump_pending = false;
         self.walk_pending = Vec2::ZERO;
         self.forward_tap = None;
@@ -147,7 +176,7 @@ impl PlayInput {
         }
     }
 
-    pub fn update_sprint(&mut self, input: &egui::InputState, forward: Key) {
+    fn update_sprint(&mut self, input: &egui::InputState, forward: Key) {
         if just_pressed(input, forward) {
             let now = Instant::now();
             self.double_running = self
@@ -155,10 +184,16 @@ impl PlayInput {
                 .is_some_and(|prev| now.duration_since(prev) < Duration::from_millis(300));
             self.forward_tap = Some(now);
         }
-        if !input.key_down(forward) {
+        if !self.key_down(input, forward) {
             self.double_running = false;
         }
-        self.sprint = self.double_running || input.modifiers.ctrl;
+        self.sprint = self.double_running || input.modifiers.ctrl && !self.modal_ctrl;
+    }
+
+    pub fn opening_inventory(&self) -> bool {
+        self.inventory
+            .iter()
+            .any(|c| matches!(c, Command::Inventory))
     }
 
     pub fn sample(
@@ -169,17 +204,29 @@ impl PlayInput {
         slot: usize,
         online: bool,
     ) -> FrameInput {
-        if locked(explorer) {
-            self.reset_pointer();
+        // An inventory request may wait several draws for a survival tick.
+        let interrupted = lost_focus(input);
+        if locked(explorer) || interrupted || self.opening_inventory() {
+            if interrupted && (self.weapon_pressed || self.meal_buttons != 0) {
+                // Even a brief blur can swallow a release between renders.
+                self.command = Some(Command::CancelWeapon);
+            }
+            self.suspend(input);
             return FrameInput::default();
         }
-        let down = |binding| i32::from(input.key_down(prefs.key(binding)));
+        self.modal_keys
+            .retain(|key| input.key_down(*key) && !input.key_released(*key));
+        self.modal_shift &= input.modifiers.shift;
+        self.modal_ctrl &= input.modifiers.ctrl;
+        self.descend = input.modifiers.shift && !self.modal_shift;
+        self.update_sprint(input, prefs.key(Binding::Forward));
+        let down = |binding| i32::from(self.key_down(input, prefs.key(binding)));
         let walk = Vec2::new(
             (down(Binding::Right) - down(Binding::Left)) as f32,
             (down(Binding::Forward) - down(Binding::Back)) as f32,
         );
         #[cfg(target_arch = "wasm32")]
-        let look = crate::web::mouse_motion(input);
+        let look = crate::web::mouse_motion(input.unstable_dt, |key| self.key_down(input, key));
         #[cfg(not(target_arch = "wasm32"))]
         let look = input
             .events
@@ -189,6 +236,31 @@ impl PlayInput {
                 _ => None,
             })
             .fold(egui::Vec2::ZERO, |a, b| a + b);
+
+        if explorer.interaction.resting() {
+            // Wake the sleeper once, without replaying the gesture in the world.
+            let end_meal = matches!(self.use_edges.front(), Some(Command::EndMeal));
+            self.suspend(input);
+            if end_meal {
+                self.use_edges.push_back(Command::EndMeal);
+            }
+            if input.pointer.secondary_pressed() {
+                self.command.get_or_insert(Command::Use);
+            } else if input.pointer.primary_pressed()
+                || [
+                    Binding::Forward,
+                    Binding::Back,
+                    Binding::Left,
+                    Binding::Right,
+                    Binding::Jump,
+                ]
+                .into_iter()
+                .any(|key| just_pressed(input, prefs.key(key)))
+            {
+                self.command.get_or_insert(Command::CancelWeapon);
+            }
+            return FrameInput::default();
+        }
 
         let jump_key = prefs.key(Binding::Jump);
         if !online {
@@ -223,27 +295,10 @@ impl PlayInput {
         #[cfg(not(target_arch = "wasm32"))]
         let cancelled = false;
         let edit = self.pointer_edit(input, explorer, selected, prefs, cancelled);
-        // A tap can end before the next survival tick or network sample.
-        // Preserve the wake request without replaying motion after waking.
-        if explorer.interaction.resting()
-            && matches!(self.use_edges.front(), None | Some(Command::EndMeal))
-            && !self.use_pressed
-            && [
-                Binding::Forward,
-                Binding::Back,
-                Binding::Left,
-                Binding::Right,
-                Binding::Jump,
-            ]
-            .into_iter()
-            .any(|key| just_pressed(input, prefs.key(key)))
-        {
-            self.command.get_or_insert(Command::CancelWeapon);
-        }
         FrameInput {
             walk,
-            jump: input.key_down(jump_key),
-            jump_press: (!explorer.interaction.resting()).then(|| just_pressed(input, jump_key)),
+            jump: self.key_down(input, jump_key),
+            jump_press: Some(just_pressed(input, jump_key)),
             look,
             slot: selection,
             edit,
@@ -302,7 +357,7 @@ impl PlayInput {
             Key::Num8,
             Key::Num9,
         ];
-        let number = DIGITS.iter().position(|&key| input.key_pressed(key));
+        let number = DIGITS.iter().position(|&key| just_pressed(input, key));
         if !input.focused || number.is_some() {
             self.wheel_remainder = 0.;
             return number;
@@ -428,8 +483,10 @@ impl PlayInput {
         } else {
             self.meal_buttons = 0;
         }
+        if !holdable || cancelled {
+            self.weapon_pressed = false;
+        }
         if holdable {
-            let mut ignore_release = cancelled;
             for event in &input.events {
                 if let egui::Event::PointerButton {
                     button: egui::PointerButton::Secondary,
@@ -437,11 +494,10 @@ impl PlayInput {
                     ..
                 } = event
                 {
-                    if !pressed && ignore_release {
-                        ignore_release = false;
+                    if !pressed && !self.weapon_pressed {
                         continue;
                     }
-                    ignore_release = false;
+                    self.weapon_pressed = *pressed;
                     self.use_edges.push_back(if *pressed {
                         Command::Use
                     } else {
@@ -453,7 +509,8 @@ impl PlayInput {
 
         let now = Instant::now();
         let pointer = &input.pointer;
-        self.mine_held = pointer.primary_down() || pointer.primary_pressed();
+        // A press inside a menu cannot arm mining when the menu closes.
+        self.mine_held = pointer.primary_pressed() || self.mine_held && pointer.primary_down();
         let pressed = !self.mine_held && !holdable && !meal && pointer.secondary_pressed();
         let repeatable =
             !explorer.interaction.resting() && held.and_then(placement::block).is_some();
@@ -510,6 +567,7 @@ impl RepeatPlacement {
 mod tests {
     use super::*;
     mod interactions;
+    mod modal;
 
     fn sample(events: Vec<egui::Event>, explorer: &mut Explorer) -> (PlayInput, FrameInput) {
         let mut input = PlayInput::default();

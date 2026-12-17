@@ -1,6 +1,6 @@
 //! In-world overlays, active stations and frame statistics.
 use super::{Desktop, Menu, theme::panel, view::ViewMode};
-use eframe::egui::{self, Color32, Key};
+use eframe::egui::{self, Color32};
 use rustcraft_survival::{
     Stack, labels,
     life::{Command, Station},
@@ -195,9 +195,6 @@ impl Desktop {
     }
 
     pub(super) fn debug_hud(&mut self, ctx: &egui::Context, dt: f32) {
-        if self.menu == Menu::Play && ctx.input(|i| i.key_pressed(Key::F3)) {
-            self.debug_overlay = !self.debug_overlay;
-        }
         if self.debug_overlay && self.menu == Menu::Play {
             self.frame_stats.record(dt);
             egui::Area::new("frame-times".into())

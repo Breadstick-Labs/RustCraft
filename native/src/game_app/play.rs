@@ -30,7 +30,9 @@ fn take_step(elapsed: &mut f32) -> bool {
 
 impl Desktop {
     pub(super) fn capture(&mut self, ctx: &egui::Context, on: bool) {
-        self.input.reset_pointer();
+        self.player.sneaking = false;
+        ctx.input(|i| self.input.suspend(i));
+        let on = on && self.menu == Menu::Play && !self.chat.open;
         if self.smoke.is_some() || self.peer_probe.is_some() {
             return;
         }
@@ -53,19 +55,10 @@ impl Desktop {
             self.demo_frame(ctx);
             return;
         }
-        self.input.descend = ctx.input(|i| i.modifiers.shift);
         if self.online.playing && self.chat_controls(ctx) {
-            self.input.descend = false;
-            self.input.sprint = false;
             self.send_network_input(FrameInput::default());
             return;
         }
-        ctx.input(|i| {
-            self.input
-                .update_sprint(i, self.prefs.key(Binding::Forward))
-        });
-        self.player.sneaking = self.input.descend && !self.explorer.flying;
-        self.inventory_key(ctx);
         if self.pause_requested(ctx) {
             self.pause(ctx);
             if self.online.playing {
@@ -75,6 +68,13 @@ impl Desktop {
             return;
         }
 
+        self.inventory_key(ctx);
+        if !input::locked(&self.explorer)
+            && !self.explorer.interaction.resting()
+            && !self.input.opening_inventory()
+        {
+            self.play_shortcuts(ctx);
+        }
         let frame = ctx.input(|input| {
             self.input.sample(
                 input,
@@ -84,6 +84,7 @@ impl Desktop {
                 self.online.playing,
             )
         });
+        self.player.sneaking = self.input.descend && !self.explorer.flying;
         if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
             self.input.mine_held = true;
         }
@@ -102,17 +103,21 @@ impl Desktop {
         let open = !matches!(self.explorer.station, Station::Closed);
         if !open {
             self.palette.typing = false;
+            if input::locked(&self.explorer) {
+                return;
+            }
         }
         // The sign panel owns Escape so it can keep unsaved lines.
         if matches!(self.explorer.station, Station::Sign(_)) {
             return;
         }
-        if open && ctx.input(|i| i.key_pressed(Key::Escape)) && self.palette.close_guide() {
+        let escape = open && ctx.input(|i| input::just_pressed(i, Key::Escape));
+        if escape && self.palette.close_guide() {
             return;
         }
         if ctx.input(|i| {
             (input::just_pressed(i, self.prefs.key(Binding::Inventory)) && !self.palette.typing)
-                || (open && i.key_pressed(Key::Escape))
+                || escape
         }) {
             self.input.inventory_action(if open {
                 Command::Close
@@ -127,9 +132,11 @@ impl Desktop {
             && self.smoke.is_none()
             && self.peer_probe.is_none()
             && ctx.input(|i| {
+                // Switching from touch to a mouse may blur and refocus the
+                // canvas in one pass. Discard stale gestures, but keep playing.
                 !i.focused
                     || lost_pointer()
-                    || (i.key_pressed(Key::Escape)
+                    || (input::just_pressed(i, Key::Escape)
                         && matches!(self.explorer.station, Station::Closed))
             })
     }

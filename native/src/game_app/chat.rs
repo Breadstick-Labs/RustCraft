@@ -1,6 +1,5 @@
-use super::Desktop;
+use super::{Desktop, input};
 use eframe::egui::{self, Color32, Key};
-use rustcraft_survival::life::Station;
 use std::collections::VecDeque;
 use web_time::Instant;
 
@@ -8,7 +7,7 @@ use web_time::Instant;
 pub(super) struct Chat {
     lines: VecDeque<(Instant, String)>,
     draft: String,
-    open: bool,
+    pub(super) open: bool,
     queue_full: bool,
 }
 impl Chat {
@@ -78,8 +77,10 @@ impl Desktop {
     pub(super) fn chat_controls(&mut self, ctx: &egui::Context) -> bool {
         let was_open = self.chat.open;
         if !was_open
-            && matches!(self.explorer.station, Station::Closed)
-            && ctx.input(|i| i.key_pressed(Key::T) || i.key_pressed(Key::Slash))
+            && !input::locked(&self.explorer)
+            && ctx.input(|i| {
+                i.focused && (input::just_pressed(i, Key::T) || input::just_pressed(i, Key::Slash))
+            })
         {
             // Chat stops sampling key and pointer releases. Cancel on the host
             // even if the reply acknowledging a meal hasn't arrived yet.
@@ -140,7 +141,7 @@ impl Desktop {
             if self.chat.open {
                 ctx.memory_mut(|m| m.request_focus(Chat::field_id()));
             } else {
-                self.capture(ctx, true);
+                self.capture(ctx, !input::locked(&self.explorer));
             }
         }
         was_open || self.chat.open

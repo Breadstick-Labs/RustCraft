@@ -126,6 +126,60 @@ test('solo world saves a changed hotbar and reloads into playable terrain', asyn
   expect(errors).toEqual([])
 })
 
+test('Shift and movement held across inventory and pause need a fresh press', async ({ page }) => {
+  // Hover in Creative so a leaked Shift press causes a measurable descent,
+  // with no gravity, terrain or walking momentum to mask the result.
+  const start = [0.5, 108, 0.5]
+  await survivalFixture(page, info => {
+    info.explorer.mode = 'Creative'
+    info.explorer.flying = true
+    info.player.feet = start
+    info.player.yaw = 0
+  })
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  await page.keyboard.down('Shift')
+  await page.keyboard.down('w')
+  await page.keyboard.down('ArrowRight')
+  await page.keyboard.press('e')
+  await screen(page, 'solo')
+  await frames(page, 6)
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await frames(page, 6)
+  // Release outside the canvas, where egui cannot see the keyup events.
+  const canvas = page.locator('#world')
+  await canvas.blur()
+  await screen(page, 'paused')
+  await page.keyboard.up('ArrowRight')
+  await page.keyboard.up('w')
+  await page.keyboard.up('Shift')
+  await canvas.focus()
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await frames(page, 6)
+  await page.keyboard.press('Escape')
+  await screen(page, 'paused')
+  const { info } = await savedWorld(page)
+  expect(info.player.feet).toEqual(start)
+  expect(info.player.yaw).toBe(0)
+  expect(info.explorer.flying).toBe(true)
+
+  await page.keyboard.press('Escape')
+  await screen(page, 'solo')
+  await page.keyboard.down('Shift')
+  await page.keyboard.down('w')
+  await frames(page, 6)
+  await page.keyboard.up('w')
+  await page.keyboard.up('Shift')
+  await saveAndLeave(page)
+  const { feet } = (await savedWorld(page)).info.player
+  expect(feet[1]).toBeLessThan(start[1])
+  expect(feet[2]).toBeLessThan(start[2])
+})
+
 test('browser wheel notches step the hotbar once and ignore inventory scrolling', async ({ page }) => {
   await page.goto('/play/')
   await screen(page, 'title')

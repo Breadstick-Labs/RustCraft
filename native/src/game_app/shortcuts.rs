@@ -1,11 +1,23 @@
 //! Window shortcuts and brief messages shown over the current screen.
-use super::{Desktop, Menu};
+use super::{Desktop, Menu, input::just_pressed};
 use eframe::egui::{self, Color32, Key};
 use rustcraft_survival::progress::Mode;
 #[cfg(not(target_arch = "wasm32"))]
 use web_time::{Instant, SystemTime};
 
 impl Desktop {
+    pub(super) fn play_shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| just_pressed(i, Key::F1)) {
+            self.hide_hud = !self.hide_hud;
+        }
+        if ctx.input(|i| just_pressed(i, Key::F3)) {
+            self.debug_overlay = !self.debug_overlay;
+        }
+        if ctx.input(|i| just_pressed(i, Key::F5)) {
+            self.view_mode = self.view_mode.next();
+        }
+    }
+
     pub(super) fn special_keys(&mut self, ctx: &egui::Context) {
         if self.benchmark.is_none() && ctx.input(|i| i.key_pressed(Key::F11)) {
             let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
@@ -18,12 +30,6 @@ impl Desktop {
         #[cfg(not(target_arch = "wasm32"))]
         self.screenshots(ctx);
         if matches!(self.menu, Menu::Play) {
-            if ctx.input(|i| i.key_pressed(Key::F1)) {
-                self.hide_hud = !self.hide_hud;
-            }
-            if ctx.input(|i| i.key_pressed(Key::F5)) {
-                self.view_mode = self.view_mode.next();
-            }
             if self.explorer.mode == Mode::Hardcore && self.explorer.vitals.health == 0 {
                 self.capture(ctx, false);
                 self.menu = Menu::Fallen;

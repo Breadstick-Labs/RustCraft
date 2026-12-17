@@ -301,6 +301,17 @@ impl eframe::App for Desktop {
             self.prefs.apply_scale(ctx, self.settings_open);
         }
 
+        // A release outside the focused window or canvas may never reach
+        // egui. Otherwise the next real press is marked as an auto-repeat.
+        ctx.input_mut(|i| {
+            if input::lost_focus(i) {
+                i.keys_down.clear();
+            }
+        });
+
+        // A resume or an online station close can be applied before play().
+        // The UI still owns every event delivered with that transition.
+        let was_playing = self.menu == Menu::Play && !input::locked(&self.explorer);
         self.menu_escape(ctx);
         self.special_keys(ctx);
         self.network_updates(ctx);
@@ -313,7 +324,7 @@ impl eframe::App for Desktop {
             if !self.benchmark_frame(ctx, dt) {
                 return;
             }
-        } else if self.menu == Menu::Play {
+        } else if self.menu == Menu::Play && (was_playing || input::locked(&self.explorer)) {
             self.play(ctx, dt);
         }
 
