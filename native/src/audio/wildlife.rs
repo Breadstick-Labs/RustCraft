@@ -2,7 +2,7 @@
 //! transient, keyed by resident ID, never by the order in a snapshot.
 use super::{Audio, Cue};
 use glam::Vec3;
-use rustcraft_survival::life::{Body, Creature, Creature::*, Entity};
+use rustcraft_survival::life::{Body, Creature, Creature::*, Entity, recovery::VillageView};
 use std::collections::HashMap;
 
 mod voice;
@@ -16,6 +16,8 @@ enum Sound {
     Idle,
     Hurt,
     Lost,
+    Treatment,
+    Recovered,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,6 +35,7 @@ struct Track {
     tick: u64,
     stride: f32,
     idle: u64,
+    treating: Option<bool>,
 }
 
 #[derive(Default)]
@@ -111,9 +114,21 @@ impl Audio {
         self.wildlife = Nearby::default();
     }
 
-    pub fn wildlife(&mut self, entities: &[Entity], now: u64, feet: [f32; 3], volume: f32) {
-        if let Some((voice, level)) = self.wildlife.sample(entities, now, feet, volume) {
-            self.play(Cue::Wildlife(voice), level);
+    pub fn wildlife(
+        &mut self,
+        entities: &[Entity],
+        now: u64,
+        feet: [f32; 3],
+        volume: f32,
+        village: &VillageView,
+    ) {
+        if let Some((voice, level)) = self.wildlife.sample(entities, now, feet, volume, village) {
+            let cue = match voice.sound {
+                Sound::Treatment => Cue::Ignite,
+                Sound::Recovered => Cue::Grow,
+                _ => Cue::Wildlife(voice),
+            };
+            self.play(cue, level);
         }
     }
 }
@@ -125,6 +140,7 @@ impl Nearby {
         now: u64,
         feet: [f32; 3],
         volume: f32,
+        village: &VillageView,
     ) -> Option<(Voice, f32)> {
         let listener = Vec3::from(feet);
         if let Some((tick, previous)) = self.last {
@@ -159,7 +175,13 @@ impl Nearby {
             if !d2.is_finite() || d2 >= 16. * 16. {
                 continue;
             }
+            let treating = if kind == Zombie && e.zombie_villager().is_some() {
+                village.patient(e.id).map(|p| p.remaining > 0)
+            } else {
+                None
+            };
             let first = || Track {
+                treating,
                 kind,
                 at,
                 tick: now,
@@ -170,13 +192,25 @@ impl Nearby {
                 idle: (now - now % 20).saturating_add(64 + u64::from(draw(e.id, now / 20) % 100)),
             };
             let track = self.residents.entry(e.id).or_insert_with(first);
+            // Observe only transitions for the same live resident. A patient
+            // first seen during treatment or after a rejoin is silent.
+            let change = match (track.treating, treating) {
+                _ if track.health == 0 || e.health == 0 => None,
+                (Some(false), Some(true)) => Some(Sound::Treatment),
+                (Some(true), None) if kind == Villager && village.dizzy.contains(&e.id) => {
+                    Some(Sound::Recovered)
+                }
+                _ => None,
+            };
+            track.treating = treating;
             if track.kind != kind {
                 *track = first();
             }
             // A sparse frame can cross a due time. Retain the intended
             // inflection and next due time instead of drifting each call.
             let due = track.idle;
-            let Some(sound) = track.listen(now, at, e.health, e.id) else {
+            let heard = track.listen(now, at, e.health, e.id);
+            let Some(sound) = change.or(heard) else {
                 continue;
             };
             // Consume every transition, even when another resident gets
@@ -185,6 +219,7 @@ impl Nearby {
                 Sound::Motion if now >= self.next_motion => (9., 0.27),
                 Sound::Idle if now >= self.next_idle => (16., 0.62),
                 Sound::Hurt | Sound::Lost if now >= self.next_voice => (16., 0.9),
+                Sound::Treatment | Sound::Recovered => (16., 0.65),
                 _ => continue,
             };
             let seed = draw(e.id, if sound == Sound::Idle { due } else { now });
@@ -206,7 +241,7 @@ impl Nearby {
         match voice.sound {
             Sound::Motion => self.next_motion = now.saturating_add(5),
             Sound::Idle => self.next_idle = now.saturating_add(42),
-            Sound::Hurt | Sound::Lost => {
+            Sound::Hurt | Sound::Lost | Sound::Treatment | Sound::Recovered => {
                 self.next_voice = now.saturating_add(5);
                 self.next_idle = now.saturating_add(42);
             }

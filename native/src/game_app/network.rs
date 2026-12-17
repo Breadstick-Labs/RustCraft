@@ -427,15 +427,15 @@ impl Desktop {
             }
         }
         self.mining_feedback(self.remote.mining_cell);
-        if newest {
-            self.wildlife_sounds(&frame.entities);
-        }
         if needs_actor_upload(newest, &frame.peers) {
             let mut peers = frame.peers;
             peers.extend(self.self_avatar());
             self.remote.courting = frame.courting;
             self.remote.leads = frame.leads;
             self.remote.village = frame.village;
+            if newest {
+                self.wildlife_sounds(&frame.entities);
+            }
             self.life.entities = frame.entities;
             self.upload_actors(&peers, &self.life.entities);
         }

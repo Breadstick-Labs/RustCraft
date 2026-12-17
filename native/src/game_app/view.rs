@@ -213,8 +213,28 @@ impl Desktop {
 
     pub(super) fn wildlife_sounds(&mut self, entities: &[Entity]) {
         if matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none() {
-            self.audio
-                .wildlife(entities, self.life.time, self.player.feet, self.prefs.sound);
+            let local;
+            let village = if self.online.playing {
+                &self.remote.village
+            } else {
+                local = if entities
+                    .iter()
+                    .any(|e| e.zombie_villager().is_some() || e.villager().is_some())
+                {
+                    self.life
+                        .village_view(self.player.feet, self.explorer.owner, entities)
+                } else {
+                    Default::default()
+                };
+                &local
+            };
+            self.audio.wildlife(
+                entities,
+                self.life.time,
+                self.player.feet,
+                self.prefs.sound,
+                village,
+            );
         }
     }
 

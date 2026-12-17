@@ -17,7 +17,13 @@ fn resident(body: Body) -> Entity {
 
 fn listen(scene: &mut Nearby, e: &Entity, tick: u64) -> Option<Voice> {
     scene
-        .sample(std::slice::from_ref(e), tick, [0.; 3], 1.)
+        .sample(
+            std::slice::from_ref(e),
+            tick,
+            [0.; 3],
+            1.,
+            &VillageView::default(),
+        )
         .map(|v| v.0)
 }
 
@@ -49,7 +55,11 @@ fn roster_only_reacts_to_known_transitions() {
         let expected = (kind != Creeper).then_some(Sound::Lost);
         assert_eq!(listen(&mut scene, &e, 8).map(|s| s.sound), expected);
         assert!(listen(&mut scene, &e, 9).is_none());
-        assert!(scene.sample(&[], 10, [0.; 3], 1.).is_none());
+        assert!(
+            scene
+                .sample(&[], 10, [0.; 3], 1., &VillageView::default())
+                .is_none()
+        );
         assert!(scene.residents.is_empty());
         assert!(listen(&mut scene, &e, 11).is_none());
     }
@@ -104,21 +114,51 @@ fn superseded_snapshots_gaps_scene_changes_and_mute_cannot_replay() {
         (22, 1, 1.),
     ] {
         e.health = hp;
-        a.wildlife(std::slice::from_ref(&e), tick, [0.; 3], volume);
+        a.wildlife(
+            std::slice::from_ref(&e),
+            tick,
+            [0.; 3],
+            volume,
+            &VillageView::default(),
+        );
     }
     a.pause();
     e.health = 0;
-    a.wildlife(std::slice::from_ref(&e), 23, [0.; 3], 1.);
+    a.wildlife(
+        std::slice::from_ref(&e),
+        23,
+        [0.; 3],
+        1.,
+        &VillageView::default(),
+    );
     a.reset_wildlife();
     e.health = 4;
-    a.wildlife(std::slice::from_ref(&e), 1, [0.; 3], 1.);
+    a.wildlife(
+        std::slice::from_ref(&e),
+        1,
+        [0.; 3],
+        1.,
+        &VillageView::default(),
+    );
     e.body = Body::Creature(Pigman);
     e.health = 2;
-    a.wildlife(std::slice::from_ref(&e), 2, [0.; 3], 1.);
+    a.wildlife(
+        std::slice::from_ref(&e),
+        2,
+        [0.; 3],
+        1.,
+        &VillageView::default(),
+    );
     assert!(rx.try_recv().is_err());
     e.health -= 1;
     for tick in [3, 3, 2, 4] {
-        a.wildlife(std::slice::from_ref(&e), tick, [0.; 3], 0.5);
+        a.wildlife(
+            std::slice::from_ref(&e),
+            tick,
+            [0.; 3],
+            0.5,
+            &VillageView::default(),
+        );
     }
     let t = rx.try_recv().unwrap();
     assert!(matches!(
@@ -148,7 +188,13 @@ fn distance_is_three_dimensional_and_non_residents_never_trigger() {
         let mut drop = resident(Body::Drop(rustcraft_survival::Stack::one(1)));
         drop.id = e.id;
         for tick in 0..2 {
-            let result = s.sample(&[drop.clone(), e.clone()], tick, [0.; 3], 0.5);
+            let result = s.sample(
+                &[drop.clone(), e.clone()],
+                tick,
+                [0.; 3],
+                0.5,
+                &VillageView::default(),
+            );
             let level = if tick == 0 { 0. } else { expected };
             assert_eq!(result.map_or(0., |(_, g)| g), level);
             e.health -= 1;
@@ -188,16 +234,19 @@ fn solo_and_sparse_peer_views_hear_the_same_live_health_edges() {
         }
         l.tick_players(&mut w, [(&actor, &p)]);
         let entities = l.visible(p.feet);
-        if let Some((v, _)) = solo.sample(&entities, l.time, p.feet, 1.) {
+        if let Some((v, _)) = solo.sample(&entities, l.time, p.feet, 1., &VillageView::default()) {
             local.push(v.sound);
         }
         if tick % 2 == 0 {
             let view: Vec<Entity> =
                 serde_json::from_slice(&serde_json::to_vec(&entities).unwrap()).unwrap();
-            if let Some((v, _)) = peer.sample(&view, l.time, p.feet, 1.) {
+            if let Some((v, _)) = peer.sample(&view, l.time, p.feet, 1., &VillageView::default()) {
                 remote.push(v.sound);
             }
-            assert!(peer.sample(&view, l.time, p.feet, 1.).is_none());
+            assert!(
+                peer.sample(&view, l.time, p.feet, 1., &VillageView::default())
+                    .is_none()
+            );
         }
     }
     for heard in [local, remote] {
@@ -246,7 +295,7 @@ fn a_full_snapshot_is_quiet_on_arrival_and_bounded_under_load() {
     let mut calls = 0;
     let mut steps = 0;
     for tick in 0..600 {
-        let sample = scene.sample(&herd, tick, [0.; 3], 1.);
+        let sample = scene.sample(&herd, tick, [0.; 3], 1., &VillageView::default());
         assert_eq!(scene.residents.len(), 512);
         if tick < 44 {
             assert!(sample.is_none());
@@ -320,4 +369,56 @@ fn sparse_link_preserves_nearby_idle_and_motion_without_replaying() {
         println!("gap={gap} idle={idle} motion={motion}");
         assert!(idle > 0 && motion > 0);
     }
+}
+
+#[test]
+fn treatment_and_recovery_sound_once_without_echoes_after_rejoin_or_reload() {
+    use rustcraft_survival::life::recovery::Patient;
+    let (tx, rx) = mpsc::sync_channel(16);
+    let mut a = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    let mut e = resident(Body::Creature(Zombie));
+    e.fleece = 1;
+    let mut view = VillageView::default();
+    let hear = |audio: &mut Audio, e: &Entity, tick, volume, view: &VillageView| {
+        audio.wildlife(std::slice::from_ref(e), tick, [0.; 3], volume, view)
+    };
+    view.patients.push(Patient {
+        id: e.id,
+        ..Default::default()
+    });
+    hear(&mut a, &e, 1, 1., &view);
+    view.patients[0].remaining = 4500;
+    hear(&mut a, &e, 2, 1., &view);
+    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Ignite));
+    hear(&mut a, &e, 2, 1., &view);
+    hear(&mut a, &e, 3, 1., &view);
+    a.reset_wildlife();
+    hear(&mut a, &e, 3, 1., &view);
+    assert!(rx.try_recv().is_err());
+    view.patients.clear();
+    view.dizzy.push(e.id);
+    e.body = Body::Creature(Villager);
+    hear(&mut a, &e, 4, 1., &view);
+    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Grow));
+    hear(&mut a, &e, 5, 1., &view);
+    a.reset_wildlife();
+    hear(&mut a, &e, 0, 1., &view);
+    e.body = Body::Young(Zombie);
+    view = VillageView::default();
+    view.patients.push(Patient {
+        id: e.id,
+        ..Default::default()
+    });
+    hear(&mut a, &e, 1, 1., &view);
+    view.patients[0].remaining = 3600;
+    hear(&mut a, &e, 2, 0., &view);
+    hear(&mut a, &e, 3, 1., &view);
+    e.body = Body::Young(Villager);
+    view.patients.clear();
+    view.dizzy.push(e.id);
+    hear(&mut a, &e, 99, 1., &view);
+    assert!(rx.try_recv().is_err());
 }
