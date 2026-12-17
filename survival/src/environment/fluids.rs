@@ -72,7 +72,7 @@ impl WaterPaths {
     fn fed(&mut self, w: &mut World, p: Cell, level: u8) -> bool {
         match level {
             0 => return true,
-            8 => return get(w, add(p, [0, 1, 0])).is_water(),
+            8 => return get(w, add(p, [0, 1, 0])).water_material().is_water(),
             _ => {}
         }
         if let Some(&fed) = self.supplied.get(&p) {
@@ -119,6 +119,7 @@ impl Environment {
     pub(crate) fn piston_displaced(&mut self, w: &mut World, t: u64, p: Cell, b: Block) {
         if b.is_water() {
             self.water_removed(w, t, p);
+            self.wake(t, p);
         } else {
             self.water.cancel(p);
         }
@@ -166,7 +167,7 @@ impl Environment {
         queue.schedule(due, p);
         // The block below may just have filled. Its direct neighbors do not
         // include the four outlets beside this source or waterfall.
-        if block.is_fluid() {
+        if block.water_material().is_fluid() {
             for d in SIDES {
                 let q = add(p, d);
                 let b = get(w, q);
@@ -179,13 +180,17 @@ impl Environment {
 
     fn source(w: &mut World, p: Cell, block: Block) -> Option<Block> {
         Some(match block {
-            b if b.is_water() => Block::Water,
+            b if b.water_material().is_water() => Block::Water,
             Block::Lava | Block::FlowingLava => Block::Lava,
             b if b == Block::Air || washable(b) => {
-                let up = get(w, add(p, [0, 1, 0]));
+                let up = get(w, add(p, [0, 1, 0])).water_material();
                 if b == Block::Air && matches!(up, Block::Lava | Block::FlowingLava) {
                     Block::Lava
-                } else if up.is_water() || SIDES.iter().any(|&d| get(w, add(p, d)).is_water()) {
+                } else if up.is_water()
+                    || SIDES
+                        .iter()
+                        .any(|&d| get(w, add(p, d)).water_material().is_water())
+                {
                     Block::Water
                 } else if b == Block::Air
                     && SIDES
@@ -246,6 +251,11 @@ impl Environment {
         paths: &mut WaterPaths,
     ) -> Option<(Block, Option<u8>)> {
         let down = add(p, [0, -1, 0]);
+        // The pane emits water through every open side. Its own cell
+        // cannot be replaced by flowing water or an incoming lava fall.
+        if block.is_waterlogged() {
+            return None;
+        }
         let water = source == Block::Water;
         let flowing = |b: Block| b.launch_id() == if water { 8 } else { 10 };
         if source == Block::Lava
@@ -253,7 +263,7 @@ impl Environment {
             && SIDES
                 .into_iter()
                 .chain([[0, 1, 0]])
-                .any(|d| get(w, add(p, d)).is_water())
+                .any(|d| get(w, add(p, d)).water_material().is_water())
         {
             return Some((
                 if block == Block::Lava {
@@ -264,7 +274,7 @@ impl Environment {
                 None,
             ));
         }
-        let above = get(w, add(p, [0, 1, 0]));
+        let above = get(w, add(p, [0, 1, 0])).water_material();
         if block.is_water() && matches!(above, Block::Lava | Block::FlowingLava) {
             // Lava entering from overhead hardens the receiving water cell.
             return Some((Block::Stone, None));
@@ -279,7 +289,7 @@ impl Environment {
             let mut best = 8;
             for (i, d) in SIDES.into_iter().enumerate() {
                 let q = add(p, d);
-                let b = get(w, q);
+                let b = get(w, q).water_material();
                 if b == source {
                     nsource += 1;
                 } else if !flowing(b) {

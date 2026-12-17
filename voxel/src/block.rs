@@ -575,7 +575,13 @@ materials! {
         YellowStainedGlassPane, LimeStainedGlassPane, PinkStainedGlassPane,
         GrayStainedGlassPane, LightGrayStainedGlassPane, CyanStainedGlassPane,
         PurpleStainedGlassPane, BlueStainedGlassPane, BrownStainedGlassPane,
-        GreenStainedGlassPane, RedStainedGlassPane, BlackStainedGlassPane
+        GreenStainedGlassPane, RedStainedGlassPane, BlackStainedGlassPane,
+        WhiteStainedGlassPaneWaterlogged, OrangeStainedGlassPaneWaterlogged, MagentaStainedGlassPaneWaterlogged,
+        LightBlueStainedGlassPaneWaterlogged, YellowStainedGlassPaneWaterlogged, LimeStainedGlassPaneWaterlogged,
+        PinkStainedGlassPaneWaterlogged, GrayStainedGlassPaneWaterlogged, LightGrayStainedGlassPaneWaterlogged,
+        CyanStainedGlassPaneWaterlogged, PurpleStainedGlassPaneWaterlogged, BlueStainedGlassPaneWaterlogged,
+        BrownStainedGlassPaneWaterlogged, GreenStainedGlassPaneWaterlogged, RedStainedGlassPaneWaterlogged,
+        BlackStainedGlassPaneWaterlogged
     ],
 }
 
@@ -762,6 +768,15 @@ impl Block {
             .then(|| ((self as usize - Self::WhiteGlazedTerracotta as usize) / 16) as u8)
     }
 
+    /// Wet panes are a second bank of states, never additional stack colors.
+    pub fn with_pane_water(self, wet: bool) -> Self {
+        if self.launch_id() == 160 {
+            Self::palette(160)[16 * usize::from(wet) + usize::from(self.variant())]
+        } else {
+            self
+        }
+    }
+
     pub fn hardened(self) -> Option<Self> {
         if self.launch_id() != 252 {
             return None;
@@ -791,6 +806,9 @@ impl Block {
             return (self.bed_offset() / 8) as u8;
         }
         match self {
+            _ if self.is_waterlogged() => {
+                return (self as usize - Self::WhiteStainedGlassPaneWaterlogged as usize) as u8;
+            }
             _ if self.launch_id() == 235 => {
                 return ((self as usize - Self::WhiteGlazedTerracotta as usize) % 16) as u8;
             }

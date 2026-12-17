@@ -135,6 +135,11 @@ pub(crate) fn prepare(
         offset
     };
     let b = b.facing(direction).attached(offset)?.placed();
+    let b = if b.launch_id() == 160 {
+        b.with_pane_water(w.get(at[0], at[1], at[2]) == Block::Water)
+    } else {
+        b
+    };
     if !crate::environment::plant_supported(w, at, b) {
         return None;
     }

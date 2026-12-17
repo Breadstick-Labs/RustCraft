@@ -298,7 +298,7 @@ impl Environment {
             if b.is_water() && washable(old) {
                 self.harvest(w.seed(), t, p, old);
             }
-            if old.is_water() && !b.is_water() {
+            if old.water_material().is_water() && !b.water_material().is_water() {
                 self.water_removed(w, t, p);
             } else if b.is_solid() {
                 self.water.cancel(p);

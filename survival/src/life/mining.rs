@@ -41,6 +41,11 @@ impl Life {
         replacement: Block,
         direction: super::Point,
     ) -> bool {
+        let replacement = if material.is_waterlogged() {
+            Block::Water
+        } else {
+            replacement
+        };
         if !self.change(world, position, replacement) {
             return false;
         }

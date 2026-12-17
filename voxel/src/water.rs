@@ -16,6 +16,21 @@ const LEVELS: [Block; 9] = [
 ];
 
 impl Block {
+    pub const fn is_waterlogged(self) -> bool {
+        self.launch_id() == 160
+            && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id()
+    }
+
+    /// Only liquid consumers use this projection. Selection, support,
+    /// collision and mining still see the solid pane at this position.
+    pub const fn water_material(self) -> Self {
+        if self.is_waterlogged() {
+            Self::Water
+        } else {
+            self
+        }
+    }
+
     pub const fn is_water(self) -> bool {
         matches!(self.launch_id(), 8 | 9)
     }
@@ -25,7 +40,7 @@ impl Block {
     }
 
     pub const fn water_level(self) -> Option<u8> {
-        match self {
+        match self.water_material() {
             Self::Water => Some(0),
             Self::FlowingWater => Some(1),
             Self::WaterFlow2 => Some(2),
@@ -57,7 +72,8 @@ pub fn corners([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) -> 
             if level.is_none() && block != Block::Air {
                 continue;
             }
-            let above = level.is_some() && read([x + dx, y + 1, z + dz]).is_water();
+            let above =
+                level.is_some() && read([x + dx, y + 1, z + dz]).water_material().is_water();
             for (i, [u, v]) in [[0, 0], [0, 1], [1, 1], [1, 0]].into_iter().enumerate() {
                 if !(u - 1..=u).contains(&dx) || !(v - 1..=v).contains(&dz) {
                     continue;
@@ -137,7 +153,7 @@ impl World {
     /// Air above a shallow stream must not cause fog, drowning or swimming.
     pub fn medium(&mut self, [x, y, z]: [f32; 3]) -> Block {
         let cell = [x, y, z].map(|f| f.floor() as i32);
-        let b = self.get(cell[0], cell[1], cell[2]);
+        let b = self.get(cell[0], cell[1], cell[2]).water_material();
         if !b.is_water() || y - y.floor() < 1. / 64. {
             return b;
         }
@@ -165,7 +181,9 @@ impl World {
             let side = self.get(x + dx, y, z + dz);
             let slope = if let Some(other) = side.water_level() {
                 i32::from(other % 8) - i32::from(level % 8)
-            } else if !side.is_solid() && self.get(x + dx, y - 1, z + dz).is_water() {
+            } else if !side.is_solid()
+                && self.get(x + dx, y - 1, z + dz).water_material().is_water()
+            {
                 8 - i32::from(level % 8)
             } else {
                 continue;
@@ -227,6 +245,44 @@ mod tests {
         let lip = w.water_surface([3.999, 110., -0.5]) - 110.;
         assert!((0.02..0.1).contains(&lip));
         assert_eq!(w.water_current([4., 110., -0.5], 0.25), None);
+    }
+
+    #[test]
+    fn waterlogged_quadrants_accept_buckets_but_not_solid_picks() {
+        let mut w = World::new(64);
+        let mut player = Player::in_world(&w);
+        player.pitch = -std::f32::consts::FRAC_PI_2;
+        w.set(5, 109, 0, Block::Stone);
+        for meta in 0..16 {
+            let pane = Block::from_item(160, meta).unwrap().with_pane_water(true);
+            w.set(5, 110, 0, pane);
+            for (x, z) in [
+                (5.25, 0.25),
+                (5.25, 0.75),
+                (5.75, 0.25),
+                (5.75, 0.75),
+                (5.5, 0.5),
+            ] {
+                player.relocate([x, 111., z]);
+                let post = x == 5.5;
+                let expected = if post {
+                    111.
+                } else {
+                    w.water_surface([x, 110., z])
+                };
+                assert_eq!(
+                    player.target(&mut w).unwrap().cell.y,
+                    if post { 110 } else { 109 }
+                );
+                assert_eq!(player.target_with_bucket(&mut w, true).unwrap().cell.y, 110);
+                let (cell, distance) = player.sight(&mut w, -Vec3::Y, 5.).unwrap();
+                assert_eq!(cell.to_array(), [5, 110, 0]);
+                assert!((player.eye().y - distance - expected).abs() < 1e-5);
+                w.set(5, 111, 0, Block::Glass);
+                assert_eq!(player.target_surface(&mut w).unwrap().cell.y, 111);
+                w.set(5, 111, 0, Block::Air);
+            }
+        }
     }
 
     #[test]

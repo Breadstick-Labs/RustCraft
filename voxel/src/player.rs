@@ -464,8 +464,15 @@ impl Player {
             };
             if b != Block::Air
                 && targetable
-                && let Some((distance, face)) =
-                    ray_hit(world, cell, b, origin - cell.as_vec3(), direction, range)
+                && let Some((distance, face)) = ray_hit(
+                    world,
+                    cell,
+                    b,
+                    origin - cell.as_vec3(),
+                    direction,
+                    range,
+                    !matches!(ray, Ray::Pick { bucket: false }),
+                )
             {
                 let previous = cell + face;
                 return Some((Hit { cell, previous }, distance));
@@ -616,6 +623,7 @@ pub fn surface_distance(
         Vec3::from(origin) - p.as_vec3(),
         Vec3::from(dir),
         5.,
+        false,
     )
     .map(|(distance, _)| distance)
 }
@@ -629,6 +637,7 @@ fn ray_hit(
     local: Vec3,
     dir: Vec3,
     range: f32,
+    include_fluid: bool,
 ) -> Option<(f32, IVec3)> {
     // Shear the ray into the rail's local plane. The ray parameter is
     // unchanged, so reach, mining and placement agree on the hit distance.
@@ -643,9 +652,16 @@ fn ray_hit(
     } else {
         (local, dir)
     };
-    let (distance, axis) = if b.is_water() {
+    // Buckets can reach the exposed water beside a pane. Building
+    // and mining only intersect the pane itself.
+    let water = if b.is_water() || (include_fluid && b.is_waterlogged()) {
         let corners = crate::water::corners(cell.to_array(), |[x, y, z]| w.get(x, y, z));
         crate::water::intersection(corners, local, dir, range)
+    } else {
+        None
+    };
+    let (distance, axis) = if b.is_water() {
+        water
     } else {
         let shape = block_shape(w, cell, b, false);
         let strands = (b.launch_id() == 55)
@@ -657,6 +673,7 @@ fn ray_hit(
             .chain(crate::shape::cauldron_water(b))
             .chain(strands.into_iter().flatten())
             .filter_map(|part| part.intersection(local, dir, range))
+            .chain(water)
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }?;
     // Placement uses the entry face in this same local frame. Looking

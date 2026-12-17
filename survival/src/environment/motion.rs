@@ -50,7 +50,7 @@ impl Environment {
         SIDES
             .into_iter()
             .chain([[0, 1, 0]])
-            .any(|d| get(w, add(p, d)).is_water())
+            .any(|d| get(w, add(p, d)).water_material().is_water())
             .then_some(hardened)
     }
 

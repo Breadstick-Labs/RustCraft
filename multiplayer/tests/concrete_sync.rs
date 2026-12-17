@@ -194,6 +194,99 @@ async fn pigments_survive_host_flight_placement_water_and_restart() -> Result<()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn waterlogged_panes_sync_both_materials_and_keep_the_source_across_a_restart() -> Result<()>
+{
+    let folder = tempfile::tempdir()?;
+    let (config, y) = room(folder.path(), true)?;
+    let path = config.import.as_ref().unwrap();
+    let mut chamber = World::load(path)?;
+    // Collect the flow in a shallow trench so the player can see the
+    // source and keep standing on dry ground throughout the edits.
+    for x in 1..=2 {
+        for z in [-1, 1] {
+            chamber.set(x, y, z, Block::Stone);
+        }
+    }
+    chamber.set(3, y, 0, Block::Stone);
+    chamber.set(1, y - 1, 0, Block::Air);
+    chamber.set(1, y - 2, 0, Block::Stone);
+    chamber.save(path)?;
+    let host = RunningHost::start_with_rules(config.clone(), Mode::Creative, true).await?;
+    let target = || Target::direct(host.address, String::new());
+    let owner = folder.path().join("glazier");
+    let (mut builder, arrival) = Client::connect(target(), "Glazier", &owner).await?;
+    let (mut peer, observer) =
+        Client::connect(target(), "Peer", &folder.path().join("peer")).await?;
+    let mut local = World::with_generator(arrival.seed, arrival.generator);
+    apply(&mut local, peer.exchange(Input::default()).await?);
+    let p = [2, y, 0];
+    for meta in 0..16 {
+        let dry = Block::from_item(160, u64::from(meta)).unwrap();
+        let wet = dry.with_pane_water(true);
+        let stack = select(&mut builder, 160, meta).await?;
+        let view = builder
+            .exchange(Input {
+                edit: Some(Edit::Place(p)),
+                ..face(&arrival.player, p, 0.)
+            })
+            .await?;
+        assert_eq!(view.placement.map(|(_, sid)| sid), Some(wet.state_id()));
+        let view = peer
+            .exchange(Input {
+                command: Some(Command::PickBlock),
+                ..face(&observer.player, p, 0.5)
+            })
+            .await?;
+        assert_eq!(view.peers[0].held, Some(stack));
+        assert_eq!(
+            view.explorer.pack.items.belt[0],
+            rustcraft_survival::placement::pick(dry)
+        );
+        apply(&mut local, view);
+        assert_eq!(local.get(2, y, 0), wet);
+        if meta == 15 {
+            for (bucket, expected) in [(325, dry), (326, wet)] {
+                select(&mut builder, bucket, 0).await?;
+                builder
+                    .exchange(Input {
+                        command: Some(Command::Use),
+                        ..face(&arrival.player, p, 0.85)
+                    })
+                    .await?;
+                apply(&mut local, peer.exchange(Input::default()).await?);
+                assert_eq!(local.get(2, y, 0), expected, "bucket {bucket}");
+            }
+        } else {
+            builder
+                .exchange(Input {
+                    edit: Some(Edit::Mine(p)),
+                    ..face(&arrival.player, p, 0.5)
+                })
+                .await?;
+            apply(&mut local, peer.exchange(Input::default()).await?);
+            assert_eq!(local.get(2, y, 0), Block::Water);
+        }
+    }
+    drop((builder, peer));
+    host.shutdown().await?;
+    let host = RunningHost::start(config).await?;
+    let (mut builder, welcome) = Client::connect(
+        Target::direct(host.address, String::new()),
+        "Glazier",
+        &owner,
+    )
+    .await?;
+    let mut restored = World::with_generator(welcome.seed, welcome.generator);
+    apply(&mut restored, builder.exchange(Input::default()).await?);
+    assert_eq!(
+        restored.get(2, y, 0),
+        Block::BlackStainedGlassPaneWaterlogged
+    );
+    drop(builder);
+    host.shutdown().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn decorative_stacks_arrive_with_color_orientation_and_remote_pick_intact() -> Result<()> {
     let folder = tempfile::tempdir()?;
     let (config, y) = room(folder.path(), false)?;

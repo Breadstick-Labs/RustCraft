@@ -462,6 +462,16 @@ pub fn mesh_column(
                     p[u] = col as i32;
                     p[v] = row as i32;
                     let block = column.get(p[0] as usize, p[1] as usize, p[2] as usize);
+                    // The positive X pass always includes models, even for
+                    // a waterlogged cell surrounded by other fluid or rock.
+                    if block.is_waterlogged() && axis == 0 && positive {
+                        models::append(&mut translucent, pos, p, block, &read, &field);
+                        let neighbor = read([p[0] + 1, p[1], p[2]]).water_material();
+                        if neighbor.is_water() || visibility::solid(neighbor) {
+                            continue;
+                        }
+                    }
+                    let block = block.water_material();
                     if plant(block) {
                         if axis == 0 && positive {
                             foliage(&mut mesh, pos, p, block, field.sample(p));
@@ -705,6 +715,55 @@ mod tests {
                 }
             }
             assert_eq!(faces, [opaque_faces, glass_faces], "{next:?}");
+        }
+    }
+
+    #[test]
+    fn waterlogged_panes_emit_the_post_even_when_surrounded_and_cull_internal_water() {
+        use Block::*;
+        let mut w = World::with_generator(64, Generator::End);
+        let (x, y, z) = (-517, 110, 516);
+        let pos = ChunkPos::at(x, z);
+        for neighbor in [Air, Water, Stone] {
+            for [a, b, c] in [
+                [1, 0, 0],
+                [-1, 0, 0],
+                [0, 1, 0],
+                [0, -1, 0],
+                [0, 0, 1],
+                [0, 0, -1],
+            ] {
+                w.set(x + a, y + b, z + c, neighbor);
+            }
+            w.set(x, y, z, OrangeStainedGlassPaneWaterlogged);
+            let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+            let mut pane = false;
+            let mut water_faces = 0;
+            for quad in mesh.as_chunks::<4>().0 {
+                match (quad[0].material & 511) / 3 {
+                    102 => {
+                        assert!(quad.iter().all(ColumnVertex::translucent));
+                        pane = true;
+                    }
+                    9 if quad.iter().all(|v| {
+                        let [i, j, k] = v.position();
+                        (x as f32..=(x + 1) as f32).contains(&i)
+                            && (y as f32..=(y + 1) as f32).contains(&j)
+                            && (z as f32..=(z + 1) as f32).contains(&k)
+                    }) =>
+                    {
+                        assert!(quad.iter().all(ColumnVertex::translucent));
+                        water_faces += 1;
+                    }
+                    _ => {}
+                }
+            }
+            assert!(pane);
+            assert_eq!(
+                water_faces,
+                if neighbor == Air { 6 } else { 0 },
+                "{neighbor:?}"
+            );
         }
     }
 

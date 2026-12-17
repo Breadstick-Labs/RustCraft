@@ -64,13 +64,23 @@ impl Life {
         }
         let old = at(w, p);
         let (next, result) = match id {
+            325 if old.is_waterlogged() => (old.with_pane_water(false), 326),
             325 if old == Block::Water => (Block::Air, 326),
             325 if old == Block::Lava => (Block::Air, 327),
-            326 if old == Block::Air || old.is_fluid() || crate::environment::washable(old) => {
+            326 if old == Block::Air
+                || old.is_fluid()
+                || crate::environment::washable(old)
+                || (old.launch_id() == 160 && !old.is_waterlogged()) =>
+            {
                 if w.generator() == rustcraft_voxel::Generator::Nether {
                     return Some(325);
                 }
-                (Block::Water, 325)
+                let filled = if old.launch_id() == 160 {
+                    old.with_pane_water(true)
+                } else {
+                    Block::Water
+                };
+                (filled, 325)
             }
             327 if old == Block::Air || old.is_fluid() => (Block::Lava, 325),
             _ => return None,
@@ -123,7 +133,8 @@ impl Life {
             out.field_action = Some(FieldAction::Grow);
             return true;
         }
-        let bucket_at = if id == 325 { h } else { p };
+        let fill_pane = id == 326 && soil.launch_id() == 160 && !soil.is_waterlogged();
+        let bucket_at = if id == 325 || fill_pane { h } else { p };
         if matches!(id, 325..=327)
             && let Some(result) = self.use_bucket(w, bucket_at, id)
         {

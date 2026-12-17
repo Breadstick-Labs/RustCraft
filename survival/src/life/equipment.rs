@@ -518,7 +518,7 @@ impl Life {
                     }
                     return true;
                 }
-                (Some(374), Block::Water) => {
+                (Some(374), source) if source.water_material() == Block::Water => {
                     let items = &mut a.pack.items;
                     let water = Stack::one(373);
                     if let Some(glass) = held.filter(|s| s.valid() && s.meta == 0) {

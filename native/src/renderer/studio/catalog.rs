@@ -64,7 +64,9 @@ impl Tiles {
                     _ => "machine_art::device",
                 }),
             water: block
-                .and_then(rustcraft_voxel::shape::cauldron_water)
+                .filter(|&b| {
+                    b.is_waterlogged() || rustcraft_voxel::shape::cauldron_water(b).is_some()
+                })
                 .map(|_| terrain::source_tile(Block::Water, 1) & 511),
             // Source slots rotate with the assigned face. For instance a
             // downward piston uses its second texture on the underside.
@@ -174,9 +176,9 @@ pub(super) struct State {
 
 impl State {
     /// Keep the full serialized name in the export. In the compact list,
-    /// the caption carries the compass direction below the item name.
+    /// the caption carries direction or water state below the item name.
     pub fn list_name<'a>(&'a self, items: &'a [Entry]) -> &'a String {
-        if self.block.glaze_turn().is_some()
+        if (self.block.glaze_turn().is_some() || self.block.is_waterlogged())
             && let Some(index) = self.item
         {
             return &items[index].name;
@@ -221,6 +223,9 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 caption.push_str(&format!(" · {side}"));
                 search.push(' ');
                 search.push_str(&side.to_lowercase());
+            } else if block.is_waterlogged() {
+                caption.push_str(" · Wet");
+                search.push_str(" wet waterlogged");
             }
             State {
                 block,
@@ -331,6 +336,9 @@ mod tests {
         assert_eq!(find("301"), [Block::CakeOne]);
         assert_eq!(find("variant:3"), [Block::Fern]);
         let wet = find("terrain:28");
+        assert!(wet.contains(&Block::BlueStainedGlassPaneWaterlogged));
+        assert!(!wet.contains(&Block::BlueStainedGlassPane));
+        assert_eq!(find("wet pane").len(), 16);
         for level in 0..=3 {
             assert_eq!(wet.contains(&Block::cauldron(level)), level != 0);
         }

@@ -390,7 +390,7 @@ def validate_samples(cases):
     colors = ("White Orange Magenta LightBlue Yellow Lime Pink Gray LightGray "
               "Cyan Purple Blue Brown Green Red Black").split()
     groups["silk"] += "".join(f" {color}{material}" for color in colors
-                              for material in ("StainedGlass", "StainedGlassPane"))
+                              for material in ("StainedGlass", "StainedGlassPane", "StainedGlassPaneWaterlogged"))
     for group, keys in groups.items():
         require(group, cases.get(group, {}).keys(), keys.split())
     validate_families(cases.get("family", {}))

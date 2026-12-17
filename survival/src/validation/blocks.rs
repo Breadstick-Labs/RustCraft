@@ -178,7 +178,17 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 harvest(id, held, false, true).unwrap().ticks,
                 "{b:?}"
             );
-            assert_eq!(w.get(15, 116, -16), Block::Air, "{b:?}");
+            let removed = if b.is_waterlogged() {
+                Block::Water
+            } else {
+                Block::Air
+            };
+            assert_eq!(w.get(15, 116, -16), removed, "{b:?}");
+            if b.is_waterlogged() {
+                let hand = break_block(&mut w, b, None, 2, Block::Stone);
+                assert_eq!(hand, (Some(9), Vec::new()));
+                assert_eq!(w.get(15, 116, -16), Block::Water);
+            }
             match id {
                 20 | 51 | 52 | 79 | 92 | 95 | 97 | 102 | 160 | 253 => {
                     assert!(drops.is_empty(), "{b:?}")
@@ -337,9 +347,10 @@ fn silk_preserves_the_material_and_clears_temporary_state() {
     ]
     .into_iter()
     .chain(
-        [253, 160]
-            .into_iter()
-            .flat_map(|id| (0..16).map(move |meta| Block::from_item(id, meta).unwrap())),
+        Block::ALL
+            .iter()
+            .copied()
+            .filter(|b| matches!(b.launch_id(), 160 | 253)),
     ) {
         let id = if b.launch_id() == 18 {
             278
@@ -349,7 +360,12 @@ fn silk_preserves_the_material_and_clears_temporary_state() {
         let (ticks, drops) = break_block(&mut w, b, enchanted(id, 33, 1), 2, Block::Stone);
         assert!(ticks.is_some());
         assert_eq!(drops, [placement::pick(b).unwrap()], "{b:?}");
-        assert_eq!(w.get(15, 116, -16), Block::Air);
+        let removed = if b.is_waterlogged() {
+            Block::Water
+        } else {
+            Block::Air
+        };
+        assert_eq!(w.get(15, 116, -16), removed);
         record(
             "silk",
             format!("{b:?}"),

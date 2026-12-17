@@ -27,7 +27,9 @@ pub(crate) fn plant_supported(w: &mut World, p: Cell, b: Block) -> bool {
                 || (matches!(
                     ground,
                     Block::Dirt | Block::Grass | Block::Sand | Block::Mycelium
-                ) && SIDES.iter().any(|&d| get(w, add(soil, d)).is_water()))
+                ) && SIDES
+                    .iter()
+                    .any(|&d| get(w, add(soil, d)).water_material().is_water()))
         }
         Block::Cactus => {
             matches!(get(w, soil), Block::Sand | Block::Cactus)
@@ -76,7 +78,9 @@ fn hydrated(w: &mut World, weather: Weather, [x, y, z]: Cell) -> bool {
     }
     for dz in -4..=4 {
         for dx in -4..=4 {
-            if w.get(x + dx, y, z + dz).is_water() || w.get(x + dx, y + 1, z + dz).is_water() {
+            if w.get(x + dx, y, z + dz).water_material().is_water()
+                || w.get(x + dx, y + 1, z + dz).water_material().is_water()
+            {
                 return true;
             }
         }

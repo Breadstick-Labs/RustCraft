@@ -41,6 +41,197 @@ fn drops(life: &Life, id: u16) -> Vec<[f32; 3]> {
         .collect()
 }
 
+fn use_at(
+    w: &mut World,
+    life: &mut Life,
+    farmer: &mut Explorer,
+    feet: [f32; 3],
+    point: [f32; 3],
+    slot: usize,
+) {
+    let mut player = rustcraft_voxel::player::Player::in_world(w);
+    player.relocate(feet);
+    let eye = player.eye().to_array();
+    let [dx, dy, dz] = std::array::from_fn(|i| point[i] - eye[i]);
+    player.yaw = dx.atan2(-dz);
+    player.pitch = dy.atan2(dx.hypot(dz));
+    let hand = farmer.pack.items.belt[slot];
+    let target = rustcraft_survival::placement::target(w, &player, hand).expect("within reach");
+    let aim = Aim {
+        feet,
+        slot,
+        direction: player.forward().into(),
+        hit: Some(target.hit),
+        can_place: target.clear_of(&player),
+    };
+    life.act_from(w, farmer, aim, false, Some(Command::Use), Some(&player));
+}
+
+#[test]
+fn waterlogged_panes_keep_their_color_and_supply_the_channel_across_a_save() {
+    use rustcraft_survival::placement::pick;
+    use rustcraft_voxel::lighting::opacity;
+
+    assert!(Block::from_item(160, 16).is_none());
+    for meta in 0..16 {
+        let (mut w, mut life) = channel();
+        let cell = [12, 110, 0];
+        let mut player = Explorer::default();
+        let dry = Block::from_item(160, meta).unwrap();
+        let wet = dry.with_pane_water(true);
+        let stack = Stack {
+            meta,
+            ..Stack::one(160)
+        };
+        assert!(life.change(&mut w, cell, Block::Water));
+        player.pack.items.belt[0] = Some(stack);
+        let feet = [12.5, 111., 1.5];
+        use_at(&mut w, &mut life, &mut player, feet, [12.5, 110., 0.5], 0);
+        assert_eq!(player.pack.items.belt[0], None);
+        assert_eq!(w.get(12, 110, 0), wet);
+        assert!(wet.is_solid() && wet.is_waterlogged());
+        assert_eq!(opacity(wet), opacity(Block::Water));
+        assert_eq!(pick(wet), Some(stack));
+        assert_eq!(w.medium([12.75, 110.5, 0.75]), Block::Water);
+        assert_eq!(w.medium([12.75, 110.99, 0.75]), Block::Air);
+        advance(&mut life, &mut w, 4);
+        assert_eq!(w.get(13, 110, 0), Block::Air);
+        let mut bytes = vec![];
+        w.snapshot().write_to(&mut bytes).unwrap();
+        let mut w = World::from_bytes(&bytes).unwrap();
+        let mut life: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+        advance(&mut life, &mut w, 31);
+        assert_eq!(w.get(12, 110, 0), wet);
+        for x in 13..=19 {
+            assert_eq!(w.get(x, 110, 0), Block::water((x - 12) as u8));
+        }
+
+        player.pack.items.belt[0] = Some(Stack::one(325));
+        use_at(&mut w, &mut life, &mut player, feet, [12.5, 110.5, 0.5], 0);
+        assert_eq!(player.pack.items.belt[0], Some(Stack::one(326)));
+        assert_eq!(w.get(12, 110, 0), dry);
+        advance(&mut life, &mut w, 100);
+        assert!((13..=19).all(|x| w.get(x, 110, 0) == Block::Air));
+        use_at(&mut w, &mut life, &mut player, feet, [12.5, 110.5, 0.5], 0);
+        assert_eq!(player.pack.items.belt[0], Some(Stack::one(325)));
+        assert_eq!(w.get(12, 110, 0), wet);
+        assert_eq!(w.get(12, 111, 0), Block::Air);
+        assert!(drops(&life, 160).is_empty());
+    }
+}
+
+#[test]
+fn pane_water_requires_a_source_and_evaporates_on_a_nether_pour() {
+    let mut player = Explorer::default();
+    let (mut w, mut life) = channel();
+    let feet = [12.5, 111., 1.5];
+    life.change(&mut w, [12, 110, 0], Block::FlowingWater);
+    player.pack.items.belt[0] = Some(Stack::one(160));
+    use_at(&mut w, &mut life, &mut player, feet, [12.5, 110., 0.5], 0);
+    assert_eq!(w.get(12, 110, 0), Block::WhiteStainedGlassPane);
+    player.pack.items.belt[0] = Some(Stack::one(325));
+    use_at(&mut w, &mut life, &mut player, feet, [12.5, 110.5, 0.5], 0);
+    assert_eq!(player.pack.items.belt[0], Some(Stack::one(325)));
+    let mut w = World::with_generator(64, Generator::Nether);
+    let mut life = Life::default();
+    for y in 110..=113 {
+        for z in 0..=1 {
+            w.set(12, y, z, Block::Air);
+        }
+    }
+    w.set(12, 110, 0, Block::WhiteStainedGlassPane);
+    player.pack.items.belt[0] = Some(Stack::one(326));
+    use_at(&mut w, &mut life, &mut player, feet, [12.5, 110.5, 0.5], 0);
+    assert_eq!(player.pack.items.belt[0], Some(Stack::one(325)));
+    assert_eq!(w.get(12, 110, 0), Block::WhiteStainedGlassPane);
+    assert_eq!(w.get(12, 111, 0), Block::Air);
+}
+
+#[test]
+fn waterlogged_panes_feed_and_release_dispenser_buckets_before_a_sticky_stroke() {
+    use Block::*;
+    let (mut w, mut life) = channel();
+    let device = [11, 110, 0];
+    let button = [10, 110, 0];
+    for (p, b) in [
+        (device, Dispenser),
+        (button, StoneButton),
+        ([12, 110, 0], BlueStainedGlassPane),
+    ] {
+        life.change(&mut w, p, b);
+        life.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+    }
+    assert!(life.machines.load_dispenser(&mut w, device, 326, 0, 1));
+    for expected in [
+        BlueStainedGlassPaneWaterlogged,
+        BlueStainedGlassPane,
+        BlueStainedGlassPaneWaterlogged,
+    ] {
+        assert!(life.machines.interact(&mut w, button, life.time));
+        advance(&mut life, &mut w, 100);
+        assert_eq!(w.get(12, 110, 0), expected);
+        assert_eq!(w.get(19, 110, 0).is_water(), expected.is_waterlogged());
+        assert!(drops(&life, 325).is_empty() && drops(&life, 326).is_empty());
+    }
+    for (p, b) in [(device, StickyPiston), (button, Lever)] {
+        life.change(&mut w, p, b);
+        life.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+    }
+    assert!(life.machines.interact(&mut w, button, life.time));
+    advance(&mut life, &mut w, 100);
+    assert_eq!(w.get(12, 110, 0), PistonHeadEast);
+    assert_eq!(w.get(13, 110, 0), BlueStainedGlassPane);
+    assert!((14..=19).all(|x| w.get(x, 110, 0) == Air));
+    assert!(life.machines.interact(&mut w, button, life.time));
+    advance(&mut life, &mut w, 8);
+    assert_eq!(w.get(12, 110, 0), BlueStainedGlassPane);
+    assert_eq!(w.get(13, 110, 0), Air);
+    assert!(drops(&life, 160).is_empty());
+}
+
+#[test]
+fn neighboring_wet_panes_feed_cane_and_renew_a_missing_source() {
+    let (mut w, mut life) = channel();
+    for (p, b) in [
+        ([12, 110, 0], Block::CyanStainedGlassPaneWaterlogged),
+        ([12, 110, 1], Block::Dirt),
+        ([12, 111, 1], Block::SugarCane),
+        ([14, 110, 0], Block::RedStainedGlassPaneWaterlogged),
+    ] {
+        life.change(&mut w, p, b);
+    }
+    advance(&mut life, &mut w, 10);
+    assert_eq!(w.get(13, 110, 0), Block::Water);
+    assert_eq!(w.get(12, 111, 1), Block::SugarCane);
+    life.change(&mut w, [12, 110, 0], Block::CyanStainedGlassPane);
+    advance(&mut life, &mut w, 2);
+    assert_eq!(w.get(12, 111, 1), Block::Air);
+    assert_eq!(drops(&life, 338).len(), 1);
+}
+
+#[test]
+fn waterlogged_panes_resist_blasts_and_lava_and_harden_adjacent_powder() {
+    use Block::*;
+    let (mut w, mut life) = channel();
+    let pane = [12, 110, 0];
+    life.change(&mut w, pane, RedStainedGlassPaneWaterlogged);
+    life.change(&mut w, [13, 110, 0], Lava);
+    life.change(&mut w, [12, 111, 0], Lava);
+    life.change(&mut w, [12, 110, 1], BlueConcretePowder);
+    advance(&mut life, &mut w, 35);
+    assert_eq!(w.get(12, 110, 0), RedStainedGlassPaneWaterlogged);
+    assert_eq!(w.get(13, 110, 0), Obsidian);
+    assert_eq!(w.get(12, 110, 1), BlueConcrete);
+    for (block, broken) in [
+        (RedStainedGlassPaneWaterlogged, false),
+        (RedStainedGlassPane, true),
+    ] {
+        w.set(12, 110, 0, block);
+        let blast = life.machines.detonate(&mut w, pane, 4, life.time);
+        assert_eq!(blast.broken.contains_key(&pane), broken);
+    }
+}
+
 #[test]
 fn two_dispenser_pulses_harvest_a_cross_chunk_field_and_recover_the_source() {
     let (mut w, mut life) = channel();
@@ -636,33 +827,6 @@ fn a_moving_harvest_keeps_its_despawn_clock() {
 // Only the empty trough, supplies and player's position are fixtures.
 #[test]
 fn a_survival_player_can_build_pulse_collect_and_replant_the_guide_row() {
-    use rustcraft_voxel::player::Player;
-    fn use_at(
-        w: &mut World,
-        life: &mut Life,
-        farmer: &mut Explorer,
-        feet: [f32; 3],
-        point: [f32; 3],
-        slot: usize,
-    ) {
-        let mut player = Player::in_world(w);
-        player.relocate(feet);
-        let eye = player.eye().to_array();
-        let [dx, dy, dz] = std::array::from_fn(|i| point[i] - eye[i]);
-        player.yaw = dx.atan2(-dz);
-        player.pitch = dy.atan2(dx.hypot(dz));
-        let hand = farmer.pack.items.belt[slot];
-        let target = rustcraft_survival::placement::target(w, &player, hand).expect("within reach");
-        let aim = Aim {
-            feet,
-            slot,
-            direction: player.forward().into(),
-            hit: Some(target.hit),
-            can_place: target.clear_of(&player),
-        };
-        life.act_from(w, farmer, aim, false, Some(Command::Use), Some(&player));
-    }
-
     let (mut w, mut life) = channel();
     let mut farmer = Explorer::default();
     w.set(9, 109, 0, Block::Stone);

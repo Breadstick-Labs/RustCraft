@@ -19,7 +19,7 @@ fn resistance(block: Block) -> f32 {
     if block.is_hall_fixture() {
         return 3_600_000.0;
     }
-    match block.launch_id() {
+    match block.water_material().launch_id() {
         1 | 4 | 41 | 42 | 43 | 44 | 45 | 48 | 57 | 67 | 84 | 98 | 101 | 108 | 109 | 112 | 113
         | 114 => 6.0,
         2 | 13 | 19 | 60 | 82 | 110 => 0.6,
