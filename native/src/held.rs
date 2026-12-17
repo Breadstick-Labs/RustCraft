@@ -252,10 +252,19 @@ impl Hand {
             pose.wrist.x = 13.5;
             pose.wrist.y = -14.75;
         }
-        if self.stack.is_some_and(|s| matches!(s.id, 44 | 137 | 138)) {
-            // A slab sits on the same palm as a full cube. The half-height
-            // model is centered around its own middle by the mesh builder.
-            pose.wrist.y -= 4. * pose.size;
+        if let Some(block) = self
+            .stack
+            .and_then(|s| rustcraft_voxel::Block::from_item(s.id, s.meta))
+        {
+            if block.is_lower_slab() {
+                // Center a half-height slab on the same palm as a cube.
+                pose.wrist.y -= 4. * pose.size;
+            } else if block.stair().is_some() {
+                // Show the near tread above the bottom edge and turn its
+                // left corner into view, even on wide screens.
+                pose.wrist.y += 5. * pose.size;
+                pose.rotation *= Quat::from_rotation_y(-0.17);
+            }
         }
         let reach = if let Some(t) = self.meal {
             pose.eat(t)
@@ -598,6 +607,33 @@ mod tests {
                 assert!(
                     lo.x > 0.55 && lo.x < 0.99 && lo.y < 0.99 && hi.y > 0.1,
                     "{name} at {aspect}: {lo:?}..{hi:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn both_stair_treads_are_visible_and_the_base_stays_in_the_hand() {
+        for (_, stack, name) in rustcraft_survival::creative::search("") {
+            let Some(block) = rustcraft_voxel::Block::from_item(stack.id, stack.meta) else {
+                continue;
+            };
+            if block.stair().is_none() {
+                continue;
+            }
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let mesh = model(Some(stack), 0., aspect);
+                assert_eq!(mesh.len(), 72);
+                let (base, edge) = projected_extents(&mesh[..36], aspect);
+                let (step, _) = projected_extents(&mesh[36..], aspect);
+                assert!(edge.y >= 1., "{name} at {aspect} floats at {edge:?}");
+                assert!(
+                    base.y < 0.9 && step.y < base.y - 0.04,
+                    "{name} at {aspect}: {base:?} {step:?}"
+                );
+                assert!(
+                    base.x > 0.55 && base.x < step.x - 0.025,
+                    "{name} at {aspect}: {base:?} {step:?}"
                 );
             }
         }

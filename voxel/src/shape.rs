@@ -198,6 +198,11 @@ pub fn stair_water(block: Block, neighbors: [Block; 4]) -> Shape {
 /// wall attachments are centered until they have a supporting neighbor.
 /// Fences show one segment with both rails so the item reads at slot size.
 pub fn item(block: Block) -> Shape {
+    // The slot and hand look toward the north. Keep the high side at
+    // the back so both treads show, independent of placement facing.
+    if let Some(stair) = block.stair() {
+        return at(stair.block(0, false, false), [Block::Air; 4], false);
+    }
     let mut shape = Shape::empty();
     match block.launch_id() {
         65 | 101 | 102 | 160 => shape.add([0, 0, 7], [16, 16, 9]),

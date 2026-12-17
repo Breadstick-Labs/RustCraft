@@ -246,6 +246,41 @@ fn every_projected_stack_stays_inside_its_cell_in_both_looks() {
 }
 
 #[test]
+fn stair_icons_show_both_risers_and_the_near_tread() {
+    let ctx = egui::Context::default();
+    install(&ctx, &crate::textures::original());
+    let mut materials = 0;
+    for &block in Block::ALL {
+        let Some(stair) = block.stair() else { continue };
+        if block != stair.item() {
+            continue;
+        }
+        materials += 1;
+        let stack = Stack {
+            id: block.launch_id(),
+            meta: u64::from(stair.meta()),
+            count: 1,
+        };
+        for size in [21., 32., 128.] {
+            let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(size));
+            let verts = draw(&ctx, rect, stack);
+            let [lower, _, tread, upper, _, top] = verts.as_chunks::<4>().0 else {
+                panic!("expected two steps for {stack:?}");
+            };
+            // The high step starts halfway back. Both front edges span
+            // the width, leaving a visible lower step at the near left.
+            assert!(top[3].pos.x - tread[3].pos.x > 0.2 * size, "{block:?}");
+            for side in [lower, upper] {
+                assert!(side[1].pos.x - side[0].pos.x > 0.4 * size);
+                assert!(side[3].pos.y - side[0].pos.y > 0.25 * size);
+            }
+            assert_eq!(upper[0].pos, top[3].pos);
+        }
+    }
+    assert!(materials >= 15);
+}
+
+#[test]
 fn slabs_glass_stairs_and_irregular_parts_are_centered_inside_their_own_cells() {
     let ctx = egui::Context::default();
     install(&ctx, &crate::textures::original());
