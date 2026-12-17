@@ -18,6 +18,7 @@ fn portable_finishes_have_only_valid_color_metadata_and_matching_search_results(
         (235, "Glazed Terracotta", 16),
         (253, "Stained Glass", 16),
         (160, "Stained Glass Pane", 16),
+        (171, "Carpet", 16),
     ] {
         for meta in 0..count {
             let input = stack(id, meta);
@@ -229,5 +230,114 @@ fn glass_and_panes_keep_their_light_and_color_across_placement_and_reload() {
     let mut loaded = World::from_bytes(&bytes).unwrap();
     for ([x, y, z], b) in expected {
         assert_eq!(loaded.get(x, y, z), b);
+    }
+}
+
+#[test]
+fn matching_wool_weaves_three_and_one_dye_only_recolors_a_different_carpet() {
+    for color in 0..16 {
+        let carpet = stack(171, color);
+        assert_eq!(
+            creative::stack(407 + color as usize),
+            Some(Stack {
+                count: 64,
+                ..carpet
+            })
+        );
+        let mut grid = CraftGrid::default();
+        let mut pack = Inventory::default();
+        for other in 0..16 {
+            grid.slots[0] = Some(stack(35, color));
+            grid.slots[1] = Some(stack(35, other));
+            let expected = (other == color).then_some(Stack { count: 3, ..carpet });
+            assert_eq!(grid.result(false), expected);
+            assert_eq!(grid.collect(false, &mut pack), expected);
+            grid.slots[0] = Some(stack(171, other));
+            grid.slots[1] = Some(stack(351, 15 - color));
+            let dyed = (color != other).then_some(carpet);
+            assert_eq!(grid.result(false), dyed);
+            grid.slots.swap(0, 1);
+            assert_eq!(grid.collect(false, &mut pack), dyed);
+        }
+        assert_eq!(
+            pack.belt[0],
+            Some(Stack {
+                count: 18,
+                ..carpet
+            })
+        );
+        grid.slots = [None; 9];
+        grid.slots[0] = Some(stack(35, color));
+        grid.slots[3] = grid.slots[0];
+        assert_eq!(grid.result(true), None);
+        grid.slots.fill(Some(carpet));
+        grid.slots[4] = Some(stack(351, color));
+        assert_eq!(grid.result(true), None);
+        grid.slots = [None; 9];
+        grid.slots[0] = Some(stack(171, 16));
+        grid.slots[1] = Some(stack(351, color));
+        assert_eq!(grid.result(true), None);
+    }
+}
+
+#[test]
+fn all_carpets_give_the_same_three_tick_harvest_and_fuel_per_layer() {
+    for tool in [0, 278, 279, 359] {
+        let h = harvest(171, tool, false, true).unwrap();
+        assert_eq!(h.ticks, 3);
+        assert_eq!(h.drop, Some(Stack::one(171)));
+    }
+    let mut world = World::new(64);
+    let mut life = Life::default();
+    let mut builder = Explorer::default();
+    for x in 0..16 {
+        let s = stack(171, x as u64);
+        let mut furnace = Furnace {
+            input: Some(Stack::one(12)),
+            fuel: Some(Stack { count: 3, ..s }),
+            ..Default::default()
+        };
+        furnace.tick();
+        assert_eq!(furnace.burn_left, 67);
+        for _ in 1..200 {
+            furnace.tick();
+        }
+        assert_eq!(furnace.output, Some(Stack::one(20)));
+        assert!(furnace.fuel.is_none());
+        world.set(x, 114, 0, Block::Glowstone);
+        builder.pack.items.belt[0] = Some(s);
+        let aim = Aim {
+            feet: [x as f32 + 0.5, 115., 2.5],
+            direction: [0., -0.6, -0.8],
+            slot: 0,
+            hit: Some(([x, 114, 0], [x, 115, 0])),
+            can_place: true,
+        };
+        life.act(&mut world, &mut builder, aim, false, Some(Command::Use));
+        assert_eq!(builder.pack.items.belt[0], None);
+        let b = world.get(x, 115, 0);
+        assert_eq!(placement::pick(b), Some(s));
+        assert_eq!(Instrument::above(b), Instrument::Harp);
+        assert_eq!(rustcraft_voxel::lighting::opacity(b), 0);
+        assert_eq!(rustcraft_voxel::shape::layer_height(b), Some(1));
+        let mut walker = rustcraft_voxel::player::Player::in_world(&world);
+        walker.relocate([x as f32 + 0.5, 115.5, 0.5]);
+        for _ in 0..20 {
+            walker.step(&mut world, Default::default(), false, 0.05);
+        }
+        assert_eq!(walker.feet[1], 115.0625);
+        assert_eq!(
+            rustcraft_voxel::player::support(&mut world, walker.feet),
+            Some(b)
+        );
+    }
+    let mut bytes = Vec::new();
+    world.snapshot().write_to(&mut bytes).unwrap();
+    let mut restored = World::from_bytes(&bytes).unwrap();
+    for x in 0..16 {
+        assert_eq!(
+            placement::pick(restored.get(x, 115, 0)),
+            Some(stack(171, x as u64))
+        );
     }
 }

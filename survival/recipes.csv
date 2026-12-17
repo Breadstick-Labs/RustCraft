@@ -134,3 +134,35 @@ DP013,shaped,3,3,160:12:8,Brown Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 /
 DP014,shaped,3,3,160:13:8,Green Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:2:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Green Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
 DP015,shaped,3,3,160:14:8,Red Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:1:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Red Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
 DP016,shaped,3,3,160:15:8,Black Stained Glass Pane,102:0:1 | 102:0:1 | 102:0:1 / 102:0:1 | 351:0:1 | 102:0:1 / 102:0:1 | 102:0:1 | 102:0:1,Glass Pane | Glass Pane | Glass Pane / Glass Pane | Black Dye | Glass Pane / Glass Pane | Glass Pane | Glass Pane
+WC001,shaped,2,1,171:0:3,White Carpet,35:0:1 | 35:0:1,White Wool | White Wool
+WC002,shaped,2,1,171:1:3,Orange Carpet,35:1:1 | 35:1:1,Orange Wool | Orange Wool
+WC003,shaped,2,1,171:2:3,Magenta Carpet,35:2:1 | 35:2:1,Magenta Wool | Magenta Wool
+WC004,shaped,2,1,171:3:3,Light Blue Carpet,35:3:1 | 35:3:1,Light Blue Wool | Light Blue Wool
+WC005,shaped,2,1,171:4:3,Yellow Carpet,35:4:1 | 35:4:1,Yellow Wool | Yellow Wool
+WC006,shaped,2,1,171:5:3,Lime Carpet,35:5:1 | 35:5:1,Lime Wool | Lime Wool
+WC007,shaped,2,1,171:6:3,Pink Carpet,35:6:1 | 35:6:1,Pink Wool | Pink Wool
+WC008,shaped,2,1,171:7:3,Gray Carpet,35:7:1 | 35:7:1,Gray Wool | Gray Wool
+WC009,shaped,2,1,171:8:3,Light Gray Carpet,35:8:1 | 35:8:1,Light Gray Wool | Light Gray Wool
+WC010,shaped,2,1,171:9:3,Cyan Carpet,35:9:1 | 35:9:1,Cyan Wool | Cyan Wool
+WC011,shaped,2,1,171:10:3,Purple Carpet,35:10:1 | 35:10:1,Purple Wool | Purple Wool
+WC012,shaped,2,1,171:11:3,Blue Carpet,35:11:1 | 35:11:1,Blue Wool | Blue Wool
+WC013,shaped,2,1,171:12:3,Brown Carpet,35:12:1 | 35:12:1,Brown Wool | Brown Wool
+WC014,shaped,2,1,171:13:3,Green Carpet,35:13:1 | 35:13:1,Green Wool | Green Wool
+WC015,shaped,2,1,171:14:3,Red Carpet,35:14:1 | 35:14:1,Red Wool | Red Wool
+WC016,shaped,2,1,171:15:3,Black Carpet,35:15:1 | 35:15:1,Black Wool | Black Wool
+DC001,shapeless,,,171:0:1,White Carpet,171:-1:1 + 351:15:1,Other Carpet + White Dye
+DC002,shapeless,,,171:1:1,Orange Carpet,171:-1:1 + 351:14:1,Other Carpet + Orange Dye
+DC003,shapeless,,,171:2:1,Magenta Carpet,171:-1:1 + 351:13:1,Other Carpet + Magenta Dye
+DC004,shapeless,,,171:3:1,Light Blue Carpet,171:-1:1 + 351:12:1,Other Carpet + Light Blue Dye
+DC005,shapeless,,,171:4:1,Yellow Carpet,171:-1:1 + 351:11:1,Other Carpet + Yellow Dye
+DC006,shapeless,,,171:5:1,Lime Carpet,171:-1:1 + 351:10:1,Other Carpet + Lime Dye
+DC007,shapeless,,,171:6:1,Pink Carpet,171:-1:1 + 351:9:1,Other Carpet + Pink Dye
+DC008,shapeless,,,171:7:1,Gray Carpet,171:-1:1 + 351:8:1,Other Carpet + Gray Dye
+DC009,shapeless,,,171:8:1,Light Gray Carpet,171:-1:1 + 351:7:1,Other Carpet + Light Gray Dye
+DC010,shapeless,,,171:9:1,Cyan Carpet,171:-1:1 + 351:6:1,Other Carpet + Cyan Dye
+DC011,shapeless,,,171:10:1,Purple Carpet,171:-1:1 + 351:5:1,Other Carpet + Purple Dye
+DC012,shapeless,,,171:11:1,Blue Carpet,171:-1:1 + 351:4:1,Other Carpet + Blue Dye
+DC013,shapeless,,,171:12:1,Brown Carpet,171:-1:1 + 351:3:1,Other Carpet + Brown Dye
+DC014,shapeless,,,171:13:1,Green Carpet,171:-1:1 + 351:2:1,Other Carpet + Green Dye
+DC015,shapeless,,,171:14:1,Red Carpet,171:-1:1 + 351:1:1,Other Carpet + Red Dye
+DC016,shapeless,,,171:15:1,Black Carpet,171:-1:1 + 351:0:1,Other Carpet + Black Dye

@@ -288,6 +288,47 @@ mod tests {
     }
 
     #[test]
+    fn carpet_guide_matches_portable_weaving_and_each_valid_dye_input() {
+        let book = Catalog::new();
+        let carpets: Vec<_> = book.items.iter().filter(|e| e.stack.id == 171).collect();
+        assert_eq!(carpets.len(), 16);
+        for rug in &carpets {
+            assert_eq!(rug.recipes.len(), 2);
+            assert_eq!(rug.uses.len(), 15);
+            let [weave, dye] = [0, 1].map(|i| &book.plans[rug.recipes[i]]);
+            assert_eq!((weave.side, dye.side), (2, 2));
+            assert_eq!(weave.cells[0], weave.cells[1]);
+            assert_eq!(
+                weave.cells[0].unwrap().label(),
+                rug.label.replace("Carpet", "Wool")
+            );
+            assert_eq!(
+                weave.output,
+                Stack {
+                    count: 3,
+                    ..rug.stack
+                }
+            );
+            let input = dye.cells[0].unwrap();
+            assert_eq!(input.label(), "Carpet of another color");
+            assert_eq!(
+                dye.cells[1].unwrap().label(),
+                rug.label.replace("Carpet", "Dye")
+            );
+            for candidate in &carpets {
+                let valid = candidate.stack != rug.stack;
+                assert_eq!(input.accepts(candidate.stack), valid);
+                assert_eq!(candidate.uses.contains(&rug.recipes[1]), valid);
+                let mut grid = CraftGrid {
+                    slots: dye.cells.map(|slot| slot.map(|i| i.stack)),
+                };
+                grid.slots[0] = Some(candidate.stack);
+                assert_eq!(grid.result(false), valid.then_some(rug.stack));
+            }
+        }
+    }
+
+    #[test]
     fn fire_recipes_have_creative_armor_and_no_mined_ingredient() {
         let mut ids: Vec<_> = Catalog::new()
             .plans

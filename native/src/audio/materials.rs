@@ -81,7 +81,7 @@ impl Surface {
             13 => Self::Gravel,
             17 => Self::Bark,
             18 | 106 | 111 => Self::Leaves,
-            19 | 26 | 30 | 35 | 46 | 92 => Self::Cloth,
+            19 | 26 | 30 | 35 | 46 | 92 | 171 => Self::Cloth,
             20 | 79 | 89 | 102 | 160 | 253 => Self::Glass,
             27 | 28 | 41 | 42 | 52 | 57 | 66 | 71 | 101 | 117 | 118 => Self::Metal,
             78 | 80 => Self::Snow,

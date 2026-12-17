@@ -195,7 +195,7 @@ impl Block {
         match self.launch_id() {
             50 if self == Self::Torch => Some([0, -1, 0]),
             64 | 71 if !self.is_upper_door() => Some([0, -1, 0]),
-            27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 => Some([0, -1, 0]),
+            27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 | 171 => Some([0, -1, 0]),
             50 | 65 => Some(SIDES[self.rotation()]),
             96 if !matches!(self, Self::Trapdoor | Self::OpenTrapdoor) => {
                 Some(SIDES[self.rotation()])

@@ -184,6 +184,12 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                 Block::Air
             };
             assert_eq!(w.get(15, 116, -16), removed, "{b:?}");
+            if id == 171 {
+                for tool in [None, Some(Stack::one(359))] {
+                    let actual = break_block(&mut w, b, tool, 2, Block::Stone);
+                    assert_eq!(actual, (Some(3), vec![placement::pick(b).unwrap()]));
+                }
+            }
             if b.is_waterlogged() {
                 let hand = break_block(&mut w, b, None, 2, Block::Stone);
                 assert_eq!(hand, (Some(9), Vec::new()));

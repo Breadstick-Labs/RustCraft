@@ -7,6 +7,9 @@ pub(super) const FLOOR: Cell = [0, -1, 0];
 const CEILING: Cell = [0, 1, 0];
 
 pub(crate) fn supports(base: Block, part: Block, offset: Cell) -> bool {
+    if part.launch_id() == 171 {
+        return offset == FLOOR && base != Block::Air;
+    }
     if !base.is_solid() {
         return false;
     }

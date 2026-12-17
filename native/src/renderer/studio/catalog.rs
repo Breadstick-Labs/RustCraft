@@ -350,7 +350,7 @@ mod tests {
                 16 * 8
             );
         }
-        assert_eq!(find("terrain:105").len(), 16 + 16 * 8);
+        assert_eq!(find("terrain:105").len(), 16 + 16 + 16 * 8);
     }
 
     #[test]
@@ -369,7 +369,7 @@ mod tests {
         assert!(find("terrain:135").contains(&"44:4"));
         assert!(find("terrain:135").contains(&"43:4"));
         assert!(find("terrain:135").contains(&"45:0"));
-        assert_eq!(find("terrain:105").len(), 16 + 16 * 2);
+        assert_eq!(find("terrain:105").len(), 16 + 16 + 16 * 2);
         for query in [
             "terrain:15",
             "terrain:16",

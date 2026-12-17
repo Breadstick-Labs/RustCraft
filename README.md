@@ -40,6 +40,8 @@ For **concrete powder**, fill a crafting table with four sand, four gravel and o
 
 To make **stained glass**, surround one dye with eight glass blocks at the crafting table. Fill two rows with six matching stained glass blocks for sixteen panes. You can also dye eight clear panes at once by putting the dye in the middle. Use Silk Touch to recover either material. A single pane forms a narrow post and joins nearby panes, bars and walls.
 
+Place two matching wool blocks side by side in the crafting grid to make three **carpets**. Combine one carpet with a different dye to change its color. Lay carpet over a lamp to keep the light. To place it over water, aim at the side of a neighboring block just above the surface. A current crossing over the carpet washes it away.
+
 Place a stained pane in a water source or pour a water bucket onto the pane. An empty bucket drains it. Breaking a wet pane leaves the water behind. A piston moves just the pane.
 
 Smelt a **clay block** in a furnace for terracotta. Surround one dye with eight plain terracotta blocks at the crafting table to color them, then fire a colored block again for **glazed terracotta**. Turn before placing the block to rotate its pattern. Try placing four matching blocks from different sides to create a medallion. Mine both kinds with a pickaxe. A sticky piston can push glazed terracotta and leaves it in place when it retracts.

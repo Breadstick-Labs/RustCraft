@@ -27,7 +27,7 @@ pub(super) fn loose(b: Block) -> bool {
 }
 
 fn unsupported(b: Block) -> bool {
-    b.is_fluid() || matches!(b.launch_id(), 0 | 50 | 51 | 75 | 76)
+    b.is_fluid() || matches!(b.launch_id(), 0 | 50 | 51 | 75 | 76 | 171)
 }
 
 // Powder can also settle in soft, replaceable cells such as a grass tuft.
@@ -61,7 +61,9 @@ impl Environment {
             let Some(block) = w.edited_block(p) else {
                 continue;
             };
-            if loose(block) {
+            if loose(block)
+                || (block.launch_id() == 171 && get(w, add(p, [0, -1, 0])) == Block::Air)
+            {
                 self.pending.schedule(t + 1, p);
             } else if unsupported(block) || crate::placement::replaceable(block) {
                 let above = add(p, [0, 1, 0]);
@@ -182,7 +184,7 @@ impl Environment {
             // Sweep every crossed cell. Tall drops can exceed one block/tick.
             for y in (next.floor() as i32..=f.bottom.floor() as i32).rev() {
                 let material = w.get(x, y, z);
-                if matches!(material.launch_id(), 50 | 75 | 76) {
+                if matches!(material.launch_id(), 50 | 75 | 76 | 171) {
                     self.detached.push(([x, y, z], f.stack()));
                     return false;
                 }

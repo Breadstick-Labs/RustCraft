@@ -300,7 +300,14 @@ async fn decorative_stacks_arrive_with_color_orientation_and_remote_pick_intact(
     apply(&mut local, peer.exchange(Input::default()).await?);
     let mut saved = Vec::new();
     let mut held = None;
-    for (id, colors) in [(172, 1), (159, 16), (253, 16), (160, 16), (235, 16)] {
+    for (id, colors) in [
+        (172, 1),
+        (159, 16),
+        (253, 16),
+        (160, 16),
+        (235, 16),
+        (171, 16),
+    ] {
         for meta in 0..colors {
             let chosen = select(&mut builder, id, meta).await?;
             held = Some(chosen);
@@ -317,6 +324,9 @@ async fn decorative_stacks_arrive_with_color_orientation_and_remote_pick_intact(
                     (160, 15) => 2,
                     _ => x,
                 };
+                // Keep the carpet off the four saved glaze cells.
+                let (x, z) = if id == 171 { (2, -2) } else { (x, z) };
+                let height = if id == 171 { 1. / 32. } else { 0.5 };
                 let p = [x, y, z];
                 let base = Block::from_item(id, u64::from(meta)).unwrap();
                 let block = base.facing([x as f32, 0., z as f32]);
@@ -338,7 +348,7 @@ async fn decorative_stacks_arrive_with_color_orientation_and_remote_pick_intact(
                 let view = peer
                     .exchange(Input {
                         command: Some(Command::PickBlock),
-                        ..face(&observer.player, p, 0.5)
+                        ..face(&observer.player, p, height)
                     })
                     .await?;
                 assert_eq!(view.peers[0].held, Some(chosen));
@@ -348,14 +358,14 @@ async fn decorative_stacks_arrive_with_color_orientation_and_remote_pick_intact(
                 );
                 apply(&mut local, view);
                 assert_eq!(local.get(x, y, z), block);
-                if matches!(id, 160 | 235 | 253) && meta == 15 {
+                if matches!(id, 160 | 171 | 235 | 253) && meta == 15 {
                     saved.push((p, block));
                     continue;
                 }
                 builder
                     .exchange(Input {
                         edit: Some(Edit::Mine(p)),
-                        ..face(&arrival.player, p, 0.5)
+                        ..face(&arrival.player, p, height)
                     })
                     .await?;
                 apply(&mut local, peer.exchange(Input::default()).await?);
@@ -376,7 +386,7 @@ async fn decorative_stacks_arrive_with_color_orientation_and_remote_pick_intact(
     let view = builder.exchange(Input::default()).await?;
     assert_eq!(view.explorer.pack.items.belt[0], held);
     apply(&mut restored, view);
-    assert_eq!(saved.len(), 6);
+    assert_eq!(saved.len(), 7);
     for ([x, y, z], block) in saved {
         assert_eq!(restored.get(x, y, z), block);
     }

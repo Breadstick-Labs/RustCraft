@@ -13,3 +13,4 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 235,Glazed Terracotta,glazed_terracotta,glazed_terracotta,64,0,0
 253,Stained Glass,stained_glass,stained_glass,64,0,0
 160,Stained Glass Pane,stained_glass_pane,stained_glass_pane,64,0,0
+171,Carpet,carpet,carpet,64,0,67

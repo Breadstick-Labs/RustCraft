@@ -583,6 +583,13 @@ materials! {
         BrownStainedGlassPaneWaterlogged, GreenStainedGlassPaneWaterlogged, RedStainedGlassPaneWaterlogged,
         BlackStainedGlassPaneWaterlogged
     ],
+    WhiteCarpet = 171 => [
+        OrangeCarpet, MagentaCarpet, LightBlueCarpet,
+        YellowCarpet, LimeCarpet, PinkCarpet,
+        GrayCarpet, LightGrayCarpet, CyanCarpet,
+        PurpleCarpet, BlueCarpet, BrownCarpet,
+        GreenCarpet, RedCarpet, BlackCarpet
+    ],
 }
 
 mod orientation;

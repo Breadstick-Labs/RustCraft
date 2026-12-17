@@ -20,7 +20,7 @@ pub struct Ingredient {
 enum Match {
     Exact,
     Any,
-    OtherBed(u64),
+    OtherColor(u64),
 }
 
 impl Ingredient {
@@ -46,13 +46,15 @@ impl Ingredient {
             && match self.kind {
                 Match::Exact => stack.meta == self.stack.meta,
                 Match::Any => true,
-                Match::OtherBed(color) => stack.meta < 16 && stack.meta != color,
+                Match::OtherColor(color) => stack.meta < 16 && stack.meta != color,
             }
     }
 
     pub fn label(self) -> String {
         match self.kind {
-            Match::OtherBed(_) => "Bed of another color".into(),
+            Match::OtherColor(_) => {
+                format!("{} of another color", item(self.stack.id).unwrap().name)
+            }
             Match::Any if matches!(self.stack.id, 5 | 6 | 17 | 18 | 35 | 44 | 98 | 263 | 351) => {
                 format!("Any {}", item(self.stack.id).unwrap().name)
             }
@@ -67,10 +69,10 @@ impl Ingredient {
 impl Recipe {
     pub fn ingredient(&self, (id, meta): (u16, i16)) -> Ingredient {
         let mut input = Ingredient::new(id, meta);
-        if meta < 0 && id == 355 && self.output.id == 355 {
-            // Dye can change any other bed. Avoid consuming a matching dye
-            // for no change, and show a usable input even for the red bed.
-            input.kind = Match::OtherBed(self.output.meta);
+        if meta < 0 && matches!(id, 171 | 355) && self.output.id == id {
+            // Recoloring consumes a different shade. The guide needs a
+            // valid example even when the result is the default color.
+            input.kind = Match::OtherColor(self.output.meta);
             input.stack.meta = if self.output.meta == 0 { 14 } else { 0 };
         }
         input

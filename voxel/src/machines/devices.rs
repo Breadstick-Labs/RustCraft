@@ -221,11 +221,14 @@ impl Machines {
                 // Glazed terracotta can be pushed, but its smooth surface
                 // never sticks to the retracting head.
                 let block = read(w, from);
-                if block.launch_id() != 235
-                    && self.movable(from, block)
-                    && push(w, Stroke::pull(head, d))
-                {
-                    self.shift(w, from, head);
+                if block.launch_id() != 235 && self.movable(from, block) {
+                    if block.launch_id() == 171 && d == [0, 1, 0] {
+                        // A downward pull releases the carpet as an item.
+                        self.write(w, from, Block::Air);
+                        self.effects.push(Effect::Unmounted { at: from, block });
+                    } else if push(w, Stroke::pull(head, d)) {
+                        self.shift(w, from, head);
+                    }
                 }
             }
         }

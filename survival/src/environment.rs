@@ -517,13 +517,17 @@ impl Environment {
             self.set(w, t, at, Block::Fire);
         }
     }
+    fn fire_roll(w: &World, t: u64, p: Cell) -> u64 {
+        mix(w.seed() ^ t ^ (p[0] as u64).rotate_left(13) ^ (p[2] as u64).rotate_left(37))
+    }
+
     fn burn(&mut self, w: &mut World, t: u64, p: Cell) {
         let down = get(w, add(p, [0, -1, 0]));
-        let r = mix(w.seed() ^ t ^ (p[0] as u64).rotate_left(13) ^ (p[2] as u64).rotate_left(37));
+        let r = Self::fire_roll(w, t, p);
         let fuel = |b: Block| {
             matches!(
                 b.launch_id(),
-                5 | 17 | 18 | 31 | 35 | 46 | 47 | 53 | 85 | 106 | 107
+                5 | 17 | 18 | 31 | 35 | 46 | 47 | 53 | 85 | 106 | 107 | 171
             )
         };
         let nearby = ADJ.map(|d| add(p, d));
@@ -539,16 +543,17 @@ impl Environment {
         }
         for (i, q) in nearby.into_iter().enumerate() {
             if (r.rotate_left(i as u32 * 7) % 12) < 2 && fuel(get(w, q)) {
-                self.set(
-                    w,
-                    t,
-                    q,
-                    if r.rotate_left(i as u32).is_multiple_of(3) {
-                        Block::Air
-                    } else {
-                        Block::Fire
-                    },
-                );
+                let roll = r.rotate_left(i as u32);
+                // Within the shared spread tick use carpet's relative
+                // ignition and burnout weights for flame versus ash.
+                let burned_out = if get(w, q).launch_id() == 171 {
+                    const IGNITE: u64 = 60;
+                    const BURN: u64 = 20;
+                    roll.rotate_left(11) % (IGNITE + BURN) < BURN
+                } else {
+                    roll.is_multiple_of(3)
+                };
+                self.set(w, t, q, if burned_out { Block::Air } else { Block::Fire });
             }
         }
         self.pending.schedule(t + 30 + r % 10, p);
@@ -610,6 +615,26 @@ impl Environment {
                 self.detached.push((p, stack));
             }
             return;
+        }
+        if block.launch_id() == 171 {
+            // A nearby lava source can light the exposed air above a rug.
+            // Only recheck a hot rug. Normal floors need no periodic scan.
+            let top = add(p, [0, 1, 0]);
+            if get(w, top) == Block::Air
+                && SIDES
+                    .into_iter()
+                    .chain([[0, -1, 0]])
+                    .any(|d| matches!(get(w, add(p, d)), Block::Lava | Block::FlowingLava))
+            {
+                let r = Self::fire_roll(w, t, p);
+                if r % 12 < 2
+                    && self.weather.precipitation_from(w, top) != Some(Precipitation::Rain)
+                {
+                    self.set(w, t, top, Block::Fire);
+                } else {
+                    self.pending.schedule(t + 30 + r % 10, p);
+                }
+            }
         }
         if !plant_supported(w, p, block) {
             self.uproot(w, t, p, block);

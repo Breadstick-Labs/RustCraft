@@ -133,7 +133,13 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
         let material = [0, 24, 5, 4, 45, 98][block.variant() as usize];
         return material * 3 + face;
     }
-    (u32::from(block.launch_id()) * 3 + face)
+    // Carpet shares the installed wool faces and dye tint, including white.
+    let material = if block.launch_id() == 171 {
+        35
+    } else {
+        block.launch_id()
+    };
+    (u32::from(material) * 3 + face)
         | if (block.variant() != 0 && !(block.launch_id() == 26 && face == 2))
             || block.launch_id() == 123
         {
@@ -199,7 +205,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             50 | 89 | 91 => [1.0, 0.82, 0.39],
             61 | 62 => [0.32, 0.34, 0.34],
             26 => [0.7, 0.18, 0.16],
-            35 => [0.86, 0.87, 0.81],
+            35 | 171 => [0.86, 0.87, 0.81],
             160 | 253 => {
                 crate::item_art::DYES[usize::from(block.variant())].map(|v| f32::from(v) / 255.)
             }
@@ -231,7 +237,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             5 if variant == 2 => [0.86, 0.76, 0.51],
             26 => crate::item_art::DYES[Block::bed_wool(variant as u8) as usize]
                 .map(|v| f32::from(v) / 255.),
-            35 => crate::item_art::DYES[variant].map(|v| f32::from(v) / 255.),
+            35 | 171 => crate::item_art::DYES[variant].map(|v| f32::from(v) / 255.),
             17 if variant == 2 => [0.84, 0.81, 0.69],
             17 => [0.38, 0.28, 0.17],
             18 if variant == 2 => [0.50, 0.66, 0.26],
@@ -764,6 +770,34 @@ mod tests {
                 if neighbor == Air { 6 } else { 0 },
                 "{neighbor:?}"
             );
+        }
+    }
+
+    #[test]
+    fn each_carpet_uses_matching_wool_faces_and_a_one_sixteenth_mesh() {
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-517, 516);
+        for meta in 0..16 {
+            let wool = Block::from_item(35, meta).unwrap();
+            let carpet = Block::from_item(171, meta).unwrap();
+            for face in 0..3 {
+                assert_eq!(face_tile(carpet, face), face_tile(wool, face));
+                assert_eq!(
+                    color(carpet, face as usize, true),
+                    color(wool, face as usize, true)
+                );
+            }
+            world.set(-517, 110, 516, carpet);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let points = mesh
+                .iter()
+                .filter(|v| (v.material & 511) / 3 == 35)
+                .collect::<Vec<_>>();
+            assert_eq!(points.len(), 24);
+            assert!(points.iter().all(|v| !v.translucent()));
+            let heights = points.iter().map(|v| v.position()[1]);
+            assert_eq!(heights.clone().reduce(f32::min), Some(110.));
+            assert_eq!(heights.reduce(f32::max), Some(110.0625));
         }
     }
 

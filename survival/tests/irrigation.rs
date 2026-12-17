@@ -233,6 +233,192 @@ fn waterlogged_panes_resist_blasts_and_lava_and_harden_adjacent_powder() {
 }
 
 #[test]
+fn carpets_need_a_base_but_can_cover_water_fences_and_other_layers() {
+    use Block::*;
+    for base in [Water, Fence, RedCarpet, Glowstone] {
+        let (mut w, mut life) = channel();
+        let mut actor = Explorer::default();
+        w.set(12, 110, 0, base);
+        let rug = Stack {
+            meta: 11,
+            ..Stack::one(171)
+        };
+        actor.pack.items.belt[0] = Some(rug);
+        if base == Water {
+            // The adjacent solid face gives a valid target above water.
+            w.set(11, 111, 0, Stone);
+            use_at(
+                &mut w,
+                &mut life,
+                &mut actor,
+                [13.5, 110., 0.5],
+                [12., 111.5, 0.5],
+                0,
+            );
+        } else {
+            use_at(
+                &mut w,
+                &mut life,
+                &mut actor,
+                [12.5, 111., 1.5],
+                [12.5, 110.5, 0.5],
+                0,
+            );
+        }
+        assert_eq!(w.get(12, 110, 0), base);
+        assert_eq!(w.get(12, 111, 0), BlueCarpet, "support {base:?}");
+        assert_eq!(actor.pack.items.belt[0], None);
+        life.change(&mut w, [12, 110, 0], Air);
+        advance(&mut life, &mut w, 2);
+        assert_eq!(w.get(12, 111, 0), Air);
+        assert_eq!(drops(&life, 171).len(), 1);
+        assert!(
+            life.entities
+                .iter()
+                .any(|e| matches!(e.body,Body::Drop(s) if s==rug))
+        );
+    }
+    let (mut w, mut life) = channel();
+    let mut actor = Explorer::default();
+    for plant in [GrassTuft, Fern, Vines] {
+        w.set(12, 110, 0, plant);
+        actor.pack.items.belt[0] = Some(Stack::one(171));
+        use_at(
+            &mut w,
+            &mut life,
+            &mut actor,
+            [12.5, 111., 1.5],
+            [12.5, 110., 0.5],
+            0,
+        );
+        assert_eq!(w.get(12, 110, 0), WhiteCarpet);
+    }
+    w.set(12, 110, 0, Air);
+    w.set(12, 109, 0, Air);
+    actor.pack.items.belt[0] = Some(Stack::one(171));
+    let aim = Aim {
+        feet: [12.5, 111., 1.5],
+        direction: [0., -0.5, -0.866],
+        slot: 0,
+        hit: Some(([11, 110, 0], [12, 110, 0])),
+        can_place: true,
+    };
+    life.act(&mut w, &mut actor, aim, false, Some(Command::Use));
+    assert_eq!(w.get(12, 110, 0), Air);
+    assert_eq!(actor.pack.items.belt[0], Some(Stack::one(171)));
+}
+
+#[test]
+fn carpet_washes_away_once_breaks_falling_blocks_and_burns() {
+    use Block::*;
+    for meta in 0..16 {
+        let (mut w, mut life) = channel();
+        let carpet = Block::from_item(171, meta).unwrap();
+        life.change(&mut w, [13, 110, 0], carpet);
+        life.change(&mut w, [12, 110, 0], Water);
+        advance(&mut life, &mut w, 8);
+        assert_eq!(w.get(13, 110, 0), FlowingWater);
+        assert_eq!(drops(&life, 171).len(), 1);
+        assert!(
+            life.entities
+                .iter()
+                .any(|e| matches!(e.body,Body::Drop(s) if s.id==171 && s.meta==meta && s.count==1))
+        );
+    }
+    let (mut w, mut life) = channel();
+    for (x, b) in [(12, Sand), (13, Gravel)] {
+        life.change(&mut w, [x, 110, 0], OrangeCarpet);
+        life.change(&mut w, [x, 113, 0], b);
+    }
+    advance(&mut life, &mut w, 30);
+    for (x, id) in [(12, 12), (13, 13)] {
+        assert_eq!(w.get(x, 110, 0), OrangeCarpet);
+        assert_eq!(w.get(x, 111, 0), Air);
+        assert_eq!(drops(&life, id).len(), 1);
+    }
+    life.change(&mut w, [11, 109, 0], Netherrack);
+    life.change(&mut w, [11, 110, 0], Fire);
+    advance(&mut life, &mut w, 2000);
+    assert_ne!(w.get(12, 110, 0), OrangeCarpet);
+    assert!(drops(&life, 171).is_empty());
+}
+
+#[test]
+fn lava_sparks_need_exposed_air_above_a_carpet() {
+    let (mut w, mut life) = channel();
+    life.change(&mut w, [11, 110, 0], Block::Lava);
+    life.change(&mut w, [12, 110, 0], Block::LimeCarpet);
+    life.change(&mut w, [12, 111, 0], Block::Stone);
+    advance(&mut life, &mut w, 75);
+    assert_eq!(w.get(12, 110, 0), Block::LimeCarpet);
+    life.change(&mut w, [12, 111, 0], Block::Air);
+    for _ in 0..1_000 {
+        advance(&mut life, &mut w, 1);
+        if w.get(12, 111, 0) == Block::Fire {
+            return;
+        }
+    }
+    panic!("exposed carpet never caught a spark");
+}
+
+#[test]
+fn pulling_a_carpet_downward_releases_its_stack_above_the_base() {
+    let (mut w, mut life) = channel();
+    let lever = [12, 108, 0];
+    w.set(12, 107, 0, Block::Stone);
+    for (p, b) in [
+        ([12, 110, 0], Block::PurpleCarpet),
+        ([12, 109, 0], Block::StickyPiston),
+        (lever, Block::Lever),
+    ] {
+        life.change(&mut w, p, b);
+        life.machines.edit(&mut w, p, [0., 1., 0.], [0, -1, 0]);
+    }
+    assert!(life.machines.interact(&mut w, lever, life.time));
+    advance(&mut life, &mut w, 3);
+    assert_eq!(w.get(12, 111, 0), Block::PurpleCarpet);
+    assert!(life.machines.interact(&mut w, lever, life.time));
+    advance(&mut life, &mut w, 3);
+    assert_eq!(w.get(12, 111, 0), Block::Air);
+    assert_eq!(w.get(12, 110, 0), Block::Air);
+    assert_eq!(drops(&life, 171).len(), 1);
+    assert!(life.entities.iter().any(|e| matches!(
+        e.body,
+        Body::Drop(Stack {
+            id: 171,
+            meta: 10,
+            count: 1
+        })
+    )));
+}
+
+#[test]
+fn a_pushed_carpet_releases_only_after_crossing_a_gap() {
+    use Block::*;
+    for floor in [Air, Stone] {
+        let (mut w, mut life) = channel();
+        w.set(13, 109, 0, floor);
+        let lever = [10, 110, 0];
+        for (p, b) in [
+            ([12, 110, 0], MagentaCarpet),
+            ([11, 110, 0], StickyPiston),
+            (lever, Lever),
+        ] {
+            life.change(&mut w, p, b);
+            life.machines.edit(&mut w, p, [1., 0., 0.], [0, -1, 0]);
+        }
+        assert!(life.machines.interact(&mut w, lever, life.time));
+        advance(&mut life, &mut w, 3);
+        let moved = if floor == Air { Air } else { MagentaCarpet };
+        assert_eq!(w.get(13, 110, 0), moved);
+        assert!(life.machines.interact(&mut w, lever, life.time));
+        advance(&mut life, &mut w, 3);
+        assert_eq!(w.get(12, 110, 0), moved);
+        assert_eq!(drops(&life, 171).len(), usize::from(floor == Air));
+    }
+}
+
+#[test]
 fn two_dispenser_pulses_harvest_a_cross_chunk_field_and_recover_the_source() {
     let (mut w, mut life) = channel();
     let device = [11, 110, 0];

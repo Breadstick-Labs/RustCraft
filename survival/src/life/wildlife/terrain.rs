@@ -393,7 +393,11 @@ fn land_creatures_settle_on_full_and_partial_surfaces() {
     let mut life = Life::default();
     life.entity([0.5, 118.3, 0.5], Body::Creature(Creature::Pig), 10);
     let mut pig = Mob::snapshot(&life.entities[0], &life.environment, false, 0).unwrap();
-    for (block, height) in [(Block::Stone, 117.), (Block::Slab, 116.5)] {
+    for (block, height) in [
+        (Block::Stone, 117.),
+        (Block::Slab, 116.5),
+        (Block::GreenCarpet, 116.0625),
+    ] {
         w.set(0, 116, 0, block);
         pig.at[1] = 118.3;
         for _ in 0..16 {
@@ -403,5 +407,18 @@ fn land_creatures_settle_on_full_and_partial_surfaces() {
         assert!(fits(&mut w, pig, pig.at));
         pig.at[1] -= 0.1;
         assert!(!fits(&mut w, pig, pig.at));
+    }
+}
+
+#[test]
+fn carpet_keeps_the_ground_out_of_the_natural_spawn_pool() {
+    let mut w = World::new(7);
+    w.set(0, 115, 0, Block::Grass);
+    assert!(spawn_point(&mut w, [0, 116, 0], Creature::Pig).is_some());
+    for meta in 0..16 {
+        w.set(0, 116, 0, Block::from_item(171, meta).unwrap());
+        for y in [116, 117] {
+            assert_eq!(spawn_point(&mut w, [0, y, 0], Creature::Pig), None);
+        }
     }
 }

@@ -132,7 +132,7 @@ pub const fn layer_height(block: Block) -> Option<u8> {
     match block.launch_id() {
         44 => Some(8),
         60 => Some(15),
-        78 => Some(1),
+        78 | 171 => Some(1),
         88 => Some(14),
         116 | 120 => Some(12),
         _ => None,

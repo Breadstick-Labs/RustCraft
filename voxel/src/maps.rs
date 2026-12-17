@@ -117,7 +117,7 @@ impl MapSheet {
                     id @ 0..=127 => id as u8,
                     159 => 144 + b.variant(),
                     172 => 160,
-                    160 | 235 | 251..=253 => 128 + b.variant(),
+                    160 | 171 | 235 | 251..=253 => 128 + b.variant(),
                     _ => 2,
                 };
             }
@@ -161,5 +161,20 @@ impl Atlas {
         };
         sheet.visit(w, p);
         sheet.view(p)
+    }
+}
+
+#[test]
+fn carpets_record_the_top_color_instead_of_their_support() {
+    let mut w = World::new(64);
+    let mut atlas = Atlas::default();
+    let mut id = 0;
+    w.set(4, 116, 4, Block::Stone);
+    for meta in 0..16 {
+        w.set(4, 117, 4, Block::from_item(171, meta).unwrap());
+        let view = atlas.survey(&w, &mut id, [4, 4]);
+        let color = view[view.len() / 2];
+        assert_eq!(color, 128 + meta as u8);
+        assert_eq!(ink(color), Some(CONCRETE[meta as usize]));
     }
 }
