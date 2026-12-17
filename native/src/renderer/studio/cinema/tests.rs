@@ -49,6 +49,59 @@ fn hero_cuts_keep_the_two_sides_of_the_loop_adjacent() -> Result<()> {
 }
 
 #[test]
+fn cottage_torches_have_support_from_the_first_lit_frame() -> Result<()> {
+    use Block::*;
+    // A seek also replays all edits up to the target, including on odd
+    // frames where the world mesh is still showing the previous course.
+    let film = Script::parse(
+        "film 1
+shot Rise 180
+world 16427 805 69 -660 2
+stage lot
+remesh 2
+build cottage 180
+camera 6,2,8 | 5,2,5 | 42
+shot Inside 1
+world 16427 805 69 -660 2
+stage interior
+camera 0,2,0 | -3,2,-3 | 42",
+    )?;
+    for shot in &film.shots {
+        let mut scene = Scene::new(shot)?;
+        for f in 0..shot.length {
+            step(&film, shot, &mut scene, f)?;
+            let check = |p: IVec3, support: Block| {
+                let at = scene.origin + p;
+                let torch = scene.world.loaded_block(at.to_array()).unwrap();
+                assert_eq!(torch.launch_id(), 50, "{p:?} at frame {f}");
+                let mount = at + IVec3::from_array(torch.support().unwrap());
+                assert_eq!(
+                    scene.world.loaded_block(mount.to_array()),
+                    Some(support),
+                    "{torch:?} at {p:?} on frame {f}"
+                );
+            };
+            if shot.name == "Inside" {
+                check(IVec3::new(-3, 2, -3), Bookshelf);
+            }
+            for side in [-1, 1] {
+                for (first, x, y, z, support) in [
+                    (144, 5, 2, 1, Log),
+                    (148, 5, 2, 5, Log),
+                    (148, 2, 1, 2, Planks),
+                    (163, 9, 1, 2, Log),
+                ] {
+                    if shot.name == "Inside" || f >= first {
+                        check(IVec3::new(x, y, side * z), support);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn seeded_world_cameras_and_interactions_rehearse_without_an_adapter() -> Result<()> {
     check_text(STARTER)?;
     smoke_test()

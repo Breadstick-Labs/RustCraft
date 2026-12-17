@@ -7,16 +7,13 @@ use rustcraft_voxel::{
 
 pub(crate) fn visual_parts(block: Block, shape: &Shape) -> &[Bounds] {
     match block.launch_id() {
-        50 => {
-            let index = match shape.parts()[0].min {
-                [_, 4, 0] => 1,
-                [_, 4, 12] => 2,
-                [0, 4, _] => 3,
-                [12, 4, _] => 4,
-                _ => 0,
-            };
-            &TORCHES[index]
-        }
+        50 => match shape.parts()[0].min {
+            [_, 4, 0] => &WALL_TORCHES[0],
+            [_, 4, 12] => &WALL_TORCHES[1],
+            [0, 4, _] => &WALL_TORCHES[2],
+            [12, 4, _] => &WALL_TORCHES[3],
+            _ => &STANDING_TORCH,
+        },
         117 => &STAND,
         122 => &EGG,
         65 => {
@@ -115,12 +112,22 @@ const fn torch(x: u8, y: u8, z: u8) -> [Bounds; 4] {
         piece([x - 1, y + 10, z - 1], [x + 1, y + 11, z + 1]),
     ]
 }
-const TORCHES: [[Bounds; 4]; 5] = [
-    torch(8, 0, 8),
-    torch(8, 4, 2),
-    torch(8, 4, 14),
-    torch(2, 4, 8),
-    torch(14, 4, 8),
+const STANDING_TORCH: [Bounds; 4] = torch(8, 0, 8);
+
+// Step the foot of the handle back into the mounting face. Otherwise
+// only the flame touches the wall, with daylight behind the entire stem.
+const fn wall_torch(x: u8, z: u8, foot_x: u8, foot_z: u8) -> [Bounds; 5] {
+    let [mut stem, band, crown, tip] = torch(x, 4, z);
+    stem.min[1] = 8;
+    let foot = piece([foot_x - 1, 4, foot_z - 1], [foot_x + 1, 8, foot_z + 1]);
+    [foot, stem, band, crown, tip]
+}
+
+const WALL_TORCHES: [[Bounds; 5]; 4] = [
+    wall_torch(8, 2, 8, 1),
+    wall_torch(8, 14, 8, 15),
+    wall_torch(2, 8, 1, 8),
+    wall_torch(14, 8, 15, 8),
 ];
 
 const fn ladder(along_z: bool, offset: u8) -> [Bounds; 6] {
@@ -164,6 +171,7 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
     match block.launch_id() {
         50 => match part.min[1] {
             0 | 4 => 0,
+            8 if part.max[1] == 11 => 0,
             7 | 11 => 2,
             _ => 1,
         },
@@ -226,6 +234,21 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn torch_feet_touch_their_support_on_every_face() {
+        for support in [[0, -1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]] {
+            let block = Block::Torch.attached(support).unwrap();
+            let shape = shape::at(block, [Block::Air; 4], false);
+            let foot = visual_parts(block, &shape)[0];
+            let axis = support.iter().position(|&d| d != 0).unwrap();
+            if support[axis] < 0 {
+                assert_eq!(foot.min[axis], 0, "{block:?}");
+            } else {
+                assert_eq!(foot.max[axis], 16, "{block:?}");
             }
         }
     }

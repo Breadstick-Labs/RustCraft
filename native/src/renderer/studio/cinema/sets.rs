@@ -231,7 +231,7 @@ impl Scene {
                         }
                     }
                     self.set(0, 1, -4, Cake);
-                    self.set(-3, 2, -3, WallTorchSouth);
+                    self.set(-3, 2, -3, WallTorchNorth);
                     for x in [-2, 0] {
                         self.set(x, 0, -3, BedHeadNorth);
                         self.set(x, 0, -2, BedFootNorth);
@@ -464,7 +464,8 @@ pub(super) fn cottage(mut place: impl FnMut(i32, i32, i32, i32, Block)) {
             place(150 + x, x, 0, 7 * side, Fence);
         }
         for z in [1, 5] {
-            place(143 + z, 5, 2, z * side, WallTorchEast);
+            // Torch states name the support, here the log at x = 4.
+            place(143 + z, 5, 2, z * side, WallTorchWest);
         }
         place(162, 9, 0, side * 2, Log);
         place(163, 9, 1, side * 2, Torch);
