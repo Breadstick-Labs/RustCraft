@@ -18,36 +18,24 @@ pub(super) fn pixel(tile: u32, x: u32, y: u32, storybook: bool) -> [u8; 4] {
         // A neutral registration texel lets packs opt into each mask separately.
         132 + tile as u8 * 2
     } else if tile == 1 {
-        // Smooth trowel strokes. Sparse shallow pinholes sit in the paste.
-        let run = grain(55, (x + y % 2) / 5, y) % 6;
-        if fine.is_multiple_of(41) {
-            if storybook { 100 } else { 117 }
+        // Cured paste has only faint, overlapping mottling. Wrap the
+        // samples at the face boundary so the wash tiles without a seam.
+        let wash = |u, v| grain(55, u % 16, v % 16) % 7;
+        let tone = wash(x, y) + wash(x + 1, y) + wash(x, y + 1) + wash(x + 1, y + 1);
+        let scale = if storybook { 2 } else { 4 };
+        136 + (tone / scale + fine % 5) as u8 - (12 / scale + 2) as u8
+    } else if grain(73, x, y).is_multiple_of(29) {
+        // A few exposed grains catch the light.
+        if storybook {
+            174 + (fine % 16) as u8
         } else {
-            let strength = if storybook { 3 } else { 1 };
-            135 + (run as u8 * strength) + (fine % 7) as u8 - 3 * strength
+            166 + (fine % 11) as u8
         }
     } else {
-        // Broken aggregate. Stagger two-pixel clusters between the single
-        // grains, with a light edge above and a shadow under each pebble.
-        let pebble = grain(252, (x + y / 2) % 16 / 2, y / 2);
-        match (pebble % 8, y % 2) {
-            (0 | 1, 0) => {
-                if storybook {
-                    223
-                } else {
-                    200
-                }
-            }
-            (0 | 1, _) => {
-                if storybook {
-                    54
-                } else {
-                    72
-                }
-            }
-            _ if fine.is_multiple_of(13) => 216,
-            _ => 89 + (fine % 90) as u8,
-        }
+        // Two independent samples favor midtones. A highlight no longer
+        // forces a dark pixel underneath it on every other row.
+        let width = if storybook { 39 } else { 29 };
+        (137 - width + fine % width + grain(252, x, y) % width) as u8
     };
     [luma, luma, luma, 255]
 }
@@ -74,6 +62,31 @@ mod tests {
     use super::*;
     use rustcraft_survival::life::{Body, Life};
     use rustcraft_voxel::Block;
+
+    #[test]
+    fn concrete_is_smooth_and_powder_has_fine_grain_without_stripes() {
+        for storybook in [false, true] {
+            let mut rows = [0i32; 2];
+            let mut grains = 0;
+            let mut specks = 0;
+            for y in 0..16 {
+                for x in 0..16 {
+                    let cured = pixel(1, x, y, storybook)[0];
+                    let dry = pixel(2, x, y, storybook)[0];
+                    assert!(cured.abs_diff(136) <= 8, "deep pit at {x},{y}");
+                    assert!(dry.abs_diff(136) <= 60, "coarse grain at {x},{y}");
+                    rows[y as usize % 2] += i32::from(dry);
+                    grains += usize::from(dry.abs_diff(136) > 8);
+                    specks += usize::from(dry > 165);
+                }
+            }
+            // The old paired highlights and shadows shifted alternating
+            // scanlines by over 25 levels, visible even from a distance.
+            assert!(rows[0].abs_diff(rows[1]) <= 4 * 128);
+            assert!((48..192).contains(&grains));
+            assert!((2..24).contains(&specks));
+        }
+    }
 
     #[test]
     fn legacy_air_slots_cannot_hide_materials_or_recolor_custom_non_air_faces() {
