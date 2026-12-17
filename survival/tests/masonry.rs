@@ -27,25 +27,25 @@ fn real_player_places_picks_reloads_and_mines_each_finish() {
     };
     let cases = [
         (1, 0, 150),
-        (4, 0, 200),
-        (48, 0, 200),
+        (4, 0, 201),
+        (48, 0, 201),
         (98, 0, 150),
         (98, 1, 150),
         (98, 2, 150),
-        (45, 0, 200),
+        (45, 0, 201),
         (24, 0, 80),
-        (112, 0, 200),
+        (112, 0, 201),
         (121, 0, 300),
         (128, 0, 150),
-        (129, 0, 200),
+        (129, 0, 201),
         (130, 0, 80),
-        (131, 0, 200),
+        (131, 0, 201),
         (132, 0, 80),
         (133, 0, 300),
-        (134, 0, 200),
-        (135, 0, 200),
+        (134, 0, 201),
+        (135, 0, 201),
     ];
-    for (id, meta, hardness) in cases {
+    for (id, meta, bare_ticks) in cases {
         let stack = stack(id, meta);
         let block = placement::block(stack).unwrap();
         assert_eq!(placement::pick(block), Some(stack));
@@ -90,7 +90,7 @@ fn real_player_places_picks_reloads_and_mines_each_finish() {
         let mut w = World::from_bytes(&save).unwrap();
         assert_eq!(w.get(0, 116, -2), block);
         let bare = harvest(id, 0, false, true).unwrap();
-        assert_eq!(bare.ticks, hardness, "{label}");
+        assert_eq!(bare.ticks, bare_ticks, "{label}");
         assert_eq!(bare.drop, None);
         actor.pack.items.belt[0] = Some(Stack::one(270));
         for _ in 0..harvest(id, 270, false, true).unwrap().ticks {

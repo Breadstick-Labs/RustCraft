@@ -93,7 +93,7 @@ fn every_tool_finishes_the_advertised_work_and_observes_held_cadence() {
                     && !ground
                     && !matches!(tool, 270 | 274 | 257 | 278 | 285)
                 {
-                    assert_eq!(rate.ticks, 125_000);
+                    assert_eq!(rate.ticks, 125_001);
                 }
                 longest = longest.max(rate.ticks);
                 edits += 1;

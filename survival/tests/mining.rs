@@ -31,6 +31,52 @@ fn stone_uses_material_speed_and_separate_environmental_penalties() {
 }
 
 #[test]
+fn held_breaks_and_previews_agree_at_fractional_damage_boundaries() {
+    for (material, tool, duration, drops) in [
+        (4, 0, 201, false),
+        (4, 270, 30, true),
+        (30, 0, 401, false),
+        (49, 270, 2501, false),
+        (56, 285, 26, false),
+        (67, 0, 201, false),
+        (235, 257, 8, true),
+    ] {
+        let result = harvest(material, tool, false, true).unwrap();
+        assert_eq!(result.ticks, duration, "{material} with {tool}");
+        assert_eq!(result.drop.is_some(), drops);
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        let mut world = World::new(7);
+        world.set(0, 114, -2, Block::from_launch_id(material).unwrap());
+        actor.pack.items.belt[0] = (tool != 0).then(|| Stack::one(tool));
+        for t in 1..=duration {
+            let out = life.act(&mut world, &mut actor, aim(), true, None);
+            assert_eq!(out.changed, (t == duration).then_some(STONE));
+            if t < duration {
+                assert!((0.0..1.0).contains(&actor.progress));
+            }
+        }
+        assert_eq!(actor.progress, 0.);
+        assert_eq!(
+            life.entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Drop(_))),
+            drops
+        );
+    }
+}
+
+#[test]
+fn plates_and_brewing_stands_drop_without_a_pick() {
+    for (id, product) in [(70, 70), (117, 379)] {
+        let bare = harvest(id, 0, false, true).unwrap();
+        assert_eq!(bare.ticks, 15);
+        assert_eq!(bare.drop, Some(Stack::one(product)));
+        assert_eq!(harvest(id, 270, false, true).unwrap().ticks, 8);
+    }
+}
+
+#[test]
 fn changing_environment_preserves_work_and_switching_slots_does_not() {
     let mut life = Life::default();
     let mut actor = Explorer::default();

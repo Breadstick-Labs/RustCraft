@@ -141,7 +141,7 @@ def validate_mining(cases, states):
             (f"{tool}/{condition}" for tool in mining.TOOLS for condition in mining.CONDITIONS))
     for key, facts in cases["mining_cycle"].items():
         expect(facts, f"mining_cycle/{key}", states=states)
-    expect(cases["mining_cycle"]["0/both"], "mining_cycle/0/both", longest=125000)
+    expect(cases["mining_cycle"]["0/both"], "mining_cycle/0/both", longest=125001)
     pickups = {"steady": (150, 1), "single": (150, 2), "stream": (150, 2),
                "other": (150, 1), "empty": (159, 1), "slot": (159, 1),
                "variant": (159, 1), "item": (159, 1), "last": (159, 0)}

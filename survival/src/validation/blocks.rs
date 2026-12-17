@@ -447,7 +447,6 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 61
             | 62
             | 67
-            | 70
             | 71
             | 87
             | 98
@@ -455,7 +454,8 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 108
             | 109
             | 112..=114
-            | 116..=118
+            | 116
+            | 118
             | 121
             | 128..=137
             | 140 => Some(1),
@@ -466,6 +466,10 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
         };
         if minimum.is_some() || matches!(id, 30 | 78 | 80) {
             assert!(bare_drops.is_empty(), "{b:?}, hand");
+        }
+        if matches!(id, 70 | 117) {
+            assert_eq!(bare_drops, [Stack::one(if id == 70 { 70 } else { 379 })]);
+            assert_eq!(sheared, bare_drops);
         }
         for (i, (name, tools)) in grades.into_iter().enumerate() {
             let grade = if name == "gold" { 1 } else { i + 1 };
@@ -480,6 +484,8 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
                         kind == "pick" && grade >= required,
                         "{b:?} {item}"
                     );
+                } else if matches!(id, 70 | 117) {
+                    assert_eq!(drops, bare_drops, "{b:?} {item}");
                 } else if matches!(id, 78 | 80) {
                     assert_eq!(!drops.is_empty(), kind == "shovel", "{b:?} {item}");
                 }
@@ -496,12 +502,13 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
         // These families used to fall through to a hand-only control
         // or inherit the hardness of a different staircase material.
         let timing = match b {
-            Block::StoneButton => Some(("pick", [15, 8, 4, 3, 2, 2])),
+            Block::StoneButton | Block::StonePlate | Block::BrewingStand => {
+                Some(("pick", [15, 8, 4, 3, 2, 2]))
+            }
             Block::Sponge => Some(("hoe", [18, 9, 5, 3, 3, 2])),
             Block::Leaves => Some(("hoe", [6, 3, 2, 1, 1, 1])),
             Block::Vines => Some(("axe", [6, 3, 2, 1, 1, 1])),
             Block::InfestedStone => Some(("pick", [23, 12, 6, 4, 3, 2])),
-            Block::StonePlate => Some(("pick", [50, 8, 4, 3, 2, 2])),
             Block::WoodPlate => Some(("axe", [15, 8, 4, 3, 2, 2])),
             Block::Trapdoor => Some(("axe", [90, 45, 23, 15, 12, 8])),
             Block::StoneBrickStairs => Some(("pick", [150, 23, 12, 8, 6, 4])),

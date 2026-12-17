@@ -12,7 +12,7 @@ class BreakTimes(unittest.TestCase):
         trials = {
             key: dict(speed=2, harvestable=True, ground=23, air=113, swim=113, both=563,
                       repeat=28, wear=1) if can_collect else
-            dict(speed=1, harvestable=False, ground=150, air=750, swim=750, both=3750,
+            dict(speed=1, harvestable=False, ground=150, air=750, swim=750, both=3751,
                  repeat=155, wear=int(key != "0"))
             for key, can_collect in grade.items()
         }
@@ -41,6 +41,15 @@ class BreakTimes(unittest.TestCase):
                 cases["tools"][str(equivalent)]["ticks"]["hand"] += 1
                 with self.assertRaises(ValueError):
                     mining.validate_state_times(cases)
+
+    def test_single_precision_boundaries_keep_the_last_tick(self):
+        for h, speed, harvestable, expected in [
+            (0, 1, True, 1), (1.4, 6, True, 8), (1.5, 1, False, 150),
+            (2, 1, False, 201), (2, 2, True, 30), (3, 12, False, 26),
+            (50, 1, False, 5001),
+        ]:
+            with self.subTest(hardness=h, speed=speed):
+                self.assertEqual(mining._ticks(h, speed, harvestable), expected)
 
     def test_even_an_internally_consistent_bad_time_fails_the_independent_clock(self):
         for field, value in [

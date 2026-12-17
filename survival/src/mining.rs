@@ -65,7 +65,7 @@ pub(crate) fn harvest_state(
 ) -> Option<Harvest> {
     let rate = digging_state(material, held, 0, underwater, grounded)?;
     Some(Harvest {
-        ticks: rate.required.div_ceil(rate.per_tick).max(1),
+        ticks: rate.threshold().div_ceil(rate.per_tick).max(1),
         drop: rate.drop,
     })
 }
@@ -75,6 +75,23 @@ pub(crate) struct Digging {
     pub per_tick: u32,
     pub drop: Option<Stack>,
     pub harvestable: bool,
+}
+
+impl Digging {
+    /// Keep progress in work units so a change of footing preserves the swing.
+    /// On an exact tick boundary the single-precision damage fraction can fall
+    /// just short of one (e.g. bare hands on brick at 200 ticks). Compare in
+    /// double precision so rounding the product cannot erase the shortfall.
+    pub fn threshold(&self) -> u32 {
+        if self.required == 0 || !self.required.is_multiple_of(self.per_tick) {
+            return self.required;
+        }
+        let divisor = if self.harvestable { 30. } else { 100. };
+        let hardness = self.required as f32 / (50. * divisor);
+        let damage = (self.per_tick as f32 / 50.) / hardness / divisor;
+        let ticks = self.required / self.per_tick;
+        self.required + u32::from(f64::from(damage) * f64::from(ticks) < 1.)
+    }
 }
 
 pub(crate) fn digging_state(
@@ -139,7 +156,7 @@ pub(crate) fn digging_state(
         71 => (500, Tool::Pick, 1, 330),
         69 => (50, Tool::Hand, 0, block),
         77 => (50, Tool::Pick, 0, block),
-        70 => (50, Tool::Pick, 1, block),
+        70 => (50, Tool::Pick, 0, block),
         72 => (50, Tool::Axe, 0, block),
         96 => (300, Tool::Axe, 0, block),
         75 | 76 => (0, Tool::Hand, 0, 76),
@@ -217,7 +234,7 @@ pub(crate) fn digging_state(
         251 => (180, Tool::Pick, 1, block),
         252 => (50, Tool::Shovel, 0, block),
         116 => (500, Tool::Pick, 1, 116),
-        117 => (50, Tool::Pick, 1, 379),
+        117 => (50, Tool::Pick, 0, 379),
         _ => return None,
     };
     let (class, level, speed) = tool(held);

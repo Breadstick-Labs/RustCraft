@@ -198,7 +198,7 @@ class Probes(unittest.TestCase):
             run.validate_health(cases)
 
     def test_mining_gate_requires_specific_conditions_tools_and_sources(self):
-        cycles = {f"{tool}/{condition}": dict(states=306, longest=125000)
+        cycles = {f"{tool}/{condition}": dict(states=306, longest=125001)
                   for tool in [0, 359, 256, 257, 258, 269, 270, 271, 273, 274, 275,
                                277, 278, 279, 284, 285, 286, 290, 291, 292, 293, 294]
                   for condition in ("ground", "air", "swim", "both")}

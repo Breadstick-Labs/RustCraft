@@ -1,7 +1,7 @@
 """Join the held mining clock to the independent material and harvest probes."""
 
-from fractions import Fraction
 from math import ceil
+from struct import pack, unpack
 
 from checks import expect, require
 
@@ -27,6 +27,19 @@ _TIMING_BASE = {
     (43, 2): 5, (44, 2): 5, (137, 1): 1, (137, 3): 121,
     (140, 3): 24, (140, 4): 4, (140, 5): 121, (140, 6): 4,
 }
+
+
+def _single(value):
+    return unpack("!f", pack("!f", value))[0]
+
+
+def _ticks(hardness, speed, harvestable, penalty=1):
+    """Reconstruct a constant hold from damage per tick, independent of work units."""
+    if not hardness:
+        return 1
+    strength = _single(speed / penalty)
+    damage = _single(_single(strength / _single(hardness)) / (30 if harvestable else 100))
+    return max(1, ceil(1 / damage))
 
 
 def validate_state_times(cases):
@@ -67,12 +80,11 @@ def validate_state_times(cases):
                 raise ValueError(f"{ref} invalid tool speed")
             # Apply both penalties before rounding. A 22.5 tick break
             # becomes 113 ticks when airborne and 563 with both penalties.
-            work = Fraction(str(state["hardness"])) * (30 if trial["harvestable"] else 100)
-            duration = work / trial["speed"]
-            if max(1, ceil(duration)) != dry:
+            factors = state["hardness"], trial["speed"], trial["harvestable"]
+            if _ticks(*factors) != dry:
                 raise ValueError(f"{ref} speed or harvest grade disagrees with ground timing")
-            air = max(1, ceil(5 * duration))
-            both = max(1, ceil(25 * duration))
+            air = _ticks(*factors, penalty=5)
+            both = _ticks(*factors, penalty=25)
             wears = tool != "0" and (state["hardness"] > 0 or (tool == "359" and material != 51))
             expect(trial, ref, ground=dry, air=air, swim=air, both=both,
                    repeat=dry + (5 if dry > 1 else 0), wear=int(wears))

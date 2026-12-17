@@ -157,8 +157,9 @@ impl Life {
             *mining = start;
         }
         mining.work += rate.per_tick;
-        if mining.work < rate.required {
-            actor.progress = mining.work as f32 / rate.required as f32;
+        let threshold = rate.threshold();
+        if mining.work < threshold {
+            actor.progress = mining.work as f32 / threshold as f32;
             if mined_block == Block::RedstoneOre {
                 self.environment
                     .set(world, self.time, position, Block::GlowingOre);
