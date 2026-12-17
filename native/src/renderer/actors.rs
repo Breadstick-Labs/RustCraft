@@ -3,6 +3,7 @@
 mod collections;
 mod leads;
 mod signals;
+mod spawners;
 use web_time::Instant;
 
 use super::{
@@ -316,6 +317,7 @@ impl Actors {
         self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.append_entities(&mut vertices, device, columns, &frame);
         leads::append(&mut vertices, columns, &frame);
+        spawners::append(&mut vertices, columns, &frame, self.ornate);
         self.pulls.append(
             &mut vertices,
             &mut self.offsets,

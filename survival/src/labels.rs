@@ -63,6 +63,7 @@ pub(crate) fn variant_name(s: Stack) -> String {
         35 => dyes[meta],
         26 | 355 => dyes[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
         351 => dyes[15 - meta],
+        383 => crate::eggs::from_meta(s.meta).map_or("", |egg| egg.name),
         44 | 43 => [
             "Stone",
             "Sandstone",

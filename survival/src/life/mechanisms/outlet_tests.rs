@@ -94,3 +94,41 @@ fn only_a_blocked_downward_outlet_redirects_the_new_stack() {
     world.set(15, 111, 15, Block::Stone);
     assert_eq!(loose_outlet(&mut world, q, down), center([15, 110, 15]));
 }
+
+#[test]
+fn dispenser_hatches_only_the_selected_species_in_front_and_consumes_one_egg() {
+    let mut world = World::new(915);
+    // Skip the opening tick's natural spawns.
+    let mut life = Life {
+        time: 10,
+        ..Life::default()
+    };
+    let p = [15, 110, 15];
+    let switch = [15, 111, 15];
+    for (pos, b) in [(p, Block::Dispenser), (switch, Block::Lever)] {
+        world.set(pos[0], pos[1], pos[2], b);
+        life.machines
+            .edit(&mut world, pos, [0., 0., -1.], [0, -1, 0]);
+    }
+    for z in 13..=17 {
+        world.set(15, 109, z, Block::Stone);
+    }
+    assert!(life.machines.load_dispenser(&mut world, p, 383, 91, 64));
+    life.machines.interact(&mut world, switch, 0);
+    for _ in 0..5 {
+        life.tick(&mut world, &[[15.5, 110., 18.5]]);
+    }
+    assert_eq!(life.entities.len(), 1);
+    let sheep = &life.entities[0];
+    assert!(matches!(sheep.body, Body::Creature(Creature::Sheep)));
+    assert_eq!(cell(sheep.at), [15, 110, 14]);
+    life.machines.interact(&mut world, switch, 0);
+    for _ in 0..5 {
+        life.tick(&mut world, &[[15.5, 110., 18.5]]);
+    }
+    life.machines.interact(&mut world, switch, 0);
+    for _ in 0..5 {
+        life.tick(&mut world, &[[15.5, 110., 18.5]]);
+    }
+    assert_eq!(life.entities.len(), 1);
+}

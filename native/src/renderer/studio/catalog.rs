@@ -227,7 +227,7 @@ pub(super) fn items() -> Vec<Entry> {
         .map(|&(id, m)| (id, u64::from(m)))
         .collect();
     let mut keys = palette.clone();
-    keys.extend(ITEMS.iter().map(|it| (it.id, 0)));
+    keys.extend(ITEMS.iter().map(|it| (it.id, Stack::one(it.id).meta)));
     keys.extend(
         Block::ALL
             .iter()
@@ -413,7 +413,7 @@ mod tests {
         let keys: BTreeSet<_> = entries.iter().map(|e| (e.stack.id, e.stack.meta)).collect();
         assert_eq!(entries.len(), keys.len());
         for def in ITEMS {
-            assert!(keys.contains(&(def.id, 0)));
+            assert!(keys.contains(&(def.id, Stack::one(def.id).meta)));
         }
         for &(id, meta) in creative::PALETTE {
             assert!(keys.contains(&(id, u64::from(meta))));
@@ -425,6 +425,15 @@ mod tests {
             if alchemy::dose(meta).is_some() {
                 assert!(keys.contains(&(373, meta.into())), "missing {meta}");
             }
+        }
+        assert!(!keys.contains(&(383, 0)));
+        for egg in rustcraft_survival::eggs::EGGS {
+            let entry = entries
+                .iter()
+                .find(|it| it.stack.id == 383 && it.stack.meta == u64::from(egg.meta))
+                .unwrap();
+            assert!(entry.creative && entry.tiles.sprite.is_some());
+            assert!(entry.matches(&format!("{} spawn egg", egg.name).to_lowercase()));
         }
         assert!(keys.contains(&(263, 1)));
         assert!(keys.contains(&(373, 16)));

@@ -69,4 +69,18 @@ Make two leads from five strings at a crafting table. Fill the top-left square o
 
 Use a fence post to tie all the leads you hold. Use its knot with no animals in tow to take them back. To make one animal lead the others, sneak and use a different animal. Use an empty hand on a tethered animal to release it, or use shears on a knot to free the whole group. Look by the animals for the dropped leads in Survival.
 
+## Try a spawn egg in Creative
+
+Search for **spawn egg** or the creature’s name in the Creative inventory. Pick Block on a creature also selects its egg. Use the egg on a surface with enough room for that creature. A dispenser can hatch an egg in front of its outlet. Regular chicken eggs still behave as projectiles.
+
+Try a sheep egg on a dyed sheep to get a lamb with matching wool. Matching eggs also give you young pigs, cows, chickens, mooshrooms, wolves and villagers. Creative keeps the egg. If you bring a stack into Survival, each successful use takes one.
+
+## Set up a Monster Spawner
+
+1. In Creative, place a **Monster Spawner** on the edge of a sunny grass pen. A fresh cage starts empty.
+2. Use a sheep egg on the cage. Look for the turning sheep inside. Use another species’ egg to change the cage.
+3. Stay within 16 blocks. Leave space up to four blocks away on each side. Six nearby creatures of the same kind pause production. A successful batch starts a delay of 10 to just under 40 seconds.
+
+For mooshrooms use mycelium. For squid, provide water. Zombies need darkness. Server animal and monster settings still apply, and Peaceful removes hostile hatches immediately. Breaking a cage with a pickaxe in Survival gives experience. Even Silk Touch destroys the cage.
+
 [Back to the controls](../README.md#play) · [Back up a world](server.md)

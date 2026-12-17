@@ -298,6 +298,24 @@ impl Life {
                 }
                 Effect::Dispense {
                     at,
+                    item: 383,
+                    meta,
+                    direction,
+                } if direction != [0; 3] => {
+                    if let Some(egg) = crate::eggs::from_meta(meta) {
+                        self.hatch_at(w, egg.kind, at, direction);
+                    } else {
+                        self.drop_stack(
+                            loose_outlet(w, at, direction),
+                            Stack {
+                                meta,
+                                ..Stack::one(383)
+                            },
+                        );
+                    }
+                }
+                Effect::Dispense {
+                    at,
                     item: 373,
                     meta,
                     direction,
@@ -343,6 +361,9 @@ impl Life {
             self.prepare_chest(w.seed(), p, Some(source));
         }
         for (&p, &block) in &blast.broken {
+            if block.configured_spawner() {
+                self.spawner_ticks.remove(&p);
+            }
             if super::storage::has_station_data(block) {
                 self.reconcile_cell(w, p);
             }

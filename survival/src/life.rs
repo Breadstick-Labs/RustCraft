@@ -339,6 +339,14 @@ pub struct Life {
         skip_serializing_if = "std::collections::BTreeMap::is_empty"
     )]
     furnace_xp: std::collections::BTreeMap<Cell, u16>,
+    // Only the host owns countdowns. The occupant is part of the voxel
+    // state so ordinary world saves and late join patches carry it too.
+    #[serde(
+        default,
+        with = "crate::environment::entries",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    spawner_ticks: std::collections::BTreeMap<Cell, u16>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Ride {
@@ -435,6 +443,9 @@ impl Life {
         let broken = !self.gates.is_empty() && matches!(old, Block::Obsidian | Block::NetherPortal);
         if !self.environment.set(w, self.time, p, b) {
             return false;
+        }
+        if old.configured_spawner() {
+            self.spawner_ticks.remove(&p);
         }
         if old == Block::EndPortalFrame || b == Block::EndPortalFrame {
             self.forget_frame(p);
@@ -798,6 +809,7 @@ impl Life {
         {
             self.spawn_near(w, players);
         }
+        self.tick_spawners(w, observers);
         self.tick_mill(w, players);
         self.wildlife_step(w, observers);
         self.alchemy.finish_step(&self.entities, self.time);
@@ -1234,6 +1246,15 @@ impl Life {
             a.reset_mining();
             return Outcome::default();
         }
+        if active
+            && matches!(cmd, Some(Command::PickBlock))
+            && a.mode == crate::progress::Mode::Creative
+            && let Some(i) = self.animal_target(w, aim, player)
+            && let Some(egg) = self.pick_egg(i)
+        {
+            a.pack.items.belt[aim.slot] = Some(egg);
+            return Outcome::default();
+        }
         // An animal in front of an interactive block gets the first
         // opportunity to handle a fresh press, including a failed feed.
         if active
@@ -1242,7 +1263,8 @@ impl Life {
             && !self.arrivals.contains_key(&a.owner)
             && aim.slot < a.pack.items.belt.len()
             && let Some(index) = self.animal_target(w, aim, player)
-            && self.pet_use(a, aim.slot, index, original.map_or(0, |s| s.id))
+            && (self.egg_on_mob(w, a, aim.slot, index)
+                || self.pet_use(a, aim.slot, index, original.map_or(0, |s| s.id)))
         {
             if a.mode == crate::progress::Mode::Creative {
                 a.pack.items.belt[aim.slot] = original;

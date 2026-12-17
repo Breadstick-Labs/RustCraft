@@ -451,6 +451,30 @@ materials! {
     BlackBedHeadSouth = Bed,
     BlackBedFootWest = Bed,
     BlackBedHeadWest = Bed,
+    // Generated and older spawners infer their residents from the site.
+    // Player-placed cages start empty and store the selected mob here.
+    EmptySpawner = Spawner,
+    PigSpawner = Spawner,
+    SheepSpawner = Spawner,
+    CowSpawner = Spawner,
+    ChickenSpawner = Spawner,
+    MooshroomSpawner = Spawner,
+    WolfSpawner = Spawner,
+    SquidSpawner = Spawner,
+    SnowGolemSpawner = Spawner,
+    VillagerSpawner = Spawner,
+    ZombieSpawner = Spawner,
+    SkeletonSpawner = Spawner,
+    CreeperSpawner = Spawner,
+    SpiderSpawner = Spawner,
+    CaveSpiderSpawner = Spawner,
+    SilverfishSpawner = Spawner,
+    SlimeSpawner = Spawner,
+    EndermanSpawner = Spawner,
+    BlazeSpawner = Spawner,
+    GhastSpawner = Spawner,
+    PigmanSpawner = Spawner,
+    MagmaCubeSpawner = Spawner,
 }
 
 mod orientation;
@@ -658,6 +682,10 @@ impl Block {
     pub const fn is_hall_fixture(self) -> bool {
         matches!(self, Self::TideSeal | Self::SunSeal | Self::HallCoffer)
     }
+    pub const fn configured_spawner(self) -> bool {
+        self.launch_id() == 52 && !matches!(self, Self::Spawner | Self::EmptySpawner)
+    }
+
     pub const fn placed(self) -> Self {
         match self {
             Self::Leaves => Self::PlacedLeaves,

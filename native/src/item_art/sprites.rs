@@ -2,6 +2,7 @@
 //! Each icon is rasterized only once. Silhouettes get one pixel of dark edging.
 use super::*;
 mod bottles;
+mod eggs;
 mod fittings;
 mod food;
 mod gear;
@@ -17,6 +18,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         // 127..=141, after the last launch item (382).
         355 if s.meta & 15 != 0 => 126 + (s.meta as u32 & 15),
         373 => bottles::tile(s.meta as u16),
+        383 => eggs::tile(s.meta),
         2256..=2266 => 192 + u32::from(s.id - 2256),
         263 if s.meta & 1 != 0 => 203,
         420 => 155, // First tile after the five armor swatches.
@@ -44,6 +46,9 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
                 351 | 355 => (0..16).for_each(paint),
                 373 => bottles::variants().map(u64::from).for_each(paint),
                 263 => (0..2).for_each(paint),
+                383 => rustcraft_survival::eggs::EGGS
+                    .iter()
+                    .for_each(|egg| paint(egg.meta.into())),
                 _ => paint(0),
             }
         }
@@ -433,6 +438,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         379 => fittings::stand(c),
         380 => fittings::cauldron(c),
         381 => materials::eye(c),
+        383 => eggs::draw(c, s.meta),
         420 => materials::lead(c),
         2256..=2266 => keepsakes::disc(c, id),
         _ => {}

@@ -1,6 +1,7 @@
 mod crafting;
 pub mod creative;
 pub mod dragon;
+pub mod eggs;
 pub mod encounter;
 pub mod environment;
 pub mod eyes;

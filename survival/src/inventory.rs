@@ -12,7 +12,13 @@ impl Stack {
     pub fn one(id: u16) -> Self {
         Self {
             id,
-            meta: 0,
+            // Default stacks used by registries and inspectors need a real
+            // species. Metadata zero does not identify an egg.
+            meta: if id == 383 {
+                u64::from(crate::eggs::EGGS[0].meta)
+            } else {
+                0
+            },
             count: 1,
         }
     }
@@ -36,6 +42,7 @@ impl Stack {
 
     pub fn valid(self) -> bool {
         item(self.id).is_some_and(|d| self.count > 0 && self.count <= d.limit)
+            && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
     }
 }
 

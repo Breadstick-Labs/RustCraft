@@ -1,0 +1,393 @@
+use rustcraft_survival::{
+    Stack, creative, item, labels,
+    life::{Aim, Body, Command, Creature, Explorer, Life},
+    placement,
+    progress::Mode,
+};
+use rustcraft_voxel::{Block, World};
+
+fn egg(meta: u64) -> Stack {
+    Stack {
+        meta,
+        ..Stack::one(383)
+    }
+}
+
+fn aim() -> Aim {
+    Aim {
+        feet: [0.5, 116., 2.5],
+        direction: [0., -0.55, -1.],
+        hit: Some(([0, 115, 0], [0, 116, 0])),
+        slot: 0,
+        can_place: true,
+    }
+}
+
+#[test]
+fn eggs_and_the_empty_cage_are_available_to_creative_players() {
+    let found: Vec<_> = creative::search("spawn egg").collect();
+    assert_eq!(found.len(), 21);
+    assert_eq!(item(383).unwrap().limit, 64);
+    assert_eq!(labels::name(Some(egg(91))), "Sheep Spawn Egg");
+    let index = creative::PALETTE
+        .iter()
+        .position(|&key| key == (383, 91))
+        .unwrap();
+    let mut w = World::new(64);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    for mode in [Mode::Survival, Mode::Hardcore, Mode::Creative] {
+        actor.mode = mode;
+        for cmd in [
+            Command::Inventory,
+            Command::CreativeSlot(index as u16),
+            Command::Close,
+        ] {
+            life.act(&mut w, &mut actor, aim(), false, Some(cmd));
+        }
+        let hand = actor.pack.items.belt[0];
+        assert_eq!(
+            hand,
+            (mode == Mode::Creative).then_some(Stack {
+                count: 64,
+                ..egg(91)
+            })
+        );
+    }
+}
+
+#[test]
+fn placing_a_cage_does_not_duplicate_a_natural_dungeon() {
+    assert!(creative::search("spawner").any(|(_, s, _)| s.id == 52));
+    let empty = placement::block(Stack::one(52)).unwrap();
+    assert_ne!(empty, Block::Spawner);
+    assert_eq!(empty.launch_id(), 52);
+    assert_eq!(placement::pick(empty), Some(Stack::one(52)));
+    assert_eq!(placement::pick(Block::Spawner), Some(Stack::one(52)));
+}
+
+#[test]
+fn a_fresh_use_hatches_the_selected_species_without_throwing_a_chicken_egg() {
+    let mut w = World::new(64);
+    w.set(0, 115, 0, Block::Stone);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(egg(91));
+    life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
+    assert!(
+        life.entities
+            .iter()
+            .any(|e| matches!(e.body, Body::Creature(Creature::Sheep)))
+    );
+    assert_eq!(actor.pack.items.belt[0], None);
+}
+
+use rustcraft_survival::eggs::{EGGS, configured, from_meta};
+
+#[test]
+fn each_creative_key_hatches_picks_and_configures_the_corresponding_mob() {
+    let mut ids = std::collections::HashSet::new();
+    let mut w = World::new(64);
+    w.set(0, 115, 0, Block::Stone);
+    for species in EGGS {
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        assert!(ids.insert(species.meta));
+        let held = egg(species.meta.into());
+        assert!(held.valid());
+        assert_eq!(configured(species.spawner).unwrap().kind, species.kind);
+        assert_eq!(from_meta(held.meta).unwrap().kind, species.kind);
+        assert_eq!(
+            labels::name(Some(held)),
+            format!("{} Spawn Egg", species.name)
+        );
+        assert_eq!(
+            creative::PALETTE
+                .iter()
+                .filter(|&&entry| entry == (383, species.meta))
+                .count(),
+            1
+        );
+        actor.mode = Mode::Creative;
+        actor.pack.items.belt[0] = Some(held);
+        life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
+        assert_eq!(actor.pack.items.belt[0], Some(held));
+        assert_eq!(life.entities.len(), 1, "{}", species.name);
+        assert!(
+            matches!(life.entities[0].body,Body::Creature(kind)|Body::Young(kind) if kind==species.kind)
+        );
+        assert_eq!(life.entities[0].at, [0.5, 116., 0.5]);
+        actor.pack.items.belt[0] = None;
+        let to_mob = Aim {
+            feet: [0.5, 116., 3.5],
+            direction: [0., -0.4, -1.],
+            hit: None,
+            ..aim()
+        };
+        life.act(&mut w, &mut actor, to_mob, false, Some(Command::PickBlock));
+        assert_eq!(actor.pack.items.belt[0], Some(held), "{}", species.name);
+        for existing in [Block::EmptySpawner, Block::Spawner] {
+            let mut life = Life::default();
+            w.set(0, 115, 0, existing);
+            let out = life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
+            assert!(life.entities.is_empty());
+            assert_eq!(out.changed, Some([0, 115, 0]));
+            assert_eq!(w.get(0, 115, 0), species.spawner);
+            assert_eq!(placement::pick(species.spawner), Some(Stack::one(52)));
+            assert_eq!(actor.pack.items.belt[0], Some(held));
+        }
+        w.set(0, 115, 0, Block::Stone);
+    }
+}
+
+#[test]
+fn malformed_metadata_blocked_uses_and_disabled_mobs_never_create_a_substitute() {
+    let mut w = World::new(64);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    for meta in [0, 1, 89, 98, 91 + 65536, u64::MAX] {
+        assert!(!egg(meta).valid());
+        assert!(from_meta(meta).is_none());
+        for base in [Block::Stone, Block::EmptySpawner] {
+            w.set(0, 115, 0, base);
+            actor.pack.items.belt[0] = Some(egg(meta));
+            life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
+            assert_eq!(actor.pack.items.belt[0], Some(egg(meta)));
+            assert_eq!(w.get(0, 115, 0), base);
+        }
+    }
+    w.set(0, 115, 0, Block::Stone);
+    w.set(0, 117, 0, Block::Stone);
+    actor.pack.items.belt[0] = Some(egg(91));
+    life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
+    assert_eq!(actor.pack.items.belt[0], Some(egg(91)));
+    w.set(0, 117, 0, Block::Air);
+    for bad in [
+        Aim {
+            feet: [40., 116., 0.],
+            ..aim()
+        },
+        Aim { hit: None, ..aim() },
+        Aim {
+            can_place: false,
+            ..aim()
+        },
+        Aim {
+            hit: Some(([0, 115, 0], [6, 116, 0])),
+            ..aim()
+        },
+    ] {
+        life.act(&mut w, &mut actor, bad, false, Some(Command::Use));
+        assert_eq!(actor.pack.items.belt[0], Some(egg(91)));
+    }
+    life.rules.spawn_animals = false;
+    life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
+    assert_eq!(actor.pack.items.belt[0], Some(egg(91)));
+    life.rules.difficulty = rustcraft_survival::Difficulty::Peaceful;
+    actor.pack.items.belt[0] = Some(egg(54));
+    life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
+    assert!(life.entities.is_empty());
+    assert_eq!(actor.pack.items.belt[0], None);
+}
+
+#[test]
+fn child_inherits_parent_dye_and_one_survival_egg_is_consumed() {
+    let mut w = World::new(64);
+    for x in -3..=3 {
+        for z in -3..=3 {
+            w.set(x, 115, z, Block::Stone);
+        }
+    }
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    life.entity([0.5, 116., 0.5], Body::Creature(Creature::Sheep), 8);
+    life.entities[0].fleece = 7;
+    let target = Aim { hit: None, ..aim() };
+    actor.pack.items.belt[0] = Some(egg(90));
+    life.act(&mut w, &mut actor, target, false, Some(Command::Use));
+    assert_eq!(actor.pack.items.belt[0], Some(egg(90)));
+    actor.pack.items.belt[0] = Some(Stack {
+        count: 2,
+        ..egg(91)
+    });
+    life.act(&mut w, &mut actor, target, false, Some(Command::Use));
+    assert_eq!(actor.pack.items.belt[0], Some(egg(91)));
+    assert_eq!(life.entities.len(), 2);
+    assert!(matches!(
+        life.entities[1].body,
+        Body::Young(Creature::Sheep)
+    ));
+    assert_eq!(life.entities[1].fleece, 7);
+}
+
+#[test]
+fn all_faces_and_partial_floors_resolve_the_open_side() {
+    let mut w = World::new(64);
+    w.set(0, 115, 0, Block::Stone);
+    for adjacent in [
+        [0, 116, 0],
+        [0, 114, 0],
+        [1, 115, 0],
+        [-1, 115, 0],
+        [0, 115, 1],
+        [0, 115, -1],
+    ] {
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        actor.pack.items.belt[0] = Some(egg(54));
+        let target = Aim {
+            hit: Some(([0, 115, 0], adjacent)),
+            ..aim()
+        };
+        life.act(&mut w, &mut actor, target, false, Some(Command::Use));
+        let [x, y, z] = life.entities[0].at;
+        assert_eq!(x, adjacent[0] as f32 + 0.5);
+        assert_eq!(z, adjacent[2] as f32 + 0.5);
+        assert!(if adjacent[1] == 114 {
+            y < 114.
+        } else {
+            y == adjacent[1] as f32
+        });
+    }
+    w.set(0, 115, 0, Block::Slab);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(egg(91));
+    life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
+    assert_eq!(life.entities[0].at[1], 115.5);
+}
+
+#[test]
+fn real_rays_prefer_a_reachable_wall_then_fall_back_to_fluid_sources() {
+    let mut w = World::new(64);
+    let mut player = rustcraft_voxel::player::Player::in_world(&w);
+    player.relocate([0.5, 115., 2.5]);
+    player.pitch = 0.;
+    player.yaw = 0.;
+    for (fluid, meta, kind) in [
+        (Block::Water, 94, Creature::Squid),
+        (Block::Lava, 62, Creature::MagmaCube),
+    ] {
+        let hand = Some(egg(meta));
+        w.set(0, 116, 0, fluid);
+        w.set(0, 116, -2, Block::Stone);
+        let wall = placement::target(&mut w, &player, hand).unwrap();
+        assert_eq!(wall.hit.0, [0, 116, -2]);
+        w.set(0, 116, -2, Block::Air);
+        assert!(placement::target(&mut w, &player, Some(Stack::one(344))).is_none());
+        let source = placement::target(&mut w, &player, hand).unwrap();
+        assert_eq!(source.hit.0, [0, 116, 0]);
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        actor.pack.items.belt[0] = hand;
+        let ray = Aim {
+            hit: Some(source.hit),
+            feet: player.feet,
+            direction: player.forward().to_array(),
+            slot: 0,
+            can_place: source.clear_of(&player),
+        };
+        life.act_from(
+            &mut w,
+            &mut actor,
+            ray,
+            false,
+            Some(Command::Use),
+            Some(&player),
+        );
+        assert_eq!(w.get(0, 116, 0), fluid);
+        assert_eq!(actor.pack.items.belt[0], None);
+        assert_eq!(life.entities.len(), 1);
+        assert!(matches!(life.entities[0].body,Body::Creature(k)|Body::Young(k) if k==kind));
+        assert_eq!(life.entities[0].at, [0.5, 116., 0.5]);
+    }
+    w.set(0, 116, 0, Block::FlowingWater);
+    assert!(placement::target(&mut w, &player, Some(egg(94))).is_none());
+}
+
+#[test]
+fn silk_touch_destroys_cages_and_releases_xp_without_dropping_a_spawn_source() {
+    let mut w = World::new(64);
+    let mut pick = Stack::one(278);
+    pick.enchant(
+        (0..4096)
+            .filter_map(|seed| rustcraft_survival::enchant::roll(278, 40, seed))
+            .find(|s| s.level(33) == 1)
+            .unwrap(),
+    );
+    for &b in Block::ALL.iter().filter(|b| b.launch_id() == 52) {
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        w.set(0, 115, 0, b);
+        actor.pack.items.belt[0] = Some(pick);
+        for _ in 0..500 {
+            life.time += 1;
+            if life
+                .act(&mut w, &mut actor, aim(), true, None)
+                .changed
+                .is_some()
+            {
+                break;
+            }
+        }
+        assert_eq!(w.get(0, 115, 0), Block::Air);
+        assert!(w.spawners_near(aim().feet).next().is_none());
+        assert!(
+            life.entities
+                .iter()
+                .all(|e| !matches!(e.body, Body::Drop(_)))
+        );
+        assert_eq!(life.encounter.view(aim().feet).rewards.len(), 1);
+    }
+}
+
+#[test]
+fn creative_pick_ignores_out_of_range_hotbar_slots() {
+    let mut w = World::new(64);
+    let mut actor = Explorer::default();
+    actor.mode = Mode::Creative;
+    actor.pack.items.belt[0] = Some(Stack::one(52));
+    let original = actor.pack.items.belt;
+    let mut life = Life::default();
+    life.entity([0.5, 116., 0.5], Body::Creature(Creature::Sheep), 8);
+    for slot in [original.len(), usize::MAX] {
+        let target = Aim {
+            slot,
+            hit: None,
+            ..aim()
+        };
+        life.act(&mut w, &mut actor, target, false, Some(Command::PickBlock));
+        assert_eq!(actor.pack.items.belt, original);
+    }
+}
+
+#[test]
+fn slime_and_magma_cube_eggs_use_both_existing_sizes() {
+    let mut w = World::new(64);
+    w.set(0, 115, 0, Block::Stone);
+    for (meta, kind) in [(55, Creature::Slime), (62, Creature::MagmaCube)] {
+        let mut sizes = [false; 2];
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        for _ in 0..32 {
+            life.entities.clear();
+            life.time += 1;
+            actor.pack.items.belt[0] = Some(egg(meta));
+            life.act(&mut w, &mut actor, aim(), false, Some(Command::Use));
+            assert_eq!(life.entities.len(), 1);
+            let e = &life.entities[0];
+            match e.body {
+                Body::Young(k) if k == kind => {
+                    assert_eq!(e.health, 2);
+                    sizes[0] = true;
+                }
+                Body::Creature(k) if k == kind => {
+                    assert_eq!(e.health, 16);
+                    sizes[1] = true;
+                }
+                _ => panic!("wrong egg outcome"),
+            }
+        }
+        assert_eq!(sizes, [true, true]);
+    }
+}

@@ -34,6 +34,12 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     // behind it. Ordinary building and mining still see through fluids.
     let ray = if held.is_some_and(|s| matches!(s.id, 111 | 325 | 333 | 374)) {
         player.target_surface(w)
+    } else if held.is_some_and(|s| s.id == 383) {
+        // Target ordinary surfaces first. An open body of water or lava
+        // can also be used when there is no solid surface within reach.
+        player
+            .target(w)
+            .or_else(|| player.target_with_bucket(w, true))
     } else {
         player.target(w)
     }?;
@@ -79,6 +85,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
 
 pub fn block(stack: Stack) -> Option<Block> {
     let id = match stack.id {
+        52 => return Some(Block::EmptySpawner),
         59 | 295 => return Some(Block::Wheat0),
         361 => 104,
         362 => 105,

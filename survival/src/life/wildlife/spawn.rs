@@ -124,18 +124,22 @@ impl Life {
         if let Some((kind, pos)) = choice
             && self.local_count(pos, kind, 32.) < 3
         {
-            self.spawn_creature(pos, kind);
-            if kind == Creature::Sheep {
-                let draw = mix(h ^ self.next_id.rotate_left(19)) % 1000;
-                self.entities.last_mut().unwrap().fleece = match draw {
-                    0..=49 => 15,
-                    50..=99 => 7,
-                    100..=149 => 8,
-                    150..=179 => 12,
-                    180 => 6,
-                    _ => 0,
-                };
-            }
+            self.spawn_with_fleece(pos, kind, h);
+        }
+    }
+
+    pub(super) fn spawn_with_fleece(&mut self, pos: Point, kind: Creature, h: u64) {
+        self.spawn_creature(pos, kind);
+        if kind == Creature::Sheep {
+            let draw = mix(h ^ self.next_id.rotate_left(19)) % 1000;
+            self.entities.last_mut().unwrap().fleece = match draw {
+                0..=49 => 15,
+                50..=99 => 7,
+                100..=149 => 8,
+                150..=179 => 12,
+                180 => 6,
+                _ => 0,
+            };
         }
     }
 

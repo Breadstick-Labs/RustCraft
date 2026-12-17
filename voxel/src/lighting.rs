@@ -18,7 +18,8 @@ const STEPS: [isize; 6] = [
 pub const fn opacity(b: Block) -> u8 {
     match b.launch_id() {
         8 | 9 | 79 => 3,
-        18 | 30 => 1,
+        // Cage bars diffuse skylight in every occupied state.
+        18 | 30 | 52 => 1,
         0
         | 6
         | 20

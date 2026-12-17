@@ -8,12 +8,14 @@ use std::collections::BTreeSet;
 
 mod brain;
 mod family;
+mod hatch;
 mod herd;
 mod hostile;
 mod losses;
 mod navigation;
 mod projectiles;
 mod spawn;
+mod spawners;
 mod terrain;
 #[cfg(test)]
 mod tests;

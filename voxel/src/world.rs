@@ -12,6 +12,7 @@ pub struct World {
     pub(crate) seed: u64,
     pub(crate) generator: crate::Generator,
     pub(crate) edits: Arc<Edits>,
+    pub(crate) spawners: crate::spawners::Index,
     columns: HashMap<ChunkPos, Column>,
     light_cache: HashMap<ChunkPos, Box<[u8]>>,
     // Player coordinates belong to the caller. Only keep this step's
@@ -28,6 +29,7 @@ impl World {
             seed,
             generator,
             edits: Arc::default(),
+            spawners: Default::default(),
             columns: HashMap::new(),
             light_cache: Default::default(),
             pushes: Vec::new(),
@@ -160,7 +162,11 @@ impl World {
             self.invalidate_lighting(pos);
         }
         let edits = Arc::make_mut(&mut self.edits).entry(pos).or_default();
-        Arc::make_mut(edits).insert(((y * WIDTH + z) * WIDTH + x) as u16, block);
+        let index = ((y * WIDTH + z) * WIDTH + x) as u16;
+        Arc::make_mut(edits).insert(index, block);
+        if old.configured_spawner() || block.configured_spawner() {
+            self.spawners.set(pos, index, block);
+        }
         true
     }
 

@@ -580,6 +580,20 @@ impl Stage {
         let peer = stack
             .filter(|_| view == View::Explorer)
             .map(|s| explorer(s, controls));
+        // Exhibit::place clears the stage after meshing. The in-game
+        // miniature looks up the configured cage in the live world.
+        let cage = block.filter(|b| placed && b.configured_spawner());
+        let neighbors = if hand {
+            Neighbors::Solo
+        } else {
+            controls.neighbors
+        };
+        let cage_cells = std::iter::once([0; 3]).chain(neighbors.offsets().iter().copied());
+        if let Some(b) = cage {
+            for [x, dy, z] in cage_cells.clone() {
+                self.world.set(8 + x, y + dy, 8 + z, b);
+            }
+        }
         gpu.update_actors(
             &state.device,
             &state.queue,
@@ -589,7 +603,7 @@ impl Stage {
                 courting: &[],
                 leads: &[],
                 notes: &[],
-                listener: [0.; 3],
+                listener: cage.map_or([0.; 3], |_| [8.5, y as f32 + 0.5, 8.5]),
                 view_yaw: 0.,
                 encounter: &Default::default(),
                 furnishings: &life.furnishings,
@@ -597,6 +611,11 @@ impl Stage {
                 world: &self.world,
             },
         );
+        if cage.is_some() {
+            for [x, dy, z] in cage_cells {
+                self.world.set(8 + x, y + dy, 8 + z, Block::Air);
+            }
+        }
         let (eye, view_proj) = camera(view, block, aspect, controls);
         let scene = Landscape {
             player_offset: Some(glam::Vec3::ZERO),

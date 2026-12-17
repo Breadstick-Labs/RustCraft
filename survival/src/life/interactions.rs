@@ -142,6 +142,10 @@ impl Life {
                 _ => {}
             }
         }
+        if item_id == 383 {
+            self.egg_on_surface(world, actor, aim, out);
+            return true;
+        }
         if self.try_placement(world, actor, aim, held, out) {
             return true;
         }
