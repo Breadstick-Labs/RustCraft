@@ -39,7 +39,7 @@ fn village_prompt(
     if e.sold_out() {
         return format!("{title} · Sold out · Restocks at work");
     }
-    let label = |s: Stack| format!("{} × {}", s.count, name(Some(s)));
+    let label = |s| name(Some(s));
     if let Some((cost, goods)) = hand.and_then(|s| offer.exchange(s)) {
         return format!(
             "{title} · {press} to trade {} for {}",
@@ -48,7 +48,7 @@ fn village_prompt(
         );
     }
     format!(
-        "{title} · Buys {} for 1 nugget · Sells {} for {} gold {}",
+        "{title} · Buys {} for 1 gold nugget · Sells {} for {} gold {}",
         label(offer.buys),
         label(offer.sells),
         offer.price,
@@ -542,10 +542,22 @@ mod tests {
         .code();
         let coins = Some(Stack::one(371));
         let hint = village_prompt(e, coins, Mode::Survival, "Tap Use");
-        for term in ["Desert", "Farmer", "Tap Use", "Bread"] {
-            assert!(hint.contains(term), "{hint}");
-        }
-        assert!(village_prompt(e, None, Mode::Survival, "Right-click").contains("Buys"));
+        assert_eq!(
+            hint,
+            "Desert · Farmer · Tap Use to trade Gold Nugget for Bread ×6"
+        );
+        let wheat = Some(Stack {
+            count: 20,
+            ..Stack::one(296)
+        });
+        assert_eq!(
+            village_prompt(e, wheat, Mode::Survival, "Right-click"),
+            "Desert · Farmer · Right-click to trade Wheat ×20 for Gold Nugget"
+        );
+        assert_eq!(
+            village_prompt(e, None, Mode::Survival, "Right-click"),
+            "Desert · Farmer · Buys Wheat ×20 for 1 gold nugget · Sells Bread ×6 for 1 gold nugget"
+        );
         assert!(village_prompt(e, coins, Mode::Creative, "Tap Use").contains("Trade in Survival"));
         e.fleece |= 128;
         assert!(village_prompt(e, coins, Mode::Survival, "Tap Use").contains("Sold out"));
