@@ -136,16 +136,15 @@ pub(super) fn quilt(face: u32, x: u32, y: u32) -> Rgb {
             _ => [175, 48, 47],
         };
     }
-    // The pillow on the head half is a separate piece of wool. Let
-    // the stitched diamonds run under it and across the central seam.
-    let diagonal = (x + y).is_multiple_of(8) || (x + 16 - y).is_multiple_of(8);
+    // One continuous seam along each long edge of the bed. Keep
+    // stitches in the fabric's tonal range even on a white quilt.
+    let weave = grain(26, x / 2, y / 2);
     match (edge, y % 8) {
-        (0, _) => [137, 39, 42],
-        (1, _) => [214, 78, 59],
-        (2, 1..=5) => [248, 206, 148],
-        (4, 4) => [245, 187, 135],
-        _ if diagonal => [171, 47, 44],
-        _ if (x + y) % 8 == 1 => [204, 70, 57],
-        _ => [192, 54, 51],
+        (0, _) => [143, 38, 42],
+        (1, _) => [203, 67, 59],
+        (2, 1..=5) => [185, 46, 44],
+        _ if (x + y).is_multiple_of(8) => [173, 44, 42],
+        _ if weave.is_multiple_of(4) => [198, 59, 54],
+        _ => [190, 52, 49],
     }
 }

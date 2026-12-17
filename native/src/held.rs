@@ -241,6 +241,11 @@ impl Hand {
     fn transform(self) -> Pose {
         let grip = grip(self.stack);
         let mut pose = Pose::rest(grip, self.pose);
+        if self.stack.is_some_and(|s| s.id == 26) {
+            // The paired exhibit fits two mattresses across a single grip.
+            // Raise the thinner silhouette enough to show the quilt.
+            pose.wrist.y += 2.5 * pose.size;
+        }
         if self.stack.is_some_and(is_axe) {
             // Leave room for the outward bevel at rest. The swing still
             // converges on the usual point of contact.
@@ -523,6 +528,32 @@ mod tests {
                     lo.x > 0.55 && lo.x < 0.99 && lo.y < 0.99 && hi.y > 0.1,
                     "{name} at {aspect}: {lo:?}..{hi:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn paired_beds_leave_the_pillow_visible_above_the_hand() {
+        for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+            for meta in 0..16 {
+                let stack = Stack {
+                    id: 26,
+                    meta,
+                    count: 1,
+                };
+                let mesh = model(Some(stack), 0., aspect);
+                let (lo, hi) = projected_extents(&mesh, aspect);
+                assert!(
+                    lo.x > 0.55 && lo.y < 0.91 && hi.max_element() >= 1.,
+                    "{meta} at {aspect}: {lo:?}..{hi:?}"
+                );
+                let pillow: Vec<_> = mesh
+                    .into_iter()
+                    .filter(|v| (105..=107).contains(&(v.tile & 511)))
+                    .collect();
+                assert_eq!(pillow.len(), 36);
+                let (lo, _) = projected_extents(&pillow, aspect);
+                assert!(lo.y < 0.91 && lo.x < 1., "{meta} at {aspect}: {lo:?}");
             }
         }
     }

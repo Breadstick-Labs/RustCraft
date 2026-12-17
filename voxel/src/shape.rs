@@ -260,7 +260,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
                 shape.add([x, 0, end], [x + 3, 3, end + 3]);
             }
             if block.is_bed_head() {
-                shape.add([2, 9, 1], [14, 10, 6]);
+                shape.add([1, 9, 1], [15, 10, 8]);
             }
         }
         26 => shape.add([0, 0, 0], [16, 9, 16]),

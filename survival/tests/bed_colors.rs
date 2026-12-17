@@ -122,6 +122,49 @@ fn each_portable_bed_has_one_creative_entry_and_the_matching_wool_label() {
 }
 
 #[test]
+fn placed_bed_selectors_pick_the_portable_color_in_every_direction() {
+    use rustcraft_voxel::shape;
+    let air = [Block::Air; 4];
+    let collision = shape::at(Block::Bed, air, true);
+    assert_eq!(collision.parts().len(), 1);
+    assert_eq!(collision.parts()[0].max, [16, 9, 16]);
+    assert_eq!(shape::at(Block::Bed, air, false).parts(), collision.parts());
+    assert!(!creative::PALETTE.iter().any(|&(id, _)| id == 26));
+    let mut seen = std::collections::HashSet::new();
+    for meta in 0..16 {
+        let portable = one(355, meta);
+        let placed = placement::block(one(26, meta)).unwrap();
+        assert_eq!(Some(placed), placement::block(portable));
+        for [x, z] in [[0, -1], [1, 0], [0, 1], [-1, 0]] {
+            let foot = placed.facing([x as f32, 0., z as f32]);
+            let (at, head) = foot.bed_partner([0; 3]).unwrap();
+            assert_eq!(at, [x, 0, z]);
+            assert_eq!(head.bed_partner(at), Some(([0; 3], foot)));
+            for half in [foot, head] {
+                assert!(seen.insert(half.state_id()));
+                assert_eq!(Block::from_state_id(half.state_id()), Some(half));
+                assert_eq!(placement::pick(half), Some(portable));
+                assert_eq!(shape::at(half, air, true).parts(), collision.parts());
+                let visible = shape::at(half, air, false);
+                assert_eq!(visible.parts().len(), if half == foot { 3 } else { 4 });
+                if half == head {
+                    let pillow = visible.parts().iter().find(|b| b.min[1] == 9).unwrap();
+                    let axis = if x == 0 { 2 } else { 0 };
+                    let edge = if x + z < 0 {
+                        pillow.min[axis]
+                    } else {
+                        16 - pillow.max[axis]
+                    };
+                    assert_eq!(edge, 1);
+                    assert_eq!(pillow.max[2 - axis] - pillow.min[2 - axis], 14);
+                }
+            }
+        }
+    }
+    assert_eq!(seen.len(), 128);
+}
+
+#[test]
 fn placement_preview_and_support_loss_keep_the_right_pair_and_one_drop() {
     let mut seen = std::collections::HashSet::new();
     for color in 0..16 {

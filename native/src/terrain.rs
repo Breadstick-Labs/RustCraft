@@ -378,6 +378,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
 mod details;
 mod models;
 pub(crate) use details::{mesh_parts, part_face, visual_parts};
+pub(crate) use models::{bed_halves, part_material};
 
 // Lookup per solid face in the plane just outside it. On a straight edge
 // both neighboring faces see the same samples, even across a column border.

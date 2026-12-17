@@ -84,6 +84,108 @@ fn faces_follow_world_xz_on_top_and_increasing_z_on_the_east_wall() {
 }
 
 #[test]
+fn portable_beds_show_both_quilt_halves_four_feet_and_a_pillow() {
+    let square = Rect::from_min_size(egui::pos2(11., 4.), egui::Vec2::splat(36.));
+    for look in crate::textures::Look::ALL {
+        let ctx = egui::Context::default();
+        install(&ctx, &look.terrain());
+        for meta in 0..16 {
+            let foot = Block::from_item(26, meta).unwrap().facing([0., 0., -1.]);
+            let head = foot.bed_partner([0; 3]).unwrap().1;
+            let vertices = draw(
+                &ctx,
+                square,
+                Stack {
+                    id: 355,
+                    count: 1,
+                    meta,
+                },
+            );
+            assert_eq!(vertices.len(), 7 * 3 * 4);
+            let placed = draw(
+                &ctx,
+                square,
+                Stack {
+                    id: 26,
+                    meta,
+                    count: 1,
+                },
+            );
+            assert_eq!(placed.len(), vertices.len());
+            assert_eq!(placed, vertices);
+            let mut extent = Rect::NOTHING;
+            for v in &vertices {
+                assert!(square.contains(v.pos));
+                extent.extend_with(v.pos);
+            }
+            assert!((extent.center() - square.center()).length() < 0.05);
+            assert!(extent.width() >= square.width() * 0.88);
+            let tops = vertices
+                .as_chunks::<12>()
+                .0
+                .iter()
+                .map(|part| {
+                    let uv = part[8].uv;
+                    (
+                        (uv.x * ICON_SIZE[0] as f32) as u32 / 16,
+                        (uv.y * ICON_SIZE[1] as f32) as u32 / 16,
+                    )
+                })
+                .collect::<Vec<_>>();
+            for (material, expected) in [(Block::Planks, 4), (Block::Wool, 1), (head, 1), (foot, 1)]
+            {
+                assert_eq!(
+                    {
+                        let (x, y) = icon_texel(icon_tile(material, 1) as u32, 0, 0);
+                        tops.iter().filter(|&&t| t == (x / 16, y / 16)).count()
+                    },
+                    expected
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn incomplete_terrain_packs_fall_back_to_the_whole_bed_sprite() {
+    let ctx = egui::Context::default();
+    let square = Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(36.));
+    let stack = Stack::one(355);
+    let before = draw(&ctx, square, stack);
+    assert_eq!(before.len(), 4);
+    let mut pixels = crate::textures::original();
+    // Remove only wool. A late failure must discard the unfinished frame.
+    for (x, y, texel) in pixels.enumerate_pixels_mut() {
+        if (x / 16 + y / 16 * 16) / 3 == 35 {
+            texel.0[3] = 0;
+        }
+    }
+    install(&ctx, &pixels);
+    assert_eq!(draw(&ctx, square, stack), before);
+    install(&ctx, &crate::textures::original());
+    assert_eq!(draw(&ctx, square, stack).len(), 84);
+}
+
+#[test]
+fn quilt_stitches_leave_the_pillow_visible() {
+    for look in crate::textures::Look::ALL {
+        let terrain = look.terrain();
+        let (icons, _) = icon_pixels(&terrain);
+        let top = |block, i: u32| icons[icon_texel(icon_tile(block, 1) as u32, i % 16, i / 16)].0;
+        let brightest = (0..256).map(|i| top(Block::Bed, i)[1]).max().unwrap();
+        assert!(brightest < 145, "{look:?} green {brightest}");
+        let white = Block::from_item(26, 14).unwrap();
+        let mean = |block| (0..256).map(|i| u32::from(top(block, i)[1])).sum::<u32>() / 256;
+        assert!(mean(Block::Wool) > mean(white) + 14);
+        let head = white.bed_partner([0; 3]).unwrap().1;
+        let shape = rustcraft_voxel::shape::item(head);
+        let pillow = shape.parts().iter().find(|p| p.min[1] == 9).unwrap();
+        assert_eq!(pillow.max[0] - pillow.min[0], 14);
+        assert_eq!(pillow.max[2] - pillow.min[2], 7);
+    }
+}
+
+#[test]
 fn every_projected_stack_stays_inside_its_cell_in_both_looks() {
     for look in crate::textures::Look::ALL {
         let ctx = egui::Context::default();

@@ -231,8 +231,76 @@ pub(crate) fn skin_box(
     }
 }
 
+fn miniature_block(
+    out: &mut Vec<Vertex>,
+    at: [f32; 3],
+    yaw: f32,
+    b: rustcraft_voxel::Block,
+    bed_offset: Option<f32>,
+) {
+    let shape = rustcraft_voxel::shape::item(b);
+    let parts = crate::terrain::visual_parts(b, &shape);
+    let height = parts.iter().map(|part| part.max[1]).max().unwrap_or(16);
+    let (center, scale) = if let Some(offset) = bed_offset {
+        (Vec3::new(8., 5., 16. - offset), 0.28 * 0.7 / 16.)
+    } else {
+        (Vec3::new(8., f32::from(height) / 2., 8.), 0.28 / 16.)
+    };
+    let turn = glam::Quat::from_rotation_y(-yaw);
+    for (part, inward) in crate::terrain::mesh_parts(b, parts) {
+        let b = crate::terrain::part_material(b, part);
+        let start = out.len();
+        let low = Vec3::from(part.min.map(f32::from));
+        let high = Vec3::from(part.max.map(f32::from));
+        // Partial pieces sample the texels they occupy in a block.
+        // Build those faces in the original grid before rotating them.
+        let crop = !b.is_piston_head() && (part.min != [0; 3] || part.max != [16; 3]);
+        let tint = crate::terrain::color(b, 1, true);
+        let mid = (low + high) * 0.5;
+        let half = (high - low) * 0.5;
+        if crop {
+            cuboid(out, [0.; 3], 0., mid.to_array(), half.to_array(), tint);
+        } else {
+            cuboid(
+                out,
+                at,
+                yaw,
+                ((mid - center) * scale).to_array(),
+                (half * scale).to_array(),
+                tint,
+            );
+        }
+        for (i, face) in out[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
+            // Cuboid axes cycle XYZ. Rotate X faces into UV order so
+            // directional textures stay upright as the wrist turns.
+            if i < 2 {
+                let original = *face;
+                let order = if i == 0 {
+                    [1, 2, 5, 1, 5, 0]
+                } else {
+                    [5, 0, 1, 5, 1, 2]
+                };
+                *face = order.map(|k| original[k]);
+            }
+            let side = crate::terrain::part_face(b, part, i / 2, i % 2 == 1);
+            if inward {
+                face.reverse();
+            }
+            for v in face {
+                if crop {
+                    v.project_face(i / 2);
+                    v.pos =
+                        (Vec3::from(at) + turn * (Vec3::from(v.pos) - center) * scale).to_array();
+                }
+                v.tile =
+                    crate::terrain::face_tile(b, side) | crate::terrain::MINIATURE | (511 << 9);
+            }
+        }
+    }
+}
+
 pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_survival::Stack) {
-    use rustcraft_voxel::{Block, shape};
+    use rustcraft_voxel::Block;
     let block = Block::from_item(s.id, s.meta).filter(|_| s.id > 0);
     if let Some(b) = block.filter(|&b| !crate::terrain::plant(b)) {
         if crate::machine_art::special(b) {
@@ -252,60 +320,14 @@ pub fn miniature(out: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, s: rustcraft_sur
             door(out, at, yaw, b);
             return;
         }
-        let shape = shape::item(b);
-        let parts = crate::terrain::visual_parts(b, &shape);
-        let height = parts.iter().map(|part| part.max[1]).max().unwrap_or(16);
-        let center = Vec3::new(8., f32::from(height) / 2., 8.);
-        let turn = glam::Quat::from_rotation_y(-yaw);
-        for (part, inward) in crate::terrain::mesh_parts(b, parts) {
-            let start = out.len();
-            let low = Vec3::from(part.min.map(f32::from));
-            let high = Vec3::from(part.max.map(f32::from));
-            // Partial pieces sample the texels they occupy in a block.
-            // Build those faces in the original grid before rotating them.
-            let crop = !b.is_piston_head() && (part.min != [0; 3] || part.max != [16; 3]);
-            let tint = crate::terrain::color(b, 1, true);
-            let mid = (low + high) * 0.5;
-            let half = (high - low) * 0.5;
-            if crop {
-                cuboid(out, [0.; 3], 0., mid.to_array(), half.to_array(), tint);
-            } else {
-                cuboid(
-                    out,
-                    at,
-                    yaw,
-                    ((mid - center) * (0.28 / 16.)).to_array(),
-                    (half * (0.28 / 16.)).to_array(),
-                    tint,
-                );
+        if s.id == 26
+            && let Some(halves) = crate::terrain::bed_halves(s.meta)
+        {
+            for (block, offset) in halves {
+                miniature_block(out, at, yaw, block, Some(offset));
             }
-            for (i, face) in out[start..].as_chunks_mut::<6>().0.iter_mut().enumerate() {
-                // Cuboid axes cycle XYZ. Rotate X faces into UV order so
-                // directional textures stay upright as the wrist turns.
-                if i < 2 {
-                    let original = *face;
-                    let order = if i == 0 {
-                        [1, 2, 5, 1, 5, 0]
-                    } else {
-                        [5, 0, 1, 5, 1, 2]
-                    };
-                    *face = order.map(|k| original[k]);
-                }
-                let side = crate::terrain::part_face(b, part, i / 2, i % 2 == 1);
-                if inward {
-                    face.reverse();
-                }
-                for v in face {
-                    if crop {
-                        v.project_face(i / 2);
-                        v.pos = (Vec3::from(at)
-                            + turn * (Vec3::from(v.pos) - center) * (0.28 / 16.))
-                            .to_array();
-                    }
-                    v.tile =
-                        crate::terrain::face_tile(b, side) | crate::terrain::MINIATURE | (511 << 9);
-                }
-            }
+        } else {
+            miniature_block(out, at, yaw, b, None);
         }
         return;
     }
@@ -387,6 +409,42 @@ fn carried_cage_has_a_recessed_inward_lattice_as_it_turns() {
             let distance = (b - a).cross(c - a).normalize().dot(a);
             let expected = if index < 12 { 0.14 } else { -0.14 * 7. / 8. };
             assert!((distance - expected).abs() < 0.00001);
+        }
+    }
+}
+
+#[test]
+fn miniature_beds_have_a_wooden_frame_and_keep_both_halves_as_they_turn() {
+    use rustcraft_survival::Stack;
+    use rustcraft_voxel::Block;
+    for meta in 0..16 {
+        let stack = Stack {
+            id: 26,
+            meta,
+            count: 1,
+        };
+        let mut model = vec![];
+        miniature(&mut model, [0.; 3], 0., stack);
+        assert_eq!(model.len(), 7 * 36, "{meta}");
+        for (material, pieces) in [(Block::Planks, 4), (Block::Wool, 1), (Block::Bed, 2)] {
+            let tile = crate::terrain::face_tile(material, 1);
+            assert_eq!(
+                model.iter().filter(|v| v.tile & 511 == tile).count(),
+                6 * pieces
+            );
+        }
+        let bounds = model.iter().map(|v| Vec3::from(v.pos));
+        let high = bounds.clone().fold(Vec3::splat(f32::MIN), Vec3::max);
+        let low = bounds.fold(Vec3::splat(f32::MAX), Vec3::min);
+        let size = high - low;
+        assert!((size.z - size.x * 2.).abs() < 0.0001);
+        assert!((high + low).length() < 0.0001);
+        let mut turned = vec![];
+        miniature(&mut turned, [1., 2., 3.], 1.2, stack);
+        assert_eq!(turned.len(), model.len());
+        for (a, b) in model.iter().zip(turned) {
+            assert_eq!(a.color, b.color);
+            assert_eq!(a.tile, b.tile);
         }
     }
 }

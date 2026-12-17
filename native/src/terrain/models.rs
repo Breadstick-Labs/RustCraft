@@ -6,6 +6,22 @@ use rustcraft_voxel::{
     shape::{self, Bounds, Shape},
 };
 
+// Item selectors 26 and 355 describe the whole paired model. A
+// serialized Block::Bed in a world remains the original single cell.
+pub(crate) fn bed_halves(meta: u64) -> Option<[(Block, f32); 2]> {
+    let foot = Block::from_item(26, meta)?.facing([0., 0., -1.]);
+    let (_, head) = foot.bed_partner([0; 3])?;
+    Some([(head, 0.), (foot, 16.)])
+}
+
+pub(crate) fn part_material(block: Block, part: &Bounds) -> Block {
+    match (block.launch_id(), part.min[1], part.max[1]) {
+        (26, 9, _) => Block::Wool,
+        (26, _, 3) => Block::Planks,
+        _ => block,
+    }
+}
+
 fn shape_at(p: [i32; 3], block: Block, read: &impl Fn([i32; 3]) -> Block) -> Shape {
     let [x, y, z] = p;
     let neighbors = if shape::connected(block) {
@@ -97,11 +113,7 @@ pub(super) fn append(
     let shape = shape_at(p, block, read);
     let parts = visual_parts(block, &shape);
     for (part, inward) in mesh_parts(block, parts) {
-        let material = match (block.launch_id(), part.min[1], part.max[1]) {
-            (26, 9, _) => Block::Wool,
-            (26, _, 3) => Block::Planks,
-            _ => block,
-        };
+        let material = part_material(block, part);
         for axis in 0..3 {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             for positive in [false, true] {

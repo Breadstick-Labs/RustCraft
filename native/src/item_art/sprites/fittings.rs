@@ -3,36 +3,39 @@
 use super::*;
 
 pub(super) fn bed(c: &mut Sprite, meta: u64) {
-    let [shadow, fabric, fold] = if meta & 15 == 0 {
-        [[141, 39, 44], [193, 51, 55], [241, 95, 71]]
+    // Held items and drops use a 16px sprite. Keep the same angle as
+    // the paired slot model and leave open space under the side rail.
+    let cloth = if meta & 15 == 0 {
+        [193, 51, 55]
     } else {
-        let wool = DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize];
-        [shade(wool, 177), wool, light(wool, 63)]
+        DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize]
     };
     c.stamp(
-        [1, 3],
+        [1, 2],
         &[
-            b"........23441.",
-            b"......24444431",
-            b"....7766443311",
-            b"..776666533211",
-            b".7676666655121",
-            b"76676665551101",
-            b"566655551120..",
-            b"555512110.....",
-            b"311110........",
-            b"12101.........",
-            b"10.10.........",
+            b"........33....",
+            b"......344443..",
+            b".....764444433",
+            b"...76665333311",
+            b".7666676655510",
+            b"776666655510.2",
+            b"5676655510...0",
+            b"85665510......",
+            b"28555100......",
+            b"210881........",
+            b"0...21........",
+            b"....10........",
         ],
         &[
-            [85, 46, 33],
-            [146, 86, 44],
-            [193, 135, 72],
-            [205, 202, 184],
-            [254, 250, 224],
-            shadow,
-            fabric,
-            fold,
+            [78, 46, 34],
+            [139, 83, 48],
+            [185, 128, 69],
+            [195, 192, 175],
+            [253, 249, 231],
+            shade(cloth, 163),
+            cloth,
+            light(cloth, 46),
+            shade(cloth, 204),
         ],
     );
 }

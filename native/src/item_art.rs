@@ -386,51 +386,92 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
         c.at([8. + xy.x, 8. + xy.y])
     };
     for bounds in parts {
-        let [left, right, top] =
-            [2, 0, 1].map(|axis| crate::terrain::part_face(block, bounds, axis, true) as usize);
-        let [x, y, z] = bounds.min.map(f32::from);
-        let [a, b, d] = bounds.max.map(f32::from);
-        quad(
-            &mut mesh,
-            [
-                point(x, b, d),
-                point(a, b, d),
-                point(a, y, d),
-                point(x, y, d),
-            ],
-            uv(left, x, 16. - b, a - x, b - y),
-            LEFT_LIGHT,
-        );
-        // On the east wall, u increases with world z. Its near edge
-        // has the larger z, just as it does in the terrain shader.
-        let mut east = uv(right, z, 16. - b, d - z, b - y);
-        std::mem::swap(&mut east.min.x, &mut east.max.x);
-        quad(
-            &mut mesh,
-            [
-                point(a, b, d),
-                point(a, b, z),
-                point(a, y, z),
-                point(a, y, d),
-            ],
-            east,
-            RIGHT_LIGHT,
-        );
-        quad(
-            &mut mesh,
-            [
-                point(x, b, z),
-                point(a, b, z),
-                point(a, b, d),
-                point(x, b, d),
-            ],
-            uv(top, x, z, a - x, d - z),
-            255,
-        );
+        project_part(&mut mesh, &icon, bounds, point);
     }
     c.p.add(mesh);
     true
 }
+
+fn project_part(
+    mesh: &mut egui::Mesh,
+    icon: &BlockIcon,
+    bounds: &rustcraft_voxel::shape::Bounds,
+    point: impl Fn(f32, f32, f32) -> egui::Pos2,
+) {
+    let block = icon.block;
+    let uv = |face, x, y, w, h| icon.uv(face, x, y, w, h);
+    let [left, right, top] =
+        [2, 0, 1].map(|axis| crate::terrain::part_face(block, bounds, axis, true) as usize);
+    let [x, y, z] = bounds.min.map(f32::from);
+    let [a, b, d] = bounds.max.map(f32::from);
+    quad(
+        mesh,
+        [
+            point(x, b, d),
+            point(a, b, d),
+            point(a, y, d),
+            point(x, y, d),
+        ],
+        uv(left, x, 16. - b, a - x, b - y),
+        LEFT_LIGHT,
+    );
+    // On the east wall, u increases with world z. Its near edge
+    // has the larger z, just as it does in the terrain shader.
+    let mut east = uv(right, z, 16. - b, d - z, b - y);
+    std::mem::swap(&mut east.min.x, &mut east.max.x);
+    quad(
+        mesh,
+        [
+            point(a, b, d),
+            point(a, b, z),
+            point(a, y, z),
+            point(a, y, d),
+        ],
+        east,
+        RIGHT_LIGHT,
+    );
+    quad(
+        mesh,
+        [
+            point(x, b, z),
+            point(a, b, z),
+            point(a, b, d),
+            point(x, b, d),
+        ],
+        uv(top, x, z, a - x, d - z),
+        255,
+    );
+}
+
+// A portable bed represents both cells. Keep the head at the far end
+// and draw the low supports before the quilt that covers their tops.
+fn bed(c: &Canvas<'_>, meta: u64) -> Option<()> {
+    use rustcraft_voxel::shape;
+    let mut mesh = egui::Mesh::default();
+    for (block, offset) in crate::terrain::bed_halves(meta)? {
+        let shape = shape::item(block);
+        let point = |x, y, z| {
+            let d = project(26, x, y, z + offset) * 0.7;
+            c.at([d.x, d.y])
+        };
+        let parts = shape.parts();
+        for part in parts
+            .iter()
+            .filter(|b| b.min[1] == 0)
+            .chain(parts.iter().filter(|b| b.min[1] > 0))
+        {
+            let material = crate::terrain::part_material(block, part);
+            let icon = block_icon(c.p.ctx(), material)?;
+            mesh.texture_id = icon.texture;
+            project_part(&mut mesh, &icon, part, point);
+        }
+    }
+    // The inset pillow raises just one corner of the projected outline.
+    mesh.translate(c.r.center() - mesh.calc_bounds().center());
+    c.p.add(mesh);
+    Some(())
+}
+
 fn block(c: &Canvas<'_>, s: Stack) {
     if textured(c, s) {
         return;
@@ -517,8 +558,17 @@ fn block(c: &Canvas<'_>, s: Stack) {
     }
 }
 pub fn icon(p: &Painter, r: Rect, s: Stack) {
+    // Studio also exposes a placed-bed stack under the block number.
+    let s = if s.id == 26 {
+        Stack { id: 355, ..s }
+    } else {
+        s
+    };
     if s.id < 256 {
         block(&Canvas { p, r }, s);
+        return;
+    }
+    if s.id == 355 && bed(&Canvas { p, r }, s.meta).is_some() {
         return;
     }
     let [x, y] = sprite_origin(s).map(|v| v as f32);
