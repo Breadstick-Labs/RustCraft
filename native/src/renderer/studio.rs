@@ -30,7 +30,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--mcp [DIRECTORY] | actors [list] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [dye 0-15] [shorn] [walk] [front|side|back|iso] [night] [field] [frame 0-79]]";
+pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--mcp [DIRECTORY] | actors [list] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | rise-east | rise-west | rise-north | rise-south | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [dye 0-15] [shorn] [walk] [front|side|back|iso] [night] [field] [frame 0-79]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -165,18 +165,27 @@ enum Neighbors {
     RowZ,
     Corner,
     Cross,
+    RiseEast,
+    RiseWest,
+    RiseSouth,
+    RiseNorth,
     Wall,
     Floor,
 }
 
 impl Neighbors {
-    // Only the four physical connections belong on connections.png.
+    // Keep the four level layouts and the exported sheet format stable.
     const CONNECTIONS: [Self; 4] = [Self::RowX, Self::RowZ, Self::Corner, Self::Cross];
 
     fn patterns() -> impl Iterator<Item = Self> {
-        Self::CONNECTIONS
-            .into_iter()
-            .chain([Self::Wall, Self::Floor])
+        Self::CONNECTIONS.into_iter().chain([
+            Self::RiseEast,
+            Self::RiseWest,
+            Self::RiseSouth,
+            Self::RiseNorth,
+            Self::Wall,
+            Self::Floor,
+        ])
     }
 
     fn name(self) -> &'static str {
@@ -186,6 +195,10 @@ impl Neighbors {
             Self::RowZ => "row-z",
             Self::Corner => "corner",
             Self::Cross => "cross",
+            Self::RiseEast => "rise-east",
+            Self::RiseWest => "rise-west",
+            Self::RiseSouth => "rise-south",
+            Self::RiseNorth => "rise-north",
             Self::Wall => "wall",
             Self::Floor => "floor",
         }
@@ -220,6 +233,10 @@ impl Neighbors {
             Self::RowZ => &[[0, 0, -1], [0, 0, 1]],
             Self::Corner => &[[-1, 0, 0], [0, 0, -1]],
             Self::Cross => &[[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]],
+            Self::RiseEast => &[[-1, 0, 0], [1, 1, 0]],
+            Self::RiseWest => &[[1, 0, 0], [-1, 1, 0]],
+            Self::RiseSouth => &[[0, 0, -1], [0, 1, 1]],
+            Self::RiseNorth => &[[0, 0, 1], [0, 1, -1]],
             Self::Wall => &WALL,
             Self::Floor => &FLOOR,
         }
@@ -232,6 +249,10 @@ impl Neighbors {
             Self::RowZ => "Row along Z",
             Self::Corner => "Corner",
             Self::Cross => "Four-way",
+            Self::RiseEast => "Rise east",
+            Self::RiseWest => "Rise west",
+            Self::RiseSouth => "Rise south",
+            Self::RiseNorth => "Rise north",
             Self::Wall => "Wall 3 × 3",
             Self::Floor => "Floor 3 × 3",
         }
@@ -245,6 +266,9 @@ impl Neighbors {
                     && !terrain::partial_block(block)
                     && !terrain::plant(block)
                     && !crate::machine_art::special(block)
+            }
+            Self::RiseEast | Self::RiseWest | Self::RiseSouth | Self::RiseNorth => {
+                matches!(block.launch_id(), 27 | 28 | 55 | 66)
             }
             _ if rustcraft_voxel::shape::connected(block) => true,
             Self::RowX | Self::RowZ => matches!(block.launch_id(), 27 | 28 | 52 | 66),
@@ -429,12 +453,32 @@ impl Exhibit {
         if let Some(([x, y, z], other)) = bed {
             world.set(x, y, z, other);
         }
+        // The elevated neighbor needs a real riser. The underside camera
+        // lifts the whole fixture away from the grass, so use glass feet.
+        let step = match neighbors.offsets() {
+            [_, [x, 1, z]] => Some((*x, *z)),
+            _ => None,
+        };
+        if let Some((x, z)) = step {
+            world.set(8 + x, y, 8 + z, Block::Stone);
+            if y != Y {
+                world.set(8, y - 1, 8, Block::Glass);
+                world.set(8 - x, y - 1, 8 - z, Block::Glass);
+            }
+        }
         for &[x, dy, z] in neighbors.offsets() {
             world.set(8 + x, y + dy, 8 + z, block);
         }
         mesh(state, world, &mut self.columns);
         for &[x, dy, z] in neighbors.offsets() {
             world.set(8 + x, y + dy, 8 + z, Block::Air);
+        }
+        if let Some((x, z)) = step {
+            world.set(8 + x, y, 8 + z, Block::Air);
+            if y != Y {
+                world.set(8, y - 1, 8, Block::Air);
+                world.set(8 - x, y - 1, 8 - z, Block::Air);
+            }
         }
         if let Some(([x, y, z], _)) = bed {
             world.set(x, y, z, Block::Air);
@@ -701,6 +745,19 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
                 distance = 6.35;
             }
             Neighbors::Solo => {}
+            Neighbors::RiseEast
+            | Neighbors::RiseWest
+            | Neighbors::RiseNorth
+            | Neighbors::RiseSouth => {
+                pitch = if controls.underside { -0.52 } else { 0.52 };
+                yaw = match controls.neighbors {
+                    Neighbors::RiseEast => -0.47,
+                    Neighbors::RiseWest => 0.47,
+                    Neighbors::RiseSouth => 2.04,
+                    _ => 1.10,
+                };
+                distance = 5.5;
+            }
             _ => {
                 if matches!(b.launch_id(), 27 | 28 | 66) {
                     focus.y -= 0.4;

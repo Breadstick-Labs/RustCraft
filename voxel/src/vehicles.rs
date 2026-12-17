@@ -5,10 +5,12 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 mod boat;
+mod track;
 pub use boat::boat_position;
+pub use track::RailPath;
 type Point = [f32; 3];
 const CARDINAL: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-fn rail(b: Block) -> bool {
+pub fn rail(b: Block) -> bool {
     matches!(b.launch_id(), 27 | 28 | 66)
 }
 /// A quarter circle between an ordinary rail's two perpendicular neighbors.
@@ -69,8 +71,9 @@ fn junction_exit(
     machines: &Machines,
     [x, y, z]: Cell,
     travel: [f32; 2],
+    path: RailPath,
 ) -> Option<[i32; 2]> {
-    let arms = CARDINAL.map(|[dx, dz]| rail(w.get(x + dx, y, z + dz)));
+    let arms = path.links.map(|l| l.is_some());
     if arms.iter().filter(|v| **v).count() != 3 {
         return None;
     }
@@ -195,10 +198,13 @@ impl Fleet {
             let at = boat_position(w, p);
             boat::room(w, at, false)?;
             at
-        } else if rail(w.get(p[0], p[1], p[2])) {
-            [p[0] as f32 + 0.5, p[1] as f32 + 0.14, p[2] as f32 + 0.5]
         } else {
-            return None;
+            let path = RailPath::in_world(w, p)?;
+            [
+                p[0] as f32 + 0.5,
+                p[1] as f32 + 0.14 + path.height(0.5, 0.5),
+                p[2] as f32 + 0.5,
+            ]
         };
         if self.crafts.len() >= 1024
             || self.views().any(|v| {
@@ -395,40 +401,39 @@ impl Fleet {
                         _ => v.speed *= if v.rider.is_some() { 0.997 } else { 0.995 },
                     }
                 }
-                if track.launch_id() == 66
-                    && let Some(bend) = RailBend::from_neighbors(
-                        CARDINAL.map(|[dx, dz]| rail(w.get(p[0] + dx, y, p[2] + dz))),
-                    )
-                {
-                    bend.advance(v, [p[0], y, p[2]]);
+                let here = [p[0], y, p[2]];
+                let path = RailPath::at(here, track, |[x, y, z]| w.get(x, y, z));
+                if let Some(bend) = path.bend {
+                    bend.advance(v, here);
+                    path.align(w, here, &mut v.view.at);
                     continue;
                 }
                 let junction = if track.launch_id() == 66 {
-                    junction_exit(w, m, [p[0], y, p[2]], v.dir)
+                    junction_exit(w, m, here, v.dir, path)
                 } else {
                     None
                 };
-                let candidate = CARDINAL
-                    .iter()
-                    .filter_map(|&[dx, dz]| {
+                let candidate = path
+                    .edges()
+                    .filter_map(|[dx, _, dz]| {
                         if junction.is_some_and(|exit| exit != [dx, dz]) {
                             return None;
                         }
-                        let dy = [0, 1, -1]
-                            .into_iter()
-                            .find(|&dy| rail(w.get(p[0] + dx, y + dy, p[2] + dz)))?;
                         let dot = dx as f32 * v.dir[0] + dz as f32 * v.dir[1];
-                        (dot >= 0.).then_some((dot, [dx, dz], dy))
+                        (dot >= 0.).then_some((dot, [dx, dz]))
                     })
                     .max_by(|a, b| a.0.total_cmp(&b.0));
-                let Some((_, [dx, dz], dy)) = candidate else {
+                let Some((_, [dx, dz])) = candidate else {
                     v.speed = 0.;
+                    path.align(w, here, &mut v.view.at);
                     continue;
                 };
-                if !driven && dy < 0 {
-                    v.speed = (v.speed + 0.012).min(0.4)
-                } else if !driven && dy > 0 {
-                    v.speed = (v.speed - 0.006).max(0.);
+                if !driven && let Some(up) = path.rise() {
+                    if up == [dx, dz] {
+                        v.speed = (v.speed - 0.006).max(0.);
+                    } else {
+                        v.speed = (v.speed + 0.012).min(0.4);
+                    }
                 }
                 v.dir = [dx as f32, dz as f32];
                 if dx == 0 {
@@ -438,12 +443,7 @@ impl Fleet {
                 }
                 v.view.at[0] += v.dir[0] * v.speed;
                 v.view.at[2] += v.dir[1] * v.speed;
-                let progress = if dx != 0 {
-                    (v.view.at[0] - (p[0] as f32 + 0.5)) * dx as f32
-                } else {
-                    (v.view.at[2] - (p[2] as f32 + 0.5)) * dz as f32
-                };
-                v.view.at[1] = y as f32 + 0.14 + progress.max(0.) * dy as f32;
+                path.align(w, here, &mut v.view.at);
             }
             v.view.yaw = v.dir[0].atan2(v.dir[1]);
         }

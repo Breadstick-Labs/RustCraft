@@ -140,6 +140,98 @@ pub fn cauldron_water(block: Block) -> Option<Bounds> {
     })
 }
 
+// A stair's back is the union of two rectangles. A bounding box alone
+// would treat its open front and the narrow rod on a piston as full too.
+pub fn full_face(base: Block, offset: [i32; 3]) -> bool {
+    let (depth, across, along) = match offset {
+        [1 | -1, 0, 0] => (0, 1, 2),
+        [0, 1 | -1, 0] => (1, 0, 2),
+        [0, 0, 1 | -1] => (2, 0, 1),
+        _ => return false,
+    };
+    let shape = at(base, [Block::Air; 4], true);
+    if shape.full() {
+        return true;
+    }
+    let mut rows = [0u16; 16];
+    for bounds in shape.parts() {
+        let touches = if offset[depth] < 0 {
+            bounds.max[depth] == 16
+        } else {
+            bounds.min[depth] == 0
+        };
+        if !touches {
+            continue;
+        }
+        let bits = (1u32 << bounds.max[across].min(16)) - (1u32 << bounds.min[across].min(16));
+        let from = usize::from(bounds.min[along].min(16));
+        let to = usize::from(bounds.max[along].min(16));
+        for row in &mut rows[from..to] {
+            *row |= bits as u16;
+        }
+    }
+    rows == [u16::MAX; 16]
+}
+
+/// The same floor rule for placement, slopes and redstone steps.
+pub fn supports_trail(base: Block, part: Block) -> bool {
+    base.is_solid()
+        && match base.launch_id() {
+            18 | 26 | 85 | 101 | 102 | 107 | 113 => false,
+            88 => true,
+            118 => matches!(part.launch_id(), 27 | 28 | 66),
+            _ => full_face(base, [0, -1, 0]),
+        }
+}
+
+/// The same rule for passive signal transmission and dust steps.
+/// Glowstone blocks skylight but behaves like glass in a circuit.
+pub(crate) fn conducts_redstone(b: Block) -> bool {
+    b.is_solid()
+        && b != Block::Glowstone
+        && crate::lighting::opacity(b) == 15
+        && at(b, [Block::Air; 4], true).full()
+}
+
+/// Does dust bridge this one-block step? A transparent riser can carry
+/// power uphill, while a conductive one can also feed the lower wire.
+pub(crate) fn wire_step(
+    [x, y, z]: [i32; 3],
+    [sx, _, sz]: [i32; 3],
+    down: bool,
+    mut read: impl FnMut([i32; 3]) -> Block,
+) -> bool {
+    let riser = read([sx, y, sz]);
+    (!down || conducts_redstone(riser))
+        && supports_trail(riser, Block::RedstoneWire)
+        && supports_trail(read([x, y - 1, z]), Block::RedstoneWire)
+        && !conducts_redstone(read([x, y + 1, z]))
+}
+
+/// Each climbing strand belongs to the lower dust cell. Use the same strips
+/// for world geometry, selection and the authoritative mining ray.
+pub fn wire_faces(
+    [x, y, z]: [i32; 3],
+    mut read: impl FnMut([i32; 3]) -> Block,
+) -> impl Iterator<Item = Bounds> {
+    [[1, 0], [-1, 0], [0, 1], [0, -1]]
+        .into_iter()
+        .filter_map(move |[dx, dz]| {
+            let high = [x + dx, y + 1, z + dz];
+            if read(high).launch_id() != 55 || !wire_step([x, y, z], high, false, &mut read) {
+                return None;
+            }
+            let axis = if dx != 0 { 0 } else { 2 };
+            let mut face = Bounds {
+                min: [7, 0, 7],
+                max: [9, 16, 9],
+            };
+            face.min[axis] = if dx + dz > 0 { 15 } else { 0 };
+            face.max[axis] = face.min[axis] + 1;
+            Some(face)
+        })
+}
+
 pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     let mut shape = Shape::empty();
     let id = block.launch_id();

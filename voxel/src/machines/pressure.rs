@@ -72,12 +72,11 @@ impl Machines {
         if !(0. < r && r <= 1. && 0. < h && h <= 3.) {
             return;
         }
-        let top = if matches!(body, PressureBody::Cart) {
-            RAIL_TOP
-        } else {
-            PLATE_TOP
-        };
-        for iy in y.floor() as i32..=(y + h).floor() as i32 {
+        // The high end of an inclined detector reaches into the next cell.
+        let cart = matches!(body, PressureBody::Cart);
+        let top = if cart { RAIL_TOP + 1. } else { PLATE_TOP };
+        let first = (y.floor() as i32).saturating_sub(i32::from(cart));
+        for iy in first..=(y + h).floor() as i32 {
             let base = iy as f32;
             if y <= base - h || y >= base + top {
                 continue;
@@ -96,7 +95,18 @@ impl Machines {
                     let inside = |v: f32, i: i32| {
                         v > i as f32 + inset - r && v < i as f32 + (1. - inset) + r
                     };
-                    if y < base + top && inside(x, ix) && inside(z, iz) {
+                    let surface = if cart {
+                        let path = crate::vehicles::RailPath::at(p, block, |q| {
+                            w.loaded_block(q)
+                                .or_else(|| w.edited_block(q))
+                                .unwrap_or(Block::Air)
+                        });
+                        base + path
+                            .height((x - ix as f32).clamp(0., 1.), (z - iz as f32).clamp(0., 1.))
+                    } else {
+                        base
+                    };
+                    if y > surface - h && y < surface + top && inside(x, ix) && inside(z, iz) {
                         self.hold_sensor(p, block, time);
                     }
                 }

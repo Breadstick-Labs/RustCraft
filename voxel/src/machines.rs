@@ -519,12 +519,10 @@ impl Machines {
                 }
             }
             for dy in [-1, 1] {
-                if self
-                    .nodes
-                    .get(&offset(side, [0, dy, 0], 1))
-                    .is_some_and(|n| n.id == 55)
-                    && read(w, side).is_solid() == (dy == 1)
-                    && (dy < 0 || !read(w, offset(wire, [0, 1, 0], 1)).is_solid())
+                let other = offset(side, [0, dy, 0], 1);
+                let (low, high) = if dy > 0 { (wire, other) } else { (other, wire) };
+                if self.nodes.get(&other).is_some_and(|n| n.id == 55)
+                    && crate::shape::wire_step(low, high, false, |p| read(w, p))
                 {
                     return false;
                 }
@@ -580,10 +578,7 @@ impl Machines {
         let mut best = 0;
         let support = read(w, q);
         let repeater_only = matches!(tag(support), 23 | 25);
-        if !support.is_solid()
-            || (is_device(tag(support)) && !repeater_only)
-            || crate::lighting::opacity(support) < 15
-            || !crate::shape::at(support, [Block::Air; 4], true).full()
+        if (is_device(tag(support)) && !repeater_only) || !crate::shape::conducts_redstone(support)
         {
             return 0;
         }
@@ -619,19 +614,16 @@ impl Machines {
             let raw = self.power(w, q, p);
             strength = strength.max(if wire { raw.saturating_sub(1) } else { raw });
             if d[1] == 0 {
-                let level = if read(w, q).is_solid() {
-                    if read(w, offset(p, [0, 1, 0], 1)).is_solid() {
-                        continue;
+                for dy in [-1, 1] {
+                    let edge = offset(q, [0, dy, 0], 1);
+                    if let Some(n) = self.nodes.get(&edge)
+                        && n.id == 55
+                    {
+                        let (low, high) = if dy > 0 { (p, edge) } else { (edge, p) };
+                        if crate::shape::wire_step(low, high, dy > 0, |p| read(w, p)) {
+                            strength = strength.max(n.signal.saturating_sub(1));
+                        }
                     }
-                    1
-                } else {
-                    -1
-                };
-                let edge = offset(q, [0, 1, 0], level);
-                if let Some(n) = self.nodes.get(&edge)
-                    && n.id == 55
-                {
-                    strength = strength.max(n.signal.saturating_sub(1));
                 }
             }
         }

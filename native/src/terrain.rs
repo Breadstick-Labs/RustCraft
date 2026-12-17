@@ -465,26 +465,7 @@ pub fn mesh_column(
                                     (pos.z * WIDTH as i32 + p[2]) as f32,
                                 ],
                                 block,
-                                if block.launch_id() == 66 {
-                                    rustcraft_voxel::vehicles::RailBend::from_neighbors(
-                                        [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[dx, dz]| {
-                                            matches!(
-                                                read([p[0] + dx, p[1], p[2] + dz]).launch_id(),
-                                                27 | 28 | 66
-                                            )
-                                        }),
-                                    )
-                                } else {
-                                    None
-                                },
-                                [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[x, z]| {
-                                    [-1, 0, 1].into_iter().any(|y| {
-                                        matches!(
-                                            read([p[0] + x, p[1] + y, p[2] + z]).launch_id(),
-                                            27 | 28 | 66
-                                        )
-                                    })
-                                }),
+                                |[dx, dy, dz]| read([p[0] + dx, p[1] + dy, p[2] + dz]),
                             );
                             let light = field.sample(p);
                             let (faces, tail) = model_triangles.as_chunks::<6>();
@@ -864,3 +845,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod trails;

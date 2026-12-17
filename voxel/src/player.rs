@@ -467,8 +467,7 @@ impl Player {
                 && let Some((distance, face)) =
                     ray_hit(world, cell, b, origin - cell.as_vec3(), direction, range)
             {
-                let mut previous = cell;
-                previous[face] -= step[face];
+                let previous = cell + face;
                 return Some((Hit { cell, previous }, distance));
             }
         }
@@ -630,24 +629,62 @@ fn ray_hit(
     local: Vec3,
     dir: Vec3,
     range: f32,
-) -> Option<(f32, usize)> {
-    if b.is_water() {
+) -> Option<(f32, IVec3)> {
+    // Shear the ray into the rail's local plane. The ray parameter is
+    // unchanged, so reach, mining and placement agree on the hit distance.
+    let (local, dir) = if crate::vehicles::rail(b)
+        && let Some(path) = crate::vehicles::RailPath::in_world(w, cell.to_array())
+        && let Some([dx, dz]) = path.rise()
+    {
+        (
+            local - Vec3::Y * path.height(local.x, local.z),
+            dir - Vec3::Y * (dir.x * dx as f32 + dir.z * dz as f32),
+        )
+    } else {
+        (local, dir)
+    };
+    let (distance, axis) = if b.is_water() {
         let corners = crate::water::corners(cell.to_array(), |[x, y, z]| w.get(x, y, z));
-        return crate::water::intersection(corners, local, dir, range);
-    }
-    block_shape(w, cell, b, false)
-        .parts()
-        .iter()
-        .chain(crate::shape::cauldron_water(b).iter())
-        .filter_map(|part| part.intersection(local, dir, range))
-        .min_by(|a, b| a.0.total_cmp(&b.0))
+        crate::water::intersection(corners, local, dir, range)
+    } else {
+        let shape = block_shape(w, cell, b, false);
+        let strands = (b.launch_id() == 55)
+            .then(|| crate::shape::wire_faces(cell.to_array(), |[x, y, z]| w.get(x, y, z)));
+        shape
+            .parts()
+            .iter()
+            .copied()
+            .chain(crate::shape::cauldron_water(b))
+            .chain(strands.into_iter().flatten())
+            .filter_map(|part| part.intersection(local, dir, range))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+    }?;
+    // Placement uses the entry face in this same local frame. Looking
+    // slightly uphill can still enter the top of a steeper slope.
+    let mut face = IVec3::ZERO;
+    face[axis] = -dir[axis].signum() as i32;
+    Some((distance, face))
 }
 
 /// Use the same connected neighbors as the picking ray for the focus box.
 pub fn selection_bounds(w: &mut World, cell: [i32; 3]) -> Option<crate::shape::Bounds> {
     let [x, y, z] = cell;
     let block = w.get(x, y, z);
-    block_shape(w, cell.into(), block, false).bounds()
+    let mut bounds = block_shape(w, cell.into(), block, false).bounds()?;
+    if crate::vehicles::rail(block)
+        && crate::vehicles::RailPath::in_world(w, cell)?
+            .rise()
+            .is_some()
+    {
+        bounds.max[1] += 16;
+    } else if block.launch_id() == 55
+        && crate::shape::wire_faces(cell, |[x, y, z]| w.get(x, y, z))
+            .next()
+            .is_some()
+    {
+        bounds.max[1] = 16;
+    }
+    Some(bounds)
 }
 
 pub(crate) fn block_shape(

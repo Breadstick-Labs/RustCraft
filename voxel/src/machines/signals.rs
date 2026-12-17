@@ -190,20 +190,13 @@ impl Machines {
             15
         } else {
             // Rails pass traction power up to eight connected rails.
-            let mut level = 0;
-            for d in NEIGHBORS.into_iter().filter(|d| d[1] == 0) {
-                let q = offset(p, d, 1);
-                for dy in [-1, 0, 1] {
-                    let pos = offset(q, [0, 1, 0], dy);
-                    if let Some(n) = self.nodes.get(&pos)
-                        && n.id == 27
-                        && n.signal >= 8
-                    {
-                        level = level.max(n.signal - 1);
-                    }
-                }
-            }
-            level
+            crate::vehicles::RailPath::at(p, block, |q| read(w, q))
+                .edges()
+                .filter_map(|edge| self.nodes.get(&offset(p, edge, 1)))
+                .filter(|n| n.id == 27 && n.signal >= 8)
+                .map(|n| n.signal - 1)
+                .max()
+                .unwrap_or(0)
         };
         if matches!(block, Block::LitWire | Block::ActiveRail) != (next != 0) {
             self.receivers.insert(p);

@@ -20,7 +20,7 @@ pub fn portable(b: Block) -> &'static [Vertex] {
         if matches!(b, Block::StandingSign | Block::WallSign) {
             crate::field_art::sign_board(&mut mesh, Vec3::ZERO, 0., b == Block::WallSign);
         } else {
-            device(&mut mesh, [0.; 3], b, None, [false; 4]);
+            device(&mut mesh, [0.; 3], b, |_| Block::Air);
         }
         debug_assert!(!mesh.is_empty());
         let mut low = Vec3::splat(f32::INFINITY);
@@ -46,8 +46,7 @@ pub fn device(
     mesh: &mut Vec<Vertex>,
     p: [f32; 3],
     b: Block,
-    bend: Option<rustcraft_voxel::vehicles::RailBend>,
-    rails: [bool; 4],
+    mut read: impl FnMut([i32; 3]) -> Block,
 ) {
     let powered = matches!(
         b,
@@ -68,7 +67,9 @@ pub fn device(
     } else {
         [0.62, 0.14, 0.105]
     };
-    if let Some(bend) = bend {
+    let path = rustcraft_voxel::vehicles::rail(b)
+        .then(|| rustcraft_voxel::vehicles::RailPath::at([0; 3], b, &mut read));
+    if let Some(bend) = path.and_then(|path| path.bend) {
         use std::f32::consts::FRAC_PI_2;
         let mut beam = |a: [f32; 2], b: [f32; 2], height, half_width, color| {
             let dx = b[0] - a[0];
@@ -110,14 +111,16 @@ pub fn device(
         }
         return;
     }
-    let along_x =
-        (rails[0] || rails[1]) && !(rails[2] || rails[3]) && matches!(b.launch_id(), 27 | 28 | 66);
+    let along_x = path.is_some_and(|p| p.along_x());
+    let ramp = path.filter(|p| p.rise().is_some());
+    let first = mesh.len();
     let mut part = |mut offset: [f32; 3], mut half: [f32; 3], col| {
         if along_x {
             offset.swap(0, 2);
             half.swap(0, 2);
         }
-        cuboid(mesh, p, 0., offset, half, col)
+        let origin = if ramp.is_some() { [0.; 3] } else { p };
+        cuboid(mesh, origin, 0., offset, half, col)
     };
     match b.launch_id() {
         27 | 28 | 66 => {
@@ -155,8 +158,38 @@ pub fn device(
             }
         }
         55 => {
-            part([0.5, 0.022, 0.5], [0.48, 0.018, 0.055], red);
-            part([0.5, 0.025, 0.5], [0.055, 0.018, 0.48], red);
+            for (axis, y) in [(0, 0.022), (2, 0.025)] {
+                // Meet adjacent dust exactly at the seam. Keep the small
+                // inset at free ends and in the portable model.
+                let mut dir = [0; 3];
+                dir[axis] = -1;
+                let low = if read(dir).launch_id() == 55 {
+                    0.
+                } else {
+                    0.02
+                };
+                dir[axis] = 1;
+                let high = if read(dir).launch_id() == 55 {
+                    1.
+                } else {
+                    0.98
+                };
+                let mut center = [0.5, y, 0.5];
+                let mut half = [0.055, 0.018, 0.055];
+                center[axis] = (low + high) * 0.5;
+                half[axis] = (high - low) * 0.5;
+                part(center, half, red);
+            }
+            for face in rustcraft_voxel::shape::wire_faces([0; 3], read) {
+                let low = glam::Vec3::from(face.min.map(f32::from)) / 16.;
+                let high = glam::Vec3::from(face.max.map(f32::from)) / 16.;
+                let center = (low + high) * 0.5;
+                let half = (high - low) * 0.5;
+                part(center.to_array(), half.to_array(), red);
+                // Fold the tip over the rim to meet the next dust tile.
+                let edge = glam::Vec3::new(center.x, 1.019, center.z);
+                part(edge.to_array(), [0.06, 0.019, 0.06], red);
+            }
         }
         69 => {
             part([0.5, 0.052, 0.5], [0.28, 0.052, 0.22], [0.31, 0.34, 0.37]);
@@ -257,6 +290,14 @@ pub fn device(
             }
         }
         _ => {}
+    }
+    // Lift every local surface, including sleepers and detector contacts,
+    // before translating to world coordinates. The two edge heights are exact.
+    if let Some(ramp) = ramp {
+        for v in &mut mesh[first..] {
+            let [x, y, z] = v.pos;
+            v.pos = [p[0] + x, p[1] + y + ramp.height(x, z), p[2] + z];
+        }
     }
 }
 pub fn vehicle(mesh: &mut Vec<Vertex>, p: [f32; 3], yaw: f32, kind: Kind) {
@@ -428,6 +469,25 @@ mod tests {
     }
 
     #[test]
+    fn dust_meets_flat_neighbors_at_the_foot_of_each_step() {
+        for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+            let mut mesh = Vec::new();
+            device(&mut mesh, [0.; 3], Block::RedstoneWire, |p| {
+                if p == [dx, 0, dz] {
+                    Block::LitWire
+                } else {
+                    Block::Air
+                }
+            });
+            let extent = mesh
+                .iter()
+                .map(|v| (v.pos[0] - 0.5) * dx as f32 + (v.pos[2] - 0.5) * dz as f32)
+                .fold(0.0_f32, f32::max);
+            assert!((extent - 0.5).abs() < 1e-5);
+        }
+    }
+
+    #[test]
     fn both_axles_cover_the_running_surfaces_of_the_track() {
         use glam::Vec3;
         let bounds = |part: &[Vertex; 36]| {
@@ -450,7 +510,7 @@ mod tests {
             assert_eq!(wheels.len(), 4);
             for block in [Block::Rail, Block::PoweredRail, Block::DetectorRail] {
                 let mut track = Vec::new();
-                device(&mut track, [-0.5, 0., -0.5], block, None, [false; 4]);
+                device(&mut track, [-0.5, 0., -0.5], block, |_| Block::Air);
                 // Both steel and brass runners span a full track cell.
                 let runners = track
                     .as_chunks::<36>()

@@ -208,7 +208,9 @@ fn one_charge_has_a_fixed_range_across_grades_tracks_and_reload() {
                 }
             };
             for i in 0..=722 {
+                w.set(i * dx, height(i) - 1, i * dz, Block::Stone);
                 w.set(i * dx, height(i), i * dz, track);
+                w.set(i * dx, height(i) + 1, i * dz, Block::Air);
             }
             let look = [dx as f32, 0., dz as f32];
             let id = life
@@ -218,8 +220,14 @@ fn one_charge_has_a_fixed_range_across_grades_tracks_and_reload() {
             assert!(life.fleet.fuel(id, look));
             for t in 1..=3600 {
                 let at = life.fleet.views().next().unwrap().at;
+                let before_y = at[1];
                 life.fleet.tick(&mut w, &mut life.machines, &[at], t);
                 let at = life.fleet.views().next().unwrap().at;
+                assert!(
+                    (at[1] - before_y).abs() <= 0.201,
+                    "tick {t} jumped {before_y} -> {}",
+                    at[1]
+                );
                 let distance = (at[0] - 0.5) * look[0] + (at[2] - 0.5) * look[2];
                 assert!(
                     (distance - t as f32 / 5.).abs() < 0.03,
