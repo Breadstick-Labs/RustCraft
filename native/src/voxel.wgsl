@@ -35,9 +35,19 @@ struct Surface {
     @location(5) ambient: f32,
 };
 
+// Perspective sends distant points close to z = w. Compute their
+// small separation before multiplying by large world coordinates, so
+// coplanar contact patches keep the same depth as the terrain below.
+fn project_world(p: vec3<f32>) -> vec4<f32> {
+    let point = vec4(p, 1.);
+    let rows = transpose(camera.view_proj);
+    let clip = camera.view_proj * point;
+    return vec4(clip.xy, clip.w + dot(rows[2] - rows[3], point), clip.w);
+}
+
 fn surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface {
     var out: Surface;
-    out.clip = camera.view_proj * vec4(pos, 1.);
+    out.clip = project_world(pos);
     // Each cuboid face is two triangles. These coordinates stay on its surface.
     let k = vertex % 6u;
     out.face_uv = vec2<f32>(
@@ -211,7 +221,7 @@ fn chip(
     let up = normalize(rows[1].xyz);
     let xy = (out.face_uv - 0.5) * size * smoothstep(0.14, 0.52, out.clip.w);
     out.pos = center + right * xy.x + up * xy.y;
-    out.clip = camera.view_proj * vec4(out.pos, 1.);
+    out.clip = project_world(out.pos);
     out.face_uv = (vec2<f32>(f32(quadrant % 4u), f32(quadrant / 4u)) + out.face_uv) * 0.25;
     return out;
 }
@@ -425,8 +435,8 @@ fn outline_vertex(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4
     let finish = edge_corner(axis, vec3(1., sides));
     let low = camera.box_min.xyz - 0.002;
     let high = camera.box_max.xyz + 0.002;
-    var a = camera.view_proj * vec4(mix(low, high, start), 1.);
-    var b = camera.view_proj * vec4(mix(low, high, finish), 1.);
+    var a = project_world(mix(low, high, start));
+    var b = project_world(mix(low, high, finish));
     // Clip segments that straddle the eye before taking the perspective divide.
     if a.w < 0.05 && b.w < 0.05 {
         return vec4(0., 0., -1., 1.);
@@ -704,7 +714,7 @@ fn contact_vertex(
     let xz = clamp(center + corner * disc.z, bounds.xy, bounds.zw);
     let p = vec3(xz.x, prior.z, xz.y);
     let fade = 1. - smoothstep(12., 36., distance(camera.eye.xyz, p));
-    return Contact(camera.view_proj * vec4(p, 1.), (xz - center) / disc.z, disc.w * fade);
+    return Contact(project_world(p), (xz - center) / disc.z, disc.w * fade);
 }
 
 @fragment

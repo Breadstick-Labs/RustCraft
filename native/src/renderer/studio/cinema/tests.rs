@@ -1044,3 +1044,68 @@ at 8 camera smooth 0.35,1.4,3.6 | 0,0.75,0 | 50
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn moving_contact_keeps_its_depth_against_merged_terrain() -> Result<()> {
+    // Lift the birds high enough to see the center of each shadow. Frame
+    // zero gives us the exact unshaded colors under their full paths.
+    let film = Script::parse(
+        "film 1
+size 640 360
+fps 20
+shot Crossing 62
+world 16427 3805 76 -3660 3
+stage meadow 10 10
+fill -9 0 -9 9 5 9 Air
+fill -9 -1 -9 9 -1 9 WhiteConcrete
+clock 5500
+daylight 1
+camera 1.5,4,5 | 0,0,0 | 41
+mob Wing Chicken
+mob Still Chicken
+show Wing off
+show Still off
+at 1 show Wing on
+at 1 show Still on
+pose Still 2,0.85,0
+pose Wing -2.4,0.85,0
+at 1 pose Wing -2.4,0.85,0
+at 31 pose Wing linear 0.6,0.85,0
+at 61 pose Wing linear -2.4,0.85,0
+",
+    )?;
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut reader = worker::Reader::new(state, film.size, &Art::default())?;
+    let mut read = |n| {
+        reader
+            .seek_checked(&film, n, &mut || Ok(()))
+            .map(|s| s.image)
+    };
+    let ground = read(0)?;
+    let view = Mat4::perspective_rh(41_f32.to_radians(), 16. / 9., 0.045, 200.)
+        * Mat4::look_at_rh(Vec3::new(1.5, 4., 5.), Vec3::ZERO, Vec3::Y);
+    let mut sequence = Vec::new();
+    for n in 1..=61_u32 {
+        let image = read(n)?;
+        let x = 0.6 - n.abs_diff(31) as f32 * 0.1;
+        for center in [x, 2.] {
+            let p = view.project_point3(Vec3::X * center);
+            let u = ((1. + p.x) * 320.) as u32;
+            let v = ((1. - p.y) * 180.) as u32;
+            // Expected center opacity is about 20%. Allow quantization and
+            // texture variation, but catch a clipped or missing contact.
+            for i in u - 2..=u + 2 {
+                for j in v - 2..=v + 2 {
+                    let delta = ground[(i, j)][1].saturating_sub(image[(i, j)][1]);
+                    assert!(delta >= 20, "frame {n} shadow at {center}: {delta}");
+                }
+            }
+        }
+        sequence.push(Sha256::digest(image.as_raw()));
+    }
+    for n in [35, 1, 61, 4, 32, 19] {
+        assert_eq!(Sha256::digest(read(n)?.as_raw()), sequence[n as usize - 1]);
+    }
+    Ok(())
+}
