@@ -451,7 +451,7 @@ fn creative_sweeps_keep_the_template_and_respect_stack_limits_and_variants() {
             (CraftResult, None),
             (SmeltResult, None),
             (Armor(0), None),
-            (Fuel, None),
+            (Fuel, Some(Stack::one(35))),
             (Brew(1), None),
         ] {
             assert!(!targets.visit(slot, held, value));
@@ -467,6 +467,34 @@ fn creative_sweeps_keep_the_template_and_respect_stack_limits_and_variants() {
         assert_eq!(pack.items.bag[1], Some(wool(64)));
         assert_eq!(pack.items.bag[2], Some(Stack::one(35)));
     }
+}
+
+#[test]
+fn creative_fuel_sweeps_accept_dyed_wool_only_at_the_furnace() {
+    use rustcraft_survival::life::Spread;
+    let red = Stack {
+        meta: 14,
+        ..Stack::one(35)
+    };
+    let mut targets = Spread::CREATIVE_FILL;
+    assert!(!targets.visit(Fuel, Stack::one(1), None));
+    assert!(targets.visit(Fuel, red, None));
+    let expected = Some(Stack { count: 64, ..red });
+    assert_eq!(targets.placement(Fuel, red, None), expected);
+    let mut game = Session::open(Some(Block::Furnace));
+    game.actor.mode = Mode::Creative;
+    game.actor.pack.cursor = Some(red);
+    game.run(Command::Spread(targets));
+    assert_eq!(game.life.furnace_at([0, 110, 0]).unwrap().fuel, expected);
+    assert_eq!(game.actor.pack.cursor, Some(red));
+
+    // Replaying the preview at another station cannot target a hidden furnace.
+    let mut table = Session::open(Some(Block::CraftingTable));
+    table.actor.mode = Mode::Creative;
+    table.actor.pack.cursor = Some(red);
+    table.run(Command::Spread(targets));
+    assert!(table.life.furnace_at([0, 110, 0]).is_none());
+    assert_eq!(table.actor.pack.cursor, Some(red));
 }
 
 #[test]
