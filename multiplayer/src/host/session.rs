@@ -97,6 +97,15 @@ fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
     Ok(())
 }
 
+fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
+    use rustcraft_survival::ItemSet;
+    match protocol {
+        wire::AGENT_PROTOCOL | wire::SHAPE_PROTOCOL => ItemSet::Current,
+        wire::EMERALD_PROTOCOL => ItemSet::Emeralds,
+        _ => ItemSet::Original,
+    }
+}
+
 impl GameHost {
     fn admit(
         &mut self,
@@ -104,17 +113,17 @@ impl GameHost {
         session: &watch::Sender<()>,
         h: Hello,
     ) -> Result<(Arrival, Baseline)> {
-        let legacy = h.protocol != wire::AGENT_PROTOCOL && !wire::supports_emeralds(h.protocol);
+        let items = item_set(h.protocol);
         // Reject unsupported terrain before consuming a one-time ticket.
-        if legacy {
-            self.realm.check_legacy(&h.key)?;
+        if items != rustcraft_survival::ItemSet::Current {
+            self.realm.check_legacy(&h.key, items)?;
         }
         self.admissions.authorize(addr, &h)?;
         self.operators.admit(&h.key)?;
         let joined = self
             .realm
             .join(h.key, h.name.clone(), self.admissions.capacity)?;
-        self.realm.set_legacy(h.key, legacy);
+        self.realm.set_item_set(h.key, items);
         self.realm.set_skin(h.key, h.skin);
         self.operators.joined(h.key, h.name);
         self.connections.insert(h.key, session.clone());
@@ -239,8 +248,9 @@ async fn play(
                 frame.chat = state.operators.drained(&id);
                 frame
             };
-            if !wire::supports_emeralds(protocol) {
-                frame.legacy_view(&mut warned);
+            let items = item_set(protocol);
+            if items != rustcraft_survival::ItemSet::Current {
+                frame.legacy_view(items, &mut warned);
             }
             if wire::supports_emeralds(protocol) {
                 let snapshot = (&frame, &frame.collections, &frame.leads, &frame.village);

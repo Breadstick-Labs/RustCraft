@@ -23,7 +23,7 @@ pub use wire::{
 };
 pub use wire::{
     COLLECTION_PROTOCOL, EMERALD_PROTOCOL, Hello, MAX_FRAME, Request, SCENE_PROTOCOL,
-    VILLAGE_PROTOCOL, Welcome, previous_protocol, supports_emeralds, web_proof,
+    SHAPE_PROTOCOL, VILLAGE_PROTOCOL, Welcome, previous_protocol, supports_emeralds, web_proof,
 };
 
 /// A chat message must fit the host limit before whitespace is trimmed.

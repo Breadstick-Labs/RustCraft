@@ -2,7 +2,7 @@
 
 Use the game, server and any agents from the same release. RustCraft 1.5 uses graphical protocol 24. Older clients cannot display partially served cakes. The desktop updater replaces only the game client. Update the host and agents separately. Desktop and browser players share one world and one private invite.
 
-New emerald terrain requires an updated client, even for a player returning in another dimension. Older protocol 24 clients can join pre-emerald terrain if their saved inventory contains no emeralds or emerald blocks and ores. They see new blocks as stone and hear Bit notes as harp. Unknown stacks may display a question mark. These players cannot take emerald items or move items in containers that hold them. Update the client to regain access. The host preserves the original items and blocks.
+New emerald terrain requires a client with emerald support, including when returning from another dimension. A player whose inventory holds newer items must update before joining. On a compatible world, older clients see unfamiliar ores and construction blocks as stone or stone shapes. They hear unfamiliar instruments as harp. Unknown stacks may display a question mark. These players can recover materials from the crafting grid, but cannot take an unsupported result, pick up new items or move items in containers that hold them. The server preserves the original items and blocks.
 
 [Run Docker directly](#pull-and-run-directly) · [Use Compose](#start-with-docker) · [Change settings](#server-settings) · [Join from a browser](#join-from-the-browser) · [Back up a world](#keep-and-manage-your-world)
 

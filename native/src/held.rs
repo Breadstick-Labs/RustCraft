@@ -439,7 +439,7 @@ mod tests {
             attach(&mut mesh, &peer, Quat::IDENTITY, arm, crouch);
             positions(mesh)
         };
-        for (id, count) in [(137, 8), (138, 3)] {
+        for (id, count) in [(137, 8), (138, 3), (145, 16), (147, 16)] {
             for meta in 0..count {
                 let stack = Some(Stack {
                     meta,

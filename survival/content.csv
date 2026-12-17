@@ -32,3 +32,7 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 143,Deepslate Emerald Ore,deepslate_emerald_ore,deepslate_emerald_ore,64,0,0
 144,Block of Emerald,emerald_block,emerald_block,64,0,0
 388,Emerald,,item.minecraft.emerald,64,0,0
+145,Concrete Slab,concrete_slab,concrete_slab,64,0,0
+146,Concrete Stairs,concrete_stairs,concrete_stairs,64,0,0
+147,Wool Slab,wool_slab,wool_slab,64,0,50
+148,Wool Stairs,wool_stairs,wool_stairs,64,0,100

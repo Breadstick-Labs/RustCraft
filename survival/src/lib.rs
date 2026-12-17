@@ -22,7 +22,7 @@ pub use vitals::{Difficulty, Vitals};
 
 pub use crafting::{CraftGrid, Ingredient, Recipe};
 pub use furnace::Furnace;
-pub use inventory::{Inventory, Stack};
+pub use inventory::{Inventory, ItemSet, Stack};
 
 pub struct ItemDef {
     pub id: u16,

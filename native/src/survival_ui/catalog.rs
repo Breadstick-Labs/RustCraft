@@ -456,6 +456,44 @@ mod tests {
     }
 
     #[test]
+    fn wool_shape_guides_use_the_matching_material_and_exclude_the_current_color() {
+        let book = Catalog::new();
+        for id in [147, 148] {
+            let shapes: Vec<_> = book.items.iter().filter(|e| e.stack.id == id).collect();
+            assert_eq!(shapes.len(), 16);
+            for shape in &shapes {
+                assert_eq!(shape.recipes.len(), 2);
+                let [build, dye] = [0, 1].map(|i| &book.plans[shape.recipes[i]]);
+                assert_eq!((build.side, dye.side), (3, 2));
+                let color = shape.stack.meta;
+                assert!(
+                    build
+                        .cells
+                        .iter()
+                        .flatten()
+                        .all(|c| (c.stack.id, c.stack.meta) == (35, color))
+                );
+                assert_eq!(build.output.count, if id == 147 { 6 } else { 4 });
+                let display = dye.cells[0].unwrap();
+                assert_eq!(
+                    display.label(),
+                    if id == 147 {
+                        "Wool Slab of another color"
+                    } else {
+                        "Wool Stairs of another color"
+                    }
+                );
+                assert_eq!(dye.cells[1].unwrap().stack.meta, 15 - color);
+                for other in &shapes {
+                    let valid = other.stack != shape.stack;
+                    assert_eq!(display.accepts(other.stack), valid);
+                    assert_eq!(other.uses.contains(&shape.recipes[1]), valid);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn fire_recipes_have_creative_armor_and_no_mined_ingredient() {
         let mut ids: Vec<_> = Catalog::new()
             .plans

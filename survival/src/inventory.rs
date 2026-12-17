@@ -8,6 +8,26 @@ pub struct Stack {
     pub count: u8,
 }
 
+/// Item support negotiated at login. The value belongs to a connection,
+/// so solo players and restored accounts always start with the full set.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ItemSet {
+    Original,
+    Emeralds,
+    #[default]
+    Current,
+}
+
+impl ItemSet {
+    pub fn allows(self, stack: Stack) -> bool {
+        match self {
+            Self::Current => true,
+            Self::Original if stack.is_emerald() => false,
+            _ => !matches!(stack.id, 145..=148),
+        }
+    }
+}
+
 impl Stack {
     pub const fn one(id: u16) -> Self {
         Self {
@@ -44,7 +64,7 @@ impl Stack {
     pub fn fuel_ticks(self) -> u16 {
         match (self.id, self.meta) {
             (44, 2) => 150,
-            (138 | 141, 3..) => 0,
+            (138 | 141, 3..) | (147 | 148, 16..) => 0,
             _ => item(self.id).map_or(0, |i| i.fuel),
         }
     }
@@ -57,7 +77,7 @@ impl Stack {
         item(self.id).is_some_and(|d| self.count > 0 && self.count <= d.limit)
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
             && (self.id != 388 || self.meta == 0)
-            && (!matches!(self.id, 43 | 44 | 136..=138 | 140..=144)
+            && (!matches!(self.id, 43 | 44 | 136..=138 | 140..=148)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }
 }

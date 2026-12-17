@@ -30,7 +30,8 @@ class BreakTimes(unittest.TestCase):
 
     def test_slab_and_stair_grades_use_their_own_material_clock(self):
         for item, meta, equivalent in [(43, 2, 5), (44, 2, 5), (137, 1, 1), (137, 3, 121),
-                                       (140, 3, 24), (140, 4, 4), (140, 5, 121), (140, 6, 4)]:
+                                       (140, 3, 24), (140, 4, 4), (140, 5, 121), (140, 6, 4),
+                                       (145, 0, 251), (146, 15, 251), (147, 7, 35), (148, 8, 35)]:
             with self.subTest(item=item, meta=meta):
                 cases = copy.deepcopy(self.cases)
                 cases["state"]["1"].update(material=item, variant=meta)

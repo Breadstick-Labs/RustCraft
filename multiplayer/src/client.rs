@@ -197,7 +197,7 @@ impl Client {
         skin: Vec<u8>,
         fingerprint: &str,
     ) -> Result<(Self, wire::Arrival)> {
-        let mut protocol = wire::EMERALD_PROTOCOL;
+        let mut protocol = wire::SHAPE_PROTOCOL;
         let (client, welcome) = loop {
             let attempt = Self::open(
                 target.clone(),

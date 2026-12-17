@@ -163,8 +163,13 @@ impl Realm {
     pub fn give(&mut self, id: Id, item: rustcraft_survival::Stack) -> Result<String> {
         ensure!(self.online.contains_key(&id), "Player is offline");
         ensure!(
-            !item.is_emerald() || !self.explorers[&id].legacy_items,
-            "Player needs an emerald-capable client"
+            self.explorers[&id].item_set.allows(item),
+            "Player needs {} client",
+            if item.is_emerald() {
+                "an emerald-capable"
+            } else {
+                "an updated"
+            }
         );
         let pack = &mut self
             .explorers
@@ -403,7 +408,7 @@ impl Realm {
                     can_place,
                 };
                 let cmd = p.input.command.take().or(place.then_some(Command::Use));
-                let (mine, cmd) = if actor.legacy_items {
+                let (mine, cmd) = if actor.item_set != rustcraft_survival::ItemSet::Current {
                     legacy::action(&layer.life, actor, &layer.world, &aim, mine, cmd)
                 } else {
                     (mine, cmd)

@@ -62,7 +62,7 @@ pub(crate) fn variant_name(s: Stack) -> String {
     let prefix = match s.id {
         31 if meta == 1 => return "Grass tuft".into(),
         31 if meta == 2 => return "Fern".into(),
-        35 | 159 | 160 | 171 | 235 | 251..=253 => dyes[meta],
+        35 | 145..=148 | 159 | 160 | 171 | 235 | 251..=253 => dyes[meta],
         26 | 355 => dyes[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
         351 => dyes[15 - meta],
         383 => crate::eggs::from_meta(s.meta).map_or("", |egg| egg.name),

@@ -125,7 +125,7 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
 /// Keep historical stair slots intact. New steps use the source block
 /// for pack assignments, generated selectors and the palette tint.
 pub(crate) fn stair_surface(block: Block) -> Block {
-    if matches!(block.launch_id(), 140 | 141) {
+    if matches!(block.launch_id(), 140 | 141 | 146 | 148) {
         block.stair().unwrap().source()
     } else {
         block
@@ -134,7 +134,7 @@ pub(crate) fn stair_surface(block: Block) -> Block {
 
 fn slab_surface(block: Block) -> Block {
     // The launch slab IDs keep their original user-assigned faces.
-    if matches!(block.launch_id(), 137 | 138) {
+    if matches!(block.launch_id(), 137 | 138 | 145 | 147) {
         block.slab().unwrap().source
     } else {
         block

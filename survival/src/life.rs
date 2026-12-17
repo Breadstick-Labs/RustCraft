@@ -119,10 +119,10 @@ pub enum Command {
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
 pub struct Explorer {
-    /// A pre-emerald graphical peer must leave these drops in the world.
+    /// Unsupported pickups remain in the world for a compatible player.
     /// Recomputed per connection. Never inherited by a save or another client.
     #[serde(skip)]
-    pub legacy_items: bool,
+    pub item_set: crate::ItemSet,
     #[serde(skip)]
     pub interaction: Interaction,
     // Capture the specific stack on press. Like the held button, it is
@@ -1028,7 +1028,7 @@ impl Life {
             let Body::Drop(stack) = e.body else {
                 return true;
             };
-            if (a.legacy_items && stack.is_emerald()) || !self.pickups.can_collect(e, feet) {
+            if !a.item_set.allows(stack) || !self.pickups.can_collect(e, feet) {
                 return true;
             }
             let left = a.pack.items.insert(stack);

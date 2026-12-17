@@ -121,7 +121,7 @@ pub(crate) fn digging_state(
         20 | 102 | 160 | 253 => (30, Tool::Hand, 0, 0),
         21 => (300, Tool::Pick, 2, 351),
         24 => (80, Tool::Pick, 1, 24),
-        35 => (80, Tool::Shears, 0, 35),
+        35 | 147 | 148 => (80, Tool::Shears, 0, block),
         6 | 31 | 32 | 37..=40 | 59 | 104 | 105 | 83 => (
             0,
             Tool::Hand,
@@ -233,7 +233,7 @@ pub(crate) fn digging_state(
         159 | 172 => (125, Tool::Pick, 1, block),
         171 => (10, Tool::Hand, 0, block),
         235 => (140, Tool::Pick, 1, block),
-        251 => (180, Tool::Pick, 1, block),
+        145 | 146 | 251 => (180, Tool::Pick, 1, block),
         252 => (50, Tool::Shovel, 0, block),
         116 => (500, Tool::Pick, 1, 116),
         117 => (50, Tool::Pick, 0, 379),
@@ -245,7 +245,7 @@ pub(crate) fn digging_state(
     // Use half-speed units to keep the 1.5x foliage bonus exact. A fast
     // tool may still be too low a grade to collect the material.
     let mut speed = match (class, block) {
-        (Tool::Shears, 35) => 10,
+        (Tool::Shears, 35 | 147 | 148) => 10,
         (Tool::Shears, 18) => 30,
         (_, 30) if blade => 30,
         (_, 18 | 106) if blade => 3,

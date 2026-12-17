@@ -12,7 +12,7 @@ use serde_json::json;
 
 fn tool(id: u16) -> u16 {
     match id {
-        18 | 30..=32 | 35 | 106 => 359,
+        18 | 30..=32 | 35 | 106 | 147 | 148 => 359,
         19 => 293,
         2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110 => 277,
         5
@@ -436,7 +436,7 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
         let mut returns = json!({"hand":bare_drops});
         let (shears, sheared) = break_block(&mut world, b, Stack::one(359), 12, Block::Stone);
         assert_eq!(shears.is_some(), hand.is_some(), "{b:?}, shears");
-        if matches!(id, 18 | 30..=32 | 35 | 106) {
+        if matches!(id, 18 | 30..=32 | 35 | 106 | 147 | 148) {
             assert_eq!(sheared, [Stack::one(id)], "{b:?}");
         }
         times["shears"] = json!(shears);
@@ -465,7 +465,9 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 118
             | 121
             | 128..=137
-            | 140 => Some(1),
+            | 140
+            | 145
+            | 146 => Some(1),
             15 | 21 | 22 | 42 => Some(2),
             14 | 41 | 56 | 57 | 73 | 74 | 142..=144 => Some(3),
             49 => Some(4),

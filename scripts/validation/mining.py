@@ -24,6 +24,8 @@ CONDITIONS = ("ground", "air", "swim", "both")
 # an item ID across materials with different tools or hardness. Compare
 # those states directly against the independent full-block timing rows.
 _TIMING_BASE = {
+    **{(item, meta): 251 if item <= 146 else 35
+       for item in range(145, 149) for meta in range(16)},
     (43, 2): 5, (44, 2): 5, (137, 1): 1, (137, 3): 121,
     (140, 3): 24, (140, 4): 4, (140, 5): 121, (140, 6): 4,
 }

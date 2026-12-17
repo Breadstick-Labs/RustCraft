@@ -24,12 +24,16 @@ pub const VILLAGE_PROTOCOL: u32 = SCENE_PROTOCOL | (1 << 28);
 /// The extension appends the home market even when playing in another realm.
 pub const EMERALD_PROTOCOL: u32 = VILLAGE_PROTOCOL | (1 << 27);
 
+/// Same frame layout, with concrete and wool shapes and guitar notes.
+pub const SHAPE_PROTOCOL: u32 = EMERALD_PROTOCOL | (1 << 25);
+
 pub fn supports_emeralds(protocol: u32) -> bool {
-    protocol == EMERALD_PROTOCOL
+    matches!(protocol, EMERALD_PROTOCOL | SHAPE_PROTOCOL)
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        SHAPE_PROTOCOL => Some(EMERALD_PROTOCOL),
         EMERALD_PROTOCOL => Some(VILLAGE_PROTOCOL),
         VILLAGE_PROTOCOL => Some(SCENE_PROTOCOL),
         SCENE_PROTOCOL => Some(COLLECTION_PROTOCOL),

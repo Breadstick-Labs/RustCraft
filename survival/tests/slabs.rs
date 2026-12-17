@@ -1,4 +1,4 @@
-//! Exercise portable family identity independently of the 85 physical states.
+//! Exercise portable family identity independently of the physical states.
 use rustcraft_survival::{
     CraftGrid, Furnace, Inventory, Stack, creative, labels,
     life::{Aim, Body, Command, Creature, Explorer, Life},
@@ -15,7 +15,7 @@ fn stack(id: u16, meta: u64) -> Stack {
 }
 
 fn slabs() -> impl Iterator<Item = Stack> {
-    [(44, 6), (137, 8), (138, 3)]
+    [(44, 6), (137, 8), (138, 3), (145, 16), (147, 16)]
         .into_iter()
         .flat_map(|(id, n)| (0..n).map(move |meta| stack(id, meta)))
 }
@@ -39,10 +39,24 @@ fn aim(p: &Player, target: placement::Target) -> Aim {
 
 #[test]
 fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
-    assert_eq!(Block::ALL.len(), 941);
-    assert_eq!(Block::ALL.iter().filter(|b| b.slab().is_some()).count(), 85);
-    for (id, count) in [(43, 6), (44, 6), (136, 1), (137, 8), (138, 3)] {
-        for invalid in [count, 15, 16, 255, u64::MAX] {
+    assert_eq!(Block::ALL.len(), 1613);
+    assert_eq!(
+        Block::ALL.iter().filter(|b| b.slab().is_some()).count(),
+        245
+    );
+    for (id, count) in [
+        (43, 6),
+        (44, 6),
+        (136, 1),
+        (137, 8),
+        (138, 3),
+        (145, 16),
+        (147, 16),
+    ] {
+        for invalid in [count, 15, 16, 255, u64::MAX]
+            .into_iter()
+            .filter(|&m| m >= count)
+        {
             assert_eq!(placement::block(stack(id, invalid)), None);
             assert!(!stack(id, invalid).valid());
         }
@@ -194,6 +208,7 @@ fn each_source_cuts_six_only_at_the_table_and_two_nether_slabs_carve_one_block()
         let full = placement::block(s).unwrap().slab().unwrap().source;
         let ingredient = stack(full.launch_id(), u64::from(full.variant()));
         for row in [0, 3, 6] {
+            let mut pack = Inventory::default();
             let mut grid = CraftGrid::default();
             grid.slots[row..row + 3].fill(Some(ingredient));
             assert_eq!(grid.collect(false, &mut pack), None);
@@ -239,24 +254,36 @@ fn each_source_cuts_six_only_at_the_table_and_two_nether_slabs_carve_one_block()
 }
 
 #[test]
-fn fuel_is_three_quarters_of_an_item_for_valid_wood_only() {
+fn slab_fuel_counts_survive_reloading_a_working_furnace() {
     for s in slabs() {
         let wooden = s.id == 138 || s == stack(44, 2);
+        let wool = s.id == 147;
+        let count = if wool { 4 } else { 2 };
+        assert_eq!(
+            s.fuel_ticks(),
+            if wool {
+                50
+            } else if wooden {
+                150
+            } else {
+                0
+            }
+        );
         let mut f = Furnace {
             input: Some(Stack::one(4)),
-            fuel: Some(Stack { count: 2, ..s }),
+            fuel: Some(Stack { count, ..s }),
             ..Default::default()
         };
         for _ in 0..150 {
             f.tick();
         }
         assert_eq!(f.output, None);
-        assert_eq!(f.fuel.unwrap().count, if wooden { 1 } else { 2 });
+        assert_eq!(f.fuel.unwrap().count, if wooden || wool { 1 } else { 2 });
         let mut f: Furnace = serde_json::from_slice(&serde_json::to_vec(&f).unwrap()).unwrap();
         for _ in 0..50 {
             f.tick();
         }
-        assert_eq!(f.output, wooden.then_some(Stack::one(1)));
+        assert_eq!(f.output, (wooden || wool).then_some(Stack::one(1)));
     }
     assert_eq!(stack(138, 3).fuel_ticks(), 0);
 }

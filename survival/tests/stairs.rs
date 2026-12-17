@@ -28,6 +28,8 @@ fn materials() -> impl Iterator<Item = Stack> {
         (114, 1),
         (140, 7),
         (141, 3),
+        (146, 16),
+        (148, 16),
     ]
     .into_iter()
     .flat_map(|(id, n)| (0..n).map(move |m| stack(id, m)))
@@ -53,8 +55,11 @@ fn aim(p: &Player, target: placement::Target) -> Aim {
 #[test]
 fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks() {
     let mut w = World::new(65);
-    for (id, limit) in [(140, 7), (141, 3)] {
-        for m in [limit, 15, 16, 255, u64::MAX] {
+    for (id, limit) in [(140, 7), (141, 3), (146, 16), (148, 16)] {
+        for m in [limit, 15, 16, 255, u64::MAX]
+            .into_iter()
+            .filter(|&m| m >= limit)
+        {
             assert!(!stack(id, m).valid());
             assert_eq!(placement::block(stack(id, m)), None);
             assert_eq!(stack(id, m).fuel_ticks(), 0);
@@ -66,7 +71,16 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
         let profile = b.stair().unwrap();
         let wooden = matches!(s.id, 53 | 141);
         assert_eq!(profile.item(), b);
-        assert_eq!(s.fuel_ticks(), if wooden { 300 } else { 0 });
+        assert_eq!(
+            s.fuel_ticks(),
+            if wooden {
+                300
+            } else if s.id == 148 {
+                100
+            } else {
+                0
+            }
+        );
         let label = labels::name(Some(s));
         assert_eq!(
             creative::search(&label)
@@ -106,6 +120,8 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
                         Instrument::above(placed),
                         if wooden {
                             Instrument::Bass
+                        } else if s.id == 148 {
+                            Instrument::Guitar
                         } else {
                             Instrument::Drum
                         }
@@ -124,7 +140,7 @@ fn stair_registry_preserves_old_ids_and_never_exposes_physical_states_as_stacks(
             }
         }
     }
-    assert_eq!(saved.len(), 240);
+    assert_eq!(saved.len(), 752);
     let mut bytes = Vec::new();
     w.snapshot().write_to(&mut bytes).unwrap();
     let mut w = World::from_bytes(&bytes).unwrap();
@@ -265,8 +281,16 @@ fn every_stair_returns_one_matching_material_and_leaves_only_its_source() {
             hit: Some((PLACE, [16, 116, 1])),
         };
         w.set(16, 116, 0, b);
-        a.pack.items.belt[0] = Some(Stack::one(if wood { 279 } else { 278 }));
+        a.pack.items.belt[0] = Some(Stack::one(if wood {
+            279
+        } else if held.id == 148 {
+            359
+        } else {
+            278
+        }));
         let expected = match stair.source() {
+            b if b.launch_id() == 35 => 5,
+            b if b.launch_id() == 251 => 7,
             Block::Sandstone => 3,
             Block::Stone
             | Block::StoneBricks

@@ -118,6 +118,7 @@ impl MapSheet {
                 let b = b.slab().map_or(b, |slab| slab.source);
                 self.pixels[(pz * SIZE + px) as usize] = match b.launch_id() {
                     // The low half preserves historical terrain samples.
+                    35 => 128 + b.variant(),
                     id @ 0..=127 => id as u8,
                     128 | 129 | 142 => 1,
                     143 => 161,
@@ -175,16 +176,18 @@ impl Atlas {
 }
 
 #[test]
-fn carpets_record_the_top_color_instead_of_their_support() {
+fn carpets_wool_and_colored_shapes_record_the_top_color_instead_of_their_support() {
     let mut w = World::new(64);
     let mut atlas = Atlas::default();
     let mut id = 0;
     w.set(4, 116, 4, Block::Stone);
     for meta in 0..16 {
-        w.set(4, 117, 4, Block::from_item(171, meta).unwrap());
-        let view = atlas.survey(&w, &mut id, [4, 4]);
-        let color = view[view.len() / 2];
-        assert_eq!(color, 128 + meta as u8);
-        assert_eq!(ink(color), Some(CONCRETE[meta as usize]));
+        for item in [35, 145, 146, 147, 148, 171] {
+            w.set(4, 117, 4, Block::from_item(item, meta).unwrap());
+            let view = atlas.survey(&w, &mut id, [4, 4]);
+            let color = view[view.len() / 2];
+            assert_eq!(color, 128 + meta as u8);
+            assert_eq!(ink(color), Some(CONCRETE[meta as usize]));
+        }
     }
 }

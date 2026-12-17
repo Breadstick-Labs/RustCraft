@@ -26,6 +26,7 @@ fn resistance(block: Block) -> f32 {
             Block::Sandstone => 0.8,
             Block::EndStoneBricks => 9.,
             Block::Planks | Block::SprucePlanks | Block::BirchPlanks => 3.,
+            b if matches!(b.launch_id(), 35 | 251) => resistance(b),
             _ => 6.,
         };
     }
@@ -35,6 +36,7 @@ fn resistance(block: Block) -> f32 {
         return match slab.source {
             Block::EndStoneBricks => 9.,
             Block::Planks | Block::SprucePlanks | Block::BirchPlanks => 3.,
+            b if matches!(b.launch_id(), 35 | 251) => resistance(b),
             _ => 6.,
         };
     }
@@ -97,6 +99,8 @@ fn stair_resistance_covers_water_wood_and_every_masonry_finish() {
         };
         let dry = match b.launch_id() {
             53 | 141 => 3.,
+            146 => 1.8,
+            148 => 0.8,
             140 if b.variant() == 3 => 0.8,
             140 if b.variant() == 5 => 9.,
             _ => 6.,

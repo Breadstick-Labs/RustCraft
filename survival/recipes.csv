@@ -214,3 +214,99 @@ EM01,shaped,3,3,144:0:1,Block of Emerald,388:0:1 | 388:0:1 | 388:0:1 / 388:0:1 |
 EM02,shapeless,,,388:0:9,Emerald,144:0:1,Block of Emerald
 EM03,furnace,,,388:0:1,Emerald,142:0:1,Emerald Ore
 EM04,furnace,,,388:0:1,Emerald,143:0:1,Deepslate Emerald Ore
+CS000,shaped,3,1,145:0:6,White Concrete Slab,251:0:1 | 251:0:1 | 251:0:1,White Concrete | White Concrete | White Concrete
+CS001,shaped,3,1,145:1:6,Orange Concrete Slab,251:1:1 | 251:1:1 | 251:1:1,Orange Concrete | Orange Concrete | Orange Concrete
+CS002,shaped,3,1,145:2:6,Magenta Concrete Slab,251:2:1 | 251:2:1 | 251:2:1,Magenta Concrete | Magenta Concrete | Magenta Concrete
+CS003,shaped,3,1,145:3:6,Light Blue Concrete Slab,251:3:1 | 251:3:1 | 251:3:1,Light Blue Concrete | Light Blue Concrete | Light Blue Concrete
+CS004,shaped,3,1,145:4:6,Yellow Concrete Slab,251:4:1 | 251:4:1 | 251:4:1,Yellow Concrete | Yellow Concrete | Yellow Concrete
+CS005,shaped,3,1,145:5:6,Lime Concrete Slab,251:5:1 | 251:5:1 | 251:5:1,Lime Concrete | Lime Concrete | Lime Concrete
+CS006,shaped,3,1,145:6:6,Pink Concrete Slab,251:6:1 | 251:6:1 | 251:6:1,Pink Concrete | Pink Concrete | Pink Concrete
+CS007,shaped,3,1,145:7:6,Gray Concrete Slab,251:7:1 | 251:7:1 | 251:7:1,Gray Concrete | Gray Concrete | Gray Concrete
+CS008,shaped,3,1,145:8:6,Light Gray Concrete Slab,251:8:1 | 251:8:1 | 251:8:1,Light Gray Concrete | Light Gray Concrete | Light Gray Concrete
+CS009,shaped,3,1,145:9:6,Cyan Concrete Slab,251:9:1 | 251:9:1 | 251:9:1,Cyan Concrete | Cyan Concrete | Cyan Concrete
+CS010,shaped,3,1,145:10:6,Purple Concrete Slab,251:10:1 | 251:10:1 | 251:10:1,Purple Concrete | Purple Concrete | Purple Concrete
+CS011,shaped,3,1,145:11:6,Blue Concrete Slab,251:11:1 | 251:11:1 | 251:11:1,Blue Concrete | Blue Concrete | Blue Concrete
+CS012,shaped,3,1,145:12:6,Brown Concrete Slab,251:12:1 | 251:12:1 | 251:12:1,Brown Concrete | Brown Concrete | Brown Concrete
+CS013,shaped,3,1,145:13:6,Green Concrete Slab,251:13:1 | 251:13:1 | 251:13:1,Green Concrete | Green Concrete | Green Concrete
+CS014,shaped,3,1,145:14:6,Red Concrete Slab,251:14:1 | 251:14:1 | 251:14:1,Red Concrete | Red Concrete | Red Concrete
+CS015,shaped,3,1,145:15:6,Black Concrete Slab,251:15:1 | 251:15:1 | 251:15:1,Black Concrete | Black Concrete | Black Concrete
+CS100,shaped,3,3,146:0:4,White Concrete Stairs,251:0:1 | - | - / 251:0:1 | 251:0:1 | - / 251:0:1 | 251:0:1 | 251:0:1,White Concrete | _ | _ / White Concrete | White Concrete | _ / White Concrete | White Concrete | White Concrete
+CS101,shaped,3,3,146:1:4,Orange Concrete Stairs,251:1:1 | - | - / 251:1:1 | 251:1:1 | - / 251:1:1 | 251:1:1 | 251:1:1,Orange Concrete | _ | _ / Orange Concrete | Orange Concrete | _ / Orange Concrete | Orange Concrete | Orange Concrete
+CS102,shaped,3,3,146:2:4,Magenta Concrete Stairs,251:2:1 | - | - / 251:2:1 | 251:2:1 | - / 251:2:1 | 251:2:1 | 251:2:1,Magenta Concrete | _ | _ / Magenta Concrete | Magenta Concrete | _ / Magenta Concrete | Magenta Concrete | Magenta Concrete
+CS103,shaped,3,3,146:3:4,Light Blue Concrete Stairs,251:3:1 | - | - / 251:3:1 | 251:3:1 | - / 251:3:1 | 251:3:1 | 251:3:1,Light Blue Concrete | _ | _ / Light Blue Concrete | Light Blue Concrete | _ / Light Blue Concrete | Light Blue Concrete | Light Blue Concrete
+CS104,shaped,3,3,146:4:4,Yellow Concrete Stairs,251:4:1 | - | - / 251:4:1 | 251:4:1 | - / 251:4:1 | 251:4:1 | 251:4:1,Yellow Concrete | _ | _ / Yellow Concrete | Yellow Concrete | _ / Yellow Concrete | Yellow Concrete | Yellow Concrete
+CS105,shaped,3,3,146:5:4,Lime Concrete Stairs,251:5:1 | - | - / 251:5:1 | 251:5:1 | - / 251:5:1 | 251:5:1 | 251:5:1,Lime Concrete | _ | _ / Lime Concrete | Lime Concrete | _ / Lime Concrete | Lime Concrete | Lime Concrete
+CS106,shaped,3,3,146:6:4,Pink Concrete Stairs,251:6:1 | - | - / 251:6:1 | 251:6:1 | - / 251:6:1 | 251:6:1 | 251:6:1,Pink Concrete | _ | _ / Pink Concrete | Pink Concrete | _ / Pink Concrete | Pink Concrete | Pink Concrete
+CS107,shaped,3,3,146:7:4,Gray Concrete Stairs,251:7:1 | - | - / 251:7:1 | 251:7:1 | - / 251:7:1 | 251:7:1 | 251:7:1,Gray Concrete | _ | _ / Gray Concrete | Gray Concrete | _ / Gray Concrete | Gray Concrete | Gray Concrete
+CS108,shaped,3,3,146:8:4,Light Gray Concrete Stairs,251:8:1 | - | - / 251:8:1 | 251:8:1 | - / 251:8:1 | 251:8:1 | 251:8:1,Light Gray Concrete | _ | _ / Light Gray Concrete | Light Gray Concrete | _ / Light Gray Concrete | Light Gray Concrete | Light Gray Concrete
+CS109,shaped,3,3,146:9:4,Cyan Concrete Stairs,251:9:1 | - | - / 251:9:1 | 251:9:1 | - / 251:9:1 | 251:9:1 | 251:9:1,Cyan Concrete | _ | _ / Cyan Concrete | Cyan Concrete | _ / Cyan Concrete | Cyan Concrete | Cyan Concrete
+CS110,shaped,3,3,146:10:4,Purple Concrete Stairs,251:10:1 | - | - / 251:10:1 | 251:10:1 | - / 251:10:1 | 251:10:1 | 251:10:1,Purple Concrete | _ | _ / Purple Concrete | Purple Concrete | _ / Purple Concrete | Purple Concrete | Purple Concrete
+CS111,shaped,3,3,146:11:4,Blue Concrete Stairs,251:11:1 | - | - / 251:11:1 | 251:11:1 | - / 251:11:1 | 251:11:1 | 251:11:1,Blue Concrete | _ | _ / Blue Concrete | Blue Concrete | _ / Blue Concrete | Blue Concrete | Blue Concrete
+CS112,shaped,3,3,146:12:4,Brown Concrete Stairs,251:12:1 | - | - / 251:12:1 | 251:12:1 | - / 251:12:1 | 251:12:1 | 251:12:1,Brown Concrete | _ | _ / Brown Concrete | Brown Concrete | _ / Brown Concrete | Brown Concrete | Brown Concrete
+CS113,shaped,3,3,146:13:4,Green Concrete Stairs,251:13:1 | - | - / 251:13:1 | 251:13:1 | - / 251:13:1 | 251:13:1 | 251:13:1,Green Concrete | _ | _ / Green Concrete | Green Concrete | _ / Green Concrete | Green Concrete | Green Concrete
+CS114,shaped,3,3,146:14:4,Red Concrete Stairs,251:14:1 | - | - / 251:14:1 | 251:14:1 | - / 251:14:1 | 251:14:1 | 251:14:1,Red Concrete | _ | _ / Red Concrete | Red Concrete | _ / Red Concrete | Red Concrete | Red Concrete
+CS115,shaped,3,3,146:15:4,Black Concrete Stairs,251:15:1 | - | - / 251:15:1 | 251:15:1 | - / 251:15:1 | 251:15:1 | 251:15:1,Black Concrete | _ | _ / Black Concrete | Black Concrete | _ / Black Concrete | Black Concrete | Black Concrete
+CS200,shaped,3,1,147:0:6,White Wool Slab,35:0:1 | 35:0:1 | 35:0:1,White Wool | White Wool | White Wool
+WD000,shapeless,,,147:0:1,White Wool Slab,147:-1:1 + 351:15:1,Other Wool Slab + White Dye
+CS201,shaped,3,1,147:1:6,Orange Wool Slab,35:1:1 | 35:1:1 | 35:1:1,Orange Wool | Orange Wool | Orange Wool
+WD001,shapeless,,,147:1:1,Orange Wool Slab,147:-1:1 + 351:14:1,Other Wool Slab + Orange Dye
+CS202,shaped,3,1,147:2:6,Magenta Wool Slab,35:2:1 | 35:2:1 | 35:2:1,Magenta Wool | Magenta Wool | Magenta Wool
+WD002,shapeless,,,147:2:1,Magenta Wool Slab,147:-1:1 + 351:13:1,Other Wool Slab + Magenta Dye
+CS203,shaped,3,1,147:3:6,Light Blue Wool Slab,35:3:1 | 35:3:1 | 35:3:1,Light Blue Wool | Light Blue Wool | Light Blue Wool
+WD003,shapeless,,,147:3:1,Light Blue Wool Slab,147:-1:1 + 351:12:1,Other Wool Slab + Light Blue Dye
+CS204,shaped,3,1,147:4:6,Yellow Wool Slab,35:4:1 | 35:4:1 | 35:4:1,Yellow Wool | Yellow Wool | Yellow Wool
+WD004,shapeless,,,147:4:1,Yellow Wool Slab,147:-1:1 + 351:11:1,Other Wool Slab + Yellow Dye
+CS205,shaped,3,1,147:5:6,Lime Wool Slab,35:5:1 | 35:5:1 | 35:5:1,Lime Wool | Lime Wool | Lime Wool
+WD005,shapeless,,,147:5:1,Lime Wool Slab,147:-1:1 + 351:10:1,Other Wool Slab + Lime Dye
+CS206,shaped,3,1,147:6:6,Pink Wool Slab,35:6:1 | 35:6:1 | 35:6:1,Pink Wool | Pink Wool | Pink Wool
+WD006,shapeless,,,147:6:1,Pink Wool Slab,147:-1:1 + 351:9:1,Other Wool Slab + Pink Dye
+CS207,shaped,3,1,147:7:6,Gray Wool Slab,35:7:1 | 35:7:1 | 35:7:1,Gray Wool | Gray Wool | Gray Wool
+WD007,shapeless,,,147:7:1,Gray Wool Slab,147:-1:1 + 351:8:1,Other Wool Slab + Gray Dye
+CS208,shaped,3,1,147:8:6,Light Gray Wool Slab,35:8:1 | 35:8:1 | 35:8:1,Light Gray Wool | Light Gray Wool | Light Gray Wool
+WD008,shapeless,,,147:8:1,Light Gray Wool Slab,147:-1:1 + 351:7:1,Other Wool Slab + Light Gray Dye
+CS209,shaped,3,1,147:9:6,Cyan Wool Slab,35:9:1 | 35:9:1 | 35:9:1,Cyan Wool | Cyan Wool | Cyan Wool
+WD009,shapeless,,,147:9:1,Cyan Wool Slab,147:-1:1 + 351:6:1,Other Wool Slab + Cyan Dye
+CS210,shaped,3,1,147:10:6,Purple Wool Slab,35:10:1 | 35:10:1 | 35:10:1,Purple Wool | Purple Wool | Purple Wool
+WD010,shapeless,,,147:10:1,Purple Wool Slab,147:-1:1 + 351:5:1,Other Wool Slab + Purple Dye
+CS211,shaped,3,1,147:11:6,Blue Wool Slab,35:11:1 | 35:11:1 | 35:11:1,Blue Wool | Blue Wool | Blue Wool
+WD011,shapeless,,,147:11:1,Blue Wool Slab,147:-1:1 + 351:4:1,Other Wool Slab + Blue Dye
+CS212,shaped,3,1,147:12:6,Brown Wool Slab,35:12:1 | 35:12:1 | 35:12:1,Brown Wool | Brown Wool | Brown Wool
+WD012,shapeless,,,147:12:1,Brown Wool Slab,147:-1:1 + 351:3:1,Other Wool Slab + Brown Dye
+CS213,shaped,3,1,147:13:6,Green Wool Slab,35:13:1 | 35:13:1 | 35:13:1,Green Wool | Green Wool | Green Wool
+WD013,shapeless,,,147:13:1,Green Wool Slab,147:-1:1 + 351:2:1,Other Wool Slab + Green Dye
+CS214,shaped,3,1,147:14:6,Red Wool Slab,35:14:1 | 35:14:1 | 35:14:1,Red Wool | Red Wool | Red Wool
+WD014,shapeless,,,147:14:1,Red Wool Slab,147:-1:1 + 351:1:1,Other Wool Slab + Red Dye
+CS215,shaped,3,1,147:15:6,Black Wool Slab,35:15:1 | 35:15:1 | 35:15:1,Black Wool | Black Wool | Black Wool
+WD015,shapeless,,,147:15:1,Black Wool Slab,147:-1:1 + 351:0:1,Other Wool Slab + Black Dye
+CS300,shaped,3,3,148:0:4,White Wool Stairs,35:0:1 | - | - / 35:0:1 | 35:0:1 | - / 35:0:1 | 35:0:1 | 35:0:1,White Wool | _ | _ / White Wool | White Wool | _ / White Wool | White Wool | White Wool
+WD100,shapeless,,,148:0:1,White Wool Stairs,148:-1:1 + 351:15:1,Other Wool Stairs + White Dye
+CS301,shaped,3,3,148:1:4,Orange Wool Stairs,35:1:1 | - | - / 35:1:1 | 35:1:1 | - / 35:1:1 | 35:1:1 | 35:1:1,Orange Wool | _ | _ / Orange Wool | Orange Wool | _ / Orange Wool | Orange Wool | Orange Wool
+WD101,shapeless,,,148:1:1,Orange Wool Stairs,148:-1:1 + 351:14:1,Other Wool Stairs + Orange Dye
+CS302,shaped,3,3,148:2:4,Magenta Wool Stairs,35:2:1 | - | - / 35:2:1 | 35:2:1 | - / 35:2:1 | 35:2:1 | 35:2:1,Magenta Wool | _ | _ / Magenta Wool | Magenta Wool | _ / Magenta Wool | Magenta Wool | Magenta Wool
+WD102,shapeless,,,148:2:1,Magenta Wool Stairs,148:-1:1 + 351:13:1,Other Wool Stairs + Magenta Dye
+CS303,shaped,3,3,148:3:4,Light Blue Wool Stairs,35:3:1 | - | - / 35:3:1 | 35:3:1 | - / 35:3:1 | 35:3:1 | 35:3:1,Light Blue Wool | _ | _ / Light Blue Wool | Light Blue Wool | _ / Light Blue Wool | Light Blue Wool | Light Blue Wool
+WD103,shapeless,,,148:3:1,Light Blue Wool Stairs,148:-1:1 + 351:12:1,Other Wool Stairs + Light Blue Dye
+CS304,shaped,3,3,148:4:4,Yellow Wool Stairs,35:4:1 | - | - / 35:4:1 | 35:4:1 | - / 35:4:1 | 35:4:1 | 35:4:1,Yellow Wool | _ | _ / Yellow Wool | Yellow Wool | _ / Yellow Wool | Yellow Wool | Yellow Wool
+WD104,shapeless,,,148:4:1,Yellow Wool Stairs,148:-1:1 + 351:11:1,Other Wool Stairs + Yellow Dye
+CS305,shaped,3,3,148:5:4,Lime Wool Stairs,35:5:1 | - | - / 35:5:1 | 35:5:1 | - / 35:5:1 | 35:5:1 | 35:5:1,Lime Wool | _ | _ / Lime Wool | Lime Wool | _ / Lime Wool | Lime Wool | Lime Wool
+WD105,shapeless,,,148:5:1,Lime Wool Stairs,148:-1:1 + 351:10:1,Other Wool Stairs + Lime Dye
+CS306,shaped,3,3,148:6:4,Pink Wool Stairs,35:6:1 | - | - / 35:6:1 | 35:6:1 | - / 35:6:1 | 35:6:1 | 35:6:1,Pink Wool | _ | _ / Pink Wool | Pink Wool | _ / Pink Wool | Pink Wool | Pink Wool
+WD106,shapeless,,,148:6:1,Pink Wool Stairs,148:-1:1 + 351:9:1,Other Wool Stairs + Pink Dye
+CS307,shaped,3,3,148:7:4,Gray Wool Stairs,35:7:1 | - | - / 35:7:1 | 35:7:1 | - / 35:7:1 | 35:7:1 | 35:7:1,Gray Wool | _ | _ / Gray Wool | Gray Wool | _ / Gray Wool | Gray Wool | Gray Wool
+WD107,shapeless,,,148:7:1,Gray Wool Stairs,148:-1:1 + 351:8:1,Other Wool Stairs + Gray Dye
+CS308,shaped,3,3,148:8:4,Light Gray Wool Stairs,35:8:1 | - | - / 35:8:1 | 35:8:1 | - / 35:8:1 | 35:8:1 | 35:8:1,Light Gray Wool | _ | _ / Light Gray Wool | Light Gray Wool | _ / Light Gray Wool | Light Gray Wool | Light Gray Wool
+WD108,shapeless,,,148:8:1,Light Gray Wool Stairs,148:-1:1 + 351:7:1,Other Wool Stairs + Light Gray Dye
+CS309,shaped,3,3,148:9:4,Cyan Wool Stairs,35:9:1 | - | - / 35:9:1 | 35:9:1 | - / 35:9:1 | 35:9:1 | 35:9:1,Cyan Wool | _ | _ / Cyan Wool | Cyan Wool | _ / Cyan Wool | Cyan Wool | Cyan Wool
+WD109,shapeless,,,148:9:1,Cyan Wool Stairs,148:-1:1 + 351:6:1,Other Wool Stairs + Cyan Dye
+CS310,shaped,3,3,148:10:4,Purple Wool Stairs,35:10:1 | - | - / 35:10:1 | 35:10:1 | - / 35:10:1 | 35:10:1 | 35:10:1,Purple Wool | _ | _ / Purple Wool | Purple Wool | _ / Purple Wool | Purple Wool | Purple Wool
+WD110,shapeless,,,148:10:1,Purple Wool Stairs,148:-1:1 + 351:5:1,Other Wool Stairs + Purple Dye
+CS311,shaped,3,3,148:11:4,Blue Wool Stairs,35:11:1 | - | - / 35:11:1 | 35:11:1 | - / 35:11:1 | 35:11:1 | 35:11:1,Blue Wool | _ | _ / Blue Wool | Blue Wool | _ / Blue Wool | Blue Wool | Blue Wool
+WD111,shapeless,,,148:11:1,Blue Wool Stairs,148:-1:1 + 351:4:1,Other Wool Stairs + Blue Dye
+CS312,shaped,3,3,148:12:4,Brown Wool Stairs,35:12:1 | - | - / 35:12:1 | 35:12:1 | - / 35:12:1 | 35:12:1 | 35:12:1,Brown Wool | _ | _ / Brown Wool | Brown Wool | _ / Brown Wool | Brown Wool | Brown Wool
+WD112,shapeless,,,148:12:1,Brown Wool Stairs,148:-1:1 + 351:3:1,Other Wool Stairs + Brown Dye
+CS313,shaped,3,3,148:13:4,Green Wool Stairs,35:13:1 | - | - / 35:13:1 | 35:13:1 | - / 35:13:1 | 35:13:1 | 35:13:1,Green Wool | _ | _ / Green Wool | Green Wool | _ / Green Wool | Green Wool | Green Wool
+WD113,shapeless,,,148:13:1,Green Wool Stairs,148:-1:1 + 351:2:1,Other Wool Stairs + Green Dye
+CS314,shaped,3,3,148:14:4,Red Wool Stairs,35:14:1 | - | - / 35:14:1 | 35:14:1 | - / 35:14:1 | 35:14:1 | 35:14:1,Red Wool | _ | _ / Red Wool | Red Wool | _ / Red Wool | Red Wool | Red Wool
+WD114,shapeless,,,148:14:1,Red Wool Stairs,148:-1:1 + 351:1:1,Other Wool Stairs + Red Dye
+CS315,shaped,3,3,148:15:4,Black Wool Stairs,35:15:1 | - | - / 35:15:1 | 35:15:1 | - / 35:15:1 | 35:15:1 | 35:15:1,Black Wool | _ | _ / Black Wool | Black Wool | _ / Black Wool | Black Wool | Black Wool
+WD115,shapeless,,,148:15:1,Black Wool Stairs,148:-1:1 + 351:0:1,Other Wool Stairs + Black Dye

@@ -104,6 +104,14 @@ fn voice(note: Note, level: f32, samples: &mut [f32]) {
                 (phase.sin() + (3. * phase).sin() / 3. + (5. * phase).sin() / 5.) * 0.75,
                 10.,
             ),
+            // The guitar is an octave below the harp. The bright upper
+            // partials fade faster than the fundamental after the pluck.
+            Instrument::Guitar => {
+                let string = phase * 0.5;
+                let pick =
+                    0.32 * phase.sin() + 0.19 * (string * 3.).sin() + 0.1 * (string * 5.).sin();
+                ((string.sin() + pick * (-18. * t).exp()) * 0.78, 9.)
+            }
             Instrument::Harp => ((phase.sin() + 0.25 * (phase * 2.).sin()) * 0.8, 13.),
             Instrument::Bass => (
                 ((phase * 0.25).sin() + 0.25 * (phase * 0.5).sin()) * 0.8,
@@ -149,7 +157,7 @@ mod tests {
     fn string_samples_follow_the_full_tuning_cycle_and_percussion_is_unpitched() {
         use Instrument::*;
         let mut voices = Vec::new();
-        for instrument in [Harp, Bass, Drum, Snare, Hat, Bit] {
+        for instrument in [Harp, Bass, Drum, Snare, Hat, Bit, Guitar] {
             let base = render(&[(tone(instrument, 0), 1.)], 1.);
             assert!(voices.iter().all(|v| *v != base));
             for pitch in 0..=24 {
@@ -165,11 +173,11 @@ mod tests {
                         .zip(&full)
                         .all(|(a, b)| *a == b * 0.5)
                 );
-                if matches!(instrument, Harp | Bass | Bit) {
-                    let root = if matches!(instrument, Harp | Bit) {
-                        184.9972
-                    } else {
-                        46.2493
+                if matches!(instrument, Harp | Bass | Bit | Guitar) {
+                    let root = match instrument {
+                        Guitar => 92.4986,
+                        Bass => 46.2493,
+                        _ => 184.9972,
                     };
                     let expected = root * 2_f32.powf(pitch as f32 / 12.);
                     assert!((measured_hz(&full) - expected).abs() < 0.01);
