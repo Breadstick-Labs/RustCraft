@@ -172,6 +172,7 @@ fn heart_faces_the_camera_and_floats_clear_of_the_head() {
 
 #[derive(Default)]
 struct Gait {
+    look: avatars::look::Look,
     name: String,
     from: [f32; 3],
     feet: [f32; 3],
@@ -183,6 +184,7 @@ impl Gait {
         // Peer slots can change owners when players enter or leave view.
         if self.name != name || glam::Vec3::from(self.feet).distance_squared(feet.into()) > 4. {
             name.clone_into(&mut self.name);
+            self.look = Default::default();
             self.from = feet;
             self.feet = feet;
             self.phase = 0.;
@@ -376,6 +378,10 @@ impl Actors {
         frame: &ActorFrame<'_>,
     ) {
         let blend = self.interpolation();
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        let staged = self.capture_order.is_some();
+        #[cfg(not(all(feature = "item-studio", not(target_arch = "wasm32"))))]
+        let staged = false;
         for (i, peer) in frame.peers.iter().take(MAX_PEERS + 1).enumerate() {
             let local = peer.name.is_empty();
             let layer = if local {
@@ -390,9 +396,16 @@ impl Actors {
                 1
             };
             let gait = &mut self.gait[if local { MAX_PEERS } else { i }];
+            let moving = (peer.feet[0] - gait.feet[0]).hypot(peer.feet[2] - gait.feet[2]) > 0.001;
             let (last, stride) = gait.sample(&peer.name, peer.feet, blend);
             let start = vertices.len();
-            avatars::append_peer(vertices, peer, layer, stride);
+            if staged || peer.gesture.bed.is_some() {
+                gait.look = Default::default();
+                avatars::append_peer(vertices, peer, layer, stride);
+            } else {
+                let body = gait.look.sample(peer, moving, frame.tick);
+                avatars::append_standing(vertices, peer, layer, stride, body);
+            }
             if let Some((head, _)) = peer.gesture.bed {
                 // This pose is already fixed to a world cell. A walking
                 // offset or shadow at the old standing spot would drift.
@@ -418,6 +431,10 @@ impl Actors {
             .take(MAX_PEERS)
             .take_while(|p| !p.name.is_empty())
             .count();
+        // First person omits the local mesh. A later F5 starts at current aim.
+        if remote == frame.peers.len() {
+            self.gait[MAX_PEERS].look = Default::default();
+        }
         for gait in &mut self.gait[remote..MAX_PEERS] {
             gait.name.clear();
         }

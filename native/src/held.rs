@@ -323,9 +323,8 @@ pub fn arm_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
 
 /// The wrist and the object use the same shoulder rotation, including when
 /// the player is crouching. The model origin lies on the handle.
-pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, arm: f32, crouch: f32) {
+pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f32, crouch: f32) {
     let Some(stack) = p.held else { return };
-    let body = Quat::from_rotation_y(-p.yaw);
     let bend = Quat::from_rotation_x(arm);
     // Distance is from the arm's center to the grip. Lift is along the
     // model's own axis, so a stem or torch handle stays inside the fist.
@@ -518,7 +517,13 @@ mod tests {
                     };
                     let right = arm_angles(&peer, 0.3).0;
                     let mut mesh = vec![];
-                    attach(&mut mesh, &peer, right, 2.);
+                    attach(
+                        &mut mesh,
+                        &peer,
+                        Quat::from_rotation_y(-peer.yaw),
+                        right,
+                        2.,
+                    );
                     let mut low = Vec3::splat(f32::INFINITY);
                     let mut high = -low;
                     for v in mesh {
@@ -651,7 +656,7 @@ mod tests {
             };
             let mut mesh = vec![];
             let arm = arm_angles(&peer, 0.).0;
-            attach(&mut mesh, &peer, arm, 0.);
+            attach(&mut mesh, &peer, Quat::IDENTITY, arm, 0.);
             let mut low = Vec3::splat(f32::INFINITY);
             let mut high = -low;
             for v in &mesh {
@@ -665,7 +670,7 @@ mod tests {
                 "item {id}: {low:?}..{high:?}"
             );
             let mut crouched = vec![];
-            attach(&mut crouched, &peer, arm, 2.);
+            attach(&mut crouched, &peer, Quat::IDENTITY, arm, 2.);
             for (standing, ducking) in mesh.iter().zip(crouched) {
                 let delta = Vec3::from(standing.pos) - Vec3::from(ducking.pos);
                 assert!(delta.abs_diff_eq(Vec3::Y * (1.8 / 16.), 0.0001));

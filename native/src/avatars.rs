@@ -2,6 +2,7 @@
 mod animals;
 mod creatures;
 mod folk;
+pub(crate) mod look;
 pub(crate) mod paint;
 pub(crate) mod projectiles;
 mod wild;
@@ -31,7 +32,7 @@ pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
             armor: p.armor,
         };
         let start = vertices.len();
-        append_standing(vertices, &sleeping, layer, 0.);
+        append_standing(vertices, &sleeping, layer, 0., 0.);
         // Rotate the entire articulated model around the mattress. Keep the
         // head at the pillow even if the player used the foot of the bed.
         let pillow = Vec3::from(head.map(|i| i as f32)) + Vec3::new(0.5, 0.85, 0.5);
@@ -49,16 +50,27 @@ pub fn append_peer(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
         }
         return;
     }
-    append_standing(vertices, p, layer, stride);
+    append_standing(vertices, p, layer, stride, p.yaw);
 }
 
-fn append_standing(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32) {
-    let rotation = glam::Quat::from_rotation_y(-p.yaw);
+pub(crate) fn append_standing(
+    vertices: &mut Vec<Vertex>,
+    p: &Peer,
+    layer: u32,
+    stride: f32,
+    body_yaw: f32,
+) {
+    let head = glam::Quat::from_rotation_y(-p.yaw);
+    let body = glam::Quat::from_rotation_y(-body_yaw);
     let scale = 1.8 / 32.;
     let crouch = if p.sneak { 2. } else { 0. };
     let (hand, left) = crate::held::arm_angles(p, stride);
+    let neck = Vec3::Y * (24. - crouch);
+    let nod = glam::Quat::from_rotation_x(p.pitch);
+    skin_box(vertices, layer, [8., 8., 8.], [0, 0], [32, 0], |v| {
+        Vec3::from(p.feet) + head * (neck + nod * (v + Vec3::Y * 4.)) * scale
+    });
     for (center, size, origin, outer, pivot, angle) in [
-        ([0., 28., 0.], [8., 8., 8.], [0, 0], [32, 0], 24., p.pitch),
         ([0., 18., 0.], [8., 12., 4.], [16, 16], [16, 32], 18., 0.),
         ([6., 18., 0.], [4., 12., 4.], [40, 16], [40, 32], 23., hand),
         ([-6., 18., 0.], [4., 12., 4.], [32, 48], [48, 48], 23., left),
@@ -81,7 +93,7 @@ fn append_standing(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
                 let start = vertices.len();
                 let mid = if upper { 3. } else { -3. };
                 skin_box(vertices, layer, [4., 6., 4.], origin, outer, |v| {
-                    Vec3::from(p.feet) + rotation * (elbow + part * (v + Vec3::Y * mid)) * scale
+                    Vec3::from(p.feet) + body * (elbow + part * (v + Vec3::Y * mid)) * scale
                 });
                 if !upper {
                     for v in &mut vertices[start..] {
@@ -96,7 +108,7 @@ fn append_standing(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
         }
         skin_box(vertices, layer, size, origin, outer, |local| {
             Vec3::from(p.feet)
-                + rotation * (offset + joint + bend * (Vec3::from(center) + local - joint)) * scale
+                + body * (offset + joint + bend * (Vec3::from(center) + local - joint)) * scale
         });
     }
     use worn::Finish::*;
@@ -111,6 +123,7 @@ fn append_standing(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
         if start == vertices.len() {
             return;
         }
+        let rotation = if slot == 0 { head } else { body };
         let joint = Vec3::Y * pivot;
         let bend = glam::Quat::from_rotation_x(angle);
         let offset = if pivot > 12. {
@@ -176,7 +189,7 @@ fn append_standing(vertices: &mut Vec<Vertex>, p: &Peer, layer: u32, stride: f32
             Solid(0.52),
         );
     }
-    crate::held::attach(vertices, p, hand, crouch);
+    crate::held::attach(vertices, p, body, hand, crouch);
 }
 
 pub(crate) fn skin_box(
