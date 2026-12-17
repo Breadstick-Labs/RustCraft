@@ -54,6 +54,20 @@ mod workers;
 use rustcraft_voxel::Block;
 #[cfg(not(target_arch = "wasm32"))]
 use std::{error::Error, path::PathBuf};
+
+#[cfg(not(target_arch = "wasm32"))]
+const GAME_TITLE: &str = concat!("RustCraft ", env!("CARGO_PKG_VERSION"));
+
+#[cfg(not(target_arch = "wasm32"))]
+fn game_window(size: [f32; 2]) -> eframe::egui::ViewportBuilder {
+    // The app ID used for window persistence stays stable between releases.
+    eframe::egui::ViewportBuilder::default()
+        .with_title(GAME_TITLE)
+        .with_icon(preview::app_icon())
+        .with_inner_size(size)
+        .with_min_inner_size([480., 340.])
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn smoke() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -88,7 +102,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let window = match args.as_slice() {
         [] => false,
         [arg] if arg == "--version" || arg == "-V" => {
-            println!("RustCraft {}", env!("CARGO_PKG_VERSION"));
+            println!("{GAME_TITLE}");
             return Ok(());
         }
         _ if benchmark_path.is_some() => false,
@@ -142,10 +156,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         },
         renderer: eframe::Renderer::Wgpu,
         depth_buffer: 24,
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_icon(preview::app_icon())
-            .with_inner_size(size)
-            .with_min_inner_size([480., 340.]),
+        viewport: game_window(size),
         ..Default::default()
     };
     let (done_tx, done_rx) = std::sync::mpsc::channel();
@@ -180,3 +191,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 #[cfg(target_arch = "wasm32")]
 fn main() {}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn game_window_displays_the_package_version() {
+    let window = game_window([1280., 720.]);
+    assert_eq!(
+        window.title.unwrap_or_default(),
+        format!("RustCraft {}", env!("CARGO_PKG_VERSION"))
+    );
+}
