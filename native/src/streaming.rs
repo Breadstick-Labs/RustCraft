@@ -1,3 +1,4 @@
+pub(crate) use crate::terrain::neighbors;
 use crate::terrain::{ColumnVertex, mesh_column};
 use crate::workers::Workers;
 use rustcraft_voxel::{ChunkPos, Column, World};
@@ -10,23 +11,6 @@ pub const VIEW_DISTANCE: i32 = 8;
 const MAX_UPLOADS: usize = 8;
 const UPLOAD_BUDGET: std::time::Duration = std::time::Duration::from_micros(750);
 const MAX_UPLOAD_BYTES: usize = 2 * 1024 * 1024;
-
-fn neighbors(p: ChunkPos) -> [ChunkPos; 8] {
-    [
-        (-1, 0),
-        (1, 0),
-        (0, -1),
-        (0, 1),
-        (-1, -1),
-        (1, -1),
-        (-1, 1),
-        (1, 1),
-    ]
-    .map(|(dx, dz)| ChunkPos {
-        x: p.x.saturating_add(dx),
-        z: p.z.saturating_add(dz),
-    })
-}
 
 fn near(p: ChunkPos, center: ChunkPos, radius: i32) -> bool {
     p.x.abs_diff(center.x) <= radius as u32 && p.z.abs_diff(center.z) <= radius as u32
@@ -74,11 +58,21 @@ pub enum MeshUpdate<'a> {
     Upload(ChunkPos, &'a [ColumnVertex], Box<[u8]>),
 }
 
+struct ReadyMesh {
+    pos: ChunkPos,
+    vertices: Vec<ColumnVertex>,
+    light: Box<[u8]>,
+}
+
 pub struct TerrainStream {
     pool: Workers<Job, Finished>,
     pending_generation: HashSet<ChunkPos>,
     pending_mesh: HashMap<ChunkPos, u64>,
     invalid: HashSet<ChunkPos>,
+    // One local edit can change the geometry of up to four resident columns.
+    // Keep their old meshes visible until all sides of the seam are ready.
+    seam: Vec<ChunkPos>,
+    staged: Vec<ReadyMesh>,
     resident: HashMap<ChunkPos, usize>,
     order: Vec<ChunkPos>,
     radius: i32,
@@ -124,6 +118,8 @@ impl TerrainStream {
             pending_generation: Default::default(),
             pending_mesh: Default::default(),
             invalid: Default::default(),
+            seam: vec![],
+            staged: vec![],
             resident: Default::default(),
             order: vec![],
             radius: VIEW_DISTANCE,
@@ -141,6 +137,7 @@ impl TerrainStream {
         };
         self.settled = false;
         self.mark(p);
+        let join = self.seam.is_empty() && self.resident.contains_key(&p);
         for neighbor in neighbors(p) {
             let min_x = neighbor.x.saturating_mul(16);
             let min_z = neighbor.z.saturating_mul(16);
@@ -149,6 +146,12 @@ impl TerrainStream {
             if dx.saturating_add(dz) <= 15 {
                 self.mark(neighbor);
             }
+            if join && dx <= 1 && dz <= 1 && self.resident.contains_key(&neighbor) {
+                self.seam.push(neighbor);
+            }
+        }
+        if join && !self.seam.is_empty() {
+            self.seam.push(p);
         }
     }
     /// Network edits can touch any corner of the column. Both light and
@@ -162,6 +165,7 @@ impl TerrainStream {
     }
     fn mark(&mut self, p: ChunkPos) {
         self.pending_mesh.remove(&p);
+        self.staged.retain(|mesh| mesh.pos != p);
         if self.resident.contains_key(&p) {
             self.invalid.insert(p);
         }
@@ -201,6 +205,12 @@ impl TerrainStream {
         self.pending_mesh
             .retain(|&p, _| near(p, center, self.radius));
         self.invalid.retain(|&p| near(p, center, self.radius));
+        if self.seam.iter().any(|p| !self.resident.contains_key(p)) {
+            self.seam.clear();
+            for mesh in self.staged.drain(..) {
+                self.pending_mesh.remove(&mesh.pos);
+            }
+        }
         let evict: Vec<_> = world
             .loaded_positions()
             .filter(|&p| !near(p, center, retain))
@@ -221,13 +231,15 @@ impl TerrainStream {
         if self.settled {
             return;
         }
-        let mut uploads = 0;
+        let mut completed = 0;
+        // A seam may also publish results held from an earlier frame.
+        let allowance = MAX_UPLOADS - self.staged.len();
         let mut bytes = 0;
         let started = web_time::Instant::now();
-        while uploads < MAX_UPLOADS && bytes < MAX_UPLOAD_BYTES {
+        while completed < allowance && bytes < MAX_UPLOAD_BYTES {
             // Drain fast devices' backlogs at low refresh rates, but yield
             // between meshes on slower drivers. Always make progress.
-            if uploads > 0 && started.elapsed() >= UPLOAD_BUDGET {
+            if completed > 0 && started.elapsed() >= UPLOAD_BUDGET {
                 break;
             }
             match self.pool.poll() {
@@ -242,17 +254,34 @@ impl TerrainStream {
                     if self.pending_mesh.get(&p) != Some(&ticket) {
                         continue;
                     }
-                    self.pending_mesh.remove(&p);
-                    self.invalid.remove(&p);
-                    let size = std::mem::size_of_val(v.as_slice());
-                    self.resident.insert(p, size);
-                    apply(MeshUpdate::Upload(p, &v, light));
-                    uploads += 1;
-                    bytes += size;
+                    completed += 1;
+                    let mesh = ReadyMesh {
+                        pos: p,
+                        vertices: v,
+                        light,
+                    };
+                    let mut upload = |mesh: ReadyMesh| {
+                        self.pending_mesh.remove(&mesh.pos);
+                        self.invalid.remove(&mesh.pos);
+                        let size = std::mem::size_of_val(mesh.vertices.as_slice());
+                        self.resident.insert(mesh.pos, size);
+                        apply(MeshUpdate::Upload(mesh.pos, &mesh.vertices, mesh.light));
+                        bytes += size;
+                    };
+                    if self.seam.contains(&p) {
+                        // Keep the ticket so another edit can cancel this snapshot.
+                        self.staged.push(mesh);
+                        if self.staged.len() == self.seam.len() {
+                            self.seam.clear();
+                            self.staged.drain(..).for_each(upload);
+                        }
+                    } else {
+                        upload(mesh);
+                    }
                 }
             }
         }
-        for &p in &self.order {
+        for &p in self.seam.iter().chain(&self.order) {
             if !self.pool.available() {
                 break;
             }
@@ -355,6 +384,79 @@ mod tests {
         );
         assert_eq!(removed.len(), 2);
         assert!(stream.invalid.is_empty());
+    }
+
+    #[test]
+    fn a_corner_edit_replaces_the_visible_seam_in_one_frame() {
+        let mut stream = TerrainStream::new(1);
+        let mut world = World::new(64);
+        let center = ChunkPos { x: 0, z: 0 };
+        stream.recenter(&mut world, center, &mut |_| {});
+        let seam = [
+            center,
+            ChunkPos { x: -1, z: 0 },
+            ChunkPos { x: 0, z: -1 },
+            ChunkPos { x: -1, z: -1 },
+        ];
+        for p in seam {
+            stream.resident.insert(p, 64);
+            for q in neighbors(p) {
+                world.column(q);
+            }
+        }
+        world.set(0, 66, 0, rustcraft_voxel::Block::GlassPane);
+        stream.invalidate(0, 0);
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let mut updated = HashSet::new();
+            stream.advance(&mut world, center, |change| {
+                if let MeshUpdate::Upload(pos, ..) = change
+                    && seam.contains(&pos)
+                {
+                    updated.insert(pos);
+                    // Simulate a driver that exhausts a frame's upload budget.
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            });
+            if !updated.is_empty() {
+                assert_eq!(updated, HashSet::from(seam));
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn another_edit_or_a_view_change_discards_staged_seam_meshes() {
+        let mut stream = TerrainStream::new(1);
+        let left = ChunkPos { x: -1, z: 0 };
+        let right = ChunkPos { x: 0, z: 0 };
+        stream.resident.extend([(left, 64), (right, 64)]);
+        stream.invalidate(-1, 8);
+        let stage_right = |stream: &mut TerrainStream| {
+            stream.pending_mesh.insert(right, 7);
+            stream.staged.push(ReadyMesh {
+                pos: right,
+                vertices: vec![],
+                light: Box::default(),
+            });
+        };
+        stage_right(&mut stream);
+        stream.invalidate(0, 8);
+        assert!(stream.staged.is_empty());
+        assert!(stream.pending_mesh.is_empty());
+        assert_eq!(stream.seam.len(), 2);
+        stage_right(&mut stream);
+        let edge = ChunkPos {
+            x: stream.radius,
+            z: 0,
+        };
+        stream.recenter(&mut World::new(64), edge, &mut |_| {});
+        assert!(stream.seam.is_empty());
+        assert!(stream.staged.is_empty());
+        assert!(stream.pending_mesh.is_empty());
+        assert_eq!(stream.invalid, HashSet::from([right]));
     }
 
     #[test]

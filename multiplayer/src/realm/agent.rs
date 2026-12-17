@@ -65,7 +65,11 @@ fn command(a: &Action, actor: &Explorer, life: &Life) -> Result<Option<Command>>
                     && actor.gear.levels >= u32::from(actor.gear.offers[index as usize - 1]),
                 "Pick up equipment and check level cost"
             );
-            Some(Command::Enchant(index as u8 - 1))
+            Some(
+                actor
+                    .gear
+                    .enchant_command(index as u8 - 1, actor.pack.cursor),
+            )
         }
         Write if matches!(actor.station, Station::Sign(_)) => {
             ensure!(
@@ -115,15 +119,22 @@ impl Realm {
         let held = actor.pack.items.belt[player.slot];
         let release = n == a.ticks();
         if release {
-            if a.action != Verb::Use || !held.is_some_and(|s| combat::holdable(s.id)) {
+            if a.action != Verb::Use {
                 return Ok(false);
             }
-            cmd = Some(Command::ReleaseWeapon);
-        } else if a.action == Verb::Use
+            cmd = if actor.interaction.eating() {
+                Some(Command::EndMeal)
+            } else if held.is_some_and(|s| combat::holdable(s.id)) {
+                Some(Command::ReleaseWeapon)
+            } else {
+                return Ok(false);
+            };
+        } else if n > 0
+            && a.action == Verb::Use
             && n.is_multiple_of(4)
             && held.and_then(placement::block).is_some()
         {
-            cmd = Some(Command::Use);
+            cmd = Some(Command::RepeatUse);
         }
         let mut input = Input {
             yaw: player.yaw,
@@ -180,6 +191,10 @@ impl Realm {
                 view["millwater"] = json!({"title":title, "detail":detail});
             }
             view["screen"] = json!("play");
+            let activity = actor.interaction.activity.label();
+            if !activity.is_empty() {
+                view["activity"] = json!(activity);
+            }
             if actor.progress > 0. {
                 view["mining_percent"] = json!((100. * actor.progress) as u8);
             }
@@ -195,6 +210,9 @@ impl Realm {
             if actor.mode != Mode::Creative {
                 result["health"] = json!(actor.vitals.health);
                 result["food"] = json!(actor.vitals.food);
+                if let Some(text) = actor.condition_label() {
+                    result["conditions"] = json!(text);
+                }
                 result["level"] = json!(actor.gear.levels);
                 result["armor"] = json!(actor.gear.armor.iter().flatten().count());
                 if actor.vitals.air < 300 {

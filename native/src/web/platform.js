@@ -4,17 +4,31 @@ import { installTouch, showTouch, touch_mode } from './touch.js'
 
 const canvas = document.getElementById('world')
 const hint = document.getElementById('capture')
+const announcements = document.getElementById('game-activity')
 const title = new Audio('/copper-lake.mp3')
 title.loop = true
 title.volume = 0
-let audio, ambient, active = false, musicLevel = 0, titleLevel = 0
+let audio, ambient, mix, active = false, musicLevel = 0, titleLevel = 0
 function unlock() {
   active = true
   if (!audio && window.AudioContext) {
     audio = new AudioContext()
+    // Match audio/output.rs. Preserve the quiet part of the mix exactly
+    // and bend simultaneous loud events gently below full scale. Leave
+    // room for a fourfold overload before the WaveShaper input saturates.
+    mix = audio.createGain()
+    mix.gain.value = 0.25
+    const limit = audio.createWaveShaper()
+    limit.curve = Float32Array.from({ length: 4097 }, (_, i) => {
+      const x = (i - 2048) / 512
+      const excess = Math.abs(x) - 0.625
+      return excess <= 0 ? x : Math.sign(x) * (0.625 + 0.3125 * excess / (0.3125 + excess))
+    })
+    mix.connect(limit)
+    limit.connect(audio.destination)
     ambient = audio.createGain()
     ambient.gain.value = musicLevel
-    ambient.connect(audio.destination)
+    ambient.connect(mix)
   }
   if (audio?.state === 'suspended' || audio?.state === 'interrupted') audio.resume().catch(() => {})
   if (titleLevel > 0 && title.paused) title.play().catch(() => {})
@@ -35,7 +49,7 @@ export function play_samples(samples, rate, music) {
   buffer.copyToChannel(samples, 0)
   const source = audio.createBufferSource()
   source.buffer = buffer
-  source.connect(music ? ambient : audio.destination)
+  source.connect(music ? ambient : mix)
   source.start()
 }
 
@@ -82,8 +96,25 @@ export function movement(axis) {
   delta[axis] = 0
   return value
 }
-export function screen(name) {
+let unsavedCheckpoint = false
+export function screen(name, activity, unsaved, resting) {
+  if (canvas.hasAttribute('data-resting') !== resting) canvas.toggleAttribute('data-resting', resting)
+  unsavedCheckpoint = unsaved
   if (canvas.dataset.screen !== name) canvas.dataset.screen = name
+  if ((canvas.getAttribute('aria-description') || '') !== activity) {
+    // A canvas description change alone may be silent while focus stays
+    // in the game. Only update the live region on a real change of text.
+    if (announcements) announcements.textContent = activity
+    if (activity) canvas.setAttribute('aria-description', activity)
+    else canvas.removeAttribute('aria-description')
+  }
+}
+// Only the loopback launcher provides a server hint. Never read invites from a URL.
+export function lan_server() {
+  const server = document.querySelector('meta[name="rustcraft-lan"]')?.content
+  const hint = document.getElementById('local-server')
+  if (server && hint) hint.textContent = 'To switch LAN servers, restart the local launcher with the new address.'
+  return server
 }
 export function home() { location.assign('/') }
 export function screenshot() {
@@ -186,7 +217,9 @@ export async function prepare() {
     if (changed) capture(requested, false)
     if (!touch_mode() && requested && !fallback && !document.pointerLockElement) {
       clicked = true
-      event.stopImmediatePropagation()
+      // A primary click grabs the mouse without digging. Preserve the first
+      // Use press even when capture is delayed or the browser declines it.
+      if (event.button !== 2) event.stopImmediatePropagation()
       lock()
     }
   })
@@ -195,7 +228,7 @@ export async function prepare() {
     if (['F1', 'F2', 'F3', 'F5'].includes(event.key)) event.preventDefault()
   })
   window.addEventListener('beforeunload', event => {
-    if (pending) {
+    if (pending || unsavedCheckpoint || error) {
       event.preventDefault()
       event.returnValue = true
     }

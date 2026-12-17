@@ -28,12 +28,20 @@ pub struct SampledInput {
 #[derive(Default)]
 pub struct Controls {
     input: InputBuffer,
+    jump_held: bool,
+    jump_pending: bool,
     last_sent: [i8; 2],
     latest: [i8; 2],
     turned: Option<Instant>,
 }
 impl Controls {
+    pub fn push_frame(&mut self, input: Input, jump_press: Option<bool>) -> bool {
+        self.jump_pending = jump_press.is_some_and(|pressed| pressed || self.jump_pending);
+        self.push(input)
+    }
+
     pub fn push(&mut self, input: Input) -> bool {
+        self.jump_held = input.jump;
         let wake = self.latest != input.movement && self.last_sent != input.movement;
         if self.latest != input.movement {
             self.turned =
@@ -54,6 +62,9 @@ impl Controls {
         Some(SampledInput {
             input: Input {
                 movement: self.latest,
+                // A fresh press survives key-up until the next real sample.
+                // Never replay a queued command's old jump state.
+                jump: std::mem::take(&mut self.jump_pending) || self.jump_held,
                 ..self.input.sample()
             },
             turned: self.turned.take(),
@@ -160,6 +171,41 @@ impl Pace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jump_press_expires_on_send_or_suppression_even_with_queued_actions() {
+        let now = Instant::now();
+        let next = now + TICK_DURATION;
+        for suppress in [true, false] {
+            let mut c = Controls::default();
+            let held = Input {
+                jump: true,
+                slot: 1,
+                ..Default::default()
+            };
+            c.push_frame(held, Some(true));
+            assert!(c.sample(now, next).is_none());
+            c.push_frame(Input { slot: 2, ..held }, Some(false));
+            c.push_frame(
+                Input {
+                    slot: 2,
+                    ..Default::default()
+                },
+                (!suppress).then_some(false),
+            );
+            let first = c.sample(next, next).unwrap().input;
+            assert_eq!(first.slot, 1);
+            assert_eq!(first.jump, !suppress);
+            let second = c.sample(next, next).unwrap().input;
+            assert_eq!(second.slot, 2);
+            assert!(!second.jump);
+            c.push_frame(held, Some(true));
+            assert!(c.sample(next, next).unwrap().input.jump);
+            assert!(c.sample(next, next).unwrap().input.jump);
+            c.push_frame(Input::default(), Some(false));
+            assert!(!c.sample(next, next).unwrap().input.jump);
+        }
+    }
 
     fn send(pace: &mut Pace, now: Instant) {
         assert!(pace.deadline().is_some_and(|t| t <= now));

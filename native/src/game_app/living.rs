@@ -2,10 +2,66 @@
 use super::{Desktop, Menu, input};
 use crate::{controller::Player, renderer::TerrainGpu};
 use eframe::egui;
-use rustcraft_survival::life::{Aim, Command};
+use rustcraft_survival::life::{Aim, Collection, Command, FieldAction};
 use rustcraft_voxel::Block;
 
 impl Desktop {
+    pub(super) fn collections(&mut self, previous: u64, events: &[Collection]) {
+        if events.is_empty() {
+            return;
+        }
+        let now = self.life.time;
+        let feet = self.player.feet;
+        if self.gameplay_audio() {
+            self.audio
+                .collections(events, previous, now, feet, self.prefs.sound);
+        }
+        let mut renderer = self.renderer.renderer.write();
+        let terrain = renderer
+            .callback_resources
+            .get_mut::<TerrainGpu>()
+            .expect("GPU initialized");
+        for event in events.iter().take(Collection::LIMIT) {
+            if event.confirmed(previous, now, feet) {
+                terrain.collect(now, *event);
+            }
+        }
+    }
+
+    pub(super) fn action_sounds(
+        &mut self,
+        previous: u64,
+        peers: &[rustcraft_net::Peer],
+        newest: bool,
+    ) {
+        let playing =
+            matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none();
+        let now = self.life.time;
+        let gain = self.prefs.sound;
+        let feet = self.player.feet;
+        // Overlapping replies in one poll carry the same note history.
+        // Schedule it once, keeping the spacing between missed ticks.
+        if newest {
+            self.chime.update(
+                &mut self.audio,
+                &self.life.notes,
+                now,
+                feet,
+                if playing { gain } else { 0. },
+            );
+        }
+        if !playing {
+            return;
+        }
+        let local = (self.explorer.interaction.gesture(now), 0.);
+        let nearby = peers.iter().map(|peer| {
+            let distance = glam::Vec3::from(feet).distance(peer.feet.into());
+            (peer.gesture, distance)
+        });
+        self.audio
+            .gestures(std::iter::once(local).chain(nearby), previous, now, gain);
+    }
+
     pub(super) fn blast_feedback(&mut self, previous: u64, effects: &[(u64, [i32; 3])]) {
         let mut volume = 0_f32;
         // Network snapshots overlap. Present each event only on the first
@@ -33,6 +89,13 @@ impl Desktop {
         }
     }
 
+    pub(super) fn field_feedback(&mut self, action: FieldAction) {
+        self.audio.field(action, self.prefs.sound);
+        if let FieldAction::BreakIce(cell) = action {
+            self.break_effect(cell, Block::Ice);
+        }
+    }
+
     pub(super) fn edit_feedback(&mut self, cell: [i32; 3], before: Block, after: Block) {
         if before == after {
             return;
@@ -56,7 +119,7 @@ impl Desktop {
                 .callback_resources
                 .get_mut::<TerrainGpu>()
                 .expect("GPU initialized")
-                .block_effect(cell, before, self.life.time, None);
+                .block_effect(cell, before, self.life.time, None, &self.world);
         }
     }
 
@@ -89,15 +152,7 @@ impl Desktop {
         let [x, y, z] = cell;
         let block = self.world.get(x, y, z);
         self.input.last_dig = Some((cell, tick));
-        self.audio.edit(
-            false,
-            if matches!(block.launch_id(), 20 | 79 | 102) {
-                Block::Stone
-            } else {
-                block
-            },
-            self.prefs.sound * 0.32,
-        );
+        self.audio.mine(block, self.prefs.sound);
         let point = (eye + dir * (d - 0.075)).to_array();
         self.renderer
             .renderer
@@ -105,7 +160,7 @@ impl Desktop {
             .callback_resources
             .get_mut::<TerrainGpu>()
             .expect("GPU initialized")
-            .block_effect(cell, block, tick, Some(point));
+            .block_effect(cell, block, tick, Some(point), &self.world);
     }
 
     pub(super) fn advance_survival(&mut self, ctx: &egui::Context, moving: bool) {
@@ -121,8 +176,17 @@ impl Desktop {
         }
         self.life
             .tick_players(&mut self.world, [(&self.explorer, &self.player)]);
-        self.life
-            .tick_actor(&mut self.world, &mut self.explorer, p, moving);
+        self.player.apply_push(&self.world);
+        if self.player.feet != p {
+            self.previous_feet = None;
+        }
+        let p = self.player.feet;
+        self.life.tick_avatar(
+            &mut self.world,
+            &mut self.explorer,
+            &mut self.player,
+            moving,
+        );
         if !self.life.blasts().is_empty() {
             self.blast_feedback(
                 self.life.time.saturating_sub(1),
@@ -164,9 +228,14 @@ impl Desktop {
             } else {
                 Block::Air
             };
-            if before == Block::Tnt && after == Block::Air && matches!(cmd, Some(Command::Use)) {
+            if let Some(action) = result.field_action {
+                self.field_feedback(action);
+            } else if before == Block::Tnt
+                && after == Block::Air
+                && matches!(cmd, Some(Command::Use))
+            {
                 self.audio.ignite(self.prefs.sound);
-            } else {
+            } else if !self.explorer.interaction.sounded_use(self.life.time) {
                 self.edit_feedback(q, before, after);
             }
             self.scene.invalidate(q[0], q[2]);
@@ -186,11 +255,15 @@ impl Desktop {
             })
             && let Some(slot) = &mut self.slot
         {
-            self.life.depart(&mut self.explorer, self.player.feet);
+            self.life
+                .depart_world(&self.world, &mut self.explorer, self.player.feet);
             let feet = slot.travel(&mut self.world, &mut self.life, &mut self.explorer, travel);
-            self.player = Player::in_world(&self.world);
-            self.player.feet = feet;
-
+            if result.travel.is_some() && matches!(cmd, Some(Command::Respawn)) {
+                self.player = Player::in_world(&self.world);
+            }
+            self.player.relocate(feet);
+            self.player.sneaking = false;
+            self.input.reset_commands();
             self.reset_scene();
         }
         if self.explorer.mode == rustcraft_survival::progress::Mode::Hardcore
@@ -214,10 +287,29 @@ impl Desktop {
         }
         self.encounter = self.life.encounter.view(self.player.feet);
         self.furnishings = self.life.furnishings.view(p);
+        let previous = self.life.time.saturating_sub(1);
+        self.collections(
+            previous,
+            &self.life.collections(&self.explorer, self.player.feet),
+        );
+        self.action_sounds(previous, &[], true);
+        if self.gameplay_audio() {
+            self.audio.devices(
+                self.life
+                    .machines
+                    .audible_devices(self.life.time, self.player.feet),
+                previous,
+                self.life.time,
+                self.player.feet,
+                self.prefs.sound,
+            );
+        }
         self.mining_feedback(self.explorer.mining_cell());
         let avatar = self.self_avatar();
 
-        self.upload_actors(avatar.as_slice(), &self.life.visible(p));
+        let entities = self.life.visible(p);
+        self.wildlife_sounds(&entities);
+        self.upload_actors(avatar.as_slice(), &entities);
         self.saves.dirty = true;
     }
 }

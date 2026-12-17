@@ -4,6 +4,9 @@ version.workspace = true
 edition = "2024"
 publish = false
 
+[features]
+studio = []
+
 [dependencies]
 rustcraft-voxel = {path = "../voxel"}
 serde = { version = "1", features = ["derive"] }

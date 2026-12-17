@@ -73,8 +73,34 @@ fn only_creative_can_choose_unlimited_stacks_or_fly() {
     assert_eq!(explorer.vitals.health, 20);
     // Invalid palette indices cannot create arbitrary item IDs.
     assert!(creative::stack(creative::PALETTE.len()).is_none());
-    assert_eq!(creative::PALETTE.len(), 270);
+    assert_eq!(creative::PALETTE.len(), 523);
+    assert_eq!(creative::PALETTE[444], (383, 27));
+    assert_eq!(creative::PALETTE[445], (140, 0));
 }
+
+#[test]
+fn plank_search_keeps_the_legacy_palette_and_saved_state_ids() {
+    for (index, meta, species, state) in [
+        (41, 0, "Oak", 12),
+        (270, 1, "Spruce", 315),
+        (271, 2, "Birch", 316),
+    ] {
+        let name = format!("{species} Planks");
+        let stack = Stack {
+            id: 5,
+            meta,
+            count: 64,
+        };
+        let mut results = creative::search(&name);
+        assert_eq!(results.next(), Some((index, stack, name.clone())));
+        assert_eq!(results.next(), None);
+        assert_eq!(
+            Block::from_item(stack.id, stack.meta),
+            Block::from_state_id(state)
+        );
+    }
+}
+
 #[test]
 fn obtaining_a_recipe_credits_only_the_actual_collector() {
     let mut world = World::new(123);

@@ -1,12 +1,12 @@
-# Minecraft Dungeons and Legends
+# Dungeons and Legends
 
-[Roadmap](README.md) · [Education](education.md)
+[Roadmap](README.md) · [Education](education.md) · [Source keys and direct links](citations.md)
 
 These are separate series with independent version numbers. Dates and links follow the publisher’s launcher feeds as checked December 13, 2026. Version links open the full notes as JSON. Feed dates can differ from the activation dates of particular events.
 
 ## Dungeons
 
-All 24 entries in the [launcher feed](https://launchercontent.mojang.com/v2/dungeonsPatchNotes.json), cross-checked against the [earlier feed](https://launchercontent.mojang.com/dungeonsPatchNotes.json). The first entry is a hotfix. Platform aliases can differ, particularly for 1.4.3.0. The publisher [confirmed 1.17 as the last update](https://www.minecraft.net/en-us/article/dungeons--25-million-players).
+All 24 entries in the [launcher feed](https://launchercontent.mojang.com/v2/dungeonsPatchNotes.json), cross-checked against the [earlier feed](https://launchercontent.mojang.com/dungeonsPatchNotes.json). The first entry is a hotfix. Platform aliases can differ, particularly for 1.4.3.0. The publisher [confirmed 1.17 as the last update · `news:dungeons--25-million-players`](citations.md).
 
 | Date | Version | Change |
 | --- | --- | --- |
@@ -37,15 +37,15 @@ All 24 entries in the [launcher feed](https://launchercontent.mojang.com/v2/dung
 
 ## Dungeons II
 
-The [five official changelogs](https://feedback.minecraft.net/hc/en-us/sections/49286492925453) match the [five launcher records](https://launchercontent.mojang.com/v2/dungeons2PatchNotes.json). The launcher supplies the number for the Steam Deck update. The November balance notice has no build number.
+The [five official changelogs · `section:49286492925453`](citations.md) match the [five launcher records](https://launchercontent.mojang.com/v2/dungeons2PatchNotes.json). The launcher supplies the number for the Steam Deck update. The November balance notice has no build number.
 
 | Date | Version | Change | Article |
 | --- | --- | --- | --- |
-| 2026-10-01 | [1.1.1.0](https://launchercontent.mojang.com/v2/dungeons2PatchNotes/12ff8f286e18f6f3c75365aba1e022ff2b5827f928bdd3b9647f564b1b327853.json) | Steam Deck becomes playable with remaining keyboard limitations. | [Feedback](https://feedback.minecraft.net/hc/en-us/articles/49305373167629) |
-| 2026-10-07 | [1.1.2.0](https://launchercontent.mojang.com/v2/dungeons2PatchNotes/ad09386913bd576564a9ea7f453c8523532d21315eea13d089a718e4c2ac4919.json) | Fixes client and server crashes on Xbox and PC. | [Feedback](https://feedback.minecraft.net/hc/en-us/articles/49427995539981) |
-| 2026-10-22 | [1.1.3.0](https://launchercontent.mojang.com/v2/dungeons2PatchNotes/3ee0eaa522710054914176d0011fa90ca4a1f80a873583c7d6ab32e11e184487.json) | Fixes a local co-op freeze when leaving a session. | [Feedback](https://feedback.minecraft.net/hc/en-us/articles/49736028710541) |
-| 2026-11-16 | [Balance update](https://launchercontent.mojang.com/v2/dungeons2PatchNotes/d7960d0ce4a613c2d0f8d4d1267412bd67326548d23f2bb4df49f219d32c9693.json) | Raises currency limits at sign-in without a client patch. | [Feedback](https://feedback.minecraft.net/hc/en-us/articles/50378149513485) |
-| 2026-12-01 | [1.2.2.0](https://launchercontent.mojang.com/v2/dungeons2PatchNotes/45d1dd7e84e1505dd693d041581413602a5b7ed40b3deee102b95c01e477a54d.json) | Adds new missions, areas and artifact choices. | [Feedback](https://feedback.minecraft.net/hc/en-us/articles/50772984290445) |
+| 2026-10-01 | [1.1.1.0](https://launchercontent.mojang.com/v2/dungeons2PatchNotes/12ff8f286e18f6f3c75365aba1e022ff2b5827f928bdd3b9647f564b1b327853.json) | Steam Deck becomes playable with remaining keyboard limitations. | [Feedback · `feedback:49305373167629`](citations.md) |
+| 2026-10-07 | [1.1.2.0](https://launchercontent.mojang.com/v2/dungeons2PatchNotes/ad09386913bd576564a9ea7f453c8523532d21315eea13d089a718e4c2ac4919.json) | Fixes client and server crashes on Xbox and PC. | [Feedback · `feedback:49427995539981`](citations.md) |
+| 2026-10-22 | [1.1.3.0](https://launchercontent.mojang.com/v2/dungeons2PatchNotes/3ee0eaa522710054914176d0011fa90ca4a1f80a873583c7d6ab32e11e184487.json) | Fixes a local co-op freeze when leaving a session. | [Feedback · `feedback:49736028710541`](citations.md) |
+| 2026-11-16 | [Balance update](https://launchercontent.mojang.com/v2/dungeons2PatchNotes/d7960d0ce4a613c2d0f8d4d1267412bd67326548d23f2bb4df49f219d32c9693.json) | Raises currency limits at sign-in without a client patch. | [Feedback · `feedback:50378149513485`](citations.md) |
+| 2026-12-01 | [1.2.2.0](https://launchercontent.mojang.com/v2/dungeons2PatchNotes/45d1dd7e84e1505dd693d041581413602a5b7ed40b3deee102b95c01e477a54d.json) | Adds new missions, areas and artifact choices. | [Feedback · `feedback:50772984290445`](citations.md) |
 
 ## Legends
 

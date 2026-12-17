@@ -1,6 +1,7 @@
 mod crafting;
 pub mod creative;
 pub mod dragon;
+pub mod eggs;
 pub mod encounter;
 pub mod environment;
 pub mod eyes;
@@ -19,9 +20,9 @@ mod vitals;
 pub use interaction::{Pack, Slot};
 pub use vitals::{Difficulty, Vitals};
 
-pub use crafting::{CraftGrid, Recipe};
+pub use crafting::{CraftGrid, Ingredient, Recipe};
 pub use furnace::Furnace;
-pub use inventory::{Inventory, Stack};
+pub use inventory::{Inventory, ItemSet, Stack};
 
 pub struct ItemDef {
     pub id: u16,
@@ -43,3 +44,6 @@ pub fn item(id: u16) -> Option<&'static ItemDef> {
 pub mod alchemy;
 pub mod enchant;
 pub mod travel;
+
+#[cfg(test)]
+mod validation;

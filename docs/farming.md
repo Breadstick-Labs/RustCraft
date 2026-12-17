@@ -17,6 +17,14 @@ The shore and desert coordinates work with structures on or off. If you created 
 - Both plants need air above the tip. They grow up to three blocks tall, even at night. Leave the base when cutting. Bone meal has no effect on either plant.
 - Stay nearby. Each new section takes 16 random growth checks, averaging about **18 minutes** at normal game speed. Some plants take longer. A second player beside the same field doesn't speed it up.
 
+## Plant a field
+
+Till bare grass or dirt from above or from the side. Aim at the top face or a wall beside the empty planting space. Wheat, pumpkin and melon need farmland. A dry, empty plot eventually turns back to dirt. A planted plot stays tilled through a dry spell.
+
+Give each pumpkin or melon stem good light and leave space beside it over dirt, grass, mycelium or farmland. Harvest the fruit to let that stem produce again. Fruit growing on tilled ground packs it back into dirt. Bone meal ripens wheat and stems in one use. A ripe stem still needs time and room for its fruit.
+
+Nether wart needs soul sand and grows even in darkness in any dimension. Bone meal has no effect. Stay nearby while the plants grow. A harvest takes about 34 minutes on average and the wait varies by plant.
+
 ## Build a flood harvester
 
 ![Two dispensers send water over wheat beds. Loose grain and seeds travel toward the wooden landing. A separate ditch waters the cane behind the field.](harvest.png)
@@ -54,5 +62,25 @@ A loose item sinks in still water. Moving water carries it along the bottom and 
 Natural leaves stay green if they can reach any log in six face-to-face steps through foliage. Check for a high branch or a neighboring tree. After you remove the last support, the crown thins over the next few minutes. Look for saplings and sticks, and occasionally apples from oak.
 
 Shear leaves to take them home. Leaves you place stay in place, including hedges saved as edits in older worlds. Plant oak, birch or spruce saplings in a clear, well-lit patch. Give spruce extra headroom. Bone meal can grow a sapling immediately if the trunk and crown have room.
+
+## Bring animals home
+
+Make two leads from five strings at a crafting table. Fill the top-left square of four slots and the bottom-right corner. Use a lead on a cow, sheep, pig, chicken, mooshroom, calm wolf, snow golem or squid. You can tow an empty boat too. Walk steadily and keep the path clear. A gap over 12 blocks snaps the lead.
+
+Use a fence post to tie all the leads you hold. Use its knot with no animals in tow to take them back. To make one animal lead the others, sneak and use a different animal. Use an empty hand on a tethered animal to release it, or use shears on a knot to free the whole group. Look by the animals for the dropped leads in Survival.
+
+## Try a spawn egg in Creative
+
+Search for **spawn egg** or the creature’s name in the Creative inventory. Pick Block on a creature also selects its egg. Use the egg on a surface with enough room for that creature. A dispenser can hatch an egg in front of its outlet. Regular chicken eggs still behave as projectiles.
+
+Try a sheep egg on a dyed sheep to get a lamb with matching wool. Matching eggs also give you young pigs, cows, chickens, mooshrooms, wolves and villagers. Creative keeps the egg. If you bring a stack into Survival, each successful use takes one.
+
+## Set up a Monster Spawner
+
+1. In Creative, place a **Monster Spawner** on the edge of a sunny grass pen. A fresh cage starts empty.
+2. Use a sheep egg on the cage. Look for the turning sheep inside. Use another species’ egg to change the cage.
+3. Stay within 16 blocks. Leave space up to four blocks away on each side. Six nearby creatures of the same kind pause production. A successful batch starts a delay of 10 to just under 40 seconds.
+
+For mooshrooms use mycelium. For squid, provide water. Zombies need darkness. Server animal and monster settings still apply, and Peaceful removes hostile hatches immediately. Breaking a cage with a pickaxe in Survival gives experience. Even Silk Touch destroys the cage.
 
 [Back to the controls](../README.md#play) · [Back up a world](server.md)

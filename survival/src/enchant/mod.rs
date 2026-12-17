@@ -1,6 +1,8 @@
 //! Table offers use the value distributions and equipment eligibility of Java 1.0.
 mod costs;
 mod launch;
+#[cfg(test)]
+mod validation;
 
 pub use costs::offers;
 use serde::{Deserialize, Serialize};

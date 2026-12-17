@@ -1,10 +1,12 @@
 # Play RustCraft from an agent
 
+For scripted films, use the [Studio MCP server](studio-agents.md) to edit a shot, check timing and preview frames. This guide covers a player in a live world.
+
 `rustcraft-agent` is one headless player. Your model or script decides what to do. The executable handles login, real-time input and a compact first-person view. It needs no display, GPU, microphone, model API key or desktop client. Use a matching RustCraft host. The published preview predates text sessions.
 
 ## Start in a minute
 
-Use the executable beside the dedicated server in a new package. On Windows it is `rustcraft-agent.exe`. To build only the headless tools from source, run the following in the checkout.
+Download the matching [standalone tools](https://rustcraft.breadsticklabs.com/#tools) and extract them. The agent and dedicated server are in the same folder. On Windows it is `rustcraft-agent.exe`. To build only the headless tools from source, run the following in the checkout.
 
 ```sh
 cargo build --locked --profile desktop -p rustcraft-net
@@ -78,9 +80,9 @@ For a private game, start the server with `--private` and set `RUSTCRAFT_JOIN_CO
 
 To verify a direct connection, get the 64 hex characters after `certificate` in the server startup line through a trusted channel. Add `--fingerprint HEX` alongside `--join` in the command or MCP argument list, replacing `HEX` with that value. The agent checks the certificate before sending the invite. Without this option, make the first connection on a trusted network. A persistent profile remembers the certificate for that address and port. If it changes, confirm the replacement with the host before supplying its new fingerprint. Temporary profiles start with no remembered certificates.
 
-To try a complete group with Python 3.9+ and no external packages, run `python examples/agent_party.py target/desktop --count 8` from the checkout or `python agent_party.py . --count 8` inside a package. It starts a disposable loopback server and independent players, has them walk and turn toward visible trees, verifies a group chat message and shuts everything down. Replace the scout policy with calls to your model.
+To try a complete group with Python 3.9+ and no external packages, run `python examples/agent_party.py target/desktop --count 8` from the checkout or substitute the extracted tools folder for `target/desktop`. It starts a disposable loopback server and independent players, has them walk and turn toward visible trees, verifies a group chat message and shuts everything down. Replace the scout policy with calls to your model.
 
-To play a complete expedition, run `python examples/millwater_party.py target/desktop` from the checkout or `python millwater_party.py .` in a package. The first player trades, then a second follows the clue. They swim together, choose different rewards and try collecting twice. The first builds a Waylamp and returns to the wharf. The example checks text observations as it goes. Its route assumes a new seed 64 world with structures, Peaceful difficulty and the starting camera angle.
+To play a complete expedition, run `python examples/millwater_party.py target/desktop` from the checkout or point the same script at the extracted tools folder. The first player trades, then a second follows the clue. They swim together, choose different rewards and try collecting twice. The first builds a Waylamp and returns to the wharf. The example checks text observations as it goes. Its route assumes a new seed 64 world with structures, Peaceful difficulty and the starting camera angle.
 
 **Identity.** The default profile lives under `agents/<hex-encoded name>` in `RUSTCRAFT_DATA_DIR` or RustCraft's local app data. Use `--profile PATH` for an explicit directory. The profile owns a private signing key, host pins and any solo world. Only one running session can lock it. Reuse it to resume on the same host. An explicit profile keeps the same identity even if you change the name. A temporary player gets a fresh identity on every launch. The multiplayer server still saves that character.
 
@@ -91,8 +93,9 @@ To play a complete expedition, run `python examples/millwater_party.py target/de
 - `view` is seven rows of eleven perspective samples, top to bottom and left to right. The center is row 4, column 6. `A3` means material A about three blocks away. A dot means no surface within range and `*` marks a figure. Symbols are local to that response.
 - `legend` gives each material's name and a bearing to its nearest sampled surface. `sightings` gives up to twelve visible figures, creatures or drops. `turn` and `tilt` are rounded relative angles. Copy both into the next request to aim, then check `crosshair`. A moving object can leave the aim point. No absolute position or heading is needed.
 - In a [wheat field](farming.md), look for `Ripe wheat` before harvesting. `Growing wheat` covers every green stage. Water depth and plant growth counters stay private.
-- `crosshair` is null without a sampled surface. Otherwise it reports the name, approximate range and whether normal picking reaches that surface. Reach is five blocks. A reachable block can still require a different tool or valid placement support.
-- `belt` lists nine hotbar slots in order. `slot` starts at 1. Survival reports visible health and food out of 20, level, equipped armor count and air bubbles when applicable. A held compass shows the relative turn toward spawn, a clock shows an approximate hour, and a map shows the surveyed north-up color grid with an RGB legend. Blank map cells are dots.
+- `crosshair` is null without a sampled surface. Otherwise it reports the name, approximate range and whether normal picking reaches that surface. Reach is five blocks. A reachable Tideglass gauge includes `signal` from 0 to 15. A reachable cake includes `slices` from 1 to 6. A reachable block can still require a different tool or valid placement support.
+- A meal or milk needs a held `use` with `ticks` set to 32. A shorter press cancels. Aim away from stations. Use a bed once, then wait with a neutral `play` for 101 ticks. The `activity` field shows ongoing eating, drinking or rest.
+- `belt` lists nine hotbar slots in order. `slot` starts at 1. Survival reports visible health and food out of 20, level, equipped armor count and air bubbles when applicable. `conditions` shows the same Poison, Hunger and Regen countdowns as the belt while they are active. A held compass shows the relative turn toward spawn, a clock shows an approximate hour, and a map shows the surveyed north-up color grid with an RGB legend. Blank map cells are dots.
 
 ## Send controls
 
@@ -130,7 +133,7 @@ Slots are numbered from 1 in row order. The pack has a 2×2 grid and a crafting 
 
 ## Fairness and limits
 
-The text handshake is distinct from graphical protocol 23. The host checks the same identity, code, bans, allowlist and capacity. It runs the same movement, collisions, reach, mining, combat, crafting and permission rules. Text clients never receive the graphical arrival or frame packets. There is no command for arbitrary coordinates, terrain queries, a world seed, an entity list, closed storage or operator actions.
+The text handshake is distinct from graphical protocol 24. The host checks the same identity, code, bans, allowlist and capacity. It runs the same movement, collisions, reach, mining, combat, crafting and permission rules. Text clients never receive the graphical arrival or frame packets. There is no command for arbitrary coordinates, terrain queries, a world seed, an entity list, closed storage or operator actions.
 
 The server casts rays from the player's eyes through the normal block shapes in a 70° vertical, 16:9 perspective. The view stops at the first surface, including glass and liquids. Recognition extends 16 blocks in good light, 10 in dim light and 5 in darkness. Figures must be in front of the camera with an unobstructed ray to their representative point. Their silhouettes are approximate. The low-resolution view can miss small or partly visible objects. It does not reproduce audio, textures or every visual effect. Chat, signs and names come from other players and can contain misleading text.
 

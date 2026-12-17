@@ -1,5 +1,7 @@
 use crate::climate::{Biome, SEA_LEVEL, field, hash};
 use crate::sites;
+
+mod emeralds;
 use crate::{Block, ChunkPos, Column, Generator, HEIGHT, WIDTH};
 
 fn ground(
@@ -159,7 +161,10 @@ fn forest(generator: Generator, seed: u64, column: &mut Column, x0: i64, z0: i64
             let h = hash(seed ^ 27, gx, 0, gz);
             let ax = gx * 7 + (h % 7) as i64;
             let az = gz * 7 + ((h >> 16) % 7) as i64;
-            if generator == Generator::Uplands && crate::millwater::reshapes(ax, az) {
+            if generator.uplands()
+                && generator.has_millwater()
+                && crate::millwater::reshapes(ax, az)
+            {
                 continue;
             }
             let s = generator.base_surface(seed, ax, az);
@@ -303,6 +308,9 @@ pub(crate) fn column(seed: u64, pos: ChunkPos, generator: Generator) -> Column {
                 lz,
             );
         }
+    }
+    if generator.has_emeralds() {
+        emeralds::place(generator, seed, &mut column, pos);
     }
     forest(generator, seed, &mut column, x0, z0);
     if generator.structures() {

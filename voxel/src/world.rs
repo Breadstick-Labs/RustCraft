@@ -12,8 +12,12 @@ pub struct World {
     pub(crate) seed: u64,
     pub(crate) generator: crate::Generator,
     pub(crate) edits: Arc<Edits>,
+    pub(crate) spawners: crate::spawners::Index,
     columns: HashMap<ChunkPos, Column>,
     light_cache: HashMap<ChunkPos, Box<[u8]>>,
+    // Player coordinates belong to the caller. Only keep this step's
+    // displacement until all local players have taken their turn.
+    pub(crate) pushes: Vec<([f32; 3], [f32; 3])>,
 }
 
 impl World {
@@ -25,8 +29,10 @@ impl World {
             seed,
             generator,
             edits: Arc::default(),
+            spawners: Default::default(),
             columns: HashMap::new(),
             light_cache: Default::default(),
+            pushes: Vec::new(),
         }
     }
 
@@ -104,6 +110,39 @@ impl World {
             .get(local(x), y as usize, local(z))
     }
 
+    /// Read a cell without generating a column for an inactive simulation.
+    /// Outside the vertical bounds the value is known even without a column.
+    pub fn loaded_block(&self, [x, y, z]: [i32; 3]) -> Option<Block> {
+        if !(0..HEIGHT as i32).contains(&y) {
+            return Some(Block::Air);
+        }
+        self.loaded(ChunkPos::at(x, z))
+            .map(|column| column.get(local(x), y as usize, local(z)))
+    }
+
+    /// An explicit Chest override is a replacement even if the generated
+    /// cell was also a chest. A write to another cell never changes its source.
+    pub fn chest_source(&mut self, p: [i32; 3]) -> Option<crate::ChestSource> {
+        let [x, y, z] = p;
+        if !self.generator.structures()
+            || !(0..HEIGHT as i32).contains(&y)
+            || self.edited_block(p).is_some()
+        {
+            return None;
+        }
+        self.column(ChunkPos::at(x, z))
+            .chest_source(local(x), y as usize, local(z))
+    }
+
+    /// Check a persisted override without loading or generating its column.
+    pub fn edited_block(&self, [x, y, z]: [i32; 3]) -> Option<Block> {
+        if !(0..HEIGHT as i32).contains(&y) {
+            return None;
+        }
+        let ix = ((y as usize * WIDTH + local(z)) * WIDTH + local(x)) as u16;
+        self.edits.get(&ChunkPos::at(x, z))?.get(&ix).copied()
+    }
+
     pub fn set(&mut self, x: i32, y: i32, z: i32, block: Block) -> bool {
         if !(0..HEIGHT as i32).contains(&y) {
             return false;
@@ -123,7 +162,11 @@ impl World {
             self.invalidate_lighting(pos);
         }
         let edits = Arc::make_mut(&mut self.edits).entry(pos).or_default();
-        Arc::make_mut(edits).insert(((y * WIDTH + z) * WIDTH + x) as u16, block);
+        let index = ((y * WIDTH + z) * WIDTH + x) as u16;
+        Arc::make_mut(edits).insert(index, block);
+        if old.configured_spawner() || block.configured_spawner() {
+            self.spawners.set(pos, index, block);
+        }
         true
     }
 

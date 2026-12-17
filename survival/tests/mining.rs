@@ -31,6 +31,52 @@ fn stone_uses_material_speed_and_separate_environmental_penalties() {
 }
 
 #[test]
+fn held_breaks_and_previews_agree_at_fractional_damage_boundaries() {
+    for (material, tool, duration, drops) in [
+        (4, 0, 201, false),
+        (4, 270, 30, true),
+        (30, 0, 401, false),
+        (49, 270, 2501, false),
+        (56, 285, 26, false),
+        (67, 0, 201, false),
+        (235, 257, 8, true),
+    ] {
+        let result = harvest(material, tool, false, true).unwrap();
+        assert_eq!(result.ticks, duration, "{material} with {tool}");
+        assert_eq!(result.drop.is_some(), drops);
+        let mut life = Life::default();
+        let mut actor = Explorer::default();
+        let mut world = World::new(7);
+        world.set(0, 114, -2, Block::from_launch_id(material).unwrap());
+        actor.pack.items.belt[0] = (tool != 0).then(|| Stack::one(tool));
+        for t in 1..=duration {
+            let out = life.act(&mut world, &mut actor, aim(), true, None);
+            assert_eq!(out.changed, (t == duration).then_some(STONE));
+            if t < duration {
+                assert!((0.0..1.0).contains(&actor.progress));
+            }
+        }
+        assert_eq!(actor.progress, 0.);
+        assert_eq!(
+            life.entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Drop(_))),
+            drops
+        );
+    }
+}
+
+#[test]
+fn plates_and_brewing_stands_drop_without_a_pick() {
+    for (id, product) in [(70, 70), (117, 379)] {
+        let bare = harvest(id, 0, false, true).unwrap();
+        assert_eq!(bare.ticks, 15);
+        assert_eq!(bare.drop, Some(Stack::one(product)));
+        assert_eq!(harvest(id, 270, false, true).unwrap().ticks, 8);
+    }
+}
+
+#[test]
 fn changing_environment_preserves_work_and_switching_slots_does_not() {
     let mut life = Life::default();
     let mut actor = Explorer::default();
@@ -114,4 +160,251 @@ fn one_swing_cannot_damage_an_entity_and_the_block_behind_it() {
         assert_eq!(life.entities[0].health, 19);
         assert_eq!(world.get(0, 114, -2) == Block::Air, mode == Mode::Creative);
     }
+}
+
+fn with_rank(id: u16, spell: u8, rank: u8) -> Stack {
+    let mut stack = Stack::one(id);
+    let roll = (0..2048)
+        .filter_map(|s| rustcraft_survival::enchant::roll(id, 30, s))
+        .find(|effects| effects.level(spell) == rank)
+        .expect("available enchantment");
+    stack.enchant(roll);
+    stack
+}
+
+#[test]
+fn a_real_eye_ray_applies_affinity_only_to_the_water_penalty() {
+    let helmet = with_rank(310, 6, 1);
+    for (grounded, slot, ticks) in [
+        (true, None, 29),
+        (false, None, 141),
+        (true, Some(0), 6),
+        (false, Some(0), 29),
+        (true, Some(1), 29),
+    ] {
+        let mut w = World::new(7);
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        let mut p = Player::new(7);
+        p.relocate(aim().feet);
+        p.yaw = 0.;
+        p.pitch = 0.;
+        a.pack.items.belt[0] = Some(Stack::one(278));
+        if let Some(slot) = slot {
+            a.gear.armor[slot] = Some(helmet);
+        }
+        w.set(0, 112, 0, Block::Stone);
+        w.set(0, 113, 0, Block::Water);
+        w.set(0, 114, 0, Block::Water);
+        w.set(0, 114, -1, Block::Air);
+        w.set(0, 114, -2, Block::Stone);
+        if grounded {
+            p.step(&mut w, Default::default(), false, 0.05);
+        }
+        assert_eq!(p.grounded(), grounded);
+        assert!(w.medium(p.eye().to_array()).is_water());
+        for t in 1..=ticks {
+            let target =
+                rustcraft_survival::placement::target(&mut w, &p, a.pack.items.belt[0]).unwrap();
+            assert_eq!(target.hit.0, STONE);
+            let action = Aim {
+                hit: Some(target.hit),
+                direction: p.forward().into(),
+                ..aim()
+            };
+            let out = life.act_from(&mut w, &mut a, action, true, None, Some(&p));
+            assert_eq!(out.changed, (t == ticks).then_some(STONE));
+        }
+        assert_eq!(a.pack.items.belt[0].unwrap().damage(), 1);
+        assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(4)));
+    }
+}
+
+#[test]
+fn only_transient_changes_keep_work_and_closing_or_losing_aim_clears_it() {
+    let mut world = World::new(7);
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    for (before, after, continues) in [
+        (Block::Furnace, Block::LitFurnace, true),
+        (Block::Furnace, Block::FurnaceEast, false),
+        (Block::IronDoor, Block::OpenIronDoor, true),
+        (Block::Trapdoor, Block::OpenTrapdoor, true),
+        (Block::Tideglass, Block::Tideglass9, true),
+        (Block::Lever, Block::OnLever, true),
+        (Block::StoneButton, Block::DownButton, true),
+        (Block::StonePlate, Block::DownStonePlate, true),
+        (Block::WoodPlate, Block::DownWoodPlate, true),
+        (Block::PoweredRail, Block::ActiveRail, true),
+        (Block::DetectorRail, Block::ActiveDetectorRail, true),
+        (Block::Wool, Block::BlueWool, false),
+        (Block::Slab, Block::BrickSlab, false),
+    ] {
+        life.close(&mut a, aim().feet);
+        assert!(a.mining_cell().is_none());
+        world.set(0, 114, -2, before);
+        life.act(&mut world, &mut a, aim(), true, None);
+        let first = a.progress;
+        world.set(0, 114, -2, after);
+        life.act(&mut world, &mut a, aim(), true, None);
+        assert_eq!(
+            a.progress,
+            first * if continues { 2. } else { 1. },
+            "{before:?}"
+        );
+    }
+    for (target, cmd) in [
+        (Aim { hit: None, ..aim() }, None),
+        (Aim { slot: 9, ..aim() }, None),
+        (aim(), Some(Command::Use)),
+    ] {
+        life.act(&mut world, &mut a, aim(), true, None);
+        assert!(a.progress > 0.);
+        life.act(&mut world, &mut a, target, true, cmd);
+        assert!(a.mining_cell().is_none() && a.progress == 0.);
+    }
+    assert!(life.entities.is_empty());
+}
+
+#[test]
+fn upper_half_never_removes_a_stranger_and_an_unregistered_pair_drops_once() {
+    let mut w = World::new(7);
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    a.pack.items.belt[0] = Some(Stack::one(278));
+    w.set(0, 114, -2, Block::UpperIronDoor);
+    for under in [Block::Stone, Block::WoodDoor, Block::UpperIronDoor] {
+        w.set(0, 113, -2, under);
+        for mode in [Mode::Creative, Mode::Survival] {
+            a.mode = mode;
+            let out = life.act(&mut w, &mut a, aim(), true, None);
+            assert!(out.changed.is_none() && a.mining_cell().is_none());
+            assert_eq!(w.get(0, 113, -2), under);
+        }
+    }
+    w.set(0, 113, -2, Block::IronDoor);
+    for t in 1..=19 {
+        let out = life.act(&mut w, &mut a, aim(), true, None);
+        assert_eq!(out.changed, (t == 19).then_some([0, 113, -2]));
+    }
+    for y in [113, 114] {
+        assert_eq!(w.get(0, y, -2), Block::Air);
+    }
+    assert_eq!(life.entities.len(), 1);
+    assert!(matches!(life.entities[0].body, Body::Drop(s) if s == Stack::one(330)));
+    assert_eq!(a.pack.items.belt[0].unwrap().damage(), 1);
+}
+
+#[test]
+fn shearing_preserves_variant_and_spends_the_last_use_only_on_success() {
+    let mut w = World::new(7);
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    a.pack.items.belt[0] = Some(Stack {
+        meta: 238,
+        ..Stack::one(359)
+    });
+    for b in [Block::Bedrock, Block::Fire, Block::Fern] {
+        w.set(0, 114, -2, b);
+        life.act(&mut w, &mut a, aim(), true, None);
+        assert_eq!(a.pack.items.belt[0].is_none(), b == Block::Fern);
+    }
+    assert_eq!(life.entities.len(), 1);
+    assert!(matches!(
+        life.entities[0].body,
+        Body::Drop(Stack {
+            id: 31,
+            meta: 2,
+            count: 1
+        })
+    ));
+}
+
+#[test]
+fn silk_never_releases_a_silverfish_or_bypasses_a_pick_tier() {
+    let mut w = World::new(7);
+    for (b, id, enchanted, drop, fish) in [
+        (Block::InfestedStone, 278, true, Some(1), false),
+        (Block::InfestedStone, 278, false, None, true),
+        (Block::DiamondOre, 270, true, None, false),
+        (Block::DiamondOre, 278, true, Some(56), false),
+    ] {
+        let mut life = Life::default();
+        let mut a = Explorer::default();
+        a.pack.items.belt[0] = Some(if enchanted {
+            with_rank(id, 33, 1)
+        } else {
+            Stack::one(id)
+        });
+        w.set(0, 114, -2, b);
+        assert!((0..=300).any(|_| {
+            life.act(&mut w, &mut a, aim(), true, None)
+                .changed
+                .is_some()
+        }));
+        let items: Vec<_> = life
+            .entities
+            .iter()
+            .filter_map(|e| {
+                if let Body::Drop(s) = e.body {
+                    Some(s)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(items, drop.map(Stack::one).into_iter().collect::<Vec<_>>());
+        assert_eq!(life.entities.len(), items.len() + usize::from(fish));
+        assert_eq!(
+            life.entities
+                .iter()
+                .any(|e| matches!(e.body, Body::Creature(Creature::Silverfish))),
+            fish
+        );
+        assert!(life.encounter.view(aim().feet).rewards.is_empty());
+    }
+}
+
+#[test]
+fn ore_lights_on_use_or_contact_without_blocking_placement_or_powering_a_wire() {
+    let mut w = World::new(77);
+    let mut life = Life::default();
+    let mut a = Explorer::default();
+    a.pack.items.belt[0] = Some(Stack::one(4));
+    w.set(0, 114, -2, Block::RedstoneOre);
+    w.set(0, 114, -1, Block::Air);
+    let out = life.act(
+        &mut w,
+        &mut a,
+        Aim {
+            can_place: true,
+            ..aim()
+        },
+        false,
+        Some(Command::Use),
+    );
+    assert_eq!(out.changed, Some([0, 114, -1]));
+    assert_eq!(w.get(0, 114, -1), Block::Cobblestone);
+    assert_eq!(w.get(0, 114, -2), Block::GlowingOre);
+    assert!(life.take_changes().contains(&STONE));
+    let mut data = Vec::new();
+    w.snapshot().write_to(&mut data).unwrap();
+    let mut w = World::from_bytes(&data).unwrap();
+    assert_eq!(w.get(0, 114, -2).emission(), 9);
+    assert!((1..=20000).any(|time| {
+        life.environment
+            .tick_phase(&mut w, time, 6000, &[aim().feet]);
+        w.get(0, 114, -2) == Block::RedstoneOre
+    }));
+    let mut player = Player::new(77);
+    player.relocate([0.5, 115., -1.5]);
+    player.step(&mut w, Default::default(), false, 0.05);
+    assert!(player.grounded());
+    player.sneaking = true;
+    life.tick_players(&mut w, [(&a, &player)]);
+    assert_eq!(w.get(0, 114, -2), Block::RedstoneOre);
+    player.sneaking = false;
+    life.tick_players(&mut w, [(&a, &player)]);
+    assert_eq!(w.get(0, 114, -2), Block::GlowingOre);
+    assert_eq!(life.machines.signal(STONE), 0);
 }

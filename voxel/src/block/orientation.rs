@@ -72,14 +72,38 @@ impl Block {
         [Self::CrossGate, Self::OpenCrossGate],
     ];
 
-    // The original single-cell bed and unattached hatch remain valid save
-    // states. Only the new pairs require neighbors at a specific offset.
-    const BEDS: [[Self; 2]; 4] = [
-        [Self::BedFootNorth, Self::BedHeadNorth],
-        [Self::BedFootEast, Self::BedHeadEast],
-        [Self::BedFootSouth, Self::BedHeadSouth],
-        [Self::BedFootWest, Self::BedHeadWest],
-    ];
+    // Red used item metadata 0 before beds could be dyed. Swap it with
+    // white so all other colors line up with the wool and dye palette.
+    pub const fn bed_wool(metadata: u8) -> u8 {
+        match metadata & 15 {
+            0 => 14,
+            14 => 0,
+            other => other,
+        }
+    }
+
+    // Each color has four foot/head pairs in north, east, south, west
+    // order. Only the original red pairs precede the contiguous new ones.
+    pub(super) fn bed_state(meta: usize, turn: usize, head: bool) -> Self {
+        let start = if meta == 0 {
+            Self::BedFootNorth as usize
+        } else {
+            Self::OrangeBedFootNorth as usize + (meta - 1) * 8
+        };
+        Self::ALL[start + turn * 2 + usize::from(head)]
+    }
+
+    pub(super) fn bed_offset(self) -> usize {
+        debug_assert_eq!(self.launch_id(), 26);
+        if self == Self::Bed {
+            0 // Legacy single-cell mattress, with no partner.
+        } else if self.state_id() >= Self::OrangeBedFootNorth.state_id() {
+            8 + self as usize - Self::OrangeBedFootNorth as usize
+        } else {
+            self as usize - Self::BedFootNorth as usize
+        }
+    }
+
     const FURNACES: [[Self; 2]; 4] = [
         [Self::FurnaceNorth, Self::LitFurnaceNorth],
         [Self::FurnaceEast, Self::LitFurnaceEast],
@@ -106,7 +130,7 @@ impl Block {
         [Self::TrapdoorWest, Self::OpenTrapdoorWest],
     ];
     pub fn is_bed_head(self) -> bool {
-        self.launch_id() == 26 && Self::BEDS.iter().any(|row| row[1] == self)
+        self.launch_id() == 26 && self.bed_offset() % 2 == 1
     }
     /// The position and exact state of the other half. Compare both before
     /// removing a neighbor so a partial save cannot erase an unrelated block.
@@ -119,7 +143,7 @@ impl Block {
         let sign = if head { -1 } else { 1 };
         Some((
             std::array::from_fn(|i| at[i] + sign * SIDES[turn][i]),
-            Self::BEDS[turn][usize::from(!head)],
+            Self::bed_state(self.variant() as usize, turn, !head),
         ))
     }
     pub fn is_open_trapdoor(self) -> bool {
@@ -137,11 +161,15 @@ impl Block {
             .find_map(|(dir, row)| row.iter().position(|&b| b == self).map(|part| (dir, part)))
     }
     pub(super) fn turn_to(self, turn: usize) -> Self {
+        if self.launch_id() == 235 {
+            let facing = (turn + 2) % 4;
+            return Self::palette(235)[facing * 16 + usize::from(self.variant())];
+        }
         if self.is_furnace() {
             return Self::FURNACES[(turn + 2) % 4][usize::from(self.launch_id() == 62)];
         }
         if self.launch_id() == 26 {
-            return Self::BEDS[turn][usize::from(self.is_bed_head())];
+            return Self::bed_state(self.variant() as usize, turn, self.is_bed_head());
         }
         if let Some((row, part)) = self.door() {
             return Self::DOORS[row / 4 * 4 + turn][part];
@@ -166,7 +194,8 @@ impl Block {
     pub fn support(self) -> Option<[i32; 3]> {
         match self.launch_id() {
             50 if self == Self::Torch => Some([0, -1, 0]),
-            124 => Some([0, -1, 0]),
+            64 | 71 if !self.is_upper_door() => Some([0, -1, 0]),
+            27 | 28 | 55 | 66 | 70 | 72 | 93 | 94 | 124 | 171 => Some([0, -1, 0]),
             50 | 65 => Some(SIDES[self.rotation()]),
             96 if !matches!(self, Self::Trapdoor | Self::OpenTrapdoor) => {
                 Some(SIDES[self.rotation()])
@@ -180,10 +209,7 @@ impl Block {
                 .iter()
                 .position(|pair| pair.contains(&self))
                 .unwrap_or(2),
-            26 => Self::BEDS
-                .iter()
-                .position(|pair| pair.contains(&self))
-                .unwrap_or(0),
+            26 => self.bed_offset() % 8 / 2,
             96 => Self::HATCHES
                 .iter()
                 .position(|pair| pair.contains(&self))
@@ -213,6 +239,24 @@ impl Block {
             };
         }
         self
+    }
+    /// Strip transient power, heat and light without conflating direction,
+    /// material, color, mounting face or the selected part of a structure.
+    pub fn mining_state(self) -> Self {
+        match self.launch_id() {
+            27 => Self::PoweredRail,
+            28 => Self::DetectorRail,
+            55 => Self::RedstoneWire,
+            62 => self.furnace_state(false),
+            69 => Self::Lever,
+            70 => Self::StonePlate,
+            72 => Self::WoodPlate,
+            77 => Self::StoneButton,
+            64 | 71 | 96 | 107 => self.door_state(self.is_upper_door(), false),
+            74 => Self::RedstoneOre,
+            123 => Self::Tideglass,
+            _ => self,
+        }
     }
     pub fn is_upper_door(self) -> bool {
         self.door().is_some_and(|(_, part)| part >= 2)

@@ -1,0 +1,327 @@
+//! Drive the rendered inventory's hit targets with the same egui events
+//! used by the desktop and browser clients.
+use super::*;
+use PointerButton::{Primary, Secondary};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2};
+
+fn button(pos: Pos2, button: PointerButton, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+struct Screen {
+    ctx: egui::Context,
+    actor: Explorer,
+    wardrobe: crate::skin::Wardrobe,
+    state: Panel,
+    centers: Vec<Pos2>,
+}
+
+impl Screen {
+    fn table() -> Self {
+        let ctx = egui::Context::default();
+        crate::item_art::install(&ctx, &crate::textures::original());
+        let wardrobe = crate::skin::Wardrobe::new(&ctx, crate::skin::ranger());
+        let mut actor = Explorer::default();
+        actor.station = Station::Table([0, 110, 0]);
+        actor.pack.grid.slots[0] = Some(Stack::one(17));
+        let mut s = Self {
+            ctx,
+            actor,
+            wardrobe,
+            state: Panel::default(),
+            centers: vec![],
+        };
+        for _ in 0..3 {
+            assert!(s.frame(vec![]).is_none());
+        }
+        // Nine grid positions, one result, bag, belt.
+        assert_eq!(s.centers.len(), 46);
+        s
+    }
+    fn frame(&mut self, events: Vec<Event>) -> Option<Command> {
+        let mut cmd = None;
+        let out = self.ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(960., 720.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                cmd = panel(
+                    ctx,
+                    &self.actor,
+                    &self.wardrobe,
+                    0,
+                    None,
+                    None,
+                    &mut self.state,
+                );
+            },
+        );
+        self.centers = out
+            .shapes
+            .into_iter()
+            .filter_map(|shape| {
+                if let egui::Shape::Rect(rect) = shape.shape
+                    && rect.rect.size() == egui::Vec2::splat(side(&self.ctx))
+                    && rect.stroke.width > 0.
+                {
+                    return Some(rect.rect.center());
+                }
+                None
+            })
+            .collect();
+        cmd
+    }
+    fn press(&mut self, p: Pos2, button_id: PointerButton) {
+        assert!(
+            self.frame(vec![Event::PointerMoved(p), button(p, button_id, true)])
+                .is_none()
+        );
+    }
+    fn begin_drag(&mut self, src: Pos2, dest: Pos2) {
+        self.press(src, Primary);
+        assert!(self.frame(vec![Event::PointerMoved(dest)]).is_none());
+        assert!(egui::DragAndDrop::has_payload_of_type::<DragStack>(
+            &self.ctx
+        ));
+    }
+}
+
+#[test]
+fn result_click_drag_number_and_right_sweep_emit_only_the_selected_operation() {
+    let mut s = Screen::table();
+    let result = s.centers[9];
+    let bag = s.centers[10];
+    s.press(result, Primary);
+    assert!(matches!(
+        s.frame(vec![button(result, Primary, false)]),
+        Some(Command::TakeOutput(Slot::CraftResult))
+    ));
+    s.begin_drag(result, bag);
+    assert!(matches!(
+        s.frame(vec![button(bag, Primary, false)]),
+        Some(Command::MoveStack(Slot::CraftResult, Slot::Bag(0)))
+    ));
+    let key = |repeat| Event::Key {
+        key: Key::Num9,
+        physical_key: None,
+        pressed: true,
+        repeat,
+        modifiers: Modifiers::NONE,
+    };
+    assert!(matches!(
+        s.frame(vec![Event::PointerMoved(result), key(false)]),
+        Some(Command::SwapBelt(Slot::CraftResult, 8))
+    ));
+    assert!(s.frame(vec![key(true)]).is_none());
+    s.actor.pack.cursor = Some(Stack {
+        count: 3,
+        ..Stack::one(5)
+    });
+    let start = s.centers[3];
+    let end = s.centers[5];
+    s.press(start, Secondary);
+    let spread = s.frame(vec![
+        Event::PointerMoved(end),
+        button(end, Secondary, false),
+    ]);
+    assert!(matches!(spread, Some(Command::Spread(targets)) if targets.count() == 3));
+}
+
+#[test]
+fn changing_the_result_or_table_during_a_drag_cannot_collect_a_new_recipe() {
+    let mut stale = Vec::new();
+    for change in [
+        "recipe",
+        "species",
+        "ingredient",
+        "table",
+        "cursor",
+        "focus",
+        "gone",
+        "other_button",
+    ] {
+        let mut s = Screen::table();
+        if change == "ingredient" {
+            // A mixed pair of boards still makes sticks.
+            for slot in [0, 3] {
+                s.actor.pack.grid.slots[slot] = Some(Stack::one(5));
+            }
+        }
+        let result = s.centers[9];
+        let bag = s.centers[10];
+        s.begin_drag(result, bag);
+        match change {
+            "recipe" => s.actor.pack.grid.slots[0] = Some(Stack::one(42)),
+            "species" | "ingredient" => {
+                let before = s.actor.pack.grid.result(true).unwrap();
+                s.actor.pack.grid.slots[0].as_mut().unwrap().meta = 1;
+                let after = s.actor.pack.grid.result(true).unwrap();
+                assert_eq!(before == after, change == "ingredient");
+            }
+            "table" => s.actor.station = Station::Table([1, 110, 0]),
+            "cursor" => s.actor.pack.cursor = Some(Stack::one(5)),
+            "focus" => {
+                s.frame(vec![Event::WindowFocused(false)]);
+            }
+            "gone" => {
+                s.frame(vec![Event::PointerGone]);
+            }
+            "other_button" => {
+                s.frame(vec![button(bag, Secondary, true)]);
+            }
+            _ => unreachable!(),
+        }
+        let release = if change == "other_button" {
+            Secondary
+        } else {
+            Primary
+        };
+        if let Some(cmd) = s.frame(vec![Event::PointerMoved(bag), button(bag, release, false)]) {
+            stale.push((change, cmd));
+        }
+    }
+    assert!(stale.is_empty(), "{stale:?}");
+}
+
+#[test]
+fn a_cancelled_secondary_press_does_not_turn_into_a_click_on_release() {
+    let mut stale = Vec::new();
+    for change in ["empty", "different", "table", "slot", "gone"] {
+        let mut s = Screen::table();
+        s.actor.pack.cursor = Some(Stack {
+            count: 4,
+            ..Stack::one(5)
+        });
+        let pos = s.centers[4];
+        s.press(pos, Secondary);
+        match change {
+            "empty" => s.actor.pack.cursor = None,
+            "different" => s.actor.pack.cursor = Some(Stack::one(4)),
+            "table" => s.actor.station = Station::Table([1, 110, 0]),
+            "slot" => s.actor.pack.grid.slots[4] = Some(Stack::one(4)),
+            "gone" => {
+                s.frame(vec![Event::PointerGone]);
+            }
+            _ => unreachable!(),
+        }
+        if let Some(cmd) = s.frame(vec![button(pos, Secondary, false)]) {
+            stale.push((change, cmd));
+        }
+    }
+    assert!(stale.is_empty(), "{stale:?}");
+}
+
+#[test]
+fn creative_table_sweeps_cross_all_cells_with_a_single_carried_item() {
+    for mouse in [Secondary, Primary, PointerButton::Middle] {
+        let mut s = Screen::table();
+        s.actor.mode = rustcraft_survival::progress::Mode::Creative;
+        s.actor.pack.cursor = Some(Stack::one(5));
+        let (first, last) = (s.centers[3], s.centers[5]);
+        s.press(first, mouse);
+        assert!(s.frame(vec![Event::PointerMoved(last)]).is_none());
+        let command = s.frame(vec![
+            Event::PointerMoved(first),
+            button(first, mouse, false),
+        ]);
+        assert!(
+            matches!(command, Some(Command::Spread(targets)) if targets.count() == 3),
+            "{mouse:?} {command:?}"
+        );
+    }
+}
+
+#[test]
+fn creative_carried_sweeps_cancel_on_interrupt_or_mode_change() {
+    use rustcraft_survival::progress::Mode;
+    for mouse in [Primary, Secondary, PointerButton::Middle] {
+        for cancel in [
+            "focus", "outside", "cursor", "station", "mode", "other", "gone",
+        ] {
+            let mut s = Screen::table();
+            s.actor.mode = Mode::Creative;
+            s.actor.pack.cursor = Some(Stack::one(5));
+            let (start, end) = (s.centers[3], s.centers[5]);
+            s.press(start, mouse);
+            assert!(s.frame(vec![Event::PointerMoved(end)]).is_none());
+            let mut release = end;
+            match cancel {
+                "focus" => {
+                    s.frame(vec![Event::WindowFocused(false)]);
+                }
+                "outside" => release = Pos2::ZERO,
+                "cursor" => s.actor.pack.cursor = Some(Stack::one(1)),
+                "station" => s.actor.station = Station::Table([1, 110, 0]),
+                "mode" => s.actor.mode = Mode::Survival,
+                "other" => {
+                    let other = if mouse == Secondary {
+                        Primary
+                    } else {
+                        Secondary
+                    };
+                    s.press(end, other);
+                    assert!(s.frame(vec![button(end, other, false)]).is_none());
+                }
+                "gone" => {
+                    s.frame(vec![Event::PointerGone]);
+                }
+                _ => unreachable!(),
+            }
+            let command = s.frame(vec![
+                Event::PointerMoved(release),
+                button(release, mouse, false),
+            ]);
+            assert!(command.is_none(), "{mouse:?} {cancel} {command:?}");
+            assert!(s.state.drag.is_none());
+        }
+    }
+}
+
+#[test]
+fn creative_single_clicks_stay_finite_and_modified_drags_do_not_copy() {
+    let mut s = Screen::table();
+    s.actor.mode = rustcraft_survival::progress::Mode::Creative;
+    s.actor.pack.cursor = Some(Stack::one(5));
+    let (first, last) = (s.centers[3], s.centers[5]);
+    for mouse in [Primary, Secondary, PointerButton::Middle] {
+        if mouse != PointerButton::Middle {
+            s.press(first, mouse);
+            let click = s.frame(vec![button(first, mouse, false)]);
+            assert!(
+                matches!(click, Some(Command::Click(Slot::Grid(3), right)) if right == (mouse == Secondary)),
+                "{click:?}"
+            );
+        }
+        for modifier in [
+            Modifiers::SHIFT,
+            Modifiers::ALT,
+            Modifiers::CTRL,
+            Modifiers::COMMAND,
+        ] {
+            let modified = |pos, pressed| Event::PointerButton {
+                pos,
+                button: mouse,
+                pressed,
+                modifiers: modifier,
+            };
+            assert!(
+                s.frame(vec![Event::PointerMoved(first), modified(first, true)])
+                    .is_none()
+            );
+            assert!(
+                s.frame(vec![Event::PointerMoved(last), modified(last, false)])
+                    .is_none()
+            );
+        }
+    }
+}

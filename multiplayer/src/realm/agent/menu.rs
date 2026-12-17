@@ -82,13 +82,8 @@ pub(super) fn label(s: Option<Stack>) -> Option<String> {
             text.push_str(&format!(" {name} {level}"));
         }
     }
-    if let Some(def) = rustcraft_survival::item(stack.id)
-        && def.wear > 0
-        && stack.damage() > 0
-    {
-        let percent =
-            100 * u32::from(def.wear.saturating_sub(stack.damage())) / u32::from(def.wear);
-        text.push_str(&format!(" ({percent}%)"));
+    if let Some(points) = labels::durability(stack) {
+        text.push_str(&format!(" {points}"));
     }
     Some(text)
 }
@@ -212,4 +207,22 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
     }
     result["slots"] = Value::Object(items);
     result
+}
+
+#[test]
+fn damaged_labels_keep_the_final_point_visible() {
+    let mut pick = Stack::one(278);
+    assert_eq!(label(Some(Stack::one(4))), Some("Cobblestone".into()));
+    for (damage, expected) in [
+        (0, "1562/1562 (100%)"),
+        (1, "1561/1562 (99%)"),
+        (781, "781/1562 (50%)"),
+        (1561, "1/1562 (<1%)"),
+    ] {
+        pick.meta = damage;
+        assert_eq!(
+            label(Some(pick)).unwrap(),
+            format!("Diamond Pickaxe Durability {expected}")
+        );
+    }
 }

@@ -136,6 +136,9 @@ fn decode(mut reader: impl Read, size: u64) -> io::Result<World> {
         {
             return Err(invalid("invalid or duplicate voxel edit"));
         }
+        if block.configured_spawner() {
+            world.spawners.set(pos, index, block);
+        }
     }
     let mut sum = [0u8; 32];
     reader.read_exact(&mut sum)?;

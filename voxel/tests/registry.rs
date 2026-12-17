@@ -70,3 +70,115 @@ fn unsupported_versions_and_states_fail_even_with_a_matching_checksum() {
         assert!(World::from_bytes(&bytes).is_err());
     }
 }
+
+#[test]
+fn all_1_4_states_keep_their_indices_before_the_first_serving() {
+    let names = Block::ALL[..301]
+        .iter()
+        .map(|b| format!("{b:?}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(names)),
+        "da74b2e55fdd27b59511dba64fcf012f6d44046310afcb112c19babb931e024e"
+    );
+    for n in 1..=5 {
+        assert_eq!(Block::cake(n).state_id(), 300 + u16::from(n));
+        assert_eq!(Block::cake(n).cake_slices(), Some(n));
+    }
+    assert_eq!(Block::cake(6), Block::Cake);
+    assert_eq!(Block::cake(0), Block::Air);
+}
+
+#[test]
+fn water_levels_append_to_the_registry_without_changing_existing_saves() {
+    let names = Block::ALL[..312]
+        .iter()
+        .map(|b| format!("{b:?}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(names)),
+        "266721153f9c6cffa50fdaff723346f487a4ae1cabaeb0a90363ad4aa04e1632"
+    );
+    for (level, state) in [(0, 118), (1, 312), (2, 313), (3, 314)] {
+        let b = Block::cauldron(level);
+        assert_eq!(Block::from_state_id(state), Some(b));
+        assert_eq!(b.cauldron_level(), Some(level));
+        assert_eq!((b.launch_id(), b.variant()), (118, 0));
+        assert!(!b.is_fluid() && b.is_solid());
+    }
+    assert_eq!(Block::from_launch_id(118), Some(Block::Cauldron));
+    assert_eq!(Block::Water.cauldron_level(), None);
+}
+
+#[test]
+fn water_does_not_close_the_recess_or_add_a_swimming_surface() {
+    use rustcraft_voxel::{
+        player::{self, Player},
+        shape,
+    };
+    let mut w = World::new(49);
+    for y in 117..=122 {
+        w.set(0, y, 0, Block::Air);
+    }
+    for level in 0..=3 {
+        let b = Block::cauldron(level);
+        w.set(0, 116, 0, b);
+        let shape = shape::at(b, [Block::Air; 4], true);
+        assert_eq!(shape.parts().len(), 5);
+        assert_eq!(shape.parts()[0].max, [16, 5, 16]);
+        let center = [0.5, 116. + 5. / 16., 0.5];
+        assert_eq!(player::standing_on(&mut w, [0, 116, 0]), Some(center));
+        let mut p = Player::in_world(&w);
+        for [x, top, z] in [center, [0.2, 117., 0.5], [0.5, 117., 0.8]] {
+            p.relocate([x, 119., z]);
+            for _ in 0..30 {
+                p.step(&mut w, Default::default(), false, 0.05);
+            }
+            assert!(p.grounded());
+            assert_eq!(p.feet, [x, top, z]);
+            assert!(!player::contact(&mut w, p.feet).water);
+            assert!(!p.obstructed_by_edit(&w));
+        }
+    }
+}
+
+#[test]
+fn the_rim_contents_and_any_obstruction_compete_for_the_first_surface() {
+    use rustcraft_voxel::player::{Player, surface_distance};
+    let mut w = World::new(49);
+    let mut p = Player::in_world(&w);
+    p.pitch = -1.54;
+    p.yaw = 0.;
+    for y in 117..=122 {
+        w.set(0, y, 0, Block::Air);
+    }
+    for (level, top) in [(0, 5.), (1, 8.), (2, 11.), (3, 14.)] {
+        w.set(0, 116, 0, Block::cauldron(level));
+        for (x, height) in [(0.5, top), (0.04, 16.)] {
+            p.relocate([x, 118., 0.5]);
+            let eye = p.eye();
+            let dir = p.forward();
+            let distance = surface_distance(&mut w, [0, 116, 0], eye.into(), dir.into()).unwrap();
+            assert!((eye.y + distance * dir.y - (116. + height / 16.)).abs() < 0.0001);
+            let (cell, d) = p.sight(&mut w, dir, 8.).unwrap();
+            assert_eq!(cell.to_array(), [0, 116, 0]);
+            assert_eq!(d, distance);
+        }
+        // Only the water is in reach at the center, not the basin floor.
+        p.relocate([0.5, 119.82, 0.5]);
+        for bucket in [true, false] {
+            let hit = p.target_with_bucket(&mut w, bucket);
+            assert_eq!(
+                hit.map(|h| h.cell.to_array()),
+                (level > 0).then_some([0, 116, 0])
+            );
+        }
+        w.set(0, 118, 0, Block::Stone);
+        let (first, _) = p.sight(&mut w, p.forward(), 8.).unwrap();
+        assert_eq!(first.to_array(), [0, 118, 0]);
+        assert_eq!(p.target_with_bucket(&mut w, true).unwrap().cell, first);
+        w.set(0, 118, 0, Block::Air);
+    }
+}

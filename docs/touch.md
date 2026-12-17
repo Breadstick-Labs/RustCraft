@@ -1,5 +1,7 @@
 # Playing RustCraft by touch
 
+Select food or a drink, then hold **Eat** or **Drink** above **Use** until the progress bar fills. Let go to cancel. This works even when you're looking at an animal or a station. To rest, tap **Use** on a bed at night or during a thunderstorm. Tap **Use** again to wake early.
+
 Open [Play in browser](https://rustcraft.breadsticklabs.com/play/) in a browser with WebGPU and site storage enabled. On an iPhone or iPad, use [Safari 26 or newer](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/). The game needs HTTPS or localhost. If the device cannot start WebGPU, the loading screen links to the desktop game.
 
 Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to bring up the on-screen keyboard. Landscape gives you more room to look around. You can rotate during play.
@@ -9,7 +11,8 @@ Tap **New game**, choose a mode and tap **Generate world**. Tap a text field to 
 | Left stick | Push to walk, including diagonally. Push all the way forward to sprint when your hunger allows. |
 | Open space | Drag to turn and aim the crosshair. You can move and look at the same time. The name of the targeted block appears below the top controls. |
 | **Mine** | Tap to attack or hold to break a block. Drag while holding to adjust your aim. |
-| **Use** | Place the selected block, interact with a station or use an item. Hold to place repeatedly or draw a bow. |
+| **Use** | Place the selected block, interact with a station or use an item. A click-only accessibility control can send one tap, including to wake up. Hold to place repeatedly or draw a bow. |
+| **Eat** or **Drink** | Hold for 1.6 seconds. This button appears for food, milk, water and drinkable potions. Tap **Use** to feed animals or put items into a dispenser. |
 | **Jump** | Jump or swim up. Double-tap in Creative to toggle flight. Hold while flying to rise. |
 | **Crouch** | Hold to sneak or fly downward. |
 | Bottom row | Tap a slot to select it. |
@@ -25,7 +28,7 @@ Open your backpack and tap **Recipes** above the crafting squares. The crafting 
 
 ### Moving items in Survival
 
-The highlighted button shows what a tap does. **Stack** picks up or places the whole stack. **Split** picks up half, then changes to **Place 1** while you carry items. Tap each destination once. You can also hold a slot for about half a second to split or place one. **Quick** moves a stack between the hotbar and bag or into an open container. Use it on a crafting result to collect as many as your materials and storage allow.
+The highlighted button shows what a tap does. **Stack** picks up or places the whole stack. **Split** picks up half, then changes to **Place 1** while you carry items. Tap each destination once. **Place 1** leaves both stacks alone if the destination holds a different item. You can also hold a slot for about half a second to split or place one. **Quick** moves a stack between the hotbar and bag or into an open container. Use it on a crafting result to collect as many as your materials and storage allow.
 
 Try making a crafting table. Mine a log and walk up to the stump. Open the backpack, tap the log, then tap an empty crafting square. Tap the four planks on the right. Choose **Place 1**, tap all four squares, select **Quick** and tap the table. Tap **Done** and use the table from your hotbar.
 

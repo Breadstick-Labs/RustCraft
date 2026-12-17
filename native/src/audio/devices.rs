@@ -1,0 +1,200 @@
+//! Mix one short buffer per group of confirmed device transitions.
+use super::{Audio, Cue, TAU};
+use rustcraft_voxel::machines::{DeviceEvent, DeviceSound};
+
+impl Audio {
+    pub fn devices(
+        &mut self,
+        events: impl Iterator<Item = DeviceEvent>,
+        previous: u64,
+        now: u64,
+        feet: [f32; 3],
+        gain: f32,
+    ) {
+        if gain <= 0. || previous >= now {
+            return;
+        }
+        // Newest first. A row of switches sounding together uses the
+        // gain of the nearest one. Keep on/off edges and missed ticks.
+        let mut batch: Vec<(DeviceEvent, f32)> = Vec::new();
+        for e in events.take(DeviceEvent::PER_LISTENER) {
+            if e.tick <= previous || now.wrapping_sub(e.tick) >= DeviceEvent::WINDOW {
+                continue;
+            }
+            let Some(level) = e.gain(feet) else { continue };
+            if let Some((_, loudest)) = batch
+                .iter_mut()
+                .find(|(old, _)| old.tick == e.tick && old.sound == e.sound)
+            {
+                *loudest = loudest.max(level);
+            } else {
+                batch.push((e, level));
+            }
+        }
+        if !batch.is_empty() {
+            self.play(Cue::Devices(batch), gain);
+        }
+    }
+}
+
+const RATE: usize = 24_000;
+const PER_TICK: usize = RATE / 20;
+
+// Frequency in Hz, pitch sweep, duration in ms and noisy component.
+// The sound sources are a damped resonator, filtered noise and a brief
+// second impact at the end of the travel for the longer devices.
+fn voice(sound: DeviceSound) -> (f32, f32, usize, f32) {
+    use DeviceSound::*;
+    let spring =
+        |on: bool, hz, duration, grain| (if on { hz * 1.2 } else { hz }, -18., duration, grain);
+    let hinge = |open: bool, hz: f32, duration, grain| {
+        if open {
+            (hz, hz * 0.48, duration, grain)
+        } else {
+            (hz * 1.25, -hz * 0.53, duration * 4 / 5, grain)
+        }
+    };
+    match sound {
+        Lever(on) => spring(on, 363., 84, 0.30),
+        Button(on) => spring(on, 578., 60, 0.20),
+        WoodPlate(on) => (if on { 304. } else { 266. }, -41., 110, 0.44),
+        StonePlate(on) => spring(on, 448., 76, 0.46),
+        WoodDoor(open) => hinge(open, 163., 315, 0.31),
+        IronDoor(open) => hinge(open, 334., 265, 0.22),
+        Gate(open) => hinge(open, 213., 250, 0.36),
+        Hatch(open) => hinge(open, 142., 190, 0.41),
+        Piston(true) => (81., 53., 290, 0.76),
+        Piston(false) => (135., -68., 245, 0.69),
+        Dispense => (232., -154., 145, 0.58),
+        Empty => (278., -73., 91, 0.22),
+    }
+}
+
+pub(super) fn render(events: &[(DeviceEvent, f32)], gain: f32, mut seed: u32) -> Vec<f32> {
+    let Some(first) = events.iter().map(|(e, _)| e.tick).min() else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    for &(e, level) in events {
+        let (hz, sweep, ms, grain) = voice(e.sound);
+        let start = (e.tick - first) as usize * PER_TICK;
+        let len = RATE * ms / 1000;
+        out.resize(out.len().max(start + len), 0_f32);
+        let amplitude = gain * level * e.sound.volume() * 0.25;
+        let mut filtered = 0.;
+        for (i, value) in out[start..start + len].iter_mut().enumerate() {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let n = (seed >> 8) as f32 / 8388608. - 1.;
+            filtered += (n - filtered) * 0.55;
+            let t = i as f32 / RATE as f32;
+            let u = i as f32 / len as f32;
+            let phase = TAU * t * (hz + 0.5 * sweep * u);
+            let ring = phase.sin() + 0.23 * (phase * 2.46).sin();
+            let envelope = if ms >= 150 {
+                let click = (u - 0.76).max(0.);
+                0.33 + 0.55 * (-12. * u).exp() + 56. * click * (-31. * click).exp()
+            } else {
+                (-5. * u).exp()
+            };
+            let fade = (i as f32 / 15.).min(1.) * ((len - i) as f32 / 160.).min(1.);
+            *value += amplitude * envelope * fade * (grain * filtered + (1. - grain) * ring);
+        }
+    }
+    let peak = out.iter().fold(0_f32, |m, x| m.max(x.abs()));
+    if peak > 0.85 * gain {
+        for v in &mut out {
+            *v *= 0.85 * gain / peak;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use DeviceSound::*;
+    use std::sync::mpsc;
+
+    fn event(tick: u64, sound: DeviceSound, x: i32) -> DeviceEvent {
+        DeviceEvent {
+            tick,
+            sound,
+            at: [x, 0, 0],
+        }
+    }
+
+    #[test]
+    fn each_direction_and_family_has_a_distinct_bounded_waveform() {
+        let mut heard = std::collections::HashSet::new();
+        for sound in [
+            Lever(true),
+            Lever(false),
+            Button(true),
+            Button(false),
+            WoodPlate(true),
+            WoodPlate(false),
+            StonePlate(true),
+            StonePlate(false),
+            WoodDoor(true),
+            WoodDoor(false),
+            IronDoor(true),
+            IronDoor(false),
+            Gate(true),
+            Gate(false),
+            Hatch(true),
+            Hatch(false),
+            Piston(true),
+            Piston(false),
+            Dispense,
+            Empty,
+        ] {
+            let batch = [(event(1, sound, 0), 1.)];
+            let wave = render(&batch, 1., 144);
+            let quiet = render(&batch, 0.25, 144);
+            assert!(wave.iter().any(|s| s.abs() > 0.02), "{sound:?}");
+            assert!(wave.iter().all(|s| s.is_finite() && s.abs() <= 0.85));
+            assert!(
+                wave.iter()
+                    .zip(quiet)
+                    .all(|(s, q)| (*s * 0.25 - q).abs() < 1e-6)
+            );
+            assert!(heard.insert(wave.iter().map(|v| (v * 32767.) as i16).collect::<Vec<_>>()));
+        }
+    }
+
+    #[test]
+    fn one_buffer_keeps_timing_and_filters_duplicates_distant_and_expired_actions() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut audio = Audio {
+            tx: Some(tx),
+            ..Default::default()
+        };
+        let events = [
+            event(16, Empty, 0),
+            event(15, Button(false), 0),
+            event(15, Piston(false), 9),
+            event(12, Button(true), 12),
+            event(12, Button(true), 0),
+            event(7, Dispense, 0),
+        ];
+        let mut play =
+            |previous, gain| audio.devices(events.into_iter(), previous, 15, [0.5; 3], gain);
+        play(15, 1.);
+        play(16, 1.);
+        play(10, 0.);
+        assert!(rx.try_recv().is_err());
+        play(6, 1.);
+        let tone = rx.try_recv().unwrap();
+        assert!(rx.try_recv().is_err());
+        let Cue::Devices(ref samples) = tone.cue else {
+            panic!("expected device audio")
+        };
+        assert_eq!(samples.len(), 2);
+        assert!(samples.iter().all(|(_, g)| *g == 1.));
+        let pcm = super::super::render(tone);
+        let loud = |v: &f32| v.abs() > 0.01;
+        assert!(pcm[..PER_TICK].iter().any(loud));
+        assert!(!pcm[2 * PER_TICK..3 * PER_TICK].iter().any(loud));
+        assert!(pcm[3 * PER_TICK..].iter().any(loud));
+    }
+}

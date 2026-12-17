@@ -6,10 +6,15 @@ import { copyFileSync, mkdtempDisposableSync, readFileSync, readdirSync, realpat
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-if (process.argv.length !== 6) {
-  throw new Error('Pass the paths to the 1.1.1 server, 1.1.1 check_server, 1.2 server and 1.2 check_server')
+// The optional fifth argument selects the expected format and Overworld generator.
+// Preserve the 1.1.1 default used in the Millwater release instructions.
+const releases = new Map([['1.1', [1, 2]], ['1.2', [2, 6]], ['1.3', [2, 7]], ['1.4', [2, 9]]])
+const from = process.argv[6] ?? '1.1'
+if (![6, 7].includes(process.argv.length) || !releases.has(from)) {
+  throw new Error('Pass old server, old check_server, new server, new check_server and optionally 1.1, 1.2, 1.3 or 1.4')
 }
-const [previous, oldClient, current, newClient] = process.argv.slice(2).map(p => realpathSync(p))
+const [format, overworld] = releases.get(from)
+const [previous, oldClient, current, newClient] = process.argv.slice(2, 6).map(p => realpathSync(p))
 const root = realpathSync(tmpdir())
 const temp = mkdtempDisposableSync(join(root, 'rustcraft-upgrade-'))
 const folder = realpathSync(temp.path)
@@ -73,16 +78,24 @@ try {
     assert(readFileSync(join(original, name)).equals(readFileSync(join(restored, name))), name)
   }
   await session(current, restored, 'restore', address)
-  const before = terrain(original)
-  const after = terrain(restored)
-  for (const id of [2, 3, 4]) {
-    assert(before.some(([version, generator]) => version === 1 && generator === id))
-    assert(after.some(([version, generator]) => version === 2 && generator === id))
+  const generators = [overworld, 3, 4].sort((a, b) => a - b)
+  let step = 0
+  const verify = (world, expected) => {
+    // The stopped server may retain a previous generation. Export only the
+    // generation named by the active checkpoint before verifying all three files.
+    const snapshot = join(folder, 'verified-' + step++)
+    run(current, ['--world', world, '--backup-to', snapshot])
+    const rows = terrain(snapshot).sort((a, b) => a[1] - b[1])
+    assert.deepEqual(rows, generators.map(id => [expected, id]))
   }
+  verify(original, format)
+  verify(restored, 2)
   await session(current, restored, 'restore', address)
+  verify(restored, 2)
   assert(checkpoint.equals(readFileSync(join(original, 'level.rcnet'))))
   await session(previous, original, 'restore', address)
-  console.log('Both profiles resumed after restore, restart and rollback. All three generators matched.')
+  verify(original, format)
+  console.log('Both profiles resumed after restore, restart and rollback from ' + from + '. All three generators matched.')
 } finally {
   temp.remove()
 }

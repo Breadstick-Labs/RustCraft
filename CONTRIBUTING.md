@@ -27,8 +27,10 @@ CI requires a higher workspace version for game changes. Coordinate the version 
 
 Open a pull request against `main`. Link the issue, describe what you tested and flag any checks you couldn't run. For changes to saves or multiplayer, explain how you checked existing worlds or client and server compatibility.
 
+For item art and rendering changes, use [RustCraft Studio](docs/item-studio.md) to inspect the live models, export contact sheets and compare against a local baseline.
+
 ## Credit and licensing
 
 RustCraft by [Breadstick Labs](https://github.com/Breadstick-Labs/RustCraft) is source-available for noncommercial use. Read the [RustCraft Noncommercial License](LICENSE) before submitting a patch. By submitting a contribution, you agree to license it under those terms and confirm you have permission to do so.
 
-Use original work. Leave Minecraft game files, wiki extracts, research catalogs and private reference material out of commits. Identify any third-party work and its license in your pull request.
+Use original work. Leave third-party game files, wiki extracts, research catalogs and private reference material out of commits. Identify any third-party work and its license in your pull request.

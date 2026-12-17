@@ -7,8 +7,9 @@ use rustcraft_voxel::shape::layer_height;
 enum Shape {
     Air,
     Water,
+    Waterlogged,
     Glass,
-    Leaves,
+    Cutout,
     Model,
     Layer,
     Solid,
@@ -23,8 +24,9 @@ const SHAPES: [Shape; Block::ALL.len()] = {
         table[i] = match Block::ALL[i] {
             Block::Air => Shape::Air,
             b if b.is_water() => Shape::Water,
+            b if b.is_waterlogged() => Shape::Waterlogged,
             Block::Glass => Shape::Glass,
-            b if b.launch_id() == 18 => Shape::Leaves,
+            b if matches!(b.launch_id(), 18 | 253) => Shape::Cutout,
             b if layer_height(b).is_some() => Shape::Layer,
             b if plant(b) || partial_block(b) || crate::machine_art::special(b) => Shape::Model,
             _ => Shape::Solid,
@@ -54,9 +56,13 @@ impl Row {
         match shape {
             Shape::Air => return,
             Shape::Water => self.water |= bit,
+            Shape::Waterlogged => {
+                self.water |= bit;
+                self.models |= bit;
+            }
             Shape::Glass => self.glass |= bit,
-            // Preserve leaf layers and the trunk behind their cutouts.
-            Shape::Leaves => {}
+            // Keep the trunk behind open leaves.
+            Shape::Cutout => {}
             Shape::Layer | Shape::Model => {
                 if matches!(shape, Shape::Layer) {
                     self.layers |= bit;
@@ -177,6 +183,25 @@ impl Faces {
 }
 
 #[test]
+fn partly_transparent_faces_never_hide_the_next_block() {
+    let atlas = crate::textures::original();
+    for &block in Block::ALL {
+        if !solid(block) {
+            continue;
+        }
+        for face in 0..3 {
+            let tile = super::source_tile(block, face) & 511;
+            let (x, y) = (tile % 16 * 16, tile / 16 * 16);
+            let painted = (0..256)
+                .filter(|i| atlas[(x + i % 16, y + i / 16)][3] >= 128)
+                .count();
+            // An entirely empty slot falls back to the vertex color.
+            assert!(matches!(painted, 0 | 256), "{block:?} tile {tile}");
+        }
+    }
+}
+
+#[test]
 fn sparse_planes_match_individual_face_checks_across_borders() {
     // Exercise partial models, water/glass interfaces, all material IDs,
     // section boundaries, and different dimensions of the three plane layouts.
@@ -216,12 +241,16 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
                     p[u] = (i % size[u]) as i32;
                     p[v] = (i / size[u]) as i32;
                     let block = read(p);
+                    if block.is_waterlogged() && axis == 0 && positive {
+                        return true;
+                    }
+                    let block = block.water_material();
                     if custom(block) {
                         return positive
                             && (axis == 0 || axis == 1 && layer_height(block).is_some());
                     }
                     p[axis] += if positive { 1 } else { -1 };
-                    let neighbor = read(p);
+                    let neighbor = read(p).water_material();
                     if axis == 1
                         && positive
                         && !block.is_water()
@@ -232,7 +261,9 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
                     block != Block::Air
                         && (neighbor == Block::Air
                             || custom(neighbor)
-                            || neighbor.launch_id() == 18
+                            // Dyed glass remains a candidate until the
+                            // mesher compares the two color identities.
+                            || matches!(neighbor.launch_id(), 18 | 253)
                             || (neighbor.is_water() && !block.is_water())
                             || (neighbor == Block::Glass && block != neighbor))
                 });

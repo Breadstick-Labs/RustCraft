@@ -56,7 +56,7 @@ impl GameHost {
         let (action, response) = self.operators.run(id, text, tick)?;
         match action {
             Action::None => {}
-            Action::Give(target, item, count) => return self.realm.give(target, item, count),
+            Action::Give(target, item) => return self.realm.give(target, item),
             Action::Teleport(from, to) => self.realm.teleport_to(from, to)?,
             Action::Time(t) => self.realm.set_time(t),
             Action::Kick(target) => {
@@ -85,6 +85,8 @@ pub struct RuleOptions {
     pub spawn_animals: Option<bool>,
     pub spawn_monsters: Option<bool>,
     pub pvp: Option<bool>,
+    pub advance_time: Option<bool>,
+    pub sleep_percentage: Option<u8>,
 }
 impl RuleOptions {
     pub(crate) fn apply(self, rules: &mut rustcraft_survival::rules::ServerRules) {
@@ -96,6 +98,12 @@ impl RuleOptions {
         }
         if let Some(v) = self.spawn_monsters {
             rules.spawn_monsters = v;
+        }
+        if let Some(v) = self.advance_time {
+            rules.advance_time = v;
+        }
+        if let Some(v) = self.sleep_percentage {
+            rules.sleep_percentage = v;
         }
         if let Some(v) = self.pvp {
             rules.pvp = v;

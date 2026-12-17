@@ -7,6 +7,7 @@ use wasm_bindgen::prelude::*;
 #[wasm_bindgen(module = "/src/web/touch.js")]
 extern "C" {
     pub fn touch_mode() -> bool;
+    pub fn touch_meal(label: &str);
     pub fn touch_belt(width: f32, height: f32, creative: bool);
     fn touch_event() -> Option<String>;
     fn touch_sneak() -> bool;
@@ -28,7 +29,12 @@ pub fn hud_top(ctx: &egui::Context, normal: f32, right_width: Option<f32>) -> f3
     }
 }
 
-pub fn touch_input(ctx: &egui::Context, input: &mut egui::RawInput, prefs: &Preferences) {
+pub fn touch_input(
+    ctx: &egui::Context,
+    input: &mut egui::RawInput,
+    prefs: &Preferences,
+    mut meal: impl FnMut(bool),
+) {
     input.modifiers.shift |= touch_sneak();
     input.modifiers.ctrl |= touch_sprint();
     // Drain releases even if we have just switched to a physical mouse.
@@ -37,6 +43,10 @@ pub fn touch_input(ctx: &egui::Context, input: &mut egui::RawInput, prefs: &Pref
             continue;
         };
         let pressed = edge == "+";
+        if action == "consume" {
+            meal(pressed);
+            continue;
+        }
         let modifiers = input.modifiers;
         let button = match action {
             "mine" => Some(PointerButton::Primary),

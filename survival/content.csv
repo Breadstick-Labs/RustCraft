@@ -4,3 +4,35 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 125,Mill Counter,mill_counter,mill_counter,64,0,0
 126,Waylamp,waylamp,waylamp,64,0,0
 127,Dayglass,dayglass,dayglass,64,0,0
+420,Lead,,item.lead,64,0,0
+383,Spawn Egg,,item.monsterPlacer,64,0,0
+251,Concrete,concrete,concrete,64,0,0
+252,Concrete Powder,concrete_powder,concrete_powder,64,0,0
+172,Terracotta,terracotta,terracotta,64,0,0
+159,Terracotta,stained_terracotta,stained_terracotta,64,0,0
+235,Glazed Terracotta,glazed_terracotta,glazed_terracotta,64,0,0
+253,Stained Glass,stained_glass,stained_glass,64,0,0
+160,Stained Glass Pane,stained_glass_pane,stained_glass_pane,64,0,0
+171,Carpet,carpet,carpet,64,0,67
+128,Chiseled Stone Bricks,chiseled_stone_bricks,chiseled_stone_bricks,64,0,0
+129,Smooth Stone,smooth_stone,smooth_stone,64,0,0
+130,Cut Sandstone,cut_sandstone,cut_sandstone,64,0,0
+131,Smooth Sandstone,smooth_sandstone,smooth_sandstone,64,0,0
+132,Chiseled Sandstone,chiseled_sandstone,chiseled_sandstone,64,0,0
+133,End Stone Bricks,end_stone_bricks,end_stone_bricks,64,0,0
+134,Red Nether Bricks,red_nether_bricks,red_nether_bricks,64,0,0
+135,Cracked Nether Bricks,cracked_nether_bricks,cracked_nether_bricks,64,0,0
+405,Nether Brick,,nether_brick,64,0,0
+136,Chiseled Nether Bricks,chiseled_nether_bricks,chiseled_nether_bricks,64,0,0
+137,Masonry Slab,masonry_slab,masonry_slab,64,0,0
+138,Wooden Slab,wooden_slab,wooden_slab,64,0,150
+140,Masonry Stairs,masonry_stairs,masonry_stairs,64,0,0
+141,Plank Stairs,plank_stairs,plank_stairs,64,0,300
+142,Emerald Ore,emerald_ore,emerald_ore,64,0,0
+143,Deepslate Emerald Ore,deepslate_emerald_ore,deepslate_emerald_ore,64,0,0
+144,Block of Emerald,emerald_block,emerald_block,64,0,0
+388,Emerald,,item.minecraft.emerald,64,0,0
+145,Concrete Slab,concrete_slab,concrete_slab,64,0,0
+146,Concrete Stairs,concrete_stairs,concrete_stairs,64,0,0
+147,Wool Slab,wool_slab,wool_slab,64,0,50
+148,Wool Stairs,wool_stairs,wool_stairs,64,0,100

@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RustCraft Studio</title>
+<style>
+:root {color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#11171e;color:#edf3f8}
+body {margin:0 auto;max-width:1040px;padding:0 18px 32px}
+h1 {font-size:24px;line-height:1.1;margin:0 0 6px}
+header {position:sticky;top:0;padding:20px 0 12px;background:#11171efa;z-index:1;border-bottom:1px solid #34414f}
+nav,section,footer {display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+nav {margin:12px 0}
+input,button,select {background:#202d39;border:1px solid #445263;font:inherit;color:inherit;border-radius:6px;padding:6px 10px}
+button:enabled {cursor:pointer}button:disabled {opacity:.45}button:enabled:hover {border-color:#86d9ba}
+input {flex:1;min-width:140px}
+article {padding:16px 0;border-bottom:1px solid #34414f}
+section {justify-content:space-between;margin:0 0 6px}
+small,footer {color:#a6bbcf;font-size:13px}
+.related {display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;margin-bottom:6px}
+.related span {margin-left:4px}
+strong,a {color:#92e4c6}
+a {text-decoration:none} a:hover {text-decoration:underline}
+mark {background:#513621;color:#ffd6a1;padding:1px 6px;border-radius:4px}
+.strip {overflow:auto}
+figure {margin:0;overflow:hidden;position:relative;max-width:100%}
+.strip.zoom figure {max-width:none;width:var(--zoom) !important;image-rendering:pixelated}
+.label button {border:none;padding:0 4px;background:transparent;color:#92e4c6}
+details {margin:6px 0;color:#a6bbcf;font-size:13px}
+summary {cursor:pointer}
+.tiles {display:flex;flex-wrap:wrap;gap:10px;margin:6px 0}
+.grips {display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px;margin:8px 0}
+.grips>div {max-width:100%}
+.grips figure {margin-top:4px;image-rendering:pixelated}
+.tiles button {color:#92e4c6;text-align:left}
+.tile {display:block;width:96px;height:96px;position:relative;overflow:hidden;image-rendering:pixelated;background:#11171e}
+img {position:absolute}
+p {margin:3px 0 8px;font-size:14px;color:#cce0ec}
+p b {color:#f3ca86}
+p.follow b {color:#92e4c6}
+@media (max-height:550px),(max-width:640px) {header {position:static}}
+@media (max-width:640px) {
+  nav {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));font-size:14px}
+  nav>* {min-width:0}
+  input,button,select {padding:6px}
+}
+.label {display:inline-block;font:13px/2 monospace;color:#a6bbcf}
+footer span {margin-right:auto}
+</style>
+<header>
+<section><h1>RustCraft Studio</h1><small><span id="machine"></span> · <a href="terrain.png">Terrain</a> · <a href="sprites.png">Sprites</a> · <a href="studio.png">Viewer</a></small></section>
+<small id="summary"></small>
+<nav>
+<input id="search" type="search" placeholder="Name, ID, ID:meta, #state or tile" aria-label="Search catalog" title="Try terrain:135, sprite:22 or variant:3 to find all uses of a tile">
+<select id="group" aria-label="View">
+<option value="items">Items · Day</option><option value="night">Items · Night</option>
+<option value="states">Block states</option><option value="">All views</option>
+</select>
+<select id="filter" aria-label="Filter">
+<option value="">All entries</option><option value="changed">All changes</option>
+<option value="blank">Invisible in hand</option><option value="low">Lowest hand coverage</option>
+<option value="gap">Gap at frame edge</option>
+<option value="meals">Meal poses</option>
+<option value="connections">Connected blocks</option>
+</select>
+<select id="verdict" aria-label="Initial review" hidden><option value="">All initial reviews</option><option value="missing">Unreviewed</option></select>
+</nav>
+<footer><span id="count" aria-live="polite"></span><button id="prev">Previous</button><button id="next">Next</button></footer>
+</header>
+<main></main>
+<script>
+const data = __ITEM_REPORT__;
+const el = id => document.getElementById(id);
+const labels = {items:'Day', night:'Night', states:'State'};
+const main = document.querySelector('main');
+const search = el('search'), group = el('group'), filter = el('filter');
+const verdict = el('verdict');
+const caseKey = r => (r.group === 'states' ? '#' : '') + r.key;
+const note = r => data.notes[caseKey(r)];
+const verdicts = new Set(Object.values(data.notes).map(o => o.verdict));
+if (verdicts.size) {
+  verdict.hidden = false;
+  for (const label of Array.from(verdicts).sort()) verdict.add(new Option('Initial · ' + label, label));
+}
+const limit = 12;
+let page = 0;
+el('machine').textContent = 'RustCraft ' + data.version + ' · ' + data.device;
+const changes = r => ['Changed', 'Added', 'Removed'].includes(r.status);
+const changed = data.rows.filter(changes).length;
+const total = g => data.rows.filter(r => r.group === g && r.new).length;
+el('summary').textContent = total('items') + ' stacks in two lighting conditions · ' + total('states') +
+  ' block states' + (data.comparison ? ' · ' + changed + ' changed views' : '') +
+  (data.simulation ? ' · Matched simulation ' + data.simulation.revision : '') +
+  (data.sources.length ? ' · Changed atlas ' + data.sources.join(' and ') : '') +
+  (data.mixed ? ' · Different GPU or backend. Check for driver differences.' : '');
+filter.options[1].disabled = !data.comparison;
+if (data.comparison) {
+  const panes = new Set(data.rows.flatMap(r => r.panes));
+  for (const pane of Array.from(panes).sort()) filter.add(new Option('Changed ' + pane, 'pane-' + pane));
+}
+function append(parent, tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  parent.append(node);
+  return node;
+}
+// The material may be a technical block. The picked item can be a
+// separate stack, e.g. the portable cake or a bed of either orientation.
+const linkedStates = new Map();
+for (const [state, {material, pick}] of Object.entries(data.simulation?.links ?? {})) {
+  for (const key of new Set([material, pick])) {
+    if (!key) continue;
+    if (!linkedStates.has(key)) linkedStates.set(key, []);
+    linkedStates.get(key).push(state);
+  }
+}
+const names = new Map(data.rows.map(r => [caseKey(r), (r.new || r.old).name]));
+function related(parent, r) {
+  const state = r.group === 'states' && r.new && data.simulation?.links[r.key];
+  if (r.group === 'states' && !state) return;
+  const links = append(parent, 'small', '');
+  links.className = 'related';
+  function add(view, key, label) {
+    const link = append(links, 'a', label);
+    link.href = '#' + view + '/' + key;
+    link.title = names.get(view === 'states' ? '#' + key : key);
+  }
+  if (state) {
+    add('items', state.material, 'Material ' + state.material);
+    if (state.pick && state.pick !== state.material) add('items', state.pick, 'Picked item ' + state.pick);
+  } else {
+    if (r.group === 'items') add('night', r.key, 'Night view');
+    else add('items', r.key, 'Day view');
+    if (!r.new || !linkedStates.has(r.key)) return;
+    append(links, 'span', 'Related states');
+    for (const key of linkedStates.get(r.key)) add('states', key, '#' + key);
+  }
+}
+function tiles(row) {
+  const result = [];
+  if (row?.tiles?.sprite != null) result.push(['Sprite', 'sprite:' + row.tiles.sprite]);
+  if (row?.tiles?.worn != null) result.push(['Worn', 'sprite:' + row.tiles.worn]);
+  const faces = ['Side','Top','Base'];
+  const roles = row?.tiles?.roles ?? faces;
+  row?.tiles?.terrain?.forEach((id,i) => result.push([roles[i], 'terrain:' + id]));
+  for (const [part, slots] of Object.entries(row?.tiles?.parts ?? {})) {
+    slots.forEach((id,i) => result.push([part + ' ' + faces[i], 'terrain:' + id]));
+  }
+  if (row?.tiles?.water != null) result.push(['Water', 'terrain:' + row.tiles.water]);
+  [...new Set(row?.tiles?.variant)].forEach(id => result.push(['Variant', 'variant:' + id]));
+  return result;
+}
+function addSources(parent, row) {
+  const refs = tiles(row);
+  if (!refs.length) return;
+  const details = append(parent, 'details', '');
+  append(details, 'summary', 'Source tiles · ' + refs.map(([,key]) => key).join(' · '));
+  if (row.tiles.procedural) {
+    append(details, 'p', 'Placed colors come from ' + row.tiles.procedural + '. The terrain tiles show pack assignments only.');
+  }
+  details.ontoggle = () => {
+    if (!details.open || details.querySelector('.tiles')) return;
+    const list = append(details, 'div', '');
+    list.className = 'tiles';
+    for (const [name, key] of refs) {
+      const [atlas, id] = key.split(':');
+      const button = append(list, 'button', name + ' ' + id);
+      button.title = 'Find all uses of ' + key;
+      button.onclick = () => {
+        search.value = key;
+        group.value = filter.value = verdict.value = '';
+        browse(0, true);
+      };
+      const tile = append(button, 'span', '');
+      tile.className = 'tile';
+      const img = append(tile, 'img', '');
+      img.alt = key;
+      const file = {terrain:'terrain.png', sprite:'sprites.png', variant:'variants.png'}[atlas];
+      img.src = new URL(file, new URL(row.sheet, location.href)).href;
+      img.style.width = '1600%';
+      img.style.left = -(id % 16)*100 + '%';
+      img.style.top = -Math.floor(id / 16)*100 + '%';
+    }
+  };
+}
+const largestGap = gaps => Math.max(0, ...Object.values(gaps || {}));
+const gap = row => Math.max(largestGap(row?.grip_gap), largestGap(row?.meal?.gap));
+function addGrips(parent, row, meal = null) {
+  if (!row.grip_sheet) return;
+  const details = append(parent, 'details', '');
+  const pixels = largestGap(meal ? meal.gap : row.grip_gap);
+  const title = meal ? 'Meal pose · Tick ' + meal.tick + ' · First person and explorer' : 'Full hand frames';
+  append(details, 'summary', title + (pixels ? ' · Largest gap ' + pixels + ' px' : ''));
+  details.ontoggle = () => {
+    if (!details.open || details.querySelector('.grips')) return;
+    const list = append(details, 'div', '');
+    list.className = 'grips';
+    const sizes = Object.values(data.frames);
+    const width = sizes.reduce((sum, [w,h]) => sum + w, meal ? data.observer : 0);
+    const height = Math.max(...sizes.map(([w,h]) => h));
+    const frames = Object.entries(data.frames);
+    if (meal) frames.push(['Explorer', [data.observer, height]]);
+    const layers = meal ? [[meal.sheet, meal.row]] : [['grip-bg.png', 0], [row.grip_sheet, row.grip_row]];
+    let x = 0;
+    for (const [ratio, [w,h]] of frames) {
+      const edge = meal ? meal.gap?.[ratio] : row.grip_gap[ratio];
+      let caption = ratio;
+      if (meal && ratio !== 'Explorer') caption += ' · ' + meal.pixels[ratio] + ' px';
+      if (edge !== undefined) caption += ' · ' + (edge === null ? 'Invisible' : (edge ? edge + ' px gap' : 'At edge'));
+      const cell = append(list, 'div', caption);
+      const crop = append(cell, 'figure', '');
+      crop.style.width = w + 'px';
+      crop.style.aspectRatio = w + '/' + h;
+      for (const [name, y] of layers) {
+        const img = append(crop, 'img', '');
+        img.alt = name === 'grip-bg.png' ? '' : row.name + (meal ? ' meal pose · ' : ' in hand · ') + ratio;
+        img.src = new URL(name, new URL(row.sheet, location.href)).href;
+        img.style.width = width/w*100 + '%';
+        img.style.left = -100*x/w + '%';
+        img.style.top = -100*y*height/h + '%';
+      }
+      x += w;
+    }
+  };
+}
+function addConnections(parent, row) {
+  const details = append(parent, 'details', '');
+  append(details, 'summary', 'Connected views');
+  details.ontoggle = () => {
+    if (!details.open || details.querySelector('.grips')) return;
+    const list = append(details, 'div', '');
+    list.className = 'grips';
+    const record = row.stair_turns || row.connections;
+    const panes = row.stair_turns
+      ? [['inner-left','Inner left'],['inner-right','Inner right'],['outer-left','Outer left'],['outer-right','Outer right']]
+      : [['row-x','Row along X'],['row-z','Row along Z'],['corner','Corner'],['cross','Four-way']];
+    for (const [i, [name, label]] of panes.entries()) {
+      if (!record.sha256[name]) continue;
+      const cell = append(list, 'div', label);
+      const crop = append(cell, 'figure', '');
+      crop.style.width = '256px';
+      crop.style.aspectRatio = '4/3';
+      const img = append(crop, 'img', '');
+      img.alt = row.name + ' · ' + label;
+      img.src = new URL(row.stair_turns?.sheet || 'connections.png', new URL(row.sheet, location.href)).href;
+      img.style.width = '400%';
+      img.style.left = -100*i + '%';
+      img.style.top = -100*record.row + '%';
+    }
+  };
+}
+function card(parent, row, label, state) {
+  const [x,y,w,h] = row.rect;
+  const views = 'Day · Reverse · Night' + (row.columns === 3 ? ' · Underside' : '');
+  const coverage = state ? views : row.hand_pixels + ' visible pixels in hand crop';
+  const legend = append(parent, 'span', label + ' · ' + coverage + ' · ');
+  legend.className = 'label';
+  if (row.grip_pixels) {
+    legend.append('Full frames ');
+    for (const [aspect, pixels] of Object.entries(row.grip_pixels)) {
+      append(legend, pixels ? 'span' : 'mark', aspect + ' ' + pixels + ' · ');
+    }
+  }
+  append(legend, 'a', 'Open sheet').href = row.sheet;
+  legend.append(' · ');
+  const toggle = append(legend, 'button', 'Zoom');
+  const strip = append(parent, 'div', '');
+  strip.className = 'strip';
+  const crop = append(strip, 'figure', '');
+  crop.style.width = w + 'px';
+  crop.style.aspectRatio = w + '/' + h;
+  crop.style.setProperty('--zoom', 2*w + 'px');
+  toggle.onclick = () => {
+    const zoom = !strip.classList.contains('zoom');
+    for (const el of parent.querySelectorAll('.strip')) el.classList.toggle('zoom', zoom);
+    for (const button of parent.querySelectorAll('.label button')) {
+      button.textContent = zoom ? 'Fit' : 'Zoom';
+      button.setAttribute('aria-pressed', String(zoom));
+    }
+  };
+  strip.onscroll = () => {
+    for (const other of parent.querySelectorAll('.strip')) {
+      // A three-view baseline runs out of image before the underside.
+      // Don't feed its clipped offset back into the wider current strip.
+      if (strip !== other && strip.scrollLeft !== Math.min(other.scrollLeft, strip.scrollWidth - strip.clientWidth)) {
+        other.scrollLeft = strip.scrollLeft;
+      }
+    }
+  };
+  const img = append(crop, 'img', '');
+  img.alt = row.name + ' ' + label;
+  img.src = row.sheet;
+  img.style.width = row.columns * 100 + '%';
+  img.style.left = (-100*x/w) + '%';
+  img.style.top = (-100*y/h) + '%';
+  addGrips(parent, row);
+  if (row.meal) addGrips(parent, row, row.meal);
+  if (row.connections || row.stair_turns) addConnections(parent, row);
+  addSources(parent, row);
+}
+function show() {
+  const q = search.value.toLowerCase().trim();
+  const rows = data.rows.filter(r => {
+    const item = r.new || r.old;
+    if (q.startsWith('#') ? r.group !== 'states' : group.value && group.value !== r.group) return false;
+    if (filter.value.startsWith('pane-') && !r.panes.includes(filter.value.slice(5))) return false;
+    if (verdict.value === 'missing' ? note(r) : verdict.value && note(r)?.verdict !== verdict.value) return false;
+    if (filter.value === 'changed' && !changes(r)) return false;
+    if (filter.value === 'blank' && r.new?.hand_pixels !== 0 &&
+        !Object.values(r.new?.grip_pixels || {}).includes(0)) return false;
+    if (filter.value === 'low' && r.new?.hand_pixels === undefined) return false;
+    if (filter.value === 'gap' && !gap(r.new)) return false;
+    if (filter.value === 'meals' && !r.new?.meal) return false;
+    if (filter.value === 'connections' && !r.new?.connections && !r.old?.connections
+        && !r.new?.stair_turns && !r.old?.stair_turns) return false;
+    if (q.startsWith('#')) return q === caseKey(r);
+    if (/^(terrain|sprite|variant):\d+$/.test(q)) {
+      return [...tiles(r.new), ...tiles(r.old)].some(([,key]) => key === q);
+    }
+    if (/^\d+(:\d+)?$/.test(q)) return item.key === q || item.key.split(':')[0] === q;
+    const searchable = [item.name, note(r)?.subject, note(r)?.observation, note(r)?.follow_up].join(' ').toLowerCase();
+    return q.split(/\s+/).every(t => searchable.includes(t));
+  });
+  if (filter.value === 'low') rows.sort((a,b) => a.new.hand_pixels - b.new.hand_pixels);
+  if (filter.value === 'gap') rows.sort((a,b) => gap(b.new) - gap(a.new));
+  page = Math.min(page, Math.max(0, Math.ceil(rows.length/limit)-1));
+  const start = page*limit;
+  el('prev').disabled = page === 0;
+  el('next').disabled = start+limit >= rows.length;
+  el('count').textContent = rows.length ? (start+1) + '–' + Math.min(rows.length,start+limit) + ' of ' + rows.length : 'No matches';
+  main.replaceChildren();
+  if (!rows.length) {
+    const empty = append(main, 'article', '');
+    append(empty, 'p', filter.value === 'changed' && !changed
+      ? 'No changed views in this comparison.' : 'No entries match these filters.');
+    append(empty, 'button', 'Browse all entries').onclick = () => {
+      search.value = group.value = filter.value = verdict.value = '';
+      browse(0, true);
+    };
+  }
+  for (const r of rows.slice(start, start+limit)) {
+    const item = r.new || r.old;
+    const entry = append(main, 'article', '');
+    const header = append(entry, 'section', '');
+    const link = append(header, 'a', '');
+    link.href = '#' + r.group + '/' + r.key;
+    link.title = 'Open just this case';
+    append(link, 'strong', labels[r.group] + ' · ' + caseKey(r) + '  ' + item.name);
+    if (changes(r)) append(header,'mark', [r.status, ...r.panes].join(' · '));
+    related(entry, r);
+    const review = note(r);
+    if (review) {
+      const text = append(entry, 'p', '');
+      append(text, 'b', 'Initial review · ' + review.verdict + ' · ' + review.subject + '  —  ');
+      text.append(review.observation);
+      if (review.follow_up) {
+        const result = append(entry, 'p', '');
+        result.className = 'follow';
+        append(result, 'b', 'Follow-up · ');
+        result.append(review.follow_up);
+      }
+    }
+    if (r.old && changes(r)) card(entry, r.old, 'Before', r.group === 'states');
+    if (r.new) card(entry, r.new, 'Current', r.group === 'states');
+  }
+  window.scrollTo(0,0);
+}
+function openCase() {
+  const [view, key] = location.hash.slice(1).split('/');
+  if (!Object.hasOwn(labels, view) || !key) {
+    const params = new URLSearchParams(location.hash.slice(1));
+    search.value = params.get('search') || '';
+    group.value = params.get('group') ?? (changed ? '' : 'items');
+    filter.value = params.get('filter') ?? (changed ? 'changed' : '');
+    verdict.value = params.get('verdict') || '';
+    page = Math.max(0, parseInt(params.get('page'),10) || 0);
+    return show();
+  }
+  search.value = key;
+  group.value = view;
+  filter.value = verdict.value = '';
+  page = 0;
+  show();
+}
+window.addEventListener('hashchange', openCase);
+function browse(index, remember = false) {
+  page = index;
+  const params = new URLSearchParams({page});
+  for (const field of [search, group, filter, verdict]) params.set(field.id, field.value);
+  if (remember) history.pushState(null, '', '#' + params);
+  else history.replaceState(null, '', '#' + params);
+  show();
+}
+for (const field of [search, group, filter, verdict]) field.oninput = () => {
+  if (field === filter) {
+    if (filter.value === 'connections' || filter.value.startsWith('pane-connection ')) group.value = 'states';
+    if (['meals','low','gap'].includes(filter.value) || filter.value.startsWith('pane-meal ')) group.value = 'items';
+  }
+  browse(0);
+};
+el('prev').onclick = () => browse(page-1);
+el('next').onclick = () => browse(page+1);
+openCase();
+</script>
+</html>

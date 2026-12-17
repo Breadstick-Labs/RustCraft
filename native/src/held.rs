@@ -1,6 +1,8 @@
 //! Grip-relative models shared by the first-person camera, articulated
 //! explorers and the inventory preview. Dimensions are in source texels.
 mod model;
+#[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+pub(crate) use model::append as inspect_model;
 
 use crate::terrain::Vertex;
 use glam::{Quat, Vec2, Vec3};
@@ -19,6 +21,20 @@ enum Grip {
     Item,
 }
 
+fn is_axe(stack: Stack) -> bool {
+    matches!(stack.id, 258 | 271 | 275 | 279 | 286)
+}
+
+// The upright axe sprite carries its blade on -X. Both grips swing +X
+// toward the target, so turn the axe around its shaft in the hand.
+fn grip_rotation(stack: Option<Stack>, rotation: Quat) -> Quat {
+    if stack.is_some_and(is_axe) {
+        rotation * Quat::from_rotation_y(PI)
+    } else {
+        rotation
+    }
+}
+
 fn grip(stack: Option<Stack>) -> Grip {
     match stack {
         None => Grip::Arm,
@@ -28,7 +44,9 @@ fn grip(stack: Option<Stack>) -> Grip {
         }
         Some(s) => match rustcraft_voxel::Block::from_item(s.id, s.meta) {
             Some(b) if matches!(b.launch_id(), 50 | 75 | 76) => Grip::Torch,
-            Some(b) if crate::terrain::plant(b) || matches!(b.launch_id(), 65 | 101 | 102) => {
+            Some(b)
+                if crate::terrain::plant(b) || matches!(b.launch_id(), 65 | 101 | 102 | 160) =>
+            {
                 Grip::Panel
             }
             Some(_) => Grip::Block,
@@ -104,6 +122,7 @@ impl Equip {
         }
         Hand {
             stack: self.visible,
+            meal: None,
             pose: pose.filter(|_| self.visible.map(key) == stack.map(key)),
             swing,
             sway: sway + self.follow(look, dt),
@@ -116,6 +135,7 @@ impl Equip {
 #[derive(Clone, Copy)]
 pub struct Hand {
     stack: Option<Stack>,
+    meal: Option<f32>,
     pose: Option<u8>,
     swing: f32,
     sway: Vec2,
@@ -170,6 +190,18 @@ impl Pose {
         }
     }
 
+    fn eat(&mut self, progress: f32) -> f32 {
+        let (weight, bite) = bite_motion(progress);
+        let mouth = Self::new(
+            [4.5, -12.8 + 0.85 * bite, -18.5 + 0.6 * bite],
+            [0.67 - 0.08 * bite, -0.08, -0.34],
+            self.size,
+        );
+        self.wrist = self.wrist.lerp(mouth.wrist, weight);
+        self.rotation = self.rotation.slerp(mouth.rotation, weight);
+        weight
+    }
+
     fn swing(&mut self, grip: Grip, progress: f32) -> f32 {
         let t = progress.clamp(0., 1.);
         if t == 0. || t == 1. {
@@ -199,15 +231,42 @@ impl Pose {
 }
 
 impl Hand {
+    pub fn eating(mut self, item: u16, progress: f32) -> Self {
+        if self.stack.is_some_and(|s| s.id == item) {
+            self.meal = Some(progress);
+        }
+        self
+    }
+
     fn transform(self) -> Pose {
         let grip = grip(self.stack);
         let mut pose = Pose::rest(grip, self.pose);
-        if self.stack.is_some_and(|s| s.id == 44) {
-            // A slab sits on the same palm as a full cube. The half-height
-            // model is centered around its own middle by the mesh builder.
-            pose.wrist.y -= 4. * pose.size;
+        if self.stack.is_some_and(|s| s.id == 26) {
+            // The paired exhibit fits two mattresses across a single grip.
+            // Raise the thinner silhouette enough to show the quilt.
+            pose.wrist.y += 2.5 * pose.size;
         }
-        let reach = pose.swing(grip, self.swing);
+        if self.stack.is_some_and(is_axe) {
+            // Leave room for the outward bevel at rest. The swing still
+            // converges on the usual point of contact.
+            pose.wrist.x = 13.5;
+            pose.wrist.y = -14.75;
+        }
+        if self
+            .stack
+            .and_then(|s| rustcraft_voxel::Block::from_item(s.id, s.meta))
+            .is_some_and(|block| block.stair().is_some())
+        {
+            // Show the near tread above the bottom edge and turn its
+            // left corner into view, even on wide screens.
+            pose.wrist.y += 5. * pose.size;
+            pose.rotation *= Quat::from_rotation_y(-0.17);
+        }
+        let reach = if let Some(t) = self.meal {
+            pose.eat(t)
+        } else {
+            pose.swing(grip, self.swing)
+        };
         // Keep the outside edge anchored to the viewport at rest. During a
         // strike the target stays at the center at every aspect ratio.
         let wide = self.aspect.max(0.1) / (16. / 9.);
@@ -224,9 +283,22 @@ impl Hand {
         pose.wrist.x += self.sway.x * 0.62 * anchor;
         pose.wrist.y += self.sway.y * 0.49 * anchor;
         pose.wrist.x = pose.wrist.x * compact + depth * (wide - 1.).max(0.) / 1.8 * anchor;
-        pose.wrist.y = pose.wrist.y * compact - depth * 0.5 * (1. - compact) * anchor;
+        // Short fixtures can float clear of the hand on compact screens.
+        // Shrink them toward the bottom of the hand projection (1.6*y/depth).
+        // Taller models already run offscreen and need their full height.
+        let fixture = self.stack.is_some_and(|s| {
+            matches!(s.id, 50 | 96 | 111)
+                || rustcraft_voxel::Block::from_item(s.id, s.meta)
+                    .is_some_and(crate::machine_art::special)
+        });
+        let edge = if fixture { 1. / 1.6 } else { 0.5 };
+        // A bite slides inward but keeps contact with the lower edge. If
+        // its Y anchor also slides to zero, the food floats in portrait.
+        let bottom = if self.meal.is_some() { 1. } else { anchor };
+        pose.wrist.y = pose.wrist.y * compact - depth * edge * (1. - compact) * bottom;
         pose.size *= compact;
         pose.wrist.y -= self.lower * depth;
+        pose.rotation = grip_rotation(self.stack, pose.rotation);
         pose
     }
 
@@ -236,11 +308,30 @@ impl Hand {
             out,
             self.stack,
             self.pose,
+            self.meal.is_some_and(|t| bite_motion(t).0 >= 0.5),
             pose.wrist,
             pose.rotation,
             pose.size,
         );
     }
+}
+
+fn bite_motion(progress: f32) -> (f32, f32) {
+    let t = progress.clamp(0., 1.);
+    let lift = (t * 5.).min((1. - t) * 6.).clamp(0., 1.);
+    (lift * lift * (3. - 2. * lift), (TAU * 4. * t).cos())
+}
+
+fn meal_motion(p: &rustcraft_net::Peer) -> (f32, f32) {
+    let tick = p.gesture.meal_tick.unwrap_or(0);
+    bite_motion(f32::from(tick) / rustcraft_survival::life::MEAL_TICKS as f32)
+}
+
+/// During a bite the forearm pivots toward the mouth. Use this same
+/// rotation for the sleeve and grip so they stay together through a turn.
+pub(super) fn forearm(p: &rustcraft_net::Peer, upper: f32) -> Quat {
+    let (lift, bite) = meal_motion(p);
+    Quat::from_rotation_y(0.46 * lift) * Quat::from_rotation_x(upper + (1.74 + 0.08 * bite) * lift)
 }
 
 pub fn arm_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
@@ -250,6 +341,11 @@ pub fn arm_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
     } else {
         stride
     };
+    if p.gesture.meal_tick.is_some() {
+        let (lift, bite) = meal_motion(p);
+        let angle = 0.57 + p.pitch.clamp(-0.8, 0.8) * 0.12 + 0.043 * bite;
+        return (resting + (angle - resting) * lift, -stride);
+    }
     let right = resting + arc(swing) * (1.6 + p.pitch * 0.7) - 0.36 * (swing * PI).sin();
     match p.weapon_pose {
         Some(0) => (1.2 + p.pitch * 0.45, -stride * 0.4),
@@ -260,9 +356,8 @@ pub fn arm_angles(p: &rustcraft_net::Peer, stride: f32) -> (f32, f32) {
 
 /// The wrist and the object use the same shoulder rotation, including when
 /// the player is crouching. The model origin lies on the handle.
-pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, arm: f32, crouch: f32) {
+pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f32, crouch: f32) {
     let Some(stack) = p.held else { return };
-    let body = Quat::from_rotation_y(-p.yaw);
     let bend = Quat::from_rotation_x(arm);
     // Distance is from the arm's center to the grip. Lift is along the
     // model's own axis, so a stem or torch handle stays inside the fist.
@@ -275,19 +370,38 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, arm: f32, crouch: 
         Grip::Item => (2.6, 0.75, -0.91, 0.42, 0.4),
         Grip::Arm => return,
     };
-    let wrist = Vec3::new(6., 23. - crouch, 0.) + bend * Vec3::new(0., -9.3, -offset);
-    let scale = 1.8 / 32.;
-    let center = Vec3::from(p.feet) + body * wrist * scale;
+    let mut wrist = Vec3::new(6., 23. - crouch, 0.) + bend * Vec3::new(0., -9.3, -offset);
     let guard = if p.weapon_pose == Some(0) { 0.89 } else { 0.06 };
-    let orientation = body
-        * bend
+    let mut orientation = bend
         * Quat::from_rotation_z(guard)
         * Quat::from_rotation_x(tilt)
         * Quat::from_rotation_y(yaw);
+    let mut raised = false;
+    if p.gesture.meal_tick.is_some() {
+        let (weight, bite) = meal_motion(p);
+        raised = weight >= 0.5;
+        let lower = forearm(p, arm);
+        let elbow = Vec3::new(6., 23. - crouch, 0.) - bend * Vec3::Y * 5.;
+        let contact = elbow - lower * Vec3::Y * 4.3;
+        wrist = contact
+            + (-lower * Vec3::Z * offset).lerp(Vec3::new(-2.65, 0.90 - 0.16 * bite, -1.58), weight);
+        let face = if matches!(stack.id, 335 | 373) {
+            Quat::from_rotation_y(0.28)
+                * Quat::from_rotation_x(0.37 + 0.22 * bite)
+                * Quat::from_rotation_z(0.18)
+        } else {
+            Quat::from_rotation_y(0.24) * Quat::from_rotation_z(0.25 + 0.10 * bite)
+        };
+        orientation = orientation.slerp(face, weight);
+    }
+    let scale = 1.8 / 32.;
+    let center = Vec3::from(p.feet) + body * wrist * scale;
+    let orientation = body * grip_rotation(Some(stack), orientation);
     model::append(
         out,
         Some(stack),
         p.weapon_pose,
+        raised,
         center + orientation * Vec3::Y * lift * scale,
         orientation,
         scale * size,
@@ -298,12 +412,140 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, arm: f32, crouch: 
 mod tests {
     use super::*;
 
+    #[test]
+    fn all_slabs_rest_on_the_same_palm_in_first_and_third_person() {
+        let positions =
+            |vertices: Vec<Vertex>| vertices.into_iter().map(|v| v.pos).collect::<Vec<_>>();
+        let attached = |held, crouch| {
+            let peer = rustcraft_net::Peer {
+                gesture: Default::default(),
+                held,
+                feet: [0.; 3],
+                armor: [0; 4],
+                yaw: 0.,
+                pitch: 0.,
+                swing: 0,
+                weapon_pose: None,
+                sneak: crouch != 0.,
+                name: String::new(),
+                skin: None,
+            };
+            let mut mesh = vec![];
+            let arm = arm_angles(&peer, 0.).0;
+            attach(&mut mesh, &peer, Quat::IDENTITY, arm, crouch);
+            positions(mesh)
+        };
+        for (id, count) in [(137, 8), (138, 3), (145, 16), (147, 16)] {
+            for meta in 0..count {
+                let stack = Some(Stack {
+                    meta,
+                    ..Stack::one(id)
+                });
+                let original = Some(Stack::one(44));
+                for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                    for swing in [0., 0.5, 1.] {
+                        assert_eq!(
+                            positions(model(stack, swing, aspect)),
+                            positions(model(original, swing, aspect))
+                        );
+                    }
+                }
+                for crouch in [0., 2.] {
+                    assert_eq!(attached(stack, crouch), attached(original, crouch));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn held_and_dropped_masonry_keep_the_high_tile_bits() {
+        for (stack, tile) in [
+            (Stack::one(136), 512),
+            (Stack::one(142), 514),
+            (Stack::one(143), 515),
+            (Stack::one(144), 516),
+            (
+                Stack {
+                    meta: 6,
+                    ..Stack::one(137)
+                },
+                513,
+            ),
+        ] {
+            for swing in [0., 0.5, 1.] {
+                let hand = model(Some(stack), swing, 1.);
+                let mut drop = Vec::new();
+                crate::avatars::miniature(&mut drop, [1., 2., 3.], swing, stack);
+                for mesh in [hand, drop] {
+                    assert!(
+                        mesh.iter()
+                            .any(|v| crate::terrain::tile_index(v.tile) == tile)
+                    );
+                }
+            }
+        }
+    }
+
     fn model(stack: Option<Stack>, swing: f32, aspect: f32) -> Vec<Vertex> {
         let mut vertices = Vec::new();
         Equip::default()
             .view(stack, None, swing, Vec2::ZERO, aspect, None)
             .vertices(&mut vertices);
         vertices
+    }
+
+    #[test]
+    fn axe_cutting_edge_leads_in_both_grips() {
+        for id in [271, 275, 258, 286, 279] {
+            let held = Some(Stack::one(id));
+            // Track two points at equal height on the authored axe. The
+            // bright bevel and the short poll are on opposite sides of the shaft.
+            let mut raw = Vec::new();
+            model::append(&mut raw, held, None, false, Vec3::ZERO, Quat::IDENTITY, 1.);
+            let corner = |x: f32, y: f32| {
+                let point = Quat::from_rotation_z(PI / 4.) * Vec3::new(x - 4.5, 11.5 - y, 0.32);
+                raw.iter()
+                    .position(|v| Vec3::from(v.pos).abs_diff_eq(point, 1e-4))
+                    .unwrap()
+            };
+            let (blade, poll) = (corner(7., 1.), corner(12., 6.));
+            let edge = |vertices: &[Vertex]| {
+                (Vec3::from(vertices[blade].pos) - Vec3::from(vertices[poll].pos)).normalize()
+            };
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let rest = model(held, 0., aspect);
+                let (lo, hi) = projected_extents(&rest, aspect);
+                assert!(edge(&rest).z < 0., "{id} at rest");
+                assert!(
+                    lo.x > 0.6 && hi.x < 1. && hi.y > 1.,
+                    "{id} {aspect}: {lo:?}..{hi:?}"
+                );
+                assert!(edge(&model(held, 0.27, aspect)).z < -0.9, "{id} at contact");
+            }
+
+            for swing in [0, 4] {
+                let peer = rustcraft_net::Peer {
+                    gesture: Default::default(),
+                    held,
+                    feet: [0.; 3],
+                    armor: [0; 4],
+                    yaw: 0.8,
+                    pitch: 0.,
+                    swing,
+                    weapon_pose: None,
+                    sneak: false,
+                    name: String::new(),
+                    skin: None,
+                };
+                let body = Quat::from_rotation_y(-peer.yaw);
+                let arm = arm_angles(&peer, 0.).0;
+                let mut vertices = vec![];
+                attach(&mut vertices, &peer, body, arm, 0.);
+                // Down and forward at rest, forward at the top of the arc.
+                let direction = body.inverse() * edge(&vertices);
+                assert!(direction.z < -0.35, "{id} swing={swing}: {direction:?}");
+            }
+        }
     }
 
     #[test]
@@ -370,6 +612,177 @@ mod tests {
     }
 
     #[test]
+    fn the_slab_shows_its_top_and_front_above_the_hand() {
+        let mut count = 0;
+        for (_, stack, name) in rustcraft_survival::creative::search("") {
+            if !rustcraft_voxel::Block::from_item(stack.id, stack.meta)
+                .is_some_and(|b| b.is_lower_slab())
+            {
+                continue;
+            }
+            count += 1;
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let mesh = model(Some(stack), 0., aspect);
+                let (top, bottom) = projected_extents(&mesh, aspect);
+                assert!(bottom.y >= 1., "{name} at {aspect} floats at {bottom:?}");
+                assert!(top.y < 0.865, "{name} at {aspect} too low at {top:?}");
+            }
+        }
+        assert_eq!(count, 49);
+    }
+
+    #[test]
+    fn both_stair_treads_are_visible_and_the_base_stays_in_the_hand() {
+        for (_, stack, name) in rustcraft_survival::creative::search("") {
+            let Some(block) = rustcraft_voxel::Block::from_item(stack.id, stack.meta) else {
+                continue;
+            };
+            if block.stair().is_none() {
+                continue;
+            }
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let mesh = model(Some(stack), 0., aspect);
+                assert_eq!(mesh.len(), 72);
+                let (base, edge) = projected_extents(&mesh[..36], aspect);
+                let (step, _) = projected_extents(&mesh[36..], aspect);
+                assert!(edge.y >= 1., "{name} at {aspect} floats at {edge:?}");
+                assert!(
+                    base.y < 0.9 && step.y < base.y - 0.04,
+                    "{name} at {aspect}: {base:?} {step:?}"
+                );
+                assert!(
+                    base.x > 0.55 && base.x < step.x - 0.025,
+                    "{name} at {aspect}: {base:?} {step:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn paired_beds_leave_the_pillow_visible_above_the_hand() {
+        for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+            for meta in 0..16 {
+                let stack = Stack {
+                    id: 26,
+                    meta,
+                    count: 1,
+                };
+                let mesh = model(Some(stack), 0., aspect);
+                let (lo, hi) = projected_extents(&mesh, aspect);
+                assert!(
+                    lo.x > 0.55 && lo.y < 0.91 && hi.max_element() >= 1.,
+                    "{meta} at {aspect}: {lo:?}..{hi:?}"
+                );
+                let pillow: Vec<_> = mesh
+                    .into_iter()
+                    .filter(|v| (105..=107).contains(&(v.tile & 511)))
+                    .collect();
+                assert_eq!(pillow.len(), 36);
+                let (lo, _) = projected_extents(&pillow, aspect);
+                assert!(lo.y < 0.91 && lo.x < 1., "{meta} at {aspect}: {lo:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn compact_devices_remain_attached_to_the_frame() {
+        for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+            for id in [
+                27, 28, 50, 55, 63, 66, 68, 69, 70, 72, 75, 76, 77, 93, 94, 96, 111,
+            ] {
+                let vertices = model(Some(Stack::one(id)), 0., aspect);
+                let (lo, hi) = projected_extents(&vertices, aspect);
+                assert!(
+                    lo.x > 0.55 && lo.y < 0.98 && hi.max_element() >= 1.,
+                    "{id} at {aspect}: {lo:?}..{hi:?}"
+                );
+            }
+        }
+    }
+
+    const MEALS: [u16; 18] = [
+        260, 282, 297, 319, 320, 322, 335, 349, 350, 357, 360, 363, 364, 365, 366, 367, 373, 375,
+    ];
+
+    #[test]
+    fn a_bite_stays_connected_to_the_view_and_leaves_the_sight_clear() {
+        for id in MEALS {
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let held = Some(Stack::one(id));
+                let mut equip = Equip::default();
+                let hand = equip.view(held, None, 0., Vec2::ZERO, aspect, None);
+                for tick in 0..=32 {
+                    let mut mesh = Vec::new();
+                    hand.eating(id, tick as f32 / 32.).vertices(&mut mesh);
+                    let (lo, hi) = projected_extents(&mesh, aspect);
+                    assert!(
+                        hi.max_element() >= 1. && lo.x < 1. && lo.y < 1.,
+                        "detached {id} {aspect} {tick}: {lo:?}..{hi:?}"
+                    );
+                    assert!(
+                        lo.y > 0.49 || lo.x > 0.53,
+                        "obscured center {id} {aspect} {tick}: {lo:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn peers_raise_a_visible_serving_to_the_mouth_below_the_eyes() {
+        for id in MEALS {
+            for pitch in [-0.7, 0., 0.7] {
+                for tick in [8, 12, 16, 20, 24] {
+                    let peer = rustcraft_net::Peer {
+                        gesture: rustcraft_survival::life::Gesture {
+                            meal_tick: Some(tick),
+                            ..Default::default()
+                        },
+                        held: Some(Stack::one(id)),
+                        feet: [3., 19., -1.],
+                        armor: [0; 4],
+                        yaw: 0.8,
+                        pitch,
+                        swing: 0,
+                        weapon_pose: None,
+                        sneak: true,
+                        name: String::new(),
+                        skin: None,
+                    };
+                    let right = arm_angles(&peer, 0.3).0;
+                    let mut mesh = vec![];
+                    attach(
+                        &mut mesh,
+                        &peer,
+                        Quat::from_rotation_y(-peer.yaw),
+                        right,
+                        2.,
+                    );
+                    let mut low = Vec3::splat(f32::INFINITY);
+                    let mut high = -low;
+                    for v in mesh {
+                        let local = Quat::from_rotation_y(peer.yaw)
+                            * (Vec3::from(v.pos) - Vec3::from(peer.feet))
+                            * (32. / 1.8)
+                            + Vec3::Y * 2.;
+                        low = low.min(local);
+                        high = high.max(local);
+                    }
+                    let mid = (low + high) * 0.5;
+                    assert!(
+                        (0.3..3.8).contains(&mid.x) && (22.0..25.6).contains(&mid.y) && mid.z < -5.,
+                        "meal displaced {id} {pitch} {tick}: {mid:?}"
+                    );
+                    assert!(
+                        high.y < 28.1 && high.y - low.y > 2.0 && high.x - low.x > 2.0,
+                        "meal covers eyes or is edge-on {id} {pitch} {tick}: {low:?}..{high:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn resting_grips_have_distinct_readable_silhouettes() {
         // Fractional viewport coordinates of the first visible edge.
         // Leave room for original item art and skin overlays.
@@ -378,7 +791,7 @@ mod tests {
             (0, 0.70, 0.71),
             (1, 0.65, 0.73),
             (17, 0.65, 0.73),
-            (44, 0.66, 0.87),
+            (44, 0.66, 0.77),
             (50, 0.82, 0.75),
             (38, 0.80, 0.70),
             (260, 0.76, 0.53),
@@ -463,6 +876,7 @@ mod tests {
     fn third_person_objects_are_visible_in_front_of_the_fist() {
         for id in [38, 44, 50, 102, 260, 264, 278] {
             let peer = rustcraft_net::Peer {
+                gesture: Default::default(),
                 held: Some(Stack::one(id)),
                 feet: [0.; 3],
                 armor: [0; 4],
@@ -476,7 +890,7 @@ mod tests {
             };
             let mut mesh = vec![];
             let arm = arm_angles(&peer, 0.).0;
-            attach(&mut mesh, &peer, arm, 0.);
+            attach(&mut mesh, &peer, Quat::IDENTITY, arm, 0.);
             let mut low = Vec3::splat(f32::INFINITY);
             let mut high = -low;
             for v in &mesh {
@@ -490,7 +904,7 @@ mod tests {
                 "item {id}: {low:?}..{high:?}"
             );
             let mut crouched = vec![];
-            attach(&mut crouched, &peer, arm, 2.);
+            attach(&mut crouched, &peer, Quat::IDENTITY, arm, 2.);
             for (standing, ducking) in mesh.iter().zip(crouched) {
                 let delta = Vec3::from(standing.pos) - Vec3::from(ducking.pos);
                 assert!(delta.abs_diff_eq(Vec3::Y * (1.8 / 16.), 0.0001));

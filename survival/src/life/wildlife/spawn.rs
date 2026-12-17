@@ -22,156 +22,308 @@ impl Creature {
                 | Self::Enderman
         )
     }
-    fn max_hp(self) -> u8 {
+    pub(crate) fn max_hp(self) -> u8 {
         match self {
             Self::Enderman => 40,
-            Self::Skeleton | Self::Zombie | Self::Creeper | Self::Villager => 20,
-            Self::Spider => 16,
+            Self::Skeleton
+            | Self::Zombie
+            | Self::Creeper
+            | Self::Villager
+            | Self::Blaze
+            | Self::Pigman => 20,
+            Self::Spider | Self::Slime | Self::MagmaCube => 16,
+            Self::CaveSpider => 12,
+            Self::Cow | Self::Mooshroom | Self::Pig | Self::Squid | Self::Ghast => 10,
+            Self::Sheep | Self::Wolf | Self::Silverfish => 8,
             Self::Chicken | Self::SnowGolem => 4,
-            _ => 10,
         }
     }
 }
 impl Life {
-    pub(in crate::life) fn spawn_local(
-        &mut self,
+    pub(crate) fn spawn_creature(&mut self, at: Point, kind: Creature) {
+        self.entity(at, Body::Creature(kind), kind.max_hp());
+    }
+
+    pub(crate) fn spawn_position(&self, w: &mut World, p: Cell, kind: Creature) -> Option<Point> {
+        let feet = terrain::spawn_point(w, p, kind)?;
+        self.unoccupied(kind, feet).then_some(feet)
+    }
+
+    fn unoccupied(&self, kind: Creature, feet: Point) -> bool {
+        self.room_for(Mob::unowned(kind, feet, false))
+    }
+
+    pub(super) fn room_for(&self, candidate: Mob) -> bool {
+        !self.entities.iter().filter(|e| e.health > 0).any(|e| {
+            e.collision_body()
+                .is_some_and(|other| candidate.overlaps(other))
+        })
+    }
+
+    fn local_count(&self, feet: Point, kind: Creature, radius: f32) -> usize {
+        self.entities
+            .iter()
+            .filter(|e| {
+                e.health > 0
+                    && matches!(e.body, Body::Creature(k) | Body::Young(k) if k==kind)
+                    && dist(e.at, feet) < radius * radius
+            })
+            .count()
+    }
+
+    pub(in crate::life) fn spawn_near(&mut self, w: &mut World, players: &[Point]) {
+        if self.entities.len() >= 256
+            || (!self.rules.spawn_animals && !self.rules.allows_monsters())
+        {
+            return;
+        }
+        let n = self.time / 160;
+        let feet = players[n as usize % players.len()];
+        let [px, y, pz] = cell(feet);
+        // Judge cave activity by the observer's elevation. A hillside in
+        // the selected column must not turn a surface visit into a cave.
+        let cave = y < w.surface(px, pz).height - 5;
+        let h = mix(w.seed().wrapping_add(n.wrapping_mul(6364136223846793005)));
+        // Most natural ground is unsuitable for farm stock. Try a few
+        // independent sites, still admitting at most one animal per turn.
+        let attempts = if !cave && !self.night() && self.rules.spawn_animals {
+            3
+        } else {
+            1
+        };
+        let resident_count = self.entities.len();
+        for attempt in 0..attempts {
+            let draw = if attempt == 0 { h } else { mix(h ^ attempt) };
+            let dx = 7 + ((draw >> 12) % 7) as i32;
+            let dz = 6 + ((draw >> 16) % 6) as i32;
+            let x = px + if draw & 1 == 0 { dx } else { -dx };
+            let z = pz + if draw & 2 == 0 { dz } else { -dz };
+            self.spawn_local(w, [x, y, z], draw, cave);
+            if self.entities.len() > resident_count {
+                break;
+            }
+        }
+        // Cadence is per round of explorers. A global every-third check
+        // would always select the first member of a party of three.
+        let round = n / players.len() as u64;
+        if round.is_multiple_of(3) && (cave || y <= 48) && self.entities.len() < 256 {
+            self.spawn_from_cage(w, feet, h);
+        }
+    }
+
+    pub(super) fn spawn_local(&mut self, w: &mut World, [x, height, z]: Cell, h: u64, cave: bool) {
+        let choice = if cave {
+            self.cave_candidate(w, x, height, z, h)
+        } else {
+            self.surface_candidate(w, x, z, h)
+        };
+        if let Some((kind, pos)) = choice
+            && self.local_count(pos, kind, 32.) < 3
+        {
+            if kind == Creature::Zombie
+                && recovery::natural(h)
+                && w.light_at(cell(pos), (self.daylight() * 15.).round() as u8) == 0
+            {
+                let mob = recovery::infected(pos, h);
+                if self.spawn_room(w, mob) {
+                    self.spawn_hatchling(w, mob, h);
+                }
+                return;
+            }
+            self.spawn_with_fleece(pos, kind, h);
+            if kind == Creature::Villager {
+                villagers::arrival(w, self.entities.last_mut().unwrap(), true);
+            }
+        }
+    }
+
+    pub(super) fn spawn_with_fleece(&mut self, pos: Point, kind: Creature, h: u64) {
+        self.spawn_creature(pos, kind);
+        if kind == Creature::Sheep {
+            let draw = mix(h ^ self.next_id.rotate_left(19)) % 1000;
+            self.entities.last_mut().unwrap().fleece = match draw {
+                0..=49 => 15,
+                50..=99 => 7,
+                100..=149 => 8,
+                150..=179 => 12,
+                180 => 6,
+                _ => 0,
+            };
+        }
+    }
+
+    fn cave_candidate(
+        &self,
         w: &mut World,
-        feet: Point,
+        x: i32,
+        y: i32,
+        z: i32,
+        h: u64,
+    ) -> Option<(Creature, Point)> {
+        if !self.rules.allows_monsters() {
+            return None;
+        }
+        let slime =
+            mix((x.div_euclid(16) as u64) ^ w.seed() ^ (z.div_euclid(16) as u64).rotate_left(17))
+                .is_multiple_of(10);
+        ((y - 4).max(2)..=(y + 4).min(125)).find_map(|level| {
+            let p = [x, level, z];
+            if at(w, p) != Block::Air {
+                return None;
+            }
+            let kind = if level < 40 && slime {
+                Creature::Slime
+            } else {
+                hostile_kind(h)
+            };
+            let pos = self.spawn_position(w, p, kind)?;
+            (kind == Creature::Slime || !self.illuminated(w, p)).then_some((kind, pos))
+        })
+    }
+
+    fn surface_candidate(
+        &self,
+        w: &mut World,
         x: i32,
         z: i32,
         h: u64,
-        n: u64,
-    ) {
-        if self.entities.len() >= 256 {
+    ) -> Option<(Creature, Point)> {
+        use Creature::*;
+        // A whole water column permits a squid to change depth. A shallow
+        // pool or a farm irrigation channel is not an aquatic habitat.
+        if self.rules.spawn_animals
+            && h.is_multiple_of(3)
+            && let Some(y) = (43..=62)
+                .rev()
+                .find(|&y| (y - 1..=y + 1).all(|level| w.get(x, level, z) == Block::Water))
+        {
+            let pos = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
+            return self.unoccupied(Squid, pos).then_some((Squid, pos));
+        }
+        // Don't descend into a cave under water, or select a tree crown.
+        // Natural ground is near the generator's surface even under grass,
+        // flowers and light snow.
+        let s = w.surface(x, z);
+        let floor = ((s.height - 5).max(1)..=(s.height + 8).min(126))
+            .rev()
+            .find(|&level| {
+                let b = w.get(x, level, z);
+                b.is_fluid() || (b.is_solid() && b.launch_id() != 18 && b.launch_id() != 17)
+            })?;
+        let support = w.get(x, floor, z);
+        let p = [x, floor + 1, z];
+        let kind = if matches!(s.biome, Biome::MushroomIsland | Biome::MushroomShore) {
+            if support != Block::Mycelium {
+                return None;
+            }
+            Mooshroom
+        } else if support == Block::Gravel
+            && (-6..=6).any(|dx| {
+                (1..=4).any(|dy| matches!(w.get(x + dx, floor + dy, z).launch_id(), 5 | 102))
+            })
+        {
+            Villager
+        } else if self.night() {
+            hostile_kind(h)
+        } else {
+            if support != Block::Grass {
+                return None;
+            }
+            if matches!(s.biome, Biome::Forest | Biome::BirchGrove | Biome::Taiga)
+                && h.is_multiple_of(7)
+            {
+                Wolf
+            } else {
+                // Avoid coupling a farm species to the rotating player index.
+                [Sheep, Cow, Pig, Chicken][(mix(h) % 4) as usize]
+            }
+        };
+        if kind.monster() {
+            if !self.rules.allows_monsters() || self.illuminated(w, p) {
+                return None;
+            }
+        } else if !self.rules.spawn_animals
+            || (kind != Villager && w.light_at(p, (self.daylight() * 15.).round() as u8) < 9)
+        {
+            return None;
+        }
+        self.spawn_position(w, p, kind).map(|at| (kind, at))
+    }
+
+    /// One successful cage per scan. A blocked side or a full room
+    /// shouldn't prevent another valid adjacent cell or nearby cage.
+    pub(in crate::life) fn spawn_from_cage(&mut self, w: &mut World, feet: Point, h: u64) {
+        if !self.rules.allows_monsters() {
             return;
         }
-        let s = w.surface(x, z);
-        let y_at = feet[1].floor() as i32;
-        let in_cave = y_at < s.height - 5;
-        let water = (43..=62).rev().find(|&y| at(w, [x, y, z]) == Block::Water);
-        let candidate = if let Some(y) = water
-            && !in_cave
-            && h.is_multiple_of(3)
-        {
-            Some((Creature::Squid, [x, y, z]))
-        } else if in_cave {
-            ((y_at - 4).max(2)..=(y_at + 4).min(125))
-                .find(|&y| {
-                    at(w, [x, y, z]) == Block::Air
-                        && at(w, [x, y + 1, z]) == Block::Air
-                        && at(w, [x, y - 1, z]).is_solid()
-                })
-                .map(|y| {
-                    let kind = if y < 40
-                        && mix((x.div_euclid(16) as u64)
-                            ^ w.seed()
-                            ^ (z.div_euclid(16) as u64).rotate_left(17))
-                        .is_multiple_of(10)
-                    {
-                        Creature::Slime
-                    } else {
-                        [
-                            Creature::Zombie,
-                            Creature::Spider,
-                            Creature::Skeleton,
-                            Creature::Creeper,
-                            Creature::Enderman,
-                        ][(h % 5) as usize]
-                    };
-                    (kind, [x, y, z])
-                })
+        let [px, py, pz] = cell(feet);
+        let nether = w.generator() == Generator::Nether;
+        let sky = if nether {
+            0
         } else {
-            ground(w, x, z).map(|y| {
-                let kind = if matches!(s.biome, Biome::MushroomIsland | Biome::MushroomShore) {
-                    Creature::Mooshroom
-                } else if at(w, [x, y - 1, z]) == Block::Gravel
-                    && (-6..=6).any(|dx| {
-                        matches!(at(w, [x + dx, y + 2, z]), Block::Planks | Block::GlassPane)
-                    })
-                {
-                    Creature::Villager
-                } else if self.night() {
-                    [
-                        Creature::Zombie,
-                        Creature::Skeleton,
-                        Creature::Creeper,
-                        Creature::Spider,
-                        Creature::Enderman,
-                    ][(h % 5) as usize]
-                } else if matches!(s.biome, Biome::Forest | Biome::BirchGrove | Biome::Taiga)
-                    && h.is_multiple_of(7)
-                {
-                    Creature::Wolf
-                } else {
-                    [
-                        Creature::Sheep,
-                        Creature::Cow,
-                        Creature::Pig,
-                        Creature::Chicken,
-                    ][(n % 4) as usize]
-                };
-                (kind, [x, y, z])
-            })
+            (self.daylight() * 15.).round() as u8
         };
-        if let Some((kind, p)) = candidate {
-            let close = self
-                .entities
-                .iter()
-                .filter(|e| {
-                    matches!(e.body, Body::Creature(k) if k == kind)
-                        && dist(e.at, center(p)) < 1024.
-                })
-                .count();
-            let enabled = if kind.monster() {
-                self.rules.allows_monsters()
-            } else {
-                self.rules.spawn_animals
-            };
-            if enabled && close < 3 && (!kind.hostile() || !self.illuminated(w, p)) {
-                self.entity(center(p), Body::Creature(kind), kind.max_hp());
+        let mut cages = Vec::new();
+        for x in px - 12..=px + 12 {
+            for z in pz - 12..=pz + 12 {
+                for y in (py - 6).max(1)..=(py + 6).min(125) {
+                    if w.get(x, y, z) == Block::Spawner {
+                        cages.push([x, y, z]);
+                    }
+                }
             }
         }
-        // Only reachable spawners around an active explorer are simulated.
-        if self.rules.allows_monsters() && n.is_multiple_of(3) && in_cave {
-            let [px, py, pz] = cell(feet);
-            for sx in px - 12..=px + 12 {
-                for sz in pz - 12..=pz + 12 {
-                    for sy in (py - 6).max(1)..=(py + 6).min(125) {
-                        let sp = [sx, sy, sz];
-                        if at(w, sp) != Block::Spawner
-                            || self.illuminated(w, [sp[0], sp[1] + 1, sp[2]])
-                        {
-                            continue;
-                        }
-                        let kind = if rustcraft_voxel::strongholds(w.seed())
-                            .iter()
-                            .any(|[x, z]| (sx - x).abs() < 8 && (sz - z).abs() < 12)
-                        {
-                            Creature::Silverfish
-                        } else if (sz - 4..=sz + 4).any(|z| at(w, [sx, sy + 1, z]) == Block::Cobweb)
-                        {
-                            Creature::CaveSpider
-                        } else if h & 1 == 0 {
-                            Creature::Zombie
-                        } else {
-                            Creature::Skeleton
-                        };
-                        let p = [sx + 1, sy, sz];
-                        if at(w, p) == Block::Air
-                            && self
-                                .entities
-                                .iter()
-                                .filter(|e| {
-                                    matches!(e.body, Body::Creature(k) if k == kind)
-                                        && dist(e.at, center(sp)) < 256.
-                                })
-                                .count()
-                                < 4
-                        {
-                            self.entity(center(p), Body::Creature(kind), kind.max_hp());
-                        }
-                        return;
-                    }
+        cages.sort_by(|&a, &b| dist(center(a), feet).total_cmp(&dist(center(b), feet)));
+        for [x, y, z] in cages {
+            let kind = if nether {
+                Creature::Blaze
+            } else if rustcraft_voxel::strongholds(w.seed())
+                .iter()
+                .any(|[sx, sz]| x == *sx && y == 25 && z == *sz + 5)
+            {
+                Creature::Silverfish
+            } else if (z - 4..=z + 4).any(|dz| w.get(x, y + 1, dz) == Block::Cobweb) {
+                Creature::CaveSpider
+            } else if h & 1 == 0 {
+                Creature::Zombie
+            } else {
+                Creature::Skeleton
+            };
+            // Lava near the chamber permits these two species. A
+            // torch at the cage still suppresses both.
+            let light = if matches!(kind, Creature::Blaze | Creature::Silverfish) {
+                11
+            } else {
+                7
+            };
+            if w.light_at([x, y + 1, z], sky) > light
+                || self.local_count(center([x, y, z]), kind, 16.) >= 4
+            {
+                continue;
+            }
+            for [dx, dz] in [
+                [1, 0],
+                [-1, 0],
+                [0, 1],
+                [0, -1],
+                [1, 1],
+                [-1, 1],
+                [1, -1],
+                [-1, -1],
+                [0, 2],
+                [0, -2],
+                [2, 0],
+                [-2, 0],
+            ] {
+                let p = [x + dx, y, z + dz];
+                if let Some(pos) = self.spawn_position(w, p, kind)
+                    && dist(feet, pos) > 2.25
+                    && (dx.abs() < 2 && dz.abs() < 2
+                        || w.get(x + dx / 2, y, z + dz / 2) == Block::Air)
+                    && w.light_at(p, sky) <= light
+                {
+                    self.spawn_creature(pos, kind);
+                    return;
                 }
             }
         }
@@ -183,11 +335,15 @@ impl Life {
             for yy in y - 2..=y {
                 self.change(w, [x, yy, z], Block::Air);
             }
-            self.entity(
-                center([x, y - 2, z]),
-                Body::Creature(Creature::SnowGolem),
-                4,
+            self.spawn_creature(
+                [x as f32 + 0.5, (y - 2) as f32, z as f32 + 0.5],
+                Creature::SnowGolem,
             );
         }
     }
+}
+
+fn hostile_kind(h: u64) -> Creature {
+    use Creature::*;
+    [Zombie, Skeleton, Creeper, Spider, Enderman][(h % 5) as usize]
 }

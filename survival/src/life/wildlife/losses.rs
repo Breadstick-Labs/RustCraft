@@ -1,0 +1,150 @@
+//! Shared removal and transformation rules for simulated creatures.
+use super::*;
+use Creature::*;
+
+impl Creature {
+    pub(super) fn fireproof(self) -> bool {
+        matches!(self, Blaze | MagmaCube | Ghast | Pigman)
+    }
+}
+
+impl Mob {
+    /// Use the same waterline and basin rim as players, with this animal's
+    /// body size. A passive pen must not generate the next column just for
+    /// a sample at its edge. An unloaded pen keeps its existing timer.
+    pub(super) fn quench(
+        self,
+        w: &mut World,
+        env: &mut crate::environment::Environment,
+        now: u64,
+        simulated: bool,
+    ) -> bool {
+        let p @ [x, _, z] = cell(self.at);
+        if !simulated && w.loaded(rustcraft_voxel::ChunkPos::at(x, z)).is_none() {
+            return false;
+        }
+        let body =
+            rustcraft_voxel::player::body_contact(self.at, self.radius(), self.height(), |q| {
+                if simulated {
+                    at(w, q)
+                } else {
+                    w.loaded_block(q).unwrap_or(Block::Air)
+                }
+            });
+        if body.water {
+            return true;
+        }
+        // An animal still alight on entry spends one measure. The vessel
+        // and all of its support faces stay in place.
+        if body.cauldron_water > 0 && env.set(w, now, p, Block::cauldron(body.cauldron_water - 1)) {
+            return true;
+        }
+        let top = (self.at[1] + self.height()).ceil() as i32;
+        env.weather.precipitation_from(w, [x, top, z])
+            == Some(crate::environment::Precipitation::Rain)
+    }
+}
+
+impl Life {
+    /// Lightning can change a pig's body without creating a second resident.
+    /// Keep the hit and the burn when a monster cannot occupy that space.
+    pub(in crate::life) fn strike_creatures(
+        &mut self,
+        w: &mut World,
+        strike: crate::environment::Lightning,
+    ) {
+        for entity in &mut self.entities {
+            let kind = match entity.body {
+                Body::Creature(k) | Body::Young(k) => k,
+                _ => continue,
+            };
+            if entity.health == 0 || !strike.hits(w, entity.at) {
+                continue;
+            }
+            let id = entity.id;
+            if kind == Pig
+                && self.rules.allows_monsters()
+                && terrain::fits(w, Mob::unowned(Pigman, entity.at, false), entity.at)
+            {
+                self.environment.love.remove(&id);
+                self.environment.cooldown.remove(&id);
+                self.families.forget(id);
+                self.burning.remove(&id);
+                self.creature_recovery.remove(&id);
+                self.brains.remove(&id);
+                entity.body = Body::Creature(Pigman);
+                entity.health = Pigman.max_hp();
+                continue;
+            }
+            if kind == Creeper {
+                self.charged_creepers.insert(id);
+            }
+            entity.health = entity.health.saturating_sub(5);
+            if !kind.fireproof() {
+                self.burning.insert(id, self.time + 60);
+            }
+        }
+    }
+
+    /// Called once, after removal. Ownership of the hit and its experience
+    /// are resolved by the caller. Environmental losses have no owner.
+    pub(in crate::life) fn finish_creature(&mut self, w: &mut World, mut e: Entity, looting: u8) {
+        let id = e.id;
+        self.creature_loot(&e, looting);
+        self.release_gear(&e, Some(looting));
+        if let Body::Creature(kind @ (Slime | MagmaCube)) = e.body {
+            self.split_cube(w, kind, e.at, id);
+        }
+        self.environment.love.remove(&id);
+        self.environment.cooldown.remove(&id);
+        self.environment.angry.remove(&id);
+        self.environment.owner.remove(&id);
+        self.environment.sitting.remove(&id);
+        self.environment.shorn.remove(&id);
+        self.families.forget(id);
+        self.careers.remove(&id);
+        self.creature_recovery.remove(&id);
+        self.creeper_fuses.remove(&id);
+        self.brains.remove(&id);
+        if self.charged_creepers.remove(&id) {
+            e.body = Body::ChargedCreeper;
+        }
+        self.defeated.push((self.time + 4, e));
+    }
+
+    fn split_cube(&mut self, w: &mut World, kind: Creature, at: Point, id: u64) {
+        // Match the simulation's per-individual draw. Removing a different
+        // parent first must not change the size of this group.
+        let draw = mix(w.seed() ^ id.rotate_left(31) ^ self.time);
+        let mut remaining = 2 + draw % 3;
+        let child = Mob::unowned(kind, at, true);
+        if !terrain::fits(w, child, at) {
+            return;
+        }
+        // Four non-overlapping corners fit inside the original footprint.
+        // Prefer opposite corners, then try edges and center in a tight space.
+        for [dx, dz] in [
+            [-0.22, -0.22],
+            [0.22, 0.22],
+            [0.22, -0.22],
+            [-0.22, 0.22],
+            [-0.22, 0.],
+            [0.22, 0.],
+            [0., -0.22],
+            [0., 0.22],
+            [0., 0.],
+        ] {
+            let candidate = Mob {
+                at: [at[0] + dx, at[1], at[2] + dz],
+                ..child
+            };
+            if terrain::fits(w, candidate, candidate.at) && self.room_for(candidate) {
+                self.entity(candidate.at, Body::Young(kind), 2);
+                remaining -= 1;
+                if remaining == 0 {
+                    break;
+                }
+            }
+        }
+    }
+}

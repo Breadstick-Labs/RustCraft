@@ -1,0 +1,172 @@
+"""Independent checks for shared station inputs, contents and rewards."""
+from checks import expect, require
+
+
+def validate_furnace_credit(cases):
+    # Compare a full batch of twenty against the recipe keys independently.
+    batches = dict(zip("4 12 14 15 16 17 21 56 73 81 319 337 349 363 365".split(),
+                       (2, 2, 20, 14, 2, 3, 4, 20, 14, 20, 7, 6, 7, 7, 7), strict=True))
+    batches["82:0"] = 7
+    batches.update({"142:0": 20, "143:0": 20})
+    batches.update({f"{i}:0": 2 for i in (1, 24, 87, 98, 112)})
+    batches.update({f"159:{meta}": 2 for meta in range(16)})
+    require("smelt_xp", cases.get("smelt_xp", {}).keys(), batches.keys())
+    require("smelting XP products", batches.keys(), cases["smelt"].keys())
+    for key, total in batches.items():
+        first = 7 * total // 20
+        expect(cases["smelt_xp"][key], f"smelt_xp/{key}", output=cases["smelt"][key]["output"],
+               items=20, ticks=4000, first_items=7, second_items=13, first_xp=first,
+               second_xp=total - first, total_xp=total)
+    require("smelt_take", cases.get("smelt_take", {}).keys(),
+            (f"{action}/{room}" for action in "left right quick take drag key".split()
+             for room in (0, 1, 9, 64)))
+    for key, row in cases["smelt_take"].items():
+        taken = min(9, int(key.split("/")[1]))
+        expect(row, f"smelt_take/{key}", taken=taken, taken_xp=taken, spilled=9 - taken,
+               break_xp=9 - taken, orbs=int(taken != 9))
+    require("smelt_swap", cases.get("smelt_swap", {}).keys(), "left right drag key quick spread".split())
+    for key, row in cases["smelt_swap"].items():
+        merge = key in ("quick", "spread", "right")
+        expect(row, f"smelt_swap/{key}", pairs=1681, prior_ticks=199, rejected=1640 if merge else 0,
+               kept=41 if merge else 47, reset=0 if merge else 1634)
+
+
+def validate_brewing_visits(cases):
+    for group, source, gestures in [
+        ("brew_edit", "brew", "extra swap remove reagent restore_bottle restore_reagent"),
+        ("brew_pickup", "bottle", "click quick forward reverse number internal full"),
+    ]:
+        require(group, cases.get(group, {}).keys(),
+                (f"{key}/{gesture}" for key in cases[source] for gesture in gestures.split()))
+
+    for key, row in cases["brew_pickup"].items():
+        meta, op = key.split("/")
+        owned = op not in ("internal", "full")
+        has_effect = cases["bottle"][meta]["dose"] is not None
+        expect(row, f"brew_pickup/{key}", owned=int(owned), awarded=owned and has_effect,
+               observer=False)
+
+    # A last-tick atomic exchange can continue. An empty slot followed by
+    # refilling it is two gestures and interrupts the timer.
+    alternates = {}
+    for facts in cases["brew"].values():
+        alternates.setdefault(facts["ingredient"], set()).add(facts["input"])
+    for key, row in cases["brew_edit"].items():
+        source, ingredient, op = key.split("/")
+        initial = int(source)
+        reagent = int(ingredient)
+        output = cases["brew"][f"{source}/{ingredient}"]["output"]
+        replacement = row["replacement"]
+        choices = alternates[reagent] - {initial}
+        if type(replacement) is not int or replacement not in (choices or {initial}):
+            raise ValueError(f"brew_edit/{key} invalid replacement")
+        other = cases["brew"][f"{replacement}/{ingredient}"]["output"]
+        continued = op in ("extra", "swap")
+        left = None if continued else reagent
+        if op == "reagent":
+            left = 331 if reagent == 348 else 348
+        first = dict(extra=output, swap=other, remove=None, reagent=initial,
+                     restore_bottle=replacement, restore_reagent=initial)[op]
+        expect(row, f"brew_edit/{key}", bottles=[first, None, other if op == "extra" else None],
+               ingredient=left, viewers=2, immediate=int(continued), remaining=0)
+
+
+def validate_bottle_use(cases):
+    rows = cases.get("bottle_use", {})
+    require("bottle_use", rows.keys(),
+            (f"{mode}/{meta}" for mode in ("Survival", "Hardcore", "Creative")
+             for meta in cases["bottle"]))
+    for key, row in rows.items():
+        mode, token = key.split("/")
+        meta = int(token)
+        splash = bool(meta & 0x4000)
+        creative = mode == "Creative"
+        dose = cases["bottle"][token]["dose"]
+        expected_health = 14
+        if not splash and dose:
+            if dose["effect"] == "Healing":
+                expected_health = 20
+            elif dose["effect"] == "Harming" and not creative:
+                expected_health -= 6 << dose["amplifier"]
+        held = [373, meta] if creative else None if splash else [374, 0]
+        cues = [] if splash else [[8, "Sip"], [16, "Sip"], [24, "Sip"], [32, "Gulp"]]
+        expect(row, f"bottle_use/{key}", meta=meta, mode=mode, held=held, sounds=cues,
+               cutoffs=[16] * len(cues), replays=36 if splash else 1188,
+               health=expected_health, thrown=int(splash), ticks=0 if splash else 32,
+               cancelled=0 if splash else 31, finished=0 if splash else 2)
+
+
+def validate_generated_chests(cases):
+    sources = {"Dungeon": 3, "Mine": 4, "Stronghold": 4}
+    require("site_source", cases.get("site_source", {}).keys(),
+            (f"{gen}/{kind}" for gen in "Launch Millwater Riverbanks Uplands EmeraldHighlands".split() for kind in sources))
+    for key, row in cases["site_source"].items():
+        expect(row, f"site_source/{key}", floors=4, preserved=True, stacks=sources[key.split("/")[1]])
+    require("site_pair", cases.get("site_pair", {}).keys(),
+            (f"{kind}/{side}/{click}" for kind in sources for side in "west east north south".split()
+             for click in ("site", "placed")))
+    for key, row in cases["site_pair"].items():
+        offset = 27 if key.split("/")[1] in ("west", "north") else 0
+        expect(row, f"site_pair/{key}", slots=54, remaining=27, offset=offset)
+    require("site_removal", cases.get("site_removal", {}).keys(),
+            (f"{kind}/{action}/{state}" for kind in sources for action in ("mine", "world")
+             for state in ("sealed", "partial", "empty", "replacement")))
+    for key, row in cases["site_removal"].items():
+        kind, action, state = key.split("/")
+        loose = {"sealed": sources[kind], "partial": sources[kind] - 1}.get(state, 0)
+        expect(row, f"site_removal/{key}", spilled=loose, drops=loose + int(action == "mine"), replacement=0)
+    overlaps = {"floor": (15901, 27), "overwrite": (17451, 27), "corridor": (98, 0),
+                "north": (17884, 54), "south": (17884, 54)}
+    require("site_overlap", cases.get("site_overlap", {}).keys(), overlaps.keys())
+    for key, (seed, slots) in overlaps.items():
+        expect(cases["site_overlap"][key], f"site_overlap/{key}", seed=seed, slots=slots)
+
+
+def validate_craft_gestures(cases):
+    actions = ("quick", "cursor", "drag", "number", "click", "secondary")
+    layouts = ("full", "short", "split", "double")
+    rows = cases.get("craft_gesture", {})
+    require("craft_gesture", rows.keys(),
+            (f"{panel}/{action}/{room}" for panel in ("pack", "table")
+             for action in actions for room in layouts))
+    for key, row in rows.items():
+        _, action, room = key.split("/")
+        # Four planks must fit together. A direct destination cannot spill
+        # into another stack. Only quick move repeats the recipe.
+        made = 0
+        if room == "split" and action in ("quick", "click", "secondary"):
+            made = 4
+        if room == "double":
+            made = 8 if action == "quick" else 4
+        expect(row, f"craft_gesture/{key}", made=made, logs=3 - made // 4, recovered=made)
+
+
+def validate_wharf(cases):
+    # Encode only the two variable slots. Every other slot contains stone.
+    def item(number, count=1):
+        return dict(id=number, meta=0, count=count)
+
+    stone = item(1)
+    one, pair, spare = (item(124, n) for n in (1, 2, 3))
+    loaf, loaves, almost, room, full = (item(297, n) for n in (1, 2, 63, 62, 64))
+    visits = {
+        "last": ([pair, stone], [loaves, stone], "Sold"),
+        "split": ([one, one], [one, one], "NeedReeds"),
+        "merge": ([spare, room], [one, full], "Sold"),
+        "overflow": ([pair, almost], [loaf, full], "Sold"),
+        "partial": ([spare, almost], [spare, almost], "Full"),
+        "full": ([spare, stone], [spare, stone], "Full"),
+        "free": ([spare, None], [one, loaves], "Sold"),
+        "creative": ([pair, None], [pair, None], None),
+        "spare_desk": ([pair, None], [pair, None], "WrongDesk"),
+        "blocked": ([pair, None], [pair, None], None),
+        "sheep": ([pair, None], [one, None], None),
+    }
+    samples = cases.get("wharf", {})
+    require("wharf", samples.keys(), visits.keys())
+    for key, (before, after, notice) in visits.items():
+        sold = notice == "Sold"
+        hit = [26, 67, -1] if key == "blocked" else [27 if key == "spare_desk" else 26, 66, -2]
+        expect(samples[key], f"wharf/{key}", before=before, after=after, hit=hit, notice=notice,
+               stock=int(not sold), buyer=7 if sold else None, fed=key == "sheep", clue=sold,
+               mode="Creative" if key == "creative" else "Survival")

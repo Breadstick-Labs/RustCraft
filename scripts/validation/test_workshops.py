@@ -1,0 +1,176 @@
+"""Small fixtures exercise the independent checks for shared workshops."""
+import unittest
+from unittest.mock import patch
+
+import workshops
+
+
+class Workshops(unittest.TestCase):
+    def test_wharf_rejects_basket_sales_for_partial_stacks_and_foreground_animals(self):
+        with self.assertRaisesRegex(ValueError, "wharf coverage"):
+            workshops.validate_wharf({})
+        # Capture the independent expectations
+        # so the mutations below change one fact at a time.
+        rows = {}
+        def remember(_, label, **expected):
+            rows[label.split("/")[1]] = expected
+        from collections import defaultdict
+        with patch.object(workshops, "expect", side_effect=remember), patch.object(workshops, "require"):
+            workshops.validate_wharf({"wharf": defaultdict(dict)})
+        self.assertEqual(len(rows), 11)
+        workshops.validate_wharf({"wharf": rows})
+        for key, change in [("partial", dict(buyer=7)), ("sheep", dict(stock=0)),
+                            ("blocked", dict(fed=True)), ("split", dict(clue=True)),
+                            ("last", dict(after=rows["last"]["before"]))]:
+            invalid = rows | {key: rows[key] | change}
+            with self.subTest(case=key), self.assertRaisesRegex(ValueError, f"wharf/{key}"):
+                workshops.validate_wharf({"wharf": invalid})
+
+    def test_furnace_counts_products_and_split_rewards_once(self):
+        xp = {}
+        for rate, ids in [(2, [4, 12, 16]), (3, [17]), (4, [21]), (6, [337]),
+                          (7, [319, 349, 363, 365]), (14, [15, 73]), (20, [14, 56, 81])]:
+            for key in ids:
+                first, _ = divmod(7 * rate, 20)
+                xp[str(key)] = dict(output=key + 1, items=20, ticks=4000, first_items=7,
+                                    second_items=13, first_xp=first, second_xp=rate - first,
+                                    total_xp=rate)
+        for source in ("142:0", "143:0"):
+            xp[source] = xp["56"] | {"output": "388:0"}
+        xp["82:0"] = xp["319"] | {"output": "172:0"}
+        for source, product in [(1, "129:0"), (24, "131:0"), (87, "405:0"), (98, "98:2"), (112, "135:0")]:
+            xp[f"{source}:0"] = xp["4"] | {"output": product}
+        for color in range(16):
+            xp[f"159:{color}"] = xp["4"] | {"output": f"235:{color}"}
+        grabs = {}
+        for action in ("quick", "take", "drag", "left", "right", "key"):
+            for room, left in [(0, 9), (1, 8), (9, 0), (64, 0)]:
+                grabs[f"{action}/{room}"] = dict(taken=9 - left, taken_xp=9 - left, spilled=left,
+                                                 break_xp=left, orbs=int(left > 0))
+        swaps = {}
+        for op in ("left", "right", "drag", "key", "quick", "spread"):
+            free = op in ("left", "drag", "key")
+            swaps[op] = dict(pairs=1681, prior_ticks=199, rejected=0 if free else 1640,
+                             kept=47 if free else 41, reset=1634 if free else 0)
+        cases = dict(smelt_xp=xp, smelt={k: dict(output=v["output"]) for k, v in xp.items()},
+                     smelt_take=grabs, smelt_swap=swaps)
+        workshops.validate_furnace_credit(cases)
+        for row, field in [(xp["365"], "second_xp"), (xp["82:0"], "first_xp"),
+                           (xp["159:12"], "total_xp"), (grabs["quick/0"], "taken_xp"),
+                           (grabs["drag/1"], "break_xp"), (swaps["key"], "reset"),
+                           (swaps["right"], "rejected")]:
+            with patch.dict(row, {field: row[field] + 1}), self.assertRaisesRegex(ValueError, field):
+                workshops.validate_furnace_credit(cases)
+        del grabs["right/64"]
+        with self.assertRaisesRegex(ValueError, "right/64"):
+            workshops.validate_furnace_credit(cases)
+
+    def test_bottles_check_timing_and_container_conservation_per_mode(self):
+        cases = dict(bottle={"8236": {"dose": dict(effect="Harming", amplifier=1)},
+                             "16384": {"dose": None}}, bottle_use={})
+        for mode in ("Survival", "Hardcore", "Creative"):
+            creative = mode == "Creative"
+            for meta in (8236, 16384):
+                splash = meta == 16384
+                hand = [373, meta] if creative else None if splash else [374, 0]
+                cases["bottle_use"][f"{mode}/{meta}"] = dict(
+                    meta=meta, mode=mode, thrown=int(splash), held=hand,
+                    health=14 if creative or splash else 2,
+                    ticks=0 if splash else 32, cancelled=0 if splash else 31,
+                    finished=0 if splash else 2, cutoffs=[] if splash else [16] * 4,
+                    replays=36 if splash else 1188,
+                    sounds=[] if splash else [[8, "Sip"], [16, "Sip"], [24, "Sip"], [32, "Gulp"]])
+        workshops.validate_bottle_use(cases)
+        for key, field, bad in [
+            ("Survival/8236", "ticks", 31), ("Creative/8236", "held", [374, 0]),
+            ("Survival/8236", "held", None), ("Hardcore/8236", "health", 8),
+            ("Survival/16384", "thrown", 0), ("Creative/16384", "held", None),
+            ("Survival/8236", "replays", 36), ("Creative/8236", "cutoffs", [15] * 4),
+            ("Survival/16384", "cutoffs", [16]),
+            ("Hardcore/8236", "sounds", []), ("Hardcore/8236", "cancelled", 30),
+        ]:
+            with patch.dict(cases["bottle_use"][key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                workshops.validate_bottle_use(cases)
+        del cases["bottle_use"]["Creative/16384"]
+        with self.assertRaisesRegex(ValueError, "Creative/16384"):
+            workshops.validate_bottle_use(cases)
+
+    def test_first_open_and_removal_keep_the_original_loot_once(self):
+        cases = {name: {} for name in ("site_source", "site_pair", "site_overlap", "site_removal")}
+        for source, count in [("Dungeon", 3), ("Mine", 4), ("Stronghold", 4)]:
+            for gen in ["Launch", "Millwater", "Riverbanks", "Uplands", "EmeraldHighlands"]:
+                cases["site_source"][f"{gen}/{source}"] = dict(floors=4, preserved=True, stacks=count)
+            for side, start in [("west", 27), ("east", 0), ("north", 27), ("south", 0)]:
+                for half in ["site", "placed"]:
+                    cases["site_pair"][f"{source}/{side}/{half}"] = dict(slots=54, remaining=27, offset=start)
+            for reason, block in [("mine", 1), ("world", 0)]:
+                for kind, n in [("sealed", count), ("partial", count - 1), ("empty", 0), ("replacement", 0)]:
+                    cases["site_removal"][f"{source}/{reason}/{kind}"] = dict(
+                        spilled=n, drops=n + block, replacement=0)
+        for name, seed, size in [("floor", 15901, 27), ("overwrite", 17451, 27), ("corridor", 98, 0),
+                                  ("north", 17884, 54), ("south", 17884, 54)]:
+            cases["site_overlap"][name] = dict(seed=seed, slots=size)
+        workshops.validate_generated_chests(cases)
+        for group, key, field, bad in [
+            ("site_source", "Uplands/Dungeon", "preserved", False),
+            ("site_pair", "Mine/south/site", "offset", 27),
+            ("site_removal", "Dungeon/world/sealed", "spilled", 0),
+            ("site_removal", "Mine/mine/partial", "drops", 5),
+            ("site_removal", "Stronghold/mine/replacement", "replacement", 1),
+            ("site_overlap", "south", "slots", 27),
+        ]:
+            with patch.dict(cases[group][key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                workshops.validate_generated_chests(cases)
+        del cases["site_pair"]["Mine/north/placed"]
+        with self.assertRaisesRegex(ValueError, "Mine/north/placed"):
+            workshops.validate_generated_chests(cases)
+
+    def test_each_result_requires_a_complete_batch_and_a_place_to_put_it(self):
+        cases = {"craft_gesture": {}}
+        for panel in ("table", "pack"):
+            for method, sizes in [
+                ("quick", [0, 0, 4, 8]), ("click", [0, 0, 4, 4]), ("secondary", [0, 0, 4, 4]),
+                ("number", [0, 0, 0, 4]), ("drag", [0, 0, 0, 4]), ("cursor", [0, 0, 0, 4]),
+            ]:
+                for room, amount in zip(("full", "short", "split", "double"), sizes, strict=True):
+                    cases["craft_gesture"][f"{panel}/{method}/{room}"] = dict(
+                        made=amount, recovered=amount, logs=3 - amount // 4)
+        workshops.validate_craft_gestures(cases)
+        for key, field, bad in [
+            ("pack/number/split", "made", 2), ("table/click/double", "made", 8),
+            ("table/quick/double", "logs", 2), ("table/secondary/split", "recovered", 0),
+            ("pack/drag/full", "logs", 2), ("pack/cursor/short", "made", 4),
+        ]:
+            with patch.dict(cases["craft_gesture"][key], {field: bad}), self.assertRaisesRegex(ValueError, field):
+                workshops.validate_craft_gestures(cases)
+        del cases["craft_gesture"]["table/drag/short"]
+        with self.assertRaisesRegex(ValueError, "table/drag/short"):
+            workshops.validate_craft_gestures(cases)
+
+    def test_stand_same_tick_interruption_and_one_recipient(self):
+        cases = {"brew_edit": {}, "brew_pickup": {},
+                 "bottle": {"0": {"dose": None}, "8194": {"dose": {"ticks": 3600}}},
+                 "brew": {"0/372": dict(input=0, ingredient=372, output=16)}}
+        for op, first, last, left, remaining in [
+            ("extra", 16, 16, None, 1), ("swap", 16, None, None, 1),
+            ("remove", None, None, 372, 0), ("reagent", 0, None, 348, 0),
+            ("restore_bottle", 0, None, 372, 0), ("restore_reagent", 0, None, 372, 0),
+        ]:
+            cases["brew_edit"][f"0/372/{op}"] = dict(
+                bottles=[first, None, last], ingredient=left, viewers=2, immediate=remaining,
+                remaining=0, replacement=0)
+        for meta in ("0", "8194"):
+            for op in ("click", "quick", "forward", "reverse", "number", "internal", "full"):
+                owned = op not in ("internal", "full")
+                cases["brew_pickup"][f"{meta}/{op}"] = dict(
+                    owned=int(owned), awarded=owned and meta == "8194", observer=False)
+        workshops.validate_brewing_visits(cases)
+        for group, key, field, wrong in [
+            ("brew_edit", "0/372/restore_bottle", "immediate", 1),
+            ("brew_edit", "0/372/extra", "replacement", 99),
+            ("brew_pickup", "8194/forward", "observer", True),
+            ("brew_pickup", "0/number", "awarded", True),
+            ("brew_pickup", "8194/internal", "awarded", True)
+        ]:
+            with patch.dict(cases[group][key], {field: wrong}), self.assertRaisesRegex(ValueError, field):
+                workshops.validate_brewing_visits(cases)

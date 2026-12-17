@@ -118,6 +118,10 @@ use desktop::world_file;
 pub use desktop::{CopyPlan, save_folder};
 
 impl Slot {
+    fn resume_market(info: &mut Info, world: &World, parked: &BTreeMap<Dimension, World>) {
+        let home = parked.get(&Dimension::Overworld).unwrap_or(world);
+        info.explorer.journey.home_emeralds = home.generator().has_emeralds();
+    }
     /// Only the display name changes. Keep the directory, terrain checkpoint,
     /// and any metadata from newer versions intact.
     #[cfg(not(target_arch = "wasm32"))]
@@ -174,7 +178,7 @@ impl Slot {
         fs::create_dir(&path)?;
         #[cfg(not(target_arch = "wasm32"))]
         let _lock = Self::lock(&path)?;
-        let world = World::with_generator(
+        let mut world = World::with_generator(
             seed,
             if structures {
                 rustcraft_voxel::Generator::CURRENT
@@ -195,7 +199,7 @@ impl Slot {
                 life: Default::default(),
                 explorer,
                 name,
-                player: Player::in_world(&world),
+                player: Player::at_spawn(&mut world),
             },
         };
         slot.save(&world)?;
@@ -268,6 +272,7 @@ impl Slot {
                 World::load(&path.join(extra_file(info.checkpoint, *dim)))?,
             );
         }
+        Self::resume_market(&mut info, &world, &parked);
         Ok((
             Self {
                 path,
@@ -287,6 +292,7 @@ impl Slot {
         travel: Travel,
     ) -> [f32; 3] {
         let old = Dimension::of(world);
+        actor.journey.home_emeralds = actor.journey.emerald_market(world.generator());
         let next = self
             .parked
             .remove(&travel.dest)
@@ -331,6 +337,69 @@ fn terrain_file(slot: Option<bool>) -> &'static str {
 mod modes {
     use super::*;
     use rustcraft_survival::progress::{Goal, Mode};
+    #[test]
+    fn immediate_save_of_removed_storage_keeps_every_stack_on_disk() -> io::Result<()> {
+        use rustcraft_survival::{
+            Stack,
+            life::{Aim, Body},
+        };
+        use rustcraft_voxel::Block;
+
+        let root = tempfile::tempdir()?;
+        let (mut slot, mut world) = Slot::create(root.path(), "Storage".into(), 33)?;
+        let site = [15, 111, 15];
+        let info = &mut slot.info;
+        info.explorer.mode = Mode::Creative;
+        info.life.change(&mut world, site, Block::Dispenser);
+        for meta in 0..9 {
+            for _ in 0..64 {
+                assert!(
+                    info.life
+                        .machines
+                        .load_dispenser(&mut world, site, 35, meta, 64)
+                );
+            }
+        }
+        let aim = Aim {
+            feet: [15.5, 110., 18.5],
+            slot: 0,
+            hit: Some((site, [15, 111, 16])),
+            direction: [0., 0., -1.],
+            can_place: true,
+        };
+        let result = info
+            .life
+            .act(&mut world, &mut info.explorer, aim, true, None);
+        assert_eq!(result.changed, Some(site));
+        info.life.take_changes();
+        let path = slot.path.clone();
+        for _ in 0..2 {
+            slot.save(&world)?;
+            drop(slot);
+            (slot, world) = Slot::open(path.clone())?;
+            assert_eq!(world.get(15, 111, 15), Block::Air);
+            let drops: Vec<_> = slot
+                .info
+                .life
+                .entities
+                .iter()
+                .filter_map(|e| match e.body {
+                    Body::Drop(s) => Some(s),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(drops.len(), 9);
+            for meta in 0..9 {
+                assert!(drops.contains(&Stack {
+                    id: 35,
+                    meta,
+                    count: 64
+                }));
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn renaming_respects_session_locks_and_preserves_checkpoint() -> io::Result<()> {
         let root = tempfile::tempdir()?;
@@ -456,6 +525,58 @@ mod dimension_tests {
     use super::*;
     use rustcraft_voxel::{Block, Generator};
     #[test]
+    fn returning_from_a_saved_end_keeps_the_belt_and_avoids_a_blocked_spawn() -> io::Result<()> {
+        use rustcraft_survival::{Stack, life::Life};
+        let dir = tempfile::tempdir()?;
+        let (mut slot, mut world) = Slot::create(dir.path(), "Return".into(), 77)?;
+        let path = slot.path.clone();
+        let origin = slot.info.player.feet;
+        let [x, y, z] = origin.map(|v| v.floor() as i32);
+        world.set(x, y, z, Block::Stone);
+        world.set(x, y + 1, z, Block::Stone);
+        let mut actor = slot.info.explorer.clone();
+        let mut life = Life::default();
+        actor.bed = Some([x, y + 1, z]);
+        actor.pack.items.belt[4] = Some(Stack::one(264));
+        actor.journey.dimension = Dimension::End;
+        slot.info.player.feet = slot.travel(
+            &mut world,
+            &mut life,
+            &mut actor,
+            Travel {
+                dest: Dimension::End,
+                from: [0, 80, 0],
+                return_home: false,
+            },
+        );
+        slot.info.explorer = actor;
+        slot.info.life = life;
+        slot.save(&world)?;
+        drop(slot);
+        let (mut slot, mut world) = Slot::open(path)?;
+        let mut actor = slot.info.explorer.clone();
+        let mut life = slot.info.life.clone();
+        actor.journey.dimension = Dimension::Overworld;
+        let returned = slot.travel(
+            &mut world,
+            &mut life,
+            &mut actor,
+            Travel {
+                dest: Dimension::Overworld,
+                from: [0, 80, 0],
+                return_home: true,
+            },
+        );
+        assert_eq!(returned, Player::at_spawn(&mut world).feet);
+        assert_ne!(returned, origin);
+        assert_eq!(world.get(x, y, z), Block::Stone);
+        assert_eq!(world.get(x, y + 1, z), Block::Stone);
+        assert_eq!(actor.bed, None);
+        assert_eq!(actor.pack.items.belt[4], Some(Stack::one(264)));
+        Ok(())
+    }
+
+    #[test]
     fn checkpoint_keeps_both_worlds_when_saving_inside_the_nether() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let (mut slot, mut world) = Slot::create(dir.path(), "Gates".into(), 10)?;
@@ -482,6 +603,8 @@ mod dimension_tests {
         let (mut slot, mut world) = Slot::open(path)?;
         assert_eq!(world.generator(), Generator::Nether);
         assert_eq!(world.get(1, 90, 1), Block::Bookshelf);
+        let mut actor = slot.info.explorer.clone();
+        assert!(actor.journey.emerald_market(world.generator()));
         let mut life = slot.info.life.clone();
         slot.travel(
             &mut world,
@@ -494,6 +617,7 @@ mod dimension_tests {
             },
         );
         assert_eq!(world.get(-17, 90, 11), Block::DiamondOre);
+        assert!(actor.journey.emerald_market(world.generator()));
         Ok(())
     }
 }

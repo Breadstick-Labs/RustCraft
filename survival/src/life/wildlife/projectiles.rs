@@ -5,8 +5,8 @@ use brain::Focus;
 pub(super) enum Action {
     Snow(Cell),
     Egg(Point),
-    Blast(Cell, u8),
-    Strike(u64, u8),
+    Blast(u64, Cell, u8),
+    Strike(u64, Mob),
     Missile(Point, Point, bool),
     NetherShot(Point, Point, u16),
 }
@@ -27,7 +27,7 @@ impl Brain {
                     if dist(me.at, other.at) < 2.3
                         && clear_line(w, above(me.at, 0.65), above(other.at, 0.65))
                     {
-                        actions.push(Action::Strike(id, if me.kind == Wolf { 2 } else { 3 }));
+                        actions.push(Action::Strike(id, me));
                         self.next_attack = s.now + 20;
                     }
                     return;
@@ -96,6 +96,7 @@ impl Life {
             .filter(|me| me.threat)
             .collect();
         let mut hits = Vec::new();
+        let mut knots = Vec::new();
         for e in &mut self.entities {
             let Body::Missile {
                 mut velocity,
@@ -104,7 +105,7 @@ impl Life {
             else {
                 continue;
             };
-            if e.age > 100 {
+            if e.age > 100 || e.health == 0 {
                 e.health = 0;
                 continue;
             }
@@ -112,13 +113,31 @@ impl Life {
                 continue;
             }
             let start = e.at;
-            e.at = std::array::from_fn(|axis| start[axis] + velocity[axis]);
-            velocity[1] -= 0.008;
-            e.body = Body::Missile { velocity, arrow };
-            if !clear_line(w, start, e.at) {
+            let wall = if arrow {
+                arrows::contact(w, start, velocity)
+            } else {
+                None
+            };
+            e.at = wall.as_ref().map_or_else(
+                || std::array::from_fn(|axis| start[axis] + velocity[axis]),
+                |hit| hit.at,
+            );
+            if let Some(post) = leads::crossed_knot(&self.leads, w, start, e.at) {
+                knots.push(post);
                 e.health = 0;
                 continue;
             }
+            if let Some(hit) = wall {
+                self.lodged_arrows.push(hit.lodge(e, false));
+                e.health = 0;
+                continue;
+            }
+            if !arrow && !clear_line(w, start, e.at) {
+                e.health = 0;
+                continue;
+            }
+            velocity[1] -= 0.008;
+            e.body = Body::Missile { velocity, arrow };
             if let Some(target) = enemies.iter().find(|m| {
                 (!arrow || m.kind == Creature::Creeper)
                     && dist(above(m.at, 0.8), e.at) < 0.65
@@ -127,6 +146,9 @@ impl Life {
                 hits.push((target.id, arrow));
                 e.health = 0;
             }
+        }
+        for post in knots {
+            self.cut_knot(post);
         }
         for (id, arrow) in hits {
             if let Some(e) = self
@@ -147,17 +169,15 @@ impl Life {
     pub(super) fn resolve_actions(&mut self, w: &mut World, actions: Vec<Action>) {
         for action in actions {
             match action {
-                Action::Strike(id, damage) => {
-                    if let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
-                        e.health = e.health.saturating_sub(damage);
-                    }
-                }
+                Action::Strike(id, attacker) => self.creature_strike(w, id, attacker),
                 Action::Snow([x, y, z]) => {
                     if w.get(x, y, z) == Block::Air && w.get(x, y - 1, z).is_solid() {
                         self.change(w, [x, y, z], Block::SnowLayer);
                     }
                 }
-                Action::Blast(point, power) => {
+                Action::Blast(id, point, power) => {
+                    // Self-detonation consumes the source without a combat drop.
+                    self.entities.retain(|e| e.id != id);
                     let blast = self.machines.detonate(w, point, power, self.time);
                     self.apply_blast(w, blast);
                 }

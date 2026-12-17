@@ -9,7 +9,7 @@ struct View {
     range_data: vec4<f32>, // view distance, actor interpolation, camera medium, clouds
     box_min: vec4<f32>,    // picking bounds in world space
     box_max: vec4<f32>,
-    player_offset: vec4<f32>, // render-only local translation
+    player_offset: vec4<f32>, // local translation, show standing viewer
 };
 
 @group(0) @binding(0) var<uniform> camera: View;
@@ -18,9 +18,10 @@ struct View {
 @group(0) @binding(3) var items: texture_2d<f32>;
 // MAX_OFFSETS in actors.rs includes 512 entities, 32 peers and the viewer.
 @group(0) @binding(4) var<uniform> offsets: array<vec4<f32>, 545>;
+@group(0) @binding(5) var coats: texture_2d<f32>;
 
 // Vertex packing in terrain.rs. Bits 9..17 between the tile and flags hold light.
-const TILE_MASK = 511u;
+const TILE_MASK = 2047u;
 const VARIANT_TINT = 1u << 18u;
 const MINIATURE = 1u << 19u;
 
@@ -34,9 +35,19 @@ struct Surface {
     @location(5) ambient: f32,
 };
 
+// Perspective sends distant points close to z = w. Compute their
+// small separation before multiplying by large world coordinates, so
+// coplanar contact patches keep the same depth as the terrain below.
+fn project_world(p: vec3<f32>) -> vec4<f32> {
+    let point = vec4(p, 1.);
+    let rows = transpose(camera.view_proj);
+    let clip = camera.view_proj * point;
+    return vec4(clip.xy, clip.w + dot(rows[2] - rows[3], point), clip.w);
+}
+
 fn surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface {
     var out: Surface;
-    out.clip = camera.view_proj * vec4(pos, 1.);
+    out.clip = project_world(pos);
     // Each cuboid face is two triangles. These coordinates stay on its surface.
     let k = vertex % 6u;
     out.face_uv = vec2<f32>(
@@ -46,7 +57,10 @@ fn surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface 
     out.ambient = 1.;
     out.pos = pos;
     out.color = color;
-    out.tile = tile & (TILE_MASK | VARIANT_TINT | MINIATURE);
+    // Reassemble the split selector above the motion and lighting fields.
+    // All ones remains a flat color even after a motion index is attached.
+    let selector = (tile & 511u) | ((tile >> 30u) << 9u);
+    out.tile = select(selector, 511u, selector == TILE_MASK) | (tile & (VARIANT_TINT | MINIATURE));
     out.light = (tile >> 9u) & 511u;
     return out;
 }
@@ -56,35 +70,93 @@ fn creature(
     @builtin(vertex_index) vertex: u32,
     @location(0) pos: vec3<f32>,
     @location(1) color: vec3<f32>,
-    @location(2) joint: u32,
+    @location(2) part: u32,
     @location(3) at: vec3<f32>,
     @location(4) lighting: u32,
     @location(5) previous: vec3<f32>,
     @location(6) stride: f32,
     @location(7) facing: vec2<f32>,
 ) -> Surface {
-    let tint = select(color, vec3(0.93, color.gb * 0.33), (lighting & 512u) != 0u);
+    let joint = part & 255u;
+    let size = select(1., 0.58, (lighting & 1024u) != 0u);
     var local = pos;
-    if joint < 2u {
-        // Pair opposite legs and pivot at the hip.
-        let swing = select(-stride, stride, joint == 1u);
-        let pivot = select(0.47, 0.2726, (lighting & 1024u) != 0u);
-        let z = sign(pos.z) * pivot * 0.68;
-        let limb = pos.yz - vec2(pivot, z);
-        local.y = pivot + limb.x * cos(swing) - limb.y * sin(swing);
-        local.z = z + limb.x * sin(swing) + limb.y * cos(swing);
+    var center = mix(previous, at, camera.range_data.y);
+    if (lighting & 2048u) != 0u {
+        // Cages rotate the live model around its local center. Reuse
+        // previous and stride for pivot and scale, retaining the coat UVs.
+        center = at;
+        local = (pos - previous) * stride;
+    } else if joint < 28u {
+        // Opposite diagonals of a quadruped pivot at the front/rear hips.
+        // The biped pivots are on the center line at the hip or shoulder.
+        var pivot = vec2(0.47, sign(pos.z) * (0.47 * 0.68));
+        var swing = select(-stride, stride, (joint & 1u) != 0u);
+        if joint >= 26u {
+            pivot = vec2(20., sign(pos.z) * 10.) / 32.;
+        } else if joint >= 22u {
+            // Lambs and pups have shorter bodies as well as a smaller scale.
+            let back = pos.z > 0.;
+            let young = size < 1.;
+            let sheep = vec2(select(12., 8., young),
+                select(select(-4., 8., back), select(-3., 5., back), young));
+            let wolf = vec2(select(7., 5., young),
+                select(select(-5.5, 5.5, back), select(-3., 4., back), young));
+            pivot = select(sheep, wolf, joint >= 24u) / 17.5;
+        } else if joint >= 20u {
+            // Short pig legs are offset from the centre of the model.
+            let rear = select(19., 9., size < 1.);
+            pivot = vec2(12., select(-5., rear, pos.z > 0.)) / 32.;
+        } else if joint >= 2u {
+            // Each successive pair has the same pivot. The player-grid
+            // characters use 1.8 times the pixel spacing of the others.
+            var height = 20.;
+            switch (joint / 2u) {
+                case 2u: { height = 39.; }
+                case 3u: { height = 36.; }
+                case 4u: { height = 64.; }
+                case 5u: { height = 36.; swing *= 0.36; }
+                case 6u: { height = 6.; swing *= 7. / 9.; }
+                case 7u: { height = 12. * 1.8; }
+                case 8u: { height = 22. * 1.8; }
+                case 9u: { height = 22. * 1.8; swing *= 0.36; }
+                default: {}
+            }
+            pivot = vec2(height / 32., 0.);
+        }
+        pivot *= size;
+        let limb = pos.yz - pivot;
+        local.y = pivot.x + limb.x * cos(swing) - limb.y * sin(swing);
+        local.z = pivot.y + limb.x * sin(swing) + limb.y * cos(swing);
     }
     let rotated = vec3(
         local.x * facing.y - local.z * facing.x,
         local.y,
         local.x * facing.x + local.z * facing.y,
     );
-    let center = mix(previous, at, camera.range_data.y);
-    return surface(vertex, rotated + center, tint, 510u | ((lighting & 511u) << 9u));
+    var out = surface(vertex, rotated + center, color, (lighting & 511u) << 9u);
+    // Creature meshes consist of cuboids. Their surface is locked to the
+    // model through rotations, even during a stride or an interpolated move.
+    let face = (vertex / 6u) % 6u;
+    let painted = part != 0xffffffffu && part > 255u;
+    out.tile = (lighting & 512u) | select(0u, 1u, painted) | select(0u, 2u, joint == 254u);
+    // Cuboid base colors already carry 0.84 on non-top faces. Give the
+    // sides a cooler shadow and distinguish the underside from the front.
+    out.ambient = select(1., 0.76, face < 2u);
+    if face == 2u { out.ambient = 0.68; }
+    if painted {
+        out.face_uv = vec2<f32>(f32((part >> 8u) & 4095u), f32(part >> 20u)) / 16.;
+        if face == 3u { out.tile |= 4u; }
+    } else {
+        var plane = pos.xy;
+        if face < 2u { plane = pos.zy; }
+        if face == 2u || face == 3u { plane = pos.xz; }
+        out.face_uv = plane * (20. / size);
+    }
+    return out;
 }
 
 // ColumnVertex in terrain.rs. RGB and sunlight/torchlight use one byte each.
-// The height is fixed point, and only the variant bit needs remapping.
+// The height is fixed point. Reposition the tint bit and selector bank.
 @vertex
 fn column(
     @builtin(vertex_index) vertex: u32,
@@ -93,9 +165,21 @@ fn column(
     @location(2) packed: vec2<u32>,
 ) -> Surface {
     let pos = vec3(xz.x, f32(packed.x) / 256. - 1., xz.y);
-    let tile = (packed.y & TILE_MASK) | ((packed.y & 512u) << 9u) | (rgba.a << 9u);
+    let tile = (packed.y & 511u) | ((packed.y & 512u) << 9u)
+        | ((packed.y & 0x3000u) << 18u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
     out.ambient = 1. - 0.115 * f32((packed.y >> 10u) & 3u);
+    return out;
+}
+
+// Inset and stepped miniatures use the same block-space texture
+// window as the placed mesh. See Vertex::project_face in terrain.rs.
+fn moving_surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface {
+    var out = surface(vertex, pos, color, tile);
+    if (tile & MINIATURE) != 0u && color.z < 0. {
+        out.face_uv = color.xy;
+        out.color = unpack4x8unorm(u32(-color.z - 1.)).rgb;
+    }
     return out;
 }
 
@@ -108,12 +192,23 @@ fn actor(
 ) -> Surface {
     var at = pos;
     // Indices start at one. A solid-color vertex may have all bits set.
-    let index = tile >> 20u;
+    let index = (tile >> 20u) & 1023u;
     if index > 0u && index <= 545u {
         let offset = offsets[index - 1u];
+        // Only the local standing avatar carries this flag. Keep other
+        // players, the world and the sleeper visible when the camera closes in.
+        if offset.w > 0. && camera.player_offset.w == 0. {
+            var hidden: Surface;
+            hidden.clip = vec4(0., 0., -1., 1.);
+            return hidden;
+        }
         at += offset.xyz * (1. - camera.range_data.y) + camera.player_offset.xyz * offset.w;
     }
-    return surface(vertex, at, color, tile);
+    var out = moving_surface(vertex, at, color, tile);
+    if (out.tile & TILE_MASK) == 510u {
+        out.light = 512u;
+    }
+    return out;
 }
 
 // Each particle is one instance. Orient its quad toward the camera, retaining
@@ -135,7 +230,7 @@ fn chip(
     let up = normalize(rows[1].xyz);
     let xy = (out.face_uv - 0.5) * size * smoothstep(0.14, 0.52, out.clip.w);
     out.pos = center + right * xy.x + up * xy.y;
-    out.clip = camera.view_proj * vec4(out.pos, 1.);
+    out.clip = project_world(out.pos);
     out.face_uv = (vec2<f32>(f32(quadrant % 4u), f32(quadrant / 4u)) + out.face_uv) * 0.25;
     return out;
 }
@@ -188,9 +283,19 @@ fn block_uv(s: Surface, normal: vec3<f32>, id: u32, tick: f32) -> vec2<f32> {
 
 fn has_cutout(id: u32) -> bool {
     return id == 20u || id == 30u || id == 51u || id == 52u || id == 106u
-        || id == 64u || id == 65u || id == 71u || id == 96u || id == 102u
+        || id == 64u || id == 65u || id == 71u || id == 96u || id == 101u || id == 102u || id == 111u
         || id == 6u || id == 31u || id == 32u || (id >= 37u && id <= 40u)
         || id == 59u || id == 83u || id == 104u || id == 105u || id == 115u || id == 124u;
+}
+
+// Material selectors 400..433 are skins and 480 is the sprite sheet.
+// The four turns of each glaze share one physical tile at atlas y=400.
+fn glazed(tile: u32) -> bool {
+    return tile >= 434u && tile < 499u && tile != 480u;
+}
+
+fn masonry(tile: u32) -> bool {
+    return (tile >= 499u && tile <= 508u) || (tile >= 512u && tile <= 516u);
 }
 
 fn block_color(
@@ -199,7 +304,8 @@ fn block_color(
     base: vec3<f32>,
     mottling: f32,
     dist: f32,
-) -> vec3<f32> {
+    blend: bool,
+) -> vec4<f32> {
     let tile = s.tile & TILE_MASK;
     let id = tile / 3u;
     let tick = camera.realm.y * 24000.;
@@ -211,11 +317,32 @@ fn block_color(
         let cell = floor(s.pos + normal * 0.001);
         uv += fract(vec2(dot(cell, vec3(5., 3., 9.)), dot(cell, vec3(7., 11., 3.))) / 16.);
     }
-    let origin = vec2<i32>(i32(tile % 16u), i32(tile / 16u)) * 16;
-    let texel = textureLoad(atlas, origin + vec2<i32>(floor(fract(uv) * 16.)), 0);
+    var origin = vec2<i32>(i32(tile % 16u), i32(tile / 16u)) * 16;
+    var pos = vec2<i32>(floor(fract(uv) * 16.));
+    if glazed(tile) {
+        let index = tile - 434u - select(0u, 1u, tile > 480u);
+        origin = vec2<i32>(i32(index % 16u) * 16, 400);
+        switch index / 16u {
+            case 1u: { pos = vec2<i32>(pos.y, 15 - pos.x); }
+            case 2u: { pos = vec2<i32>(15) - pos; }
+            case 3u: { pos = vec2<i32>(15 - pos.y, pos.x); }
+            default: {}
+        }
+    } else if masonry(tile) {
+        let index = tile - 499u - select(0u, 3u, tile >= 512u);
+        origin = vec2<i32>(i32(index) * 16, 416);
+    }
+    let texel = textureLoad(atlas, origin + pos, 0);
     // Fill gaps with the material color in distant foliage. Subpixel
     // alpha testing there produces a distracting shimmer while walking.
-    if texel.a < 0.5 && (has_cutout(id) || (id == 18u && dist < 32.)) {
+    let variant_plant = tile >= 384u && tile < 388u;
+    // Tinted columns and the first-person hand blend over the scene.
+    // Loose items and remote hands draw before terrain, so only draw
+    // the painted frame and glints there, like clear glass.
+    let dyed_glass = (id == 20u || id == 102u) && (s.tile & VARIANT_TINT) != 0u;
+    let stained = blend && dyed_glass;
+    let opacity = select(1., (87. + 138. * texel.a) / 255., stained);
+    if !stained && texel.a < 0.5 && (has_cutout(id) || variant_plant || (id == 18u && dist < 32.)) {
         discard;
     }
 
@@ -224,9 +351,16 @@ fn block_color(
         select(0.58, 1., normal.y < 0.),
         abs(normal.y) > 0.5,
     );
+    // Preserve the shaded clusters and sunlit flecks in tinted leaves.
+    // Keep the same ramp in textures::variants::tint for inventory icons.
+    let luma = dot(texel.rgb, vec3(0.30, 0.59, 0.11));
+    let foliage = 0.42 + 0.4 * luma + clamp(2.7 * luma - 0.62, 0., 0.68);
+    let plank = 0.49 + 0.4 * luma + clamp(1.7 * luma - 0.56, 0., 0.43);
+    let tint = select(select(0.55 + 0.85 * luma, plank, id == 5u), foliage, id == 18u);
+    let glint = select(0., clamp(2. * (luma - 0.72), 0., 0.36), dyed_glass);
     let color = select(
         texel.rgb * face,
-        s.color * (0.55 + 0.85 * dot(texel.rgb, vec3(0.30, 0.59, 0.11))),
+        mix(s.color * tint, vec3<f32>(face), glint),
         (s.tile & VARIANT_TINT) != 0u,
     );
     var result = mix(base, color * (1. + mottling), texel.a * (1. - smoothstep(36., 95., dist)));
@@ -234,7 +368,7 @@ fn block_color(
         let coal = hash(vec3(floor(fract(uv) * 16.), floor(tick / 4.)));
         result *= 0.95 + coal * 0.36;
     }
-    return result;
+    return vec4(result, opacity);
 }
 
 fn skin_color(s: Surface, layer: i32) -> vec3<f32> {
@@ -262,7 +396,9 @@ fn selection_color(base: vec3<f32>, inside: vec3<f32>, normal: vec3<f32>) -> vec
         }
         // Original fracture map. Each nibble is the first of ten damage
         // stages at which that texel appears. Zero stays intact.
-        let rows = array<vec2<u32>, 16>(
+        // Both dynamic lookups need the same addressable table. With a let,
+        // Naga 24 emits an undefined SPIR-V store target on Vulkan.
+        var rows = array<vec2<u32>, 16>(
             vec2(0x00008000u, 0x000a0000u),
             vec2(0x90000700u, 0x00090000u),
             vec2(0x08900070u, 0x00700000u),
@@ -307,19 +443,32 @@ fn edge_corner(axis: u32, corner: vec3<f32>) -> vec3<f32> {
     return corner;
 }
 
-// Twelve depth-tested strips. Offset after projection so the line keeps
+// Depth-tested strips. Offset after projection so the line keeps
 // its width at arm's length and across the room, including around cutouts.
 @vertex
 fn outline_vertex(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
     let edge = vertex / 6u;
     let axis = edge / 4u;
     let sides = vec2(f32(edge & 1u), f32((edge >> 1u) & 1u));
-    let start = edge_corner(axis, vec3(0., sides));
-    let finish = edge_corner(axis, vec3(1., sides));
+    var start = edge_corner(axis, vec3(0., sides));
+    var finish = edge_corner(axis, vec3(1., sides));
+    if camera.box_min.w > 1. {
+        // Stair masks contain 18 half-length edges per axis. Each bit
+        // represents one segment after coplanar seams have been removed.
+        let direction = edge / 18u;
+        let slot = edge % 18u;
+        let masks = vec3<u32>(u32(camera.selection.w), u32(camera.box_min.w), u32(camera.box_max.w));
+        if (masks[direction] & (1u << slot)) == 0u {
+            return vec4(0., 0., -1., 1.);
+        }
+        let point = vec3(f32(slot / 9u), f32(slot % 3u), f32((slot / 3u) % 3u));
+        start = edge_corner(direction, point * 0.5);
+        finish = edge_corner(direction, (point + vec3(1., 0., 0.)) * 0.5);
+    }
     let low = camera.box_min.xyz - 0.002;
     let high = camera.box_max.xyz + 0.002;
-    var a = camera.view_proj * vec4(mix(low, high, start), 1.);
-    var b = camera.view_proj * vec4(mix(low, high, finish), 1.);
+    var a = project_world(mix(low, high, start));
+    var b = project_world(mix(low, high, finish));
     // Clip segments that straddle the eye before taking the perspective divide.
     if a.w < 0.05 && b.w < 0.05 {
         return vec4(0., 0., -1., 1.);
@@ -363,7 +512,7 @@ fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f
     if camera.realm.x > 0.5 {
         let nether = camera.realm.x < 1.5;
         let fog = select(vec3(0.085, 0.06, 0.12), vec3(0.29, 0.085, 0.05), nether);
-        let glow = select(f32(s.light & 15u) / 15., 0.7, s.light > 255u);
+        let glow = select(select(f32(s.light & 15u) / 15., 0.7, s.light > 255u), 1., s.light == 512u);
         let ambient = select(0.56, 0.34, nether);
         let mist = smoothstep(20., select(100., 62., nether), dist) * 0.95;
         return vec4(mix(base * mix(ambient, 1., glow), fog, mist), 1.);
@@ -374,7 +523,8 @@ fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f
     let lamplight = pow(f32(s.light & 15u) / 15., 1.4);
     let warm = vec3(1., 0.855, 0.665);
     let brightness = 0.045 + 0.955 * max(vec3(daylight), warm * lamplight);
-    let lit = base * select(brightness, max(vec3(camera.eye.w), warm * glow), s.light > 255u);
+    let ambient = select(brightness, max(vec3(camera.eye.w), warm * glow), s.light > 255u);
+    let lit = base * select(ambient, vec3(1.), s.light == 512u);
     let mist = smoothstep(0.49 * camera.range_data.x, 1.04 * camera.range_data.x, dist);
     return vec4(mix(lit, camera.eye.w * horizon(normalize(view)), mist * 0.97), 1.);
 }
@@ -385,7 +535,7 @@ fn illuminate(s: Surface, base: vec3<f32>, view: vec3<f32>, dist: f32) -> vec4<f
 @vertex
 fn hand(@builtin(vertex_index) vertex: u32, @location(0) pos: vec3<f32>,
         @location(1) color: vec3<f32>, @location(2) tile: u32) -> Surface {
-    var out = surface(vertex, pos, color, tile);
+    var out = moving_surface(vertex, pos, color, tile);
     let rows = transpose(camera.view_proj);
     let inv_aspect = length(rows[0].xyz) / length(rows[1].xyz);
     let depth = -pos.z;
@@ -398,8 +548,11 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     let normal = normalize(cross(dpdx(s.pos), dpdy(s.pos)));
     let tile = s.tile & TILE_MASK;
     var base = s.color;
-    if tile < 384u {
-        base = block_color(s, normal, base, 0., 0.);
+    var alpha = 1.;
+    if tile < 400u || glazed(tile) || masonry(tile) {
+        let painted = block_color(s, normal, base, 0., 0., true);
+        base = painted.rgb;
+        alpha = painted.a;
     } else if tile == 400u {
         base = skin_color(s, 0);
     }
@@ -410,7 +563,41 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     let day = select(0.22 + 0.78 * camera.eye.w * pow(sky, 1.45), 0.64, camera.realm.x > 0.5);
     let ambient = max(vec3(day), vec3(1., 0.87, 0.7) * pow(torch, 1.25));
     let shade = 0.74 + 0.26 * max(0., dot(-normal, normalize(vec3(-0.25, 0.55, 0.8))));
-    return vec4(base * shade * ambient, 1.);
+    return vec4(base * shade * ambient, alpha);
+}
+
+// Keep the general terrain/item material independent of creature shading.
+// A single alpha channel encodes base coat, relative tint or opaque paint.
+@fragment
+fn creature_material(s: Surface) -> @location(0) vec4<f32> {
+    let view = s.pos - camera.eye.xyz;
+    let dist = length(view);
+    let uv = floor(s.face_uv);
+    var color = s.color;
+    if (s.tile & 1u) != 0u {
+        let ink = textureLoad(coats, vec2<i32>(uv), 0);
+        if ink.a > 0.75 {
+            color = ink.rgb * select(0.84, 1., (s.tile & 4u) != 0u);
+        } else if ink.a > 0.25 {
+            color *= ink.rgb;
+        }
+    }
+    // Coarse clusters under a finer broken edge, fading below pixel size.
+    let cluster = hash(vec3(floor(uv / 2.), 3.)) - 0.5;
+    let fleck = hash(vec3(uv, 1.)) - 0.5;
+    // Do not bury hand-painted clusters behind procedural colour noise.
+    let strength = select(1., 0.30, (s.tile & 1u) != 0u);
+    let grain = strength * (0.09 * cluster + 0.08 * fleck) * (1. - smoothstep(8., 26., dist));
+    color *= (1. + grain) * s.ambient;
+    if (s.tile & 512u) != 0u {
+        color = vec3(0.93, color.gb * 0.33);
+    }
+    var lit = s;
+    if (s.tile & 2u) != 0u {
+        // Raise only the painted ember itself, preserving mist and water.
+        lit.light = 512u;
+    }
+    return illuminate(lit, color, view, dist);
 }
 
 @fragment
@@ -437,21 +624,22 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         base *= 0.82 + 0.30 * hash(vec3(fine.x, floor(fine.y / 5.), fine.z));
     }
 
-    if tile < 384u {
-        base = block_color(s, normal, base, mottling, dist);
+    var alpha = 1.;
+    if tile < 400u || glazed(tile) || masonry(tile) {
+        let painted = block_color(s, normal, base, mottling, dist, (s.tile & MINIATURE) == 0u);
+        base = painted.rgb;
+        alpha = painted.a;
     } else if tile == 480u {
         let pixel = textureLoad(items, vec2<i32>(floor(s.color.xy)), 0);
         if pixel.a < 0.5 {
             discard;
         }
         base = pixel.rgb;
-    } else if tile == 510u {
-        base = s.color * (0.95 + 0.1 * hash(vec3(floor(s.face_uv * 8.), 0.)));
     } else if tile >= 400u && tile < 434u {
         base = skin_color(s, i32(tile - 400u));
     }
 
-    if (s.tile & MINIATURE) == 0u && (tile < 384u || tile == 509u)
+    if (s.tile & MINIATURE) == 0u && (tile < 400u || glazed(tile) || masonry(tile) || tile == 509u)
         && camera.realm.w > 0. && camera.selection.w > 0. && all(floor(inside) == camera.selection.xyz) {
         base = selection_color(base, inside, normal);
     }
@@ -466,7 +654,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
             block_id == 8u && abs(normal.y) > 0.5);
         return vec4(lit.rgb, opacity * shallow);
     }
-    return lit;
+    return vec4(lit.rgb, lit.a * alpha);
 }
 
 struct Sky {
@@ -558,7 +746,7 @@ fn contact_vertex(
     let xz = clamp(center + corner * disc.z, bounds.xy, bounds.zw);
     let p = vec3(xz.x, prior.z, xz.y);
     let fade = 1. - smoothstep(12., 36., distance(camera.eye.xyz, p));
-    return Contact(camera.view_proj * vec4(p, 1.), (xz - center) / disc.z, disc.w * fade);
+    return Contact(project_world(p), (xz - center) / disc.z, disc.w * fade);
 }
 
 @fragment

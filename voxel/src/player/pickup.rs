@@ -2,7 +2,7 @@
 //! Use the same connected and partial block shapes that stop a player.
 use super::{Block, HALF, HEIGHT, IVec3, Vec3, World, block_shape};
 
-const RADIUS: f32 = 0.125;
+pub(crate) const RADIUS: f32 = 0.125;
 // Coordinates saved at a block face can be a few float steps inside it.
 const CONTACT_EPSILON: f32 = 0.0001;
 const LOW: Vec3 = Vec3::new(-RADIUS, 0., -RADIUS);
@@ -15,6 +15,29 @@ pub fn can_collect(feet: [f32; 3], item: [f32; 3]) -> bool {
         && offset.z.abs() <= side
         && offset.y + HIGH.y > -0.5
         && offset.y < HEIGHT + 0.5
+}
+
+#[test]
+fn pickup_reach_includes_side_contact_but_excludes_top_and_bottom_contact() {
+    let side = HALF + 1. + RADIUS;
+    for sign in [-1., 1.] {
+        for axis in [0, 2] {
+            let mut item = [sign * side, 0., -sign * side];
+            assert!(can_collect([0.; 3], item));
+            item[axis] = sign * side.next_up();
+            assert!(!can_collect([0.; 3], item));
+        }
+    }
+    let bottom = -0.5 - HIGH.y;
+    let top = HEIGHT + 0.5;
+    for (y, reachable) in [
+        (bottom, false),
+        (bottom.next_up(), true),
+        (top.next_down(), true),
+        (top, false),
+    ] {
+        assert_eq!(can_collect([0.; 3], [0., y, 0.]), reachable);
+    }
 }
 
 /// Move by one simulation step. Clip each axis at the first blocking face

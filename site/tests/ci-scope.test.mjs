@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { canPublish, scope } from '../../scripts/ci-scope.mjs'
-import { packages, server, sums } from '../../scripts/release.mjs'
+import { packages, studio, server, sums } from '../../scripts/release.mjs'
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 function commit() {
@@ -81,6 +81,9 @@ test('site pushes reuse a promoted native build only when all game changes shipp
     { target_commitish: before }]) {
     assert.deepEqual(scope('push', push, () => ({ ...release, ...invalid })), full)
   }
+  // An older or partial release must never supply broken Studio links.
+  const noStudio = release.assets.filter(asset => !studio.includes(asset.name))
+  assert.deepEqual(scope('push', push, () => ({ ...release, assets: noStudio })), full)
   const missing = release.assets.pop()
   assert.deepEqual(scope('push', push, api), full)
   release.assets.push(missing)

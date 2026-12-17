@@ -1,0 +1,391 @@
+use super::*;
+
+#[test]
+fn window_icons_are_distinct_transparent_marks() {
+    let game = crate::preview::app_icon();
+    let studio = studio_icon();
+    assert_ne!(game.rgba, studio.rgba);
+    for icon in [game, studio] {
+        assert_eq!((icon.width, icon.height), (192, 192));
+        let side = icon.width as usize;
+        for i in [0, side - 1, side * (side - 1), side * side - 1] {
+            assert_eq!(icon.rgba[i * 4 + 3], 0);
+        }
+        let alpha = icon.rgba.as_chunks::<4>().0.iter().map(|p| p[3]);
+        // The resized editor glyph has antialiased edges and near-opaque fills.
+        assert!(alpha.clone().filter(|&a| a == 0).count() > side * side / 3);
+        assert!(alpha.filter(|&a| a >= 250).count() > side * side / 2);
+    }
+}
+
+#[test]
+fn every_equipped_piece_keeps_its_material_as_the_explorer_moves() {
+    for id in 298..=317 {
+        let mut peer = explorer(Stack::one(id), Controls::default());
+        assert_eq!(peer.armor[usize::from((id - 298) % 4)], id);
+        let draw = |peer: &Peer, stride| {
+            let mut mesh = vec![];
+            crate::avatars::append_peer(&mut mesh, peer, 0, stride);
+            mesh.into_iter()
+                .filter(|v| v.tile & 511 == 480)
+                .map(|v| v.color)
+                .collect::<Vec<_>>()
+        };
+        let uv = draw(&peer, 0.);
+        assert!(!uv.is_empty());
+        for &[x, y, _] in &uv {
+            let tile = (x as u32 / 16) + (y as u32 / 16) * 16;
+            assert_eq!(Some(tile), item_art::armor_tile(id));
+            assert_eq!(item_art::sprite_sheet()[(x as u32, y as u32)][3], 255);
+        }
+        peer.yaw = 2.1;
+        peer.pitch = 0.42;
+        peer.sneak = true;
+        assert_eq!(draw(&peer, 0.5), uv);
+    }
+}
+
+#[test]
+fn meal_preview_uses_both_live_poses_and_returns_to_rest() {
+    let rest = Controls::default();
+    let active = Controls {
+        meal: Some(0.5),
+        ..rest
+    };
+    let mut seen = Vec::new();
+    for entry in catalog::items() {
+        let stack = entry.stack;
+        let tick = explorer(stack, active).gesture.meal_tick;
+        if stack.id == 373 {
+            assert_eq!(tick.is_some(), stack.meta & 0x4000 == 0);
+        }
+        if !consumable_stack(stack) {
+            assert!(tick.is_none());
+            continue;
+        }
+        assert_eq!(tick, Some((MEAL_TICKS / 2) as u8));
+        seen.push(stack.id);
+        let draw = |controls: Controls| {
+            let mut vertices = Vec::new();
+            controls.hand(stack, 9. / 16.).vertices(&mut vertices);
+            vertices.into_iter().map(|v| v.pos).collect::<Vec<_>>()
+        };
+        let resting = draw(rest);
+        assert_ne!(resting, draw(active), "{}", entry.key);
+        for t in [0., 1.] {
+            let endpoints = draw(Controls {
+                meal: Some(t),
+                ..rest
+            });
+            assert_eq!(resting.len(), endpoints.len());
+            assert!(
+                resting
+                    .iter()
+                    .zip(endpoints)
+                    .all(|(&a, b)| Vec3::from(a).distance(Vec3::from(b)) < 0.001)
+            );
+        }
+    }
+    assert!(seen.contains(&260) && seen.contains(&335));
+    assert_eq!(seen.iter().filter(|&&id| id == 373).count(), 32);
+    assert_eq!(seen.len(), 49);
+}
+
+#[test]
+fn preview_options_reject_unsupported_cameras_and_actions() {
+    let key = OsString::from("260:0");
+    let parse = |camera: &str, action: &str| Preview::parse(&key, &[camera.into(), action.into()]);
+    assert_eq!(parse("9:16", "meal").unwrap().ratio, 2);
+    assert_eq!(parse("explorer", "meal").unwrap().view, View::Explorer);
+    assert!(parse("explorer", "set").unwrap().armor_set);
+    assert!(parse("16:9", "set").is_err());
+    assert!(parse("portrait", "meal").is_err());
+    assert!(parse("9:16", "unknown").is_err());
+    assert!(parse("underside", "meal").is_err());
+    assert!(parse("corner", "meal").is_err());
+    let at =
+        |args: &[&str]| Preview::parse(&key, &args.iter().map(OsString::from).collect::<Vec<_>>());
+    let sip = at(&["9:16", "meal", "at", "#312"]).unwrap();
+    assert_eq!(sip.pin, Some(Block::CauldronOne));
+    assert!(sip.meal && sip.ratio == 2);
+    for args in [
+        ["explorer", "at", "#1"],
+        ["16:9", "at", "#0"],
+        ["16:9", "at", "1:0"],
+        ["16:9", "at", "#9999"],
+    ] {
+        assert!(at(&args).is_err());
+    }
+    for pattern in Neighbors::patterns() {
+        let options = [pattern.name().into()];
+        assert_eq!(Preview::parse(&key, &options).unwrap().neighbors, pattern);
+    }
+    assert!(
+        Preview::parse(&key, &["underside".into()])
+            .unwrap()
+            .underside
+    );
+}
+
+#[test]
+fn matching_armor_sets_fill_all_slots_without_altering_the_selected_stack() {
+    let controls = Controls {
+        armor_set: true,
+        ..Default::default()
+    };
+    for first in (298..=314).step_by(4) {
+        for id in first..first + 4 {
+            let peer = explorer(Stack::one(id), controls);
+            assert_eq!(peer.armor, [first, first + 1, first + 2, first + 3]);
+            assert_eq!(peer.held, None);
+        }
+    }
+    let ordinary = explorer(Stack::one(1), controls);
+    assert_eq!(ordinary.armor, [0; 4]);
+    assert_eq!(ordinary.held, Some(Stack::one(1)));
+}
+
+#[test]
+fn repeated_surfaces_use_nine_cells_and_leave_the_grip_centered() {
+    for pattern in [Neighbors::Wall, Neighbors::Floor] {
+        assert!(pattern.supports(Block::Bricks));
+        assert!(pattern.supports(Block::Glass));
+        for non_cube in [
+            Block::Air,
+            Block::Water,
+            Block::Fence,
+            Block::Rose,
+            Block::Bed,
+            Block::Slab,
+            Block::DragonEgg,
+        ] {
+            assert!(!pattern.supports(non_cube));
+        }
+        let mut cells = std::collections::BTreeSet::from([[0, 0, 0]]);
+        cells.extend(pattern.offsets().iter().copied());
+        assert_eq!(cells.len(), 9);
+        for x in -1..=1 {
+            for t in -1..=1 {
+                let at = if pattern == Neighbors::Wall {
+                    [x, t + 1, 0]
+                } else {
+                    [x, 0, t]
+                };
+                assert!(cells.contains(&at));
+            }
+        }
+        let grip = Controls {
+            grip: true,
+            neighbors: pattern,
+            ..Default::default()
+        };
+        assert_eq!(
+            camera(View::Model, Some(Block::Bricks), 1., grip),
+            camera(View::Model, None, 1., Controls::default())
+        );
+    }
+}
+
+#[test]
+fn connection_previews_fit_the_default_camera_and_keep_other_views_unchanged() {
+    for &b in Block::ALL {
+        for pattern in Neighbors::patterns() {
+            if !pattern.supports(b) {
+                continue;
+            }
+            let controls = Controls {
+                neighbors: pattern,
+                ..Default::default()
+            };
+            for aspect in [4. / 3., 9. / 16.] {
+                for view in [View::Drop, View::Hand, View::Explorer] {
+                    assert_eq!(
+                        camera(view, Some(b), aspect, controls),
+                        camera(view, Some(b), aspect, Controls::default())
+                    );
+                }
+                let (_, view) = camera(View::Model, Some(b), aspect, controls);
+                let companion = pattern.companion(b).map(|(p, _)| p);
+                for &[x, y, z] in pattern.offsets().iter().chain(&companion) {
+                    for dx in [-0.5, 0.5] {
+                        for dz in [-0.5, 0.5] {
+                            let corner = FEET + Vec3::new(x as f32 + dx, y as f32, z as f32 + dz);
+                            for h in [
+                                0.,
+                                if matches!(b.launch_id(), 27 | 28 | 66) {
+                                    0.15
+                                } else {
+                                    1.
+                                },
+                            ] {
+                                let p = view.project_point3(corner + Vec3::Y * h);
+                                assert!(
+                                    p.truncate().abs().max_element() < 1.,
+                                    "{pattern:?} {b:?} {aspect} {p:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn underside_camera_clears_the_grass_and_only_moves_the_placed_model() {
+    let normal = Controls::default();
+    let under = Controls {
+        underside: true,
+        ..normal
+    };
+    for &block in Block::ALL {
+        for aspect in [9. / 16., 1., 16. / 9.] {
+            let (eye, matrix) = camera(View::Model, Some(block), aspect, under);
+            assert!(matrix.inverse().is_finite());
+            assert!(
+                eye.y > Y as f32 && eye.y < under.stage_y() as f32,
+                "{block:?}"
+            );
+            for view in [View::Drop, View::Hand, View::Explorer] {
+                assert_eq!(
+                    camera(view, Some(block), aspect, under),
+                    camera(view, Some(block), aspect, normal)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn lookup_reaches_every_state_through_one_stack() {
+    let entries = catalog::items();
+    for &block in &Block::ALL[1..] {
+        let query = format!("#{}", block.state_id());
+        let mut matches = entries.iter().filter(|entry| entry.matches(&query));
+        let found = matches.next().unwrap();
+        assert_eq!(found.block.unwrap().launch_id(), block.launch_id());
+        assert!(matches.next().is_none());
+        assert_eq!(catalog::state_query(&query), Some(block));
+    }
+    assert!(entries.iter().all(|e| !e.matches("#65535")));
+}
+
+#[test]
+fn every_grip_has_geometry_and_fits_through_a_turn() {
+    let mut model = Vec::new();
+    for entry in catalog::items() {
+        for (yaw, pitch) in [
+            (0., 0.),
+            (std::f32::consts::FRAC_PI_2, 0.7),
+            (std::f32::consts::PI, -0.45),
+        ] {
+            model.clear();
+            let controls = Controls {
+                yaw,
+                pitch,
+                ..Default::default()
+            };
+            let aspect = 4. / 3.;
+            centered_model(&mut model, entry.stack, aspect, controls);
+            assert!(
+                !model.is_empty() && model.len().is_multiple_of(3),
+                "{}",
+                entry.key
+            );
+            for v in &model {
+                let p = Vec3::from(v.pos);
+                assert!(p.is_finite() && -p.z > 3., "{} {:?}", entry.key, p);
+                let uv = p.truncate() * Vec2::new(1.6 / aspect, 1.6) / -p.z;
+                assert!(uv.abs().max_element() < 0.99, "{} {:?}", entry.key, uv);
+            }
+        }
+    }
+}
+
+#[test]
+fn both_basin_views_see_the_lowest_water_through_the_opening() {
+    let basin = Block::CauldronOne;
+    let bounds = rustcraft_voxel::shape::cauldron_water(basin).unwrap();
+    let center = FEET + Vec3::Y * (f32::from(bounds.max[1]) / 16.);
+    for yaw in [0., std::f32::consts::PI] {
+        let controls = Controls {
+            yaw,
+            ..Default::default()
+        };
+        let (eye, _) = camera(View::Model, Some(basin), 144. / 128., controls);
+        let rim = center.lerp(eye, (FEET.y + 1. - center.y) / (eye.y - center.y)) - FEET;
+        for axis in [0, 2] {
+            let pos = 8. + rim[axis] * 16.;
+            assert!(pos > f32::from(bounds.min[axis]) && pos < f32::from(bounds.max[axis]));
+        }
+        for level in 0..=3 {
+            assert_eq!(
+                eye,
+                camera(
+                    View::Model,
+                    Some(Block::cauldron(level)),
+                    144. / 128.,
+                    controls
+                )
+                .0
+            );
+        }
+    }
+}
+
+#[test]
+fn camera_and_projection_remain_invertible_at_orbit_limits() {
+    for &b in Block::ALL {
+        for view in VIEWS {
+            for (pitch, zoom) in [(-0.45, -0.65), (1.2, 0.85)] {
+                let (eye, projection) = camera(
+                    view,
+                    Some(b),
+                    16. / 9.,
+                    Controls {
+                        pitch,
+                        zoom,
+                        ..Default::default()
+                    },
+                );
+                assert!(
+                    eye.is_finite() && projection.inverse().is_finite(),
+                    "{view:?} {b:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn stair_views_show_the_expected_join_without_rotating_the_subject() {
+    let mut count = 0;
+    for &b in Block::ALL {
+        let Some(stair) = b.stair() else {
+            continue;
+        };
+        assert!(!Neighbors::RowX.supports(b));
+        for (i, turn) in Neighbors::TURNS.into_iter().enumerate() {
+            let (offset, other) = turn.companion(b).unwrap();
+            let layout = rustcraft_voxel::shape::horizontal([0; 3], |p| {
+                if p == offset { other } else { Block::Air }
+            });
+            assert_eq!(
+                stair.quadrants(layout).count_ones(),
+                if i < 2 { 3 } else { 1 }
+            );
+            let step = other.stair().unwrap();
+            assert_eq!(step.upper, stair.upper);
+            assert_eq!(step.wet, stair.wet);
+            assert_eq!(
+                step.facing,
+                (stair.facing + if i % 2 == 0 { 3 } else { 1 }) % 4
+            );
+            assert!(turn.supports(b));
+            assert!(!turn.supports(Block::Stone));
+            count += 1;
+        }
+    }
+    assert_eq!(count, 47 * 16 * 4);
+}

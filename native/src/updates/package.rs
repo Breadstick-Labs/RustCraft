@@ -91,7 +91,7 @@ impl Verified {
                 }
                 output.sync_all()?;
             } else {
-                // The rest of the package is flat (tools, guides and revision).
+                // Allow flat metadata and files from older all-in-one packages.
                 ensure!(
                     !name.contains(['/', '\\', ':']) && !matches!(name, "." | ".."),
                     "Unexpected archive path"

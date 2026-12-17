@@ -11,76 +11,87 @@ $os = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux'
 $rosetta = $IsMacOS -and $arch -eq 'arm64' -and $Platform -eq 'macos-x64'
 if (!$rosetta -and $Platform -ne "$os-$arch") { throw "Expected $Platform, running on $os-$arch" }
 
+# Check raw entries before extraction. macOS tar can hide ._ files on disk.
+function Expand-CheckedArchive([string]$Name, [string]$Destination, [string[]]$Files) {
+    $path = Join-Path (Resolve-Path -LiteralPath $Directory).Path $Name
+    if ($IsWindows) {
+        $zip = [IO.Compression.ZipFile]::OpenRead("$path.zip")
+        try {
+            $names = @($zip.Entries.FullName)
+        } finally { $zip.Dispose() }
+    } else {
+        $inputFile = [IO.File]::OpenRead("$path.tar.gz")
+        $gzip = [IO.Compression.GZipStream]::new($inputFile, [IO.Compression.CompressionMode]::Decompress)
+        $reader = [System.Formats.Tar.TarReader]::new($gzip)
+        try {
+            $names = @(
+                while ($null -ne ($entry = $reader.GetNextEntry())) {
+                    if ($entry.EntryType -eq 'Directory') { continue }
+                    if ($entry.EntryType -notin 'RegularFile','V7RegularFile') { throw "Unexpected entry $($entry.Name)" }
+                    $entry.Name -replace '^\./', ''
+                }
+            )
+        } finally { $reader.Dispose(); $gzip.Dispose(); $inputFile.Dispose() }
+    }
+    # Downloaded CI archives carry a revision even during local verification.
+    if (!$env:RUSTCRAFT_BUILD_SHA -and $names -ccontains 'Revision.txt') { $Files += 'Revision.txt' }
+    $difference = Compare-Object -CaseSensitive -ReferenceObject $Files -DifferenceObject $names
+    if ($difference) { throw "Incorrect contents of $Name ($($difference.InputObject -join ', '))" }
+    if ($IsWindows) {
+        Expand-Archive -LiteralPath "$path.zip" -DestinationPath $Destination
+    } else {
+        tar -xzf "$path.tar.gz" -C $Destination
+    }
+}
+
 $unpacked = [IO.Directory]::CreateTempSubdirectory('rustcraft-check-').FullName
 try {
-    $path = Join-Path $Directory "RustCraft-$Platform"
-    if ($IsWindows) {
-        Expand-Archive -LiteralPath "$path.zip" -DestinationPath $unpacked
-        $player = 'RustCraft.exe'
-    } else {
-        tar -xzf "$path.tar.gz" -C $unpacked
-        $player = 'rustcraft'
-        if ($IsMacOS) {
-            $player = 'RustCraft.app/Contents/MacOS/RustCraft'
-            $cpu = if ($Platform -eq 'macos-x64') { 'x86_64' } else { 'arm64' }
-            foreach ($file in $player, 'rustcraft-server', 'rustcraft-directory', 'rustcraft-agent') {
-                lipo (Join-Path $unpacked $file) -verify_arch $cpu
-            }
-            foreach ($file in 'RustCraft.app', 'rustcraft-server', 'rustcraft-directory', 'rustcraft-agent') {
-                codesign --verify --strict (Join-Path $unpacked $file)
-            }
-        }
-    }
-    foreach ($file in 'LICENSE', 'README.md', 'Millwater.md', 'millwater.jpg', 'Farming.md', 'harvest.png', 'Directory.md', 'Server.md', 'server.env.example', 'Agents.md', 'agent_party.py', 'millwater_party.py') {
-        if (!(Test-Path -LiteralPath (Join-Path $unpacked $file) -PathType Leaf)) {
-            throw "Missing packaged file $file"
-        }
-    }
+    $game = [IO.Directory]::CreateDirectory((Join-Path $unpacked 'game')).FullName
+    $tools = [IO.Directory]::CreateDirectory((Join-Path $unpacked 'tools')).FullName
     $expectedLicense = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $PSScriptRoot '../LICENSE')).Hash
-    $licenses = @('LICENSE')
-    if ($IsMacOS) { $licenses += 'RustCraft.app/Contents/Resources/LICENSE' }
-    foreach ($file in $licenses) {
-        if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $unpacked $file)).Hash -ne $expectedLicense) {
-            throw "Incorrect license in $file."
-        }
+    $metadata = cargo metadata --locked --no-deps --format-version 1 --manifest-path "$PSScriptRoot/Cargo.toml" | ConvertFrom-Json
+    $version = ($metadata.packages | Where-Object name -eq 'rustcraft-native').version
+    $common = @('LICENSE', 'Version.txt')
+    if ($env:RUSTCRAFT_BUILD_SHA) { $common += 'Revision.txt' }
+    $services = @('rustcraft-server', 'rustcraft-directory', 'rustcraft-agent')
+    $player = if ($IsWindows) { 'RustCraft.exe' } elseif ($IsMacOS) { 'RustCraft.app/Contents/MacOS/RustCraft' } else { 'rustcraft' }
+    if ($IsWindows) { $services = @($services | ForEach-Object { "$_.exe" }) }
+    $clientFiles = $common + $player
+    if ($IsMacOS) {
+        $clientFiles += @('RustCraft.app/Contents/Info.plist', 'RustCraft.app/Contents/Resources/RustCraft.icns',
+            'RustCraft.app/Contents/Resources/LICENSE', 'RustCraft.app/Contents/_CodeSignature/CodeResources')
     }
-    foreach ($file in Get-ChildItem -LiteralPath $unpacked -Filter '*.md' -File) {
-        $text = Get-Content -Raw -LiteralPath $file.FullName
-        foreach ($link in [regex]::Matches($text, '\]\(([^)\s#]+)(?:#[^)\s]*)?\)')) {
-            $target = $link.Groups[1].Value
-            if ($target -match '^[a-z][a-z0-9+.-]*:') { continue }
-            if (!(Test-Path -LiteralPath (Join-Path $unpacked $target) -PathType Leaf)) {
-                throw "Broken relative link in $($file.Name) to $target"
+    Expand-CheckedArchive "RustCraft-$Platform" $game $clientFiles
+    Expand-CheckedArchive "RustCraft-tools-$Platform" $tools ($common + $services)
+    foreach ($folder in $game, $tools) {
+        if ((Get-Content -LiteralPath (Join-Path $folder 'Version.txt')) -ne $version) { throw "Incorrect version in $folder" }
+        $stamp = Join-Path $folder 'Revision.txt'
+        if (Test-Path -LiteralPath $stamp) {
+            $revision = (Get-Content -Raw -LiteralPath $stamp).Trim()
+            if ($revision -cnotmatch '^[a-f0-9]{40}$' -or ($env:RUSTCRAFT_BUILD_SHA -and $revision -cne $env:RUSTCRAFT_BUILD_SHA)) {
+                throw "Incorrect revision in $folder"
             }
         }
-    }
-    $readme = Get-Content -Raw -LiteralPath (Join-Path $unpacked 'README.md')
-    $guide = Get-Content -Raw -LiteralPath (Join-Path $unpacked 'Millwater.md')
-    $farming = Get-Content -Raw -LiteralPath (Join-Path $unpacked 'Farming.md')
-    if (!$readme.Contains('](LICENSE)') -or
-        !$readme.Contains('[RustCraft by Breadstick Labs](https://github.com/Breadstick-Labs/RustCraft)')) {
-        throw 'Missing project credit or license link in the packaged readme.'
-    }
-    if (!$readme.Contains('](Millwater.md)') -or !$guide.Contains('](Server.md)') -or
-        !$readme.Contains('](Farming.md)') -or !$farming.Contains('](harvest.png)')) {
-        throw 'Broken offline links between the readme, player guides and server guide.'
-    }
-    $version = Get-Content -LiteralPath (Join-Path $unpacked 'Version.txt')
-    $metadata = cargo metadata --locked --no-deps --format-version 1 --manifest-path "$PSScriptRoot/Cargo.toml" | ConvertFrom-Json
-    if ($version -ne ($metadata.packages | Where-Object name -eq 'rustcraft-native').version) {
-        throw 'Incorrect packaged version.'
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $folder 'LICENSE')).Hash -ne $expectedLicense) {
+            throw "Incorrect license in $folder"
+        }
     }
     if ($IsMacOS) {
+        $cpu = if ($Platform -eq 'macos-x64') { 'x86_64' } else { 'arm64' }
+        lipo (Join-Path $game $player) -verify_arch $cpu
+        codesign --verify --strict (Join-Path $game 'RustCraft.app')
+        foreach ($file in $services) {
+            lipo (Join-Path $tools $file) -verify_arch $cpu
+            codesign --verify --strict (Join-Path $tools $file)
+        }
+        $license = Join-Path $game 'RustCraft.app/Contents/Resources/LICENSE'
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $license).Hash -ne $expectedLicense) { throw 'Incorrect app license.' }
         foreach ($key in 'CFBundleVersion', 'CFBundleShortVersionString') {
-            $field = plutil -extract $key raw (Join-Path $unpacked 'RustCraft.app/Contents/Info.plist')
+            $field = plutil -extract $key raw (Join-Path $game 'RustCraft.app/Contents/Info.plist')
             if ($field -ne $version) { throw "Unexpected $key in the app bundle." }
         }
     }
-    if ($env:RUSTCRAFT_BUILD_SHA) {
-        $revision = Get-Content -LiteralPath (Join-Path $unpacked 'Revision.txt')
-        if ($revision -ne $env:RUSTCRAFT_BUILD_SHA) { throw 'Incorrect build revision.' }
-    }
-    $process = Start-Process (Join-Path $unpacked $player) -ArgumentList '--smoke-test' -PassThru
+    $process = Start-Process (Join-Path $game $player) -ArgumentList '--smoke-test' -PassThru
     try {
         if (!$process.WaitForExit(120000)) {
             $process.Kill()
@@ -90,8 +101,8 @@ try {
     } finally {
         $process.Dispose()
     }
-    & "$PSScriptRoot/check-services.ps1" -Directory $unpacked
-    if ($Graphical) { & "$PSScriptRoot/check-peers.ps1" -Directory $unpacked }
+    & "$PSScriptRoot/check-services.ps1" -Directory $tools
+    if ($Graphical) { & "$PSScriptRoot/check-peers.ps1" -Directory $game -ToolsDirectory $tools }
 } finally {
     [IO.Directory]::Delete($unpacked, $true)
 }

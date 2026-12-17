@@ -209,7 +209,14 @@ impl Motion {
         // latest view can be several ticks ahead on a long connection.
         let old = Vec3::from(path.to.feet);
         let shift = to - old;
-        if error.length_squared() > 4. * gap.clamp(1, 5) as f32 {
+        // A stroke can have replaced the previously drawn position with a
+        // solid. A late patch can arrive after the position correction.
+        let embedded = || {
+            let mut shown = confirmed;
+            shown.feet = path.position(now).to_array();
+            shown.obstructed_by_edit(world)
+        };
+        if error.length_squared() > 4. * gap.clamp(1, 5) as f32 || embedded() {
             *path = reset(to);
         } else if expected.is_none() && self.pending.iter().all(|s| s.expected.is_none()) {
             *path = reset(path.position(now));

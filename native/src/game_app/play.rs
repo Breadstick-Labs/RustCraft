@@ -1,4 +1,6 @@
 //! Route one frame of play to the server or the fixed-step local simulation.
+#[cfg(test)]
+mod effort_tests;
 use super::{
     Desktop, Menu,
     input::{self, FrameInput},
@@ -9,17 +11,28 @@ use glam::Vec2;
 use rustcraft_survival::{
     encounter::Ending,
     life::{Command, Station},
-    progress::Mode,
 };
 
-pub(super) const PHYSICS_HZ: f32 = 60.;
+pub(super) use rustcraft_survival::life::PHYSICS_HZ;
 pub(super) const PHYSICS_STEP: f32 = 1. / PHYSICS_HZ;
 // Survival and world simulation run at 20 Hz.
 pub(super) const STEPS_PER_TICK: u32 = 3;
 
+// Recover the final step when rounding frame deltas (e.g. 144 Hz)
+// leaves less than a tenth of a microsecond to the 60 Hz boundary.
+fn take_step(elapsed: &mut f32) -> bool {
+    if *elapsed < PHYSICS_STEP - 1e-7 {
+        return false;
+    }
+    *elapsed = (*elapsed - PHYSICS_STEP).max(0.);
+    true
+}
+
 impl Desktop {
     pub(super) fn capture(&mut self, ctx: &egui::Context, on: bool) {
-        self.input.reset_pointer();
+        self.player.sneaking = false;
+        ctx.input(|i| self.input.suspend(i));
+        let on = on && self.menu == Menu::Play && !self.chat.open;
         if self.smoke.is_some() || self.peer_probe.is_some() {
             return;
         }
@@ -42,26 +55,26 @@ impl Desktop {
             self.demo_frame(ctx);
             return;
         }
-        self.input.descend = ctx.input(|i| i.modifiers.shift);
         if self.online.playing && self.chat_controls(ctx) {
-            self.send_network_input(Vec2::ZERO, false, None);
+            self.send_network_input(FrameInput::default());
             return;
         }
-        ctx.input(|i| {
-            self.input
-                .update_sprint(i, self.prefs.key(Binding::Forward))
-        });
-        self.player.sneaking = self.input.descend && !self.explorer.flying;
-        self.inventory_key(ctx);
         if self.pause_requested(ctx) {
             self.pause(ctx);
             if self.online.playing {
-                self.send_network_input(Vec2::ZERO, false, None);
+                self.send_network_input(FrameInput::default());
             }
             self.save();
             return;
         }
 
+        self.inventory_key(ctx);
+        if !input::locked(&self.explorer)
+            && !self.explorer.interaction.resting()
+            && !self.input.opening_inventory()
+        {
+            self.play_shortcuts(ctx);
+        }
         let frame = ctx.input(|input| {
             self.input.sample(
                 input,
@@ -71,6 +84,7 @@ impl Desktop {
                 self.online.playing,
             )
         });
+        self.player.sneaking = self.input.descend && !self.explorer.flying;
         if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
             self.input.mine_held = true;
         }
@@ -79,7 +93,7 @@ impl Desktop {
             self.player.slot = slot;
         }
         if self.online.playing {
-            self.send_network_input(frame.walk, frame.jump, frame.edit);
+            self.send_network_input(frame);
         } else {
             self.advance_local(ctx, dt, frame);
         }
@@ -89,15 +103,21 @@ impl Desktop {
         let open = !matches!(self.explorer.station, Station::Closed);
         if !open {
             self.palette.typing = false;
+            if input::locked(&self.explorer) {
+                return;
+            }
         }
-        if open && ctx.input(|i| i.key_pressed(Key::Escape)) && self.palette.close_guide() {
+        // The sign panel owns Escape so it can keep unsaved lines.
+        if matches!(self.explorer.station, Station::Sign(_)) {
+            return;
+        }
+        let escape = open && ctx.input(|i| input::just_pressed(i, Key::Escape));
+        if escape && self.palette.close_guide() {
             return;
         }
         if ctx.input(|i| {
-            (input::just_pressed(i, self.prefs.key(Binding::Inventory))
-                && !self.palette.typing
-                && !matches!(self.explorer.station, Station::Sign(_)))
-                || (open && i.key_pressed(Key::Escape))
+            (input::just_pressed(i, self.prefs.key(Binding::Inventory)) && !self.palette.typing)
+                || escape
         }) {
             self.input.inventory_action(if open {
                 Command::Close
@@ -112,9 +132,11 @@ impl Desktop {
             && self.smoke.is_none()
             && self.peer_probe.is_none()
             && ctx.input(|i| {
+                // Switching from touch to a mouse may blur and refocus the
+                // canvas in one pass. Discard stale gestures, but keep playing.
                 !i.focused
                     || lost_pointer()
-                    || (i.key_pressed(Key::Escape)
+                    || (input::just_pressed(i, Key::Escape)
                         && matches!(self.explorer.station, Station::Closed))
             })
     }
@@ -123,7 +145,7 @@ impl Desktop {
         self.menu = Menu::Paused;
         self.previous_feet = None;
         self.palette.cancel_drag();
-        self.input.cancel_weapon();
+        self.input.cancel_use();
         self.capture(ctx, false);
     }
 
@@ -145,44 +167,42 @@ impl Desktop {
     }
 
     pub(super) fn advance_local(&mut self, ctx: &egui::Context, dt: f32, frame: FrameInput) {
-        let input_locked = input::locked(&self.explorer);
         let previous = self.player.feet;
         self.elapsed += dt.min(0.1);
-        while self.elapsed >= PHYSICS_STEP {
+        while take_step(&mut self.elapsed) {
             let start = self.player.feet;
             self.previous_feet = Some(start);
-            let (walk, jump) = self.input.physics_input(frame.walk, frame.jump);
-            if self.explorer.flying && self.explorer.mode == Mode::Creative {
-                self.player.fly(
-                    &mut self.world,
-                    walk,
-                    f32::from(jump) - f32::from(self.input.descend && !input_locked),
-                    PHYSICS_STEP,
-                );
-            } else if self.explorer.mount.is_none() {
-                let sprint = self
-                    .explorer
-                    .running(self.input.sprint, walk.y, self.input.descend);
-                if sprint && self.tick.is_multiple_of(STEPS_PER_TICK) {
-                    self.explorer.vitals.exhaust(0.01);
-                }
-                self.player.step_with_speed(
-                    &mut self.world,
-                    walk,
-                    jump,
-                    PHYSICS_STEP,
-                    self.explorer.movement_speed(sprint),
-                );
-            }
+            let input_locked = input::locked(&self.explorer);
+            let (walk, jump) = if input_locked {
+                (Vec2::ZERO, false)
+            } else {
+                self.input.physics_input(frame.walk, frame.jump)
+            };
+            let effort = self.explorer.move_player(
+                &mut self.world,
+                &mut self.player,
+                walk.to_array(),
+                jump,
+                self.input.descend && !input_locked,
+                self.input.sprint,
+            );
+            effort.apply(&mut self.explorer);
+            self.footsteps(1);
             self.stride.advance(
                 start,
                 self.player.feet,
                 self.player.grounded() && !self.explorer.flying && self.explorer.mount.is_none(),
             );
-            self.elapsed -= PHYSICS_STEP;
+            // Capture a tap in any physics substep. The fleet consumes
+            // the request once, at the next world tick.
+            self.life
+                .control_carts(&self.explorer, &self.player, walk.to_array());
             self.tick = self.tick.wrapping_add(1);
             if self.tick.is_multiple_of(STEPS_PER_TICK) {
-                self.advance_survival(ctx, walk != Vec2::ZERO);
+                self.advance_survival(
+                    ctx,
+                    walk != Vec2::ZERO || jump && self.explorer.interaction.resting(),
+                );
             }
         }
         self.saves.dirty |=

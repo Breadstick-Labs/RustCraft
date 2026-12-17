@@ -1,5 +1,8 @@
-use crate::life::{Cell, Point};
-use rustcraft_voxel::{Block, World};
+use crate::{
+    environment::{Precipitation, Weather},
+    life::{Cell, Point},
+};
+use rustcraft_voxel::{Block, HEIGHT, World, lighting::opacity};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -50,16 +53,33 @@ impl FishingLine {
         [self.float[0], self.float[1] + bob, self.float[2]]
     }
 }
-fn delay(seed: u64, t: u64, owner: u64, wet: bool) -> u64 {
-    let mixed = crate::environment::mix(seed ^ t.rotate_left(23) ^ owner.rotate_left(13));
-    40 + mixed % if wet { 230 } else { 480 }
+// Keep the existing open-water draw for a given owner and tick. Sample
+// the float's column when a wait starts, never reroll a saved deadline.
+fn delay(w: &mut World, float: Point, t: u64, owner: u64, weather: Weather) -> u64 {
+    let mixed = crate::environment::mix(w.seed() ^ t.rotate_left(23) ^ owner.rotate_left(13));
+    let wait = 40 + mixed % 480;
+    let [x, y, z] = float.map(|n| n.floor() as i32);
+    let first = y.saturating_add(1);
+    let rain = weather.precipitation_from(w, [x, first, z]) == Some(Precipitation::Rain);
+    // Glass keeps rain off but passes daylight. A covering that attenuates
+    // sky light slows fishing even if local weather is clear.
+    let shade = (first..HEIGHT as i32).any(|h| opacity(w.get(x, h, z)) > 0);
+    let rate = 4 + u64::from(rain) - 2 * u64::from(shade);
+    (wait * 4).div_ceil(rate)
 }
 pub(crate) fn near<T>(map: &BTreeMap<Cell, T>, feet: Point) -> impl Iterator<Item = (&Cell, &T)> {
+    within(map, feet, 32)
+}
+pub(crate) fn within<T>(
+    map: &BTreeMap<Cell, T>,
+    feet: Point,
+    radius: u32,
+) -> impl Iterator<Item = (&Cell, &T)> {
     let [x, y, z] = feet.map(|v| v.floor() as i32);
-    let lo = [x - 32, i32::MIN, i32::MIN];
-    let hi = [x + 32, i32::MAX, i32::MAX];
+    let lo = [x - radius as i32, i32::MIN, i32::MIN];
+    let hi = [x + radius as i32, i32::MAX, i32::MAX];
     map.range(lo..=hi)
-        .filter(move |(p, _)| p[1].abs_diff(y) <= 32 && p[2].abs_diff(z) <= 32)
+        .filter(move |(p, _)| p[1].abs_diff(y) <= radius && p[2].abs_diff(z) <= radius)
 }
 fn nearby<T: Clone>(map: &BTreeMap<Cell, T>, feet: Point) -> BTreeMap<Cell, T> {
     let mut entries: Vec<_> = near(map, feet).collect();
@@ -97,7 +117,7 @@ impl Furnishings {
         eye: Point,
         aim: Point,
         t: u64,
-        rain: bool,
+        weather: Weather,
     ) -> bool {
         let mut p = eye;
         let mut velocity = aim.map(|d| d * 0.85);
@@ -113,7 +133,7 @@ impl Furnishings {
                         hand: eye,
                         float,
                         cast: t,
-                        nibble: t + delay(w.seed(), t, owner, rain),
+                        nibble: t + delay(w, float, t, owner, weather),
                     },
                 );
                 return true;
@@ -126,13 +146,13 @@ impl Furnishings {
         }
         false
     }
-    pub fn tick(&mut self, w: &mut World, t: u64, rain: bool) {
+    pub fn tick(&mut self, w: &mut World, t: u64, weather: Weather) {
         self.lines.retain(|owner, line| {
             if t.saturating_sub(line.cast) > 3000 || !line.in_water(w) {
                 return false;
             }
             if t >= line.nibble + 18 {
-                line.nibble = t + delay(w.seed(), t, *owner, rain);
+                line.nibble = t + delay(w, line.float, t, *owner, weather);
             }
             true
         });
@@ -144,9 +164,9 @@ impl Furnishings {
         ) {
             return false;
         }
-        let Some(line) = self.signs.entry(pos).or_default().get_mut(usize::from(row)) else {
+        if row >= 4 {
             return false;
-        };
+        }
         let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
         let Ok(text) = std::str::from_utf8(&bytes[..end]) else {
             return false;
@@ -154,7 +174,7 @@ impl Furnishings {
         if text.chars().count() > 15 || text.chars().any(char::is_control) {
             return false;
         }
-        text.clone_into(line);
+        text.clone_into(&mut self.signs.entry(pos).or_default()[usize::from(row)]);
         true
     }
     pub fn picture(&mut self, p: Cell, normal: [i8; 2], seed: u64) -> bool {
@@ -193,15 +213,22 @@ mod tests {
             }
         }
         let mut f = Furnishings::default();
-        assert!(f.cast(&mut w, 7, [0.5, 105., 0.5], [1., -0.4, 0.], 10, false));
+        assert!(f.cast(
+            &mut w,
+            7,
+            [0.5, 105., 0.5],
+            [1., -0.4, 0.],
+            10,
+            Weather::Clear
+        ));
         let line = f.lines[&7];
         assert!(!line.biting(10));
         assert!(line.biting(line.nibble + 4));
-        f.tick(&mut w, line.nibble + 18, false);
+        f.tick(&mut w, line.nibble + 18, Weather::Clear);
         assert!(f.lines[&7].nibble > line.nibble + 18);
         let [x, y, z] = line.float.map(|v| v.floor() as i32);
         w.set(x, y, z, Block::Air);
-        f.tick(&mut w, line.nibble + 20, false);
+        f.tick(&mut w, line.nibble + 20, Weather::Clear);
         assert!(f.lines.is_empty());
     }
 }

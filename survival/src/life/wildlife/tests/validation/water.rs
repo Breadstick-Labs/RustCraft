@@ -1,0 +1,234 @@
+//! Test contact on either side of a pulse and on the tick a chick grows up.
+use super::*;
+
+fn count(life: &Life, item: u16) -> usize {
+    life.entities
+        .iter()
+        .map(|e| match e.body {
+            Body::Drop(s) if s.id == item => usize::from(s.count),
+            _ => 0,
+        })
+        .sum()
+}
+
+#[test]
+fn burning_birds_cross_the_surface_before_the_pulse_and_keep_their_drops_after_reload() {
+    use Block::*;
+    let (base, mut w) = arena();
+    for young in [false, true] {
+        let bird = if young { "Chick" } else { "Chicken" };
+        for (site, liquid, x, lift, quenched) in [
+            ("bank", Air, 0.5, 0., false),
+            ("pool", Water, 0.5, 0., true),
+            ("above", Water, 0.5, 0.9, false),
+            ("fall", FallingWater, 0.5, 0.9, true),
+            ("stream", FlowingWater, 0.5, 0., true),
+            ("trickle", WaterFlow7, 0.5, 0., true),
+            ("above_trickle", WaterFlow7, 0.5, 0.125, false),
+            ("edge", Water, -0.17, 0., true),
+            ("wing", Water, -0.19, 0., !young),
+            ("clear", Water, -0.2, 0., false),
+            ("empty", Cauldron, 0.5, 0.3125, false),
+            ("low", CauldronOne, 0.5, 0.3125, true),
+            ("level", CauldronOne, 0.5, 0.5, false),
+            ("mid", CauldronTwo, 0.5, 0.5, true),
+            ("full", CauldronFull, 0.5, 0.75, true),
+            ("rim", CauldronFull, 0.14, 1., false),
+        ] {
+            for tick in [19, 20] {
+                for checkpoint in [false, true] {
+                    let key = format!("{bird}/{site}/{tick}/{checkpoint}");
+                    let mut life = base.clone();
+                    life.time = tick - 1;
+                    life.environment.weather = crate::environment::Weather::Clear;
+                    w.set(0, Y, 0, liquid);
+                    let at = [x, Y as f32 + lift, 0.5];
+                    life.entity(
+                        at,
+                        if young {
+                            Body::Young(Chicken)
+                        } else {
+                            Body::Creature(Chicken)
+                        },
+                        4,
+                    );
+                    let id = life.next_id;
+                    life.burning.insert(id, 79);
+                    if checkpoint {
+                        life = reload(&life);
+                    }
+                    life.tick(&mut w, &[point(5, 0)]);
+                    let health = mob(&life, id).health;
+                    let burning = life.burning.contains_key(&id);
+                    let level = w.get(0, Y, 0).cauldron_level();
+                    assert_eq!(burning, !quenched, "{key}");
+                    assert_eq!(health, if tick == 20 && burning { 3 } else { 4 }, "{key}");
+                    assert_eq!(
+                        level,
+                        liquid.cauldron_level().map(|n| n - u8::from(quenched)),
+                        "{key}"
+                    );
+                    // Resolve a subsequent loss at the world boundary. No second
+                    // pulse or movement should change the outcome we just saw.
+                    life.entities
+                        .iter_mut()
+                        .find(|e| e.id == id)
+                        .unwrap()
+                        .health = 0;
+                    life = reload(&life);
+                    life.tick(&mut w, &[]);
+                    let raw = count(&life, 365);
+                    let cooked = count(&life, 366);
+                    assert_eq!(
+                        (raw, cooked),
+                        (
+                            usize::from(!young && quenched),
+                            usize::from(!young && !quenched)
+                        ),
+                        "{key}"
+                    );
+                    assert!(!life.burning.contains_key(&id));
+                    life = reload(&life);
+                    life.tick(&mut w, &[]);
+                    assert_eq!((count(&life, 365), count(&life, 366)), (raw, cooked));
+                    record(
+                        "poultry_water",
+                        key,
+                        json!({
+                            "health":health,"burning":burning,"level":level,"raw":raw,"cooked":cooked
+                        }),
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pulse_at_maturity_never_turns_a_lost_chick_into_an_adult_drop() {
+    let (base, mut w) = arena();
+    for (phase, age) in [("early", DAY - 2), ("birthday", DAY - 1), ("laying", DAY)] {
+        for health in [1, 2] {
+            for wet in [false, true] {
+                let mut life = base.clone();
+                life.time = 18;
+                life.environment.weather = crate::environment::Weather::Clear;
+                let id = add(&mut life, Chicken, 0, 0);
+                life.tick(&mut w, &[point(5, 0)]);
+                let e = life.entities.iter_mut().find(|e| e.id == id).unwrap();
+                e.at = point(0, 0);
+                e.health = health;
+                e.age = age as u32;
+                if age < DAY {
+                    e.body = Body::Young(Chicken);
+                }
+                life.brains.get_mut(&id).unwrap().egg_wait = u16::from(age == DAY);
+                life.burning.insert(id, 79);
+                life = reload(&life);
+                w.set(0, Y, 0, if wet { Block::Water } else { Block::Air });
+                life.tick(&mut w, &[point(5, 0)]);
+                let live = life.entities.iter().find(|e| e.id == id);
+                let observed_age = live
+                    .or_else(|| {
+                        life.defeated
+                            .iter()
+                            .find(|(_, e)| e.id == id)
+                            .map(|(_, e)| e)
+                    })
+                    .unwrap()
+                    .age;
+                assert_eq!(u64::from(observed_age), age + 1);
+                let survived = wet || health > 1;
+                let adult = live.is_some_and(|e| matches!(e.body, Body::Creature(Chicken)));
+                let wait = life.brains.get(&id).map(|b| b.egg_wait);
+                let eggs = count(&life, 344);
+                let cooked = count(&life, 366);
+                let hp = live.map_or(0, |e| e.health);
+                assert_eq!(hp, health - u8::from(!wet));
+                assert_eq!(adult, survived && age + 1 >= DAY);
+                assert_eq!(eggs, usize::from(survived && age == DAY));
+                assert_eq!(cooked, usize::from(!survived && age == DAY));
+                assert_eq!(count(&life, 365), 0);
+                if adult && age < DAY {
+                    assert!((5999..=11999).contains(&wait.unwrap()));
+                } else {
+                    assert_eq!(wait, survived.then_some(0));
+                }
+                life = reload(&life);
+                life.tick(&mut w, &[]);
+                assert_eq!((count(&life, 344), count(&life, 366)), (eggs, cooked));
+                w.set(0, Y, 0, Block::Air);
+                record(
+                    "poultry_age",
+                    format!("{phase}/{health}/{wet}"),
+                    json!({
+                        "health":hp,"adult":adult,"wait":wait,"eggs":eggs,"cooked":cooked,"age":observed_age
+                    }),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_loaded_pen_at_a_water_seam_does_not_generate_the_next_column() {
+    for water in [false, true] {
+        let mut w = World::new(79);
+        let mut life = Life {
+            time: 20,
+            ..Default::default()
+        };
+        life.environment.weather = crate::environment::Weather::Clear;
+        w.set(-1, Y - 1, -1, Block::Stone);
+        if water {
+            w.set(-1, Y, -1, Block::Water);
+        }
+        life.spawn_creature([-0.05, Y as f32, -0.05], Cow);
+        let id = life.next_id;
+        life.burning.insert(id, 79);
+        life.wildlife_step(&mut w, &[]);
+        assert_eq!(w.loaded_count(), 1);
+        assert_eq!(mob(&life, id).health, Cow.max_hp() - u8::from(!water));
+        assert_eq!(life.burning.contains_key(&id), !water);
+    }
+}
+
+#[test]
+fn two_chicks_share_a_basin_without_spending_the_same_measure_twice() {
+    for measures in 0..=3 {
+        for reverse in [false, true] {
+            let mut w = World::new(79);
+            let mut life = Life {
+                time: 20,
+                ..Default::default()
+            };
+            life.environment.weather = crate::environment::Weather::Clear;
+            let p = [4, Y, 4];
+            w.set(4, Y, 4, Block::cauldron(measures));
+            for x in [4.31, 4.69] {
+                life.entity([x, Y as f32 + 0.3125, 4.5], Body::Young(Chicken), 4);
+                life.burning.insert(life.next_id, 79);
+            }
+            if reverse {
+                life.entities.reverse();
+            }
+            life = reload(&life);
+            life.wildlife_step(&mut w, &[]);
+            let spared = usize::from(measures.min(2));
+            assert_eq!(
+                life.entities.iter().filter(|e| e.health == 4).count(),
+                spared
+            );
+            assert_eq!(life.burning.len(), 2 - spared);
+            let remaining = Block::cauldron(measures.saturating_sub(2));
+            assert_eq!(w.get(4, Y, 4), remaining);
+            let changed = life.environment.take_changes();
+            assert_eq!(changed, if measures > 0 { vec![p] } else { vec![] });
+            life = reload(&life);
+            life.time += 1;
+            life.wildlife_step(&mut w, &[]);
+            assert_eq!(w.get(4, Y, 4), remaining);
+            assert!(life.environment.take_changes().is_empty());
+        }
+    }
+}

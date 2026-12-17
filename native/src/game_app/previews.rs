@@ -207,6 +207,22 @@ impl Desktop {
                 self.view_mode = ViewMode::Facing;
             }
         }
+        if scene == "pickups" {
+            let [x, y, z] = self.player.feet.map(|v| v.floor() as i32);
+            self.player
+                .relocate([x as f32 + 0.5, y as f32, z as f32 + 0.5]);
+            self.player.yaw = 0.;
+            self.player.pitch = -0.54;
+            for dx in -4..=4 {
+                for dz in -6..=1 {
+                    self.world.set(x + dx, y - 1, z + dz, Block::Grass);
+                    for dy in 0..=4 {
+                        self.world.set(x + dx, y + dy, z + dz, Block::Air);
+                    }
+                }
+            }
+            self.reset_scene();
+        }
         if scene == "demo" {
             for (index, id) in [257, 267, 260, 17, 58, 275, 269, 261, 264]
                 .into_iter()
@@ -323,6 +339,24 @@ impl Desktop {
     // physics steps per image keep the actual 20 Hz mining simulation in sync.
     pub(super) fn demo_frame(&mut self, ctx: &egui::Context) {
         let frame = (self.tick / 2).saturating_sub(30);
+        if self.smoke.as_ref().is_some_and(|s| s.pickups) {
+            // Watch five separate drops settle before walking within reach.
+            if frame == 5 {
+                let [x, y, z] = self.player.feet;
+                for i in -2..=2 {
+                    self.life.drop_stack(
+                        [x + i as f32 * 0.09, y + 0.6, z - 2.6],
+                        rustcraft_survival::Stack::one(45),
+                    );
+                }
+            }
+            let mut input = super::input::FrameInput::default();
+            if (82..95).contains(&frame) {
+                input.walk = glam::Vec2::Y;
+            }
+            self.advance_local(ctx, 1. / 30., input);
+            return;
+        }
         let ease = |start: f32, end: f32| {
             let t = ((frame as f32 - start) / (end - start)).clamp(0., 1.);
             t * t * (3. - 2. * t)

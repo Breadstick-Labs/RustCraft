@@ -1,6 +1,6 @@
 //! In-world overlays, active stations and frame statistics.
 use super::{Desktop, Menu, theme::panel, view::ViewMode};
-use eframe::egui::{self, Color32, Key};
+use eframe::egui::{self, Color32};
 use rustcraft_survival::{
     Stack, labels,
     life::{Command, Station},
@@ -47,6 +47,9 @@ impl Desktop {
             }
             return;
         }
+        if self.sleep_hud(ctx) {
+            return;
+        }
         crate::ending::boss_bar(ctx, self.encounter.dragon.as_ref());
         if self.hide_hud
             && matches!(self.explorer.station, Station::Closed)
@@ -56,7 +59,7 @@ impl Desktop {
         }
         if let Station::Sign(p) = self.explorer.station {
             if let Some(cmd) = self.inscription.panel(ctx, p, &self.furnishings) {
-                self.input.command = Some(cmd);
+                self.input.inventory_action(cmd);
             }
             return;
         }
@@ -81,11 +84,17 @@ impl Desktop {
             clue = Some(trail_panel(ctx, hint));
         }
 
-        self.aim_overlay(ctx, block, clue);
+        self.aim_overlay(ctx, block, target, clue);
         self.inventory_hud(ctx);
     }
 
-    fn aim_overlay(&mut self, ctx: &egui::Context, block: Block, clue: Option<egui::Rect>) {
+    fn aim_overlay(
+        &mut self,
+        ctx: &egui::Context,
+        block: Block,
+        target: Option<[i32; 3]>,
+        clue: Option<egui::Rect>,
+    ) {
         let area = ctx.screen_rect();
         let paint = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
@@ -96,6 +105,7 @@ impl Desktop {
         if aiming {
             self.paint_weather(&paint, area);
         }
+        self.held_feedback(&paint, area, target, block);
         let c = area.center();
         if aiming && self.view_mode != ViewMode::Facing {
             let tool = self.explorer.pack.items.belt[self.player.slot]
@@ -164,8 +174,6 @@ impl Desktop {
         } else {
             local_chest.as_deref()
         };
-        self.chime
-            .update(&self.life.notes, self.life.time, self.player.feet);
         crate::navigation::hud(
             ctx,
             &self.explorer,
@@ -187,9 +195,6 @@ impl Desktop {
     }
 
     pub(super) fn debug_hud(&mut self, ctx: &egui::Context, dt: f32) {
-        if self.menu == Menu::Play && ctx.input(|i| i.key_pressed(Key::F3)) {
-            self.debug_overlay = !self.debug_overlay;
-        }
         if self.debug_overlay && self.menu == Menu::Play {
             self.frame_stats.record(dt);
             egui::Area::new("frame-times".into())
@@ -293,6 +298,9 @@ fn material(block: Block) -> Option<(Stack, String)> {
     let label = match block {
         Block::Water => "Water".into(),
         Block::Lava => "Lava".into(),
+        b if b.launch_id() == 123 => format!("Tideglass · {}/15", b.emission()),
+        b if b.launch_id() == 92 => format!("Cake · {}/6", b.cake_slices().unwrap()),
+        b if b.launch_id() == 118 => format!("Cauldron · {}/3", b.cauldron_level().unwrap()),
         b if b.wheat_age() == Some(7) => "Ripe wheat".into(),
         b if b.wheat_age().is_some() => "Growing wheat".into(),
         _ => labels::name(Some(icon)),
@@ -387,6 +395,21 @@ fn crosshair_names_cover_material_variants_without_leaking_hidden_state() {
     assert_eq!(label(Block::from_item(35, 14).unwrap()), "Red Wool");
     assert_eq!(label(Block::wheat(1)), "Growing wheat");
     assert_eq!(label(Block::wheat(7)), "Ripe wheat");
+    for slices in 1..=6 {
+        assert_eq!(label(Block::cake(slices)), format!("Cake · {slices}/6"));
+    }
+    for water in 0..=3 {
+        assert_eq!(
+            label(Block::cauldron(water)),
+            format!("Cauldron · {water}/3")
+        );
+    }
+    for power in 0..=15 {
+        assert_eq!(
+            label(Block::tideglass(power)),
+            format!("Tideglass · {power}/15")
+        );
+    }
     for &block in &Block::ALL[1..] {
         let text = label(block);
         assert!(!text.is_empty() && !text.contains('?'), "{block:?}");

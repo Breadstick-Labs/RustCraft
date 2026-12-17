@@ -1,0 +1,264 @@
+//! Shared footprint for the controller and Survival. A partial floor may
+//! be in the feet cell, and a fence may extend above its own cell.
+use super::{Block, HALF, IVec3, Vec3, World, block_shape, bounds};
+use serde::{Deserialize, Serialize};
+
+const EPS: f32 = 0.0001;
+
+pub(super) fn floor_below(world: &mut World, p: Vec3, reach: f32) -> Option<(f32, Block)> {
+    let (lo, hi) = bounds(p);
+    let low = p - Vec3::new(HALF - EPS, reach + EPS, HALF - EPS);
+    let high = p + Vec3::new(HALF - EPS, EPS, HALF - EPS);
+    let mut best = None;
+    for x in lo.x..=hi.x {
+        for z in lo.z..=hi.z {
+            for y in (low.y - 1.5).ceil() as i32..=high.y.floor() as i32 {
+                let b = world.get(x, y, z);
+                if b == Block::Air {
+                    continue;
+                }
+                let cell = IVec3::new(x, y, z);
+                let origin = cell.as_vec3();
+                for part in block_shape(world, cell, b, true).parts() {
+                    let top = y as f32 + f32::from(part.max[1]) / 16.;
+                    if top <= high.y
+                        && part.overlaps(low - origin, high - origin)
+                        && best.is_none_or(|(previous, _)| top > previous)
+                    {
+                        best = Some((top, b));
+                    }
+                }
+            }
+        }
+    }
+    best
+}
+
+#[derive(Default, Debug, Clone, Copy)]
+pub struct Contact {
+    pub water: bool,
+    /// Measures touching the player's feet. Not a fluid contact.
+    pub cauldron_water: u8,
+    pub lava: bool,
+    pub fire: bool,
+    pub climbing: bool,
+    pub web: bool,
+    pub(super) swimming: bool,
+}
+
+impl Contact {
+    pub fn breaks_fall(self) -> bool {
+        self.water || self.climbing || self.web
+    }
+}
+
+/// The maximum of the water mesh over the footprint occurs at a corner
+/// of the overlap or where the shared triangle edge cuts that rectangle.
+fn wet_top(read: &mut impl FnMut([i32; 3]) -> Block, p: Vec3, cell: IVec3, radius: f32) -> f32 {
+    let at = p - cell.as_vec3();
+    let lo = (at - Vec3::splat(radius - EPS)).max(Vec3::ZERO);
+    let hi = (at + Vec3::splat(radius - EPS)).min(Vec3::ONE);
+    let corners = crate::water::corners(cell.to_array(), read);
+    let h = |x, z| crate::water::height(corners, x, z);
+    let mut top = h(lo.x, lo.z)
+        .max(h(lo.x, hi.z))
+        .max(h(hi.x, lo.z))
+        .max(h(hi.x, hi.z));
+    let (start, end) = (lo.x.max(lo.z), hi.x.min(hi.z));
+    if start <= end {
+        top = top.max(h(start, start)).max(h(end, end));
+    }
+    cell.y as f32 + top
+}
+
+pub fn contact(world: &mut World, feet: [f32; 3]) -> Contact {
+    body_contact(feet, HALF, super::HEIGHT, |[x, y, z]| world.get(x, y, z))
+}
+
+/// Intersect an upright body with the water mesh and open basins. The
+/// caller chooses whether a sample may load neighboring columns.
+pub fn body_contact(
+    feet: [f32; 3],
+    radius: f32,
+    height: f32,
+    mut read: impl FnMut([i32; 3]) -> Block,
+) -> Contact {
+    let p = Vec3::from(feet);
+    let (lo, hi) = super::body_bounds(p, radius, height);
+    let mut result = Contact::default();
+    for x in lo.x..=hi.x {
+        for z in lo.z..=hi.z {
+            for y in lo.y..=hi.y {
+                let b = read([x, y, z]);
+                match b.water_material().launch_id() {
+                    8 | 9 => {
+                        if b.stair().is_some() {
+                            let cell = [x, y, z];
+                            let at = p - IVec3::from(cell).as_vec3();
+                            let area = Vec3::new(radius - EPS, 0., radius - EPS);
+                            let water = crate::shape::stair_water(
+                                b,
+                                crate::shape::horizontal(cell, &mut read),
+                            );
+                            if !water.parts().iter().any(|part| {
+                                part.overlaps(
+                                    at - area + Vec3::Y * EPS,
+                                    at + area + Vec3::Y * (height - EPS),
+                                )
+                            }) {
+                                continue;
+                            }
+                        }
+                        let floor = y as f32
+                            + if b.is_lower_slab() || b.is_lower_stair() {
+                                0.5
+                            } else {
+                                0.
+                            };
+                        if p.y + height <= floor + EPS {
+                            continue;
+                        }
+                        let top = wet_top(&mut read, p, IVec3::new(x, y, z), radius);
+                        result.water |= top > p.y + EPS;
+                        result.swimming |= floor <= p.y + 0.5 && top > p.y + 0.5;
+                    }
+                    118 => {
+                        if let Some(water) = crate::shape::cauldron_water(b) {
+                            let at = p - Vec3::new(x as f32, y as f32, z as f32);
+                            let lo = Vec3::from_array(water.min.map(|v| f32::from(v) / 16.));
+                            let hi = Vec3::from_array(water.max.map(|v| f32::from(v) / 16.));
+                            if at.y >= lo.y - EPS
+                                && at.y < hi.y
+                                && [0, 2].into_iter().all(|i| {
+                                    at[i] - radius >= lo[i] - EPS && at[i] + radius <= hi[i] + EPS
+                                })
+                            {
+                                result.cauldron_water = b.cauldron_level().unwrap();
+                            }
+                        }
+                    }
+                    10 | 11 => result.lava = true,
+                    51 => result.fire = true,
+                    30 => result.web = true,
+                    65 | 106
+                        if x == p.x.floor() as i32
+                            && z == p.z.floor() as i32
+                            && y as f32 <= p.y + 0.5 =>
+                    {
+                        result.climbing = true
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    result
+}
+
+pub fn support(world: &mut World, feet: [f32; 3]) -> Option<Block> {
+    floor_below(world, feet.into(), 0.).map(|(_, b)| b)
+}
+
+/// A landing can be followed by a jump before the next actor update.
+/// Keep the first touchdown and any earlier interruption until then.
+#[derive(Default, Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct Descent {
+    pub peak: Option<f32>,
+    pub interrupted: bool,
+    pub touchdown: Option<(f32, bool)>,
+    pub wet: bool,
+    pub sneaking: bool,
+}
+
+impl Descent {
+    pub(super) fn observe(&mut self, y: f32, body: Contact) {
+        self.wet |= body.water;
+        if self.touchdown.is_none() {
+            if body.breaks_fall() {
+                self.interrupted = true;
+                self.peak = Some(y);
+            } else {
+                self.peak = Some(self.peak.unwrap_or(y).max(y));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Generator, player::Player};
+
+    #[test]
+    fn contained_water_never_counts_as_swimming_or_a_soft_landing() {
+        let mut w = World::with_generator(77, Generator::End);
+        for level in 1..=3 {
+            w.set(-3, 110, -2, Block::cauldron(level));
+            for (x, z, inside) in [
+                (-2.5, -1.5, true),
+                (-2.63, -1.5, false),
+                (-2.5, -1.37, false),
+            ] {
+                let feet = [x, 110.3125, z];
+                let body = contact(&mut w, feet);
+                assert_eq!(body.cauldron_water, if inside { level } else { 0 });
+                assert!(!body.water && !body.swimming && !body.breaks_fall());
+                assert!(!w.medium(feet).is_water());
+            }
+        }
+    }
+
+    #[test]
+    fn wet_pane_footprint_meets_the_same_surface_as_open_water() {
+        let mut w = World::with_generator(77, Generator::End);
+        // Stand just outside the pane cell. Only the toe reaches the
+        // water, well clear of the post in the middle of the cell.
+        for meta in 0..16 {
+            let dry = Block::from_item(160, meta).unwrap();
+            for (b, wet) in [
+                (dry, false),
+                (dry.with_pane_water(true), true),
+                (Block::Water, true),
+            ] {
+                w.set(16, 110, 0, b);
+                let feet = [15.9, 110., 0.5];
+                let body = contact(&mut w, feet);
+                assert_eq!(body.water, wet);
+                assert_eq!(body.swimming, wet);
+                assert_eq!(body.breaks_fall(), wet);
+                assert_eq!(w.medium(feet), Block::Air);
+                let high = contact(&mut w, [15.9, 110.98, 0.5]);
+                assert!(!high.water && !high.swimming && !high.breaks_fall());
+            }
+        }
+    }
+
+    #[test]
+    fn sloping_water_uses_the_footprint_but_not_the_air_above_it() {
+        let mut w = World::with_generator(77, Generator::End);
+        w.set(15, 110, 0, Block::WaterFlow7);
+        w.set(16, 110, 0, Block::Water);
+        let dry = [15.5, 110.8, 0.5];
+        let edge = [15.5, 110.6, 0.5];
+        // The center is dry at both levels. At the lower one a toe
+        // intersects the sloping last cell before the next chunk.
+        assert_eq!(w.medium(edge), Block::Air);
+        assert!(contact(&mut w, edge).water);
+        assert!(!contact(&mut w, edge).swimming);
+        assert!(!contact(&mut w, dry).water);
+    }
+
+    #[test]
+    fn a_removed_support_cannot_launch_a_jump_from_the_last_ground_flag() {
+        let mut w = World::with_generator(77, Generator::End);
+        let mut p = Player::new(w.seed());
+        w.set(0, 110, 0, Block::SnowLayer);
+        p.relocate([0.5, 110.0625, 0.5]);
+        p.step(&mut w, Default::default(), false, 1. / 60.);
+        assert!(p.grounded());
+        w.set(0, 110, 0, Block::Air);
+        p.step(&mut w, Default::default(), true, 1. / 60.);
+        assert!(!p.grounded());
+        assert!(p.feet[1] < 110.0625);
+    }
+}

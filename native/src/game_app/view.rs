@@ -1,13 +1,15 @@
 //! User-facing camera modes and scene submission to the terrain renderer.
 
+mod standing;
+
 use super::{Desktop, Menu, play::PHYSICS_HZ};
 use crate::{
-    renderer::{ActorFrame, Landscape, TerrainGpu},
+    renderer::{ActorFrame, Landscape, Selection, TerrainGpu},
     scene::Scene,
 };
 use eframe::{egui, egui_wgpu::Callback};
 use rustcraft_net::Peer;
-use rustcraft_survival::life::{Entity, Station};
+use rustcraft_survival::life::{Activity, Entity, MEAL_TICKS, Station};
 use rustcraft_voxel::ChunkPos;
 
 #[derive(Default)]
@@ -77,6 +79,37 @@ fn camera_offset(previous: [f32; 3], current: [f32; 3], elapsed: f32) -> glam::V
     step * ((elapsed * PHYSICS_HZ).clamp(0., 1.) - 1.)
 }
 
+// The actor mesh is uploaded on a world tick. The solo player can take
+// several physics steps between uploads. Apply only the displacement since
+// that mesh, plus the render adjustment shared with the eye.
+fn offset_from_mesh(uploaded: [f32; 3], current: [f32; 3], sample: glam::Vec3) -> glam::Vec3 {
+    (glam::Vec3::from(current) - glam::Vec3::from(uploaded)) + sample
+}
+
+#[test]
+fn the_camera_and_local_mesh_share_each_physics_sample_and_host_correction() {
+    use glam::Vec3;
+    let mut feet = Vec3::new(8., 100., -2.);
+    let mut uploaded = feet;
+    for step in 0..12 {
+        if step % 3 == 0 {
+            uploaded = feet;
+        }
+        let prior = feet;
+        feet += Vec3::new(0.08, 0.03, -0.1816);
+        for phase in [0., 0.25, 0.5, 0.75, 1.] {
+            let sample = camera_offset(prior.into(), feet.into(), phase / PHYSICS_HZ);
+            let mesh = uploaded + offset_from_mesh(uploaded.into(), feet.into(), sample);
+            assert!(mesh.abs_diff_eq(feet + sample, 0.00001));
+        }
+        let prediction = Vec3::new(0.023, -0.114, 0.37);
+        assert_eq!(
+            offset_from_mesh(feet.into(), feet.into(), prediction),
+            prediction
+        );
+    }
+}
+
 #[test]
 fn camera_tracks_substeps_and_snaps_on_large_movements() {
     let start = [2., 65., 4.];
@@ -91,9 +124,79 @@ fn camera_tracks_substeps_and_snaps_on_large_movements() {
     assert_eq!(camera_offset(start, [5.; 3], 0.), glam::Vec3::ZERO);
 }
 
+// A bed can be several blocks from the point where Use was pressed.
+// Center the view on the mattress and look down in both external modes.
+// If a nearby wall crowds the view, try the nearer clear shoulder.
+fn resting_view(
+    world: &mut rustcraft_voxel::World,
+    head: [i32; 3],
+    foot: [i32; 3],
+    yaw: f32,
+    facing: bool,
+    settle: f32,
+) -> (glam::Vec3, glam::Vec3) {
+    use glam::Vec3;
+    let point = |cell: [i32; 3]| Vec3::from(cell.map(|i| i as f32));
+    let center = (point(head) + point(foot)) * 0.5 + Vec3::new(0.5, 0.87, 0.5);
+    let mut best = (center, Vec3::NEG_Z);
+    let mut distance = 0.;
+    for turn in [0., 0.9, -0.9] {
+        let angle = yaw + turn;
+        let side = Vec3::new(angle.sin(), 0., -angle.cos());
+        let away =
+            (if facing { side } else { -side } + Vec3::Y * (0.56 + 0.2 * settle)).normalize();
+        let eye = rustcraft_voxel::player::third_person_eye(world, center, away);
+        let visible = eye.distance_squared(center);
+        if visible >= distance {
+            best = (eye, -away);
+            distance = visible;
+        }
+        if distance >= 2.4 * 2.4 {
+            break;
+        }
+    }
+    best
+}
+
+#[test]
+fn both_external_views_follow_the_mattress_and_stay_inside_the_room() {
+    use glam::Vec3;
+    use rustcraft_voxel::{Block, World};
+    let mut world = World::new(79);
+    for (x, z) in [(0, 1), (1, 0), (-1, 0), (0, -1), (0, 0)] {
+        let foot = [5 + x, 116, 5 + z];
+        let center = Vec3::new(5.5 + x as f32 * 0.5, 116.87, 5.5 + z as f32 * 0.5);
+        for facing in [false, true] {
+            for yaw in [0., 1.2, 2.4, -0.8] {
+                for settle in [0., 0.25, 1.] {
+                    let (eye, look) =
+                        resting_view(&mut world, [5, 116, 5], foot, yaw, facing, settle);
+                    let offset = center - eye;
+                    assert!(look.y < -0.4 && eye.y > center.y);
+                    assert!(offset.length() > 3.6 && offset.length() < 3.7);
+                    assert!(look.abs_diff_eq(offset.normalize(), 0.00001));
+                    let heading = Vec3::new(yaw.sin(), 0., -yaw.cos());
+                    assert_eq!(look.dot(heading) < 0., facing);
+                }
+            }
+        }
+    }
+    for x in 0..11 {
+        for z in 0..11 {
+            world.set(x, 118, z, Block::Stone);
+        }
+    }
+    let (eye, _) = resting_view(&mut world, [5, 116, 5], [5, 116, 6], 0., true, 1.);
+    assert!(eye.y > 117. && eye.y < 118.);
+}
+
 impl Desktop {
     /// The streamer and GPU caches refer to the same world and dimension.
     pub(super) fn reset_scene(&mut self) {
+        self.lake = None;
+        self.inscription.reset();
+        self.chime = Default::default();
+        self.audio.reset_wildlife();
         self.previous_feet = None;
         self.remote = Default::default();
         self.stride = Default::default();
@@ -108,7 +211,51 @@ impl Desktop {
             .clear();
     }
 
+    pub(super) fn wildlife_sounds(&mut self, entities: &[Entity]) {
+        if matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none() {
+            let local;
+            let village = if self.online.playing {
+                &self.remote.village
+            } else {
+                local = if entities
+                    .iter()
+                    .any(|e| e.zombie_villager().is_some() || e.villager().is_some())
+                {
+                    self.life
+                        .village_view(self.player.feet, self.explorer.owner, entities)
+                } else {
+                    Default::default()
+                };
+                &local
+            };
+            self.audio.wildlife(
+                entities,
+                self.life.time,
+                self.player.feet,
+                self.prefs.sound,
+                village,
+            );
+        }
+    }
+
     pub(super) fn upload_actors(&self, peers: &[Peer], entities: &[Entity]) {
+        let (local, ropes, patients);
+        let (courting, leads, village) = if self.online.playing {
+            (
+                &self.remote.courting,
+                &self.remote.leads,
+                &self.remote.village,
+            )
+        } else {
+            local = self.life.courting_animals(entities);
+            ropes = self
+                .life
+                .lead_views(entities, &self.explorer, self.player.feet, []);
+            patients = self
+                .life
+                .village_view(self.player.feet, self.explorer.owner, entities);
+            (&local, &ropes, &patients)
+        };
         self.renderer
             .renderer
             .write()
@@ -121,6 +268,12 @@ impl Desktop {
                 ActorFrame {
                     peers,
                     entities,
+                    courting,
+                    leads,
+                    village: Some(village),
+                    notes: &self.life.notes,
+                    listener: self.player.feet,
+                    view_yaw: self.player.yaw,
                     encounter: &self.encounter,
                     furnishings: &self.furnishings,
                     tick: self.life.time,
@@ -131,6 +284,7 @@ impl Desktop {
 
     pub(super) fn self_avatar(&self) -> Option<Peer> {
         (self.view_mode != ViewMode::FirstPerson).then(|| Peer {
+            gesture: self.displayed_interaction().gesture(self.life.time),
             name: String::new(),
             skin: None,
             armor: self
@@ -148,36 +302,44 @@ impl Desktop {
         })
     }
 
-    pub(super) fn camera_pose(&mut self) -> (glam::Vec3, glam::Vec3) {
-        let mut eye = self.player.eye();
+    fn viewer_offset(&self) -> glam::Vec3 {
         if self.online.playing {
-            eye += self.remote.offset;
+            self.remote.offset
         } else if matches!(self.menu, Menu::Play)
             && let Some(previous) = self.previous_feet
         {
-            eye += camera_offset(previous, self.player.feet, self.elapsed);
+            camera_offset(previous, self.player.feet, self.elapsed)
+        } else {
+            glam::Vec3::ZERO
         }
-        let forward = self.player.forward();
+    }
+
+    pub(super) fn camera_pose(&mut self) -> (glam::Vec3, glam::Vec3) {
+        let mut eye = self.player.eye() + self.viewer_offset();
+        let mut view = self.player;
+        let settle = self.recline();
+        if self.view_mode == ViewMode::FirstPerson && settle > 0. {
+            // Stay inside the body's column, including in a low shelter.
+            eye.y -= 0.58 * settle;
+            view.pitch += (0.38 - view.pitch) * settle;
+        }
+        let forward = view.forward();
         if self.view_mode == ViewMode::FirstPerson
             || !matches!(self.menu, Menu::Play | Menu::Paused)
         {
             return (eye, forward);
         }
-        let look = if self.view_mode == ViewMode::Behind {
-            forward
-        } else {
-            -forward
-        };
-        let mut pos = eye;
-        for i in 1..=16 {
-            let p = eye - look * (i as f32 * 0.23);
-            let c = p.floor().as_ivec3();
-            if self.world.get(c.x, c.y, c.z).is_solid() {
-                break;
-            }
-            pos = p;
+        if let Activity::Resting { head, foot, .. } = self.explorer.interaction.activity {
+            return resting_view(
+                &mut self.world,
+                head,
+                foot,
+                view.yaw,
+                self.view_mode == ViewMode::Facing,
+                settle,
+            );
         }
-        (pos, look)
+        standing::pose(&mut self.world, eye, forward, self.view_mode)
     }
 
     pub(super) fn walking_motion(&self) -> glam::Vec2 {
@@ -206,12 +368,22 @@ impl Desktop {
 
     pub(super) fn backdrop(&mut self, ctx: &egui::Context) -> Option<[i32; 3]> {
         if self.menu.is_home() {
-            let t = self
-                .smoke
-                .as_ref()
-                .and_then(|s| s.title_seconds())
-                .unwrap_or_else(|| ctx.input(|i| i.time) as f32);
-            self.lake.paint(ctx, t);
+            // Only one terrain stream and GPU cache live at a time. Returning
+            // from play drops every column, worker ticket and actor from it.
+            if self.lake.is_none() {
+                debug_assert!(self.slot.is_none() && !self.online.playing);
+                self.reset_scene();
+                self.world = crate::lake::world();
+                self.lake = Some(Default::default());
+            }
+            self.lake.as_mut().unwrap().paint(
+                ctx,
+                &self.renderer,
+                &mut self.scene,
+                &mut self.world,
+                &self.prefs,
+                self.smoke.as_ref().and_then(|s| s.title_seconds()),
+            );
             return None;
         }
         let area = ctx.screen_rect();
@@ -227,21 +399,22 @@ impl Desktop {
         }
         let [x, _, z] = eye.floor().as_ivec3().to_array();
         let center = ChunkPos::at(x, z);
-        {
+        let player_offset = {
             let mut renderer = self.renderer.renderer.write();
-            self.scene.prepare(
-                &mut self.world,
-                center,
-                renderer
-                    .callback_resources
-                    .get_mut::<TerrainGpu>()
-                    .expect("GPU initialized"),
-                &self.renderer.device,
-            );
-        }
+            let gpu = renderer
+                .callback_resources
+                .get_mut::<TerrainGpu>()
+                .expect("GPU initialized");
+            self.scene
+                .prepare(&mut self.world, center, gpu, &self.renderer.device);
+            let sample = self.viewer_offset();
+            let visible = self.view_mode != ViewMode::FirstPerson
+                && standing::clear_of_body(eye, self.player.eye() + sample);
+            visible.then(|| offset_from_mesh(gpu.viewer_feet(), self.player.feet, sample))
+        };
         if self.menu == Menu::Loading {
             if self.scene.spawn_progress() < 1. {
-                self.lake.paint(ctx, ctx.input(|i| i.time) as f32);
+                crate::lake::loading(ctx);
                 return None;
             }
             // World loading time must not become a burst of simulation steps.
@@ -251,20 +424,22 @@ impl Desktop {
                 self.resume(ctx);
             }
         }
-        let target = (matches!(self.menu, Menu::Play)
+        let aimed = (matches!(self.menu, Menu::Play)
+            && !self.explorer.interaction.resting()
             && matches!(self.explorer.station, Station::Closed))
         .then(|| self.aimed_block())
-        .flatten()
-        .map(|hit| hit.hit.0);
+        .flatten();
+        let target = aimed.map(|hit| hit.hit.0);
         if target.is_some() {
             self.input.continue_swing();
         }
         let hand = (self.view_mode == ViewMode::FirstPerson
+            && !self.explorer.interaction.resting()
             && !self.hide_hud
             && matches!(self.menu, Menu::Play | Menu::Paused)
             && !super::input::locked(&self.explorer))
         .then(|| {
-            self.equip.view(
+            let hand = self.equip.view(
                 self.explorer.pack.items.belt[self.player.slot],
                 self.explorer.weapon_pose,
                 if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
@@ -280,11 +455,16 @@ impl Desktop {
                 area.aspect_ratio(),
                 (self.prefs.view_bobbing && matches!(self.menu, Menu::Play))
                     .then_some(glam::vec2(self.player.yaw, self.player.pitch)),
-            )
+            );
+            if let Activity::Eating { item, started, .. } = self.displayed_interaction().activity {
+                hand.eating(item, self.action_fraction(started, MEAL_TICKS))
+            } else {
+                hand
+            }
         });
         let cb = Landscape {
             hand,
-            player_offset: self.remote.offset,
+            player_offset,
             clouds: self.prefs.clouds,
             medium: self.world.medium(eye.to_array()),
             resolution: self.prefs.world_resolution,
@@ -303,12 +483,31 @@ impl Desktop {
             damage: self.mining_progress(target),
             view: self.view_matrix(eye, look, area.aspect_ratio()),
             target: target.filter(|_| !self.hide_hud).and_then(|cell| {
+                if !self.input.mine_held
+                    && let Some(aim) = aimed
+                {
+                    if let Some((at, bounds)) = aim.slab_preview(&self.player) {
+                        return Some(Selection::single(at, bounds));
+                    }
+                    if let Some((at, mask)) = aim.stair_preview(&self.player) {
+                        return Some(Selection::stairs(at, mask));
+                    }
+                }
+                if let Some(stair) = self.world.get(cell[0], cell[1], cell[2]).stair() {
+                    let neighbors = rustcraft_voxel::shape::horizontal(cell, |[x, y, z]| {
+                        self.world.get(x, y, z)
+                    });
+                    return Some(Selection::stairs(cell, stair.octants(neighbors)));
+                }
                 rustcraft_voxel::player::selection_bounds(&mut self.world, cell)
-                    .map(|bounds| (cell, bounds))
+                    .map(|bounds| Selection::single(cell, bounds))
             }),
         };
         ctx.layer_painter(egui::LayerId::background())
-            .add(Callback::new_paint_callback(area, cb));
+            .add(Callback::new_paint_callback(
+                area,
+                cb.onscreen(self.menu == Menu::Paused),
+            ));
         target
     }
 

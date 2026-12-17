@@ -1,6 +1,8 @@
 # RustCraft v1 • the November 2011 target
 
-The reference is the public desktop release of **Minecraft Java Edition 1.0.0**, launched on November 18, 2011 at MINECON in Las Vegas. The launcher calls the build `1.0`. A player could begin with an empty inventory, build a home, survive the night, travel through three dimensions, defeat the dragon, and return to keep building. Creative construction, redstone machines and playing on a persistent server were independent reasons to play. All four experiences belong in a feature-parity target. [Mojang/Xbox retrospective](https://news.xbox.com/en-us/2024/05/17/minecraft-15-years-most-important-moments/) · [Launch-day PCWorld walkthrough](https://www.pcworld.com/article/478402/getting_started_with_minecraft.html) · [GameSpot’s November 2011 PC review](https://www.gamespot.com/reviews/minecraft-review/1900-6346734/)
+[Source keys and direct links](../roadmap/citations.md)
+
+The reference is the public desktop release of **Java Edition 1.0.0**, launched on November 18, 2011 at MINECON in Las Vegas. The launcher calls the build `1.0`. A player could begin with an empty inventory, build a home, survive the night, travel through three dimensions, defeat the dragon, and return to keep building. Creative construction, redstone machines and playing on a persistent server were independent reasons to play. All four experiences belong in a feature-parity target. [Mojang/Xbox retrospective · `press:xbox`](../roadmap/citations.md#direct-links) · [Launch-day PCWorld walkthrough · `press:pcworld`](../roadmap/citations.md#direct-links) · [GameSpot’s November 2011 PC review · `press:gamespot`](../roadmap/citations.md#direct-links)
 
 | Read next | What it answers |
 | --- | --- |
@@ -8,6 +10,7 @@ The reference is the public desktop release of **Minecraft Java Edition 1.0.0**,
 | [Copper Lake build and performance](lantern.md) | What changed in the native game since the published preview, and how did the movement and crowd tests perform? |
 | [Held items and block feedback](creative-visuals.md) | How do I check the grip, swing, block selection, break effects and pickup lighting? |
 | [Moving blocks and inventory](moving-blocks.md) | Which timing, save, placement and transfer checks run for the browser and host? |
+| [Behavior validation](../validation.md) | How do I run all registered block, creature, circuit and recipe probes, investigate differences and replay a shared workshop? |
 | [Simulation and multiplayer stress tests](simulation-stress.md) | How do I load-test TNT, moving redstone machines, farms and a dedicated server with up to 32 players? |
 | [Native preview playtest record](native-candidate.md) | What can I play in RustCraft 1.0.0-preview.1, what does seed 64 demonstrate, and where does launch fidelity remain open? |
 | [Launch catalog](launch-catalog.md) | Which modes, materials, world rules, creatures, machines, interfaces and multiplayer behaviors could a player encounter? |
@@ -18,11 +21,11 @@ The reference is the public desktop release of **Minecraft Java Edition 1.0.0**,
 
 | Event or artifact | How to use it |
 | --- | --- |
-| September 2011, Beta 1.8 | The Adventure Update already supplied hunger, sprinting, a Creative mode, ravines, villages, strongholds and mineshafts. A checklist made solely from 1.0 additions misses the first-night game. [Beta 1.8 release record](https://minecraft.wiki/w/Java_Edition_Beta_1.8) |
-| Autumn 2011, six Beta 1.9 prereleases and two release candidates | These explain when brewing, enchanting, breeding and the End developed. Verify the shipped behavior against the final build. The separately archived MINECON demonstration build also differs from the public client. [1.0.0 release history](https://minecraft.wiki/w/Java_Edition_1.0.0) |
+| September 2011, Beta 1.8 | The Adventure Update already supplied hunger, sprinting, a Creative mode, ravines, villages, strongholds and mineshafts. A checklist made solely from 1.0 additions misses the first-night game. [Beta 1.8 release record · `wiki:Java_Edition_Beta_1.8`](../roadmap/citations.md) |
+| Autumn 2011, six Beta 1.9 prereleases and two release candidates | These explain when brewing, enchanting, breeding and the End developed. Verify the shipped behavior against the final build. The separately archived MINECON demonstration build also differs from the public client. [1.0.0 release history · `wiki:Java_Edition_1.0.0`](../roadmap/citations.md) |
 | November 17, 22:00 UTC | Mojang’s version record gives this value for both its release-time field and the build’s historical timestamp. This is an archive identifier. [Pinned launcher metadata](https://piston-meta.mojang.com/v1/packages/75062586b830dd5160f13f1c9130eb365e01f1b9/1.0.json) |
-| November 18, public launch | The Las Vegas audience saw the lever pulled at MINECON. Contemporary coverage describes entering a seed, harvesting wood, managing hunger, building shelter, playing Creative and hosting with friends. [IGN event footage](https://www.youtube.com/watch?v=B_14UuARmIs) · [PCWorld](https://www.pcworld.com/article/478402/getting_started_with_minecraft.html) · [GameSpot](https://www.gamespot.com/reviews/minecraft-review/1900-6346734/) |
-| November 24, 1.0.1 | A server-only patch addressed login/crash issues. Keep recordings identified by client **and** server build. The launch wire protocol was 22. [1.0.1](https://minecraft.wiki/w/Java_Edition_1.0.1) · [1.0.0](https://minecraft.wiki/w/Java_Edition_1.0.0) |
+| November 18, public launch | The Las Vegas audience saw the lever pulled at MINECON. Contemporary coverage describes entering a seed, harvesting wood, managing hunger, building shelter, playing Creative and hosting with friends. [IGN event footage](https://www.youtube.com/watch?v=B_14UuARmIs) · [PCWorld · `press:pcworld`](../roadmap/citations.md#direct-links) · [GameSpot · `press:gamespot`](../roadmap/citations.md#direct-links) |
+| November 24, 1.0.1 | A server-only patch addressed login/crash issues. Keep recordings identified by client **and** server build. The launch wire protocol was 22. [1.0.1 · `wiki:Java_Edition_1.0.1`](../roadmap/citations.md) · [1.0.0 · `wiki:Java_Edition_1.0.0`](../roadmap/citations.md) |
 
 ## What the evidence establishes
 

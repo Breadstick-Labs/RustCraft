@@ -54,7 +54,9 @@ fn project(
                 if b.is_fluid() || b == Block::Glass {
                     break;
                 }
-                let bounds = shape::at(b, [Block::Air; 4], true);
+                let bounds = shape::resolve(b, [i, j, k], true, |p| {
+                    world.loaded_block(p).unwrap_or(Block::Air)
+                });
                 if bounds.parts().is_empty() {
                     continue;
                 }
@@ -156,6 +158,14 @@ impl Contacts {
     pub fn add_viewer(&mut self, world: &World, at: [f32; 3]) {
         project(&mut self.patches, world, at, at, 0.44, true);
     }
+    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    pub(crate) fn buffer_size(&self) -> u64 {
+        match std::mem::size_of_val(self.patches.as_slice()) as u64 {
+            0 => 0,
+            bytes => bytes.next_power_of_two(),
+        }
+    }
+
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if self.patches.is_empty() {
             return;

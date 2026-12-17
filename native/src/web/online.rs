@@ -5,19 +5,39 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer, SigningKey};
 use eframe::egui;
-use rustcraft_net::{Hello, Input, MAX_FRAME, PROTOCOL, Request, Welcome};
+use rustcraft_net::{
+    COLLECTION_PROTOCOL, Frame, Hello, Input, MAX_FRAME, Request, SCENE_PROTOCOL, SHAPE_PROTOCOL,
+    VILLAGE_PROTOCOL, Welcome,
+};
 use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
-use wasm_bindgen::{JsCast, closure::Closure};
+use wasm_bindgen::{JsCast, closure::Closure, prelude::wasm_bindgen};
 use web_sys::{MessageEvent, WebSocket};
 use web_time::{Duration, Instant};
 
+mod address;
+
+#[wasm_bindgen(module = "/src/web/platform.js")]
+extern "C" {
+    fn lan_server() -> Option<String>;
+}
+
+fn local_page() -> bool {
+    web_sys::window().is_some_and(|window| {
+        window.is_secure_context()
+            && web_sys::Url::new(&window.origin())
+                .is_ok_and(|page| address::local_page(&page.protocol(), &page.hostname()))
+    })
+}
+
 enum Phase {
-    Challenge(Box<SigningKey>, Hello),
+    Challenge,
     Welcome,
     Play(Pace),
 }
 
 struct Connection {
+    login: Option<(Box<SigningKey>, Hello)>,
+    protocol: u32,
     socket: WebSocket,
     _callback: Closure<dyn FnMut(MessageEvent)>,
     inbox: Rc<RefCell<VecDeque<Vec<u8>>>>,
@@ -55,18 +75,19 @@ impl Connection {
             .ok()
             .context("Enter a WebSocket URL")?;
         ensure!(
-            url.protocol() == "wss:"
-                || (url.protocol() == "ws:"
-                    && matches!(url.hostname().as_str(), "localhost" | "127.0.0.1")),
-            "Use wss:// for remote games or ws:// on this computer"
-        );
-        ensure!(
             url.username().is_empty()
                 && url.password().is_empty()
                 && url.search().is_empty()
                 && url.hash().is_empty(),
             "Enter the server URL without credentials, query or fragment"
         );
+        address::check(
+            &url.protocol(),
+            &url.hostname(),
+            &url.port(),
+            menu.local,
+            menu.preset.as_deref(),
+        )?;
         let name = menu.name.trim();
         ensure!(
             !name.is_empty() && name.len() <= 48,
@@ -74,7 +95,7 @@ impl Connection {
         );
         let key = identity(&url.origin())?;
         let hello = Hello {
-            protocol: PROTOCOL,
+            protocol: SHAPE_PROTOCOL,
             name: name.to_string(),
             key: key.verifying_key().to_bytes(),
             ticket: vec![],
@@ -82,9 +103,13 @@ impl Connection {
             signature: vec![],
             skin: menu.skin.clone(),
         };
+        Self::open(&url.href(), Box::new(key), hello)
+    }
+
+    fn open(addr: &str, key: Box<SigningKey>, hello: Hello) -> Result<Self> {
         let socket = WebSocket::new(addr)
             .ok()
-            .context("Cannot open this WebSocket URL")?;
+            .context(address::open_failure(addr))?;
         socket.set_binary_type(web_sys::BinaryType::Arraybuffer);
         let inbox = Rc::new(RefCell::new(VecDeque::new()));
         let queue = inbox.clone();
@@ -115,7 +140,9 @@ impl Connection {
             socket,
             _callback: callback,
             inbox,
-            phase: Phase::Challenge(Box::new(key), hello),
+            protocol: hello.protocol,
+            login: Some((key, hello)),
+            phase: Phase::Challenge,
             input: Default::default(),
             chat: Default::default(),
             last: Instant::now(),
@@ -124,28 +151,19 @@ impl Connection {
 
     fn receive(&mut self) -> Result<Option<Update>> {
         let Some(data) = self.inbox.borrow_mut().pop_front() else {
-            if self.socket.ready_state() >= WebSocket::CLOSING {
-                if matches!(self.phase, Phase::Challenge(..)) {
-                    if self.socket.url().starts_with("wss:") {
-                        bail!(
-                            "WSS connection failed. Check the hostname, trusted TLS certificate, port and WebSocket upgrade."
-                        );
-                    }
-                    bail!(
-                        "Cannot reach the local server. Check the browser port and allow local network access."
-                    );
-                }
-                bail!("Disconnected from the server.");
+            let closed = self.socket.ready_state() >= WebSocket::CLOSING;
+            let timed_out = self.last.elapsed() >= Duration::from_secs(15);
+            if (closed || timed_out) && matches!(self.phase, Phase::Challenge) {
+                bail!(address::open_failure(&self.socket.url()));
             }
-            ensure!(
-                self.last.elapsed() < Duration::from_secs(15),
-                "Server timed out"
-            );
+            ensure!(!closed, "Disconnected from the server.");
+            ensure!(!timed_out, "Server timed out");
             return Ok(None);
         };
         self.last = Instant::now();
         let update = match &mut self.phase {
-            Phase::Challenge(key, hello) => {
+            Phase::Challenge => {
+                let (key, hello) = self.login.as_mut().context("Missing login")?;
                 let nonce = data
                     .as_slice()
                     .try_into()
@@ -159,10 +177,20 @@ impl Connection {
                 self.send(&bytes)?;
                 return Ok(None);
             }
-            Phase::Welcome => match packet(&data)? {
+            Phase::Welcome => match packet::<Welcome>(&data)? {
+                response
+                    if response.protocol_rejected()
+                        && let Some(previous) = rustcraft_net::previous_protocol(self.protocol) =>
+                {
+                    let (key, mut hello) = self.login.take().context("Missing login")?;
+                    hello.protocol = previous;
+                    *self = Self::open(&self.socket.url(), key, hello)?;
+                    return Ok(None);
+                }
                 Welcome::Rejected(reason) => bail!("{reason}"),
                 Welcome::Agent => bail!("Expected a graphical game session"),
                 Welcome::Ready(arrival) => {
+                    self.login = None;
                     ensure!(arrival.player.valid(), "Invalid spawn");
                     self.input.push(Input {
                         yaw: arrival.player.yaw,
@@ -175,7 +203,18 @@ impl Connection {
                 }
             },
             Phase::Play(pace) => {
-                Update::Frame(Box::new(packet(&data)?), pace.acknowledge(self.last, None)?)
+                let frame = if rustcraft_net::supports_emeralds(self.protocol) {
+                    Frame::with_emeralds(packet(&data)?).context("Invalid emerald world view")?
+                } else if self.protocol == VILLAGE_PROTOCOL {
+                    Frame::with_village(packet(&data)?).context("Invalid village view")?
+                } else if self.protocol == SCENE_PROTOCOL {
+                    Frame::with_scene(packet(&data)?)
+                } else if self.protocol == COLLECTION_PROTOCOL {
+                    Frame::with_collections(packet(&data)?)
+                } else {
+                    packet(&data)?
+                };
+                Update::Frame(Box::new(frame), pace.acknowledge(self.last, None)?)
             }
         };
         Ok(Some(update))
@@ -225,28 +264,31 @@ pub struct Online {
     pub skin: Vec<u8>,
     name: String,
     address: String,
+    local: bool,
+    preset: Option<String>,
     code: String,
     connection: Option<Connection>,
-    notice: String,
 }
 
 impl Online {
     pub fn new(_: &Path) -> Self {
+        let local = local_page();
+        let preset = if local { lan_server() } else { None };
         Self {
             open: false,
             playing: false,
             skin: vec![],
             name: "Explorer".into(),
-            address: "ws://127.0.0.1:45211".into(),
+            local,
+            address: preset.as_deref().unwrap_or("ws://127.0.0.1:45211").into(),
+            preset,
             code: String::new(),
             connection: None,
-            notice: String::new(),
         }
     }
     pub fn show(&mut self) {
         self.open = true;
         self.code.clear();
-        self.notice.clear();
     }
     pub fn leave(&mut self) {
         self.connection = None;
@@ -263,14 +305,13 @@ impl Online {
             }
             Err(e) => {
                 self.leave();
-                self.notice = e.to_string();
-                vec![Update::Closed(self.notice.clone())]
+                vec![Update::Closed(e.to_string())]
             }
         }
     }
-    pub fn input(&mut self, input: Input) {
+    pub fn input(&mut self, input: Input, jump_press: Option<bool>) {
         if let Some(c) = &mut self.connection {
-            c.input.push(input);
+            c.input.push_frame(input, jump_press);
         }
     }
     pub fn chat(&self, text: String) -> bool {
@@ -284,16 +325,26 @@ impl Online {
         chat.push_back(text);
         true
     }
-    pub fn join_menu(&mut self, ui: &mut egui::Ui) {
+    pub fn join_menu(&mut self, ui: &mut egui::Ui, error: &mut String) {
         let back = ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
-        ui.heading("Join game");
+        crate::game_app::heading(ui, "Join game");
         ui.add_space(4.);
         if self.connection.is_none() {
             ui.label("Player name");
             ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(f32::INFINITY));
             ui.label("Server WebSocket URL");
             ui.add(egui::TextEdit::singleline(&mut self.address).desired_width(f32::INFINITY));
-            ui.label("Use wss:// for a remote server. You can join from the browser, but hosting requires a desktop or dedicated server.");
+            if self.local {
+                ui.label(
+                    "Use ws:// with a private IPv4 address only on a trusted LAN. The invite and game traffic are unencrypted. Use wss:// elsewhere."
+                );
+            } else {
+                ui.label("Use wss:// for remote play. For trusted LAN ws://, run scripts/lan-browser.py on this computer.");
+                ui.hyperlink_to(
+                    "Get the matching source ZIP and web engine",
+                    "https://github.com/Breadstick-Labs/RustCraft/releases",
+                );
+            }
             ui.label("Private join code (optional)");
             let code = ui.add(
                 egui::TextEdit::singleline(&mut self.code)
@@ -305,22 +356,21 @@ impl Online {
             ui.columns(2, |cols| {
                 if cols[0].button("Back").clicked() || back {
                     self.open = false;
+                    error.clear();
                 } else if crate::game_app::primary(&mut cols[1], "Connect") || submit {
                     match Connection::connect(self) {
                         Ok(c) => {
                             self.connection = Some(c);
-                            self.notice = "Connecting…".into();
+                            error.clear();
                         }
-                        Err(e) => self.notice = e.to_string(),
+                        Err(e) => *error = e.to_string(),
                     }
                 }
             });
         } else if ui.button("Cancel").clicked() || back {
             self.leave();
-            self.notice.clear();
-        }
-        if !self.notice.is_empty() {
-            ui.label(&self.notice);
+        } else {
+            ui.label("Connecting…");
         }
     }
 }

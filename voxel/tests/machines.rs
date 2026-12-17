@@ -26,7 +26,7 @@ fn dust_repeater_sticky_door_crosses_chunk_seam_and_retracts() {
     assert_eq!(m.signal([15, y, 1]), 14);
     assert_eq!(w.get(18, y, 1), Block::Stone);
     m.tick(&mut w, 2);
-    assert_eq!(w.get(18, y, 1), Block::PistonHead);
+    assert_eq!(w.get(18, y, 1), Block::PistonHeadEast);
     assert_eq!(w.get(19, y, 1), Block::Stone);
     m.interact(&mut w, [13, y, 1], 3);
     m.tick(&mut w, 3);
@@ -49,7 +49,7 @@ fn piston_rejects_thirteen_blocks_and_obsidian_without_partial_edits() {
         assert_eq!(
             w.get(1, 120, 0),
             if count == 12 {
-                Block::PistonHead
+                Block::PistonHeadEast
             } else {
                 block
             }
@@ -152,4 +152,29 @@ fn blast_primes_nearby_tnt_and_leaves_hard_boundary_intact() {
         m.take_effects()[..],
         [Effect::Blast(ref b)] if b.at==[17,119,0]
     ));
+}
+
+#[test]
+fn isolated_door_tops_cannot_use_the_wrong_controller() {
+    let base = [0, 116, 0];
+    let top = [0, 117, 0];
+    for (upper, unrelated) in [
+        (Block::UpperWoodDoor, Block::NoteBlock),
+        (Block::UpperIronDoor, Block::Lever),
+        (Block::UpperIronDoor, Block::WoodDoor),
+        (Block::UpperWoodDoor, Block::WoodDoorEast),
+        (Block::UpperWoodDoor, Block::UpperWoodDoor),
+    ] {
+        let (mut w, mut m) = (World::new(44), Machines::default());
+        w.set(0, 115, 0, Block::Stone);
+        w.set(0, 116, 0, unrelated);
+        w.set(0, 117, 0, upper);
+        assert!(!m.interact(&mut w, top, 1));
+        m.tick(&mut w, 1);
+        assert_eq!(m.note_pitch(base), 0);
+        assert_eq!(w.get(0, 116, 0), unrelated);
+        assert_eq!(w.get(0, 117, 0), upper);
+        assert!(m.take_effects().is_empty());
+        assert!(m.audible_devices(1, [0., 116., 0.]).next().is_none());
+    }
 }

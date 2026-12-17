@@ -1,0 +1,348 @@
+//! Classic livestock. One painted pixel spans two grid units.
+use super::*;
+
+impl Animal<'_> {
+    pub(super) fn classic_pig(&mut self) {
+        let skin = if self.young {
+            [252, 173, 159]
+        } else {
+            [243, 154, 146]
+        };
+        // The head sinks two pixels into the shoulders. Only the snout
+        // projects from the cube. The ear folds are painted on the cheeks.
+        let (back, head, hip) = if self.young {
+            (14, -19, 9)
+        } else {
+            (21, -23, 19)
+        };
+        self.part([-10, 12, -11], [10, 28, back], skin)
+            .sides(PigFlank)
+            .paint(Top, PigBack)
+            .paint(Back, PigCurl);
+        self.part([-8, 16, head], [8, 32, head + 16], skin)
+            .paint(Front, PigEyes)
+            .paint(Top, PigCrown)
+            .paint(NegX, PigEar);
+        paint::coat_flipped(self.vertices, PosX, PigEar as usize);
+        self.part([-4, 18, head - 2], [4, 24, head], [245, 159, 151])
+            .paint(Front, Nostrils);
+        for x in [-6, 6] {
+            for z in [-5, hip] {
+                let start = self.vertices.len();
+                self.part([x - 4, 0, z - 4], [x + 4, 12, z + 4], skin);
+                for v in &mut self.vertices[start..] {
+                    v.tile = 20 + u32::from(x * z > 0);
+                }
+                self.sides(Trotter).paint(Back, Trotter);
+                if x > 0 {
+                    self.paint(Front, Trotter);
+                } else {
+                    paint::coat_flipped(self.vertices, Front, Trotter as usize);
+                }
+            }
+        }
+    }
+
+    // Calves keep the shorter shared hip pivot. Taller adults swing from
+    // the belly at 20/32 so the knees never detach on a long stride.
+    fn stockings(&mut self, spread: i16, radius: i16, top: i16, color: Rgb, sock: Coat) {
+        for x in [-spread, spread] {
+            for z in [-10, 10] {
+                let first = self.vertices.len();
+                self.part(
+                    [x - radius, 0, z - radius],
+                    [x + radius, top, z + radius],
+                    color,
+                );
+                for v in &mut self.vertices[first..] {
+                    v.tile = if self.young { 0 } else { 26 } + u32::from(x * z > 0);
+                }
+                self.paint(Bottom, Sole);
+                for side in [Front, Back, NegX, PosX] {
+                    if (x < 0) ^ (z < 0) {
+                        paint::coat_flipped(self.vertices, side, sock as usize);
+                    } else {
+                        self.paint(side, sock);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn classic_cow(&mut self, fungal: bool) {
+        let hide = match (fungal, self.young) {
+            (false, false) => [85, 59, 47],
+            (false, true) => [123, 80, 58],
+            (true, false) => [188, 55, 40],
+            (true, true) => [217, 93, 65],
+        };
+        let (bottom, top, length, head, chin) = if self.young {
+            (11, 28, 13, 9, 16)
+        } else {
+            (20, 40, 16, 8, 24)
+        };
+        // Dark hide carries a few broad patches across the spine and flanks.
+        self.part([-12, bottom, 1 - length], [12, top, 1 + length], hide)
+            .paint(NegX, Saddleback)
+            .paint(Top, Withers)
+            .paint(Front, Bib)
+            .paint(Back, Hip);
+        paint::coat_flipped(self.vertices, PosX, Saddleback as usize);
+        if self.young {
+            self.stockings(6, 3, 16, hide, CowLeg);
+        } else {
+            self.stockings(7, 4, 22, hide, CowLeg);
+            self.part([-4, 17, 6], [4, 20, 13], [192, 130, 118]);
+        }
+        let crown = chin + 16;
+        let front = if self.young { -19 } else { -24 };
+        self.part([-head, chin, front], [head, crown, front + 12], hide)
+            .paint(Front, CowEyes)
+            .sides(CowTemple)
+            .paint(Top, CowCrown);
+        self.part([-6, chin, front - 2], [6, chin + 6, front], [175, 158, 149])
+            .paint(Front, Muzzle)
+            .paint(Bottom, Chin);
+        self.pair(
+            [head, crown - 5, front + 5],
+            [head + 3, crown - 2, front + 8],
+            hide,
+        );
+        if !self.young {
+            self.pair(
+                [5, crown, front + 5],
+                [8, crown + 3, front + 8],
+                [207, 201, 176],
+            );
+        }
+        if fungal {
+            if self.young {
+                self.mushroom(3, 6, top, 4);
+            } else {
+                self.mushroom(4, 9, top, 6);
+                self.mushroom(-5, -4, top, 5);
+            }
+        }
+    }
+
+    fn mushroom(&mut self, x: i16, z: i16, y: i16, r: i16) {
+        self.part([x - 2, y, z - 2], [x + 2, y + 3, z + 2], [235, 215, 167]);
+        self.part([x - r, y + 3, z - r], [x + r, y + 5, z + r], [215, 51, 37])
+            .paint(Top, CapSpots);
+    }
+
+    // The sheep and wolf share a small drawing grid. Keep fractional
+    // offsets for fleece thickness and ensure the same poses work shorn.
+    fn section(&mut self, lo: Point, hi: Point, color: Rgb) -> &mut Self {
+        debug_assert!((0..3).all(|i| hi[i] > lo[i]));
+        cuboid(
+            self.vertices,
+            self.at,
+            0.,
+            std::array::from_fn(|i| (lo[i] + hi[i]) / 35.),
+            std::array::from_fn(|i| (hi[i] - lo[i]) / 35.),
+            color.map(|channel| f32::from(channel) / 255.),
+        );
+        self
+    }
+
+    fn wrap(&mut self, coat: Coat) -> &mut Self {
+        self.sides(coat).paint(Front, coat).paint(Back, coat)
+    }
+
+    fn wool(&mut self, lo: Point, hi: Point, color: Rgb) -> &mut Self {
+        let (side, end, top) = if hi[0] - lo[0] > 8. {
+            (WoolSide, WoolEnd, Fleece)
+        } else {
+            (WoolFold, WoolFringe, WoolEdge)
+        };
+        self.section(lo, hi, color)
+            .sides(side)
+            .paint(Front, end)
+            .paint(Back, end)
+            .paint(Top, top)
+    }
+
+    pub(super) fn classic_sheep(&mut self, fleece: u8) {
+        let full = fleece & 16 == 0;
+        let wool = match fleece & 15 {
+            0 => [248, 248, 248],
+            n => crate::item_art::DYES[usize::from(n)],
+        };
+        // Head, trunk and all four legs remain in place under the fleece.
+        // The lamb has a shorter trunk and legs but keeps the flat face.
+        let (front, chin, belly, back, hips, radius) = if self.young {
+            (-10., 11., 8., 7., [-3., 5.], 1.5)
+        } else {
+            (-13., 16., 12., 9., [-4., 8.], 2.)
+        };
+        let crown = chin + 6.;
+        let shoulder = front + 6.;
+        let bone = [215, 211, 210];
+        if full {
+            // The hood leaves the first 1.4 pixels of the head exposed.
+            self.wool(
+                [-5.75, belly - 1.75, shoulder - 1.75],
+                [5.75, belly + 7.75, back + 1.75],
+                wool,
+            );
+            self.wool(
+                [-3.6, chin - 0.6, front + 1.4],
+                [3.6, crown + 0.6, front + 8.6],
+                wool,
+            );
+        } else {
+            self.section(
+                [-4., belly, shoulder],
+                [4., belly + 6., back],
+                [179, 148, 124],
+            )
+            .sides(Shorn)
+            .paint(Top, ShornBack)
+            .paint(Front, ShornEnd)
+            .paint(Back, ShornEnd);
+        }
+        self.section([-3., chin, front], [3., crown, front + 8.], bone)
+            .paint(Front, EweEyes)
+            .paint(Top, EweCrown)
+            .paint(NegX, EweEar);
+        paint::coat_flipped(self.vertices, PosX, EweEar as usize);
+        for x in [-3., 3.] {
+            for z in hips {
+                let first = self.vertices.len();
+                self.section(
+                    [x - radius, 0., z - radius],
+                    [x + radius, belly, z + radius],
+                    bone,
+                )
+                .wrap(Hoof)
+                .paint(Top, EweCrown)
+                .paint(Bottom, Sole);
+                if full {
+                    let r = radius + 0.5;
+                    self.wool(
+                        [x - r, belly * 0.5 - 0.5, z - r],
+                        [x + r, belly + 0.5, z + r],
+                        wool,
+                    );
+                }
+                self.joint(first, 22 + u32::from(x * z > 0.));
+            }
+        }
+    }
+
+    pub(super) fn classic_wolf(&mut self) {
+        let coat = [206, 202, 201];
+        // In profile the shoulders stand half a pixel above the brow
+        // and a full pixel above the back. The ears sit behind the eyes.
+        let (front, belly, back, hips, tail) = if self.young {
+            (-11., 5., 6., [-3., 4.], 5.)
+        } else {
+            (-13.5, 7., 7.5, [-5.5, 5.5], 8.)
+        };
+        let chin = belly + 0.5;
+        let brow = chin + 6.;
+        self.section([-3., belly, front + 9.], [3., belly + 6., back], coat)
+            .sides(Pelt)
+            .paint(Top, WolfBack)
+            .paint(Back, Cheeks);
+        self.section(
+            [-4., belly, front + 6.],
+            [4., belly + 7., front + 12.],
+            coat,
+        )
+        .sides(RuffEdge)
+        .paint(Front, WolfChest)
+        .paint(Back, WolfChest)
+        .paint(Top, RuffCrown);
+        self.section([-3., chin, front + 3.], [3., brow, front + 7.], coat)
+            .paint(Front, Eyes)
+            .sides(Cheeks)
+            .paint(Top, WolfBrow);
+        self.section(
+            [-1.5, chin, front],
+            [1.5, chin + 3., front + 3.],
+            [192, 169, 154],
+        )
+        .paint(Front, Nose)
+        .paint(Top, SnoutTop)
+        .sides(SnoutSide)
+        .paint(Bottom, Jaw);
+        for side in [-1., 1.] {
+            let ear = side * 2.;
+            self.section(
+                [ear - 1., brow, front + 5.],
+                [ear + 1., brow + 2., front + 6.],
+                [57, 54, 52],
+            )
+            .paint(Front, Ear);
+            let x = side * 1.5;
+            for z in hips {
+                let first = self.vertices.len();
+                self.section([x - 1., 0., z - 1.], [x + 1., belly + 0.5, z + 1.], coat)
+                    .wrap(Paws);
+                self.joint(first, 24 + u32::from(x * z > 0.));
+            }
+        }
+        // A single, low, sloping brush, pivoting under the back.
+        let start = self.vertices.len();
+        let root_y = belly + 5.;
+        let root_z = back - 1.;
+        self.section(
+            [-1., root_y - tail, root_z - 1.],
+            [1., root_y, root_z + 1.],
+            coat,
+        )
+        .wrap(Brush);
+        let (s, c) = (-36_f32).to_radians().sin_cos();
+        let anchor_y = self.at[1] + root_y / 17.5;
+        let anchor_z = self.at[2] + root_z / 17.5;
+        for v in &mut self.vertices[start..] {
+            let y = v.pos[1] - anchor_y;
+            let z = v.pos[2] - anchor_z;
+            v.pos[1] = anchor_y + y * c - z * s;
+            v.pos[2] = anchor_z + y * s + z * c;
+        }
+    }
+
+    fn joint(&mut self, first: usize, id: u32) {
+        for v in &mut self.vertices[first..] {
+            v.tile = if v.tile == u32::MAX {
+                id
+            } else {
+                (v.tile & !255) | id
+            };
+        }
+    }
+
+    pub(super) fn classic_chicken(&mut self) {
+        let bill = [241, 167, 56];
+        if self.young {
+            let butter = [255, 220, 110];
+            self.part([-5, 5, -4], [5, 14, 8], butter);
+            self.pair([5, 7, 1], [7, 12, 8], [238, 179, 76]);
+            self.part([-7, 10, -9], [7, 22, 1], butter)
+                .paint(Front, Chick);
+            self.part([-3, 12, -12], [3, 15, -9], bill);
+        } else {
+            let down = [242, 240, 226];
+            self.part([-5, 8, -7], [5, 18, 7], down)
+                .paint(Back, Feathers);
+            self.part([-7, 9, -5], [7, 17, 6], [228, 228, 215])
+                .sides(Feathers);
+            self.part([-4, 14, -10], [4, 26, -2], down)
+                .paint(Front, HenEyes);
+            self.part([-4, 16, -14], [4, 19, -10], bill);
+            self.part([-2, 12, -12], [2, 16, -9], [204, 60, 48]);
+        }
+        for x in [-3, 3] {
+            let start = self.vertices.len();
+            let hip = if self.young { 7 } else { 9 };
+            self.part([x - 1, 1, -1], [x + 1, hip, 1], bill);
+            self.part([x - 2, 0, -4], [x + 2, 1, 1], [241, 184, 69]);
+            for v in &mut self.vertices[start..] {
+                v.tile = 12 + u32::from(x > 0);
+            }
+        }
+    }
+}

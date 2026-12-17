@@ -1,5 +1,7 @@
 # Millwater Reach
 
+For ordinary settlement jobs, trading and families, see [Village markets](villagers.md).
+
 Start a **new Survival world** in RustCraft 1.2 with structures on. Any seed works. Seed **64** has a short, level walk from the trees to the pier. Pick Peaceful for a quiet first trip. Older worlds keep their original landscape, even beyond the chunks you have visited.
 
 ## Find the mill
@@ -35,7 +37,7 @@ If your pack is full, free a slot and use the middle sheaf again. The hall remem
 
 ## Build a signal gauge
 
-Put **two glass** across the top of the pack grid and **dust, then planks** across the bottom. Place the resulting **Tideglass** alongside a powered line. Its light and tint follow all sixteen signal strengths. Try putting several along a length of dust and toggling a lever at one end. Breaking the gauge drops an unpowered block you can reuse.
+Put **two glass** across the top of the pack grid and **dust, then planks** across the bottom. Place the resulting **Tideglass** alongside a powered line. Its light and tint follow all sixteen signal strengths. Try putting several along a length of dust and toggling a lever at one end. Aim at each gauge for its current reading. The first one beside the line reads **15/15**, the next reads **14/15**, and each further step loses one until the line goes dark. Breaking the gauge drops an unpowered block you can reuse.
 
 ## Coordinates for builders
 

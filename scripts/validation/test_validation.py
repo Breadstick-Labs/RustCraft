@@ -1,0 +1,635 @@
+"""Offline fixtures for the coverage gate and optional local evidence."""
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
+import json
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import reference
+import run
+
+
+class Probes(unittest.TestCase):
+    def test_collect_ignores_test_harness_but_rejects_duplicates(self):
+        line = 'test ... RC_CASE {"group":"item","case":"1","facts":{"limit":12}}'
+        self.assertEqual(run.collect(["running 2 tests", line, "ok"]),
+                         {"item": {"1": {"limit": 12}}})
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            run.collect([line, line])
+        with self.assertRaises(ValueError):
+            run.collect(["RC_CASE {"])
+
+    def test_empty_and_duplicate_fields_cannot_hide_in_one_record(self):
+        for facts in ('{}', '{"limit":64,"limit":1}', '{"pick":{"id":1,"id":2}}'):
+            with self.subTest(facts=facts), self.assertRaises(ValueError):
+                run.collect(['RC_CASE {"group":"item","case":"1","facts":' + facts + '}'])
+
+    def test_invalid_numbers_and_ambiguous_inputs_cannot_hide_a_failed_run(self):
+        for literal in ("Infinity", "-Infinity", "NaN", "1e400"):
+            with self.subTest(literal=literal), self.assertRaisesRegex(ValueError, "non-finite"):
+                run.collect(['RC_CASE {"group":"item","case":"1","facts":{"mass":' + literal + '}}'])
+        for key in (1, None, "", "   "):
+            record = {"group": "item", "case": key, "facts": {"limit": 1}}
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "identifiers"):
+                run.collect(["RC_CASE " + json.dumps(record)])
+        with self.assertRaisesRegex(ValueError, "duplicate JSON field expected"):
+            reference.decode('[{"expected":0,"expected":1}]')
+        self.assertEqual(reference.decode('{"height":1e-1,"x":-1}'), {"height": 0.1, "x": -1})
+
+    def test_species_identity_is_independent_of_observed_ids(self):
+        world = [dict(registry="entity", launch_role="reachable mob type", id=str(n),
+                      reference_name=k) for n, k in [(63, "EnderDragon"), (90, "Pig"), (95, "Wolf")]]
+        cases = {group: {"Pig": dict(entity=90), "Wolf": dict(entity=95)}
+                 for group in ("mob", "health", "sight", "loot")}
+        for row in cases["loot"].values():
+            row.update(samples=256, offspring=[0, 0])
+        cases["health"]["Pig"]["form"] = "adult"
+        cases["health"]["Wolf"]["form"] = "wild"
+        cases.update(encounter={"Dragon": dict(entity=63)}, family={"Pig/296": dict(entity=90)},
+                     cooked={"Pig": dict(entity=90)}, husbandry={"wolf": dict(entity=95)})
+        run.validate_species(cases, world)
+        for group in ("family", "cooked", "husbandry"):
+            row = next(iter(cases[group].values()))
+            with patch.dict(row, entity=63), self.assertRaisesRegex(ValueError, group):
+                run.validate_species(cases, world)
+        with patch.dict(cases["health"]["Wolf"], form="adult"), self.assertRaisesRegex(ValueError, "form"):
+            run.validate_species(cases, world)
+        for group in ("mob", "health", "sight", "loot"):
+            cases[group]["Wolf"]["entity"], cases[group]["Pig"]["entity"] = 90, 95
+        with self.assertRaisesRegex(ValueError, "entity"):
+            run.validate_species(cases, world)
+
+    def test_signal_key_and_state_name_match_observed_matrix(self):
+        states = {"1": dict(name="A", material=1, base=True), "2": dict(name="B", material=2, base=True)}
+        sample = dict(source=1, receiver=2, direction="west")
+        cases = dict(state=states, circuit={"A/B/west": sample}, inverter={"A": dict(source=1)})
+        run.validate_signal_names(cases)
+        with patch.dict(states["2"], name="A"), self.assertRaisesRegex(ValueError, "duplicate state"):
+            run.validate_signal_names(cases)
+        with patch.dict(sample, direction="east"), self.assertRaisesRegex(ValueError, "direction"):
+            run.validate_signal_names(cases)
+
+    def test_graph_commit_warning_keeps_unknowns_unscored(self):
+        with (
+            patch("sys.argv", ["run.py", "--graph", "local", "--strict"]),
+            patch.object(run, "git", return_value="current"),
+            patch.object(run, "simulate", return_value={"registry": {"live": {"version": "v"}}}),
+            patch.object(run, "validate"),
+            patch.object(reference, "compare", return_value=({"index_commit": "older"}, [{"status": "unknown"}])),
+            patch.object(run, "write_report") as save,
+            redirect_stdout(StringIO()),
+            redirect_stderr(StringIO()) as warnings,
+        ):
+            run.main()
+        self.assertIn("Graph indexed at older, simulation at current", warnings.getvalue())
+        self.assertEqual(save.call_args.args[0]["checks"], [{"status": "unknown"}])
+
+    def test_changed_checkout_cannot_score_a_run(self):
+        with (
+            patch("sys.argv", ["run.py"]),
+            patch.object(run, "git", side_effect=["old", "", "new"]),
+            patch.object(run, "simulate", return_value={"registry": {"live": {"version": "v"}}}),
+            patch.object(run, "validate"),
+            patch.object(run, "write_report") as save,
+            self.assertRaisesRegex(ValueError, "revision changed"),
+        ):
+            run.main()
+        report, = save.call_args.args
+        self.assertEqual(report["failure"]["stage"], "Checkout")
+        self.assertFalse(report["checks"])
+
+    def test_coverage_compares_identity_and_multiplicity(self):
+        run.require("states", ["a", "b", "b"], ["b", "b", "a"])
+        with self.assertRaisesRegex(ValueError, "Missing.*b.*extra.*a"):
+            run.require("states", ["a", "a"], ["a", "b"])
+
+    def test_meal_cues_follow_the_hand_and_the_actual_container(self):
+        cases = {"food": {"366": {"food_gain": 6, "container": None}}, "meal_cue": {}}
+        for item, chewing, finish, container, food in (
+            (366, "Bite", "Finish", None, 6), (335, "Sip", "Gulp", 325, 0)
+        ):
+            sounds = []
+            for tick in range(1, 34):
+                if tick in (9, 17, 25):
+                    sounds.append([tick - 1, chewing])
+                elif tick == 32:
+                    sounds.append([tick, finish])
+                done = tick >= 32
+                cases["meal_cue"][f"{item}/{tick}"] = dict(
+                    item=item, active=min(tick, 32), completed=done, sounds=sounds.copy(),
+                    cutoffs=[16] * len(sounds), replays=36,
+                    in_hand=container if done else item, food_gain=food if done else 0)
+        run.validate_meal_cues(cases)
+        for key, field, value in [("366/31", "sounds", [[31, "Finish"]]),
+                                  ("366/32", "cutoffs", [16, 16, 16, 17]),
+                                  ("366/9", "replays", 35), ("366/32", "food_gain", 0), ("335/32", "in_hand", 335),
+                                  ("335/1", "active", 32), ("366/8", "completed", 0)]:
+            with patch.dict(cases["meal_cue"][key], {field: value}), self.assertRaisesRegex(ValueError, field):
+                run.validate_meal_cues(cases)
+        del cases["meal_cue"]["335/33"]
+        with self.assertRaisesRegex(ValueError, "335/33"):
+            run.validate_meal_cues(cases)
+
+    def test_head_orientation_survives_upgrade_and_distinguishes_a_normal_retraction(self):
+        heads = {}
+        for base, material in (("Piston", 33), ("StickyPiston", 29)):
+            for i, side in enumerate("east west up down south north".split()):
+                direction = [0, 0, 0]
+                direction[i // 2] = (-1) ** i
+                heads[f"{base}/{side}"] = dict(base=material, material=34, state=306 + i,
+                                                direction=direction, plate_depth=0.75,
+                                                upgraded=True, pulled=material == 29)
+        run.validate_piston_heads(heads)
+        for key in heads:
+            with patch.dict(heads[key], direction=[0, 0, 0]), self.assertRaisesRegex(ValueError, "direction"):
+                run.validate_piston_heads(heads)
+        del heads["Piston/south"]
+        with self.assertRaisesRegex(ValueError, "Piston/south"):
+            run.validate_piston_heads(heads)
+
+    def test_birth_checks_both_parents_growth_and_shared_experience(self):
+        animals = {"Sheep": (296, 124), "Cow": (296,), "Chicken": (295, 296, 361, 362),
+                   "Mooshroom": (296,), "Pig": (296,)}
+        rows = {f"{kind}/{food}": dict(food=food, servings=2, birth_ticks=50, love_ticks=600,
+                                       cooldown_ticks=6000, adult_at=24000, xp_min=1, xp_max=7)
+                for kind, foods in animals.items() for food in foods}
+        run.validate_families(rows)
+        for field in rows["Chicken/295"]:
+            with patch.dict(rows["Chicken/295"], {field: 0}), self.assertRaisesRegex(ValueError, field):
+                run.validate_families(rows)
+        del rows["Sheep/124"]
+        with self.assertRaisesRegex(ValueError, "Sheep/124"):
+            run.validate_families(rows)
+
+    def test_missing_sample_group_fails_even_if_registries_still_match(self):
+        with self.assertRaisesRegex(ValueError, "husbandry coverage changed"):
+            run.validate_samples({})
+
+    def test_health_validation_checks_deaths_effect_lifetimes_and_station_views(self):
+        cases = {
+            "fatal": {f"{mode}/{cause}": dict(
+                deaths=1, poison=0, saved=True, after_respawn=20 if mode == "Survival" else 0,
+                drops=[4, 17, 264, 298, 374 if cause == "drink" else 373])
+                for mode in ("Survival", "Hardcore")
+                for cause in ("direct", "drink", "splash", "bed", "pearl", "blast", "starvation")},
+            "bottle": {"1": dict(dose=dict(ticks=20, splash=False)),
+                       "2": dict(dose=dict(ticks=20, splash=True)), "0": dict(dose=None)},
+            "timed_drink": {f"{mode}/1": dict(ticks=20, remaining=0, saved=True, speed_after=1)
+                            for mode in ("Creative", "Survival", "Hardcore")},
+            "brew_view": {"0/372": dict(finished=401, viewers=2, output=16)},
+            "brew": {"0/372": dict(output=16)},
+            "health": {"Cow": dict(health=10, at_zero=0, after_regeneration=10)},
+        }
+        run.validate_health(cases)
+        for group, key, field in [
+            ("fatal", "Survival/drink", "deaths"),
+            ("fatal", "Hardcore/bed", "after_respawn"),
+            ("timed_drink", "Creative/1", "remaining"),
+            ("brew_view", "0/372", "output"),
+            ("health", "Cow", "at_zero"),
+        ]:
+            with patch.dict(cases[group][key], {field: None}), self.assertRaisesRegex(ValueError, field):
+                run.validate_health(cases)
+        del cases["timed_drink"]["Creative/1"]
+        with self.assertRaisesRegex(ValueError, "timed_drink coverage changed"):
+            run.validate_health(cases)
+
+    def test_mining_gate_requires_specific_conditions_tools_and_sources(self):
+        cycles = {f"{tool}/{condition}": dict(states=306, longest=125001)
+                  for tool in [0, 359, 256, 257, 258, 269, 270, 271, 273, 274, 275,
+                               277, 278, 279, 284, 285, 286, 290, 291, 292, 293, 294]
+                  for condition in ("ground", "air", "swim", "both")}
+        signals = {str(tool): dict(runs=52, ticks=ticks) for tool, ticks in
+                   zip([0, 270, 274, 257, 278, 285, 279], [24, 12, 6, 4, 3, 2, 24])}
+        names = "CoalOre IronOre GoldOre LapisOre DiamondOre RedstoneOre GlowingOre Spawner EmeraldOre DeepslateEmeraldOre EmeraldBlock"
+        rewards = {f"{name}/{mode}": {} for name in names.split()
+                   for mode in ("pick", "silk", "hand", "creative")}
+        pickups = {key: dict(finish=150 if i < 4 else 159, count_at_10=count)
+                   for i, (key, count) in enumerate(zip(
+                       "steady single stream other empty slot variant item last".split(),
+                       (1, 2, 2, 1, 1, 1, 1, 1, 0)))}
+        cases = dict(mining_cycle=cycles, mining_signal=signals, mining_xp=rewards,
+                     mining_pickup=pickups)
+        with patch.dict(pickups["stream"], finish=159), self.assertRaisesRegex(ValueError, "finish"):
+            run.validate_mining(cases, 306)
+        run.validate_mining(cases, 306)
+        for group in cases:
+            wrong = cases[group].copy()
+            wrong["unrelated"] = wrong.pop(next(iter(wrong)))
+            with self.assertRaisesRegex(ValueError, f"{group} coverage changed"):
+                run.validate_mining(cases | {group: wrong}, 306)
+        with patch.dict(cycles["0/both"], longest=59464), self.assertRaisesRegex(ValueError, "longest"):
+            run.validate_mining(cases, 306)
+
+    def test_smelting_distinguishes_exact_inputs_and_launch_wildcards(self):
+        self.assertEqual(run.smelt_key("17:-1:1"), "17")
+        for color in range(16):
+            self.assertEqual(run.smelt_key(f"159:{color}:1"), f"159:{color}")
+
+    def test_content_compares_grid_metadata_quantities_and_fuel(self):
+        items = [dict(id="7", reference_name="Tile", max_stack="2", max_damage_value="0", fuel_ticks="10")]
+        rows = [dict(type="shaped", width="2", height="1", input_id_meta_count="- | 7:-1:1",
+                     output_id_meta_count="8:1:2"),
+                dict(type="furnace", input_id_meta_count="7:-1:1", output_id_meta_count="8:0:1")]
+        cases = {"item": {"7": dict(name="Tile", limit=2, durability=0, fuel=10)},
+                 "fuel": {"7": dict(burn_ticks=10)},
+                 "craft": {"0": dict(inputs=[[0, 0], [7, -1]], width=2, height=1,
+                                     output=dict(id=8, meta=1, count=2))},
+                 "smelt": {"7": dict(output=dict(id=8, meta=0, count=1))}}
+        run.validate_content(cases, items, rows)
+        with patch.dict(cases["item"]["7"], name="Other"), self.assertRaisesRegex(ValueError, "name"):
+            run.validate_content(cases, items, rows)
+        for facts, field in [(cases["craft"]["0"], "inputs"), (cases["smelt"]["7"], "output"),
+                             (cases["item"]["7"], "limit"), (cases["fuel"]["7"], "burn_ticks")]:
+            with patch.dict(facts, {field: None}), self.assertRaisesRegex(ValueError, field):
+                run.validate_content(cases, items, rows)
+
+    def test_layout_count_distinguishes_mirrors_and_repeated_ingredients(self):
+        a, b = [8, 0], [1, -1]
+        for w, h, cells, layouts, personal in (
+            (2, 1, [a, a], 6, 2),
+            (2, 1, [a, b], 12, 4),
+            (3, 2, [b, a, b, a, b, a], 2, 0),
+            (0, 0, [a, b, a], 252, 12),
+            (0, 0, [a, b, a, b], 756, 6),
+        ):
+            row = dict(inputs=cells, width=w, height=h, layouts=layouts, personal=personal)
+            run.validate_layouts({"0": row})
+            with self.assertRaisesRegex(ValueError, "layouts"):
+                run.validate_layouts({"0": row | {"layouts": layouts + 1}})
+
+    def test_untrusted_text_is_data_in_the_offline_view(self):
+        sample = {"raw": "</script><script>void(0)</script>"}
+        with tempfile.TemporaryDirectory() as folder, patch.object(run, "OUTPUT", Path(folder)):
+            run.write_report(sample)
+            html = (run.OUTPUT / "index.html").read_text(encoding="utf8")
+            self.assertNotIn(sample["raw"], html)
+            payload = html.split('id="data">', 1)[1].split("</script>", 1)[0]
+            self.assertEqual(json.loads(payload), sample)
+            self.assertEqual(json.loads((run.OUTPUT / "report.json").read_text()), sample)
+
+    def test_failed_simulation_replaces_previous_success_and_preserves_observations(self):
+        stdout = ('running 2 tests\nRC_CASE {"group":"item","case":"3","facts":{"name":"Tile"}}\n'
+                  'FAILED\nfailures:\n    validation::broken\n')
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(run, "OUTPUT", Path(folder)),
+            patch.object(run, "git", return_value=""),
+            patch("sys.argv", ["run.py"]),
+            patch("subprocess.run", return_value=run.subprocess.CompletedProcess([], 101, stdout)),
+            redirect_stderr(StringIO()),
+        ):
+            run.write_report({"checks": [{"status": "match"}], "old": True})
+            with self.assertRaises(run.ProbeFailure):
+                run.main()
+            result = json.loads((run.OUTPUT / "report.json").read_text())
+            self.assertEqual(result["failure"]["stage"], "Simulation")
+            self.assertEqual(result["failure"]["probes"], ["validation::broken"])
+            self.assertEqual(result["cases"]["item"]["3"]["name"], "Tile")
+            self.assertFalse(result["checks"])
+            self.assertIn('"stage":"Simulation"', (run.OUTPUT / "index.html").read_text(encoding="utf8"))
+
+    def test_missing_coverage_and_inaccessible_graph_do_not_score_partial_runs(self):
+        for stage in ("Coverage", "Reference comparison"):
+            sample = {"registry": {"live": {"version": "v"}}, "item": {"5": {}}}
+            with (
+                self.subTest(stage=stage),
+                patch("sys.argv", ["run.py", "--graph", "missing"]),
+                patch.object(run, "git", return_value=""),
+                patch.object(run, "simulate", return_value=sample),
+                patch.object(run, "validate", side_effect=ValueError("missing") if stage == "Coverage" else None),
+                patch.object(reference, "compare", side_effect=sqlite3.OperationalError("unavailable")),
+                patch.object(run, "write_report") as save,
+            ):
+                with self.assertRaises((ValueError, sqlite3.OperationalError)):
+                    run.main()
+                result, = save.call_args.args
+                self.assertEqual(result["failure"]["stage"], stage)
+                self.assertEqual(result["cases"], {"item": {"5": {}}})
+                self.assertEqual(result["checks"], [])
+                self.assertIsNone(result["reference"])
+
+    def test_strict_writes_report_before_failing_on_a_difference_or_stale_review(self):
+        for status, fails in [("unknown", False), ("match", False),
+                              ("different", True), ("stale", True)]:
+            with (
+                self.subTest(status=status),
+                patch("sys.argv", ["run.py", "--graph", "local", "--strict"]),
+                patch.object(run, "simulate", return_value={"registry": {"live": {"version": "v"}}}),
+                patch.object(run, "validate"),
+                patch.object(run, "git", return_value=""),
+                patch.object(reference, "compare", return_value=({}, [{"status": status}])),
+                patch.object(run, "write_report") as save,
+                redirect_stdout(StringIO()),
+            ):
+                if fails:
+                    with self.assertRaises(SystemExit) as stop:
+                        run.main()
+                    self.assertEqual(stop.exception.code, 1)
+                else:
+                    run.main()
+                save.assert_called_once()
+
+
+class Evidence(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.executescript("""
+            CREATE TABLE node(id INTEGER PRIMARY KEY, key TEXT, kind TEXT, title TEXT,
+                              url TEXT, details TEXT);
+            CREATE TABLE section(node INTEGER, anchor TEXT, body TEXT);
+            CREATE TABLE property(node INTEGER, name TEXT, value TEXT);
+            CREATE TABLE edge(src INTEGER, rel TEXT, dst INTEGER);
+            CREATE TABLE alias(name TEXT, node INTEGER);
+            INSERT INTO node VALUES (1,'item:9','item','Tile',NULL,'{}'),
+                (2,'wiki:Tile','wiki','Tile','https://example.org/wiki/Tile?oldid=7','{"revision":7}');
+            INSERT INTO section VALUES (2,'Making','Fixture');
+            INSERT INTO edge VALUES (1,'related_page',2);
+            INSERT INTO property VALUES (2,'Hardness','1.25');
+        """)
+        self.case = {"craft": {"8": {"inputs": [[9, 0]], "width": 1, "output": {"id": 9, "count": 3}}},
+                     "smelt": {}}
+        self.rule = {"group": "craft", "case": "8", "field": "output.count", "expected": 3,
+                     "page": "wiki:Tile", "anchor": "Making", "revision": 7}
+
+    def test_reviews_fill_only_the_matching_gap_and_keep_real_disagreements(self):
+        missing = reference.measurement("craft", "8", "output count", 3, None, None, basis="Recipe diagram")
+        known = dict(missing, expected=2, status="different")
+        other = dict(missing, case="9")
+        for edits, answers in [({}, 1), ({"expected": 2}, 1), ({"revision": 8}, 2)]:
+            review, = reference.reviewed(self.db, self.case, [self.rule | edits])
+            result = reference.with_reviews([missing, known, other], iter([review]))
+            self.assertEqual(result[-3:], [known, other, review])
+            self.assertEqual(len(result), 2 + answers)
+        for change in [dict(observed=True), dict(group="smelt"), dict(field="shapeless")]:
+            item = missing | change
+            review, = reference.reviewed(self.db, self.case, [self.rule])
+            self.assertEqual(reference.with_reviews([item], [review]), [item, review])
+
+    def test_only_the_moving_carrier_can_use_its_own_unbreakable_header(self):
+        slug = "wiki:Piston/Technical_components"
+        self.db.execute("UPDATE node SET key=? WHERE id=2", (slug,))
+        line = "Moving Piston Hardness -1 Transparent Yes"
+        self.db.execute("UPDATE section SET anchor='Moving_piston',body=?", (line,))
+        page = dict(key=slug, title="Technical components", url="fixture", attrs={})
+        sample = dict(base=True, name="MovingPiston", material=36, hardness=None,
+                      light=0, instrument="Harp", pick=None)
+        cases = dict(state={"36": sample}, item={}, harvest={"36": {"ticks": None}})
+
+        def first():
+            return next(reference.properties(cases, {"state:" + sample["name"]: page}, self.db))
+
+        self.assertEqual(first()["status"], "match")
+        self.assertEqual(first()["url"], "fixture#Moving_piston")
+        self.assertEqual(first()["observed"], "unbreakable")
+        for changes in (dict(name="PistonHead"), dict(material=34), dict(base=False)):
+            with patch.dict(sample, changes):
+                self.assertEqual(first()["status"], "unknown")
+        with patch.dict(cases["harvest"]["36"], ticks=7):
+            self.assertEqual(first()["status"], "unknown")
+        with patch.dict(page, key="wiki:Tile"):
+            self.assertEqual(first()["status"], "unknown")
+        for changed in ("", "Piston Head Hardness -1", line + " Hardness 1.5", "Moving Piston Hardness -1.5"):
+            self.db.execute("UPDATE section SET body=?", (changed,))
+            self.assertEqual(first()["status"], "unknown")
+        self.db.execute("UPDATE section SET body=?", (line,))
+        self.db.execute("INSERT INTO section SELECT * FROM section")
+        self.assertEqual(first()["status"], "unknown")
+
+    def test_review_is_scoped_to_a_pinned_section(self):
+        for edits, status in [({}, "match"), ({"expected": 4}, "different"),
+                              ({"anchor": "absent"}, "stale"), ({"revision": 8}, "stale")]:
+            check, = reference.reviewed(self.db, self.case, [self.rule | edits])
+            self.assertEqual(check["status"], status)
+            self.assertEqual(check["observed"], 3)
+            self.assertEqual(check["basis"], "Reviewed section")
+            if status == "stale":
+                self.assertIsNone(check["url"])
+            else:
+                self.assertTrue(check["url"].endswith("?oldid=7#Making"))
+        self.assertEqual(reference.resolve(self.case["craft"]["8"], "inputs.0.0"), 9)
+        self.assertFalse(reference.equal([True], [1]))
+
+    def test_explicit_empty_anchor_requires_an_article_lead_at_this_revision(self):
+        rule = self.rule | {"anchor": ""}
+        for body, status in [(None, "stale"), (" ", "stale"), ("Opening summary", "match")]:
+            self.db.execute("DELETE FROM section WHERE anchor=''")
+            if body is not None:
+                self.db.execute("INSERT INTO section VALUES (2, '', ?)", (body,))
+            check, = reference.reviewed(self.db, self.case, [rule])
+            self.assertEqual(check["status"], status)
+            url = "https://example.org/wiki/Tile?oldid=7" if status == "match" else None
+            self.assertEqual(check["url"], url)
+        stale, = reference.reviewed(self.db, self.case, [rule | {"revision": 8}])
+        self.assertEqual(stale["status"], "stale")
+        for bad in [rule | {"anchor": None}, {k: v for k, v in rule.items() if k != "anchor"}]:
+            with self.assertRaisesRegex(ValueError, "anchor"):
+                list(reference.reviewed(self.db, self.case, [bad]))
+
+    def test_reviewed_intervals_are_inclusive_and_distinct_from_exact_lists(self):
+        rule = dict(self.rule)
+        del rule["expected"]
+        for limits, status in [([3, 5], "match"), ([2, 3], "match"), ([-1, 2.99], "different"),
+                               ([3, 3], "match"), ([3.1, 8], "different")]:
+            check, = reference.reviewed(self.db, self.case, [rule | {"interval": limits}])
+            self.assertEqual(check["status"], status)
+            self.assertEqual(check["expected"], limits)
+            self.assertTrue(check["interval"])
+        stale, = reference.reviewed(self.db, self.case, [rule | {"interval": [1, 5], "revision": 8}])
+        self.assertEqual(stale["status"], "stale")
+        check, = reference.reviewed(self.db, self.case, [rule | {"expected": [1, 5]}])
+        self.assertEqual(check["status"], "different")
+        self.assertNotIn("interval", check)
+        for value in (False, True, None, "1", [1, 2], {"a": 2}):
+            self.case["craft"]["8"]["output"]["count"] = value
+            bad, = reference.reviewed(self.db, self.case, [rule | {"interval": [0, 5]}])
+            self.assertEqual(bad["status"], "different")
+
+    def test_bad_intervals_are_rejected_even_if_the_page_is_stale(self):
+        rule = dict(self.rule)
+        del rule["expected"]
+        for limits in (3, [True, 2], [1, "2"], [None, 2], [3, 2], [0, float("inf")],
+                       [float("nan"), 1], [], [3], [0, 1, 2], {"min": 0, "max": 2}):
+            with self.assertRaises(ValueError):
+                list(reference.reviewed(self.db, self.case, [rule | {"interval": limits, "revision": 8}]))
+        with self.assertRaises(ValueError):
+            list(reference.reviewed(self.db, self.case, [self.rule | {"interval": [1, 4]}]))
+        with self.assertRaises(ValueError):
+            list(reference.reviewed(self.db, self.case, [self.rule, rule | {"interval": [1, 4]}]))
+
+    def test_review_rejects_duplicates_and_invalid_fields(self):
+        for reviews in ([], [self.rule] * 2, [self.rule | {"field": "inputs.-1"}],
+                        [self.rule | {"revision": True}], [self.rule | {"expected": None}]):
+            with self.assertRaises(ValueError):
+                list(reference.reviewed(self.db, self.case, reviews))
+
+    def test_ambiguous_links_fail_and_conflicting_properties_are_unresolved(self):
+        self.assertEqual(reference.linked_pages(self.db)["item:9"]["attrs"]["Hardness"], "1.25")
+        self.db.execute("INSERT INTO property VALUES (2, 'Hardness', '2')")
+        self.assertEqual(reference.linked_pages(self.db)["item:9"]["attrs"]["Hardness"], "")
+        self.db.execute("INSERT INTO node VALUES (3,'wiki:Other','wiki','Other','','{}')")
+        self.db.execute("INSERT INTO edge VALUES (1,'related_page',3)")
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            reference.linked_pages(self.db)
+
+    def test_only_unambiguous_scalars(self):
+        self.assertEqual(reference.amount("Yes (16)"), 16)
+        self.assertEqual(reference.health("4 HP × 2"), 4)
+        self.assertEqual(reference.number("0.5"), 0.5)
+        self.assertIsNone(reference.amount("Yes (16) or No"))
+        self.assertIsNone(reference.health("Small 5 HP"))
+        self.assertIsNone(reference.number("4–5"))
+
+    def test_wear_counts_the_breaking_point_and_ranks_need_a_specific_level(self):
+        self.db.executescript("""
+            INSERT INTO node VALUES (3,'enchantment:2','enchantment','Shine',NULL,'{}'),
+                (4,'wiki:Shine','wiki','Shine','https://example.org/wiki/Shine?oldid=1','{}');
+            INSERT INTO edge VALUES (3,'related_page',4);
+            INSERT INTO property VALUES (4,'Maximum level','III'),(2,'Durability','JE : 30 BE : 31');
+        """)
+        links = reference.linked_pages(self.db)
+        cases = {"state": {}, "item": {}, "health": {}, "encounter": {},
+                 "wear": {"9": {"points_to_break": 31}}, "enchantment": {"2": {"ranks": [1, 2, 3]}}}
+        checks = list(reference.properties(cases, links))
+        self.assertEqual([(c["field"], c["status"], c["expected"]) for c in checks],
+                         [("points_to_break", "different", 30), ("maximum rank", "match", 3)])
+        links["enchantment:2"]["attrs"]["Maximum level"] = "1"
+        self.assertEqual(list(reference.properties(cases, links))[-1]["expected"], 1)
+        links["item:9"]["attrs"]["Durability"] = "25–35"
+        links["enchantment:2"]["attrs"]["Maximum level"] = "III or IV"
+        self.assertEqual([c["status"] for c in reference.properties(cases, links)], ["unknown", "unknown"])
+
+    def test_labeled_forms_and_conditional_light_need_the_correct_case(self):
+        self.assertEqual(reference.health("Wild: 6 HP Tamed: 18 HP", "wild"), 6)
+        self.assertIsNone(reference.health("Wild: 6 HP Tamed: 18 HP"))
+        self.assertEqual(reference.health("Large: 8 HP Medium: 3 HP Small: 1 HP", "large"), 8)
+        self.assertIsNone(reference.health("Large: 8 HP Small: 1 HP", "large"))
+        self.assertEqual(reference.capacity("Yes (8), same type only"), 8)
+        self.assertIsNone(reference.capacity("Yes (8), except at night"))
+        props = {"Luminous": "Yes (12) (when active)"}
+        self.assertEqual(reference.emission(props, "LitFurnace"), 12)
+        self.assertEqual(reference.emission(props, "LitFurnaceNorth"), 12)
+        self.assertIsNone(reference.emission(props, "LitFurnaceStorm"))
+        self.assertEqual(reference.emission(props, "Furnace"), 0)
+        self.assertIsNone(reference.emission(props, "Unknown"))
+        self.assertIsNone(reference.emission(props | {"Luminance": "No"}, "LitFurnace"))
+        self.assertEqual(reference.emission({"Luminance": "Yes (8)"}, "Water"), 8)
+
+    def test_timings_are_java_ticks_for_the_named_unmodified_material(self):
+        text = ("Intro\nBlock Ore Deepslate Ore Hardness 3 4.5 Tool Breaking time (sec) [ A ] "
+                "Default 1 10.05 (JE) 10 (BE) 1 12 (JE) 12 (BE) "
+                "Wooden 1 1.2 (JE) 1.25 (BE) Golden 1 0.35 (JE) 0.4 (BE) Options")
+        self.assertEqual(reference.break_ticks(text, "Ore"), {"hand": 201, "wood": 24, "gold": 7})
+        self.assertEqual(reference.break_ticks(text, "Deepslate Ore"), {})
+        self.assertEqual(reference.break_ticks(text + '\n' + text, "Ore"), {})
+        self.assertEqual(reference.break_ticks(text.replace("1.2 (JE)", "1.23 (JE)"), "Ore"), {})
+        self.assertEqual(reference.break_ticks(text.replace("(JE)", "(BE)"), "Ore"), {})
+        self.assertEqual(reference.hardness("Ore : 3 Deepslate Ore : 4.5", "Ore"), 3)
+        self.assertIsNone(reference.hardness("Ore : 3 Deepslate Ore : 4.5", "Stone"))
+        self.assertEqual(reference.java_value("JE : 9 BE : 5"), "9")
+        self.assertEqual(reference.java_value("5 or 9"), "5 or 9")
+
+    def test_breaking_time_needs_unique_tool_link_in_the_same_section(self):
+        self.db.executescript("""
+            ALTER TABLE section ADD COLUMN id INTEGER;
+            ALTER TABLE edge ADD COLUMN section INTEGER;
+            INSERT INTO section VALUES (2, 'Breaking',
+              'Block Tile Hardness 1 Tool Breaking time (sec) Default 1 1.5 (JE) Iron 1 0.25 (JE) Options', 11);
+            INSERT INTO node VALUES (3,'wiki:Axe','wiki','Axe','', '{}'),
+                (4,'wiki:Hoe','wiki','Hoe','', '{}');
+            INSERT INTO edge VALUES (2,'links',3,11), (2,'links',4,12);
+        """)
+        cases = {"tools": {"9": {"ticks": {"hand": 30, "iron_axe": 5, "iron_hoe": 25}}}}
+        links = reference.linked_pages(self.db)
+        times = list(reference.breaking(self.db, cases, links))
+        self.assertEqual([(v["field"], v["status"]) for v in times],
+                         [("ticks.hand", "match"), ("ticks.iron_axe", "match")])
+        self.db.execute("UPDATE edge SET section=11 WHERE dst=4")
+        unambiguous, = reference.breaking(self.db, cases, links)
+        self.assertEqual(unambiguous["field"], "ticks.hand")
+        self.assertEqual(unambiguous["basis"], "Breaking time")
+
+    def test_shaped_layout_retains_gaps_and_accepts_mirror(self):
+        slots = [set(), set(), set(), set(), {"A"}, {"B"}, set(), {"C"}, set()]
+        self.assertTrue(reference.shaped_match(["B", "A", None, "C"], 2, slots))
+        self.assertFalse(reference.shaped_match(["A", "B", "C"], 2, slots))
+        self.assertFalse(reference.shaped_match(["B", "A", "C", None], 2, slots))
+
+    def test_shapeless_assigns_each_position_once(self):
+        self.assertTrue(reference.shapeless_match(["A", "B"], [{"A", "B"}, {"A"}]))
+        self.assertFalse(reference.shapeless_match(["A", "A"], [{"A"}, {"B"}]))
+        self.assertFalse(reference.shapeless_match(["A"], [{"A"}, {"A"}]))
+
+    def test_linked_subtype_does_not_replace_the_wildcard(self):
+        self.db.executescript("""
+            INSERT INTO node VALUES (3,'variant:9:1','variant','Red Tile',NULL,'{}'),
+                (4,'wiki:Red_Tile','wiki','Red Tile','https://example.org/wiki/Red_Tile?oldid=8','{}');
+            INSERT INTO edge VALUES (3,'related_page',4);
+        """)
+        links = reference.linked_pages(self.db)
+        self.assertEqual(reference.material_page(links, 9, 1)["title"], "Red Tile")
+        self.assertEqual(reference.material_page(links, 9, 0)["title"], "Tile")
+        self.assertEqual(reference.material_page(links, 9, -1)["title"], "Tile")
+        self.assertIsNone(reference.material_page(links, 7))
+
+    def test_variant_requires_a_direct_link_for_state_properties(self):
+        links = reference.linked_pages(self.db)
+        sample = {"base": False, "name": "TileEast", "material": 9, "hardness": 1.25,
+                  "light": 0, "instrument": "Harp"}
+        cases = {"state": {"1": sample}, "item": {}, "health": {}, "encounter": {}}
+        self.assertFalse(list(reference.properties(cases, links)))
+        links["state:TileEast"] = links["item:9"]
+        result = list(reference.properties(cases, links))
+        self.assertEqual([r["status"] for r in result], ["match", "unknown", "unknown"])
+        self.assertTrue(all(r["basis"] == "Page property" for r in result))
+
+    def test_single_slot_and_changed_layout_are_distinct_cases(self):
+        links = reference.linked_pages(self.db)
+        sample = self.case["craft"]["8"]
+        diagram = {"station": "Crafting Table", "outputs": [[["Tile", 3, None]]], "shapeless": True,
+                   "scope": "unmarked", "section": "Obtaining / Crafting"}
+        for n in (1, 2):
+            sample["inputs"] = [[9, 0]] * n
+            diagram["inputs"] = [[["Tile", 1, None]]] * n + [[]] * (9 - n)
+            self.db.execute("INSERT INTO node(key,kind,url,details) VALUES (?,'diagram','',?)",
+                            (f"diagram:Tile:{n}", json.dumps(diagram)))
+            result = list(reference.recipes(self.db, self.case, links))
+            self.assertEqual(result[-1]["status"], "match")
+            self.assertEqual(len(result), n)
+            if n > 1:
+                self.assertEqual(result[0]["status"], "different")
+                self.assertTrue(result[0]["expected"])
+                self.assertFalse(result[0]["observed"])
+
+    def test_diagrams_exclude_other_editions_examples_and_legacy_unscoped_rows(self):
+        diagram = {"station": "Crafting Table", "section": "Obtaining / Crafting"}
+        self.assertFalse(reference.current_diagram(diagram, "craft"))
+        for scope in ("other", "unknown", "java", "unmarked"):
+            row = diagram | {"scope": scope}
+            self.assertEqual(reference.current_diagram(row, "craft"), scope in ("java", "unmarked"))
+            for section in ("History / Java Edition", "Usage / Crafting ingredient", "Overview"):
+                self.assertFalse(reference.current_diagram(row | {"section": section}, "craft"))
+        furnace = {"scope": "java", "station": "Furnace", "section": "Obtaining / Smelting"}
+        self.assertTrue(reference.current_diagram(furnace, "smelt"))
+        self.assertFalse(reference.current_diagram(furnace, "craft"))
+
+    def test_recipe_uses_layout_and_unique_output_on_the_linked_page(self):
+        links = reference.linked_pages(self.db)
+        for count, status in ((3, "match"), (4, "unknown")):
+            diagram = {"inputs": [[["Tile", 1, None]]] + [[]] * 8,
+                       "outputs": [[["Tile", count, None]]],
+                       "shapeless": False, "station": "Crafting Table",
+                       "scope": "java", "section": "Obtaining / Crafting"}
+            self.db.execute("INSERT INTO node(key,kind,url,details) VALUES (?,'diagram','',?)",
+                            (f"diagram:Tile:{count}", json.dumps(diagram)))
+            check, = reference.recipes(self.db, self.case, links)
+            self.assertEqual(check["status"], status)
+            self.assertEqual(check["basis"], "Recipe diagram")
+
+
+if __name__ == "__main__":
+    unittest.main()

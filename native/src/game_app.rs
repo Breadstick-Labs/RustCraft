@@ -2,6 +2,7 @@
 //! connection both submit their state through the same view and HUD.
 use web_time::{Duration, Instant};
 
+mod activity;
 mod appearance;
 mod benchmark;
 mod chat;
@@ -18,12 +19,15 @@ mod previews;
 mod session;
 mod shortcuts;
 mod theme;
+pub(crate) mod tooltip;
 mod view;
 mod weather;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use menus::mode_select;
-pub(crate) use theme::{menu_frame, menu_style, primary};
+pub(crate) use theme::{
+    HINT, control_edges, dialog, heading, menu_frame, menu_style, primary, slot_well,
+};
 
 use crate::{
     controller::Player,
@@ -33,7 +37,7 @@ use crate::{
 };
 use eframe::{egui, egui_wgpu::RenderState};
 use rustcraft_survival::life::{Explorer, Life};
-use rustcraft_voxel::{World, seed_from_text};
+use rustcraft_voxel::World;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -101,7 +105,7 @@ pub struct Desktop {
 
     renderer: RenderState,
     scene: Scene,
-    lake: crate::lake::Lake,
+    lake: Option<crate::lake::Lake>,
     view_mode: view::ViewMode,
     hide_hud: bool,
     debug_overlay: bool,
@@ -145,13 +149,12 @@ impl Desktop {
         } else if smoke && let Ok(percent) = std::env::var("RUSTCRAFT_PREVIEW_SCALE") {
             prefs.world_resolution = crate::resolution::valid(percent.parse().unwrap_or(100));
         }
-        let seed = if benchmark.is_some() {
-            crate::benchmark::SEED
+        let mut world = if benchmark.is_some() {
+            World::new(crate::benchmark::SEED)
         } else {
-            seed_from_text("RustCraft Highlands")
+            crate::lake::world()
         };
-        let mut player = Player::new(seed);
-        let mut world = World::new(seed);
+        let mut player = Player::new(world.seed());
         let flight = benchmark.as_ref().is_some_and(|b| b.route.flies());
         if benchmark
             .as_ref()
@@ -221,7 +224,7 @@ impl Desktop {
 
             renderer,
             scene: Scene::default(),
-            lake: Default::default(),
+            lake: benchmark.is_none().then(crate::lake::Lake::default),
             view_mode: Default::default(),
             hide_hud: false,
             debug_overlay: false,
@@ -236,14 +239,26 @@ impl Desktop {
         }
     }
 
-    fn update_audio(&mut self, home: bool) {
-        if matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none() {
-            self.audio.update(
+    fn gameplay_audio(&self) -> bool {
+        matches!(self.menu, Menu::Play) && self.benchmark.is_none() && self.smoke.is_none()
+    }
+
+    fn footsteps(&mut self, ticks: u64) {
+        if self.gameplay_audio() {
+            self.audio.footsteps(
+                &mut self.world,
                 self.player.feet,
                 &self.explorer,
                 self.prefs.sound,
-                self.prefs.music,
+                ticks,
             );
+        }
+    }
+
+    fn update_audio(&mut self, home: bool) {
+        if self.gameplay_audio() {
+            self.audio
+                .update(&self.explorer, self.prefs.sound, self.prefs.music);
         } else {
             self.audio.pause();
         }
@@ -275,7 +290,12 @@ impl eframe::App for Desktop {
                 0.8 // egui's normal desktop and menu threshold
             };
         });
-        crate::web::touch_input(ctx, input, &self.prefs);
+        crate::web::touch_input(ctx, input, &self.prefs, |pressed| {
+            if self.menu == Menu::Play {
+                self.input
+                    .touch_meal(&self.explorer, self.player.slot, pressed);
+            }
+        });
     }
 
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
@@ -284,6 +304,17 @@ impl eframe::App for Desktop {
             self.prefs.apply_scale(ctx, self.settings_open);
         }
 
+        // A release outside the focused window or canvas may never reach
+        // egui. Otherwise the next real press is marked as an auto-repeat.
+        ctx.input_mut(|i| {
+            if input::lost_focus(i) {
+                i.keys_down.clear();
+            }
+        });
+
+        // A resume or an online station close can be applied before play().
+        // The UI still owns every event delivered with that transition.
+        let was_playing = self.menu == Menu::Play && !input::locked(&self.explorer);
         self.menu_escape(ctx);
         self.special_keys(ctx);
         self.network_updates(ctx);
@@ -296,7 +327,7 @@ impl eframe::App for Desktop {
             if !self.benchmark_frame(ctx, dt) {
                 return;
             }
-        } else if self.menu == Menu::Play {
+        } else if self.menu == Menu::Play && (was_playing || input::locked(&self.explorer)) {
             self.play(ctx, dt);
         }
 
@@ -304,28 +335,41 @@ impl eframe::App for Desktop {
         let home = self.menu.is_home();
         self.update_audio(home);
         let screen_before = self.screen();
+        self.brief_messages(ctx);
         self.controls(ctx, target);
         if home && self.smoke.is_none() && screen_before != self.screen() {
             self.audio.click(self.prefs.sound);
         }
         self.debug_hud(ctx, dt);
         #[cfg(target_arch = "wasm32")]
-        crate::web::screen(match self.menu {
-            Menu::Title => "title",
-            Menu::New => "new",
-            Menu::Load => "load",
-            Menu::Loading => "loading",
-            Menu::Multiplayer => "join",
-            Menu::Play if input::locked(&self.explorer) => "inventory",
-            Menu::Play if self.online.playing => "online",
-            Menu::Play => "solo",
-            Menu::Paused => "paused",
-            Menu::Fallen => "fallen",
+        crate::web::touch_meal(if self.menu == Menu::Play && crate::web::touch_mode() {
+            input::PlayInput::touch_meal_label(&self.explorer, self.player.slot)
+        } else {
+            ""
         });
+        #[cfg(target_arch = "wasm32")]
+        crate::web::screen(
+            match self.menu {
+                Menu::Title => "title",
+                Menu::New => "new",
+                Menu::Load => "load",
+                Menu::Loading => "loading",
+                Menu::Multiplayer => "join",
+                Menu::Play if input::locked(&self.explorer) => "inventory",
+                Menu::Play if self.online.playing => "online",
+                Menu::Play => "solo",
+                Menu::Paused => "paused",
+                Menu::Fallen => "fallen",
+            },
+            &self.interaction_label(),
+            self.saves.protect_tab(self.menu, self.slot.is_some()),
+            self.menu == Menu::Play && self.explorer.interaction.resting(),
+        );
         if let Some(smoke) = &mut self.smoke
             && smoke.frame(
                 ctx,
                 self.slot.as_ref().map(|_| self.tick),
+                self.lake.as_ref().is_none_or(crate::lake::Lake::ready),
                 self.scene.metrics.meshes >= (2 * self.prefs.view_chunks + 1).pow(2) as usize,
             )
         {

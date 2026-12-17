@@ -1,0 +1,39 @@
+// First flight. Follow an egg over the farm, then meet the new chick.
+// Frame 54 changes the model without changing the actor's identity.
+film 1
+size 960 540
+fps 30
+shutter 3 0.45
+
+shot FirstFlight 120
+world 16427 805 69 -660 3
+stage farm
+stage tree -5 -11 6
+stage tree 4 -9 5
+place -4 0 -2 Rose
+place -4 1 -5 Air
+place 4 1 -5 Air
+place 2 0 -3 Rose
+place 3 0 1 Flower
+clock 1750
+
+// A camera move that settles at the chick's height.
+camera -2.35, 1.9, 3.45 | -1.6, 1.45, 0 | 48
+at 27 camera smooth -0.5, 2.35, 4.3 | -0.6, 2.15, 0 | 48
+at 55 camera smooth 1.6, 0.86, 3.1 | 0.5, 0.5, 0 | 43
+at 120 camera smooth 1.35, 0.65, 2.6 | 0.10, 0.52, 0.0 | 41
+
+projectile pip Egg
+let a = min(t/54,1)
+pose pip -2.3+2.8*a, 1.3*(1-a)+0.11+1.65*sin(pi*a), 0
+at 54 recast pip young Chicken
+at 54 pose pip 0.5, 0, 0
+at 69 pose pip 0.5, 0, 0
+at 88 pose pip smooth -0.2, 0, -0.35
+at 113 pose pip smooth 0.2, 0, 0.25
+mob fern Sheep dye 3
+pose fern -1.55, 0, -1.65
+at 94 pose fern smooth -1.35, 0, -0.9
+young clover Sheep
+pose clover 1.65, 0, -1.85
+at 82 pose clover smooth 1, 0, -1.15

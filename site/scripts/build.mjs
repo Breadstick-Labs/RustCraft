@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { archives, server, sums, tagPattern, workspaceTag } from '../../scripts/release.mjs'
+import { archives, tools, studio, server, sums, tagPattern, workspaceTag } from '../../scripts/release.mjs'
 import { metadata } from './metadata.mjs'
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)))
@@ -29,8 +29,18 @@ const fields = {
   silicon: assets + archives[1],
   intel: assets + archives[2],
   linux: assets + archives[3],
-  farming: github + '/blob/' + tag + '/docs/farming.md',
-  expedition: github + '/blob/' + tag + '/docs/millwater.md',
+  studioWindows: assets + studio[0],
+  studioSilicon: assets + studio[1],
+  studioIntel: assets + studio[2],
+  studioLinux: assets + studio[3],
+  studioGuide: github + '/blob/' + tag + '/docs/item-studio.md',
+  scriptGuide: github + '/blob/' + tag + '/docs/shot-scripting.md',
+  videoGuide: github + '/blob/' + tag + '/docs/studio-video.md',
+  agentGuide: github + '/blob/' + tag + '/docs/studio-agents.md',
+  toolsWindows: assets + tools[0],
+  toolsSilicon: assets + tools[1],
+  toolsIntel: assets + tools[2],
+  toolsLinux: assets + tools[3],
   guide: github + '/blob/' + tag + '/docs/server.md',
   image: 'ghcr.io/' + repo.split('/')[0].toLowerCase() + '/rustcraft-server:' + tag.slice(1),
   compose: assets + server,
@@ -51,6 +61,7 @@ if (playable) {
 writeFileSync('dist/robots.txt', meta.robots)
 writeFileSync('dist/sitemap.xml', meta.sitemap)
 copyFileSync('../native/assets/icon.png', 'dist/icon.png')
+copyFileSync('../native/assets/studio.png', 'dist/studio.png')
 copyFileSync('../server.env.example', 'dist/server.env.example')
 copyFileSync('../LICENSE', 'dist/license.txt')
 mkdirSync('dist/fonts')

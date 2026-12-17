@@ -104,7 +104,7 @@ pub(super) fn melee(
                 &mut attacker.pack.items.belt[slot],
                 held.map_or(0, |s| rustcraft_survival::contact_wear(s.id, false)),
             );
-            attacker.vitals.exhaust(0.3);
+            attacker.vitals.exhaust(0.1);
         }
         let defender = actors.get_mut(&target).unwrap();
         let health = defender.vitals.health;

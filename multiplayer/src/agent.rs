@@ -94,8 +94,7 @@ impl Action {
             "Supply index only for choose, write or enchant"
         );
         ensure!(
-            self.text.len() <= crate::operators::MAX_CHAT_BYTES
-                && !self.text.chars().any(char::is_control),
+            crate::valid_chat_line(&self.text),
             "Use one line of at most 256 bytes"
         );
         ensure!(

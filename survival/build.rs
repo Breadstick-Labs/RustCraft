@@ -40,6 +40,16 @@ fn main() {
     for line in definitions {
         let cols: [&str; 7] = line.split(',').collect::<Vec<_>>().try_into().unwrap();
         let [id, name, _, _, limit, wear, fuel] = cols;
+        // Two full wool blocks fire one furnace operation. The launch
+        // manifest predates wool fuel and remains a save reference.
+        let fuel = if id == "35" { "100" } else { fuel };
+        // Keep the historical rows intact. Journals and text clients read the
+        // base name directly, so distinguish these blocks before formatting.
+        let name = match (id, name) {
+            ("67", "Stone Stairs") => "Cobblestone Stairs",
+            ("112", "Nether Brick") => "Nether Bricks",
+            _ => name,
+        };
         writeln!(
             generated,
             "ItemDef {{ id: {id}, name: {name:?}, limit: {limit}, wear: {wear}, fuel: {fuel} }},"
@@ -47,20 +57,32 @@ fn main() {
         .unwrap();
     }
     generated.push_str("];\npub static RECIPES: &[Recipe] = &[\n");
-    let mut furnace = String::from("pub static SMELTING: &[(u16, Stack)] = &[\n");
+    let mut furnace = String::from("pub static SMELTING: &[(Ingredient, Stack)] = &[\n");
+    // Reuse a reference row to refine a launch recipe in place. For example,
+    // C137 now requires oak. Keep the historical CSV and recipe order intact.
+    let launch = fs::read_to_string(recipes).unwrap();
     let extra = fs::read_to_string(workshop).unwrap();
-    for line in fs::read_to_string(recipes)
-        .unwrap()
-        .lines()
-        .skip(1)
-        .chain(extra.lines().skip(1))
-    {
+    let mut rows: Vec<_> = launch.lines().skip(1).collect();
+    for line in extra.lines().skip(1) {
+        let key = line.split_once(',').unwrap().0;
+        if let Some(row) = rows
+            .iter_mut()
+            .find(|row| row.split_once(',').unwrap().0 == key)
+        {
+            *row = line;
+        } else {
+            rows.push(line);
+        }
+    }
+    for line in rows {
         let [_, kind, width, height, raw_output, _, raw_inputs, _]: [&str; 8] =
             line.split(',').collect::<Vec<_>>().try_into().unwrap();
         let (id, meta, count) = token(raw_output);
         let output = format!("Stack {{ id:{id}, meta:{meta}, count:{count} }}");
         if kind == "furnace" {
-            writeln!(furnace, "({}, {output}),", token(raw_inputs).0).unwrap();
+            let (id, meta, count) = token(raw_inputs);
+            assert_eq!(count, 1, "Furnaces consume one input");
+            writeln!(furnace, "(Ingredient::new({id}, {meta}), {output}),").unwrap();
             continue;
         }
         let (width, height) = match kind {

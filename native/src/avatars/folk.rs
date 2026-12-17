@@ -1,0 +1,139 @@
+//! Two-legged characters and the snow porter. Draw at the origin,
+//! facing -Z, then anchor the feet. Storybook uses 32 units per block
+//! and Classic uses the same pixel grid as the player, except the watcher.
+mod classic;
+mod equipment;
+pub(super) use equipment::equipment;
+mod foundry;
+mod lantern;
+mod patterns;
+mod village;
+
+use super::{
+    Vertex, cuboid,
+    paint::{self, Face},
+};
+use glam::{EulerRot, Quat, Vec3};
+pub(super) use patterns::CLOTH;
+use patterns::Design;
+use rustcraft_survival::life::{Creature, Point};
+
+type Grid = [i16; 3];
+
+// Joint numbers and pivots mirror the creature vertex shader. The two
+// members in each pair swing in opposite directions. A reaching arm uses
+// the shoulder pivot with a smaller arc so the hands stay in front.
+const HIP: u32 = 2;
+const HIGH_HIP: u32 = 4;
+const SHOULDER: u32 = 6;
+const HIGH_SHOULDER: u32 = 8;
+const REACH: u32 = 10;
+
+pub(super) fn draw(
+    vertices: &mut Vec<Vertex>,
+    at: Point,
+    kind: Creature,
+    ornate: bool,
+    appearance: u8,
+    young: bool,
+    helmeted: bool,
+) {
+    let start = vertices.len();
+    let mut model = Model { vertices, seam: 0. };
+    let infected = kind == Creature::Zombie && appearance != 0;
+    let scale = if infected || ornate || matches!(kind, Creature::Enderman | Creature::Villager) {
+        1. / 32.
+    } else {
+        1.8 / 32.
+    };
+    if kind == Creature::Villager || infected {
+        village::resident(&mut model, appearance, young, ornate, infected, helmeted);
+    } else if !ornate {
+        classic::draw(&mut model, kind);
+    } else {
+        match kind {
+            Creature::Zombie => foundry::miner(&mut model),
+            Creature::Pigman => foundry::boar(&mut model),
+            Creature::Skeleton => foundry::scout(&mut model),
+            Creature::Enderman => lantern::watcher(&mut model),
+            Creature::SnowGolem => lantern::porter(&mut model),
+            _ => unreachable!("unexpected biped {kind:?}"),
+        }
+    }
+    for v in &mut vertices[start..] {
+        v.pos = (Vec3::from(at) + Vec3::from(v.pos) * scale).to_array();
+        if infected {
+            v.pos[1] = v.pos[1].max(at[1]);
+        }
+    }
+}
+
+struct Model<'a> {
+    vertices: &'a mut Vec<Vertex>,
+    seam: f32,
+}
+
+impl Model<'_> {
+    fn part(&mut self, center: Grid, size: Grid, color: u32) -> &mut Self {
+        let [_, r, g, b] = color.to_be_bytes();
+        // Give overlapping cloth layers a small, stable separation in
+        // model space. Independent worn pieces start above the tunic.
+        let seam = self.seam;
+        if seam > 0. {
+            self.seam += 0.003;
+        }
+        cuboid(
+            self.vertices,
+            [0.; 3],
+            0.,
+            center.map(f32::from),
+            size.map(|d| f32::from(d) * 0.5 + seam),
+            [r, g, b].map(|c| f32::from(c) / 255.),
+        );
+        self
+    }
+
+    fn art(&mut self, face: Face, pattern: Design) -> &mut Self {
+        paint::cloth(self.vertices, face, pattern as usize);
+        self
+    }
+
+    fn glow(&mut self) -> &mut Self {
+        let start = self.mark() - 36;
+        self.joint(start, paint::GLOW);
+        self
+    }
+
+    fn mark(&self) -> usize {
+        self.vertices.len()
+    }
+
+    fn joint(&mut self, start: usize, tag: u32) {
+        for v in &mut self.vertices[start..] {
+            v.tile = if v.tile == u32::MAX {
+                tag
+            } else {
+                (v.tile & !255) | tag
+            };
+        }
+    }
+
+    /// Pose a complete limb, including its painted details, at one pivot.
+    fn pose(&mut self, start: usize, pivot: Grid, degrees: Grid) {
+        let [x, y, z] = degrees.map(|n| f32::from(n).to_radians());
+        let q = Quat::from_euler(EulerRot::YXZ, y, x, z);
+        let p = Vec3::from(pivot.map(f32::from));
+        for v in &mut self.vertices[start..] {
+            v.pos = (p + q * (Vec3::from(v.pos) - p)).to_array();
+        }
+    }
+}
+
+fn boot(m: &mut Model<'_>, x: i16, leather: u32) {
+    use Face::*;
+    m.part([x, 2, -1], [7, 4, 10], leather)
+        .art(Front, Design::Boot);
+    m.part([x, 1, -1], [8, 2, 11], 0x352933);
+    m.part([x, 5, 0], [7, 4, 8], leather)
+        .art(Front, Design::Laces);
+}

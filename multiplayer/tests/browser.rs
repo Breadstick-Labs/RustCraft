@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::SigningKey;
 use rustcraft_net::{
-    Frame, Hello, Input, PROTOCOL, Request, Welcome,
+    EMERALD_PROTOCOL, Frame, Hello, Input, PROTOCOL, Request, Welcome,
     client::{Client, Target},
     host::{Config, RunningHost},
     web_proof,
@@ -33,6 +33,133 @@ async fn frame(web: &mut Browser, text: &str) -> Result<Frame> {
         },
     )
     .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_tosses_form_one_pile_on_both_transports() -> Result<()> {
+    use futures_util::{SinkExt, StreamExt};
+    use rustcraft_survival::{
+        creative,
+        life::{Body, Command},
+        progress::Mode,
+    };
+    use tokio_tungstenite::tungstenite::Message;
+    let dir = tempfile::tempdir()?;
+    // Preserve the collection-only tuple on a released landscape.
+    let course = dir.path().join("uplands.rcvox");
+    rustcraft_voxel::World::with_generator(64, rustcraft_voxel::Generator::Uplands)
+        .save(&course)?;
+    let host = RunningHost::start_with_web(
+        Config {
+            bind: "127.0.0.1:0".parse()?,
+            advertised: None,
+            directory: None,
+            name: "Ground items".into(),
+            seed: "64".into(),
+            folder: dir.path().join("save"),
+            import: Some(course),
+            capacity: 2,
+            code: String::new(),
+            lan: false,
+        },
+        Mode::Creative,
+        true,
+        Default::default(),
+        Some("127.0.0.1:0".parse()?),
+    )
+    .await?;
+    let (mut native, _) = Client::connect(
+        Target::direct(host.address, String::new()),
+        "Builder",
+        &dir.path().join("player"),
+    )
+    .await?;
+    let url = format!("ws://{}", host.web_address.unwrap());
+    let mut request = url.into_client_request()?;
+    request
+        .headers_mut()
+        .insert("Origin", "https://rustcraft.breadsticklabs.com".parse()?);
+    let (socket, _) = connect_async(request).await?;
+    let (mut web, welcome) = browser::authenticate_version(
+        socket,
+        &SigningKey::from_bytes(&[8; 32]),
+        "Browser",
+        "",
+        rustcraft_net::COLLECTION_PROTOCOL,
+    )
+    .await?;
+    assert!(matches!(welcome, Welcome::Ready(_)));
+    let block = creative::stack(0).unwrap();
+    let piles = |frame: Frame| {
+        frame
+            .entities
+            .into_iter()
+            .filter_map(|e| match e.body {
+                Body::Drop(s) if s.id == block.id => Some((e.id, s.count)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let command = |cmd| Input {
+        pitch: -1.54,
+        command: Some(cmd),
+        ..Default::default()
+    };
+    for cmd in [Command::Inventory, Command::CreativeSlot(0), Command::Close] {
+        native.exchange(command(cmd)).await?;
+    }
+    for count in 1..=5 {
+        let current = piles(native.exchange(command(Command::Toss)).await?);
+        assert_eq!(current.iter().map(|p| p.1).sum::<u8>(), count);
+    }
+    let mut result = Vec::new();
+    for _ in 0..24 {
+        result = piles(native.exchange(Input::default()).await?);
+        if result.len() == 1 {
+            break;
+        }
+    }
+    assert!(matches!(result.as_slice(), [(_, 5)]), "{result:?}");
+    let req = Message::Binary(
+        postcard::to_allocvec(&Request {
+            input: Input::default(),
+            chat: None,
+        })?
+        .into(),
+    );
+    let decode = |message: Message| -> Result<Frame> {
+        let data = message.into_data();
+        let (payload, rest) = postcard::take_from_bytes(&data)?;
+        assert!(rest.is_empty());
+        Ok(Frame::with_collections(payload))
+    };
+    web.send(req.clone()).await?;
+    let snapshot = decode(web.next().await.context("missing pile")??)?;
+    assert!(snapshot.collections.is_empty());
+    assert_eq!(piles(snapshot), result);
+    let mut transfer = None;
+    for _ in 0..45 {
+        let f = native.exchange(Input::default()).await?;
+        if !f.collections.is_empty() {
+            assert_eq!(f.collections.len(), 1);
+            transfer = Some(f.collections[0]);
+            break;
+        }
+    }
+    let mut receipt = transfer.context("native client never received the transfer")?;
+    assert!(
+        matches!(receipt.kind, rustcraft_survival::life::Collected::Item {
+        stack, entity, complete: true
+    } if stack.count == 5 && entity == result[0].0)
+    );
+    receipt.local = !receipt.local;
+    web.send(req).await?;
+    let snapshot = decode(web.next().await.context("missing transfer")??)?;
+    assert_eq!(snapshot.collections, [receipt]);
+    assert!(piles(snapshot).is_empty());
+    drop((web, native));
+    host.shutdown().await?;
+    Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -166,6 +293,8 @@ async fn dedicated_wss_checks_tls_origin_invite_and_world_settings() -> Result<(
             .env("RUSTCRAFT_NO_LAN", "true")
             .env("RUSTCRAFT_DIFFICULTY", "easy")
             .env("RUSTCRAFT_SPAWN_ANIMALS", "false")
+            .env("RUSTCRAFT_ADVANCE_TIME", "false")
+            .env("RUSTCRAFT_SLEEP_PERCENTAGE", "55")
             .env("RUSTCRAFT_SPAWN_MONSTERS", "false")
             .env("RUSTCRAFT_PVP", "false"),
     )?;
@@ -260,7 +389,8 @@ async fn dedicated_wss_checks_tls_origin_invite_and_world_settings() -> Result<(
     assert_eq!(
         saved["life"]["rules"],
         serde_json::json!({
-            "difficulty": "Easy", "spawn_animals": false, "spawn_monsters": false, "pvp": false
+            "difficulty": "Easy", "spawn_animals": false, "spawn_monsters": false, "pvp": false,
+            "advance_time": false, "sleep_percentage": 55
         })
     );
     Ok(())

@@ -5,7 +5,9 @@ use std::{io, path::PathBuf};
 use wasm_bindgen::prelude::*;
 
 mod touch;
-pub use touch::{hud_top, touch_belt, touch_cancel_use, touch_input, touch_jump_pair, touch_mode};
+pub use touch::{
+    hud_top, touch_belt, touch_cancel_use, touch_input, touch_jump_pair, touch_meal, touch_mode,
+};
 
 #[wasm_bindgen(module = "/src/web/platform.js")]
 extern "C" {
@@ -13,7 +15,7 @@ extern "C" {
     async fn prepare() -> Result<(), JsValue>;
     pub fn capture(on: bool);
     pub fn escaped() -> bool;
-    pub fn screen(name: &str);
+    pub fn screen(name: &str, activity: &str, protect_tab: bool, resting: bool);
     pub fn home();
     pub fn screenshot();
     fn movement(axis: u8) -> f32;
@@ -24,16 +26,16 @@ extern "C" {
     pub fn storage_error() -> Option<String>;
 }
 
-pub fn mouse_motion(input: &eframe::egui::InputState) -> eframe::egui::Vec2 {
+pub fn mouse_motion(dt: f32, key_down: impl Fn(eframe::egui::Key) -> bool) -> eframe::egui::Vec2 {
     use eframe::egui::{Key, vec2};
     let mut motion = vec2(movement(0), movement(1));
     if unlocked_look() {
-        let down = |key| u8::from(input.key_down(key)) as f32;
+        let down = |key| u8::from(key_down(key)) as f32;
         let arrows = vec2(
             down(Key::ArrowRight) - down(Key::ArrowLeft),
             down(Key::ArrowDown) - down(Key::ArrowUp),
         );
-        motion += arrows * (700. * input.unstable_dt.min(0.1));
+        motion += arrows * (700. * dt.min(0.1));
     }
     motion
 }

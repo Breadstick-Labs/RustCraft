@@ -315,7 +315,7 @@ fn harvested_beds_need_water_and_light_and_sleeping_residents_do_not_deliver() {
 
 #[test]
 fn a_player_can_give_the_same_reeds_to_the_penned_sheep() {
-    use rustcraft_survival::life::{Body, Creature};
+    use rustcraft_survival::life::{Body, Creature, Feedback};
     let mut v = Visit::new();
     v.player.relocate([25.5, v.y as f32, 6.5]);
     v.wait(1);
@@ -330,17 +330,20 @@ fn a_player_can_give_the_same_reeds_to_the_penned_sheep() {
         let dz = animal[2] - v.player.feet[2];
         v.player.yaw = dx.atan2(-dz);
         v.player.pitch = (-0.92_f32).atan2(dx.hypot(dz));
+        let ray = placement::target(&mut v.w, &v.player, v.a.pack.items.belt[0]);
         let aim = Aim {
             feet: v.player.feet,
             direction: v.player.forward().into(),
             slot: 0,
-            hit: v
-                .player
-                .target(&mut v.w)
-                .map(|h| (h.cell.into(), h.previous.into())),
-            can_place: false,
+            hit: ray.map(|t| t.hit),
+            can_place: ray.is_some_and(|t| t.clear_of(&v.player)),
         };
-        v.life.act_from(
+        let index = v
+            .life
+            .animal_target(&mut v.w, aim, Some(&v.player))
+            .unwrap();
+        assert_eq!(v.life.entities[index].id, id);
+        let out = v.life.act_from(
             &mut v.w,
             &mut v.a,
             aim,
@@ -348,8 +351,12 @@ fn a_player_can_give_the_same_reeds_to_the_penned_sheep() {
             Some(Command::Use),
             Some(&v.player),
         );
+        assert!(out.changed.is_none());
+        assert_eq!(v.a.interaction.message(v.life.time), Some(Feedback::Fed));
     }
     assert_eq!(v.a.pack.items.belt[0], None);
+    v.wait(50);
+    assert_eq!(v.a.interaction.message(v.life.time), Some(Feedback::Born));
     assert_eq!(
         v.life
             .entities

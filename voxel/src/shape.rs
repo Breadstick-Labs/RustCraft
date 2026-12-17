@@ -22,11 +22,20 @@ impl Bounds {
         self.intersection(origin, dir, reach).map(|(t, _)| t)
     }
     pub(crate) fn intersection(self, origin: Vec3, dir: Vec3, reach: f32) -> Option<(f32, usize)> {
+        self.sweep(origin, dir, reach, 0.)
+    }
+    pub(crate) fn sweep(
+        self,
+        origin: Vec3,
+        dir: Vec3,
+        reach: f32,
+        radius: f32,
+    ) -> Option<(f32, usize)> {
         let mut face = None;
         let (mut enter, mut exit) = (0f32, reach);
         for i in 0..3 {
-            let lo = self.min[i] as f32 / 16.;
-            let hi = self.max[i] as f32 / 16.;
+            let lo = self.min[i] as f32 / 16. - radius;
+            let hi = self.max[i] as f32 / 16. + radius;
             if dir[i].abs() < 0.000001 {
                 if origin[i] < lo || origin[i] > hi {
                     return None;
@@ -67,6 +76,32 @@ impl Shape {
         self.parts[self.count] = Bounds { min, max };
         self.count += 1;
     }
+    // The full half and partial layer do not overlap. Combine adjacent
+    // quarters to keep straight stairs identical to the legacy two boxes.
+    fn layer(&mut self, mut mask: u8, y: u8) {
+        if mask == 15 {
+            self.add([0, y, 0], [16, y + 8, 16]);
+            return;
+        }
+        for (pair, x, z, width, depth) in [
+            (3, 0, 0, 16, 8),
+            (12, 0, 8, 16, 8),
+            (5, 0, 0, 8, 16),
+            (10, 8, 0, 8, 16),
+        ] {
+            if mask & pair == pair {
+                self.add([x, y, z], [x + width, y + 8, z + depth]);
+                mask ^= pair;
+            }
+        }
+        while mask != 0 {
+            let corner = mask.trailing_zeros() as u8;
+            mask &= mask - 1;
+            let (x, z) = (8 * (corner & 1), 8 * (corner >> 1));
+            self.add([x, y, z], [x + 8, y + 8, z + 8]);
+        }
+    }
+
     pub fn bounds(&self) -> Option<Bounds> {
         self.parts().iter().copied().reduce(|a, b| Bounds {
             min: std::array::from_fn(|i| a.min[i].min(b.min[i])),
@@ -78,25 +113,105 @@ impl Shape {
         self.parts() == [Bounds::FULL]
     }
 }
-fn joins(block: Block, neighbor: Block) -> bool {
+fn joins(block: Block, neighbor: Block, side: usize) -> bool {
+    if block.launch_id() == 160 {
+        // A colored pane joins panes and bars of any color, or the full
+        // face toward the pane. A nearby post alone is not a wall.
+        let offsets = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
+        return matches!(neighbor.launch_id(), 101 | 102 | 160)
+            || (neighbor.is_solid()
+                && !matches!(neighbor.launch_id(), 18 | 86 | 91 | 103)
+                && full_face(neighbor, offsets[side]));
+    }
     if matches!(block.launch_id(), 101 | 102) {
         neighbor == block || neighbor == Block::Glass || neighbor.is_solid()
     } else {
         neighbor == block
             || neighbor.launch_id() == 107
-            || (neighbor.is_solid() && !matches!(neighbor.launch_id(), 20 | 85 | 113))
+            || (neighbor.is_solid() && !matches!(neighbor.launch_id(), 20 | 85 | 113 | 160 | 253))
     }
 }
 pub fn connected(b: Block) -> bool {
-    matches!(b.launch_id(), 85 | 101 | 102 | 113)
+    b.stair().is_some() || matches!(b.launch_id(), 85 | 101 | 102 | 113 | 160)
 }
+
+/// West, east, north, south. Stair turns use only the four raw
+/// neighbors and never ask for a neighbor's connections.
+pub fn horizontal([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) -> [Block; 4] {
+    [[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1]].map(&mut read)
+}
+
+/// World and projected placement shapes share the same connection rules.
+/// Posts see a neighboring stair as a wall only on its resolved full faces.
+pub fn resolve(
+    block: Block,
+    cell: [i32; 3],
+    collision: bool,
+    mut read: impl FnMut([i32; 3]) -> Block,
+) -> Shape {
+    let mut neighbors = [Block::Air; 4];
+    if connected(block) {
+        neighbors = horizontal(cell, &mut read);
+        if block.stair().is_none() {
+            for (b, offset) in
+                neighbors
+                    .iter_mut()
+                    .zip([[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]])
+            {
+                if b.stair().is_some() {
+                    let q = std::array::from_fn(|i| cell[i] + offset[i]);
+                    *b = if full_face_with(*b, offset, horizontal(q, &mut read)) {
+                        Block::Stone
+                    } else {
+                        Block::Air
+                    };
+                }
+            }
+        }
+    }
+    at(block, neighbors, collision)
+}
+
+/// Solid volume added by placing a stair or changing an adjacent turn.
+pub fn octants(mask: u8) -> Shape {
+    let mut result = Shape::empty();
+    result.layer(mask & 15, 0);
+    result.layer(mask >> 4, 8);
+    result
+}
+
+/// Actual water volume in a stair, before clipping at the surface.
+pub fn stair_water(block: Block, neighbors: [Block; 4]) -> Shape {
+    let mut result = Shape::empty();
+    if let Some(stair) = block.stair()
+        && stair.wet
+    {
+        result.layer(
+            15 ^ stair.quadrants(neighbors),
+            if stair.upper { 0 } else { 8 },
+        );
+    }
+    result
+}
+
 /// Represent a single unplaced item. Panes and bars are sheets, and
 /// wall attachments are centered until they have a supporting neighbor.
+/// Fences show one segment with both rails so the item reads at slot size.
 pub fn item(block: Block) -> Shape {
+    // The slot and hand look toward the north. Keep the high side at
+    // the back so both treads show, independent of placement facing.
+    if let Some(stair) = block.stair() {
+        return at(stair.block(0, false, false), [Block::Air; 4], false);
+    }
     let mut shape = Shape::empty();
     match block.launch_id() {
-        65 | 101 | 102 => shape.add([0, 0, 7], [16, 16, 9]),
+        65 | 101 | 102 | 160 => shape.add([0, 0, 7], [16, 16, 9]),
         50 | 75 | 76 => shape.add([7, 0, 7], [9, 11, 9]),
+        85 | 113 => {
+            shape = at(block, [block, block, Block::Air, Block::Air], false);
+            // Draw the far rails behind the post in the inventory.
+            shape.parts[..shape.count].sort_unstable_by_key(|b| b.min[0]);
+        }
         _ => return at(block, [Block::Air; 4], false),
     }
     shape
@@ -105,20 +220,139 @@ pub fn item(block: Block) -> Shape {
 /// Single, opaque boxes that cover the entire floor of a cell. Their
 /// top surfaces can be merged at this height (in sixteenths).
 pub const fn layer_height(block: Block) -> Option<u8> {
+    if block.is_lower_slab() {
+        return Some(8);
+    }
     match block.launch_id() {
-        44 => Some(8),
         60 => Some(15),
-        78 => Some(1),
+        78 | 171 => Some(1),
         88 => Some(14),
         116 | 120 => Some(12),
         _ => None,
     }
 }
 
+/// The contained water is visible and pickable through the opening.
+/// Keep it out of the solid shell used by collision and terrain meshes.
+pub fn cauldron_water(block: Block) -> Option<Bounds> {
+    let level = block.cauldron_level()?;
+    (level > 0).then_some(Bounds {
+        min: [2, 5, 2],
+        max: [14, 5 + 3 * level, 14],
+    })
+}
+
+// A stair's back is the union of two rectangles. A bounding box alone
+// would treat its open front and the narrow rod on a piston as full too.
+pub fn full_face(base: Block, offset: [i32; 3]) -> bool {
+    full_face_with(base, offset, [Block::Air; 4])
+}
+
+/// Offset points from the supported item to this base.
+pub fn full_face_with(base: Block, offset: [i32; 3], neighbors: [Block; 4]) -> bool {
+    let (depth, across, along) = match offset {
+        [1 | -1, 0, 0] => (0, 1, 2),
+        [0, 1 | -1, 0] => (1, 0, 2),
+        [0, 0, 1 | -1] => (2, 0, 1),
+        _ => return false,
+    };
+    let shape = at(base, neighbors, true);
+    if shape.full() {
+        return true;
+    }
+    let mut rows = [0u16; 16];
+    for bounds in shape.parts() {
+        let touches = if offset[depth] < 0 {
+            bounds.max[depth] == 16
+        } else {
+            bounds.min[depth] == 0
+        };
+        if !touches {
+            continue;
+        }
+        let bits = (1u32 << bounds.max[across].min(16)) - (1u32 << bounds.min[across].min(16));
+        let from = usize::from(bounds.min[along].min(16));
+        let to = usize::from(bounds.max[along].min(16));
+        for row in &mut rows[from..to] {
+            *row |= bits as u16;
+        }
+    }
+    rows == [u16::MAX; 16]
+}
+
+/// The same floor rule for placement, slopes and redstone steps.
+pub fn supports_trail(base: Block, part: Block) -> bool {
+    base.is_solid()
+        && match base.launch_id() {
+            18 | 26 | 85 | 101 | 102 | 107 | 113 | 160 => false,
+            88 => true,
+            118 => matches!(part.launch_id(), 27 | 28 | 66),
+            _ => full_face(base, [0, -1, 0]),
+        }
+}
+
+/// The same rule for passive signal transmission and dust steps.
+/// Glowstone blocks skylight but behaves like glass in a circuit.
+pub(crate) fn conducts_redstone(b: Block) -> bool {
+    b.is_solid()
+        && b != Block::Glowstone
+        && crate::lighting::opacity(b) == 15
+        && at(b, [Block::Air; 4], true).full()
+}
+
+/// Does dust bridge this one-block step? A transparent riser can carry
+/// power uphill, while a conductive one can also feed the lower wire.
+pub(crate) fn wire_step(
+    [x, y, z]: [i32; 3],
+    [sx, _, sz]: [i32; 3],
+    down: bool,
+    mut read: impl FnMut([i32; 3]) -> Block,
+) -> bool {
+    let riser = read([sx, y, sz]);
+    (!down || conducts_redstone(riser))
+        && supports_trail(riser, Block::RedstoneWire)
+        && supports_trail(read([x, y - 1, z]), Block::RedstoneWire)
+        && !conducts_redstone(read([x, y + 1, z]))
+}
+
+/// Each climbing strand belongs to the lower dust cell. Use the same strips
+/// for world geometry, selection and the authoritative mining ray.
+pub fn wire_faces(
+    [x, y, z]: [i32; 3],
+    mut read: impl FnMut([i32; 3]) -> Block,
+) -> impl Iterator<Item = Bounds> {
+    [[1, 0], [-1, 0], [0, 1], [0, -1]]
+        .into_iter()
+        .filter_map(move |[dx, dz]| {
+            let high = [x + dx, y + 1, z + dz];
+            if read(high).launch_id() != 55 || !wire_step([x, y, z], high, false, &mut read) {
+                return None;
+            }
+            let axis = if dx != 0 { 0 } else { 2 };
+            let mut face = Bounds {
+                min: [7, 0, 7],
+                max: [9, 16, 9],
+            };
+            face.min[axis] = if dx + dz > 0 { 15 } else { 0 };
+            face.max[axis] = face.min[axis] + 1;
+            Some(face)
+        })
+}
+
 pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     let mut shape = Shape::empty();
     let id = block.launch_id();
     if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111) {
+        return shape;
+    }
+    if let Some(stair) = block.stair() {
+        let y = if stair.upper { 8 } else { 0 };
+        shape.add([0, y, 0], [16, y + 8, 16]);
+        shape.layer(stair.quadrants(neighbors), 8 - y);
+        return shape;
+    }
+    if block.is_upper_slab() {
+        shape.add([0, 8, 0], [16; 3]);
         return shape;
     }
     if let Some(h) = layer_height(block) {
@@ -134,22 +368,33 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
                 shape.add([x, 0, end], [x + 3, 3, end + 3]);
             }
             if block.is_bed_head() {
-                shape.add([2, 9, 1], [14, 10, 6]);
+                shape.add([1, 9, 1], [15, 10, 8]);
             }
         }
         26 => shape.add([0, 0, 0], [16, 9, 16]),
         27 | 28 | 66 => shape.add([0, 0, 0], [16, 2, 16]),
         34 => {
-            shape.add([0, 12, 0], [16, 16, 16]);
-            shape.add([6, 0, 6], [10, 12, 10]);
+            let d = block.head_direction().unwrap_or([0, 1, 0]);
+            let axis = d.iter().position(|&v| v != 0).unwrap();
+            let mut plate = Bounds::FULL;
+            let mut rod = Bounds {
+                min: [6; 3],
+                max: [10; 3],
+            };
+            if d[axis] > 0 {
+                plate.min[axis] = 12;
+                rod.min[axis] = 0;
+                rod.max[axis] = 12;
+            } else {
+                plate.max[axis] = 4;
+                rod.min[axis] = 4;
+                rod.max[axis] = 16;
+            }
+            shape.add(plate.min, plate.max);
+            shape.add(rod.min, rod.max);
         }
         50 if block != Block::Torch => shape.add([6, 4, 0], [10, 15, 4]),
         50 | 75 | 76 => shape.add([6, 0, 6], [10, 11, 10]),
-        53 | 67 | 108 | 109 | 114 => {
-            shape.add([0, 0, 0], [16, 8, 16]);
-            let (lo, hi) = block.stair_half();
-            shape.add(lo, hi);
-        }
         54 => shape.add([1, 0, 1], [15, 14, 15]),
         59 => shape.add([0, 0, 0], [16, block.wheat_age().unwrap() * 2 + 1, 16]),
         64 | 71 => {
@@ -165,15 +410,18 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         77 => shape.add([5, 0, 5], [11, 2, 11]),
         111 | 55 => shape.add([0, 0, 0], [16, 1, 16]),
         81 => shape.add([1, 0, 1], [15, 16, 15]),
-        85 | 101 | 102 | 113 => {
+        85 | 101 | 102 | 113 | 160 => {
             let fence = matches!(id, 85 | 113);
             let h = if collision && fence { 24 } else { 16 };
             let l = if fence { 6 } else { 7 };
             let r = 16 - l;
             shape.add([l, 0, l], [r, h, r]);
-            let linked = neighbors.map(|n| joins(block, n));
+            let linked = [0, 1, 2, 3].map(|side| joins(block, neighbors[side], side));
+            // Preserve the original standalone cross for legacy bars and
+            // clear panes. Stained glass only has a central post when alone.
+            let cross = matches!(id, 101 | 102) && !linked.iter().any(|v| *v);
             for (i, arm) in linked.iter().enumerate() {
-                if *arm || (!fence && !linked.iter().any(|v| *v)) {
+                if *arm || cross {
                     let mut a = [l, 0, l];
                     let mut b = [r, h, r];
                     let axis = if i < 2 { 0 } else { 2 };
@@ -198,7 +446,10 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
                 }
             }
         }
-        92 => shape.add([1, 0, 1], [15, 8, 15]),
+        92 => {
+            let slices = block.cake_slices().unwrap();
+            shape.add([13 - 2 * slices, 0, 1], [15, 8, 15]);
+        }
         93 | 94 => shape.add([0, 0, 0], [16, 2, 16]),
         96 if block.is_open_trapdoor() => shape.add([0, 0, 0], [16, 16, 3]),
         96 => shape.add([0, 0, 0], [16, 3, 16]),
@@ -242,7 +493,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
 }
 #[test]
 fn single_panes_and_ladders_are_centered_sheets_while_held() {
-    for id in [65, 101, 102] {
+    for id in [65, 101, 102, 160] {
         let block = Block::from_launch_id(id).unwrap();
         let held = item(block);
         assert_eq!(held.parts().len(), 1);
@@ -255,6 +506,19 @@ fn single_panes_and_ladders_are_centered_sheets_while_held() {
         );
     }
     assert_eq!(item(Block::Slab).bounds().unwrap().max[1], 8);
+}
+
+#[test]
+fn portable_fences_show_a_straight_run_and_isolated_posts_stay_unconnected() {
+    for id in [85, 113] {
+        let block = Block::from_launch_id(id).unwrap();
+        let held = item(block);
+        assert_eq!(held.parts().len(), 5);
+        let run = at(block, [block, block, Block::Air, Block::Air], false);
+        assert!(run.parts().iter().all(|p| held.parts().contains(p)));
+        assert!(held.parts().is_sorted_by_key(|b| b.min[0]));
+        assert_eq!(at(block, [Block::Air; 4], false).parts().len(), 1);
+    }
 }
 
 #[cfg(test)]
@@ -300,4 +564,66 @@ fn four_way_fence_has_two_rails_per_side_and_solid_collision() {
     let n = [Block::Fence; 4];
     assert_eq!(at(Block::Fence, n, false).parts().len(), 9);
     assert_eq!(at(Block::Fence, n, true).parts().len(), 5);
+}
+
+#[test]
+fn stained_panes_follow_the_same_sixteenth_bounds_for_every_pick_and_collision() {
+    use Block::*;
+    for color in 0..16 {
+        let block = Block::from_item(160, color).unwrap();
+        let joining = [WhiteStainedGlassPane, RedStainedGlass, IronBars, GlassPane];
+        for mask in 0..16u8 {
+            let neighbors = std::array::from_fn(|i| {
+                if mask & (1 << i) == 0 {
+                    Air
+                } else {
+                    joining[i]
+                }
+            });
+            let selection = at(block, neighbors, false);
+            assert_eq!(selection.parts(), at(block, neighbors, true).parts());
+            assert_eq!(selection.parts().len(), 1 + mask.count_ones() as usize);
+            assert_eq!(
+                selection.parts()[0],
+                Bounds {
+                    min: [7, 0, 7],
+                    max: [9, 16, 9]
+                }
+            );
+            let bounds = selection.bounds().unwrap();
+            assert_eq!(
+                bounds.min,
+                [
+                    if mask & 1 > 0 { 0 } else { 7 },
+                    0,
+                    if mask & 4 > 0 { 0 } else { 7 }
+                ]
+            );
+            assert_eq!(
+                bounds.max,
+                [
+                    if mask & 2 > 0 { 16 } else { 9 },
+                    16,
+                    if mask & 8 > 0 { 16 } else { 9 }
+                ]
+            );
+        }
+        for wall in [Glass, Stone, BlueStainedGlass, BlackStainedGlassPane] {
+            assert_eq!(at(block, [wall; 4], false).parts().len(), 5);
+        }
+        for post in [Fence, Slab, Leaves, Water] {
+            assert_eq!(at(block, [post; 4], false).parts().len(), 1);
+        }
+        assert!(!supports_trail(block, RedstoneWire));
+        let cube = Block::from_item(253, color).unwrap();
+        assert!(supports_trail(cube, RedstoneWire));
+        assert!(!conducts_redstone(cube));
+        let step = |p: [i32; 3]| match p {
+            [0, 0, 0] => Stone,
+            [1, 1, 0] => cube,
+            _ => Air,
+        };
+        assert!(wire_step([0, 1, 0], [1, 1, 0], false, step));
+        assert!(!wire_step([0, 1, 0], [1, 1, 0], true, step));
+    }
 }

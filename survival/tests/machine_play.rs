@@ -47,7 +47,7 @@ fn placing_switches_with_inventory_preserves_delayed_cross_chunk_piston_after_re
     for _ in 0..3 {
         life.tick(&mut w, &[]);
     }
-    assert_eq!(w.get(18, Y, 0), Block::PistonHead);
+    assert_eq!(w.get(18, Y, 0), Block::PistonHeadEast);
     assert_eq!(w.get(19, Y, 0), Block::Stone);
     assert!(life.take_changes().contains(&[19, Y, 0]));
     life.act(&mut w, &mut player, click, false, Some(Command::Use));

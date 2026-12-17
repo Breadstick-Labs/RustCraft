@@ -1,6 +1,24 @@
 //! Merge adjacent visible faces before uploading a column to the GPU.
 use rustcraft_voxel::{Block, ChunkPos, Column, HEIGHT, WIDTH, water};
 
+// Cardinal sides first, then the corner neighbors used by the lighting solver.
+pub(crate) fn neighbors(p: ChunkPos) -> [ChunkPos; 8] {
+    [
+        (-1, 0),
+        (1, 0),
+        (0, -1),
+        (0, 1),
+        (-1, -1),
+        (1, -1),
+        (-1, 1),
+        (1, 1),
+    ]
+    .map(|(dx, dz)| ChunkPos {
+        x: p.x.saturating_add(dx),
+        z: p.z.saturating_add(dz),
+    })
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
@@ -21,8 +39,15 @@ pub struct ColumnVertex {
     material: u16,
 }
 impl ColumnVertex {
-    pub(crate) fn water(&self) -> bool {
-        matches!((self.material & 511) / 3, 8 | 9)
+    /// The glass tint flag shares the water pass, packed just above
+    /// the nine atlas bits. Clear glass still cuts out its opaque rim.
+    pub(crate) fn translucent(&self) -> bool {
+        let index = (self.material & 511) | ((self.material >> 3) & 1536);
+        match index / 3 {
+            8 | 9 => true,
+            20 | 102 => self.material & 512 != 0,
+            _ => false,
+        }
     }
 
     // See the column vertex entry point in voxel.wgsl.
@@ -30,11 +55,13 @@ impl ColumnVertex {
         debug_assert!((-1.0..255.0).contains(&y));
         let [r, g, b] = color.map(|v| (v * 255. + 0.5) as u8);
         let variant = (tile & VARIANT_TINT) >> 9;
+        // Material bits 9, 10..11, 12..13 hold tint, occlusion, selector bank.
+        let bank = (tile & TILE_BANK) >> 18;
         Self {
             xz: [x, z],
             color_light: [r, g, b, light],
             height: ((y + 1.) * 256. + 0.5) as u16,
-            material: ((tile & 511) | variant | (u32::from(occlusion) << 10)) as u16,
+            material: ((tile & 511) | variant | (u32::from(occlusion) << 10) | bank) as u16,
         }
     }
 
@@ -44,13 +71,109 @@ impl ColumnVertex {
     }
 }
 
-// Bits 0–8 select the atlas face (511 selects procedural actor colors).
-// Bits 9–17 hold light, and bit 18 retains a variant tint in the same vertex stride.
+// Moving vertices keep the old low nine selector bits. Light occupies
+// 9..17, tint 18, miniature 19, and the actor motion index 20..29.
+// The selector bank lives at 30..31. See surface() in voxel.wgsl.
+const TILE_BANK: u32 = 3 << 30;
+pub(crate) const MOTION: u32 = 1023 << 20;
+pub(crate) const fn pack_tile(index: u32) -> u32 {
+    assert!(index < 2047);
+    (index & 511) | ((index >> 9) << 30)
+}
+
+pub(crate) const fn tile_index(tile: u32) -> u32 {
+    match (tile & 511) | ((tile >> 30) << 9) {
+        // Preserve the procedural-color sentinel through interpolation.
+        2047 => 511,
+        index => index,
+    }
+}
+
 // Miniature blocks need object-space UVs even as they move and turn.
 pub(crate) const MINIATURE: u32 = 1 << 19;
 pub(crate) const VARIANT_TINT: u32 = 1 << 18;
 
+// Shared by the world, carried models and inventory projection. For
+// fronted blocks, slot 2 also supplies the plain back and side panels.
+pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
+    if let Some(facing) = block.glaze_turn() {
+        return crate::textures::glaze::turn(facing, axis, positive);
+    }
+    let direction = if positive { 1 } else { -1 };
+    if let Some(front) = block.device_front() {
+        return match (block.launch_id(), front[axis] * direction) {
+            (23, 1) => 0,
+            (23, _) | (_, -1) => 2,
+            (_, 1) => 1,
+            _ => 0,
+        };
+    }
+    if axis == 1 {
+        return if positive { 1 } else { 2 };
+    }
+    let front = match block.launch_id() {
+        23 | 54 | 86 | 91 | 95 => Some([0, 0, 1]),
+        _ => block.furnace_front(),
+    };
+    if front.is_some_and(|v| v[axis] != direction) {
+        2
+    } else {
+        0
+    }
+}
+
+/// Keep historical stair slots intact. New steps use the source block
+/// for pack assignments, generated selectors and the palette tint.
+pub(crate) fn stair_surface(block: Block) -> Block {
+    if matches!(block.launch_id(), 140 | 141 | 146 | 148) {
+        block.stair().unwrap().source()
+    } else {
+        block
+    }
+}
+
+fn slab_surface(block: Block) -> Block {
+    // The launch slab IDs keep their original user-assigned faces.
+    if matches!(block.launch_id(), 137 | 138 | 145 | 147) {
+        block.slab().unwrap().source
+    } else {
+        block
+    }
+}
+
 pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
+    let block = stair_surface(block);
+    if let Some(tile) = crate::textures::masonry::selector(block, face) {
+        return pack_tile(tile);
+    }
+    let block = slab_surface(block);
+    if block.launch_id() == 235 {
+        return crate::textures::glaze::selector(block, face);
+    }
+    if let Some(i) = crate::textures::variants::index(block, face) {
+        return crate::textures::variants::START + i;
+    }
+    source_tile(block, face)
+}
+
+// A pack assigns faces to the base material. Some variants use an
+// additional row of pixels prepared when the pack is selected.
+pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    let block = stair_surface(block);
+    if let Some(tile) = crate::textures::masonry::selector(block, face) {
+        return crate::textures::masonry::source(tile);
+    }
+    let block = slab_surface(block);
+    match block.launch_id() {
+        0 => return 0,
+        159 | 172 => return VARIANT_TINT | (82 * 3 + face),
+        160 => return VARIANT_TINT | (102 * 3 + face),
+        253 => return VARIANT_TINT | (20 * 3 + face),
+        235 => return crate::textures::glaze::CLAY,
+        251 => return VARIANT_TINT | 1,
+        252 => return VARIANT_TINT | 2,
+        _ => {}
+    }
     if block.is_upper_door() && face == 0 {
         return u32::from(block.launch_id()) * 3 + 1;
     }
@@ -58,20 +181,74 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
         let material = [0, 24, 5, 4, 45, 98][block.variant() as usize];
         return material * 3 + face;
     }
-    (u32::from(block.launch_id()) * 3 + face)
-        | if block.variant() != 0 || block.launch_id() == 123 {
+    // Carpet shares the installed wool faces and dye tint, including white.
+    let material = if block.launch_id() == 171 {
+        35
+    } else {
+        block.launch_id()
+    };
+    (u32::from(material) * 3 + face)
+        | if (block.variant() != 0 && !(block.launch_id() == 26 && face == 2))
+            || block.launch_id() == 123
+        {
             VARIANT_TINT
         } else {
             0
         }
 }
 impl Vertex {
+    // Carry object-space UVs through the wrist and pickup transforms.
+    // A negative third channel tags an RGB8 fallback encoded exactly
+    // in one float, keeping the existing moving vertex stride. See
+    // moving_surface in voxel.wgsl and the inventory character preview.
+    pub(crate) fn project_face(&mut self, axis: usize) {
+        let [x, y, z] = self.pos;
+        let [u, v] = match axis {
+            0 => [z, y],
+            1 => [x, 16. - z],
+            _ => [x, y],
+        };
+        let [r, g, b] = self.color.map(|c| (c * 255. + 0.5) as u8);
+        let packed = u32::from_le_bytes([r, g, b, 0]);
+        self.color = [u / 16., v / 16., -1. - packed as f32];
+    }
+
     pub fn light(&mut self, packed: u8) {
-        self.tile = (self.tile & (511 | VARIANT_TINT | MINIATURE)) | (u32::from(packed) << 9);
+        // Plain geometry starts with all bits set. Canonicalize its
+        // procedural selector before a motion slot is assigned.
+        let base = if self.tile == u32::MAX {
+            511 | VARIANT_TINT | MINIATURE
+        } else {
+            self.tile & !(511 << 9)
+        };
+        self.tile = base | (u32::from(packed) << 9);
     }
 }
 
+// Pigment for the pale wool tile. Dyed surfaces pick up the tile's
+// luminance in the same way in the inventory and in the world. Keep
+// these separate from the dyes used to decorate glass and bedding.
+pub(crate) const FLEECE: [[u8; 3]; 16] = [
+    [234, 237, 235],
+    [188, 88, 16],
+    [146, 51, 141],
+    [42, 132, 169],
+    [196, 153, 26],
+    [85, 142, 20],
+    [187, 106, 132],
+    [47, 52, 56],
+    [108, 109, 102],
+    [16, 103, 110],
+    [92, 32, 132],
+    [39, 43, 119],
+    [88, 55, 30],
+    [64, 84, 21],
+    [128, 30, 25],
+    [23, 25, 30],
+];
+
 pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
+    let block = slab_surface(stair_surface(block));
     let mut rgb = match block {
         Block::Grass if axis == 1 && positive => [0.43, 0.61, 0.26],
         Block::Grass => [0.52, 0.34, 0.22],
@@ -106,14 +283,29 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             50 | 89 | 91 => [1.0, 0.82, 0.39],
             61 | 62 => [0.32, 0.34, 0.34],
             26 => [0.7, 0.18, 0.16],
-            35 => [0.86, 0.87, 0.81],
+            35 | 171 => FLEECE[usize::from(block.variant())].map(|v| f32::from(v) / 255.),
+            160 | 253 => {
+                crate::item_art::DYES[usize::from(block.variant())].map(|v| f32::from(v) / 255.)
+            }
+            159 | 172 => rustcraft_voxel::maps::TERRACOTTA[if block.launch_id() == 172 {
+                16
+            } else {
+                usize::from(block.variant())
+            }]
+            .map(|v| f32::from(v) / 255.),
+            id @ (235 | 251 | 252) => {
+                crate::textures::concrete::pigment(id, block.variant()).map(|v| f32::from(v) / 255.)
+            }
             10 | 11 => [0.97, 0.38, 0.07],
             8 => [0.22, 0.52, 0.64],
             20 | 79 | 102 => [0.61, 0.82, 0.91],
             14 | 41 => [0.83, 0.68, 0.23],
             15 | 42 => [0.74, 0.67, 0.57],
             56 | 57 => [0.29, 0.79, 0.76],
-            87 | 112 => [0.46, 0.23, 0.23],
+            87 | 112 | 135 | 136 => [0.46, 0.23, 0.23],
+            130..=132 => [0.86, 0.76, 0.55],
+            133 => [0.84, 0.83, 0.61],
+            134 => [0.55, 0.15, 0.17],
             6 | 31 | 59 | 106 => [0.37, 0.59, 0.18],
             51 => [1., 0.49, 0.12],
             _ => [0.55, 0.54, 0.50],
@@ -122,11 +314,16 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let variant = block.variant() as usize;
     if variant != 0 {
         rgb = match block.launch_id() {
-            35 => crate::item_art::DYES[variant].map(|v| f32::from(v) / 255.),
+            5 if variant == 1 => [0.45, 0.29, 0.18],
+            5 if variant == 2 => [0.86, 0.76, 0.51],
+            26 => crate::item_art::DYES[Block::bed_wool(variant as u8) as usize]
+                .map(|v| f32::from(v) / 255.),
             17 if variant == 2 => [0.84, 0.81, 0.69],
             17 => [0.38, 0.28, 0.17],
-            18 | 6 if variant == 2 => [0.42, 0.59, 0.27],
-            18 | 6 => [0.22, 0.39, 0.27],
+            18 if variant == 2 => [0.50, 0.66, 0.26],
+            18 => [0.19, 0.44, 0.32],
+            6 if variant == 2 => [0.42, 0.59, 0.27],
+            6 => [0.22, 0.39, 0.27],
             31 if variant == 2 => [0.21, 0.43, 0.28],
             31 => [0.38, 0.59, 0.23],
             98 if variant == 1 => [0.38, 0.49, 0.32],
@@ -215,15 +412,39 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
         }
     }
 }
-const fn partial_block(b: Block) -> bool {
-    rustcraft_voxel::shape::layer_height(b).is_some()
+pub(crate) const fn partial_block(b: Block) -> bool {
+    b.is_upper_slab()
+        || b.stair().is_some()
+        || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 34 | 50 | 53 | 54 | 64 | 65 | 67 | 71 | 81 | 85 | 92 | 96 | 101 | 102 | 107
-                ..=109 | 111 | 113 | 114 | 117 | 118
+            26 | 34
+                | 50
+                | 52
+                | 54
+                | 64
+                | 65
+                | 71
+                | 81
+                | 85
+                | 92
+                | 96
+                | 101
+                | 102
+                | 107
+                | 111
+                | 113
+                | 117
+                | 118
+                | 122
+                | 160
         )
 }
+mod details;
 mod models;
+mod stairs;
+pub(crate) use details::{mesh_parts, part_face, visual_parts};
+pub(crate) use models::{bed_halves, part_material};
 
 // Lookup per solid face in the plane just outside it. On a straight edge
 // both neighboring faces see the same samples, even across a column border.
@@ -277,6 +498,8 @@ fn water_face(
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
+    let bottom = if block.is_lower_slab() { 0.5 } else { 0. };
+    let block = block.water_material();
     let tile = face_tile(block, u32::from(axis == 1));
     let color = color(block, axis, positive);
     let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
@@ -289,7 +512,7 @@ fn water_face(
         let corner = if d[0] == 0 { d[2] } else { 3 - d[2] };
         let point = [
             base[0] as f32 + d[0] as f32,
-            base[1] as f32 + d[1] as f32 * heights[corner],
+            base[1] as f32 + if d[1] == 0 { bottom } else { heights[corner] },
             base[2] as f32 + d[2] as f32,
         ];
         mesh.push(ColumnVertex::new(point, color, tile, light, 0));
@@ -332,7 +555,7 @@ pub fn mesh_column(
     let field = rustcraft_voxel::lighting::ColumnLight::build(column, neighbors);
     let visible = visibility::Faces::new(size, column, &read);
     let mut mesh = Vec::new();
-    let mut water_mesh = Vec::new();
+    let mut translucent = Vec::new();
     let mut model_triangles = Vec::new();
     for axis in 0..3 {
         let u = (axis + 1) % 3;
@@ -349,6 +572,37 @@ pub fn mesh_column(
                     p[u] = col as i32;
                     p[v] = row as i32;
                     let block = column.get(p[0] as usize, p[1] as usize, p[2] as usize);
+                    // The positive X pass always includes models, even for
+                    // a waterlogged cell surrounded by other fluid or rock.
+                    if block.is_waterlogged() && block.stair().is_some() {
+                        if axis == 0 && positive {
+                            models::append(&mut mesh, pos, p, block, &read, &field);
+                            stairs::water(&mut translucent, pos, p, block, &read, &field);
+                        }
+                        continue;
+                    }
+                    if block.is_waterlogged() && axis == 0 && positive {
+                        let out = if block.launch_id() == 160 {
+                            &mut translucent
+                        } else {
+                            &mut mesh
+                        };
+                        models::append(out, pos, p, block, &read, &field);
+                        let neighbor = read([p[0] + 1, p[1], p[2]]).water_material();
+                        if neighbor.is_water() || visibility::solid(neighbor) {
+                            continue;
+                        }
+                    }
+                    // A slab seals one horizontal face. Emit the solid
+                    // half normally, and only expose water in the void.
+                    if block.is_waterlogged()
+                        && axis == 1
+                        && (positive && block.is_upper_slab() || !positive && block.is_lower_slab())
+                    {
+                        continue;
+                    }
+                    let material = block;
+                    let block = block.water_material();
                     if plant(block) {
                         if axis == 0 && positive {
                             foliage(&mut mesh, pos, p, block, field.sample(p));
@@ -366,7 +620,21 @@ pub fn mesh_column(
                             };
                             mask[here] = (block, light, 0);
                         } else if axis == 0 && positive {
-                            models::append(&mut mesh, pos, p, block, &read, &field);
+                            let out = if block.launch_id() == 160 {
+                                &mut translucent
+                            } else {
+                                &mut mesh
+                            };
+                            models::append(out, pos, p, block, &read, &field);
+                            if let Some(bounds) = rustcraft_voxel::shape::cauldron_water(block) {
+                                models::basin_surface(
+                                    &mut translucent,
+                                    pos,
+                                    p,
+                                    bounds,
+                                    field.sample(p),
+                                );
+                            }
                         }
                         continue;
                     }
@@ -381,26 +649,7 @@ pub fn mesh_column(
                                     (pos.z * WIDTH as i32 + p[2]) as f32,
                                 ],
                                 block,
-                                if block.launch_id() == 66 {
-                                    rustcraft_voxel::vehicles::RailBend::from_neighbors(
-                                        [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[dx, dz]| {
-                                            matches!(
-                                                read([p[0] + dx, p[1], p[2] + dz]).launch_id(),
-                                                27 | 28 | 66
-                                            )
-                                        }),
-                                    )
-                                } else {
-                                    None
-                                },
-                                [[1, 0], [-1, 0], [0, 1], [0, -1]].map(|[x, z]| {
-                                    [-1, 0, 1].into_iter().any(|y| {
-                                        matches!(
-                                            read([p[0] + x, p[1] + y, p[2] + z]).launch_id(),
-                                            27 | 28 | 66
-                                        )
-                                    })
-                                }),
+                                |[dx, dy, dz]| read([p[0] + dx, p[1] + dy, p[2] + dz]),
                             );
                             let light = field.sample(p);
                             let (faces, tail) = model_triangles.as_chunks::<6>();
@@ -433,10 +682,10 @@ pub fn mesh_column(
                             let mut outside = p;
                             outside[axis] += if positive { 1 } else { -1 };
                             water_face(
-                                &mut water_mesh,
+                                &mut translucent,
                                 pos,
                                 p,
-                                block,
+                                material,
                                 (axis, positive),
                                 heights,
                                 field.sample(outside),
@@ -445,6 +694,11 @@ pub fn mesh_column(
                         }
                     }
                     p[axis] += if positive { 1 } else { -1 };
+                    // The plane mask already clips solid neighbors. Different
+                    // colors retain their boundary, identical glass has none.
+                    if block.launch_id() == 253 && read(p) == block {
+                        continue;
+                    }
                     mask[here] = {
                         let outside_light = models::surface_light(p, axis, &field, &read);
                         let occlusion = if OCCLUDES[block as usize] {
@@ -495,27 +749,10 @@ pub fn mesh_column(
                     let turn = usize::from(shade(0) + shade(2) > shade(1) + shade(3));
                     let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
                     let color = color(block, axis, positive);
-                    let face = if let Some(front) = block.device_front() {
-                        let side = front[axis] * if positive { 1 } else { -1 };
-                        match (block.launch_id(), side) {
-                            (23, 1) => 0, // outlet
-                            (23, _) | (_, -1) => 2,
-                            (_, 1) => 1, // piston head
-                            _ => 0,
-                        }
-                    } else if axis == 1 {
-                        if positive { 1 } else { 2 }
-                    } else if block
-                        .furnace_front()
-                        .is_some_and(|front| front[axis] != if positive { 1 } else { -1 })
-                    {
-                        2
-                    } else {
-                        0
-                    };
+                    let face = face_index(block, axis, positive);
                     let tile = face_tile(block, face);
-                    let out = if block.is_water() {
-                        &mut water_mesh
+                    let out = if block.is_water() || block.launch_id() == 253 {
+                        &mut translucent
                     } else {
                         &mut mesh
                     };
@@ -542,7 +779,7 @@ pub fn mesh_column(
     }
     // Keep one GPU buffer per column. Water is a contiguous suffix drawn
     // after opaque terrain and actors so the riverbed and drops show through.
-    mesh.append(&mut water_mesh);
+    mesh.append(&mut translucent);
     (mesh, field.center())
 }
 
@@ -570,6 +807,216 @@ mod tests {
     }
 
     #[test]
+    fn mixed_glass_and_water_draw_after_solids_and_only_hide_matching_interfaces() {
+        use Block::*;
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-516, 516);
+        let (x, y, z) = (-517, 110, 516);
+        world.set(x, y, z, RedStainedGlass);
+        world.set(x, y, z + 3, Glass);
+        world.set(x - 2, y, z + 3, Water);
+        world.set(x - 4, y, z + 3, BlueStainedGlassPane);
+        for (next, glass_faces, opaque_faces) in [
+            (RedStainedGlass, 0, 0),
+            (BlueStainedGlass, 2, 0),
+            (Stone, 0, 1),
+            (Air, 1, 0),
+            (Glass, 1, 1),
+        ] {
+            world.set(x + 1, y, z, next);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let opaque = mesh.partition_point(|v| !v.translucent());
+            assert!(opaque > 0 && opaque < mesh.len() && opaque.is_multiple_of(4));
+            assert!(mesh[..opaque].iter().all(|v| !v.translucent()));
+            assert!(mesh[opaque..].iter().all(ColumnVertex::translucent));
+            for id in [Water.launch_id(), Glass.launch_id(), GlassPane.launch_id()] {
+                assert!(mesh[opaque..].iter().any(|v| (v.material & 511) / 3 == id));
+            }
+            let mut faces = [0, 0];
+            let (quads, tail) = mesh.as_chunks::<4>();
+            assert!(tail.is_empty());
+            for quad in quads {
+                if quad.iter().all(|v| {
+                    let [a, b, c] = v.position();
+                    a == (x + 1) as f32
+                        && (y as f32..=(y + 1) as f32).contains(&b)
+                        && (z as f32..=(z + 1) as f32).contains(&c)
+                }) {
+                    faces[usize::from(quad[0].translucent())] += 1;
+                }
+            }
+            assert_eq!(faces, [opaque_faces, glass_faces], "{next:?}");
+        }
+    }
+
+    #[test]
+    fn high_masonry_faces_and_water_use_complementary_slab_halves() {
+        use Block::*;
+        let mut w = World::with_generator(64, Generator::End);
+        let (x, y, z) = (-517, 110, 516);
+        let pos = ChunkPos::at(x, z);
+        for block in [
+            ChiseledNetherBricks,
+            EmeraldOre,
+            DeepslateEmeraldOre,
+            EmeraldBlock,
+            SmoothStoneSlab,
+            UpperSmoothStoneSlab,
+            WetSmoothStoneSlab,
+            WetUpperSmoothStoneSlab,
+            DoubleSmoothStoneSlab,
+        ] {
+            w.set(x, y, z, block);
+            let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+            let mut high = 0;
+            let mut water = 0;
+            for quad in mesh.as_chunks::<4>().0 {
+                if quad.iter().any(|v| v.position()[1] < y as f32) {
+                    continue;
+                }
+                let word = quad[0].material;
+                let tile = (word & 511) | ((word >> 3) & 1536);
+                let liquid = tile / 3 == 9;
+                if liquid {
+                    assert!(quad.iter().all(ColumnVertex::translucent));
+                    water += 1;
+                } else if tile >= 512 {
+                    assert_eq!(
+                        tile,
+                        match block {
+                            ChiseledNetherBricks => 512,
+                            EmeraldOre => 514,
+                            DeepslateEmeraldOre => 515,
+                            EmeraldBlock => 516,
+                            _ => 513,
+                        }
+                    );
+                    assert!(quad.iter().all(|v| !v.translucent()));
+                    high += 1;
+                }
+                if block.is_upper_slab() || block.is_lower_slab() {
+                    for v in quad {
+                        let h = v.position()[1] - y as f32;
+                        if block.is_upper_slab() != liquid {
+                            assert!((0.5..=1.).contains(&h), "{block:?} {tile} {h}");
+                        } else {
+                            assert!((0.0..=0.5).contains(&h), "{block:?} {tile} {h}");
+                        }
+                    }
+                }
+            }
+            assert_eq!(high, if block.slab().is_none() { 6 } else { 4 });
+            assert_eq!(water, if block.is_waterlogged() { 5 } else { 0 });
+        }
+    }
+
+    #[test]
+    fn waterlogged_panes_emit_the_post_even_when_surrounded_and_cull_internal_water() {
+        use Block::*;
+        let mut w = World::with_generator(64, Generator::End);
+        let (x, y, z) = (-517, 110, 516);
+        let pos = ChunkPos::at(x, z);
+        for neighbor in [Air, Water, Stone] {
+            for [a, b, c] in [
+                [1, 0, 0],
+                [-1, 0, 0],
+                [0, 1, 0],
+                [0, -1, 0],
+                [0, 0, 1],
+                [0, 0, -1],
+            ] {
+                w.set(x + a, y + b, z + c, neighbor);
+            }
+            w.set(x, y, z, OrangeStainedGlassPaneWaterlogged);
+            let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+            let mut pane = false;
+            let mut water_faces = 0;
+            for quad in mesh.as_chunks::<4>().0 {
+                match (quad[0].material & 511) / 3 {
+                    102 => {
+                        assert!(quad.iter().all(ColumnVertex::translucent));
+                        pane = true;
+                    }
+                    9 if quad.iter().all(|v| {
+                        let [i, j, k] = v.position();
+                        (x as f32..=(x + 1) as f32).contains(&i)
+                            && (y as f32..=(y + 1) as f32).contains(&j)
+                            && (z as f32..=(z + 1) as f32).contains(&k)
+                    }) =>
+                    {
+                        assert!(quad.iter().all(ColumnVertex::translucent));
+                        water_faces += 1;
+                    }
+                    _ => {}
+                }
+            }
+            assert!(pane);
+            assert_eq!(
+                water_faces,
+                if neighbor == Air { 6 } else { 0 },
+                "{neighbor:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn all_fleece_shapes_share_the_installed_weave_and_distinct_pigments() {
+        use crate::textures::variants;
+        use image::Rgba;
+
+        let mut colors = std::collections::HashSet::new();
+        for meta in 0..16 {
+            let wool = Block::from_item(35, meta).unwrap();
+            let target = color(wool, 1, true);
+            assert!(colors.insert(target.map(f32::to_bits)));
+            for id in [35, 171, 147, 148] {
+                let block = Block::from_item(id, meta).unwrap();
+                for face in 0..3 {
+                    let tile = face_tile(block, face);
+                    assert_eq!(tile, face_tile(wool, face));
+                    assert_eq!(tile & VARIANT_TINT != 0, meta != 0);
+                }
+                assert_eq!(color(block, 1, true), target);
+                if meta != 0 {
+                    let dark = variants::tint(Rgba([20, 20, 20, 117]), block);
+                    let bright = variants::tint(Rgba([220, 220, 220, 117]), block);
+                    assert_eq!((dark[3], bright[3]), (117, 117));
+                    assert!((0..3).all(|i| dark[i] < bright[i]));
+                    assert_eq!(bright, variants::tint(Rgba([220, 220, 220, 117]), wool));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_carpet_uses_matching_wool_faces_and_a_one_sixteenth_mesh() {
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-517, 516);
+        for meta in 0..16 {
+            let wool = Block::from_item(35, meta).unwrap();
+            let carpet = Block::from_item(171, meta).unwrap();
+            for face in 0..3 {
+                assert_eq!(face_tile(carpet, face), face_tile(wool, face));
+                assert_eq!(
+                    color(carpet, face as usize, true),
+                    color(wool, face as usize, true)
+                );
+            }
+            world.set(-517, 110, 516, carpet);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let points = mesh
+                .iter()
+                .filter(|v| (v.material & 511) / 3 == 35)
+                .collect::<Vec<_>>();
+            assert_eq!(points.len(), 24);
+            assert!(points.iter().all(|v| !v.translucent()));
+            let heights = points.iter().map(|v| v.position()[1]);
+            assert_eq!(heights.clone().reduce(f32::min), Some(110.));
+            assert_eq!(heights.reduce(f32::max), Some(110.0625));
+        }
+    }
+
+    #[test]
     fn wet_faces_share_edges_and_match_physics_across_the_column_boundary() {
         let mut w = World::with_generator(64, Generator::End);
         for level in 0..=7 {
@@ -585,9 +1032,9 @@ mod tests {
             let i = usize::from(x < -512);
             neighbors[i] = Some(w.column(ChunkPos::at(if i == 0 { -513 } else { -512 }, 516)));
             let (mesh, _) = mesh_column(pos, &column, neighbors);
-            let start = mesh.iter().position(ColumnVertex::water).unwrap();
+            let start = mesh.iter().position(ColumnVertex::translucent).unwrap();
             assert!(start > 0 && start.is_multiple_of(4));
-            assert!(mesh[start..].iter().all(ColumnVertex::water));
+            assert!(mesh[start..].iter().all(ColumnVertex::translucent));
             for face in mesh[start..].as_chunks::<4>().0 {
                 let points = face.map(ColumnVertex::position);
                 // No vertical wall where the water crosses into another chunk.
@@ -615,6 +1062,79 @@ mod tests {
             assert!(a > end && end > 0.);
         }
         assert!(tops[7].1[3] < 0.05);
+    }
+
+    #[test]
+    fn moving_face_uvs_keep_each_tint_in_one_float() {
+        for rgb in [[0, 0, 0], [1, 127, 254], [255, 255, 255]] {
+            for (axis, expected) in [[0.75, 0.5], [0.25, 0.25], [0.25, 0.5]]
+                .into_iter()
+                .enumerate()
+            {
+                let mut vertex = Vertex {
+                    pos: [4., 8., 12.],
+                    color: rgb.map(|n| f32::from(n) / 255.),
+                    tile: MINIATURE | 12,
+                };
+                vertex.project_face(axis);
+                vertex.light(0xae);
+                let [u, v, tag] = vertex.color;
+                assert_eq!([u, v], expected);
+                assert!(tag < 0.);
+                assert_eq!(&((-tag - 1.) as u32).to_le_bytes()[..3], &rgb);
+                assert_eq!(vertex.tile, MINIATURE | 12 | (0xae << 9));
+            }
+        }
+    }
+
+    #[test]
+    fn selector_banks_survive_column_and_moving_vertex_packing() {
+        assert_eq!(tile_index(u32::MAX), 511);
+        let mut solid = Vertex {
+            pos: [0.; 3],
+            color: [1.; 3],
+            tile: u32::MAX,
+        };
+        solid.light(55);
+        assert_eq!(solid.tile, 511 | VARIANT_TINT | MINIATURE | (55 << 9));
+        for i in 0..2047 {
+            let packed = pack_tile(i);
+            assert_eq!(packed & (MOTION | VARIANT_TINT | MINIATURE | (511 << 9)), 0);
+            if i <= 511 {
+                assert_eq!(packed, i);
+            }
+            for tint in [0, VARIANT_TINT] {
+                let mut face = Vertex {
+                    pos: [0.; 3],
+                    color: [1.; 3],
+                    tile: packed | MINIATURE | tint | (545 << 20) | (511 << 9),
+                };
+                face.light(0xba);
+                assert_eq!(
+                    face.tile & (MOTION | VARIANT_TINT | MINIATURE),
+                    (545 << 20) | tint | MINIATURE
+                );
+                assert_eq!((face.tile >> 9) & 511, 0xba);
+                assert_eq!(tile_index(face.tile), i);
+                for ao in 0..=3 {
+                    let v = ColumnVertex::new(face.pos, face.color, packed | tint, 0xba, ao);
+                    let word = u32::from(v.material);
+                    // Recreate the column entry point, including upper bits.
+                    let tile = (word & 511)
+                        | ((word & 512) << 9)
+                        | ((word & 0x3000) << 18)
+                        | (u32::from(v.color_light[3]) << 9);
+                    assert_eq!(tile_index(tile), i);
+                    assert_eq!((word >> 10) & 3, u32::from(ao));
+                    assert_eq!(tile & VARIANT_TINT, tint);
+                    assert_eq!((tile >> 9) & 511, 0xba);
+                    assert_eq!(
+                        v.translucent(),
+                        matches!(i / 3, 8 | 9) || tint != 0 && matches!(i / 3, 20 | 102)
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -702,6 +1222,39 @@ mod tests {
     }
 
     #[test]
+    fn fronted_blocks_have_only_one_decorated_side_in_world_and_pickups() {
+        let mut world = World::with_generator(9472, Generator::End);
+        let pos = ChunkPos::at(-512, 512);
+        for id in [23, 54, 61, 62, 86, 91, 95] {
+            let b = Block::from_item(id, 0).unwrap();
+            let front = u32::from(id) * 3;
+            world.set(-512, 124, 512, b);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let fronts = mesh
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|q| u32::from(q[0].material & 511) == front);
+            assert_eq!(fronts.count(), 1, "{b:?}");
+            let mut vertices = Vec::new();
+            crate::avatars::miniature(
+                &mut vertices,
+                [0.; 3],
+                0.,
+                rustcraft_survival::Stack::one(id),
+            );
+            let decorated = vertices
+                .as_chunks::<6>()
+                .0
+                .iter()
+                .filter(|q| q[0].tile & 511 == front)
+                .collect::<Vec<_>>();
+            assert_eq!(decorated.len(), 1, "{b:?}");
+            assert!(decorated[0].iter().all(|v| v.pos[2] > 0.), "{b:?}");
+        }
+    }
+
+    #[test]
     fn furnaces_have_one_opening_on_the_side_facing_the_builder() {
         let mut world = World::with_generator(9472, Generator::End);
         let p = ChunkPos::at(-512, 512);
@@ -741,3 +1294,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod trails;

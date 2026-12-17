@@ -19,6 +19,9 @@ pub struct Vitals {
     food_timer: u8,
     hurt_ticks: u8,
     last_hit: u8,
+    // Reset on bed entry. Healing later in the same tick must not erase a hit.
+    #[serde(skip)]
+    pub(crate) damaged_since_rest: bool,
 }
 
 impl Default for Vitals {
@@ -33,6 +36,7 @@ impl Default for Vitals {
             food_timer: 0,
             hurt_ticks: 0,
             last_hit: 0,
+            damaged_since_rest: false,
         }
     }
 }
@@ -47,7 +51,10 @@ impl Vitals {
         }
     }
     pub fn eat(&mut self, points: u8, modifier: f32) -> bool {
-        if self.food >= 20 || self.health == 0 {
+        self.eat_meal(points, modifier, false)
+    }
+    pub(crate) fn eat_meal(&mut self, points: u8, modifier: f32, allow_full: bool) -> bool {
+        if (self.food >= 20 && !allow_full) || self.health == 0 {
             return false;
         }
         self.food = self.food.saturating_add(points).min(20);
@@ -55,11 +62,22 @@ impl Vitals {
             (self.saturation + f32::from(points) * modifier * 2.0).min(f32::from(self.food));
         true
     }
-    pub fn hit(&mut self, damage: u8) {
-        let applied = self.accept_hit(damage);
-        self.health = self.health.saturating_sub(applied);
+    pub(crate) fn heal(&mut self, points: u8) {
+        if (1..20).contains(&self.health) {
+            self.health = self.health.saturating_add(points).min(20);
+        }
     }
-    pub(crate) fn accept_hit(&mut self, damage: u8) -> u8 {
+    pub fn hit(&mut self, damage: u8) {
+        let applied = self.accept_hit(damage, false);
+        self.lose_health(applied);
+    }
+    pub(crate) fn lose_health(&mut self, damage: u8) {
+        self.damaged_since_rest |= damage > 0 && self.health > 0;
+        self.health = self.health.saturating_sub(damage);
+    }
+    /// Only a distinct, armor-eligible impact has an exertion cost.
+    /// Falling, drowning, starvation and lingering effects bypass it.
+    pub(crate) fn accept_hit(&mut self, damage: u8, physical: bool) -> u8 {
         if damage == 0 || self.health == 0 {
             return 0;
         }
@@ -71,7 +89,9 @@ impl Vitals {
         };
         if applied > 0 {
             self.last_hit = damage;
-            self.exhaust(0.3);
+            if physical {
+                self.exhaust(0.1);
+            }
         }
         applied
     }
@@ -125,9 +145,13 @@ impl Vitals {
         } else {
             0
         };
-        let accepted = self.accept_hit(heat);
-        self.health = self.health.saturating_sub(reduce(accepted, fire || lava));
-        if self.exhaustion > 4.0 {
+        let accepted = self.accept_hit(heat, fire || lava);
+        self.lose_health(reduce(accepted, fire || lava));
+        // A lethal contact wins even when natural recovery is due on this tick.
+        if self.health == 0 {
+            return;
+        }
+        if self.exhaustion >= 4.0 {
             self.exhaustion -= 4.0;
             if self.saturation > 0.0 {
                 self.saturation = (self.saturation - 1.0).max(0.0)

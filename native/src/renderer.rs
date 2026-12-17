@@ -8,7 +8,10 @@ mod columns;
 mod debris;
 mod motion;
 mod pipeline;
+#[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+pub(crate) mod studio;
 
+use crate::textures::{Art, Look};
 use actors::Actors;
 use camera::CameraUniform;
 use columns::Columns;
@@ -27,6 +30,12 @@ use rustcraft_voxel::{Block, World};
 pub struct ActorFrame<'a> {
     pub peers: &'a [Peer],
     pub entities: &'a [Entity],
+    pub courting: &'a [u64],
+    pub leads: &'a [rustcraft_survival::life::LeadView],
+    pub village: Option<&'a rustcraft_survival::life::recovery::VillageView>,
+    pub notes: &'a [rustcraft_voxel::machines::Note],
+    pub listener: [f32; 3],
+    pub view_yaw: f32,
     pub encounter: &'a View,
     pub furnishings: &'a Furnishings,
     pub tick: u64,
@@ -44,18 +53,22 @@ pub struct TerrainGpu {
 }
 
 impl TerrainGpu {
-    pub fn new(state: &RenderState, pixels: &image::RgbaImage) -> Self {
-        let (bindings, layout) = Bindings::new(state, pixels);
+    pub fn new(state: &RenderState, art: &Art) -> Self {
+        let (bindings, layout) = Bindings::new(state, &art.terrain);
         let (pipelines, contacts) = Pipelines::new(state, &layout);
         Self {
             columns: Columns::new(&state.device),
             hand: None,
             hand_vertices: Vec::new(),
-            actors: Actors::new(&state.device, contacts),
+            actors: Actors::new(&state.device, contacts, art.look == Look::Storybook),
             world_pass: WorldPass::new(state.target_format),
             bindings,
             pipelines,
         }
+    }
+
+    pub fn viewer_feet(&self) -> [f32; 3] {
+        self.actors.viewer_feet()
     }
 
     pub fn update_actors(
@@ -68,22 +81,35 @@ impl TerrainGpu {
             .update(device, queue, &self.bindings, &self.columns, frame);
     }
 
+    pub fn collect(&mut self, now: u64, event: rustcraft_survival::life::Collection) {
+        self.actors.collect(now, event);
+    }
+
     pub fn block_effect(
         &mut self,
         cell: [i32; 3],
         block: Block,
         tick: u64,
         impact: Option<[f32; 3]>,
+        world: &rustcraft_voxel::World,
     ) {
-        self.actors
-            .block_effect(debris::Burst::new(cell, block, tick, impact, &self.columns));
+        let effect = if block.stair().is_some() && impact.is_none() {
+            let neighbors = rustcraft_voxel::shape::horizontal(cell, |q| {
+                world.loaded_block(q).unwrap_or(Block::Air)
+            });
+            debris::Burst::with_neighbors(cell, block, tick, impact, &self.columns, neighbors)
+        } else {
+            debris::Burst::new(cell, block, tick, impact, &self.columns)
+        };
+        self.actors.block_effect(effect);
     }
     pub fn blast_effect(&mut self, cell: [i32; 3], tick: u64) {
         self.actors.block_effect(debris::Burst::dust(cell, tick));
     }
 
-    pub fn upload_atlas(&self, queue: &wgpu::Queue, pixels: &image::RgbaImage) {
-        crate::textures::upload(queue, &self.bindings.atlas, pixels);
+    pub fn apply_art(&mut self, queue: &wgpu::Queue, art: &Art) {
+        self.actors.set_look(art.look == Look::Storybook);
+        crate::textures::upload(queue, &self.bindings.atlas, &art.terrain);
     }
 
     pub fn upload_skin(&self, queue: &wgpu::Queue, layer: u32, rgba: &[u8]) {
@@ -126,7 +152,8 @@ fn upload_mesh<T: bytemuck::Pod>(
 
 pub struct Landscape {
     pub hand: Option<crate::held::Hand>,
-    pub player_offset: Vec3,
+    /// Draw the local standing avatar with this translation when clear of the lens.
+    pub player_offset: Option<Vec3>,
     pub clouds: bool,
     pub medium: Block,
     pub resolution: u8,
@@ -139,10 +166,52 @@ pub struct Landscape {
     pub view: Mat4,
     pub eye: Vec3,
     pub damage: f32,
-    pub target: Option<([i32; 3], rustcraft_voxel::shape::Bounds)>,
+    pub target: Option<Selection>,
 }
 
-impl CallbackTrait for Landscape {
+#[derive(Clone, Copy)]
+pub struct Selection {
+    cell: [i32; 3],
+    bounds: rustcraft_voxel::shape::Bounds,
+    octants: u8,
+}
+
+impl Selection {
+    pub fn single(cell: [i32; 3], bounds: rustcraft_voxel::shape::Bounds) -> Self {
+        Self {
+            cell,
+            bounds,
+            octants: 0,
+        }
+    }
+
+    pub fn stairs(cell: [i32; 3], octants: u8) -> Self {
+        Self {
+            cell,
+            bounds: rustcraft_voxel::shape::Bounds {
+                min: [0; 3],
+                max: [16; 3],
+            },
+            octants,
+        }
+    }
+}
+
+struct WorldView {
+    scene: Landscape,
+    paused: bool,
+}
+
+impl Landscape {
+    pub(crate) fn onscreen(self, paused: bool) -> impl CallbackTrait {
+        WorldView {
+            scene: self,
+            paused,
+        }
+    }
+}
+
+impl CallbackTrait for WorldView {
     fn prepare(
         &self,
         device: &wgpu::Device,
@@ -153,19 +222,16 @@ impl CallbackTrait for Landscape {
     ) -> Vec<wgpu::CommandBuffer> {
         let gpu = resources.get_mut::<TerrainGpu>().expect("GPU initialized");
 
-        gpu.hand_vertices.clear();
-        if let Some(hand) = self.hand {
-            hand.vertices(&mut gpu.hand_vertices);
-            gpu.columns
-                .illuminate_at(&mut gpu.hand_vertices, self.eye.to_array());
-        }
-        upload_mesh(&mut gpu.hand, &gpu.hand_vertices, device, queue);
-        let camera = CameraUniform::new(self, gpu.actors.interpolation());
-        queue.write_buffer(&gpu.bindings.uniform, 0, bytemuck::bytes_of(&camera));
-        gpu.world_pass
-            .resize(device, screen.size_in_pixels, self.resolution);
+        self.scene
+            .upload_view(gpu, device, queue, gpu.actors.interpolation());
+        gpu.world_pass.resize(
+            device,
+            screen.size_in_pixels,
+            self.scene.resolution,
+            self.paused,
+        );
         if let Some(mut world) = gpu.world_pass.begin(encoder) {
-            self.draw(gpu, &mut world);
+            self.scene.draw(gpu, &mut world);
         }
         Vec::new()
     }
@@ -178,12 +244,30 @@ impl CallbackTrait for Landscape {
     ) {
         let gpu = resources.get::<TerrainGpu>().expect("GPU initialized");
         if !gpu.world_pass.present(pass) {
-            self.draw(gpu, pass);
+            self.scene.draw(gpu, pass);
         }
     }
 }
 
 impl Landscape {
+    fn upload_view(
+        &self,
+        gpu: &mut TerrainGpu,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        interpolation: f32,
+    ) {
+        gpu.hand_vertices.clear();
+        if let Some(hand) = self.hand {
+            hand.vertices(&mut gpu.hand_vertices);
+            gpu.columns
+                .illuminate_at(&mut gpu.hand_vertices, self.eye.to_array());
+        }
+        upload_mesh(&mut gpu.hand, &gpu.hand_vertices, device, queue);
+        let camera = CameraUniform::new(self, interpolation);
+        queue.write_buffer(&gpu.bindings.uniform, 0, bytemuck::bytes_of(&camera));
+    }
+
     fn draw(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_bind_group(0, &gpu.bindings.group, &[]);
         let instances = gpu.actors.draw(pass, &gpu.pipelines);
@@ -196,17 +280,22 @@ impl Landscape {
         gpu.actors.contacts.draw(pass);
         pass.set_pipeline(&gpu.pipelines.water);
         gpu.columns.draw(pass, self.view, true);
-        if self.target.is_some() {
+        if let Some(selection) = self.target {
             pass.set_pipeline(&gpu.pipelines.outline);
-            pass.draw(0..12 * 6, 0..1);
+            let edges = if selection.octants == 0 { 12 } else { 54 };
+            pass.draw(0..edges * 6, 0..1);
         }
+        self.draw_hand(gpu, pass);
+        if let Some(drawn) = &self.benchmark_drawn {
+            drawn.store(instances + 1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    fn draw_hand(&self, gpu: &TerrainGpu, pass: &mut wgpu::RenderPass<'_>) {
         if let Some((buffer, count)) = &gpu.hand {
             pass.set_pipeline(&gpu.pipelines.hand);
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..*count, 0..1);
-        }
-        if let Some(drawn) = &self.benchmark_drawn {
-            drawn.store(instances + 1, std::sync::atomic::Ordering::Relaxed);
         }
     }
 }

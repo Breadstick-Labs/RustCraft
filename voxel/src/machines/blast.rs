@@ -9,26 +9,73 @@ pub struct Blast {
     pub at: Cell,
     pub power: u8,
     pub broken: BTreeMap<Cell, Block>,
+    /// Original structure cells only. Their inventories may still be lazy.
+    pub site_chests: BTreeMap<Cell, crate::ChestSource>,
 }
 
-/// Read from yy.k[id].a((ia)null) in the verified Java 1.0 client.
+/// Launch materials use yy.k[id].a((ia)null) from the Java 1.0 client.
+/// Newer materials use their own resistance values.
 fn resistance(block: Block) -> f32 {
     if block.is_hall_fixture() {
         return 3_600_000.0;
     }
-    match block.launch_id() {
-        1 | 4 | 41 | 42 | 43 | 44 | 45 | 48 | 57 | 67 | 84 | 98 | 101 | 108 | 109 | 112 | 113
-        | 114 => 6.0,
+    if let Some(stair) = block.stair()
+        && !stair.wet
+    {
+        return match stair.source() {
+            Block::Sandstone => 0.8,
+            Block::EndStoneBricks => 9.,
+            Block::Planks | Block::SprucePlanks | Block::BirchPlanks => 3.,
+            b if matches!(b.launch_id(), 35 | 251) => resistance(b),
+            _ => 6.,
+        };
+    }
+    if let Some(slab) = block.slab()
+        && !block.is_waterlogged()
+    {
+        return match slab.source {
+            Block::EndStoneBricks => 9.,
+            Block::Planks | Block::SprucePlanks | Block::BirchPlanks => 3.,
+            b if matches!(b.launch_id(), 35 | 251) => resistance(b),
+            _ => 6.,
+        };
+    }
+    match block.water_material().launch_id() {
+        1
+        | 4
+        | 41
+        | 42
+        | 45
+        | 48
+        | 57
+        | 67
+        | 84
+        | 98
+        | 101
+        | 108
+        | 109
+        | 112
+        | 113
+        | 114
+        | 128
+        | 129
+        | 131
+        | 134..=136
+        | 144 => 6.0,
         2 | 13 | 19 | 60 | 82 | 110 => 0.6,
-        3 | 12 | 29 | 33 | 34 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 => 0.5,
-        5 | 14 | 15 | 16 | 21 | 22 | 53 | 56 | 64 | 73 | 74 | 85 | 96 | 107 => 3.0,
+        3 | 12 | 29 | 33 | 34 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 | 252 => 0.5,
+        159 | 172 => 4.2,
+        171 => 0.1,
+        235 => 1.4,
+        251 => 1.8,
+        5 | 14 | 15 | 16 | 21 | 22 | 53 | 56 | 64 | 73 | 74 | 85 | 96 | 107 | 142 | 143 => 3.0,
         7 | 119 | 120 => 3600000.0,
         8 | 9 | 11 => 100.0,
         17 | 118 => 2.0,
         18 | 26 | 80 | 99 | 100 | 106 => 0.2,
-        20 | 89 | 102 | 123 | 126 | 127 => 0.3,
+        20 | 89 | 102 | 123 | 126 | 127 | 160 | 253 => 0.3,
         23 | 61 | 62 => 3.5,
-        24 | 25 | 35 => 0.8,
+        24 | 25 | 35 | 130 | 132 => 0.8,
         27 | 28 | 66 => 0.7,
         30 => 4.0,
         47 => 1.5,
@@ -39,8 +86,45 @@ fn resistance(block: Block) -> f32 {
         65 | 81 | 87 => 0.4,
         78 => 0.1,
         97 => 0.75,
-        121 | 122 => 9.0,
+        121 | 122 | 133 => 9.0,
         _ => 0.,
+    }
+}
+
+#[test]
+fn stair_resistance_covers_water_wood_and_every_masonry_finish() {
+    for &b in Block::ALL {
+        let Some(step) = b.stair() else {
+            continue;
+        };
+        let dry = match b.launch_id() {
+            53 | 141 => 3.,
+            146 => 1.8,
+            148 => 0.8,
+            140 if b.variant() == 3 => 0.8,
+            140 if b.variant() == 5 => 9.,
+            _ => 6.,
+        };
+        assert_eq!(resistance(b), if step.wet { 100. } else { dry }, "{b:?}");
+    }
+}
+
+#[test]
+fn masonry_resists_blasts_according_to_its_finish() {
+    for (id, expected) in [
+        (128, 6.),
+        (129, 6.),
+        (130, 0.8),
+        (131, 6.),
+        (132, 0.8),
+        (133, 9.),
+        (134, 6.),
+        (135, 6.),
+        (142, 3.),
+        (143, 3.),
+        (144, 6.),
+    ] {
+        assert_eq!(resistance(Block::from_item(id, 0).unwrap()), expected);
     }
 }
 
@@ -146,7 +230,13 @@ impl Machines {
                 pos += step;
             }
         }
+        let mut site_chests = BTreeMap::new();
         for (&cell, &block) in &broken {
+            if block == Block::Chest
+                && let Some(source) = w.chest_source(cell)
+            {
+                site_chests.insert(cell, source);
+            }
             self.write(w, cell, Block::Air);
             self.edit(w, cell, [0., 0., 1.], [0, -1, 0]);
             if block == Block::Tnt {
@@ -161,6 +251,7 @@ impl Machines {
             at: p,
             power,
             broken,
+            site_chests,
         }
     }
 }

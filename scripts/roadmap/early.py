@@ -8,12 +8,14 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import citations
+
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "roadmap"
 TABLES = {
     "historical": (DOCS / "development.md", {"snapshot"}),
     "alpha-beta": (DOCS / "alpha-beta.md", {"old_alpha", "old_beta"}),
 }
-ARCHIVE = "https://web.archive.org/web/"
+ARCHIVE = citations.WAYBACK
 POST = re.compile(
     re.escape(ARCHIVE) + r"\d{14}/https?://(?:"
     r"(?:www\.)?mojang\.com(?::80)?/20\d{2}/\d{2}/[a-zA-Z0-9_-]+/?|"
@@ -23,19 +25,19 @@ POST = re.compile(
 # These archive frames expose the publisher's original RSS. Restrict each feed to
 # a single dated item. The publishers later rewrote the linked pages in place.
 MOJANG = "if_/https://mojang.com/feed/"
-MINECRAFT = "if_/https://minecraft.net/en-us/feeds/community-content/rss"
+PUBLISHER_FEED = citations.ORIGINS["feed"]
 FEEDS = {
     ARCHIVE + "20131122122320" + MOJANG: (
-        "https://mojang.com/2013/11/minecraft-snapshot-13w47a-twitch-tv-broadcasting/", "13w47c",
+        f"https://mojang.com/2013/11/{citations.SLUG}snapshot-13w47a-twitch-tv-broadcasting/", "13w47c",
     ),
     ARCHIVE + "20140407225009" + MOJANG: (
-        "https://mojang.com/2014/04/minecraft-1-7-6-pre-release/", "1.7.6 pre-release 2",
+        f"https://mojang.com/2014/04/{citations.SLUG}1-7-6-pre-release/", "1.7.6 pre-release 2",
     ),
-    ARCHIVE + "20170511104218" + MINECRAFT: (
-        "http://minecraft.net/en-us/article/minecraft-112-pre-release-1", "1.12 Pre-Release 1",
+    ARCHIVE + "20170511104218" + PUBLISHER_FEED: (
+        citations.LEGACY_NEWS + "112-pre-release-1", "1.12 Pre-Release 1",
     ),
-    ARCHIVE + "20170914095433" + MINECRAFT: (
-        "http://minecraft.net/en-us/article/minecraft-java-edition-1122-pre-release", "1.12.2 Pre-release",
+    ARCHIVE + "20170914095433" + PUBLISHER_FEED: (
+        citations.LEGACY_NEWS + "java-edition-1122-pre-release", "1.12.2 Pre-release",
     ),
 }
 # Repeated setup instructions would tag almost every test build with access,
@@ -43,17 +45,17 @@ FEEDS = {
 SETUP = re.compile(
     r"^(?:To get (?:snapshots?|pre-releases?|the (?:snapshot|pre-release))\b|"
     r"Snapshots can corrupt your world|Please report any and all bugs|"
-    r"// The Minecraft\b|Server files\b|"
+    rf"// The {citations.TITLE}\b|Server files\b|"
     r"(?:(?:Server )?Cross-platform (?:server )?jar|Windows(?: EXE)?|Mac/OSX|Linux/Other|"
-    r"Client|Server|Minecraft server jar)(?::\s*https?://|:?$))", re.I,
+    rf"Client|Server|{citations.TITLE} server jar)(?::\s*https?://|:?$))", re.I,
 )
-PRE2 = ARCHIVE + "20181019100450/https://minecraft.net/nl-nl/article/minecraft-java-edition-1132"
+PRE2 = citations.ARCHIVE["20181019100450"]
 
 
 def rows(channel):
     """The editorial table records the byline and exact builds covered by a grouped notice."""
     table, _ = TABLES[channel]
-    for number, line in enumerate(table.read_text(encoding="utf-8").splitlines(), 1):
+    for number, line in enumerate(citations.read(table).splitlines(), 1):
         if not line.startswith("| ["):
             continue
         row = re.fullmatch(r"\| \[([\w.-]+)\]\((https://[^)]+)\) \| ([^|]+) \| ([^|]+) \|", line)
@@ -84,7 +86,7 @@ def feed_item(url, page):
     body = plain_text(text or "")
     if not body or identifier not in title + "\n" + body:
         raise ValueError(f"Missing build in RSS item at {url}")
-    return {"html_url": url, "author": byline or "Minecraft.net", "title": title, "body": body}
+    return {"html_url": url, "author": byline or citations.PUBLISHER, "title": title, "body": body}
 
 
 def parse(url, page):

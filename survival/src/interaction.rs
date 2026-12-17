@@ -54,7 +54,13 @@ impl Pack {
             }
             Slot::CraftResult => return self.grid.collect(table, &mut self.items).is_some(),
             Slot::Fuel => furnace.map(|f| &mut f.fuel),
-            Slot::SmeltInput => furnace.map(|f| &mut f.input),
+            Slot::SmeltInput => {
+                let Some(f) = furnace else { return false };
+                let previous = f.input;
+                let moved = Self::transfer(&mut self.cursor, &mut f.input, secondary);
+                f.input_changed(previous);
+                return moved;
+            }
             Slot::SmeltResult => {
                 let Some(f) = furnace else { return false };
                 let Some(out) = f.output else { return false };
@@ -71,6 +77,11 @@ impl Pack {
             if let Some(target) = dest
                 && !hand.matches(*target)
             {
+                // Place one may arrive after a different stack fills the
+                // destination. Only a whole-stack gesture can swap it.
+                if secondary {
+                    return false;
+                }
                 std::mem::swap(dest, cursor);
                 return true;
             }

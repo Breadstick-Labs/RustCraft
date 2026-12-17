@@ -8,19 +8,142 @@ pub struct Recipe {
     pub output: Stack,
 }
 
-fn accepts(ingredient: (u16, i16), slot: Option<Stack>) -> bool {
-    match slot {
-        Some(s) => {
-            s.count > 0
-                && s.id == ingredient.0
-                && (ingredient.1 < 0 || s.meta == ingredient.1 as u64)
+/// The guide shows a valid example of the very same ingredient that the
+/// crafting grid matches, including recipes that need a different color.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ingredient {
+    pub stack: Stack,
+    kind: Match,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Match {
+    Exact,
+    Any,
+    OtherColor(u64),
+    Sandstone { cut: bool },
+    MixedPlanks,
+}
+
+impl Ingredient {
+    pub(crate) const fn new(id: u16, meta: i16) -> Self {
+        let mut input = Self::any(id);
+        if meta >= 0 {
+            input.stack.meta = meta as u64;
+            input.kind = Match::Exact;
         }
-        None => ingredient.0 == 0,
+        input
+    }
+
+    pub const fn any(id: u16) -> Self {
+        Self {
+            stack: Stack::one(id),
+            kind: Match::Any,
+        }
+    }
+
+    pub fn accepts(self, stack: Stack) -> bool {
+        if let Match::Sandstone { cut } = self.kind {
+            return (matches!(stack.id, 24 | 132) || (cut && stack.id == 130))
+                && stack.count > 0
+                && stack.meta == 0;
+        }
+        self.stack.id == stack.id
+            && stack.count > 0
+            && match self.kind {
+                Match::Exact => stack.meta == self.stack.meta,
+                Match::Any => true,
+                Match::MixedPlanks => stack.meta < 3,
+                Match::Sandstone { .. } => unreachable!(),
+                Match::OtherColor(color) => stack.meta < 16 && stack.meta != color,
+            }
+    }
+
+    /// Distinct example boards in a diagram belong to one mixed requirement.
+    pub fn requirement(mut self) -> Self {
+        if self.kind == Match::MixedPlanks {
+            self.stack.meta = 0;
+        }
+        self
+    }
+
+    /// A single species can fill only part of a mixed recipe, even when
+    /// the boards are split across several slots or carried on the cursor.
+    pub fn available(self, needed: usize, stacks: impl Iterator<Item = Stack>) -> usize {
+        let mut first = None;
+        let mut mixed = false;
+        let mut total = 0;
+        for stack in stacks.filter(|&s| self.accepts(s)) {
+            total += usize::from(stack.count);
+            mixed |= *first.get_or_insert(stack.meta) != stack.meta;
+        }
+        if self.kind == Match::MixedPlanks && !mixed {
+            total.min(needed.saturating_sub(1))
+        } else {
+            total
+        }
+    }
+
+    pub fn label(self) -> String {
+        match self.kind {
+            Match::Sandstone { cut: false } => "Sandstone or Chiseled Sandstone".into(),
+            Match::Sandstone { cut: true } => {
+                "Sandstone, Cut Sandstone or Chiseled Sandstone".into()
+            }
+            Match::MixedPlanks => "Planks of at least two kinds".into(),
+            Match::OtherColor(_) => {
+                format!("{} of another color", item(self.stack.id).unwrap().name)
+            }
+            Match::Any if matches!(self.stack.id, 5 | 6 | 17 | 18 | 35 | 44 | 98 | 263 | 351) => {
+                format!("Any {}", item(self.stack.id).unwrap().name)
+            }
+            Match::Exact if self.stack.id == 261 && self.stack.meta == 0 => {
+                "Bow (undamaged, unenchanted)".into()
+            }
+            _ => crate::labels::name(Some(self.stack)),
+        }
     }
 }
 
 impl Recipe {
+    pub fn ingredient(&self, (id, meta): (u16, i16)) -> Ingredient {
+        let mut input = Ingredient::new(id, meta);
+        match (self.output.id, self.output.meta, id) {
+            (44, 1, 24) => input.kind = Match::Sandstone { cut: false },
+            (140, 3, 24) => input.kind = Match::Sandstone { cut: true },
+            (44, 2, 5) | (53, 0, 5) => input.kind = Match::MixedPlanks,
+            _ => {}
+        }
+        if meta < 0 && matches!(id, 35 | 147 | 148 | 171 | 355) && self.output.id == id {
+            // Recoloring consumes a different shade. The guide needs a
+            // valid example even when the result is the default color.
+            input.kind = Match::OtherColor(self.output.meta);
+            input.stack.meta = if self.output.meta == 0 { 14 } else { 0 };
+        }
+        input
+    }
+
+    /// A valid guide layout for recipes whose inputs depend on one another.
+    pub fn example(&self, index: usize) -> Ingredient {
+        let mut input = self.ingredient(self.inputs[index]);
+        if input.kind == Match::MixedPlanks && matches!((self.output.id, index), (44, 1) | (53, 0))
+        {
+            input.stack.meta = 1;
+        }
+        input
+    }
+
     fn fits(&self, slots: &[Option<Stack>; 9]) -> bool {
+        // Preserve the historical wood slab and stair outputs for mixed
+        // boards only. Uniform boards always use the matching species.
+        if matches!((self.output.id, self.output.meta), (44, 2) | (53, 0)) {
+            let mut filled = slots.iter().flatten();
+            if let Some(first) = filled.next()
+                && filled.all(|s| s.meta == first.meta)
+            {
+                return false;
+            }
+        }
         let w = self.width as usize;
         let h = self.height as usize;
         if w == 0 {
@@ -30,7 +153,7 @@ impl Recipe {
                     .inputs
                     .iter()
                     .enumerate()
-                    .position(|(i, &v)| !used[i] && accepts(v, Some(*s)))
+                    .position(|(i, &v)| !used[i] && self.ingredient(v).accepts(*s))
                 else {
                     return false;
                 };
@@ -49,7 +172,7 @@ impl Recipe {
                         } else {
                             (0, 0)
                         };
-                        accepts(ing, s)
+                        s.map_or(ing.0 == 0, |stack| self.ingredient(ing).accepts(stack))
                     }) {
                         return true;
                     }

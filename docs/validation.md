@@ -1,0 +1,166 @@
+# RustCraft behavior checks
+
+A passing run tells you which interactions the game exercised on this checkout. A reference check answers a narrower question, such as how many ticks elapsed before water crossed a chunk seam. Neither count establishes a percentage of game parity.
+
+## Run the checks
+
+Use the [pinned Rust toolchain](../README.md#development) and Python 3.10 or newer from the repository root.
+
+```sh
+python3 -m unittest discover -s scripts/validation
+python3 scripts/validation/run.py
+```
+
+On Windows, use `python` in place of `python3`. The runner uses the Python standard library and Cargo's locked desktop profile. Cargo needs the workspace dependencies on the first build. The tests and report run without a game installation, network service or wiki download.
+
+Open `target/validation/report/index.html` in a browser. Search a name, item ID, direction or field, then expand a case to see its observations. **Link to this case** opens that entry directly, even on a later page. To share a case from an offline report, send the HTML file and the fragment beginning at `#`, such as `#group=meal_cue&case=366%2F32`. Select a group such as `circuit` or `loot` to narrow the results. The companion `report.json` contains the same data. Both files are local build output. Running the command again replaces them.
+
+Open `#group=mining_state&case=1` for stone or choose **Compare break times by tool** from a state or harvest result. Switch between ticks and seconds. Each row records the first dry break, dry airborne work, grounded underwater work, both penalties together, the interval until a second dry break and the first tool wear. Tool speed and the harvest requirement come from the game. The checker independently applies them to hardness using fractions, then rounds up to whole ticks. A linked harvest sample records what actually fell. Protected fixtures such as the Tide Seal have no ordinary break even though the corresponding material has a finite hardness.
+
+The Rust probes also run in `cargo test --locked --profile desktop --workspace`. The Python runner checks coverage independently against live registries, checked-in [content tables](v1/reference/README.md) and explicit scenario lists. The checker verifies item and species names against their IDs, matches circuit keys to their directions and rejects duplicate fields or non-finite numbers. Missing and duplicate identities fail even when the total is unchanged. Changing commits during a run invalidates the report. A failed simulation, coverage check or reference load produces an **Incomplete run** with any available observations and a nonzero exit code. The failed run has no comparison score.
+
+## What 1.5.0 exercises
+
+| Area | Checks | Limits |
+| --- | --- | --- |
+| Blocks | Every serialized state, all 16 horizontal neighbor masks for selection and collision, light, picking, a held mining action and a sticky piston stroke. Each state also gets a bare hand, shears and five tiers of four tools under four conditions. | A single state in isolation cannot stand in for a whole structure. Separate tests cover doors, attachments and shared cake. |
+| Digging through pickups | Pick up one item or a stream of matching items while breaking stone. Compare the finish tick with an undisturbed break, a new selection and an item variant change. | The stream reaches the hand every ten ticks on a flat, dry floor. |
+| Note blocks | Tune above every saved block state, cover the instrument with glass, stone or water and reload mid-scale. Check a fresh press, held mining, two distinct power pulses and local playback during a distant burst. | Simulation checks pitch, voice, timing and delivery. Mixer and playback tests run separately. |
+| Dispenser saves | Power a relay above the dispenser. Wake the device at tick 8 and save both the terrain and simulation before, on and after tick 12. Remove the case and account for all three original stacks. | Each of the 48 layouts must preserve the single released item on the ground. The fixture saves at the end of a simulation step after transient events have run. |
+| Dispenser inputs | Aim at the space above a dispenser across four chunk seams with air, glass, stone or a slab in that space. Test two switches, straight and parallel dust, and two repeater orientations. Save during both pulses and change a neighbor while the input is live. | Check 24 signal levels and the exact item and time of both releases. A passing line and a reversed repeater keep their cargo. |
+| Supports and attachments | Try nine floor items on 26 supports and five fixtures on all six sides of 17 blocks. Swap a solid support for a pane, save, reload and remove the pane. Aim torches at a fence above a valid floor, then remove each possible anchor. | A refused placement leaves the item in hand. Each lost support releases one pickup. These trials use a fixed target and exclude open gates and moving assemblies. |
+| Plates and detector rails | Sample the edges of plates with players, animals, loose items and projectiles. Pass a riderless cart over a detector or leave one parked during a reload. | These cases check body overlap and signal timing, including a change of occupant. |
+| Mechanism sounds | Check each opening and closing action, both pressure plate materials, timed release, piston travel and blocked strokes, empty and loaded dispensers and the edge of hearing range. Reload a powered fixture and check nearby listeners. | Each listener receives up to 32 recent events from a five-tick window. Simultaneous copies of the same sound mix once at the closest distance. |
+| Dust endpoints | Send a full signal and the last unit through a block in four directions. Add a side branch, reload, remove it and count every note or dispenser action. Check placement on sixteen surfaces. | The placement rule applies to new lines. Existing builds keep their supports. |
+| Circuits | Eight inputs, thirteen receivers and four horizontal directions across chunk seams. A separate probe sends a pulse through every saved state from each side. The middle cell is passive so its own device logic cannot supply the signal. A separate setup drives a dispenser and a note block across a chunk seam and checks the first and second receivers. Full-size receivers also get a direct check with and without a registered controller. Probes follow release edges, repeater delays, inverters, transmission through supports, cart contact and strokes in six directions. Mounted parts are checked after a wall falls or a piston moves the floor. Tests place complete doors and beds, aim a piston at either half, save, reload and remove the support. A second setup gives two pistons one shared destination. Each piston type gets six directional collision and aiming tests, a reload, and an upgrade from the old head state. A separate test checks the first landing when a moving platform lifts the player in the same tick. | The 416 source and receiver cases cover direct arrangements. They do not enumerate arbitrary circuits or simultaneous update orders. |
+| Cauldrons | Try each water level with bottles and buckets in Survival, Creative and Hardcore. Check the item in hand and the neighboring block after holding Use. Test rain, cover, snow, distance, dimension, rim contact and falls. Check that a burning guest changes the water level once for both visitors. | A cauldron holds three bottles. RustCraft accepts a whole water bucket only into an empty vessel. |
+| Boats and water | Aim from three heights at seven materials over six depths in two game modes with five different items. Compare an unobstructed lane, pads and four obstacles with and without a checkpoint. | The steering replay uses straight channels over stone and soul sand. |
+| Flooded switches | Replace a flooded part with a button or a loaded dispenser. Move its support, swap the supply and reload at a pending update. | The tests count drops, deliveries and the tick when water reaches the part. |
+| Falling blocks | Drop each loose material near the world floor and ceiling. Test contact with feet, head, edges and corners, stepping away, and a player just outside the shaft. Reload around changes to a torch, chest, wall or piston. | Rejoining players need a clear place to stand beside or above the column. A sealed room can prevent recovery. |
+| Water and lava | Cross a seam in each direction, reload before the first wave, check every arrival and remove the source. Check floor material, all nonempty arrangements of adjacent sources, cooling and flooded controls. | The lanes have a flat floor. The Nether cases use lava. |
+| Tree clearance | All three saplings meet the person using bone meal, a visitor across the chunk edge and a cow. Each obstruction must preserve the soil, sapling and dose. A loose item lets the matching trunk grow. | Separate host and environment tests cover rejoining, natural growth, fruit, cactus and dry soil. |
+| Fishing | Cast in four regions with open sky, glass, stone, leaves or ice. Check the saved deadline, 18-tick bite and next draw after a missed bite. Move cover between waits. | The float samples its own column at the start of each wait. A paired clear draw checks the speed change separately from the random draw. |
+| Local weather | Check open sky, glass cover and bed entry at 54 generated sites. Check the weather timer in all dimensions and test exposed and covered fires, residual heat, cauldron water and direct hazards. Check animal shelter at body height on the damage tick before and after a reload. | Seed 79 spans the launch and Uplands maps with and without the wilderness option. A shared storm can allow daytime rest in a dry region. The fire fixture controls for ordinary fuel loss on the first update. |
+| Shelter | Check which roof three species choose, reload and check their actual position at tick 55. Vary daylight, flooding, a missing floor and removal of a chosen roof or floor. | Two nearby options on open terrain. A dry spot under cover can still be unreachable behind a wall. |
+| Following | Regroup two, three and five wolves at 128 different starting times and check for overlaps. Lead six species along a flooded lane and reload on the way to dry land. | The swim tests start in shallow water and cover an open bank, a fence, a wall and a gap. |
+| Chickens in water | Check hatchlings and adults in still, flowing and falling water, at the bank and inside basins. Track heat, water and raw or cooked drops across a save. At 23,999, 24,000 and 24,001 ticks check the form, health and next egg, including on a lethal tick. | These are short, controlled contacts. A distant pen keeps its timer if its column is unloaded. |
+| Farm pairs | Lead two adults through an open gate or a narrow lane. Reload on the way, aim at each parent, check the food cost and count the young. Try all nine food and species combinations in three modes. | The spacing check uses same-species adult followers on level ground. Separate tests fill the view with drops and check what a second visitor sees. |
+| Room at birth | Check the last steps toward a mate at normal speed and with Swiftness. Try a diagonal approach, a narrow lane and a save with visitors filling the pen. Check all six species for overlap with their parents, the two food charges and the timing of the reward and cooldowns. | The alternate spots are on the same surface within one block of the midpoint. A pair can wait while ready if there is no free spot. |
+| Feeding aim | Try all four chick foods at five body heights, three ground levels, two postures and three game modes with and without a wall. Aim at six young faces in front of a dispenser. | The care target covers a turning head. The renderer checks the ends of the movement independently. |
+| Animal care | Test all 16 dyes, shearing and regrowth. Fill buckets and bowls in Survival and Creative with belt space, bag space or a full pack. Check journal credits, pickups and sounds in two-player races. | The seeded wool counts check a fixed sequence. The mixer uses original synthesized sounds. |
+| Body clearance | Each adult and all eight young or split forms cross an open path and water in both directions. Test solid walls, fences below foot level, two ceiling heights and narrow shoulder gaps along the way. | This tests a short push from a valid position. Navigation and vertical motion have separate tests. |
+| Farm yields | Compare 65,536 pairs of raw and cooked trials for each of four species and four bonus levels. Check every food count and the feather and leather counts, including trials that leave none. | The same draw must give the same quantities in either form. Each bin is checked against its expected probability with a margin of six binomial standard deviations. Impossible outcomes fail on the first occurrence. |
+| Creatures | Every registered ordinary species gets a health and behavior check, including target choice, blocked sight, a reopened path, Peaceful mode and 256 seeded loot trials. The dragon has a separate encounter check. | A sample can reveal an impossible result. It cannot establish an exact probability distribution. |
+| Catalog exchanges | Run a return and a replacement on each of nine Creative slots. Change the live ID, variant or count after release. Check cursor and slot on rejection and on a fresh retry. | The graphical client also exercises interrupted drags and the host runs the two-player single-item deposit race. |
+| Inventory and recipes | Every item, all distinct placements for every recipe, both crafting grids, six ways to take the result with four different capacities, full destinations, returned containers, fuels and furnace conversions. Every durable item is worn out one point at a time and repaired in all 72 ordered slot pairs, including 12 in the inventory grid. The runner independently counts arrangements, accounting for symmetry and repeated ingredients. | A wildcard ingredient uses a representative metadata value. Repair pairs have distinct damage values. They do not enumerate every possible pair of damage values. |
+| Generated storage | Change the floor under sealed structure chests in each terrain generator, open both halves of a pair, then remove, replace and reload. | These fixed seeds include a corridor and overlapping sites. They check ownership once the world generator has placed a chest. |
+| Cart targeting and journal | Place a cart in front of each of six devices. Check both the depositor and collector. Reload between two visitors’ withdrawals from shared storage. | The goals require their usual parents. Creating a stack in the Creative palette is separate. |
+| Action audio | Repeat each serving at all 36 arrangements of replies one through eight simulation ticks apart. Verify earlier bites and sips survive cancellation, a repeated snapshot is silent and a short tap never finishes. | Longer gaps can lose a cue. Playback tests are separate from simulation. |
+| Millwater | Aim at the wharf with exactly two reeds, a split payment, full packs, partial bread stacks, a spare desk, a blocked view and a sheep in front. Two visitors compete for the last basket before and after moving the counter during a delivery and reloading. | RustCraft’s trade uses two reeds in the selected slot. The two-guest race runs in the server suite. |
+| Shared stations | Cook twenty of each product, divide the output between two visitors, exit and reload. Collect through six inventory routes with four amounts of free space. Try every pair of hot inputs just before completion. A single deposit can top up a match but cannot swap a different item into the slot. For each brewing recipe, exchange, insert, remove or restore a bottle or ingredient with one tick left. Try seven withdrawal paths with all 69 bottle forms. Use each bottle at full hunger in all three modes, testing every release tick from 1 through 33 for drinks and immediate dispatch for splash bottles. | Experience uses twentieths of a point. Only whole points are paid on collection or when the furnace is removed. Legacy output earns no new credit. |
+| Bed placement | Try both item IDs facing four directions in three modes with an obstructed pillow or missing floor. Retry after clearing the space. Click between the legs and then aim at the mattress. | A refused placement keeps the item. Only the mattress starts a rest. A separate check opens a crafting table under the frame. |
+| Rest | Check both sides of the clear and rainy sleep windows and daytime thunder, each with the sun running or paused. Test all 21 ordinary species in four conditions, early wake, lost beds and blocked exits. Two simulated clients claim beds and wait for each other across serialized frames. | The threat tests check selected positions. Wake tests cover interrupted sleep and several layouts. |
+| Movement and food | Compare 26 routes including accepted and blocked jumps, eating, low hunger, walls, water currents, slow ground and forced travel. Repeat prediction and solo controls at thirteen frame rates. | Only the simulation spends food. Check input expiry, a midair rejoin, menus and riding on the host. |
+| F5 camera | Approach a wall with an open side, then two close walls. Fly to the underside of a glass ceiling while looking down slightly. | The front view tries both sides. The rear view keeps the reticle aligned with the interaction. In a tight spot the local model disappears until the camera clears it. The native tests check the line of sight and body clearance. |
+| Movement | Contact with full and partial floors, fluid edges, ladders, and a bed rebound. Landing cases vary the drop height in sixteenths and test one or three movement steps per world tick. | These checks model physics and health. Separate graphical checks cover prediction and input. |
+| Return after edits | Compare both starting generators when a chest and a low ceiling replace the original spawn. Check the nearest clear landing after a missing bed and reload. A saved throw resumes on the same visit and expires on return, leaving another player’s pending throw intact. | The fallback searches 17 × 17 columns. A world without standable ground in that area can still be unsafe. |
+| Item use | Place both signs and a painting, saddle a pig and play each of the eleven records. Check refusals, repeats, available items and saved counts in all three modes. | Separate tests check opening a bed with food in hand, blocked boat launches and fishing. |
+| Signs | Two editors race each row of both sign shapes, commit a different line, retry with the current text and reload. The old editor must close on replacement. | The host also tests a third player placing a new sign. Widget tests cover drafts, retry and length limits. |
+| Maps | Survey, switch, travel and return across all nine dimension pairs, with equal sheet numbers and saved terrain. Check old sheet adoption and Creative use in all three dimensions. | Older unmarked sheets can only be associated with the available local atlas. |
+| Travel | Exit platforms, portal clearance, overworld return points and furnace cart power across bends, inclines and checkpoint saves. | The launch surface and current generator have separate fixtures. |
+| Meal sounds | For every cue in `meal_cue` and `bottle_use`, measure the first silent block in `cutoffs`. Check the native mixer queue just inside, on and beyond the boundary, including muted, late and duplicate replies. | The shared listener path fades linearly to silence at 16 blocks. Bite, sip and completion sounds are original. The probes measure scheduling and gain before speakers and system volume. |
+| Meals beside storage | Face a chest cart on a raised track, then place a dispenser in front. Check cooked chicken, milk, water and five feeds. Compare **Use** with the direct meal action for all three consumables. | Only **Use** deposits the stack. Check both containers after loading the save and verify the held item, hunger and journal. |
+| Direct meals | Release **Eat** or **Drink** after 31 and 32 ticks with every food, milk and drinkable bottle. Check the held stack, hunger, container and journal against every state and every ordinary creature form in front of a dispenser. Include a shorn sheep, a saddled pig and an injured tame wolf. | The fixture supplies the block hit directly and checks creature targeting with an aim ray. Targets stand still while the action clock runs. |
+| Eating and drinking | Release Use on each of ticks 1 to 33 for every food and milk. Check the raised hand tick, timestamps for bites, sips and completion, the item left in the slot, and the actual hunger gain. | These probes check the shared cues and inventory. Mixer tests and graphical sessions cover the resulting audio and frames. |
+| Survival | Timed conditions, brewing transitions, enchantment ranks, goal prerequisites, grazing, breeding and ownership. | Each case names a particular setup. A goal dependency check alone cannot prove an entire playthrough. |
+
+## Replay every food and drink in Chromium
+
+First run the simulation above and [build the browser client](delivery.md#check-a-release-locally) from the same checkout. Install the site dependencies and Playwright Chromium as in that guide. From `site`, run the optional sweep with a fresh report.
+
+```sh
+RUSTCRAFT_SERVINGS_REPORT=../target/validation/report/report.json npm run test:browser -- --grep @servings
+```
+
+In PowerShell, use the following commands in `site`.
+
+```powershell
+$env:RUSTCRAFT_SERVINGS_REPORT = "../target/validation/report/report.json"
+try {
+    npm run test:browser -- --grep @servings
+} finally {
+    Remove-Item Env:RUSTCRAFT_SERVINGS_REPORT
+}
+```
+
+To check only cooked chicken, change the filter to `--grep '@servings .* 366:0$'`. The full 1.5.0 run covers 16 foods, milk and 32 drinkable bottles with both keyboard and emulated touch input. Each of the 98 trials starts with a fresh browser profile and a Survival world. The test places a dispenser, cancels a serving after the first audible cue, saves and reloads, then finishes the serving while aiming at the dispenser. A final ordinary Use must put a stone in the dispenser.
+
+The replay cross-checks the simulation's serving list and cue schedule. It checks the action label, the order and nonzero signal of the audio buffers, the saved inventory, hunger, use count and returned container. Use the simulation for exact tick boundaries. Chromium may paint several game ticks in one frame. These tests use emulated controls and Web Audio buffers and cannot detect a muted speaker or a physical touchscreen fault.
+
+## Replay feeding and breeding in Chromium
+
+With the same setup, change the filter to `--grep @families`. The 40 trials cover each of nine farm animal and feed combinations and all six meats accepted by owned wolves. Each run tries to feed the first adult twice before aiming at the second one. Both mouse and touch must leave the hungry player's food bar unchanged. The save and reload must preserve a single youngster, the parents' cooldowns and any inherited ownership.
+
+The remaining trials use cooked chicken while facing a wolf. Use must respect ownership and sitting, heal an injured pet first and advance a pup's growth. The dedicated **F** or touch **Eat** action must feed the player. To run both sweeps, use `--grep '@servings|@families'`.
+
+## Compare local references
+
+A local SQLite graph and a separate file of manually reviewed expectations are optional. Keep them, their source material and generated reports outside version control. The public tests use synthetic fixtures. To generate the comparison without a review file, omit `--reviews`.
+
+```sh
+python3 scripts/validation/run.py --graph /path/to/graph.sqlite --reviews /path/to/reviews.json
+```
+
+The report shows the tested Git revision and flags a graph indexed from a different commit. The graph is opened read-only. Source links open a revision in a new tab only when selected. No comparison fetches a page.
+
+**All cases** counts completed simulation records. **Matches**, **Different**, **Unknown** and **Stale reviews** count individual measurements. A case can have several measurements and appear under several filters. Select **Different** and then a field to see just the differences for that property. The field list counts checks after applying the other filters. Expand a result to see the full simulation alongside the selected measurements. A comparison can describe one property shared by many variants. **Simulation only** counts cases without an external check, including original RustCraft mechanics.
+
+- **Page property** compares a linked material, item or creature form. An explicit state or subtype mapping takes precedence over its parent. Missing or ambiguous values stay unknown. The wear probe counts the point that breaks an item. RustCraft allows one last use at maximum damage, which can differ by one from current article tables.
+- **Breaking time** uses an unmodified Java time column with a known tool family. Seconds must convert to whole 20 Hz ticks.
+- **Recipe diagram** checks a unique quantity in an acquisition table. The runner accepts Java and unmarked rows, excludes historical examples and other editions, preserves internal gaps and treats mirroring explicitly. A different layout rule can appear separately. An article shared by several colors only supports a family-level comparison.
+- **Reviewed section** compares a field against an independently recorded expectation at one revision and section. A missing section or changed revision makes the review stale. A current review can fill an unknown for the same group, case, field and observed value. For recipe quantities the field is `output.count`. An automatic measurement with a known expectation stays visible, even when the historical and current rules conflict.
+
+The [project reference](v1/README.md) describes the launch era. Current article tables can describe later rules. Check the revision and scope before treating a difference as a bug. One historical trial and one current trial can legitimately disagree. With `--strict`, differences and stale reviews return a failing status **after** writing the comparison. Unknown values and simulation-only cases remain visible and never count as matches.
+
+### Graph and review format
+
+The reader uses `node`, `edge`, `property`, `section`, `alias` and `meta` tables. See [the reader](../scripts/validation/reference.py) and its [synthetic SQLite tests](../scripts/validation/test_validation.py) for exact lookups. A `related_page` edge maps a key such as `item:9`, `variant:9:1`, `state:TileEast` or `entity:7` to a single page. Diagram records need a station, input and output alternatives, layout, acquisition section and edition scope. An older graph without scope information cannot support a recipe match.
+
+Each element of the optional JSON array identifies one observation by group, case and dotted field path. For example, this synthetic fixture checks an output count.
+
+```json
+[
+  {
+    "group": "craft",
+    "case": "8",
+    "field": "output.count",
+    "expected": 3,
+    "page": "wiki:Tile",
+    "anchor": "Making",
+    "revision": 7,
+    "scope": "A single batch using an unmodified tile."
+  }
+]
+```
+
+For a documented numerical range, replace `"expected": 3` with `"interval": [1, 5]`. Both endpoints count. Use this to check one observed quantity such as an experience reward. One observation in the interval cannot establish how often a quantity occurs. A list under `expected` still requires the same list in the same order.
+
+For a fact in an article’s opening summary or infobox use `"anchor": ""`. This requires an actual lead section with nonempty text at the pinned revision. Omitting the anchor is an error.
+
+Read the source before choosing an expectation. Deriving it from the observed result makes the comparison circular. The runner rejects duplicate reviews, absent observations and null expectations. A stale review needs a fresh reading of the source.
+
+## Replay the shared workshop
+
+The restored workshop test compares solo, WebSocket and native observations, including the pulse on the Tideglass gauge. Follow the [browser build instructions](delivery.md#check-a-release-locally) to compile the WebAssembly client and server, refresh the site assets and install Playwright Chromium. Playwright initializes its own [local traffic table](../site/TRAFFIC.md) when it starts Wrangler. Then run the hosted browser check from the repository root.
+
+```sh
+RUSTCRAFT_WORKSHOP_BROWSER=1 cargo test --locked --profile desktop -p rustcraft-net --lib recovered_workshop
+```
+
+These captures use the same camera in the workshop. The earlier build shows a whole cake. The 1.5 client restores three servings and shows the gauge reading when aimed at the block.
+
+| 1.4.0 | 1.5.0 |
+| --- | --- |
+| ![Workshop before the signal readout](validation/workshop-1.4.png) | ![Restored workshop with the Tideglass reading and a half cake](validation/workshop-1.5.png) |
+
+For [load testing](v1/simulation-stress.md) use `scripts/stress-server.ps1`. For world upgrades use [the upgrade check](../scripts/check-world-upgrade.mjs) with the old server and matching client, the candidate server and matching client, and the source version family from `1.1` through `1.4`. It creates a temporary world, tests restoration and a restart, then checks the untouched original with its old client.

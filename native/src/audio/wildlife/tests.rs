@@ -1,0 +1,424 @@
+use super::*;
+use crate::audio::Tone;
+use rustcraft_survival::life::{Explorer, Life};
+use rustcraft_voxel::{Block, World, player::Player};
+use std::sync::mpsc;
+
+const ALL: [Creature; 21] = [
+    Cow, Sheep, Pig, Chicken, Mooshroom, Wolf, Squid, Villager, SnowGolem, Zombie, Spider, Creeper,
+    Skeleton, CaveSpider, Silverfish, Slime, Enderman, Blaze, Ghast, Pigman, MagmaCube,
+];
+
+fn resident(body: Body) -> Entity {
+    let mut life = Life::default();
+    life.entity([0.; 3], body, 4);
+    life.entities.pop().unwrap()
+}
+
+fn listen(scene: &mut Nearby, e: &Entity, tick: u64) -> Option<Voice> {
+    scene
+        .sample(
+            std::slice::from_ref(e),
+            tick,
+            [0.; 3],
+            1.,
+            &VillageView::default(),
+        )
+        .map(|v| v.0)
+}
+
+#[test]
+fn roster_only_reacts_to_known_transitions() {
+    for body in ALL
+        .into_iter()
+        .map(Body::Creature)
+        .chain(ALL.into_iter().map(Body::Young))
+        .chain([Body::ChargedCreeper, Body::SaddledPig])
+    {
+        let kind = match body {
+            Body::Creature(k) | Body::Young(k) => k,
+            Body::SaddledPig => Pig,
+            _ => Creeper,
+        };
+        let mut scene = Nearby::default();
+        let mut e = resident(body);
+        assert!(listen(&mut scene, &e, 0).is_none());
+        e.health -= 1;
+        let v = listen(&mut scene, &e, 1).unwrap();
+        assert_eq!(v.kind, kind);
+        assert_eq!(v.young, matches!(body, Body::Young(_)));
+        assert_eq!(v.sound, Sound::Hurt);
+        for tick in 2..8 {
+            assert!(listen(&mut scene, &e, tick).is_none());
+        }
+        e.health = 0;
+        let expected = (kind != Creeper).then_some(Sound::Lost);
+        assert_eq!(listen(&mut scene, &e, 8).map(|s| s.sound), expected);
+        assert!(listen(&mut scene, &e, 9).is_none());
+        assert!(
+            scene
+                .sample(&[], 10, [0.; 3], 1., &VillageView::default())
+                .is_none()
+        );
+        assert!(scene.residents.is_empty());
+        assert!(listen(&mut scene, &e, 11).is_none());
+    }
+}
+
+#[test]
+fn idle_and_motion_follow_the_body_and_observed_travel() {
+    for kind in ALL {
+        let mut scene = Nearby::default();
+        let mut e = resident(Body::Creature(kind));
+        let calls: Vec<_> = (0..180)
+            .filter_map(|tick| listen(&mut scene, &e, tick))
+            .collect();
+        let quiet = matches!(kind, Creeper | SnowGolem | Slime | MagmaCube);
+        assert_eq!(calls.is_empty(), quiet, "{kind:?}");
+        assert!(calls.iter().all(|v| v.sound == Sound::Idle));
+        e.at[0] += 5.;
+        assert!(listen(&mut scene, &e, 180).is_none());
+        let mut events = Vec::new();
+        for tick in 181..201 {
+            match kind {
+                Slime | MagmaCube if tick == 181 => {
+                    e.at[1] += if kind == Slime { 0.24 } else { 0.32 }
+                }
+                Squid => e.at[1] += 0.1,
+                _ => e.at[0] += 0.1,
+            }
+            if let Some(v) = listen(&mut scene, &e, tick) {
+                events.push(v.sound);
+            }
+        }
+        let silent = matches!(kind, Creeper | Enderman | Blaze | Ghast);
+        assert_eq!(events.contains(&Sound::Motion), !silent, "{kind:?}");
+    }
+}
+
+#[test]
+fn superseded_snapshots_gaps_scene_changes_and_mute_cannot_replay() {
+    let (tx, rx) = mpsc::sync_channel(32);
+    let mut a = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    let mut e = resident(Body::Creature(Pig));
+    for (tick, hp, volume) in [
+        (10, 4, 1.),
+        (10, 3, 1.),
+        (9, 2, 1.),
+        (11, 4, 1.),
+        (20, 2, 1.),
+        (21, 1, 0.),
+        (22, 1, 1.),
+    ] {
+        e.health = hp;
+        a.wildlife(
+            std::slice::from_ref(&e),
+            tick,
+            [0.; 3],
+            volume,
+            &VillageView::default(),
+        );
+    }
+    a.pause();
+    e.health = 0;
+    a.wildlife(
+        std::slice::from_ref(&e),
+        23,
+        [0.; 3],
+        1.,
+        &VillageView::default(),
+    );
+    a.reset_wildlife();
+    e.health = 4;
+    a.wildlife(
+        std::slice::from_ref(&e),
+        1,
+        [0.; 3],
+        1.,
+        &VillageView::default(),
+    );
+    e.body = Body::Creature(Pigman);
+    e.health = 2;
+    a.wildlife(
+        std::slice::from_ref(&e),
+        2,
+        [0.; 3],
+        1.,
+        &VillageView::default(),
+    );
+    assert!(rx.try_recv().is_err());
+    e.health -= 1;
+    for tick in [3, 3, 2, 4] {
+        a.wildlife(
+            std::slice::from_ref(&e),
+            tick,
+            [0.; 3],
+            0.5,
+            &VillageView::default(),
+        );
+    }
+    let t = rx.try_recv().unwrap();
+    assert!(matches!(
+        t.cue,
+        Cue::Wildlife(Voice {
+            kind: Pigman,
+            sound: Sound::Hurt,
+            ..
+        })
+    ));
+    assert_eq!(t.gain, 0.45);
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn distance_is_three_dimensional_and_non_residents_never_trigger() {
+    for (d, expected) in [
+        (0., 0.45),
+        (8., 0.225),
+        (16., 0.),
+        (16.1, 0.),
+        (f32::NAN, 0.),
+    ] {
+        let mut s = Nearby::default();
+        let mut e = resident(Body::Creature(Sheep));
+        e.at[1] = d;
+        let mut drop = resident(Body::Drop(rustcraft_survival::Stack::one(1)));
+        drop.id = e.id;
+        for tick in 0..2 {
+            let result = s.sample(
+                &[drop.clone(), e.clone()],
+                tick,
+                [0.; 3],
+                0.5,
+                &VillageView::default(),
+            );
+            let level = if tick == 0 { 0. } else { expected };
+            assert_eq!(result.map_or(0., |(_, g)| g), level);
+            e.health -= 1;
+            drop.health -= 1;
+        }
+    }
+}
+
+#[test]
+fn solo_and_sparse_peer_views_hear_the_same_live_health_edges() {
+    // Simulate a following hen. The host sends only visible entities,
+    // including a defeated body for four ticks before it disappears.
+    let mut w = World::new(77);
+    let mut l = Life::default();
+    l.rules.spawn_animals = false;
+    l.rules.spawn_monsters = false;
+    let mut p = Player::new(77);
+    p.relocate([0.5, 116., 0.5]);
+    let mut actor = Explorer::default();
+    actor.pack.items.belt[0] = Some(rustcraft_survival::Stack::one(295));
+    for x in -3..=3 {
+        for z in -3..=8 {
+            w.set(x, 115, z, Block::Stone);
+            for y in 116..120 {
+                w.set(x, y, z, Block::Air);
+            }
+        }
+    }
+    l.entity([0.5, 116., 6.5], Body::Creature(Chicken), 4);
+    let mut solo = Nearby::default();
+    let mut peer = Nearby::default();
+    let mut local = Vec::new();
+    let mut remote = Vec::new();
+    for tick in 1..=48 {
+        if tick == 25 || tick == 39 {
+            l.entities[0].health = if tick == 25 { 2 } else { 0 };
+        }
+        l.tick_players(&mut w, [(&actor, &p)]);
+        let entities = l.visible(p.feet);
+        if let Some((v, _)) = solo.sample(&entities, l.time, p.feet, 1., &VillageView::default()) {
+            local.push(v.sound);
+        }
+        if tick % 2 == 0 {
+            let view: Vec<Entity> =
+                serde_json::from_slice(&serde_json::to_vec(&entities).unwrap()).unwrap();
+            if let Some((v, _)) = peer.sample(&view, l.time, p.feet, 1., &VillageView::default()) {
+                remote.push(v.sound);
+            }
+            assert!(
+                peer.sample(&view, l.time, p.feet, 1., &VillageView::default())
+                    .is_none()
+            );
+        }
+    }
+    for heard in [local, remote] {
+        assert!(heard.contains(&Sound::Motion));
+        let calls: Vec<_> = heard.into_iter().filter(|s| *s != Sound::Motion).collect();
+        assert_eq!(calls, [Sound::Hurt, Sound::Lost]);
+    }
+}
+
+#[test]
+fn sparse_replies_keep_call_variants_and_never_delay_a_health_change() {
+    let mut e = resident(Body::Creature(Wolf));
+    let calls = |interval: u64| {
+        let mut scene = Nearby::default();
+        (1..=800)
+            .filter(|t| t % interval == 0)
+            .filter_map(|t| listen(&mut scene, &e, t).map(|voice| (t, voice)))
+            .collect::<Vec<_>>()
+    };
+    let local = calls(1);
+    let peer = calls(3);
+    assert!(local.len() >= 3);
+    assert_eq!(local.len(), peer.len());
+    for ((a, v), (b, w)) in local.iter().zip(peer) {
+        assert_eq!(*v, w);
+        assert!((*a..=*a + 2).contains(&b));
+    }
+    let mut scene = Nearby::default();
+    for t in 1..=local[0].0 {
+        listen(&mut scene, &e, t);
+    }
+    e.health -= 1;
+    assert_eq!(
+        listen(&mut scene, &e, local[0].0 + 1).unwrap().sound,
+        Sound::Hurt
+    );
+}
+
+#[test]
+fn a_full_snapshot_is_quiet_on_arrival_and_bounded_under_load() {
+    let mut scene = Nearby::default();
+    let mut herd = vec![resident(Body::Creature(Cow)); 1024];
+    for (id, e) in herd.iter_mut().enumerate() {
+        e.id = id as u64;
+    }
+    let mut calls = 0;
+    let mut steps = 0;
+    for tick in 0..600 {
+        let sample = scene.sample(&herd, tick, [0.; 3], 1., &VillageView::default());
+        assert_eq!(scene.residents.len(), 512);
+        if tick < 44 {
+            assert!(sample.is_none());
+        } else if let Some((v, _)) = sample {
+            match v.sound {
+                Sound::Motion => steps += 1,
+                Sound::Idle => calls += 1,
+                _ => panic!(),
+            }
+        }
+        if tick >= 80 {
+            for e in &mut herd {
+                e.at[0] = if tick % 2 == 0 { 0.13 } else { 0. };
+            }
+        }
+    }
+    assert!((8..=14).contains(&calls));
+    assert!((1..=104).contains(&steps));
+}
+
+#[test]
+fn voice_bank_is_bounded_varied_and_linear_through_the_real_mixer_path() {
+    for kind in ALL {
+        for sound in [Sound::Idle, Sound::Hurt, Sound::Lost, Sound::Motion] {
+            let samples = |young, seed, gain| {
+                crate::audio::render(Tone {
+                    cue: Cue::Wildlife(Voice {
+                        kind,
+                        young,
+                        sound,
+                        seed,
+                    }),
+                    gain,
+                    variant: 0,
+                })
+            };
+            let full = samples(false, 1, 1.);
+            let half = samples(false, 1, 0.5);
+            assert_ne!(full, samples(false, 2, 1.));
+            assert_ne!(full, samples(true, 1, 1.));
+            assert!(full.iter().zip(half).all(|(a, b)| *a * 0.5 == b));
+            for seed in [0, 1, u32::MAX, 77, 138865029] {
+                for young in [false, true] {
+                    let s = samples(young, seed, 1.);
+                    assert!(s.len() < 24500 && s.len() % 2 == 1);
+                    assert_eq!((s[0], s[s.len() - 1]), (0., 0.));
+                    assert!(s.iter().all(|v| v.abs() < 0.31));
+                    let rms = (s.iter().map(|x| x * x).sum::<f32>() / s.len() as f32).sqrt();
+                    assert!((0.004..=0.064).contains(&rms), "{kind:?} {sound:?} {rms}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn sparse_link_preserves_nearby_idle_and_motion_without_replaying() {
+    for gap in [1, 4, 5, 6, 8] {
+        let mut scene = Nearby::default();
+        let mut cow = resident(Body::Creature(Cow));
+        let (mut idle, mut motion) = (0, 0);
+        for tick in (0..=600).step_by(gap) {
+            cow.at[0] = ((tick % 160) as f32 - 80.).abs() * 0.07;
+            if let Some(v) = listen(&mut scene, &cow, tick) {
+                idle += i32::from(v.sound == Sound::Idle);
+                motion += i32::from(v.sound == Sound::Motion);
+            }
+            assert!(listen(&mut scene, &cow, tick).is_none());
+            assert!(listen(&mut scene, &cow, tick.saturating_sub(1)).is_none());
+        }
+        println!("gap={gap} idle={idle} motion={motion}");
+        assert!(idle > 0 && motion > 0);
+    }
+}
+
+#[test]
+fn treatment_and_recovery_sound_once_without_echoes_after_rejoin_or_reload() {
+    use rustcraft_survival::life::recovery::Patient;
+    let (tx, rx) = mpsc::sync_channel(16);
+    let mut a = Audio {
+        tx: Some(tx),
+        ..Default::default()
+    };
+    let mut e = resident(Body::Creature(Zombie));
+    e.fleece = 1;
+    let mut view = VillageView::default();
+    let hear = |audio: &mut Audio, e: &Entity, tick, volume, view: &VillageView| {
+        audio.wildlife(std::slice::from_ref(e), tick, [0.; 3], volume, view)
+    };
+    view.patients.push(Patient {
+        id: e.id,
+        ..Default::default()
+    });
+    hear(&mut a, &e, 1, 1., &view);
+    view.patients[0].remaining = 4500;
+    hear(&mut a, &e, 2, 1., &view);
+    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Ignite));
+    hear(&mut a, &e, 2, 1., &view);
+    hear(&mut a, &e, 3, 1., &view);
+    a.reset_wildlife();
+    hear(&mut a, &e, 3, 1., &view);
+    assert!(rx.try_recv().is_err());
+    view.patients.clear();
+    view.dizzy.push(e.id);
+    e.body = Body::Creature(Villager);
+    hear(&mut a, &e, 4, 1., &view);
+    assert!(matches!(rx.try_recv().unwrap().cue, Cue::Grow));
+    hear(&mut a, &e, 5, 1., &view);
+    a.reset_wildlife();
+    hear(&mut a, &e, 0, 1., &view);
+    e.body = Body::Young(Zombie);
+    view = VillageView::default();
+    view.patients.push(Patient {
+        id: e.id,
+        ..Default::default()
+    });
+    hear(&mut a, &e, 1, 1., &view);
+    view.patients[0].remaining = 3600;
+    hear(&mut a, &e, 2, 0., &view);
+    hear(&mut a, &e, 3, 1., &view);
+    e.body = Body::Young(Villager);
+    view.patients.clear();
+    view.dizzy.push(e.id);
+    hear(&mut a, &e, 99, 1., &view);
+    assert!(rx.try_recv().is_err());
+}

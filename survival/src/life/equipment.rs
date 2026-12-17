@@ -1,9 +1,43 @@
 use super::*;
 use crate::{
-    alchemy::{BrewingStand, Dose, Effect, dose},
+    alchemy::{BrewingStand, Dose, Effect, active_effects, add_effect, age_effects, dose},
     enchant,
 };
 use rustcraft_voxel::{Generator, portals};
+
+// A water bucket is three bottles. Reserve the entire transfer or leave
+// both sides alone. Even a refused pour must consume the press, otherwise
+// it could drink the bottle or spill a bucket against the neighboring face.
+struct CauldronUse {
+    hint: &'static str,
+    exchange: Option<(u8, u16)>,
+}
+
+fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
+    let level = block.cauldron_level()?;
+    let (hint, exchange) = match hand.id {
+        325 if level == 3 => ("fill bucket", Some((0, 326))),
+        325 => ("Fill the cauldron to draw a bucket", None),
+        326 if level == 0 => ("fill cauldron", Some((3, 325))),
+        326 => ("Empty the cauldron to pour a bucket", None),
+        327 => ("Cauldrons hold water only", None),
+        373 if hand.meta == 0 && level < 3 => ("add water", Some((level + 1, 374))),
+        373 if hand.meta == 0 => ("Cauldron full", None),
+        374 if level > 0 => ("fill bottle", Some((level - 1, 373))),
+        374 => ("Cauldron empty", None),
+        _ => return None,
+    };
+    Some(CauldronUse { hint, exchange })
+}
+
+pub fn cauldron_hint(block: Block, hand: Stack, press: &str) -> Option<String> {
+    let action = cauldron_use(block, hand)?;
+    Some(if action.exchange.is_some() {
+        format!("{press} to {}", action.hint)
+    } else {
+        action.hint.into()
+    })
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -18,17 +52,45 @@ pub struct Gear {
     pub stand: Option<BrewingStand>,
 }
 impl Gear {
+    /// Snapshot the entire menu as well as the cursor. The host may have
+    /// refreshed this actor or received another inventory command in flight.
+    pub fn enchant_command(&self, index: u8, target: Option<Stack>) -> Command {
+        Command::EnchantOffer {
+            index,
+            nonce: self.nonce,
+            prices: self.offers,
+            target,
+        }
+    }
+
+    pub(super) fn refresh_offers(&mut self, w: &mut World, p: Cell) {
+        self.offers = enchant::offers(w.seed() ^ self.nonce, shelves(w, p));
+    }
+
+    fn level_size(&self) -> u32 {
+        7 + self.levels.saturating_mul(7) / 2
+    }
+
+    fn spend_levels(&mut self, cost: u8) {
+        // Preserve progress as a fraction of the new, shorter level. Raw
+        // leftover points could grant several levels on the next XP gain.
+        let before = self.level_size();
+        self.levels -= u32::from(cost);
+        self.progress = (u64::from(self.progress.min(before - 1)) * u64::from(self.level_size())
+            / u64::from(before)) as u32;
+    }
+
     pub fn gain(&mut self, amount: u32) {
         self.progress = self.progress.saturating_add(amount);
-        while self.progress >= 7 + self.levels.saturating_mul(7) / 2 {
-            self.progress -= 7 + self.levels.saturating_mul(7) / 2;
+        while self.progress >= self.level_size() {
+            self.progress -= self.level_size();
             self.levels += 1;
         }
     }
     pub fn active(&self, e: Effect) -> Option<u8> {
         self.effects
             .iter()
-            .find(|d| d.effect == e)
+            .find(|d| d.effect == e && d.ticks > 0)
             .map(|d| d.amplifier)
     }
     pub fn armor_enchantment(&self, id: u8) -> u8 {
@@ -92,6 +154,25 @@ impl Gear {
     }
 }
 impl Explorer {
+    pub(super) fn brew_edited(&mut self, stand: &mut BrewingStand) {
+        stand.contents_changed();
+        // validate_station captured the live contents before this command.
+        // Count withdrawals, including a reverse swap and duplicate doses.
+        // Rearranging the stand itself gives no player a potion.
+        let copies = |b: &BrewingStand, stack: Stack| {
+            b.bottles.iter().filter(|s| **s == Some(stack)).count()
+        };
+        if let Some(before) = &self.gear.stand
+            && before.bottles.iter().flatten().any(|&s| {
+                crate::alchemy::bottle_meta(s).and_then(dose).is_some()
+                    && copies(before, s) > copies(stand, s)
+            })
+        {
+            self.journal.award(crate::progress::Goal::Potion);
+        }
+        self.gear.stand = Some(stand.clone());
+    }
+
     /// A repeated contact during hurt recovery can only apply damage in excess
     /// of the previous hit. Durability is taken from each equipped piece once.
     pub fn hurt(&mut self, damage: u8, protection: u8, physical: bool) {
@@ -103,9 +184,9 @@ impl Explorer {
         } else {
             damage
         };
-        let accepted = self.vitals.accept_hit(damage);
+        let accepted = self.vitals.accept_hit(damage, physical);
         let damage = self.gear.reduce_damage(accepted, protection, physical);
-        self.vitals.health = self.vitals.health.saturating_sub(damage);
+        self.vitals.lose_health(damage);
     }
     pub fn reset_fall(&mut self) {
         self.last_height = None;
@@ -113,22 +194,17 @@ impl Explorer {
         self.mining = None;
     }
     pub(super) fn apply(&mut self, d: Dose) {
+        if self.vitals.health == 0 {
+            return;
+        }
         match d.effect {
-            Effect::Healing => {
-                self.vitals.health = self.vitals.health.saturating_add(6 << d.amplifier).min(20)
-            }
-            Effect::Harming => self.vitals.hit(6 << d.amplifier),
-            _ => {
-                if let Some(old) = self.gear.effects.iter_mut().find(|e| e.effect == d.effect) {
-                    if d.amplifier > old.amplifier
-                        || (d.amplifier == old.amplifier && d.ticks > old.ticks)
-                    {
-                        *old = d
-                    }
-                } else {
-                    self.gear.effects.push(d)
+            Effect::Healing => self.vitals.heal(6 << d.amplifier),
+            Effect::Harming => {
+                if self.mode != crate::progress::Mode::Creative {
+                    self.vitals.hit(6 << d.amplifier);
                 }
             }
+            _ => add_effect(&mut self.gear.effects, d),
         }
     }
 }
@@ -171,24 +247,33 @@ impl Life {
         {
             return;
         }
-        let p = cell(players[(self.time / 120) as usize % players.len()]);
-        let i = self.time / 120;
+        let turn = self.time / 120;
+        let player = players[turn as usize % players.len()];
+        let p = cell(player);
+        let i = turn / players.len() as u64;
         let (x, z) = (
             p[0] + if i & 1 == 0 { 6 } else { -6 },
             p[2] + if i & 2 == 0 { 5 } else { -5 },
         );
-        let Some(y) = (4..124)
-            .filter(|&y| {
-                at(w, [x, y - 1, z]).is_solid()
-                    && at(w, [x, y, z]) == Block::Air
-                    && at(w, [x, y + 1, z]) == Block::Air
-            })
+        if self.entities.len() >= 240 || !self.rules.allows_monsters() {
+            return;
+        }
+        if i.is_multiple_of(3) {
+            self.spawn_from_cage(w, player, i);
+        }
+        let Some(y) = ((p[1] - 12).max(4)..=(p[1] + 12).min(123))
+            .filter(|&y| at(w, [x, y - 1, z]) != Block::Air && at(w, [x, y, z]) == Block::Air)
             .min_by_key(|y| y.abs_diff(p[1]))
         else {
             return;
         };
-        let fortress = (-2..=2)
-            .any(|dx| (-2..=2).any(|dz| at(w, [x + dx, y - 1, z + dz]) == Block::NetherBricks));
+        let fortress = at(w, [x, y - 1, z]) == Block::NetherBricks
+            && (-2..=2)
+                .flat_map(|dx| (-2..=2).map(move |dz| [dx, dz]))
+                .filter(|[dx, dz]| w.get(x + dx, y - 1, z + dz) == Block::NetherBricks)
+                .take(5)
+                .count()
+                == 5;
         let k = if fortress && i.is_multiple_of(2) {
             Creature::Blaze
         } else {
@@ -198,38 +283,26 @@ impl Life {
             && !self.entities.iter().any(|e| {
                 matches!(e.body,Body::Creature(c) if c==k) && dist(e.at, center([x, y, z])) < 36.
             })
+            && let Some(feet) = self.spawn_position(w, [x, y, z], k)
         {
-            self.entity(
-                center([x, y, z]),
-                Body::Creature(k),
-                if k == Creature::Ghast { 10 } else { 20 },
-            );
+            self.spawn_creature(feet, k);
         }
     }
     pub(super) fn tick_effects(&mut self, a: &mut Explorer, feet: Point) {
-        for d in &mut a.gear.effects {
-            let period = match d.effect {
-                Effect::Regeneration => 50,
-                Effect::Poison => 25,
-                _ => 0,
-            } >> d.amplifier;
-            if period > 0 && d.ticks.is_multiple_of(period) {
-                if d.effect == Effect::Regeneration {
-                    a.vitals.health = (a.vitals.health + 1).min(20)
-                }
-                if d.effect == Effect::Poison && a.vitals.health > 1 {
-                    a.vitals.hit(1)
+        let creative = a.mode == crate::progress::Mode::Creative;
+        if !creative {
+            for d in active_effects(&a.gear.effects) {
+                match d.effect {
+                    Effect::Hunger => a.vitals.exhaust(0.005 * (1. + f32::from(d.amplifier))),
+                    Effect::Regeneration if d.pulse(50) => a.vitals.heal(1),
+                    Effect::Poison if d.pulse(25) && a.vitals.health > 1 => a.vitals.hit(1),
+                    _ => {}
                 }
             }
-            d.ticks = d.ticks.saturating_sub(1);
         }
-        a.gear.effects.retain(|d| d.ticks > 0);
-        if let Station::Brew(p) = a.station {
-            a.gear.stand = Some(self.stand(p).clone());
-        } else {
-            a.gear.stand = None;
-        }
-        if a.gear.active(Effect::FireResistance).is_none() {
+        let fireproof = a.gear.active(Effect::FireResistance).is_some();
+        age_effects(&mut a.gear.effects);
+        if !creative && !fireproof {
             for hit in &self.impacts {
                 if !self.rules.pvp && hit.owner.is_some_and(|owner| owner != a.owner) {
                     continue;
@@ -298,60 +371,59 @@ impl Life {
             return true;
         }
         match (&a.station, cmd) {
-            (Station::Brew(p), Some(Command::Click(s, right)))
-                if dist(aim.feet, center(*p)) <= 36. && at(w, *p) == Block::BrewingStand =>
-            {
+            (Station::Brew(p), Some(Command::Click(s, right))) => {
                 let b = self.stand(*p);
                 if let Slot::Brew(index) = s {
+                    if a.pack
+                        .cursor
+                        .is_some_and(|stack| !super::transfers::accepts(s, stack))
+                    {
+                        return true;
+                    }
                     let target = match index {
-                        0..=2 if a.pack.cursor.is_none_or(|s| s.id == 373) => {
-                            &mut b.bottles[index as usize]
-                        }
-                        3 if a
-                            .pack
-                            .cursor
-                            .is_none_or(|stack| super::transfers::accepts(s, stack)) =>
-                        {
-                            &mut b.ingredient
-                        }
+                        0..=2 => &mut b.bottles[usize::from(index)],
+                        3 => &mut b.ingredient,
                         _ => return true,
                     };
-                    let before = *target;
-                    if Pack::transfer(&mut a.pack.cursor, target, right)
-                        && index < 3
-                        && before.is_some_and(|s| {
-                            s.id == 373 && crate::alchemy::dose(s.meta as u16).is_some()
-                        })
-                        && a.pack.cursor.is_some_and(|s| Some(s) == before)
-                    {
-                        a.journal.award(crate::progress::Goal::Potion);
+                    if Pack::transfer(&mut a.pack.cursor, target, right) {
+                        a.brew_edited(b);
                     }
                 } else if matches!(s, Slot::Bag(_) | Slot::Belt(_)) {
                     a.pack.click(s, right, false, None);
                 }
-                a.gear.stand = Some(b.clone());
                 return true;
             }
-            (Station::Enchant(p), Some(Command::Enchant(index)))
-                if dist(aim.feet, center(*p)) <= 36. && at(w, *p) == Block::EnchantingTable =>
-            {
-                if let Some(target) = a.pack.cursor.as_mut()
-                    && target.spells().0 == 0
-                    && let Some(&cost) = a.gear.offers.get(index as usize)
+            // validate_station checked both the table identity and current
+            // room before this command. A changed price is a new decision.
+            (
+                Station::Enchant(p),
+                Some(Command::EnchantOffer {
+                    index,
+                    nonce,
+                    prices,
+                    target,
+                }),
+            ) => {
+                if nonce == a.gear.nonce
+                    && prices == a.gear.offers
+                    && target == a.pack.cursor
+                    && let Some(stack) = a.pack.cursor.as_mut()
+                    && stack.valid()
+                    && stack.count == 1
+                    && stack.spells().0 == 0
+                    && crate::item(stack.id).is_some_and(|item| stack.damage() <= item.wear)
+                    && let Some(&cost) = a.gear.offers.get(usize::from(index))
                     && a.gear.levels >= u32::from(cost)
-                    && let Some(ench) =
-                        enchant::roll(target.id, cost, a.gear.nonce ^ u64::from(index))
+                    && let Some(ench) = enchant::roll(stack.id, cost, nonce ^ u64::from(index))
                 {
-                    target.enchant(ench);
-                    a.gear.levels -= u32::from(cost);
+                    stack.enchant(ench);
+                    a.gear.spend_levels(cost);
                     a.gear.nonce = a.gear.nonce.wrapping_add(1);
-                    a.gear.offers = enchant::offers(w.seed() ^ a.gear.nonce, shelves(w, *p));
+                    a.gear.refresh_offers(w, *p);
                 }
                 return true;
             }
-            (Station::Enchant(p), Some(Command::Click(s, right)))
-                if dist(aim.feet, center(*p)) <= 36. && at(w, *p) == Block::EnchantingTable =>
-            {
+            (Station::Enchant(_), Some(Command::Click(s, right))) => {
                 if matches!(s, Slot::Belt(_) | Slot::Bag(_)) {
                     a.pack.click(s, right, false, None);
                 }
@@ -362,15 +434,50 @@ impl Life {
         }
         if let Some((h, p)) = aim.hit {
             let block = at(w, h);
+            if let Some(hand) = held
+                && let Some(action) = cauldron_use(block, hand)
+            {
+                if let Some((level, item)) = action.exchange
+                    && hand.valid()
+                    && self.change(w, h, Block::cauldron(level))
+                {
+                    a.journal.use_item(hand.id);
+                    out.changed = Some(h);
+                    a.interaction.tell(
+                        if matches!(item, 326 | 373) {
+                            Feedback::DrewWater
+                        } else {
+                            Feedback::PouredWater
+                        },
+                        self.time,
+                    );
+                    if a.mode != crate::progress::Mode::Creative {
+                        let result = Stack::one(item);
+                        if hand.count == 1 {
+                            a.pack.items.belt[slot] = Some(result);
+                        } else {
+                            consume(&mut a.pack.items.belt[slot]);
+                            if let Some(extra) = a.pack.items.insert(result) {
+                                self.drop_stack(aim.feet, extra);
+                            }
+                        }
+                    }
+                }
+                return true;
+            }
             if block == Block::BrewingStand {
-                a.station = Station::Brew(h);
-                a.gear.stand = Some(self.stand(h).clone());
+                if dist(aim.feet, center(h)) <= super::interactions::STATION_REACH_SQUARED {
+                    self.stand(h);
+                    a.station = Station::Brew(h);
+                }
                 return true;
             }
             if block == Block::EnchantingTable {
-                a.station = Station::Enchant(h);
-                a.gear.nonce = a.gear.nonce.wrapping_add(1);
-                a.gear.offers = enchant::offers(w.seed() ^ a.gear.nonce, shelves(w, h));
+                if dist(aim.feet, center(h)) <= super::interactions::STATION_REACH_SQUARED {
+                    a.station = Station::Enchant(h);
+                    a.gear.nonce = a.gear.nonce.wrapping_add(1);
+                    // act_from validates the new window and computes prices.
+                }
                 return true;
             }
             match (held.map(|s| s.id), block) {
@@ -379,6 +486,7 @@ impl Life {
                 (Some(259), Block::Tnt) => {
                     if self.machines.prime(w, h, self.time) {
                         wear_tool(&mut a.pack.items.belt[slot], 1);
+                        a.journal.use_item(259);
                         out.changed = Some(h);
                     }
                     return true;
@@ -391,36 +499,55 @@ impl Life {
                         if !self.gates.contains(&origin) {
                             self.gates.push(origin);
                         }
-                        for dx in -2..=2 {
-                            for dz in -2..=2 {
-                                self.environment
-                                    .mark([origin[0] + dx, origin[1], origin[2] + dz]);
+                        if let Some(field) = portals::active_field(w, origin) {
+                            for cell in field {
+                                self.environment.mark(cell);
+                                self.environment.wake(self.time, cell);
                             }
                         }
                         wear_tool(&mut a.pack.items.belt[slot], 1);
+                        a.journal.use_item(259);
                         out.changed = Some(origin);
                     } else if aim.can_place
                         && at(w, p) == Block::Air
                         && self.change(w, p, Block::Fire)
                     {
                         wear_tool(&mut a.pack.items.belt[slot], 1);
+                        a.journal.use_item(259);
                         out.changed = Some(p);
                     }
                     return true;
                 }
-                (Some(374), block) if block.is_water() => {
-                    consume(&mut a.pack.items.belt[slot]);
-                    if let Some(s) = a.pack.items.insert(Stack::one(373)) {
-                        self.drop_stack(aim.feet, s);
+                (Some(374), source) if source.water_material() == Block::Water => {
+                    let items = &mut a.pack.items;
+                    let water = Stack::one(373);
+                    if let Some(glass) = held.filter(|s| s.valid() && s.meta == 0) {
+                        if a.mode == crate::progress::Mode::Creative {
+                            // Keep the glass selected. Do not overwrite the
+                            // filled bottle on restoration or flood a full bag.
+                            if !items
+                                .belt
+                                .iter()
+                                .chain(&items.bag)
+                                .any(|s| *s == Some(water))
+                                && items.insert(water).is_none()
+                            {
+                                a.journal.use_item(glass.id);
+                                a.interaction.tell(Feedback::DrewWater, self.time);
+                            }
+                        } else {
+                            if glass.count == 1 {
+                                items.belt[slot] = Some(water);
+                            } else {
+                                consume(&mut items.belt[slot]);
+                                if let Some(s) = items.insert(water) {
+                                    self.drop_stack(aim.feet, s);
+                                }
+                            }
+                            a.journal.use_item(glass.id);
+                            a.interaction.tell(Feedback::DrewWater, self.time);
+                        }
                     }
-                    return true;
-                }
-                (Some(372), Block::SoulSand)
-                    if w.generator() == Generator::Nether && at(w, p) == Block::Air =>
-                {
-                    self.environment.plant(w, self.time, p, Block::NetherWart);
-                    consume(&mut a.pack.items.belt[slot]);
-                    out.changed = Some(p);
                     return true;
                 }
                 (_, bed)
@@ -446,26 +573,15 @@ impl Life {
                 _ => {}
             }
         }
-        if let Some(s) = held
-            && s.id == 373
-        {
-            let d = dose(s.meta as u16);
-            if let Some(d) = d
-                && d.splash
-            {
-                self.throw_bottle(
-                    [aim.feet[0], aim.feet[1] + 1.5, aim.feet[2]],
-                    aim.direction,
-                    s.meta as u16,
-                    Some(a.owner),
-                );
-                a.pack.items.belt[slot] = None;
-            } else {
-                if let Some(d) = d {
-                    a.apply(d)
-                }
-                a.pack.items.belt[slot] = Some(Stack::one(374));
-            }
+        if let Some(meta) = held.and_then(crate::alchemy::splash_meta) {
+            self.throw_bottle(
+                [aim.feet[0], aim.feet[1] + 1.5, aim.feet[2]],
+                aim.direction,
+                meta,
+                Some(a.owner),
+            );
+            a.pack.items.belt[slot] = None;
+            a.journal.use_item(373);
             return true;
         }
         false

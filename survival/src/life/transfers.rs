@@ -1,7 +1,7 @@
 //! Inventory gestures are atomic host actions. Only slot addresses travel
 //! from the client. Read the actual stacks after checking the live station.
 use super::*;
-use crate::{SMELTING, item, progress::Mode};
+use crate::{item, progress::Mode};
 
 /// One bit per writable address. A sweep is one bounded, duplicate-free
 /// action even when the pointer crosses a whole chest between server ticks.
@@ -9,6 +9,17 @@ use crate::{SMELTING, item, progress::Mode};
 pub struct Spread(u128);
 
 impl Spread {
+    // Protocol 24 uses bits 0..=108 for slots. Keep those positions and
+    // the original zero-flag finite sweep, including on older clients.
+    const STYLE: u128 = 3 << 126;
+    pub const CREATIVE_ONE: Self = Self(1 << 126);
+    pub const CREATIVE_EVEN: Self = Self(2 << 126);
+    pub const CREATIVE_FILL: Self = Self(Self::STYLE);
+
+    pub fn is_creative(self) -> bool {
+        self.0 & Self::STYLE != 0
+    }
+
     fn addresses() -> impl Iterator<Item = (u128, Slot)> {
         (0..9)
             .map(Slot::Belt)
@@ -23,19 +34,39 @@ impl Spread {
     }
 
     pub fn count(self) -> u8 {
-        self.0.count_ones() as u8
+        (self.0 & !Self::STYLE).count_ones() as u8
     }
 
     fn fits(slot: Slot, held: Stack, dest: Option<Stack>) -> bool {
-        accepts(slot, held)
+        held.valid()
+            && accepts(slot, held)
             && dest.is_none_or(|s| {
                 s.matches(held) && item(s.id).is_some_and(|def| s.count < def.limit)
             })
     }
 
-    /// Cap the preview in pointer order, before sending the set to the host.
+    /// Use the same limit and portion for the drag preview and the host.
+    /// With a Creative template even a single item can paint every target.
+    pub fn placement(self, slot: Slot, held: Stack, dest: Option<Stack>) -> Option<Stack> {
+        if !Self::fits(slot, held, dest) {
+            return None;
+        }
+        let limit = item(held.id)?.limit;
+        let amount = match Self(self.0 & Self::STYLE) {
+            Self::CREATIVE_EVEN => (held.count / self.count().max(1)).max(1),
+            Self::CREATIVE_FILL => limit,
+            _ => 1,
+        };
+        let count = dest
+            .map_or(0, |s| s.count)
+            .saturating_add(amount)
+            .min(limit);
+        Some(Stack { count, ..held })
+    }
+
+    /// Cap finite previews in pointer order, before sending the set to the host.
     pub fn visit(&mut self, slot: Slot, held: Stack, dest: Option<Stack>) -> bool {
-        if self.count() < held.count
+        if (self.is_creative() || self.count() < held.count)
             && Self::fits(slot, held, dest)
             && let Some((bit, _)) = Self::addresses().find(|&(_, s)| s == slot)
             && self.0 & bit == 0
@@ -47,30 +78,69 @@ impl Spread {
     }
 }
 
+fn shared(slot: Slot) -> bool {
+    matches!(slot, Slot::Chest(_) | Slot::SmeltInput | Slot::Fuel)
+}
+
 enum Output {
     Cursor,
     Slot(Slot),
 }
 
+// Only the belt is visible alongside the Creative catalog. A late
+// transfer from the table must not move items into an invisible grid.
+pub(super) fn on_palette(cmd: Command) -> bool {
+    match cmd {
+        Command::Click(s, _) | Command::QuickMove(s) | Command::SwapBelt(s, _) => {
+            matches!(s, Slot::Belt(_))
+        }
+        Command::MoveStack(from, to) => matches!((from, to), (Slot::Belt(_), Slot::Belt(_))),
+        Command::TakeOutput(_) => false,
+        // The first nine addresses are the only writable palette cells.
+        Command::Spread(targets) => {
+            targets.is_creative() && targets.0 & !(Spread::STYLE | 0x1ff) == 0
+        }
+        _ => true,
+    }
+}
+
 pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
     match slot {
         Slot::Armor(i) => (298..318).contains(&stack.id) && (stack.id - 298) % 4 == u16::from(i),
-        Slot::Brew(0..=2) => stack.id == 373,
-        Slot::Brew(3) => stack.id != 373,
-        Slot::Fuel => item(stack.id).is_some_and(|def| def.fuel > 0),
+        Slot::Brew(0..=2) => crate::alchemy::bottle_meta(stack).is_some(),
+        Slot::Brew(3) => crate::alchemy::ingredient(stack),
+        Slot::Brew(_) => false,
+        Slot::Fuel => stack.fuel_ticks() > 0,
         Slot::CraftResult | Slot::SmeltResult => false,
         _ => true,
     }
 }
 
 impl Life {
-    pub(super) fn transfer_action(
-        &mut self,
-        w: &mut World,
-        actor: &mut Explorer,
-        feet: Point,
-        cmd: Command,
-    ) -> bool {
+    pub(super) fn transfer_action(&mut self, actor: &mut Explorer, cmd: Command) -> bool {
+        let cmd = match cmd {
+            // The sender can request a Creative gesture, never grant it.
+            Command::Spread(targets) if targets.is_creative() && actor.mode != Mode::Creative => {
+                return true;
+            }
+            Command::CatalogSlot {
+                slot,
+                expected,
+                index,
+            } => {
+                if actor.mode != Mode::Creative
+                    || !matches!(actor.station, Station::Pack)
+                    || actor.pack.items.belt.get(usize::from(slot)) != Some(&expected)
+                {
+                    return true;
+                }
+                match index {
+                    Some(index) => Command::CreativeAssign(index, slot),
+                    None => Command::QuickMove(Slot::Belt(slot)),
+                }
+            }
+            other => other,
+        };
         if !matches!(
             cmd,
             Command::Spread(_)
@@ -86,20 +156,11 @@ impl Life {
         if actor.vitals.health == 0 || actor.journey.ending == crate::encounter::Ending::Reading {
             return true;
         }
-        let accessible = |p| dist(feet, center(p)) <= super::interactions::STATION_REACH_SQUARED;
-        let valid = match actor.station {
-            Station::Pack => true,
-            Station::Table(p) => accessible(p) && at(w, p).launch_id() == 58,
-            Station::Chest(p) => accessible(p) && at(w, p) == Block::Chest,
-            Station::Brew(p) => accessible(p) && at(w, p) == Block::BrewingStand,
-            Station::Furnace(p) => accessible(p) && at(w, p).is_furnace(),
-            Station::Enchant(p) => accessible(p) && at(w, p) == Block::EnchantingTable,
-            _ => return true,
+        let previous = match actor.station {
+            Station::Closed | Station::Sign(_) => return true,
+            Station::Furnace(p) => self.forge(p).input,
+            _ => None,
         };
-        if !valid {
-            self.close(actor, feet);
-            return true;
-        }
         match cmd {
             Command::CreativeAssign(index, slot)
                 if actor.mode == Mode::Creative && matches!(actor.station, Station::Pack) =>
@@ -138,9 +199,15 @@ impl Life {
                     let Some(held) = cursor else { break };
                     if targets.0 & bit != 0
                         && let Some(dest) = self.slot(actor, slot)
-                        && Spread::fits(slot, held, *dest)
+                        && let Some(next) = targets.placement(slot, held, *dest)
                     {
-                        Pack::transfer(&mut cursor, dest, true);
+                        *dest = Some(next);
+                        if !targets.is_creative() {
+                            cursor = (held.count > 1).then_some(Stack {
+                                count: held.count - 1,
+                                ..held
+                            });
+                        }
                     }
                 }
                 actor.pack.cursor = cursor;
@@ -151,8 +218,10 @@ impl Life {
             Command::TakeOutput(slot) => self.output(actor, slot, Output::Cursor),
             _ => {}
         }
-        if let Station::Brew(p) = actor.station {
-            actor.gear.stand = Some(self.stand(p).clone());
+        match actor.station {
+            Station::Furnace(p) => self.forge(p).input_changed(previous),
+            Station::Brew(p) => actor.brew_edited(self.stand(p)),
+            _ => {}
         }
         true
     }
@@ -188,27 +257,29 @@ impl Life {
         let Some(mut source) = self.slot(actor, from).copied() else {
             return;
         };
-        let original = source;
         let Some(target) = self.slot(actor, to) else {
             return;
         };
         if source.is_some_and(|s| !accepts(to, s)) || target.is_some_and(|s| !accepts(from, s)) {
             return;
         }
+        let original = (source, *target);
         if swap {
             std::mem::swap(&mut source, target);
         } else if source.is_some() {
             Pack::transfer(&mut source, target, false);
         }
+        let destination = *target;
+        // Either direction can withdraw during a swap. Moving between
+        // two shared slots or sorting private slots never counts.
+        if shared(from) && matches!(to, Slot::Belt(_) | Slot::Bag(_)) {
+            actor.journal.withdrawn(original.0, source);
+        } else if shared(to) && matches!(from, Slot::Belt(_) | Slot::Bag(_)) {
+            actor.journal.withdrawn(original.1, destination);
+        }
         // Both slots were resolved on this tick. No other player can change
         // the station during this command.
         *self.slot(actor, from).unwrap() = source;
-        if matches!(from, Slot::Brew(0..=2))
-            && source != original
-            && original.is_some_and(|s| crate::alchemy::dose(s.meta as u16).is_some())
-        {
-            actor.journal.award(crate::progress::Goal::Potion);
-        }
     }
 
     fn output(&mut self, actor: &mut Explorer, slot: Slot, destination: Output) {
@@ -238,7 +309,8 @@ impl Life {
                 if dest.is_none_or(|s| s.matches(stack))
                     && Pack::transfer(&mut furnace.output, dest, false)
                 {
-                    actor.journal.smelted(stack.id);
+                    let left = furnace.output;
+                    self.claim_smelted(actor, *p, stack, left);
                 }
             }
             _ => {}
@@ -264,13 +336,7 @@ impl Life {
                 }
             }
             (Slot::SmeltResult, Station::Furnace(p)) => {
-                let furnace = self.forge(*p);
-                if let Some(stack) = furnace.output {
-                    furnace.output = pack.items.insert(stack);
-                    if furnace.output != Some(stack) {
-                        actor.journal.smelted(stack.id);
-                    }
-                }
+                self.collect_smelted(actor, *p);
             }
             _ => {}
         }
@@ -297,11 +363,8 @@ impl Life {
         let mut carried = Some(stack);
         if !matches!(from, Slot::Belt(_) | Slot::Bag(_)) {
             carried = actor.pack.items.insert(stack);
-            if matches!(from, Slot::Brew(0..=2))
-                && carried != Some(stack)
-                && crate::alchemy::dose(stack.meta as u16).is_some()
-            {
-                actor.journal.award(crate::progress::Goal::Potion);
+            if shared(from) {
+                actor.journal.withdrawn(Some(stack), carried);
             }
         } else {
             let mut targets = Vec::new();
@@ -313,14 +376,15 @@ impl Life {
                 {
                     targets.push(Slot::Armor(((stack.id - 298) % 4) as u8))
                 }
-                Station::Furnace(_)
-                    if SMELTING.binary_search_by_key(&stack.id, |r| r.0).is_ok() =>
-                {
+                Station::Furnace(_) if crate::Furnace::result_for(stack).is_some() => {
                     targets.push(Slot::SmeltInput)
                 }
                 Station::Furnace(_) if accepts(Slot::Fuel, stack) => targets.push(Slot::Fuel),
-                Station::Brew(_) if stack.id == 373 => targets.extend((0..3).map(Slot::Brew)),
-                Station::Brew(_) => targets.push(Slot::Brew(3)),
+                Station::Brew(_) if accepts(Slot::Brew(0), stack) => {
+                    targets.extend((0..3).map(Slot::Brew))
+                }
+                Station::Brew(_) if accepts(Slot::Brew(3), stack) => targets.push(Slot::Brew(3)),
+                Station::Brew(_) => return,
                 _ if matches!(from, Slot::Bag(_)) => targets.extend((0..9).map(Slot::Belt)),
                 _ => targets.extend((0..27).map(Slot::Bag)),
             }

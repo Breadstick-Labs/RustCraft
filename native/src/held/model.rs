@@ -2,10 +2,11 @@ use super::{Grip, Quat, Stack, Vec3, Vertex, grip};
 use crate::{avatars, item_art};
 use std::sync::OnceLock;
 
-pub(super) fn append(
+pub(crate) fn append(
     out: &mut Vec<Vertex>,
     stack: Option<Stack>,
     pose: Option<u8>,
+    raised: bool,
     center: Vec3,
     rotation: Quat,
     scale: f32,
@@ -18,10 +19,27 @@ pub(super) fn append(
                 avatars::miniature(out, [0.; 3], 0., stack);
                 let plant = rustcraft_voxel::Block::from_item(stack.id, stack.meta)
                     .is_some_and(crate::terrain::plant);
-                size *= 16. / if plant { 0.41 } else { 0.28 };
+                let width = if plant { 0.41 } else { 0.28 };
+                size *= 16. / width;
+                // Hold short plants by their stem and support thin fixtures
+                // on the palm. Offsets are in model texels, before posing.
+                let lift = match (stack.id, stack.meta) {
+                    (31, 1) | (39 | 40, _) => 4.,
+                    (31 | 32 | 104 | 105 | 115, _) => 2.5,
+                    (27 | 28 | 66 | 70 | 72 | 96 | 111, _) => 3.5,
+                    (44 | 137 | 138 | 145 | 147, _) => 2.,
+                    (117, _) => 3.,
+                    (55 | 63 | 68 | 69 | 77 | 93 | 94, _) => 4.,
+                    _ => 0.,
+                };
+                if lift != 0. {
+                    for v in &mut out[start..] {
+                        v.pos[1] += lift * (width / 16.);
+                    }
+                }
             }
             Grip::Bow => bow(out, pose),
-            _ => out.extend_from_slice(sprite(stack)),
+            _ => out.extend_from_slice(sprite(stack, raised)),
         }
     } else {
         // Same skin layout and second clothing layer as the explorer.
@@ -34,11 +52,20 @@ pub(super) fn append(
     }
 }
 
-fn sprite(stack: Stack) -> &'static [Vertex] {
+fn sprite(stack: Stack, raised: bool) -> &'static [Vertex] {
     static MODELS: [OnceLock<Vec<Vertex>>; 256] = [const { OnceLock::new() }; 256];
+    static OPEN: [OnceLock<Vec<Vertex>>; 256] = [const { OnceLock::new() }; 256];
+    let open = raised && stack.id == 373 && rustcraft_survival::life::consumable_stack(stack);
+    let cache = if open { &OPEN } else { &MODELS };
     let [ox, oy] = item_art::sprite_origin(stack);
-    MODELS[(oy + ox / 16) as usize].get_or_init(|| {
-        let sheet = item_art::sprite_sheet();
+    cache[(oy + ox / 16) as usize].get_or_init(|| {
+        let bottle;
+        let (sheet, ox, oy) = if open {
+            bottle = item_art::open_bottle(stack);
+            (&bottle, 0, 0)
+        } else {
+            (item_art::sprite_sheet(), ox, oy)
+        };
         let sample = |x: i32, y: i32| -> Option<[u8; 3]> {
             if !(0..16).contains(&x) || !(0..16).contains(&y) {
                 return None;
@@ -54,8 +81,9 @@ fn sprite(stack: Stack) -> &'static [Vertex] {
         } else {
             Quat::IDENTITY
         };
-        // Rows of identical texels share their front and back faces.
-        // Only the exposed perimeter needs walls, including internal holes.
+        // Adjacent rows need the same edge vertices even across runs of
+        // identical color. A long edge meeting two shorter ones can leave
+        // a pixel of sky between them after perspective projection.
         let mut face = |mid: Vec3, u: Vec3, v: Vec3, rgb: [u8; 3], shade: f32| {
             let color = rgb.map(|c| f32::from(c) * shade / 255.);
             for point in [
@@ -80,13 +108,9 @@ fn sprite(stack: Stack) -> &'static [Vertex] {
             for x in 0..16 {
                 let Some(rgb) = sample(x, y) else { continue };
                 let pixel = Vec3::new(x as f32 + 0.5 - cx, cy - y as f32 - 0.5, 0.);
-                if sample(x - 1, y) != Some(rgb) {
-                    let run = (x..16).take_while(|i| sample(*i, y) == Some(rgb)).count() as f32;
-                    let u = Vec3::X * (0.5 * run);
-                    let mid = pixel + u - Vec3::X * 0.5;
-                    face(mid + half, u, Vec3::Y * 0.5, rgb, 1.);
-                    face(mid - half, -u, Vec3::Y * 0.5, rgb, 0.94);
-                }
+                face(pixel + half, Vec3::X * 0.5, Vec3::Y * 0.5, rgb, 1.);
+                face(pixel - half, -Vec3::X * 0.5, Vec3::Y * 0.5, rgb, 0.94);
+                // Only the exposed perimeter needs walls, including internal holes.
                 for (dx, dy) in [(0, -1), (-1, 0), (1, 0), (0, 1)] {
                     if sample(x + dx, y + dy).is_none() {
                         let n = Vec3::new(dx as f32, -dy as f32, 0.);
@@ -97,6 +121,108 @@ fn sprite(stack: Stack) -> &'static [Vertex] {
         }
         out
     })
+}
+
+#[test]
+fn extruded_sprites_have_no_partial_edges() {
+    // Each triangle edge needs a complete reverse edge. Two shorter ones
+    // can round to different screen pixels, even when collinear in 3D.
+    let check = |stack, raised| {
+        let (triangles, tail) = sprite(stack, raised).as_chunks::<3>();
+        assert!(tail.is_empty() && !triangles.is_empty());
+        let mut edges = std::collections::HashMap::new();
+        for triangle in triangles {
+            let [a, b, c] = triangle.map(|v| v.pos.map(f32::to_bits));
+            for (s, t) in [(a, b), (b, c), (c, a)] {
+                assert_ne!(s, t);
+                *edges.entry((s.min(t), s.max(t))).or_insert(0) += if s < t { 1 } else { -1 };
+            }
+        }
+        assert!(
+            edges.values().all(|&n| n == 0),
+            "{stack:?}, raised={raised}"
+        );
+    };
+    for def in rustcraft_survival::ITEMS {
+        let stack = Stack::one(def.id);
+        if matches!(grip(Some(stack)), Grip::Item | Grip::Tool) {
+            check(stack, false);
+        }
+    }
+    check(Stack::one(373), true);
+}
+
+#[test]
+fn only_raised_drinkable_bottles_lose_the_stopper() {
+    let top = |mesh: &[Vertex]| mesh.iter().map(|v| v.pos[1]).fold(f32::MIN, f32::max);
+    let mut opened = std::collections::HashSet::new();
+    for meta in [0, 16, 32, 64, 8192, 8193, 8225, 8257, 16384, 16420, 65536] {
+        let stack = Stack {
+            meta,
+            ..Stack::one(373)
+        };
+        let closed = sprite(stack, false);
+        let raised = sprite(stack, true);
+        if rustcraft_survival::life::consumable_stack(stack) {
+            assert_eq!(top(closed), 8.);
+            assert_eq!(top(raised), 7.);
+            let colors: Vec<_> = raised.iter().map(|v| v.color.map(f32::to_bits)).collect();
+            assert!(opened.insert(colors), "identical open bottle at {meta}");
+        } else {
+            assert!(std::ptr::eq(closed, raised));
+        }
+        assert!(std::ptr::eq(closed, sprite(stack, false)));
+    }
+    assert_eq!(opened.len(), 8);
+}
+
+#[test]
+fn short_plants_keep_painted_texels_inside_the_resting_frame() {
+    use super::Equip;
+    use glam::Vec2;
+    let atlas = crate::textures::original();
+    let variants = crate::textures::variants::row(&atlas);
+    for id in [31, 32, 39, 40, 104, 105, 115] {
+        for meta in 0..if id == 31 { 3 } else { 1 } {
+            let stack = Stack {
+                meta,
+                ..Stack::one(id)
+            };
+            for aspect in [16. / 9., 4. / 3., 9. / 16., 21. / 9.] {
+                let mut mesh = Vec::new();
+                Equip::default()
+                    .view(Some(stack), None, 0., Vec2::ZERO, aspect, None)
+                    .vertices(&mut mesh);
+                let tile = mesh[0].tile & 511;
+                let (image, row) = if tile >= crate::textures::variants::START {
+                    (&variants, 0)
+                } else {
+                    (&atlas, tile / 16)
+                };
+                let start = Vec3::from(mesh[5].pos);
+                let across = (Vec3::from(mesh[2].pos) - start) / 16.;
+                let down = (Vec3::from(mesh[0].pos) - start) / 16.;
+                let mut visible = 0;
+                for y in 0..16 {
+                    for x in 0..16 {
+                        if image[(tile % 16 * 16 + x, row * 16 + y)][3] < 128 {
+                            continue;
+                        }
+                        let p = start + across * (x as f32 + 0.5) + down * (y as f32 + 0.5);
+                        let screen =
+                            Vec2::splat(0.5) + Vec2::new(p.x / aspect, -p.y) * (0.8 / -p.z);
+                        if screen.cmpge(Vec2::splat(0.5)).all() && screen.cmplt(Vec2::ONE).all() {
+                            visible += 1;
+                        }
+                    }
+                }
+                assert!(
+                    visible >= 8,
+                    "{id}:{meta} at {aspect} has only {visible} visible texels"
+                );
+            }
+        }
+    }
 }
 
 fn bow(out: &mut Vec<Vertex>, pose: Option<u8>) {
@@ -125,13 +251,11 @@ fn bow(out: &mut Vec<Vertex>, pose: Option<u8>) {
         let tip = Vec3::new(3.2 + draw * 1.5, sign * (9.5 - draw), 0.);
         segment(Vec3::ZERO, mid, 0.64, wood);
         segment(mid, tip, 0.5, wood);
+        segment(mid.lerp(tip, 0.82), tip, 0.55, [0.39, 0.23, 0.14]);
         segment(tip, nock, 0.1, string);
     }
     segment(-Vec3::Y * 1.7, Vec3::Y * 1.7, 0.77, [0.31, 0.19, 0.12]);
     if pose.is_some() {
-        let end = nock - Vec3::X * 15.;
-        segment(end, nock, 0.16, wood);
-        segment(end, end + Vec3::X * 1.4, 0.5, [0.69, 0.74, 0.75]);
-        segment(nock - Vec3::X * 2., nock, 0.44, string);
+        avatars::projectiles::nocked_arrow(out, nock);
     }
 }

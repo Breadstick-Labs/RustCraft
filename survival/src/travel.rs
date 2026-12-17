@@ -1,3 +1,4 @@
+mod landing;
 use crate::life::{Cell, Explorer, Life, Point};
 use rustcraft_voxel::{Block, Generator, World, portals};
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,14 @@ pub struct Journey {
     pub ending: crate::encounter::Ending,
     charge: u8,
     cooldown: u16,
+    // Transient cause of the same-tick transfer. Death also returns home,
+    // and the persisted ending flag only controls the first showing.
+    #[serde(skip)]
+    crossed_exit: bool,
+    /// Derived from the saved Overworld when resuming or entering a portal.
+    /// The host also supplies it to graphical clients away from home.
+    #[serde(skip)]
+    pub home_emeralds: bool,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Travel {
@@ -46,8 +55,16 @@ pub struct Travel {
     pub return_home: bool,
 }
 impl Journey {
+    pub fn emerald_market(&self, here: Generator) -> bool {
+        match here {
+            Generator::Nether | Generator::End => self.home_emeralds,
+            _ => here.has_emeralds(),
+        }
+    }
+
     pub fn teleported(&mut self, dimension: Dimension) {
         self.dimension = dimension;
+        self.crossed_exit = false;
         self.charge = 0;
         self.cooldown = 10;
     }
@@ -63,7 +80,9 @@ impl Journey {
             return None;
         }
         let dest = match b {
-            Block::NetherPortal if self.dimension != Dimension::End => {
+            Block::NetherPortal
+                if self.dimension != Dimension::End && portals::active_at(w, [x, y, z]) =>
+            {
                 self.charge = self.charge.saturating_add(1);
                 if self.charge < 80 {
                     return None;
@@ -87,6 +106,7 @@ impl Journey {
             }
         };
         let return_home = self.dimension == Dimension::End;
+        self.crossed_exit = return_home;
         if return_home && self.ending == crate::encounter::Ending::Unseen {
             self.ending = crate::encounter::Ending::Reading;
         }
@@ -102,6 +122,10 @@ impl Journey {
 }
 impl Life {
     pub fn arrive(&mut self, world: &mut World, a: &mut Explorer, t: Travel) -> Point {
+        // Re-entering a parked layer is distinct from resuming a save
+        // in that same layer, where the current throw is still valid.
+        self.cancel_pearls(a.owner);
+        let crossed_exit = std::mem::take(&mut a.journey.crossed_exit);
         match t.dest {
             Dimension::Nether => {
                 a.journal.award(crate::progress::Goal::Nether);
@@ -109,59 +133,17 @@ impl Life {
             Dimension::End => {
                 a.journal.award(crate::progress::Goal::End);
             }
-            Dimension::Overworld
-                if t.return_home && a.journey.ending == crate::encounter::Ending::Reading =>
-            {
+            Dimension::Overworld if t.return_home && crossed_exit => {
                 a.journal.award(crate::progress::Goal::Dragon);
             }
             _ => {}
         }
-        let goal = match t.dest {
-            Dimension::End => rustcraft_voxel::realms::END_ARRIVAL,
-            Dimension::Overworld if t.return_home => a
-                .bed
-                .filter(|&[x, y, z]| world.get(x, y, z).launch_id() == 26)
-                .map(|[x, y, z]| [x, y + 1, z])
-                .unwrap_or_else(|| world.generator().spawn(world.seed())),
-            dest => {
-                let target = portals::scale_nether(t.from, dest == Dimension::Nether);
-                let distance = |p: Cell| {
-                    p.into_iter()
-                        .zip(target)
-                        .map(|(a, b)| i64::from(a.abs_diff(b)).pow(2))
-                        .sum::<i64>()
-                };
-                let found = self
-                    .gates
-                    .iter()
-                    .copied()
-                    .filter(|p| {
-                        p[0].abs_diff(target[0]) <= 128
-                            && p[2].abs_diff(target[2]) <= 128
-                            && world.get(p[0], p[1], p[2]) == Block::NetherPortal
-                    })
-                    .min_by_key(|p| distance(*p));
-                found.unwrap_or_else(|| {
-                    let mut best = target;
-                    best[1] = best[1].clamp(5, 119);
-                    if let Some(y) = (4..120)
-                        .filter(|&y| {
-                            world.get(best[0], y - 1, best[2]).is_solid()
-                                && world.get(best[0], y, best[2]) == Block::Air
-                                && world.get(best[0], y + 1, best[2]) == Block::Air
-                        })
-                        .min_by_key(|y| y.abs_diff(best[1]))
-                    {
-                        best[1] = y;
-                    }
-                    let gate = portals::build_gate(world, best);
-                    self.gates.push(gate);
-                    gate
-                })
-            }
-        };
         a.mount = None;
         a.reset_fall();
-        [goal[0] as f32 + 0.5, goal[1] as f32, goal[2] as f32 + 0.5]
+        match t.dest {
+            Dimension::End => self.end_landing(world),
+            Dimension::Overworld if t.return_home => a.home_position(world),
+            dest => self.linked_landing(world, t.from, dest == Dimension::Nether),
+        }
     }
 }

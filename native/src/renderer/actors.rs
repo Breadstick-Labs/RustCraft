@@ -1,12 +1,18 @@
 //! Batch shared creature models separately from dynamic geometry such as
 //! players, world items and block particles.
+#[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+mod capture;
+mod collections;
+mod leads;
+mod signals;
+mod spawners;
 use web_time::Instant;
 
 use super::{
     ActorFrame,
     columns::Columns,
     debris::{Burst, Chip},
-    motion::{Instance, Motion},
+    motion::{Arrows, Instance, Motion},
     pipeline::{Bindings, Pipelines},
 };
 use crate::{
@@ -15,7 +21,7 @@ use crate::{
     terrain::Vertex,
 };
 use rustcraft_net::MAX_PEERS;
-use rustcraft_survival::life::{Body, Creature, Entity};
+use rustcraft_survival::life::{Body, Collection, Creature, Entity};
 use std::{
     collections::{HashMap, VecDeque},
     ops::Range,
@@ -23,20 +29,154 @@ use std::{
 use wgpu::util::DeviceExt;
 
 pub(super) const MAX_ACTORS: usize = 512;
+// A body can wear four separate armor layers and carry one item.
+const INSTANCE_LIMIT: usize = MAX_ACTORS * 6 + spawners::LIMIT;
 pub(super) const MAX_OFFSETS: usize = MAX_ACTORS + MAX_PEERS + 1;
 
-/// The upper 12 bits are free after lighting. Store a one-based index so a
-/// whole item can move between snapshots without growing every vertex.
+// Offset copies in the rotating item's local space. They share one motion
+// sample, light probe, shadow and authoritative entity, even at count 64.
+fn pile(vertices: &mut Vec<Vertex>, at: [f32; 3], yaw: f32, stack: rustcraft_survival::Stack) {
+    const OFFSETS: [[f32; 3]; 4] = [
+        [0.14, 0.10, -0.09],
+        [-0.10, 0.06, 0.13],
+        [0.09, 0.15, 0.12],
+        [-0.13, 0.12, -0.11],
+    ];
+    let start = vertices.len();
+    avatars::miniature(vertices, at, yaw, stack);
+    if stack.count <= 1 {
+        return;
+    }
+    let end = vertices.len();
+    let turn = glam::Quat::from_rotation_y(-yaw);
+    let copies = usize::from(stack.count.div_ceil(16)).min(4);
+    for offset in &OFFSETS[..copies] {
+        let shift = turn * glam::Vec3::from_array(*offset);
+        let first = vertices.len();
+        vertices.extend_from_within(start..end);
+        for v in &mut vertices[first..] {
+            v.pos = (glam::Vec3::from_array(v.pos) + shift).to_array();
+        }
+    }
+}
+
+#[test]
+fn pile_copy_counts_are_stable_for_both_blocks_and_sprites() {
+    use rustcraft_survival::Stack;
+    for id in [45, 264] {
+        let mut mesh = Vec::new();
+        avatars::miniature(&mut mesh, [0.; 3], 0., Stack::one(id));
+        let size = mesh.len();
+        assert_ne!(size, 0);
+        for (count, copies) in [
+            (1, 1),
+            (2, 2),
+            (5, 2),
+            (16, 2),
+            (17, 3),
+            (32, 3),
+            (33, 4),
+            (48, 4),
+            (49, 5),
+            (64, 5),
+        ] {
+            mesh.clear();
+            pile(
+                &mut mesh,
+                [0.; 3],
+                0.8,
+                Stack {
+                    count,
+                    ..Stack::one(id)
+                },
+            );
+            assert_eq!(mesh.len(), size * copies);
+            for i in 1..copies {
+                let offset = glam::Vec3::from(mesh[i * size].pos) - glam::Vec3::from(mesh[0].pos);
+                assert!((0.1..0.25).contains(&offset.length()));
+            }
+        }
+    }
+}
+
+/// Bits 20..29 hold a one-based index so an entire item can move
+/// between snapshots without increasing the vertex stride.
 fn interpolate(vertices: &mut [Vertex], offsets: &mut Vec<[f32; 4]>, offset: [f32; 4]) {
+    const { assert!(MAX_OFFSETS < 1023) }
     offsets.push(offset);
+    debug_assert!(offsets.len() <= MAX_OFFSETS);
     let index = (offsets.len() as u32) << 20;
     for v in vertices {
-        v.tile = (v.tile & 0xfffff) | index;
+        v.tile = (v.tile & !crate::terrain::MOTION) | index;
+    }
+}
+
+/// A small, solid enamel heart tracks the same motion as the animal. It
+/// turns with the camera, bobs on the simulation clock and stays occluded
+/// by terrain. No extra instances are needed while a pen is idle.
+fn courtship_marker(vertices: &mut Vec<Vertex>, entity: &Entity, tick: u64, yaw: f32) {
+    let phase = ((tick % 32 + entity.id % 32) % 32) as f32 * std::f32::consts::TAU / 32.;
+    let height = match entity.body {
+        Body::Creature(Creature::Chicken) => 1.13,
+        Body::Creature(Creature::Sheep) => 1.60,
+        Body::Creature(Creature::Cow | Creature::Mooshroom) => 1.70,
+        _ => 1.55,
+    } + phase.sin() * 0.05;
+    let unit = 0.038 + 0.003 * (phase * 2.).cos();
+    let mut band = |x: f32, y: f32, width: f32, color| {
+        avatars::cuboid(
+            vertices,
+            entity.at,
+            yaw,
+            [x * unit, height + y * unit, 0.],
+            [width * 0.5 * unit, unit * 0.5, unit * 0.54],
+            color,
+        );
+    };
+    band(-1.75, 2., 2., [1., 0.58, 0.48]);
+    band(1.75, 2., 2., [1., 0.36, 0.31]);
+    band(0., 1., 7., [1., 0.26, 0.25]);
+    band(0., 0., 7., [0.99, 0.15, 0.21]);
+    band(0., -1., 5., [0.94, 0.12, 0.2]);
+    band(0., -2., 3., [0.83, 0.09, 0.18]);
+    band(0., -3., 1., [0.71, 0.07, 0.15]);
+}
+
+#[test]
+fn heart_faces_the_camera_and_floats_clear_of_the_head() {
+    let mut life = rustcraft_survival::life::Life::default();
+    for kind in [
+        Creature::Chicken,
+        Creature::Wolf,
+        Creature::Cow,
+        Creature::Sheep,
+        Creature::Pig,
+        Creature::Mooshroom,
+    ] {
+        life.entity([0.; 3], Body::Creature(kind), 4);
+        let e = life.entities.last().unwrap();
+        let base = match kind {
+            Creature::Chicken => 0.84,
+            Creature::Sheep => 1.30,
+            Creature::Cow | Creature::Mooshroom => 1.41,
+            _ => 1.24,
+        };
+        for step in 0..32 {
+            let yaw = step as f32 * std::f32::consts::TAU / 32.;
+            let mut v = Vec::new();
+            courtship_marker(&mut v, e, step, yaw);
+            assert_eq!(v.len(), 7 * 36);
+            assert!(v.iter().all(|v| {
+                let [x, y, z] = v.pos;
+                y > base && y < base + 0.6 && (x * yaw.sin() - z * yaw.cos()).abs() < 0.025
+            }));
+        }
     }
 }
 
 #[derive(Default)]
 struct Gait {
+    look: avatars::look::Look,
     name: String,
     from: [f32; 3],
     feet: [f32; 3],
@@ -48,6 +188,7 @@ impl Gait {
         // Peer slots can change owners when players enter or leave view.
         if self.name != name || glam::Vec3::from(self.feet).distance_squared(feet.into()) > 4. {
             name.clone_into(&mut self.name);
+            self.look = Default::default();
             self.from = feet;
             self.feet = feet;
             self.phase = 0.;
@@ -64,17 +205,19 @@ impl Gait {
 
 struct Herd {
     model: wgpu::Buffer,
+    fit: spawners::Fit,
     count: u32,
     instances: Vec<Instance>,
     range: Range<u32>,
 }
 
 impl Herd {
-    fn new(device: &wgpu::Device, key: CreatureModel) -> Self {
+    fn new(device: &wgpu::Device, key: CreatureModel, ornate: bool) -> Self {
         let mut mesh = Vec::new();
-        key.append(&mut mesh, [0.; 3]);
+        key.append_with_style(&mut mesh, [0.; 3], ornate);
         Self {
             count: mesh.len() as u32,
+            fit: spawners::Fit::new(&mesh),
             model: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Creature model"),
                 contents: bytemuck::cast_slice(&mesh),
@@ -88,13 +231,22 @@ impl Herd {
 
 pub(super) struct Actors {
     pub contacts: Contacts,
+    pub(super) ornate: bool,
     bursts: VecDeque<Burst>,
+    pulls: collections::Pulls,
     chips: Vec<Chip>,
     chip_buffer: Option<(wgpu::Buffer, u32)>,
     gait: [Gait; MAX_PEERS + 1],
     sampled: Instant,
+    // A staged shoot advances exactly once per output frame. Keep model
+    // submission in first-appearance order for coincident surfaces.
+    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    capture_order: Option<Vec<CreatureModel>>,
+    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    capture: capture::Cast,
     motion: HashMap<u64, Motion>,
     previous_motion: HashMap<u64, Motion>,
+    arrows: Arrows,
     offsets: Vec<[f32; 4]>,
 
     instance_buffer: wgpu::Buffer,
@@ -106,21 +258,28 @@ pub(super) struct Actors {
 }
 
 impl Actors {
-    pub fn new(device: &wgpu::Device, contacts: Contacts) -> Self {
+    pub fn new(device: &wgpu::Device, contacts: Contacts, ornate: bool) -> Self {
         Self {
             contacts,
+            ornate,
             bursts: VecDeque::new(),
+            pulls: Default::default(),
             chips: Vec::new(),
             chip_buffer: None,
             gait: std::array::from_fn(|_| Gait::default()),
             sampled: Instant::now(),
+            #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+            capture_order: None,
+            #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+            capture: Default::default(),
             motion: HashMap::new(),
             previous_motion: HashMap::new(),
+            arrows: Arrows::default(),
             offsets: Vec::new(),
-            staging: Vec::with_capacity(MAX_ACTORS),
+            staging: Vec::with_capacity(INSTANCE_LIMIT),
             instance_buffer: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Creature transforms"),
-                size: (MAX_ACTORS * std::mem::size_of::<Instance>()) as u64,
+                size: (INSTANCE_LIMIT * std::mem::size_of::<Instance>()) as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
@@ -131,8 +290,25 @@ impl Actors {
         }
     }
 
+    pub fn viewer_feet(&self) -> [f32; 3] {
+        self.gait[MAX_PEERS].feet
+    }
+
+    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    pub(super) fn begin_capture(&mut self) {
+        self.capture_order = Some(Vec::new());
+    }
+
     pub fn interpolation(&self) -> f32 {
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        if self.capture_order.is_some() {
+            return 1.;
+        }
         (self.sampled.elapsed().as_secs_f32() * 20.).min(1.)
+    }
+
+    pub fn collect(&mut self, now: u64, event: Collection) {
+        self.pulls.push(now, event);
     }
 
     pub fn block_effect(&mut self, burst: Burst) {
@@ -156,24 +332,51 @@ impl Actors {
         self.offsets.clear();
         self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.append_entities(&mut vertices, device, columns, &frame);
+        leads::append(&mut vertices, columns, &frame);
+        for (center, kind) in spawners::nearby(&frame).take(spawners::LIMIT) {
+            self.preview(device, columns, kind, center, frame.tick);
+        }
+        self.pulls.append(
+            &mut vertices,
+            &mut self.offsets,
+            columns,
+            frame.tick,
+            frame.listener,
+        );
+        signals::append(
+            &mut vertices,
+            frame.notes,
+            frame.tick,
+            frame.listener,
+            frame.view_yaw,
+        );
         if !self.offsets.is_empty() {
             queue.write_buffer(&bindings.offsets, 0, bytemuck::cast_slice(&self.offsets));
         }
         self.sampled = Instant::now();
         self.upload_instances(queue);
-        self.chips.clear();
-        self.bursts.retain(|b| b.active(frame.tick));
-        for burst in &self.bursts {
-            burst.append(&mut self.chips, frame.tick);
-        }
-        super::upload_mesh(&mut self.chip_buffer, &self.chips, device, queue);
+        self.upload_chips(device, queue, frame.tick);
         self.contacts.upload(device, queue);
-        crate::ending::mesh(&mut vertices, frame.encounter, frame.world.seed());
+        crate::ending::mesh_with_style(
+            &mut vertices,
+            frame.encounter,
+            frame.world.seed(),
+            self.ornate,
+        );
         crate::field_art::mesh(&mut vertices, frame.furnishings, frame.tick, |out, p| {
             columns.illuminate(out, p)
         });
         self.actor_vertices = vertices;
         super::upload_mesh(&mut self.dynamic_mesh, &self.actor_vertices, device, queue);
+    }
+
+    fn upload_chips(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, tick: u64) {
+        self.chips.clear();
+        self.bursts.retain(|b| b.active(tick));
+        for burst in &self.bursts {
+            burst.append(&mut self.chips, tick);
+        }
+        super::upload_mesh(&mut self.chip_buffer, &self.chips, device, queue);
     }
 
     fn append_peers(
@@ -185,6 +388,10 @@ impl Actors {
         frame: &ActorFrame<'_>,
     ) {
         let blend = self.interpolation();
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        let staged = self.capture_order.is_some();
+        #[cfg(not(all(feature = "item-studio", not(target_arch = "wasm32"))))]
+        let staged = false;
         for (i, peer) in frame.peers.iter().take(MAX_PEERS + 1).enumerate() {
             let local = peer.name.is_empty();
             let layer = if local {
@@ -199,9 +406,22 @@ impl Actors {
                 1
             };
             let gait = &mut self.gait[if local { MAX_PEERS } else { i }];
+            let moving = (peer.feet[0] - gait.feet[0]).hypot(peer.feet[2] - gait.feet[2]) > 0.001;
             let (last, stride) = gait.sample(&peer.name, peer.feet, blend);
             let start = vertices.len();
-            avatars::append_peer(vertices, peer, layer, stride);
+            if staged || peer.gesture.bed.is_some() {
+                gait.look = Default::default();
+                avatars::append_peer(vertices, peer, layer, stride);
+            } else {
+                let body = gait.look.sample(peer, moving, frame.tick);
+                avatars::append_standing(vertices, peer, layer, stride, body);
+            }
+            if let Some((head, _)) = peer.gesture.bed {
+                // This pose is already fixed to a world cell. A walking
+                // offset or shadow at the old standing spot would drift.
+                columns.illuminate(&mut vertices[start..], head.map(|v| v as f32 + 0.5));
+                continue;
+            }
             columns.illuminate(&mut vertices[start..], peer.feet);
             let offset = if local {
                 // Use the same per-draw translation as the camera, exactly once.
@@ -221,6 +441,10 @@ impl Actors {
             .take(MAX_PEERS)
             .take_while(|p| !p.name.is_empty())
             .count();
+        // First person omits the local mesh. A later F5 starts at current aim.
+        if remote == frame.peers.len() {
+            self.gait[MAX_PEERS].look = Default::default();
+        }
         for gait in &mut self.gait[remote..MAX_PEERS] {
             gait.name.clear();
         }
@@ -233,30 +457,59 @@ impl Actors {
         columns: &Columns,
         frame: &ActorFrame<'_>,
     ) {
+        self.begin_entities();
+        for entity in frame.entities.iter().take(MAX_ACTORS) {
+            self.append_entity(vertices, device, columns, frame, entity, true);
+        }
+    }
+
+    fn begin_entities(&mut self) {
+        self.arrows.advance();
         std::mem::swap(&mut self.previous_motion, &mut self.motion);
         self.motion.clear();
         for herd in self.creature_models.values_mut() {
             herd.instances.clear();
         }
+    }
 
-        for entity in frame.entities.iter().take(MAX_ACTORS) {
-            if let Some(key) = CreatureModel::of(entity) {
-                self.instance_creature(device, columns, frame, entity, key);
-                continue;
+    fn append_entity(
+        &mut self,
+        vertices: &mut Vec<Vertex>,
+        device: &wgpu::Device,
+        columns: &Columns,
+        frame: &ActorFrame<'_>,
+        entity: &Entity,
+        blend: bool,
+    ) {
+        if let Some(key) = CreatureModel::of(entity) {
+            let previous = self.instance_creature(device, columns, frame, entity, key);
+            if frame.courting.binary_search(&entity.id).is_ok() && entity.health > 0 {
+                let start = vertices.len();
+                courtship_marker(vertices, entity, frame.tick, frame.view_yaw);
+                columns.illuminate(&mut vertices[start..], entity.at);
+                if blend {
+                    interpolate(
+                        &mut vertices[start..],
+                        &mut self.offsets,
+                        (glam::Vec3::from(previous) - glam::Vec3::from(entity.at))
+                            .extend(0.)
+                            .to_array(),
+                    );
+                }
             }
-            let start = vertices.len();
-            if let Body::Drop(stack) = entity.body {
-                let mut pos = entity.at;
-                let phase = (frame.tick % 200) as f32 * std::f32::consts::TAU / 100.
-                    + (entity.id % 31) as f32;
-                pos[1] += 0.27 + 0.055 * (phase * 2.).sin();
-                let (motion, prior) =
-                    Motion::pickup(self.previous_motion.get(&entity.id).copied(), pos);
-                self.motion.insert(entity.id, motion);
-                self.contacts.add(frame.world, entity.at, prior, 0.19);
-                avatars::miniature(vertices, pos, phase, stack);
-                // Actor-height sampling can hit the solid log above a pickup.
-                columns.illuminate_at(&mut vertices[start..], pos);
+            return;
+        }
+        let start = vertices.len();
+        if let Body::Drop(stack) = entity.body {
+            let (pos, phase) = collections::pose(entity.at, entity.id, frame.tick);
+            let (motion, prior) =
+                Motion::pickup(self.previous_motion.get(&entity.id).copied(), pos);
+            self.motion.insert(entity.id, motion);
+            self.contacts.add(frame.world, entity.at, prior, 0.19);
+            pile(vertices, pos, phase, stack);
+            // Actor-height sampling can hit the solid log above a pickup.
+            columns.illuminate_at(&mut vertices[start..], pos);
+            if blend {
                 interpolate(
                     &mut vertices[start..],
                     &mut self.offsets,
@@ -264,20 +517,46 @@ impl Actors {
                         .extend(0.)
                         .to_array(),
                 );
-            } else {
-                avatars::append_entity(vertices, entity);
-                if let Body::FallingBlock { descent, .. } = entity.body {
-                    columns.illuminate_at(&mut vertices[start..], entity.at);
+            }
+        } else {
+            avatars::append_entity(vertices, entity, self.ornate);
+            if let Some((velocity, age)) = entity.arrow_sample() {
+                // Sample the exposed shaft, outside the supporting block.
+                let velocity = glam::Vec3::from(velocity);
+                let shaft = glam::Vec3::from(entity.at) - velocity.normalize_or_zero() * 0.4;
+                columns.illuminate_at(&mut vertices[start..], shaft.to_array());
+                if blend
+                    && let Some(offset) =
+                        self.arrows
+                            .offset(entity, velocity, age, frame.tick, frame.listener)
+                {
+                    interpolate(&mut vertices[start..], &mut self.offsets, offset);
+                }
+            } else if let Body::FallingBlock { descent, .. } = entity.body {
+                columns.illuminate_at(&mut vertices[start..], entity.at);
+                if blend {
                     interpolate(
                         &mut vertices[start..],
                         &mut self.offsets,
                         [0., f32::from(descent.min(2048)) / 1024., 0., 0.],
                     );
-                } else {
-                    columns.illuminate(&mut vertices[start..], entity.at);
                 }
+            } else {
+                columns.illuminate(&mut vertices[start..], entity.at);
             }
         }
+    }
+
+    fn herd(&mut self, device: &wgpu::Device, key: CreatureModel) -> &mut Herd {
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        if let Some(order) = &mut self.capture_order
+            && !self.creature_models.contains_key(&key)
+        {
+            order.push(key);
+        }
+        self.creature_models
+            .entry(key)
+            .or_insert_with(|| Herd::new(device, key, self.ornate))
     }
 
     fn instance_creature(
@@ -286,13 +565,9 @@ impl Actors {
         columns: &Columns,
         frame: &ActorFrame<'_>,
         entity: &Entity,
-        key: CreatureModel,
-    ) {
+        mut key: CreatureModel,
+    ) -> [f32; 3] {
         let light = columns.light_at(entity.at).map_or(511, u32::from);
-        let herd = self
-            .creature_models
-            .entry(key)
-            .or_insert_with(|| Herd::new(device, key));
         let (motion, mut instance) = Motion::sample(
             self.previous_motion.get(&entity.id).copied(),
             entity.at,
@@ -313,7 +588,34 @@ impl Actors {
         self.contacts
             .add(frame.world, entity.at, instance.previous, radius);
         self.motion.insert(entity.id, motion);
-        herd.instances.push(instance);
+        if let Some(view) = frame.village {
+            if let Some(outfit) = entity.zombie_villager()
+                && let Some(p) = view.patient(entity.id)
+            {
+                if p.remaining > 0 {
+                    instance.turn(
+                        (f32::from(p.remaining % 20) * std::f32::consts::TAU * 0.35).sin() * 0.075,
+                    );
+                }
+                let young = matches!(entity.body, Body::Young(_));
+                if p.gear[1] != 0 {
+                    key = CreatureModel::Helmeted {
+                        outfit: outfit.code(),
+                        young,
+                    };
+                }
+                for id in p.gear.into_iter().filter(|&item| item != 0) {
+                    self.herd(device, CreatureModel::equipment(id, young))
+                        .instances
+                        .push(instance);
+                }
+            } else if entity.villager().is_some() && view.dizzy.contains(&entity.id) {
+                instance
+                    .turn(((frame.tick % 40) as f32 * std::f32::consts::TAU / 40.).sin() * 0.16);
+            }
+        }
+        self.herd(device, key).instances.push(instance);
+        instance.previous
     }
 
     fn upload_instances(&mut self, queue: &wgpu::Queue) {
@@ -335,11 +637,10 @@ impl Actors {
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) -> usize {
         pass.set_pipeline(&pipelines.creatures);
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
-        for herd in self.creature_models.values() {
-            if !herd.range.is_empty() {
-                pass.set_vertex_buffer(0, herd.model.slice(..));
-                pass.draw(0..herd.count, herd.range.clone());
-            }
+        self.draw_herds(pass);
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        if self.capture_order.is_some() {
+            self.capture.draw(pass, pipelines);
         }
         if let Some((buffer, count)) = &self.dynamic_mesh {
             pass.set_pipeline(&pipelines.actors);
@@ -354,16 +655,55 @@ impl Actors {
         self.staging.len()
     }
 
+    fn draw_herds(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let mut draw = |herd: &Herd| {
+            if !herd.range.is_empty() {
+                pass.set_vertex_buffer(0, herd.model.slice(..));
+                pass.draw(0..herd.count, herd.range.clone());
+            }
+        };
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        if let Some(order) = &self.capture_order {
+            for key in order {
+                draw(&self.creature_models[key]);
+            }
+            return;
+        }
+        for herd in self.creature_models.values() {
+            draw(herd);
+        }
+    }
+
+    // The cache contains one cast at a time. Keep movement history and
+    // in-flight block particles when the player changes the local artwork.
+    pub(super) fn set_look(&mut self, ornate: bool) {
+        if self.ornate != ornate {
+            self.ornate = ornate;
+            self.creature_models.clear();
+            #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+            if let Some(order) = &mut self.capture_order {
+                order.clear();
+            }
+        }
+    }
+
     pub fn clear(&mut self) {
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        if let Some(order) = &mut self.capture_order {
+            order.clear();
+            self.capture = Default::default();
+        }
         self.contacts.clear();
         self.creature_models.clear();
         self.bursts.clear();
+        self.pulls = Default::default();
         self.chips.clear();
         self.chip_buffer = None;
         self.gait.fill_with(Gait::default);
         self.dynamic_mesh = None;
         self.motion.clear();
         self.previous_motion.clear();
+        self.arrows = Arrows::default();
         self.offsets.clear();
         self.actor_vertices = Vec::new();
         self.staging.clear();
@@ -374,12 +714,12 @@ impl Actors {
 fn motion_indices_preserve_sprite_and_block_lighting_in_a_full_snapshot() {
     let mut offsets = Vec::new();
     for i in 1..=MAX_OFFSETS {
-        let material = if i % 2 == 0 {
-            480
-        } else {
-            crate::terrain::MINIATURE | 12
+        let tile = match i % 4 {
+            0 => 480 | (185 << 9),
+            1 => crate::terrain::MINIATURE | 12 | (185 << 9),
+            2 => crate::terrain::MINIATURE | crate::terrain::pack_tile(512 + i as u32) | (185 << 9),
+            _ => u32::MAX,
         };
-        let tile = material | (185 << 9);
         let mut vertices = [Vertex {
             pos: [0.; 3],
             color: [1.; 3],
@@ -387,8 +727,13 @@ fn motion_indices_preserve_sprite_and_block_lighting_in_a_full_snapshot() {
         }; 6];
         interpolate(&mut vertices, &mut offsets, [0.125, -0.06, 0.25, 0.]);
         for v in vertices {
-            assert_eq!(v.tile & 0xfffff, tile);
-            assert_eq!((v.tile >> 20) as usize, i);
+            let mask = crate::terrain::MOTION;
+            assert_eq!(v.tile & !mask, tile & !mask);
+            assert_eq!(
+                crate::terrain::tile_index(v.tile),
+                crate::terrain::tile_index(tile)
+            );
+            assert_eq!(((v.tile & mask) >> 20) as usize, i);
         }
         assert_eq!(offsets[i - 1], [0.125, -0.06, 0.25, 0.]);
     }

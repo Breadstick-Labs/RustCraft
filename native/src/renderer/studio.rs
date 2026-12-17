@@ -1,0 +1,1024 @@
+//! Studio. The window and batch review sheets share
+//! this stage and the game's actual landscape, actor, and hand passes.
+mod actors;
+mod catalog;
+mod cinema;
+mod export;
+mod pack;
+#[cfg(test)]
+mod tests;
+mod ui;
+
+use super::{ActorFrame, Columns, Landscape, TerrainGpu, upload_mesh};
+use crate::textures::{Art, Look};
+use crate::{held, item_art, skin, terrain, textures};
+use catalog::Entry;
+use eframe::{
+    egui,
+    egui_wgpu::{RenderState, WgpuConfiguration},
+};
+use glam::{Mat4, Quat, Vec2, Vec3};
+use rustcraft_net::Peer;
+use rustcraft_survival::{
+    Stack,
+    life::{Activity, Body, Interaction, Life, MEAL_TICKS, consumable_stack},
+};
+use rustcraft_voxel::{Block, ChunkPos, HEIGHT, WIDTH, World, vehicles::VehicleKind};
+use std::{
+    error::Error,
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
+
+pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--texture NAME FILE.png]... [--mcp [DIRECTORY] | actors [list] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | rise-east | rise-west | rise-north | rise-south | wall | floor | inner-left | inner-right | outer-left | outer-right | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [biome NAME] [job NAME] [curing] [dye 0-15] [shorn] [walk] [front|side|back|iso] [night] [field] [frame 0-79]]";
+
+// Keep the same ratios for interactive and batch inspections. The day
+// and night cards use the first size, cropped to the lower-right quarter.
+const HAND_FRAMES: [(&str, [u32; 2]); 4] = [
+    ("16:9", [448, 252]),
+    ("4:3", [320, 240]),
+    ("9:16", [144, 256]),
+    ("21:9", [448, 192]),
+];
+
+fn studio_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../../assets/studio.png"))
+        .expect("valid embedded Studio icon")
+}
+
+pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
+    if matches!(args, [opt] if opt == "--smoke-test") {
+        return cinema::smoke_test().map_err(Into::into);
+    }
+    let mut library = cinema::Library::default();
+    let (art, pack, args) = pack::parse(args, &mut library)?;
+    let config = WgpuConfiguration {
+        #[cfg(target_os = "windows")]
+        wgpu_setup: crate::windows_gpu::setup(),
+        ..Default::default()
+    };
+    match args {
+        [mode, rest @ ..] if mode == "--mcp" && rest.len() <= 1 => {
+            cinema::mcp::serve(config, &art, library, rest.first().map(Path::new))
+                .map_err(|e| format!("{e:#}"))?;
+        }
+        [mode, cmd] if mode == "actors" && cmd == "list" => println!("{}", actors::listing()),
+        args if args.is_empty()
+            || matches!(args,[mode] if mode=="actors")
+            || (args[0] == "edit"
+                && (args.len() <= 2 || matches!(args,[_,_,opt] if opt=="--prepare"))) =>
+        {
+            cinema::recover_movies();
+            let actors = matches!(args,[mode] if mode=="actors");
+            let scripting = !args.is_empty() && !actors;
+            let prepare = args.len() == 3;
+            let path = args.get(1).map(PathBuf::from);
+            let options = eframe::NativeOptions {
+                renderer: eframe::Renderer::Wgpu,
+                wgpu_options: config,
+                persist_window: false,
+                viewport: egui::ViewportBuilder::default()
+                    .with_inner_size([1240., 800.])
+                    .with_min_inner_size([900., 630.])
+                    .with_icon(studio_icon()),
+                ..Default::default()
+            };
+            eframe::run_native(
+                "RustCraft Studio",
+                options,
+                Box::new(move |cc| {
+                    let mut studio = ui::Studio::new(
+                        &cc.egui_ctx,
+                        cc.wgpu_render_state
+                            .clone()
+                            .ok_or("RustCraft Studio needs WGPU")?,
+                        &art,
+                        pack,
+                    );
+                    studio.bind_textures(library);
+                    if actors {
+                        studio.open_actors();
+                    } else if scripting {
+                        studio.open_scripts(path.as_deref(), prepare);
+                    }
+                    Ok(Box::new(studio))
+                }),
+            )?;
+        }
+        [mode, ..] if mode == "check" || mode == "movie" || mode == "film" || mode == "compare" => {
+            cinema::run(config, &art, &library, args).map_err(|e| format!("{e:#}"))?;
+        }
+        [mode, dir] if mode == "export" => export::run(config, Path::new(dir), &art, pack)?,
+        [mode, key, path, rest @ ..]
+            if mode == "preview"
+                && key.to_str().is_some_and(|key| {
+                    key.starts_with("mob:") || key.starts_with("projectile:")
+                }) =>
+        {
+            actors::preview(
+                &config,
+                &art,
+                key.to_str().ok_or(USAGE)?,
+                rest,
+                Path::new(path),
+            )
+            .map_err(|e| format!("{e:#}"))?;
+        }
+        [mode, key, path, rest @ ..] if mode == "preview" => export::preview(
+            config,
+            Preview::parse(key, rest)?,
+            Path::new(path),
+            &art,
+            pack,
+        )?,
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum View {
+    Model,
+    Drop,
+    Hand,
+    Explorer,
+}
+
+const VIEWS: [View; 4] = [View::Model, View::Drop, View::Hand, View::Explorer];
+
+impl View {
+    fn label(self, entry: &Entry) -> &'static str {
+        match self {
+            Self::Model => entry.model_label(),
+            Self::Drop => "On the ground",
+            Self::Hand => "First person",
+            Self::Explorer => "Explorer",
+        }
+    }
+}
+
+// Supply real neighboring cells to the terrain pass. Isolated placement is
+// still the default so every existing state card keeps its original camera.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Neighbors {
+    #[default]
+    Solo,
+    RowX,
+    RowZ,
+    Corner,
+    Cross,
+    RiseEast,
+    RiseWest,
+    RiseSouth,
+    RiseNorth,
+    Wall,
+    Floor,
+    InnerLeft,
+    InnerRight,
+    OuterLeft,
+    OuterRight,
+}
+
+impl Neighbors {
+    // Keep the four level layouts and the exported sheet format stable.
+    const CONNECTIONS: [Self; 4] = [Self::RowX, Self::RowZ, Self::Corner, Self::Cross];
+
+    const TURNS: [Self; 4] = [
+        Self::InnerLeft,
+        Self::InnerRight,
+        Self::OuterLeft,
+        Self::OuterRight,
+    ];
+
+    /// A perpendicular stair at the low end adds an inside corner.
+    /// The same neighbor at the high end removes an outside corner.
+    fn companion(self, block: Block) -> Option<([i32; 3], Block)> {
+        let stair = block.stair()?;
+        let (opposite, turn) = match self {
+            Self::InnerLeft => (2, 3),
+            Self::InnerRight => (2, 1),
+            Self::OuterLeft => (0, 3),
+            Self::OuterRight => (0, 1),
+            _ => return None,
+        };
+        let side = usize::from(stair.facing ^ opposite);
+        let offset = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]][side];
+        Some((
+            offset,
+            stair.block((stair.facing + turn) % 4, stair.upper, stair.wet),
+        ))
+    }
+
+    fn patterns() -> impl Iterator<Item = Self> {
+        Self::CONNECTIONS
+            .into_iter()
+            .chain([
+                Self::RiseEast,
+                Self::RiseWest,
+                Self::RiseSouth,
+                Self::RiseNorth,
+                Self::Wall,
+                Self::Floor,
+            ])
+            .chain(Self::TURNS)
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Solo => "solo",
+            Self::RowX => "row-x",
+            Self::RowZ => "row-z",
+            Self::Corner => "corner",
+            Self::Cross => "cross",
+            Self::RiseEast => "rise-east",
+            Self::RiseWest => "rise-west",
+            Self::RiseSouth => "rise-south",
+            Self::RiseNorth => "rise-north",
+            Self::Wall => "wall",
+            Self::Floor => "floor",
+            Self::InnerLeft => "inner-left",
+            Self::InnerRight => "inner-right",
+            Self::OuterLeft => "outer-left",
+            Self::OuterRight => "outer-right",
+        }
+    }
+
+    fn offsets(self) -> &'static [[i32; 3]] {
+        // The selected cell is always the origin. Grow the wall upward
+        // from its center foot so the existing floor can stay in place.
+        const WALL: [[i32; 3]; 8] = [
+            [-1, 0, 0],
+            [1, 0, 0],
+            [-1, 1, 0],
+            [0, 1, 0],
+            [1, 1, 0],
+            [-1, 2, 0],
+            [0, 2, 0],
+            [1, 2, 0],
+        ];
+        const FLOOR: [[i32; 3]; 8] = [
+            [-1, 0, -1],
+            [0, 0, -1],
+            [1, 0, -1],
+            [-1, 0, 0],
+            [1, 0, 0],
+            [-1, 0, 1],
+            [0, 0, 1],
+            [1, 0, 1],
+        ];
+        match self {
+            Self::Solo => &[],
+            Self::RowX => &[[-1, 0, 0], [1, 0, 0]],
+            Self::RowZ => &[[0, 0, -1], [0, 0, 1]],
+            Self::Corner => &[[-1, 0, 0], [0, 0, -1]],
+            Self::Cross => &[[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]],
+            Self::RiseEast => &[[-1, 0, 0], [1, 1, 0]],
+            Self::RiseWest => &[[1, 0, 0], [-1, 1, 0]],
+            Self::RiseSouth => &[[0, 0, -1], [0, 1, 1]],
+            Self::RiseNorth => &[[0, 0, 1], [0, 1, -1]],
+            Self::Wall => &WALL,
+            Self::Floor => &FLOOR,
+            Self::InnerLeft | Self::InnerRight | Self::OuterLeft | Self::OuterRight => &[],
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Solo => "Isolated",
+            Self::RowX => "Row along X",
+            Self::RowZ => "Row along Z",
+            Self::Corner => "Corner",
+            Self::Cross => "Four-way",
+            Self::RiseEast => "Rise east",
+            Self::RiseWest => "Rise west",
+            Self::RiseSouth => "Rise south",
+            Self::RiseNorth => "Rise north",
+            Self::Wall => "Wall 3 × 3",
+            Self::Floor => "Floor 3 × 3",
+            Self::InnerLeft => "Inner left",
+            Self::InnerRight => "Inner right",
+            Self::OuterLeft => "Outer left",
+            Self::OuterRight => "Outer right",
+        }
+    }
+
+    fn supports(self, block: Block) -> bool {
+        match self {
+            Self::Solo => true,
+            Self::Wall | Self::Floor => {
+                block.is_solid()
+                    && !terrain::partial_block(block)
+                    && !terrain::plant(block)
+                    && !crate::machine_art::special(block)
+            }
+            Self::RiseEast | Self::RiseWest | Self::RiseSouth | Self::RiseNorth => {
+                matches!(block.launch_id(), 27 | 28 | 55 | 66)
+            }
+            Self::InnerLeft | Self::InnerRight | Self::OuterLeft | Self::OuterRight => {
+                block.stair().is_some()
+            }
+            _ if block.stair().is_some() => false,
+            _ if rustcraft_voxel::shape::connected(block) => true,
+            Self::RowX | Self::RowZ => matches!(block.launch_id(), 27 | 28 | 52 | 66),
+            Self::Corner => block.launch_id() == 66,
+            Self::Cross => false,
+        }
+    }
+}
+
+struct Preview<'a> {
+    key: &'a str,
+    view: View,
+    ratio: usize,
+    meal: bool,
+    pin: Option<Block>,
+    armor_set: bool,
+    underside: bool,
+    neighbors: Neighbors,
+}
+
+impl<'a> Preview<'a> {
+    fn parse(key: &'a std::ffi::OsStr, options: &[OsString]) -> Result<Self, &'static str> {
+        let (options, pin) = match options {
+            [rest @ .., marker, key] if marker == "at" => {
+                let state = key
+                    .to_str()
+                    .and_then(catalog::state_query)
+                    .filter(|&b| b != Block::Air)
+                    .ok_or("Choose a non-air #state after at")?;
+                (rest, Some(state))
+            }
+            _ => (options, None),
+        };
+        let meal = matches!(options, [_, action] if action == "meal");
+        let armor_set = matches!(options, [view, action] if view == "explorer" && action == "set");
+        let underside = matches!(options, [view] if view == "underside");
+        let neighbors = Neighbors::patterns()
+            .find(|p| matches!(options, [view] if view == p.name()))
+            .unwrap_or_default();
+        if options.len() > 1 && !meal && !armor_set {
+            return Err(USAGE);
+        }
+        let (view, ratio) = match options.first() {
+            None => (View::Model, 0),
+            Some(_) if underside || neighbors != Neighbors::Solo => (View::Model, 0),
+            Some(s) if s == "explorer" => (View::Explorer, 0),
+            Some(s) => (
+                View::Hand,
+                HAND_FRAMES
+                    .iter()
+                    .position(|(name, _)| s == name)
+                    .ok_or(USAGE)?,
+            ),
+        };
+        if pin.is_some() && view != View::Hand {
+            return Err(USAGE);
+        }
+        Ok(Self {
+            key: key.to_str().ok_or(USAGE)?,
+            pin,
+            view,
+            ratio,
+            meal,
+            armor_set,
+            underside,
+            neighbors,
+        })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Default)]
+struct Controls {
+    yaw: f32,
+    pitch: f32,
+    zoom: f32,
+    tick: u64,
+    night: bool,
+    swing: f32,
+    meal: Option<f32>,
+    armor_set: bool,
+    pose: Option<u8>,
+    state: Option<Block>,
+    pin: Option<Block>,
+    grip: bool,
+    underside: bool,
+    neighbors: Neighbors,
+}
+
+impl Controls {
+    fn stage_y(self) -> i32 {
+        if self.underside
+            || self
+                .state
+                .is_some_and(|b| b.is_upper_stair() && self.neighbors.companion(b).is_some())
+        {
+            Y + 8
+        } else {
+            Y
+        }
+    }
+
+    fn hand(self, stack: Stack, aspect: f32) -> held::Hand {
+        let hand = held::Equip::default().view(
+            Some(stack),
+            self.pose,
+            self.swing,
+            Vec2::ZERO,
+            aspect,
+            None,
+        );
+        if let Some(t) = self.meal.filter(|_| consumable_stack(stack)) {
+            hand.eating(stack.id, t)
+        } else {
+            hand
+        }
+    }
+}
+
+// A fixed column in memory, independent of the player's profiles, worlds,
+// preferences or streaming workers. Keep the floor mesh between selections.
+const POS: ChunkPos = ChunkPos { x: 0, z: 0 };
+const Y: i32 = 104;
+const FEET: Vec3 = Vec3::new(8.5, Y as f32, 8.5);
+
+struct Stage {
+    state: RenderState,
+    gpu: TerrainGpu,
+    world: World,
+    display: Exhibit,
+    pinned: Option<Exhibit>,
+}
+
+fn mesh(state: &RenderState, world: &World, columns: &mut Columns) {
+    let (vertices, light) = terrain::mesh_column(POS, world.loaded(POS).unwrap(), [None; 8]);
+    columns.upload(&state.device, POS, &vertices, light);
+    columns.set_order(POS, &[POS]);
+}
+
+// A pinned first-person background can differ from the model tile.
+// Cache the two independently to avoid remeshing while scrubbing a pose.
+struct Exhibit {
+    columns: Columns,
+    placed: Option<(Block, i32, Neighbors)>,
+}
+
+impl Exhibit {
+    fn new(state: &RenderState) -> Self {
+        Self {
+            columns: Columns::new(&state.device),
+            placed: None,
+        }
+    }
+
+    fn place(
+        &mut self,
+        state: &RenderState,
+        world: &mut World,
+        block: Block,
+        y: i32,
+        neighbors: Neighbors,
+    ) {
+        if self.placed == Some((block, y, neighbors)) {
+            return;
+        }
+        self.placed = Some((block, y, neighbors));
+        // Mesh both halves together, then leave the floor clear for pickups.
+        let at = [8, y, 8];
+        let support = match block.launch_id() {
+            59 | 104 | 105 => Block::Farmland,
+            81 => Block::Sand,
+            111 => Block::Water,
+            115 => Block::SoulSand,
+            _ => Block::Grass,
+        };
+        // In underside mode the air below the block lets the game's
+        // mesher emit its lower faces, including downward devices.
+        if y == Y {
+            world.set(8, Y - 1, 8, support);
+        }
+        world.set(8, y, 8, block);
+        if matches!(block.launch_id(), 64 | 71) {
+            rustcraft_voxel::machines::Machines::default().edit(
+                world,
+                at,
+                [0., 0., 1.],
+                [0, -1, 0],
+            );
+        }
+        let bed = block.bed_partner(at);
+        if let Some(([x, y, z], other)) = bed {
+            world.set(x, y, z, other);
+        }
+        // The elevated neighbor needs a real riser. The underside camera
+        // lifts the whole fixture away from the grass, so use glass feet.
+        let step = match neighbors.offsets() {
+            [_, [x, 1, z]] => Some((*x, *z)),
+            _ => None,
+        };
+        if let Some((x, z)) = step {
+            world.set(8 + x, y, 8 + z, Block::Stone);
+            if y != Y {
+                world.set(8, y - 1, 8, Block::Glass);
+                world.set(8 - x, y - 1, 8 - z, Block::Glass);
+            }
+        }
+        for &[x, dy, z] in neighbors.offsets() {
+            world.set(8 + x, y + dy, 8 + z, block);
+        }
+        let turn = neighbors.companion(block);
+        if let Some(([x, _, z], other)) = turn {
+            world.set(8 + x, y, 8 + z, other);
+        }
+        mesh(state, world, &mut self.columns);
+        if let Some(([x, _, z], _)) = turn {
+            world.set(8 + x, y, 8 + z, Block::Air);
+        }
+        for &[x, dy, z] in neighbors.offsets() {
+            world.set(8 + x, y + dy, 8 + z, Block::Air);
+        }
+        if let Some((x, z)) = step {
+            world.set(8 + x, y, 8 + z, Block::Air);
+            if y != Y {
+                world.set(8, y - 1, 8, Block::Air);
+                world.set(8 - x, y - 1, 8 - z, Block::Air);
+            }
+        }
+        if let Some(([x, y, z], _)) = bed {
+            world.set(x, y, z, Block::Air);
+        }
+        world.set(8, y, 8, Block::Air);
+        world.set(8, y + 1, 8, Block::Air);
+        world.set(8, Y - 1, 8, Block::Grass);
+    }
+}
+
+impl Stage {
+    fn new(ctx: &egui::Context, mut state: RenderState, art: &Art) -> Self {
+        item_art::install(ctx, &art.terrain);
+        state.target_format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut gpu = TerrainGpu::new(&state, art);
+        gpu.upload_skin(&state.queue, 0, skin::ranger().as_raw());
+        let mut world = World::new(73);
+        for x in 0..WIDTH as i32 {
+            for z in 0..WIDTH as i32 {
+                world.set(x, Y - 1, z, Block::Grass);
+                for y in Y..HEIGHT as i32 {
+                    world.set(x, y, z, Block::Air);
+                }
+            }
+        }
+        mesh(&state, &world, &mut gpu.columns);
+        let display = Exhibit::new(&state);
+        Self {
+            state,
+            gpu,
+            display,
+            world,
+            pinned: None,
+        }
+    }
+
+    fn render(&mut self, image: &Target, entry: Option<&Entry>, view: View, controls: Controls) {
+        let stack = entry.map(|e| e.stack);
+        let state = &self.state;
+        let gpu = &mut self.gpu;
+        let showcase = view == View::Model && !controls.grip;
+        let hand = view == View::Hand;
+        let block = if hand {
+            controls.pin
+        } else {
+            controls.state.or_else(|| entry?.placed())
+        };
+        let y = if hand { Y } else { controls.stage_y() };
+        let mut exhibit = None;
+        if let Some(b) = block.filter(|_| showcase || hand) {
+            let (display, neighbors) = if hand {
+                (
+                    self.pinned.get_or_insert_with(|| Exhibit::new(state)),
+                    Neighbors::Solo,
+                )
+            } else {
+                (&mut self.display, controls.neighbors)
+            };
+            debug_assert!(neighbors.supports(b));
+            display.place(state, &mut self.world, b, y, neighbors);
+            std::mem::swap(&mut gpu.columns, &mut display.columns);
+            exhibit = Some(display);
+        }
+        let placed = exhibit.is_some();
+        let aspect = image.aspect;
+        let mut life = Life::default();
+        life.time = if controls.night { 18000 } else { 6000 } + controls.tick % 3000;
+        if view == View::Drop
+            && let Some(stack) = stack
+        {
+            life.drop_stack(FEET.to_array(), stack);
+            // Fix the initial phase without copying the renderer's bob formula.
+            life.entities[0].id = 31;
+        }
+        // The terrain reserves cells for signs. The board, post and
+        // inscription are supplied by the world's furnishings instead.
+        if placed && matches!(block, Some(Block::StandingSign | Block::WallSign)) {
+            let at = [8, y, 8];
+            let support = if block == Some(Block::WallSign) {
+                [8, y, 7]
+            } else {
+                [8, y - 1, 8]
+            };
+            life.furnishings.attachments.insert(at, support);
+            life.furnishings.signs.insert(at, Default::default());
+        }
+        if showcase && let Some(stack) = stack {
+            if let Some(vehicle) = VehicleKind::from_item(stack.id) {
+                life.entity(FEET.to_array(), Body::Vehicle(vehicle, 0.), 1);
+            } else if stack.id == 321 {
+                life.furnishings
+                    .picture([8, Y, 8], [0, 1], self.world.seed());
+            }
+        }
+        let isolated = view == View::Model
+            && !placed
+            && life.entities.is_empty()
+            && life.furnishings.paintings.is_empty();
+        let peer = stack
+            .filter(|_| view == View::Explorer)
+            .map(|s| explorer(s, controls));
+        // Exhibit::place clears the stage after meshing. The in-game
+        // miniature looks up the configured cage in the live world.
+        let cage = block.filter(|b| placed && b.configured_spawner());
+        let neighbors = if hand {
+            Neighbors::Solo
+        } else {
+            controls.neighbors
+        };
+        let cage_cells = std::iter::once([0; 3]).chain(neighbors.offsets().iter().copied());
+        if let Some(b) = cage {
+            for [x, dy, z] in cage_cells.clone() {
+                self.world.set(8 + x, y + dy, 8 + z, b);
+            }
+        }
+        gpu.update_actors(
+            &state.device,
+            &state.queue,
+            ActorFrame {
+                peers: peer.as_slice(),
+                entities: &life.entities,
+                courting: &[],
+                leads: &[],
+                village: None,
+                notes: &[],
+                listener: cage.map_or([0.; 3], |_| [8.5, y as f32 + 0.5, 8.5]),
+                view_yaw: 0.,
+                encounter: &Default::default(),
+                furnishings: &life.furnishings,
+                tick: life.time,
+                world: &self.world,
+            },
+        );
+        if cage.is_some() {
+            for [x, dy, z] in cage_cells {
+                self.world.set(8 + x, y + dy, 8 + z, Block::Air);
+            }
+        }
+        let (eye, view_proj) = camera(view, block, aspect, controls);
+        let scene = Landscape {
+            player_offset: Some(glam::Vec3::ZERO),
+            hand: stack
+                .filter(|_| view == View::Hand)
+                .map(|s| controls.hand(s, aspect)),
+            view: view_proj,
+            eye,
+            clock: life.time,
+            daylight: life.daylight(),
+            dimension: Default::default(),
+            medium: Block::Air,
+            clouds: false,
+            radius: 8,
+            damage: 0.,
+            target: None,
+            light: None,
+            resolution: 100,
+            benchmark_drawn: None,
+        };
+        scene.upload_view(gpu, &state.device, &state.queue, 1.);
+        if isolated && let Some(stack) = stack {
+            centered_model(&mut gpu.hand_vertices, stack, aspect, controls);
+            gpu.columns
+                .illuminate_at(&mut gpu.hand_vertices, eye.to_array());
+            upload_mesh(
+                &mut gpu.hand,
+                &gpu.hand_vertices,
+                &state.device,
+                &state.queue,
+            );
+        }
+        let mut encoder = state.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = image.begin(&mut encoder);
+            if isolated {
+                pass.set_bind_group(0, &gpu.bindings.group, &[]);
+                scene.draw_hand(gpu, &mut pass);
+            } else {
+                scene.draw(gpu, &mut pass);
+            }
+        }
+        state.queue.submit([encoder.finish()]);
+        if let Some(display) = exhibit {
+            std::mem::swap(&mut gpu.columns, &mut display.columns);
+        }
+    }
+}
+
+fn explorer(stack: Stack, controls: Controls) -> Peer {
+    let mut armor = [0; 4];
+    let wearable = item_art::armor_tile(stack.id).is_some();
+    if wearable {
+        let slot = (stack.id - 298) % 4;
+        if controls.armor_set {
+            armor = std::array::from_fn(|i| stack.id - slot + i as u16);
+        } else {
+            armor[usize::from(slot)] = stack.id;
+        }
+    }
+    let gesture = controls
+        .meal
+        .filter(|_| consumable_stack(stack))
+        .map(|t| {
+            let activity = Activity::Eating {
+                started: 0,
+                item: stack.id,
+                slot: 0,
+            };
+            Interaction {
+                activity,
+                ..Default::default()
+            }
+            .gesture((t * MEAL_TICKS as f32).round() as u64)
+        })
+        .unwrap_or_default();
+    Peer {
+        gesture,
+        name: String::new(),
+        feet: FEET.to_array(),
+        yaw: 0.,
+        pitch: 0.,
+        armor,
+        held: (!wearable).then_some(stack),
+        swing: if controls.swing == 0. {
+            0
+        } else {
+            (6. * (1. - controls.swing)).round() as u8
+        },
+        weapon_pose: controls.pose,
+        sneak: false,
+        skin: None,
+    }
+}
+
+fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> (Vec3, Mat4) {
+    if view == View::Hand
+        && let Some(target) = controls.pin
+    {
+        // Look down from the standing player's actual eye and FOV. Step
+        // close to see over the cauldron rim even at its lowest waterline.
+        let (height, distance): (f32, f32) = if target.cauldron_level().is_some() {
+            (0.79, 1.12)
+        } else if matches!(target.launch_id(), 64 | 71) && !target.is_upper_door() {
+            (1., 2.25)
+        } else if target.bed_partner([8, Y, 8]).is_some() {
+            (0.35, 2.6)
+        } else {
+            (0.5, 1.8)
+        };
+        let distance = (distance / controls.zoom.exp()).clamp(1.05, 4.5);
+        let mut player = rustcraft_voxel::player::Player::new(73);
+        player.feet = (FEET + Quat::from_rotation_y(controls.yaw) * Vec3::Z * distance).to_array();
+        player.yaw = -controls.yaw;
+        let aim = (FEET.y + height - player.eye().y).atan2(distance);
+        player.pitch = (aim - controls.pitch).clamp(-1.55, 1.55);
+        return (player.eye(), player.camera(aspect));
+    }
+    let (mut focus, distance, mut yaw, mut pitch) = match view {
+        View::Model => (FEET + Vec3::Y * 0.47, 2.85, 0.62, 0.45),
+        View::Drop => (FEET + Vec3::Y * 0.25, 0.91, -0.32, 0.38),
+        View::Explorer => (FEET + Vec3::Y * 0.92, 3.5, 2.65, 0.14),
+        View::Hand => (FEET + Vec3::Y * 1.32, 1., 0., 0.3),
+    };
+    let mut distance = distance;
+    if view == View::Model
+        && !controls.grip
+        && let Some(b) = block
+    {
+        focus.y += (controls.stage_y() - Y) as f32;
+        if controls.underside {
+            pitch = -0.98;
+        } else if b.cauldron_level().is_some() {
+            // Clear the front wall even when only one measure remains.
+            pitch = 0.94;
+        }
+        match controls.neighbors {
+            Neighbors::Wall => {
+                focus.y = FEET.y + (controls.stage_y() - Y) as f32 + 1.5;
+                yaw = 0.18;
+                pitch = if controls.underside { -0.55 } else { 0.16 };
+                distance = 5.85;
+            }
+            Neighbors::Floor => {
+                yaw = 0.16;
+                pitch = if controls.underside { -1.22 } else { 1.22 };
+                distance = 6.35;
+            }
+            Neighbors::Solo => {}
+            Neighbors::InnerLeft
+            | Neighbors::InnerRight
+            | Neighbors::OuterLeft
+            | Neighbors::OuterRight => {
+                if let Some((offset, _)) = controls.neighbors.companion(b) {
+                    focus += Vec3::from(offset.map(|v| v as f32)) * 0.5;
+                    let facing = b.stair().unwrap().facing;
+                    yaw = 0.72 - f32::from(facing) * std::f32::consts::FRAC_PI_2;
+                    pitch = if controls.stage_y() > Y { -0.85 } else { 0.85 };
+                    distance = 4.35;
+                }
+            }
+            Neighbors::RiseEast
+            | Neighbors::RiseWest
+            | Neighbors::RiseNorth
+            | Neighbors::RiseSouth => {
+                pitch = if controls.underside { -0.52 } else { 0.52 };
+                yaw = match controls.neighbors {
+                    Neighbors::RiseEast => -0.47,
+                    Neighbors::RiseWest => 0.47,
+                    Neighbors::RiseSouth => 2.04,
+                    _ => 1.10,
+                };
+                distance = 5.5;
+            }
+            _ => {
+                if matches!(b.launch_id(), 27 | 28 | 66) {
+                    focus.y -= 0.4;
+                }
+                distance = 5.1;
+            }
+        }
+        if matches!(b.launch_id(), 64 | 71) && !b.is_upper_door() {
+            focus.y += 0.5;
+            distance = 4.1;
+        }
+        if let Some(([x, _, z], _)) = b.bed_partner([8, Y, 8]) {
+            focus += Vec3::new((x - 8) as f32, -0.3, (z - 8) as f32) * 0.5;
+            distance = 3.65;
+        }
+    }
+    let hand = view == View::Hand;
+    let low = if pitch < 0. { -1.55 } else { 0.025 };
+    let pitch = (pitch + controls.pitch).clamp(low, 1.55);
+    let orbit = Quat::from_rotation_y(yaw + controls.yaw) * Quat::from_rotation_x(-pitch);
+    let eye = focus + orbit * Vec3::Z * distance / aspect.min(1.);
+    let fov = if hand {
+        70_f32.to_radians()
+    } else {
+        0.68 / controls.zoom.exp()
+    };
+    let projection = Mat4::perspective_rh(fov, aspect, 0.025, 260.);
+    (eye, projection * Mat4::look_at_rh(eye, focus, Vec3::Y))
+}
+
+// Center the unposed grip mesh without changing its shape or material.
+// The separate first-person view keeps the actual wrist crop and projection.
+fn centered_model(out: &mut Vec<terrain::Vertex>, stack: Stack, aspect: f32, controls: Controls) {
+    let rotation =
+        Quat::from_rotation_x(0.12 + controls.pitch) * Quat::from_rotation_y(-0.28 - controls.yaw);
+    held::inspect_model(
+        out,
+        Some(stack),
+        controls.pose,
+        false,
+        Vec3::ZERO,
+        Quat::IDENTITY,
+        1.,
+    );
+    let (mut low, mut high) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+    for v in out.iter() {
+        let p = Vec3::from(v.pos);
+        low = low.min(p);
+        high = high.max(p);
+    }
+    // Fit the *unrotated* mesh to a sphere so spinning a thin item does
+    // not change scale or pull the camera through it. The hand projection
+    // uses a focal length of 1.6 and a near plane at three source texels.
+    let center = (low + high) * 0.5;
+    let radius = out
+        .iter()
+        .map(|v| (Vec3::from(v.pos) - center).length_squared())
+        .fold(0., f32::max)
+        .sqrt();
+    let focal = 1.6 / (0.85 * aspect.min(1.) * controls.zoom.exp());
+    let depth = (radius * focal.hypot(1.)).max(radius + 3.1);
+    for v in out {
+        v.pos = (rotation * (Vec3::from(v.pos) - center) - Vec3::Z * depth).to_array();
+    }
+}
+
+struct Target {
+    color: wgpu::TextureView,
+    depth: wgpu::TextureView,
+    aspect: f32,
+}
+
+fn texture(
+    device: &wgpu::Device,
+    [width, height]: [u32; 2],
+    format: wgpu::TextureFormat,
+    extra: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("Studio"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | extra,
+        view_formats: if format == wgpu::TextureFormat::Rgba8Unorm {
+            &[wgpu::TextureFormat::Rgba8UnormSrgb]
+        } else {
+            &[]
+        },
+    })
+}
+
+impl Target {
+    fn new(state: &RenderState, size: [u32; 2]) -> (Self, egui::TextureId) {
+        // The game writes display-ready RGB to an unorm attachment. egui
+        // expects to sample linear RGB and applies its own gamma transfer.
+        let frame = texture(
+            &state.device,
+            size,
+            state.target_format,
+            wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let color = frame.create_view(&Default::default());
+        let sampled = frame.create_view(&wgpu::TextureViewDescriptor {
+            format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+            ..Default::default()
+        });
+        let depth = texture(
+            &state.device,
+            size,
+            wgpu::TextureFormat::Depth24Plus,
+            wgpu::TextureUsages::empty(),
+        )
+        .create_view(&Default::default());
+        let id = state.renderer.write().register_native_texture(
+            &state.device,
+            &sampled,
+            wgpu::FilterMode::Linear,
+        );
+        (
+            Self {
+                color,
+                depth,
+                aspect: size[0] as f32 / size[1] as f32,
+            },
+            id,
+        )
+    }
+
+    fn begin<'a>(&self, encoder: &'a mut wgpu::CommandEncoder) -> wgpu::RenderPass<'a> {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Studio scene"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.color,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: 0.12,
+                        g: 0.15,
+                        b: 0.18,
+                        a: 1.,
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.depth,
+                stencil_ops: None,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.),
+                    store: wgpu::StoreOp::Discard,
+                }),
+            }),
+            ..Default::default()
+        })
+    }
+}
+
+fn slot(p: &egui::Painter, rect: egui::Rect, stack: Stack) {
+    p.rect_filled(rect, 2., egui::Color32::from_rgb(43, 44, 61));
+    item_art::paint_slot(p, rect, rustcraft_survival::Slot::Belt(0), Some(stack));
+}

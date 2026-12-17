@@ -6,23 +6,29 @@ use rustcraft_voxel::{
     shape::{self, Bounds, Shape},
 };
 
-fn shape_at(p: [i32; 3], block: Block, read: &impl Fn([i32; 3]) -> Block) -> Shape {
-    let [x, y, z] = p;
-    let neighbors = if shape::connected(block) {
-        [
-            read([x - 1, y, z]),
-            read([x + 1, y, z]),
-            read([x, y, z - 1]),
-            read([x, y, z + 1]),
-        ]
-    } else {
-        [Block::Air; 4]
-    };
-    shape::at(block, neighbors, false)
+// Item selectors 26 and 355 describe the whole paired model. A
+// serialized Block::Bed in a world remains the original single cell.
+pub(crate) fn bed_halves(meta: u64) -> Option<[(Block, f32); 2]> {
+    let foot = Block::from_item(26, meta)?.facing([0., 0., -1.]);
+    let (_, head) = foot.bed_partner([0; 3])?;
+    Some([(head, 0.), (foot, 16.)])
 }
 
-// An opaque partial block can have zero light at its center even when
-// the narrow strip of ground around its base is in direct sunlight.
+pub(crate) fn part_material(block: Block, part: &Bounds) -> Block {
+    match (block.launch_id(), part.min[1], part.max[1]) {
+        (26, 9, _) => Block::Wool,
+        (26, _, 3) => Block::Planks,
+        _ => block,
+    }
+}
+
+fn shape_at(p: [i32; 3], block: Block, read: &impl Fn([i32; 3]) -> Block) -> Shape {
+    shape::resolve(block, p, false, read)
+}
+
+// An opaque model or spawner can have zero skylight at its center even
+// when the ground around its base is in direct sunlight. A weak local
+// glow (the dragon egg) must not hide the daylight channel.
 // Sample the exposed rim in the plane of the face, channel by channel.
 pub(super) fn surface_light(
     p: [i32; 3],
@@ -31,9 +37,9 @@ pub(super) fn surface_light(
     read: &impl Fn([i32; 3]) -> Block,
 ) -> u8 {
     let mut light = field.sample(p);
-    if light == 0 {
+    if light >> 4 == 0 {
         let block = read(p);
-        if !OCCLUDES[block as usize] || !partial_block(block) {
+        if !partial_block(block) || rustcraft_voxel::lighting::opacity(block) != 15 {
             return light;
         }
         for side in [(axis + 1) % 3, (axis + 2) % 3] {
@@ -48,8 +54,30 @@ pub(super) fn surface_light(
     light
 }
 
-fn covered(bounds: &Bounds, other: &Shape, axis: usize, positive: bool, plane: u8) -> bool {
-    other.parts().iter().any(|part| {
+// Only the top of the pool is exposed. The iron walls fill the perimeter
+// and the normal translucent water pass draws this surface over the base.
+pub(super) fn basin_surface(
+    mesh: &mut Vec<ColumnVertex>,
+    pos: ChunkPos,
+    [x, y, z]: [i32; 3],
+    bounds: Bounds,
+    light: u8,
+) {
+    let [left, _, near] = bounds.min;
+    let [right, level, far] = bounds.max;
+    let x = (pos.x * WIDTH as i32 + x) as f32;
+    let z = (pos.z * WIDTH as i32 + z) as f32;
+    let height = y as f32 + f32::from(level) / 16.;
+    let tile = face_tile(Block::Water, 1);
+    let rgb = color(Block::Water, 1, true);
+    for (u, v) in [(left, near), (left, far), (right, far), (right, near)] {
+        let point = [x + f32::from(u) / 16., height, z + f32::from(v) / 16.];
+        mesh.push(ColumnVertex::new(point, rgb, tile, light, 0));
+    }
+}
+
+fn covered(bounds: &Bounds, other: &[Bounds], axis: usize, positive: bool, plane: u8) -> bool {
+    other.iter().any(|part| {
         let contact = if positive { part.min } else { part.max };
         contact[axis] == plane
             && [(axis + 1) % 3, (axis + 2) % 3]
@@ -72,17 +100,18 @@ pub(super) fn append(
         pos.z * WIDTH as i32 + p[2],
     ];
     let shape = shape_at(p, block, read);
-    for part in shape.parts() {
-        let material = match (block.launch_id(), part.min[1], part.max[1]) {
-            (26, 9, _) => Block::Wool,
-            (26, _, 3) => Block::Planks,
-            _ => block,
-        };
+    let parts = visual_parts(block, &shape);
+    for (part, inward) in mesh_parts(block, parts) {
+        let material = part_material(block, part);
         for axis in 0..3 {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             for positive in [false, true] {
                 // Flat, full-width tops go through the greedy terrain pass.
-                if axis == 1 && positive && shape::layer_height(block).is_some() {
+                if axis == 1
+                    && positive
+                    && !block.is_waterlogged()
+                    && shape::layer_height(block).is_some()
+                {
                     continue;
                 }
                 let mut outside = p;
@@ -98,10 +127,13 @@ pub(super) fn append(
                     if visibility::solid(neighbor)
                         || partial_block(neighbor)
                             && (neighbor == block
-                                || !matches!(neighbor.launch_id(), 64 | 65 | 71 | 96 | 102))
+                                || !matches!(
+                                    neighbor.launch_id(),
+                                    52 | 64 | 65 | 71 | 96 | 101 | 102 | 111 | 160
+                                ))
                             && covered(
                                 part,
-                                &shape_at(outside, neighbor, read),
+                                visual_parts(neighbor, &shape_at(outside, neighbor, read)),
                                 axis,
                                 positive,
                                 16 - plane,
@@ -109,22 +141,21 @@ pub(super) fn append(
                     {
                         continue;
                     }
-                } else if covered(part, &shape, axis, positive, plane) {
+                } else if covered(part, parts, axis, positive, plane) {
                     continue;
                 }
-                let light = if OCCLUDES[block as usize] {
-                    surface_light(outside, axis, field, read)
+                let light = if rustcraft_voxel::lighting::opacity(block) == 15 {
+                    let sample = surface_light(if inward { p } else { outside }, axis, field, read);
+                    (sample & 0xf0) | (sample & 15).max(block.emission())
                 } else {
                     field.sample(p)
                 };
-                let face = match (axis, positive) {
-                    (1, true) => 1,
-                    (1, false) => 2,
-                    _ => 0,
-                };
+                let face = part_face(material, part, axis, positive);
                 let tile = face_tile(material, face);
-                let rgb = color(material, axis, positive);
-                let order = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
+                let facing = positive != inward;
+                let rgb = color(material, axis, facing);
+                let order = if facing { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
+                let shade = if inward { 2 } else { 0 };
                 for i in order {
                     let mut point = part.min;
                     point[axis] = plane;
@@ -135,7 +166,7 @@ pub(super) fn append(
                         point[v] = part.max[v];
                     }
                     let xyz = std::array::from_fn(|i| base[i] as f32 + f32::from(point[i]) / 16.);
-                    mesh.push(ColumnVertex::new(xyz, rgb, tile, light, 0));
+                    mesh.push(ColumnVertex::new(xyz, rgb, tile, light, shade));
                 }
             }
         }
@@ -146,6 +177,128 @@ pub(super) fn append(
 mod tests {
     use super::*;
     use rustcraft_voxel::{Generator, World};
+
+    #[test]
+    fn cages_keep_six_inward_panels_and_expose_their_neighbors() {
+        use glam::Vec3;
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(8, 8);
+        world.set(8, 122, 8, Block::Spawner);
+        world.set(8, 121, 8, Block::Grass);
+        world.set(9, 121, 8, Block::Grass);
+        for (neighbor, outer, inner) in [
+            (Block::Air, 5, 6),
+            (Block::Stone, 4, 6),
+            (Block::Slab, 5, 6),
+            (Block::Spawner, 8, 12),
+        ] {
+            world.set(9, 122, 8, neighbor);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let mut counts = [0; 2];
+            let mut behind = 0;
+            for quad in mesh.as_chunks::<4>().0 {
+                let tile = u32::from(quad[0].material & 511);
+                let [a, b, c, _] = quad.map(|v| Vec3::from(v.position()));
+                let normal = (b - a).cross(c - a).normalize();
+                if tile / 3 == 52 {
+                    let center = Vec3::new(if a.x > 9. { 9.5 } else { 8.5 }, 122.5, 8.5);
+                    let distance = normal.dot(a - center);
+                    assert!(distance == 0.5 || distance == -7. / 16.);
+                    counts[usize::from(distance < 0.)] += 1;
+                } else if a.x == 9. && normal == -Vec3::X && tile == face_tile(neighbor, 0) {
+                    behind += 1;
+                }
+            }
+            assert_eq!(counts, [outer, inner], "{neighbor:?}");
+            assert_eq!(
+                behind,
+                usize::from(matches!(neighbor, Block::Stone | Block::Slab))
+            );
+        }
+    }
+
+    #[test]
+    fn the_ground_remains_visible_through_an_open_cage() {
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-513, 512);
+        world.set(-513, 121, 512, Block::Grass);
+        for cover in [Block::Spawner, Block::Stone] {
+            world.set(-513, 122, 512, cover);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let floor = mesh
+                .iter()
+                .filter(|v| v.material & 511 == face_tile(Block::Grass, 1) as u16);
+            if cover == Block::Spawner {
+                let floor: Vec<_> = floor.collect();
+                assert_eq!(floor.len(), 4);
+                assert!(
+                    floor
+                        .iter()
+                        .all(|v| v.position()[1] == 122. && v.color_light[3] >> 4 > 0)
+                );
+            } else {
+                assert_eq!(floor.count(), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn basin_levels_add_only_an_upward_water_quad_inside_the_iron_walls() {
+        let mut w = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-513, 512);
+        let mut dry = Vec::new();
+        for level in 0..=3 {
+            w.set(-513, 122, 512, Block::cauldron(level));
+            let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+            let split = mesh
+                .iter()
+                .position(ColumnVertex::translucent)
+                .unwrap_or(mesh.len());
+            let (walls, water) = mesh.split_at(split);
+            if level == 0 {
+                assert!(water.is_empty());
+                dry = walls.to_vec();
+                continue;
+            }
+            assert_eq!(
+                bytemuck::cast_slice::<_, u8>(walls),
+                bytemuck::cast_slice::<_, u8>(&dry)
+            );
+            assert_eq!(water.len(), 4);
+            let y = 122. + f32::from(5 + 3 * level) / 16.;
+            for (vertex, [x, z]) in water
+                .iter()
+                .zip([[2., 2.], [2., 14.], [14., 14.], [14., 2.]])
+            {
+                assert_eq!(vertex.position(), [-513. + x / 16., y, 512. + z / 16.]);
+                assert_eq!(vertex.material & 511, face_tile(Block::Water, 1) as u16);
+                assert_eq!(vertex.color_light[3] >> 4, 15);
+            }
+        }
+    }
+
+    #[test]
+    fn egg_shell_and_ground_rim_receive_sky_alongside_the_eggs_own_light() {
+        let mut w = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-513, 512);
+        w.set(-513, 121, 512, Block::Grass);
+        w.set(-513, 122, 512, Block::DragonEgg);
+        let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+        let mut rim = false;
+        let mut shell = false;
+        for face in mesh.as_chunks::<4>().0 {
+            let v = face[0];
+            let tile = v.material & 511;
+            if tile == 2 * 3 + 1 {
+                assert_eq!(v.color_light[3], 0xf1);
+                rim = true;
+            } else if tile / 3 == 122 && tile % 3 != 2 {
+                assert_eq!(v.color_light[3], 0xf1);
+                shell = true;
+            }
+        }
+        assert!(rim && shell);
+    }
 
     #[test]
     fn cactus_has_a_lit_sand_rim_and_no_buried_caps() {
@@ -227,6 +380,7 @@ mod tests {
             (Block::Cactus, true),
             (Block::Glass, false),
             (Block::GlassPane, false),
+            (Block::IronBars, false),
             (Block::Slab, false),
         ] {
             let mut w = World::with_generator(64, Generator::End);
@@ -252,7 +406,7 @@ mod tests {
                 usize::from(inset),
                 "{block:?} inset"
             );
-            if block == Block::GlassPane {
+            if matches!(block, Block::GlassPane | Block::IronBars) {
                 // No cap between a connected pane's central post and its arm.
                 assert_eq!(planes(-513. + 9. / 16.), 0);
             }

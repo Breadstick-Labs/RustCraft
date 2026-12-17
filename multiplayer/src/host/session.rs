@@ -80,7 +80,11 @@ fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
         "Invalid skin size"
     );
     ensure!(
-        h.protocol == PROTOCOL || native && h.protocol == wire::AGENT_PROTOCOL,
+        matches!(
+            h.protocol,
+            PROTOCOL | wire::COLLECTION_PROTOCOL | wire::SCENE_PROTOCOL | wire::VILLAGE_PROTOCOL
+        ) || wire::supports_emeralds(h.protocol)
+            || native && h.protocol == wire::AGENT_PROTOCOL,
         "Incompatible game protocol. Use RustCraft {} on both the client and server.",
         env!("CARGO_PKG_VERSION")
     );
@@ -93,6 +97,15 @@ fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
     Ok(())
 }
 
+fn item_set(protocol: u32) -> rustcraft_survival::ItemSet {
+    use rustcraft_survival::ItemSet;
+    match protocol {
+        wire::AGENT_PROTOCOL | wire::SHAPE_PROTOCOL => ItemSet::Current,
+        wire::EMERALD_PROTOCOL => ItemSet::Emeralds,
+        _ => ItemSet::Original,
+    }
+}
+
 impl GameHost {
     fn admit(
         &mut self,
@@ -100,11 +113,17 @@ impl GameHost {
         session: &watch::Sender<()>,
         h: Hello,
     ) -> Result<(Arrival, Baseline)> {
+        let items = item_set(h.protocol);
+        // Reject unsupported terrain before consuming a one-time ticket.
+        if items != rustcraft_survival::ItemSet::Current {
+            self.realm.check_legacy(&h.key, items)?;
+        }
         self.admissions.authorize(addr, &h)?;
         self.operators.admit(&h.key)?;
         let joined = self
             .realm
             .join(h.key, h.name.clone(), self.admissions.capacity)?;
+        self.realm.set_item_set(h.key, items);
         self.realm.set_skin(h.key, h.skin);
         self.operators.joined(h.key, h.name);
         self.connections.insert(h.key, session.clone());
@@ -180,6 +199,7 @@ async fn play(
     let (session, mut kicked) = watch::channel(());
     let id = h.key;
     let text_only = h.protocol == wire::AGENT_PROTOCOL;
+    let protocol = h.protocol;
     let admit = match verify_identity(proof, &h, matches!(link, Link::Native(..))) {
         Err(error) => Err(error),
         Ok(()) => {
@@ -207,6 +227,7 @@ async fn play(
             return agent::serve(conn, &session, &state, id, &mut tick, tx, rx).await;
         }
         time::timeout(WRITE_TIMEOUT, link.send(&Welcome::Ready(snapshot))).await??;
+        let mut warned = false;
         loop {
             let packet: wire::Request =
                 time::timeout(Duration::from_secs(10), link.read(1024)).await??;
@@ -220,14 +241,41 @@ async fn play(
                 state.realm.input(&id, packet.input)?;
             }
             tick.changed().await.context("World stopped")?;
-            let frame = {
+            let mut frame = {
                 let mut state = state.lock().await;
                 ensure!(state.active(&id, &session), "Session ended");
                 let mut frame = state.realm.frame(&id, &mut baseline)?;
                 frame.chat = state.operators.drained(&id);
                 frame
             };
-            time::timeout(WRITE_TIMEOUT, link.send(&frame)).await??;
+            let items = item_set(protocol);
+            if items != rustcraft_survival::ItemSet::Current {
+                frame.legacy_view(items, &mut warned);
+            }
+            if wire::supports_emeralds(protocol) {
+                let snapshot = (&frame, &frame.collections, &frame.leads, &frame.village);
+                time::timeout(
+                    WRITE_TIMEOUT,
+                    link.send(&(snapshot, frame.explorer.journey.home_emeralds)),
+                )
+                .await??;
+            } else if protocol == wire::VILLAGE_PROTOCOL {
+                time::timeout(
+                    WRITE_TIMEOUT,
+                    link.send(&(&frame, &frame.collections, &frame.leads, &frame.village)),
+                )
+                .await??;
+            } else if protocol == wire::SCENE_PROTOCOL {
+                time::timeout(
+                    WRITE_TIMEOUT,
+                    link.send(&(&frame, &frame.collections, &frame.leads)),
+                )
+                .await??;
+            } else if protocol == wire::COLLECTION_PROTOCOL {
+                time::timeout(WRITE_TIMEOUT, link.send(&(&frame, &frame.collections))).await??;
+            } else {
+                time::timeout(WRITE_TIMEOUT, link.send(&frame)).await??;
+            }
         }
     };
     let result = tokio::select! {

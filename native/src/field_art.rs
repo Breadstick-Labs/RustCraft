@@ -1,74 +1,11 @@
 use crate::{avatars::cuboid, terrain::Vertex};
 use eframe::egui::{self, Color32};
 use glam::Vec3;
-use rustcraft_survival::{
-    furnishings::Furnishings,
-    life::{Cell, Command},
-};
+use rustcraft_survival::furnishings::Furnishings;
 
-#[derive(Default)]
-pub struct Inscription {
-    target: Option<Cell>,
-    row: usize,
-    draft: String,
-}
-impl Inscription {
-    pub fn panel(&mut self, ctx: &egui::Context, p: Cell, marks: &Furnishings) -> Option<Command> {
-        let lines = marks.signs.get(&p).cloned().unwrap_or_default();
-        if self.target != Some(p) {
-            self.target = Some(p);
-            self.row = 0;
-            self.draft = lines[0].clone();
-        }
-        let mut cmd = None;
-        egui::Window::new("Edit sign")
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    for (i, line) in lines.iter().enumerate() {
-                        if ui
-                            .selectable_label(i == self.row, format!("Line {}", i + 1))
-                            .clicked()
-                        {
-                            self.row = i;
-                            self.draft = line.clone();
-                        }
-                    }
-                });
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut self.draft)
-                        .char_limit(15)
-                        .desired_width(240.),
-                );
-                let enter = field.lost_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter));
-                ui.horizontal(|ui| {
-                    if enter || ui.button("Save line").clicked() {
-                        let mut chars = ['\0'; 15];
-                        for (target, c) in chars.iter_mut().zip(self.draft.chars()) {
-                            *target = c;
-                        }
-                        cmd = Some(Command::WriteSign(self.row as u8, chars));
-                    }
-                    if ui.button("Done").clicked() {
-                        self.target = None;
-                        cmd = Some(Command::Close);
-                    }
-                });
-                for (i, line) in lines.iter().enumerate() {
-                    ui.colored_label(
-                        Color32::from_rgb(225, 193, 145),
-                        if i == self.row { &self.draft } else { line },
-                    );
-                }
-            });
-        cmd
-    }
-    pub fn reset(&mut self) {
-        self.target = None;
-    }
-}
+mod inscription;
+pub use inscription::Inscription;
+
 pub fn read_sign(ctx: &egui::Context, lines: &[String; 4]) {
     egui::Area::new("placed sign text".into())
         .anchor(egui::Align2::CENTER_CENTER, [0., -60.])
@@ -157,6 +94,24 @@ fn lettering(v: &mut Vec<Vertex>, text: &str, origin: Vec3, normal: Vec3) {
         }
     }
 }
+// Shared by the signed world object and its uninscribed miniature.
+// The border stays clear of the four rows of text at depth 0.047.
+pub(crate) fn sign_board(vertices: &mut Vec<Vertex>, base: Vec3, yaw: f32, wall: bool) {
+    let mut part = |offset, half, rgb| cuboid(vertices, base.to_array(), yaw, offset, half, rgb);
+    if !wall {
+        part([0., 0.213, 0.], [0.054, 0.213, 0.038], [0.41, 0.26, 0.15]);
+    }
+    // Tuck the pale writing surface inside the trim so their end faces
+    // never coincide. The joint between lines two and three ends at the pegs.
+    part([0., 0.65, 0.], [0.457, 0.218, 0.041], [0.76, 0.54, 0.32]);
+    part([0., 0.44, 0.], [0.46, 0.02, 0.043], [0.44, 0.27, 0.15]);
+    part([0., 0.859, 0.], [0.46, 0.021, 0.043], [0.86, 0.64, 0.37]);
+    part([0., 0.645, 0.], [0.437, 0.008, 0.043], [0.57, 0.37, 0.21]);
+    for x in [-0.437, 0.437] {
+        part([x, 0.645, 0.], [0.016, 0.018, 0.045], [0.25, 0.23, 0.22]);
+    }
+}
+
 pub fn mesh(
     vertices: &mut Vec<Vertex>,
     view: &Furnishings,
@@ -175,24 +130,7 @@ pub fn mesh(
         let base = Vec3::from_array(p.map(|v| v as f32)) + Vec3::new(0.5, 0., 0.5)
             - if wall { normal * 0.44 } else { Vec3::ZERO };
         let yaw = if wall { normal.x.atan2(normal.z) } else { 0. };
-        if !wall {
-            cuboid(
-                vertices,
-                base.to_array(),
-                yaw,
-                [0., 0.25, 0.],
-                [0.054, 0.25, 0.054],
-                [0.35, 0.22, 0.13],
-            );
-        }
-        cuboid(
-            vertices,
-            base.to_array(),
-            yaw,
-            [0., 0.65, 0.],
-            [0.46, 0.23, 0.041],
-            [0.57, 0.37, 0.19],
-        );
+        sign_board(vertices, base, yaw, wall);
         for (i, line) in lines.iter().enumerate().filter(|(_, s)| !s.is_empty()) {
             let side = if wall { normal } else { Vec3::Z };
             let at = base + side * 0.047 + Vec3::Y * (0.82 - i as f32 * 0.094);

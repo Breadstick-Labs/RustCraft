@@ -9,7 +9,38 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
 use tokio::io::AsyncReadExt;
 
-pub const PROTOCOL: u32 = 23;
+// Protocol 24 includes interaction state, public gestures and partially served cakes.
+pub const PROTOCOL: u32 = 24;
+// An optional graphical handshake. Discovery, unextended players and text
+// sessions keep their protocol-24 packets byte for byte.
+pub const COLLECTION_PROTOCOL: u32 = PROTOCOL | (1 << 30);
+// Earlier protocol-24 clients reject unexpected trailing bytes. Only
+// exchange additional scene data when the handshake opted in to it.
+pub const SCENE_PROTOCOL: u32 = COLLECTION_PROTOCOL | (1 << 29);
+// Resident condition, visible gear and cage variants. Never append this
+// section to a frame negotiated by an earlier scene client.
+pub const VILLAGE_PROTOCOL: u32 = SCENE_PROTOCOL | (1 << 28);
+/// Acknowledges both new terrain generators, emerald states and Bit notes.
+/// The extension appends the home market even when playing in another realm.
+pub const EMERALD_PROTOCOL: u32 = VILLAGE_PROTOCOL | (1 << 27);
+
+/// Same frame layout, with concrete and wool shapes and guitar notes.
+pub const SHAPE_PROTOCOL: u32 = EMERALD_PROTOCOL | (1 << 25);
+
+pub fn supports_emeralds(protocol: u32) -> bool {
+    matches!(protocol, EMERALD_PROTOCOL | SHAPE_PROTOCOL)
+}
+
+pub fn previous_protocol(current: u32) -> Option<u32> {
+    match current {
+        SHAPE_PROTOCOL => Some(EMERALD_PROTOCOL),
+        EMERALD_PROTOCOL => Some(VILLAGE_PROTOCOL),
+        VILLAGE_PROTOCOL => Some(SCENE_PROTOCOL),
+        SCENE_PROTOCOL => Some(COLLECTION_PROTOCOL),
+        COLLECTION_PROTOCOL => Some(PROTOCOL),
+        _ => None,
+    }
+}
 // A distinct handshake prevents an older host from sending a full world to a text client.
 #[cfg(not(target_arch = "wasm32"))]
 pub const AGENT_PROTOCOL: u32 = PROTOCOL | (1 << 31);
@@ -130,8 +161,17 @@ pub enum Welcome {
     Agent,
 }
 
+impl Welcome {
+    /// Pre-extension hosts reject the handshake before consuming a ticket.
+    /// Never retry a failed admission, a timeout or an authentication error.
+    pub fn protocol_rejected(&self) -> bool {
+        matches!(self, Self::Rejected(reason) if reason.starts_with("Incompatible game protocol."))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Peer {
+    pub gesture: rustcraft_survival::life::Gesture,
     pub armor: [u16; 4],
     pub held: Option<rustcraft_survival::Stack>,
     /// Ticks remaining in the six-tick hand animation.
@@ -154,7 +194,19 @@ pub struct Patch {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Frame {
+    /// Sent alongside the base frame only after both ends opt in.
+    #[serde(skip)]
+    pub collections: Vec<rustcraft_survival::life::Collection>,
+    #[serde(skip)]
+    pub leads: Vec<rustcraft_survival::life::LeadView>,
+    #[serde(skip)]
+    pub village: rustcraft_survival::life::recovery::VillageView,
+    pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
+    /// Most recent accepted placement by this client (simulation tick, block state).
+    pub placement: Option<(u64, u16)>,
+    /// Owner-only, oldest first, at most one per tick during SOUND_WINDOW.
+    pub field_actions: Vec<(u64, rustcraft_survival::life::FieldAction)>,
     pub furnishings: rustcraft_survival::furnishings::Furnishings,
     pub encounter: rustcraft_survival::encounter::View,
     pub generator: rustcraft_voxel::Generator,
@@ -165,15 +217,63 @@ pub struct Frame {
     pub patches: Vec<Patch>,
     pub explorer: rustcraft_survival::life::Explorer,
     pub entities: Vec<rustcraft_survival::life::Entity>,
+    /// Sorted entity IDs for the courtship marker. Never includes an owner ID.
+    pub courting: Vec<u64>,
     pub clock: u64,
     pub simulation_clock: u64,
     pub blast_effects: Vec<(u64, [i32; 3])>,
     pub notes: Vec<rustcraft_voxel::machines::Note>,
+    pub devices: Vec<rustcraft_voxel::machines::DeviceEvent>,
     pub light: Option<[i32; 3]>,
     pub furnace: Option<rustcraft_survival::Furnace>,
     pub chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
     pub weather: rustcraft_survival::environment::Weather,
     pub lightning: Option<rustcraft_survival::environment::Lightning>,
+}
+
+type VillageSnapshot = (
+    Frame,
+    Vec<rustcraft_survival::life::Collection>,
+    Vec<rustcraft_survival::life::LeadView>,
+    rustcraft_survival::life::recovery::VillageView,
+);
+
+impl Frame {
+    pub fn with_emeralds((snapshot, home): (VillageSnapshot, bool)) -> Option<Self> {
+        let mut frame = Self::with_village(snapshot)?;
+        frame.explorer.journey.home_emeralds = home;
+        (frame.explorer.journey.emerald_market(frame.generator) == home).then_some(frame)
+    }
+
+    pub fn with_village((frame, events, leads, village): VillageSnapshot) -> Option<Self> {
+        if !village.valid() {
+            return None;
+        }
+        let mut frame = Self::with_scene((frame, events, leads));
+        frame.village = village;
+        Some(frame)
+    }
+
+    pub fn with_scene(
+        (frame, events, mut leads): (
+            Self,
+            Vec<rustcraft_survival::life::Collection>,
+            Vec<rustcraft_survival::life::LeadView>,
+        ),
+    ) -> Self {
+        let mut frame = Self::with_collections((frame, events));
+        leads.truncate(rustcraft_survival::life::Life::VIEW_LIMIT);
+        frame.leads = leads;
+        frame
+    }
+
+    pub fn with_collections(
+        (mut frame, mut events): (Self, Vec<rustcraft_survival::life::Collection>),
+    ) -> Self {
+        events.truncate(rustcraft_survival::life::Collection::LIMIT);
+        frame.collections = events;
+        frame
+    }
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn send<T: Serialize>(s: &mut SendStream, v: &T) -> Result<()> {

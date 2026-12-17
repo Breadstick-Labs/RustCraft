@@ -1,0 +1,660 @@
+//! Route graphical input through the normal queue, block picker, actor
+//! clock and interaction handler. A rendered frame is not a simulation tick.
+use super::*;
+use rustcraft_survival::{
+    ITEMS, Stack,
+    life::{Aim, Body, Creature, Feedback, Life, MEAL_TICKS, consumable},
+};
+use rustcraft_voxel::{Block, World, player::Player};
+
+struct Session {
+    input: PlayInput,
+    ctx: egui::Context,
+    world: World,
+    life: Life,
+    explorer: Explorer,
+    player: Player,
+}
+
+impl Session {
+    fn with_stack(id: u16, count: u8) -> Self {
+        let mut world = World::new(7);
+        for x in -3..=3 {
+            for z in -5..=2 {
+                world.set(x, 115, z, Block::Stone);
+                for y in 116..120 {
+                    world.set(x, y, z, Block::Air);
+                }
+            }
+        }
+        let mut explorer = Explorer::default();
+        explorer.pack.items.belt[0] = Some(Stack {
+            count,
+            ..Stack::one(id)
+        });
+        explorer.vitals.food = 0;
+        explorer.vitals.saturation = 0.;
+        let mut life = Life::default();
+        life.rules.spawn_animals = false;
+        life.rules.spawn_monsters = false;
+        let mut player = Player::new(7);
+        player.feet = [0.5, 116., 0.5];
+        player.yaw = 0.;
+        player.pitch = -0.55;
+        Self {
+            input: PlayInput::default(),
+            ctx: Default::default(),
+            world,
+            life,
+            explorer,
+            player,
+        }
+    }
+
+    fn frame(&mut self, events: Vec<egui::Event>) {
+        self.ctx.begin_pass(egui::RawInput {
+            events,
+            ..Default::default()
+        });
+        let result = self.ctx.input(|i| {
+            self.input.sample(
+                i,
+                &Preferences::default(),
+                &mut self.explorer,
+                self.player.slot,
+                false,
+            )
+        });
+        let _ = self.ctx.end_pass();
+        if let Some(slot) = result.slot {
+            self.player.slot = slot;
+        }
+    }
+
+    fn tick(&mut self) {
+        let p = &self.player;
+        self.life
+            .tick_players(&mut self.world, [(&self.explorer, p)]);
+        self.life
+            .tick_actor(&mut self.world, &mut self.explorer, p.feet, false);
+        let target = placement::target(&mut self.world, p, self.explorer.pack.items.belt[p.slot]);
+        let aim = Aim {
+            feet: p.feet,
+            direction: p.forward().to_array(),
+            slot: p.slot,
+            hit: target.map(|t| t.hit),
+            can_place: target.is_some_and(|t| t.clear_of(p)),
+        };
+        self.life.act_from(
+            &mut self.world,
+            &mut self.explorer,
+            aim,
+            self.input.mine_held,
+            self.input.next_command(),
+            Some(p),
+        );
+    }
+}
+
+#[test]
+fn every_food_reaches_a_starving_player_through_mouse_keyboard_and_touch() {
+    let foods = [
+        (260, 4),
+        (282, 6),
+        (297, 5),
+        (319, 3),
+        (320, 8),
+        (322, 10),
+        (335, 0),
+        (349, 2),
+        (350, 5),
+        (357, 1),
+        (360, 2),
+        (363, 3),
+        (364, 8),
+        (365, 2),
+        (366, 6),
+        (367, 4),
+        (375, 2),
+    ];
+    let registered: Vec<_> = ITEMS
+        .iter()
+        .map(|d| d.id)
+        .filter(|&id| consumable(id))
+        .collect();
+    assert_eq!(registered, foods.map(|(id, _)| id));
+    for (id, points) in foods {
+        for action in ["mouse", "keyboard", "touch"] {
+            let mut s = Session::with_stack(id, 1);
+            let edge = |s: &mut Session, pressed| match action {
+                "touch" => {
+                    let label = if id == 335 { "Drink" } else { "Eat" };
+                    assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), label);
+                    s.input.touch_meal(&s.explorer, 0, pressed);
+                    s.frame(vec![]);
+                }
+                "keyboard" => s.frame(vec![f_key(pressed)]),
+                _ => s.frame(vec![secondary(pressed)]),
+            };
+            // Direct controls must bypass a station even if Use would take the food.
+            if action != "mouse" {
+                s.world.set(0, 116, -2, Block::Dispenser);
+                assert_eq!(
+                    s.player.target(&mut s.world).unwrap().cell.to_array(),
+                    [0, 116, -2]
+                );
+            }
+            edge(&mut s, true);
+            for t in 0..MEAL_TICKS {
+                for _ in 0..t % 4 {
+                    s.frame(vec![]);
+                }
+                s.tick();
+                assert!(
+                    s.explorer.interaction.eating(),
+                    "item {id} at {t} via {action}"
+                );
+                assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(id)));
+                assert_eq!(s.explorer.vitals.food, 0);
+            }
+            edge(&mut s, false);
+            s.tick();
+            assert!(!s.explorer.interaction.eating());
+            assert_eq!(s.explorer.vitals.food, points, "item {id}");
+            let container = match id {
+                282 => Some(281),
+                335 => Some(325),
+                _ => None,
+            };
+            assert_eq!(s.explorer.pack.items.belt[0], container.map(Stack::one));
+            assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "");
+            if id != 335 {
+                assert_eq!(s.explorer.journal.used[&id], 1);
+                assert_eq!(
+                    s.explorer.interaction.message(s.life.time),
+                    Some(Feedback::Ate(id, points))
+                );
+            } else {
+                assert_eq!(
+                    s.explorer.interaction.message(s.life.time),
+                    Some(Feedback::Drank)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn cancellation_and_a_fresh_direct_hold_between_frames_preserve_only_the_new_gesture() {
+    for id in [366, 335, 373] {
+        let mut s = Session::with_stack(id, 1);
+        s.input.touch_meal(&s.explorer, 0, true);
+        s.frame(vec![]);
+        s.tick();
+        assert!(s.explorer.interaction.eating());
+        // The old finger was cancelled. A new finger pressed Eat or Drink
+        // before the OS gave the game another chance to paint.
+        s.input.touch_meal(&s.explorer, 0, false);
+        s.input.touch_meal(&s.explorer, 0, true);
+        s.ctx.begin_pass(Default::default());
+        s.ctx.input(|input| {
+            s.input
+                .pointer_edit(input, &s.explorer, 0, &Preferences::default(), true);
+        });
+        let _ = s.ctx.end_pass();
+        s.tick();
+        assert!(!s.explorer.interaction.eating());
+        for _ in 0..=MEAL_TICKS {
+            s.tick();
+        }
+        let left = s.explorer.pack.items.belt[0].map(|slot| slot.id);
+        assert_eq!(
+            left,
+            match id {
+                335 => Some(325),
+                373 => Some(374),
+                _ => None,
+            }
+        );
+        assert_eq!(s.explorer.journal.used.get(&id), Some(&1));
+    }
+}
+
+#[test]
+fn a_release_pause_or_slot_switch_on_the_last_incomplete_tick_keeps_the_meal() {
+    for action in 0..3 {
+        let mut s = Session::with_stack(366, 1);
+        s.explorer.pack.items.belt[1] = Some(Stack::one(366));
+        s.frame(vec![secondary(true)]);
+        for _ in 0..MEAL_TICKS - 1 {
+            s.tick();
+        }
+        match action {
+            0 => s.frame(vec![secondary(false)]),
+            1 => s.input.cancel_use(),
+            _ => s.frame(vec![egui::Event::Key {
+                key: Key::Num2,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Default::default(),
+            }]),
+        }
+        for _ in 0..5 {
+            s.tick();
+        }
+        assert_eq!(s.explorer.vitals.food, 0);
+        assert!(!s.explorer.interaction.eating());
+        assert!(!s.explorer.journal.used.contains_key(&366));
+        assert_eq!(s.explorer.pack.items.belt[..2], [Some(Stack::one(366)); 2]);
+    }
+}
+
+#[test]
+fn click_each_chicken_once_then_wait_for_the_chick() {
+    let mut s = Session::with_stack(295, 3);
+    for x in [-0.5, 1.5] {
+        s.life
+            .entity([x, 116., -1.5], Body::Creature(Creature::Chicken), 4);
+    }
+    for (index, x) in [-0.5, 1.5].into_iter().enumerate() {
+        s.player.feet[0] = x;
+        s.frame(vec![secondary(true), secondary(false)]);
+        s.tick();
+        assert_eq!(
+            s.explorer.interaction.message(s.life.time),
+            Some(Feedback::Fed)
+        );
+        assert_eq!(s.life.courting_animals(&s.life.entities).len(), index + 1);
+        s.frame(vec![]);
+        s.tick();
+    }
+    for _ in 0..60 {
+        s.tick();
+    }
+    assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(295)));
+    assert_eq!(s.explorer.journal.used[&295], 2);
+    assert_eq!(
+        s.explorer.interaction.message(s.life.time),
+        Some(Feedback::Born)
+    );
+    assert_eq!(
+        s.life
+            .entities
+            .iter()
+            .filter(|e| matches!(e.body, Body::Young(Creature::Chicken)))
+            .count(),
+        1
+    );
+    assert!(s.life.courting_animals(&s.life.entities).is_empty());
+}
+
+#[test]
+fn a_space_tap_jumps_from_rest_but_cannot_launch_through_a_web() {
+    for cover in [Block::Air, Block::Cobweb] {
+        let mut s = Session::with_stack(4, 1);
+        s.explorer.vitals.food = 10;
+        s.world.set(0, 116, 0, cover);
+        let events = [true, false].map(|pressed| egui::Event::Key {
+            key: Key::Space,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Default::default(),
+        });
+        let (mut input, frame) = sample(events.into(), &mut s.explorer);
+        let mut apex = 0.0_f32;
+        for step in 1..=60 {
+            let (walk, jump) = input.physics_input(frame.walk, frame.jump);
+            s.player.step(&mut s.world, walk, jump, 1. / 60.);
+            apex = apex.max(s.player.feet[1] - 116.);
+            if step % 3 == 0 {
+                s.life
+                    .tick_avatar(&mut s.world, &mut s.explorer, &mut s.player, false);
+            }
+        }
+        if cover == Block::Air {
+            assert!((1.25..1.5).contains(&apex), "{apex}");
+        } else {
+            assert!((0.01..0.2).contains(&apex), "{apex}");
+        }
+        assert!(s.player.grounded());
+        assert_eq!(s.explorer.vitals.health, 20);
+    }
+}
+
+#[test]
+fn all_brewed_drinks_finish_at_full_food_and_splash_bottles_leave_on_press() {
+    use std::collections::BTreeSet;
+    let mut seen = BTreeSet::from([0]);
+    let mut pending = vec![0];
+    while let Some(source) = pending.pop() {
+        for item in ITEMS {
+            if let Some(product) = rustcraft_survival::alchemy::mix(source, item.id)
+                && seen.insert(product)
+            {
+                pending.push(product);
+            }
+        }
+    }
+    assert_eq!(seen.len(), 69);
+    let mut drinks = 0;
+    for meta in seen {
+        let bottle = Stack {
+            meta: u64::from(meta),
+            ..Stack::one(373)
+        };
+        let mut s = Session::with_stack(373, 1);
+        s.explorer.pack.items.belt[0] = Some(bottle);
+        s.explorer.vitals.food = 20;
+        s.explorer.vitals.saturation = 5.;
+        if meta & 0x4000 != 0 {
+            assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "");
+            s.input.touch_meal(&s.explorer, 0, true);
+            assert!(s.input.next_command().is_none());
+            s.frame(vec![secondary(true)]);
+            s.tick();
+            assert!(!s.explorer.interaction.eating());
+            assert_eq!(s.explorer.pack.items.belt[0], None);
+            assert!(
+                s.life
+                    .entities
+                    .iter()
+                    .any(|e| matches!(e.body, Body::Thrown { item: 373, .. }))
+            );
+            continue;
+        }
+        assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "Drink");
+        drinks += 1;
+        for (button, release) in [(secondary as fn(bool) -> _, 31), (f_key, 32)] {
+            s.frame(vec![button(true)]);
+            for t in 0..release {
+                if t > 0 {
+                    s.frame(vec![]);
+                }
+                s.tick();
+                assert!(s.explorer.interaction.eating(), "{meta} at {t}");
+                assert_eq!(s.explorer.pack.items.belt[0], Some(bottle));
+                assert!(s.explorer.gear.effects.is_empty());
+            }
+            s.frame(vec![button(false)]);
+            s.tick();
+            assert!(!s.explorer.interaction.eating());
+            let done = release == MEAL_TICKS;
+            assert_eq!(
+                s.explorer.pack.items.belt[0],
+                Some(if done { Stack::one(374) } else { bottle })
+            );
+            assert_eq!(
+                s.explorer.interaction.message(s.life.time),
+                Some(if done {
+                    Feedback::FinishedBottle
+                } else {
+                    Feedback::Hold
+                })
+            );
+            assert_eq!(
+                s.explorer.journal.used.get(&373).copied().unwrap_or(0),
+                if done { 1 } else { 0 }
+            );
+        }
+    }
+    assert_eq!(drinks, 32);
+}
+
+#[test]
+fn a_held_pointer_fills_once_through_the_cauldron_opening_but_never_through_a_cover() {
+    for (item, level, covered, hand, after) in [
+        (374, 1, true, 374, 1),
+        (374, 1, false, 373, 0),
+        (373, 2, false, 374, 3),
+        (373, 3, false, 373, 3),
+        (325, 3, false, 326, 0),
+        (326, 1, false, 326, 1),
+        (327, 2, false, 327, 2),
+    ] {
+        let mut s = Session::with_stack(item, 1);
+        s.player.relocate([0.5, 119.82, -1.5]);
+        s.player.pitch = -1.54;
+        s.world.set(0, 116, -2, Block::cauldron(level));
+        if covered {
+            s.world.set(0, 118, -2, Block::Stone);
+        }
+        s.frame(vec![secondary(true)]);
+        for _ in 0..40 {
+            s.tick();
+            s.frame(vec![]);
+        }
+        s.frame(vec![secondary(false)]);
+        s.tick();
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(hand)));
+        assert!(!s.explorer.interaction.eating());
+        assert_eq!(s.world.get(0, 116, -2), Block::cauldron(after));
+    }
+}
+
+#[test]
+fn note_block_takes_one_tune_per_click_and_one_preview_per_primary_press() {
+    let primary = |pressed| egui::Event::PointerButton {
+        pos: egui::Pos2::ZERO,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for held in [5, 366] {
+        let mut s = Session::with_stack(held, 1);
+        s.world.set(0, 116, -2, Block::NoteBlock);
+        for events in [
+            vec![secondary(true)],
+            vec![],
+            vec![secondary(false)],
+            vec![secondary(true), secondary(false)],
+            vec![primary(true)],
+            vec![],
+            vec![],
+            vec![primary(false)],
+            vec![primary(true), primary(false)],
+        ] {
+            s.frame(events);
+            s.tick();
+        }
+        let heard: Vec<_> = s.life.notes.iter().map(|n| (n.tick, n.pitch)).collect();
+        assert_eq!(heard, [(1, 1), (4, 2), (5, 2), (9, 2)]);
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(held)));
+        assert!(!s.explorer.interaction.eating());
+        assert_eq!(s.world.get(0, 116, -1), Block::Air);
+    }
+}
+
+#[test]
+fn a_bed_over_a_ledge_stays_in_hand_until_placed_then_aim_picks_the_mattress() {
+    let mut s = Session::with_stack(355, 1);
+    s.player.pitch = -0.78;
+    s.life.set_world_time(15500);
+    s.world.set(0, 115, -3, Block::Air);
+    let press = |s: &mut Session| {
+        s.frame(vec![secondary(true), secondary(false)]);
+        s.tick();
+        s.tick();
+        s.explorer.interaction.message(s.life.time)
+    };
+    assert_eq!(press(&mut s), Some(Feedback::BedSite));
+    assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(355)));
+    assert_eq!(s.world.get(0, 116, -2), Block::Air);
+    s.world.set(0, 115, -3, Block::Stone);
+    assert_eq!(press(&mut s), None);
+    assert_eq!(s.explorer.pack.items.belt[0], None);
+    assert_eq!(s.world.get(0, 116, -2), Block::BedFootNorth);
+    assert_eq!(s.world.get(0, 116, -3), Block::BedHeadNorth);
+    assert_eq!(press(&mut s), Some(Feedback::AimBed));
+    assert!(s.explorer.bed.is_none());
+    assert!(!s.explorer.interaction.resting());
+    s.player.pitch = -0.55;
+    assert_eq!(press(&mut s), None);
+    assert!(s.explorer.interaction.resting());
+    assert_eq!(s.explorer.bed, Some([0, 116, -3]));
+}
+
+fn asleep_with_food() -> Session {
+    let mut s = Session::with_stack(366, 1);
+    s.explorer.vitals.food = 10;
+    s.life.set_world_time(15000);
+    s.world.set(0, 116, -2, Block::BedFootNorth);
+    s.world.set(0, 116, -3, Block::BedHeadNorth);
+    s.frame(vec![secondary(true), secondary(false)]);
+    s.tick();
+    s.tick();
+    assert!(s.explorer.interaction.resting());
+    s
+}
+
+#[test]
+fn cancelled_touch_use_with_food_cannot_wake_a_sleeper() {
+    let mut s = asleep_with_food();
+    assert_eq!(PlayInput::touch_meal_label(&s.explorer, 0), "");
+    for sleeping in [true, false] {
+        // touch.js removes an unsampled press and sends a release and cancel flag.
+        s.ctx.begin_pass(egui::RawInput {
+            events: vec![secondary(false)],
+            ..Default::default()
+        });
+        s.ctx.input(|input| {
+            s.input
+                .pointer_edit(input, &s.explorer, 0, &Preferences::default(), true);
+        });
+        let _ = s.ctx.end_pass();
+        s.tick();
+        assert_eq!(s.explorer.interaction.resting(), sleeping);
+        assert!(!s.explorer.interaction.eating());
+        assert_eq!(s.explorer.pack.items.belt[0], Some(Stack::one(366)));
+        if sleeping {
+            s.frame(vec![secondary(true), secondary(false)]);
+            s.tick();
+            s.tick();
+            assert!(!s.explorer.interaction.resting());
+            s.frame(vec![f_key(true)]);
+            s.tick();
+            assert!(s.explorer.interaction.eating());
+        }
+    }
+}
+
+#[test]
+fn a_move_or_jump_tap_between_samples_wakes_a_sleeper_once() {
+    for online in [false, true] {
+        for key in [Key::W, Key::Space] {
+            let mut s = asleep_with_food();
+            // The harmless release from entering bed with a meal must not eat the tap.
+            if key == Key::Space {
+                s.input.use_edges.push_back(Command::EndMeal);
+            }
+            s.ctx.begin_pass(egui::RawInput {
+                events: [true, false]
+                    .map(|pressed| egui::Event::Key {
+                        key,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: Default::default(),
+                    })
+                    .into(),
+                ..Default::default()
+            });
+            let frame = s.ctx.input(|input| {
+                s.input
+                    .sample(input, &Preferences::default(), &mut s.explorer, 0, online)
+            });
+            let _ = s.ctx.end_pass();
+            for _ in 0..3 {
+                s.input.physics_input(frame.walk, frame.jump);
+            }
+            s.tick();
+            assert!(!s.explorer.interaction.resting());
+            assert_eq!(
+                s.explorer.interaction.message(s.life.time),
+                Some(Feedback::Interrupted)
+            );
+            if key == Key::Space {
+                assert!(matches!(s.input.next_command(), Some(Command::EndMeal)));
+            }
+            assert!(s.input.next_command().is_none());
+        }
+    }
+}
+
+#[test]
+fn online_jump_taps_between_packets_leave_exactly_one_launch() {
+    use crate::connection::Controls;
+    use rustcraft_net::{Input, TICK_DURATION};
+
+    let mut baseline = None;
+    for (press, release, held_ticks) in [
+        (&[true, false][..], &[][..], 0),
+        (&[true], &[false], 0),
+        (&[true, false, true, false], &[], 0),
+        (&[true, false], &[true, false], 0),
+        (&[true], &[false], 10),
+    ] {
+        let mut s = Session::with_stack(4, 1);
+        s.explorer.vitals.food = 10;
+        let mut controls = Controls::default();
+        let mut draw = |edges: &[bool], controls: &mut Controls| {
+            s.ctx.begin_pass(egui::RawInput {
+                events: edges
+                    .iter()
+                    .map(|&pressed| egui::Event::Key {
+                        key: Key::Space,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: Default::default(),
+                    })
+                    .collect(),
+                ..Default::default()
+            });
+            let frame = s.ctx.input(|i| {
+                s.input
+                    .sample(i, &Preferences::default(), &mut s.explorer, 0, true)
+            });
+            let _ = s.ctx.end_pass();
+            controls.push_frame(
+                Input {
+                    jump: frame.jump,
+                    ..Default::default()
+                },
+                frame.jump_press,
+            );
+        };
+        draw(press, &mut controls);
+        let start = Instant::now();
+        let inputs: Vec<_> = (0..20)
+            .map(|tick| {
+                if tick == held_ticks {
+                    draw(release, &mut controls);
+                }
+                let now = start + tick * TICK_DURATION;
+                controls.sample(now, now).unwrap().input
+            })
+            .collect();
+        let mut live = s.player;
+        let mut heights = Vec::new();
+        for (tick, input) in inputs.into_iter().enumerate() {
+            assert_eq!(input.jump, tick == 0 || tick < held_ticks as usize);
+            input.step_player(&mut s.world, &mut s.player, &s.explorer);
+            for _ in 0..3 {
+                s.explorer
+                    .move_player(&mut s.world, &mut live, [0., 0.], input.jump, false, false)
+                    .apply(&mut s.explorer);
+            }
+            assert_eq!(s.player.feet, live.feet);
+            heights.push(live.feet[1]);
+        }
+        assert!(heights[0] > 116. && live.grounded());
+        assert_eq!(s.explorer.journal.jumps, 1);
+        let cost = serde_json::json!(s.explorer.vitals)["exhaustion"]
+            .as_f64()
+            .unwrap();
+        assert!((cost - 0.05).abs() < 1e-6);
+        assert_eq!(*baseline.get_or_insert_with(|| heights.clone()), heights);
+    }
+}

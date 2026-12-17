@@ -1,6 +1,6 @@
 # RustCraft 1.0.0-preview.1 playtest record
 
-RustCraft’s native Survival campaign runs from the first tree in the Overworld to the dragon in the End and back home. The reference is Minecraft Java Edition 1.0.0 from November 2011. The tests below exercise the campaign in segments. An uninterrupted playthrough from an empty inventory to the credits and a full historical parity comparison remain open. [Launch study](README.md) · [Release criteria](roadmap.md)
+RustCraft’s native Survival campaign runs from the first tree in the Overworld to the dragon in the End and back home. The reference is Java Edition 1.0.0 from November 2011. The tests below exercise the campaign in segments. An uninterrupted playthrough from an empty inventory to the credits and a full historical parity comparison remain open. [Launch study](README.md) · [Release criteria](roadmap.md)
 
 ## Try the first night
 

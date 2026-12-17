@@ -1,5 +1,7 @@
 //! Launch-era brewing. A stand progresses once per authoritative game tick.
 mod launch;
+#[cfg(test)]
+mod validation;
 use crate::Stack;
 use serde::{Deserialize, Serialize};
 
@@ -14,6 +16,7 @@ pub enum Effect {
     FireResistance,
     Weakness,
     Poison,
+    Hunger,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dose {
@@ -21,6 +24,50 @@ pub struct Dose {
     pub ticks: u16,
     pub amplifier: u8,
     pub splash: bool,
+}
+
+/// Keep a shorter, stronger effect in front of any weaker dose that will
+/// outlast it. The original clock keeps running while the dose is covered.
+pub(crate) fn add_effect(effects: &mut Vec<Dose>, dose: Dose) {
+    if dose.ticks == 0
+        || effects.iter().any(|old| {
+            old.effect == dose.effect && old.amplifier >= dose.amplifier && old.ticks >= dose.ticks
+        })
+    {
+        return;
+    }
+    effects.retain(|old| {
+        old.effect != dose.effect || old.amplifier > dose.amplifier || old.ticks > dose.ticks
+    });
+    let index = effects
+        .iter()
+        .position(|old| old.effect == dose.effect && old.amplifier < dose.amplifier)
+        .unwrap_or(effects.len());
+    effects.insert(index, dose);
+}
+
+pub(crate) fn active_effects(effects: &[Dose]) -> impl Iterator<Item = &Dose> {
+    effects.iter().enumerate().filter_map(|(i, dose)| {
+        (dose.ticks > 0
+            && !effects[..i]
+                .iter()
+                .any(|old| old.effect == dose.effect && old.ticks > 0))
+        .then_some(dose)
+    })
+}
+
+pub(crate) fn age_effects(effects: &mut Vec<Dose>) {
+    effects.retain_mut(|dose| {
+        dose.ticks = dose.ticks.saturating_sub(1);
+        dose.ticks > 0
+    });
+}
+
+impl Dose {
+    pub(crate) fn pulse(self, interval: u16) -> bool {
+        let period = (interval >> self.amplifier.min(15)).max(1);
+        self.ticks.is_multiple_of(period)
+    }
 }
 
 pub fn dose(meta: u16) -> Option<Dose> {
@@ -53,6 +100,26 @@ pub fn mix(bottle: u16, ingredient: u16) -> Option<u16> {
     Some(launch::BREWS[i].2)
 }
 
+/// The stand accepts all registered bases as well as bottles with a dose.
+/// Saved metadata is wider than a recipe key. Never truncate it to fit.
+pub(crate) fn bottle_meta(s: Stack) -> Option<u16> {
+    if s.id != 373 || s.count != 1 {
+        return None;
+    }
+    let meta = u16::try_from(s.meta).ok()?;
+    launch::EFFECTS.binary_search_by_key(&meta, |b| b.0).ok()?;
+    Some(meta)
+}
+
+/// The splash flag also applies to the registered plain water variant.
+pub(crate) fn splash_meta(s: Stack) -> Option<u16> {
+    bottle_meta(s).filter(|meta| meta & 0x4000 != 0)
+}
+
+pub(crate) fn ingredient(s: Stack) -> bool {
+    s.meta == 0 && s.valid() && launch::BREWS.iter().any(|&(_, id, _)| id == s.id)
+}
+
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 pub struct BrewingStand {
     pub bottles: [Option<Stack>; 3],
@@ -62,13 +129,41 @@ pub struct BrewingStand {
 }
 
 impl BrewingStand {
+    fn products(&self) -> (Option<u16>, [Option<u16>; 3]) {
+        let reagent = self
+            .ingredient
+            .filter(|s| s.meta == 0 && s.valid())
+            .map(|s| s.id);
+        let products = self
+            .bottles
+            .map(|stack| mix(bottle_meta(stack?)?, reagent?));
+        (reagent, products)
+    }
+
+    /// Number of bottles that would change with the current ingredient.
+    pub fn brewable_bottles(&self) -> usize {
+        self.products().1.iter().flatten().count()
+    }
+
+    /// An atomic compatible swap keeps the batch. Two separate gestures
+    /// cannot carry work across a missing reagent or an empty stand, even
+    /// when both arrive in one host tick.
+    pub(crate) fn contents_changed(&mut self) {
+        if self.remaining > 0 {
+            let (reagent, products) = self.products();
+            if self.active_ingredient != reagent || products.iter().all(Option::is_none) {
+                self.remaining = 0;
+            }
+        }
+    }
+
     pub fn tick(&mut self) {
-        let reagent = self.ingredient.filter(|s| s.count > 0).map(|s| s.id);
-        let products = self.bottles.map(|stack| {
-            stack
-                .filter(|s| s.id == 373 && s.count == 1)
-                .and_then(|s| mix(s.meta as u16, reagent?))
-        });
+        // An interrupted batch retains its ingredient identity until the
+        // cancellation tick. A replacement can start on the following step.
+        if self.remaining == 0 && self.active_ingredient.take().is_some() {
+            return;
+        }
+        let (reagent, products) = self.products();
         if products.iter().all(Option::is_none)
             || (self.remaining > 0 && self.active_ingredient != reagent)
         {

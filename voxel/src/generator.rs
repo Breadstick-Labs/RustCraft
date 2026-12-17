@@ -13,17 +13,28 @@ pub enum Generator {
     RiverbanksWilderness = 8,
     Uplands = 9,
     UplandsWilderness = 10,
+    EmeraldHighlands = 11,
+    EmeraldHighlandsWilderness = 12,
 }
 
 impl Generator {
     /// Selecting a generator is a creation decision. Saves always use from_version.
-    pub const CURRENT: Self = Self::Uplands;
-    pub const WILDERNESS: Self = Self::UplandsWilderness;
+    pub const CURRENT: Self = Self::EmeraldHighlands;
+    pub const WILDERNESS: Self = Self::EmeraldHighlandsWilderness;
+    pub const fn has_emeralds(self) -> bool {
+        matches!(
+            self,
+            Self::EmeraldHighlands | Self::EmeraldHighlandsWilderness
+        )
+    }
     pub const fn has_millwater(self) -> bool {
-        matches!(self, Self::Millwater | Self::Riverbanks | Self::Uplands)
+        matches!(
+            self,
+            Self::Millwater | Self::Riverbanks | Self::Uplands | Self::EmeraldHighlands
+        )
     }
     pub(crate) const fn uplands(self) -> bool {
-        matches!(self, Self::Uplands | Self::UplandsWilderness)
+        self.has_emeralds() || matches!(self, Self::Uplands | Self::UplandsWilderness)
     }
     pub(crate) fn base_surface(self, seed: u64, x: i64, z: i64) -> climate::Surface {
         if self.uplands() {
@@ -53,6 +64,8 @@ impl Generator {
             8 => Some(Self::RiverbanksWilderness),
             9 => Some(Self::Uplands),
             10 => Some(Self::UplandsWilderness),
+            11 => Some(Self::EmeraldHighlands),
+            12 => Some(Self::EmeraldHighlandsWilderness),
             _ => None,
         }
     }
@@ -64,7 +77,9 @@ impl Generator {
             Self::Riverbanks
             | Self::RiverbanksWilderness
             | Self::Uplands
-            | Self::UplandsWilderness => riverbanks(seed, pos, self),
+            | Self::UplandsWilderness
+            | Self::EmeraldHighlands
+            | Self::EmeraldHighlandsWilderness => riverbanks(seed, pos, self),
             Self::LaunchWilderness => crate::launch_terrain::column(seed, pos, self),
             Self::Nether => crate::realms::nether_column(seed, pos),
             Self::End => crate::realms::end_column(seed, pos),
@@ -84,7 +99,9 @@ impl Generator {
             | Self::Riverbanks
             | Self::RiverbanksWilderness
             | Self::Uplands
-            | Self::UplandsWilderness => [0, self.base_surface(seed, 0, 0).height + 1, 0],
+            | Self::UplandsWilderness
+            | Self::EmeraldHighlands
+            | Self::EmeraldHighlandsWilderness => [0, self.base_surface(seed, 0, 0).height + 1, 0],
         }
     }
 }

@@ -1,6 +1,5 @@
-use super::Desktop;
+use super::{Desktop, input};
 use eframe::egui::{self, Color32, Key};
-use rustcraft_survival::life::Station;
 use std::collections::VecDeque;
 use web_time::Instant;
 
@@ -8,9 +7,63 @@ use web_time::Instant;
 pub(super) struct Chat {
     lines: VecDeque<(Instant, String)>,
     draft: String,
-    open: bool,
+    pub(super) open: bool,
+    queue_full: bool,
 }
 impl Chat {
+    fn field_id() -> egui::Id {
+        egui::Id::new("network_chat_message")
+    }
+    fn field(&mut self, ui: &mut egui::Ui, was_open: bool) {
+        // Keep the keyboard on the text field from the very first
+        // frame, including a touch-opened chat on mobile Safari.
+        let field = Self::field_id();
+        if !was_open {
+            ui.memory_mut(|memory| memory.request_focus(field));
+        }
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut self.draft)
+                .id(field)
+                .desired_width(ui.available_width())
+                .hint_text("Message or /help"),
+        );
+        if response.changed() {
+            self.queue_full = false;
+        }
+        let bytes = self.draft.len();
+        let limit = rustcraft_net::MAX_CHAT_BYTES;
+        if !rustcraft_net::valid_chat_line(&self.draft) {
+            ui.colored_label(
+                Color32::LIGHT_RED,
+                format!("{bytes}/{limit} bytes · Use one line within the limit"),
+            );
+        } else if self.queue_full {
+            ui.colored_label(
+                Color32::LIGHT_RED,
+                "Message queue full. Press Enter to retry.",
+            );
+        } else {
+            ui.label(format!("{bytes}/{limit} bytes"));
+        }
+    }
+
+    fn finish(&mut self, cancel: bool, send: impl FnOnce(String) -> bool) {
+        if !cancel && !self.draft.trim().is_empty() {
+            if !rustcraft_net::valid_chat_line(&self.draft) {
+                return;
+            }
+            if !send(self.draft.clone()) {
+                self.queue_full = true;
+                return;
+            }
+        }
+        if !cancel {
+            self.draft.clear();
+        }
+        self.queue_full = false;
+        self.open = false;
+    }
+
     pub fn receive(&mut self, messages: &[String]) {
         for message in messages {
             if self.lines.len() >= 64 {
@@ -24,15 +77,18 @@ impl Desktop {
     pub(super) fn chat_controls(&mut self, ctx: &egui::Context) -> bool {
         let was_open = self.chat.open;
         if !was_open
-            && matches!(self.explorer.station, Station::Closed)
-            && ctx.input(|i| i.key_pressed(Key::T) || i.key_pressed(Key::Slash))
+            && !input::locked(&self.explorer)
+            && ctx.input(|i| {
+                i.focused && (input::just_pressed(i, Key::T) || input::just_pressed(i, Key::Slash))
+            })
         {
+            // Chat stops sampling key and pointer releases. Cancel on the host
+            // even if the reply acknowledging a meal hasn't arrived yet.
+            self.input.cancel_use();
             self.chat.open = true;
-            self.chat.draft = if ctx.input(|i| i.key_pressed(Key::Slash)) {
-                "/".into()
-            } else {
-                String::new()
-            };
+            if self.chat.draft.is_empty() && ctx.input(|i| i.key_pressed(Key::Slash)) {
+                self.chat.draft.push('/');
+            }
             ctx.input_mut(|i| {
                 i.events.retain(|event| {
                     !matches!(event, egui::Event::Text(s) if s.eq_ignore_ascii_case("t") || s == "/")
@@ -48,6 +104,7 @@ impl Desktop {
         if !self.chat.open && !visible {
             return false;
         }
+
         let mut submit = false;
         let mut close = false;
         egui::Area::new("network_chat".into())
@@ -73,35 +130,68 @@ impl Desktop {
                             ui.label(text);
                         }
                         if self.chat.open {
-                            // Keep the keyboard on the text field from the very first
-                            // frame, including a touch-opened chat on mobile Safari.
-                            let field = ui.id().with("message");
-                            if !was_open {
-                                ui.memory_mut(|memory| memory.request_focus(field));
-                            }
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.chat.draft)
-                                    .id(field)
-                                    .desired_width(ui.available_width())
-                                    .hint_text("Message or /help")
-                                    .char_limit(256),
-                            );
+                            self.chat.field(ui, was_open);
                             submit = was_open && ctx.input(|i| i.key_pressed(Key::Enter));
                             close = was_open && ctx.input(|i| i.key_pressed(Key::Escape));
                         }
                     });
             });
         if submit || close {
-            if submit
-                && !self.chat.draft.trim().is_empty()
-                && !self.online.chat(std::mem::take(&mut self.chat.draft))
-            {
-                self.chat.receive(&["Message queue is full".into()]);
+            self.chat.finish(close, |text| self.online.chat(text));
+            if self.chat.open {
+                ctx.memory_mut(|m| m.request_focus(Chat::field_id()));
+            } else {
+                self.capture(ctx, !input::locked(&self.explorer));
             }
-            self.chat.open = false;
-            self.chat.draft.clear();
-            self.capture(ctx, true);
         }
         was_open || self.chat.open
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn chat_preserves_overflow_cancel_and_a_full_queue_until_retry() {
+        let ctx = egui::Context::default();
+        let mut chat = Chat {
+            open: true,
+            ..Default::default()
+        };
+        let text = "水".repeat(86);
+        for (i, events) in [vec![], vec![egui::Event::Paste(text.clone())]]
+            .into_iter()
+            .enumerate()
+        {
+            let _ = ctx.run(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| chat.field(ui, i != 0));
+                },
+            );
+        }
+        assert_eq!(chat.draft, text);
+        chat.finish(false, |_| panic!("Invalid draft must stay local"));
+        assert!(chat.open);
+        assert_eq!(chat.draft, text);
+        chat.finish(true, |_| unreachable!());
+        assert!(!chat.open);
+        assert_eq!(chat.draft, text);
+        chat.open = true;
+        chat.draft.pop();
+        chat.draft.push('!');
+        let expected = chat.draft.clone();
+        assert_eq!(expected.len(), 256);
+        chat.finish(false, |_| false);
+        assert!(chat.open && chat.queue_full);
+        assert_eq!(chat.draft, expected);
+        chat.finish(false, |line| {
+            assert_eq!(line, expected);
+            true
+        });
+        assert!(!chat.open && !chat.queue_full && chat.draft.is_empty());
     }
 }

@@ -15,7 +15,7 @@ pub fn holdable(item: u16) -> bool {
 impl Explorer {
     pub fn movement_speed(&self, sprint: bool) -> f32 {
         self.gear.speed()
-            * if self.weapon.is_some() {
+            * if self.weapon.is_some() || self.interaction.eating() {
                 0.2
             } else if sprint {
                 1.3
@@ -160,11 +160,15 @@ impl Life {
                         Pig | Squid => (0.45, 0.95),
                         Cow | Mooshroom | Sheep => (0.45, 1.4),
                         Enderman => (0.3, 2.9),
+                        Villager => (0.3, 1.95),
+                        Zombie if e.zombie_villager().is_some() => (0.3, 1.95),
                         Ghast => (2., 4.),
                         Slime | MagmaCube => (0.55, 1.1),
                         _ => (0.3, 1.9),
                     },
                     Body::Young(Slime | MagmaCube) => (0.3, 0.55),
+                    Body::Young(Villager) => (0.245, 0.98),
+                    Body::Young(Zombie) if e.zombie_villager().is_some() => (0.245, 0.98),
                     _ => return None,
                 };
                 let d = contact(eye, dir, e.at, radius + 0.1, height + 0.1)?;

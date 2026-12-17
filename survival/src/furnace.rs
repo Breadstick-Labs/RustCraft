@@ -1,4 +1,4 @@
-use crate::{SMELTING, Stack, inventory::take_one, item};
+use crate::{Ingredient, SMELTING, Stack, inventory::take_one, item};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
@@ -11,10 +11,27 @@ pub struct Furnace {
 }
 
 impl Furnace {
-    fn product(&self) -> Option<Stack> {
-        let id = self.input?.id;
-        let i = SMELTING.binary_search_by_key(&id, |r| r.0).ok()?;
-        let product = SMELTING[i].1;
+    /// Resolve the actual stack, including its color. A launch wildcard
+    /// (e.g. any kind of log) still selects the same recipe for every variant.
+    fn recipe(stack: Stack) -> Option<&'static (Ingredient, Stack)> {
+        SMELTING.iter().find(|(input, _)| input.accepts(stack))
+    }
+
+    pub fn result_for(stack: Stack) -> Option<Stack> {
+        Self::recipe(stack).map(|&(_, output)| output)
+    }
+
+    /// Progress belongs to the recipe. Swapping emerald ore grades
+    /// changes the recipe even though both produce the same gem.
+    pub(crate) fn input_changed(&mut self, previous: Option<Stack>) {
+        if previous.and_then(Self::recipe) != self.input.and_then(Self::recipe) {
+            self.cook_ticks = 0;
+        }
+    }
+
+    /// The next product if the current recipe fits the result slot, regardless of fuel.
+    pub fn product(&self) -> Option<Stack> {
+        let product = Self::result_for(self.input?)?;
         if let Some(held) = self.output
             && (!held.matches(product)
                 || u16::from(held.count) + u16::from(product.count)
@@ -32,12 +49,14 @@ impl Furnace {
             return;
         };
         if self.burn_left == 0 {
-            let duration = self.fuel.and_then(|f| item(f.id)).map_or(0, |i| i.fuel);
+            let duration = self.fuel.map_or(0, Stack::fuel_ticks);
             if duration == 0 {
                 self.cook_ticks = 0;
                 return;
             }
-            take_one(&mut self.fuel);
+            if take_one(&mut self.fuel).is_some_and(|s| s.id == 327) {
+                self.fuel = Some(Stack::one(325));
+            }
             self.burn_left = duration;
         }
         self.cook_ticks += 1;

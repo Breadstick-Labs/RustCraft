@@ -14,6 +14,13 @@ fn breeding_and_hostile_loot_are_reachable_through_actor_commands() {
     let mut life = Life::default();
     let mut a = Explorer::default();
     let mut w = World::new(39);
+    life.rules.spawn_animals = false;
+    life.rules.spawn_monsters = false;
+    for x in -1..4 {
+        for z in -3..0 {
+            w.set(x, 100, z, Block::Stone);
+        }
+    }
     for x in [0., 2.] {
         life.entity([x, 101., -2.], Body::Creature(Creature::Cow), 10);
     }
@@ -25,10 +32,14 @@ fn breeding_and_hostile_loot_are_reachable_through_actor_commands() {
     for x in [0., 2.] {
         life.act(&mut w, &mut a, aim(x), false, Some(Command::Use));
     }
+    assert_eq!(life.environment.love.len(), 2);
+    // Include the calf's first step. Tick 51 also gives the next
+    // creature its deterministic drop in this fixture.
+    ticks(&mut life, &mut w, aim(0.).feet, 51);
     assert!(
         life.entities
             .iter()
-            .any(|e| matches!(e.body, Body::Young(Creature::Cow)))
+            .any(|e| e.age == 1 && matches!(e.body, Body::Young(Creature::Cow)))
     );
     assert!(a.pack.items.belt[0].is_none());
     life.entity([5., 101., -2.], Body::Creature(Creature::Enderman), 1);
@@ -68,8 +79,14 @@ fn only_the_wolfs_owner_can_change_its_sitting_state() {
 }
 
 mod animals;
+mod body_motion;
+mod cubes;
+mod ecology;
+mod feeding;
+mod losses;
 mod monsters;
 mod simulation;
+mod validation;
 
 const Y: i32 = 116;
 
@@ -88,11 +105,15 @@ fn player(owner: u64, x: i32) -> (Explorer, Player) {
 }
 
 fn arena() -> (Life, World) {
+    arena_in(rustcraft_voxel::Generator::CURRENT)
+}
+
+fn arena_in(generator: rustcraft_voxel::Generator) -> (Life, World) {
     let mut life = Life::default();
     life.set_world_time(15_000);
     life.rules.spawn_animals = false;
     life.rules.spawn_monsters = false;
-    let mut w = World::new(7);
+    let mut w = World::with_generator(7, generator);
     for x in -24..=24 {
         for z in -10..=10 {
             w.set(x, Y - 1, z, Block::Stone);
@@ -118,3 +139,6 @@ fn ticks(life: &mut Life, w: &mut World, player: Point, count: usize) {
         life.tick(w, &[player]);
     }
 }
+
+mod recovery;
+mod villager_cases;

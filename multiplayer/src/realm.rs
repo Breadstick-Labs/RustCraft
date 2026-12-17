@@ -1,23 +1,68 @@
 //! Server-side player sessions, simulation and per-client updates.
 use crate::wire::{Arrival, Dimension, Edit, Frame, Input, Peer};
 use anyhow::{Context, Result, ensure};
-use rustcraft_survival::life::{Aim, Command, Explorer, Life, Station};
+use rustcraft_survival::life::{Aim, Command, Explorer, FieldAction, Life, Station};
 use rustcraft_voxel::{ChunkPos, World, player::Player};
 use std::collections::{BTreeMap, HashMap};
 
 mod agent;
 #[cfg(test)]
+mod bench_tests;
+#[cfg(test)]
 #[path = "../tests/support/browser.rs"]
 mod browser;
 pub(crate) mod checkpoint;
 #[cfg(test)]
+mod craft_tests;
+#[cfg(test)]
+mod descent_tests;
+#[cfg(test)]
 mod dimension_tests;
 #[cfg(test)]
+mod effort_tests;
+#[cfg(test)]
+mod emerald_tests;
+#[cfg(test)]
+mod fishing_tests;
+#[cfg(test)]
+mod gravity_tests;
+#[cfg(test)]
+mod growth_tests;
+#[cfg(test)]
+mod lead_tests;
+mod legacy;
+#[cfg(test)]
 mod millwater_tests;
+#[cfg(test)]
+mod note_tests;
+#[cfg(test)]
+mod pickup_tests;
+#[cfg(test)]
+mod pressure_tests;
+#[cfg(test)]
+mod push_tests;
 mod pvp;
+#[cfg(test)]
+mod ranch_tests;
+#[cfg(test)]
+mod recovery_tests;
 mod replication;
 #[cfg(test)]
+mod rest_tests;
+#[cfg(test)]
+mod shore_tests;
+#[cfg(test)]
+mod stand_tests;
+#[cfg(test)]
+mod storage_tests;
+#[cfg(test)]
 mod stress;
+#[cfg(test)]
+mod vessel_tests;
+#[cfg(test)]
+mod villager_tests;
+#[cfg(test)]
+mod wash_tests;
 #[cfg(test)]
 mod wildlife_tests;
 #[cfg(test)]
@@ -36,7 +81,29 @@ struct Connected {
     player: Player,
     input: Input,
     input_at: u64,
+    placement: Option<(u64, u16)>,
+    field_actions: Vec<(u64, FieldAction)>,
     pending: crate::InputBuffer,
+    wake_requested: bool,
+}
+
+impl Connected {
+    /// Discard old-world commands without changing where the player is
+    /// looking or which stack is equipped on the first idle tick.
+    fn relocate(&mut self, feet: [f32; 3]) {
+        self.player.relocate(feet);
+        self.player.sneaking = false;
+        self.placement = None;
+        self.field_actions.clear();
+        self.input = Input {
+            yaw: self.player.yaw,
+            pitch: self.player.pitch,
+            slot: self.player.slot as u8,
+            ..Default::default()
+        };
+        self.pending = crate::InputBuffer::from(self.input);
+        self.wake_requested = false;
+    }
 }
 
 struct Layer {
@@ -93,20 +160,31 @@ impl Realm {
         }
     }
 
-    pub fn give(&mut self, id: Id, item: u16, count: u8) -> Result<String> {
+    pub fn give(&mut self, id: Id, item: rustcraft_survival::Stack) -> Result<String> {
         ensure!(self.online.contains_key(&id), "Player is offline");
+        ensure!(
+            self.explorers[&id].item_set.allows(item),
+            "Player needs {} client",
+            if item.is_emerald() {
+                "an emerald-capable"
+            } else {
+                "an updated"
+            }
+        );
         let pack = &mut self
             .explorers
             .get_mut(&id)
             .context("Unknown explorer")?
             .pack;
-        let remaining = pack.items.insert(rustcraft_survival::Stack {
-            id: item,
-            meta: 0,
-            count,
-        });
-        let given = count - remaining.map_or(0, |s| s.count);
-        Ok(format!("Gave {given} of item {item}"))
+        // Inventory::insert splits a quantity across legal stack sizes.
+        let remaining = pack.items.insert(item);
+        let given = item.count - remaining.map_or(0, |s| s.count);
+        let key = if item.id == 383 {
+            format!("383:{}", item.meta)
+        } else {
+            item.id.to_string()
+        };
+        Ok(format!("Gave {given} of item {key}"))
     }
     pub fn teleport_to(&mut self, id: Id, target: Id) -> Result<()> {
         let destination = self
@@ -118,20 +196,23 @@ impl Realm {
         let dest_dim = self.explorers[&target].journey.dimension;
         let session = self.online.get_mut(&id).context("Player is offline")?;
         let actor = self.explorers.get_mut(&id).context("Unknown explorer")?;
-        self.layers
+        let layer = self
+            .layers
             .get_mut(&actor.journey.dimension)
-            .expect("loaded dimension")
+            .expect("loaded dimension");
+        layer
             .life
-            .depart(actor, session.player.feet);
+            .depart_world(&layer.world, actor, session.player.feet);
+        if actor.journey.dimension != dest_dim {
+            self.layers
+                .get_mut(&dest_dim)
+                .expect("loaded dimension")
+                .life
+                .cancel_pearls(actor.owner);
+        }
+        actor.reset_fall();
         actor.journey.teleported(dest_dim);
-        session.player.relocate(destination);
-        session.input = Input {
-            yaw: session.player.yaw,
-            pitch: session.player.pitch,
-            slot: session.player.slot as u8,
-            ..Default::default()
-        };
-        session.pending = crate::InputBuffer::from(session.input);
+        session.relocate(destination);
         Ok(())
     }
     pub fn configure(&mut self, patch: crate::host::RuleOptions) {
@@ -159,12 +240,19 @@ impl Realm {
             actor.owner = u64::from_le_bytes(id[..8].try_into().unwrap()).max(1);
         }
         actor.mode = self.mode;
+        actor.journey.home_emeralds = self.layers[&Dimension::Overworld]
+            .world
+            .generator()
+            .has_emeralds();
         let dim = actor.journey.dimension;
-        let layer = &self.layers[&dim];
-        let player = self
+        let layer = self.layers.get_mut(&dim).expect("loaded dimension");
+        let mut player = self
             .offline
             .remove(&id)
-            .unwrap_or_else(|| Player::in_world(&layer.world));
+            .unwrap_or_else(|| Player::at_spawn(&mut layer.world));
+        if layer.life.recover_player(&mut layer.world, &mut player) {
+            actor.reset_fall();
+        }
 
         self.online.insert(
             id,
@@ -185,6 +273,9 @@ impl Realm {
                     ..Default::default()
                 }),
                 input_at: self.tick,
+                wake_requested: false,
+                placement: None,
+                field_actions: Vec::new(),
             },
         );
         Ok((
@@ -201,11 +292,15 @@ impl Realm {
     pub fn leave(&mut self, id: &Id) {
         if let Some(p) = self.online.remove(id) {
             let actor = self.explorers.entry(*id).or_default();
-            self.layers
-                .get_mut(&actor.journey.dimension)
-                .unwrap()
-                .life
-                .close(actor, p.player.feet);
+            let life = &mut self.layers.get_mut(&actor.journey.dimension).unwrap().life;
+            if let Some(rustcraft_survival::life::Ride::Craft(ticket)) = actor.mount
+                && life.fleet.rider_kind(ticket)
+                    == Some(rustcraft_voxel::vehicles::VehicleKind::Boat)
+            {
+                life.fleet.dismount(ticket);
+                actor.mount = None;
+            }
+            life.close(actor, p.player.feet);
             self.offline.insert(*id, p.player);
         }
     }
@@ -221,6 +316,9 @@ impl Realm {
             "Invalid player input"
         );
         let p = self.online.get_mut(id).context("Unknown player")?;
+        // Keep the wake edge even if a neutral packet supersedes motion before step().
+        p.wake_requested |=
+            self.explorers[id].interaction.resting() && (input.movement != [0, 0] || input.jump);
         p.pending.push(input);
         p.input_at = self.tick;
         Ok(())
@@ -246,36 +344,45 @@ impl Realm {
                 // Expire held controls, but keep simulating gravity between requests.
                 if self.tick.saturating_sub(p.input_at) > 5 {
                     p.input = p.input.released();
+                    if self.explorers[&id].interaction.eating() {
+                        p.input.command = Some(Command::EndMeal);
+                    }
                 }
                 let actor = self.explorers.get_mut(&id).expect("connected explorer");
-                let Some(sprint) = p.input.step_player(&mut layer.world, &mut p.player, actor)
-                else {
-                    continue;
-                };
-                if p.input.jump && !actor.jump_held {
-                    actor.journal.jumps += 1;
+                if let Some(steps) = p
+                    .input
+                    .player_strides(&mut layer.world, &mut p.player, actor)
+                {
+                    // Match the solo controller's rounding and save boundaries.
+                    for step in steps {
+                        step.apply(actor);
+                    }
                 }
-                actor.jump_held = p.input.jump;
-                if sprint {
-                    actor.vitals.exhaust(0.01);
-                }
+                layer
+                    .life
+                    .control_carts(actor, &p.player, p.input.movement.map(f32::from));
             }
             if layer.life.rules.pvp {
                 crate::realm::pvp::melee(&mut self.online, &mut self.explorers, &ids, layer);
             }
+            layer
+                .life
+                .begin_sleep_tick(ids.iter().map(|id| &self.explorers[id]));
             let positions = layer.life.tick_players(
                 &mut layer.world,
                 ids.iter()
                     .map(|id| (&self.explorers[id], &self.online[id].player)),
             );
             for (&id, p) in self.online.iter_mut().filter(|(id, _)| ids.contains(*id)) {
+                p.player.apply_push(&layer.world);
                 let actor = self.explorers.entry(id).or_default();
-                layer.life.tick_actor(
-                    &mut layer.world,
-                    actor,
-                    p.player.feet,
-                    p.input.movement != [0, 0],
-                );
+                let wake = std::mem::take(&mut p.wake_requested);
+                let moving = matches!(actor.station, Station::Closed)
+                    && (p.input.movement != [0, 0]
+                        || (p.input.jump || wake) && actor.interaction.resting());
+                layer
+                    .life
+                    .tick_avatar(&mut layer.world, actor, &mut p.player, moving);
                 let target = rustcraft_survival::placement::target(
                     &mut layer.world,
                     &p.player,
@@ -301,11 +408,37 @@ impl Realm {
                     can_place,
                 };
                 let cmd = p.input.command.take().or(place.then_some(Command::Use));
+                let (mine, cmd) = if actor.item_set != rustcraft_survival::ItemSet::Current {
+                    legacy::action(&layer.life, actor, &layer.world, &aim, mine, cmd)
+                } else {
+                    (mine, cmd)
+                };
                 let outcome =
                     layer
                         .life
                         .act_from(&mut layer.world, actor, aim, mine, cmd, Some(&p.player));
                 if let Some(pos) = outcome.changed {
+                    // Use can open, feed, play a note or change the hit block.
+                    // A later patch at the adjacent cell proves none of these.
+                    if let Some(action) = outcome.field_action {
+                        // A direct Use may omit the placement hint. A supplied
+                        // hint must still agree with the server's current ray.
+                        if edit.is_none() || mine || place {
+                            let now = layer.life.time;
+                            p.field_actions.retain(|(tick, _)| {
+                                now.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
+                            });
+                            p.field_actions.push((now, action));
+                        }
+                    } else if matches!(cmd, Some(Command::Use | Command::RepeatUse))
+                        && target.is_some_and(|t| t.destination == pos)
+                        && !actor.interaction.sounded_use(layer.life.time)
+                    {
+                        let block = layer.world.get(pos[0], pos[1], pos[2]);
+                        if block != rustcraft_voxel::Block::Air {
+                            p.placement = Some((layer.life.time, block.state_id()));
+                        }
+                    }
                     layer.revision += 1;
                     layer
                         .revisions
@@ -322,9 +455,39 @@ impl Realm {
                         .travel
                         .or_else(|| actor.journey.contact(&mut layer.world, p.player.feet))
                 {
-                    layer.life.depart(actor, p.player.feet);
-                    transfers.push((id, travel));
+                    // A Nether crossing needs an available return gate. Keep
+                    // the source session intact until all layers have stepped.
+                    let gate = !travel.return_home && travel.dest != Dimension::End;
+                    if !gate {
+                        layer.life.depart_world(&layer.world, actor, p.player.feet);
+                    }
+                    transfers.push((
+                        id,
+                        dim,
+                        travel,
+                        gate,
+                        outcome.travel.is_some() && matches!(cmd, Some(Command::Respawn)),
+                    ));
                 }
+            }
+            layer.life.finish_sleep_tick(
+                &mut layer.world,
+                self.explorers
+                    .iter_mut()
+                    .filter_map(|(id, a)| ids.contains(id).then_some(a)),
+            );
+            for id in &ids {
+                let actor = self.explorers.get_mut(id).expect("connected explorer");
+                let player = &mut self.online.get_mut(id).unwrap().player;
+                if let Some(feet) = actor.take_wake_position() {
+                    player.relocate(feet);
+                }
+                layer.life.validate_ride(actor);
+                // A later player can seal a lid or remove another player's
+                // station in this tick. Close that view before sending frames.
+                layer
+                    .life
+                    .validate_station(&mut layer.world, actor, player.feet);
             }
             for [x, _, z] in layer.life.take_changes() {
                 layer.revision += 1;
@@ -347,12 +510,34 @@ impl Realm {
                 }
             }
         }
-        for (id, travel) in transfers {
+        for (id, source, travel, gate, respawn) in transfers {
+            if gate {
+                let residents = members
+                    .get(&travel.dest)
+                    .into_iter()
+                    .flatten()
+                    .map(|peer| self.online[peer].player.feet);
+                let dest = self.layers.get_mut(&travel.dest).unwrap();
+                let actor = self.explorers.get_mut(&id).unwrap();
+                if !dest.life.ensure_gate(&mut dest.world, travel, residents) {
+                    // Keep the contact cooldown so standing still doesn't
+                    // repeat an exhausted search every tick.
+                    actor.journey.dimension = source;
+                    continue;
+                }
+                let old = self.layers.get_mut(&source).unwrap();
+                old.life
+                    .depart_world(&old.world, actor, self.online[&id].player.feet);
+            }
+            members.get_mut(&source).unwrap().remove(&id);
+            members.entry(travel.dest).or_default().insert(id);
             let layer = self.layers.get_mut(&travel.dest).unwrap();
             let p = self.online.get_mut(&id).unwrap();
             let actor = self.explorers.get_mut(&id).unwrap();
-            p.player = Player::in_world(&layer.world);
-            p.player.feet = layer.life.arrive(&mut layer.world, actor, travel);
+            if respawn {
+                p.player = Player::in_world(&layer.world);
+            }
+            p.relocate(layer.life.arrive(&mut layer.world, actor, travel));
             let center = center(&p.player);
             for dx in -1..=1 {
                 for dz in -1..=1 {
@@ -366,8 +551,6 @@ impl Realm {
                     );
                 }
             }
-            p.input = Default::default();
-            p.pending = Default::default();
         }
     }
     pub fn set_skin(&mut self, id: Id, rgba: Vec<u8>) {
@@ -395,6 +578,7 @@ impl Realm {
             .take(crate::MAX_PEERS)
             .enumerate()
             .map(|(i, (key, v))| Peer {
+                gesture: self.explorers[key].interaction.gesture(layer.life.time),
                 armor: self.explorers[key]
                     .gear
                     .armor
@@ -426,26 +610,57 @@ impl Realm {
         } else {
             None
         };
+        let entities = layer.life.visible(p.player.feet);
         Ok(Frame {
+            collections: layer.life.collections(&explorer, p.player.feet),
+            village: layer
+                .life
+                .village_view(p.player.feet, explorer.owner, &entities),
+            leads: layer.life.lead_views(
+                &entities,
+                &explorer,
+                p.player.feet,
+                self.online.iter().filter_map(|(key, peer)| {
+                    let other = &self.explorers[key];
+                    (key != id && other.journey.dimension == dim && nearby(center(&peer.player), c))
+                        .then_some((other.owner, peer.player.feet))
+                }),
+            ),
+            courting: layer.life.courting_animals(&entities),
+            interaction: explorer.interaction,
             mining_cell: explorer.mining_cell(),
+            field_actions: p
+                .field_actions
+                .iter()
+                .copied()
+                .filter(|(tick, _)| {
+                    layer.life.time.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
+                })
+                .collect(),
+            placement: p.placement.filter(|(tick, _)| {
+                layer.life.time.wrapping_sub(*tick) < rustcraft_voxel::SOUND_WINDOW
+            }),
             chat: vec![],
             generator: layer.world.generator(),
             clock: layer.life.world_time(),
             simulation_clock: layer.life.time,
             blast_effects: layer.life.blast_effects(p.player.feet),
-            notes: layer
+            devices: layer
                 .life
-                .notes
-                .iter()
-                .filter(|n| {
-                    n.at.iter()
-                        .zip(p.player.feet)
-                        .map(|(a, b)| (*a as f32 + 0.5 - b).powi(2))
-                        .sum::<f32>()
-                        <= 32. * 32.
-                })
-                .copied()
+                .machines
+                .audible_devices(layer.life.time, p.player.feet)
                 .collect(),
+            notes: {
+                let mut notes: Vec<_> = rustcraft_voxel::machines::Note::audible(
+                    &layer.life.notes,
+                    layer.life.time,
+                    p.player.feet,
+                )
+                .map(|(note, _)| note)
+                .collect();
+                notes.reverse();
+                notes
+            },
             chest: if let Station::Chest(p) = explorer.station {
                 layer.life.chest_view(p)
             } else {
@@ -456,7 +671,7 @@ impl Realm {
             light: layer.life.nearest_light(p.player.feet),
             furnishings: layer.life.furnishings.view(p.player.feet),
             encounter: layer.life.encounter.view(p.player.feet),
-            entities: layer.life.visible(p.player.feet),
+            entities,
             explorer,
             furnace,
             tick: self.tick,

@@ -1,10 +1,8 @@
 //! One authoritative movement tick, also used on a copy for client rendering.
 use crate::Input;
-use glam::Vec2;
 use rustcraft_survival::{
     encounter::Ending,
-    life::{Explorer, Station},
-    progress::Mode,
+    life::{Effort, Explorer},
 };
 use rustcraft_voxel::{World, player::Player};
 use std::time::Duration;
@@ -12,7 +10,8 @@ use std::time::Duration;
 pub const TICK_DURATION: Duration = Duration::from_millis(50);
 
 impl Input {
-    /// Returns whether the player sprinted, or None when movement is locked.
+    /// Returns whether the player sprinted, or None for a rider, death or the ending.
+    /// Menus use neutral controls and keep simulating gravity.
     /// Only the host applies costs, records jumps and executes actions.
     pub fn step_player(
         self,
@@ -20,37 +19,34 @@ impl Input {
         player: &mut Player,
         actor: &Explorer,
     ) -> Option<bool> {
+        self.player_strides(world, player, actor)
+            .map(|steps| steps[0].sprint)
+    }
+
+    pub(crate) fn player_strides(
+        self,
+        world: &mut World,
+        player: &mut Player,
+        actor: &Explorer,
+    ) -> Option<[Effort; 3]> {
         player.yaw = self.yaw.rem_euclid(std::f32::consts::TAU);
         player.pitch = self.pitch.clamp(-1.54, 1.54);
         player.slot = usize::from(self.slot);
         if actor.mount.is_some()
             || actor.journey.ending == Ending::Reading
             || actor.vitals.health == 0
-            || !matches!(actor.station, Station::Closed)
         {
             return None;
         }
-        player.sneaking = self.descend && !actor.flying;
-        let motion = Vec2::from(self.movement.map(f32::from));
-        let sprint = actor.running(self.sprint, motion.y, self.descend);
-        for _ in 0..3 {
-            if actor.mode == Mode::Creative && actor.flying {
-                player.fly(
-                    world,
-                    motion,
-                    f32::from(self.jump) - f32::from(self.descend),
-                    1. / 60.,
-                );
-            } else {
-                player.step_with_speed(
-                    world,
-                    motion,
-                    self.jump,
-                    1. / 60.,
-                    actor.movement_speed(sprint),
-                );
-            }
-        }
-        Some(sprint)
+        Some(std::array::from_fn(|_| {
+            actor.move_player(
+                world,
+                player,
+                self.movement.map(f32::from),
+                self.jump,
+                self.descend,
+                self.sprint,
+            )
+        }))
     }
 }

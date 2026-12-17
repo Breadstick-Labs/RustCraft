@@ -13,6 +13,7 @@ use rustls::{
 use sha2::{Digest, Sha256};
 use std::{net::SocketAddr, path::Path, sync::Arc, time::Duration};
 
+#[derive(Clone)]
 pub struct Target {
     pub address: SocketAddr,
     pub fingerprint: Option<[u8; 32]>,
@@ -164,6 +165,7 @@ pub async fn check_local(mut addr: SocketAddr, world: &Path) -> Result<()> {
 }
 
 pub struct Client {
+    protocol: u32,
     _endpoint: quinn::Endpoint,
     connection: quinn::Connection,
     send: quinn::SendStream,
@@ -195,12 +197,30 @@ impl Client {
         skin: Vec<u8>,
         fingerprint: &str,
     ) -> Result<(Self, wire::Arrival)> {
-        let (client, welcome) =
-            Self::open(target, name, identity_dir, skin, fingerprint, PROTOCOL).await?;
-        let Welcome::Ready(snapshot) = welcome else {
-            bail!("Expected graphical player session");
+        let mut protocol = wire::SHAPE_PROTOCOL;
+        let (client, welcome) = loop {
+            let attempt = Self::open(
+                target.clone(),
+                name,
+                identity_dir,
+                skin.clone(),
+                fingerprint,
+                protocol,
+            )
+            .await?;
+            if attempt.1.protocol_rejected()
+                && let Some(previous) = wire::previous_protocol(protocol)
+            {
+                protocol = previous;
+                continue;
+            }
+            break attempt;
         };
-        Ok((client, snapshot))
+        match welcome {
+            Welcome::Ready(snapshot) => Ok((client, snapshot)),
+            Welcome::Rejected(reason) => bail!("{reason}"),
+            Welcome::Agent => bail!("Expected graphical player session"),
+        }
     }
 
     async fn open(
@@ -260,18 +280,16 @@ impl Client {
             wire::receive::<Welcome>(&mut recv, wire::MAX_FRAME),
         )
         .await??;
-        match welcome {
-            Welcome::Ready(_) | Welcome::Agent => Ok((
-                Self {
-                    _endpoint: endpoint,
-                    connection: conn,
-                    send,
-                    recv,
-                },
-                welcome,
-            )),
-            Welcome::Rejected(reason) => bail!("{reason}"),
-        }
+        Ok((
+            Self {
+                protocol,
+                _endpoint: endpoint,
+                connection: conn,
+                send,
+                recv,
+            },
+            welcome,
+        ))
     }
     pub async fn exchange(&mut self, input: Input) -> Result<Frame> {
         self.exchange_chat(input, None).await
@@ -285,7 +303,7 @@ impl Client {
     pub fn split(&mut self) -> (Requests<'_>, Frames<'_>) {
         (
             Requests(&mut self.send, &self.connection),
-            Frames(&mut self.recv),
+            Frames(&mut self.recv, self.protocol),
         )
     }
 }
@@ -302,14 +320,29 @@ impl Requests<'_> {
     }
 }
 
-pub struct Frames<'a>(&'a mut quinn::RecvStream);
+pub struct Frames<'a>(&'a mut quinn::RecvStream, u32);
 impl Frames<'_> {
     /// Finish each length-prefixed read before beginning the next one.
     pub async fn receive(&mut self) -> Result<Frame> {
-        tokio::time::timeout(
-            Duration::from_secs(8),
-            wire::receive(self.0, wire::MAX_FRAME),
-        )
+        tokio::time::timeout(Duration::from_secs(8), async {
+            if wire::supports_emeralds(self.1) {
+                Frame::with_emeralds(wire::receive(self.0, wire::MAX_FRAME).await?)
+                    .context("Invalid emerald world view")
+            } else if self.1 == wire::VILLAGE_PROTOCOL {
+                Frame::with_village(wire::receive(self.0, wire::MAX_FRAME).await?)
+                    .context("Invalid village view")
+            } else if self.1 == wire::SCENE_PROTOCOL {
+                Ok(Frame::with_scene(
+                    wire::receive(self.0, wire::MAX_FRAME).await?,
+                ))
+            } else if self.1 == wire::COLLECTION_PROTOCOL {
+                Ok(Frame::with_collections(
+                    wire::receive(self.0, wire::MAX_FRAME).await?,
+                ))
+            } else {
+                wire::receive(self.0, wire::MAX_FRAME).await
+            }
+        })
         .await?
     }
 }
@@ -337,6 +370,9 @@ impl AgentClient {
             wire::AGENT_PROTOCOL,
         )
         .await?;
+        if let Welcome::Rejected(reason) = welcome {
+            bail!("{reason}");
+        }
         ensure!(
             matches!(welcome, Welcome::Agent),
             "Expected text player session"

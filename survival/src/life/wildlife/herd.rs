@@ -3,7 +3,45 @@ use super::*;
 use brain::Focus;
 use terrain::{landing, water};
 
+const HOME_STOP: f32 = 0.5;
+
+// Stop short of pushing both heads through each other. Chickens have
+// shorter bodies. Partners on a step still need to get closer in X/Z
+// to meet the three-dimensional birth distance.
+fn court(me: Mob, mate: Point) -> Plan {
+    let stop = if me.kind == Creature::Chicken || me.at[1] != mate[1] {
+        0.95
+    } else {
+        1.49
+    };
+    Plan::go(Goal::Court, mate, 0.09).within(stop)
+}
+
 impl Brain {
+    /// Count time spent actually grazing, not travel or time spent behind
+    /// an obstacle. Grass stays intact, including player-built pastures.
+    pub(super) fn graze(&mut self, w: &mut World, e: &mut Entity, s: &Senses) -> bool {
+        let [x, y, z] = cell(e.at);
+        if self.plan.goal != Goal::Forage
+            || !self.plan.reached(e.at)
+            || w.get(x, y - 1, z) != Block::Grass
+        {
+            self.grazing = 0;
+            return false;
+        }
+        self.grazing = self.grazing.saturating_add(1);
+        if self.plan.until != s.now + 1 || self.grazing < 40 {
+            return false;
+        }
+        self.grazing = 0;
+        if s.me.young && e.age < DAY as u32 && s.now >= self.next_growth_bonus {
+            // At most one minute of growth per minute in a pasture.
+            e.age = (e.age + 1_200).min(DAY as u32);
+            self.next_growth_bonus = s.now + 1_200;
+        }
+        true
+    }
+
     pub(super) fn farm_animal(&self, w: &mut World, s: &Senses) -> Plan {
         use Creature::*;
         let me = s.me;
@@ -15,6 +53,9 @@ impl Brain {
         {
             return Plan::escape(me, wolf.at, 0.105);
         }
+        if let Some(mate) = s.mate {
+            return court(me, mate);
+        }
         if me.young
             && let Some(parent) = s.closest(18., |m| !m.young && m.kind == me.kind)
             && dist(me.at, parent.at) > 2.25
@@ -22,9 +63,7 @@ impl Brain {
             return Plan::go(Goal::Follow, parent.at, 0.095).within(1.25);
         }
         if !s.ridden
-            && let Some(player) = s.visible_player(w, 9., |p| {
-                p.held == 296 || (me.kind == Sheep && p.held == 124)
-            })
+            && let Some(player) = s.visible_player(w, 9., |p| me.kind.accepts_food(p.held))
         {
             return Plan::go(Goal::Follow, player.feet, 0.085).within(1.6);
         }
@@ -113,8 +152,19 @@ impl Brain {
                 return plan;
             }
             return Plan::go(Goal::Shelter, self.home, 0.08)
-                .within(0.5)
+                .within(HOME_STOP)
                 .until(s.now + 55);
+        }
+        if let Some(mate) = s.mate {
+            return court(me, mate);
+        }
+        if me.young {
+            if let Some(friend) = s.closest(10., |m| m.young && m.kind == Creature::Villager)
+                && dist(me.at, friend.at) > 2.25
+            {
+                return Plan::go(Goal::Follow, friend.at, 0.11).within(0.9);
+            }
+            return self.roam(w, s, 0.092, 6.);
         }
         if let Some(point) = s.work {
             return Plan::go(Goal::Gather, point, 0.085).within(0.2);
@@ -124,20 +174,38 @@ impl Brain {
     }
 
     pub(super) fn shelter(&self, w: &mut World, s: &Senses) -> Option<Plan> {
-        if self.plan.goal == Goal::Shelter && self.plan.until > s.now {
-            return Some(self.plan);
-        }
         let me = s.me;
+        let roof =
+            |w: &mut World, [x, y, z]: Cell| (y + 2..=y + 5).any(|h| w.get(x, h, z).is_solid());
+        if self.plan.goal == Goal::Shelter && self.plan.until > s.now {
+            let dest = self.plan.destination;
+            // A villager's fallback trip home doesn't require a roof.
+            let home =
+                me.kind == Creature::Villager && dest == self.home && self.plan.stop == HOME_STOP;
+            if home || roof(w, cell(dest)) && landing(w, me, dest, 0., 0.).is_some() {
+                return Some(self.plan);
+            }
+        }
         let [x, y, z] = cell(me.at);
-        let dest = neighborhood(x, z, 5)
-            .filter(|&[x, z]| {
-                !w.get(x, y, z).is_solid()
-                    && !w.get(x, y + 1, z).is_solid()
-                    && (y + 2..=y + 5).any(|h| w.get(x, h, z).is_solid())
-            })
-            .min_by_key(|&[a, b]| (x - a).pow(2) + (z - b).pow(2))?;
-        let point = [dest[0] as f32 + 0.5, me.at[1], dest[1] as f32 + 0.5];
-        landing(w, me, point, 1.25, 1.).map(|p| Plan::go(Goal::Shelter, p, 0.09).until(s.now + 60))
+        let mut nearest = None;
+        let mut best = i32::MAX;
+        for [a, b] in neighborhood(x, z, 5) {
+            let distance = (x - a).pow(2) + (z - b).pow(2);
+            if distance >= best
+                || w.get(a, y, b).is_solid()
+                || w.get(a, y + 1, b).is_solid()
+                || !roof(w, [a, y, b])
+            {
+                continue;
+            }
+            // A roof over a pool or a hole must not hide a usable one.
+            let point = [a as f32 + 0.5, me.at[1], b as f32 + 0.5];
+            if let Some(p) = landing(w, me, point, 1.25, 1.) {
+                nearest = Some(p);
+                best = distance;
+            }
+        }
+        nearest.map(|p| Plan::go(Goal::Shelter, p, 0.09).until(s.now + 60))
     }
 
     pub(super) fn wolf(&self, w: &mut World, s: &Senses) -> Plan {
@@ -146,11 +214,15 @@ impl Brain {
             let Some(owner) = s.player(id).filter(|_| !s.sitting) else {
                 return Plan::wait(Goal::Sit, me.at);
             };
-            if dist(me.at, owner.feet) < 12. * 12.
+            if !me.young
+                && dist(me.at, owner.feet) < 12. * 12.
                 && let Some(enemy) =
                     s.visible_mob(w, 9., |m| m.threat && dist(m.at, owner.feet) < 64.)
             {
                 return chase(enemy, 0.15);
+            }
+            if let Some(mate) = s.mate {
+                return court(me, mate);
             }
             return Plan::go(Goal::Follow, owner.feet, 0.13).within(2.5);
         }

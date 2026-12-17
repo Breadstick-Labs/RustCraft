@@ -1,8 +1,8 @@
 //! Inventory, workstation and block interactions. Recheck the block and distance
 //! on every click, since another player can remove a station while it is open.
 use super::{
-    Aim, Block, Body, Cell, Creature, DAY, Explorer, Furnace, HEIGHT, Life, Outcome, Pack, Point,
-    Slot, Stack, Station, World, at, center, consume, dist,
+    Aim, Block, Cell, Explorer, Feedback, Furnace, HEIGHT, Life, Outcome, Pack, Point, Slot, Stack,
+    Station, World, at, consume,
 };
 
 pub(super) const STATION_REACH_SQUARED: f32 = 6.0 * 6.0;
@@ -13,18 +13,6 @@ impl Life {
             .iter()
             .find(|entry| entry.0 == position)
             .map(|v| &v.1)
-    }
-
-    pub(super) fn spill_furnace(&mut self, position: Cell) {
-        if let Some(index) = self.furnaces.iter().position(|v| v.0 == position) {
-            let furnace = self.furnaces.swap_remove(index).1;
-            for stack in [furnace.input, furnace.fuel, furnace.output]
-                .into_iter()
-                .flatten()
-            {
-                self.drop_stack(center(position), stack);
-            }
-        }
     }
 
     pub(super) fn forge(&mut self, position: Cell) -> &mut Furnace {
@@ -41,7 +29,6 @@ impl Life {
 
     pub(super) fn click_station(
         &mut self,
-        world: &mut World,
         actor: &mut Explorer,
         feet: Point,
         slot: Slot,
@@ -49,13 +36,12 @@ impl Life {
     ) {
         match actor.station {
             Station::Closed => {}
-            Station::Chest(position)
-                if dist(feet, center(position)) <= STATION_REACH_SQUARED
-                    && at(world, position) == Block::Chest =>
-            {
+            Station::Chest(position) => {
                 if let Slot::Chest(index) = slot {
                     if let Some(dest) = self.storage_slot(position, index) {
+                        let before = *dest;
                         Pack::transfer(&mut actor.pack.cursor, dest, right);
+                        actor.journal.withdrawn(before, *dest);
                     }
                 } else if matches!(slot, Slot::Belt(_) | Slot::Bag(_)) {
                     actor.pack.click(slot, right, false, None);
@@ -66,18 +52,22 @@ impl Life {
                     .pack
                     .craft_click(slot, right, false, &mut actor.journal);
             }
-            Station::Table(position)
-                if dist(feet, center(position)) <= STATION_REACH_SQUARED
-                    && at(world, position).launch_id() == 58 =>
-            {
+            Station::Table(_) => {
                 actor
                     .pack
                     .craft_click(slot, right, true, &mut actor.journal);
             }
-            Station::Furnace(position)
-                if dist(feet, center(position)) <= STATION_REACH_SQUARED
-                    && at(world, position).is_furnace() =>
-            {
+            Station::Furnace(position) => {
+                if !matches!(
+                    slot,
+                    Slot::Belt(_)
+                        | Slot::Bag(_)
+                        | Slot::Fuel
+                        | Slot::SmeltInput
+                        | Slot::SmeltResult
+                ) {
+                    return;
+                }
                 if matches!(slot, Slot::Fuel)
                     && actor
                         .pack
@@ -86,20 +76,24 @@ impl Life {
                 {
                     return;
                 }
-                let furnace = self.forge(position);
-                let previous = furnace.output;
-                if actor.pack.click(slot, right, false, Some(furnace))
-                    && matches!(slot, Slot::SmeltResult)
-                    && let Some(output) = previous
-                {
-                    actor.journal.smelted(output.id);
+                if slot == Slot::SmeltResult {
+                    self.collect_smelted(actor, position);
+                } else {
+                    let forge = self.forge(position);
+                    let before = (forge.input, forge.fuel);
+                    actor.pack.click(slot, right, false, Some(forge));
+                    match slot {
+                        Slot::SmeltInput => actor.journal.withdrawn(before.0, forge.input),
+                        Slot::Fuel => actor.journal.withdrawn(before.1, forge.fuel),
+                        _ => {}
+                    }
                 }
             }
             _ => self.close(actor, feet),
         }
     }
 
-    /// Pets and interactable blocks get the first chance to handle a click.
+    /// After animal care, check interactive blocks before placement.
     /// A handled click does not also eat food or continue mining.
     pub(super) fn use_target(
         &mut self,
@@ -108,6 +102,7 @@ impl Life {
         aim: Aim,
         held: Option<Stack>,
         out: &mut Outcome,
+        player: Option<&super::Player>,
     ) -> bool {
         let item_id = held.map_or(0, |stack| stack.id);
         if let Some((target, _)) = aim.hit
@@ -116,10 +111,12 @@ impl Life {
         {
             return true;
         }
-        if self.pet_use(actor, aim, item_id) {
-            return true;
-        }
         if let Some((target, position)) = aim.hit {
+            if at(world, target) == Block::RedstoneOre {
+                // Lighting the face leaves Use available to place a neighboring block.
+                self.environment
+                    .set(world, self.time, target, Block::GlowingOre);
+            }
             if self.farm_use(world, actor, aim, (target, position), item_id, out) {
                 return true;
             }
@@ -140,36 +137,71 @@ impl Life {
                     return true;
                 }
                 26 => {
-                    if self.night()
-                        && !self.entities.iter().any(|e| {
-                            matches!(e.body, Body::Creature(Creature::Zombie))
-                                && dist(e.at, center(target)) < 64.
-                        })
-                    {
-                        actor.bed = Some(
-                            at(world, target)
-                                .bed_partner(target)
-                                .filter(|(_, mate)| mate.is_bed_head())
-                                .map_or(target, |(head, _)| head),
-                        );
-                        self.set_world_time(
-                            self.world_time()
-                                .saturating_sub(self.world_time() % DAY)
-                                .saturating_add(DAY),
-                        );
-                    }
+                    self.start_rest(world, actor, target, aim);
                     return true;
                 }
                 _ => {}
             }
+        }
+        if item_id == 383 {
+            self.egg_on_surface(world, actor, aim, out);
+            return true;
+        }
+        if self.try_placement(world, actor, aim, held, out, player) {
+            return true;
+        }
+        // Explain only a fresh press that did nothing. A ray between
+        // the legs still reaches the floor, including a station below.
+        let Some(([x, y, z], adjacent)) = aim.hit else {
+            return false;
+        };
+        if held
+            .and_then(crate::placement::block)
+            .is_some_and(|b| b.launch_id() == 26)
+        {
+            actor.interaction.tell(Feedback::BedSite, self.time);
+            return true;
+        }
+        if held.is_none()
+            && adjacent == [x, y.saturating_add(1), z]
+            && crate::travel::Dimension::of(world) == crate::travel::Dimension::Overworld
+            && at(world, adjacent).launch_id() == 26
+        {
+            actor.interaction.tell(Feedback::AimBed, self.time);
+            return true;
+        }
+        false
+    }
 
-            if let Some(stack) = held
-                && let Some(placed) = self.place_stack(world, aim, (target, position), stack)
-            {
-                consume(&mut actor.pack.items.belt[aim.slot]);
-                out.changed = Some(placed);
-                return true;
+    pub(super) fn try_placement(
+        &mut self,
+        world: &mut World,
+        actor: &mut Explorer,
+        aim: Aim,
+        held: Option<Stack>,
+        out: &mut Outcome,
+        player: Option<&super::Player>,
+    ) -> bool {
+        let Some(stack) = held.filter(|&s| crate::placement::block(s).is_some()) else {
+            return false;
+        };
+        // A press into air still expresses placement intent. Keep it armed
+        // while the crosshair moves onto a surface or clears the player.
+        actor.placing = Some((aim.slot, stack.id, stack.meta));
+        if let Some(hit) = aim.hit
+            && let Some(placed) = self.place_stack(world, aim, hit, stack, player)
+        {
+            consume(&mut actor.pack.items.belt[aim.slot]);
+            actor.journal.use_item(stack.id);
+            // A held repeat can succeed before the first message expires.
+            if matches!(
+                actor.interaction.notice,
+                Some((Feedback::BedSite | Feedback::AimBed, _))
+            ) {
+                actor.interaction.notice = None;
             }
+            out.changed = Some(placed);
+            return true;
         }
         false
     }
@@ -180,21 +212,81 @@ impl Life {
         aim: Aim,
         (target, position): (Cell, Cell),
         held: Stack,
+        player: Option<&super::Player>,
     ) -> Option<Cell> {
-        if held.id == 44
-            && aim.can_place
-            && position[1] == target[1] + 1
-            && position[0] == target[0]
-            && position[2] == target[2]
-            && at(world, target) == Block::from_item(44, held.meta).unwrap_or(Block::Slab)
-            && let Some(double) = Block::from_item(43, held.meta)
-            && self.change(world, target, double)
+        // A seed may target a wall beside the bed. Validate the soil at
+        // the actual destination after giving stations first use. A saved
+        // crop block is also a seed and cannot bypass the initial age.
+        let material = crate::placement::block(held)?;
+        if material == Block::LilyPad
+            && (!held.valid() || held.meta != 0 || self.fleet.boat_over(target))
         {
-            return Some(target);
+            return None;
         }
-        if let Some((block, support)) = crate::placement::block(held).and_then(|block| {
-            crate::placement::prepare(world, block, (target, position), aim.direction)
-        }) && aim.can_place
+        if matches!(
+            material,
+            Block::Wheat0 | Block::PumpkinStem | Block::MelonStem | Block::NetherWart
+        ) {
+            return (aim.can_place && self.environment.plant(world, self.time, position, material))
+                .then_some(position);
+        }
+        if material.is_lower_slab() || material.stair().is_some() {
+            use rustcraft_voxel::{machines::PressureBody, vehicles::VehicleKind};
+            if !aim.can_place || !held.valid() {
+                return None;
+            }
+            let ray = if let Some(player) = player {
+                // Neither half, facing nor corner is trusted from the network.
+                let ray = crate::placement::target(world, player, Some(held))?;
+                if ray.hit != (target, position) {
+                    return None;
+                }
+                Some(ray)
+            } else {
+                None
+            };
+            let occupants = super::farming::FarmOccupants {
+                players: &self.growth_players,
+                entities: &self.entities,
+                user: Some(player.map_or(aim.feet, |p| p.feet)),
+            };
+            let blocked = |p, shape: &rustcraft_voxel::shape::Shape| {
+                occupants.intersects(|feet, body| body.intersects_shape(feet, p, shape))
+                    || self.fleet.views().any(|v| {
+                        let body = if v.kind == VehicleKind::Boat {
+                            PressureBody::Boat
+                        } else {
+                            PressureBody::Cart
+                        };
+                        body.intersects_shape(v.at, p, shape)
+                    })
+            };
+            let hit = (target, position);
+            // Scripted commands without a player have a face but no fractional hit.
+            let (cell, block) = if material.stair().is_some() {
+                let edit = match ray {
+                    Some(r) => r.stair?,
+                    None => crate::placement::stair_edit(world, material, hit, 0., aim.direction)?,
+                };
+                if edit.blocked(blocked) {
+                    return None;
+                }
+                (edit.at, edit.placed)
+            } else {
+                let edit = match ray {
+                    Some(r) => r.slab?,
+                    None => crate::placement::slab_edit(world, material, hit, 0.)?,
+                };
+                if blocked(edit.at, &rustcraft_voxel::shape::item(edit.placed)) {
+                    return None;
+                }
+                (edit.at, edit.placed)
+            };
+            return self.change(world, cell, block).then_some(cell);
+        }
+        if let Some((block, support)) =
+            crate::placement::prepare(world, material, (target, position), aim.direction)
+            && aim.can_place
             && crate::placement::replaceable(at(world, position))
             && (block != Block::Chest || Self::can_pair(world, position))
             && (!matches!(block.launch_id(), 64 | 71)

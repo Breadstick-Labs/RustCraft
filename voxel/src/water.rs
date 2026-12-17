@@ -16,6 +16,33 @@ const LEVELS: [Block; 9] = [
 ];
 
 impl Block {
+    pub const fn is_waterlogged(self) -> bool {
+        (self.launch_id() == 160
+            && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
+            || self.wet_slab()
+            || matches!(self.stair(), Some(s) if s.wet)
+    }
+
+    /// Only liquid consumers use this projection. Selection, support,
+    /// collision and mining still see the solid geometry at this position.
+    pub const fn water_material(self) -> Self {
+        if self.is_waterlogged() {
+            Self::Water
+        } else {
+            self
+        }
+    }
+
+    /// A bottom slab or stair holds its source above a solid floor. Lava
+    /// contact still uses water_material even through that closed face.
+    pub const fn downward_fluid(self) -> Self {
+        if self.is_lower_slab() || self.is_lower_stair() {
+            self
+        } else {
+            self.water_material()
+        }
+    }
+
     pub const fn is_water(self) -> bool {
         matches!(self.launch_id(), 8 | 9)
     }
@@ -25,7 +52,7 @@ impl Block {
     }
 
     pub const fn water_level(self) -> Option<u8> {
-        match self {
+        match self.water_material() {
             Self::Water => Some(0),
             Self::FlowingWater => Some(1),
             Self::WaterFlow2 => Some(2),
@@ -40,6 +67,23 @@ impl Block {
     }
 }
 
+/// A side is sealed when both touching quadrants of the partial
+/// layer are solid. Lava contact still reads water_material directly.
+pub fn side_open(w: &mut World, [x, y, z]: [i32; 3], direction: [i32; 3]) -> bool {
+    let Some(stair) = w.get(x, y, z).stair() else {
+        return true;
+    };
+    let face = match direction {
+        [1, 0, 0] => 10,
+        [-1, 0, 0] => 5,
+        [0, 0, 1] => 12,
+        [0, 0, -1] => 3,
+        _ => return false,
+    };
+    let around = crate::shape::horizontal([x, y, z], |[x, y, z]| w.get(x, y, z));
+    stair.quadrants(around) & face != face
+}
+
 // The mesh stores y in 1/256 blocks. Round here so that our waterline agrees
 // with it, including right at a chunk boundary or the lip of the last cell.
 pub const SOURCE_HEIGHT: f32 = 228. / 256.;
@@ -47,6 +91,10 @@ pub const SOURCE_HEIGHT: f32 = 228. / 256.;
 /// Heights in upward-facing quad order, starting at the low x, low z corner.
 /// Each corner reads the same four cells regardless of which column draws it.
 pub fn corners([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) -> [f32; 4] {
+    let center = read([x, y, z]);
+    if (center.is_upper_slab() || center.is_upper_stair()) && center.is_waterlogged() {
+        return [0.5; 4];
+    }
     let mut depth = [0u16; 4];
     let mut weight = [0u16; 4];
     let mut high = [0f32; 4];
@@ -57,7 +105,8 @@ pub fn corners([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) -> 
             if level.is_none() && block != Block::Air {
                 continue;
             }
-            let above = level.is_some() && read([x + dx, y + 1, z + dz]).is_water();
+            let above =
+                level.is_some() && read([x + dx, y + 1, z + dz]).downward_fluid().is_water();
             for (i, [u, v]) in [[0, 0], [0, 1], [1, 1], [1, 0]].into_iter().enumerate() {
                 if !(u - 1..=u).contains(&dx) || !(v - 1..=v).contains(&dz) {
                     continue;
@@ -137,7 +186,28 @@ impl World {
     /// Air above a shallow stream must not cause fog, drowning or swimming.
     pub fn medium(&mut self, [x, y, z]: [f32; 3]) -> Block {
         let cell = [x, y, z].map(|f| f.floor() as i32);
-        let b = self.get(cell[0], cell[1], cell[2]);
+        let block = self.get(cell[0], cell[1], cell[2]);
+        if let Some(stair) = block.stair()
+            && stair.wet
+        {
+            let around = crate::shape::horizontal(cell, |[x, y, z]| self.get(x, y, z));
+            let octant = usize::from(x - x.floor() >= 0.5)
+                + 2 * usize::from(z - z.floor() >= 0.5)
+                + 4 * usize::from(y - y.floor() >= 0.5);
+            if stair.octants(around) & (1 << octant) != 0 {
+                return block.with_waterlogged(false);
+            }
+        }
+        if block.is_waterlogged()
+            && if y - y.floor() < 0.5 {
+                block.is_lower_slab()
+            } else {
+                block.is_upper_slab()
+            }
+        {
+            return block.with_waterlogged(false);
+        }
+        let b = block.water_material();
         if !b.is_water() || y - y.floor() < 1. / 64. {
             return b;
         }
@@ -156,16 +226,36 @@ impl World {
             level
         } else if feet[1] + height > (y + 1) as f32 {
             y += 1;
-            self.get(x, y, z).water_level()?
+            let above = self.get(x, y, z);
+            if above.is_lower_slab() && feet[1] + height <= y as f32 + 0.5 {
+                return None;
+            }
+            if above.stair().is_some() {
+                let rise = if above.is_lower_stair() { 0.5 } else { 0. };
+                if feet[1] + height <= y as f32 + rise {
+                    return None;
+                }
+                self.medium([feet[0], y as f32 + rise, feet[2]])
+                    .water_level()?
+            } else {
+                above.water_level()?
+            }
         } else {
             return None;
         };
         let mut flow = Vec3::ZERO;
         for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
             let side = self.get(x + dx, y, z + dz);
+            if !side_open(self, [x, y, z], [dx, 0, dz])
+                || side.is_waterlogged() && !side_open(self, [x + dx, y, z + dz], [-dx, 0, -dz])
+            {
+                continue;
+            }
             let slope = if let Some(other) = side.water_level() {
                 i32::from(other % 8) - i32::from(level % 8)
-            } else if !side.is_solid() && self.get(x + dx, y - 1, z + dz).is_water() {
+            } else if !side.is_solid()
+                && self.get(x + dx, y - 1, z + dz).water_material().is_water()
+            {
                 8 - i32::from(level % 8)
             } else {
                 continue;
@@ -227,6 +317,44 @@ mod tests {
         let lip = w.water_surface([3.999, 110., -0.5]) - 110.;
         assert!((0.02..0.1).contains(&lip));
         assert_eq!(w.water_current([4., 110., -0.5], 0.25), None);
+    }
+
+    #[test]
+    fn waterlogged_quadrants_accept_buckets_but_not_solid_picks() {
+        let mut w = World::new(64);
+        let mut player = Player::in_world(&w);
+        player.pitch = -std::f32::consts::FRAC_PI_2;
+        w.set(5, 109, 0, Block::Stone);
+        for meta in 0..16 {
+            let pane = Block::from_item(160, meta).unwrap().with_pane_water(true);
+            w.set(5, 110, 0, pane);
+            for (x, z) in [
+                (5.25, 0.25),
+                (5.25, 0.75),
+                (5.75, 0.25),
+                (5.75, 0.75),
+                (5.5, 0.5),
+            ] {
+                player.relocate([x, 111., z]);
+                let post = x == 5.5;
+                let expected = if post {
+                    111.
+                } else {
+                    w.water_surface([x, 110., z])
+                };
+                assert_eq!(
+                    player.target(&mut w).unwrap().cell.y,
+                    if post { 110 } else { 109 }
+                );
+                assert_eq!(player.target_with_bucket(&mut w, true).unwrap().cell.y, 110);
+                let (cell, distance) = player.sight(&mut w, -Vec3::Y, 5.).unwrap();
+                assert_eq!(cell.to_array(), [5, 110, 0]);
+                assert!((player.eye().y - distance - expected).abs() < 1e-5);
+                w.set(5, 111, 0, Block::Glass);
+                assert_eq!(player.target_surface(&mut w).unwrap().cell.y, 111);
+                w.set(5, 111, 0, Block::Air);
+            }
+        }
     }
 
     #[test]

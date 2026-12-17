@@ -1,0 +1,565 @@
+//! Enumerate stacks by their game identity. Wear, counts and enchantments
+//! change slot overlays, not the underlying model.
+use crate::{item_art, terrain};
+use rustcraft_survival::{
+    ITEMS, RECIPES, SMELTING, Stack, alchemy, creative, item, labels, placement,
+};
+use rustcraft_voxel::Block;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone)]
+pub(super) struct Entry {
+    pub stack: Stack,
+    pub key: String,
+    pub name: String,
+    pub creative: bool,
+    pub block: Option<Block>,
+    pub tiles: Tiles,
+    search: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+pub(super) struct Tiles {
+    pub sprite: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worn: Option<u32>,
+    pub terrain: Option<[u32; 3]>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub parts: BTreeMap<&'static str, [u32; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub procedural: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub water: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub roles: Option<[&'static str; 3]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant: Option<[u32; 3]>,
+}
+
+impl Tiles {
+    pub fn new(stack: Option<Stack>, block: Option<Block>) -> Self {
+        let faces = |b| [0, 1, 2].map(|face| terrain::source_tile(b, face) & 511);
+        Self {
+            sprite: stack.filter(|s| s.id >= 256).map(|s| {
+                let [x, y] = item_art::sprite_origin(s);
+                y + x / 16
+            }),
+            worn: stack.and_then(|s| item_art::armor_tile(s.id)),
+            terrain: block.filter(|&b| b != Block::Air).map(faces),
+            // Both directions of the paired exhibit include the legs and
+            // pillow. The legacy single-cell mattress has neither.
+            parts: if block.is_some_and(|b| b.bed_partner([0; 3]).is_some()) {
+                BTreeMap::from([
+                    ("Frame", faces(Block::Planks)),
+                    ("Pillow", faces(Block::Wool)),
+                ])
+            } else {
+                BTreeMap::new()
+            },
+            procedural: block
+                .map(terrain::stair_surface)
+                .filter(|&b| {
+                    crate::machine_art::special(b)
+                        || b.launch_id() == 235
+                        || crate::textures::masonry::selector(b, 0).is_some()
+                })
+                .map(|b| match b {
+                    b if b.launch_id() == 235 => "textures::glaze",
+                    b if crate::textures::masonry::selector(b, 0).is_some() => "textures::masonry",
+                    Block::StandingSign | Block::WallSign => "field_art::sign_board",
+                    _ => "machine_art::device",
+                }),
+            water: block
+                .filter(|&b| {
+                    b.is_waterlogged() || rustcraft_voxel::shape::cauldron_water(b).is_some()
+                })
+                .map(|_| terrain::source_tile(Block::Water, 1) & 511),
+            // Source slots rotate with the assigned face. For instance a
+            // downward piston uses its second texture on the underside.
+            roles: block.and_then(|b| match b.launch_id() {
+                23 => Some(["Outlet", "Lid", "Shell"]),
+                29 | 33 => Some(["Band", "Cap", "Back"]),
+                50 => Some(["Wood", "Light", "Band"]),
+                117 => Some(["Side", "Arms", "Stone"]),
+                54 | 61 | 62 | 86 | 91 | 95 => Some(["Front", "Top", "Body"]),
+                64 | 71 if b.is_upper_door() => Some(["Upper", "Upper", "Edge"]),
+                64 | 71 => Some(["Lower", "Upper", "Edge"]),
+                _ => None,
+            }),
+            variant: block.map(terrain::stair_surface).and_then(|b| {
+                let slot = crate::textures::variants::index(b, 0)?;
+                Some(if terrain::plant(b) {
+                    [slot; 3]
+                } else {
+                    [slot, slot + 1, slot + 2]
+                })
+            }),
+        }
+    }
+
+    fn matches(&self, query: &str) -> bool {
+        match query.split_once(':') {
+            Some(("sprite", n)) => n
+                .parse::<u32>()
+                .is_ok_and(|i| self.sprite == Some(i) || self.worn == Some(i)),
+            Some(("terrain", n)) => n.parse::<u32>().is_ok_and(|tile| {
+                self.water == Some(tile)
+                    || self.terrain.is_some_and(|t| t.contains(&tile))
+                    || self.parts.values().any(|part| part.contains(&tile))
+            }),
+            Some(("variant", n)) => self
+                .variant
+                .is_some_and(|tiles| n.parse::<u32>().is_ok_and(|tile| tiles.contains(&tile))),
+            _ => false,
+        }
+    }
+}
+
+fn automatic(block: Block) -> Block {
+    if block == Block::Bed {
+        block.facing([0., 0., -1.])
+    } else {
+        block.placed()
+    }
+}
+
+impl Entry {
+    // Preserve the damage used by existing review sheets. The last
+    // surviving damage value is one less than the number of points.
+    pub fn slot_sample(&self) -> Stack {
+        let mut sample = self.stack;
+        let def = item(sample.id).unwrap();
+        sample.count = def.limit;
+        if def.wear > 0 {
+            sample.meta = u64::from(def.wear / 2);
+        }
+        sample
+    }
+
+    pub fn placed(&self) -> Option<Block> {
+        self.block.map(automatic)
+    }
+
+    pub fn matches(&self, query: &str) -> bool {
+        if query.starts_with('#') {
+            state_query(query).is_some_and(|state| {
+                self.stack.id == state.launch_id() && self.stack.meta == u64::from(state.variant())
+            })
+        } else if query.contains(':') {
+            self.key == query || self.tiles.matches(query)
+        } else if let Ok(id) = query.parse::<u16>() {
+            self.stack.id == id
+        } else {
+            query
+                .split_whitespace()
+                .all(|word| self.search.contains(word))
+        }
+    }
+
+    pub fn model_label(&self) -> &'static str {
+        if self.block.is_some() {
+            "Placed"
+        } else {
+            "Model"
+        }
+    }
+}
+
+pub(super) fn state_query(query: &str) -> Option<Block> {
+    Block::from_state_id(query.strip_prefix('#')?.parse().ok()?)
+}
+
+// The serialized state order is unrelated to item ID order. Keep the
+// exact material stack alongside each state, including its variant.
+pub(super) struct State {
+    pub block: Block,
+    pub item: Option<usize>,
+    pub name: String,
+    pub caption: String,
+    pub tiles: Tiles,
+    search: String,
+}
+
+impl State {
+    /// Keep the full serialized name in the export. In the compact list,
+    /// the caption carries direction or water state below the item name.
+    pub fn list_name<'a>(&'a self, items: &'a [Entry]) -> &'a String {
+        if (self.block.glaze_turn().is_some()
+            || self.block.is_waterlogged()
+            || self.block.slab().is_some()
+            || self.block.stair().is_some())
+            && let Some(index) = self.item
+        {
+            return &items[index].name;
+        }
+        &self.name
+    }
+
+    pub fn matches(&self, query: &str, items: &[Entry]) -> bool {
+        if query.starts_with('#') {
+            state_query(query) == Some(self.block)
+        } else if let Ok(id) = query.parse::<u16>() {
+            self.block.state_id() == id
+        } else if query.contains(':') {
+            self.tiles.matches(query) || self.item.is_some_and(|i| items[i].key == query)
+        } else {
+            query
+                .split_whitespace()
+                .all(|word| self.search.contains(word))
+        }
+    }
+}
+
+pub(super) fn states(items: &[Entry]) -> Vec<State> {
+    Block::ALL
+        .iter()
+        .map(|&block| {
+            let name = format!("{block:?}");
+            let mut caption = format!("#{}", block.state_id());
+            let mut search = name.to_lowercase();
+            let item = (block != Block::Air).then(|| {
+                let key = (block.launch_id(), u64::from(block.variant()));
+                let i = items
+                    .binary_search_by_key(&key, |e| (e.stack.id, e.stack.meta))
+                    .expect("each state has a material stack");
+                let separator = if block.slab().is_some() || block.stair().is_some() {
+                    " "
+                } else {
+                    "  ·  "
+                };
+                caption.push_str(separator);
+                caption.push_str(&items[i].key);
+                search.push(' ');
+                search.push_str(&items[i].search);
+                i
+            });
+            if let Some(turn) = block.glaze_turn() {
+                let side = ["North", "East", "South", "West"][usize::from(turn)];
+                caption.push_str(&format!(" · {side}"));
+                search.push(' ');
+                search.push_str(&side.to_lowercase());
+            } else if let Some(stair) = block.stair() {
+                let side = ["North", "East", "South", "West"][usize::from(stair.facing)];
+                let half = if stair.upper { "Upper" } else { "Lower" };
+                let wet = if stair.wet { "Wet " } else { "" };
+                let layer = if stair.upper { "Top" } else { "Low" };
+                caption.push_str(&format!("  {wet}{layer} {}", &side[..1]));
+                search.push_str(&format!(" {half} {side}").to_lowercase());
+            } else if block.slab().is_some() {
+                let kind = if block.is_double_slab() {
+                    "Double"
+                } else if block.is_upper_slab() {
+                    "Upper"
+                } else {
+                    "Lower"
+                };
+                let wet = if block.is_waterlogged() { "Wet " } else { "" };
+                caption.push_str(&format!("  {wet}{kind}"));
+                search.push(' ');
+                search.push_str(&kind.to_lowercase());
+            }
+            if block.is_waterlogged() {
+                if block.slab().is_none() && block.stair().is_none() {
+                    caption.push_str(" · Wet");
+                }
+                search.push_str(" wet waterlogged");
+            }
+            State {
+                block,
+                item,
+                name,
+                caption,
+                search,
+                tiles: Tiles::new(None, Some(block)),
+            }
+        })
+        .collect()
+}
+
+pub(super) fn cargo(stack: Stack) -> Option<Block> {
+    let kind = rustcraft_voxel::vehicles::VehicleKind::from_item(stack.id)?;
+    crate::machine_art::cargo(kind).map(|(block, _)| block)
+}
+
+pub(super) fn items() -> Vec<Entry> {
+    let palette: BTreeSet<_> = creative::PALETTE
+        .iter()
+        .map(|&(id, m)| (id, u64::from(m)))
+        .collect();
+    let mut keys = palette.clone();
+    keys.extend(ITEMS.iter().map(|it| (it.id, Stack::one(it.id).meta)));
+    keys.extend(
+        Block::ALL
+            .iter()
+            .filter(|b| **b != Block::Air)
+            .map(|b| (b.launch_id(), u64::from(b.variant()))),
+    );
+    keys.extend(RECIPES.iter().map(|r| (r.output.id, r.output.meta)));
+    keys.extend(SMELTING.iter().map(|(_, s)| (s.id, s.meta)));
+    // Walk the actual stand transitions, including base, extended, strong
+    // and splash bottles. The creative palette omits brewing results.
+    let mut bottles = vec![0];
+    let mut seen = BTreeSet::from([0]);
+    while let Some(meta) = bottles.pop() {
+        for ingredient in ITEMS {
+            if let Some(result) = alchemy::mix(meta, ingredient.id)
+                && seen.insert(result)
+            {
+                keys.insert((373, u64::from(result)));
+                bottles.push(result);
+            }
+        }
+    }
+    keys.into_iter()
+        .map(|(id, meta)| {
+            let stack = Stack { id, meta, count: 1 };
+            let def = item(id).expect("unregistered content");
+            // Vehicles and framed art use actor models. Pouring and signing
+            // bypass the standard placement table.
+            let block = placement::block(stack).or(match id {
+                323 => Some(Block::StandingSign),
+                326 => Some(Block::Water),
+                327 => Some(Block::Lava),
+                _ => None,
+            });
+            let key = format!("{id}:{meta}");
+            let name = labels::name(Some(stack));
+            let search = format!(
+                "{name} {} {}",
+                def.name,
+                block.map_or(String::new(), |b| format!("{b:?}"))
+            )
+            .to_lowercase();
+            Entry {
+                stack,
+                key,
+                name,
+                tiles: Tiles::new(Some(stack), block.map(automatic).or_else(|| cargo(stack))),
+                creative: palette.contains(&(id, meta)),
+                block,
+                search,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn state_rows_keep_the_serialized_id_and_exact_variant_separate() {
+        let entries = items();
+        let rows = states(&entries);
+        for (id, row) in rows.iter().enumerate() {
+            assert_eq!(row.block.state_id() as usize, id);
+            assert!(row.matches(&format!("#{id}"), &entries));
+            if row.block == Block::Air {
+                assert!(row.item.is_none());
+            } else {
+                let item = &entries[row.item.unwrap()];
+                assert!(row.matches(&item.key, &entries));
+                assert!(item.matches(&format!("#{id}")));
+            }
+        }
+        let find = |query| {
+            rows.iter()
+                .filter(|s| s.matches(query, &entries))
+                .map(|s| s.block)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(find("35:2"), [Block::MagentaWool]);
+        assert_eq!(find("cake one"), [Block::CakeOne]);
+        assert_eq!(find("301"), [Block::CakeOne]);
+        assert_eq!(find("variant:3"), [Block::Fern]);
+        let wet = find("terrain:28");
+        assert!(wet.contains(&Block::BlueStainedGlassPaneWaterlogged));
+        assert!(!wet.contains(&Block::BlueStainedGlassPane));
+        assert_eq!(find("wet pane").len(), 16);
+        for level in 0..=3 {
+            assert_eq!(wet.contains(&Block::cauldron(level)), level != 0);
+        }
+        for tile in ["terrain:15", "terrain:105"] {
+            let matches = find(tile);
+            assert!(!matches.contains(&Block::Bed));
+            assert_eq!(
+                matches.iter().filter(|b| b.launch_id() == 26).count(),
+                16 * 8
+            );
+        }
+        // Full wool, carpet, paired beds, slabs and stairs share the fleece.
+        assert_eq!(find("terrain:105").len(), 16 * (1 + 1 + 8 + 5 + 16));
+    }
+
+    #[test]
+    fn source_lookup_includes_placed_materials_and_all_variants() {
+        let entries = items();
+        let find = |query: &str| {
+            entries
+                .iter()
+                .filter(|e| e.matches(query))
+                .map(|e| e.key.as_str())
+                .collect::<Vec<_>>()
+        };
+        for key in ["5:0", "5:1", "5:2"] {
+            assert!(find("terrain:15").contains(&key));
+        }
+        assert!(find("terrain:135").contains(&"44:4"));
+        assert!(find("terrain:135").contains(&"43:4"));
+        assert!(find("terrain:135").contains(&"45:0"));
+        assert_eq!(find("terrain:105").len(), 16 * 6);
+        for meta in 0..16 {
+            for id in [35, 147, 148, 171] {
+                assert!(find("terrain:105").contains(&format!("{id}:{meta}").as_str()));
+            }
+        }
+        for query in [
+            "terrain:15",
+            "terrain:16",
+            "terrain:17",
+            "terrain:78",
+            "terrain:105",
+            "terrain:106",
+            "terrain:107",
+        ] {
+            let related = find(query);
+            for meta in 0..16 {
+                for id in [26, 355] {
+                    assert!(related.contains(&format!("{id}:{meta}").as_str()));
+                }
+            }
+        }
+        for (tile, key) in [("terrain:162", "342:0"), ("terrain:183", "343:0")] {
+            assert!(find(tile).contains(&key));
+            let cart = entries.iter().find(|entry| entry.key == key).unwrap();
+            assert!(cart.block.is_none());
+            assert!(cart.tiles.sprite.is_some());
+        }
+        assert_eq!(find("sprite:22"), ["278:0"]);
+        assert_eq!(find("sprite:151"), ["302:0", "303:0", "304:0", "305:0"]);
+        let materials: BTreeSet<_> = entries.iter().filter_map(|e| e.tiles.worn).collect();
+        assert_eq!(materials.len(), 5);
+        assert!(
+            entries
+                .iter()
+                .filter_map(|e| e.tiles.sprite)
+                .all(|i| !materials.contains(&i))
+        );
+        assert_eq!(find("variant:3"), ["31:2"]);
+        assert_eq!(find("variant:15"), ["98:2"]);
+        for entry in entries {
+            assert!(entry.tiles.sprite.is_some() || entry.tiles.terrain.is_some());
+            if let Some(tile) = entry.tiles.sprite {
+                assert!(tile < 256);
+            }
+            if let Some(tiles) = entry.tiles.terrain {
+                assert!(tiles.iter().all(|&t| t < 384));
+            }
+        }
+    }
+
+    #[test]
+    fn assigned_faces_are_distinct_from_model_colors() {
+        for &block in Block::ALL {
+            let tiles = Tiles::new(None, Some(block));
+            if crate::machine_art::special(block) {
+                assert!(tiles.terrain.is_some());
+                assert!(tiles.procedural.is_some());
+                assert!(
+                    crate::machine_art::portable(block)
+                        .iter()
+                        .all(|v| v.tile == u32::MAX)
+                );
+            } else if matches!(
+                block
+                    .slab()
+                    .map_or(terrain::stair_surface(block), |s| s.source)
+                    .launch_id(),
+                128..=136 | 142..=144
+            ) {
+                assert_eq!(tiles.procedural, Some("textures::masonry"));
+                assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
+            } else if block.launch_id() == 235 {
+                assert_eq!(tiles.procedural, Some("textures::glaze"));
+                assert_eq!(tiles.terrain, Some([crate::textures::glaze::CLAY; 3]));
+            } else {
+                assert!(tiles.procedural.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn masonry_icons_match_the_base_names_used_by_journals_and_text_agents() {
+        let entries = items();
+        for (id, name) in [
+            (67, "Cobblestone Stairs"),
+            (112, "Nether Bricks"),
+            (405, "Nether Brick"),
+            (142, "Emerald Ore"),
+            (143, "Deepslate Emerald Ore"),
+            (144, "Block of Emerald"),
+            (388, "Emerald"),
+        ] {
+            let stack = Stack::one(id);
+            assert_eq!(item(id).unwrap().name, name);
+            let icon = entries.iter().find(|entry| entry.stack == stack).unwrap();
+            assert_eq!(icon.name, name);
+            assert!(creative::search(name).any(|(_, s, label)| s.id == id && label == name));
+            assert_eq!(
+                icon.tiles.sprite,
+                match id {
+                    388 => Some(247),
+                    405 => Some(207),
+                    _ => None,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn catalog_covers_definitions_variants_and_brewing_once() {
+        let entries = items();
+        let keys: BTreeSet<_> = entries.iter().map(|e| (e.stack.id, e.stack.meta)).collect();
+        assert_eq!(entries.len(), keys.len());
+        for def in ITEMS {
+            assert!(keys.contains(&(def.id, Stack::one(def.id).meta)));
+        }
+        for &(id, meta) in creative::PALETTE {
+            assert!(keys.contains(&(id, u64::from(meta))));
+        }
+        for b in &Block::ALL[1..] {
+            assert!(keys.contains(&(b.launch_id(), u64::from(b.variant()))));
+        }
+        for meta in 0..=u16::MAX {
+            if alchemy::dose(meta).is_some() {
+                assert!(keys.contains(&(373, meta.into())), "missing {meta}");
+            }
+        }
+        assert!(!keys.contains(&(383, 0)));
+        for egg in rustcraft_survival::eggs::EGGS {
+            let entry = entries
+                .iter()
+                .find(|it| it.stack.id == 383 && it.stack.meta == u64::from(egg.meta))
+                .unwrap();
+            assert!(entry.creative && entry.tiles.sprite.is_some());
+            assert!(entry.matches(&format!("{} spawn egg", egg.name).to_lowercase()));
+        }
+        assert!(keys.contains(&(263, 1)));
+        assert!(keys.contains(&(373, 16)));
+        assert!(
+            entries
+                .iter()
+                .all(|e| e.matches(&e.key) && !e.name.contains('?'))
+        );
+        assert_eq!(entries.iter().filter(|e| e.matches("35")).count(), 16);
+        assert_eq!(entries.iter().filter(|e| e.matches("35:7")).count(), 1);
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|e| e.matches("wool blue"))
+                .map(|e| (e.stack.id, e.stack.meta))
+                .collect::<Vec<_>>(),
+            [(35, 3), (35, 11), (147, 3), (147, 11), (148, 3), (148, 11)]
+        );
+    }
+}

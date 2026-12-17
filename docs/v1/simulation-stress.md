@@ -1,5 +1,7 @@
 # Stress testing simulation and multiplayer
 
+[Source keys and direct links](../roadmap/citations.md)
+
 See the [measured results](simulation-stress-results.md) for the 32-player release run, the comparison with the original server and the behavior of large saves.
 
 From a source checkout, run the full suite with PowerShell 7. It uses temporary worlds, fresh player identities and loopback ports for QUIC and optional WebSockets. It does not accept a remote target or open an existing save.
@@ -28,7 +30,23 @@ This example fills all 32 slots with 16 QUIC and 16 WebSocket sessions. It runs 
 | `-Repeat 3` | Start three independent runs. Each recreates the world and all profiles. |
 | `-Profile release` | Use release optimization for tests and the standalone binary. The default is the workspace's optimized `desktop` profile. |
 | `-ReplayTerrain` | Record one client's block updates per host and replay them through the native terrain workers. Adds roughly the duration of the real-time hosts plus compilation. Requires the native build dependencies. |
+| `-RecordTicks` | Write four SHA-256 digests per local tick and fail if a repeat differs. Select `Local` or `All`. |
 | `-RequireSmooth` | Fail on a timing miss as well as on a functional failure. Leave off on noisy shared runners. |
+
+To compare simulation results across two launches, record the local fixtures twice.
+
+```powershell
+./scripts/stress-server.ps1 -Scenario Local -Scale 4 -Profile release -RecordTicks -Repeat 2
+```
+
+Each run writes a new `*.runN.sha256` file beside the measurements. Compare the files line by line to find the first difference. A row starts with the scenario and tick, followed by digests of the following data.
+
+1. Serialized machine state, including pending events
+2. Serialized entities
+3. Changed cell coordinates and state IDs, device sounds at three fixed positions and the result of resolving a push at the player's feet
+4. Saved terrain on tick 1, every 32nd tick and the last tick of the scenario. Other rows use the digest of zero bytes.
+
+Use the same scale, tick count, toolchain and platform for comparisons. A format change can alter the bytes even if play looks the same. Recording runs after each timed step and can perturb the next one. Leave it off for performance measurements.
 
 For a sustained test of the moving machines, run the following.
 
@@ -59,16 +77,16 @@ The other variables are `RUSTCRAFT_STRESS_WEB_CLIENTS` for the count using WebSo
 
 ## What runs
 
-The [Meterstick benchmark](https://atlarge-research.com/pdfs/2023-jeickhoff-Meterstick-ICPE2023.pdf#page=5) used a 16 × 16 × 14 TNT stack, automated resource farms and complex machines to study Minecraft performance. RustCraft uses its own circuits, crops and creature behavior. The suite separates a synchronized burst from a chain reaction to show how much work lands on a single tick. Seed 9472, Creative observers and disabled structure generation keep runs comparable.
+The [Meterstick benchmark](https://atlarge-research.com/pdfs/2023-jeickhoff-Meterstick-ICPE2023.pdf#page=5) used a 16 × 16 × 14 TNT stack, automated resource farms and complex machines to study voxel game performance. RustCraft uses its own circuits, crops and creature behavior. The suite separates a synchronized burst from a chain reaction to show how much work lands on a single tick. Seed 9472, Creative observers and disabled structure generation keep runs comparable.
 
 | Scenario | Scale 1 / 2 / 3 / 4 | Work and correctness checks |
 | --- | --- | --- |
 | Control | One observation platform | Same connections, jumping and aim changes without a machine. |
 | Burst | 1,024 / 4,096 / 9,216 / 16,384 TNT | Prime a square over two layers of dirt with all fuses due on tick 80. Count every explosion and confirm terrain damage. |
 | Chain | 1,024 / 4,096 / 9,216 / 16,384 TNT | Ignite one block inside four layers of TNT. The remaining explosions must come from chained fuses. |
-| Clock | 384 / 1,536 / 3,456 / 6,144 sticky pistons | Each button starts a loop of four delayed repeaters driving twelve pistons through dust. Every piston must push stone repeatedly and pull it back after the loop is cut. Some pushes cross column boundaries. [Redstone update costs](https://minecraft.wiki/w/Tutorial%3ARedstone_tips) |
-| Harvest | 384 / 1,536 / 3,456 / 6,144 mature stems and upward pistons | Start six ticks before the growth check, then deliver a delayed pulse to lift the fruit. Measure actual melons lifted. There is no hopper or automatic item collection in this fixture. [Piston harvesting designs](https://minecraft.wiki/w/Tutorial%3APumpkin_and_Melon_farming) |
-| Spawners | 192 cages and 512 / 1,024 / 1,536 / 2,048 additional zombies | Three enclosed underground floors. Verify one natural cage activation before adding a dense crowd above the natural cap. Clients must see moving creatures and reach the 512-entity view limit. [Stacked mob farms](https://minecraft.wiki/w/Tutorial%3AMob_farm) |
+| Clock | 384 / 1,536 / 3,456 / 6,144 sticky pistons | Each button starts a loop of four delayed repeaters driving twelve pistons through dust. Every piston must push stone repeatedly and pull it back after the loop is cut. Some pushes cross column boundaries. [Redstone update costs · `wiki:Tutorial%3ARedstone_tips`](../roadmap/citations.md) |
+| Harvest | 384 / 1,536 / 3,456 / 6,144 mature stems and upward pistons | Preload one melon per four pistons, record the occupied positions and deliver a delayed pulse. This keeps the load fixed while stem growth follows the field conditions. Each fruit must leave one stack of three to seven slices above its piston. There is no hopper or automatic item collection in this fixture. [Piston harvesting designs · `wiki:Tutorial%3APumpkin_and_Melon_farming`](../roadmap/citations.md) |
+| Spawners | 192 cages and 512 / 1,024 / 1,536 / 2,048 additional zombies | Three enclosed underground floors. Verify one natural cage activation before adding a dense crowd above the natural cap. Clients must see moving creatures and reach the 512-entity view limit. [Stacked mob farms · `wiki:Tutorial%3AMob_farm`](../roadmap/citations.md) |
 | Mixed | Same TNT, sticky pistons and crowd together | Stagger fuse deadlines in waves of 100 every four ticks, inspired by [MC-276136](https://mojira.dev/MC-276136). Separate heights keep the explosions from destroying the clocks and crowd. |
 
 ## Reading the measurements

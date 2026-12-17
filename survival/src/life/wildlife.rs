@@ -7,17 +7,24 @@ use rustcraft_voxel::{Generator, player::Player};
 use std::collections::BTreeSet;
 
 mod brain;
+mod family;
+mod hatch;
 mod herd;
 mod hostile;
+mod losses;
 mod navigation;
 mod projectiles;
+pub mod recovery;
 mod spawn;
+mod spawners;
 mod terrain;
 #[cfg(test)]
 mod tests;
+pub mod villagers;
 
 pub(super) use brain::Brain;
 use brain::{Goal, Plan};
+pub(super) use family::Families;
 use projectiles::Action;
 use terrain::{above, clear_line};
 
@@ -29,11 +36,11 @@ const DETOURS_PER_TICK: u8 = 12;
 #[derive(Clone, Copy)]
 pub(super) struct Observer {
     pub(super) feet: Point,
-    owner: u64,
+    pub(super) owner: u64,
     eye: Point,
     gaze: Point,
     held: u16,
-    active: bool,
+    pub(super) active: bool,
     pub(super) vulnerable: bool,
 }
 
@@ -71,11 +78,24 @@ struct Mob {
     at: Point,
     kind: Creature,
     young: bool,
+    infected: bool,
     owner: Option<u64>,
     threat: bool,
 }
 
 impl Mob {
+    fn unowned(kind: Creature, at: Point, young: bool) -> Self {
+        Self {
+            id: 0,
+            kind,
+            at,
+            young,
+            owner: None,
+            infected: false,
+            threat: false,
+        }
+    }
+
     fn snapshot(
         e: &Entity,
         env: &crate::environment::Environment,
@@ -101,14 +121,74 @@ impl Mob {
             kind,
             young,
             owner,
+            infected: e.zombie_villager().is_some(),
             threat,
         })
     }
 }
 
+/// Reuse bounds across the strokes of one machine tick. Bodies keep their
+/// stable indices until the effects of this tick are applied.
+pub(super) fn piston_contacts(
+    entities: &mut [Entity],
+) -> impl FnMut(&mut World, rustcraft_voxel::machines::Stroke) -> bool + '_ {
+    use rustcraft_voxel::machines::PushBounds;
+    const GROUP: usize = 32;
+    let mut bounds: Vec<PushBounds> = Vec::new();
+    let mut shifts = Vec::new();
+    move |w, stroke| {
+        // A quiet circuit or small herd needs no index.
+        if bounds.is_empty() && entities.len() > GROUP {
+            for group in entities.chunks(GROUP) {
+                let mut area = PushBounds::default();
+                for e in group {
+                    area.include(e.at, e.pressure_body());
+                }
+                bounds.push(area);
+            }
+        }
+
+        // Test all bodies before moving any. A trapped pickup must stall
+        // the same stroke as a creature without clearance.
+        shifts.clear();
+        for (i, group) in entities.chunks(GROUP).enumerate() {
+            if bounds.get(i).is_some_and(|area| !area.may_touch(stroke)) {
+                continue;
+            }
+            for (j, e) in group.iter().enumerate() {
+                if e.health == 0 {
+                    continue;
+                }
+                let end = if matches!(e.body, Body::Drop(_)) {
+                    stroke.pickup(w, e.at)
+                } else if let Some(me) = e.collision_body() {
+                    stroke.displace(w, me.at, me.radius(), me.height())
+                } else {
+                    continue;
+                };
+                let Some(end) = end else { return false };
+                if end != e.at {
+                    shifts.push((i * GROUP + j, end));
+                }
+            }
+        }
+        for &(i, end) in &shifts {
+            let e = &mut entities[i];
+            e.at = end;
+            // A second stroke can reach a body at its new location.
+            if let Some(area) = bounds.get_mut(i / GROUP) {
+                area.include(end, e.pressure_body());
+            }
+        }
+        true
+    }
+}
+
 struct Senses<'a> {
+    lead: Option<Point>,
     me: Mob,
     others: &'a [(usize, Mob)],
+    moved_pets: &'a [Point],
     players: &'a [Observer],
     now: u64,
     night: bool,
@@ -116,6 +196,7 @@ struct Senses<'a> {
     sitting: bool,
     ridden: bool,
     work: Option<Point>,
+    mate: Option<Point>,
 }
 
 impl Senses<'_> {
@@ -203,7 +284,8 @@ impl Life {
         let sunny = !night
             && self.environment.weather == crate::environment::Weather::Clear
             && !matches!(w.generator(), Generator::Nether | Generator::End);
-        self.burning.retain(|_, until| *until > now);
+        self.burning
+            .retain(|id, until| *until > now && !self.alchemy.fireproof(*id));
 
         // Older worlds used a single anger timer for every pigman.
         if self.pigman_anger > now {
@@ -215,25 +297,36 @@ impl Life {
         }
         self.pigman_anger = 0;
 
+        let targets = self.lead_targets(w, players);
         let mobs = self.prepare_mobs(w, players, night);
+        self.assign_work(w, &mobs);
+        self.scavenge(w, &mobs);
+        let partners = self.partners(w, &mobs);
         let mut actions = Vec::new();
         let mut searches = DETOURS_PER_TICK;
+        let mut moved_pets = Vec::new();
         // Rotate priority so the same individuals cannot take every search.
         let first = (now as usize).wrapping_mul(usize::from(DETOURS_PER_TICK)) % mobs.len().max(1);
         for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
+            let mate = partners.get(&me.id).map(|&(_, mate)| mate.at);
+            let work = self
+                .mill
+                .as_ref()
+                .and_then(|mill| mill.destination(me.id, me.at))
+                .or_else(|| self.workplace(me));
             let e = &mut self.entities[index];
             let senses = Senses {
+                lead: targets.get(&me.id).copied(),
                 me,
                 others: &mobs,
+                moved_pets: &moved_pets,
+                mate,
                 players,
                 now,
                 night,
-                sunny,
+                sunny: sunny && !self.alchemy.fireproof(me.id) && !self.recovery.shaded(w, me, now),
                 sitting: self.environment.sitting.contains(&me.id),
-                work: self
-                    .mill
-                    .as_ref()
-                    .and_then(|mill| mill.destination(me.id, me.at)),
+                work,
                 ridden: self.saddles.get(&me.id).is_some_and(|seat| {
                     seat.is_some_and(|(_, last)| now.saturating_sub(last) <= 5)
                 }),
@@ -250,6 +343,9 @@ impl Life {
                 brain.watch_gaze(w, &senses, &mut self.environment.angry);
             }
             let mut speed = self.alchemy.speed(me.id);
+            if me.infected && me.young {
+                speed *= 1.5;
+            }
             if me.kind == Creature::Creeper {
                 let fuse = self.creeper_fuses.entry(me.id).or_default();
                 if brain.prime(w, e, &senses, fuse) {
@@ -258,7 +354,7 @@ impl Life {
                     } else {
                         3
                     };
-                    actions.push(Action::Blast(cell(e.at), power));
+                    actions.push(Action::Blast(e.id, cell(e.at), power));
                     e.health = 0;
                     continue;
                 }
@@ -267,13 +363,43 @@ impl Life {
                 }
             }
             brain.step(w, e, &senses, speed, &mut actions, &mut searches);
+            if me.kind == Creature::Sheep && brain.graze(w, e, &senses) {
+                // A completed graze clears both records even in a checkpoint
+                // that only has the appearance bit.
+                self.environment.shorn.remove(&me.id);
+                e.fleece &= 15;
+            }
+            // Keep the shared perception snapshot intact. A second pet
+            // regrouping this tick must also see earlier arrival sites.
+            if me.kind == Creature::Wolf && me.owner.is_some() && e.at != me.at {
+                moved_pets.push(e.at);
+            }
         }
         self.resolve_actions(w, actions);
-        self.entities
-            .retain(|e| e.health > 0 && !matches!(e.body, Body::Drop(_) if e.age >= 6000));
+        self.advance_pairs(w, &partners);
+        self.tend_patients(w, &mobs);
+        // Defer all world-step loot until the resident is removed. Several
+        // causes can reach the same ID in one step. Newly dropped items and
+        // split forms take their first turn on the next tick.
+        let mut fallen = Vec::new();
+        self.entities.retain(|e| {
+            if e.health == 0
+                && e.at[1] >= -64.
+                && matches!(e.body, Body::Creature(_) | Body::Young(_))
+            {
+                fallen.push(e.clone());
+            }
+            e.health > 0 && !matches!(e.body, Body::Drop(_) if e.age >= 6000)
+        });
+        for e in fallen {
+            self.finish_creature(w, e, 0);
+        }
         self.creeper_fuses.retain(|_, fuse| *fuse > 0);
         if now.is_multiple_of(20) {
             self.prune_memories();
+            self.recovery
+                .cages
+                .retain(|&p| w.loaded_block(p).is_none_or(|b| b == Block::ZombieSpawner));
         }
     }
 
@@ -285,34 +411,78 @@ impl Life {
     ) -> Vec<(usize, Mob)> {
         let now = self.time;
         let mut mobs = Vec::new();
+        let mut drops = Vec::new();
+        let mut regroup = now.is_multiple_of(40);
+        let sky = (self.daylight() * 15.).round() as u8;
         for (index, e) in self.entities.iter_mut().enumerate() {
-            if self.burning.contains_key(&e.id) && now.is_multiple_of(20) {
-                e.health = e.health.saturating_sub(1);
-            }
-            if let Body::Young(kind) = e.body
-                && !matches!(kind, Creature::Slime | Creature::MagmaCube)
-                && e.age >= DAY as u32
-            {
-                e.body = Body::Creature(kind);
-            }
-            e.age = e.age.saturating_add(1);
             if e.health == 0 {
                 continue;
             }
-            if let Some(mob) = Mob::snapshot(e, &self.environment, night, now) {
-                if active(e.at, players)
+            e.age = e.age.saturating_add(1);
+            if let Some(mut mob) = Mob::snapshot(e, &self.environment, night, now) {
+                // A pre-treatment host may have re-saved just the public body.
+                if mob.infected {
+                    self.recovery.admit(e.id);
+                }
+                let simulated = active(e.at, players)
                     || mob.owner.is_some_and(|id| {
                         !self.environment.sitting.contains(&mob.id)
                             && players.iter().any(|p| p.active && p.owner == id)
-                    })
+                    });
+                // Resolve contact before both the burn pulse and maturation.
+                if !self.burning.is_empty() && self.burning.contains_key(&e.id) {
+                    if mob.quench(w, &mut self.environment, now, simulated) {
+                        self.burning.remove(&e.id);
+                    } else if now.is_multiple_of(20) {
+                        e.health -= 1;
+                        if e.health == 0 {
+                            continue;
+                        }
+                    }
+                }
+                if mob.young
+                    && !mob.infected
+                    && !matches!(mob.kind, Creature::Slime | Creature::MagmaCube)
+                    && e.age >= DAY as u32
                 {
+                    // Age continues in distant pens. Check clearance when the
+                    // column is available without forcing it back into memory.
+                    let [x, _, z] = cell(mob.at);
+                    let adult = Mob {
+                        young: false,
+                        ..mob
+                    };
+                    if (simulated || w.loaded(rustcraft_voxel::ChunkPos::at(x, z)).is_some())
+                        && terrain::fits(w, adult, adult.at)
+                    {
+                        e.body = Body::Creature(mob.kind);
+                        mob = adult;
+                    }
+                }
+                if simulated {
+                    if mob.kind == Creature::Spider {
+                        mob.threat = self
+                            .environment
+                            .angry
+                            .get(&mob.id)
+                            .is_some_and(|&t| t > now)
+                            || w.light_at(cell(mob.at), sky) < 8;
+                    }
                     mobs.push((index, mob));
                 }
             } else if matches!(e.body, Body::Drop(_)) && active(e.at, players) {
-                self.pickups.advance(w, e);
+                let previous = cell(e.at);
+                let landed = self.pickups.advance(w, e);
+                if e.age < 6000 {
+                    drops.push(index);
+                    regroup |=
+                        landed || (now.is_multiple_of(2) && (e.age <= 2 || cell(e.at) != previous));
+                }
             }
         }
-
+        if regroup && drops.len() > 1 {
+            self.pickups.group(&mut self.entities, &drops);
+        }
         mobs
     }
 
@@ -325,6 +495,8 @@ impl Life {
             .map(|e| e.id)
             .collect();
         self.brains.retain(|id, _| living.contains(id));
+        self.careers.retain(|id, _| living.contains(id));
+        self.recovery.prune(&self.entities, self.time);
         self.charged_creepers.retain(|id| living.contains(id));
         self.creeper_fuses.retain(|id, _| living.contains(id));
         let env = &mut self.environment;

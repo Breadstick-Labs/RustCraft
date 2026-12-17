@@ -1,6 +1,6 @@
 //! Player-specific work that runs after the shared world tick.
 use super::{
-    Block, Cell, Difficulty, Explorer, Life, Point, Ride, Station, Vitals, World, at, dist,
+    Body, Command, Difficulty, Explorer, Life, Outcome, Point, Ride, Vitals, World, cell, dist,
 };
 
 impl Life {
@@ -52,14 +52,17 @@ impl Life {
         world: &mut World,
         actor: &mut Explorer,
         feet: Point,
-        position: Cell,
+        motion: rustcraft_voxel::player::Descent,
         descending: bool,
     ) {
-        let eye = [feet[0], feet[1] + 1.62, feet[2]];
-        let material = at(world, position).launch_id();
-        let wet = world.medium(feet).is_water();
+        let eye = [
+            feet[0],
+            feet[1] + if motion.sneaking { 1.50 } else { 1.62 },
+            feet[2],
+        ];
+        let body = rustcraft_voxel::player::contact(world, feet);
+        let wet = body.water || motion.wet;
         let submerged = world.medium(eye).is_water();
-        let lava = matches!(material, 10 | 11);
         let before_air = actor.vitals.air;
         let fireproof = actor
             .gear
@@ -67,6 +70,27 @@ impl Life {
             .is_some();
         if fireproof {
             actor.vitals.fire_ticks = 0;
+        } else if actor.vitals.health > 0
+            && actor.vitals.fire_ticks > 0
+            && !wet
+            && !body.lava
+            && !body.fire
+        {
+            // Direct contact spends one measure if still burning on entry.
+            // Rain on an earlier step can prevent that cost. Neither counts
+            // as a swim, interrupts a fall or masks a direct heat source.
+            let immersed = body.cauldron_water > 0
+                && self.change(
+                    world,
+                    cell(feet),
+                    rustcraft_voxel::Block::cauldron(body.cauldron_water - 1),
+                );
+            if immersed
+                || self.environment.weather.precipitation(world, feet)
+                    == Some(crate::environment::Precipitation::Rain)
+            {
+                actor.vitals.fire_ticks = 0;
+            }
         }
         actor.vitals.tick_with_heat(
             if actor.mode == crate::progress::Mode::Hardcore {
@@ -76,8 +100,8 @@ impl Life {
             },
             submerged,
             wet,
-            material == 51 && !fireproof,
-            lava && !fireproof,
+            body.fire && !wet && !fireproof,
+            body.lava && !fireproof,
             |accepted, contact| actor.gear.reduce_damage(accepted, 1, contact),
         );
         let breath = actor.gear.armor_enchantment(5);
@@ -88,7 +112,13 @@ impl Life {
         {
             actor.vitals.air = before_air;
         }
+        if actor.vitals.health == 0 {
+            return;
+        }
         self.alchemy.actor(actor, feet, self.rules.pvp);
+        if actor.vitals.health == 0 {
+            return;
+        }
         self.tick_effects(actor, feet);
         if world.generator() == rustcraft_voxel::Generator::End
             && feet[1] <= -64.
@@ -96,30 +126,34 @@ impl Life {
         {
             actor.vitals.hit(4);
         }
-        if actor.moving {
-            actor.vitals.exhaust(0.002);
+        let support = rustcraft_voxel::player::support(world, feet);
+        let landing = motion
+            .touchdown
+            .or_else(|| support.map(|b| (feet[1], b.launch_id() == 26)));
+        let stopped = body.breaks_fall() || actor.mount.is_some();
+        actor.falling = descending && !stopped && landing.is_none();
+        let mut peak = motion.peak.unwrap_or(feet[1]);
+        if !motion.interrupted {
+            peak = peak.max(actor.last_height.unwrap_or(peak));
         }
-        let grounded = at(
-            world,
-            [position[0], (feet[1] - 0.06).floor() as i32, position[2]],
-        )
-        .is_solid();
-        actor.falling = descending
-            && !grounded
-            && !wet
+        if let Some((y, bed)) = landing
             && actor.mount.is_none()
-            && at(world, position).launch_id() != 65;
-        let height = actor.last_height.unwrap_or(feet[1]).max(feet[1]);
-        if grounded && !wet && actor.mount.is_none() {
-            let fall = (height - feet[1] - 3.).ceil().max(0.) as u8;
-            if fall > 0 {
-                actor.hurt(fall, 2, false)
+            && (!stopped || motion.touchdown.is_some())
+        {
+            let distance = (peak - y) * if bed { 0.5 } else { 1. };
+            // A fraction of the first block beyond the safe distance is
+            // not a full health point. Measure from the actual surface.
+            let damage = (distance - 3.).floor().max(0.) as u8;
+            if actor.interaction.resting() {
+                actor.pending_fall = actor.pending_fall.max(damage);
+            } else if damage > 0 {
+                actor.hurt(damage, 2, false);
             }
         }
-        actor.last_height = Some(if grounded || wet || actor.mount.is_some() {
+        actor.last_height = Some(if stopped || landing.is_some() {
             feet[1]
         } else {
-            height
+            peak.max(feet[1])
         });
     }
 
@@ -134,42 +168,85 @@ impl Life {
     }
 
     pub(super) fn drop_on_death(&mut self, actor: &mut Explorer, feet: Point) {
-        actor.weapon = None;
+        debug_assert_eq!(actor.vitals.health, 0);
         actor.journal.deaths = actor.journal.deaths.saturating_add(1);
+        self.release_life(actor, feet);
+    }
+
+    // Draining the actual slots also makes this safe on old death-screen
+    // saves with unclaimed items, without guessing at past journal counts.
+    fn release_life(&mut self, actor: &mut Explorer, feet: Point) {
+        self.release_leads(actor.owner);
         for s in actor.pack.death_drops() {
             self.drop_stack(feet, s)
         }
         for s in actor.gear.armor.iter_mut().filter_map(Option::take) {
             self.drop_stack(feet, s);
         }
-        actor.gear = Default::default();
-        actor.station = Station::Closed;
+        self.depart(actor, feet);
+        self.cancel_pearls(actor.owner);
+        actor.reset_life();
+    }
+
+    /// Old checkpoints may contain both an impact and another pearl in
+    /// flight. Keep the objects visible but remove their ability to move
+    /// this owner after death or a new visit to this dimension.
+    pub fn cancel_pearls(&mut self, owner: u64) {
+        self.arrivals.remove(&owner);
+        for entity in &self.entities {
+            if matches!(entity.body, Body::Thrown { item: 368, .. })
+                && self.throwers.get(&entity.id) == Some(&owner)
+            {
+                self.throwers.remove(&entity.id);
+            }
+        }
+    }
+
+    pub(super) fn dead_action(
+        &mut self,
+        world: &mut World,
+        actor: &mut Explorer,
+        feet: Point,
+        command: Option<Command>,
+    ) -> Outcome {
+        use crate::travel::{Dimension, Travel};
+        let mut result = Outcome::default();
+        actor.interaction = Default::default();
+        if !matches!(command, Some(Command::Respawn))
+            || actor.mode == crate::progress::Mode::Hardcore
+        {
+            return result;
+        }
+
+        self.release_life(actor, feet);
+        actor.vitals = Vitals::default();
+        if actor.journey.dimension != Dimension::Overworld {
+            result.travel = Some(Travel {
+                dest: Dimension::Overworld,
+                from: cell(feet),
+                return_home: true,
+            });
+        } else {
+            result.teleport = Some(actor.home_position(world));
+        }
+        actor.journey.teleported(Dimension::Overworld);
+        result
     }
 }
 
 impl Explorer {
-    pub(super) fn respawn_at_bed_or_spawn(&mut self, world: &mut World) -> Point {
-        let start = self
-            .bed
-            .filter(|&bed| at(world, bed).launch_id() == 26)
-            .and_then(|bed| {
-                [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                    .into_iter()
-                    .find_map(|(x, z)| {
-                        let position = [bed[0] + x, bed[1], bed[2] + z];
-                        (at(world, [position[0], position[1] - 1, position[2]]).is_solid()
-                            && at(world, position) == Block::Air
-                            && at(world, [position[0], position[1] + 1, position[2]]) == Block::Air)
-                            .then_some(position)
-                    })
-            })
-            .unwrap_or_else(|| world.generator().spawn(world.seed()));
-        self.vitals = Vitals::default();
-        self.last_height = None;
-        [
-            start[0] as f32 + 0.5,
-            start[1] as f32,
-            start[2] as f32 + 0.5,
-        ]
+    fn reset_life(&mut self) {
+        self.chart.clear();
+        self.gear = Default::default();
+        self.poison = 0;
+        self.pending_fall = 0;
+        self.reset_fall();
+        self.last_position = None;
+        self.rail_origin = None;
+        self.pig_peak = None;
+        self.falling = false;
+        self.moving = false;
+        self.break_delay = 0;
+        self.swing = 0;
     }
 }

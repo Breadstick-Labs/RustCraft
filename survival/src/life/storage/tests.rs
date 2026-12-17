@@ -1,0 +1,665 @@
+use super::*;
+use crate::progress::Mode;
+use rustcraft_voxel::{ChunkPos, Generator, machines::Effect};
+
+const P: Cell = [15, 115, 4];
+const Q: Cell = [16, 115, 4];
+const DIAMONDS: Stack = Stack {
+    id: 264,
+    meta: 0,
+    count: 7,
+};
+
+fn aim([x, y, z]: Cell) -> Aim {
+    Aim {
+        feet: [x as f32 + 0.5, y as f32 - 1., z as f32 + 3.5],
+        direction: [0., 0., -1.],
+        slot: 0,
+        hit: Some(([x, y, z], [x, y, z + 1])),
+        can_place: true,
+    }
+}
+
+fn command(life: &mut Life, w: &mut World, a: &mut Explorer, p: Cell, command: Command) {
+    life.act(w, a, aim(p), false, Some(command));
+}
+
+fn reload(life: &mut Life, w: &mut World) {
+    let mut terrain = Vec::new();
+    w.snapshot().write_to(&mut terrain).unwrap();
+    *w = World::from_bytes(&terrain).unwrap();
+    *life = serde_json::from_slice(&serde_json::to_vec(life).unwrap()).unwrap();
+}
+
+fn drops(life: &Life, item: u16) -> Vec<Stack> {
+    life.entities
+        .iter()
+        .filter_map(|e| match e.body {
+            Body::Drop(s) if s.id == item => Some(s),
+            _ => None,
+        })
+        .collect()
+}
+
+fn place(life: &mut Life, w: &mut World, [x, y, z]: Cell, b: Block) {
+    w.set(x, y - 1, z, Block::Obsidian);
+    assert!(life.change(w, [x, y, z], b));
+    life.machines.edit(w, [x, y, z], [1., 0., 0.], [0, -1, 0]);
+}
+
+#[test]
+fn break_step_save_keeps_whole_stacks_once_and_obeys_tool_and_mode() {
+    for (mode, tool, base) in [
+        (Mode::Creative, None, 0),
+        (Mode::Survival, None, 0),
+        (Mode::Survival, Some(Stack::one(278)), 1),
+    ] {
+        for quantity in [1_usize, 64, 576] {
+            let (mut w, mut l, mut actor) = (World::new(77), Life::default(), Explorer::default());
+            actor.mode = mode;
+            place(&mut l, &mut w, P, Block::Dispenser);
+            for _ in 0..quantity {
+                actor.pack.items.belt[0] = Some(Stack::one(4));
+                command(&mut l, &mut w, &mut actor, P, Command::Use);
+                assert_eq!(actor.pack.items.belt[0].is_some(), mode == Mode::Creative);
+            }
+            actor.pack.items.belt[0] = tool;
+            for _ in 0..400 {
+                if l.act(&mut w, &mut actor, aim(P), true, None).changed == Some(P) {
+                    break;
+                }
+            }
+            l.take_changes();
+            let check = |life: &Life| {
+                let stacks = drops(life, 4);
+                assert_eq!(stacks.len(), quantity.div_ceil(64));
+                assert_eq!(
+                    stacks.iter().map(|s| usize::from(s.count)).sum::<usize>(),
+                    quantity
+                );
+                assert_eq!(drops(life, 23).len(), base);
+            };
+            check(&l);
+            for _ in 0..2 {
+                reload(&mut l, &mut w);
+                assert_eq!(at(&mut w, P), Block::Air);
+                check(&l);
+            }
+            for _ in 0..6 {
+                l.tick(&mut w, &[]);
+            }
+            check(&l);
+        }
+    }
+}
+
+#[test]
+fn machine_removal_is_durable_without_consuming_notes_or_other_pending_pulses() {
+    for edit in [true, false] {
+        let (mut w, mut l) = (World::new(86), Life::default());
+        let lever = [14, 115, 4];
+        let second = [13, 115, 4];
+        let note = [18, 115, 4];
+        for p in [P, second] {
+            place(&mut l, &mut w, p, Block::Dispenser);
+        }
+        place(&mut l, &mut w, lever, Block::Lever);
+        place(&mut l, &mut w, note, Block::NoteBlock);
+        for _ in 0..17 {
+            assert!(l.machines.load_dispenser(&mut w, P, 35, 11, 64));
+        }
+        assert!(l.machines.load_dispenser(&mut w, P, 358, 0x1234, 1));
+        assert!(l.machines.load_dispenser(&mut w, second, 264, 0, 64));
+        assert!(l.machines.interact(&mut w, lever, 0));
+        l.tick(&mut w, &[]);
+        assert!(l.machines.interact(&mut w, note, 1));
+        w.set(P[0], P[1], P[2], Block::Air);
+        if edit {
+            l.machines.edit(&mut w, P, [0.; 3], [0, -1, 0]);
+        } else {
+            l.machines.neighbor_change(P);
+            l.machines.tick(&mut w, 2);
+        }
+        assert!(
+            matches!(l.machines.take_effects()[..],[Effect::Note { at, pitch: 1 }] if at == note)
+        );
+        assert!(drops(&l, 35).is_empty());
+        reload(&mut l, &mut w);
+        for _ in 2..=4 {
+            l.tick(&mut w, &[]);
+        }
+        assert_eq!(
+            drops(&l, 35),
+            [Stack {
+                id: 35,
+                meta: 11,
+                count: 17
+            }]
+        );
+        assert_eq!(
+            drops(&l, 358),
+            [Stack {
+                id: 358,
+                meta: 0x1234,
+                count: 1
+            }]
+        );
+        assert!(drops(&l, 264).is_empty());
+        reload(&mut l, &mut w);
+        for _ in 5..=9 {
+            l.tick(&mut w, &[]);
+        }
+        assert_eq!(drops(&l, 264), [Stack::one(264)]);
+        assert_eq!(drops(&l, 35).len(), 1);
+        assert_eq!(drops(&l, 358).len(), 1);
+    }
+}
+
+#[test]
+fn dispenser_use_never_falls_through_to_an_unrelated_item_action() {
+    let (mut w, mut l, mut a) = (World::new(22), Life::default(), Explorer::default());
+    place(&mut l, &mut w, P, Block::Dispenser);
+    a.vitals.food = 10;
+    let potion = Stack {
+        id: 373,
+        meta: 16,
+        count: 1,
+    };
+    for item in [potion, Stack::one(332), Stack::one(344), Stack::one(368)] {
+        a.pack.items.belt[0] = Some(item);
+        command(&mut l, &mut w, &mut a, P, Command::Use);
+        assert!(a.pack.items.belt[0].is_none());
+    }
+    for id in 11..16 {
+        assert!(l.machines.load_dispenser(&mut w, P, id, 0, 64));
+    }
+    for id in [366, 4, 373] {
+        a.pack.items.belt[0] = Some(Stack::one(id));
+        command(&mut l, &mut w, &mut a, P, Command::Use);
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(id)));
+        assert!(!a.interaction.eating());
+    }
+    assert_eq!(a.vitals.food, 10);
+    assert!(l.entities.is_empty());
+    assert_eq!(at(&mut w, [15, 115, 5]), Block::Air);
+    assert!(l.change(&mut w, P, Block::Stone));
+    assert_eq!(drops(&l, 373), [potion]);
+    assert_eq!(l.entities.len(), 9);
+}
+
+fn hot_furnace(raw: Stack) -> Furnace {
+    let mut f = Furnace {
+        input: Some(raw),
+        fuel: Some(Stack::one(263)),
+        ..Default::default()
+    };
+    for _ in 0..199 {
+        f.tick();
+    }
+    assert_eq!(f.cook_ticks, 199);
+    f
+}
+
+#[test]
+fn cursor_swap_restarts_the_recipe_but_topping_up_or_changing_log_species_does_not() {
+    let mut pack = Pack::default();
+    for (input, held, continues) in [
+        (Stack::one(337), Stack::one(365), false),
+        (Stack::one(337), Stack::one(337), true),
+        (
+            Stack::one(17),
+            Stack {
+                meta: 2,
+                ..Stack::one(17)
+            },
+            true,
+        ),
+    ] {
+        let mut f = hot_furnace(input);
+        let heat = f.burn_left;
+        pack.cursor = Some(held);
+        assert!(pack.click(Slot::SmeltInput, false, false, Some(&mut f)));
+        f = serde_json::from_slice(&serde_json::to_vec(&f).unwrap()).unwrap();
+        assert_eq!(f.burn_left, heat);
+        f.tick();
+        assert_eq!(f.output.is_some(), continues);
+        if !continues {
+            assert_eq!(pack.cursor, Some(input));
+            assert_eq!(f.cook_ticks, 1);
+            for _ in 1..200 {
+                f.tick();
+            }
+            assert_eq!(f.output, Some(Stack::one(366)));
+        }
+    }
+}
+
+#[test]
+fn furnace_transactions_bind_progress_to_the_live_input_across_reload() {
+    for cmd in [
+        Command::MoveStack(Slot::Belt(0), Slot::SmeltInput),
+        Command::SwapBelt(Slot::SmeltInput, 0),
+        Command::QuickMove(Slot::SmeltInput),
+    ] {
+        let (mut w, mut l, mut a) = (World::new(3), Life::default(), Explorer::default());
+        place(&mut l, &mut w, P, Block::Furnace);
+        command(&mut l, &mut w, &mut a, P, Command::Use);
+        *l.forge(P) = hot_furnace(Stack::one(337));
+        a.pack.items.belt[0] = Some(Stack::one(365));
+        command(&mut l, &mut w, &mut a, P, cmd);
+        if matches!(cmd, Command::QuickMove(_)) {
+            assert!(l.forge(P).input.is_none());
+            command(&mut l, &mut w, &mut a, P, Command::QuickMove(Slot::Belt(0)));
+        }
+        assert_eq!(l.forge(P).input, Some(Stack::one(365)));
+        assert_eq!(l.forge(P).cook_ticks, 0);
+        assert!(
+            a.pack
+                .items
+                .belt
+                .iter()
+                .chain(&a.pack.items.bag)
+                .any(|s| *s == Some(Stack::one(337)))
+        );
+        reload(&mut l, &mut w);
+        l.tick(&mut w, &[]);
+        let f = l.furnace_at(P).unwrap();
+        assert_eq!(f.cook_ticks, 1);
+        assert_eq!(f.output, None);
+        assert!(at(&mut w, P).is_furnace());
+        assert!(drops(&l, 365).is_empty());
+    }
+}
+
+#[test]
+fn both_lids_are_checked_before_loot_and_before_any_inventory_gesture() {
+    let (mut w, mut l) = (World::new(6), Life::default());
+    for p in [P, Q] {
+        place(&mut l, &mut w, p, Block::Chest);
+    }
+    let mut a = Explorer::default();
+    w.set(16, 116, 4, Block::Stone);
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    assert!(matches!(a.station, Station::Closed));
+    assert!(l.chest(P).is_none() && l.chest(Q).is_none());
+    for b in [
+        Block::Glass,
+        Block::Leaves,
+        Block::Slab,
+        Block::Ice,
+        Block::Chest,
+        Block::Glowstone,
+    ] {
+        w.set(16, 116, 4, b);
+        assert!(l.open_storage(&mut w, P), "{b:?}");
+        assert!(l.open_storage(&mut w, Q), "{b:?}");
+    }
+    *l.storage_slot(P, 0).unwrap() = Some(DIAMONDS);
+    let mut spread = Spread::default();
+    assert!(spread.visit(Slot::Chest(3), Stack::one(265), None));
+    for cmd in [
+        Command::Click(Slot::Chest(0), false),
+        Command::QuickMove(Slot::Chest(0)),
+        Command::MoveStack(Slot::Chest(0), Slot::Belt(1)),
+        Command::SwapBelt(Slot::Chest(0), 2),
+        Command::Spread(spread),
+    ] {
+        for (open, cover) in [(P, Q), (Q, P)] {
+            w.set(cover[0], 116, 4, Block::Air);
+            command(&mut l, &mut w, &mut a, open, Command::Use);
+            assert!(matches!(a.station, Station::Chest(_)));
+            a.pack.cursor = Some(Stack::one(265));
+            w.set(cover[0], 116, 4, Block::Stone);
+            command(&mut l, &mut w, &mut a, open, cmd);
+            assert!(matches!(a.station, Station::Closed));
+            assert!(a.pack.cursor.is_none());
+            assert_eq!(l.chest(P).unwrap()[0], Some(DIAMONDS));
+            assert_eq!(l.chest(P).unwrap()[3], None);
+            w.set(cover[0], 116, 4, Block::Air);
+        }
+    }
+    assert!(
+        a.pack
+            .items
+            .belt
+            .iter()
+            .chain(&a.pack.items.bag)
+            .any(|s| s.is_some_and(|s| s.id == 265 && s.count == 10))
+    );
+}
+
+#[test]
+fn replacing_either_half_cannot_redirect_another_viewers_slot_zero() {
+    for replace in [false, true] {
+        let (mut w, mut l, mut a) = (World::new(31), Life::default(), Explorer::default());
+        for p in [P, Q] {
+            place(&mut l, &mut w, p, Block::Chest);
+        }
+        command(&mut l, &mut w, &mut a, Q, Command::Use);
+        *l.storage_slot(P, 0).unwrap() = Some(DIAMONDS);
+        *l.storage_slot(P, 27).unwrap() = Some(Stack::one(263));
+        l.change(&mut w, P, Block::Air);
+        if replace {
+            place(&mut l, &mut w, P, Block::Chest);
+            assert!(l.open_storage(&mut w, P));
+            *l.storage_slot(P, 0).unwrap() = Some(Stack::one(266));
+        }
+        command(
+            &mut l,
+            &mut w,
+            &mut a,
+            Q,
+            Command::QuickMove(Slot::Chest(0)),
+        );
+        assert!(matches!(a.station, Station::Closed));
+        assert_eq!(drops(&l, 264), [DIAMONDS]);
+        assert_eq!(l.chest(Q).unwrap()[0], Some(Stack::one(263)));
+        if replace {
+            assert_eq!(l.chest(P).unwrap()[0], Some(Stack::one(266)));
+        }
+    }
+}
+
+fn stock(l: &mut Life, w: &mut World, p: Cell, b: Block) -> Vec<Stack> {
+    place(l, w, p, b);
+    match b {
+        Block::Chest => {
+            assert!(l.open_storage(w, p));
+            *l.storage_slot(p, 4).unwrap() = Some(DIAMONDS);
+            vec![DIAMONDS]
+        }
+        Block::Furnace => {
+            let f = l.forge(p);
+            f.input = Some(Stack::one(337));
+            f.fuel = Some(Stack::one(263));
+            f.output = Some(Stack::one(336));
+            vec![Stack::one(337), Stack::one(263), Stack::one(336)]
+        }
+        Block::BrewingStand => {
+            let stand = l.stand(p);
+            stand.ingredient = Some(Stack::one(372));
+            stand.bottles[0] = Some(Stack::one(373));
+            stand.tick();
+            vec![Stack::one(372), Stack::one(373)]
+        }
+        Block::Jukebox => {
+            l.furnishings.records.insert(
+                p,
+                crate::furnishings::Record {
+                    disc: 2256,
+                    started: 4,
+                },
+            );
+            vec![Stack::one(2256)]
+        }
+        Block::StandingSign => {
+            assert!(l.furnishings.set_sign(w, p, 0, b"before"));
+            l.furnishings.attachments.insert(p, [p[0], p[1] - 1, p[2]]);
+            vec![]
+        }
+        Block::Dispenser => {
+            for _ in 0..DIAMONDS.count {
+                assert!(l.machines.load_dispenser(w, p, 264, 0, 64));
+            }
+            vec![DIAMONDS]
+        }
+        _ => unreachable!(),
+    }
+}
+
+fn verify_removal(l: &Life, p: Cell, contents: &[Stack]) {
+    assert!(l.chest(p).is_none());
+    assert!(l.furnace_at(p).is_none());
+    assert!(!l.brewing.iter().any(|v| v.0 == p));
+    assert!(!l.furnishings.records.contains_key(&p));
+    assert!(!l.furnishings.signs.contains_key(&p));
+    assert!(!l.furnishings.attachments.contains_key(&p));
+    for &expected in contents {
+        assert_eq!(drops(l, expected.id), [expected]);
+    }
+}
+
+const STORES: [Block; 6] = [
+    Block::Chest,
+    Block::BrewingStand,
+    Block::Furnace,
+    Block::Dispenser,
+    Block::StandingSign,
+    Block::Jukebox,
+];
+
+#[test]
+fn dragon_clears_station_data_even_outside_observation_and_across_saves() {
+    for b in STORES {
+        let (mut w, mut l) = (World::with_generator(63, Generator::End), Life::default());
+        let observer = [[160., 79., 2.]];
+        for _ in 0..4 {
+            l.tick(&mut w, &observer);
+        }
+        let dragon = l.encounter.dragon.as_ref().unwrap();
+        let p = cell(dragon.position);
+        let contents = stock(&mut l, &mut w, p, b);
+        l.tick(&mut w, &observer);
+        assert_eq!(at(&mut w, p), Block::Air);
+        verify_removal(&l, p, &contents);
+        reload(&mut l, &mut w);
+        for _ in 0..402 {
+            l.tick(&mut w, &[]);
+        }
+        verify_removal(&l, p, &contents);
+        if b == Block::Chest {
+            let mate = [p[0] + 1, p[1], p[2]];
+            place(&mut l, &mut w, mate, b);
+            assert!(l.open_storage(&mut w, mate));
+            assert_eq!(l.chest_view(mate).unwrap(), vec![None; 27]);
+        }
+    }
+}
+
+#[test]
+fn manual_and_world_removals_retire_storage_once_and_replacements_start_empty() {
+    for b in STORES {
+        for method in ["creative", "blast", "legacy"] {
+            let (mut w, mut l) = (World::new(16), Life::default());
+            let contents = stock(&mut l, &mut w, P, b);
+            match method {
+                "creative" => {
+                    let mut a = Explorer {
+                        mode: Mode::Creative,
+                        ..Default::default()
+                    };
+                    assert_eq!(l.act(&mut w, &mut a, aim(P), true, None).changed, Some(P));
+                }
+                "blast" => {
+                    let blast = l.machines.detonate(&mut w, P, 4, 0);
+                    l.apply_blast(&mut w, blast);
+                }
+                _ => {
+                    // Old saves could retain an inventory after a direct terrain edit.
+                    w.set(P[0], P[1], P[2], Block::Air);
+                    reload(&mut l, &mut w);
+                    l.tick(&mut w, &[]);
+                }
+            }
+            assert_eq!(at(&mut w, P), Block::Air);
+            verify_removal(&l, P, &contents);
+            reload(&mut l, &mut w);
+            l.reconcile_cell(&mut w, P);
+            l.tick(&mut w, &[]);
+            verify_removal(&l, P, &contents);
+            place(&mut l, &mut w, P, b);
+            match b {
+                Block::Chest => {
+                    assert!(l.open_storage(&mut w, P));
+                    assert_eq!(l.chest(P), Some(&[None; 27]));
+                }
+                Block::Furnace => assert!(l.forge(P).input.is_none()),
+                Block::BrewingStand => assert_eq!(l.stand(P).remaining, 0),
+                _ => {}
+            }
+        }
+    }
+}
+
+#[test]
+fn no_processing_in_air_or_reloading_distant_columns() {
+    let (mut w, mut l) = (World::new(9), Life::default());
+    let mut a = Explorer::default();
+    let mut expected = stock(&mut l, &mut w, P, Block::Furnace);
+    expected.extend(stock(&mut l, &mut w, Q, Block::BrewingStand));
+    command(&mut l, &mut w, &mut a, Q, Command::Use);
+    l.tick(&mut w, &[]);
+    assert!(l.forge(P).burn_left > 0);
+    assert!(at(&mut w, P).is_furnace());
+    expected.retain(|s| s.id != 263);
+    for [x, y, z] in [P, Q] {
+        w.set(x, y, z, Block::Air);
+        w.unload(ChunkPos::at(x, z));
+    }
+    l.tick(&mut w, &[]);
+    for p in [P, Q] {
+        assert!(w.loaded(ChunkPos::at(p[0], p[2])).is_none());
+        verify_removal(&l, p, &expected);
+    }
+    l.tick_actor(&mut w, &mut a, aim(Q).feet, false);
+    assert!(matches!(a.station, Station::Closed));
+    assert!(a.gear.stand.is_none());
+    assert!(l.brewing.is_empty());
+}
+
+#[test]
+fn failed_push_leaves_inventory_and_processing_owned_by_the_original_cell() {
+    for b in [
+        Block::Chest,
+        Block::Dispenser,
+        Block::Furnace,
+        Block::BrewingStand,
+    ] {
+        let (mut w, mut l) = (World::new(18), Life::default());
+        let mut contents = stock(&mut l, &mut w, P, b);
+        let switch = [13, 115, 4];
+        place(&mut l, &mut w, [14, 115, 4], Block::Piston);
+        place(&mut l, &mut w, switch, Block::Lever);
+        assert!(l.machines.interact(&mut w, switch, 0));
+        for _ in 0..4 {
+            l.tick(&mut w, &[]);
+        }
+        assert_eq!(
+            at(&mut w, P).furnace_state(false).launch_id(),
+            b.launch_id()
+        );
+        assert_eq!(at(&mut w, Q), Block::Air);
+        assert!(l.entities.is_empty());
+        if b == Block::Furnace {
+            contents.retain(|s| s.id != 263);
+            assert_eq!(l.forge(P).cook_ticks, 4);
+        }
+        reload(&mut l, &mut w);
+        assert!(l.change(&mut w, P, Block::Stone));
+        verify_removal(&l, P, &contents);
+    }
+}
+
+#[test]
+fn an_invalidated_station_returns_a_full_inventory_cursor_only_once() {
+    let (mut w, mut l, mut a) = (World::new(33), Life::default(), Explorer::default());
+    a.mode = Mode::Creative;
+    place(&mut l, &mut w, P, Block::BrewingStand);
+    command(&mut l, &mut w, &mut a, P, Command::Use);
+    assert!(matches!(a.station, Station::Brew(_)));
+    let full = Some(Stack {
+        count: 64,
+        ..Stack::one(4)
+    });
+    a.pack.items.belt.fill(full);
+    a.pack.items.bag.fill(full);
+    a.pack.cursor = Some(DIAMONDS);
+    l.change(&mut w, P, Block::Air);
+    place(&mut l, &mut w, P, Block::BrewingStand);
+    let mut other = Explorer::default();
+    command(&mut l, &mut w, &mut other, P, Command::Use);
+    command(
+        &mut l,
+        &mut w,
+        &mut a,
+        P,
+        Command::Click(Slot::Brew(3), false),
+    );
+    assert!(matches!(a.station, Station::Closed));
+    assert!(a.gear.stand.is_none());
+    assert!(a.pack.cursor.is_none());
+    assert!(l.stand(P).ingredient.is_none());
+    l.close(&mut a, aim(P).feet);
+    reload(&mut l, &mut w);
+    assert_eq!(drops(&l, 264), [DIAMONDS]);
+}
+
+#[test]
+fn editing_requires_a_live_sign_within_reach_and_an_explicit_reopen() {
+    for block in [Block::StandingSign, Block::WallSign] {
+        let (mut w, mut life, mut a) = (World::new(77), Life::default(), Explorer::default());
+        let write = Command::WriteSign(3, ['B'; 15]);
+        place(&mut life, &mut w, P, block);
+        command(&mut life, &mut w, &mut a, P, Command::Use);
+        assert!(matches!(a.station, Station::Sign(_)));
+        let mut lost = aim(P);
+        lost.hit = None;
+        life.act(&mut w, &mut a, lost, false, Some(write));
+        assert!(!life.furnishings.signs.contains_key(&P));
+        command(&mut life, &mut w, &mut a, P, write);
+        assert_eq!(life.furnishings.signs[&P][3], "B".repeat(15));
+        let mut distant = aim(P);
+        distant.feet[0] += 10.;
+        life.act(
+            &mut w,
+            &mut a,
+            distant,
+            false,
+            Some(Command::WriteSign(3, ['C'; 15])),
+        );
+        assert!(matches!(a.station, Station::Closed));
+        command(
+            &mut life,
+            &mut w,
+            &mut a,
+            P,
+            Command::WriteSign(3, ['D'; 15]),
+        );
+        assert_eq!(life.furnishings.signs[&P][3], "B".repeat(15));
+        command(&mut life, &mut w, &mut a, P, Command::Use);
+        assert!(life.change(&mut w, P, Block::Air));
+        command(&mut life, &mut w, &mut a, P, write);
+        assert!(matches!(a.station, Station::Closed));
+        assert!(!life.furnishings.signs.contains_key(&P));
+        place(&mut life, &mut w, P, block);
+        command(&mut life, &mut w, &mut a, P, Command::Use);
+        command(&mut life, &mut w, &mut a, P, write);
+        assert_eq!(life.furnishings.signs[&P][3], "B".repeat(15));
+    }
+}
+
+#[test]
+fn sign_limits_reject_invalid_rows_and_text_without_creating_records() {
+    let mut w = World::new(77);
+    let mut life = Life::default();
+    place(&mut life, &mut w, P, Block::StandingSign);
+    let marks = &mut life.furnishings;
+    for (row, bytes) in [
+        (4, &b"invalid"[..]),
+        (255, b""),
+        (0, b"1234567890123456"),
+        (0, b"\xff"),
+        (0, b"\n"),
+    ] {
+        assert!(!marks.set_sign(&mut w, P, row, bytes));
+        assert!(!marks.signs.contains_key(&P));
+    }
+    for row in 0..4 {
+        let line = "水".repeat(15);
+        assert!(marks.set_sign(&mut w, P, row, line.as_bytes()));
+        assert!(!marks.set_sign(&mut w, P, row, b"\t"));
+        assert_eq!(marks.signs[&P][usize::from(row)], line);
+    }
+    assert!(marks.set_sign(&mut w, P, 2, b"a\0ignored"));
+    assert_eq!(marks.signs[&P][2], "a");
+}

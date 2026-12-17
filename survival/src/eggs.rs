@@ -1,0 +1,95 @@
+//! Egg metadata uses the saved entity IDs. It is independent of the
+//! Creature discriminants, the order of the palette and voxel state IDs.
+use crate::life::Creature;
+use rustcraft_voxel::Block;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Egg {
+    pub meta: u16,
+    pub kind: Creature,
+    pub name: &'static str,
+    pub spawner: Block,
+}
+
+impl Egg {
+    pub const fn infected(self) -> bool {
+        self.meta == 27
+    }
+}
+
+const fn egg(meta: u16, kind: Creature, name: &'static str, spawner: Block) -> Egg {
+    Egg {
+        meta,
+        kind,
+        name,
+        spawner,
+    }
+}
+
+pub const EGGS: &[Egg] = &[
+    egg(90, Creature::Pig, "Pig", Block::PigSpawner),
+    egg(91, Creature::Sheep, "Sheep", Block::SheepSpawner),
+    egg(92, Creature::Cow, "Cow", Block::CowSpawner),
+    egg(93, Creature::Chicken, "Chicken", Block::ChickenSpawner),
+    egg(
+        96,
+        Creature::Mooshroom,
+        "Mooshroom",
+        Block::MooshroomSpawner,
+    ),
+    egg(95, Creature::Wolf, "Wolf", Block::WolfSpawner),
+    egg(94, Creature::Squid, "Squid", Block::SquidSpawner),
+    egg(
+        97,
+        Creature::SnowGolem,
+        "Snow Golem",
+        Block::SnowGolemSpawner,
+    ),
+    egg(120, Creature::Villager, "Villager", Block::VillagerSpawner),
+    egg(54, Creature::Zombie, "Zombie", Block::ZombieSpawner),
+    egg(51, Creature::Skeleton, "Skeleton", Block::SkeletonSpawner),
+    egg(50, Creature::Creeper, "Creeper", Block::CreeperSpawner),
+    egg(52, Creature::Spider, "Spider", Block::SpiderSpawner),
+    egg(
+        59,
+        Creature::CaveSpider,
+        "Cave Spider",
+        Block::CaveSpiderSpawner,
+    ),
+    egg(
+        60,
+        Creature::Silverfish,
+        "Silverfish",
+        Block::SilverfishSpawner,
+    ),
+    egg(55, Creature::Slime, "Slime", Block::SlimeSpawner),
+    egg(58, Creature::Enderman, "Enderman", Block::EndermanSpawner),
+    egg(61, Creature::Blaze, "Blaze", Block::BlazeSpawner),
+    egg(56, Creature::Ghast, "Ghast", Block::GhastSpawner),
+    egg(
+        57,
+        Creature::Pigman,
+        "Zombified Piglin",
+        Block::PigmanSpawner,
+    ),
+    egg(
+        62,
+        Creature::MagmaCube,
+        "Magma Cube",
+        Block::MagmaCubeSpawner,
+    ),
+    egg(
+        27,
+        Creature::Zombie,
+        "Zombie Villager",
+        Block::ZombieSpawner,
+    ),
+];
+
+pub fn from_meta(meta: u64) -> Option<Egg> {
+    EGGS.iter().copied().find(|egg| u64::from(egg.meta) == meta)
+}
+
+pub fn configured(block: Block) -> Option<Egg> {
+    EGGS.iter().copied().find(|egg| egg.spawner == block)
+}

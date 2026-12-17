@@ -1,6 +1,6 @@
 //! The in-world belt scales independently from inventory grids. The same
 //! hit rectangles remain clickable while the Creative palette is open.
-use super::{Align2, Color32, Command, Explorer, Slot, Station, egui, interact, paint_slot};
+use super::{Align2, Color32, Explorer, Slot, Station, egui, interact, paint_slot, sweep};
 use rustcraft_survival::{progress::Mode, travel::Dimension};
 
 fn slot_size(screen: egui::Vec2) -> f32 {
@@ -15,7 +15,7 @@ pub(super) fn draw(
     ctx: &egui::Context,
     actor: &Explorer,
     active: usize,
-    cmd: &mut Option<Command>,
+    actions: &mut sweep::Grid,
 ) {
     let side = slot_size(ctx.screen_rect().size());
     // Give short, wide touch displays finger-sized slots. The palette has
@@ -73,7 +73,13 @@ pub(super) fn draw(
                 p.rect_stroke(
                     rect,
                     0.,
-                    (rim * 0.5, Color32::from_white_alpha(85)),
+                    (rim, Color32::from_white_alpha(95)),
+                    egui::StrokeKind::Inside,
+                );
+                p.rect_stroke(
+                    rect.shrink(rim),
+                    0.,
+                    ((rim * 0.5).max(1.), Color32::from_black_alpha(100)),
                     egui::StrokeKind::Inside,
                 );
                 if hovered {
@@ -81,7 +87,10 @@ pub(super) fn draw(
                 }
                 paint_slot(p, rect, index, *stack);
                 if interactive {
-                    interact(button, *stack, index, cmd);
+                    actions
+                        .slots
+                        .push((index, rect.intersect(ui.clip_rect()), *stack));
+                    interact(button, *stack, index, &mut actions.cmd);
                 }
             }
             // Draw the raised edge last so adjacent slots never occlude it.
@@ -95,7 +104,7 @@ pub(super) fn draw(
             p.rect_stroke(
                 selected,
                 0.,
-                (rim * 1.6, Color32::from_rgb(216, 150, 83)),
+                (rim * 1.75, Color32::from_rgb(191, 183, 161)),
                 egui::StrokeKind::Inside,
             );
             let [a, b, c] = [
@@ -103,9 +112,13 @@ pub(super) fn draw(
                 selected.left_top(),
                 selected.right_top(),
             ];
-            let glint = (rim, Color32::from_rgb(255, 235, 184));
+            let glint = (rim, Color32::from_rgb(255, 248, 220));
             p.line_segment([a, b], glint);
             p.line_segment([b, c], glint);
+            let shade = (rim, Color32::from_rgb(151, 143, 126));
+            let end = selected.right_bottom();
+            p.line_segment([c, end], shade);
+            p.line_segment([end, a], shade);
             ui.add_space(2. * rim);
         });
 }

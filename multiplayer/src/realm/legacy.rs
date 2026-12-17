@@ -1,0 +1,222 @@
+//! Build compatibility views on the recipient's private frame, after
+//! replication. Keep the real blocks, stacks and other peers unchanged.
+use super::*;
+use rustcraft_survival::{Furnace, ItemSet, Slot, creative, life::Body};
+use rustcraft_voxel::{Block, machines::Instrument};
+
+fn carrying(a: &Explorer, items: ItemSet) -> bool {
+    let pack = &a.pack;
+    pack.items
+        .belt
+        .iter()
+        .chain(&pack.items.bag)
+        .chain(&pack.grid.slots)
+        .chain([&pack.cursor])
+        .chain(&a.gear.armor)
+        .flatten()
+        .any(|&s| !items.allows(s))
+}
+
+fn smelting(f: &Furnace, items: ItemSet) -> bool {
+    [f.input, f.output, f.fuel]
+        .into_iter()
+        .flatten()
+        .any(|s| !items.allows(s))
+}
+
+fn locked_chest(life: &Life, cell: [i32; 3], items: ItemSet) -> bool {
+    life.chest_view(cell)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|s| !items.allows(s))
+}
+
+/// The earliest protocol 24 readers only know dry, lower stairs and slabs.
+/// Use solid stone for an unsupported upper half to avoid advertising a gap.
+fn proxy(block: Block, items: ItemSet) -> Option<Block> {
+    let old = items == ItemSet::Original;
+    match block.launch_id() {
+        142..=144 if old => Some(Block::Stone),
+        145 | 147 if items != ItemSet::Current => {
+            let slab = if block.is_double_slab() {
+                Block::DoubleSlab
+            } else if block.is_upper_slab() {
+                if old {
+                    return Some(Block::Stone);
+                }
+                Block::UpperSlab
+            } else {
+                Block::Slab
+            };
+            Some(slab.with_waterlogged(!old && block.is_waterlogged()))
+        }
+        146 | 148 if items != ItemSet::Current => {
+            let step = block.stair()?;
+            if old && step.upper {
+                return Some(Block::Stone);
+            }
+            Some(
+                Block::CobbleStairs
+                    .stair()?
+                    .block(step.facing, step.upper, !old && step.wet),
+            )
+        }
+        _ => None,
+    }
+}
+
+impl Realm {
+    pub(crate) fn check_legacy(&self, id: &Id, items: ItemSet) -> Result<()> {
+        ensure!(
+            items != ItemSet::Original || !self.settings().generator.has_emeralds(),
+            "Update RustCraft to join. This world requires emerald support."
+        );
+        ensure!(
+            !self.explorers.get(id).is_some_and(|a| carrying(a, items)),
+            "Update RustCraft to join. Your saved inventory includes newer items."
+        );
+        Ok(())
+    }
+
+    pub(crate) fn set_item_set(&mut self, id: Id, items: ItemSet) {
+        self.explorers
+            .get_mut(&id)
+            .expect("admitted explorer")
+            .item_set = items;
+    }
+}
+
+/// Check the authoritative station at action time, even if a co-player
+/// changed its contents after the older player opened the window.
+pub(super) fn action(
+    life: &Life,
+    a: &Explorer,
+    world: &World,
+    aim: &Aim,
+    mine: bool,
+    cmd: Option<Command>,
+) -> (bool, Option<Command>) {
+    use Command::*;
+    let items = a.item_set;
+    let protected = (mine || matches!(cmd, Some(PickBlock)))
+        && aim.hit.is_some_and(|(cell, _)| {
+            world.loaded_block(cell).is_some_and(|block| {
+                proxy(block, items).is_some()
+                    || (block == Block::Chest && locked_chest(life, cell, items))
+                    || (block.is_furnace()
+                        && life.furnace_at(cell).is_some_and(|f| smelting(f, items)))
+            })
+        });
+    let cmd = cmd.filter(|&action| match action {
+        PickBlock => !protected,
+        CreativeSlot(i)
+        | CreativeAssign(i, _)
+        | CreativePick(i, _)
+        | CatalogSlot { index: Some(i), .. } => {
+            creative::stack(usize::from(i)).is_none_or(|s| items.allows(s))
+        }
+        Click(..) | QuickMove(_) | MoveStack(..) | SwapBelt(..) | TakeOutput(_) | Spread(_) => {
+            match a.station {
+                Station::Chest(p) => !locked_chest(life, p, items),
+                Station::Furnace(p) => life.furnace_at(p).is_none_or(|f| !smelting(f, items)),
+                Station::Pack | Station::Table(_)
+                    if matches!(
+                        action,
+                        Click(Slot::CraftResult, _)
+                            | QuickMove(Slot::CraftResult)
+                            | MoveStack(Slot::CraftResult, _)
+                            | SwapBelt(Slot::CraftResult, _)
+                            | TakeOutput(Slot::CraftResult)
+                    ) =>
+                {
+                    a.pack
+                        .grid
+                        .result(matches!(a.station, Station::Table(_)))
+                        .is_none_or(|s| items.allows(s))
+                }
+                _ => true,
+            }
+        }
+        _ => true,
+    });
+    (mine && !protected, cmd)
+}
+
+impl Frame {
+    pub(crate) fn legacy_view(&mut self, items: ItemSet, warned: &mut bool) {
+        let mut affected = false;
+        for patch in &mut self.patches {
+            for (_, state) in &mut patch.cells {
+                if let Some(block) = Block::from_state_id(*state).and_then(|b| proxy(b, items)) {
+                    *state = block.state_id();
+                    affected = true;
+                }
+            }
+        }
+        for note in &mut self.notes {
+            if note.instrument == Instrument::Guitar
+                || (note.instrument == Instrument::Bit && items == ItemSet::Original)
+            {
+                note.instrument = Instrument::Harp;
+                affected = true;
+            }
+        }
+        // Numeric stack IDs survive on every version. Show an unknown
+        // item instead of the price or name of a substitute.
+        if !*warned
+            && (affected
+                || self
+                    .peers
+                    .iter()
+                    .any(|p| p.held.is_some_and(|s| !items.allows(s)))
+                || self
+                    .entities
+                    .iter()
+                    .any(|e| matches!(e.body, Body::Drop(s) if !items.allows(s)))
+                || self
+                    .chest
+                    .iter()
+                    .flatten()
+                    .flatten()
+                    .any(|&s| !items.allows(s))
+                || self.furnace.as_ref().is_some_and(|f| smelting(f, items)))
+        {
+            self.chat.push("Update RustCraft to use newer items. Some blocks appear as stone, some notes play as harp, and containers with newer items are read-only.".into());
+            *warned = true;
+        }
+    }
+}
+
+#[test]
+fn every_colored_shape_projects_to_a_readable_state_without_losing_a_supported_half_turn_or_water()
+{
+    let mut count = 0;
+    for &b in Block::ALL {
+        if !(145..=148).contains(&b.launch_id()) {
+            continue;
+        }
+        count += 1;
+        assert_eq!(proxy(b, ItemSet::Current), None);
+        let old = proxy(b, ItemSet::Original).unwrap();
+        assert!(old.state_id() < 187);
+        let shown = proxy(b, ItemSet::Emeralds).unwrap();
+        assert!(shown.state_id() < 941);
+        assert_eq!(shown.is_waterlogged(), b.is_waterlogged());
+        if let Some(stair) = b.stair() {
+            let replacement = shown.stair().unwrap();
+            assert_eq!(
+                (stair.facing, stair.upper),
+                (replacement.facing, replacement.upper)
+            );
+            if !stair.upper {
+                assert_eq!(old.stair().unwrap().facing, stair.facing);
+            }
+        } else {
+            assert_eq!(shown.is_upper_slab(), b.is_upper_slab());
+            assert_eq!(shown.is_lower_slab(), b.is_lower_slab());
+            assert_eq!(shown.is_double_slab(), b.is_double_slab());
+        }
+    }
+    assert_eq!(count, 672);
+}

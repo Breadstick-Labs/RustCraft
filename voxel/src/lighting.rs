@@ -16,9 +16,11 @@ const STEPS: [isize; 6] = [
     PLANE as isize,
 ];
 pub const fn opacity(b: Block) -> u8 {
-    match b.launch_id() {
+    match b.water_material().launch_id() {
+        137 | 138 | 140 | 141 | 145..=148 if !b.is_double_slab() => 0,
         8 | 9 | 79 => 3,
-        18 | 30 => 1,
+        // Cage bars diffuse skylight in every occupied state.
+        18 | 30 | 52 => 1,
         0
         | 6
         | 20
@@ -45,7 +47,10 @@ pub const fn opacity(b: Block) -> u8 {
         | 104..=109
         | 111
         | 113..=120
-        | 124 => 0,
+        | 124
+        | 160
+        | 171
+        | 253 => 0,
         _ => 15,
     }
 }

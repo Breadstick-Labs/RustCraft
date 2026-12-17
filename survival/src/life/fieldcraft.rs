@@ -1,5 +1,5 @@
 use super::*;
-use crate::furnishings::{Picture, Record, near};
+use crate::furnishings::{Picture, Record, near, within};
 use rustcraft_voxel::machines::{Instrument, Note};
 
 impl Explorer {
@@ -10,6 +10,8 @@ impl Explorer {
             && self.mount.is_none()
             && !self.flying
             && self.weapon.is_none()
+            && !self.interaction.eating()
+            && !self.interaction.resting()
             && self.vitals.sprint_allowed()
             && matches!(self.station, Station::Closed)
     }
@@ -28,11 +30,25 @@ impl Life {
         }
         let held = a.pack.items.belt.get(aim.slot).copied()?;
         let id = held.map_or(0, |s| s.id);
-        if let Command::WriteSign(row, text) = cmd {
+        if let Command::WriteSign(row, text) | Command::EditSign { row, text, .. } = cmd {
             if let Station::Sign(p) = a.station
                 && dist(aim.feet, center(p)) <= 36.
                 && aim.hit.is_some_and(|(h, _)| h == p)
             {
+                if let Command::EditSign { expected, .. } = cmd {
+                    let current = self
+                        .furnishings
+                        .signs
+                        .get(&p)
+                        .and_then(|lines| lines.get(usize::from(row)))
+                        .map_or("", String::as_str);
+                    if !current
+                        .chars()
+                        .eq(expected.into_iter().take_while(|c| *c != '\0'))
+                    {
+                        return Some(out);
+                    }
+                }
                 let line: String = text.into_iter().take_while(|c| *c != '\0').collect();
                 self.furnishings.set_sign(w, p, row, line.as_bytes());
             }
@@ -51,7 +67,7 @@ impl Life {
                     s.count = 1;
                     let [x, y, z] = aim.feet;
                     self.drop_stack([x, y + 1.25, z], s);
-                    self.pickups.toss(self.next_id, aim.direction);
+                    self.pickups.toss(self.next_id, aim.direction, a.owner);
                 }
             }
             Command::PickBlock if free => {
@@ -77,14 +93,16 @@ impl Life {
                     }
                 } else {
                     let eye = [aim.feet[0], aim.feet[1] + 1.62, aim.feet[2]];
-                    self.furnishings.cast(
+                    if self.furnishings.cast(
                         w,
                         a.owner,
                         eye,
                         aim.direction,
                         self.time,
-                        self.environment.weather != crate::environment::Weather::Clear,
-                    );
+                        self.environment.weather,
+                    ) {
+                        a.journal.use_item(id);
+                    }
                 }
             }
             Command::Use | Command::Attack => {
@@ -108,7 +126,16 @@ impl Life {
                         return None;
                     }
                 } else if matches!(at(w, h), Block::StandingSign | Block::WallSign) {
-                    a.station = Station::Sign(h);
+                    self.open_sign(a, h);
+                } else if let Some(remaining) = at(w, h).cake_slices() {
+                    // Eating a serving takes priority over using the held item.
+                    if a.vitals.food < 20 && self.change(w, h, Block::cake(remaining - 1)) {
+                        let before = a.vitals.food;
+                        a.vitals.eat(2, 0.1);
+                        a.interaction
+                            .tell(Feedback::Ate(354, a.vitals.food - before), self.time);
+                        out.changed = Some(h);
+                    }
                 } else if at(w, h) == Block::Jukebox {
                     if let Some(record) = self.furnishings.records.remove(&h) {
                         self.drop_stack(center(h), Stack::one(record.disc));
@@ -120,6 +147,7 @@ impl Life {
                                 started: self.time,
                             },
                         );
+                        a.journal.use_item(id);
                         if !free {
                             consume(&mut a.pack.items.belt[aim.slot]);
                         }
@@ -132,9 +160,11 @@ impl Life {
                     if self
                         .furnishings
                         .picture(p, [delta[0] as i8, delta[2] as i8], w.seed())
-                        && !free
                     {
-                        consume(&mut a.pack.items.belt[aim.slot]);
+                        a.journal.use_item(id);
+                        if !free {
+                            consume(&mut a.pack.items.belt[aim.slot]);
+                        }
                     }
                 } else if id == 323
                     && delta[1] >= 0
@@ -150,7 +180,8 @@ impl Life {
                     if self.change(w, p, block) {
                         self.furnishings.signs.insert(p, Default::default());
                         self.furnishings.attachments.insert(p, h);
-                        a.station = Station::Sign(p);
+                        self.open_sign(a, p);
+                        a.journal.use_item(id);
                         if !free {
                             consume(&mut a.pack.items.belt[aim.slot]);
                         }
@@ -165,11 +196,8 @@ impl Life {
         Some(out)
     }
     pub(super) fn tick_furnishings(&mut self, w: &mut World, players: &[Point]) {
-        self.furnishings.tick(
-            w,
-            self.time,
-            self.environment.weather != crate::environment::Weather::Clear,
-        );
+        self.furnishings
+            .tick(w, self.time, self.environment.weather);
         let check_supports = self.time.is_multiple_of(20);
         if players.is_empty()
             || (self.furnishings.records.is_empty()
@@ -207,7 +235,9 @@ impl Life {
                     }
                 }
             }
-            for (&p, rec) in near(&self.furnishings.records, feet) {
+            // Records emit the same notes. Include every audible source
+            // even when no second player is standing closer to it.
+            for (&p, rec) in within(&self.furnishings.records, feet, Note::RADIUS as u32) {
                 if at(w, p) != Block::Jukebox {
                     records.push(p);
                     continue;

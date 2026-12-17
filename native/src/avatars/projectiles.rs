@@ -1,0 +1,837 @@
+//! Moving items in local space, with -Z pointing along the flight path.
+//! Geometry is built at most once per appearance. Only the rigid transform
+//! changes as a shot climbs, falls or reverses direction.
+use super::{Vertex, cuboid};
+use crate::item_art;
+use glam::{Mat3, Quat, Vec3};
+use rustcraft_survival::{
+    Stack,
+    life::{Body, Entity, Point},
+};
+use std::sync::OnceLock;
+
+#[derive(Clone, Copy)]
+enum Model {
+    Arrow,
+    SkeletonArrow,
+    Snowball,
+    GolemSnowball,
+    Egg,
+    Pearl,
+    Splash,
+    Ghast,
+    Blaze,
+    Eye,
+}
+
+pub(super) fn draw(vertices: &mut Vec<Vertex>, e: &Entity, ornate: bool) {
+    let (model, [x, y, z]) = match e.body {
+        Body::Missile { arrow, velocity } => (
+            if arrow {
+                Model::SkeletonArrow
+            } else {
+                Model::GolemSnowball
+            },
+            velocity,
+        ),
+        Body::Thrown { item, velocity } => (
+            match item {
+                262 => Model::Arrow,
+                344 => Model::Egg,
+                368 => Model::Pearl,
+                373 => Model::Splash,
+                51 => Model::Ghast,
+                377 => Model::Blaze,
+                _ => Model::Snowball,
+            },
+            velocity,
+        ),
+        _ => unreachable!("only airborne items have a flight model"),
+    };
+    let horizontal = x.hypot(z);
+    let yaw = if horizontal > 0. { -x.atan2(-z) } else { 0. };
+    let pitch = y.atan2(horizontal);
+    let rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
+    model.append(vertices, e.at, Mat3::from_quat(rotation), ornate);
+}
+
+// An inserted eye shows the same iris on the upward face of its socket.
+pub(crate) fn eye(vertices: &mut Vec<Vertex>, at: Point, inserted: bool, ornate: bool) {
+    let transform = if inserted {
+        Mat3::from_quat(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+    } else if ornate {
+        Mat3::IDENTITY
+    } else {
+        // In flight the Classic eye is the size of other thrown items.
+        // It fills a half-block socket once placed.
+        Mat3::from_diagonal(Vec3::splat(0.5))
+    };
+    Model::Eye.append(vertices, at, transform, ornate);
+}
+
+impl Model {
+    fn append(self, out: &mut Vec<Vertex>, at: Point, transform: Mat3, ornate: bool) {
+        let at = Vec3::from(at);
+        out.extend(self.mesh(ornate).iter().map(|vertex| Vertex {
+            pos: (at + transform * Vec3::from(vertex.pos)).to_array(),
+            ..*vertex
+        }));
+    }
+
+    fn mesh(self, ornate: bool) -> &'static [Vertex] {
+        static CACHE: [[OnceLock<Vec<Vertex>>; 2]; 10] =
+            [const { [const { OnceLock::new() }; 2] }; 10];
+        CACHE[self as usize][usize::from(ornate)].get_or_init(|| {
+            let mut mesh = Vec::new();
+            match self {
+                Self::Arrow => arrow(&mut mesh, false, ornate),
+                Self::SkeletonArrow => arrow(&mut mesh, true, ornate),
+                Self::Ghast => fireball(&mut mesh, false, ornate),
+                Self::Blaze => fireball(&mut mesh, true, ornate),
+                Self::Splash => splash(&mut mesh, ornate),
+                Self::Snowball | Self::GolemSnowball | Self::Pearl | Self::Egg | Self::Eye => {
+                    round(&mut mesh, self, ornate)
+                }
+            }
+            mesh
+        })
+    }
+}
+
+// The actor shader treats 510 as self-lit solid color. Unlike packed light,
+// this flag survives the renderer's terrain-light sample for a moving item.
+pub(crate) fn luminous(vertices: &mut [Vertex]) {
+    for vertex in vertices {
+        vertex.tile = 510 | (511 << 9);
+    }
+}
+
+fn block(out: &mut Vec<Vertex>, center: Point, half: Point, color: [f32; 3]) {
+    cuboid(out, [0.; 3], 0., center, half, color);
+}
+
+// Single face for painted glints and flecks. Local U cross V points out.
+fn mark(out: &mut Vec<Vertex>, center: Vec3, u: Vec3, v: Vec3, color: [f32; 3]) {
+    let points = [
+        center - u - v,
+        center + u - v,
+        center + u + v,
+        center - u + v,
+    ];
+    out.extend([0, 1, 2, 0, 2, 3].map(|i| Vertex {
+        pos: points[i].to_array(),
+        tile: u32::MAX,
+        color,
+    }));
+}
+
+// Read the painted inventory pixels on both caps of the rounded shell. The
+// chamfer and the equatorial facets keep the silhouette visible edge-on.
+// The narrower crown of the egg extends further than its rounded base.
+fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
+    let bevel = if ornate { 0.38 } else { 0.5 };
+    let gem = [
+        [-bevel, 1.],
+        [bevel, 1.],
+        [1., bevel],
+        [1., -bevel],
+        [bevel, -1.],
+        [-bevel, -1.],
+        [-1., -bevel],
+        [-1., bevel],
+    ];
+    const EGG: &[[f32; 2]] = &[
+        [-0.20, 1.],
+        [0.20, 1.],
+        [0.68, 0.60],
+        [1., 0.01],
+        [0.96, -0.50],
+        [0.64, -0.86],
+        [0.27, -1.],
+        [-0.27, -1.],
+        [-0.64, -0.86],
+        [-0.96, -0.50],
+        [-1., 0.01],
+        [-0.68, 0.60],
+    ];
+    // Trim off the outline used by flat inventory icons. At a grazing
+    // angle a single outline pixel would become a dark stripe on the shell.
+    let (id, size, extent) = match model {
+        Model::Egg if !ornate => (344, [0.090, 0.112, 0.090], [3.95, 5.95]),
+        Model::Egg => (344, [0.082, 0.116, 0.082], [3.95, 5.95]),
+        // The wider Classic corners otherwise touch the pearl’s dark rim.
+        Model::Pearl => (368, [0.104; 3], [if ornate { 5.95 } else { 5.30 }; 2]),
+        Model::Eye => (381, [0.25, 0.25, 0.126], [5.95; 2]),
+        Model::GolemSnowball => (332, [0.096; 3], [4.95; 2]),
+        _ => (332, [0.092; 3], [4.95; 2]),
+    };
+    let outline = if id == 344 { EGG } else { &gem };
+    let size = Vec3::from(size);
+    let [u, v] = item_art::sprite_origin(Stack::one(id)).map(|n| n as f32 + 8.);
+    // Eyes retain some light in dark portal rooms. Other items pick up the
+    // same terrain light as nearby actors when their instance is submitted.
+    let light = match (model, ornate) {
+        (Model::Eye, true) => 0xfc,
+        (Model::Eye, false) => 0xf9,
+        _ => 511,
+    };
+    let depth = Vec3::Z * if ornate { 0.18 } else { 0.34 };
+    let radius = if ornate { 0.47 } else { 0.60 };
+    for (i, &[x, y]) in outline.iter().enumerate() {
+        let [nx, ny] = outline[(i + 1) % outline.len()];
+        let a = Vec3::new(x, y, 0.);
+        let b = Vec3::new(nx, ny, 0.);
+        for side in [-1., 1.] {
+            let face = |p: Vec3| Vertex {
+                pos: (size * p).to_array(),
+                tile: 480 | (light << 9),
+                color: [u + side * p.x * extent[0], v - p.y * extent[1], 1.],
+            };
+            let (a, b) = if side < 0. { (a, b) } else { (b, a) };
+            let pole = Vec3::Z * side;
+            let a0 = face(a * radius + pole);
+            let b0 = face(b * radius + pole);
+            let a2 = face(a + depth * side);
+            let b2 = face(b + depth * side);
+            out.extend([face(pole), a0, b0]);
+            if ornate {
+                let a1 = face(a * 0.875 + pole * 0.61);
+                let b1 = face(b * 0.875 + pole * 0.61);
+                out.extend([a0, a1, b1, a0, b1, b0]);
+                out.extend([a1, a2, b2, a1, b2, b1]);
+            } else {
+                out.extend([a0, a2, b2, a0, b2, b0]);
+            }
+        }
+        let tone = 0.91 + 0.12 * (y + ny) + 0.035 * (x + nx);
+        // Carry the material around the equator. Project this narrow strip
+        // along X, tapering the projection to a point at either pole. The
+        // eye keeps its jade edge instead of repeating the pupil sideways.
+        let band = |p: Vec3| {
+            if matches!(model, Model::Eye | Model::GolemSnowball) {
+                let edge = match model {
+                    Model::Eye => [0.14, 0.48, 0.39],
+                    _ => [0.57, 0.81, 0.93],
+                };
+                Vertex {
+                    pos: (size * p).to_array(),
+                    tile: u32::MAX,
+                    color: edge.map(|c: f32| (c * tone).min(1.)),
+                }
+            } else {
+                Vertex {
+                    pos: (size * p).to_array(),
+                    tile: 480 | (light << 9),
+                    color: [u + p.x * p.z * 1.3 * extent[0], v - p.y * extent[1], 1.],
+                }
+            }
+        };
+        let [a0, a1, b1, b0] = [a - depth, a + depth, b + depth, b - depth].map(band);
+        out.extend([a0, a1, b1, a0, b1, b0]);
+    }
+    for s in [-1., 1.] {
+        // All these patches lie on a flat part of the shell.
+        let tint = match model {
+            Model::Eye | Model::Pearl => Some([0.43, 0.83, 0.69]),
+            Model::GolemSnowball => Some([0.91, 0.98, 1.]),
+            _ => None,
+        };
+        if let Some(tint) = tint {
+            for (z, y, r) in [(0.041, 0.16, 0.075), (-0.080, 0.048, 0.038)] {
+                if !ornate && z < 0. {
+                    continue;
+                }
+                mark(
+                    out,
+                    Vec3::new(s * (size.x + 0.0008), y * size.x, -s * z * size.z),
+                    Vec3::Y * (r * size.x),
+                    Vec3::Z * (s * r * size.z),
+                    tint,
+                );
+            }
+        }
+        let mut spot = |x: f32, y: f32, w: f32, h: f32, color| {
+            mark(
+                out,
+                Vec3::new(x * s, y, s * (size.z + 0.0008)),
+                Vec3::X * (s * w),
+                Vec3::Y * h,
+                color,
+            );
+        };
+        match model {
+            Model::Egg if ornate => {
+                for (x, y, h) in [
+                    (0.014, -0.026, 0.005),
+                    (-0.006, -0.036, 0.004),
+                    (0.022, -0.009, 0.003),
+                ] {
+                    spot(x, y, h, h, [0.72, 0.52, 0.36]);
+                }
+            }
+            Model::GolemSnowball if ornate => {
+                // Packed snow carries a frost rosette and a colder blue edge.
+                let frost = [0.34, 0.68, 0.86];
+                for sign in [-1., 1.] {
+                    spot(0., sign * 0.022, 0.005, 0.013, frost);
+                    spot(sign * 0.022, 0., 0.013, 0.005, frost);
+                    for side in [-1., 1.] {
+                        spot(side * 0.013, sign * 0.013, 0.004, 0.004, [0.48, 0.81, 0.93]);
+                    }
+                }
+                spot(0., 0., 0.009, 0.009, [1.; 3]);
+            }
+            Model::GolemSnowball => {
+                spot(0.020, -0.014, 0.006, 0.006, [0.64, 0.78, 0.86]);
+                spot(0.005, -0.023, 0.004, 0.004, [0.64, 0.78, 0.86]);
+            }
+            _ => {}
+        }
+    }
+}
+
+// The simulation tracks the point of contact. Bury only the end of the
+// broadhead so an impact leaves the length of the shaft outside the wall.
+const POINT: f32 = 0.04;
+const NOCK: f32 = 0.84;
+
+pub(crate) fn nocked_arrow(out: &mut Vec<Vertex>, nock: Vec3) {
+    // The held bow is measured in texels and faces -X. Keep the same
+    // silhouette from the instant it touches the string to its first hit.
+    let scale = 16. / (POINT + NOCK);
+    let turn = Mat3::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    Model::Arrow.append(
+        out,
+        (nock - Vec3::X * (NOCK * scale)).to_array(),
+        turn * scale,
+        false,
+    );
+}
+
+fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ornate: bool) {
+    let (wood, tip, feather, band) = match (ornate, skeleton) {
+        (false, false) => (
+            [0.56, 0.36, 0.21],
+            [0.62, 0.69, 0.73],
+            [0.88, 0.87, 0.78],
+            [0.37, 0.24, 0.17],
+        ),
+        (false, true) => (
+            [0.35, 0.28, 0.25],
+            [0.66, 0.65, 0.60],
+            [0.69, 0.62, 0.51],
+            [0.44, 0.35, 0.28],
+        ),
+        (true, false) => (
+            [0.63, 0.40, 0.21],
+            [0.63, 0.77, 0.84],
+            [0.98, 0.96, 0.84],
+            [0.12, 0.55, 0.53],
+        ),
+        (true, true) => (
+            [0.27, 0.24, 0.34],
+            [0.82, 0.78, 0.63],
+            [0.58, 0.52, 0.70],
+            [0.84, 0.35, 0.22],
+        ),
+    };
+    block(out, [0., 0., 0.45], [0.022, 0.022, NOCK - 0.45], wood);
+    for z in [0.106, 0.565, 0.81] {
+        block(out, [0., 0., z], [0.028, 0.028, 0.016], band);
+    }
+    // Beveled steel broadhead and darker socket.
+    let [width, height] = match (ornate, skeleton) {
+        (false, false) => [0.053, 0.082],
+        (false, true) => [0.058, 0.071],
+        (true, false) => [0.061, 0.094],
+        (true, true) => [0.052, 0.102],
+    };
+    let rim = [
+        Vec3::new(0., height, 0.062),
+        Vec3::new(width, 0., 0.062),
+        Vec3::new(0., -height, 0.062),
+        Vec3::new(-width, 0., 0.062),
+    ];
+    for i in 0..4 {
+        let a = rim[i];
+        let b = rim[(i + 1) % 4];
+        for (points, tone) in [
+            ([a, b, Vec3::NEG_Z * POINT], [1.28, 0.89, 0.72, 1.06][i]),
+            ([b, a, Vec3::Z * 0.099], 0.56),
+        ] {
+            face(out, points, tip.map(|v: f32| (v * tone).min(1.)));
+        }
+    }
+    for sign in [-1., 1.] {
+        for (z, half, y, light) in [(0.23, 0.082, 0.008, 1.30), (0.411, 0.055, -0.009, 0.68)] {
+            mark(
+                out,
+                Vec3::new(0.0225 * sign, y, z),
+                Vec3::Y * 0.005,
+                Vec3::Z * (half * sign),
+                wood.map(|c| c * light),
+            );
+        }
+    }
+    // Four swept, stepped vanes read as a pale diagonal cross from
+    // directly behind. The narrower lower step exposes the binding.
+    let first = out.len();
+    let fringe = feather.map(|c| c * if skeleton { 0.69 } else { 0.83 });
+    let crest = if ornate { 0.103 } else { 0.094 };
+    for sign in [-1., 1.] {
+        for (z, lift, length, depth, color) in [
+            (0.676, 0.046, 0.093, 0.014, feather),
+            (0.73, crest, 0.062, 0.012, fringe),
+        ] {
+            block(out, [0., lift * sign, z], [depth, 0.029, length], color);
+            block(out, [lift * sign, 0., z], [0.029, depth, length], color);
+        }
+    }
+    let cant = Mat3::from_rotation_z(std::f32::consts::FRAC_PI_4);
+    for vertex in &mut out[first..] {
+        vertex.pos = (cant * Vec3::from(vertex.pos)).to_array();
+    }
+}
+
+fn face(out: &mut Vec<Vertex>, points: [Vec3; 3], color: [f32; 3]) {
+    out.extend(points.map(|p| Vertex {
+        pos: p.to_array(),
+        tile: u32::MAX,
+        color,
+    }));
+}
+
+fn splash(out: &mut Vec<Vertex>, ornate: bool) {
+    // The snapshot carries the bottle ID, not a dose or potency. A single
+    // violet fill keeps the in-flight shape independent of status effects.
+    let glass = if ornate {
+        [0.62, 0.84, 0.93]
+    } else {
+        [0.65, 0.78, 0.81]
+    };
+    let shine = [0.95, 1., 1.];
+    let outline: &[[f32; 2]] = if ornate {
+        &[
+            [-0.58, -1.],
+            [-1., -0.58],
+            [-1., 0.58],
+            [-0.58, 1.],
+            [0.58, 1.],
+            [1., 0.58],
+            [1., -0.58],
+            [0.58, -1.],
+        ]
+    } else {
+        &[
+            [-0.42, -1.],
+            [-1., -0.42],
+            [-1., 0.42],
+            [-0.42, 1.],
+            [0.42, 1.],
+            [1., 0.42],
+            [1., -0.42],
+            [0.42, -1.],
+        ]
+    };
+    // Each row starts a band of glass, fluid or cork, bottom to top.
+    let [base, dose, rim] = if ornate {
+        [[0.37, 0.20, 0.61], [0.62, 0.30, 0.81], [0.84, 0.53, 0.95]]
+    } else {
+        [[0.34, 0.26, 0.49], [0.51, 0.37, 0.65], [0.68, 0.53, 0.78]]
+    };
+    let bands: &[(f32, f32, [f32; 3])] = if ornate {
+        &[
+            (-0.102, 0.049, [0.32, 0.45, 0.70]),
+            (-0.089, 0.069, base),
+            (-0.067, 0.082, dose),
+            (-0.013, 0.082, rim),
+            (-0.003, 0.080, glass),
+            (0.035, 0.040, [0.41, 0.66, 0.79]),
+            (0.055, 0.031, [0.34, 0.55, 0.66]),
+            (0.062, 0.043, glass),
+            (0.077, 0.043, glass),
+        ]
+    } else {
+        &[
+            (-0.115, 0.045, base),
+            (-0.093, 0.074, dose),
+            (-0.024, 0.074, rim),
+            (-0.011, 0.074, glass),
+            (0.020, 0.055, shine),
+            (0.029, 0.030, [0.41, 0.61, 0.69]),
+            (0.060, 0.030, glass),
+            (0.060, 0.040, glass),
+            (0.077, 0.040, glass),
+        ]
+    };
+    for (i, &[x, z]) in outline.iter().enumerate() {
+        let [nx, nz] = outline[(i + 1) % outline.len()];
+        let point = |x: f32, z: f32, y: f32, r: f32| Vec3::new(x * r, y, z * r);
+        let mut prior = None;
+        for &(y, r, pigment) in bands {
+            let a = point(x, z, y, r);
+            let b = point(nx, nz, y, r);
+            if let Some((c, d, color)) = prior {
+                face(out, [c, d, b], color);
+                face(out, [c, b, a], color);
+            } else {
+                face(out, [b, a, Vec3::Y * y], [0.25, 0.38, 0.56]);
+            }
+            let tone = [0.94, 0.77, 0.83, 0.68, 0.97, 0.89, 1.10, 0.83][i];
+            prior = Some((a, b, pigment.map(|n: f32| (n * tone).min(1.))));
+        }
+        let (a, b, _) = prior.unwrap();
+        face(out, [a, b, Vec3::Y * a.y], shine);
+    }
+    // Long highlights break into a pair of sparkles at the bottom of the glass.
+    for sign in [-1., 1.] {
+        for (x, y, r, h) in [
+            (0.029, -0.031, 0.006, 0.016),
+            (-0.025, -0.052, 0.005, 0.005),
+        ] {
+            if !ornate && x < 0. {
+                continue;
+            }
+            let radius = if ornate { 0.083 } else { 0.075 };
+            let x = if ornate { x } else { 0.022 };
+            let front = Vec3::new(x * sign, y, radius * sign);
+            let u = Vec3::X * (r * sign);
+            let v = Vec3::Y * h;
+            mark(out, front, u, v, shine);
+            mark(
+                out,
+                Vec3::new(front.z, y, -front.x),
+                -Vec3::Z * (r * sign),
+                v,
+                shine,
+            );
+        }
+    }
+    block(
+        out,
+        [0., 0.086, 0.],
+        [0.026, 0.017, 0.026],
+        [0.66, 0.30, 0.14],
+    );
+    block(
+        out,
+        [0., 0.103, 0.],
+        [0.028, 0.006, 0.028],
+        [0.96, 0.66, 0.32],
+    );
+    let tilt = Quat::from_rotation_z(if ornate { 0.53 } else { 0.26 });
+    for v in out {
+        v.pos = (tilt * Vec3::from(v.pos)).to_array();
+    }
+}
+
+fn fireball(out: &mut Vec<Vertex>, blaze: bool, ornate: bool) {
+    // An uneven crust breaks up around a bright ember. The ghast sends a
+    // broad, coal-dark cinder. The blaze sends a smaller, longer gold flare.
+    let (hot, gold, fire, rust, ash) = if blaze {
+        (
+            [1., 1., 0.91],
+            [1., 0.95, 0.49],
+            [1., 0.72, 0.08],
+            [1., 0.42, 0.04],
+            [0.89, 0.20, 0.05],
+        )
+    } else {
+        (
+            [1., 0.94, 0.56],
+            [1., 0.69, 0.11],
+            [1., 0.31, 0.045],
+            [0.63, 0.16, 0.09],
+            [0.27, 0.12, 0.15],
+        )
+    };
+    let start = out.len();
+    let radius = if blaze { 0.082 } else { 0.124 };
+    let outline = if ornate {
+        [
+            [-0.37, 0.98],
+            [0.54, 0.92],
+            [1., 0.32],
+            [0.85, -0.53],
+            [0.32, -0.89],
+            [-0.54, -1.],
+            [-1., -0.31],
+            [-0.94, 0.54],
+        ]
+    } else {
+        [
+            [-0.56, 1.],
+            [0.56, 1.],
+            [1., 0.56],
+            [1., -0.56],
+            [0.56, -1.],
+            [-0.56, -1.],
+            [-1., -0.56],
+            [-1., 0.56],
+        ]
+    };
+    let path = |i: usize| {
+        let [x, y] = outline[i];
+        let spoke = Vec3::new(x, y, 0.) * radius;
+        if !ornate {
+            return [
+                spoke * 0.42 - Vec3::Z * radius,
+                spoke * 0.72 - Vec3::Z * (radius * 0.84),
+                spoke - Vec3::Z * (radius * 0.43),
+                spoke + Vec3::Z * (radius * 0.47),
+                spoke * 0.45 + Vec3::Z * (radius * 1.06),
+            ];
+        }
+        let pulse = [1., 0.62, 0.91, 0.78, 0.6, 1., 0.78, 0.87][i];
+        [
+            spoke * 0.37 + Vec3::NEG_Z * (radius * 0.92),
+            spoke * pulse + Vec3::NEG_Z * (radius * 0.64),
+            spoke,
+            spoke * 0.76 + Vec3::Z * (radius * pulse),
+            spoke * 0.36 + Vec3::Z * (0.19 * pulse),
+        ]
+    };
+    for i in 0..8 {
+        let a = path(i);
+        let b = path((i + 1) % 8);
+        let lit = if ornate {
+            [hot, gold, hot, hot, gold, hot, gold, hot][i]
+        } else {
+            hot
+        };
+        let crust = [rust, ash, fire, rust, ash, fire, ash, rust][i];
+        let first = out.len();
+        face(out, [Vec3::NEG_Z * radius, a[0], b[0]], lit);
+        let bands = if ornate {
+            [
+                (gold, if i % 2 == 0 { gold } else { fire }),
+                (fire, crust),
+                (crust, if i % 3 == 0 { fire } else { rust }),
+                (gold, fire),
+            ]
+        } else {
+            // Use one shade across both triangles of each broad facet.
+            let ember = Vec3::from(fire).lerp(Vec3::from(rust), 0.4).to_array();
+            let wall = [fire, ember, fire, rust, ember, fire, ember, fire][i];
+            let rear = [ember, fire, ember, rust, fire, ember, fire, ember][i];
+            [(gold, gold), (fire, fire), (wall, wall), (rear, rear)]
+        };
+        for (n, (light, shade)) in bands.into_iter().enumerate() {
+            face(out, [a[n], a[n + 1], b[n + 1]], shade);
+            face(out, [a[n], b[n + 1], b[n]], light);
+            if n == 1 {
+                luminous(&mut out[first..]);
+            }
+        }
+        face(
+            out,
+            [b[4], a[4], Vec3::Z * if ornate { 0.252 } else { 0.19 }],
+            rust,
+        );
+    }
+    if !ornate {
+        // A broad root tucked under the shell narrows to an offset, square
+        // tip. Stagger the tips around the central flame and shed one ember.
+        let wisp = |out: &mut Vec<Vertex>, root: [f32; 2], tip: [f32; 2], end: f32, color| {
+            let first = out.len();
+            block(out, [0.; 3], [1.; 3], color);
+            for v in &mut out[first..] {
+                let [x, y, z] = v.pos;
+                let ([cx, cy], half, depth) = if z < 0. {
+                    (root, 0.25, radius * 0.43)
+                } else {
+                    (tip, 0.06, end)
+                };
+                v.pos = [(cx + x * half) * radius, (cy + y * half) * radius, depth];
+            }
+        };
+        wisp(out, [-0.39, 0.65], [-0.65, 0.56], 0.123, fire);
+        wisp(out, [-0.32, -0.66], [-0.51, -0.39], 0.149, fire);
+        let bright = out.len();
+        wisp(out, [0.64, 0.25], [0.39, 0.43], 0.172, gold);
+        block(
+            out,
+            [-0.70 * radius, 0.46 * radius, 0.166],
+            [0.10 * radius; 3],
+            fire,
+        );
+        luminous(&mut out[bright..]);
+
+        // Keep the wisps and the core in proportion. Bake the larger Classic
+        // cinder into the cache once, before applying any flight transforms.
+        let core_radius = if blaze { 0.095 } else { 0.24 };
+        let scale = core_radius / radius;
+        for vertex in &mut out[start..] {
+            vertex.pos = vertex.pos.map(|x| x * scale);
+        }
+        return;
+    }
+    // Storybook leaves a bright spark behind each lick of flame.
+    for (i, z, half, color) in [
+        (0, 0.092, 0.066, fire),
+        (2, 0.062, 0.055, gold),
+        (5, 0.108, 0.079, fire),
+        (7, 0.057, 0.043, rust),
+    ] {
+        let [x, y] = outline[i];
+        let center = Vec3::new(x * radius * 0.84, y * radius * 0.84, z);
+        let start = out.len();
+        block(out, center.to_array(), [0.019, 0.019, half], color);
+        let spark = center + Vec3::new(x * 0.012, y * 0.012, half + 0.037);
+        block(
+            out,
+            spark.to_array(),
+            [0.011; 3],
+            if i == 2 { fire } else { gold },
+        );
+        luminous(&mut out[start..]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustcraft_survival::life::Life;
+
+    #[test]
+    fn airborne_models_are_distinct_and_round_faces_stay_on_opaque_item_texels() {
+        let atlas = item_art::sprite_sheet();
+        let mut shapes = std::collections::HashSet::new();
+        for model in [
+            Model::Arrow,
+            Model::SkeletonArrow,
+            Model::Snowball,
+            Model::GolemSnowball,
+            Model::Egg,
+            Model::Pearl,
+            Model::Splash,
+            Model::Ghast,
+            Model::Blaze,
+            Model::Eye,
+        ] {
+            for ornate in [false, true] {
+                let mesh = model.mesh(ornate);
+                assert!(shapes.insert(bytemuck::cast_slice::<Vertex, u8>(mesh)));
+                // Keep even the busiest projectile within the cost of 16 cuboids.
+                assert!(mesh.len().is_multiple_of(6) && mesh.len() <= 16 * 36);
+                for face in mesh.as_chunks::<3>().0 {
+                    let [a, b, c] = face.map(|v| Vec3::from(v.pos));
+                    let normal = (b - a).cross(c - a);
+                    assert!(normal.length_squared() > 0.);
+                    if face[0].tile & 511 != 480 {
+                        continue;
+                    }
+                    assert!(normal.dot(a) > 0., "cap wound inwards");
+                    let [u, v, w] = face.map(|p| Vec3::from(p.color));
+                    for i in 0..=12 {
+                        for j in 0..=12 - i {
+                            let uv = u + ((v - u) * i as f32 + (w - u) * j as f32) / 12.;
+                            let pixel = atlas[(uv.x as u32, uv.y as u32)].0;
+                            assert_eq!(pixel[3], 255, "{uv}");
+                            assert_ne!(pixel, [36, 29, 39, 255], "inventory edge at {uv}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn classic_projectiles_keep_their_relative_sizes_in_world_space() {
+        fn width(v: &[Vertex]) -> f32 {
+            let (lo, hi) = v
+                .iter()
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| {
+                    (lo.min(p.pos[0]), hi.max(p.pos[0]))
+                });
+            hi - lo
+        }
+        let mut iris = Vec::new();
+        eye(&mut iris, [0.; 3], false, false);
+        assert!((0.24..0.27).contains(&width(&iris)));
+        for ornate in [false, true] {
+            iris.clear();
+            eye(&mut iris, [0.; 3], true, ornate);
+            assert!((0.49..0.51).contains(&width(&iris)));
+        }
+
+        let flare = width(Model::Blaze.mesh(false));
+        let cinder = width(Model::Ghast.mesh(false));
+        assert!((0.18..0.22).contains(&flare));
+        assert!((0.46..0.52).contains(&cinder) && cinder > 2. * flare);
+    }
+
+    #[test]
+    fn both_arrow_forms_pitch_and_turn_with_their_motion() {
+        let at = Vec3::new(8.5, 71., -3.5);
+        for dir in [
+            Vec3::X,
+            Vec3::NEG_X,
+            Vec3::Y,
+            Vec3::NEG_Y,
+            Vec3::Z,
+            Vec3::NEG_Z,
+            Vec3::new(-1., -2., 3.),
+            Vec3::ZERO,
+        ] {
+            let velocity = dir.to_array();
+            for body in [
+                Body::Missile {
+                    arrow: true,
+                    velocity,
+                },
+                Body::Thrown {
+                    item: 262,
+                    velocity,
+                },
+            ] {
+                let mut life = Life::default();
+                life.entity(at.to_array(), body, 1);
+                for ornate in [false, true] {
+                    let mut vertices = Vec::new();
+                    draw(&mut vertices, &life.entities[0], ornate);
+                    let forward = dir.try_normalize().unwrap_or(Vec3::NEG_Z);
+                    let nose = vertices
+                        .iter()
+                        .map(|v| Vec3::from(v.pos) - at)
+                        .max_by(|a, b| a.dot(forward).total_cmp(&b.dot(forward)))
+                        .unwrap();
+                    assert!(nose.abs_diff_eq(forward * POINT, 0.0001));
+                    let tail = vertices
+                        .iter()
+                        .map(|v| (at - Vec3::from(v.pos)).dot(forward))
+                        .fold(0., f32::max);
+                    assert!((tail - NOCK).abs() < 0.0001);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_nock_tracks_the_draw_and_the_rear_cross_spans_four_quadrants() {
+        for x in [3.2, 6.95, 10.7] {
+            let mut out = Vec::new();
+            nocked_arrow(&mut out, Vec3::X * x);
+            let rear = out
+                .iter()
+                .map(|v| v.pos[0])
+                .fold(f32::NEG_INFINITY, f32::max);
+            assert!((rear - x).abs() < 0.0001);
+            assert!(
+                out.iter()
+                    .any(|v| Vec3::from(v.pos).abs_diff_eq(Vec3::X * (x - 16.), 0.0001))
+            );
+        }
+        for model in [Model::Arrow, Model::SkeletonArrow] {
+            for ornate in [false, true] {
+                for x in [-1., 1.] {
+                    for y in [-1., 1.] {
+                        assert!(model.mesh(ornate).iter().any(|v| v.pos[2] > 0.6
+                            && v.pos[0] * x > 0.075
+                            && v.pos[1] * y > 0.075));
+                    }
+                }
+            }
+        }
+    }
+}

@@ -166,7 +166,7 @@ impl Updates {
     }
 
     fn panel(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Client updates");
+        crate::game_app::heading(ui, "Client updates");
         ui.colored_label(
             Color32::from_rgb(199, 197, 211),
             format!("Installed · RustCraft {VERSION}"),

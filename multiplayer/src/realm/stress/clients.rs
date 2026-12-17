@@ -202,7 +202,7 @@ impl Observer {
                     let block = *Block::ALL
                         .get(value as usize)
                         .context("invalid block on the wire")?;
-                    heads += usize::from(block == Block::PistonHead);
+                    heads += usize::from(block.is_piston_head());
                     edits.push((index, block));
                 }
                 cells += edits.len();

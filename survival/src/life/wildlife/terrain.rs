@@ -57,15 +57,37 @@ pub(super) fn clear_line(w: &mut World, start: Point, end: Point) -> bool {
 }
 
 impl Mob {
+    fn unsafe_cell(self, b: Block) -> bool {
+        b == Block::Cactus
+            || (!self.kind.fireproof()
+                && matches!(b, Block::Fire | Block::Lava | Block::FlowingLava))
+    }
+
     pub(super) fn eye_height(self) -> f32 {
         self.height() * 0.85
     }
 
-    fn height(self) -> f32 {
+    pub(super) fn pressure_body(self) -> rustcraft_voxel::machines::PressureBody {
+        rustcraft_voxel::machines::PressureBody::Creature {
+            radius: self.radius(),
+            height: self.height(),
+        }
+    }
+
+    pub(super) fn overlaps(self, other: Mob) -> bool {
+        self.pressure_body()
+            .overlaps(self.at, other.pressure_body(), other.at)
+    }
+
+    pub(super) fn height(self) -> f32 {
         use Creature::*;
         let adult = match self.kind {
             Enderman => 2.7,
-            Zombie | Skeleton | SnowGolem | Villager | Pigman | Ghast => 1.8,
+            _ if self.kind == Villager || self.infected => {
+                return if self.young { 0.98 } else { 1.95 };
+            }
+            Zombie | Skeleton | SnowGolem | Pigman => 1.8,
+            Ghast => 1.9,
             Creeper | Blaze => 1.6,
             Spider | CaveSpider | Silverfish => 0.65,
             Chicken | Wolf | Squid | Slime | MagmaCube => 0.95,
@@ -74,12 +96,19 @@ impl Mob {
         if self.young { adult * 0.58 } else { adult }
     }
 
-    fn radius(self) -> f32 {
+    pub(super) fn radius(self) -> f32 {
         use Creature::*;
         match self.kind {
+            _ if self.kind == Villager || self.infected => {
+                if self.young {
+                    0.245
+                } else {
+                    0.3
+                }
+            }
             _ if self.young => 0.18,
             Chicken | CaveSpider | Silverfish => 0.2,
-            Ghast => 0.88,
+            Ghast => 0.95,
             Spider | Slime | MagmaCube => 0.42,
             _ => 0.29,
         }
@@ -87,12 +116,194 @@ impl Mob {
 }
 
 fn collision_parts(w: &mut World, [x, y, z]: Cell, b: Block) -> rustcraft_voxel::shape::Shape {
-    let neighbors = if rustcraft_voxel::shape::connected(b) {
-        [[-1, 0], [1, 0], [0, -1], [0, 1]].map(|[dx, dz]| at(w, [x + dx, y, z + dz]))
+    rustcraft_voxel::shape::resolve(b, [x, y, z], true, |p| at(w, p))
+}
+
+/// Horizontal overlap must last for a nonempty interval on both axes at
+/// once. Face contact is free, even while sliding along a wall or floor.
+fn crosses(
+    low: Point,
+    high: Point,
+    delta: Point,
+    base: Cell,
+    part: rustcraft_voxel::shape::Bounds,
+) -> bool {
+    let (mut enter, mut exit) = (0f32, 1f32);
+    for i in [1, 0, 2] {
+        let a = base[i] as f32 + f32::from(part.min[i]) / 16.;
+        let b = base[i] as f32 + f32::from(part.max[i]) / 16.;
+        if delta[i] == 0. {
+            if high[i] <= a || low[i] >= b {
+                return false;
+            }
+        } else {
+            let t0 = (a - high[i]) / delta[i];
+            let t1 = (b - low[i]) / delta[i];
+            enter = enter.max(t0.min(t1));
+            exit = exit.min(t0.max(t1));
+            if enter >= exit {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+impl Mob {
+    /// Check the whole width at every point of a short horizontal move.
+    /// A newborn also needs a safe route to its landing spot.
+    pub(super) fn clear_slide(self, w: &mut World, target: Point, avoid_hazards: bool) -> bool {
+        let delta: Point = std::array::from_fn(|i| target[i] - self.at[i]);
+        // The normal maximum is 2.4 blocks. Bound the query even for an invalid direction.
+        if delta[1] != 0. || !delta.iter().all(|d| d.abs() <= 3.) {
+            return false;
+        }
+        let [x, y, z] = self.at;
+        let r = self.radius();
+        let low = [x - r, y, z - r];
+        let high = [x + r, y + self.height(), z + r];
+        if high[1] > HEIGHT as f32 {
+            return false;
+        }
+        let [x0, y0, z0] = cell([x.min(target[0]) - r, y, z.min(target[2]) - r]);
+        let [x1, y1, z1] = cell([x.max(target[0]) + r, high[1], z.max(target[2]) + r]);
+        for x in x0..=x1 {
+            for z in z0..=z1 {
+                for y in y0 - 1..=y1 {
+                    let b = w.get(x, y, z);
+                    if b == Block::Air || (y < y0 && !matches!(b.launch_id(), 85 | 107 | 113)) {
+                        continue;
+                    }
+                    let base = [x, y, z];
+                    let obstacle = if avoid_hazards && self.unsafe_cell(b) {
+                        Block::Stone
+                    } else {
+                        b
+                    };
+                    if collision_parts(w, base, obstacle)
+                        .parts()
+                        .iter()
+                        .any(|part| crosses(low, high, delta, base, *part))
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+}
+
+impl Entity {
+    /// Short horizontal displacement has no step-up or detour. Keep the
+    /// original position if any part of the body would pass through terrain.
+    pub(in crate::life) fn displace(&mut self, w: &mut World, target: Point, terminal: bool) {
+        let Some(mob) = self.collision_body() else {
+            return;
+        };
+        let splitting = terminal
+            && matches!(
+                self.body,
+                Body::Creature(Creature::Slime | Creature::MagmaCube)
+            );
+        if mob.clear_slide(w, target, splitting) {
+            self.at = target;
+        }
+    }
+
+    pub(super) fn collision_body(&self) -> Option<Mob> {
+        let (kind, young) = match self.body {
+            Body::Creature(kind) => (kind, false),
+            Body::Young(kind) => (kind, true),
+            _ => return None,
+        };
+        Some(Mob {
+            infected: self.zombie_villager().is_some(),
+            ..Mob::unowned(kind, self.at, young)
+        })
+    }
+
+    pub(in crate::life) fn pressure_body(&self) -> rustcraft_voxel::machines::PressureBody {
+        use rustcraft_voxel::machines::PressureBody;
+        let Some(mob) = self.collision_body() else {
+            return PressureBody::Loose;
+        };
+        mob.pressure_body()
+    }
+}
+
+/// A natural spawn needs a solid, stable floor. Partial furniture,
+/// treetops, hazards and luminous blocks can be walked on but are not
+/// spawn sites. Soul sand supports the whole footprint at its actual height.
+pub(super) fn spawn_floor(block: Block) -> bool {
+    // A top slab carries the feet at the cell boundary. Any retained
+    // water is below that face, outside the land creature's body.
+    block == Block::SoulSand
+        || block.is_upper_slab()
+        || block.is_upper_stair()
+        || (block.emission() == 0
+            && rustcraft_voxel::lighting::opacity(block) == 15
+            && block.launch_id() != 52
+            && !matches!(block, Block::Bedrock | Block::Cactus)
+            && rustcraft_voxel::shape::at(block, [Block::Air; 4], true).full())
+}
+
+pub(super) fn spawn_point(w: &mut World, p: Cell, kind: Creature) -> Option<Point> {
+    let [x, y, z] = p;
+    if y < 1 || y >= HEIGHT as i32 {
+        return None;
+    }
+    let floor = w.get(x, y - 1, z);
+    if !spawn_floor(floor)
+        || !matches!(
+            at(w, p),
+            Block::Air
+                | Block::SnowLayer
+                | Block::GrassTuft
+                | Block::TallGrass
+                | Block::Fern
+                | Block::Flower
+                | Block::Rose
+                | Block::BrownMushroom
+                | Block::RedMushroom
+        )
+    {
+        return None;
+    }
+    let top = if floor == Block::SoulSand {
+        -0.125
+    } else if at(w, p) == Block::SnowLayer {
+        0.0625
     } else {
-        [Block::Air; 4]
+        0.
     };
-    rustcraft_voxel::shape::at(b, neighbors, true)
+    let feet = [x as f32 + 0.5, y as f32 + top, z as f32 + 0.5];
+    let m = Mob::unowned(kind, feet, false);
+    // Movement permits swimming and fireproof creatures in lava. Natural
+    // land spawns need a dry, unobstructed body volume instead.
+    let r = m.radius();
+    let low = cell([feet[0] - r, feet[1], feet[2] - r]);
+    let high = cell([feet[0] + r, feet[1] + m.height(), feet[2] + r]);
+    for x in low[0]..=high[0] {
+        for z in low[2]..=high[2] {
+            for level in y..=high[1] {
+                let b = w.get(x, level, z);
+                if b.is_fluid()
+                    || matches!(
+                        b,
+                        Block::Fire
+                            | Block::NetherPortal
+                            | Block::EndPortal
+                            | Block::Cobweb
+                            | Block::Cactus
+                    )
+                {
+                    return None;
+                }
+            }
+        }
+    }
+    fits(w, m, feet).then_some(feet)
 }
 
 /// Highest collision face touching the footprint between the two given heights.
@@ -141,13 +352,7 @@ pub(super) fn fits(w: &mut World, me: Mob, p: Point) -> bool {
                 if b == Block::Air || (y < y0 && !matches!(b.launch_id(), 85 | 107 | 113)) {
                     continue;
                 }
-                if matches!(
-                    b,
-                    Block::Cactus | Block::Fire | Block::Lava | Block::FlowingLava
-                ) && !matches!(
-                    me.kind,
-                    Creature::Blaze | Creature::Ghast | Creature::MagmaCube
-                ) {
+                if me.unsafe_cell(b) {
                     return false;
                 }
                 let base = [x, y, z];
@@ -201,7 +406,11 @@ fn land_creatures_settle_on_full_and_partial_surfaces() {
     let mut life = Life::default();
     life.entity([0.5, 118.3, 0.5], Body::Creature(Creature::Pig), 10);
     let mut pig = Mob::snapshot(&life.entities[0], &life.environment, false, 0).unwrap();
-    for (block, height) in [(Block::Stone, 117.), (Block::Slab, 116.5)] {
+    for (block, height) in [
+        (Block::Stone, 117.),
+        (Block::Slab, 116.5),
+        (Block::GreenCarpet, 116.0625),
+    ] {
         w.set(0, 116, 0, block);
         pig.at[1] = 118.3;
         for _ in 0..16 {
@@ -211,5 +420,45 @@ fn land_creatures_settle_on_full_and_partial_surfaces() {
         assert!(fits(&mut w, pig, pig.at));
         pig.at[1] -= 0.1;
         assert!(!fits(&mut w, pig, pig.at));
+    }
+}
+
+#[test]
+fn step_spawn_floors_require_a_full_top_and_dry_headroom() {
+    let mut w = World::new(7);
+    for &floor in Block::ALL
+        .iter()
+        .filter(|b| b.slab().is_some() || b.stair().is_some())
+    {
+        w.set(0, 115, 0, floor);
+        for obstruction in [
+            Block::Air,
+            Block::Water,
+            Block::UpperSlab,
+            Block::WetUpperSlab,
+        ] {
+            w.set(0, 117, 0, obstruction);
+            let spawn = spawn_point(&mut w, [0, 116, 0], Creature::Zombie);
+            let clear =
+                obstruction == Block::Air && !floor.is_lower_slab() && !floor.is_lower_stair();
+            assert_eq!(
+                spawn,
+                clear.then_some([0.5, 116., 0.5]),
+                "{floor:?} {obstruction:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn carpet_keeps_the_ground_out_of_the_natural_spawn_pool() {
+    let mut w = World::new(7);
+    w.set(0, 115, 0, Block::Grass);
+    assert!(spawn_point(&mut w, [0, 116, 0], Creature::Pig).is_some());
+    for meta in 0..16 {
+        w.set(0, 116, 0, Block::from_item(171, meta).unwrap());
+        for y in [116, 117] {
+            assert_eq!(spawn_point(&mut w, [0, y, 0], Creature::Pig), None);
+        }
     }
 }

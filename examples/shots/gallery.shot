@@ -1,0 +1,88 @@
+// Additional in-engine scenes for the website's gallery.
+film 1
+fps 30
+size 1280 720
+shutter 3 0.55
+
+shot Flock 120
+world 16427 805 69 -660
+stage farm
+let a = ease(u)
+clock 2800
+camera 1.12-1.84*a, 1.18+0.27*a, 3.54 | -0.13, 0.72, 0 | 42
+player scout coast
+player keeper keeper
+pose scout -1.74, 0, -0.95 | 2.16, -0.39
+pose keeper -3.3, 0, -8 | -1, 0
+hold scout 295
+swing scout max(6-floor(t*0.5),0)
+hold keeper 296
+mob left Chicken
+mob right Chicken
+let gap = 1.25 - 0.62*ease(t/69)
+pose left 0.25-gap, 0, -0.55+0.8*u
+pose right 0.25+gap, 0, -0.55+0.8*u
+hearts left on
+hearts right on
+at 74 hearts left off
+at 74 hearts right off
+// The 1.5.0 gallery hands the third motion track to the chick.
+// A fresh fourth track carries the sheep from this cut onward.
+mob third Sheep
+pose third 2.56-0.5*u, 0, -2.6
+at 74 recast third young Chicken
+at 74 pose third 0.18, 0, 0.25+0.98*ease((t-74)/46)
+mob ewe Sheep
+pose ewe 2.56-0.5*u, 0, -2.6
+show ewe off
+at 74 show ewe on
+
+shot Supper 96
+world 16427 805 69 -660
+stage interior
+clock 12600
+camera -0.8+1.5*ease(u), 1.31, 2.64 | 0, 1.01, -0.58 | 43
+player scout coast
+player keeper keeper
+pose scout -0.93, 0, -0.58 | 2.42, 0
+pose keeper 0.89, 0, -0.58 | -2.55, 0
+hold scout 364
+hold keeper 335
+at 6 meal scout 364
+at 32 meal keeper 335
+
+shot Rest 1
+world 16427 805 69 -660
+stage interior
+clock 15000
+camera 1.40, 2.95, 0.15 | -1.08, 0.88, -2.55 | 48
+player scout coast
+player keeper keeper
+pose scout -2, 0, -2 | 0, 0
+pose keeper 0, 0, -2 | 0, 0
+sleep scout -2 0 -3 -2 0 -2
+sleep keeper 0 0 -3 0 0 -2
+
+shot Portal 1
+world 16427 805 69 -660
+stage portal
+clock 13230
+camera -2.7, 1.13, 6.7 | 0.24, 1.71, -0.3 | 44
+player scout coast
+player keeper keeper
+pose scout -1.55, 0, 1.82 | 0.62, 0
+pose keeper 1.77, 0, 0.43 | -0.65, 0
+hold scout 50
+hold keeper 278
+
+shot Field 1
+world 16427 805 69 -660
+stage farm
+clock 11450
+camera 1.96, 3.32, -5.65 | -1.42, 0.92, -8.48 | 45
+player scout coast
+player keeper keeper
+pose scout -1, 0, -8.32 | -1.32, 0
+pose keeper -3, 0, -10.26 | 1.56, 0
+hold scout 296
+hold keeper 292

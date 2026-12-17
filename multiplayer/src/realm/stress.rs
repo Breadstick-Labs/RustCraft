@@ -10,10 +10,47 @@ use std::time::{Duration, Instant};
 
 mod builds;
 mod clients;
+mod digests;
 use builds::{Build, Scenario};
 
 const SEED: u64 = 9472;
 const BUDGET: Duration = Duration::from_millis(50);
+
+#[test]
+fn harvest_pulse_accounts_for_each_grown_melon() {
+    let (mut layer, mut build) = Build::prepare(Scenario::Harvest, 1, 40);
+    for tick in 1..=build.ticks {
+        layer.life.tick(&mut layer.world, &[[0.5, 123., 0.5]]);
+        layer.life.take_changes();
+        build.observe(&mut layer, tick);
+    }
+    build.verify(&mut layer.world);
+}
+
+#[test]
+fn measured_cage_spawn_requires_a_live_spawner_before_seeding_the_crowd() {
+    for active in [false, true] {
+        let (mut layer, mut build) = Build::prepare(Scenario::Spawners, 1, 240);
+        let floor = build.floor() + 1;
+        if !active {
+            for x in -16..=16 {
+                for y in floor - 4..=floor + 4 {
+                    for z in -16..=16 {
+                        if layer.world.get(x, y, z) == Block::Spawner {
+                            layer.world.set(x, y, z, Block::Air);
+                        }
+                    }
+                }
+            }
+        }
+        layer
+            .life
+            .tick(&mut layer.world, &[[0.5, floor as f32, 0.5]]);
+        build.observe(&mut layer, 1);
+        assert_eq!(build.work.spawned, usize::from(active));
+        assert_eq!(build.work.seeded, 512);
+    }
+}
 
 #[test]
 fn restart_mid_burst_resumes_fuses_clocks_and_crowd() -> Result<()> {
@@ -170,6 +207,11 @@ fn fixture(scenario: Scenario) -> (Layer, Build) {
 #[ignore = "unpaced single-player simulation baseline"]
 fn local() -> Result<()> {
     use Scenario::*;
+    use std::io::{BufWriter, Write};
+    let mut record = std::env::var_os("RUSTCRAFT_STRESS_DIGESTS")
+        .map(std::fs::File::create_new)
+        .transpose()?
+        .map(BufWriter::new);
     for scenario in [Control, Burst, Chain, Clock, Harvest, Spawners, Mixed] {
         let dir = tempfile::tempdir()?;
         let mut realm =
@@ -186,9 +228,13 @@ fn local() -> Result<()> {
             layer
                 .life
                 .tick_players(&mut layer.world, [(explorer, player)]);
-            layer.life.take_changes();
+            // Always drain edits here. Only the optional recorder needs to keep the list.
+            let changes = record.is_some().then_some(layer.life.take_changes());
             trial.samples.push(start.elapsed());
             trial.build.observe(layer, tick);
+            if let (Some(output), Some(cells)) = (&mut record, changes) {
+                digests::write(output, &trial.build, tick, layer, &cells, player.feet)?;
+            }
         }
         let stats = timing(&mut trial.samples);
         let smooth = stats.over_50_ms == 0;
@@ -201,6 +247,9 @@ fn local() -> Result<()> {
         if setting("RUSTCRAFT_STRESS_STRICT", 0, 0..=1) == 1 {
             ensure!(smooth, "missed local simulation target");
         }
+    }
+    if let Some(mut output) = record {
+        output.flush()?;
     }
     Ok(())
 }

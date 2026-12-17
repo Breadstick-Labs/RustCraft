@@ -1,18 +1,73 @@
 //! Material IDs in the on-disk voxel format are append-only. Launch IDs are also
 //! carried here so item stacks, crafting recipes and drops share one vocabulary.
 macro_rules! materials {
-    (Air = 0, $($name:ident = $launch:literal),+; $($state:ident = $base:ident),+; $($extra:ident = $id:literal => [$($level:ident),*]),+; $($new:ident = $origin:ident),+ $(,)?) => {
+    (
+        Air = 0, $($name:ident = $launch:literal),+;
+        $($state:ident = $base:ident),+;
+        $($extra:ident = $id:literal => [$($level:ident),*]),+;
+        $($new:ident = $origin:ident),+;
+        $(
+            $($material:ident = $key:literal => [$($variant:ident),*]),+;
+            $($form:ident = $stack:ident => [$($part:ident),*]),*;
+        )+
+    ) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
         #[repr(u16)]
-        pub enum Block { #[default] Air, $($name),+, $($state),+, $($extra, $($level,)* )+ $($new),+ }
+        pub enum Block {
+            #[default] Air,
+            $($name,)+
+            $($state,)+
+            $($extra, $($level,)*)+
+            $($new,)+
+            $(
+                $($material, $($variant,)*)+
+                $($form, $($part,)*)*
+            )+
+        }
 
         impl Block {
-            pub const ALL: &'static [Self] = &[Self::Air, $(Self::$name),+, $(Self::$state),+, $(Self::$extra, $(Self::$level,)* )+ $(Self::$new),+];
+            pub const ALL: &'static [Self] = &[
+                Self::Air,
+                $(Self::$name,)+
+                $(Self::$state,)+
+                $(Self::$extra, $(Self::$level,)*)+
+                $(Self::$new,)+
+                $(
+                    $(Self::$material, $(Self::$variant,)*)+
+                    $(Self::$form, $(Self::$part,)*)*
+                )+
+            ];
+
             pub const fn launch_id(self) -> u16 {
-                match self { Self::Air => 0, $(Self::$name => $launch),+, $(Self::$state => Self::$base.launch_id()),+, $(Self::$extra $(| Self::$level)* => $id,)+ $(Self::$new => Self::$origin.launch_id()),+ }
+                match self {
+                    Self::Air => 0,
+                    $(Self::$name => $launch,)+
+                    $(Self::$state => Self::$base.launch_id(),)+
+                    $(Self::$extra $(| Self::$level)* => $id,)+
+                    $(Self::$new => Self::$origin.launch_id(),)+
+                    $(
+                        $(Self::$material $(| Self::$variant)* => $key,)+
+                        $(Self::$form $(| Self::$part)* => Self::$stack.launch_id(),)*
+                    )+
+                }
             }
+
             pub const fn from_launch_id(id: u16) -> Option<Self> {
-                match id { 0 => Some(Self::Air), $($launch => Some(Self::$name),)+ $($id => Some(Self::$extra),)+ _ => None }
+                match id {
+                    0 => Some(Self::Air),
+                    $($launch => Some(Self::$name),)+
+                    $($id => Some(Self::$extra),)+
+                    $($($key => Some(Self::$material),)+)+
+                    _ => None,
+                }
+            }
+
+            /// New palettes follow the original saved states, in item metadata order.
+            const fn palette(id: u16) -> &'static [Self] {
+                match id {
+                    $($($key => &[Self::$material, $(Self::$variant,)*],)+)+
+                    _ => &[],
+                }
             }
         }
     };
@@ -311,9 +366,541 @@ materials! {
     PistonDown = Piston,
     PistonSouth = Piston,
     PistonNorth = Piston,
+    CakeOne = Cake,
+    CakeTwo = Cake,
+    CakeThree = Cake,
+    CakeFour = Cake,
+    CakeFive = Cake,
+    // Direction is in the terrain patch even when the base is in the
+    // next chunk. State 34 stays readable as an undirected legacy head.
+    PistonHeadEast = PistonHead,
+    PistonHeadWest = PistonHead,
+    PistonHeadUp = PistonHead,
+    PistonHeadDown = PistonHead,
+    PistonHeadSouth = PistonHead,
+    PistonHeadNorth = PistonHead,
+    CauldronOne = Cauldron,
+    CauldronTwo = Cauldron,
+    CauldronFull = Cauldron,
+    SprucePlanks = Planks,
+    BirchPlanks = Planks,
+    // Eight contiguous states per new bed, in item metadata order. The
+    // original red pairs keep their older IDs. See orientation::bed_state.
+    OrangeBedFootNorth = Bed,
+    OrangeBedHeadNorth = Bed,
+    OrangeBedFootEast = Bed,
+    OrangeBedHeadEast = Bed,
+    OrangeBedFootSouth = Bed,
+    OrangeBedHeadSouth = Bed,
+    OrangeBedFootWest = Bed,
+    OrangeBedHeadWest = Bed,
+    MagentaBedFootNorth = Bed,
+    MagentaBedHeadNorth = Bed,
+    MagentaBedFootEast = Bed,
+    MagentaBedHeadEast = Bed,
+    MagentaBedFootSouth = Bed,
+    MagentaBedHeadSouth = Bed,
+    MagentaBedFootWest = Bed,
+    MagentaBedHeadWest = Bed,
+    LightBlueBedFootNorth = Bed,
+    LightBlueBedHeadNorth = Bed,
+    LightBlueBedFootEast = Bed,
+    LightBlueBedHeadEast = Bed,
+    LightBlueBedFootSouth = Bed,
+    LightBlueBedHeadSouth = Bed,
+    LightBlueBedFootWest = Bed,
+    LightBlueBedHeadWest = Bed,
+    YellowBedFootNorth = Bed,
+    YellowBedHeadNorth = Bed,
+    YellowBedFootEast = Bed,
+    YellowBedHeadEast = Bed,
+    YellowBedFootSouth = Bed,
+    YellowBedHeadSouth = Bed,
+    YellowBedFootWest = Bed,
+    YellowBedHeadWest = Bed,
+    LimeBedFootNorth = Bed,
+    LimeBedHeadNorth = Bed,
+    LimeBedFootEast = Bed,
+    LimeBedHeadEast = Bed,
+    LimeBedFootSouth = Bed,
+    LimeBedHeadSouth = Bed,
+    LimeBedFootWest = Bed,
+    LimeBedHeadWest = Bed,
+    PinkBedFootNorth = Bed,
+    PinkBedHeadNorth = Bed,
+    PinkBedFootEast = Bed,
+    PinkBedHeadEast = Bed,
+    PinkBedFootSouth = Bed,
+    PinkBedHeadSouth = Bed,
+    PinkBedFootWest = Bed,
+    PinkBedHeadWest = Bed,
+    GrayBedFootNorth = Bed,
+    GrayBedHeadNorth = Bed,
+    GrayBedFootEast = Bed,
+    GrayBedHeadEast = Bed,
+    GrayBedFootSouth = Bed,
+    GrayBedHeadSouth = Bed,
+    GrayBedFootWest = Bed,
+    GrayBedHeadWest = Bed,
+    LightGrayBedFootNorth = Bed,
+    LightGrayBedHeadNorth = Bed,
+    LightGrayBedFootEast = Bed,
+    LightGrayBedHeadEast = Bed,
+    LightGrayBedFootSouth = Bed,
+    LightGrayBedHeadSouth = Bed,
+    LightGrayBedFootWest = Bed,
+    LightGrayBedHeadWest = Bed,
+    CyanBedFootNorth = Bed,
+    CyanBedHeadNorth = Bed,
+    CyanBedFootEast = Bed,
+    CyanBedHeadEast = Bed,
+    CyanBedFootSouth = Bed,
+    CyanBedHeadSouth = Bed,
+    CyanBedFootWest = Bed,
+    CyanBedHeadWest = Bed,
+    PurpleBedFootNorth = Bed,
+    PurpleBedHeadNorth = Bed,
+    PurpleBedFootEast = Bed,
+    PurpleBedHeadEast = Bed,
+    PurpleBedFootSouth = Bed,
+    PurpleBedHeadSouth = Bed,
+    PurpleBedFootWest = Bed,
+    PurpleBedHeadWest = Bed,
+    BlueBedFootNorth = Bed,
+    BlueBedHeadNorth = Bed,
+    BlueBedFootEast = Bed,
+    BlueBedHeadEast = Bed,
+    BlueBedFootSouth = Bed,
+    BlueBedHeadSouth = Bed,
+    BlueBedFootWest = Bed,
+    BlueBedHeadWest = Bed,
+    BrownBedFootNorth = Bed,
+    BrownBedHeadNorth = Bed,
+    BrownBedFootEast = Bed,
+    BrownBedHeadEast = Bed,
+    BrownBedFootSouth = Bed,
+    BrownBedHeadSouth = Bed,
+    BrownBedFootWest = Bed,
+    BrownBedHeadWest = Bed,
+    GreenBedFootNorth = Bed,
+    GreenBedHeadNorth = Bed,
+    GreenBedFootEast = Bed,
+    GreenBedHeadEast = Bed,
+    GreenBedFootSouth = Bed,
+    GreenBedHeadSouth = Bed,
+    GreenBedFootWest = Bed,
+    GreenBedHeadWest = Bed,
+    WhiteBedFootNorth = Bed,
+    WhiteBedHeadNorth = Bed,
+    WhiteBedFootEast = Bed,
+    WhiteBedHeadEast = Bed,
+    WhiteBedFootSouth = Bed,
+    WhiteBedHeadSouth = Bed,
+    WhiteBedFootWest = Bed,
+    WhiteBedHeadWest = Bed,
+    BlackBedFootNorth = Bed,
+    BlackBedHeadNorth = Bed,
+    BlackBedFootEast = Bed,
+    BlackBedHeadEast = Bed,
+    BlackBedFootSouth = Bed,
+    BlackBedHeadSouth = Bed,
+    BlackBedFootWest = Bed,
+    BlackBedHeadWest = Bed,
+    // Generated and older spawners infer their residents from the site.
+    // Player-placed cages start empty and store the selected mob here.
+    EmptySpawner = Spawner,
+    PigSpawner = Spawner,
+    SheepSpawner = Spawner,
+    CowSpawner = Spawner,
+    ChickenSpawner = Spawner,
+    MooshroomSpawner = Spawner,
+    WolfSpawner = Spawner,
+    SquidSpawner = Spawner,
+    SnowGolemSpawner = Spawner,
+    VillagerSpawner = Spawner,
+    ZombieSpawner = Spawner,
+    SkeletonSpawner = Spawner,
+    CreeperSpawner = Spawner,
+    SpiderSpawner = Spawner,
+    CaveSpiderSpawner = Spawner,
+    SilverfishSpawner = Spawner,
+    SlimeSpawner = Spawner,
+    EndermanSpawner = Spawner,
+    BlazeSpawner = Spawner,
+    GhastSpawner = Spawner,
+    PigmanSpawner = Spawner,
+    MagmaCubeSpawner = Spawner;
+    WhiteConcrete = 251 => [
+        OrangeConcrete, MagentaConcrete, LightBlueConcrete,
+        YellowConcrete, LimeConcrete, PinkConcrete,
+        GrayConcrete, LightGrayConcrete, CyanConcrete,
+        PurpleConcrete, BlueConcrete, BrownConcrete,
+        GreenConcrete, RedConcrete, BlackConcrete
+    ],
+    WhiteConcretePowder = 252 => [
+        OrangeConcretePowder, MagentaConcretePowder, LightBlueConcretePowder,
+        YellowConcretePowder, LimeConcretePowder, PinkConcretePowder,
+        GrayConcretePowder, LightGrayConcretePowder, CyanConcretePowder,
+        PurpleConcretePowder, BlueConcretePowder, BrownConcretePowder,
+        GreenConcretePowder, RedConcretePowder, BlackConcretePowder
+    ],
+    Terracotta = 172 => [],
+    WhiteTerracotta = 159 => [
+        OrangeTerracotta, MagentaTerracotta, LightBlueTerracotta,
+        YellowTerracotta, LimeTerracotta, PinkTerracotta,
+        GrayTerracotta, LightGrayTerracotta, CyanTerracotta,
+        PurpleTerracotta, BlueTerracotta, BrownTerracotta,
+        GreenTerracotta, RedTerracotta, BlackTerracotta
+    ],
+    WhiteGlazedTerracotta = 235 => [
+        OrangeGlazedTerracotta, MagentaGlazedTerracotta, LightBlueGlazedTerracotta,
+        YellowGlazedTerracotta, LimeGlazedTerracotta, PinkGlazedTerracotta,
+        GrayGlazedTerracotta, LightGrayGlazedTerracotta, CyanGlazedTerracotta,
+        PurpleGlazedTerracotta, BlueGlazedTerracotta, BrownGlazedTerracotta,
+        GreenGlazedTerracotta, RedGlazedTerracotta, BlackGlazedTerracotta,
+        WhiteGlazedTerracottaEast, OrangeGlazedTerracottaEast, MagentaGlazedTerracottaEast,
+        LightBlueGlazedTerracottaEast, YellowGlazedTerracottaEast, LimeGlazedTerracottaEast,
+        PinkGlazedTerracottaEast, GrayGlazedTerracottaEast, LightGrayGlazedTerracottaEast,
+        CyanGlazedTerracottaEast, PurpleGlazedTerracottaEast, BlueGlazedTerracottaEast,
+        BrownGlazedTerracottaEast, GreenGlazedTerracottaEast, RedGlazedTerracottaEast,
+        BlackGlazedTerracottaEast, WhiteGlazedTerracottaSouth, OrangeGlazedTerracottaSouth,
+        MagentaGlazedTerracottaSouth, LightBlueGlazedTerracottaSouth, YellowGlazedTerracottaSouth,
+        LimeGlazedTerracottaSouth, PinkGlazedTerracottaSouth, GrayGlazedTerracottaSouth,
+        LightGrayGlazedTerracottaSouth, CyanGlazedTerracottaSouth, PurpleGlazedTerracottaSouth,
+        BlueGlazedTerracottaSouth, BrownGlazedTerracottaSouth, GreenGlazedTerracottaSouth,
+        RedGlazedTerracottaSouth, BlackGlazedTerracottaSouth, WhiteGlazedTerracottaWest,
+        OrangeGlazedTerracottaWest, MagentaGlazedTerracottaWest, LightBlueGlazedTerracottaWest,
+        YellowGlazedTerracottaWest, LimeGlazedTerracottaWest, PinkGlazedTerracottaWest,
+        GrayGlazedTerracottaWest, LightGrayGlazedTerracottaWest, CyanGlazedTerracottaWest,
+        PurpleGlazedTerracottaWest, BlueGlazedTerracottaWest, BrownGlazedTerracottaWest,
+        GreenGlazedTerracottaWest, RedGlazedTerracottaWest, BlackGlazedTerracottaWest
+    ],
+    WhiteStainedGlass = 253 => [
+        OrangeStainedGlass, MagentaStainedGlass, LightBlueStainedGlass,
+        YellowStainedGlass, LimeStainedGlass, PinkStainedGlass,
+        GrayStainedGlass, LightGrayStainedGlass, CyanStainedGlass,
+        PurpleStainedGlass, BlueStainedGlass, BrownStainedGlass,
+        GreenStainedGlass, RedStainedGlass, BlackStainedGlass
+    ],
+    WhiteStainedGlassPane = 160 => [
+        OrangeStainedGlassPane, MagentaStainedGlassPane, LightBlueStainedGlassPane,
+        YellowStainedGlassPane, LimeStainedGlassPane, PinkStainedGlassPane,
+        GrayStainedGlassPane, LightGrayStainedGlassPane, CyanStainedGlassPane,
+        PurpleStainedGlassPane, BlueStainedGlassPane, BrownStainedGlassPane,
+        GreenStainedGlassPane, RedStainedGlassPane, BlackStainedGlassPane,
+        WhiteStainedGlassPaneWaterlogged, OrangeStainedGlassPaneWaterlogged, MagentaStainedGlassPaneWaterlogged,
+        LightBlueStainedGlassPaneWaterlogged, YellowStainedGlassPaneWaterlogged, LimeStainedGlassPaneWaterlogged,
+        PinkStainedGlassPaneWaterlogged, GrayStainedGlassPaneWaterlogged, LightGrayStainedGlassPaneWaterlogged,
+        CyanStainedGlassPaneWaterlogged, PurpleStainedGlassPaneWaterlogged, BlueStainedGlassPaneWaterlogged,
+        BrownStainedGlassPaneWaterlogged, GreenStainedGlassPaneWaterlogged, RedStainedGlassPaneWaterlogged,
+        BlackStainedGlassPaneWaterlogged
+    ],
+    WhiteCarpet = 171 => [
+        OrangeCarpet, MagentaCarpet, LightBlueCarpet,
+        YellowCarpet, LimeCarpet, PinkCarpet,
+        GrayCarpet, LightGrayCarpet, CyanCarpet,
+        PurpleCarpet, BlueCarpet, BrownCarpet,
+        GreenCarpet, RedCarpet, BlackCarpet
+    ],
+    ChiseledStoneBricks = 128 => [],
+    SmoothStone = 129 => [],
+    CutSandstone = 130 => [],
+    SmoothSandstone = 131 => [],
+    ChiseledSandstone = 132 => [],
+    EndStoneBricks = 133 => [],
+    RedNetherBricks = 134 => [],
+    CrackedNetherBricks = 135 => [],
+    ChiseledNetherBricks = 136 => [],
+    MossyCobblestoneSlab = 137 => [
+        MossyStoneBrickSlab, SmoothSandstoneSlab, EndStoneBrickSlab, NetherBrickSlab,
+        RedNetherBrickSlab, SmoothStoneSlab, CutSandstoneSlab
+    ],
+    OakSlab = 138 => [SpruceSlab, BirchSlab];
+
+    // In-world forms follow the stack bank. The first six doubles already
+    // have saved IDs and their own historical launch item. Append later
+    // groups after this entire bank, never inside one of its palettes.
+    UpperSlab = Slab => [WetSlab, WetUpperSlab],
+    UpperSandstoneSlab = SandstoneSlab => [WetSandstoneSlab, WetUpperSandstoneSlab],
+    UpperWoodenSlab = WoodenSlab => [WetWoodenSlab, WetUpperWoodenSlab],
+    UpperCobblestoneSlab = CobblestoneSlab => [WetCobblestoneSlab, WetUpperCobblestoneSlab],
+    UpperBrickSlab = BrickSlab => [WetBrickSlab, WetUpperBrickSlab],
+    UpperStoneBrickSlab = StoneBrickSlab => [WetStoneBrickSlab, WetUpperStoneBrickSlab],
+    UpperMossyCobblestoneSlab = MossyCobblestoneSlab => [WetMossyCobblestoneSlab, WetUpperMossyCobblestoneSlab, DoubleMossyCobblestoneSlab],
+    UpperMossyStoneBrickSlab = MossyStoneBrickSlab => [WetMossyStoneBrickSlab, WetUpperMossyStoneBrickSlab, DoubleMossyStoneBrickSlab],
+    UpperSmoothSandstoneSlab = SmoothSandstoneSlab => [WetSmoothSandstoneSlab, WetUpperSmoothSandstoneSlab, DoubleSmoothSandstoneSlab],
+    UpperEndStoneBrickSlab = EndStoneBrickSlab => [WetEndStoneBrickSlab, WetUpperEndStoneBrickSlab, DoubleEndStoneBrickSlab],
+    UpperNetherBrickSlab = NetherBrickSlab => [WetNetherBrickSlab, WetUpperNetherBrickSlab, DoubleNetherBrickSlab],
+    UpperRedNetherBrickSlab = RedNetherBrickSlab => [WetRedNetherBrickSlab, WetUpperRedNetherBrickSlab, DoubleRedNetherBrickSlab],
+    UpperSmoothStoneSlab = SmoothStoneSlab => [WetSmoothStoneSlab, WetUpperSmoothStoneSlab, DoubleSmoothStoneSlab],
+    UpperCutSandstoneSlab = CutSandstoneSlab => [WetCutSandstoneSlab, WetUpperCutSandstoneSlab, DoubleCutSandstoneSlab],
+    UpperOakSlab = OakSlab => [WetOakSlab, WetUpperOakSlab, DoubleOakSlab],
+    UpperSpruceSlab = SpruceSlab => [WetSpruceSlab, WetUpperSpruceSlab, DoubleSpruceSlab],
+    UpperBirchSlab = BirchSlab => [WetBirchSlab, WetUpperBirchSlab, DoubleBirchSlab];
+
+    // Stair item variants. Never insert before existing save banks.
+    StoneStairs = 140 => [MossyCobblestoneStairs, MossyStoneBrickStairs, SandstoneStairs, SmoothSandstoneStairs, EndStoneBrickStairs, RedNetherBrickStairs],
+    OakStairs = 141 => [SpruceStairs, BirchStairs];
+
+    // Four facings in the historical order south, north, east, west.
+    // The original five upright quartets are already saved above.
+    StoneStairsNorth = StoneStairs => [StoneStairsEast, StoneStairsWest],
+    MossyCobblestoneStairsNorth = MossyCobblestoneStairs => [MossyCobblestoneStairsEast, MossyCobblestoneStairsWest],
+    MossyStoneBrickStairsNorth = MossyStoneBrickStairs => [MossyStoneBrickStairsEast, MossyStoneBrickStairsWest],
+    SandstoneStairsNorth = SandstoneStairs => [SandstoneStairsEast, SandstoneStairsWest],
+    SmoothSandstoneStairsNorth = SmoothSandstoneStairs => [SmoothSandstoneStairsEast, SmoothSandstoneStairsWest],
+    EndStoneBrickStairsNorth = EndStoneBrickStairs => [EndStoneBrickStairsEast, EndStoneBrickStairsWest],
+    RedNetherBrickStairsNorth = RedNetherBrickStairs => [RedNetherBrickStairsEast, RedNetherBrickStairsWest],
+    OakStairsNorth = OakStairs => [OakStairsEast, OakStairsWest],
+    SpruceStairsNorth = SpruceStairs => [SpruceStairsEast, SpruceStairsWest],
+    BirchStairsNorth = BirchStairs => [BirchStairsEast, BirchStairsWest],
+    UpperWoodStairs = WoodStairs => [UpperWoodStairsNorth, UpperWoodStairsEast, UpperWoodStairsWest],
+    UpperCobbleStairs = CobbleStairs => [UpperCobbleStairsNorth, UpperCobbleStairsEast, UpperCobbleStairsWest],
+    UpperBrickStairs = BrickStairs => [UpperBrickStairsNorth, UpperBrickStairsEast, UpperBrickStairsWest],
+    UpperStoneBrickStairs = StoneBrickStairs => [UpperStoneBrickStairsNorth, UpperStoneBrickStairsEast, UpperStoneBrickStairsWest],
+    UpperNetherStairs = NetherStairs => [UpperNetherStairsNorth, UpperNetherStairsEast, UpperNetherStairsWest],
+    UpperStoneStairs = StoneStairs => [UpperStoneStairsNorth, UpperStoneStairsEast, UpperStoneStairsWest],
+    UpperMossyCobblestoneStairs = MossyCobblestoneStairs => [UpperMossyCobblestoneStairsNorth, UpperMossyCobblestoneStairsEast, UpperMossyCobblestoneStairsWest],
+    UpperMossyStoneBrickStairs = MossyStoneBrickStairs => [UpperMossyStoneBrickStairsNorth, UpperMossyStoneBrickStairsEast, UpperMossyStoneBrickStairsWest],
+    UpperSandstoneStairs = SandstoneStairs => [UpperSandstoneStairsNorth, UpperSandstoneStairsEast, UpperSandstoneStairsWest],
+    UpperSmoothSandstoneStairs = SmoothSandstoneStairs => [UpperSmoothSandstoneStairsNorth, UpperSmoothSandstoneStairsEast, UpperSmoothSandstoneStairsWest],
+    UpperEndStoneBrickStairs = EndStoneBrickStairs => [UpperEndStoneBrickStairsNorth, UpperEndStoneBrickStairsEast, UpperEndStoneBrickStairsWest],
+    UpperRedNetherBrickStairs = RedNetherBrickStairs => [UpperRedNetherBrickStairsNorth, UpperRedNetherBrickStairsEast, UpperRedNetherBrickStairsWest],
+    UpperOakStairs = OakStairs => [UpperOakStairsNorth, UpperOakStairsEast, UpperOakStairsWest],
+    UpperSpruceStairs = SpruceStairs => [UpperSpruceStairsNorth, UpperSpruceStairsEast, UpperSpruceStairsWest],
+    UpperBirchStairs = BirchStairs => [UpperBirchStairsNorth, UpperBirchStairsEast, UpperBirchStairsWest],
+    WetWoodStairs = WoodStairs => [WetWoodStairsNorth, WetWoodStairsEast, WetWoodStairsWest],
+    WetCobbleStairs = CobbleStairs => [WetCobbleStairsNorth, WetCobbleStairsEast, WetCobbleStairsWest],
+    WetBrickStairs = BrickStairs => [WetBrickStairsNorth, WetBrickStairsEast, WetBrickStairsWest],
+    WetStoneBrickStairs = StoneBrickStairs => [WetStoneBrickStairsNorth, WetStoneBrickStairsEast, WetStoneBrickStairsWest],
+    WetNetherStairs = NetherStairs => [WetNetherStairsNorth, WetNetherStairsEast, WetNetherStairsWest],
+    WetStoneStairs = StoneStairs => [WetStoneStairsNorth, WetStoneStairsEast, WetStoneStairsWest],
+    WetMossyCobblestoneStairs = MossyCobblestoneStairs => [WetMossyCobblestoneStairsNorth, WetMossyCobblestoneStairsEast, WetMossyCobblestoneStairsWest],
+    WetMossyStoneBrickStairs = MossyStoneBrickStairs => [WetMossyStoneBrickStairsNorth, WetMossyStoneBrickStairsEast, WetMossyStoneBrickStairsWest],
+    WetSandstoneStairs = SandstoneStairs => [WetSandstoneStairsNorth, WetSandstoneStairsEast, WetSandstoneStairsWest],
+    WetSmoothSandstoneStairs = SmoothSandstoneStairs => [WetSmoothSandstoneStairsNorth, WetSmoothSandstoneStairsEast, WetSmoothSandstoneStairsWest],
+    WetEndStoneBrickStairs = EndStoneBrickStairs => [WetEndStoneBrickStairsNorth, WetEndStoneBrickStairsEast, WetEndStoneBrickStairsWest],
+    WetRedNetherBrickStairs = RedNetherBrickStairs => [WetRedNetherBrickStairsNorth, WetRedNetherBrickStairsEast, WetRedNetherBrickStairsWest],
+    WetOakStairs = OakStairs => [WetOakStairsNorth, WetOakStairsEast, WetOakStairsWest],
+    WetSpruceStairs = SpruceStairs => [WetSpruceStairsNorth, WetSpruceStairsEast, WetSpruceStairsWest],
+    WetBirchStairs = BirchStairs => [WetBirchStairsNorth, WetBirchStairsEast, WetBirchStairsWest],
+    WetUpperWoodStairs = WoodStairs => [WetUpperWoodStairsNorth, WetUpperWoodStairsEast, WetUpperWoodStairsWest],
+    WetUpperCobbleStairs = CobbleStairs => [WetUpperCobbleStairsNorth, WetUpperCobbleStairsEast, WetUpperCobbleStairsWest],
+    WetUpperBrickStairs = BrickStairs => [WetUpperBrickStairsNorth, WetUpperBrickStairsEast, WetUpperBrickStairsWest],
+    WetUpperStoneBrickStairs = StoneBrickStairs => [WetUpperStoneBrickStairsNorth, WetUpperStoneBrickStairsEast, WetUpperStoneBrickStairsWest],
+    WetUpperNetherStairs = NetherStairs => [WetUpperNetherStairsNorth, WetUpperNetherStairsEast, WetUpperNetherStairsWest],
+    WetUpperStoneStairs = StoneStairs => [WetUpperStoneStairsNorth, WetUpperStoneStairsEast, WetUpperStoneStairsWest],
+    WetUpperMossyCobblestoneStairs = MossyCobblestoneStairs => [WetUpperMossyCobblestoneStairsNorth, WetUpperMossyCobblestoneStairsEast, WetUpperMossyCobblestoneStairsWest],
+    WetUpperMossyStoneBrickStairs = MossyStoneBrickStairs => [WetUpperMossyStoneBrickStairsNorth, WetUpperMossyStoneBrickStairsEast, WetUpperMossyStoneBrickStairsWest],
+    WetUpperSandstoneStairs = SandstoneStairs => [WetUpperSandstoneStairsNorth, WetUpperSandstoneStairsEast, WetUpperSandstoneStairsWest],
+    WetUpperSmoothSandstoneStairs = SmoothSandstoneStairs => [WetUpperSmoothSandstoneStairsNorth, WetUpperSmoothSandstoneStairsEast, WetUpperSmoothSandstoneStairsWest],
+    WetUpperEndStoneBrickStairs = EndStoneBrickStairs => [WetUpperEndStoneBrickStairsNorth, WetUpperEndStoneBrickStairsEast, WetUpperEndStoneBrickStairsWest],
+    WetUpperRedNetherBrickStairs = RedNetherBrickStairs => [WetUpperRedNetherBrickStairsNorth, WetUpperRedNetherBrickStairsEast, WetUpperRedNetherBrickStairsWest],
+    WetUpperOakStairs = OakStairs => [WetUpperOakStairsNorth, WetUpperOakStairsEast, WetUpperOakStairsWest],
+    WetUpperSpruceStairs = SpruceStairs => [WetUpperSpruceStairsNorth, WetUpperSpruceStairsEast, WetUpperSpruceStairsWest],
+    WetUpperBirchStairs = BirchStairs => [WetUpperBirchStairsNorth, WetUpperBirchStairsEast, WetUpperBirchStairsWest];
+
+    EmeraldOre = 142 => [],
+    DeepslateEmeraldOre = 143 => [],
+    EmeraldBlock = 144 => [];
+    ;
+
+    // Append-only color banks. Inventory metadata follows the wool palette.
+    WhiteConcreteSlab = 145 => [
+        OrangeConcreteSlab, MagentaConcreteSlab, LightBlueConcreteSlab,
+        YellowConcreteSlab, LimeConcreteSlab, PinkConcreteSlab,
+        GrayConcreteSlab, LightGrayConcreteSlab, CyanConcreteSlab,
+        PurpleConcreteSlab, BlueConcreteSlab, BrownConcreteSlab,
+        GreenConcreteSlab, RedConcreteSlab, BlackConcreteSlab
+    ],
+    WhiteConcreteStairs = 146 => [
+        OrangeConcreteStairs, MagentaConcreteStairs, LightBlueConcreteStairs,
+        YellowConcreteStairs, LimeConcreteStairs, PinkConcreteStairs,
+        GrayConcreteStairs, LightGrayConcreteStairs, CyanConcreteStairs,
+        PurpleConcreteStairs, BlueConcreteStairs, BrownConcreteStairs,
+        GreenConcreteStairs, RedConcreteStairs, BlackConcreteStairs
+    ],
+    WhiteWoolSlab = 147 => [
+        OrangeWoolSlab, MagentaWoolSlab, LightBlueWoolSlab,
+        YellowWoolSlab, LimeWoolSlab, PinkWoolSlab,
+        GrayWoolSlab, LightGrayWoolSlab, CyanWoolSlab,
+        PurpleWoolSlab, BlueWoolSlab, BrownWoolSlab,
+        GreenWoolSlab, RedWoolSlab, BlackWoolSlab
+    ],
+    WhiteWoolStairs = 148 => [
+        OrangeWoolStairs, MagentaWoolStairs, LightBlueWoolStairs,
+        YellowWoolStairs, LimeWoolStairs, PinkWoolStairs,
+        GrayWoolStairs, LightGrayWoolStairs, CyanWoolStairs,
+        PurpleWoolStairs, BlueWoolStairs, BrownWoolStairs,
+        GreenWoolStairs, RedWoolStairs, BlackWoolStairs
+    ];
+
+    // Save the additional slab and stair forms under their portable item.
+    UpperWhiteConcreteSlab = WhiteConcreteSlab => [WetWhiteConcreteSlab, WetUpperWhiteConcreteSlab, DoubleWhiteConcreteSlab],
+    UpperOrangeConcreteSlab = OrangeConcreteSlab => [WetOrangeConcreteSlab, WetUpperOrangeConcreteSlab, DoubleOrangeConcreteSlab],
+    UpperMagentaConcreteSlab = MagentaConcreteSlab => [WetMagentaConcreteSlab, WetUpperMagentaConcreteSlab, DoubleMagentaConcreteSlab],
+    UpperLightBlueConcreteSlab = LightBlueConcreteSlab => [WetLightBlueConcreteSlab, WetUpperLightBlueConcreteSlab, DoubleLightBlueConcreteSlab],
+    UpperYellowConcreteSlab = YellowConcreteSlab => [WetYellowConcreteSlab, WetUpperYellowConcreteSlab, DoubleYellowConcreteSlab],
+    UpperLimeConcreteSlab = LimeConcreteSlab => [WetLimeConcreteSlab, WetUpperLimeConcreteSlab, DoubleLimeConcreteSlab],
+    UpperPinkConcreteSlab = PinkConcreteSlab => [WetPinkConcreteSlab, WetUpperPinkConcreteSlab, DoublePinkConcreteSlab],
+    UpperGrayConcreteSlab = GrayConcreteSlab => [WetGrayConcreteSlab, WetUpperGrayConcreteSlab, DoubleGrayConcreteSlab],
+    UpperLightGrayConcreteSlab = LightGrayConcreteSlab => [WetLightGrayConcreteSlab, WetUpperLightGrayConcreteSlab, DoubleLightGrayConcreteSlab],
+    UpperCyanConcreteSlab = CyanConcreteSlab => [WetCyanConcreteSlab, WetUpperCyanConcreteSlab, DoubleCyanConcreteSlab],
+    UpperPurpleConcreteSlab = PurpleConcreteSlab => [WetPurpleConcreteSlab, WetUpperPurpleConcreteSlab, DoublePurpleConcreteSlab],
+    UpperBlueConcreteSlab = BlueConcreteSlab => [WetBlueConcreteSlab, WetUpperBlueConcreteSlab, DoubleBlueConcreteSlab],
+    UpperBrownConcreteSlab = BrownConcreteSlab => [WetBrownConcreteSlab, WetUpperBrownConcreteSlab, DoubleBrownConcreteSlab],
+    UpperGreenConcreteSlab = GreenConcreteSlab => [WetGreenConcreteSlab, WetUpperGreenConcreteSlab, DoubleGreenConcreteSlab],
+    UpperRedConcreteSlab = RedConcreteSlab => [WetRedConcreteSlab, WetUpperRedConcreteSlab, DoubleRedConcreteSlab],
+    UpperBlackConcreteSlab = BlackConcreteSlab => [WetBlackConcreteSlab, WetUpperBlackConcreteSlab, DoubleBlackConcreteSlab],
+    WhiteConcreteStairsNorth = WhiteConcreteStairs => [WhiteConcreteStairsEast, WhiteConcreteStairsWest],
+    UpperWhiteConcreteStairs = WhiteConcreteStairs => [UpperWhiteConcreteStairsNorth, UpperWhiteConcreteStairsEast, UpperWhiteConcreteStairsWest],
+    WetWhiteConcreteStairs = WhiteConcreteStairs => [WetWhiteConcreteStairsNorth, WetWhiteConcreteStairsEast, WetWhiteConcreteStairsWest],
+    WetUpperWhiteConcreteStairs = WhiteConcreteStairs => [WetUpperWhiteConcreteStairsNorth, WetUpperWhiteConcreteStairsEast, WetUpperWhiteConcreteStairsWest],
+    OrangeConcreteStairsNorth = OrangeConcreteStairs => [OrangeConcreteStairsEast, OrangeConcreteStairsWest],
+    UpperOrangeConcreteStairs = OrangeConcreteStairs => [UpperOrangeConcreteStairsNorth, UpperOrangeConcreteStairsEast, UpperOrangeConcreteStairsWest],
+    WetOrangeConcreteStairs = OrangeConcreteStairs => [WetOrangeConcreteStairsNorth, WetOrangeConcreteStairsEast, WetOrangeConcreteStairsWest],
+    WetUpperOrangeConcreteStairs = OrangeConcreteStairs => [WetUpperOrangeConcreteStairsNorth, WetUpperOrangeConcreteStairsEast, WetUpperOrangeConcreteStairsWest],
+    MagentaConcreteStairsNorth = MagentaConcreteStairs => [MagentaConcreteStairsEast, MagentaConcreteStairsWest],
+    UpperMagentaConcreteStairs = MagentaConcreteStairs => [UpperMagentaConcreteStairsNorth, UpperMagentaConcreteStairsEast, UpperMagentaConcreteStairsWest],
+    WetMagentaConcreteStairs = MagentaConcreteStairs => [WetMagentaConcreteStairsNorth, WetMagentaConcreteStairsEast, WetMagentaConcreteStairsWest],
+    WetUpperMagentaConcreteStairs = MagentaConcreteStairs => [WetUpperMagentaConcreteStairsNorth, WetUpperMagentaConcreteStairsEast, WetUpperMagentaConcreteStairsWest],
+    LightBlueConcreteStairsNorth = LightBlueConcreteStairs => [LightBlueConcreteStairsEast, LightBlueConcreteStairsWest],
+    UpperLightBlueConcreteStairs = LightBlueConcreteStairs => [UpperLightBlueConcreteStairsNorth, UpperLightBlueConcreteStairsEast, UpperLightBlueConcreteStairsWest],
+    WetLightBlueConcreteStairs = LightBlueConcreteStairs => [WetLightBlueConcreteStairsNorth, WetLightBlueConcreteStairsEast, WetLightBlueConcreteStairsWest],
+    WetUpperLightBlueConcreteStairs = LightBlueConcreteStairs => [WetUpperLightBlueConcreteStairsNorth, WetUpperLightBlueConcreteStairsEast, WetUpperLightBlueConcreteStairsWest],
+    YellowConcreteStairsNorth = YellowConcreteStairs => [YellowConcreteStairsEast, YellowConcreteStairsWest],
+    UpperYellowConcreteStairs = YellowConcreteStairs => [UpperYellowConcreteStairsNorth, UpperYellowConcreteStairsEast, UpperYellowConcreteStairsWest],
+    WetYellowConcreteStairs = YellowConcreteStairs => [WetYellowConcreteStairsNorth, WetYellowConcreteStairsEast, WetYellowConcreteStairsWest],
+    WetUpperYellowConcreteStairs = YellowConcreteStairs => [WetUpperYellowConcreteStairsNorth, WetUpperYellowConcreteStairsEast, WetUpperYellowConcreteStairsWest],
+    LimeConcreteStairsNorth = LimeConcreteStairs => [LimeConcreteStairsEast, LimeConcreteStairsWest],
+    UpperLimeConcreteStairs = LimeConcreteStairs => [UpperLimeConcreteStairsNorth, UpperLimeConcreteStairsEast, UpperLimeConcreteStairsWest],
+    WetLimeConcreteStairs = LimeConcreteStairs => [WetLimeConcreteStairsNorth, WetLimeConcreteStairsEast, WetLimeConcreteStairsWest],
+    WetUpperLimeConcreteStairs = LimeConcreteStairs => [WetUpperLimeConcreteStairsNorth, WetUpperLimeConcreteStairsEast, WetUpperLimeConcreteStairsWest],
+    PinkConcreteStairsNorth = PinkConcreteStairs => [PinkConcreteStairsEast, PinkConcreteStairsWest],
+    UpperPinkConcreteStairs = PinkConcreteStairs => [UpperPinkConcreteStairsNorth, UpperPinkConcreteStairsEast, UpperPinkConcreteStairsWest],
+    WetPinkConcreteStairs = PinkConcreteStairs => [WetPinkConcreteStairsNorth, WetPinkConcreteStairsEast, WetPinkConcreteStairsWest],
+    WetUpperPinkConcreteStairs = PinkConcreteStairs => [WetUpperPinkConcreteStairsNorth, WetUpperPinkConcreteStairsEast, WetUpperPinkConcreteStairsWest],
+    GrayConcreteStairsNorth = GrayConcreteStairs => [GrayConcreteStairsEast, GrayConcreteStairsWest],
+    UpperGrayConcreteStairs = GrayConcreteStairs => [UpperGrayConcreteStairsNorth, UpperGrayConcreteStairsEast, UpperGrayConcreteStairsWest],
+    WetGrayConcreteStairs = GrayConcreteStairs => [WetGrayConcreteStairsNorth, WetGrayConcreteStairsEast, WetGrayConcreteStairsWest],
+    WetUpperGrayConcreteStairs = GrayConcreteStairs => [WetUpperGrayConcreteStairsNorth, WetUpperGrayConcreteStairsEast, WetUpperGrayConcreteStairsWest],
+    LightGrayConcreteStairsNorth = LightGrayConcreteStairs => [LightGrayConcreteStairsEast, LightGrayConcreteStairsWest],
+    UpperLightGrayConcreteStairs = LightGrayConcreteStairs => [UpperLightGrayConcreteStairsNorth, UpperLightGrayConcreteStairsEast, UpperLightGrayConcreteStairsWest],
+    WetLightGrayConcreteStairs = LightGrayConcreteStairs => [WetLightGrayConcreteStairsNorth, WetLightGrayConcreteStairsEast, WetLightGrayConcreteStairsWest],
+    WetUpperLightGrayConcreteStairs = LightGrayConcreteStairs => [WetUpperLightGrayConcreteStairsNorth, WetUpperLightGrayConcreteStairsEast, WetUpperLightGrayConcreteStairsWest],
+    CyanConcreteStairsNorth = CyanConcreteStairs => [CyanConcreteStairsEast, CyanConcreteStairsWest],
+    UpperCyanConcreteStairs = CyanConcreteStairs => [UpperCyanConcreteStairsNorth, UpperCyanConcreteStairsEast, UpperCyanConcreteStairsWest],
+    WetCyanConcreteStairs = CyanConcreteStairs => [WetCyanConcreteStairsNorth, WetCyanConcreteStairsEast, WetCyanConcreteStairsWest],
+    WetUpperCyanConcreteStairs = CyanConcreteStairs => [WetUpperCyanConcreteStairsNorth, WetUpperCyanConcreteStairsEast, WetUpperCyanConcreteStairsWest],
+    PurpleConcreteStairsNorth = PurpleConcreteStairs => [PurpleConcreteStairsEast, PurpleConcreteStairsWest],
+    UpperPurpleConcreteStairs = PurpleConcreteStairs => [UpperPurpleConcreteStairsNorth, UpperPurpleConcreteStairsEast, UpperPurpleConcreteStairsWest],
+    WetPurpleConcreteStairs = PurpleConcreteStairs => [WetPurpleConcreteStairsNorth, WetPurpleConcreteStairsEast, WetPurpleConcreteStairsWest],
+    WetUpperPurpleConcreteStairs = PurpleConcreteStairs => [WetUpperPurpleConcreteStairsNorth, WetUpperPurpleConcreteStairsEast, WetUpperPurpleConcreteStairsWest],
+    BlueConcreteStairsNorth = BlueConcreteStairs => [BlueConcreteStairsEast, BlueConcreteStairsWest],
+    UpperBlueConcreteStairs = BlueConcreteStairs => [UpperBlueConcreteStairsNorth, UpperBlueConcreteStairsEast, UpperBlueConcreteStairsWest],
+    WetBlueConcreteStairs = BlueConcreteStairs => [WetBlueConcreteStairsNorth, WetBlueConcreteStairsEast, WetBlueConcreteStairsWest],
+    WetUpperBlueConcreteStairs = BlueConcreteStairs => [WetUpperBlueConcreteStairsNorth, WetUpperBlueConcreteStairsEast, WetUpperBlueConcreteStairsWest],
+    BrownConcreteStairsNorth = BrownConcreteStairs => [BrownConcreteStairsEast, BrownConcreteStairsWest],
+    UpperBrownConcreteStairs = BrownConcreteStairs => [UpperBrownConcreteStairsNorth, UpperBrownConcreteStairsEast, UpperBrownConcreteStairsWest],
+    WetBrownConcreteStairs = BrownConcreteStairs => [WetBrownConcreteStairsNorth, WetBrownConcreteStairsEast, WetBrownConcreteStairsWest],
+    WetUpperBrownConcreteStairs = BrownConcreteStairs => [WetUpperBrownConcreteStairsNorth, WetUpperBrownConcreteStairsEast, WetUpperBrownConcreteStairsWest],
+    GreenConcreteStairsNorth = GreenConcreteStairs => [GreenConcreteStairsEast, GreenConcreteStairsWest],
+    UpperGreenConcreteStairs = GreenConcreteStairs => [UpperGreenConcreteStairsNorth, UpperGreenConcreteStairsEast, UpperGreenConcreteStairsWest],
+    WetGreenConcreteStairs = GreenConcreteStairs => [WetGreenConcreteStairsNorth, WetGreenConcreteStairsEast, WetGreenConcreteStairsWest],
+    WetUpperGreenConcreteStairs = GreenConcreteStairs => [WetUpperGreenConcreteStairsNorth, WetUpperGreenConcreteStairsEast, WetUpperGreenConcreteStairsWest],
+    RedConcreteStairsNorth = RedConcreteStairs => [RedConcreteStairsEast, RedConcreteStairsWest],
+    UpperRedConcreteStairs = RedConcreteStairs => [UpperRedConcreteStairsNorth, UpperRedConcreteStairsEast, UpperRedConcreteStairsWest],
+    WetRedConcreteStairs = RedConcreteStairs => [WetRedConcreteStairsNorth, WetRedConcreteStairsEast, WetRedConcreteStairsWest],
+    WetUpperRedConcreteStairs = RedConcreteStairs => [WetUpperRedConcreteStairsNorth, WetUpperRedConcreteStairsEast, WetUpperRedConcreteStairsWest],
+    BlackConcreteStairsNorth = BlackConcreteStairs => [BlackConcreteStairsEast, BlackConcreteStairsWest],
+    UpperBlackConcreteStairs = BlackConcreteStairs => [UpperBlackConcreteStairsNorth, UpperBlackConcreteStairsEast, UpperBlackConcreteStairsWest],
+    WetBlackConcreteStairs = BlackConcreteStairs => [WetBlackConcreteStairsNorth, WetBlackConcreteStairsEast, WetBlackConcreteStairsWest],
+    WetUpperBlackConcreteStairs = BlackConcreteStairs => [WetUpperBlackConcreteStairsNorth, WetUpperBlackConcreteStairsEast, WetUpperBlackConcreteStairsWest],
+    UpperWhiteWoolSlab = WhiteWoolSlab => [WetWhiteWoolSlab, WetUpperWhiteWoolSlab, DoubleWhiteWoolSlab],
+    UpperOrangeWoolSlab = OrangeWoolSlab => [WetOrangeWoolSlab, WetUpperOrangeWoolSlab, DoubleOrangeWoolSlab],
+    UpperMagentaWoolSlab = MagentaWoolSlab => [WetMagentaWoolSlab, WetUpperMagentaWoolSlab, DoubleMagentaWoolSlab],
+    UpperLightBlueWoolSlab = LightBlueWoolSlab => [WetLightBlueWoolSlab, WetUpperLightBlueWoolSlab, DoubleLightBlueWoolSlab],
+    UpperYellowWoolSlab = YellowWoolSlab => [WetYellowWoolSlab, WetUpperYellowWoolSlab, DoubleYellowWoolSlab],
+    UpperLimeWoolSlab = LimeWoolSlab => [WetLimeWoolSlab, WetUpperLimeWoolSlab, DoubleLimeWoolSlab],
+    UpperPinkWoolSlab = PinkWoolSlab => [WetPinkWoolSlab, WetUpperPinkWoolSlab, DoublePinkWoolSlab],
+    UpperGrayWoolSlab = GrayWoolSlab => [WetGrayWoolSlab, WetUpperGrayWoolSlab, DoubleGrayWoolSlab],
+    UpperLightGrayWoolSlab = LightGrayWoolSlab => [WetLightGrayWoolSlab, WetUpperLightGrayWoolSlab, DoubleLightGrayWoolSlab],
+    UpperCyanWoolSlab = CyanWoolSlab => [WetCyanWoolSlab, WetUpperCyanWoolSlab, DoubleCyanWoolSlab],
+    UpperPurpleWoolSlab = PurpleWoolSlab => [WetPurpleWoolSlab, WetUpperPurpleWoolSlab, DoublePurpleWoolSlab],
+    UpperBlueWoolSlab = BlueWoolSlab => [WetBlueWoolSlab, WetUpperBlueWoolSlab, DoubleBlueWoolSlab],
+    UpperBrownWoolSlab = BrownWoolSlab => [WetBrownWoolSlab, WetUpperBrownWoolSlab, DoubleBrownWoolSlab],
+    UpperGreenWoolSlab = GreenWoolSlab => [WetGreenWoolSlab, WetUpperGreenWoolSlab, DoubleGreenWoolSlab],
+    UpperRedWoolSlab = RedWoolSlab => [WetRedWoolSlab, WetUpperRedWoolSlab, DoubleRedWoolSlab],
+    UpperBlackWoolSlab = BlackWoolSlab => [WetBlackWoolSlab, WetUpperBlackWoolSlab, DoubleBlackWoolSlab],
+    WhiteWoolStairsNorth = WhiteWoolStairs => [WhiteWoolStairsEast, WhiteWoolStairsWest],
+    UpperWhiteWoolStairs = WhiteWoolStairs => [UpperWhiteWoolStairsNorth, UpperWhiteWoolStairsEast, UpperWhiteWoolStairsWest],
+    WetWhiteWoolStairs = WhiteWoolStairs => [WetWhiteWoolStairsNorth, WetWhiteWoolStairsEast, WetWhiteWoolStairsWest],
+    WetUpperWhiteWoolStairs = WhiteWoolStairs => [WetUpperWhiteWoolStairsNorth, WetUpperWhiteWoolStairsEast, WetUpperWhiteWoolStairsWest],
+    OrangeWoolStairsNorth = OrangeWoolStairs => [OrangeWoolStairsEast, OrangeWoolStairsWest],
+    UpperOrangeWoolStairs = OrangeWoolStairs => [UpperOrangeWoolStairsNorth, UpperOrangeWoolStairsEast, UpperOrangeWoolStairsWest],
+    WetOrangeWoolStairs = OrangeWoolStairs => [WetOrangeWoolStairsNorth, WetOrangeWoolStairsEast, WetOrangeWoolStairsWest],
+    WetUpperOrangeWoolStairs = OrangeWoolStairs => [WetUpperOrangeWoolStairsNorth, WetUpperOrangeWoolStairsEast, WetUpperOrangeWoolStairsWest],
+    MagentaWoolStairsNorth = MagentaWoolStairs => [MagentaWoolStairsEast, MagentaWoolStairsWest],
+    UpperMagentaWoolStairs = MagentaWoolStairs => [UpperMagentaWoolStairsNorth, UpperMagentaWoolStairsEast, UpperMagentaWoolStairsWest],
+    WetMagentaWoolStairs = MagentaWoolStairs => [WetMagentaWoolStairsNorth, WetMagentaWoolStairsEast, WetMagentaWoolStairsWest],
+    WetUpperMagentaWoolStairs = MagentaWoolStairs => [WetUpperMagentaWoolStairsNorth, WetUpperMagentaWoolStairsEast, WetUpperMagentaWoolStairsWest],
+    LightBlueWoolStairsNorth = LightBlueWoolStairs => [LightBlueWoolStairsEast, LightBlueWoolStairsWest],
+    UpperLightBlueWoolStairs = LightBlueWoolStairs => [UpperLightBlueWoolStairsNorth, UpperLightBlueWoolStairsEast, UpperLightBlueWoolStairsWest],
+    WetLightBlueWoolStairs = LightBlueWoolStairs => [WetLightBlueWoolStairsNorth, WetLightBlueWoolStairsEast, WetLightBlueWoolStairsWest],
+    WetUpperLightBlueWoolStairs = LightBlueWoolStairs => [WetUpperLightBlueWoolStairsNorth, WetUpperLightBlueWoolStairsEast, WetUpperLightBlueWoolStairsWest],
+    YellowWoolStairsNorth = YellowWoolStairs => [YellowWoolStairsEast, YellowWoolStairsWest],
+    UpperYellowWoolStairs = YellowWoolStairs => [UpperYellowWoolStairsNorth, UpperYellowWoolStairsEast, UpperYellowWoolStairsWest],
+    WetYellowWoolStairs = YellowWoolStairs => [WetYellowWoolStairsNorth, WetYellowWoolStairsEast, WetYellowWoolStairsWest],
+    WetUpperYellowWoolStairs = YellowWoolStairs => [WetUpperYellowWoolStairsNorth, WetUpperYellowWoolStairsEast, WetUpperYellowWoolStairsWest],
+    LimeWoolStairsNorth = LimeWoolStairs => [LimeWoolStairsEast, LimeWoolStairsWest],
+    UpperLimeWoolStairs = LimeWoolStairs => [UpperLimeWoolStairsNorth, UpperLimeWoolStairsEast, UpperLimeWoolStairsWest],
+    WetLimeWoolStairs = LimeWoolStairs => [WetLimeWoolStairsNorth, WetLimeWoolStairsEast, WetLimeWoolStairsWest],
+    WetUpperLimeWoolStairs = LimeWoolStairs => [WetUpperLimeWoolStairsNorth, WetUpperLimeWoolStairsEast, WetUpperLimeWoolStairsWest],
+    PinkWoolStairsNorth = PinkWoolStairs => [PinkWoolStairsEast, PinkWoolStairsWest],
+    UpperPinkWoolStairs = PinkWoolStairs => [UpperPinkWoolStairsNorth, UpperPinkWoolStairsEast, UpperPinkWoolStairsWest],
+    WetPinkWoolStairs = PinkWoolStairs => [WetPinkWoolStairsNorth, WetPinkWoolStairsEast, WetPinkWoolStairsWest],
+    WetUpperPinkWoolStairs = PinkWoolStairs => [WetUpperPinkWoolStairsNorth, WetUpperPinkWoolStairsEast, WetUpperPinkWoolStairsWest],
+    GrayWoolStairsNorth = GrayWoolStairs => [GrayWoolStairsEast, GrayWoolStairsWest],
+    UpperGrayWoolStairs = GrayWoolStairs => [UpperGrayWoolStairsNorth, UpperGrayWoolStairsEast, UpperGrayWoolStairsWest],
+    WetGrayWoolStairs = GrayWoolStairs => [WetGrayWoolStairsNorth, WetGrayWoolStairsEast, WetGrayWoolStairsWest],
+    WetUpperGrayWoolStairs = GrayWoolStairs => [WetUpperGrayWoolStairsNorth, WetUpperGrayWoolStairsEast, WetUpperGrayWoolStairsWest],
+    LightGrayWoolStairsNorth = LightGrayWoolStairs => [LightGrayWoolStairsEast, LightGrayWoolStairsWest],
+    UpperLightGrayWoolStairs = LightGrayWoolStairs => [UpperLightGrayWoolStairsNorth, UpperLightGrayWoolStairsEast, UpperLightGrayWoolStairsWest],
+    WetLightGrayWoolStairs = LightGrayWoolStairs => [WetLightGrayWoolStairsNorth, WetLightGrayWoolStairsEast, WetLightGrayWoolStairsWest],
+    WetUpperLightGrayWoolStairs = LightGrayWoolStairs => [WetUpperLightGrayWoolStairsNorth, WetUpperLightGrayWoolStairsEast, WetUpperLightGrayWoolStairsWest],
+    CyanWoolStairsNorth = CyanWoolStairs => [CyanWoolStairsEast, CyanWoolStairsWest],
+    UpperCyanWoolStairs = CyanWoolStairs => [UpperCyanWoolStairsNorth, UpperCyanWoolStairsEast, UpperCyanWoolStairsWest],
+    WetCyanWoolStairs = CyanWoolStairs => [WetCyanWoolStairsNorth, WetCyanWoolStairsEast, WetCyanWoolStairsWest],
+    WetUpperCyanWoolStairs = CyanWoolStairs => [WetUpperCyanWoolStairsNorth, WetUpperCyanWoolStairsEast, WetUpperCyanWoolStairsWest],
+    PurpleWoolStairsNorth = PurpleWoolStairs => [PurpleWoolStairsEast, PurpleWoolStairsWest],
+    UpperPurpleWoolStairs = PurpleWoolStairs => [UpperPurpleWoolStairsNorth, UpperPurpleWoolStairsEast, UpperPurpleWoolStairsWest],
+    WetPurpleWoolStairs = PurpleWoolStairs => [WetPurpleWoolStairsNorth, WetPurpleWoolStairsEast, WetPurpleWoolStairsWest],
+    WetUpperPurpleWoolStairs = PurpleWoolStairs => [WetUpperPurpleWoolStairsNorth, WetUpperPurpleWoolStairsEast, WetUpperPurpleWoolStairsWest],
+    BlueWoolStairsNorth = BlueWoolStairs => [BlueWoolStairsEast, BlueWoolStairsWest],
+    UpperBlueWoolStairs = BlueWoolStairs => [UpperBlueWoolStairsNorth, UpperBlueWoolStairsEast, UpperBlueWoolStairsWest],
+    WetBlueWoolStairs = BlueWoolStairs => [WetBlueWoolStairsNorth, WetBlueWoolStairsEast, WetBlueWoolStairsWest],
+    WetUpperBlueWoolStairs = BlueWoolStairs => [WetUpperBlueWoolStairsNorth, WetUpperBlueWoolStairsEast, WetUpperBlueWoolStairsWest],
+    BrownWoolStairsNorth = BrownWoolStairs => [BrownWoolStairsEast, BrownWoolStairsWest],
+    UpperBrownWoolStairs = BrownWoolStairs => [UpperBrownWoolStairsNorth, UpperBrownWoolStairsEast, UpperBrownWoolStairsWest],
+    WetBrownWoolStairs = BrownWoolStairs => [WetBrownWoolStairsNorth, WetBrownWoolStairsEast, WetBrownWoolStairsWest],
+    WetUpperBrownWoolStairs = BrownWoolStairs => [WetUpperBrownWoolStairsNorth, WetUpperBrownWoolStairsEast, WetUpperBrownWoolStairsWest],
+    GreenWoolStairsNorth = GreenWoolStairs => [GreenWoolStairsEast, GreenWoolStairsWest],
+    UpperGreenWoolStairs = GreenWoolStairs => [UpperGreenWoolStairsNorth, UpperGreenWoolStairsEast, UpperGreenWoolStairsWest],
+    WetGreenWoolStairs = GreenWoolStairs => [WetGreenWoolStairsNorth, WetGreenWoolStairsEast, WetGreenWoolStairsWest],
+    WetUpperGreenWoolStairs = GreenWoolStairs => [WetUpperGreenWoolStairsNorth, WetUpperGreenWoolStairsEast, WetUpperGreenWoolStairsWest],
+    RedWoolStairsNorth = RedWoolStairs => [RedWoolStairsEast, RedWoolStairsWest],
+    UpperRedWoolStairs = RedWoolStairs => [UpperRedWoolStairsNorth, UpperRedWoolStairsEast, UpperRedWoolStairsWest],
+    WetRedWoolStairs = RedWoolStairs => [WetRedWoolStairsNorth, WetRedWoolStairsEast, WetRedWoolStairsWest],
+    WetUpperRedWoolStairs = RedWoolStairs => [WetUpperRedWoolStairsNorth, WetUpperRedWoolStairsEast, WetUpperRedWoolStairsWest],
+    BlackWoolStairsNorth = BlackWoolStairs => [BlackWoolStairsEast, BlackWoolStairsWest],
+    UpperBlackWoolStairs = BlackWoolStairs => [UpperBlackWoolStairsNorth, UpperBlackWoolStairsEast, UpperBlackWoolStairsWest],
+    WetBlackWoolStairs = BlackWoolStairs => [WetBlackWoolStairsNorth, WetBlackWoolStairsEast, WetBlackWoolStairsWest],
+    WetUpperBlackWoolStairs = BlackWoolStairs => [WetUpperBlackWoolStairsNorth, WetUpperBlackWoolStairsEast, WetUpperBlackWoolStairsWest];
 }
 
 mod orientation;
+mod slabs;
+mod stairs;
 impl Block {
     /// Stable registry index for saves and network overlays. Item IDs are separate.
     pub const fn state_id(self) -> u16 {
@@ -323,54 +910,52 @@ impl Block {
         Self::ALL.get(usize::from(id)).copied()
     }
 
+    /// Each serving is part of the terrain. A second player, a new chunk
+    /// subscriber and a restored world all see the same remaining portions.
+    pub const fn cake(slices: u8) -> Self {
+        match slices {
+            0 => Self::Air,
+            1..=5 => Self::ALL[Self::CakeOne as usize + slices as usize - 1],
+            6 => Self::Cake,
+            _ => panic!("invalid slice count"),
+        }
+    }
+    pub const fn cake_slices(self) -> Option<u8> {
+        match self {
+            Self::Cake => Some(6),
+            Self::CakeOne | Self::CakeTwo | Self::CakeThree | Self::CakeFour | Self::CakeFive => {
+                Some((self as u16 - Self::CakeOne as u16 + 1) as u8)
+            }
+            _ => None,
+        }
+    }
+
+    /// Water stays in the terrain patch. The portable item always places
+    /// the original empty vessel, even when picked from a filled one.
+    pub const fn cauldron(level: u8) -> Self {
+        match level {
+            0 => Self::Cauldron,
+            1 => Self::CauldronOne,
+            2 => Self::CauldronTwo,
+            3 => Self::CauldronFull,
+            _ => panic!("invalid cauldron level"),
+        }
+    }
+    pub const fn cauldron_level(self) -> Option<u8> {
+        match self {
+            Self::Cauldron => Some(0),
+            Self::CauldronOne => Some(1),
+            Self::CauldronTwo => Some(2),
+            Self::CauldronFull => Some(3),
+            _ => None,
+        }
+    }
+
     pub const fn tideglass(level: u8) -> Self {
         assert!(level <= 15);
         Self::ALL[Self::Tideglass as usize + level as usize]
     }
 
-    // Cell states encode orientation, item metadata only encodes material.
-    const STAIRS: [[Self; 4]; 5] = [
-        [
-            Self::WoodStairs,
-            Self::WoodStairsNorth,
-            Self::WoodStairsEast,
-            Self::WoodStairsWest,
-        ],
-        [
-            Self::CobbleStairs,
-            Self::CobbleStairsNorth,
-            Self::CobbleStairsEast,
-            Self::CobbleStairsWest,
-        ],
-        [
-            Self::BrickStairs,
-            Self::BrickStairsNorth,
-            Self::BrickStairsEast,
-            Self::BrickStairsWest,
-        ],
-        [
-            Self::StoneBrickStairs,
-            Self::StoneBrickStairsNorth,
-            Self::StoneBrickStairsEast,
-            Self::StoneBrickStairsWest,
-        ],
-        [
-            Self::NetherStairs,
-            Self::NetherStairsNorth,
-            Self::NetherStairsEast,
-            Self::NetherStairsWest,
-        ],
-    ];
-    fn stair_family(self) -> Option<&'static [Self; 4]> {
-        match self.launch_id() {
-            53 => Some(&Self::STAIRS[0]),
-            67 => Some(&Self::STAIRS[1]),
-            108 => Some(&Self::STAIRS[2]),
-            109 => Some(&Self::STAIRS[3]),
-            114 => Some(&Self::STAIRS[4]),
-            _ => None,
-        }
-    }
     pub fn facing(self, [x, y, z]: [f32; 3]) -> Self {
         if let Some(device) = self.aimed_device([x, y, z]) {
             return device;
@@ -383,21 +968,10 @@ impl Block {
         } else {
             0
         };
-        if let Some(row) = self.stair_family() {
-            return row[[1, 2, 0, 3][turn]];
+        if let Some(stair) = self.stair() {
+            return stair.block(turn as u8, stair.upper, stair.wet);
         }
         self.turn_to(turn)
-    }
-    pub(crate) fn stair_half(self) -> ([u8; 3], [u8; 3]) {
-        match self
-            .stair_family()
-            .and_then(|row| row.iter().position(|b| *b == self))
-        {
-            Some(1) => ([0, 8, 0], [16, 16, 8]),
-            Some(2) => ([8, 8, 0], [16, 16, 16]),
-            Some(3) => ([0, 8, 0], [8, 16, 16]),
-            _ => ([0, 8, 8], [16, 16, 16]),
-        }
     }
     fn variants(id: u16) -> &'static [Self] {
         match id {
@@ -419,6 +993,7 @@ impl Block {
                 Self::RedWool,
                 Self::BlackWool,
             ],
+            5 => &[Self::Planks, Self::SprucePlanks, Self::BirchPlanks],
             17 => &[Self::Log, Self::SpruceLog, Self::BirchLog],
             18 => &[Self::Leaves, Self::SpruceLeaves, Self::BirchLeaves],
             6 => &[Self::Sapling, Self::SpruceSapling, Self::BirchSapling],
@@ -444,10 +1019,45 @@ impl Block {
                 Self::DoubleBrickSlab,
                 Self::DoubleStoneBrickSlab,
             ],
-            _ => &[],
+            _ => Self::palette(id),
         }
     }
+    /// Glazed blocks have one color palette per compass direction, starting
+    /// at north. Only the color goes into the inventory.
+    pub fn glaze_turn(self) -> Option<u8> {
+        (self.launch_id() == 235)
+            .then(|| ((self as usize - Self::WhiteGlazedTerracotta as usize) / 16) as u8)
+    }
+
+    /// Wet panes are a second bank of states, never additional stack colors.
+    pub fn with_pane_water(self, wet: bool) -> Self {
+        if self.launch_id() == 160 {
+            Self::palette(160)[16 * usize::from(wet) + usize::from(self.variant())]
+        } else {
+            self
+        }
+    }
+
+    pub fn hardened(self) -> Option<Self> {
+        if self.launch_id() != 252 {
+            return None;
+        }
+        Self::from_item(251, u64::from(self.variant()))
+    }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
+        let palette = Self::palette(id);
+        if !palette.is_empty() {
+            if metadata >= 16 {
+                return None;
+            }
+            return palette.get(usize::try_from(metadata).ok()?).copied();
+        }
+        if id == 26 && metadata != 0 {
+            return (metadata < 16).then(|| Self::bed_state(metadata as usize, 0, false));
+        }
+        if matches!(id, 43 | 44) && metadata >= 6 {
+            return None;
+        }
         let variants = Self::variants(id);
         if variants.is_empty() {
             Self::from_launch_id(id)
@@ -456,7 +1066,22 @@ impl Block {
         }
     }
     pub fn variant(self) -> u8 {
+        if self.launch_id() == 26 {
+            return (self.bed_offset() / 8) as u8;
+        }
+        if let Some(stair) = self.stair() {
+            return stair.meta();
+        }
+        if let Some(slab) = self.slab() {
+            return slab.meta;
+        }
         match self {
+            _ if self.is_waterlogged() => {
+                return (self as usize - Self::WhiteStainedGlassPaneWaterlogged as usize) as u8;
+            }
+            _ if self.launch_id() == 235 => {
+                return ((self as usize - Self::WhiteGlazedTerracotta as usize) % 16) as u8;
+            }
             Self::PlacedSpruceLeaves => return 1,
             Self::PlacedBirchLeaves => return 2,
             _ => {}
@@ -470,6 +1095,10 @@ impl Block {
     pub const fn is_hall_fixture(self) -> bool {
         matches!(self, Self::TideSeal | Self::SunSeal | Self::HallCoffer)
     }
+    pub const fn configured_spawner(self) -> bool {
+        self.launch_id() == 52 && !matches!(self, Self::Spawner | Self::EmptySpawner)
+    }
+
     pub const fn placed(self) -> Self {
         match self {
             Self::Leaves => Self::PlacedLeaves,
@@ -501,9 +1130,18 @@ impl Block {
             _ => None,
         }
     }
+    /// Plants, temporary ore light and rain collectors share one sampler.
+    pub const fn ticks_randomly(self) -> bool {
+        self.ticks_as_plant()
+            || matches!(self, Self::GlowingOre)
+            || matches!(self.cauldron_level(), Some(0..=2))
+    }
     pub const fn ticks_as_plant(self) -> bool {
         self.natural_leaves()
-            || matches!(self.launch_id(), 6 | 81 | 83)
+            || matches!(
+                self.launch_id(),
+                6 | 39 | 40 | 60 | 81 | 83 | 104..=106 | 115
+            )
             || matches!(self.wheat_age(), Some(0..=6))
     }
     pub const fn is_fluid(self) -> bool {

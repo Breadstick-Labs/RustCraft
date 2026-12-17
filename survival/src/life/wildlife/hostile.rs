@@ -18,8 +18,8 @@ impl Brain {
                     .unwrap_or_else(|| self.roam(w, s, 0.058, 14.));
             }
             Enderman => return self.roam(w, s, 0.06, 14.),
-            Spider if !s.night && self.alarm.is_some() => return self.retaliate(w, s, 0.115),
-            Spider if !s.night && !me.threat => {
+            Spider if self.alarm.is_some() => return self.retaliate(w, s, 0.115),
+            Spider if !me.threat => {
                 return self
                     .shelter(w, s)
                     .unwrap_or_else(|| self.roam(w, s, 0.04, 9.));
@@ -179,6 +179,8 @@ impl Brain {
             if let Some(dest) = landing(w, me, [x, around[1], z], 3., 2.)
                 && s.players.iter().all(|p| dist(dest, p.feet) > 1.)
                 && s.neighbors().all(|m| dist(dest, m.at) > 0.75)
+                && (self.kind != Creature::Wolf
+                    || s.moved_pets.iter().all(|&p| dist(dest, p) > 0.75))
             {
                 return Some(dest);
             }

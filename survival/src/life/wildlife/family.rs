@@ -1,0 +1,353 @@
+//! Shared pair selection and births. Entity IDs survive saves and vector
+//! reordering. Indices are used only within the current wildlife step.
+use super::*;
+use farming::TAMED_WOLF_HEALTH;
+use std::collections::BTreeMap;
+
+const COURTSHIP_TICKS: u8 = 50;
+const RECOVERY_TICKS: u64 = 6_000;
+
+#[derive(Default, Clone, Debug, Serialize, Deserialize)]
+pub(in crate::life) struct Families {
+    feeders: BTreeMap<u64, u64>,
+    // Lower ID -> (higher ID, uninterrupted ticks spent approaching).
+    pairs: BTreeMap<u64, (u64, u8)>,
+    #[serde(skip)]
+    births: BTreeSet<u64>,
+}
+
+impl Families {
+    pub(in crate::life) fn fed(&mut self, id: u64, player: u64) {
+        self.feeders.insert(id, player);
+        self.pairs.retain(|&a, (b, _)| a != id && *b != id);
+    }
+
+    pub(super) fn forget(&mut self, id: u64) {
+        self.feeders.remove(&id);
+        self.pairs.retain(|&a, (b, _)| a != id && *b != id);
+    }
+
+    // Solo explorers acquire a persistent owner ID on the first tame.
+    pub(in crate::life) fn assign_solo_owner(&mut self, owner: u64) {
+        for feeder in self.feeders.values_mut() {
+            if *feeder == 0 {
+                *feeder = owner;
+            }
+        }
+    }
+
+    pub(in crate::life) fn take_birth(&mut self, owner: u64) -> bool {
+        self.births.remove(&owner)
+    }
+}
+
+fn compatible(w: &mut World, a: Mob, b: Mob) -> bool {
+    a.kind == b.kind
+        && a.owner == b.owner
+        && dist(a.at, b.at) <= 8. * 8.
+        && clear_line(w, above(a.at, 0.5), above(b.at, 0.5))
+}
+
+impl Life {
+    pub(in crate::life) fn hatch_egg(&mut self, w: &mut World, id: u64, start: Point, end: Point) {
+        // Avoid a repeating low-bit pattern when successive throws advance
+        // the entity ID and clock together.
+        let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ id);
+        if !roll.is_multiple_of(8) {
+            return;
+        }
+        let chick = Mob::unowned(Creature::Chicken, start, true);
+        // Back away from the impact on the incoming side. The previous
+        // projectile position can still leave a chick overlapping a wall.
+        let Some(pos) = (0..=4)
+            .map(|step| {
+                std::array::from_fn(|i| start[i] + (start[i] - end[i]) * 0.25 * step as f32)
+            })
+            .find(|&p: &Point| p[1] >= 0. && clear_line(w, start, p) && terrain::fits(w, chick, p))
+        else {
+            return;
+        };
+        let mut remaining = if roll.is_multiple_of(256) { 4 } else { 1 };
+        if remaining == 4 {
+            // Keep the brood in the incoming cell. A single egg can hit a
+            // partial block, so check the path as well as the destination.
+            let [x, y, z] = pos;
+            let chick = Mob { at: pos, ..chick };
+            for [dx, dz] in [[0.25, 0.25], [0.75, 0.75], [0.25, 0.75], [0.75, 0.25]] {
+                let place = [x.floor() + dx, y, z.floor() + dz];
+                if self.room_for_young(Mob { at: place, ..chick })
+                    && terrain::fits(w, chick, place)
+                    && chick.clear_slide(w, place, true)
+                {
+                    self.entity(
+                        place,
+                        Body::Young(Creature::Chicken),
+                        Creature::Chicken.max_hp(),
+                    );
+                    remaining -= 1;
+                }
+            }
+        }
+        // A blocked corner must not reduce the size of the brood. Keep
+        // any remaining chicks at the original, terrain-checked impact.
+        for _ in 0..remaining {
+            self.entity(
+                pos,
+                Body::Young(Creature::Chicken),
+                Creature::Chicken.max_hp(),
+            );
+        }
+    }
+
+    pub(super) fn partners(
+        &mut self,
+        w: &mut World,
+        mobs: &[(usize, Mob)],
+    ) -> BTreeMap<u64, (usize, Mob)> {
+        let mut result = BTreeMap::new();
+        self.families.births.clear();
+        let env = &mut self.environment;
+        env.love.retain(|_, until| *until > self.time);
+        self.families
+            .feeders
+            .retain(|id, _| env.love.contains_key(id));
+        if env.love.len() < 2 {
+            self.families.pairs.clear();
+            return result;
+        }
+        let env = &self.environment;
+        let ready: BTreeMap<_, _> = mobs
+            .iter()
+            .copied()
+            .filter(|&(index, m)| {
+                use Creature::*;
+                !m.young
+                    && env.love.contains_key(&m.id)
+                    && !env.cooldown.get(&m.id).is_some_and(|&t| t > self.time)
+                    && !self.saddles.get(&m.id).is_some_and(|seat| {
+                        seat.is_some_and(|(_, last)| self.time.saturating_sub(last) <= 5)
+                    })
+                    && match m.kind {
+                        Sheep | Cow | Chicken | Mooshroom | Pig => true,
+                        Villager => self.may_court(m),
+                        Wolf => {
+                            m.owner.is_some()
+                                && !env.sitting.contains(&m.id)
+                                && self.entities[index].health >= TAMED_WOLF_HEALTH
+                        }
+                        _ => false,
+                    }
+            })
+            .map(|(i, m)| (m.id, (i, m)))
+            .collect();
+
+        // Keep valid commitments. A closer arrival cannot steal a partner
+        // mid-approach, and no animal can be in two pairs.
+        self.families.pairs.retain(|&id, &mut (other, _)| {
+            if id < other
+                && !result.contains_key(&id)
+                && !result.contains_key(&other)
+                && let Some(&(i, a)) = ready.get(&id)
+                && let Some(&(j, b)) = ready.get(&other)
+                && compatible(w, a, b)
+            {
+                result.insert(id, (j, b));
+                result.insert(other, (i, a));
+                true
+            } else {
+                false
+            }
+        });
+        for (&id, &(i, a)) in &ready {
+            if result.contains_key(&id) {
+                continue;
+            }
+            // Stable ID order for the chooser and for equal-distance ties.
+            let mut best = None;
+            let mut limit = 8. * 8.;
+            for (&other, &(j, b)) in
+                ready.range((std::ops::Bound::Excluded(id), std::ops::Bound::Unbounded))
+            {
+                let d = dist(a.at, b.at);
+                if d <= limit
+                    && (d < limit || best.is_none())
+                    && !result.contains_key(&other)
+                    && compatible(w, a, b)
+                {
+                    best = Some((other, j, b));
+                    limit = d;
+                }
+            }
+            if let Some((other, j, b)) = best {
+                result.insert(id, (j, b));
+                result.insert(other, (i, a));
+                self.families.pairs.insert(id, (other, 0));
+            }
+        }
+        result
+    }
+
+    fn room_for_young(&self, child: Mob) -> bool {
+        use rustcraft_voxel::machines::PressureBody;
+        self.room_for(child)
+            && !self.growth_players.iter().any(|&feet| {
+                child
+                    .pressure_body()
+                    .overlaps(child.at, PressureBody::Player, feet)
+            })
+    }
+
+    // Mark a pair complete only when the youngster has a clear landing.
+    // A narrow pen can still use the midpoint. A full pen can free up
+    // on a later tick of the same courtship.
+    pub(super) fn newborn_landing(
+        &self,
+        w: &mut World,
+        young: Mob,
+        [a, b]: [Point; 2],
+    ) -> Option<Point> {
+        let center = terrain::landing(w, young, young.at, 0.6, 0.6)?;
+        let young = Mob {
+            at: center,
+            ..young
+        };
+        let available = |w: &mut World, child: Mob| {
+            // At an exact cell edge the opposite lip of a hole can satisfy
+            // the footprint test. Require support at the center as well.
+            at(w, cell(above(child.at, -0.01))).is_solid() && self.room_for_young(child)
+        };
+        let [x, y, z] = center;
+        let beside = |w: &mut World, dx, dz| {
+            let at = [x + dx, y, z + dz];
+            (available(w, Mob { at, ..young })
+                && terrain::landing(w, young, at, 0., 0.).is_some()
+                && young.clear_slide(w, at, true))
+            .then_some(at)
+        };
+
+        // The parents' models extend beyond their feet. Give larger
+        // youngsters room beside both adults, perpendicular to their
+        // approach. Stay within one block of the midpoint.
+        let dx = b[0] - a[0];
+        let dz = b[2] - a[2];
+        let gap = dx.hypot(dz);
+        if young.kind != Creature::Chicken && gap > 0. {
+            let offset = (1.1_f32.powi(2) - (gap * 0.5).powi(2)).sqrt().min(1.);
+            for sign in [1., -1.] {
+                let scale = sign * offset / gap;
+                if let Some(at) = beside(w, -dz * scale, dx * scale) {
+                    return Some(at);
+                }
+            }
+        }
+
+        if available(w, young) {
+            return Some(center);
+        }
+        [
+            [0., 0.5],
+            [0., -0.5],
+            [0.5, 0.],
+            [-0.5, 0.],
+            [0.5, 0.5],
+            [-0.5, -0.5],
+            [0.5, -0.5],
+            [-0.5, 0.5],
+            [0., 1.],
+            [0., -1.],
+            [1., 0.],
+            [-1., 0.],
+        ]
+        .into_iter()
+        .find_map(|[dx, dz]| beside(w, dx, dz))
+    }
+
+    pub(super) fn advance_pairs(&mut self, w: &mut World, partners: &BTreeMap<u64, (usize, Mob)>) {
+        for (id, (other, mut ticks)) in std::mem::take(&mut self.families.pairs) {
+            // A world action can remove an unrelated entity after the plans
+            // were made. Only reuse an index while it still names this parent.
+            let parent = |mate| {
+                let &(index, expected) = partners.get(&mate)?;
+                self.entities
+                    .get(index)
+                    .filter(|e| e.id == expected.id)
+                    .or_else(|| self.entities.iter().find(|e| e.id == expected.id))
+            };
+            let (Some(a), Some(b)) = (parent(other), parent(id)) else {
+                continue;
+            };
+            let Body::Creature(kind) = a.body else {
+                continue;
+            };
+            if [a, b].into_iter().any(|e| {
+                e.health == 0
+                    || (kind == Creature::Wolf && e.health < TAMED_WOLF_HEALTH)
+                    || self
+                        .brains
+                        .get(&e.id)
+                        .is_none_or(|brain| brain.plan.goal != Goal::Court)
+            }) {
+                continue;
+            }
+            ticks = ticks.saturating_add(1).min(COURTSHIP_TICKS);
+            let middle = std::array::from_fn(|i| (a.at[i] + b.at[i]) * 0.5);
+            let mut young = Mob::unowned(kind, middle, true);
+            young.owner = self.environment.owner.get(&id).copied();
+            // The parents may have moved or a simulation action may have
+            // changed the floor since target selection. Never spawn in a wall.
+            let landing = if ticks == COURTSHIP_TICKS
+                && dist(a.at, b.at) <= 1.5 * 1.5
+                && clear_line(w, above(a.at, 0.5), above(b.at, 0.5))
+            {
+                self.newborn_landing(w, young, [a.at, b.at])
+            } else {
+                None
+            };
+            let Some(at) = landing else {
+                self.families.pairs.insert(id, (other, ticks));
+                continue;
+            };
+            let fleece = if kind == Creature::Villager {
+                // Recheck capacity on a one-second cadence in a full village.
+                if !self.time.is_multiple_of(20) || !self.spare_bed(w, at) {
+                    self.families.pairs.insert(id, (other, ticks));
+                    continue;
+                }
+                villagers::child(w, at, a, b, self.time)
+            } else if kind == Creature::Sheep {
+                let parent = if mix(id ^ other ^ self.time) & 1 == 0 {
+                    a
+                } else {
+                    b
+                };
+                parent.fleece & 15
+            } else {
+                0
+            };
+            for parent in [id, other] {
+                self.environment.love.remove(&parent);
+                self.environment
+                    .cooldown
+                    .insert(parent, self.time + RECOVERY_TICKS);
+                if let Some(owner) = self.families.feeders.remove(&parent) {
+                    self.families.births.insert(owner);
+                }
+            }
+            let health = if kind == Creature::Wolf {
+                TAMED_WOLF_HEALTH
+            } else {
+                kind.max_hp()
+            };
+            self.entity(at, Body::Young(kind), health);
+            self.entities.last_mut().unwrap().fleece = fleece;
+            // Keep one shared pickup per birth, even if two players fed the
+            // parents. A saved pair rolls the same amount after a restart.
+            let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));
+            self.encounter
+                .drop_experience(1 + (roll % 7) as u32, at, self.time);
+            if let Some(owner) = young.owner {
+                self.environment.owner.insert(self.next_id, owner);
+            }
+        }
+    }
+}

@@ -1,5 +1,5 @@
 //! Authenticated binary protocol shared by the integration and load tests.
-use crate::{Frame, Hello, PROTOCOL, Request, Welcome, web_proof};
+use crate::{EMERALD_PROTOCOL, Frame, Hello, Request, Welcome, web_proof};
 use anyhow::{Context, Result};
 use ed25519_dalek::{Signer, SigningKey};
 use futures_util::{SinkExt, StreamExt};
@@ -34,7 +34,7 @@ pub(crate) async fn authenticate<S: AsyncRead + AsyncWrite + Unpin>(
     name: &str,
     code: &str,
 ) -> Result<(WebSocketStream<S>, Welcome)> {
-    authenticate_version(socket, key, name, code, PROTOCOL).await
+    authenticate_version(socket, key, name, code, EMERALD_PROTOCOL).await
 }
 
 pub(crate) async fn authenticate_version<S: AsyncRead + AsyncWrite + Unpin>(
@@ -79,5 +79,11 @@ pub(crate) async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     web.send(Message::Binary(postcard::to_allocvec(&req)?.into()))
         .await?;
     let msg = web.next().await.context("missing frame")??;
-    Ok(postcard::from_bytes(&msg.into_data())?)
+    let data = msg.into_data();
+    let (frame, rest) = postcard::take_from_bytes(&data)?;
+    anyhow::ensure!(
+        rest.is_empty(),
+        "unexpected extension for an emerald client"
+    );
+    Frame::with_emeralds(frame).context("Invalid emerald world view")
 }

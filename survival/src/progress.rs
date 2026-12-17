@@ -80,6 +80,13 @@ impl Progress {
         self.earned |= 1 << g as u8;
         true
     }
+    /// Record a committed use, including when the player keeps the item.
+    /// A terrain edit alone is insufficient evidence of an item use.
+    pub(crate) fn use_item(&mut self, id: u16) -> u32 {
+        let count = self.used.entry(id).or_default();
+        *count = count.saturating_add(1);
+        *count
+    }
     pub fn picked_up(&mut self, id: u16) {
         let g = match id {
             17 => Goal::Wood,
@@ -90,7 +97,20 @@ impl Progress {
         };
         self.award(g);
     }
+    /// Only compare a shared source across a transfer to private storage.
+    /// A swap can replace the source entirely, even with a different log.
+    pub(crate) fn withdrawn(&mut self, before: Option<crate::Stack>, after: Option<crate::Stack>) {
+        if let Some(stack) = before
+            && stack.count > after.filter(|s| s.matches(stack)).map_or(0, |s| s.count)
+        {
+            self.picked_up(stack.id);
+        }
+    }
     pub fn crafted(&mut self, id: u16, count: u8) {
+        // Unpacking a diamond block recovers its contents on commit.
+        if id == 264 && count > 0 {
+            self.picked_up(id);
+        }
         *self.made.entry(id).or_default() += u32::from(count);
         let g = match id {
             58 => Goal::Bench,

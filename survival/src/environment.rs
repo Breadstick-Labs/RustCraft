@@ -1,6 +1,6 @@
 use crate::{
     Stack,
-    life::{Cell, Point},
+    life::{Cell, FarmOccupants, Point},
 };
 use rustcraft_voxel::{Block, HEIGHT, World, climate::Biome};
 use serde::{Deserialize, Serialize};
@@ -10,8 +10,8 @@ mod fluids;
 mod motion;
 mod plants;
 pub(crate) use fluids::washable;
-pub(crate) use plants::leaf_drops;
 pub(crate) use plants::plant_supported;
+pub(crate) use plants::{harvest_leaves, leaf_drops};
 
 pub(crate) fn get(w: &mut World, [x, y, z]: Cell) -> Block {
     w.get(x, y, z)
@@ -69,22 +69,35 @@ pub enum Precipitation {
 impl Weather {
     /// Weather the player can see at their feet, respecting shelter and climate.
     pub fn precipitation(self, world: &mut World, feet: Point) -> Option<Precipitation> {
-        if self == Weather::Clear {
-            return None;
-        }
         let [x, y, z] = feet.map(|n| n.floor() as i32);
-        let biome = world.surface(x, z).biome;
-        if matches!(biome, Biome::Desert | Biome::SandstoneBluffs)
-            || (y.saturating_add(2)..HEIGHT as i32).any(|h| world.get(x, h, z).is_solid())
+        self.precipitation_from(world, [x, y.saturating_add(2), z])
+    }
+
+    /// The first cell above a body depends on its height.
+    pub(crate) fn precipitation_from(
+        self,
+        world: &mut World,
+        [x, y, z]: Cell,
+    ) -> Option<Precipitation> {
+        let kind = self.local(world, x, z)?;
+        (y..HEIGHT as i32)
+            .all(|h| !world.get(x, h, z).is_solid())
+            .then_some(kind)
+    }
+
+    fn local(self, world: &World, x: i32, z: i32) -> Option<Precipitation> {
+        if self == Weather::Clear
+            || crate::travel::Dimension::of(world) != crate::travel::Dimension::Overworld
         {
             return None;
         }
-        Some(match biome {
+        match world.surface(x, z).biome {
+            Biome::Desert | Biome::SandstoneBluffs => None,
             Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga | Biome::HighPeaks => {
-                Precipitation::Snow
+                Some(Precipitation::Snow)
             }
-            _ => Precipitation::Rain,
-        })
+            _ => Some(Precipitation::Rain),
+        }
     }
 
     pub fn daylight(self, time: u64) -> f32 {
@@ -131,6 +144,12 @@ struct Updates {
 }
 
 impl Updates {
+    fn cancel(&mut self, p: Cell) {
+        if let Some(time) = self.scheduled.remove(&p) {
+            self.due.remove(&(time, p));
+        }
+    }
+
     fn schedule(&mut self, time: u64, p: Cell) {
         if let Some(&old) = self.scheduled.get(&p) {
             if old <= time {
@@ -213,6 +232,9 @@ pub struct Environment {
     changed: BTreeSet<Cell>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) detached: Vec<(Cell, Stack)>,
+    // Controls keep their mounting face in the machine registry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) lost_supports: Vec<Cell>,
 }
 
 // Newly created environments default to false. Old checkpoints lack this field.
@@ -221,6 +243,14 @@ fn legacy_world() -> bool {
 }
 
 impl Environment {
+    pub(crate) fn after_sleep(&mut self, now: u64, seed: u64) {
+        if self.weather != Weather::Clear {
+            self.weather = Weather::Clear;
+            self.until = now.saturating_add(12_000 + mix(seed ^ now) % 168_000);
+            self.lightning = None;
+        }
+    }
+
     /// An old slot without a simulation or an imported pre-Riverbanks
     /// terrain file can only identify foliage placed by its edit records.
     pub(crate) fn legacy() -> Self {
@@ -241,41 +271,81 @@ impl Environment {
     pub fn mark(&mut self, p: Cell) {
         self.changed.insert(p);
     }
+    pub(crate) fn machine_opened(&mut self, time: u64, p: Cell) {
+        // A head may have blocked an empty outlet before its incoming
+        // wave arrived. Reopening it starts a fresh water delay.
+        self.water.cancel(p);
+        self.wake(time, p);
+        self.lost_supports.push(p);
+    }
     pub fn take_changes(&mut self) -> Vec<Cell> {
         std::mem::take(&mut self.changed).into_iter().collect()
     }
     pub fn set(&mut self, w: &mut World, t: u64, p: Cell, b: Block) -> bool {
         let old = get(w, p);
+        let b = if old.is_water() {
+            b.hardened().unwrap_or(b)
+        } else {
+            b
+        };
         if w.set(p[0], p[1], p[2], b) {
             self.changed.insert(p);
             self.wake(t, p);
-            if b.is_water() && washable(old) {
-                self.harvest(t, p, old, p);
+            if b.stair().is_some() || old.stair().is_some() {
+                // A turn can open a fluid path or remove a side supporting
+                // an attachment one more cell away, even across a chunk edge.
+                for d in SIDES {
+                    let q = add(p, d);
+                    if get(w, q).stair().is_some() {
+                        self.wake(t, q);
+                        self.lost_supports.push(q);
+                    }
+                }
             }
-            if old.is_water() && !b.is_water() {
-                self.check_cane(w, t, p);
+            // An intact but narrower replacement can lose the mounting face.
+            if old.is_solid() && (!b.is_solid() || old.mining_state() != b.mining_state()) {
+                self.lost_supports.push(p);
+            }
+            if b.is_water() && washable(old) {
+                self.harvest(w.seed(), t, p, old);
+            }
+            if old.water_material().is_water() && !b.water_material().is_water() {
+                self.water_removed(w, t, p);
+            } else if b.is_solid() {
+                self.water.cancel(p);
             }
             if b != Block::FlowingLava {
                 self.flow.remove(&p);
             }
             self.growth.remove(&p);
-            if !matches!(b, Block::PumpkinStem | Block::MelonStem | Block::NetherWart) {
-                self.crops.remove(&p);
-            }
+            self.crops.remove(&p);
             true
         } else {
             false
         }
     }
-    pub(crate) fn mature(&self, p: Cell, block: Block) -> bool {
+    pub(crate) fn crop_age(&self, p: Cell, block: Block) -> u8 {
         block
             .wheat_age()
             .or_else(|| self.crops.get(&p).copied())
             .unwrap_or(7)
-            >= 7
+            .min(7)
     }
     pub fn plant(&mut self, w: &mut World, t: u64, p: Cell, crop: Block) -> bool {
-        if crop == Block::Wheat {
+        if !matches!(
+            crop,
+            Block::Wheat
+                | Block::Wheat0
+                | Block::PumpkinStem
+                | Block::MelonStem
+                | Block::NetherWart
+        ) || !(1..HEIGHT as i32).contains(&p[1])
+            || !matches!(get(w, p), Block::Air | Block::Fire)
+            || !plant_supported(w, p, crop)
+        {
+            return false;
+        }
+        if matches!(crop, Block::Wheat | Block::Wheat0) {
             return self.set(w, t, p, Block::Wheat0);
         }
         if !self.set(w, t, p, crop) {
@@ -285,10 +355,15 @@ impl Environment {
         true
     }
     pub fn fertilize(&mut self, w: &mut World, p: Cell) -> bool {
-        if matches!(get(w, p).wheat_age(), Some(0..=6)) {
+        let b = get(w, p);
+        if !plant_supported(w, p, b) {
+            return false;
+        }
+        if matches!(b.wheat_age(), Some(0..=6)) {
             return self.ripen(w, p, 7);
         }
-        if let Some(stage) = self.crops.get_mut(&p)
+        if matches!(b, Block::PumpkinStem | Block::MelonStem)
+            && let Some(stage) = self.crops.get_mut(&p)
             && *stage < 7
         {
             *stage = 7;
@@ -300,6 +375,25 @@ impl Environment {
         self.tick_phase(w, t, t % 24_000, players);
     }
     pub fn tick_phase(&mut self, w: &mut World, t: u64, hour: u64, players: &[Point]) {
+        self.tick_occupied(
+            w,
+            t,
+            hour,
+            players,
+            FarmOccupants {
+                players,
+                ..Default::default()
+            },
+        );
+    }
+    pub(crate) fn tick_occupied(
+        &mut self,
+        w: &mut World,
+        t: u64,
+        hour: u64,
+        players: &[Point],
+        occupants: FarmOccupants<'_>,
+    ) {
         if self.migrate_1_2 {
             self.upgrade_states(w);
         }
@@ -334,7 +428,7 @@ impl Environment {
         }
         self.tick_gravity(w, t, players);
         self.tick_fluids(w, t, players);
-        self.tick_plants(w, t, hour, players);
+        self.tick_field(w, t, hour, players, occupants);
         if overworld && self.weather == Weather::Thunder {
             let roll = mix(w.seed() ^ t);
             if roll.is_multiple_of(960) {
@@ -354,7 +448,7 @@ impl Environment {
                 break;
             };
             if motion::nearby(players, p) {
-                self.update(w, t, p);
+                self.update(w, t, p, occupants);
             } else {
                 self.pending.schedule(t + 100, p);
             }
@@ -374,47 +468,18 @@ impl Environment {
                 }
             }
         }
-        if t.is_multiple_of(240) {
-            let mut fruits = vec![];
-            for (&p, stage) in &mut self.crops {
-                if !players
-                    .iter()
-                    .any(|a| (p[0] as f32 - a[0]).abs() < 128. && (p[2] as f32 - a[2]).abs() < 128.)
-                {
-                    continue;
-                }
-                if !mix(t ^ (p[0] as u64) ^ (p[2] as u64).rotate_left(17)).is_multiple_of(4) {
-                    continue;
-                }
-                if get(w, p) == Block::NetherWart {
-                    *stage = stage.saturating_add(1).min(7);
-                    continue;
-                }
-                let sky = if overworld {
-                    (self.weather.daylight(hour) * 15.).round() as u8
-                } else {
-                    0
-                };
-                if w.light_at(add(p, [0, 1, 0]), sky) < 9 {
-                    continue;
-                }
-                if *stage < 7 {
-                    *stage += 1;
-                    continue;
-                }
-                let fruit = match get(w, p) {
-                    Block::PumpkinStem => Block::Pumpkin,
-                    Block::MelonStem => Block::Melon,
-                    _ => continue,
-                };
-                let dest = add(p, SIDES[(t as usize / 240) % 4]);
-                if get(w, dest) == Block::Air && get(w, add(dest, [0, -1, 0])).is_solid() {
-                    fruits.push((dest, fruit));
-                }
-            }
-            for (p, b) in fruits {
-                self.set(w, t, p, b);
-            }
+    }
+
+    fn catch_rain(&mut self, w: &mut World, t: u64, p @ [x, y, z]: Cell, level: u8) {
+        // A vessel has no head clearance. Check from the lip, including
+        // overhead fluid, only for a winning draw in an inhabited section.
+        if self.weather.local(w, x, z) == Some(Precipitation::Rain)
+            && (y + 1..HEIGHT as i32).all(|h| {
+                let b = w.get(x, h, z);
+                !b.is_solid() && !b.is_fluid()
+            })
+        {
+            self.set(w, t, p, Block::cauldron(level + 1));
         }
     }
 
@@ -427,7 +492,9 @@ impl Environment {
             Biome::IcePlains | Biome::FrozenRiver | Biome::Taiga | Biome::HighPeaks
         );
 
-        if cover != Block::Air {
+        // The hollow rim cannot support a snow layer. Contained
+        // water never freezes or participates in the surface pass.
+        if cover != Block::Air || base.cauldron_level().is_some() {
             return;
         }
         let (target, replacement) =
@@ -461,52 +528,91 @@ impl Environment {
             self.set(w, t, at, Block::Fire);
         }
     }
+    fn fire_roll(w: &World, t: u64, p: Cell) -> u64 {
+        mix(w.seed() ^ t ^ (p[0] as u64).rotate_left(13) ^ (p[2] as u64).rotate_left(37))
+    }
+
     fn burn(&mut self, w: &mut World, t: u64, p: Cell) {
         let down = get(w, add(p, [0, -1, 0]));
-        let r = mix(w.seed() ^ t ^ (p[0] as u64).rotate_left(13) ^ (p[2] as u64).rotate_left(37));
-        let exposed = self.weather != Weather::Clear
-            && (p[1] + 1..HEIGHT as i32).all(|y| !get(w, [p[0], y, p[2]]).is_solid());
+        let r = Self::fire_roll(w, t, p);
         let fuel = |b: Block| {
-            matches!(
-                b.launch_id(),
-                5 | 17 | 18 | 31 | 35 | 46 | 47 | 53 | 85 | 106 | 107
-            )
+            !b.is_waterlogged()
+                && (matches!(
+                    b.launch_id(),
+                    5 | 17
+                        | 18
+                        | 31
+                        | 35
+                        | 46
+                        | 47
+                        | 53
+                        | 85
+                        | 106
+                        | 107
+                        | 138
+                        | 141
+                        | 147
+                        | 148
+                        | 171
+                ) || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
         };
         let nearby = ADJ.map(|d| add(p, d));
-        if exposed
-            || (down != Block::Netherrack
-                && (!nearby.iter().any(|q| fuel(get(w, *q))) || r.is_multiple_of(10)))
+        // A flame occupies one cell. Even a roof immediately above it shelters it.
+        if down != Block::Netherrack
+            && (r.is_multiple_of(10)
+                || !nearby.iter().any(|q| fuel(get(w, *q)))
+                || self.weather.precipitation_from(w, add(p, [0, 1, 0]))
+                    == Some(Precipitation::Rain))
         {
             self.set(w, t, p, Block::Air);
             return;
         }
         for (i, q) in nearby.into_iter().enumerate() {
             if (r.rotate_left(i as u32 * 7) % 12) < 2 && fuel(get(w, q)) {
-                self.set(
-                    w,
-                    t,
-                    q,
-                    if r.rotate_left(i as u32).is_multiple_of(3) {
-                        Block::Air
-                    } else {
-                        Block::Fire
-                    },
-                );
+                let roll = r.rotate_left(i as u32);
+                // Within the shared spread tick use carpet's relative
+                // ignition and burnout weights for flame versus ash.
+                let burned_out = if get(w, q).launch_id() == 171 {
+                    const IGNITE: u64 = 60;
+                    const BURN: u64 = 20;
+                    roll.rotate_left(11) % (IGNITE + BURN) < BURN
+                } else {
+                    roll.is_multiple_of(3)
+                };
+                self.set(w, t, q, if burned_out { Block::Air } else { Block::Fire });
             }
         }
         self.pending.schedule(t + 30 + r % 10, p);
     }
 
-    fn update(&mut self, w: &mut World, t: u64, p: Cell) {
+    fn update(&mut self, w: &mut World, t: u64, p: Cell, occupants: FarmOccupants<'_>) {
         let block = get(w, p);
+        // Machine writes wake neighbors too, but can bypass set. Discard
+        // counters left at a vacated position after the stroke.
+        if !matches!(block.launch_id(), 6 | 60 | 81 | 83) {
+            self.growth.remove(&p);
+        }
+        if !matches!(block.launch_id(), 104 | 105 | 115) {
+            self.crops.remove(&p);
+        }
         let down = add(p, [0, -1, 0]);
         if block == Block::Fire {
             self.burn(w, t, p);
         }
         if motion::loose(block) {
-            if p[1] > 0 && motion::unsupported(get(w, down)) {
+            if let Some(solid) = Self::beside_water(w, p, block) {
+                self.set(w, t, p, solid);
+            } else if p[1] > 0 && motion::falls_through(block.launch_id(), get(w, down)) {
                 self.gravity.schedule(t + 1, p);
             }
+            return;
+        }
+        if block == Block::Farmland && get(w, add(p, [0, 1, 0])).is_solid() {
+            self.compact_plot(w, t, p, occupants);
+            return;
+        }
+        if block.cake_slices().is_some() && !get(w, down).is_solid() {
+            self.set(w, t, p, Block::Air);
             return;
         }
         if let Some((other, expected)) = block.bed_partner(p) {
@@ -514,15 +620,47 @@ impl Environment {
                 self.set(w, t, p, Block::Air);
             } else if !get(w, down).is_solid() && self.set(w, t, p, Block::Air) {
                 self.set(w, t, other, Block::Air);
-                self.detached.push((p, Stack::one(355)));
+                self.detached
+                    .push((p, crate::placement::pick(block).unwrap()));
+            }
+            return;
+        }
+        if block.is_upper_door() {
+            let lower = get(w, down);
+            if lower.launch_id() != block.launch_id() || lower.is_upper_door() {
+                self.set(w, t, p, Block::Air);
             }
             return;
         }
         if let Some(offset) = block.support()
-            && !get(w, add(p, offset)).is_solid()
+            && !crate::placement::supports(w, add(p, offset), block, offset)
             && self.set(w, t, p, Block::Air)
         {
-            self.detached.push((p, Stack::one(block.launch_id())));
+            // Use the portable form for lit wire and powered repeaters.
+            if let Some(stack) = crate::placement::pick(block) {
+                self.detached.push((p, stack));
+            }
+            return;
+        }
+        if block.launch_id() == 171 {
+            // A nearby lava source can light the exposed air above a rug.
+            // Only recheck a hot rug. Normal floors need no periodic scan.
+            let top = add(p, [0, 1, 0]);
+            if get(w, top) == Block::Air
+                && SIDES
+                    .into_iter()
+                    .chain([[0, -1, 0]])
+                    .any(|d| matches!(get(w, add(p, d)), Block::Lava | Block::FlowingLava))
+            {
+                let r = Self::fire_roll(w, t, p);
+                if r % 12 < 2
+                    && self.weather.precipitation_from(w, top) != Some(Precipitation::Rain)
+                {
+                    self.set(w, t, top, Block::Fire);
+                } else {
+                    self.pending.schedule(t + 30 + r % 10, p);
+                }
+            }
         }
         if !plant_supported(w, p, block) {
             self.uproot(w, t, p, block);
@@ -542,6 +680,35 @@ pub(crate) fn mix(mut x: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_dry_wood_and_wool_shapes_feed_a_neighboring_flame() {
+        let mut w = World::new(65);
+        let p = [15, 116, 0];
+        let q = [16, 116, 0];
+        let mut env = Environment::default();
+        w.set(15, 115, 0, Block::Netherrack);
+        w.set(15, 116, 0, Block::Fire);
+        for &b in Block::ALL {
+            if b.stair().is_none() && b.slab().is_none() {
+                continue;
+            }
+            w.set(16, 116, 0, b);
+            for tick in 0..100 {
+                env.burn(&mut w, tick, p);
+                if get(&mut w, q) != b {
+                    break;
+                }
+            }
+            assert_eq!(
+                get(&mut w, q) != b,
+                !b.is_waterlogged()
+                    && (matches!(b.launch_id(), 53 | 138 | 141 | 147 | 148)
+                        || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab)),
+                "{b:?}"
+            );
+        }
+    }
+
     #[test]
     fn repeated_machine_wakes_are_bounded_and_keep_the_first_deadline() {
         let mut env = Environment::default();
@@ -693,6 +860,29 @@ mod tests {
         assert_eq!(outcome.changed, Some(p));
         assert_eq!(get(&mut w, p), Block::Fire);
         assert_eq!(player.pack.items.belt[0].unwrap().damage(), 1);
+    }
+
+    #[test]
+    fn a_cold_vessel_stays_open_beside_snow_and_ice() {
+        let mut w = World::new(7);
+        let mut env = Environment {
+            weather: Weather::Rain,
+            ..Default::default()
+        };
+        for x in 0..=5 {
+            let base = match x {
+                4 => Block::Stone,
+                5 => Block::Water,
+                _ => Block::cauldron(x as u8),
+            };
+            w.set(x, 116, 15, base);
+            env.surface_weather(&mut w, 18000, 18000, [x, 116, 15], Biome::FrozenRiver);
+            assert_eq!(w.get(x, 116, 15), if x == 5 { Block::Ice } else { base });
+            assert_eq!(
+                w.get(x, 117, 15),
+                if x == 4 { Block::SnowLayer } else { Block::Air }
+            );
+        }
     }
 
     #[test]

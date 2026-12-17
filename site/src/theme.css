@@ -78,10 +78,10 @@
   .eyebrow { @apply font-pixel text-copper text-sm tracking-widest }
   .version { @apply inline-flex items-center gap-3 hover:text-parchment }
   .version span { @apply size-2 bg-copper; box-shadow: 0 0 0 3px #fc904e36 }
-  h1 { margin: 18px 0 1.3rem -1.5%; filter: drop-shadow(0 5px 0 #0003) }
+  h1 { max-width: 92%; margin: 18px 0 1.3rem -1.5%; filter: drop-shadow(0 5px 0 #0003) }
   .hero-copy p {
     @apply text-slate-100 font-medium;
-    max-width: 27em; font-size: clamp(1.08rem, 1.4vw, 1.34rem); line-height: 1.55;
+    max-width: min(27em, 92%); font-size: clamp(1.08rem, 1.4vw, 1.34rem); line-height: 1.55;
     text-wrap: pretty; text-shadow: 0 2px 3px #061629;
   }
   .actions { margin-top: 1.9rem }
@@ -166,12 +166,16 @@
   .reel h3::after { content: "↗"; @apply text-copper }
   dialog { @apply m-auto bg-ridge text-parchment border border-line; width: min(92vw, 140vh) }
   dialog img { @apply w-full aspect-video object-contain }
-  .gallery video, dialog video { @apply absolute inset-x-0 top-0 w-full aspect-video object-contain }
-  .gallery video { pointer-events: none }
+  .clip { @apply absolute top-3 left-3 inline-flex items-center gap-1 bg-night/90 px-2 py-1 text-xs font-mono text-parchment }
+  .clip svg { @apply size-4 text-copper }
+  dialog video { @apply absolute inset-x-0 top-0 w-full aspect-video object-contain }
   dialog::backdrop { background: #030a13e6 }
   .band { @apply border-y border-line bg-ridge }
+  .band + .band { border-top: 0 }
   .split { @apply grid gap-14 py-20; grid-template-columns: .85fr 1.15fr }
   .split h2 { @apply mt-3 mb-6 }
+  #studio-title { @apply flex items-center gap-3 }
+  #studio-title img { @apply shrink-0; width: clamp(2.25rem, 4vw, 3rem); height: auto }
   .split > div:first-child > p:not(.eyebrow), .setup p { @apply text-mist text-[17px] leading-relaxed mb-5 max-w-prose }
   .split > div:first-child > p.notice { @apply text-parchment text-base }
   .text-link, .setup a { @apply inline-block font-semibold text-copper underline-offset-4 hover:underline }
@@ -222,7 +226,7 @@
 }
 @media (width < 880px) {
   header { height: 68px }
-  nav { gap: 1rem }
+  nav { gap: .7rem }
   nav a { font-size: 14px }
   .hero-copy p { max-width: 23em }
   .hero::before { background: linear-gradient(90deg, #091525e0, #08192d88 50%, transparent 88%) }
@@ -231,7 +235,7 @@
   .methods { grid-column: 1; grid-row: auto }
 }
 @media (740px <= width < 960px) {
-  .scenery img, .scenery video { object-position: 40% 48% }
+  .scenery img, .scenery video { object-position: 26% 48% }
   .hero-copy { width: 54% }
   .hero-copy p { font-size: 1rem; max-width: 22em }
   .hero .button { padding-inline: .625rem; gap: .5rem }

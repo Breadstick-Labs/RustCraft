@@ -42,7 +42,7 @@ impl Burst {
             tint: [0.86, 0.82, 0.77],
         };
         let origin = Vec3::from(cell.map(|i| i as f32));
-        burst.scatter(origin, Block::Stone, None);
+        burst.scatter(origin, Block::Stone, None, [Block::Air; 4]);
         for shard in &mut burst.shards {
             let direction = (shard.start - origin - 0.5).normalize_or_zero();
             shard.velocity += direction * 0.29 + Vec3::Y * 0.08;
@@ -58,6 +58,17 @@ impl Burst {
         impact: Option<[f32; 3]>,
         columns: &Columns,
     ) -> Self {
+        Self::with_neighbors(cell, block, tick, impact, columns, [Block::Air; 4])
+    }
+
+    pub(super) fn with_neighbors(
+        cell: [i32; 3],
+        block: Block,
+        tick: u64,
+        impact: Option<[f32; 3]>,
+        columns: &Columns,
+        neighbors: [Block; 4],
+    ) -> Self {
         let origin = Vec3::from(cell.map(|n| n as f32));
         let center = origin + Vec3::splat(0.5);
         // The old mesh can still contain an opaque block at the edit. Its
@@ -72,17 +83,34 @@ impl Burst {
                     .reduce(brighter)
             })
             .map_or(511, u32::from);
+        Self::lit(origin, block, tick, impact, light, neighbors)
+    }
+
+    fn lit(
+        origin: Vec3,
+        block: Block,
+        tick: u64,
+        impact: Option<[f32; 3]>,
+        light: u32,
+        neighbors: [Block; 4],
+    ) -> Self {
         let mut burst = Self {
             tick,
             shards: Vec::with_capacity(if impact.is_some() { 3 } else { 64 }),
             material: face_tile(block, 0) | MINIATURE | (light << 9),
             tint: color(block, 0, true),
         };
-        burst.scatter(origin, block, impact);
+        burst.scatter(origin, block, impact, neighbors);
         burst
     }
 
-    fn scatter(&mut self, origin: Vec3, block: Block, impact: Option<[f32; 3]>) {
+    fn scatter(
+        &mut self,
+        origin: Vec3,
+        block: Block,
+        impact: Option<[f32; 3]>,
+        neighbors: [Block; 4],
+    ) {
         let mut seed = origin
             .to_array()
             .into_iter()
@@ -111,7 +139,7 @@ impl Burst {
         }
         // Distribute fragments through the actual occupied volume. A half
         // slab should leave the space above it clear, even on the first frame.
-        for part in shape::at(block, [Block::Air; 4], false).parts() {
+        for part in shape::at(block, neighbors, false).parts() {
             let min = Vec3::from(part.min.map(f32::from)) / 16.;
             let extent = Vec3::from(part.max.map(f32::from)) / 16. - min;
             let counts = (extent * 4.).ceil().max(Vec3::ONE);
@@ -129,6 +157,15 @@ impl Burst {
                 }
             }
         }
+    }
+
+    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    pub(super) fn capture_bytes(&self) -> (u64, u64) {
+        // All live fragments can be visible together immediately after a break.
+        let retained =
+            std::mem::size_of::<Self>() + self.shards.capacity() * std::mem::size_of::<Shard>();
+        let upload = self.shards.len() * std::mem::size_of::<Chip>();
+        (retained as u64, upload as u64)
     }
 
     pub fn active(&self, tick: u64) -> bool {
@@ -166,14 +203,49 @@ mod tests {
     use super::*;
 
     fn burst(block: Block, hit: Option<[f32; 3]>) -> Burst {
-        let mut burst = Burst {
-            tick: 9,
-            shards: Vec::new(),
-            tint: [1.; 3],
-            material: 3,
-        };
-        burst.scatter(Vec3::ZERO, block, hit);
-        burst
+        Burst::lit(Vec3::ZERO, block, 9, hit, 0xae, [Block::Air; 4])
+    }
+
+    #[test]
+    fn stair_fragments_follow_inside_and_outside_turns() {
+        for &block in Block::ALL {
+            let Some(stair) = block.stair() else {
+                continue;
+            };
+            for which in [stair.facing, stair.facing ^ 2] {
+                let mut around = [Block::Air; 4];
+                around[[2, 1, 3, 0][which as usize]] =
+                    stair.block((stair.facing + 1) % 4, stair.upper, !stair.wet);
+                let mask = stair.octants(around);
+                let burst = Burst::lit(Vec3::ZERO, block, 9, None, 0xae, around);
+                assert_eq!(burst.shards.len(), 8 * mask.count_ones() as usize);
+                for chip in burst.shards {
+                    let [x, y, z] = chip.start.to_array().map(|v| usize::from(v >= 0.5));
+                    assert_ne!(mask & (1 << (x + z * 2 + y * 4)), 0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn slab_chips_keep_their_half_material_and_light() {
+        for (block, tile, count) in [
+            (Block::ChiseledNetherBricks, 512, 64),
+            (Block::UpperSmoothStoneSlab, 513, 32),
+            (Block::EmeraldOre, 514, 64),
+            (Block::DeepslateEmeraldOre, 515, 64),
+            (Block::EmeraldBlock, 516, 64),
+        ] {
+            let mut chips = Vec::new();
+            burst(block, None).append(&mut chips, 9);
+            assert_eq!(chips.len(), count);
+            for chip in chips {
+                assert_eq!(crate::terrain::tile_index(chip.material), tile);
+                assert_eq!((chip.material >> 9) & 511, 0xae);
+                assert_ne!(chip.material & MINIATURE, 0);
+                assert!(chip.at[1] >= if block.is_upper_slab() { 0.5 } else { 0. });
+            }
+        }
     }
 
     #[test]

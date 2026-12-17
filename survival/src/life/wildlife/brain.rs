@@ -16,6 +16,8 @@ pub(super) enum Goal {
     Pursue,
     Skirmish,
     Swim,
+    Court,
+    Tether,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -105,6 +107,12 @@ pub(in crate::life) struct Brain {
     pub(super) volley: u8,
     pub(super) next_thought: u64,
     navigation: Navigation,
+    #[serde(default)]
+    pub(super) egg_wait: u16,
+    #[serde(default)]
+    pub(super) grazing: u8,
+    #[serde(default)]
+    pub(super) next_growth_bonus: u64,
 }
 
 impl Brain {
@@ -120,6 +128,9 @@ impl Brain {
             volley: 0,
             next_thought: now,
             navigation: Navigation::default(),
+            egg_wait: 0,
+            grazing: 0,
+            next_growth_bonus: 0,
         }
     }
 
@@ -149,7 +160,11 @@ impl Brain {
         if self.kind == Wolf && s.sitting != (self.plan.goal == Goal::Sit) {
             self.next_thought = s.now;
         }
-        if s.now >= self.next_thought || s.now >= self.plan.until {
+        if s.mate.is_some()
+            || self.plan.goal == Goal::Court
+            || s.now >= self.next_thought
+            || s.now >= self.plan.until
+        {
             let plan = match self.kind {
                 Sheep | Cow | Mooshroom | Pig | Chicken => self.farm_animal(w, s),
                 Villager => self.villager(w, s),
@@ -168,7 +183,11 @@ impl Brain {
 
         if s.now.is_multiple_of(20) {
             match self.kind {
-                Zombie | Skeleton if s.sunny && terrain::exposed(w, e.at) => {
+                Zombie | Skeleton
+                    if s.sunny
+                        && !terrain::water(at(w, cell(e.at)))
+                        && terrain::exposed(w, e.at) =>
+                {
                     e.health = e.health.saturating_sub(1);
                 }
                 Squid if !terrain::water(at(w, cell(e.at))) => {
@@ -181,11 +200,34 @@ impl Brain {
         if e.health == 0 {
             return;
         }
-        if self.kind == Chicken && !s.me.young && e.age.is_multiple_of(7200) {
-            actions.push(Action::Egg(e.at));
+        // Only active adults count down. The interval survives a save and
+        // sleeping outside simulation range cannot skip or stack up eggs.
+        if self.kind == Chicken && !s.me.young {
+            if self.egg_wait == 0 {
+                self.egg_wait = 6_000 + (s.draw(w) % 6_001) as u16;
+            }
+            self.egg_wait -= 1;
+            if self.egg_wait == 0 {
+                actions.push(Action::Egg(e.at));
+            }
         }
 
-        if let Some(place) = self.relocate(w, s) {
+        // Never let a pet teleport away from its knot. Keep the usual
+        // collision, path search and species-specific movement rules.
+        if let Some(end) = s.lead {
+            let distance = dist(end, e.at).sqrt();
+            if distance > 3.5 || self.plan.goal == Goal::Tether && distance > 2.5 {
+                if self.plan.goal != Goal::Tether || dist(end, self.plan.destination) > 4. {
+                    self.navigation.clear_route();
+                }
+                let stride = (0.13 + (distance - 3.5) * 0.04).clamp(0.12, 0.25);
+                self.plan = Plan::go(Goal::Tether, end, stride)
+                    .within(2.4)
+                    .until(s.now + 2);
+                self.navigation.advance(w, e, s, self.plan, speed, searches);
+                return;
+            }
+        } else if let Some(place) = self.relocate(w, s) {
             e.at = place;
             self.navigation = Navigation::default();
             self.next_thought = s.now + 1;
@@ -226,7 +268,7 @@ impl Brain {
         actor: &mut Explorer,
         feet: Point,
         now: u64,
-        alchemy: &splash::Alchemy,
+        combat: (&splash::Alchemy, &recovery::Recovery),
     ) {
         if now < self.next_attack
             || !matches!(self.plan.focus, Some(Focus::Player(owner)) if owner == actor.owner)
@@ -252,7 +294,7 @@ impl Brain {
             Creature::Enderman => 5,
             _ => return,
         };
-        actor.hurt(alchemy.attack(e.id, damage), 0, true);
+        actor.hurt(combat.1.attack(combat.0, e.id, damage), 0, true);
         self.next_attack = now + 20;
     }
 }

@@ -32,7 +32,19 @@ impl Navigation {
             return;
         }
         let cube = matches!(me.kind, Creature::Slime | Creature::MagmaCube);
-        let ground = floor_here(w, me);
+        let mut ground = floor_here(w, me);
+        // A taut vertical rope suspends a mob. Clamp both the upward
+        // motion and the downward step so it cannot clip into a ceiling.
+        if plan.goal == Goal::Tether {
+            let floor = plan.destination[1] - 7.;
+            let step = (floor - e.at[1]).clamp(0., 0.24);
+            if step > 0. && fits(w, me, above(e.at, step)) {
+                e.at[1] += step;
+            }
+            if e.at[1] - floor < 0.24 {
+                ground = Some(ground.unwrap_or(f32::NEG_INFINITY).max(floor.min(e.at[1])));
+            }
+        }
         if cube && ground.is_some() && self.vertical <= 0. && s.now >= self.jump_at && stride > 0. {
             let fiery = me.kind == Creature::MagmaCube;
             self.vertical = if fiery { 0.32 } else { 0.24 };
@@ -59,10 +71,30 @@ impl Navigation {
             e.health = 0;
             return;
         }
+        if plan.goal == Goal::Follow
+            && stride > 0.
+            && ground == Some(me.at[1])
+            && !s.ridden
+            && !me.young
+            && matches!(
+                me.kind,
+                Creature::Cow
+                    | Creature::Sheep
+                    | Creature::Mooshroom
+                    | Creature::Pig
+                    | Creature::Chicken
+            )
+            && let Some(place) = follow_spacing(w, s, plan, stride)
+        {
+            e.at = place;
+            return;
+        }
         if stride == 0. || plan.reached(e.at) || (cube && ground.is_some() && self.vertical == 0.) {
             return;
         }
-        if water(at(w, cell(e.at))) {
+        let feet = e.at;
+        let afloat = water(at(w, cell(feet)));
+        if afloat {
             let up = above(e.at, 0.32);
             if fits(w, me, up) {
                 e.at = up;
@@ -76,10 +108,32 @@ impl Navigation {
             self.route.pop();
         }
         let destination = self.route.last().copied().unwrap_or(plan.destination);
+        // Both partners advance from the same snapshot. Split the remaining
+        // distance after speed effects, with a little slack for rounding.
+        let stride = if plan.goal == Goal::Court && e.at[1] == plan.destination[1] {
+            let remaining = horizontal(e.at, plan.destination) - plan.stop;
+            stride.min((remaining + 0.01) * 0.5)
+        } else {
+            stride
+        };
         let next = towards(e.at, destination, stride);
         if let Some(place) = walk_step(w, me, e.at, next, cube) {
             e.at = place;
             return;
+        }
+        // A flooded pen offers no dry landing. During a bob the feet
+        // can briefly rise above the water by up to one buoyancy step.
+        if matches!(plan.goal, Goal::Follow | Goal::Tether) && (afloat || ground.is_none()) {
+            let level = if afloat { feet } else { above(feet, -0.32) };
+            let wet_step = [next[0], level[1], next[2]];
+            if (afloat || water(at(w, cell(level))))
+                && water(at(w, cell(wet_step)))
+                && fits(w, me, wet_step)
+                && fits(w, me, next)
+            {
+                e.at = next;
+                return;
+            }
         }
         if matches!(me.kind, Creature::Spider | Creature::CaveSpider) && climb(w, me, next) {
             // When unsupported, overcome this tick's normal settling as well.
@@ -93,6 +147,66 @@ impl Navigation {
             self.retry_at = s.now + cooldown + s.draw(w) % 10;
         }
     }
+}
+
+/// At the food stop, leave enough room for separate crosshair targets.
+/// Use the shared start-of-tick positions. Never push another body or
+/// spend a detour search on a neighbor. Queue if neither side is safe.
+fn follow_spacing(w: &mut World, s: &Senses, plan: Plan, stride: f32) -> Option<Point> {
+    let me = s.me;
+    let p = me.at;
+    if horizontal(p, plan.destination) > 3.5 {
+        return None;
+    }
+    let gap = if me.kind == Creature::Chicken {
+        0.75
+    } else {
+        1.15
+    };
+    let nearby = |m: &Mob| !m.young && m.kind == me.kind && m.at[1] == p[1];
+    let other = s.closest(gap + stride, nearby)?;
+    let d = horizontal(p, other.at);
+    let next = towards(p, plan.destination, stride);
+    if plan.reached(p) {
+        if d >= gap {
+            return None;
+        }
+    } else if horizontal(next, other.at) >= d.min(gap) {
+        return None;
+    }
+
+    let dx = next[0] - p[0];
+    let dz = next[2] - p[2];
+    let side = (p[0] - other.at[0]) * dz - (p[2] - other.at[2]) * dx;
+    let sign = if side < 0. || (side == 0. && me.id < other.id) {
+        -1.
+    } else {
+        1.
+    };
+    let sides = [(dz * sign, -dx * sign), (-dz * sign, dx * sign)];
+    // Back up only to untangle an existing overlap. A follower with
+    // enough room in a narrow gate should simply wait for the leader.
+    let back = if dx.abs() > dz.abs() {
+        (-dx, 0.)
+    } else {
+        (0., -dz)
+    };
+    let behind = horizontal(p, plan.destination)
+        .total_cmp(&horizontal(other.at, plan.destination))
+        .then(me.id.cmp(&other.id))
+        .is_gt();
+    for (x, z) in sides.into_iter().chain((d < gap && behind).then_some(back)) {
+        let q = [p[0] + x, p[1], p[2] + z];
+        if horizontal(q, other.at) > d
+            && !s.neighbors().any(|m| {
+                m.id != me.id && nearby(&m) && dist(q, m.at) < dist(p, m.at).min(gap * gap)
+            })
+            && landing(w, me, q, 0., 0.).is_some()
+        {
+            return Some(q);
+        }
+    }
+    Some(p)
 }
 
 fn horizontal(a: Point, b: Point) -> f32 {

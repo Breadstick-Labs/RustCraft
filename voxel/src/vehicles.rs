@@ -1,12 +1,16 @@
 //! Server-ticked boats, rideable carts, cargo carts and coal-fired push carts.
 use crate::{
     Block, World,
-    machines::{Cell, Machines},
+    machines::{Cell, Machines, PressureBody},
 };
 use serde::{Deserialize, Serialize};
+mod boat;
+mod track;
+pub use boat::boat_position;
+pub use track::RailPath;
 type Point = [f32; 3];
 const CARDINAL: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-fn rail(b: Block) -> bool {
+pub fn rail(b: Block) -> bool {
     matches!(b.launch_id(), 27 | 28 | 66)
 }
 /// A quarter circle between an ordinary rail's two perpendicular neighbors.
@@ -67,8 +71,9 @@ fn junction_exit(
     machines: &Machines,
     [x, y, z]: Cell,
     travel: [f32; 2],
+    path: RailPath,
 ) -> Option<[i32; 2]> {
-    let arms = CARDINAL.map(|[dx, dz]| rail(w.get(x + dx, y, z + dz)));
+    let arms = path.links.map(|l| l.is_some());
     if arms.iter().filter(|v| **v).count() != 3 {
         return None;
     }
@@ -118,6 +123,10 @@ fn carts_follow_all_four_bends_in_either_direction() {
         }
     }
 }
+const FURNACE_CHARGE: u16 = 3_600;
+const FURNACE_CAPACITY: u16 = 32_767;
+const FURNACE_SPEED: f32 = 4. / 20.;
+
 fn cell(p: Point) -> Cell {
     p.map(|n| n.floor() as i32)
 }
@@ -163,6 +172,9 @@ struct Vehicle {
     view: VehicleView,
     dir: [f32; 2],
     speed: f32,
+    // Sample once per simulation tick. Only momentum persists across saves.
+    #[serde(skip)]
+    push: [f32; 2],
     fuel: u16,
     cargo: Vec<(u16, u64, u8)>,
     rider: Option<u64>,
@@ -185,18 +197,26 @@ impl Fleet {
         p: Cell,
         look: Point,
     ) -> Option<u64> {
-        let b = w.get(p[0], p[1], p[2]);
-        let y = match kind {
-            VehicleKind::Boat if b.is_water() => {
-                let surface = w.water_surface(p.map(|n| n as f32 + 0.5));
-                (surface - p[1] as f32 - 0.04).max(0.01)
-            }
-            VehicleKind::Boat => return None,
-            _ if rail(b) => 0.14,
-            _ => return None,
+        let at = if kind == VehicleKind::Boat {
+            let at = boat_position(w, p);
+            boat::room(w, at, false)?;
+            at
+        } else {
+            let path = RailPath::in_world(w, p)?;
+            [
+                p[0] as f32 + 0.5,
+                p[1] as f32 + 0.14 + path.height(0.5, 0.5),
+                p[2] as f32 + 0.5,
+            ]
         };
-        let at = [p[0] as f32 + 0.5, p[1] as f32 + y, p[2] as f32 + 0.5];
-        if self.crafts.len() >= 1024 || self.views().any(|v| d2(v.at, at) < 0.65) {
+        if self.crafts.len() >= 1024
+            || self.views().any(|v| {
+                d2(v.at, at) < 0.65
+                    || kind == VehicleKind::Boat
+                        && v.kind == VehicleKind::Boat
+                        && boat::close(v.at, at)
+            })
+        {
             return None;
         }
         self.next = self.next.checked_add(1)?;
@@ -214,6 +234,7 @@ impl Fleet {
             },
             dir,
             speed: 0.,
+            push: [0.; 2],
             fuel: 0,
             cargo: vec![],
             rider: None,
@@ -244,7 +265,7 @@ impl Fleet {
         self.next = self.next.checked_add(1)?;
         v.rider = Some(self.next);
         v.last_ridden = time;
-        v.speed = v.speed.max(0.065);
+        v.push = [0.; 2];
         v.rider
     }
     pub fn rider_kind(&self, ticket: u64) -> Option<VehicleKind> {
@@ -256,17 +277,40 @@ impl Fleet {
     pub fn dismount(&mut self, ticket: u64) {
         if let Some(v) = self.crafts.iter_mut().find(|v| v.rider == Some(ticket)) {
             v.rider = None;
+            v.push = [0.; 2];
         }
     }
     pub fn steer(&mut self, ticket: u64, look: Point, forward: bool, time: u64) -> Option<Point> {
         let v = self.crafts.iter_mut().find(|v| v.rider == Some(ticket))?;
         v.last_ridden = time;
-        if v.view.kind == VehicleKind::Boat && forward {
+        if v.view.kind == VehicleKind::Cart {
+            v.push = if forward { [look[0], look[2]] } else { [0.; 2] };
+        } else if forward {
             let len = look[0].hypot(look[2]).max(0.001);
             v.dir = [look[0] / len, look[2] / len];
             v.speed = (v.speed + 0.018).min(0.34);
         }
         Some([v.view.at[0], v.view.at[1] + 0.45, v.view.at[2]])
+    }
+    /// Transfer actual walking displacement only while closing on a cart.
+    /// Reject teleports and stationary overlap, including a recent dismount.
+    pub fn push_carts(&mut self, from: Point, feet: Point) {
+        let dx = feet[0] - from[0];
+        let dz = feet[2] - from[2];
+        if !(0.001..=0.4).contains(&dx.hypot(dz)) || (feet[1] - from[1]).abs() > 1. {
+            return;
+        }
+        for v in &mut self.crafts {
+            let at = v.view.at;
+            if v.view.kind != VehicleKind::Boat
+                && v.rider.is_none()
+                && v.fuel == 0
+                && PressureBody::Player.overlaps(feet, PressureBody::Cart, at)
+                && dx * (at[0] - feet[0]) + dz * (at[2] - feet[2]) > 0.
+            {
+                v.push = [dx, dz];
+            }
+        }
     }
     pub fn fuel(&mut self, id: u64, look: Point) -> bool {
         let Some(v) = self
@@ -276,7 +320,14 @@ impl Fleet {
         else {
             return false;
         };
-        v.fuel = v.fuel.saturating_add(3600);
+        // The caller spends a whole fuel item on success. Refuse a
+        // partial refill before changing either fuel or heading.
+        // Legacy tanks above the limit keep every paid tick but cannot
+        // take another charge until there is room in the normal tank.
+        if v.fuel > FURNACE_CAPACITY - FURNACE_CHARGE {
+            return false;
+        }
+        v.fuel += FURNACE_CHARGE;
         v.dir = if look[0].abs() > look[2].abs() {
             [look[0].signum(), 0.]
         } else {
@@ -322,9 +373,30 @@ impl Fleet {
         v.cargo
     }
     pub fn tick(&mut self, w: &mut World, m: &mut Machines, players: &[Point], time: u64) {
+        self.tick_with_pads(w, m, players, time, |w, [x, y, z]| {
+            w.set(x, y, z, Block::Air);
+        });
+    }
+
+    /// The survival layer supplies ordinary plant harvesting. Standalone
+    /// fleet simulations can advance the world without an item inventory.
+    pub fn tick_with_pads(
+        &mut self,
+        w: &mut World,
+        m: &mut Machines,
+        players: &[Point],
+        time: u64,
+        mut uproot: impl FnMut(&mut World, Cell),
+    ) {
+        let mut boats: Vec<_> = self
+            .views()
+            .filter(|v| v.kind == VehicleKind::Boat)
+            .map(|v| (v.id, v.at))
+            .collect();
         // Only occupied chunks are simulated. Coordinates and motion persist on eviction.
         let mut pushers = vec![];
         for v in &mut self.crafts {
+            let push = std::mem::take(&mut v.push);
             if !players.iter().any(|&p| d2(p, v.view.at) < 128. * 128.) {
                 continue;
             }
@@ -333,77 +405,73 @@ impl Fleet {
             }
             let p = cell(v.view.at);
             if v.view.kind == VehicleKind::Boat {
-                let flow = w.water_current(v.view.at, 0.).unwrap_or_default();
-                let dest = [
-                    v.view.at[0] + v.dir[0] * v.speed + flow[0] * 0.07,
-                    v.view.at[1],
-                    v.view.at[2] + v.dir[1] * v.speed + flow[2] * 0.07,
-                ];
-                let q = cell(dest);
-                let surface = (p[1] - 1..=p[1] + 1)
-                    .rev()
-                    .find(|&y| matches!(w.get(q[0], y, q[2]).launch_id(), 8 | 9));
-                if let Some(y) = surface {
-                    if !w.get(q[0], y + 1, q[2]).is_solid() {
-                        let surface = w.water_surface([dest[0], y as f32, dest[2]]);
-                        v.view.at = [dest[0], (surface - 0.04).max(y as f32 + 0.01), dest[2]];
-                    }
-                    v.speed *= 0.975;
-                } else {
-                    v.speed = 0.;
-                }
+                v.sail(w, &mut boats, &mut uproot);
             } else {
-                let level = (p[1] - 1..=p[1] + 1).find(|&y| rail(w.get(p[0], y, p[2])));
+                let level = [p[1], p[1] - 1, p[1] + 1]
+                    .into_iter()
+                    .find(|&y| rail(w.get(p[0], y, p[2])));
                 let Some(y) = level else {
                     v.speed = 0.;
                     continue;
                 };
                 let track = w.get(p[0], y, p[2]);
-                m.contact(w, [p[0], y, p[2]], true, false, time);
-                if v.fuel > 0 {
+                let here = [p[0], y, p[2]];
+                let path = RailPath::at(here, track, |[x, y, z]| w.get(x, y, z));
+                let driven = v.fuel > 0;
+                if driven {
                     v.fuel -= 1;
-                    v.speed = (v.speed + 0.02).min(0.23);
+                    v.speed = FURNACE_SPEED;
                     pushers.push((v.view.id, v.view.at, v.dir));
+                } else if track == Block::PoweredRail {
+                    v.speed = if v.speed < 0.03 { 0. } else { v.speed * 0.5 };
+                } else {
+                    path.propel(v, push);
+                    v.speed = match track {
+                        Block::ActiveRail => (v.speed + 0.06).min(0.4),
+                        _ if v.rider.is_some() => v.speed * 0.997,
+                        _ => v.speed * 0.995,
+                    };
                 }
-                match track {
-                    Block::ActiveRail => v.speed = (v.speed + 0.06).min(0.4),
-                    Block::PoweredRail => v.speed *= 0.5,
-                    _ => v.speed *= if v.rider.is_some() { 0.997 } else { 0.995 },
+                if v.speed == 0. && path.rise().is_none() {
+                    // Keep the parked cart at the floor after a rail edit.
+                    // Projecting it onto a bend would slide it sideways.
+                    path.align(w, here, &mut v.view.at);
+                    continue;
                 }
-                if track.launch_id() == 66
-                    && let Some(bend) = RailBend::from_neighbors(
-                        CARDINAL.map(|[dx, dz]| rail(w.get(p[0] + dx, y, p[2] + dz))),
-                    )
-                {
-                    bend.advance(v, [p[0], y, p[2]]);
+                if let Some(bend) = path.bend {
+                    bend.advance(v, here);
+                    path.align(w, here, &mut v.view.at);
                     continue;
                 }
                 let junction = if track.launch_id() == 66 {
-                    junction_exit(w, m, [p[0], y, p[2]], v.dir)
+                    junction_exit(w, m, here, v.dir, path)
                 } else {
                     None
                 };
-                let candidate = CARDINAL
-                    .iter()
-                    .filter_map(|&[dx, dz]| {
+                let candidate = path
+                    .edges()
+                    .filter_map(|[dx, _, dz]| {
                         if junction.is_some_and(|exit| exit != [dx, dz]) {
                             return None;
                         }
-                        let dy = [0, 1, -1]
-                            .into_iter()
-                            .find(|&dy| rail(w.get(p[0] + dx, y + dy, p[2] + dz)))?;
                         let dot = dx as f32 * v.dir[0] + dz as f32 * v.dir[1];
-                        (dot >= 0.).then_some((dot, [dx, dz], dy))
+                        (dot >= 0.).then_some((dot, [dx, dz]))
                     })
                     .max_by(|a, b| a.0.total_cmp(&b.0));
-                let Some((_, [dx, dz], dy)) = candidate else {
+                let Some((_, [dx, dz])) = candidate else {
                     v.speed = 0.;
+                    path.align(w, here, &mut v.view.at);
                     continue;
                 };
-                if dy < 0 {
-                    v.speed = (v.speed + 0.012).min(0.4)
-                } else if dy > 0 {
-                    v.speed = (v.speed - 0.006).max(0.);
+                if !driven
+                    && track != Block::PoweredRail
+                    && let Some(up) = path.rise()
+                {
+                    if up == [dx, dz] {
+                        v.speed = (v.speed - 0.006).max(0.);
+                    } else {
+                        v.speed = (v.speed + 0.012).min(0.4);
+                    }
                 }
                 v.dir = [dx as f32, dz as f32];
                 if dx == 0 {
@@ -413,19 +481,24 @@ impl Fleet {
                 }
                 v.view.at[0] += v.dir[0] * v.speed;
                 v.view.at[2] += v.dir[1] * v.speed;
-                let progress = if dx != 0 {
-                    (v.view.at[0] - (p[0] as f32 + 0.5)) * dx as f32
-                } else {
-                    (v.view.at[2] - (p[2] as f32 + 0.5)) * dz as f32
-                };
-                v.view.at[1] = y as f32 + 0.14 + progress.max(0.) * dy as f32;
+                path.align(w, here, &mut v.view.at);
             }
             v.view.yaw = v.dir[0].atan2(v.dir[1]);
+        }
+        // Sample the position visible at the end of this step, including
+        // bends, stops and parked vehicles outside the motion radius.
+        for v in self.views() {
+            let body = if v.kind == VehicleKind::Boat {
+                PressureBody::Boat
+            } else {
+                PressureBody::Cart
+            };
+            m.press(w, v.at, body, time);
         }
         for (id, p, d) in pushers {
             for v in &mut self.crafts {
                 if v.view.id != id && v.view.kind != VehicleKind::Boat && d2(v.view.at, p) < 2.2 {
-                    v.speed = v.speed.max(0.23);
+                    v.speed = v.speed.max(FURNACE_SPEED);
                     v.dir = d;
                 }
             }

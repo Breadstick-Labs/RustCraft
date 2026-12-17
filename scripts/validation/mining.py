@@ -1,0 +1,100 @@
+"""Join the held mining clock to the independent material and harvest probes."""
+
+from math import ceil
+from struct import pack, unpack
+
+from checks import expect, require
+
+TOOLS = {"0": "hand", "359": "shears"}
+for tier, ids in (
+    ("wood", (270, 271, 269, 290)),
+    ("stone", (274, 275, 273, 291)),
+    ("iron", (257, 258, 256, 292)),
+    ("diamond", (278, 279, 277, 293)),
+    ("gold", (285, 286, 284, 294)),
+):
+    for kind, tool in zip(("pick", "axe", "shovel", "hoe"), ids):
+        TOOLS[str(tool)] = f"{tier}_{kind}"
+
+SPEED = {"wood": 2, "stone": 4, "iron": 6, "diamond": 8, "gold": 12}
+CONDITIONS = ("ground", "air", "swim", "both")
+
+
+# Tool probes use the first material of an item family. Slabs and stairs can share
+# an item ID across materials with different tools or hardness. Compare
+# those states directly against the independent full-block timing rows.
+_TIMING_BASE = {
+    **{(item, meta): 251 if item <= 146 else 35
+       for item in range(145, 149) for meta in range(16)},
+    (43, 2): 5, (44, 2): 5, (137, 1): 1, (137, 3): 121,
+    (140, 3): 24, (140, 4): 4, (140, 5): 121, (140, 6): 4,
+}
+
+
+def _single(value):
+    return unpack("!f", pack("!f", value))[0]
+
+
+def _ticks(hardness, speed, harvestable, penalty=1):
+    """Reconstruct a constant hold from damage per tick, independent of work units."""
+    if not hardness:
+        return 1
+    strength = _single(speed / penalty)
+    damage = _single(_single(strength / _single(hardness)) / (30 if harvestable else 100))
+    return max(1, ceil(1 / damage))
+
+
+def validate_state_times(cases):
+    states = cases["state"]
+    samples = cases.get("mining_state", {})
+    require("mining_state", samples.keys(), states.keys())
+    totals = {(tool, env): dict(states=len(states), edits=0, instant=0, longest=0)
+              for tool in TOOLS for env in CONDITIONS}
+    for key, state in states.items():
+        label = f"mining_state/{key}"
+        sample = samples[key]
+        material = state["material"]
+        timing = _TIMING_BASE.get((material, state.get("variant")), material)
+        expect(sample, label, name=state["name"], material=material)
+        # Hall fixtures share material IDs with breakable building blocks.
+        # The state protects the puzzle despite its finite hardness.
+        protected = state["name"] in ("HallCoffer", "TideSeal", "SunSeal")
+        require(label, sample["tools"].keys(), TOOLS.keys())
+        for tool, name in TOOLS.items():
+            trial = sample["tools"][tool]
+            ref = f"{label}/tools/{tool}"
+            dry = cases["tools"][str(timing)]["ticks"][name] if material and not protected else None
+            harvest = cases["harvest"][key]
+            if str(harvest["tool"]) == tool:
+                expect(harvest, f"harvest/{key}", ticks=dry)
+            if dry is None:
+                if trial is not None:
+                    raise ValueError(f"{ref} changed a protected or empty cell")
+                continue
+            if not isinstance(trial, dict):
+                raise ValueError(f"{ref} expected a completed break")
+            fields = (*CONDITIONS, "repeat", "wear", "speed")
+            require(ref, trial.keys(), (*fields, "harvestable"))
+            if any(type(trial[c]) is not int for c in fields) or type(trial["harvestable"]) is not bool:
+                raise ValueError(f"{ref} invalid duration or wear")
+            speeds = (1, 5, 15) if name == "shears" else (1, SPEED.get(name.split("_")[0], 1))
+            if trial["speed"] not in speeds:
+                raise ValueError(f"{ref} invalid tool speed")
+            # Apply both penalties before rounding. A 22.5 tick break
+            # becomes 113 ticks when airborne and 563 with both penalties.
+            factors = state["hardness"], trial["speed"], trial["harvestable"]
+            if _ticks(*factors) != dry:
+                raise ValueError(f"{ref} speed or harvest grade disagrees with ground timing")
+            air = _ticks(*factors, penalty=5)
+            both = _ticks(*factors, penalty=25)
+            wears = tool != "0" and (state["hardness"] > 0 or (tool == "359" and material != 51))
+            expect(trial, ref, ground=dry, air=air, swim=air, both=both,
+                   repeat=dry + (5 if dry > 1 else 0), wear=int(wears))
+            for env in CONDITIONS:
+                acc = totals[tool, env]
+                acc["edits"] += 1
+                acc["instant"] += int(trial[env] == 1)
+                acc["longest"] = max(acc["longest"], trial[env])
+    for (tool, env), counts in totals.items():
+        key = f"{tool}/{env}"
+        expect(cases["mining_cycle"][key], f"mining_cycle/{key}", **counts)

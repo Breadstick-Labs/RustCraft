@@ -1,0 +1,246 @@
+use super::super::{CreatureModel, Vertex};
+use glam::Vec3;
+use rustcraft_survival::life::{Body, Creature::*, Life};
+use rustcraft_voxel::{World, player::Player};
+
+fn mesh(ornate: bool, key: CreatureModel) -> Vec<Vertex> {
+    let mut vertices = Vec::new();
+    key.append_with_style(&mut vertices, [0.; 3], ornate);
+    vertices
+}
+
+// Follow the same two hip pivots and young scale as voxel.wgsl.
+fn young_pose(vertex: Vertex, stride: f32) -> [f32; 3] {
+    let joint = vertex.tile & 255;
+    let [x, y, z] = vertex.pos;
+    let (hip, pivot, swing) = match joint {
+        255 => return vertex.pos,
+        0 | 1 => (0.2726, z.signum() * 0.2726 * 0.68, stride),
+        20 | 21 => (
+            12. / 32. * 0.58,
+            if z > 0. { 9. } else { -5. } * 0.58 / 32.,
+            stride,
+        ),
+        22 | 23 => (
+            8. * 0.58 / 17.5,
+            if z > 0. { 5. } else { -3. } * 0.58 / 17.5,
+            stride,
+        ),
+        24 | 25 => (
+            5. * 0.58 / 17.5,
+            if z > 0. { 4. } else { -3. } * 0.58 / 17.5,
+            stride,
+        ),
+        12 | 13 => (6. / 32. * 0.58, 0., stride * (7. / 9.)),
+        _ => panic!("unexpected joint {joint}"),
+    };
+    let (s, c) = if joint & 1 == 1 { swing } else { -swing }.sin_cos();
+    [
+        x,
+        hip + (y - hip) * c - (z - pivot) * s,
+        pivot + (y - hip) * s + (z - pivot) * c,
+    ]
+}
+
+#[test]
+fn young_model_edges_can_be_aimed_at_as_the_animal_turns() {
+    for ornate in [false, true] {
+        let mut w = World::new(7);
+        let mut p = Player::new(7);
+        for (kind, food, fleece) in [
+            (Chicken, 295, 0),
+            (Cow, 296, 0),
+            (Pig, 296, 0),
+            (Sheep, 124, 0),
+            (Sheep, 124, 16),
+            (Mooshroom, 296, 0),
+            (Wolf, 366, 0),
+        ] {
+            let mut life = Life::default();
+            life.entity([0., 116., 0.], Body::Young(kind), 4);
+            life.entities[0].fleece = fleece;
+            let vertices = mesh(ornate, CreatureModel::Young(kind, fleece));
+            // Both X faces contain all eight corners. Sample each once at rest
+            // and at both extremes of the stride, through a complete turn.
+            let (parts, remainder) = vertices.as_chunks::<36>();
+            assert!(remainder.is_empty() && !parts.is_empty());
+            for (index, part) in parts.iter().enumerate() {
+                for corner in [0, 1, 2, 5, 6, 7, 8, 11] {
+                    for stride in [-0.45_f32, 0., 0.45] {
+                        let [x, y, z] = young_pose(part[corner], stride);
+                        for turn in 0..24 {
+                            let (s, c) = (std::f32::consts::TAU * turn as f32 / 24.).sin_cos();
+                            let side = x * c - z * s;
+                            let depth = x * s + z * c;
+                            p.feet = [side, 116., depth + 2.];
+                            p.yaw = 0.;
+                            p.pitch = (y - 1.62).atan2(2.);
+                            assert_eq!(
+                                life.feeding_target(&mut w, &p, None, food),
+                                Some(kind),
+                                "{kind:?}, ornate {ornate}, fleece {fleece}, part {index}, corner {corner}, stride {stride}, turn {turn}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn feet_touch_the_ground_and_ears_clear_the_courtship_marker() {
+    for ornate in [false, true] {
+        for kind in [Chicken, Cow, Mooshroom, Pig, Sheep, Wolf] {
+            for model in [CreatureModel::Adult(kind, 0), CreatureModel::Young(kind, 0)] {
+                let mut feet = [false; 4];
+                let ceiling = match kind {
+                    Chicken => 0.84,
+                    Sheep => 1.30,
+                    Cow | Mooshroom => 1.41,
+                    _ => 1.24,
+                };
+                for vertex in mesh(ornate, model) {
+                    let [x, y, z] = vertex.pos;
+                    assert!((0. ..=ceiling).contains(&y), "{kind:?} at {y}");
+                    if y == 0. {
+                        let joint = if kind == Chicken {
+                            12 + u32::from(x > 0.)
+                        } else {
+                            u32::from(x * z > 0.)
+                                + match (kind, ornate) {
+                                    (Pig, false) => 20,
+                                    (Sheep, false) => 22,
+                                    (Wolf, false) => 24,
+                                    (Cow | Mooshroom, false)
+                                        if matches!(model, CreatureModel::Adult(..)) =>
+                                    {
+                                        26
+                                    }
+                                    _ => 0,
+                                }
+                        };
+                        assert_eq!(vertex.tile & 255, joint, "{kind:?}");
+                        feet[usize::from(x > 0.) * 2 + usize::from(z > 0.)] = true;
+                    }
+                }
+                assert!(feet.into_iter().all(|contact| contact), "{kind:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn shorn_sheep_hide_their_dye_until_the_fleece_returns() {
+    for ornate in [false, true] {
+        for size in [CreatureModel::Adult, CreatureModel::Young] {
+            let clipped = mesh(ornate, size(Sheep, 16));
+            let mut wool = std::collections::HashSet::new();
+            for color in 0..16 {
+                assert_eq!(
+                    bytemuck::cast_slice::<_, u8>(&mesh(ornate, size(Sheep, color | 16))),
+                    bytemuck::cast_slice::<_, u8>(&clipped)
+                );
+                let dyed = mesh(ornate, size(Sheep, color));
+                assert!(wool.insert(bytemuck::cast_slice::<_, u8>(&dyed).to_vec()));
+            }
+        }
+    }
+}
+
+#[test]
+fn saddle_keeps_the_same_pig_and_centers_the_rider_at_one_block() {
+    for ornate in [false, true] {
+        let pig = mesh(ornate, CreatureModel::Adult(Pig, 0));
+        let saddled = mesh(ornate, CreatureModel::SaddledPig);
+        let (body, tack) = saddled.split_at(pig.len());
+        assert_eq!(
+            bytemuck::cast_slice::<_, u8>(body),
+            bytemuck::cast_slice::<_, u8>(&pig)
+        );
+        let mut seat_height = 0_f32;
+        for part in tack.as_chunks::<36>().0 {
+            let [mut lo, mut hi] = [[f32::INFINITY; 3], [f32::NEG_INFINITY; 3]];
+            for vertex in part {
+                for axis in 0..3 {
+                    lo[axis] = lo[axis].min(vertex.pos[axis]);
+                    hi[axis] = hi[axis].max(vertex.pos[axis]);
+                }
+            }
+            if lo[0] < 0. && hi[0] > 0. && lo[2] < 0. && hi[2] > 0. {
+                seat_height = seat_height.max(hi[1]);
+            }
+        }
+        assert_eq!(seat_height, 1.);
+    }
+}
+
+// Measure the mesh as the renderer sees it. The structural landmarks keep
+// individual parts in proportion even if the overall bounding box is unchanged.
+fn part_bounds(model: CreatureModel, scale: f32) -> Vec<(Vec3, Vec3)> {
+    mesh(false, model)
+        .as_chunks::<36>()
+        .0
+        .iter()
+        .map(|part| {
+            let points = part.map(|v| Vec3::from(v.pos) * scale);
+            let lo = points.into_iter().reduce(Vec3::min).unwrap();
+            let hi = points.into_iter().reduce(Vec3::max).unwrap();
+            (lo, hi)
+        })
+        .collect()
+}
+
+#[test]
+fn classic_pig_and_wolf_keep_their_profiles_at_world_scale() {
+    let dimensions = |model, scale| {
+        let parts = part_bounds(model, scale);
+        move |size: [f32; 3]| {
+            parts
+                .iter()
+                .filter(|&&(lo, hi)| (hi - lo).abs_diff_eq(Vec3::from(size), 0.001))
+                .count()
+        }
+    };
+    let pig = dimensions(CreatureModel::Adult(Pig, 0), 32.);
+    assert_eq!(pig([20., 16., 32.]), 1); // trunk
+    assert_eq!(pig([16.; 3]), 1); // head
+    assert_eq!(pig([8., 6., 2.]), 1); // shallow snout
+    assert_eq!(pig([8., 12., 8.]), 4);
+    let wolf = dimensions(CreatureModel::Adult(Wolf, 0), 17.5);
+    assert_eq!(wolf([8., 7., 6.]), 1); // broader shoulders
+    assert_eq!(wolf([6., 6., 12.]), 1);
+    assert_eq!(wolf([6., 6., 4.]), 1); // inset head
+    assert_eq!(wolf([3.; 3]), 1);
+    assert_eq!(wolf([2., 2., 1.]), 2);
+    assert_eq!(wolf([2., 7.5, 2.]), 4);
+}
+
+#[test]
+fn classic_shearing_removes_hood_and_cuffs_without_moving_the_animal() {
+    let full = part_bounds(CreatureModel::Adult(Sheep, 0), 17.5);
+    let shorn = part_bounds(CreatureModel::Adult(Sheep, 16), 17.5);
+    let cuffs = |parts: &[(Vec3, Vec3)]| {
+        parts
+            .iter()
+            .filter(|&&(lo, hi)| {
+                (hi - lo).abs_diff_eq(Vec3::new(5., 7., 5.), 0.001) && (lo.y - 5.5).abs() < 0.001
+            })
+            .count()
+    };
+    assert_eq!((cuffs(&full), cuffs(&shorn)), (4, 0));
+    for parts in [&full, &shorn] {
+        let (lo, hi) = parts.iter().min_by(|a, b| a.0.z.total_cmp(&b.0.z)).unwrap();
+        assert!(lo.abs_diff_eq(Vec3::new(-3., 16., -13.), 0.001));
+        assert!((*hi - *lo).abs_diff_eq(Vec3::new(6., 6., 8.), 0.001));
+    }
+    let legs = |parts: &[(Vec3, Vec3)]| {
+        parts
+            .iter()
+            .copied()
+            .filter(|(lo, _)| lo.y.abs() < 0.001)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(legs(&full).len(), 4);
+    assert_eq!(legs(&full), legs(&shorn));
+}

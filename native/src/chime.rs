@@ -1,69 +1,215 @@
-#[cfg(not(target_arch = "wasm32"))]
-use rodio::{OutputStream, OutputStreamBuilder, buffer::SamplesBuffer};
+//! Transient, clocked notes for solo and network play. A packet can
+//! contain chords, missed ticks and repeats of previously delivered notes.
+use crate::audio::Audio;
 use rustcraft_voxel::machines::{Instrument, Note};
+use std::f32::consts::TAU;
 
 #[derive(Default)]
 pub struct Chime {
-    #[cfg(not(target_arch = "wasm32"))]
-    device: Option<OutputStream>,
-    #[cfg(not(target_arch = "wasm32"))]
-    probed: bool,
-    heard: Vec<Note>,
+    through: Option<u64>,
 }
 
 impl Chime {
-    pub fn update(&mut self, notes: &[Note], clock: u64, feet: [f32; 3]) {
-        self.heard.retain(|n| clock.abs_diff(n.tick) < 10);
-        for &note in notes {
-            if clock.abs_diff(note.tick) >= 10 || self.heard.contains(&note) {
+    /// History in the first network snapshot can predate this listener.
+    /// Establish the baseline even if a later frame supersedes this one.
+    pub fn begin_scene(&mut self, clock: u64) {
+        self.through = Some(clock);
+    }
+
+    pub fn update(
+        &mut self,
+        audio: &mut Audio,
+        notes: &[Note],
+        clock: u64,
+        feet: [f32; 3],
+        gain: f32,
+    ) {
+        // A late frame must not rewind the listener or restart old notes.
+        let elapsed = self
+            .through
+            .map_or(Note::WINDOW, |last| clock.wrapping_sub(last));
+        if elapsed == 0 || elapsed > u64::MAX / 2 {
+            return;
+        }
+        let mut fresh = Vec::new();
+        for (note, level) in Note::audible(notes, clock, feet) {
+            if clock.wrapping_sub(note.tick) >= elapsed || fresh.iter().any(|(old, _)| *old == note)
+            {
                 continue;
             }
-            self.heard.push(note);
-            let distance = feet
-                .into_iter()
-                .zip(note.at)
-                .map(|(a, b)| (a - b as f32).powi(2))
-                .sum::<f32>()
-                .sqrt();
-            if distance >= 32. {
-                continue;
+            if gain > 0. {
+                fresh.push((note, level));
             }
-            #[cfg(target_arch = "wasm32")]
-            crate::web::play_samples(&voice(note, (1. - distance / 32.) * 0.2), 22_050, false);
-            #[cfg(not(target_arch = "wasm32"))]
-            if !self.probed {
-                self.probed = true;
-                self.device = OutputStreamBuilder::open_default_stream().ok();
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            if let Some(device) = &self.device {
-                let samples = voice(note, (1. - distance / 32.) * 0.2);
-                device.mixer().add(SamplesBuffer::new(1, 22050, samples));
-            }
+        }
+        self.through = Some(clock);
+        if !fresh.is_empty() {
+            fresh.reverse();
+            audio.notes(fresh, gain);
         }
     }
 }
 
-// Short synthesized envelopes avoid asset or codec dependencies.
-fn voice(note: Note, gain: f32) -> Vec<f32> {
-    let hz = 185. * 2_f32.powf(f32::from(note.pitch) / 12.);
-    let mut seed = note.tick as u32 | 1;
+const LEVEL: f32 = 0.2;
+const RATE: usize = 24_000;
+const TICK: usize = RATE / 20;
+const LENGTH: usize = RATE * 3 / 10;
+
+// One queue entry and one audio buffer per arrival. Chords start on the
+// same sample and missed ticks keep their spacing, including on Web Audio.
+pub(super) fn render(notes: &[(Note, f32)], gain: f32) -> Vec<f32> {
+    let Some((first, _)) = notes.first() else {
+        return Vec::new();
+    };
+    let start = first.tick;
+    let mut samples = vec![0.; LENGTH];
+    for &(note, level) in notes {
+        let delay = note.tick.wrapping_sub(start);
+        if delay >= Note::WINDOW {
+            continue;
+        }
+        let first = delay as usize * TICK;
+        if first + LENGTH > samples.len() {
+            samples.resize(first + LENGTH, 0.);
+        }
+        voice(note, level, &mut samples[first..first + LENGTH]);
+    }
+    // Leave single tones alone. Keep even a full bank of unisons below
+    // clipping and apply the player's volume after any peak reduction.
+    let peak = samples
+        .iter()
+        .fold(LEVEL.recip(), |peak, v| peak.max(v.abs()));
+    for s in &mut samples {
+        *s *= gain / peak;
+    }
+    samples
+}
+
+fn voice(note: Note, level: f32, samples: &mut [f32]) {
+    // Equal temperament, with concert A at step 15. A bass string
+    // sounds two octaves below the corresponding harp string.
+    let hz = 440. * 2_f32.powf((f32::from(note.pitch.min(24)) - 15.) / 12.);
+    let mut seed = note.at.into_iter().fold(note.tick as u32, |h, v| {
+        h.wrapping_mul(0x9e37_79b9).wrapping_add(v as u32)
+    });
     let mut previous = 0.;
-    (0..6615)
-        .map(|i| {
-            let t = i as f32 / 22050.;
-            let phase = std::f32::consts::TAU * t * hz;
-            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            let noise = seed as f32 / u32::MAX as f32 * 2. - 1.;
-            let (tone, decay) = match note.instrument {
-                Instrument::Harp => ((phase.sin() + 0.25 * (phase * 2.).sin()) * 0.8, 13.),
-                Instrument::Bass => (((phase * 0.5).sin() + 0.25 * phase.sin()) * 0.8, 11.),
-                Instrument::Drum => ((phase * (0.16 + 0.2 * (-t * 35.).exp())).sin(), 25.),
-                Instrument::Snare => (noise * 0.7 + (phase * 0.45).sin() * 0.3, 29.),
-                Instrument::Hat => ((noise - previous) * 0.5, 45.),
-            };
-            previous = noise;
-            tone * gain * (-t * decay).exp() * (t * 1000.).min(1.)
-        })
-        .collect()
+    for (i, sample) in samples.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let phase = TAU * t * hz;
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let noise = seed as f32 / u32::MAX as f32 * 2. - 1.;
+        let (tone, decay) = match note.instrument {
+            // Three odd harmonics make a rounded pulse. Even the fifth
+            // stays below Nyquist at the highest playable pitch.
+            Instrument::Bit => (
+                (phase.sin() + (3. * phase).sin() / 3. + (5. * phase).sin() / 5.) * 0.75,
+                10.,
+            ),
+            // The guitar is an octave below the harp. The bright upper
+            // partials fade faster than the fundamental after the pluck.
+            Instrument::Guitar => {
+                let string = phase * 0.5;
+                let pick =
+                    0.32 * phase.sin() + 0.19 * (string * 3.).sin() + 0.1 * (string * 5.).sin();
+                ((string.sin() + pick * (-18. * t).exp()) * 0.78, 9.)
+            }
+            Instrument::Harp => ((phase.sin() + 0.25 * (phase * 2.).sin()) * 0.8, 13.),
+            Instrument::Bass => (
+                ((phase * 0.25).sin() + 0.25 * (phase * 0.5).sin()) * 0.8,
+                11.,
+            ),
+            // A falling drum resonance, a rattling membrane and a
+            // high-passed hiss are independent of the saved string tuning.
+            Instrument::Drum => ((TAU * (55. * t + 2.5 * (1. - (-40. * t).exp()))).sin(), 25.),
+            Instrument::Snare => (noise * 0.7 + (TAU * 184. * t).sin() * 0.3, 29.),
+            Instrument::Hat => ((noise - previous) * 0.5, 45.),
+        };
+        previous = noise;
+        let attack = (i as f32 / 24.).min(1.);
+        let release = ((LENGTH - 1 - i) as f32 / 288.).min(1.);
+        *sample += tone * level * (-t * decay).exp() * attack * release;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tone(instrument: Instrument, pitch: u8) -> Note {
+        Note {
+            at: [1, 4, -2],
+            tick: 12,
+            pitch,
+            instrument,
+        }
+    }
+
+    fn measured_hz(samples: &[f32]) -> f32 {
+        let crossings: Vec<_> = samples[24..LENGTH - 288]
+            .windows(2)
+            .enumerate()
+            .filter(|(_, s)| s[0] <= 0. && s[1] > 0.)
+            .map(|(i, s)| i as f32 - s[0] / (s[1] - s[0]))
+            .collect();
+        (crossings.len() - 1) as f32 * RATE as f32 / (crossings.last().unwrap() - crossings[0])
+    }
+
+    #[test]
+    fn string_samples_follow_the_full_tuning_cycle_and_percussion_is_unpitched() {
+        use Instrument::*;
+        let mut voices = Vec::new();
+        for instrument in [Harp, Bass, Drum, Snare, Hat, Bit, Guitar] {
+            let base = render(&[(tone(instrument, 0), 1.)], 1.);
+            assert!(voices.iter().all(|v| *v != base));
+            for pitch in 0..=24 {
+                let pair = [(tone(instrument, pitch), 1.)];
+                let full = render(&pair, 1.);
+                assert_eq!(full.len(), 7200);
+                assert_eq!((full[0], full[LENGTH - 1]), (0., 0.));
+                assert!(full.iter().all(|s| s.abs() <= 0.2));
+                assert!(full.iter().any(|s| s.abs() > 0.04));
+                assert!(
+                    render(&pair, 0.5)
+                        .iter()
+                        .zip(&full)
+                        .all(|(a, b)| *a == b * 0.5)
+                );
+                if matches!(instrument, Harp | Bass | Bit | Guitar) {
+                    let root = match instrument {
+                        Guitar => 92.4986,
+                        Bass => 46.2493,
+                        _ => 184.9972,
+                    };
+                    let expected = root * 2_f32.powf(pitch as f32 / 12.);
+                    assert!((measured_hz(&full) - expected).abs() < 0.01);
+                } else {
+                    assert_eq!(full, base);
+                }
+            }
+            voices.push(base);
+        }
+    }
+
+    #[test]
+    fn notes_from_a_single_reply_keep_their_tick_offsets_even_at_clock_wrap() {
+        let a = Note {
+            tick: u64::MAX - 1,
+            ..tone(Instrument::Snare, 0)
+        };
+        let b = Note {
+            tick: 1,
+            ..tone(Instrument::Bass, 12)
+        };
+        let chord = render(&[(a, 1.), (b, 0.5)], 1.);
+        let first = render(&[(a, 1.)], 1.);
+        let second = render(&[(b, 0.5)], 1.);
+        assert_eq!(chord.len(), LENGTH + 3 * TICK);
+        for (i, s) in chord.iter().enumerate() {
+            let overlap = first.get(i).copied().unwrap_or_default()
+                + second
+                    .get(i.wrapping_sub(3 * TICK))
+                    .copied()
+                    .unwrap_or_default();
+            assert!((s - overlap).abs() < 1e-6);
+        }
+    }
 }

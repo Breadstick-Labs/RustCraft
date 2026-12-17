@@ -13,10 +13,11 @@ from pathlib import Path
 from urllib.parse import unquote
 
 import archives
+import citations
 import early
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "roadmap"
-FEEDBACK = "https://feedback.minecraft.net/hc/en-us/articles/"
+FEEDBACK = citations.PREFIXES["feedback"]
 INDEX = DOCS / "catalog.csv"
 BUILDS = DOCS / "java-builds.csv"
 CONSOLES = ("Xbox 360", "Xbox One", "PS3", "PS4", "Vita", "Wii U", "Switch")
@@ -80,14 +81,14 @@ def lines(body):
     text = html.unescape(re.sub(r"<[^>]*>", "", text))
     for line in text.splitlines():
         line = " ".join(line.split())
-        if line and not re.fullmatch(r"(?:cross.platform )?(?:minecraft )?server jar:?", line, re.I):
+        if line and not re.fullmatch(rf"(?:cross.platform )?(?:{citations.TITLE} )?server jar:?", line, re.I):
             yield line
 
 
 def release_rows():
     """Use the editorial tables as the single source of stage and release assignments."""
     for filename, edition in [("java.md", "Java"), ("bedrock.md", "Pocket")]:
-        for number, line in enumerate((DOCS / filename).read_text(encoding="utf-8").splitlines(), 1):
+        for number, line in enumerate(citations.read(DOCS / filename).splitlines(), 1):
             if line == "## Bedrock":
                 edition = "Bedrock"
             if line == "## New Nintendo 3DS":
@@ -101,7 +102,7 @@ def release_rows():
 
 def platform_rows():
     """Manually reviewed tables with per-patch links, outside the full-text cache."""
-    for line in (DOCS / "early-mobile.md").read_text(encoding="utf-8").splitlines():
+    for line in citations.read(DOCS / "early-mobile.md").splitlines():
         if line.startswith("| ["):
             match = MOBILE.fullmatch(line)
             require(match, f"Malformed early-mobile.md row {line}")
@@ -116,7 +117,7 @@ def platform_rows():
 def observations(topic):
     """Look up the reviewed observation for every release tagged in a topic study."""
     result = {}
-    for line in (DOCS / STUDIES[topic]).read_text(encoding="utf-8").splitlines():
+    for line in citations.read(DOCS / STUDIES[topic]).splitlines():
         if line.startswith("| ["):
             match = re.fullmatch(r"\| \[([\d.]+)\]\((https://[^)]+)\) \| ([^|]+) \| ([^|]+) \|", line)
             require(match, f"Malformed {topic} row {line}")
@@ -151,7 +152,7 @@ def preview_versions(article):
 
 def legacy_versions(article):
     title = html.unescape(article["title"])
-    if title.startswith("Minecraft Beta "):
+    if title.startswith(citations.TITLE + " Beta "):
         labels = {title.split()[2], *re.findall(r"\b(1\.[\d._]+):", article["body"])}
         return {"b1.3b" if v == "1.3" else "b" + v for v in labels}
     versions = set(re.findall(r"1(?:\.\d+)+", title))
@@ -182,7 +183,7 @@ def snapshot_versions(article):
     for line in lines(article["body"]):
         heading = re.fullmatch(
             r"(?:changes|bugs fixed|new features|technical changes|fixed bugs|fixed issues) "
-            r"(?:in|for) (?:snapshot )?(?:minecraft:?\s*(?:java edition)?[ -]*)?(\d.+)",
+            rf"(?:in|for) (?:snapshot )?(?:{citations.TITLE}:?\s*(?:java edition)?[ -]*)?(\d.+)",
             line, re.I,
         )
         if not heading:
@@ -302,7 +303,26 @@ def build():
 
 def read_csv(path):
     with path.open(encoding="utf-8", newline="") as source:
-        return list(csv.DictReader(source))
+        rows = list(csv.DictReader(source))
+    for row in rows:
+        if "source" in row:
+            row["source"] = citations.resolve(row["source"])
+    return rows
+
+
+def compact_csv(rows):
+    records = (dict(row, source=citations.key(row["source"])) for row in rows)
+    return csv_text(rows[0].keys(), records)
+
+
+def export_sources(target):
+    """Offer direct links and the original CSV schema to users and downstream tools."""
+    target.mkdir(exist_ok=True)
+    for path in (INDEX, DOCS / "console.csv"):
+        rows = read_csv(path)
+        text = csv_text(rows[0].keys(), rows)
+        (target / path.name).write_text(text, encoding="utf-8", newline="\n")
+    (target / "index.html").write_text(citations.index(), encoding="utf-8", newline="\n")
 
 
 def verify_sources():
@@ -322,9 +342,9 @@ def verify_sources():
     alternatives = set(re.findall(r'href="[^"]+?/article/([^"]+)"', sitemap))
     require(canonical and alternatives and alternatives <= canonical,
             f"Review localized articles {alternatives - canonical}")
-    require(set(archives.DEVELOPMENT) | set(archives.ARTICLES) <= canonical, "Recheck Minecraft.net sources")
+    require(set(archives.DEVELOPMENT) | set(archives.ARTICLES) <= canonical, "Recheck publisher sources")
 
-    education = (DOCS / "education.md").read_text(encoding="utf-8")
+    education = citations.read(DOCS / "education.md")
     article = archives.read("education")["article"]
     require(len(archives.read("education-index")) == 1 and
             article["html_url"] in archives.read("education-index")[0]["body"], "Review Education source")
@@ -337,7 +357,7 @@ def verify_sources():
         require(source.startswith(article["html_url"] + "#") and source.split("#")[-1] in article["body"]
                 and version in " ".join(lines(article["body"])), f"Recheck Education {version}")
 
-    related = (DOCS / "dungeons.md").read_text(encoding="utf-8")
+    related = citations.read(DOCS / "dungeons.md")
     for game in ("dungeons", "legends", "dungeons2-launcher"):
         entries = archives.read(game)["entries"]
         if game != "dungeons2-launcher":
@@ -356,7 +376,7 @@ def verify_sources():
 
 
 def verify_platforms(platforms, labels):
-    guide = (DOCS / "console.md").read_text(encoding="utf-8")
+    guide = citations.read(DOCS / "console.md")
     seen = set()
     for row in platforms:
         edition, version, url = row["edition"], row["version"], row["source"]
@@ -368,7 +388,7 @@ def verify_platforms(platforms, labels):
         if row["channel"] == "mobile":
             continue
         base, _, heading = url.partition("#:~:text=")
-        require(edition in CONSOLES and base.startswith("https://www.minecraftforum.net/forums/")
+        require(edition in CONSOLES and base.startswith(citations.FORUM)
                 and f"[{edition}]({base})" in guide, f"Check developer log for {edition} {version}")
         prefix = {"Xbox 360": "TU", "Xbox One": "CU"}.get(edition, "")
         number = version.removeprefix(prefix)
@@ -465,7 +485,7 @@ def search_rows(include_platforms=True):
 def explorer():
     """Render one portable page without fetching or embedding the original articles."""
     stages = json.loads((DOCS / "milestones.json").read_text(encoding="utf-8"))
-    roadmap = (DOCS / "README.md").read_text(encoding="utf-8")
+    roadmap = citations.read(DOCS / "README.md")
     issues = re.findall(r"\[Tracking issue #(\d+)\]", roadmap)
     require(len(issues) == len(stages), "Check milestone issue links")
     for stage, issue in zip(stages, issues):
@@ -541,7 +561,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("build", help="regenerate CSV files from the downloaded sources")
-    actions.add_parser("export", help="create target/release-explorer.html for offline browsing")
+    actions.add_parser("export", help="export an offline explorer, clickable source index and full-URL CSV files")
+    resolve = actions.add_parser("resolve", help="print direct URLs for roadmap source keys")
+    resolve.add_argument("keys", nargs="+")
     check = actions.add_parser("check", help="validate the checked-in tables offline")
     check.add_argument("--cache", action="store_true", help="also reproduce the CSV files from the archive cache")
     search = actions.add_parser("find", help="search local metadata and print direct source links")
@@ -558,13 +580,19 @@ def main():
     args = parser.parse_args()
     if args.action == "find":
         find(args)
+    elif args.action == "resolve":
+        try:
+            print(*(citations.resolve(key) for key in args.keys), sep="\n")
+        except ValueError as error:
+            parser.error(str(error))
     elif args.action == "export":
         verify(read_csv(INDEX), read_csv(BUILDS))
         # dist/ is reserved for the exact set of signed-off release assets.
         path = DOCS.parents[1] / "target" / "release-explorer.html"
         path.parent.mkdir(exist_ok=True)
         path.write_text(explorer(), encoding="utf-8", newline="\n")
-        print(f"Open {path} in a browser")
+        export_sources(path.parent / "references")
+        print(f"Open {path} or {path.parent / 'references/index.html'} in a browser")
     elif args.action == "check" and not args.cache:
         verify(read_csv(INDEX), read_csv(BUILDS))
     else:
@@ -572,7 +600,7 @@ def main():
         rows, builds = build()
         verify(rows, builds)
         for path, data in [(INDEX, rows), (BUILDS, builds)]:
-            result = csv_text(data[0].keys(), data)
+            result = compact_csv(data) if path == INDEX else csv_text(data[0].keys(), data)
             if args.action == "build":
                 path.write_text(result, encoding="utf-8", newline="\n")
             else:
