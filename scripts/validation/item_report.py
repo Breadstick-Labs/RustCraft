@@ -136,6 +136,32 @@ def validate_connections(data, sheets):
         seen.add(i)
 
 
+def validate_stairs(data, sheets):
+    turns = {name: dims for name, dims in sheets.items() if name.startswith("stairs-")}
+    rows = [r for r in data["states"].values() if "stair_turns" in r]
+    if "stair_turns" not in data["counts"] and not turns and not rows:
+        return  # Older exports predate the turn sheets.
+    count = data["counts"].get("stair_turns")
+    stairs = {53, 67, 108, 109, 114, 140, 141}
+    if (type(count) is not int or len(rows) != count
+            or any(("stair_turns" in r) != (r["item_id"] in stairs) for r in data["states"].values())):
+        raise ValueError("Incomplete stair catalog")
+    pages = {f"stairs-{i // 16 + 1:02}.png": (1024, 192 * min(16, count - i))
+             for i in range(0, count, 16)}
+    if turns != pages:
+        raise ValueError("Invalid stair sheets")
+    seen = set()
+    for row in rows:
+        record = row["stair_turns"]
+        sheet, index, panes = record["sheet"], record["row"], record["sha256"]
+        if (sheet not in pages or type(index) is not int or not 0 <= index < pages[sheet][1] // 192
+                or (sheet, index) in seen or "connections" in row
+                or set(panes) != {"inner-left", "inner-right", "outer-left", "outer-right"}
+                or not all(re.fullmatch("[0-9a-f]{64}", digest) for digest in panes.values())):
+            raise ValueError("Invalid stair frames")
+        seen.add((sheet, index))
+
+
 def read_export(folder, root):
     data = json.loads((folder / "catalog.json").read_text(encoding="utf-8"))
     if data["format"] != 1:
@@ -155,7 +181,7 @@ def read_export(folder, root):
         if name not in data["files"]:
             raise ValueError(f"Missing {name}")
     for name, expected in data["files"].items():
-        if not re.fullmatch(r"(?:(?:sheet|states|night|grip|meal)-[0-9]+|grip-bg|terrain|sprites|variants|studio|connections)\.png", name):
+        if not re.fullmatch(r"(?:(?:sheet|states|night|grip|meal|stairs)-[0-9]+|grip-bg|terrain|sprites|variants|studio|connections)\.png", name):
             raise ValueError(f"Invalid sheet name {name}")
         raw = (folder / name).read_bytes()
         if (raw[:8] != b"\x89PNG\r\n\x1a\n" or raw[12:16] != b"IHDR"
@@ -205,7 +231,7 @@ def read_export(folder, root):
                 ):
                     raise ValueError(f"Invalid full-frame coverage for {key}")
             validate_grips(row, sheets, cells)
-            if not states and "connections" in row:
+            if not states and ("connections" in row or "stair_turns" in row):
                 raise ValueError(f"Unexpected connections for {group} {key}")
             if "meal" in row:
                 if group != "items" or "grip_sheet" not in row:
@@ -229,6 +255,7 @@ def read_export(folder, root):
     if set(data["states"]) != {str(i) for i in range(len(data["states"]))}:
         raise ValueError("Incomplete state IDs")
     validate_connections(data, sheets)
+    validate_stairs(data, sheets)
     return data
 
 
@@ -252,6 +279,11 @@ def compare(current, baseline=None):
                 if "connections" in baseline["counts"] and group == "states":
                     a = old.get("connections", {}).get("sha256", {})
                     b = new.get("connections", {}).get("sha256", {})
+                    names.extend("connection " + p for p in sorted(a.keys() | b.keys())
+                                 if a.get(p) != b.get(p))
+                if "stair_turns" in baseline["counts"] and group == "states":
+                    a = old.get("stair_turns", {}).get("sha256", {})
+                    b = new.get("stair_turns", {}).get("sha256", {})
                     names.extend("connection " + p for p in sorted(a.keys() | b.keys())
                                  if a.get(p) != b.get(p))
                 for key_name in ("name", "creative", "item_id"):
@@ -339,7 +371,21 @@ def match_simulation(path, catalog):
     require("Block states", set(cases["state"]), set(states))
     bottles = {"373:" + meta for meta in cases["bottle"]}
     require("Bottles", bottles, {key for key in items if key.startswith("373:")})
-    expected = {key + ":0" for key in cases["item"]} | bottles
+    expected = {key + ":0" for key in cases["item"] if key != "383"} | bottles
+    if "383" in cases["item"]:
+        # The first 1.5.0 egg simulations predate egg_codes and covered
+        # exactly these 21 entity codes. Zero has never been a valid egg.
+        legacy = [50, 51, 52, 54, 55, 56, 57, 58, 59, 60, 61, 62,
+                  90, 91, 92, 93, 94, 95, 96, 97, 120]
+        codes = cases["item"]["383"].get("egg_codes", legacy)
+        if (not isinstance(codes, list) or not codes
+                or any(type(code) is not int or not 0 < code <= 65535 for code in codes)
+                or len(set(codes)) != len(codes)):
+            raise ValueError("Invalid simulated spawn egg codes")
+        eggs = {f"383:{code}" for code in codes}
+        require("Spawn eggs", eggs, {k for k in items if k.startswith("383:")})
+        require("Creative eggs", eggs, {k for k in eggs if items[k]["creative"]})
+        expected.update(eggs)
     for group in ("craft", "smelt"):
         expected.update(stack(case["output"]) for case in cases[group].values())
     # The simulation probes omit the Creative palette. Studio also carries

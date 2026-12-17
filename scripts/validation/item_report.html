@@ -229,19 +229,22 @@ function addConnections(parent, row) {
     if (!details.open || details.querySelector('.grips')) return;
     const list = append(details, 'div', '');
     list.className = 'grips';
-    const panes = [['row-x','Row along X'],['row-z','Row along Z'],['corner','Corner'],['cross','Four-way']];
+    const record = row.stair_turns || row.connections;
+    const panes = row.stair_turns
+      ? [['inner-left','Inner left'],['inner-right','Inner right'],['outer-left','Outer left'],['outer-right','Outer right']]
+      : [['row-x','Row along X'],['row-z','Row along Z'],['corner','Corner'],['cross','Four-way']];
     for (const [i, [name, label]] of panes.entries()) {
-      if (!row.connections.sha256[name]) continue;
+      if (!record.sha256[name]) continue;
       const cell = append(list, 'div', label);
       const crop = append(cell, 'figure', '');
       crop.style.width = '256px';
       crop.style.aspectRatio = '4/3';
       const img = append(crop, 'img', '');
       img.alt = row.name + ' · ' + label;
-      img.src = new URL('connections.png', new URL(row.sheet, location.href)).href;
+      img.src = new URL(row.stair_turns?.sheet || 'connections.png', new URL(row.sheet, location.href)).href;
       img.style.width = '400%';
       img.style.left = -100*i + '%';
-      img.style.top = -100*row.connections.row + '%';
+      img.style.top = -100*record.row + '%';
     }
   };
 }
@@ -291,7 +294,7 @@ function card(parent, row, label, state) {
   img.style.top = (-100*y/h) + '%';
   addGrips(parent, row);
   if (row.meal) addGrips(parent, row, row.meal);
-  if (row.connections) addConnections(parent, row);
+  if (row.connections || row.stair_turns) addConnections(parent, row);
   addSources(parent, row);
 }
 function show() {
@@ -307,7 +310,8 @@ function show() {
     if (filter.value === 'low' && r.new?.hand_pixels === undefined) return false;
     if (filter.value === 'gap' && !gap(r.new)) return false;
     if (filter.value === 'meals' && !r.new?.meal) return false;
-    if (filter.value === 'connections' && !r.new?.connections && !r.old?.connections) return false;
+    if (filter.value === 'connections' && !r.new?.connections && !r.old?.connections
+        && !r.new?.stair_turns && !r.old?.stair_turns) return false;
     if (q.startsWith('#')) return q === caseKey(r);
     if (/^(terrain|sprite|variant):\d+$/.test(q)) {
       return [...tiles(r.new), ...tiles(r.old)].some(([,key]) => key === q);

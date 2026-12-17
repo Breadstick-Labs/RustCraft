@@ -119,6 +119,34 @@ class ItemReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Incomplete connection catalog"):
             self.check()
 
+    def test_stair_pages_verify_each_turn_and_support_older_baselines(self):
+        name = "stairs-01.png"
+        header = (self.new / "states-01.png").read_bytes()[:16] + struct.pack(">II", 1024, 192)
+        (self.new / name).write_bytes(header)
+        self.manifest["files"][name] = hashlib.sha256(header).hexdigest()
+        self.manifest["counts"]["stair_turns"] = 1
+        panes = {k: str(i)*64 for i, k in enumerate(("inner-left", "inner-right", "outer-left", "outer-right"))}
+        row = self.manifest["states"][1]
+        row["item_id"] = 140
+        record = row["stair_turns"] = dict(sheet=name, row=0, sha256=panes)
+        self.assertEqual(self.check(), 1)  # Item ID changed since the older baseline.
+        (self.old / name).write_bytes(header)
+        (self.old / "catalog.json").write_bytes((self.new / "catalog.json").read_bytes())
+        self.assertEqual(self.check(), 0)
+        panes["outer-right"] = "a"*64
+        self.assertEqual(self.check(), 1)
+        self.assertIn('"panes": ["connection outer-right"]', (self.new / "index.html").read_text(encoding="utf-8"))
+        record["row"] = 1
+        with self.assertRaisesRegex(ValueError, "Invalid stair frames"):
+            self.check()
+        record["row"] = 0
+        del panes["inner-left"]
+        with self.assertRaisesRegex(ValueError, "Invalid stair frames"):
+            self.check()
+        del row["stair_turns"]
+        with self.assertRaisesRegex(ValueError, "Incomplete stair catalog"):
+            self.check()
+
     def test_four_view_state_cards_compare_to_both_generations(self):
         file = "states-01.png"
         header = (self.new / file).read_bytes()[:16] + struct.pack(">II", 3*596, 168)
@@ -364,6 +392,36 @@ class ItemReportTests(unittest.TestCase):
         })
         self.catalog["items"]["35:3"]["creative"] = False
         with self.assertRaisesRegex(ValueError, "extra .*35:3"):
+            self.match(sim)
+
+    def test_spawn_eggs_require_the_complete_creative_roster_and_no_zero_stack(self):
+        sim = self.simulation()
+        sim["registry"]["items"] += 1
+        cases = sim["cases"]["item"]
+        cases["383"] = {"egg_codes": [90, 27]}
+        items = self.catalog["items"]
+        items["383:90"] = {"creative": True}
+        with self.assertRaisesRegex(ValueError, "Missing .*383:27"):
+            self.match(sim)
+        items["383:27"] = {"creative": False}
+        with self.assertRaisesRegex(ValueError, "Creative eggs"):
+            self.match(sim)
+        items["383:27"]["creative"] = True
+        self.match(sim)
+        items["383:0"] = {"creative": True}
+        with self.assertRaisesRegex(ValueError, "extra .*383:0"):
+            self.match(sim)
+        del items["383:0"]
+        for bad in [[], [90, 0], [90, 90], [90, True], None]:
+            cases["383"]["egg_codes"] = bad
+            with self.assertRaisesRegex(ValueError, "spawn egg codes"):
+                self.match(sim)
+        del cases["383"]["egg_codes"], items["383:27"]
+        for code in [*range(50, 53), *range(54, 63), *range(90, 98), 120]:
+            items[f"383:{code}"] = {"creative": True}
+        self.match(sim)
+        del items["383:91"]
+        with self.assertRaisesRegex(ValueError, "Missing .*383:91"):
             self.match(sim)
 
     def test_invalid_or_incomplete_simulations_cannot_back_a_report(self):

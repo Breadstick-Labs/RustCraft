@@ -35,11 +35,16 @@ fn each_item_stacks_to_its_limit_and_returns_excess_without_loss() {
         assert_eq!(pack, before);
         let bytes = serde_json::to_vec(&pack).unwrap();
         assert_eq!(serde_json::from_slice::<Inventory>(&bytes).unwrap(), pack);
-        record(
-            "item",
-            def.id,
-            json!({"name":def.name,"limit":def.limit,"durability":def.wear,"fuel":def.fuel}),
-        );
+        let mut report =
+            json!({"name":def.name,"limit":def.limit,"durability":def.wear,"fuel":def.fuel});
+        if def.id == 383 {
+            let codes: Vec<_> = crate::eggs::EGGS.iter().map(|egg| egg.meta).collect();
+            for &code in &codes {
+                assert!(code != 0 && crate::creative::PALETTE.contains(&(def.id, code)));
+            }
+            report["egg_codes"] = json!(codes);
+        }
+        record("item", def.id, report);
     }
 }
 
