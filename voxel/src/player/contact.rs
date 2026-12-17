@@ -90,7 +90,7 @@ pub fn body_contact(
         for z in lo.z..=hi.z {
             for y in lo.y..=hi.y {
                 let b = read([x, y, z]);
-                match b.launch_id() {
+                match b.water_material().launch_id() {
                     8 | 9 => {
                         let top = wet_top(&mut read, p, IVec3::new(x, y, z), radius);
                         result.water |= top > p.y + EPS;
@@ -178,6 +178,31 @@ mod tests {
                 assert_eq!(body.cauldron_water, if inside { level } else { 0 });
                 assert!(!body.water && !body.swimming && !body.breaks_fall());
                 assert!(!w.medium(feet).is_water());
+            }
+        }
+    }
+
+    #[test]
+    fn wet_pane_footprint_meets_the_same_surface_as_open_water() {
+        let mut w = World::with_generator(77, Generator::End);
+        // Stand just outside the pane cell. Only the toe reaches the
+        // water, well clear of the post in the middle of the cell.
+        for meta in 0..16 {
+            let dry = Block::from_item(160, meta).unwrap();
+            for (b, wet) in [
+                (dry, false),
+                (dry.with_pane_water(true), true),
+                (Block::Water, true),
+            ] {
+                w.set(16, 110, 0, b);
+                let feet = [15.9, 110., 0.5];
+                let body = contact(&mut w, feet);
+                assert_eq!(body.water, wet);
+                assert_eq!(body.swimming, wet);
+                assert_eq!(body.breaks_fall(), wet);
+                assert_eq!(w.medium(feet), Block::Air);
+                let high = contact(&mut w, [15.9, 110.98, 0.5]);
+                assert!(!high.water && !high.swimming && !high.breaks_fall());
             }
         }
     }
