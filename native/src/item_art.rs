@@ -3,6 +3,8 @@
 use eframe::egui::{self, Color32, Painter, Rect, Stroke};
 use rustcraft_survival::Stack;
 mod fixtures;
+#[cfg(test)]
+mod projection_tests;
 mod slot;
 pub(crate) use slot::paint_slot;
 mod sprites;
@@ -128,12 +130,22 @@ fn block_color(id: u16, meta: u64) -> Rgb {
     }
 }
 const STATES: usize = rustcraft_voxel::Block::ALL.len();
-// Three faces per state, sixteen 16px tiles per row. Power-of-two
-// growth keeps nearest sampling stable on existing icons when new
-// states are appended, even when the texture has to double in height.
-// Glazed motifs use a fourth rotation, shared by the four placed
-// directions of a given color.
-const ICON_HEIGHT: usize = (STATES * 3 + 16).next_power_of_two();
+// Keep tile boundaries exactly representable. Once a 256 px strip reaches
+// 2048 px, add columns so large block palettes still fit low-end adapters.
+// Three faces per state plus the 16 shared fourth turns of glazed motifs.
+const fn icon_size(tiles: usize) -> [usize; 2] {
+    let capacity = tiles.next_power_of_two();
+    let height = if capacity > 2048 { 2048 } else { capacity };
+    [256 * (capacity / height), height]
+}
+
+const ICON_SIZE: [usize; 2] = icon_size(STATES * 3 + 16);
+const ICON_COLUMNS: usize = ICON_SIZE[0] / 16;
+
+fn icon_texel(tile: u32, x: u32, y: u32) -> (u32, u32) {
+    let columns = ICON_COLUMNS as u32;
+    (tile % columns * 16 + x, tile / columns * 16 + y)
+}
 
 fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
     if face == 3 && block.launch_id() == 235 {
@@ -163,7 +175,7 @@ fn flat_icon_face(block: rustcraft_voxel::Block) -> Option<u32> {
 // done on pack changes. Shared tile indices keep slabs and stair faces in sync.
 fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) {
     use rustcraft_voxel::Block;
-    let mut out = image::RgbaImage::new(256, ICON_HEIGHT as u32);
+    let mut out = image::RgbaImage::new(ICON_SIZE[0] as u32, ICON_SIZE[1] as u32);
     let mut visible = [false; STATES];
     let variants = crate::textures::variants::row(pixels);
     let glaze = crate::textures::glaze::row(pixels);
@@ -197,7 +209,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                     if packed & crate::terrain::VARIANT_TINT != 0 {
                         pixel = crate::textures::variants::tint(pixel, block);
                     }
-                    out[(dest % 16 * 16 + x, dest / 16 * 16 + y)] = pixel;
+                    out[icon_texel(dest, x, y)] = pixel;
                 }
             }
             // A pack may leave unused faces completely transparent.
@@ -211,7 +223,7 @@ pub fn install(ctx: &egui::Context, pixels: &image::RgbaImage) {
     let (pixels, visible) = icon_pixels(pixels);
     let atlas = ctx.load_texture(
         "Inventory faces",
-        egui::ColorImage::from_rgba_unmultiplied([256, ICON_HEIGHT], pixels.as_raw()),
+        egui::ColorImage::from_rgba_unmultiplied(ICON_SIZE, pixels.as_raw()),
         egui::TextureOptions::NEAREST,
     );
     ctx.data_mut(|data| {
@@ -256,13 +268,14 @@ impl BlockIcon {
     }
 
     pub fn uv(&self, face: usize, x: f32, y: f32, w: f32, h: f32) -> Rect {
-        let tile = icon_tile(self.block, face);
+        let (u, v) = icon_texel(icon_tile(self.block, face) as u32, 0, 0);
+        let [width, height] = ICON_SIZE.map(|n| n as f32);
         Rect::from_min_size(
             egui::pos2(
-                ((tile % 16 * 16) as f32 + x + 0.05) / 256.,
-                ((tile / 16 * 16) as f32 + y + 0.05) / ICON_HEIGHT as f32,
+                (u as f32 + x + 0.05) / width,
+                (v as f32 + y + 0.05) / height,
             ),
-            egui::vec2((w - 0.1) / 256., (h - 0.1) / ICON_HEIGHT as f32),
+            egui::vec2((w - 0.1) / width, (h - 0.1) / height),
         )
     }
 }
@@ -274,6 +287,40 @@ pub(crate) fn block_icon(ctx: &egui::Context, block: rustcraft_voxel::Block) -> 
         texture: icons.atlas.id(),
         block,
     })
+}
+
+// A 45° turn and about 28° of elevation. A unit cube fills 14 × 15¼
+// design pixels, with more room for upright grain than for the lid.
+// Use the same basis for the procedural fallback if a pack omits a tile.
+const LEFT_LIGHT: u8 = 204;
+const RIGHT_LIGHT: u8 = 146;
+
+fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
+    match id {
+        // Separate the rails from the post, and retain the egg's taper.
+        85 | 113 => egui::vec2(x * 0.72 - z * 0.40, x * 0.19 + z * 0.26 - y * 0.65),
+        122 => egui::vec2((x - z) * 0.49, (x + z) * 0.14 - y * 0.81),
+        _ => egui::vec2((x - z) * 7., (x + z) * 3.25 - y * 8.75) / 16.,
+    }
+}
+
+// Center the projected silhouette, not the containing block cell. The
+// extreme points can belong to different parts of a stair or fence.
+fn icon_center(id: u16, parts: &[rustcraft_voxel::shape::Bounds]) -> egui::Vec2 {
+    let mut extent = Rect::NOTHING;
+    for part in parts {
+        let [x, y, z] = part.min.map(f32::from);
+        let [a, b, d] = part.max.map(f32::from);
+        for p in [
+            project(id, x, b, z),
+            project(id, a, y, d),
+            project(id, x, b, d),
+            project(id, a, b, z),
+        ] {
+            extent.extend_with(p.to_pos2());
+        }
+    }
+    extent.center().to_vec2()
 }
 
 fn textured(c: &Canvas<'_>, s: Stack) -> bool {
@@ -291,23 +338,6 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
         return false;
     };
     let mut mesh = egui::Mesh::with_texture(icon.texture);
-    let point = |x: f32, y: f32, z: f32| {
-        if matches!(s.id, 85 | 113) {
-            // Open up the gaps between the rails and the center post.
-            return c.at([
-                8. + (x - 8.) * 0.72 - (z - 8.) * 0.40,
-                8. + (x - 8.) * 0.19 + (z - 8.) * 0.26 - (y - 8.) * 0.65,
-            ]);
-        }
-        if s.id == 122 {
-            // A lower angle keeps the taper legible at hotbar size.
-            return c.at([8. + (x - z) * 0.49, 14.4 + (x + z - 16.) * 0.14 - y * 0.81]);
-        }
-        c.at([
-            8. + (x - z) * 7. / 16.,
-            7. + (x + z) * 4. / 16. - y * 6. / 16.,
-        ])
-    };
     let uv = |face, x, y, w, h| icon.uv(face, x, y, w, h);
     if matches!(s.id, 64 | 71) {
         for (panel, y) in [(1, 0.), (0, 8.)] {
@@ -343,6 +373,14 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
     } else {
         parts
     };
+    if parts.is_empty() {
+        return false;
+    }
+    let center = icon_center(s.id, parts);
+    let point = |x, y, z| {
+        let xy = project(s.id, x, y, z) - center;
+        c.at([8. + xy.x, 8. + xy.y])
+    };
     for bounds in parts {
         let [left, right, top] =
             [2, 0, 1].map(|axis| crate::terrain::part_face(block, bounds, axis, true) as usize);
@@ -357,8 +395,12 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
                 point(x, y, d),
             ],
             uv(left, x, 16. - b, a - x, b - y),
-            213,
+            LEFT_LIGHT,
         );
+        // On the east wall, u increases with world z. Its near edge
+        // has the larger z, just as it does in the terrain shader.
+        let mut east = uv(right, z, 16. - b, d - z, b - y);
+        std::mem::swap(&mut east.min.x, &mut east.max.x);
         quad(
             &mut mesh,
             [
@@ -367,8 +409,8 @@ fn textured(c: &Canvas<'_>, s: Stack) -> bool {
                 point(a, y, z),
                 point(a, y, d),
             ],
-            uv(right, z, 16. - b, d - z, b - y),
-            165,
+            east,
+            RIGHT_LIGHT,
         );
         quad(
             &mut mesh,
@@ -433,15 +475,26 @@ fn block(c: &Canvas<'_>, s: Stack) {
         _ => {}
     }
     let rgb = block_color(s.id, s.meta);
-    c.poly(&[[1., 5.], [8., 1.], [15., 5.], [8., 9.]], rgb);
+    let point = |x: f32, y: f32, z: f32| {
+        let xy = project(0, x - 8., y - 8., z - 8.);
+        [8. + xy.x, 8. + xy.y]
+    };
+    let [back, left, front, right] = [
+        point(0., 16., 0.),
+        point(0., 16., 16.),
+        point(16., 16., 16.),
+        point(16., 16., 0.),
+    ];
+    let lower = point(16., 0., 16.);
+    c.poly(&[back, right, front, left], rgb);
     let side = if s.id == 2 { WOOD } else { rgb };
     c.poly(
-        &[[1., 5.], [8., 9.], [8., 15.], [1., 11.]],
-        shade(side, 202),
+        &[left, front, lower, point(0., 0., 16.)],
+        shade(side, LEFT_LIGHT),
     );
     c.poly(
-        &[[8., 9.], [15., 5.], [15., 11.], [8., 15.]],
-        shade(side, 151),
+        &[front, right, point(16., 0., 0.), lower],
+        shade(side, RIGHT_LIGHT),
     );
     match s.id {
         5 | 17 | 45 | 47 | 53 | 58 | 98 | 108 | 109 | 112..=114 => {
@@ -453,8 +506,8 @@ fn block(c: &Canvas<'_>, s: Stack) {
             c.rect([10., 10.], [12., 12.], rgb);
         }
         2 => {
-            c.line([1., 5.5], [8., 9.5], 1.4, shade(rgb, 210));
-            c.line([8., 9.5], [15., 5.5], 1.4, shade(rgb, 170));
+            c.line(left, front, 1.4, shade(rgb, 210));
+            c.line(front, right, 1.4, shade(rgb, 170));
         }
         _ => {}
     }
@@ -479,10 +532,10 @@ fn inventory_pixels_follow_pack_edits_and_differentiate_variants() {
     pack[(48, 0)] = image::Rgba([0, 17, 43, 255]);
     let (pixels, visible) = icon_pixels(&pack);
     assert!(pixels.height().is_power_of_two());
-    assert!(pixels.height() as usize >= Block::ALL.len() * 3);
+    assert!(pixels.len() / (4 * 16 * 16) >= Block::ALL.len() * 3 + 16);
     let face = |b: Block| {
         let i = b as u32 * 3;
-        pixels[(i % 16 * 16, i / 16 * 16)]
+        pixels[icon_texel(i, 0, 0)]
     };
     assert_eq!(face(Block::Stone), image::Rgba([0, 17, 43, 255]));
     assert_eq!(face(Block::BrickSlab), face(Block::Bricks));
@@ -522,7 +575,7 @@ fn bed_quilts_keep_their_color_in_both_looks_and_have_dedicated_item_sprites() {
                 assert!(visible[block as usize]);
                 let tile = block as u32 * 3 + side;
                 (0..256)
-                    .map(|i| pixels[(tile % 16 * 16 + i % 16, tile / 16 * 16 + i / 16)].0)
+                    .map(|i| pixels[icon_texel(tile, i % 16, i / 16)].0)
                     .collect::<Vec<_>>()
             };
             assert_eq!(face(foot, 1), face(head, 1));
@@ -545,7 +598,7 @@ fn plank_icons_retain_the_pack_grain_in_both_looks() {
                 let mut range = (255, 0);
                 let mut total = 0;
                 for i in 0..256 {
-                    let pixel = pixels[(tile % 16 * 16 + i % 16, tile / 16 * 16 + i / 16)];
+                    let pixel = pixels[icon_texel(tile, i % 16, i / 16)];
                     range.0 = range.0.min(pixel[1]);
                     range.1 = range.1.max(pixel[1]);
                     total += u32::from(pixel[1]);
@@ -624,7 +677,7 @@ fn all_concrete_and_powder_icons_retain_their_terrain_mask_and_pigment() {
                     let tile = block as u32 * 3 + face;
                     let mut colors = Vec::new();
                     for i in 0..256 {
-                        let px = baked[(tile % 16 * 16 + i % 16, tile / 16 * 16 + i / 16)];
+                        let px = baked[icon_texel(tile, i % 16, i / 16)];
                         let expected = variants::tint(pack[(source * 16 + i % 16, i / 16)], block);
                         assert_eq!(px, expected);
                         colors.push(px.0);
@@ -682,7 +735,7 @@ fn glazed_icons_and_miniatures_address_the_same_four_rotations_in_both_looks() {
                         }
                         let texel = motifs[((index % 16) * 16 + u, v)];
                         assert_eq!(texel[3], 255);
-                        assert_eq!(icons[(target % 16 * 16 + x, target / 16 * 16 + y)], texel);
+                        assert_eq!(icons[icon_texel(target, x, y)], texel);
                     }
                 }
             }
@@ -733,7 +786,7 @@ fn glass_icons_and_tinted_pane_sheets_respect_builtin_and_player_masks() {
                     for i in 0..256 {
                         let sample = |tile: u32| (tile % 16 * 16 + i % 16, tile / 16 * 16 + i / 16);
                         let alpha = pack[sample(src)][3];
-                        let out = baked[sample(dst)];
+                        let out = baked[icon_texel(dst, i % 16, i / 16)];
                         assert_eq!(out[3], 87 + (138 * u16::from(alpha) / 255) as u8);
                         if alpha == 0 {
                             coverage[0] = true;
