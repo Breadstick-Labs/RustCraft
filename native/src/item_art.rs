@@ -167,7 +167,7 @@ struct Icons {
 fn flat_icon_face(block: rustcraft_voxel::Block) -> Option<u32> {
     if block == rustcraft_voxel::Block::LilyPad {
         Some(1)
-    } else if crate::terrain::plant(block) || matches!(block.launch_id(), 65 | 101 | 102 | 160) {
+    } else if crate::terrain::plant(block) || matches!(block.launch_id(), 65 | 101) {
         Some(0)
     } else {
         None
@@ -186,7 +186,13 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     for &block in Block::ALL {
         let id = block as usize;
         let mut available = true;
-        let flat = flat_icon_face(block);
+        // A pane can still use its broad face when a custom pack omits
+        // the thin rim. Its projection no longer depends on this fallback.
+        let required = if matches!(block.launch_id(), 102 | 160) {
+            Some(0)
+        } else {
+            flat_icon_face(block)
+        };
         let glazed = block.launch_id() == 235;
         for face in 0..if glazed { 4 } else { 3 } {
             let packed = crate::terrain::face_tile(block, face);
@@ -219,7 +225,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                 }
             }
             // A pack may leave unused faces completely transparent.
-            available &= painted || flat.map_or(face == 2, |required| face != required);
+            available &= painted || required.map_or(face == 2, |required| face != required);
         }
         visible[id] = available;
     }
@@ -306,6 +312,8 @@ fn project(id: u16, x: f32, y: f32, z: f32) -> egui::Vec2 {
     match id {
         // Separate the rails from the post, and retain the egg's taper.
         85 | 113 => egui::vec2(x * 0.72 - z * 0.40, x * 0.19 + z * 0.26 - y * 0.65),
+        // A shallow view keeps the 2/16 edge visible even in a small slot.
+        102 | 160 => egui::vec2(x * 0.655 - z * 0.53, x * 0.255 + z * 0.27 - y * 0.65),
         122 => egui::vec2((x - z) * 0.49, (x + z) * 0.14 - y * 0.81),
         _ => egui::vec2((x - z) * 7., (x + z) * 3.25 - y * 8.75) / 16.,
     }
@@ -877,6 +885,25 @@ fn glazed_icons_and_miniatures_address_the_same_four_rotations_in_both_looks() {
 }
 
 #[test]
+fn dark_glass_keeps_a_visible_rim_on_dark_slots() {
+    use crate::textures::Look;
+    use rustcraft_voxel::Block;
+    for look in [Look::Classic, Look::Storybook] {
+        let (atlas, _) = icon_pixels(&look.terrain());
+        for id in [160, 253] {
+            let block = Block::from_item(id, 15).unwrap();
+            let face = icon_tile(block, 0) as u32;
+            let pixels = (0..256).map(|i| atlas[icon_texel(face, i % 16, i / 16)].0);
+            let bright = pixels.filter(|p| p[3] > 200 && p[1] >= 95).count();
+            assert!(
+                bright >= 16,
+                "{look:?} {id} only {bright} bright edge samples"
+            );
+        }
+    }
+}
+
+#[test]
 fn glass_icons_and_tinted_pane_sheets_respect_builtin_and_player_masks() {
     use crate::textures::Look;
     use rustcraft_voxel::Block;
@@ -893,7 +920,7 @@ fn glass_icons_and_tinted_pane_sheets_respect_builtin_and_player_masks() {
             for meta in 0..16 {
                 let b = Block::from_item(id, meta).unwrap();
                 assert!(visible[b as usize]);
-                assert_eq!(flat_icon_face(b), (id == 160).then_some(0));
+                assert_eq!(flat_icon_face(b), None);
                 let rgb = block_color(id, meta);
                 assert_eq!(rgb, DYES[meta as usize]);
                 let mut coverage = [false; 2];

@@ -181,6 +181,31 @@ fn quilt_stitches_leave_the_pillow_visible() {
 }
 
 #[test]
+fn slots_show_the_width_and_thin_edge_of_unplaced_glass_panes() {
+    let ctx = egui::Context::default();
+    install(&ctx, &crate::textures::original());
+    for stack in std::iter::once(Stack::one(102)).chain((0..16).map(|meta| Stack {
+        id: 160,
+        meta,
+        count: 1,
+    })) {
+        for width in [21., 32., 76.] {
+            let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::splat(width));
+            let mesh = draw(&ctx, rect, stack);
+            let [front, side, top] = mesh.as_chunks::<4>().0 else {
+                panic!("expected a sheet with two thin edges for {stack:?}");
+            };
+            let span = front[1].pos.x - front[0].pos.x;
+            let edge = side[1].pos.x - side[0].pos.x;
+            assert!((0.60..0.72).contains(&(span / width)));
+            assert!((0.05..0.09).contains(&(edge / width)));
+            assert!(top[0].pos.y < top[3].pos.y);
+            assert!((front[1].pos.y - front[0].pos.y) > 0.2 * width);
+        }
+    }
+}
+
+#[test]
 fn every_projected_stack_stays_inside_its_cell_in_both_looks() {
     for look in crate::textures::Look::ALL {
         let ctx = egui::Context::default();

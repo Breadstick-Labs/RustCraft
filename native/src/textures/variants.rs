@@ -35,17 +35,22 @@ pub(crate) fn tint(mut rgba: Rgba<u8>, block: Block) -> Rgba<u8> {
     } else {
         140. + 0.85 * luma
     };
-    let intensity = if matches!(block.launch_id(), 160 | 253) {
-        // Empty glass texels carry the dye. Give painted edges more
-        // coverage and keep the same ramp as block_color.
+    if matches!(block.launch_id(), 160 | 253) {
+        // A reflection picks up white light even on deeply dyed glass.
+        // Leave unpainted centers at the dye color and preserve the mask.
         let coverage = f32::from(rgba[3]) / 255.;
+        let glint = (2. * (luma / 255. - 0.72)).clamp(0., 0.36);
         rgba[3] = (87. + 138. * coverage) as u8;
-        255. + coverage * (intensity - 255.)
+        for i in 0..3 {
+            let base = rgb[i] * 255.;
+            let edge = rgb[i] * intensity;
+            let lit = edge + glint * (255. - edge);
+            rgba[i] = (base + coverage * (lit - base)) as u8;
+        }
     } else {
-        intensity
-    };
-    for i in 0..3 {
-        rgba[i] = (rgb[i] * intensity) as u8;
+        for i in 0..3 {
+            rgba[i] = (rgb[i] * intensity) as u8;
+        }
     }
     rgba
 }

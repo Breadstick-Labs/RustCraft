@@ -147,18 +147,30 @@ fn pattern(color: u32, x: i32, y: i32) -> usize {
             (_, 12..=17) => 2,
             _ => 0,
         },
-        // Ripples around a faceted well.
-        9 => match (s, d) {
-            (0..=2 | 12..=13, _) => 3,
-            (3..=7, _) | (14..=17, 0..=9) => 1,
-            (_, 5..=7) | (24.., _) => 2,
-            _ => 0,
-        },
-        // An amethyst sword guard.
+        // A tide mask with two nacre rims and a forked chin. Folding
+        // across the diagonal keeps its corners continuous on a turn.
+        9 => {
+            let eye = (s - 11).abs() + (d - 7).abs();
+            let chin = (s - 18).abs() + d;
+            match (s, d) {
+                _ if eye < 4 => 1,
+                (..=10, _) if eye == 4 => 3,
+                _ if eye == 4 => 2,
+                (18..=22, 3..=5) => 1,
+                _ if chin <= 2 => 1,
+                (15, ..=3) | (20, ..=2) => 3,
+                _ if v <= 2 || s >= 29 || d >= 14 => 3,
+                _ if s <= 5 || s >= 25 || d > 11 || chin == 4 => 2,
+                _ => 0,
+            }
+        }
+        // An amethyst guard and alternating bands on the grip.
         10 => match (mid, y) {
-            (0..=1, 0..=10) | (0..=5, 7..=8) | (5..=6, 5..=6) | (6, 7) => 1,
-            (0..=2, 11..=13) | (3..=4, 6) => 3,
-            _ if (y + mid) % 7 < 3 => 2,
+            (0, 1 | 3 | 5 | 7) | (2..=4, 7) | (6, 5) | (1, 13) => 3,
+            (0..=1, 0..=7) | (0..=5, 8..=9) | (5..=6, 6..=7) | (6, 8) => 1,
+            (0, 10..) | (2..=3, 6) | (4, 5) | (7, 5..=7) => 2,
+            (1, 10..=12) | (2..=3, 0..=4) | (6..=7, 12..) => 3,
+            _ if (y + mid) % 7 < 2 => 2,
             _ => 0,
         },
         // Narrow blue waves.

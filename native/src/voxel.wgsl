@@ -339,7 +339,8 @@ fn block_color(
     // Tinted columns and the first-person hand blend over the scene.
     // Loose items and remote hands draw before terrain, so only draw
     // the painted frame and glints there, like clear glass.
-    let stained = blend && (id == 20u || id == 102u) && (s.tile & VARIANT_TINT) != 0u;
+    let dyed_glass = (id == 20u || id == 102u) && (s.tile & VARIANT_TINT) != 0u;
+    let stained = blend && dyed_glass;
     let opacity = select(1., (87. + 138. * texel.a) / 255., stained);
     if !stained && texel.a < 0.5 && (has_cutout(id) || variant_plant || (id == 18u && dist < 32.)) {
         discard;
@@ -356,9 +357,10 @@ fn block_color(
     let foliage = 0.42 + 0.4 * luma + clamp(2.7 * luma - 0.62, 0., 0.68);
     let plank = 0.49 + 0.4 * luma + clamp(1.7 * luma - 0.56, 0., 0.43);
     let tint = select(select(0.55 + 0.85 * luma, plank, id == 5u), foliage, id == 18u);
+    let glint = select(0., clamp(2. * (luma - 0.72), 0., 0.36), dyed_glass);
     let color = select(
         texel.rgb * face,
-        s.color * tint,
+        mix(s.color * tint, vec3<f32>(face), glint),
         (s.tile & VARIANT_TINT) != 0u,
     );
     var result = mix(base, color * (1. + mottling), texel.a * (1. - smoothstep(36., 95., dist)));
