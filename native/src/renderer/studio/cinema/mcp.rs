@@ -27,6 +27,7 @@ struct Server<'a> {
     config: WgpuConfiguration,
     art: &'a Art,
     gpu: Option<RenderState>,
+    library: Library,
     folder: Option<Folder>,
     phase: Phase,
 }
@@ -34,9 +35,12 @@ struct Server<'a> {
 pub(in crate::renderer::studio) fn serve(
     config: WgpuConfiguration,
     art: &Art,
+    library: Library,
     folder: Option<&Path>,
 ) -> Result<()> {
-    Server::new(config, art, folder)?.run(io::stdin().lock(), io::stdout().lock())
+    let mut server = Server::new(config, art, folder)?;
+    server.library = library;
+    server.run(io::stdin().lock(), io::stdout().lock())
 }
 
 fn error(id: &Value, code: i32, message: &str) -> Value {
@@ -49,6 +53,7 @@ impl<'a> Server<'a> {
             config,
             art,
             gpu: None,
+            library: Library::default(),
             folder: folder.map(Folder::new).transpose()?,
             phase: Phase::New,
         })

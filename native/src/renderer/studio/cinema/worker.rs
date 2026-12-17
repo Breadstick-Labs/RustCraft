@@ -172,7 +172,7 @@ impl Reader {
             if f == local {
                 return Ok(Still {
                     number,
-                    image: renderer.image(&c.scene, shot, &frame, check)?,
+                    image: renderer.image(&c.scene, script, shot, &frame, check)?,
                     camera: frame.cameras[0],
                     digest: frame.digest,
                 });

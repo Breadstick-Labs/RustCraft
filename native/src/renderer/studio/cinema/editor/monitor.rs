@@ -110,7 +110,7 @@ impl Editor {
                 ));
             }
         });
-        if !ui.ctx().wants_keyboard_input() {
+        if self.changes.is_none() && !ui.ctx().wants_keyboard_input() {
             ui.input(|input| {
                 if input.key_pressed(Key::Space) {
                     self.playing = !self.playing;

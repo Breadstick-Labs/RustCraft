@@ -14,6 +14,7 @@ pub(super) struct Script {
     pub start: u32,
     pub length: u32,
     pub shots: Vec<Shot>,
+    pub palettes: packs::Palettes,
 }
 
 pub(super) enum Binding {
@@ -23,6 +24,7 @@ pub(super) enum Binding {
 
 pub(super) struct Shot {
     pub line: usize,
+    pub packs: packs::Track,
     pub markers: BTreeMap<u32, (usize, String)>,
     pub name: String,
     pub begin: u32,
@@ -182,7 +184,7 @@ fn fields<const N: usize>(text: &str) -> Result<[&str; N]> {
         .map_err(|_| anyhow::anyhow!("expected {N} arguments, got '{text}'"))
 }
 
-fn identifier(s: &str) -> Result<()> {
+pub(super) fn identifier(s: &str) -> Result<()> {
     ensure!(
         s.starts_with(|c: char| c.is_ascii_alphabetic())
             && s.len() <= 48
@@ -267,6 +269,7 @@ impl Script {
             start: 0,
             length: 0,
             shots: vec![],
+            palettes: Default::default(),
         };
         let mut headers = BTreeSet::new();
         let mut vars = Names::new();
@@ -298,6 +301,7 @@ impl Script {
                         .collect();
                     film.shots.push(Shot {
                         line,
+                        packs: Default::default(),
                         markers: BTreeMap::new(),
                         name: name.into(),
                         begin: film.length,
@@ -605,6 +609,7 @@ impl Shot {
                 ensure!(self.pov.is_none(), "choose either camera or pov");
                 self.camera.add(frame, line, args, vars)?;
             }
+            "pack" => self.packs.add(line, frame, self.length, args)?,
             "clock" => self.clock.add(frame, line, args, vars)?,
             "daylight" => self.daylight.add(frame, line, args, vars)?,
             "recast" => {

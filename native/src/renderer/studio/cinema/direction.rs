@@ -34,6 +34,7 @@ pub(super) struct Camera {
 }
 
 pub(super) struct Frame {
+    pub local: u32,
     pub tick: u64,
     pub cameras: Vec<Camera>,
     pub effects: Vec<([i32; 3], Block)>,
@@ -213,6 +214,7 @@ impl Scene {
         );
         self.next += 1;
         let mut frame = Frame {
+            local: f,
             tick: tick(f, film.fps),
             cameras: Vec::with_capacity(film.samples as usize),
             effects: vec![],

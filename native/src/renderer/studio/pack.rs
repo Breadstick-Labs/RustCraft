@@ -3,7 +3,10 @@
 use super::*;
 use anyhow::{Result, bail, ensure};
 
-pub(super) fn parse(mut args: &[OsString]) -> Result<(Art, Option<PathBuf>, &[OsString])> {
+pub(super) fn parse<'a>(
+    mut args: &'a [OsString],
+    library: &mut cinema::Library,
+) -> Result<(Art, Option<PathBuf>, &'a [OsString])> {
     let mut look = None;
     let mut path = None;
     while let [flag, rest @ ..] = args {
@@ -14,6 +17,20 @@ pub(super) fn parse(mut args: &[OsString]) -> Result<(Art, Option<PathBuf>, &[Os
                 Some("storybook") => Look::Storybook,
                 _ => bail!("Choose --look classic or --look storybook"),
             });
+        } else if flag == "--texture" {
+            let [key, file, tail @ ..] = rest else {
+                bail!("Use --texture NAME FILE.png")
+            };
+            let name = key
+                .to_str()
+                .ok_or_else(|| anyhow::anyhow!("Use an ASCII texture name"))?;
+            ensure!(
+                !library.files.contains_key(name),
+                "Duplicate texture pack '{name}'"
+            );
+            library.load(name, PathBuf::from(file))?;
+            args = tail;
+            continue;
         } else if flag == "--pack" {
             ensure!(path.is_none(), "Choose one terrain PNG");
             let Some(file) = rest.first() else {
@@ -142,13 +159,13 @@ fn a_custom_png_only_changes_the_terrain_layer() -> Result<()> {
     let path = temp.path().join("warm timber.png");
     template(&path, Look::Storybook)?;
     let path = path.to_str().unwrap();
-    assert_eq!(parse(&[])?.0, Art::default());
+    assert_eq!(parse(&[], &mut Default::default())?.0, Art::default());
     for flags in [
         ["--pack", path, "--look", "classic", "actors"],
         ["--look", "classic", "--pack", path, "actors"],
     ] {
         let options = args(&flags);
-        let (art, file, rest) = parse(&options)?;
+        let (art, file, rest) = parse(&options, &mut Default::default())?;
         assert_eq!(rest, args(&["actors"]));
         assert_eq!(art.look, Look::Classic);
         assert_eq!(art.terrain, Look::Storybook.terrain());
@@ -162,7 +179,7 @@ fn a_custom_png_only_changes_the_terrain_layer() -> Result<()> {
         &["--look", "classic", "--look", "storybook"],
         &["--pack", path, "--pack", path],
     ] {
-        assert!(parse(&args(flags)).is_err());
+        assert!(parse(&args(flags), &mut Default::default()).is_err());
     }
     Ok(())
 }

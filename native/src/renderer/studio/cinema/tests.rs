@@ -840,3 +840,91 @@ fn studio_does_not_lose_a_cage_to_nearer_models_outside_the_view() -> Result<()>
     );
     Ok(())
 }
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn pack_changes_match_two_full_renders_playback_and_backward_seeks() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let base = "film 1
+size 255 143
+start 3
+shutter 2 0.5
+shot Cast 8
+world 73 8 95 8 1
+stage meadow 12 12
+place 0 0 0 Log
+at 3 break 0 0 0 Log
+player Lee coast
+pose Lee 1.2,0,0 | -1,0
+at 8 pose Lee linear 0.7,0,0.3 | -1,-0.25
+at 2 swing Lee
+mob Scout Cow
+pose Scout -1.4,0,0
+at 8 pose Scout linear -1.1,0,0.4
+camera 0,1.6,3.7 | 0,0.75,0 | 51
+at 8 camera smooth 0.35,1.4,3.6 | 0,0.75,0 | 50
+";
+    let reset =
+        "shot Reset 2\nworld 73 8 95 8 1\nstage meadow 12 12\ncamera 0,1.6,3.7 | 0,0.75,0 | 51\n";
+    let current = Art::default();
+    let target = Art::builtin(Look::Storybook);
+    let library = Library::default();
+    let control = Script::parse(&format!("{base}{reset}"))?;
+    let render = |art| -> Result<Vec<image::RgbaImage>> {
+        let mut reader = worker::Reader::new(state.clone(), control.size, art)?;
+        (0..control.length)
+            .map(|n| Ok(reader.seek_checked(&control, n, &mut || Ok(()))?.image))
+            .collect()
+    };
+    let original = render(&current)?;
+    let other = render(&target)?;
+    for mode in ["instant", "left 4", "right 4", "diagonal 4"] {
+        let text = format!("{base}at 2 pack storybook {mode}\n{reset}");
+        let film = Script::compile(&text, current.look, &library)?;
+        let mut playback = worker::Reader::new(state.clone(), film.size, &current)?;
+        let mut direct = worker::Reader::new(state.clone(), film.size, &current)?;
+        let dir = tempfile::tempdir()?;
+        record(
+            state.clone(),
+            &current,
+            &text,
+            &film,
+            Selection::default(),
+            dir.path(),
+            |_, _| Ok(()),
+        )?;
+        for n in 0..film.length {
+            let (shot, f) = film.locate(n);
+            let png = image::open(dir.path().join(format!("{n:04}.png")))?.into_rgba8();
+            let linear = playback.seek_checked(&film, n, &mut || Ok(()))?;
+            let seek = direct.seek_checked(&film, film.length - 1 - n, &mut || Ok(()))?;
+            ensure!(linear.image == png, "{mode} playback at {n}");
+            let independent =
+                image::open(dir.path().join(format!("{:04}.png", seek.number)))?.into_rgba8();
+            ensure!(
+                seek.image == independent,
+                "{mode} direct at {}",
+                seek.number
+            );
+            let (a, b) = (&original[n as usize], &other[n as usize]);
+            ensure!(a != b, "{mode} control images identical");
+            for (x, y, pixel) in png.enumerate_pixels() {
+                let p = (f as f64 - 2.0) / 4.0;
+                let u = (f64::from(x) + 0.5) / 255.;
+                let v = (f64::from(y) + 0.5) / 143.;
+                let new = shot == 0
+                    && match mode {
+                        "instant" => f >= 2,
+                        "left 4" => 1. - u < p,
+                        "right 4" => u < p,
+                        _ => (u + v) / 2. < p,
+                    };
+                ensure!(
+                    *pixel == if new { b[(x, y)] } else { a[(x, y)] },
+                    "{mode}, frame {f}, pixel {x} {y}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

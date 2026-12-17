@@ -1,6 +1,13 @@
 //! Keep a reproducible take separate from its artwork and encoder.
 use super::*;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Serialize, Deserialize, PartialEq)]
+pub(super) struct Pack {
+    pub look: Look,
+    pub terrain_sha256: String,
+}
 
 // The same physical adapter can run both arm64 and Intel builds. Transcendental
 // math in camera tracks and transforms can differ between those processes.
@@ -21,6 +28,8 @@ pub(super) struct Manifest {
     pub backend: String,
     pub platform: Option<Platform>,
     pub script_sha256: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub packs: BTreeMap<String, Pack>,
     pub terrain_sha256: String,
     #[serde(default)]
     pub look: Look,
@@ -91,6 +100,19 @@ impl Manifest {
         );
         let film = Script::parse(&source)?;
         let selected = take.selection.frames(&film)?;
+        let names: BTreeSet<_> = film
+            .shots
+            .iter()
+            .flat_map(|s| s.packs.0.values().map(|p| p.name.as_str()))
+            .filter(|&name| name != "current")
+            .collect();
+        ensure!(
+            take.packs.keys().map(String::as_str).eq(names)
+                && take.packs.values().all(|p| p.terrain_sha256.len() == 64
+                    && p.terrain_sha256.bytes().all(|b| b.is_ascii_hexdigit())),
+            "invalid named texture packs in {}",
+            path.display()
+        );
         ensure!(
             take.format == 1
                 && take.length == film.length
@@ -173,6 +195,13 @@ pub(super) fn compare(base: &Path, take: &Path, art: bool) -> Result<()> {
             && a.shutter == b.shutter,
         "capture settings differ"
     );
+    if a.packs != b.packs {
+        ensure!(
+            art,
+            "named texture packs differ, compare with --art for an art review"
+        );
+        println!("Named texture packs changed");
+    }
     if a.look != b.look {
         ensure!(
             art,

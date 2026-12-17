@@ -47,6 +47,20 @@ fn rehearse_edit_and_seek_in_the_studio_window() -> Result<()> {
     wait(&mut editor)?;
     draw(&mut editor, size)?;
     screen(draw(&mut editor, size)?, "workshop.png")?;
+    ctx.style_mut(|style| style.animation_time = 0.);
+    editor.open_changes()?;
+    draw(&mut editor, [900, 630])?;
+    screen(draw(&mut editor, [900, 630])?, "pack-changes.png")?;
+    editor.changes = None;
+    let mut swipe = Editor::new();
+    swipe
+        .doc
+        .text
+        .push_str("\nat 33 pack storybook diagonal 30\n");
+    swipe.number = 33;
+    swipe.open_changes()?;
+    draw(&mut swipe, [900, 630])?;
+    screen(draw(&mut swipe, [900, 630])?, "pack-duration.png")?;
     // On Homecoming the expensive uncached frames made the toolbar alternate
     // between its disabled and active colors several times a second.
     let mut home = Editor::new();

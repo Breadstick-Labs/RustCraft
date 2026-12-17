@@ -8,6 +8,7 @@ type Mesh = Option<(wgpu::Buffer, u32)>;
 #[derive(Default)]
 pub(super) struct Cast {
     gait: Vec<Gait>,
+    poses: Vec<([f32; 3], f32)>,
     meshes: Vec<Mesh>,
     written: usize,
     bytes: u64,
@@ -128,6 +129,30 @@ impl Actors {
         }
     }
 
+    // Sample movement exactly once. A pack wipe can draw this pose twice.
+    // Both casts read the same previous_motion and write the same next one.
+    pub(in crate::renderer) fn capture_pose(&mut self, peers: &[crate::renderer::Peer]) {
+        self.capture.gait.resize_with(peers.len(), Gait::default);
+        self.capture.poses.clear();
+        for (gait, peer) in self.capture.gait.iter_mut().zip(peers) {
+            self.capture
+                .poses
+                .push(gait.sample(&peer.name, peer.feet, 1.));
+        }
+        self.begin_entities();
+    }
+
+    // Keep the original first-seen draw order even if the first encounter
+    // with a model was on a frame skipped during a seek.
+    pub(in crate::renderer) fn capture_style(&mut self, device: &wgpu::Device, ornate: bool) {
+        if self.ornate != ornate {
+            self.ornate = ornate;
+            for (&key, herd) in &mut self.creature_models {
+                *herd = Herd::new(device, key, ornate);
+            }
+        }
+    }
+
     pub(in crate::renderer) fn capture_frame(
         &mut self,
         device: &wgpu::Device,
@@ -160,15 +185,12 @@ impl Actors {
         vertices.clear();
         self.capture.written = 0;
         self.capture.bytes = instances;
-        self.capture
-            .gait
-            .resize_with(frame.peers.len(), Gait::default);
         // Flush only between whole models, keeping CPU staging small and
         // every vertex_index-based quad aligned at the start of a draw.
         let chunk = (4 << 20) / std::mem::size_of::<Vertex>();
         ensure!(frame.peers.len() == layers.len(), "missing player costume");
         for (i, (peer, &layer)) in frame.peers.iter().zip(layers).enumerate() {
-            let (last, stride) = self.capture.gait[i].sample(&peer.name, peer.feet, 1.);
+            let (last, stride) = self.capture.poses[i];
             let start = vertices.len();
             avatars::append_peer(&mut vertices, peer, layer, stride);
             if let Some((head, _)) = peer.gesture.bed {
@@ -181,7 +203,6 @@ impl Actors {
                 self.capture.flush(&mut vertices, device, queue, budget)?;
             }
         }
-        self.begin_entities();
         for entity in frame.entities {
             self.append_entity(&mut vertices, device, columns, &frame, entity, false);
             if vertices.len() >= chunk {

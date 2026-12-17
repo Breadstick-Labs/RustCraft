@@ -1,7 +1,13 @@
 //! Explicit clipboard handoff. Studio never edits an MCP client's settings.
 use super::*;
 
-fn setup(folder: &Path, pack: Option<&Path>, look: Look, codex: bool) -> Result<String> {
+fn setup(
+    folder: &Path,
+    pack: Option<&Path>,
+    look: Look,
+    library: &Library,
+    codex: bool,
+) -> Result<String> {
     let exe = std::env::current_exe()?;
     let mut args = vec![];
     if std::env::args_os()
@@ -15,6 +21,13 @@ fn setup(folder: &Path, pack: Option<&Path>, look: Look, codex: bool) -> Result<
     }
     if let Some(pack) = pack {
         args.extend([PathBuf::from("--pack"), std::path::absolute(pack)?]);
+    }
+    for (name, (path, _)) in &library.files {
+        args.extend([
+            PathBuf::from("--texture"),
+            PathBuf::from(name),
+            std::path::absolute(path)?,
+        ]);
     }
     args.extend([PathBuf::from("--mcp"), std::path::absolute(folder)?]);
     let server = serde_json::json!({
@@ -61,7 +74,7 @@ impl Editor {
                     dialog = dialog.set_directory(dir);
                 }
                 if let Some(folder) = dialog.pick_folder() {
-                    self.note = setup(&folder, pack, look, codex)
+                    self.note = setup(&folder, pack, look, &self.library, codex)
                         .map(|config| {
                             ui.ctx().copy_text(config);
                             if codex {
@@ -183,15 +196,26 @@ mod tests {
         assert_eq!(editor.agent_name(), None);
         editor.save(&file)?;
         assert_eq!(editor.agent_name(), Some("Hello world.shot"));
-        let config: serde_json::Value =
-            serde_json::from_str(&setup(&dir, None, Look::Classic, false)?)?;
+        let config: serde_json::Value = serde_json::from_str(&setup(
+            &dir,
+            None,
+            Look::Classic,
+            &Library::default(),
+            false,
+        )?)?;
         let server = &config["mcpServers"]["rustcraft-studio"];
         assert_eq!(server["args"], serde_json::json!(["--mcp", dir]));
         assert_eq!(
             server["command"],
             serde_json::json!(std::env::current_exe()?)
         );
-        let snippet = setup(&dir, Some(&dir.join("my pack.png")), Look::Storybook, true)?;
+        let snippet = setup(
+            &dir,
+            Some(&dir.join("my pack.png")),
+            Look::Storybook,
+            &Library::default(),
+            true,
+        )?;
         assert!(snippet.starts_with("[mcp_servers.rustcraft-studio]\ncommand = "));
         assert!(snippet.ends_with(&format!(
             "args = {}\n",

@@ -576,6 +576,7 @@ fn paint_card(ctx: &egui::Context, entry: &Entry, images: [egui::TextureId; 4]) 
 }
 
 pub(super) struct Readback {
+    pitch: u32,
     target: wgpu::Texture,
     buffer: wgpu::Buffer,
     screen: ScreenDescriptor,
@@ -589,16 +590,17 @@ impl Readback {
             state.target_format,
             wgpu::TextureUsages::COPY_SRC,
         );
-        assert!((size[0] * 4).is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
+        let pitch = (size[0] * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = state.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Studio readback"),
-            size: u64::from(size[0] * size[1] * 4),
+            size: u64::from(pitch) * u64::from(size[1]),
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         Self {
             target,
             buffer,
+            pitch,
             screen: ScreenDescriptor {
                 size_in_pixels: size,
                 pixels_per_point: 1.,
@@ -680,14 +682,13 @@ impl Readback {
     }
 
     fn copy(&self, encoder: &mut wgpu::CommandEncoder) {
-        let [w, _] = self.screen.size_in_pixels;
         encoder.copy_texture_to_buffer(
             self.target.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
                 buffer: &self.buffer,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(w * 4),
+                    bytes_per_row: Some(self.pitch),
                     rows_per_image: None,
                 },
             },
@@ -704,7 +705,10 @@ impl Readback {
         });
         device.poll(wgpu::Maintain::Wait);
         rx.recv()??;
-        let bytes = slice.get_mapped_range().to_vec();
+        let mut bytes = Vec::with_capacity((w * h * 4) as usize);
+        for row in slice.get_mapped_range().chunks_exact(self.pitch as usize) {
+            bytes.extend_from_slice(&row[..(w * 4) as usize]);
+        }
         self.buffer.unmap();
         RgbaImage::from_raw(w, h, bytes).context("Invalid WGPU readback dimensions")
     }

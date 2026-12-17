@@ -1062,6 +1062,12 @@ impl Studio {
             .get_or_insert_with(|| actors::Workbench::new(&self.stage.state));
     }
 
+    pub(super) fn bind_textures(&mut self, library: cinema::Library) {
+        if !library.files.is_empty() {
+            self.editor.get_or_insert_with(cinema::Editor::new).library = library;
+        }
+    }
+
     pub(super) fn open_scripts(&mut self, path: Option<&Path>, prepare: bool) {
         self.playing = false;
         if let Some(bench) = &mut self.bench {

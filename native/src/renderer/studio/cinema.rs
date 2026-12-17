@@ -7,6 +7,8 @@ mod frames;
 mod manifest;
 pub(super) mod mcp;
 mod movie;
+mod packs;
+pub(super) use packs::Library;
 mod render;
 mod script;
 mod sets;
@@ -53,6 +55,11 @@ const EXAMPLES: &[(&str, &str, &str)] = &[
     ("example:flight", "First Flight", FLIGHT),
     ("example:before-nightfall", "Before Nightfall", HERO),
     ("example:gallery", "Gallery", GALLERY),
+    (
+        "example:swatches",
+        "Pack changes",
+        include_str!("../../../../examples/shots/swatches.shot"),
+    ),
 ];
 
 #[cfg(test)]
@@ -139,7 +146,10 @@ fn check(film: &Script, progress: impl FnMut(u32, u32) -> Result<()>) -> Result<
 
 pub(super) fn smoke_test() -> Result<()> {
     for &(_, _, source) in EXAMPLES {
-        check(&Script::parse(source)?, |_, _| Ok(()))?;
+        check(
+            &Script::compile(source, Look::Classic, &Library::default())?,
+            |_, _| Ok(()),
+        )?;
     }
     Ok(())
 }
@@ -264,23 +274,27 @@ impl Selection {
     }
 }
 
-pub(super) fn run(config: WgpuConfiguration, art: &Art, args: &[OsString]) -> Result<()> {
+pub(super) fn run(
+    config: WgpuConfiguration,
+    art: &Art,
+    library: &Library,
+    args: &[OsString],
+) -> Result<()> {
     match args {
         [mode, base, take, opts @ ..]
             if mode == "compare" && (opts.is_empty() || matches!(opts,[opt] if opt=="--art")) =>
         {
             manifest::compare(Path::new(base), Path::new(take), !opts.is_empty())
         }
-        [mode, path] if mode == "check" => {
-            check(&Script::parse(&Script::read(Path::new(path))?)?, |_, _| {
-                Ok(())
-            })
-        }
+        [mode, path] if mode == "check" => check(
+            &Script::compile(&Script::read(Path::new(path))?, art.look, library)?,
+            |_, _| Ok(()),
+        ),
         [mode, path, output, opts @ ..]
             if mode == "movie" && (opts.is_empty() || matches!(opts,[opt] if opt=="--preview")) =>
         {
             recover_movies();
-            let script = Script::parse(&Script::read(Path::new(path))?)?;
+            let script = Script::compile(&Script::read(Path::new(path))?, art.look, library)?;
             let dest = movie::Destination::new(PathBuf::from(output), false)?;
             dest.validate(&script, !opts.is_empty())?;
             dest.record(
@@ -295,7 +309,7 @@ pub(super) fn run(config: WgpuConfiguration, art: &Art, args: &[OsString]) -> Re
         }
         [mode, path, dir, rest @ ..] if mode == "film" => {
             let source = Script::read(Path::new(path))?;
-            let script = Script::parse(&source)?;
+            let script = Script::compile(&source, art.look, library)?;
             let selection = Selection::parse(rest)?;
             let _ = selection.frames(&script)?;
             let state = export::headless(&config)?;
@@ -352,7 +366,7 @@ fn shoot(
             if !expose {
                 continue;
             }
-            let rgb = renderer.image(&scene, shot, &frame, &mut stop)?;
+            let rgb = renderer.image(&scene, film, shot, &frame, &mut stop)?;
             let png = save(number, &rgb)?;
             frames.push(
                 selection.ordinal(number),
@@ -413,6 +427,19 @@ fn record(
         }),
         script_sha256: hash(source.as_bytes()),
         terrain_sha256: hash(art.terrain.as_raw()),
+        packs: film
+            .palettes
+            .iter()
+            .map(|(name, art)| {
+                (
+                    name.clone(),
+                    manifest::Pack {
+                        look: art.look,
+                        terrain_sha256: hash(art.terrain.as_raw()),
+                    },
+                )
+            })
+            .collect(),
         look: art.look,
         size: selection.size(film),
         selection,

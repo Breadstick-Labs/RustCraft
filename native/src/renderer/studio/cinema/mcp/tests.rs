@@ -378,3 +378,51 @@ fn read_and_edit_a_shared_script_larger_than_the_transport() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn agents_can_select_host_packs_but_cannot_read_paths_or_save_unbound_cues() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let pixels = Art::default();
+    let mut server = Server::new(Default::default(), &pixels, Some(dir.path()))?;
+    connect(&mut server);
+    let path = dir.path().join("private.png");
+    pixels.terrain.save(&path)?;
+    let source = format!("{STARTER}at 2 pack amber right 18\n");
+    for name in ["check_script", "preview_frame", "save_script"] {
+        let mut args = json!({"source":source});
+        if name == "preview_frame" {
+            args["frame"] = json!(9);
+        }
+        if name == "save_script" {
+            args["destination"] = json!("pending.shot");
+        }
+        let error = invoke(&mut server, name, args);
+        assert!(
+            error["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("missing texture pack 'amber'"),
+            "{error}"
+        );
+    }
+    assert!(!dir.path().join("pending.shot").exists());
+    server.library.load("amber", path)?;
+    let list = call(&mut server, "list_scripts", json!({}))?;
+    assert_eq!(
+        list["packs"],
+        json!(["current", "classic", "storybook", "amber"])
+    );
+    assert!(!list.to_string().contains("private.png"));
+    assert_eq!(
+        call(&mut server, "check_script", json!({"source":source}))?["frames"],
+        60
+    );
+    let invalid = invoke(
+        &mut server,
+        "check_script",
+        json!({"source":format!("{STARTER}pack private.png\n")}),
+    );
+    assert_eq!(invalid["result"]["isError"], true);
+    assert!(server.gpu.is_none());
+    Ok(())
+}

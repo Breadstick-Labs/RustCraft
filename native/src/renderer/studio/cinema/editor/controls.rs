@@ -7,7 +7,8 @@ impl Editor {
         // A frame in flight is normal playback, so never dim the toolbar for it.
         let ready = self.playback.is_some() && !working;
         ui.horizontal_wrapped(|ui| {
-            if ui.available_width() < 970. {
+            let compact = ui.available_width() < 1080.;
+            if compact {
                 ui.spacing_mut().button_padding.x = 6.;
                 ui.spacing_mut().item_spacing.x = 5.;
             }
@@ -126,7 +127,18 @@ impl Editor {
                     self.playing = false;
                 }
             });
+            if compact {
+                ui.end_row();
+            }
             ui.add_enabled_ui(!working, |ui| {
+                if ui
+                    .button("Pack changes…")
+                    .on_hover_text("Change the look at the playhead or bind a terrain PNG")
+                    .clicked()
+                    && let Err(err) = self.open_changes()
+                {
+                    self.note = Err(format!("{err:#}"));
+                }
                 self.agent_menu(ui, pack_path, look);
                 if let Some(action) = pack::menu(ui, pack_path.is_some(), look) {
                     self.terrain = Some(action);

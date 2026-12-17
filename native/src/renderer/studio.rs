@@ -30,7 +30,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--mcp [DIRECTORY] | actors [list] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | rise-east | rise-west | rise-north | rise-south | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [dye 0-15] [shorn] [walk] [front|side|back|iso] [night] [field] [frame 0-79]]";
+pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--texture NAME FILE.png]... [--mcp [DIRECTORY] | actors [list] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | rise-east | rise-west | rise-north | rise-south | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [dye 0-15] [shorn] [walk] [front|side|back|iso] [night] [field] [frame 0-79]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -50,7 +50,8 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     if matches!(args, [opt] if opt == "--smoke-test") {
         return cinema::smoke_test().map_err(Into::into);
     }
-    let (art, pack, args) = pack::parse(args)?;
+    let mut library = cinema::Library::default();
+    let (art, pack, args) = pack::parse(args, &mut library)?;
     let config = WgpuConfiguration {
         #[cfg(target_os = "windows")]
         wgpu_setup: crate::windows_gpu::setup(),
@@ -58,7 +59,7 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
     };
     match args {
         [mode, rest @ ..] if mode == "--mcp" && rest.len() <= 1 => {
-            cinema::mcp::serve(config, &art, rest.first().map(Path::new))
+            cinema::mcp::serve(config, &art, library, rest.first().map(Path::new))
                 .map_err(|e| format!("{e:#}"))?;
         }
         [mode, cmd] if mode == "actors" && cmd == "list" => println!("{}", actors::listing()),
@@ -94,6 +95,7 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
                         &art,
                         pack,
                     );
+                    studio.bind_textures(library);
                     if actors {
                         studio.open_actors();
                     } else if scripting {
@@ -104,7 +106,7 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), Box<dyn Error>> {
             )?;
         }
         [mode, ..] if mode == "check" || mode == "movie" || mode == "film" || mode == "compare" => {
-            cinema::run(config, &art, args).map_err(|e| format!("{e:#}"))?;
+            cinema::run(config, &art, &library, args).map_err(|e| format!("{e:#}"))?;
         }
         [mode, dir] if mode == "export" => export::run(config, Path::new(dir), &art, pack)?,
         [mode, key, path, rest @ ..]

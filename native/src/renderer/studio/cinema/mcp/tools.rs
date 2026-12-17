@@ -55,7 +55,7 @@ pub(super) fn list(writable: bool) -> Vec<Value> {
     let mut tools = vec![
         tool(
             "list_scripts",
-            "List built-in examples and any shared .shot files.",
+            "List available pack names, built-in examples and any shared .shot files.",
             json!({}),
             &[],
         ),
@@ -210,7 +210,7 @@ impl Server<'_> {
                     .map(Folder::list)
                     .transpose()?
                     .unwrap_or_default();
-                json!({"examples":examples,"files":files,"can_save":self.folder.is_some()})
+                json!({"examples":examples,"packs":self.library.names().collect::<Vec<_>>(),"files":files,"can_save":self.folder.is_some()})
             }
             "read_script" => {
                 let name = string(&args, "name")?;
@@ -234,7 +234,7 @@ impl Server<'_> {
             "check_script" | "save_script" | "preview_frame" => {
                 let mut check = timer()?;
                 let source = self.draft(&args)?;
-                let film = Script::parse(&source)?;
+                let film = Script::compile(&source, self.art.look, &self.library)?;
                 let sha = hash(source.as_bytes());
                 if name == "preview_frame" {
                     let n = args["frame"]

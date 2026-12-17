@@ -1,10 +1,14 @@
 //! Offscreen capture uses the player landscape, sky, actors, particles and hand.
 use super::*;
+use std::sync::Arc;
 
 pub(super) struct Renderer {
     state: RenderState,
     gpu: TerrainGpu,
     film: Film,
+    current: Arc<Art>,
+    active: Arc<Art>,
+    actor_budget: u64,
 }
 
 impl Renderer {
@@ -13,7 +17,15 @@ impl Renderer {
         let film = Film::new(&state, size)?;
         let mut gpu = TerrainGpu::new(&state, art);
         gpu.actors.begin_capture();
-        Ok(Self { state, gpu, film })
+        let current = Arc::new(art.clone());
+        Ok(Self {
+            state,
+            gpu,
+            film,
+            active: current.clone(),
+            current,
+            actor_budget: 0,
+        })
     }
 
     fn upload(&mut self, world: &World, pos: ChunkPos) {
@@ -58,8 +70,21 @@ impl Renderer {
             check()?;
             self.upload(&scene.world, pos);
         }
-        let (device, queue) = (&self.state.device, &self.state.queue);
-        let actors = ActorFrame {
+        if expose {
+            self.actor_budget = budget;
+            self.gpu.actors.capture_pose(&scene.peers);
+        } else {
+            self.gpu.actors.skip_frame(
+                &self.state.device,
+                &self.gpu.columns,
+                Self::actors(scene, frame),
+            );
+        }
+        Ok(())
+    }
+
+    fn actors<'a>(scene: &'a Scene, frame: &Frame) -> ActorFrame<'a> {
+        ActorFrame {
             peers: &scene.peers,
             entities: &scene.life.entities,
             courting: &scene.courting,
@@ -71,32 +96,58 @@ impl Renderer {
             furnishings: &scene.life.furnishings,
             tick: frame.tick,
             world: &scene.world,
-        };
-        if expose {
-            self.gpu.actors.capture_frame(
-                device,
-                queue,
-                &self.gpu.columns,
-                &scene.layers,
-                budget,
-                actors,
-            )?;
-            queue.submit([]);
-        } else {
-            self.gpu
-                .actors
-                .skip_frame(device, &self.gpu.columns, actors);
         }
-        Ok(())
     }
 
     pub fn image(
         &mut self,
         scene: &Scene,
+        film: &Script,
         shot: &Shot,
         frame: &Frame,
         check: &mut dyn FnMut() -> Result<()>,
     ) -> Result<image::RgbaImage> {
+        let blend = shot
+            .packs
+            .resolve(frame.local, &self.current, &film.palettes)?;
+        let mut pixels = self.expose(scene, shot, frame, blend.first, true, check)?;
+        if let Some((next, wipe)) = blend.next {
+            let rebuild = self.active.look != next.look;
+            let target = self.expose(scene, shot, frame, next, rebuild, check)?;
+            wipe.apply(&mut pixels, &target);
+        }
+        Ok(pixels)
+    }
+
+    fn expose(
+        &mut self,
+        scene: &Scene,
+        shot: &Shot,
+        frame: &Frame,
+        art: Arc<Art>,
+        build_cast: bool,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<image::RgbaImage> {
+        check()?;
+        let (device, queue) = (&self.state.device, &self.state.queue);
+        if !Arc::ptr_eq(&self.active, &art) {
+            textures::upload(queue, &self.gpu.bindings.atlas, &art.terrain);
+            self.active = art;
+        }
+        if build_cast {
+            self.gpu
+                .actors
+                .capture_style(device, self.active.look == Look::Storybook);
+            self.gpu.actors.capture_frame(
+                device,
+                queue,
+                &self.gpu.columns,
+                &scene.layers,
+                self.actor_budget,
+                Self::actors(scene, frame),
+            )?;
+            queue.submit([]);
+        }
         // Each sample contributes at most 4 × 255. Keep the common case
         // small, then widen before the sum (including rounding) can overflow.
         if frame.cameras.len() <= 64 {

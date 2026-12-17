@@ -1,5 +1,6 @@
 //! Script editing and frame-accurate playback in the Studio window.
 mod agent;
+mod changes;
 mod controls;
 mod monitor;
 mod source;
@@ -49,6 +50,8 @@ impl Playback {
 
 pub(in crate::renderer::studio) struct Editor {
     pub(in crate::renderer::studio) terrain: Option<pack::Action>,
+    pub(in crate::renderer::studio) library: Library,
+    changes: Option<changes::Dialog>,
     doc: Document,
     pages: source::Pages,
     movie_dir: Option<PathBuf>,
@@ -70,6 +73,8 @@ impl Editor {
     pub fn new() -> Self {
         Self {
             terrain: None,
+            changes: None,
+            library: Library::default(),
             movie_dir: None,
             doc: Document {
                 title: "Workshop".into(),
@@ -204,7 +209,7 @@ impl Editor {
         self.apply = false;
         self.playing = false;
         self.playback = None;
-        match Script::parse(&self.doc.text) {
+        match Script::compile(&self.doc.text, art.look, &self.library) {
             Ok(script) => {
                 let film = Arc::new(script);
                 self.number = self.number.min(film.length - 1);
@@ -404,7 +409,10 @@ impl Editor {
     ) -> Tab {
         self.poll(ctx);
         let working = self.working();
-        if !working && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Enter)) {
+        if self.changes.is_none()
+            && !working
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Enter))
+        {
             self.reload();
         }
         let panel = egui::Frame::new().fill(PANEL).inner_margin(12);
@@ -463,6 +471,7 @@ impl Editor {
         egui::CentralPanel::default()
             .frame(panel)
             .show(ctx, |ui| self.monitor(ui));
+        self.pack_changes(ctx);
         if self.replace.is_some() {
             let mut discard = false;
             let mut keep = false;
@@ -490,6 +499,8 @@ impl Editor {
                     ui.label("Choose New or Workshop. Edit the source, apply it, then check all frames.");
                     ui.label("Each shot starts with a fresh seeded world at local frame zero.");
                     ui.monospace(STARTER);
+                    ui.label("Pack changes… adds an instant cut or a swipe to the current shot. The new look fills the frame after the chosen duration.");
+                    ui.monospace("at 12 pack storybook left 24");
                     ui.label("Set the camera eye, aim and vertical FOV in degrees. Choose cut, linear or smooth on the destination key.");
                     ui.label("Player poses use feet, yaw and pitch in radians. Use ID:meta for items and block names or #state for edits.");
                     ui.label("See docs/shot-scripting.md for all commands.");

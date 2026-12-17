@@ -1,6 +1,6 @@
 # Direct a film with RustCraft Studio
 
-[Open Studio](item-studio.md#try-a-scene) · [Play and edit](#play-and-edit) · [Make a video](#make-a-video) · [Compare two takes](#compare-two-takes) · [Language reference](#language-reference)
+[Open Studio](item-studio.md#try-a-scene) · [Play and edit](#play-and-edit) · [Change packs](#change-packs-during-a-shot) · [Make a video](#make-a-video) · [Compare two takes](#compare-two-takes) · [Language reference](#language-reference)
 
 A `.shot` file describes a film as a sequence of shots. You choose a seed, place blocks, cast actors and tell the camera where to look. Studio rebuilds each shot in memory, including the movement and edits before the frame you request. Keep the script to film the same action with new artwork.
 
@@ -82,9 +82,44 @@ Preview frames are at most 640 pixels on the longer side. Movie exports, **PNG s
 | --- | --- |
 | [Workshop](../examples/shots/workshop.shot) | A moving camera, two hand actions, wood chips at frame 30 and a torch at 53. |
 | [Homecoming](../examples/shots/doorway.shot) | First person. Open a door, walk inside, close it and start a meal. Check both halves of the door after opening. |
+| [Pack changes](../examples/shots/swatches.shot) | A six-second camera move with a cut, two horizontal swipes and a diagonal return to the selected pack. |
 | [First Flight](../examples/shots/flight.shot) | A four-second camera move follows an egg over a farm and settles at the chick’s height. |
 | [Before Nightfall](../examples/shots/before-nightfall.shot) | The 24-second homepage film. Six staged shots, an orbit around a time-lapse build and a loop point inside a moving shot. |
 | [Gallery](../examples/shots/gallery.shot) | A flock, a meal, a bed pose and single-frame stills. The chick appears at frame 74. |
+
+### Change packs during a shot
+
+Open **Examples → Pack changes**. Pause at frame 42 and choose **Pack changes…**. Set the target to **classic**, select **Swipe Left** and set the duration to 18 frames. Choose **Update change**. Step through frames 42, 51 and 60 to see the old look, the halfway point and the new look. **Go to change** selects another cue in the current shot. You can also move the local frame to add a cue or select **Remove change**. These controls edit the source. Use **Save as…** to keep your changes.
+
+```text
+pack classic
+at 18 pack storybook instant
+at 42 pack classic left 18
+at 74 pack storybook right 18
+at 106 pack current diagonal 24
+```
+
+Each shot begins with `current`, the active Studio look and terrain override at Apply or the start of a batch job. `classic` and `storybook` use their original terrain and creature artwork. A cue stays in effect until the next change or the cut. Swipes reveal two synchronized renders of the same frame. The camera, cast, clock, lighting, effects and shutter samples keep moving together.
+
+| Form | What happens |
+| --- | --- |
+| `at F pack NAME` or `at F pack NAME instant` | The new image fills frame F. |
+| `at F pack NAME left N` | The new image enters from the right, moving left. |
+| `at F pack NAME right N` | The new image enters from the left, moving right. |
+| `at F pack NAME diagonal N` | The new image spreads from the top left to the bottom right. |
+
+A swipe starts with the old image at F and ends with the complete new image at F + N. Use at least two frame intervals and keep both endpoints inside the shot. A change can start on the frame after the previous change ends. Duplicate or overlapping cues report their source lines. Omitting `at` schedules a change at frame 0. Seeking, exporting a range and rotating the film with `start` all use the same local timeline.
+
+For custom artwork, enter a name in **Pack changes…** and choose **Bind PNG…**. Use a [terrain atlas](item-studio.md#test-a-terrain-pack). Named PNGs use the initial look’s creatures and replace its terrain. Names are case sensitive, start with an ASCII letter and may contain letters, digits and underscores up to 48 characters. The three built-in names are reserved. **Replace PNG…** reads a fresh copy. A running export keeps its original pixels.
+
+A saved script carries names. Bind them again when you reopen it or repeat `--texture NAME FILE.png` before the command. For example, change the second line above to `at 18 pack autumn instant` in a copy named `grove.shot`. With two PNGs you can use `at 42 pack winter left 18` next.
+
+```sh
+./rustcraft-studio --texture autumn amber.png --texture winter snow.png check grove.shot
+./rustcraft-studio --texture autumn amber.png --texture winter snow.png film grove.shot grove-take
+```
+
+An unknown name stops rehearsal and rendering before output begins. The error identifies the shot, line and missing name. A take records the look and terrain hash for each named pack it uses. Compare takes made with different bindings using `compare BASE TAKE --art`. The command can inspect saved takes without the original PNG files.
 
 ### Follow the egg in First Flight
 
@@ -214,7 +249,7 @@ Write UTF-8 text, one command per line. Blank lines are fine. `//` starts a comm
 
 Put film settings before the first shot. Each shot starts a fresh Uplands wilderness world. Actors, variables, effects and edits start over. To cut between views of the same action without resetting the world, use a `camera cut` key inside one shot.
 
-Prefix a timed command with `at FRAME`. Omitting the prefix means local frame 0. Use `at` on camera, lighting and pose keys, actor actions, block edits, checks and builds. Put declarations, `stage`, `pov`, `let` and `remesh` directly in the shot. In a 90-frame shot, the last action can occur at 89. Camera, pose, clock and daylight can also have a destination key at 90. The frame count in `at` always belongs to the current shot, including when `start` rotates the exported order.
+Prefix a timed command with `at FRAME`. Omitting the prefix means local frame 0. Use `at` on camera, lighting and pose keys, actor actions, [pack changes](#change-packs-during-a-shot), block edits, checks and builds. Put declarations, `stage`, `pov`, `let` and `remesh` directly in the shot. In a 90-frame shot, the last action can occur at 89. Camera, pose, clock and daylight can also have a destination key at 90. The frame count in `at` always belongs to the current shot, including when `start` rotates the exported order.
 
 For example, Before Nightfall uses `start 15`. Output frame 719 is Dawn frame 14, followed by Dawn frame 15 at output 0. **Jump to shot → Dawn** goes to the beginning of the shot at output 705.
 
