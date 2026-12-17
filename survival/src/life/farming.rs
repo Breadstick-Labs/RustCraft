@@ -19,14 +19,20 @@ impl FarmOccupants<'_> {
 
     // Traverse the entity list once per tree, regardless of crown size.
     pub fn blocks_plan(self, plan: &[(Cell, Block)]) -> bool {
-        use rustcraft_voxel::machines::PressureBody;
-        let intersects = |feet: Point, body: PressureBody| {
+        self.intersects(|feet, body| {
             plan.iter().any(|&(p, b)| {
                 (feet[0] - p[0] as f32).abs() <= 2.
                     && (feet[2] - p[2] as f32).abs() <= 2.
                     && body.intersects(feet, p, b)
             })
-        };
+        })
+    }
+
+    pub fn intersects(
+        self,
+        intersects: impl Fn(Point, rustcraft_voxel::machines::PressureBody) -> bool,
+    ) -> bool {
+        use rustcraft_voxel::machines::PressureBody;
         self.players
             .iter()
             .copied()

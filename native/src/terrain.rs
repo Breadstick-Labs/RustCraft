@@ -122,6 +122,16 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
     }
 }
 
+/// Keep historical stair slots intact. New steps use the source block
+/// for pack assignments, generated selectors and the palette tint.
+pub(crate) fn stair_surface(block: Block) -> Block {
+    if matches!(block.launch_id(), 140 | 141) {
+        block.stair().unwrap().source()
+    } else {
+        block
+    }
+}
+
 fn slab_surface(block: Block) -> Block {
     // The launch slab IDs keep their original user-assigned faces.
     if matches!(block.launch_id(), 137 | 138) {
@@ -132,6 +142,7 @@ fn slab_surface(block: Block) -> Block {
 }
 
 pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
+    let block = stair_surface(block);
     if let Some(tile) = crate::textures::masonry::selector(block, face) {
         return pack_tile(tile);
     }
@@ -148,6 +159,7 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    let block = stair_surface(block);
     if let Some(tile) = crate::textures::masonry::selector(block, face) {
         return crate::textures::masonry::source(tile);
     }
@@ -214,7 +226,7 @@ impl Vertex {
 }
 
 pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
-    let block = slab_surface(block);
+    let block = slab_surface(stair_surface(block));
     let mut rgb = match block {
         Block::Grass if axis == 1 && positive => [0.43, 0.61, 0.26],
         Block::Grass => [0.52, 0.34, 0.22],
@@ -381,15 +393,35 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
 }
 pub(crate) const fn partial_block(b: Block) -> bool {
     b.is_upper_slab()
+        || b.stair().is_some()
         || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
-            26 | 34 | 50 | 52 | 53 | 54 | 64 | 65 | 67 | 71 | 81 | 85 | 92 | 96 | 101 | 102 | 107
-                ..=109 | 111 | 113 | 114 | 117 | 118 | 122 | 160
+            26 | 34
+                | 50
+                | 52
+                | 54
+                | 64
+                | 65
+                | 71
+                | 81
+                | 85
+                | 92
+                | 96
+                | 101
+                | 102
+                | 107
+                | 111
+                | 113
+                | 117
+                | 118
+                | 122
+                | 160
         )
 }
 mod details;
 mod models;
+mod stairs;
 pub(crate) use details::{mesh_parts, part_face, visual_parts};
 pub(crate) use models::{bed_halves, part_material};
 
@@ -521,6 +553,13 @@ pub fn mesh_column(
                     let block = column.get(p[0] as usize, p[1] as usize, p[2] as usize);
                     // The positive X pass always includes models, even for
                     // a waterlogged cell surrounded by other fluid or rock.
+                    if block.is_waterlogged() && block.stair().is_some() {
+                        if axis == 0 && positive {
+                            models::append(&mut mesh, pos, p, block, &read, &field);
+                            stairs::water(&mut translucent, pos, p, block, &read, &field);
+                        }
+                        continue;
+                    }
                     if block.is_waterlogged() && axis == 0 && positive {
                         let out = if block.launch_id() == 160 {
                             &mut translucent

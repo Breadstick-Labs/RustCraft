@@ -291,6 +291,17 @@ impl Environment {
         if w.set(p[0], p[1], p[2], b) {
             self.changed.insert(p);
             self.wake(t, p);
+            if b.stair().is_some() || old.stair().is_some() {
+                // A turn can open a fluid path or remove a side supporting
+                // an attachment one more cell away, even across a chunk edge.
+                for d in SIDES {
+                    let q = add(p, d);
+                    if get(w, q).stair().is_some() {
+                        self.wake(t, q);
+                        self.lost_supports.push(q);
+                    }
+                }
+            }
             // An intact but narrower replacement can lose the mounting face.
             if old.is_solid() && (!b.is_solid() || old.mining_state() != b.mining_state()) {
                 self.lost_supports.push(p);
@@ -528,7 +539,7 @@ impl Environment {
             !b.is_waterlogged()
                 && (matches!(
                     b.launch_id(),
-                    5 | 17 | 18 | 31 | 35 | 46 | 47 | 53 | 85 | 106 | 107 | 138 | 171
+                    5 | 17 | 18 | 31 | 35 | 46 | 47 | 53 | 85 | 106 | 107 | 138 | 141 | 171
                 ) || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
         };
         let nearby = ADJ.map(|d| add(p, d));
@@ -608,7 +619,7 @@ impl Environment {
             return;
         }
         if let Some(offset) = block.support()
-            && !crate::placement::supports(get(w, add(p, offset)), block, offset)
+            && !crate::placement::supports(w, add(p, offset), block, offset)
             && self.set(w, t, p, Block::Air)
         {
             // Use the portable form for lit wire and powered repeaters.
@@ -655,6 +666,33 @@ pub(crate) fn mix(mut x: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_dry_wooden_stairs_feed_a_neighboring_flame() {
+        let mut w = World::new(65);
+        let p = [15, 116, 0];
+        let q = [16, 116, 0];
+        let mut env = Environment::default();
+        w.set(15, 115, 0, Block::Netherrack);
+        w.set(15, 116, 0, Block::Fire);
+        for &b in Block::ALL {
+            let Some(step) = b.stair() else {
+                continue;
+            };
+            w.set(16, 116, 0, b);
+            for tick in 0..100 {
+                env.burn(&mut w, tick, p);
+                if get(&mut w, q) != b {
+                    break;
+                }
+            }
+            assert_eq!(
+                get(&mut w, q) != b,
+                !step.wet && matches!(b.launch_id(), 53 | 141),
+                "{b:?}"
+            );
+        }
+    }
+
     #[test]
     fn repeated_machine_wakes_are_bounded_and_keep_the_first_deadline() {
         let mut env = Environment::default();

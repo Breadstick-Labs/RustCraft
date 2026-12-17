@@ -205,7 +205,8 @@ fn connection_previews_fit_the_default_camera_and_keep_other_views_unchanged() {
                     );
                 }
                 let (_, view) = camera(View::Model, Some(b), aspect, controls);
-                for &[x, y, z] in pattern.offsets() {
+                let companion = pattern.companion(b).map(|(p, _)| p);
+                for &[x, y, z] in pattern.offsets().iter().chain(&companion) {
                     for dx in [-0.5, 0.5] {
                         for dz in [-0.5, 0.5] {
                             let corner = FEET + Vec3::new(x as f32 + dx, y as f32, z as f32 + dz);
@@ -355,4 +356,36 @@ fn camera_and_projection_remain_invertible_at_orbit_limits() {
             }
         }
     }
+}
+
+#[test]
+fn stair_views_show_the_expected_join_without_rotating_the_subject() {
+    let mut count = 0;
+    for &b in Block::ALL {
+        let Some(stair) = b.stair() else {
+            continue;
+        };
+        assert!(!Neighbors::RowX.supports(b));
+        for (i, turn) in Neighbors::TURNS.into_iter().enumerate() {
+            let (offset, other) = turn.companion(b).unwrap();
+            let layout = rustcraft_voxel::shape::horizontal([0; 3], |p| {
+                if p == offset { other } else { Block::Air }
+            });
+            assert_eq!(
+                stair.quadrants(layout).count_ones(),
+                if i < 2 { 3 } else { 1 }
+            );
+            let step = other.stair().unwrap();
+            assert_eq!(step.upper, stair.upper);
+            assert_eq!(step.wet, stair.wet);
+            assert_eq!(
+                step.facing,
+                (stair.facing + if i % 2 == 0 { 3 } else { 1 }) % 4
+            );
+            assert!(turn.supports(b));
+            assert!(!turn.supports(Block::Stone));
+            count += 1;
+        }
+    }
+    assert_eq!(count, 960);
 }

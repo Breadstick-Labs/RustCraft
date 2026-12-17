@@ -57,6 +57,7 @@ impl Tiles {
                 BTreeMap::new()
             },
             procedural: block
+                .map(terrain::stair_surface)
                 .filter(|&b| {
                     crate::machine_art::special(b)
                         || b.launch_id() == 235
@@ -85,7 +86,7 @@ impl Tiles {
                 64 | 71 => Some(["Lower", "Upper", "Edge"]),
                 _ => None,
             }),
-            variant: block.and_then(|b| {
+            variant: block.map(terrain::stair_surface).and_then(|b| {
                 let slot = crate::textures::variants::index(b, 0)?;
                 Some(if terrain::plant(b) {
                     [slot; 3]
@@ -185,7 +186,8 @@ impl State {
     pub fn list_name<'a>(&'a self, items: &'a [Entry]) -> &'a String {
         if (self.block.glaze_turn().is_some()
             || self.block.is_waterlogged()
-            || self.block.slab().is_some())
+            || self.block.slab().is_some()
+            || self.block.stair().is_some())
             && let Some(index) = self.item
         {
             return &items[index].name;
@@ -220,7 +222,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 let i = items
                     .binary_search_by_key(&key, |e| (e.stack.id, e.stack.meta))
                     .expect("each state has a material stack");
-                let separator = if block.slab().is_some() {
+                let separator = if block.slab().is_some() || block.stair().is_some() {
                     " · "
                 } else {
                     "  ·  "
@@ -236,6 +238,13 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 caption.push_str(&format!(" · {side}"));
                 search.push(' ');
                 search.push_str(&side.to_lowercase());
+            } else if let Some(stair) = block.stair() {
+                let side = ["North", "East", "South", "West"][usize::from(stair.facing)];
+                let half = if stair.upper { "Upper" } else { "Lower" };
+                let wet = if stair.wet { "Wet " } else { "" };
+                let layer = if stair.upper { "Top" } else { "Low" };
+                caption.push_str(&format!(" · {wet}{layer} {}", &side[..1]));
+                search.push_str(&format!(" {half} {side}").to_lowercase());
             } else if block.slab().is_some() {
                 let kind = if block.is_double_slab() {
                     "Double"
@@ -250,7 +259,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 search.push_str(&kind.to_lowercase());
             }
             if block.is_waterlogged() {
-                if block.slab().is_none() {
+                if block.slab().is_none() && block.stair().is_none() {
                     caption.push_str(" · Wet");
                 }
                 search.push_str(" wet waterlogged");
@@ -455,7 +464,12 @@ mod tests {
                         .iter()
                         .all(|v| v.tile == u32::MAX)
                 );
-            } else if (128..=136).contains(&block.slab().map_or(block, |s| s.source).launch_id()) {
+            } else if (128..=136).contains(
+                &block
+                    .slab()
+                    .map_or(terrain::stair_surface(block), |s| s.source)
+                    .launch_id(),
+            ) {
                 assert_eq!(tiles.procedural, Some("textures::masonry"));
                 assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
             } else if block.launch_id() == 235 {

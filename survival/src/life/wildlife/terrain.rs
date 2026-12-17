@@ -116,12 +116,7 @@ impl Mob {
 }
 
 fn collision_parts(w: &mut World, [x, y, z]: Cell, b: Block) -> rustcraft_voxel::shape::Shape {
-    let neighbors = if rustcraft_voxel::shape::connected(b) {
-        [[-1, 0], [1, 0], [0, -1], [0, 1]].map(|[dx, dz]| at(w, [x + dx, y, z + dz]))
-    } else {
-        [Block::Air; 4]
-    };
-    rustcraft_voxel::shape::at(b, neighbors, true)
+    rustcraft_voxel::shape::resolve(b, [x, y, z], true, |p| at(w, p))
 }
 
 /// Horizontal overlap must last for a nonempty interval on both axes at
@@ -245,6 +240,7 @@ pub(super) fn spawn_floor(block: Block) -> bool {
     // water is below that face, outside the land creature's body.
     block == Block::SoulSand
         || block.is_upper_slab()
+        || block.is_upper_stair()
         || (block.emission() == 0
             && rustcraft_voxel::lighting::opacity(block) == 15
             && block.launch_id() != 52
@@ -428,9 +424,12 @@ fn land_creatures_settle_on_full_and_partial_surfaces() {
 }
 
 #[test]
-fn slab_spawn_floors_require_a_full_top_and_dry_headroom() {
+fn step_spawn_floors_require_a_full_top_and_dry_headroom() {
     let mut w = World::new(7);
-    for &floor in Block::ALL.iter().filter(|b| b.slab().is_some()) {
+    for &floor in Block::ALL
+        .iter()
+        .filter(|b| b.slab().is_some() || b.stair().is_some())
+    {
         w.set(0, 115, 0, floor);
         for obstruction in [
             Block::Air,
@@ -440,7 +439,8 @@ fn slab_spawn_floors_require_a_full_top_and_dry_headroom() {
         ] {
             w.set(0, 117, 0, obstruction);
             let spawn = spawn_point(&mut w, [0, 116, 0], Creature::Zombie);
-            let clear = obstruction == Block::Air && !floor.is_lower_slab();
+            let clear =
+                obstruction == Block::Air && !floor.is_lower_slab() && !floor.is_lower_stair();
             assert_eq!(
                 spawn,
                 clear.then_some([0.5, 116., 0.5]),

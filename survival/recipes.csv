@@ -199,3 +199,14 @@ SL09,shaped,3,1,138:1:6,Spruce Slab,5:1:1 | 5:1:1 | 5:1:1,Spruce Planks | Spruce
 SL10,shaped,3,1,138:2:6,Birch Slab,5:2:1 | 5:2:1 | 5:2:1,Birch Planks | Birch Planks | Birch Planks
 SL11,shaped,3,1,44:2:6,Wood Slab,5:-1:1 | 5:-1:1 | 5:-1:1,Mixed Planks | Mixed Planks | Mixed Planks
 SL12,shaped,1,2,136:0:1,Chiseled Nether Bricks,137:4:1 / 137:4:1,Nether Brick Slab / Nether Brick Slab
+ST01,shaped,3,3,140:0:4,Stone Stairs,1:0:1 | - | - / 1:0:1 | 1:0:1 | - / 1:0:1 | 1:0:1 | 1:0:1,Stone | _ | _ / Stone | Stone | _ / Stone | Stone | Stone
+ST02,shaped,3,3,140:1:4,Mossy Cobblestone Stairs,48:0:1 | - | - / 48:0:1 | 48:0:1 | - / 48:0:1 | 48:0:1 | 48:0:1,Mossy Cobblestone | _ | _ / Mossy Cobblestone | Mossy Cobblestone | _ / Mossy Cobblestone | Mossy Cobblestone | Mossy Cobblestone
+ST03,shaped,3,3,140:2:4,Mossy Stone Brick Stairs,98:1:1 | - | - / 98:1:1 | 98:1:1 | - / 98:1:1 | 98:1:1 | 98:1:1,Mossy Stone Bricks | _ | _ / Mossy Stone Bricks | Mossy Stone Bricks | _ / Mossy Stone Bricks | Mossy Stone Bricks | Mossy Stone Bricks
+ST04,shaped,3,3,140:3:4,Sandstone Stairs,24:0:1 | - | - / 24:0:1 | 24:0:1 | - / 24:0:1 | 24:0:1 | 24:0:1,Sandstone | _ | _ / Sandstone | Sandstone | _ / Sandstone | Sandstone | Sandstone
+ST05,shaped,3,3,140:4:4,Smooth Sandstone Stairs,131:0:1 | - | - / 131:0:1 | 131:0:1 | - / 131:0:1 | 131:0:1 | 131:0:1,Smooth Sandstone | _ | _ / Smooth Sandstone | Smooth Sandstone | _ / Smooth Sandstone | Smooth Sandstone | Smooth Sandstone
+ST06,shaped,3,3,140:5:4,End Stone Brick Stairs,133:0:1 | - | - / 133:0:1 | 133:0:1 | - / 133:0:1 | 133:0:1 | 133:0:1,End Stone Bricks | _ | _ / End Stone Bricks | End Stone Bricks | _ / End Stone Bricks | End Stone Bricks | End Stone Bricks
+ST07,shaped,3,3,140:6:4,Red Nether Brick Stairs,134:0:1 | - | - / 134:0:1 | 134:0:1 | - / 134:0:1 | 134:0:1 | 134:0:1,Red Nether Bricks | _ | _ / Red Nether Bricks | Red Nether Bricks | _ / Red Nether Bricks | Red Nether Bricks | Red Nether Bricks
+C036,shaped,3,3,141:0:4,Oak Stairs,5:0:1 | - | - / 5:0:1 | 5:0:1 | - / 5:0:1 | 5:0:1 | 5:0:1,Oak Planks | _ | _ / Oak Planks | Oak Planks | _ / Oak Planks | Oak Planks | Oak Planks
+ST08,shaped,3,3,141:1:4,Spruce Stairs,5:1:1 | - | - / 5:1:1 | 5:1:1 | - / 5:1:1 | 5:1:1 | 5:1:1,Spruce Planks | _ | _ / Spruce Planks | Spruce Planks | _ / Spruce Planks | Spruce Planks | Spruce Planks
+ST09,shaped,3,3,141:2:4,Birch Stairs,5:2:1 | - | - / 5:2:1 | 5:2:1 | - / 5:2:1 | 5:2:1 | 5:2:1,Birch Planks | _ | _ / Birch Planks | Birch Planks | _ / Birch Planks | Birch Planks | Birch Planks
+ST10,shaped,3,3,53:0:4,Wooden Stairs,5:-1:1 | - | - / 5:-1:1 | 5:-1:1 | - / 5:-1:1 | 5:-1:1 | 5:-1:1,Mixed Planks | _ | _ / Mixed Planks | Mixed Planks | _ / Mixed Planks | Mixed Planks | Mixed Planks

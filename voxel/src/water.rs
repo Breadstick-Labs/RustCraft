@@ -20,6 +20,7 @@ impl Block {
         (self.launch_id() == 160
             && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
             || self.wet_slab()
+            || matches!(self.stair(), Some(s) if s.wet)
     }
 
     /// Only liquid consumers use this projection. Selection, support,
@@ -32,10 +33,10 @@ impl Block {
         }
     }
 
-    /// A bottom slab holds its source above a solid floor. Lava
+    /// A bottom slab or stair holds its source above a solid floor. Lava
     /// contact still uses water_material even through that closed face.
     pub const fn downward_fluid(self) -> Self {
-        if self.is_lower_slab() {
+        if self.is_lower_slab() || self.is_lower_stair() {
             self
         } else {
             self.water_material()
@@ -66,6 +67,23 @@ impl Block {
     }
 }
 
+/// A side is sealed when both touching quadrants of the partial
+/// layer are solid. Lava contact still reads water_material directly.
+pub fn side_open(w: &mut World, [x, y, z]: [i32; 3], direction: [i32; 3]) -> bool {
+    let Some(stair) = w.get(x, y, z).stair() else {
+        return true;
+    };
+    let face = match direction {
+        [1, 0, 0] => 10,
+        [-1, 0, 0] => 5,
+        [0, 0, 1] => 12,
+        [0, 0, -1] => 3,
+        _ => return false,
+    };
+    let around = crate::shape::horizontal([x, y, z], |[x, y, z]| w.get(x, y, z));
+    stair.quadrants(around) & face != face
+}
+
 // The mesh stores y in 1/256 blocks. Round here so that our waterline agrees
 // with it, including right at a chunk boundary or the lip of the last cell.
 pub const SOURCE_HEIGHT: f32 = 228. / 256.;
@@ -74,7 +92,7 @@ pub const SOURCE_HEIGHT: f32 = 228. / 256.;
 /// Each corner reads the same four cells regardless of which column draws it.
 pub fn corners([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) -> [f32; 4] {
     let center = read([x, y, z]);
-    if center.is_upper_slab() && center.is_waterlogged() {
+    if (center.is_upper_slab() || center.is_upper_stair()) && center.is_waterlogged() {
         return [0.5; 4];
     }
     let mut depth = [0u16; 4];
@@ -169,6 +187,17 @@ impl World {
     pub fn medium(&mut self, [x, y, z]: [f32; 3]) -> Block {
         let cell = [x, y, z].map(|f| f.floor() as i32);
         let block = self.get(cell[0], cell[1], cell[2]);
+        if let Some(stair) = block.stair()
+            && stair.wet
+        {
+            let around = crate::shape::horizontal(cell, |[x, y, z]| self.get(x, y, z));
+            let octant = usize::from(x - x.floor() >= 0.5)
+                + 2 * usize::from(z - z.floor() >= 0.5)
+                + 4 * usize::from(y - y.floor() >= 0.5);
+            if stair.octants(around) & (1 << octant) != 0 {
+                return block.with_waterlogged(false);
+            }
+        }
         if block.is_waterlogged()
             && if y - y.floor() < 0.5 {
                 block.is_lower_slab()
@@ -201,13 +230,27 @@ impl World {
             if above.is_lower_slab() && feet[1] + height <= y as f32 + 0.5 {
                 return None;
             }
-            above.water_level()?
+            if above.stair().is_some() {
+                let rise = if above.is_lower_stair() { 0.5 } else { 0. };
+                if feet[1] + height <= y as f32 + rise {
+                    return None;
+                }
+                self.medium([feet[0], y as f32 + rise, feet[2]])
+                    .water_level()?
+            } else {
+                above.water_level()?
+            }
         } else {
             return None;
         };
         let mut flow = Vec3::ZERO;
         for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
             let side = self.get(x + dx, y, z + dz);
+            if !side_open(self, [x, y, z], [dx, 0, dz])
+                || side.is_waterlogged() && !side_open(self, [x + dx, y, z + dz], [-dx, 0, -dz])
+            {
+                continue;
+            }
             let slope = if let Some(other) = side.water_level() {
                 i32::from(other % 8) - i32::from(level % 8)
             } else if !side.is_solid()

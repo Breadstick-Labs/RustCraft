@@ -39,7 +39,7 @@ fn aim(p: &Player, target: placement::Target) -> Aim {
 
 #[test]
 fn profiles_do_not_expose_technical_forms_as_inventory_metadata() {
-    assert_eq!(Block::ALL.len(), 718);
+    assert_eq!(Block::ALL.len(), 938);
     assert_eq!(Block::ALL.iter().filter(|b| b.slab().is_some()).count(), 85);
     for (id, count) in [(43, 6), (44, 6), (136, 1), (137, 8), (138, 3)] {
         for invalid in [count, 15, 16, 255, u64::MAX] {

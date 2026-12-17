@@ -112,6 +112,7 @@ impl MapSheet {
                     .map(|y| col.get(lx, y, lz))
                     .find(|&b| b != Block::Air)
                     .unwrap_or_default();
+                let b = b.stair().map_or(b, |s| s.source());
                 let b = b.slab().map_or(b, |slab| slab.source);
                 self.pixels[(pz * SIZE + px) as usize] = match b.launch_id() {
                     // The low half preserves historical terrain samples.

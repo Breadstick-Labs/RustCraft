@@ -119,7 +119,7 @@ impl Desktop {
                 .callback_resources
                 .get_mut::<TerrainGpu>()
                 .expect("GPU initialized")
-                .block_effect(cell, before, self.life.time, None);
+                .block_effect(cell, before, self.life.time, None, &self.world);
         }
     }
 
@@ -160,7 +160,7 @@ impl Desktop {
             .callback_resources
             .get_mut::<TerrainGpu>()
             .expect("GPU initialized")
-            .block_effect(cell, block, tick, Some(point));
+            .block_effect(cell, block, tick, Some(point), &self.world);
     }
 
     pub(super) fn advance_survival(&mut self, ctx: &egui::Context, moving: bool) {

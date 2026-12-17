@@ -175,7 +175,14 @@ fn masonry_uses_exact_inputs_in_personal_grids_and_the_table() {
         let other = stack(98, meta);
         craft(&[(0, other), (1, one(106))], false, None);
         craft(&[(0, one(98)), (1, other), (2, one(98))], true, None);
-        craft(&[0, 3, 4, 6, 7, 8].map(|s| (s, other)), true, None);
+        let stairs = (meta == 1).then_some(Stack {
+            count: 4,
+            ..stack(140, 2)
+        });
+        let mut shape = [0, 3, 4, 6, 7, 8].map(|s| (s, other));
+        craft(&shape, true, stairs);
+        shape[0].1 = one(98);
+        craft(&shape, true, None);
     }
     let fence = [112, 405, 112, 112, 405, 112];
     for test in [

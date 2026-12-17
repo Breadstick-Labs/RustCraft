@@ -9,6 +9,8 @@ pub(super) struct CameraUniform {
     view_proj: [f32; 16],
     inverse_view_proj: [f32; 16],
     eye: [f32; 4],
+    // The W lanes of selection, box_min, box_max are zero for no
+    // target, one for an ordinary box, or the X/Y/Z stair edge masks.
     selection: [f32; 4],
     light: [f32; 4],
     realm: [f32; 4],
@@ -18,20 +20,52 @@ pub(super) struct CameraUniform {
     player_offset: [f32; 4],
 }
 
+// Each axis has two half-length segments at nine grid points. XOR
+// cancels the edges shared by coplanar faces. Concave turns have
+// three incident octants and keep exactly one visible edge.
+fn stair_edges(mask: u8) -> [u32; 3] {
+    let mut edges = [0; 3];
+    for i in 0..8 {
+        if mask & (1 << i) == 0 {
+            continue;
+        }
+        let p = [i & 1, i >> 2, (i >> 1) & 1];
+        for axis in 0..3 {
+            let slot = 9 * p[axis] + p[(axis + 1) % 3] + 3 * p[(axis + 2) % 3];
+            edges[axis] ^= 0b11011 << slot;
+        }
+    }
+    edges
+}
+
 impl CameraUniform {
     pub fn new(scene: &Landscape, interpolation: f32) -> Self {
-        let [selection, box_min, box_max] = scene.target.map_or([[0.; 4]; 3], |(cell, bounds)| {
+        let [selection, box_min, box_max] = scene.target.map_or([[0.; 4]; 3], |target| {
+            let super::Selection {
+                cell,
+                bounds,
+                octants,
+            } = target;
             let origin = glam::Vec3::from(cell.map(|v| v as f32));
             let point = |p: [u8; 3]| {
                 (origin + glam::Vec3::from(p.map(f32::from)) / 16.)
                     .extend(1.)
                     .to_array()
             };
-            [
+            let mut result = [
                 origin.extend(1.).to_array(),
                 point(bounds.min),
                 point(bounds.max),
-            ]
+            ];
+            // These three fields are presence flags on ordinary boxes.
+            // Each 18-bit edge mask fits exactly in a positive f32.
+            if octants != 0 {
+                for (lane, bits) in result.iter_mut().zip(stair_edges(octants)) {
+                    debug_assert!(bits > 1);
+                    lane[3] = bits as f32;
+                }
+            }
+            result
         });
         let light = scene.light.map_or([0.; 4], |[x, y, z]| {
             [x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5, 1.]
@@ -75,6 +109,55 @@ mod tests {
     use std::mem::{offset_of, size_of};
 
     #[test]
+    fn stair_outline_has_each_exposed_edge_once_and_no_coplanar_seams() {
+        use rustcraft_voxel::Block;
+        let mut masks = std::collections::BTreeSet::new();
+        for &block in Block::ALL {
+            let Some(stair) = block.stair() else {
+                continue;
+            };
+            for end in [stair.facing, stair.facing ^ 2] {
+                for quarter in [0, 1, 3] {
+                    let mut around = [Block::Air; 4];
+                    around[[2, 1, 3, 0][end as usize]] =
+                        stair.block((stair.facing + quarter) % 4, stair.upper, !stair.wet);
+                    masks.insert(stair.octants(around));
+                }
+            }
+        }
+        assert_eq!(masks.len(), 24);
+        let mut checked = [false; 5];
+        for mask in masks {
+            for (axis, bits) in stair_edges(mask).into_iter().enumerate() {
+                assert!((2..1 << 18).contains(&bits));
+                assert_eq!(bits, bits as f32 as u32);
+                // Independently count the four cells meeting a segment.
+                // One means a convex turn and three a concave one.
+                for slot in 0..18 {
+                    let mut incident = 0;
+                    for u in [0, 1] {
+                        for v in [0, 1] {
+                            let mut cell = [0_i32; 3];
+                            cell[axis] = slot / 9;
+                            cell[(axis + 1) % 3] = slot % 3 - u;
+                            cell[(axis + 2) % 3] = (slot / 3) % 3 - v;
+                            let [x, y, z] = cell;
+                            if cell.into_iter().all(|i| (0..2).contains(&i))
+                                && mask & (1 << (x + 2 * z + 4 * y)) != 0
+                            {
+                                incident += 1;
+                            }
+                        }
+                    }
+                    checked[incident] = true;
+                    assert_eq!(bits & (1 << slot) != 0, matches!(incident, 1 | 3));
+                }
+            }
+        }
+        assert_eq!(checked, [true; 5]);
+    }
+
+    #[test]
     fn view_offsets_follow_the_shader_layout() {
         assert_eq!(size_of::<CameraUniform>(), 256);
         assert_eq!(offset_of!(CameraUniform, view_proj), 0);
@@ -106,7 +189,7 @@ mod tests {
             view: Mat4::from_translation(Vec3::Y),
             eye: Vec3::new(1., 2., 3.),
             damage: 0.25,
-            target: Some((
+            target: Some(crate::renderer::Selection::single(
                 [1, 2, -1],
                 rustcraft_voxel::shape::Bounds {
                     min: [0; 3],
@@ -134,6 +217,13 @@ mod tests {
         assert_eq!(CameraUniform::new(&scene, 0.).range_data[2], 1.);
         scene.medium = rustcraft_voxel::Block::Lava;
         assert_eq!(CameraUniform::new(&scene, 0.).range_data[2], 2.);
+        scene.target = Some(crate::renderer::Selection::stairs([1, 2, -1], 0x7f));
+        let stairs = CameraUniform::new(&scene, 0.);
+        assert_eq!(
+            [stairs.selection[3], stairs.box_min[3], stairs.box_max[3]],
+            stair_edges(0x7f).map(|v| v as f32)
+        );
+        assert_eq!(stairs.realm[3], scene.damage);
         scene.target = None;
         let camera = CameraUniform::new(&scene, 1.);
         assert_eq!(camera.selection, [0.; 4]);

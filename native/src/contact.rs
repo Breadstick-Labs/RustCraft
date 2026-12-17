@@ -54,7 +54,9 @@ fn project(
                 if b.is_fluid() || b == Block::Glass {
                     break;
                 }
-                let bounds = shape::at(b, [Block::Air; 4], true);
+                let bounds = shape::resolve(b, [i, j, k], true, |p| {
+                    world.loaded_block(p).unwrap_or(Block::Air)
+                });
                 if bounds.parts().is_empty() {
                     continue;
                 }

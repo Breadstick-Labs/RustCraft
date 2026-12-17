@@ -230,41 +230,59 @@ impl Life {
             return (aim.can_place && self.environment.plant(world, self.time, position, material))
                 .then_some(position);
         }
-        if material.is_lower_slab() {
+        if material.is_lower_slab() || material.stair().is_some() {
             use rustcraft_voxel::{machines::PressureBody, vehicles::VehicleKind};
             if !aim.can_place || !held.valid() {
                 return None;
             }
-            let edit = if let Some(player) = player {
-                // Host and solo both retrace their own avatar. The network
-                // request only names a cell and cannot select the half.
+            let ray = if let Some(player) = player {
+                // Neither half, facing nor corner is trusted from the network.
                 let ray = crate::placement::target(world, player, Some(held))?;
                 if ray.hit != (target, position) {
                     return None;
                 }
-                ray.slab?
+                Some(ray)
             } else {
-                // Scripted commands without a player have only a face.
-                crate::placement::slab_edit(world, material, (target, position), 0.)?
+                None
             };
             let occupants = super::farming::FarmOccupants {
                 players: &self.growth_players,
                 entities: &self.entities,
                 user: Some(player.map_or(aim.feet, |p| p.feet)),
             };
-            if occupants.blocks(edit.at, edit.placed)
-                || self.fleet.views().any(|v| {
-                    let body = if v.kind == VehicleKind::Boat {
-                        PressureBody::Boat
-                    } else {
-                        PressureBody::Cart
-                    };
-                    body.intersects(v.at, edit.at, edit.placed)
-                })
-            {
-                return None;
-            }
-            return self.change(world, edit.at, edit.placed).then_some(edit.at);
+            let blocked = |p, shape: &rustcraft_voxel::shape::Shape| {
+                occupants.intersects(|feet, body| body.intersects_shape(feet, p, shape))
+                    || self.fleet.views().any(|v| {
+                        let body = if v.kind == VehicleKind::Boat {
+                            PressureBody::Boat
+                        } else {
+                            PressureBody::Cart
+                        };
+                        body.intersects_shape(v.at, p, shape)
+                    })
+            };
+            let hit = (target, position);
+            // Scripted commands without a player have a face but no fractional hit.
+            let (cell, block) = if material.stair().is_some() {
+                let edit = match ray {
+                    Some(r) => r.stair?,
+                    None => crate::placement::stair_edit(world, material, hit, 0., aim.direction)?,
+                };
+                if edit.blocked(blocked) {
+                    return None;
+                }
+                (edit.at, edit.placed)
+            } else {
+                let edit = match ray {
+                    Some(r) => r.slab?,
+                    None => crate::placement::slab_edit(world, material, hit, 0.)?,
+                };
+                if blocked(edit.at, &rustcraft_voxel::shape::item(edit.placed)) {
+                    return None;
+                }
+                (edit.at, edit.placed)
+            };
+            return self.change(world, cell, block).then_some(cell);
         }
         if let Some((block, support)) =
             crate::placement::prepare(world, material, (target, position), aim.direction)

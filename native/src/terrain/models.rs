@@ -23,18 +23,7 @@ pub(crate) fn part_material(block: Block, part: &Bounds) -> Block {
 }
 
 fn shape_at(p: [i32; 3], block: Block, read: &impl Fn([i32; 3]) -> Block) -> Shape {
-    let [x, y, z] = p;
-    let neighbors = if shape::connected(block) {
-        [
-            read([x - 1, y, z]),
-            read([x + 1, y, z]),
-            read([x, y, z - 1]),
-            read([x, y, z + 1]),
-        ]
-    } else {
-        [Block::Air; 4]
-    };
-    shape::at(block, neighbors, false)
+    shape::resolve(block, p, false, read)
 }
 
 // An opaque model or spawner can have zero skylight at its center even

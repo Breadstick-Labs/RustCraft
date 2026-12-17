@@ -174,7 +174,16 @@ pub(crate) fn digging_state(
             };
             (hardness, Tool::Pick, 1, block)
         }
-        138 => (200, Tool::Axe, 0, block),
+        140 => {
+            let hardness = match material.stair()?.source() {
+                Block::Stone | Block::MossyCobblestone | Block::MossyStoneBricks => 150,
+                Block::Sandstone => 80,
+                Block::EndStoneBricks => 300,
+                _ => 200,
+            };
+            (hardness, Tool::Pick, 1, block)
+        }
+        138 | 141 => (200, Tool::Axe, 0, block),
         45 | 67 | 108 => (200, Tool::Pick, 1, block),
         109 => (150, Tool::Pick, 1, block),
         51 => (0, Tool::Hand, 0, 0),
@@ -235,8 +244,10 @@ pub(crate) fn digging_state(
         id: drop,
         meta: if block == 21 {
             4
+        } else if material.stair().is_some() || material.slab().is_some() {
+            u64::from(material.variant())
         } else {
-            material.slab().map_or(0, |s| u64::from(s.meta))
+            0
         },
         count: match block {
             21 | 73 | 74 | 80 | 82 => 4,

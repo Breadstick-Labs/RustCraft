@@ -20,10 +20,13 @@ SPEED = {"wood": 2, "stone": 4, "iron": 6, "diamond": 8, "gold": 12}
 CONDITIONS = ("ground", "air", "swim", "both")
 
 
-# Tool probes use the first material of an item family. Some slabs share
+# Tool probes use the first material of an item family. Slabs and stairs can share
 # an item ID across materials with different tools or hardness. Compare
 # those states directly against the independent full-block timing rows.
-_TIMING_BASE = {(43, 2): 5, (44, 2): 5, (137, 1): 1, (137, 3): 121}
+_TIMING_BASE = {
+    (43, 2): 5, (44, 2): 5, (137, 1): 1, (137, 3): 121,
+    (140, 3): 24, (140, 4): 4, (140, 5): 121, (140, 6): 4,
+}
 
 
 def validate_state_times(cases):

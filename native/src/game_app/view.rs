@@ -4,7 +4,7 @@ mod standing;
 
 use super::{Desktop, Menu, play::PHYSICS_HZ};
 use crate::{
-    renderer::{ActorFrame, Landscape, TerrainGpu},
+    renderer::{ActorFrame, Landscape, Selection, TerrainGpu},
     scene::Scene,
 };
 use eframe::{egui, egui_wgpu::Callback};
@@ -484,12 +484,23 @@ impl Desktop {
             view: self.view_matrix(eye, look, area.aspect_ratio()),
             target: target.filter(|_| !self.hide_hud).and_then(|cell| {
                 if !self.input.mine_held
-                    && let Some(preview) = aimed?.slab_preview(&self.player)
+                    && let Some(aim) = aimed
                 {
-                    return Some(preview);
+                    if let Some((at, bounds)) = aim.slab_preview(&self.player) {
+                        return Some(Selection::single(at, bounds));
+                    }
+                    if let Some((at, mask)) = aim.stair_preview(&self.player) {
+                        return Some(Selection::stairs(at, mask));
+                    }
+                }
+                if let Some(stair) = self.world.get(cell[0], cell[1], cell[2]).stair() {
+                    let neighbors = rustcraft_voxel::shape::horizontal(cell, |[x, y, z]| {
+                        self.world.get(x, y, z)
+                    });
+                    return Some(Selection::stairs(cell, stair.octants(neighbors)));
                 }
                 rustcraft_voxel::player::selection_bounds(&mut self.world, cell)
-                    .map(|bounds| (cell, bounds))
+                    .map(|bounds| Selection::single(cell, bounds))
             }),
         };
         ctx.layer_painter(egui::LayerId::background())

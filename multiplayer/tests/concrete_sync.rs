@@ -704,3 +704,166 @@ async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() 
     drop(builder);
     host.shutdown().await
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    let (config, y) = room(folder.path(), false)?;
+    let path = config.import.as_ref().unwrap();
+    let mut chamber = World::load(path)?;
+    chamber.set(3, y + 1, 0, Block::Stone);
+    chamber.set(-3, y, -1, Block::SpruceStairsNorth);
+    let mut vault = vec![];
+    for &b in Block::ALL {
+        if b.stair().is_some() {
+            let i = vault.len() as i32;
+            let (x, z) = (5 + i % 8, i / 8 - 15);
+            chamber.set(x, y + 5, z, b);
+            vault.push((x, z, b));
+        }
+    }
+    assert_eq!(vault.len(), 240);
+    chamber.save(path)?;
+    let host = RunningHost::start_with_rules(config.clone(), Mode::Creative, true).await?;
+    let target = || Target::direct(host.address, String::new());
+    let owner = folder.path().join("builder");
+    let (mut builder, arrival) = Client::connect(target(), "Builder", &owner).await?;
+    let (mut peer, observer) =
+        Client::connect(target(), "Peer", &folder.path().join("peer")).await?;
+    let mut local = World::with_generator(arrival.seed, arrival.generator);
+    apply(&mut local, peer.exchange(Input::default()).await?);
+
+    // A forged placement hint above the real target must not count.
+    let floor = [-2, y, -1];
+    select(&mut builder, 141, 2).await?;
+    let rejected = builder
+        .exchange(Input {
+            edit: Some(Edit::Place([-2, y + 1, -1])),
+            ..face(&arrival.player, floor, 0.)
+        })
+        .await?;
+    assert_eq!(rejected.placement, None);
+    apply(&mut local, peer.exchange(Input::default()).await?);
+    assert_eq!(local.get(-2, y, -1), Block::Air);
+
+    for &(id, meta) in creative::PALETTE
+        .iter()
+        .filter(|&&(id, _)| matches!(id, 53 | 67 | 108 | 109 | 114 | 140 | 141))
+    {
+        let expected = Block::from_item(id, u64::from(meta))
+            .unwrap()
+            .facing([-1., 0., 0.]);
+        let held = select(&mut builder, id, meta).await?;
+        let frame = builder
+            .exchange(Input {
+                edit: Some(Edit::Place(floor)),
+                ..face(&arrival.player, floor, 0.)
+            })
+            .await?;
+        assert_eq!(
+            frame.placement.map(|(_, id)| id),
+            Some(expected.state_id()),
+            "{expected:?}"
+        );
+        let view = peer
+            .exchange(Input {
+                command: Some(Command::PickBlock),
+                ..face(&observer.player, floor, 0.25)
+            })
+            .await?;
+        assert_eq!(view.peers[0].held, Some(held));
+        assert_eq!(
+            view.explorer.pack.items.belt[0],
+            rustcraft_survival::placement::pick(expected)
+        );
+        apply(&mut local, view);
+        assert_eq!(local.get(-2, y, -1), expected);
+        let sides = rustcraft_voxel::shape::horizontal(floor, |[x, h, z]| local.get(x, h, z));
+        assert_eq!(expected.stair().unwrap().quadrants(sides), 1);
+        builder
+            .exchange(Input {
+                edit: Some(Edit::Mine(floor)),
+                ..face(&arrival.player, floor, 0.25)
+            })
+            .await?;
+        apply(&mut local, peer.exchange(Input::default()).await?);
+        assert_eq!(local.get(-2, y, -1), Block::Air);
+    }
+    for &(x, z, b) in &vault {
+        assert_eq!(local.get(x, y + 5, z), b);
+    }
+    let upper = [2, y + 1, 0];
+    for (id, meta, destination, anchor, height, expected) in [
+        (
+            141,
+            1,
+            upper,
+            [3, y + 1, 0],
+            0.8,
+            Block::UpperSpruceStairsEast,
+        ),
+        (140, 6, floor, floor, 0., Block::RedNetherBrickStairsWest),
+    ] {
+        let stack = select(&mut builder, id, meta).await?;
+        let frame = builder
+            .exchange(Input {
+                edit: Some(Edit::Place(destination)),
+                ..face(&arrival.player, anchor, height)
+            })
+            .await?;
+        assert_eq!(
+            frame.placement.map(|(_, id)| id),
+            Some(expected.state_id()),
+            "{expected:?}"
+        );
+        let view = peer.exchange(Input::default()).await?;
+        assert_eq!(view.peers[0].held, Some(stack));
+        apply(&mut local, view);
+        let [x, h, z] = destination;
+        assert_eq!(local.get(x, h, z), expected);
+    }
+    for (at, height, expected) in [
+        (upper, 0.75, Block::WetUpperSpruceStairsEast),
+        (floor, 0.25, Block::WetRedNetherBrickStairsWest),
+    ] {
+        select(&mut builder, 326, 0).await?;
+        builder
+            .exchange(Input {
+                command: Some(Command::Use),
+                ..face(&arrival.player, at, height)
+            })
+            .await?;
+        let view = peer
+            .exchange(Input {
+                command: Some(Command::PickBlock),
+                ..face(&observer.player, at, height)
+            })
+            .await?;
+        assert_eq!(
+            view.explorer.pack.items.belt[0],
+            rustcraft_survival::placement::pick(expected)
+        );
+        apply(&mut local, view);
+        let [x, h, z] = at;
+        assert_eq!(local.get(x, h, z), expected);
+    }
+    drop((builder, peer));
+    host.shutdown().await?;
+    let host = RunningHost::start(config).await?;
+    let (mut builder, welcome) = Client::connect(
+        Target::direct(host.address, String::new()),
+        "Builder",
+        &owner,
+    )
+    .await?;
+    let mut restored = World::with_generator(welcome.seed, welcome.generator);
+    apply(&mut restored, builder.exchange(Input::default()).await?);
+    for (x, z, b) in vault {
+        assert_eq!(restored.get(x, y + 5, z), b);
+    }
+    assert_eq!(restored.get(2, y + 1, 0), Block::WetUpperSpruceStairsEast);
+    assert_eq!(restored.get(-2, y, -1), Block::WetRedNetherBrickStairsWest);
+    assert_eq!(restored.get(-3, y, -1), Block::SpruceStairsNorth);
+    drop(builder);
+    host.shutdown().await
+}

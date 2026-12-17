@@ -34,7 +34,8 @@ pub(super) fn run(
     inspect_grips(&ctx, &mut stage, &mut items, dir)?;
     let night = export_items(&ctx, &mut stage, dir, true)?;
     let mut states = export_states(&ctx, &mut stage, dir)?;
-    let connected = export_connections(&ctx, &mut stage, dir, &mut states)?;
+    let connected = export_connections(&ctx, &mut stage, dir, &mut states, false)?;
+    let turns = export_connections(&ctx, &mut stage, dir, &mut states, true)?;
     for state in &states[1..] {
         ensure!(
             ["day", "reverse", "night"]
@@ -85,7 +86,7 @@ pub(super) fn run(
     let manifest = json!({
         "format": 1, "look": art.look, "version": env!("CARGO_PKG_VERSION"), "adapter": info.name,
         "counts": {"items": items.len(), "night": night.len(), "states": states.len(),
-            "undersides": states.len(), "connections": connected,
+            "undersides": states.len(), "connections": connected, "stair_turns": turns,
             "meals": items.iter().filter(|row| row.get("meal").is_some()).count()},
         "files": files, "tile_sha256":tiles,"terrain_sha256": hex::encode(Sha256::digest(pixels.as_raw())),
         "sprites_sha256": hex::encode(Sha256::digest(item_art::sprite_sheet().as_raw())),
@@ -459,68 +460,84 @@ fn export_connections(
     stage: &mut Stage,
     dir: &Path,
     states: &mut [serde_json::Value],
+    stairs: bool,
 ) -> Result<usize> {
     const SIZE: [u32; 2] = [256, 192];
     let [width, height] = SIZE;
-    let count = Block::ALL
+    let patterns = if stairs {
+        Neighbors::TURNS
+    } else {
+        Neighbors::CONNECTIONS
+    };
+    let mut entries = Block::ALL
         .iter()
-        .filter(|&&b| Neighbors::RowX.supports(b))
-        .count();
+        .copied()
+        .zip(states)
+        .filter(|&(block, _)| patterns[0].supports(block))
+        .collect::<Vec<_>>();
+    let count = entries.len();
     if count == 0 {
         return Ok(0);
     }
-    let mut sheet = RgbaImage::new(
-        width * Neighbors::CONNECTIONS.len() as u32,
-        height * count as u32,
-    );
     let state = stage.state.clone();
     let (target, id) = Target::new(&state, SIZE);
     let output = Readback::new(&state, SIZE);
-    let mut row = 0;
-    for (&b, record) in Block::ALL.iter().zip(states) {
-        if !Neighbors::RowX.supports(b) {
-            continue;
-        }
-        let mut digests = std::collections::BTreeMap::new();
-        for (col, neighbors) in Neighbors::CONNECTIONS.into_iter().enumerate() {
-            if !neighbors.supports(b) {
-                continue;
-            }
-            stage.render(
-                &target,
-                None,
-                View::Model,
-                Controls {
-                    state: Some(b),
-                    neighbors,
-                    ..Default::default()
-                },
-            );
-            let frame = output.paint(ctx, &state, |ctx| {
-                let p = ctx.layer_painter(egui::LayerId::background());
-                p.image(
-                    id,
-                    ctx.screen_rect(),
-                    Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
-                    Color32::WHITE,
+    // Keep the original connection sheet and record contract. Hundreds
+    // of stair states get bounded pages with an explicit sheet name.
+    let page_rows = if stairs { 16 } else { count };
+    for (page, rows) in entries.chunks_mut(page_rows).enumerate() {
+        let filename = if stairs {
+            format!("stairs-{:02}.png", page + 1)
+        } else {
+            "connections.png".to_owned()
+        };
+        let mut sheet = RgbaImage::new(width * patterns.len() as u32, height * rows.len() as u32);
+        for (row, (block, record)) in rows.iter_mut().enumerate() {
+            let b = *block;
+            let mut digests = std::collections::BTreeMap::new();
+            for (col, neighbors) in patterns.into_iter().enumerate() {
+                if !neighbors.supports(b) {
+                    continue;
+                }
+                stage.render(
+                    &target,
+                    None,
+                    View::Model,
+                    Controls {
+                        state: Some(b),
+                        neighbors,
+                        ..Default::default()
+                    },
                 );
-            })?;
-            imageops::replace(
-                &mut sheet,
-                &frame,
-                i64::from(width) * col as i64,
-                i64::from(height) * row,
-            );
-            digests.insert(
-                neighbors.name(),
-                hex::encode(Sha256::digest(frame.as_raw())),
-            );
+                let frame = output.paint(ctx, &state, |ctx| {
+                    let p = ctx.layer_painter(egui::LayerId::background());
+                    p.image(
+                        id,
+                        ctx.screen_rect(),
+                        Rect::from_min_max(pos2(0., 0.), pos2(1., 1.)),
+                        Color32::WHITE,
+                    );
+                })?;
+                imageops::replace(
+                    &mut sheet,
+                    &frame,
+                    i64::from(width) * col as i64,
+                    i64::from(height) * row as i64,
+                );
+                digests.insert(
+                    neighbors.name(),
+                    hex::encode(Sha256::digest(frame.as_raw())),
+                );
+            }
+            if stairs {
+                record["stair_turns"] = json!({"sheet": filename, "row": row, "sha256": digests});
+            } else {
+                record["connections"] = json!({"row": row, "sha256": digests});
+            }
         }
-        record["connections"] = json!({"row": row, "sha256": digests});
-        row += 1;
+        sheet.save(dir.join(filename))?;
     }
     state.renderer.write().free_texture(&id);
-    sheet.save(dir.join("connections.png"))?;
     Ok(count)
 }
 

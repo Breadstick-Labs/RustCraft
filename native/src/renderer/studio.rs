@@ -30,7 +30,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--texture NAME FILE.png]... [--mcp [DIRECTORY] | actors [list] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | rise-east | rise-west | rise-north | rise-south | wall | floor | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [biome NAME] [job NAME] [curing] [dye 0-15] [shorn] [walk] [front|side|back|iso] [night] [field] [frame 0-79]]";
+pub(crate) const USAGE: &str = "Usage: rustcraft-studio [--look classic|storybook] [--pack terrain.png] [--texture NAME FILE.png]... [--mcp [DIRECTORY] | actors [list] | export DIRECTORY | edit [SCRIPT [--prepare]] | compare BASE TAKE [--art] | check SCRIPT | movie SCRIPT (FILE.webm | FILE.mp4) [--preview] | film SCRIPT DIRECTORY [--preview] [--webm | --mp4] [--range FIRST LAST] [--step N] | preview KEY FILE.png [underside | row-x | row-z | corner | cross | rise-east | rise-west | rise-north | rise-south | wall | floor | inner-left | inner-right | outer-left | outer-right | explorer [set|meal] | (16:9|4:3|9:16|21:9) [meal] [at #state]] | preview (mob:NAME|projectile:NAME) FILE.png [young] [biome NAME] [job NAME] [curing] [dye 0-15] [shorn] [walk] [front|side|back|iso] [night] [field] [frame 0-79]]";
 
 // Keep the same ratios for interactive and batch inspections. The day
 // and night cards use the first size, cropped to the lower-right quarter.
@@ -173,21 +173,54 @@ enum Neighbors {
     RiseNorth,
     Wall,
     Floor,
+    InnerLeft,
+    InnerRight,
+    OuterLeft,
+    OuterRight,
 }
 
 impl Neighbors {
     // Keep the four level layouts and the exported sheet format stable.
     const CONNECTIONS: [Self; 4] = [Self::RowX, Self::RowZ, Self::Corner, Self::Cross];
 
+    const TURNS: [Self; 4] = [
+        Self::InnerLeft,
+        Self::InnerRight,
+        Self::OuterLeft,
+        Self::OuterRight,
+    ];
+
+    /// A perpendicular stair at the low end adds an inside corner.
+    /// The same neighbor at the high end removes an outside corner.
+    fn companion(self, block: Block) -> Option<([i32; 3], Block)> {
+        let stair = block.stair()?;
+        let (opposite, turn) = match self {
+            Self::InnerLeft => (2, 3),
+            Self::InnerRight => (2, 1),
+            Self::OuterLeft => (0, 3),
+            Self::OuterRight => (0, 1),
+            _ => return None,
+        };
+        let side = usize::from(stair.facing ^ opposite);
+        let offset = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]][side];
+        Some((
+            offset,
+            stair.block((stair.facing + turn) % 4, stair.upper, stair.wet),
+        ))
+    }
+
     fn patterns() -> impl Iterator<Item = Self> {
-        Self::CONNECTIONS.into_iter().chain([
-            Self::RiseEast,
-            Self::RiseWest,
-            Self::RiseSouth,
-            Self::RiseNorth,
-            Self::Wall,
-            Self::Floor,
-        ])
+        Self::CONNECTIONS
+            .into_iter()
+            .chain([
+                Self::RiseEast,
+                Self::RiseWest,
+                Self::RiseSouth,
+                Self::RiseNorth,
+                Self::Wall,
+                Self::Floor,
+            ])
+            .chain(Self::TURNS)
     }
 
     fn name(self) -> &'static str {
@@ -203,6 +236,10 @@ impl Neighbors {
             Self::RiseNorth => "rise-north",
             Self::Wall => "wall",
             Self::Floor => "floor",
+            Self::InnerLeft => "inner-left",
+            Self::InnerRight => "inner-right",
+            Self::OuterLeft => "outer-left",
+            Self::OuterRight => "outer-right",
         }
     }
 
@@ -241,6 +278,7 @@ impl Neighbors {
             Self::RiseNorth => &[[0, 0, 1], [0, 1, -1]],
             Self::Wall => &WALL,
             Self::Floor => &FLOOR,
+            Self::InnerLeft | Self::InnerRight | Self::OuterLeft | Self::OuterRight => &[],
         }
     }
 
@@ -257,6 +295,10 @@ impl Neighbors {
             Self::RiseNorth => "Rise north",
             Self::Wall => "Wall 3 × 3",
             Self::Floor => "Floor 3 × 3",
+            Self::InnerLeft => "Inner left",
+            Self::InnerRight => "Inner right",
+            Self::OuterLeft => "Outer left",
+            Self::OuterRight => "Outer right",
         }
     }
 
@@ -272,6 +314,10 @@ impl Neighbors {
             Self::RiseEast | Self::RiseWest | Self::RiseSouth | Self::RiseNorth => {
                 matches!(block.launch_id(), 27 | 28 | 55 | 66)
             }
+            Self::InnerLeft | Self::InnerRight | Self::OuterLeft | Self::OuterRight => {
+                block.stair().is_some()
+            }
+            _ if block.stair().is_some() => false,
             _ if rustcraft_voxel::shape::connected(block) => true,
             Self::RowX | Self::RowZ => matches!(block.launch_id(), 27 | 28 | 52 | 66),
             Self::Corner => block.launch_id() == 66,
@@ -361,7 +407,15 @@ struct Controls {
 
 impl Controls {
     fn stage_y(self) -> i32 {
-        if self.underside { Y + 8 } else { Y }
+        if self.underside
+            || self
+                .state
+                .is_some_and(|b| b.is_upper_stair() && self.neighbors.companion(b).is_some())
+        {
+            Y + 8
+        } else {
+            Y
+        }
     }
 
     fn hand(self, stack: Stack, aspect: f32) -> held::Hand {
@@ -471,7 +525,14 @@ impl Exhibit {
         for &[x, dy, z] in neighbors.offsets() {
             world.set(8 + x, y + dy, 8 + z, block);
         }
+        let turn = neighbors.companion(block);
+        if let Some(([x, _, z], other)) = turn {
+            world.set(8 + x, y, 8 + z, other);
+        }
         mesh(state, world, &mut self.columns);
+        if let Some(([x, _, z], _)) = turn {
+            world.set(8 + x, y, 8 + z, Block::Air);
+        }
         for &[x, dy, z] in neighbors.offsets() {
             world.set(8 + x, y + dy, 8 + z, Block::Air);
         }
@@ -768,6 +829,18 @@ fn camera(view: View, block: Option<Block>, aspect: f32, controls: Controls) -> 
                 distance = 6.35;
             }
             Neighbors::Solo => {}
+            Neighbors::InnerLeft
+            | Neighbors::InnerRight
+            | Neighbors::OuterLeft
+            | Neighbors::OuterRight => {
+                if let Some((offset, _)) = controls.neighbors.companion(b) {
+                    focus += Vec3::from(offset.map(|v| v as f32)) * 0.5;
+                    let facing = b.stair().unwrap().facing;
+                    yaw = 0.72 - f32::from(facing) * std::f32::consts::FRAC_PI_2;
+                    pitch = if controls.stage_y() > Y { -0.85 } else { 0.85 };
+                    distance = 4.35;
+                }
+            }
             Neighbors::RiseEast
             | Neighbors::RiseWest
             | Neighbors::RiseNorth

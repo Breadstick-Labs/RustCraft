@@ -443,15 +443,28 @@ fn edge_corner(axis: u32, corner: vec3<f32>) -> vec3<f32> {
     return corner;
 }
 
-// Twelve depth-tested strips. Offset after projection so the line keeps
+// Depth-tested strips. Offset after projection so the line keeps
 // its width at arm's length and across the room, including around cutouts.
 @vertex
 fn outline_vertex(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4<f32> {
     let edge = vertex / 6u;
     let axis = edge / 4u;
     let sides = vec2(f32(edge & 1u), f32((edge >> 1u) & 1u));
-    let start = edge_corner(axis, vec3(0., sides));
-    let finish = edge_corner(axis, vec3(1., sides));
+    var start = edge_corner(axis, vec3(0., sides));
+    var finish = edge_corner(axis, vec3(1., sides));
+    if camera.box_min.w > 1. {
+        // Stair masks contain 18 half-length edges per axis. Each bit
+        // represents one segment after coplanar seams have been removed.
+        let direction = edge / 18u;
+        let slot = edge % 18u;
+        let masks = vec3<u32>(u32(camera.selection.w), u32(camera.box_min.w), u32(camera.box_max.w));
+        if (masks[direction] & (1u << slot)) == 0u {
+            return vec4(0., 0., -1., 1.);
+        }
+        let point = vec3(f32(slot / 9u), f32(slot % 3u), f32((slot / 3u) % 3u));
+        start = edge_corner(direction, point * 0.5);
+        finish = edge_corner(direction, (point + vec3(1., 0., 0.)) * 0.5);
+    }
     let low = camera.box_min.xyz - 0.002;
     let high = camera.box_max.xyz + 0.002;
     var a = project_world(mix(low, high, start));

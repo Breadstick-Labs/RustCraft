@@ -728,17 +728,7 @@ fn shape_from(
     collision: bool,
 ) -> crate::shape::Shape {
     let [x, y, z] = p.to_array();
-    let neighbors = if crate::shape::connected(block) {
-        [
-            get(x - 1, y, z),
-            get(x + 1, y, z),
-            get(x, y, z - 1),
-            get(x, y, z + 1),
-        ]
-    } else {
-        [Block::Air; 4]
-    };
-    crate::shape::at(block, neighbors, collision)
+    crate::shape::resolve(block, [x, y, z], collision, |[x, y, z]| get(x, y, z))
 }
 #[cfg(test)]
 mod tests {
@@ -828,6 +818,66 @@ mod tests {
         assert!((2.6..2.73).contains(&p.feet[0]));
         assert!((p.feet[1] - 119.).abs() < 0.06);
     }
+    #[test]
+    fn walk_and_reverse_each_stair_across_a_seam_without_jumping() {
+        use Block::*;
+        for (facing, [dx, dz]) in [[0, -1], [1, 0], [0, 1], [-1, 0]].into_iter().enumerate() {
+            let mut w = World::new(143);
+            for along in -4..=4 {
+                let (x, z) = (16 + dx * along, 16 + dz * along);
+                w.set(x, 117, z, Stone);
+                w.set(
+                    x,
+                    118,
+                    z,
+                    if along < 0 {
+                        Air
+                    } else if along == 0 {
+                        RedNetherBrickStairs
+                            .stair()
+                            .unwrap()
+                            .block(facing as u8, false, false)
+                    } else {
+                        Stone
+                    },
+                );
+                if along.abs() == 3 {
+                    w.set(x, 119, z, Stone);
+                }
+            }
+            for ceiling in [UpperOakSlab, Air] {
+                w.set(16, 120, 16, ceiling);
+                let mut p = Player::new(w.seed());
+                p.relocate([16.5 - 2. * dx as f32, 118., 16.5 - 2. * dz as f32]);
+                p.yaw = facing as f32 * std::f32::consts::FRAC_PI_2;
+                let along =
+                    |p: &Player| (p.feet[0] - 16.5) * dx as f32 + (p.feet[2] - 16.5) * dz as f32;
+                let mut half = false;
+                for _ in 0..100 {
+                    p.step(&mut w, Vec2::Y, false, 1. / 60.);
+                    half |= (p.feet[1] - 118.5).abs() < 0.01;
+                }
+                assert!(half);
+                let (at, y) = if ceiling == Air {
+                    (2.2, 119.)
+                } else {
+                    (-0.3, 118.5)
+                };
+                assert!(
+                    (along(&p) - at).abs() < 0.09,
+                    "{facing} {ceiling:?} {:?}",
+                    p.feet
+                );
+                assert!((p.feet[1] - y).abs() < 0.01);
+                for _ in 0..100 {
+                    p.step(&mut w, -Vec2::Y, false, 1. / 60.);
+                }
+                assert!((along(&p) + 2.2).abs() < 0.09);
+                assert!((p.feet[1] - 118.).abs() < 0.01);
+            }
+        }
+    }
+
     #[test]
     fn slab_steps_cross_chunk_edges_only_with_head_clearance() {
         use Block::*;

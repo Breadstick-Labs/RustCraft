@@ -26,3 +26,5 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 136,Chiseled Nether Bricks,chiseled_nether_bricks,chiseled_nether_bricks,64,0,0
 137,Masonry Slab,masonry_slab,masonry_slab,64,0,0
 138,Wooden Slab,wooden_slab,wooden_slab,64,0,150
+140,Masonry Stairs,masonry_stairs,masonry_stairs,64,0,0
+141,Plank Stairs,plank_stairs,plank_stairs,64,0,300

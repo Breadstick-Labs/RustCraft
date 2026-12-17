@@ -6,7 +6,8 @@ use rustcraft_voxel::shape;
 pub(super) const FLOOR: Cell = [0, -1, 0];
 const CEILING: Cell = [0, 1, 0];
 
-pub(crate) fn supports(base: Block, part: Block, offset: Cell) -> bool {
+pub(crate) fn supports(w: &mut super::World, p: Cell, part: Block, offset: Cell) -> bool {
+    let base = w.get(p[0], p[1], p[2]);
     if part.launch_id() == 171 {
         return offset == FLOOR && base != Block::Air;
     }
@@ -25,7 +26,7 @@ pub(crate) fn supports(base: Block, part: Block, offset: Cell) -> bool {
         match item {
             50 | 75 | 76 => return false,
             // Levers exclude the undersides of lower slabs and upright stairs.
-            69 if base.is_lower_slab() || matches!(base.launch_id(), 53 | 67 | 108 | 109 | 114) => {
+            69 if base.is_lower_slab() || base.is_lower_stair() => {
                 return false;
             }
             _ => (),
@@ -39,6 +40,11 @@ pub(crate) fn supports(base: Block, part: Block, offset: Cell) -> bool {
         }
         // The basin has a continuous lip but an open center.
         118 => offset == FLOOR && matches!(item, 70 | 72 | 93 | 94),
+        _ if base.stair().is_some() && offset[1] == 0 => shape::full_face_with(
+            base,
+            offset,
+            shape::horizontal(p, |[x, y, z]| w.get(x, y, z)),
+        ),
         _ => shape::full_face(base, offset),
     }
 }

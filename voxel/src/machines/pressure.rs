@@ -39,16 +39,23 @@ impl PressureBody {
 
     /// Positive overlap with an isolated block, including inset cactus sides.
     pub fn intersects(self, feet: [f32; 3], cell: [i32; 3], block: Block) -> bool {
+        self.intersects_shape(feet, cell, &crate::shape::at(block, [Block::Air; 4], true))
+    }
+
+    /// Use the resolved corners when a proposed edit depends on neighbors.
+    pub fn intersects_shape(
+        self,
+        feet: [f32; 3],
+        cell: [i32; 3],
+        shape: &crate::shape::Shape,
+    ) -> bool {
         use glam::Vec3;
         let (radius, height) = self.dimensions();
         let base = Vec3::from_array(cell.map(|n| n as f32));
         let feet = Vec3::from_array(feet);
         let low = feet - Vec3::new(radius, 0., radius) + Vec3::splat(0.0001) - base;
         let high = feet + Vec3::new(radius, height, radius) - Vec3::splat(0.0001) - base;
-        crate::shape::at(block, [Block::Air; 4], true)
-            .parts()
-            .iter()
-            .any(|part| part.overlaps(low, high))
+        shape.parts().iter().any(|part| part.overlaps(low, high))
     }
 
     fn sensor(self, block: Block) -> Option<(f32, f32)> {

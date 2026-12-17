@@ -19,6 +19,16 @@ fn resistance(block: Block) -> f32 {
     if block.is_hall_fixture() {
         return 3_600_000.0;
     }
+    if let Some(stair) = block.stair()
+        && !stair.wet
+    {
+        return match stair.source() {
+            Block::Sandstone => 0.8,
+            Block::EndStoneBricks => 9.,
+            Block::Planks | Block::SprucePlanks | Block::BirchPlanks => 3.,
+            _ => 6.,
+        };
+    }
     if let Some(slab) = block.slab()
         && !block.is_waterlogged()
     {
@@ -75,6 +85,22 @@ fn resistance(block: Block) -> f32 {
         97 => 0.75,
         121 | 122 | 133 => 9.0,
         _ => 0.,
+    }
+}
+
+#[test]
+fn stair_resistance_covers_water_wood_and_every_masonry_finish() {
+    for &b in Block::ALL {
+        let Some(step) = b.stair() else {
+            continue;
+        };
+        let dry = match b.launch_id() {
+            53 | 141 => 3.,
+            140 if b.variant() == 3 => 0.8,
+            140 if b.variant() == 5 => 9.,
+            _ => 6.,
+        };
+        assert_eq!(resistance(b), if step.wet { 100. } else { dry }, "{b:?}");
     }
 }
 

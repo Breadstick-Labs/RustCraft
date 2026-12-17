@@ -21,7 +21,7 @@ enum Match {
     Exact,
     Any,
     OtherColor(u64),
-    Sandstone,
+    Sandstone { cut: bool },
     MixedPlanks,
 }
 
@@ -43,8 +43,10 @@ impl Ingredient {
     }
 
     pub fn accepts(self, stack: Stack) -> bool {
-        if self.kind == Match::Sandstone {
-            return matches!(stack.id, 24 | 132) && stack.count > 0 && stack.meta == 0;
+        if let Match::Sandstone { cut } = self.kind {
+            return (matches!(stack.id, 24 | 132) || (cut && stack.id == 130))
+                && stack.count > 0
+                && stack.meta == 0;
         }
         self.stack.id == stack.id
             && stack.count > 0
@@ -52,14 +54,42 @@ impl Ingredient {
                 Match::Exact => stack.meta == self.stack.meta,
                 Match::Any => true,
                 Match::MixedPlanks => stack.meta < 3,
-                Match::Sandstone => unreachable!(),
+                Match::Sandstone { .. } => unreachable!(),
                 Match::OtherColor(color) => stack.meta < 16 && stack.meta != color,
             }
     }
 
+    /// Distinct example boards in a diagram belong to one mixed requirement.
+    pub fn requirement(mut self) -> Self {
+        if self.kind == Match::MixedPlanks {
+            self.stack.meta = 0;
+        }
+        self
+    }
+
+    /// A single species can fill only part of a mixed recipe, even when
+    /// the boards are split across several slots or carried on the cursor.
+    pub fn available(self, needed: usize, stacks: impl Iterator<Item = Stack>) -> usize {
+        let mut first = None;
+        let mut mixed = false;
+        let mut total = 0;
+        for stack in stacks.filter(|&s| self.accepts(s)) {
+            total += usize::from(stack.count);
+            mixed |= *first.get_or_insert(stack.meta) != stack.meta;
+        }
+        if self.kind == Match::MixedPlanks && !mixed {
+            total.min(needed.saturating_sub(1))
+        } else {
+            total
+        }
+    }
+
     pub fn label(self) -> String {
         match self.kind {
-            Match::Sandstone => "Sandstone or Chiseled Sandstone".into(),
+            Match::Sandstone { cut: false } => "Sandstone or Chiseled Sandstone".into(),
+            Match::Sandstone { cut: true } => {
+                "Sandstone, Cut Sandstone or Chiseled Sandstone".into()
+            }
             Match::MixedPlanks => "Planks of at least two kinds".into(),
             Match::OtherColor(_) => {
                 format!("{} of another color", item(self.stack.id).unwrap().name)
@@ -79,8 +109,9 @@ impl Recipe {
     pub fn ingredient(&self, (id, meta): (u16, i16)) -> Ingredient {
         let mut input = Ingredient::new(id, meta);
         match (self.output.id, self.output.meta, id) {
-            (44, 1, 24) => input.kind = Match::Sandstone,
-            (44, 2, 5) => input.kind = Match::MixedPlanks,
+            (44, 1, 24) => input.kind = Match::Sandstone { cut: false },
+            (140, 3, 24) => input.kind = Match::Sandstone { cut: true },
+            (44, 2, 5) | (53, 0, 5) => input.kind = Match::MixedPlanks,
             _ => {}
         }
         if meta < 0 && matches!(id, 171 | 355) && self.output.id == id {
@@ -95,16 +126,17 @@ impl Recipe {
     /// A valid guide layout for recipes whose inputs depend on one another.
     pub fn example(&self, index: usize) -> Ingredient {
         let mut input = self.ingredient(self.inputs[index]);
-        if input.kind == Match::MixedPlanks && index == 1 {
+        if input.kind == Match::MixedPlanks && matches!((self.output.id, index), (44, 1) | (53, 0))
+        {
             input.stack.meta = 1;
         }
         input
     }
 
     fn fits(&self, slots: &[Option<Stack>; 9]) -> bool {
-        // Uniform boards always make a species-specific slab. Mixed
-        // boards retain the existing RustCraft wood slab and saved stacks.
-        if self.output.id == 44 && self.output.meta == 2 {
+        // Preserve the historical wood slab and stair outputs for mixed
+        // boards only. Uniform boards always use the matching species.
+        if matches!((self.output.id, self.output.meta), (44, 2) | (53, 0)) {
             let mut filled = slots.iter().flatten();
             if let Some(first) = filled.next()
                 && filled.all(|s| s.meta == first.meta)

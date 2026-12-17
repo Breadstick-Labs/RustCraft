@@ -57,7 +57,7 @@ impl Plan {
 
     pub fn ingredients(&self) -> Vec<(Ingredient, usize)> {
         let mut list: Vec<(Ingredient, usize)> = Vec::new();
-        for &input in self.cells.iter().flatten() {
+        for input in self.cells.iter().flatten().map(|i| i.requirement()) {
             if let Some((_, count)) = list.iter_mut().find(|(i, _)| *i == input) {
                 *count += 1;
             } else {
@@ -170,6 +170,48 @@ mod tests {
     }
 
     #[test]
+    fn mixed_boards_share_one_tally_and_reserve_a_second_species() {
+        let book = Catalog::new();
+        let boards = |meta, count| Stack { id: 5, meta, count };
+        for (id, meta, need) in [(44, 2, 3), (53, 0, 6)] {
+            let plan = book
+                .plans
+                .iter()
+                .find(|p| (p.output.id, p.output.meta) == (id, meta))
+                .unwrap();
+            let ingredients = plan.ingredients();
+            let &[(input, count)] = ingredients.as_slice() else {
+                panic!("duplicate requirement")
+            };
+            assert_eq!(count, need);
+            assert_eq!(input.label(), "Planks of at least two kinds");
+            for species in 0..3 {
+                let single = [boards(species, 3), boards(species, 8), Stack::one(17)];
+                assert_eq!(input.available(count, single.into_iter()), need - 1);
+                let mixed = single.into_iter().chain([boards((species + 1) % 3, 1)]);
+                assert_eq!(input.available(count, mixed), 12);
+                assert_eq!(input.available(count, [boards(species, 1)].into_iter()), 1);
+            }
+        }
+        let normal = Ingredient::any(5);
+        assert_eq!(
+            normal.available(2, [boards(0, 8), boards(1, 3), Stack::one(1)].into_iter()),
+            11
+        );
+        let spruce = book
+            .plans
+            .iter()
+            .find(|p| p.output.id == 141 && p.output.meta == 1)
+            .unwrap();
+        let (exact, count) = spruce.ingredients()[0];
+        assert_eq!(count, 6);
+        assert_eq!(
+            exact.available(count, [boards(0, 50), boards(1, 7)].into_iter()),
+            7
+        );
+    }
+
+    #[test]
     fn wildcard_ingredients_alternatives_and_uses_are_navigable() {
         let book = Catalog::new();
         let entry = |id, meta| {
@@ -194,16 +236,19 @@ mod tests {
                     .uses
                     .iter()
                     .copied()
-                    .filter(|&i| book.plans[i].output.id != 138)
+                    .filter(|&i| !matches!(book.plans[i].output.id, 138 | 141))
                     .collect::<Vec<_>>()
             };
             assert_eq!(shared(planks), shared(entry(5, 0)));
             for other in 0..3 {
-                let slab = entry(138, other);
-                assert_eq!(slab.recipes.len(), 1);
-                assert_eq!(planks.uses.contains(&slab.recipes[0]), other == tree);
+                for id in [138, 141] {
+                    let shaped = entry(id, other);
+                    assert_eq!(shaped.recipes.len(), 1);
+                    assert_eq!(planks.uses.contains(&shaped.recipes[0]), other == tree);
+                }
             }
             assert!(planks.uses.contains(&entry(44, 2).recipes[0]));
+            assert!(planks.uses.contains(&entry(53, 0).recipes[0]));
         }
         let pick = &book.plans[entry(270, 0).recipes[0]];
         assert_eq!(pick.side, 3);

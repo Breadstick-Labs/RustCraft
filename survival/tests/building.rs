@@ -38,6 +38,7 @@ fn stair_geometry_survives_save_pick_and_reorientation() {
             world.set(x, 115, z, Block::Stone);
             world.set(x, 116, z, Block::Air);
             let target = Aim {
+                feet: [x as f32 + 0.5, 116., z as f32 - 1.5],
                 direction,
                 hit: Some(([x, 115, z], [x, 116, z])),
                 ..aim()

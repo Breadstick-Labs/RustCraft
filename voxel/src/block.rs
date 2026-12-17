@@ -637,10 +637,73 @@ materials! {
     UpperOakSlab = OakSlab => [WetOakSlab, WetUpperOakSlab, DoubleOakSlab],
     UpperSpruceSlab = SpruceSlab => [WetSpruceSlab, WetUpperSpruceSlab, DoubleSpruceSlab],
     UpperBirchSlab = BirchSlab => [WetBirchSlab, WetUpperBirchSlab, DoubleBirchSlab];
+
+    // Stair item variants. Never insert before existing save banks.
+    StoneStairs = 140 => [MossyCobblestoneStairs, MossyStoneBrickStairs, SandstoneStairs, SmoothSandstoneStairs, EndStoneBrickStairs, RedNetherBrickStairs],
+    OakStairs = 141 => [SpruceStairs, BirchStairs];
+
+    // Four facings in the historical order south, north, east, west.
+    // The original five upright quartets are already saved above.
+    StoneStairsNorth = StoneStairs => [StoneStairsEast, StoneStairsWest],
+    MossyCobblestoneStairsNorth = MossyCobblestoneStairs => [MossyCobblestoneStairsEast, MossyCobblestoneStairsWest],
+    MossyStoneBrickStairsNorth = MossyStoneBrickStairs => [MossyStoneBrickStairsEast, MossyStoneBrickStairsWest],
+    SandstoneStairsNorth = SandstoneStairs => [SandstoneStairsEast, SandstoneStairsWest],
+    SmoothSandstoneStairsNorth = SmoothSandstoneStairs => [SmoothSandstoneStairsEast, SmoothSandstoneStairsWest],
+    EndStoneBrickStairsNorth = EndStoneBrickStairs => [EndStoneBrickStairsEast, EndStoneBrickStairsWest],
+    RedNetherBrickStairsNorth = RedNetherBrickStairs => [RedNetherBrickStairsEast, RedNetherBrickStairsWest],
+    OakStairsNorth = OakStairs => [OakStairsEast, OakStairsWest],
+    SpruceStairsNorth = SpruceStairs => [SpruceStairsEast, SpruceStairsWest],
+    BirchStairsNorth = BirchStairs => [BirchStairsEast, BirchStairsWest],
+    UpperWoodStairs = WoodStairs => [UpperWoodStairsNorth, UpperWoodStairsEast, UpperWoodStairsWest],
+    UpperCobbleStairs = CobbleStairs => [UpperCobbleStairsNorth, UpperCobbleStairsEast, UpperCobbleStairsWest],
+    UpperBrickStairs = BrickStairs => [UpperBrickStairsNorth, UpperBrickStairsEast, UpperBrickStairsWest],
+    UpperStoneBrickStairs = StoneBrickStairs => [UpperStoneBrickStairsNorth, UpperStoneBrickStairsEast, UpperStoneBrickStairsWest],
+    UpperNetherStairs = NetherStairs => [UpperNetherStairsNorth, UpperNetherStairsEast, UpperNetherStairsWest],
+    UpperStoneStairs = StoneStairs => [UpperStoneStairsNorth, UpperStoneStairsEast, UpperStoneStairsWest],
+    UpperMossyCobblestoneStairs = MossyCobblestoneStairs => [UpperMossyCobblestoneStairsNorth, UpperMossyCobblestoneStairsEast, UpperMossyCobblestoneStairsWest],
+    UpperMossyStoneBrickStairs = MossyStoneBrickStairs => [UpperMossyStoneBrickStairsNorth, UpperMossyStoneBrickStairsEast, UpperMossyStoneBrickStairsWest],
+    UpperSandstoneStairs = SandstoneStairs => [UpperSandstoneStairsNorth, UpperSandstoneStairsEast, UpperSandstoneStairsWest],
+    UpperSmoothSandstoneStairs = SmoothSandstoneStairs => [UpperSmoothSandstoneStairsNorth, UpperSmoothSandstoneStairsEast, UpperSmoothSandstoneStairsWest],
+    UpperEndStoneBrickStairs = EndStoneBrickStairs => [UpperEndStoneBrickStairsNorth, UpperEndStoneBrickStairsEast, UpperEndStoneBrickStairsWest],
+    UpperRedNetherBrickStairs = RedNetherBrickStairs => [UpperRedNetherBrickStairsNorth, UpperRedNetherBrickStairsEast, UpperRedNetherBrickStairsWest],
+    UpperOakStairs = OakStairs => [UpperOakStairsNorth, UpperOakStairsEast, UpperOakStairsWest],
+    UpperSpruceStairs = SpruceStairs => [UpperSpruceStairsNorth, UpperSpruceStairsEast, UpperSpruceStairsWest],
+    UpperBirchStairs = BirchStairs => [UpperBirchStairsNorth, UpperBirchStairsEast, UpperBirchStairsWest],
+    WetWoodStairs = WoodStairs => [WetWoodStairsNorth, WetWoodStairsEast, WetWoodStairsWest],
+    WetCobbleStairs = CobbleStairs => [WetCobbleStairsNorth, WetCobbleStairsEast, WetCobbleStairsWest],
+    WetBrickStairs = BrickStairs => [WetBrickStairsNorth, WetBrickStairsEast, WetBrickStairsWest],
+    WetStoneBrickStairs = StoneBrickStairs => [WetStoneBrickStairsNorth, WetStoneBrickStairsEast, WetStoneBrickStairsWest],
+    WetNetherStairs = NetherStairs => [WetNetherStairsNorth, WetNetherStairsEast, WetNetherStairsWest],
+    WetStoneStairs = StoneStairs => [WetStoneStairsNorth, WetStoneStairsEast, WetStoneStairsWest],
+    WetMossyCobblestoneStairs = MossyCobblestoneStairs => [WetMossyCobblestoneStairsNorth, WetMossyCobblestoneStairsEast, WetMossyCobblestoneStairsWest],
+    WetMossyStoneBrickStairs = MossyStoneBrickStairs => [WetMossyStoneBrickStairsNorth, WetMossyStoneBrickStairsEast, WetMossyStoneBrickStairsWest],
+    WetSandstoneStairs = SandstoneStairs => [WetSandstoneStairsNorth, WetSandstoneStairsEast, WetSandstoneStairsWest],
+    WetSmoothSandstoneStairs = SmoothSandstoneStairs => [WetSmoothSandstoneStairsNorth, WetSmoothSandstoneStairsEast, WetSmoothSandstoneStairsWest],
+    WetEndStoneBrickStairs = EndStoneBrickStairs => [WetEndStoneBrickStairsNorth, WetEndStoneBrickStairsEast, WetEndStoneBrickStairsWest],
+    WetRedNetherBrickStairs = RedNetherBrickStairs => [WetRedNetherBrickStairsNorth, WetRedNetherBrickStairsEast, WetRedNetherBrickStairsWest],
+    WetOakStairs = OakStairs => [WetOakStairsNorth, WetOakStairsEast, WetOakStairsWest],
+    WetSpruceStairs = SpruceStairs => [WetSpruceStairsNorth, WetSpruceStairsEast, WetSpruceStairsWest],
+    WetBirchStairs = BirchStairs => [WetBirchStairsNorth, WetBirchStairsEast, WetBirchStairsWest],
+    WetUpperWoodStairs = WoodStairs => [WetUpperWoodStairsNorth, WetUpperWoodStairsEast, WetUpperWoodStairsWest],
+    WetUpperCobbleStairs = CobbleStairs => [WetUpperCobbleStairsNorth, WetUpperCobbleStairsEast, WetUpperCobbleStairsWest],
+    WetUpperBrickStairs = BrickStairs => [WetUpperBrickStairsNorth, WetUpperBrickStairsEast, WetUpperBrickStairsWest],
+    WetUpperStoneBrickStairs = StoneBrickStairs => [WetUpperStoneBrickStairsNorth, WetUpperStoneBrickStairsEast, WetUpperStoneBrickStairsWest],
+    WetUpperNetherStairs = NetherStairs => [WetUpperNetherStairsNorth, WetUpperNetherStairsEast, WetUpperNetherStairsWest],
+    WetUpperStoneStairs = StoneStairs => [WetUpperStoneStairsNorth, WetUpperStoneStairsEast, WetUpperStoneStairsWest],
+    WetUpperMossyCobblestoneStairs = MossyCobblestoneStairs => [WetUpperMossyCobblestoneStairsNorth, WetUpperMossyCobblestoneStairsEast, WetUpperMossyCobblestoneStairsWest],
+    WetUpperMossyStoneBrickStairs = MossyStoneBrickStairs => [WetUpperMossyStoneBrickStairsNorth, WetUpperMossyStoneBrickStairsEast, WetUpperMossyStoneBrickStairsWest],
+    WetUpperSandstoneStairs = SandstoneStairs => [WetUpperSandstoneStairsNorth, WetUpperSandstoneStairsEast, WetUpperSandstoneStairsWest],
+    WetUpperSmoothSandstoneStairs = SmoothSandstoneStairs => [WetUpperSmoothSandstoneStairsNorth, WetUpperSmoothSandstoneStairsEast, WetUpperSmoothSandstoneStairsWest],
+    WetUpperEndStoneBrickStairs = EndStoneBrickStairs => [WetUpperEndStoneBrickStairsNorth, WetUpperEndStoneBrickStairsEast, WetUpperEndStoneBrickStairsWest],
+    WetUpperRedNetherBrickStairs = RedNetherBrickStairs => [WetUpperRedNetherBrickStairsNorth, WetUpperRedNetherBrickStairsEast, WetUpperRedNetherBrickStairsWest],
+    WetUpperOakStairs = OakStairs => [WetUpperOakStairsNorth, WetUpperOakStairsEast, WetUpperOakStairsWest],
+    WetUpperSpruceStairs = SpruceStairs => [WetUpperSpruceStairsNorth, WetUpperSpruceStairsEast, WetUpperSpruceStairsWest],
+    WetUpperBirchStairs = BirchStairs => [WetUpperBirchStairsNorth, WetUpperBirchStairsEast, WetUpperBirchStairsWest];
 }
 
 mod orientation;
 mod slabs;
+mod stairs;
 impl Block {
     /// Stable registry index for saves and network overlays. Item IDs are separate.
     pub const fn state_id(self) -> u16 {
@@ -696,49 +759,6 @@ impl Block {
         Self::ALL[Self::Tideglass as usize + level as usize]
     }
 
-    // Cell states encode orientation, item metadata only encodes material.
-    const STAIRS: [[Self; 4]; 5] = [
-        [
-            Self::WoodStairs,
-            Self::WoodStairsNorth,
-            Self::WoodStairsEast,
-            Self::WoodStairsWest,
-        ],
-        [
-            Self::CobbleStairs,
-            Self::CobbleStairsNorth,
-            Self::CobbleStairsEast,
-            Self::CobbleStairsWest,
-        ],
-        [
-            Self::BrickStairs,
-            Self::BrickStairsNorth,
-            Self::BrickStairsEast,
-            Self::BrickStairsWest,
-        ],
-        [
-            Self::StoneBrickStairs,
-            Self::StoneBrickStairsNorth,
-            Self::StoneBrickStairsEast,
-            Self::StoneBrickStairsWest,
-        ],
-        [
-            Self::NetherStairs,
-            Self::NetherStairsNorth,
-            Self::NetherStairsEast,
-            Self::NetherStairsWest,
-        ],
-    ];
-    fn stair_family(self) -> Option<&'static [Self; 4]> {
-        match self.launch_id() {
-            53 => Some(&Self::STAIRS[0]),
-            67 => Some(&Self::STAIRS[1]),
-            108 => Some(&Self::STAIRS[2]),
-            109 => Some(&Self::STAIRS[3]),
-            114 => Some(&Self::STAIRS[4]),
-            _ => None,
-        }
-    }
     pub fn facing(self, [x, y, z]: [f32; 3]) -> Self {
         if let Some(device) = self.aimed_device([x, y, z]) {
             return device;
@@ -751,21 +771,10 @@ impl Block {
         } else {
             0
         };
-        if let Some(row) = self.stair_family() {
-            return row[[1, 2, 0, 3][turn]];
+        if let Some(stair) = self.stair() {
+            return stair.block(turn as u8, stair.upper, stair.wet);
         }
         self.turn_to(turn)
-    }
-    pub(crate) fn stair_half(self) -> ([u8; 3], [u8; 3]) {
-        match self
-            .stair_family()
-            .and_then(|row| row.iter().position(|b| *b == self))
-        {
-            Some(1) => ([0, 8, 0], [16, 16, 8]),
-            Some(2) => ([8, 8, 0], [16, 16, 16]),
-            Some(3) => ([0, 8, 0], [8, 16, 16]),
-            _ => ([0, 8, 8], [16, 16, 16]),
-        }
     }
     fn variants(id: u16) -> &'static [Self] {
         match id {
@@ -862,6 +871,9 @@ impl Block {
     pub fn variant(self) -> u8 {
         if self.launch_id() == 26 {
             return (self.bed_offset() / 8) as u8;
+        }
+        if let Some(stair) = self.stair() {
+            return stair.meta();
         }
         if let Some(slab) = self.slab() {
             return slab.meta;

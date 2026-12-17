@@ -305,7 +305,7 @@ fn detail(
             ui.add_space(4.);
             for (ingredient, count) in plan.ingredients() {
                 let pack = &actor.pack;
-                let held: usize = pack
+                let stacks = pack
                     .items
                     .belt
                     .iter()
@@ -313,9 +313,8 @@ fn detail(
                     .chain(&pack.grid.slots)
                     .chain([&pack.cursor])
                     .flatten()
-                    .filter(|&&stack| ingredient.accepts(stack))
-                    .map(|stack| usize::from(stack.count))
-                    .sum();
+                    .copied();
+                let held = ingredient.available(count, stacks);
                 if item_row(
                     ui,
                     ingredient.stack,

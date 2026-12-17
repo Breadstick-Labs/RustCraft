@@ -1176,3 +1176,81 @@ fn falling_sand_breaks_on_lower_slabs_and_lands_on_upper_or_double_slabs() {
         assert_eq!(drops(&l, 12).len(), usize::from(base.is_lower_slab()));
     }
 }
+
+#[test]
+fn stair_water_uses_only_open_faces_and_resumes_when_a_corner_changes() {
+    use Block::*;
+    for upper in [false, true] {
+        for facing in 0..4 {
+            let (mut w, mut life) = channel();
+            let b = OakStairs.stair().unwrap().block(facing, upper, true);
+            life.change(&mut w, [12, 110, 0], b);
+            advance(&mut life, &mut w, 4);
+            assert_eq!(w.get(13, 110, 0), Air);
+            advance(&mut life, &mut w, 6);
+            assert_eq!(w.get(13, 110, 0).is_water(), facing != 1, "{b:?}");
+            w.set(12, 108, 0, Stone);
+            life.change(&mut w, [12, 109, 0], Air);
+            advance(&mut life, &mut w, 10);
+            assert_eq!(w.get(12, 109, 0).is_water(), upper, "{b:?}");
+        }
+    }
+    let (mut w, mut life) = channel();
+    life.change(&mut w, [12, 110, 1], BrickStairsEast);
+    life.change(&mut w, [12, 110, 0], WetStoneStairsNorth);
+    advance(&mut life, &mut w, 11);
+    assert_eq!(w.get(13, 110, 0), Air);
+    life.change(&mut w, [12, 110, 1], Stone);
+    advance(&mut life, &mut w, 11);
+    assert!(w.get(13, 110, 0).is_water());
+    let mut player = Explorer::default();
+    player.pack.items.belt[0] = Some(Stack::one(325));
+    use_at(
+        &mut w,
+        &mut life,
+        &mut player,
+        [12.5, 111., 1.5],
+        [12.5, 110.7, 0.75],
+        0,
+    );
+    assert_eq!(w.get(12, 110, 0), StoneStairsNorth);
+    assert_eq!(player.pack.items.belt[0], Some(Stack::one(326)));
+    advance(&mut life, &mut w, 100);
+    assert_eq!(w.get(13, 110, 0), Air);
+}
+
+#[test]
+fn a_sticky_stroke_rechecks_corner_faces_and_drops_only_the_unseated_button() {
+    use Block::*;
+    let (mut w, mut life) = channel();
+    let switch = [14, 116, 1];
+    for (p, b, face) in [
+        ([14, 115, 1], Stone, [0, -1, 0]),
+        (switch, Lever, [0, -1, 0]),
+        ([15, 116, 1], StickyPiston, [0, -1, 0]),
+        ([16, 116, 1], WetBrickStairsEast, [0, -1, 0]),
+        ([16, 116, 0], StoneStairsNorth, [0, -1, 0]),
+        ([16, 116, -1], StoneButton, [0, 0, 1]),
+        ([17, 116, 0], StoneButton, [-1, 0, 0]),
+    ] {
+        life.change(&mut w, p, b);
+        life.machines.edit(&mut w, p, [1., 0., 0.], face);
+    }
+    advance(&mut life, &mut w, 1);
+    assert_eq!(w.get(17, 116, 0), StoneButton);
+    assert_eq!(w.get(16, 116, -1), StoneButton);
+    assert!(drops(&life, 77).is_empty());
+    for extended in [true, false, true, false] {
+        assert!(life.machines.interact(&mut w, switch, life.time));
+        advance(&mut life, &mut w, 12);
+        assert_eq!(
+            w.get(if extended { 17 } else { 16 }, 116, 1),
+            BrickStairsEast
+        );
+        assert_eq!(w.get(17, 116, 0), Air);
+        assert_eq!(w.get(16, 116, -1), StoneButton);
+        assert_eq!(drops(&life, 77).len(), 1);
+        assert!(drops(&life, 108).is_empty());
+        assert!(life.machines.take_lost_supports().is_empty());
+    }
+}

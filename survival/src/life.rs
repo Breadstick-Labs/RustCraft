@@ -842,7 +842,9 @@ impl Life {
         for p in self.machines.take_lost_supports() {
             // A piston can already have filled the gap in the same stroke.
             // Its original attachments were handled by the move itself.
-            if !at(w, p).is_solid() {
+            // A stair can still be present with a new corner and new openings.
+            let b = at(w, p);
+            if !b.is_solid() || b.stair().is_some() {
                 self.environment.machine_opened(self.time, p);
             }
         }
@@ -850,7 +852,7 @@ impl Life {
             for q in self.machines.mounted_controls(w, p) {
                 let part = at(w, q);
                 let face = std::array::from_fn(|i| p[i] - q[i]);
-                if !crate::placement::supports(at(w, p), part, face)
+                if !crate::placement::supports(w, p, part, face)
                     && let Some(stack) = crate::placement::pick(part)
                     && self.environment.set(w, self.time, q, Block::Air)
                 {

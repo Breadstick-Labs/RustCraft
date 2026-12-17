@@ -91,9 +91,17 @@ impl TerrainGpu {
         block: Block,
         tick: u64,
         impact: Option<[f32; 3]>,
+        world: &rustcraft_voxel::World,
     ) {
-        self.actors
-            .block_effect(debris::Burst::new(cell, block, tick, impact, &self.columns));
+        let effect = if block.stair().is_some() && impact.is_none() {
+            let neighbors = rustcraft_voxel::shape::horizontal(cell, |q| {
+                world.loaded_block(q).unwrap_or(Block::Air)
+            });
+            debris::Burst::with_neighbors(cell, block, tick, impact, &self.columns, neighbors)
+        } else {
+            debris::Burst::new(cell, block, tick, impact, &self.columns)
+        };
+        self.actors.block_effect(effect);
     }
     pub fn blast_effect(&mut self, cell: [i32; 3], tick: u64) {
         self.actors.block_effect(debris::Burst::dust(cell, tick));
@@ -158,7 +166,35 @@ pub struct Landscape {
     pub view: Mat4,
     pub eye: Vec3,
     pub damage: f32,
-    pub target: Option<([i32; 3], rustcraft_voxel::shape::Bounds)>,
+    pub target: Option<Selection>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Selection {
+    cell: [i32; 3],
+    bounds: rustcraft_voxel::shape::Bounds,
+    octants: u8,
+}
+
+impl Selection {
+    pub fn single(cell: [i32; 3], bounds: rustcraft_voxel::shape::Bounds) -> Self {
+        Self {
+            cell,
+            bounds,
+            octants: 0,
+        }
+    }
+
+    pub fn stairs(cell: [i32; 3], octants: u8) -> Self {
+        Self {
+            cell,
+            bounds: rustcraft_voxel::shape::Bounds {
+                min: [0; 3],
+                max: [16; 3],
+            },
+            octants,
+        }
+    }
 }
 
 struct WorldView {
@@ -244,9 +280,10 @@ impl Landscape {
         gpu.actors.contacts.draw(pass);
         pass.set_pipeline(&gpu.pipelines.water);
         gpu.columns.draw(pass, self.view, true);
-        if self.target.is_some() {
+        if let Some(selection) = self.target {
             pass.set_pipeline(&gpu.pipelines.outline);
-            pass.draw(0..12 * 6, 0..1);
+            let edges = if selection.octants == 0 { 12 } else { 54 };
+            pass.draw(0..edges * 6, 0..1);
         }
         self.draw_hand(gpu, pass);
         if let Some(drawn) = &self.benchmark_drawn {

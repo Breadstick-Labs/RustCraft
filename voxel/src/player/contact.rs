@@ -92,7 +92,29 @@ pub fn body_contact(
                 let b = read([x, y, z]);
                 match b.water_material().launch_id() {
                     8 | 9 => {
-                        let floor = y as f32 + if b.is_lower_slab() { 0.5 } else { 0. };
+                        if b.stair().is_some() {
+                            let cell = [x, y, z];
+                            let at = p - IVec3::from(cell).as_vec3();
+                            let area = Vec3::new(radius - EPS, 0., radius - EPS);
+                            let water = crate::shape::stair_water(
+                                b,
+                                crate::shape::horizontal(cell, &mut read),
+                            );
+                            if !water.parts().iter().any(|part| {
+                                part.overlaps(
+                                    at - area + Vec3::Y * EPS,
+                                    at + area + Vec3::Y * (height - EPS),
+                                )
+                            }) {
+                                continue;
+                            }
+                        }
+                        let floor = y as f32
+                            + if b.is_lower_slab() || b.is_lower_stair() {
+                                0.5
+                            } else {
+                                0.
+                            };
                         if p.y + height <= floor + EPS {
                             continue;
                         }

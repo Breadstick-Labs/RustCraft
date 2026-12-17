@@ -205,7 +205,9 @@ mod tests {
         for &block in Block::ALL {
             for face in 0..3 {
                 let tile = terrain::tile_index(terrain::face_tile(block, face));
-                let source_block = block.slab().map_or(block, |s| s.source);
+                let source_block = block
+                    .slab()
+                    .map_or(terrain::stair_surface(block), |s| s.source);
                 if (128..=136).contains(&source_block.launch_id()) {
                     assert!(index(tile).is_some());
                     assert_eq!(terrain::source_tile(block, face), source(tile));

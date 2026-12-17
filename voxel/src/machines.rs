@@ -630,11 +630,22 @@ impl Machines {
         strength
     }
     fn write(&mut self, w: &mut World, p: Cell, b: Block) {
-        let lost_support = !b.is_solid() && read(w, p).is_solid();
+        let old = read(w, p);
+        let lost_support = !b.is_solid() && old.is_solid();
         if w.set(p[0], p[1], p[2], b) {
             self.changed.insert(p);
             if lost_support {
                 self.lost_supports.insert(p);
+            }
+            // Machine writes bypass the environment editor. A moved stair
+            // can change a neighbor's mount or water outlet without replacing it.
+            if b.stair().is_some() || old.stair().is_some() {
+                for d in NEIGHBORS {
+                    let q = offset(p, d, 1);
+                    if d[1] == 0 && read(w, q).stair().is_some() {
+                        self.lost_supports.insert(q);
+                    }
+                }
             }
         }
     }

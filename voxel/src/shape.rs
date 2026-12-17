@@ -76,6 +76,32 @@ impl Shape {
         self.parts[self.count] = Bounds { min, max };
         self.count += 1;
     }
+    // The full half and partial layer do not overlap. Combine adjacent
+    // quarters to keep straight stairs identical to the legacy two boxes.
+    fn layer(&mut self, mut mask: u8, y: u8) {
+        if mask == 15 {
+            self.add([0, y, 0], [16, y + 8, 16]);
+            return;
+        }
+        for (pair, x, z, width, depth) in [
+            (3, 0, 0, 16, 8),
+            (12, 0, 8, 16, 8),
+            (5, 0, 0, 8, 16),
+            (10, 8, 0, 8, 16),
+        ] {
+            if mask & pair == pair {
+                self.add([x, y, z], [x + width, y + 8, z + depth]);
+                mask ^= pair;
+            }
+        }
+        while mask != 0 {
+            let corner = mask.trailing_zeros() as u8;
+            mask &= mask - 1;
+            let (x, z) = (8 * (corner & 1), 8 * (corner >> 1));
+            self.add([x, y, z], [x + 8, y + 8, z + 8]);
+        }
+    }
+
     pub fn bounds(&self) -> Option<Bounds> {
         self.parts().iter().copied().reduce(|a, b| Bounds {
             min: std::array::from_fn(|i| a.min[i].min(b.min[i])),
@@ -106,8 +132,68 @@ fn joins(block: Block, neighbor: Block, side: usize) -> bool {
     }
 }
 pub fn connected(b: Block) -> bool {
-    matches!(b.launch_id(), 85 | 101 | 102 | 113 | 160)
+    b.stair().is_some() || matches!(b.launch_id(), 85 | 101 | 102 | 113 | 160)
 }
+
+/// West, east, north, south. Stair turns use only the four raw
+/// neighbors and never ask for a neighbor's connections.
+pub fn horizontal([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) -> [Block; 4] {
+    [[x - 1, y, z], [x + 1, y, z], [x, y, z - 1], [x, y, z + 1]].map(&mut read)
+}
+
+/// World and projected placement shapes share the same connection rules.
+/// Posts see a neighboring stair as a wall only on its resolved full faces.
+pub fn resolve(
+    block: Block,
+    cell: [i32; 3],
+    collision: bool,
+    mut read: impl FnMut([i32; 3]) -> Block,
+) -> Shape {
+    let mut neighbors = [Block::Air; 4];
+    if connected(block) {
+        neighbors = horizontal(cell, &mut read);
+        if block.stair().is_none() {
+            for (b, offset) in
+                neighbors
+                    .iter_mut()
+                    .zip([[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]])
+            {
+                if b.stair().is_some() {
+                    let q = std::array::from_fn(|i| cell[i] + offset[i]);
+                    *b = if full_face_with(*b, offset, horizontal(q, &mut read)) {
+                        Block::Stone
+                    } else {
+                        Block::Air
+                    };
+                }
+            }
+        }
+    }
+    at(block, neighbors, collision)
+}
+
+/// Solid volume added by placing a stair or changing an adjacent turn.
+pub fn octants(mask: u8) -> Shape {
+    let mut result = Shape::empty();
+    result.layer(mask & 15, 0);
+    result.layer(mask >> 4, 8);
+    result
+}
+
+/// Actual water volume in a stair, before clipping at the surface.
+pub fn stair_water(block: Block, neighbors: [Block; 4]) -> Shape {
+    let mut result = Shape::empty();
+    if let Some(stair) = block.stair()
+        && stair.wet
+    {
+        result.layer(
+            15 ^ stair.quadrants(neighbors),
+            if stair.upper { 0 } else { 8 },
+        );
+    }
+    result
+}
+
 /// Represent a single unplaced item. Panes and bars are sheets, and
 /// wall attachments are centered until they have a supporting neighbor.
 /// Fences show one segment with both rails so the item reads at slot size.
@@ -154,13 +240,18 @@ pub fn cauldron_water(block: Block) -> Option<Bounds> {
 // A stair's back is the union of two rectangles. A bounding box alone
 // would treat its open front and the narrow rod on a piston as full too.
 pub fn full_face(base: Block, offset: [i32; 3]) -> bool {
+    full_face_with(base, offset, [Block::Air; 4])
+}
+
+/// Offset points from the supported item to this base.
+pub fn full_face_with(base: Block, offset: [i32; 3], neighbors: [Block; 4]) -> bool {
     let (depth, across, along) = match offset {
         [1 | -1, 0, 0] => (0, 1, 2),
         [0, 1 | -1, 0] => (1, 0, 2),
         [0, 0, 1 | -1] => (2, 0, 1),
         _ => return false,
     };
-    let shape = at(base, [Block::Air; 4], true);
+    let shape = at(base, neighbors, true);
     if shape.full() {
         return true;
     }
@@ -249,6 +340,12 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111) {
         return shape;
     }
+    if let Some(stair) = block.stair() {
+        let y = if stair.upper { 8 } else { 0 };
+        shape.add([0, y, 0], [16, y + 8, 16]);
+        shape.layer(stair.quadrants(neighbors), 8 - y);
+        return shape;
+    }
     if block.is_upper_slab() {
         shape.add([0, 8, 0], [16; 3]);
         return shape;
@@ -293,11 +390,6 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         }
         50 if block != Block::Torch => shape.add([6, 4, 0], [10, 15, 4]),
         50 | 75 | 76 => shape.add([6, 0, 6], [10, 11, 10]),
-        53 | 67 | 108 | 109 | 114 => {
-            shape.add([0, 0, 0], [16, 8, 16]);
-            let (lo, hi) = block.stair_half();
-            shape.add(lo, hi);
-        }
         54 => shape.add([1, 0, 1], [15, 14, 15]),
         59 => shape.add([0, 0, 0], [16, block.wheat_age().unwrap() * 2 + 1, 16]),
         64 | 71 => {

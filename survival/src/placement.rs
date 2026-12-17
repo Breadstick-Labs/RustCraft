@@ -3,6 +3,8 @@
 use crate::Stack;
 use rustcraft_voxel::{Block, World, machines::PressureBody, player::Player, shape};
 
+mod stairs;
+pub(crate) use stairs::stair_edit;
 mod support;
 pub(crate) use support::supports;
 
@@ -84,6 +86,7 @@ pub struct Target {
     extra: Option<Cell>,
     boat_top: Option<f32>,
     pub(crate) slab: Option<SlabEdit>,
+    pub(crate) stair: Option<stairs::StairEdit>,
 }
 impl Target {
     /// Outline only the half about to be added, including a merge.
@@ -95,7 +98,17 @@ impl Target {
         Some((slab.at, shape::item(slab.addition).bounds()?))
     }
 
+    /// Resolved occupied octants in world axes, including any corner.
+    pub fn stair_preview(self, player: &Player) -> Option<(Cell, u8)> {
+        let stair = self.stair?;
+        self.clear_of(player).then_some((stair.at, stair.mask))
+    }
+
     pub fn clear_of(self, player: &Player) -> bool {
+        if let Some(stair) = self.stair {
+            return !stair
+                .blocked(|p, shape| PressureBody::Player.intersects_shape(player.feet, p, shape));
+        }
         if let Some(slab) = self.slab {
             return !PressureBody::Player.intersects(player.feet, slab.at, slab.placed);
         }
@@ -113,7 +126,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     // behind it. Ordinary building and mining still see through fluids.
     let building = held.and_then(block);
     let mut height = 0.;
-    let ray = if building.is_some_and(Block::is_lower_slab) {
+    let ray = if building.is_some_and(|b| b.is_lower_slab() || b.stair().is_some()) {
         let (hit, local_y) = player.target_height(w)?;
         height = local_y;
         Some(hit)
@@ -141,6 +154,9 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         .filter(|b| b.is_lower_slab())
         .and_then(|b| slab_edit(w, b, (cell, adjacent), height));
 
+    let stair = building
+        .filter(|b| b.stair().is_some())
+        .and_then(|b| stair_edit(w, b, (cell, adjacent), height, player.forward().into()));
     let boat_top = (held.is_some_and(|s| s.id == 333) && material.is_water())
         .then(|| rustcraft_voxel::vehicles::boat_position(w, cell)[1] + 0.4);
     let destination = if let Some(edit) = slab {
@@ -168,6 +184,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         extra,
         boat_top,
         slab,
+        stair,
     })
 }
 
@@ -187,7 +204,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         379 => 117,
         380 => 118,
         338 => 83,
-        1..=138 | 159 | 160 | 171 | 172 | 235 | 251..=253 => stack.id,
+        1..=138 | 140 | 141 | 159 | 160 | 171 | 172 | 235 | 251..=253 => stack.id,
         _ => return None,
     };
     Block::from_item(id, stack.meta)
@@ -216,7 +233,7 @@ pub(crate) fn prepare(
     // below. Store the selected anchor so later edits test the same face.
     let offset = if matches!(b.launch_id(), 50 | 75 | 76)
         && offset[1] == 0
-        && !supports(w.get(hit[0], hit[1], hit[2]), b, offset)
+        && !supports(w, hit, b, offset)
     {
         support::FLOOR
     } else {
@@ -237,8 +254,8 @@ pub(crate) fn prepare(
         b.support()
     };
     if let Some([dx, dy, dz]) = anchor {
-        let base = w.get(at[0] + dx, at[1] + dy, at[2] + dz);
-        if !supports(base, b, [dx, dy, dz]) {
+        let anchor = [at[0] + dx, at[1] + dy, at[2] + dz];
+        if !supports(w, anchor, b, [dx, dy, dz]) {
             return None;
         }
     }

@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 342);
+    assert_eq!(RECIPES.len(), 352);
     for recipe in RECIPES {
         let mut grid = CraftGrid::default();
         let width = usize::from(recipe.width);
@@ -155,7 +155,7 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
                 }
                 let slot = i.checked_div(width).map_or(i, |row| row * 3 + i % width);
                 let material = if id == 5 {
-                    if recipe.output.id == 138 {
+                    if matches!(recipe.output.id, 138 | 141) {
                         assert_eq!(meta, recipe.output.meta as i16);
                     } else {
                         assert_eq!(meta, -1);
@@ -168,11 +168,18 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
                 };
                 grid.slots[slot] = Some(stack(id, material, 1));
             }
-            let expected = if matches!(recipe.output.id, 44 | 138) {
-                assert_eq!(boards, 3);
+            let expected = if matches!(recipe.output.id, 44 | 53 | 138 | 141) {
+                let stairs = matches!(recipe.output.id, 53 | 141);
+                assert_eq!(boards, if stairs { 6 } else { 3 });
                 let first = grid.slots[0].unwrap().meta;
                 if grid.slots.iter().flatten().all(|s| s.meta == first) {
-                    stack(138, first as u16, 6)
+                    if stairs {
+                        stack(141, first as u16, 4)
+                    } else {
+                        stack(138, first as u16, 6)
+                    }
+                } else if stairs {
+                    stack(53, 0, 4)
                 } else {
                     stack(44, 2, 6)
                 }
@@ -186,5 +193,5 @@ fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_outpu
             assert_eq!(grid.slots, [None; 9]);
         }
     }
-    assert_eq!(uses, 42);
+    assert_eq!(uses, 45);
 }

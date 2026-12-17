@@ -1,7 +1,18 @@
 //! Delayed, host-authoritative fluids. Resolve one wave against unchanged
 //! terrain before applying it so scan order cannot affect speed or branching.
 use super::*;
+use rustcraft_voxel::water::side_open;
 use std::collections::VecDeque;
+
+/// Direction points from a receiving cell to a potential supply.
+fn inlet(w: &mut World, p: Cell, d: Cell) -> Block {
+    let source = add(p, d);
+    let block = get(w, source);
+    if block.is_waterlogged() && !side_open(w, source, d.map(|v| -v)) {
+        return block.with_waterlogged(false);
+    }
+    block.water_material()
+}
 
 /// Only fragile blocks can be harvested by a flood. Signs, doors, reeds,
 /// rails, ladders and permanent structures still hold back a stream.
@@ -40,6 +51,9 @@ fn water_exits(w: &mut World, origin: Cell) -> u8 {
             continue;
         }
         for (i, d) in SIDES.iter().enumerate() {
+            if depth == 0 && !side_open(w, origin, *d) {
+                continue;
+            }
             let q = add(p, *d);
             let entry = &mut seen[index(q)];
             let via = if depth == 0 { 1 << i } else { paths };
@@ -80,7 +94,7 @@ impl WaterPaths {
         }
         let fed = SIDES.into_iter().any(|d| {
             let q = add(p, d);
-            get(w, q)
+            inlet(w, p, d)
                 .water_level()
                 .is_some_and(|up| up % 8 < level && self.fed(w, q, up))
         });
@@ -186,11 +200,7 @@ impl Environment {
                 let up = get(w, add(p, [0, 1, 0])).downward_fluid();
                 if b == Block::Air && matches!(up, Block::Lava | Block::FlowingLava) {
                     Block::Lava
-                } else if up.is_water()
-                    || SIDES
-                        .iter()
-                        .any(|&d| get(w, add(p, d)).water_material().is_water())
-                {
+                } else if up.is_water() || SIDES.iter().any(|&d| inlet(w, p, d).is_water()) {
                     Block::Water
                 } else if b == Block::Air
                     && SIDES
@@ -289,7 +299,7 @@ impl Environment {
             let mut best = 8;
             for (i, d) in SIDES.into_iter().enumerate() {
                 let q = add(p, d);
-                let b = get(w, q).water_material();
+                let b = inlet(w, p, d);
                 if b == source {
                     nsource += 1;
                 } else if !flowing(b) {
@@ -300,6 +310,7 @@ impl Environment {
                     || water && washable(below)
                     || b != source && matches!(below.launch_id(), 8 | 10))
                     && !get(w, q).is_lower_slab()
+                    && !get(w, q).is_lower_stair()
                 {
                     continue;
                 }

@@ -137,12 +137,7 @@ impl Stroke {
         if b == Block::Air {
             return false;
         }
-        let neighbors = if shape::connected(b) {
-            [IVec3::NEG_X, IVec3::X, IVec3::NEG_Z, IVec3::Z].map(|d| self.projected(w, p + d))
-        } else {
-            [Block::Air; 4]
-        };
-        shape::at(b, neighbors, true)
+        shape::resolve(b, p.to_array(), true, |cell| self.projected(w, cell.into()))
             .parts()
             .iter()
             .any(|s| s.overlaps(lo - base, hi - base))

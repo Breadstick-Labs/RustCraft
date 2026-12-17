@@ -40,6 +40,8 @@ Smelt stone or sandstone for a **smooth** surface. Stack two matching stone bric
 
 Cut three matching blocks or planks in a row at a crafting table for six **slabs**. Mixed planks make the original wooden slab. Aim at the upper or lower half of a side to choose the height. Place a matching slab in the empty half to make a double slab.
 
+Arrange six blocks in rows of one, two and three at a crafting table for four **stairs**. The high end faces away from you. Aim above the middle of a side or at the underside of a block to place inverted stairs. Turn a stair at either end of a run to make a corner. Different materials connect on the same half. Fill or drain a stair with a bucket.
+
 Grow an oak sapling on open ground in a swamp to get **vines**, even in an older world. Give the canopy two clear blocks on each side. Use shears to gather a vine, then combine it with cobblestone or plain stone bricks for a mossy finish.
 
 Smelt netherrack to get a loose **Nether Brick**. Arrange four in a square to make a block of **Nether Bricks**. For red Nether bricks, put two loose bricks on one diagonal and Nether wart on the other. For six fences, fill two crafting table rows with a loose brick between two Nether brick blocks. Smelt a block of plain stone bricks or Nether bricks to crack it.
