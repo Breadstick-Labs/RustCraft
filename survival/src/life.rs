@@ -44,6 +44,7 @@ mod transfers;
 #[cfg(test)]
 mod validation;
 mod wildlife;
+pub use wildlife::villagers;
 
 pub use legacy::{LegacyExplorer, LegacyLife};
 pub use transfers::Spread;
@@ -287,6 +288,8 @@ pub struct Life {
     brains: std::collections::BTreeMap<u64, wildlife::Brain>,
     #[serde(default)]
     families: wildlife::Families,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    careers: std::collections::BTreeMap<u64, villagers::Career>,
     #[serde(skip)]
     defeated: Vec<(u64, Entity)>,
     furnaces: Vec<(Cell, Furnace)>,
@@ -1281,6 +1284,7 @@ impl Life {
             && aim.slot < a.pack.items.belt.len()
             && let Some(index) = self.animal_target(w, aim, player)
             && (self.egg_on_mob(w, a, aim.slot, index)
+                || self.villager_use(w, a, aim, index, player)
                 || self.pet_use(a, aim.slot, index, original.map_or(0, |s| s.id)))
         {
             if a.mode == crate::progress::Mode::Creative {

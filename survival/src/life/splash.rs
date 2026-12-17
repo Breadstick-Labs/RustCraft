@@ -19,6 +19,18 @@ fn incoming(mut dose: Dose, center: Point, feet: Point) -> Option<(Dose, u8)> {
     Some((dose, instant))
 }
 impl Alchemy {
+    pub(super) fn grant_regeneration(&mut self, id: u64, ticks: u16) {
+        add_effect(
+            self.affected.entry(id).or_default(),
+            Dose {
+                effect: Effect::Regeneration,
+                ticks,
+                amplifier: 0,
+                splash: false,
+            },
+        );
+    }
+
     pub(super) fn fireproof(&self, id: u64) -> bool {
         self.affected.get(&id).is_some_and(|effects| {
             active_effects(effects).any(|d| d.effect == Effect::FireResistance)

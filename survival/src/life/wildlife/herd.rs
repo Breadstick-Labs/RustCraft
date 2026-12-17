@@ -155,6 +155,17 @@ impl Brain {
                 .within(HOME_STOP)
                 .until(s.now + 55);
         }
+        if let Some(mate) = s.mate {
+            return court(me, mate);
+        }
+        if me.young {
+            if let Some(friend) = s.closest(10., |m| m.young && m.kind == Creature::Villager)
+                && dist(me.at, friend.at) > 2.25
+            {
+                return Plan::go(Goal::Follow, friend.at, 0.11).within(0.9);
+            }
+            return self.roam(w, s, 0.092, 6.);
+        }
         if let Some(point) = s.work {
             return Plan::go(Goal::Gather, point, 0.085).within(0.2);
         }

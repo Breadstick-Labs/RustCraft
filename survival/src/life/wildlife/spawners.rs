@@ -72,7 +72,7 @@ impl Life {
                 && self.cage_conditions(w, pos, kind)
             {
                 // Cages reserve adult clearance even when rolling a small cube.
-                self.spawn_hatchling(hatch::hatchling(kind, feet, roll), roll);
+                self.spawn_hatchling(w, hatch::hatchling(kind, feet, roll), roll);
                 nearby += 1;
                 any = true;
             }

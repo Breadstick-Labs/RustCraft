@@ -1,5 +1,7 @@
 # Millwater Reach
 
+For ordinary settlement jobs, trading and families, see [Village markets](villagers.md).
+
 Start a **new Survival world** in RustCraft 1.2 with structures on. Any seed works. Seed **64** has a short, level walk from the trees to the pier. Pick Peaceful for a quiet first trip. Older worlds keep their original landscape, even beyond the chunks you have visited.
 
 ## Find the mill

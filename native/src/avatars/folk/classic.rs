@@ -7,7 +7,6 @@ pub(super) fn draw(m: &mut Model<'_>, kind: Creature) {
         Creature::Zombie => lost(m),
         Creature::Skeleton => skeleton(m),
         Creature::Pigman => boar(m),
-        Creature::Villager => villager(m),
         Creature::Enderman => watcher(m),
         Creature::SnowGolem => porter(m),
         _ => unreachable!("unexpected biped {kind:?}"),
@@ -100,26 +99,6 @@ fn boar(m: &mut Model<'_>) {
         m.pose(start, [side * 6, 22, 0], [40 + 15 * side, 0, 0]);
         m.joint(start, SHOULDER + 1 - arm);
     }
-}
-
-fn villager(m: &mut Model<'_>) {
-    breeches(m);
-    m.part([0, 16, 0], [9, 16, 6], 0x855138).art(Front, Robe);
-    m.part([0, 29, 0], [8, 10, 8], 0xc8835e)
-        .art(Front, Keeper)
-        .art(Back, Hair)
-        .art(Top, Hair)
-        .art(NegX, Sideburn)
-        .art(PosX, Sideburn);
-    m.part([0, 26, -5], [2, 3, 2], 0xb97651);
-    // The merchant rests both hands at the waist, even during a stride.
-    for side in [-1, 1] {
-        let start = m.mark();
-        m.part([side * 6, 19, 0], [4, 8, 4], 0x91583e);
-        m.pose(start, [side * 6, 22, 0], [36, 0, 0]);
-        m.part([side * 5, 17, -5], [6, 4, 4], 0x79472f);
-    }
-    m.part([0, 17, -5], [4, 3, 3], 0xbf7b56);
 }
 
 fn porter(m: &mut Model<'_>) {

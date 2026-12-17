@@ -1,0 +1,418 @@
+use super::*;
+use crate::progress::Mode;
+use std::collections::BTreeMap;
+
+const GOLD: u16 = 371;
+const BREAD: u16 = 297;
+const STOCK: u8 = 12;
+
+/// Each post buys a local resource for one gold nugget, and sells a
+/// profession-specific stack. Both exchanges draw from the same supply.
+#[derive(Debug, Clone, Copy)]
+pub struct Offer {
+    pub buys: Stack,
+    pub price: u8,
+    pub sells: Stack,
+}
+
+fn stack(id: u16, count: u8) -> Stack {
+    Stack {
+        count,
+        ..Stack::one(id)
+    }
+}
+
+impl Profession {
+    pub fn offer(self) -> Option<Offer> {
+        use Profession::*;
+        let (item, count, price, goods, quantity) = match self {
+            Unemployed | Nitwit => return None,
+            Armorer => (263, 15, 5, 306, 1),
+            Butcher => (319, 7, 1, 320, 5),
+            Cartographer => (339, 24, 7, 345, 1),
+            Cleric => (367, 32, 1, 331, 2),
+            Farmer => (296, 20, 1, 297, 6),
+            Fisherman => (287, 20, 1, 350, 6),
+            Fletcher => (280, 32, 1, 262, 16),
+            Leatherworker => (334, 6, 3, 300, 1),
+            Librarian => (339, 24, 9, 47, 1),
+            Mason => (337, 10, 1, 336, 10),
+            Shepherd => (35, 18, 2, 359, 1),
+            Toolsmith => (263, 15, 1, 274, 1),
+            Weaponsmith => (263, 15, 3, 258, 1),
+        };
+        Some(Offer {
+            buys: stack(item, count),
+            price,
+            sells: stack(goods, quantity),
+        })
+    }
+}
+
+impl Offer {
+    pub fn exchange(self, hand: Stack) -> Option<(Stack, Stack)> {
+        if !hand.valid() || hand.meta != 0 {
+            return None;
+        }
+        let (cost, goods) = if hand.id == GOLD {
+            (stack(GOLD, self.price), self.sells)
+        } else if hand.id == self.buys.id {
+            (self.buys, Stack::one(GOLD))
+        } else {
+            return None;
+        };
+        (hand.count >= cost.count).then_some((cost, goods))
+    }
+}
+
+/// A workshop uses existing blocks. Distinct bases let settlements assign
+/// familiar benches without competing for the same table.
+fn workshop(w: &World, [x, y, z]: Cell) -> Option<Profession> {
+    use Profession::*;
+    if !(1..HEIGHT as i32).contains(&y) {
+        return None;
+    }
+    let top = w.loaded_block([x, y, z])?.launch_id();
+    let support = w.loaded_block([x, y - 1, z])?.launch_id();
+    Some(match (top, support) {
+        (61 | 62, 42) => Armorer,
+        (61 | 62, 17) => Butcher,
+        (58, 20) => Cartographer,
+        (117, _) => Cleric,
+        (58, 86) => Farmer,
+        (54, 5) => Fisherman,
+        (58, 13) => Fletcher,
+        (118, _) => Leatherworker,
+        (47, 5) => Librarian,
+        (58, 1) => Mason,
+        (58, 35) => Shepherd,
+        (58, 42) => Toolsmith,
+        (61 | 62, 4) => Weaponsmith,
+        _ => return None,
+    })
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub(in crate::life) struct Career {
+    site: Option<Cell>,
+    traded: bool,
+    used: u8,
+    last_supply: Option<u64>,
+    #[serde(default)]
+    experience: u8,
+}
+
+impl Career {
+    // The local market offers one pair of exchanges per profession.
+    // A sale of resources awards two points, a purchase one. Promotion
+    // restores health without changing prices behind the buyer's back.
+    fn advance(&mut self, payment: u16) -> bool {
+        let before = self.experience;
+        self.experience = before
+            .saturating_add(if payment == GOLD { 1 } else { 2 })
+            .min(250);
+        [10, 70, 150, 250]
+            .into_iter()
+            .any(|threshold| before < threshold && self.experience >= threshold)
+    }
+}
+
+fn shift(time: u64) -> Option<u64> {
+    let hour = time % DAY;
+    (2_000..9_000)
+        .contains(&hour)
+        .then(|| (time / DAY) * 2 + u64::from(hour >= 5_500))
+}
+
+fn reachable(w: &mut World, begin: Point, site: Cell) -> bool {
+    let end = site.map(|v| v as f32 + 0.5);
+    let start = above(begin, 1.);
+    let gap = dist(start, end);
+    if gap > 4. {
+        return false;
+    }
+    // Stop outside the workstation itself. The rest of the segment must
+    // be clear, including a separating wall between two adjacent shops.
+    let longest = (0..3).map(|i| (end[i] - start[i]).abs()).fold(0., f32::max);
+    if longest < 0.5 {
+        return false;
+    }
+    let edge = std::array::from_fn(|i| end[i] + (start[i] - end[i]) * 0.501 / longest);
+    clear_line(w, start, edge)
+}
+
+impl Life {
+    pub(in crate::life::wildlife) fn assign_work(&mut self, w: &mut World, mobs: &[(usize, Mob)]) {
+        let mut workers = Vec::new();
+        let miller = self.mill.as_ref().and_then(|m| m.trader);
+        for &(index, m) in mobs {
+            if m.kind != Creature::Villager {
+                continue;
+            }
+            // A resident in an older save may already be roaming. Check
+            // the nearby posts immediately, before that walk carries them
+            // out of range during the first second back in the village.
+            let newcomer = self.entities[index].fleece == 0;
+            if newcomer {
+                arrival(w, &mut self.entities[index], false);
+            }
+            if !m.young
+                && miller != Some(m.id)
+                && (newcomer || self.time % 20 == m.id % 20 || !self.brains.contains_key(&m.id))
+            {
+                workers.push((index, m));
+            }
+        }
+        if workers.is_empty() {
+            return;
+        }
+        workers.sort_unstable_by_key(|(_, m)| m.id);
+        let mut taken: BTreeMap<_, _> = self
+            .careers
+            .iter()
+            .filter_map(|(&id, c)| Some((c.site?, id)))
+            .collect();
+        let now = self.world_time();
+        for (index, m) in workers {
+            let e = &mut self.entities[index];
+            let mut look = e.villager().unwrap();
+            if look.profession == Profession::Nitwit {
+                continue;
+            }
+            let mut career = self.careers.remove(&m.id).unwrap_or_else(|| {
+                // If a legacy host resaved a modern world, it retained the
+                // public identity but not career records. Keep that identity.
+                Career {
+                    traded: look.profession.offer().is_some(),
+                    used: if e.sold_out() { STOCK } else { 0 },
+                    ..Default::default()
+                }
+            });
+            if let Some(p) = career.site {
+                // Do not generate distant columns to revoke an absent site.
+                if w.loaded_block(p).is_some()
+                    && (workshop(w, p) != Some(look.profession) || taken.get(&p) != Some(&m.id))
+                {
+                    if taken.get(&p) == Some(&m.id) {
+                        taken.remove(&p);
+                    }
+                    career.site = None;
+                    if !career.traded {
+                        look.profession = Profession::Unemployed;
+                    }
+                }
+            }
+            if career.site.is_none() && now % DAY < 12_000 {
+                let [x, y, z] = cell(m.at);
+                let mut best = None;
+                for dx in -2..=2 {
+                    for dz in -2..=2 {
+                        for dy in -1..=2 {
+                            let p = [x + dx, y + dy, z + dz];
+                            if taken.contains_key(&p) {
+                                continue;
+                            }
+                            let Some(job) = workshop(w, p) else { continue };
+                            if career.traded && job != look.profession {
+                                continue;
+                            }
+                            let d = dist(above(m.at, 1.), p.map(|v| v as f32 + 0.5));
+                            if best.is_none_or(|(limit, _, _)| d < limit) && reachable(w, m.at, p) {
+                                best = Some((d, p, job));
+                            }
+                        }
+                    }
+                }
+                if let Some((_, site, job)) = best {
+                    taken.insert(site, m.id);
+                    career.site = Some(site);
+                    look.profession = job;
+                }
+            }
+            if let Some(period) = shift(now)
+                && career.last_supply != Some(period)
+                && let Some(site) = career.site
+                && reachable(w, m.at, site)
+            {
+                career.used = 0;
+                career.last_supply = Some(period);
+            }
+            e.fleece = look.code() | if career.used >= STOCK { EXHAUSTED } else { 0 };
+            if career.site.is_some() || career.traded {
+                self.careers.insert(m.id, career);
+            }
+        }
+    }
+
+    pub(in crate::life::wildlife) fn workplace(&self, m: Mob) -> Option<Point> {
+        if m.kind != Creature::Villager || m.young || shift(self.world_time()).is_none() {
+            return None;
+        }
+        let [x, _, z] = center(self.careers.get(&m.id)?.site?);
+        let dx = m.at[0] - x;
+        let dz = m.at[2] - z;
+        let span = dx.hypot(dz);
+        if span <= 1.1 {
+            return Some(m.at);
+        }
+        Some([x + dx * 1.1 / span, m.at[1], z + dz * 1.1 / span])
+    }
+
+    pub(in crate::life::wildlife) fn may_court(&self, m: Mob) -> bool {
+        self.world_time() % DAY < 12_000
+            && self.workplace(m).is_none()
+            && !self
+                .mill
+                .as_ref()
+                .is_some_and(|mill| mill.trader == Some(m.id))
+    }
+
+    // The host and the player hint use the identical nearest-body test.
+    pub fn villager_target(
+        &self,
+        w: &mut World,
+        p: &Player,
+        target: Option<Cell>,
+    ) -> Option<&Entity> {
+        if !self.entities.iter().any(|e| e.villager().is_some()) {
+            return None;
+        }
+        let index = self.nearest_animal(
+            w,
+            p.feet,
+            p.eye().to_array(),
+            p.forward().to_array(),
+            target,
+        )?;
+        let e = &self.entities[index];
+        e.villager()?;
+        clear_line(
+            w,
+            p.eye().to_array(),
+            above(
+                e.at,
+                if matches!(e.body, Body::Young(_)) {
+                    0.5
+                } else {
+                    1.
+                },
+            ),
+        )
+        .then_some(e)
+    }
+
+    pub(in crate::life) fn villager_use(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        aim: Aim,
+        index: usize,
+        player: Option<&Player>,
+    ) -> bool {
+        let e = &self.entities[index];
+        let Some(look) = e.villager() else {
+            return false;
+        };
+        if self
+            .mill
+            .as_ref()
+            .is_some_and(|mill| mill.trader == Some(e.id))
+        {
+            return false;
+        }
+        let Some(hand) = a.pack.items.belt[aim.slot] else {
+            return true;
+        };
+        let eye = player.map_or_else(|| above(aim.feet, 1.62), |p| p.eye().to_array());
+        if matches!(e.body, Body::Young(_)) || !clear_line(w, eye, above(e.at, 1.)) {
+            return true;
+        }
+        let id = e.id;
+        let pos = e.at;
+        if hand.id == BREAD && hand.meta == 0 && hand.valid() && hand.count >= 3 {
+            if !self
+                .environment
+                .cooldown
+                .get(&id)
+                .is_some_and(|&t| t > self.time)
+                && !self
+                    .environment
+                    .love
+                    .get(&id)
+                    .is_some_and(|&t| t > self.time)
+            {
+                for _ in 0..3 {
+                    consume(&mut a.pack.items.belt[aim.slot]);
+                }
+                a.journal.use_item(BREAD);
+                self.environment.love.insert(id, self.time + 600);
+                self.families.fed(id, a.owner);
+                a.interaction.tell(Feedback::Fed, self.time);
+            }
+            return true;
+        }
+        if a.mode == Mode::Creative || e.sold_out() {
+            return true;
+        }
+        let Some((cost, goods)) = look.profession.offer().and_then(|o| o.exchange(hand)) else {
+            return true;
+        };
+        let Some(career) = self.careers.get_mut(&id) else {
+            return true;
+        };
+        if career.used >= STOCK
+            || (!career.traded
+                && career.site.and_then(|site| workshop(w, site)) != Some(look.profession))
+        {
+            return true;
+        }
+        // The payment may free a slot. Never lose an item, spill the
+        // purchased stack, or lock a profession on a failed insertion.
+        let mut inventory = a.pack.items.clone();
+        for _ in 0..cost.count {
+            consume(&mut inventory.belt[aim.slot]);
+        }
+        if inventory.insert(goods).is_some() {
+            return true;
+        }
+        a.pack.items = inventory;
+        a.journal.use_item(cost.id);
+        career.traded = true;
+        career.used += 1;
+        if career.used == STOCK {
+            self.entities[index].fleece |= EXHAUSTED;
+        }
+        if career.advance(cost.id) {
+            self.alchemy.grant_regeneration(id, 200);
+        }
+        // An adult that is still willing to breed drops five extra points.
+        let willing = self
+            .environment
+            .love
+            .get(&id)
+            .is_some_and(|&until| until > self.time);
+        let xp = if willing { 8 } else { 3 } + (mix(id ^ self.time.rotate_left(17)) % 4) as u32;
+        self.encounter.drop_experience(xp, pos, self.time);
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn villager_promotions_trigger_once_even_when_sales_cross_a_threshold() {
+        let mut career = Career::default();
+        assert!(!career.advance(GOLD));
+        let mut reached = Vec::new();
+        for _ in 0..140 {
+            if career.advance(296) {
+                reached.push(career.experience);
+            }
+        }
+        assert_eq!(reached, [11, 71, 151, 250]);
+        assert_eq!(career.experience, 250);
+        assert!(!career.advance(GOLD));
+    }
+}

@@ -227,7 +227,7 @@ impl Life {
         )
     }
 
-    fn nearest_animal(
+    pub(super) fn nearest_animal(
         &self,
         w: &mut World,
         feet: Point,

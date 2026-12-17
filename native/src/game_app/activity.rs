@@ -14,6 +14,52 @@ use rustcraft_survival::{
     progress::Mode,
 };
 
+fn village_prompt(
+    e: &rustcraft_survival::life::Entity,
+    hand: Option<Stack>,
+    mode: Mode,
+    press: &str,
+) -> String {
+    use rustcraft_survival::{labels::name, life::Body};
+    let look = e.villager().expect("villager target");
+    let origin = look.origin.name();
+    if matches!(e.body, Body::Young(_)) {
+        return format!("{origin} child · Growing up");
+    }
+    let title = format!("{origin} · {}", look.profession.name());
+    if hand.is_some_and(|s| s.id == 297) {
+        return format!("{title} · {press} with 3 bread to feed");
+    }
+    let Some(offer) = look.profession.offer() else {
+        return format!("{title} · Feed 3 bread");
+    };
+    if mode == Mode::Creative {
+        return format!("{title} · Trade in Survival");
+    }
+    if e.sold_out() {
+        return format!("{title} · Sold out · Restocks at work");
+    }
+    let label = |s: Stack| format!("{} × {}", s.count, name(Some(s)));
+    if let Some((cost, goods)) = hand.and_then(|s| offer.exchange(s)) {
+        return format!(
+            "{title} · {press} to trade {} for {}",
+            label(cost),
+            label(goods)
+        );
+    }
+    format!(
+        "{title} · Buys {} for 1 nugget · Sells {} for {} gold {}",
+        label(offer.buys),
+        label(offer.sells),
+        offer.price,
+        if offer.price == 1 {
+            "nugget"
+        } else {
+            "nuggets"
+        }
+    )
+}
+
 fn ease(x: f32) -> f32 {
     let t = x.clamp(0., 1.);
     t * t * (3. - 2. * t)
@@ -383,6 +429,19 @@ impl Desktop {
                 other => notice_text(other).to_owned(),
             }
         } else if self.explorer.mount.is_none()
+            && let Some(e) = {
+                let mut p = self.player;
+                p.feet = (glam::Vec3::from(p.feet) + self.remote.offset).to_array();
+                self.life.villager_target(&mut self.world, &p, target)
+            }
+            && !self
+                .life
+                .mill
+                .as_ref()
+                .is_some_and(|m| m.trader == Some(e.id))
+        {
+            village_prompt(e, stack, self.explorer.mode, press)
+        } else if self.explorer.mount.is_none()
             && let Some(id) = held
             && let Some(kind) = {
                 let mut p = self.player;
@@ -466,6 +525,33 @@ impl Desktop {
 mod tests {
     use super::*;
     use rustcraft_survival::Stack;
+
+    #[test]
+    fn villager_prompt_shows_the_exchange_and_hides_offers_for_children() {
+        use rustcraft_survival::life::{
+            Body, Creature, Life,
+            villagers::{Origin, Outfit, Profession},
+        };
+        let mut life = Life::default();
+        life.entity([0.; 3], Body::Creature(Creature::Villager), 20);
+        let e = &mut life.entities[0];
+        e.fleece = Outfit {
+            origin: Origin::Desert,
+            profession: Profession::Farmer,
+        }
+        .code();
+        let coins = Some(Stack::one(371));
+        let hint = village_prompt(e, coins, Mode::Survival, "Tap Use");
+        for term in ["Desert", "Farmer", "Tap Use", "Bread"] {
+            assert!(hint.contains(term), "{hint}");
+        }
+        assert!(village_prompt(e, None, Mode::Survival, "Right-click").contains("Buys"));
+        assert!(village_prompt(e, coins, Mode::Creative, "Tap Use").contains("Trade in Survival"));
+        e.fleece |= 128;
+        assert!(village_prompt(e, coins, Mode::Survival, "Tap Use").contains("Sold out"));
+        e.body = Body::Young(Creature::Villager);
+        assert!(village_prompt(e, coins, Mode::Survival, "Tap Use").contains("child"));
+    }
 
     #[test]
     fn placement_and_aim_hints_leave_with_the_hand_that_triggered_them() {

@@ -125,6 +125,9 @@ impl Life {
             && self.local_count(pos, kind, 32.) < 3
         {
             self.spawn_with_fleece(pos, kind, h);
+            if kind == Creature::Villager {
+                villagers::arrival(w, self.entities.last_mut().unwrap(), true);
+            }
         }
     }
 

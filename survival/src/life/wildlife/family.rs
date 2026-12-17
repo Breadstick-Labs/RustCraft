@@ -115,6 +115,7 @@ impl Life {
             self.families.pairs.clear();
             return result;
         }
+        let env = &self.environment;
         let ready: BTreeMap<_, _> = mobs
             .iter()
             .copied()
@@ -128,6 +129,7 @@ impl Life {
                     })
                     && match m.kind {
                         Sheep | Cow | Chicken | Mooshroom | Pig => true,
+                        Villager => self.may_court(m),
                         Wolf => {
                             m.owner.is_some()
                                 && !env.sitting.contains(&m.id)
@@ -305,7 +307,14 @@ impl Life {
                 self.families.pairs.insert(id, (other, ticks));
                 continue;
             };
-            let fleece = if kind == Creature::Sheep {
+            let fleece = if kind == Creature::Villager {
+                // Recheck capacity on a one-second cadence in a full village.
+                if !self.time.is_multiple_of(20) || !self.spare_bed(w, at) {
+                    self.families.pairs.insert(id, (other, ticks));
+                    continue;
+                }
+                villagers::child(w, at, a, b, self.time)
+            } else if kind == Creature::Sheep {
                 let parent = if mix(id ^ other ^ self.time) & 1 == 0 {
                     a
                 } else {

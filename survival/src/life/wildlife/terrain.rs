@@ -83,7 +83,8 @@ impl Mob {
         use Creature::*;
         let adult = match self.kind {
             Enderman => 2.7,
-            Zombie | Skeleton | SnowGolem | Villager | Pigman => 1.8,
+            Villager => return if self.young { 0.98 } else { 1.95 },
+            Zombie | Skeleton | SnowGolem | Pigman => 1.8,
             Ghast => 1.9,
             Creeper | Blaze => 1.6,
             Spider | CaveSpider | Silverfish => 0.65,
@@ -96,6 +97,13 @@ impl Mob {
     pub(super) fn radius(self) -> f32 {
         use Creature::*;
         match self.kind {
+            Villager => {
+                if self.young {
+                    0.245
+                } else {
+                    0.3
+                }
+            }
             _ if self.young => 0.18,
             Chicken | CaveSpider | Silverfish => 0.2,
             Ghast => 0.95,

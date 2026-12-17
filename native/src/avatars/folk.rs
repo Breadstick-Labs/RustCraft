@@ -27,15 +27,24 @@ const SHOULDER: u32 = 6;
 const HIGH_SHOULDER: u32 = 8;
 const REACH: u32 = 10;
 
-pub(super) fn draw(vertices: &mut Vec<Vertex>, at: Point, kind: Creature, ornate: bool) {
+pub(super) fn draw(
+    vertices: &mut Vec<Vertex>,
+    at: Point,
+    kind: Creature,
+    ornate: bool,
+    appearance: u8,
+    young: bool,
+) {
     let start = vertices.len();
     let mut model = Model { vertices };
-    let scale = if ornate || kind == Creature::Enderman {
+    let scale = if ornate || matches!(kind, Creature::Enderman | Creature::Villager) {
         1. / 32.
     } else {
         1.8 / 32.
     };
-    if !ornate {
+    if kind == Creature::Villager {
+        village::resident(&mut model, appearance, young, ornate);
+    } else if !ornate {
         classic::draw(&mut model, kind);
     } else {
         match kind {
@@ -44,7 +53,6 @@ pub(super) fn draw(vertices: &mut Vec<Vertex>, at: Point, kind: Creature, ornate
             Creature::Skeleton => foundry::scout(&mut model),
             Creature::Enderman => lantern::watcher(&mut model),
             Creature::SnowGolem => lantern::porter(&mut model),
-            Creature::Villager => village::artisan(&mut model),
             _ => unreachable!("unexpected biped {kind:?}"),
         }
     }

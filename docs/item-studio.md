@@ -104,6 +104,8 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ```sh
 ./rustcraft-studio actors list
 ./rustcraft-studio preview mob:Wolf wolf.png iso
+./rustcraft-studio preview mob:Villager librarian.png biome Taiga job Librarian walk frame 7
+./rustcraft-studio preview mob:Villager child.png young biome Snowy
 ./rustcraft-studio --look storybook preview mob:Wolf wolf-book.png iso
 ./rustcraft-studio preview mob:Sheep lamb.png young dye 3 walk side frame 7
 ./rustcraft-studio preview mob:Sheep shorn.png young dye 3 shorn walk side frame 7
@@ -113,6 +115,8 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ```
 
 `actors list` prints JSON with case-sensitive keys and the `young`, `fleece` and `walk` options supported by each mob. The default view is isolated in daylight at the angled preset, frame 0. Pick one of `front`, `side`, `back` or `iso` to change the starting angle. On a turntable, `frame N` rotates the camera from that angle. Use `young` for either a young or small form. Only sheep accept `dye 0` through `dye 15` and `shorn`.
+
+For a villager, choose **Appearance** in Actors to change the region and the adult job. The `biomes` and `professions` arrays in `actors list` give the accepted names. A young villager wears the regional outfit without a job. The default adult is unemployed and wears the plains outfit.
 
 ## Test a terrain pack
 

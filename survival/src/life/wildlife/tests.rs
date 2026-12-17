@@ -135,3 +135,5 @@ fn ticks(life: &mut Life, w: &mut World, player: Point, count: usize) {
         life.tick(w, &[player]);
     }
 }
+
+mod villager_cases;

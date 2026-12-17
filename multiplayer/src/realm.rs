@@ -55,6 +55,8 @@ mod stress;
 #[cfg(test)]
 mod vessel_tests;
 #[cfg(test)]
+mod villager_tests;
+#[cfg(test)]
 mod wash_tests;
 #[cfg(test)]
 mod wildlife_tests;

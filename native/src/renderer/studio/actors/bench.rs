@@ -297,6 +297,25 @@ impl Workbench {
                 });
                 if *kind == Creature::Sheep {
                     wool(ui, fleece);
+                } else if *kind == Creature::Villager {
+                    let mut outfit = Outfit::from_code(*fleece, *young);
+                    egui::ComboBox::from_id_salt("birthplace")
+                        .selected_text(outfit.origin.name())
+                        .show_ui(ui, |ui| {
+                            for &v in Origin::ALL {
+                                ui.selectable_value(&mut outfit.origin, v, v.name());
+                            }
+                        });
+                    if !*young {
+                        egui::ComboBox::from_id_salt("profession")
+                            .selected_text(outfit.profession.name())
+                            .show_ui(ui, |ui| {
+                                for &v in Profession::ALL {
+                                    ui.selectable_value(&mut outfit.profession, v, v.name());
+                                }
+                            });
+                    }
+                    *fleece = outfit.code();
                 }
             }
             Actor::Mob(_) => {

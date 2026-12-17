@@ -160,11 +160,13 @@ impl Life {
                         Pig | Squid => (0.45, 0.95),
                         Cow | Mooshroom | Sheep => (0.45, 1.4),
                         Enderman => (0.3, 2.9),
+                        Villager => (0.3, 1.95),
                         Ghast => (2., 4.),
                         Slime | MagmaCube => (0.55, 1.1),
                         _ => (0.3, 1.9),
                     },
                     Body::Young(Slime | MagmaCube) => (0.3, 0.55),
+                    Body::Young(Villager) => (0.245, 0.98),
                     _ => return None,
                 };
                 let d = contact(eye, dir, e.at, radius + 0.1, height + 0.1)?;

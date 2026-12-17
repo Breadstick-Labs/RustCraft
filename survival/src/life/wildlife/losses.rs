@@ -101,6 +101,7 @@ impl Life {
         self.environment.sitting.remove(&id);
         self.environment.shorn.remove(&id);
         self.families.forget(id);
+        self.careers.remove(&id);
         self.creature_recovery.remove(&id);
         self.creeper_fuses.remove(&id);
         self.brains.remove(&id);

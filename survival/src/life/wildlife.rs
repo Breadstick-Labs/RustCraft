@@ -19,6 +19,7 @@ mod spawners;
 mod terrain;
 #[cfg(test)]
 mod tests;
+pub mod villagers;
 
 pub(super) use brain::Brain;
 use brain::{Goal, Plan};
@@ -294,6 +295,7 @@ impl Life {
 
         let targets = self.lead_targets(w, players);
         let mobs = self.prepare_mobs(w, players, night);
+        self.assign_work(w, &mobs);
         let partners = self.partners(w, &mobs);
         let mut actions = Vec::new();
         let mut searches = DETOURS_PER_TICK;
@@ -302,6 +304,11 @@ impl Life {
         let first = (now as usize).wrapping_mul(usize::from(DETOURS_PER_TICK)) % mobs.len().max(1);
         for &(index, me) in mobs[first..].iter().chain(&mobs[..first]) {
             let mate = partners.get(&me.id).map(|&(_, mate)| mate.at);
+            let work = self
+                .mill
+                .as_ref()
+                .and_then(|mill| mill.destination(me.id, me.at))
+                .or_else(|| self.workplace(me));
             let e = &mut self.entities[index];
             let senses = Senses {
                 lead: targets.get(&me.id).copied(),
@@ -314,10 +321,7 @@ impl Life {
                 night,
                 sunny: sunny && !self.alchemy.fireproof(me.id),
                 sitting: self.environment.sitting.contains(&me.id),
-                work: self
-                    .mill
-                    .as_ref()
-                    .and_then(|mill| mill.destination(me.id, me.at)),
+                work,
                 ridden: self.saddles.get(&me.id).is_some_and(|seat| {
                     seat.is_some_and(|(_, last)| now.saturating_sub(last) <= 5)
                 }),
@@ -474,6 +478,7 @@ impl Life {
             .map(|e| e.id)
             .collect();
         self.brains.retain(|id, _| living.contains(id));
+        self.careers.retain(|id, _| living.contains(id));
         self.charged_creepers.retain(|id| living.contains(id));
         self.creeper_fuses.retain(|id, _| living.contains(id));
         let env = &mut self.environment;

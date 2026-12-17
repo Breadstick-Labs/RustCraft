@@ -7,7 +7,14 @@ use super::*;
 use anyhow::{Context, Result, bail, ensure};
 pub(super) use bench::Workbench;
 use display::Display;
-use rustcraft_survival::{dragon::Dragon, encounter, life::Creature};
+use rustcraft_survival::{
+    dragon::Dragon,
+    encounter,
+    life::{
+        Creature,
+        villagers::{Origin, Outfit, Profession},
+    },
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mob {
@@ -74,6 +81,40 @@ impl Mob {
         } = &mut mob
         {
             *age = young;
+            if *kind == Creature::Villager {
+                let (mut biome, mut job) = (None, None);
+                while let Some(opt) = words.next() {
+                    match opt {
+                        "biome" if biome.is_none() => {
+                            biome = Some(
+                                words
+                                    .next()
+                                    .and_then(Origin::named)
+                                    .context("choose a Villager biome from actors list")?,
+                            )
+                        }
+                        "job" if job.is_none() && !young => {
+                            job = Some(
+                                words
+                                    .next()
+                                    .and_then(Profession::named)
+                                    .context("choose a Villager job from actors list")?,
+                            )
+                        }
+                        _ => bail!(
+                            "invalid or duplicate '{opt}'. Villager takes a biome and adults may have a job"
+                        ),
+                    }
+                }
+                if biome.is_some() || job.is_some() {
+                    *fleece = Outfit {
+                        origin: biome.unwrap_or(Origin::Plains),
+                        profession: job.unwrap_or(Profession::Unemployed),
+                    }
+                    .code();
+                }
+                return Ok(mob);
+            }
             let mut dye = false;
             while let Some(opt) = words.next() {
                 ensure!(
@@ -304,11 +345,25 @@ impl Actor {
                     "mob"
                 };
                 let mut line = format!("{form} fern {}", mob.name());
-                if mob.fleece() & 15 != 0 {
-                    line.push_str(&format!(" dye {}", mob.fleece() & 15));
-                }
-                if mob.fleece() & 16 != 0 {
-                    line.push_str(" shorn");
+                if let Mob::Creature {
+                    kind: Creature::Villager,
+                    young,
+                    fleece,
+                } = mob
+                    && fleece != 0
+                {
+                    let outfit = Outfit::from_code(fleece, young);
+                    line.push_str(&format!(" biome {}", outfit.origin.name()));
+                    if !young {
+                        line.push_str(&format!(" job {}", outfit.profession.name()));
+                    }
+                } else {
+                    if mob.fleece() & 15 != 0 {
+                        line.push_str(&format!(" dye {}", mob.fleece() & 15));
+                    }
+                    if mob.fleece() & 16 != 0 {
+                        line.push_str(" shorn");
+                    }
                 }
                 let y = if matches!(
                     mob,
@@ -365,12 +420,23 @@ pub(super) fn listing() -> serde_json::Value {
     let mut projectiles = Vec::new();
     for actor in Actor::all() {
         if actor.is_mob() {
-            mobs.push(json!({
+            let mut row = json!({
                 "name":actor.name(),"key":actor.key(),
                 "young":matches!(actor,Actor::Mob(Mob::Creature{..})),
                 "fleece":matches!(actor,Actor::Mob(Mob::Creature{kind:Creature::Sheep,..})),
                 "walk":actor.walks()
-            }));
+            });
+            if matches!(
+                actor,
+                Actor::Mob(Mob::Creature {
+                    kind: Creature::Villager,
+                    ..
+                })
+            ) {
+                row["biomes"] = json!(Origin::ALL);
+                row["professions"] = json!(Profession::ALL);
+            }
+            mobs.push(row);
         } else {
             projectiles.push(json!({"name":actor.name(),"key":actor.key()}));
         }

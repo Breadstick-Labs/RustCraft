@@ -12,11 +12,14 @@ pub(super) fn hatchling(kind: Creature, feet: Point, roll: u64) -> Mob {
 }
 
 impl Life {
-    pub(super) fn spawn_hatchling(&mut self, mob: Mob, roll: u64) {
+    pub(super) fn spawn_hatchling(&mut self, w: &World, mob: Mob, roll: u64) {
         if mob.young {
             self.entity(mob.at, Body::Young(mob.kind), 2);
         } else {
             self.spawn_with_fleece(mob.at, mob.kind, roll);
+            if mob.kind == Creature::Villager {
+                villagers::arrival(w, self.entities.last_mut().unwrap(), false);
+            }
         }
     }
 
@@ -81,9 +84,13 @@ impl Life {
             && let Some(feet) =
                 self.newborn_landing(w, Mob::unowned(kind, parent.at, true), [parent.at; 2])
         {
-            let fleece = parent.fleece & 15;
+            let fleece = if kind == Villager {
+                villagers::Outfit::from_code(parent.fleece, true).code()
+            } else {
+                parent.fleece & 15
+            };
             self.entity(feet, Body::Young(kind), kind.max_hp());
-            if kind == Sheep {
+            if matches!(kind, Sheep | Villager) {
                 self.entities.last_mut().unwrap().fleece = fleece;
             }
             consume(&mut actor.pack.items.belt[slot]);
@@ -174,7 +181,7 @@ impl Life {
         // Peaceful removes hostile hatches immediately, before a host can
         // advertise them to peers. A successful use still costs an egg.
         if !peaceful {
-            self.spawn_hatchling(mob, roll);
+            self.spawn_hatchling(w, mob, roll);
         }
         true
     }

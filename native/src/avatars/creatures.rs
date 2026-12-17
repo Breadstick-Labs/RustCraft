@@ -14,12 +14,10 @@ pub enum CreatureModel {
 
 impl CreatureModel {
     pub fn of(entity: &Entity) -> Option<Self> {
-        let fleece = |kind| {
-            if kind == Creature::Sheep {
-                entity.fleece & 31
-            } else {
-                0
-            }
+        let fleece = |kind| match kind {
+            Creature::Sheep => entity.fleece & 31,
+            Creature::Villager => entity.villager().expect("villager body").code(),
+            _ => 0,
         };
         Some(match entity.body {
             Body::Creature(kind) => Self::Adult(kind, fleece(kind)),
@@ -49,7 +47,7 @@ impl CreatureModel {
                 animals::draw(vertices, at, kind, fleece, young, ornate);
             }
             Enderman | Pigman | Skeleton | SnowGolem | Villager | Zombie => {
-                folk::draw(vertices, at, kind, ornate);
+                folk::draw(vertices, at, kind, ornate, fleece, young);
             }
             Blaze | CaveSpider | Creeper | Ghast | MagmaCube | Silverfish | Slime | Spider
             | Squid => {
@@ -60,7 +58,7 @@ impl CreatureModel {
             // Keep the feet at their anchor, including on the smaller
             // split bodies. Scale after applying the calf/chick markings.
             let scale = match kind {
-                Slime | MagmaCube => 0.5,
+                Slime | MagmaCube | Villager => 0.5,
                 _ => 0.58,
             };
             for vertex in &mut vertices[start..] {

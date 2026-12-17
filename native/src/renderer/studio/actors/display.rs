@@ -65,6 +65,13 @@ impl Display {
             match opt {
                 "young" if !young => young = true,
                 "shorn" => appearance.push_str(" shorn"),
+                "biome" | "job" => {
+                    let value = opts
+                        .next()
+                        .filter(|v| v.split_whitespace().count() == 1)
+                        .context("choose a Villager biome or job from actors list")?;
+                    appearance.push_str(&format!(" {opt} {value}"));
+                }
                 "dye" => {
                     let n = opts
                         .next()
@@ -102,7 +109,7 @@ impl Display {
         }
         if young || !appearance.is_empty() {
             let Actor::Mob(mob) = display.actor else {
-                bail!("Young and fleece options are unavailable for this model")
+                bail!("Age and appearance options are unavailable for this model")
             };
             display.actor = Actor::Mob(Mob::parse(&format!("{}{appearance}", mob.name()), young)?);
         }
@@ -168,7 +175,7 @@ impl Display {
             young,
             fleece,
         }) = self.actor
-            && (young || fleece & 16 != 0)
+            && (young || kind == Creature::Sheep && fleece & 16 != 0)
         {
             let mut adult = life.entities[0].clone();
             adult.body = Body::Creature(kind);
