@@ -39,8 +39,14 @@ pub struct ColumnVertex {
     material: u16,
 }
 impl ColumnVertex {
-    pub(crate) fn water(&self) -> bool {
-        matches!((self.material & 511) / 3, 8 | 9)
+    /// The glass tint flag shares the water pass, packed just above
+    /// the nine atlas bits. Clear glass still cuts out its opaque rim.
+    pub(crate) fn translucent(&self) -> bool {
+        match (self.material & 511) / 3 {
+            8 | 9 => true,
+            20 | 102 => self.material & 512 != 0,
+            _ => false,
+        }
     }
 
     // See the column vertex entry point in voxel.wgsl.
@@ -113,6 +119,8 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     match block.launch_id() {
         0 => return 0,
         159 | 172 => return VARIANT_TINT | (82 * 3 + face),
+        160 => return VARIANT_TINT | (102 * 3 + face),
+        253 => return VARIANT_TINT | (20 * 3 + face),
         235 => return crate::textures::glaze::CLAY,
         251 => return VARIANT_TINT | 1,
         252 => return VARIANT_TINT | 2,
@@ -192,6 +200,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             61 | 62 => [0.32, 0.34, 0.34],
             26 => [0.7, 0.18, 0.16],
             35 => [0.86, 0.87, 0.81],
+            160 | 253 => {
+                crate::item_art::DYES[usize::from(block.variant())].map(|v| f32::from(v) / 255.)
+            }
             159 | 172 => rustcraft_voxel::maps::TERRACOTTA[if block.launch_id() == 172 {
                 16
             } else {
@@ -320,7 +331,7 @@ pub(crate) const fn partial_block(b: Block) -> bool {
         || matches!(
             b.launch_id(),
             26 | 34 | 50 | 52 | 53 | 54 | 64 | 65 | 67 | 71 | 81 | 85 | 92 | 96 | 101 | 102 | 107
-                ..=109 | 111 | 113 | 114 | 117 | 118 | 122
+                ..=109 | 111 | 113 | 114 | 117 | 118 | 122 | 160
         )
 }
 mod details;
@@ -434,7 +445,7 @@ pub fn mesh_column(
     let field = rustcraft_voxel::lighting::ColumnLight::build(column, neighbors);
     let visible = visibility::Faces::new(size, column, &read);
     let mut mesh = Vec::new();
-    let mut water_mesh = Vec::new();
+    let mut translucent = Vec::new();
     let mut model_triangles = Vec::new();
     for axis in 0..3 {
         let u = (axis + 1) % 3;
@@ -468,10 +479,15 @@ pub fn mesh_column(
                             };
                             mask[here] = (block, light, 0);
                         } else if axis == 0 && positive {
-                            models::append(&mut mesh, pos, p, block, &read, &field);
+                            let out = if block.launch_id() == 160 {
+                                &mut translucent
+                            } else {
+                                &mut mesh
+                            };
+                            models::append(out, pos, p, block, &read, &field);
                             if let Some(bounds) = rustcraft_voxel::shape::cauldron_water(block) {
                                 models::basin_surface(
-                                    &mut water_mesh,
+                                    &mut translucent,
                                     pos,
                                     p,
                                     bounds,
@@ -525,7 +541,7 @@ pub fn mesh_column(
                             let mut outside = p;
                             outside[axis] += if positive { 1 } else { -1 };
                             water_face(
-                                &mut water_mesh,
+                                &mut translucent,
                                 pos,
                                 p,
                                 block,
@@ -537,6 +553,11 @@ pub fn mesh_column(
                         }
                     }
                     p[axis] += if positive { 1 } else { -1 };
+                    // The plane mask already clips solid neighbors. Different
+                    // colors retain their boundary, identical glass has none.
+                    if block.launch_id() == 253 && read(p) == block {
+                        continue;
+                    }
                     mask[here] = {
                         let outside_light = models::surface_light(p, axis, &field, &read);
                         let occlusion = if OCCLUDES[block as usize] {
@@ -589,8 +610,8 @@ pub fn mesh_column(
                     let color = color(block, axis, positive);
                     let face = face_index(block, axis, positive);
                     let tile = face_tile(block, face);
-                    let out = if block.is_water() {
-                        &mut water_mesh
+                    let out = if block.is_water() || block.launch_id() == 253 {
+                        &mut translucent
                     } else {
                         &mut mesh
                     };
@@ -617,7 +638,7 @@ pub fn mesh_column(
     }
     // Keep one GPU buffer per column. Water is a contiguous suffix drawn
     // after opaque terrain and actors so the riverbed and drops show through.
-    mesh.append(&mut water_mesh);
+    mesh.append(&mut translucent);
     (mesh, field.center())
 }
 
@@ -645,6 +666,49 @@ mod tests {
     }
 
     #[test]
+    fn mixed_glass_and_water_draw_after_solids_and_only_hide_matching_interfaces() {
+        use Block::*;
+        let mut world = World::with_generator(64, Generator::End);
+        let pos = ChunkPos::at(-516, 516);
+        let (x, y, z) = (-517, 110, 516);
+        world.set(x, y, z, RedStainedGlass);
+        world.set(x, y, z + 3, Glass);
+        world.set(x - 2, y, z + 3, Water);
+        world.set(x - 4, y, z + 3, BlueStainedGlassPane);
+        for (next, glass_faces, opaque_faces) in [
+            (RedStainedGlass, 0, 0),
+            (BlueStainedGlass, 2, 0),
+            (Stone, 0, 1),
+            (Air, 1, 0),
+            (Glass, 1, 1),
+        ] {
+            world.set(x + 1, y, z, next);
+            let (mesh, _) = mesh_column(pos, world.column(pos), [None; 8]);
+            let opaque = mesh.partition_point(|v| !v.translucent());
+            assert!(opaque > 0 && opaque < mesh.len() && opaque.is_multiple_of(4));
+            assert!(mesh[..opaque].iter().all(|v| !v.translucent()));
+            assert!(mesh[opaque..].iter().all(ColumnVertex::translucent));
+            for id in [Water.launch_id(), Glass.launch_id(), GlassPane.launch_id()] {
+                assert!(mesh[opaque..].iter().any(|v| (v.material & 511) / 3 == id));
+            }
+            let mut faces = [0, 0];
+            let (quads, tail) = mesh.as_chunks::<4>();
+            assert!(tail.is_empty());
+            for quad in quads {
+                if quad.iter().all(|v| {
+                    let [a, b, c] = v.position();
+                    a == (x + 1) as f32
+                        && (y as f32..=(y + 1) as f32).contains(&b)
+                        && (z as f32..=(z + 1) as f32).contains(&c)
+                }) {
+                    faces[usize::from(quad[0].translucent())] += 1;
+                }
+            }
+            assert_eq!(faces, [opaque_faces, glass_faces], "{next:?}");
+        }
+    }
+
+    #[test]
     fn wet_faces_share_edges_and_match_physics_across_the_column_boundary() {
         let mut w = World::with_generator(64, Generator::End);
         for level in 0..=7 {
@@ -660,9 +724,9 @@ mod tests {
             let i = usize::from(x < -512);
             neighbors[i] = Some(w.column(ChunkPos::at(if i == 0 { -513 } else { -512 }, 516)));
             let (mesh, _) = mesh_column(pos, &column, neighbors);
-            let start = mesh.iter().position(ColumnVertex::water).unwrap();
+            let start = mesh.iter().position(ColumnVertex::translucent).unwrap();
             assert!(start > 0 && start.is_multiple_of(4));
-            assert!(mesh[start..].iter().all(ColumnVertex::water));
+            assert!(mesh[start..].iter().all(ColumnVertex::translucent));
             for face in mesh[start..].as_chunks::<4>().0 {
                 let points = face.map(ColumnVertex::position);
                 // No vertical wall where the water crosses into another chunk.

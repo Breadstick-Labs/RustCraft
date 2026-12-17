@@ -113,7 +113,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         20 | 79 | 102 => [149, 202, 211],
         21 | 22 => [69, 102, 168],
         26 => DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
-        35 => DYES[(meta as usize) & 15],
+        35 | 160 | 253 => DYES[(meta as usize) & 15],
         159 => rustcraft_voxel::maps::TERRACOTTA[meta as usize & 15],
         172 => rustcraft_voxel::maps::TERRACOTTA[16],
         235 | 251 | 252 => crate::textures::concrete::pigment(id, meta as u8),
@@ -152,7 +152,7 @@ struct Icons {
 fn flat_icon_face(block: rustcraft_voxel::Block) -> Option<u32> {
     if block == rustcraft_voxel::Block::LilyPad {
         Some(1)
-    } else if crate::terrain::plant(block) || matches!(block.launch_id(), 65 | 101 | 102) {
+    } else if crate::terrain::plant(block) || matches!(block.launch_id(), 65 | 101 | 102 | 160) {
         Some(0)
     } else {
         None
@@ -700,4 +700,50 @@ fn glazed_icons_and_miniatures_address_the_same_four_rotations_in_both_looks() {
         }
     }
     assert_eq!(selectors.len(), 64);
+}
+
+#[test]
+fn glass_icons_and_tinted_pane_sheets_respect_builtin_and_player_masks() {
+    use crate::textures::Look;
+    use rustcraft_voxel::Block;
+    let custom = image::RgbaImage::from_fn(256, 384, |x, _| match x % 16 {
+        0 => image::Rgba([0, 0, 0, 255]),
+        1 => image::Rgba([255, 255, 255, 255]),
+        _ => image::Rgba([0, 0, 0, 0]),
+    });
+    for pack in [Look::Classic.terrain(), Look::Storybook.terrain(), custom] {
+        let original = pack.clone();
+        let (baked, visible) = icon_pixels(&pack);
+        assert_eq!(pack, original);
+        for (id, source) in [(160, 102), (253, 20)] {
+            for meta in 0..16 {
+                let b = Block::from_item(id, meta).unwrap();
+                assert!(visible[b as usize]);
+                assert_eq!(flat_icon_face(b), (id == 160).then_some(0));
+                let rgb = block_color(id, meta);
+                assert_eq!(rgb, DYES[meta as usize]);
+                let mut coverage = [false; 2];
+                for face in 0..3 {
+                    let src = source * 3 + face;
+                    let dst = b as u32 * 3 + face;
+                    assert_eq!(
+                        crate::terrain::source_tile(b, face),
+                        crate::terrain::VARIANT_TINT | src
+                    );
+                    for i in 0..256 {
+                        let sample = |tile: u32| (tile % 16 * 16 + i % 16, tile / 16 * 16 + i / 16);
+                        let alpha = pack[sample(src)][3];
+                        let out = baked[sample(dst)];
+                        assert_eq!(out[3], 87 + (138 * u16::from(alpha) / 255) as u8);
+                        if alpha == 0 {
+                            coverage[0] = true;
+                            assert_eq!(out.0[..3], rgb);
+                        }
+                        coverage[1] |= alpha == 255;
+                    }
+                }
+                assert_eq!(coverage, [true, true]);
+            }
+        }
+    }
 }

@@ -177,7 +177,7 @@ pub(crate) fn part_face(block: Block, part: &Bounds, axis: usize, positive: bool
         },
         117 if axis == 1 && part.min[1] == 0 => 2,
         64 | 71 if span == 3 || axis == 1 => 2,
-        65 | 101 | 102 if span == 2 => 2,
+        65 | 101 | 102 | 160 if span == 2 => 2,
         _ => super::face_index(block, axis, positive),
     }
 }

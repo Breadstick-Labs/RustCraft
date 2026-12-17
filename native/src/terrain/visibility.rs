@@ -24,7 +24,7 @@ const SHAPES: [Shape; Block::ALL.len()] = {
             Block::Air => Shape::Air,
             b if b.is_water() => Shape::Water,
             Block::Glass => Shape::Glass,
-            b if b.launch_id() == 18 => Shape::Cutout,
+            b if matches!(b.launch_id(), 18 | 253) => Shape::Cutout,
             b if layer_height(b).is_some() => Shape::Layer,
             b if plant(b) || partial_block(b) || crate::machine_art::special(b) => Shape::Model,
             _ => Shape::Solid,
@@ -251,7 +251,9 @@ fn sparse_planes_match_individual_face_checks_across_borders() {
                     block != Block::Air
                         && (neighbor == Block::Air
                             || custom(neighbor)
-                            || neighbor.launch_id() == 18
+                            // Dyed glass remains a candidate until the
+                            // mesher compares the two color identities.
+                            || matches!(neighbor.launch_id(), 18 | 253)
                             || (neighbor.is_water() && !block.is_water())
                             || (neighbor == Block::Glass && block != neighbor))
                 });

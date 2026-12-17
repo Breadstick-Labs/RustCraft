@@ -87,17 +87,26 @@ impl Shape {
         self.parts() == [Bounds::FULL]
     }
 }
-fn joins(block: Block, neighbor: Block) -> bool {
+fn joins(block: Block, neighbor: Block, side: usize) -> bool {
+    if block.launch_id() == 160 {
+        // A colored pane joins panes and bars of any color, or the full
+        // face toward the pane. A nearby post alone is not a wall.
+        let offsets = [[-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]];
+        return matches!(neighbor.launch_id(), 101 | 102 | 160)
+            || (neighbor.is_solid()
+                && !matches!(neighbor.launch_id(), 18 | 86 | 91 | 103)
+                && full_face(neighbor, offsets[side]));
+    }
     if matches!(block.launch_id(), 101 | 102) {
         neighbor == block || neighbor == Block::Glass || neighbor.is_solid()
     } else {
         neighbor == block
             || neighbor.launch_id() == 107
-            || (neighbor.is_solid() && !matches!(neighbor.launch_id(), 20 | 85 | 113))
+            || (neighbor.is_solid() && !matches!(neighbor.launch_id(), 20 | 85 | 113 | 160 | 253))
     }
 }
 pub fn connected(b: Block) -> bool {
-    matches!(b.launch_id(), 85 | 101 | 102 | 113)
+    matches!(b.launch_id(), 85 | 101 | 102 | 113 | 160)
 }
 /// Represent a single unplaced item. Panes and bars are sheets, and
 /// wall attachments are centered until they have a supporting neighbor.
@@ -105,7 +114,7 @@ pub fn connected(b: Block) -> bool {
 pub fn item(block: Block) -> Shape {
     let mut shape = Shape::empty();
     match block.launch_id() {
-        65 | 101 | 102 => shape.add([0, 0, 7], [16, 16, 9]),
+        65 | 101 | 102 | 160 => shape.add([0, 0, 7], [16, 16, 9]),
         50 | 75 | 76 => shape.add([7, 0, 7], [9, 11, 9]),
         85 | 113 => {
             shape = at(block, [block, block, Block::Air, Block::Air], false);
@@ -177,7 +186,7 @@ pub fn full_face(base: Block, offset: [i32; 3]) -> bool {
 pub fn supports_trail(base: Block, part: Block) -> bool {
     base.is_solid()
         && match base.launch_id() {
-            18 | 26 | 85 | 101 | 102 | 107 | 113 => false,
+            18 | 26 | 85 | 101 | 102 | 107 | 113 | 160 => false,
             88 => true,
             118 => matches!(part.launch_id(), 27 | 28 | 66),
             _ => full_face(base, [0, -1, 0]),
@@ -298,15 +307,18 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
         77 => shape.add([5, 0, 5], [11, 2, 11]),
         111 | 55 => shape.add([0, 0, 0], [16, 1, 16]),
         81 => shape.add([1, 0, 1], [15, 16, 15]),
-        85 | 101 | 102 | 113 => {
+        85 | 101 | 102 | 113 | 160 => {
             let fence = matches!(id, 85 | 113);
             let h = if collision && fence { 24 } else { 16 };
             let l = if fence { 6 } else { 7 };
             let r = 16 - l;
             shape.add([l, 0, l], [r, h, r]);
-            let linked = neighbors.map(|n| joins(block, n));
+            let linked = [0, 1, 2, 3].map(|side| joins(block, neighbors[side], side));
+            // Preserve the original standalone cross for legacy bars and
+            // clear panes. Stained glass only has a central post when alone.
+            let cross = matches!(id, 101 | 102) && !linked.iter().any(|v| *v);
             for (i, arm) in linked.iter().enumerate() {
-                if *arm || (!fence && !linked.iter().any(|v| *v)) {
+                if *arm || cross {
                     let mut a = [l, 0, l];
                     let mut b = [r, h, r];
                     let axis = if i < 2 { 0 } else { 2 };
@@ -378,7 +390,7 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
 }
 #[test]
 fn single_panes_and_ladders_are_centered_sheets_while_held() {
-    for id in [65, 101, 102] {
+    for id in [65, 101, 102, 160] {
         let block = Block::from_launch_id(id).unwrap();
         let held = item(block);
         assert_eq!(held.parts().len(), 1);
@@ -449,4 +461,66 @@ fn four_way_fence_has_two_rails_per_side_and_solid_collision() {
     let n = [Block::Fence; 4];
     assert_eq!(at(Block::Fence, n, false).parts().len(), 9);
     assert_eq!(at(Block::Fence, n, true).parts().len(), 5);
+}
+
+#[test]
+fn stained_panes_follow_the_same_sixteenth_bounds_for_every_pick_and_collision() {
+    use Block::*;
+    for color in 0..16 {
+        let block = Block::from_item(160, color).unwrap();
+        let joining = [WhiteStainedGlassPane, RedStainedGlass, IronBars, GlassPane];
+        for mask in 0..16u8 {
+            let neighbors = std::array::from_fn(|i| {
+                if mask & (1 << i) == 0 {
+                    Air
+                } else {
+                    joining[i]
+                }
+            });
+            let selection = at(block, neighbors, false);
+            assert_eq!(selection.parts(), at(block, neighbors, true).parts());
+            assert_eq!(selection.parts().len(), 1 + mask.count_ones() as usize);
+            assert_eq!(
+                selection.parts()[0],
+                Bounds {
+                    min: [7, 0, 7],
+                    max: [9, 16, 9]
+                }
+            );
+            let bounds = selection.bounds().unwrap();
+            assert_eq!(
+                bounds.min,
+                [
+                    if mask & 1 > 0 { 0 } else { 7 },
+                    0,
+                    if mask & 4 > 0 { 0 } else { 7 }
+                ]
+            );
+            assert_eq!(
+                bounds.max,
+                [
+                    if mask & 2 > 0 { 16 } else { 9 },
+                    16,
+                    if mask & 8 > 0 { 16 } else { 9 }
+                ]
+            );
+        }
+        for wall in [Glass, Stone, BlueStainedGlass, BlackStainedGlassPane] {
+            assert_eq!(at(block, [wall; 4], false).parts().len(), 5);
+        }
+        for post in [Fence, Slab, Leaves, Water] {
+            assert_eq!(at(block, [post; 4], false).parts().len(), 1);
+        }
+        assert!(!supports_trail(block, RedstoneWire));
+        let cube = Block::from_item(253, color).unwrap();
+        assert!(supports_trail(cube, RedstoneWire));
+        assert!(!conducts_redstone(cube));
+        let step = |p: [i32; 3]| match p {
+            [0, 0, 0] => Stone,
+            [1, 1, 0] => cube,
+            _ => Air,
+        };
+        assert!(wire_step([0, 1, 0], [1, 1, 0], false, step));
+        assert!(!wire_step([0, 1, 0], [1, 1, 0], true, step));
+    }
 }

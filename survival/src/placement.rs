@@ -99,7 +99,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         379 => 117,
         380 => 118,
         338 => 83,
-        1..=127 | 159 | 172 | 235 | 251 | 252 => stack.id,
+        1..=127 | 159 | 160 | 172 | 235 | 251..=253 => stack.id,
         _ => return None,
     };
     Block::from_item(id, stack.meta)

@@ -124,7 +124,7 @@ pub(super) fn append(
                             && (neighbor == block
                                 || !matches!(
                                     neighbor.launch_id(),
-                                    52 | 64 | 65 | 71 | 96 | 101 | 102 | 111
+                                    52 | 64 | 65 | 71 | 96 | 101 | 102 | 111 | 160
                                 ))
                             && covered(
                                 part,
@@ -247,7 +247,7 @@ mod tests {
             let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
             let split = mesh
                 .iter()
-                .position(ColumnVertex::water)
+                .position(ColumnVertex::translucent)
                 .unwrap_or(mesh.len());
             let (walls, water) = mesh.split_at(split);
             if level == 0 {

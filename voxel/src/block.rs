@@ -563,6 +563,20 @@ materials! {
         PurpleGlazedTerracottaWest, BlueGlazedTerracottaWest, BrownGlazedTerracottaWest,
         GreenGlazedTerracottaWest, RedGlazedTerracottaWest, BlackGlazedTerracottaWest
     ],
+    WhiteStainedGlass = 253 => [
+        OrangeStainedGlass, MagentaStainedGlass, LightBlueStainedGlass,
+        YellowStainedGlass, LimeStainedGlass, PinkStainedGlass,
+        GrayStainedGlass, LightGrayStainedGlass, CyanStainedGlass,
+        PurpleStainedGlass, BlueStainedGlass, BrownStainedGlass,
+        GreenStainedGlass, RedStainedGlass, BlackStainedGlass
+    ],
+    WhiteStainedGlassPane = 160 => [
+        OrangeStainedGlassPane, MagentaStainedGlassPane, LightBlueStainedGlassPane,
+        YellowStainedGlassPane, LimeStainedGlassPane, PinkStainedGlassPane,
+        GrayStainedGlassPane, LightGrayStainedGlassPane, CyanStainedGlassPane,
+        PurpleStainedGlassPane, BlueStainedGlassPane, BrownStainedGlassPane,
+        GreenStainedGlassPane, RedStainedGlassPane, BlackStainedGlassPane
+    ],
 }
 
 mod orientation;

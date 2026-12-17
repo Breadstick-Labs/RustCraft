@@ -71,7 +71,7 @@ impl Columns {
             pos,
             Column {
                 buffer,
-                opaque: vertices.partition_point(|v| !v.water()) as u32 / 4,
+                opaque: vertices.partition_point(|v| !v.translucent()) as u32 / 4,
                 quads: vertices.len() as u32 / 4,
                 light,
             },

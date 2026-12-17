@@ -72,7 +72,9 @@ impl HarvestRoll {
                 | 100
                 | 102
                 | 103
-                | 110 => return crate::placement::pick(material),
+                | 110
+                | 160
+                | 253 => return crate::placement::pick(material),
                 97 => return Some(Stack::one(1)),
                 _ => {}
             }

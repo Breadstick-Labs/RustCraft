@@ -122,6 +122,8 @@ Open the new PNG in a pixel editor. For a bark test, edit tile `terrain:51`, the
 
 Concrete and concrete powder use two grayscale tiles in the top row. All 16 colors share `terrain:1` for the smooth surface and `terrain:2` for the grainy powder. Edit the brightness of the mask to adjust the shading. Keep every pixel opaque with equal red, green and blue values. Leave the top left pixel of each tile unchanged (134 for concrete, 136 for powder). If a tile is transparent, colored or missing that marker, Studio and the game substitute its Classic mask in memory. Older packs can leave those slots empty.
 
+Stained glass uses the three clear glass faces at `terrain:60` through `terrain:62`. Each stained pane uses the matching pane faces at `terrain:306` through `terrain:308`. The dye fills transparent areas and the painted frame stays denser. Keep highlights in the PNG to see both effects. Choose `160:14` under block states, then switch between **Isolated** and **Four-way** to check how a red pane meets its neighbors.
+
 Terracotta uses the clay faces at `terrain:246`, `terrain:247` and `terrain:248` for its grain. Glazed terracotta takes its fine shading from the clay top at `terrain:247`. Studio generates the 16 patterns in memory. To inspect all four directions of magenta glaze, search for `235:2` in the block states. Leave the PNG dimensions unchanged.
 
 Choose **Terrain → Open PNG…** to preview `wood.png`. Use **Terrain → Use original** or **Use Storybook terrain** to return to the current look’s built-in terrain at the same frame. You can also load the pack at startup.

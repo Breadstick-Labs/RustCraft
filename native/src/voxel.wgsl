@@ -281,7 +281,8 @@ fn block_color(
     base: vec3<f32>,
     mottling: f32,
     dist: f32,
-) -> vec3<f32> {
+    blend: bool,
+) -> vec4<f32> {
     let tile = s.tile & TILE_MASK;
     let id = tile / 3u;
     let tick = camera.realm.y * 24000.;
@@ -309,7 +310,12 @@ fn block_color(
     // Fill gaps with the material color in distant foliage. Subpixel
     // alpha testing there produces a distracting shimmer while walking.
     let variant_plant = tile >= 384u && tile < 388u;
-    if texel.a < 0.5 && (has_cutout(id) || variant_plant || (id == 18u && dist < 32.)) {
+    // Tinted columns and the first-person hand blend over the scene.
+    // Loose items and remote hands draw before terrain, so only draw
+    // the painted frame and glints there, like clear glass.
+    let stained = blend && (id == 20u || id == 102u) && (s.tile & VARIANT_TINT) != 0u;
+    let opacity = select(1., (87. + 138. * texel.a) / 255., stained);
+    if !stained && texel.a < 0.5 && (has_cutout(id) || variant_plant || (id == 18u && dist < 32.)) {
         discard;
     }
 
@@ -333,7 +339,7 @@ fn block_color(
         let coal = hash(vec3(floor(fract(uv) * 16.), floor(tick / 4.)));
         result *= 0.95 + coal * 0.36;
     }
-    return result;
+    return vec4(result, opacity);
 }
 
 fn skin_color(s: Surface, layer: i32) -> vec3<f32> {
@@ -500,8 +506,11 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     let normal = normalize(cross(dpdx(s.pos), dpdy(s.pos)));
     let tile = s.tile & TILE_MASK;
     var base = s.color;
+    var alpha = 1.;
     if tile < 400u || glazed(tile) {
-        base = block_color(s, normal, base, 0., 0.);
+        let painted = block_color(s, normal, base, 0., 0., true);
+        base = painted.rgb;
+        alpha = painted.a;
     } else if tile == 400u {
         base = skin_color(s, 0);
     }
@@ -512,7 +521,7 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     let day = select(0.22 + 0.78 * camera.eye.w * pow(sky, 1.45), 0.64, camera.realm.x > 0.5);
     let ambient = max(vec3(day), vec3(1., 0.87, 0.7) * pow(torch, 1.25));
     let shade = 0.74 + 0.26 * max(0., dot(-normal, normalize(vec3(-0.25, 0.55, 0.8))));
-    return vec4(base * shade * ambient, 1.);
+    return vec4(base * shade * ambient, alpha);
 }
 
 // Keep the general terrain/item material independent of creature shading.
@@ -573,8 +582,11 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         base *= 0.82 + 0.30 * hash(vec3(fine.x, floor(fine.y / 5.), fine.z));
     }
 
+    var alpha = 1.;
     if tile < 400u || glazed(tile) {
-        base = block_color(s, normal, base, mottling, dist);
+        let painted = block_color(s, normal, base, mottling, dist, (s.tile & MINIATURE) == 0u);
+        base = painted.rgb;
+        alpha = painted.a;
     } else if tile == 480u {
         let pixel = textureLoad(items, vec2<i32>(floor(s.color.xy)), 0);
         if pixel.a < 0.5 {
@@ -600,7 +612,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
             block_id == 8u && abs(normal.y) > 0.5);
         return vec4(lit.rgb, opacity * shallow);
     }
-    return lit;
+    return vec4(lit.rgb, lit.a * alpha);
 }
 
 struct Sky {

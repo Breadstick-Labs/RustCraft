@@ -180,7 +180,9 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
             );
             assert_eq!(w.get(15, 116, -16), Block::Air, "{b:?}");
             match id {
-                20 | 51 | 52 | 79 | 92 | 95 | 97 | 102 => assert!(drops.is_empty(), "{b:?}"),
+                20 | 51 | 52 | 79 | 92 | 95 | 97 | 102 | 160 | 253 => {
+                    assert!(drops.is_empty(), "{b:?}")
+                }
                 13 => assert!(matches!(
                     &drops[..],
                     [Stack {
@@ -332,7 +334,13 @@ fn silk_preserves_the_material_and_clears_temporary_state() {
         Block::DiamondOre,
         Block::Mycelium,
         Block::PlacedSpruceLeaves,
-    ] {
+    ]
+    .into_iter()
+    .chain(
+        [253, 160]
+            .into_iter()
+            .flat_map(|id| (0..16).map(move |meta| Block::from_item(id, meta).unwrap())),
+    ) {
         let id = if b.launch_id() == 18 {
             278
         } else {

@@ -31,6 +31,15 @@ pub(crate) fn tint(mut rgba: Rgba<u8>, block: Block) -> Rgba<u8> {
     } else {
         140. + 0.85 * luma
     };
+    let intensity = if matches!(block.launch_id(), 160 | 253) {
+        // Empty glass texels carry the dye. Give painted edges more
+        // coverage and keep the same ramp as block_color.
+        let coverage = f32::from(rgba[3]) / 255.;
+        rgba[3] = (87. + 138. * coverage) as u8;
+        255. + coverage * (intensity - 255.)
+    } else {
+        intensity
+    };
     for i in 0..3 {
         rgba[i] = (rgb[i] * intensity) as u8;
     }

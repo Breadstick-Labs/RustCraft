@@ -207,7 +207,7 @@ async fn decorative_stacks_arrive_with_color_orientation_and_remote_pick_intact(
     apply(&mut local, peer.exchange(Input::default()).await?);
     let mut saved = Vec::new();
     let mut held = None;
-    for (id, colors) in [(172, 1), (159, 16), (235, 16)] {
+    for (id, colors) in [(172, 1), (159, 16), (253, 16), (160, 16), (235, 16)] {
         for meta in 0..colors {
             let chosen = select(&mut builder, id, meta).await?;
             held = Some(chosen);
@@ -217,6 +217,13 @@ async fn decorative_stacks_arrive_with_color_orientation_and_remote_pick_intact(
                 .take(turns)
                 .enumerate()
             {
+                // Keep one pane and one cube for the restart, clear of the
+                // four cardinal cells used for glazed placements.
+                let x = match (id, meta) {
+                    (253, 15) => -2,
+                    (160, 15) => 2,
+                    _ => x,
+                };
                 let p = [x, y, z];
                 let base = Block::from_item(id, u64::from(meta)).unwrap();
                 let block = base.facing([x as f32, 0., z as f32]);
@@ -248,7 +255,7 @@ async fn decorative_stacks_arrive_with_color_orientation_and_remote_pick_intact(
                 );
                 apply(&mut local, view);
                 assert_eq!(local.get(x, y, z), block);
-                if id == 235 && meta == 15 {
+                if matches!(id, 160 | 235 | 253) && meta == 15 {
                     saved.push((p, block));
                     continue;
                 }
@@ -276,7 +283,7 @@ async fn decorative_stacks_arrive_with_color_orientation_and_remote_pick_intact(
     let view = builder.exchange(Input::default()).await?;
     assert_eq!(view.explorer.pack.items.belt[0], held);
     apply(&mut restored, view);
-    assert_eq!(saved.len(), 4);
+    assert_eq!(saved.len(), 6);
     for ([x, y, z], block) in saved {
         assert_eq!(restored.get(x, y, z), block);
     }

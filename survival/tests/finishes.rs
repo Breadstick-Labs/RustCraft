@@ -16,6 +16,8 @@ fn portable_finishes_have_only_valid_color_metadata_and_matching_search_results(
         (172, "Terracotta", 1),
         (159, "Terracotta", 16),
         (235, "Glazed Terracotta", 16),
+        (253, "Stained Glass", 16),
+        (160, "Stained Glass Pane", 16),
     ] {
         for meta in 0..count {
             let input = stack(id, meta);
@@ -153,5 +155,79 @@ fn glaze_faces_the_placer_across_all_four_compass_directions_and_reloads() {
             assert_eq!(result.ticks, ticks);
             assert_eq!(result.drop.is_some(), tool != 0);
         }
+    }
+}
+
+#[test]
+fn color_glass_once_and_cut_only_matching_sheets_into_sixteen_panes() {
+    dye_ring(20, 253);
+    dye_ring(102, 160);
+    for meta in 0..16 {
+        let mut grid = CraftGrid::default();
+        for start in [0, 3] {
+            let sheet = Some(stack(253, meta));
+            grid.slots.fill(None);
+            grid.slots[start..start + 6].fill(sheet);
+            let out = Some(Stack {
+                count: 16,
+                ..stack(160, meta)
+            });
+            assert_eq!(grid.result(true), out);
+            assert_eq!(grid.result(false), None);
+            for slot in start..start + 6 {
+                for other in 0..16 {
+                    grid.slots[slot] = Some(stack(253, other));
+                    assert_eq!(grid.result(true), if other == meta { out } else { None });
+                }
+                grid.slots[slot] = Some(Stack::one(20));
+                assert_eq!(grid.result(true), None);
+                grid.slots[slot] = sheet;
+            }
+            let mut pack = Inventory::default();
+            assert_eq!(grid.collect(true, &mut pack), out);
+            assert_eq!(pack.belt[0], out);
+            assert_eq!(grid.slots, [None; 9]);
+        }
+    }
+}
+
+#[test]
+fn glass_and_panes_keep_their_light_and_color_across_placement_and_reload() {
+    let mut world = World::new(64);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    let mut expected = vec![];
+    for (z, id) in [(0, 253), (1, 160)] {
+        for tool in [0, 270, 278, 279, 284, 359] {
+            let result = harvest(id, tool, false, true).unwrap();
+            assert_eq!(result.ticks, 9);
+            assert_eq!(result.drop, None);
+        }
+        for x in 0..16 {
+            let s = stack(id, x as u64);
+            actor.mode = Mode::Survival;
+            actor.pack.items.belt[0] = Some(s);
+            world.set(x, 114, z, Block::Stone);
+            let aim = Aim {
+                feet: [x as f32 + 0.5, 115., z as f32 + 2.5],
+                direction: [0., -0.6, -0.8],
+                slot: 0,
+                hit: Some(([x, 114, z], [x, 115, z])),
+                can_place: true,
+            };
+            life.act(&mut world, &mut actor, aim, false, Some(Command::Use));
+            let b = world.get(x, 115, z);
+            assert_eq!(placement::pick(b), Some(s));
+            assert_eq!(actor.pack.items.belt[0], None);
+            assert_eq!(Instrument::above(b), Instrument::Hat);
+            assert_eq!(rustcraft_voxel::lighting::opacity(b), 0);
+            expected.push(([x, 115, z], b));
+        }
+    }
+    let mut bytes = Vec::new();
+    world.snapshot().write_to(&mut bytes).unwrap();
+    let mut loaded = World::from_bytes(&bytes).unwrap();
+    for ([x, y, z], b) in expected {
+        assert_eq!(loaded.get(x, y, z), b);
     }
 }

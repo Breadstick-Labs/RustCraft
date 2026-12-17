@@ -279,7 +279,8 @@ impl Pipelines {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: state.target_format,
-                        blend: (outline || water).then_some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend: (outline || water || entry == "hand")
+                            .then_some(wgpu::BlendState::ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),

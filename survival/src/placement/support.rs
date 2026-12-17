@@ -29,7 +29,9 @@ pub(crate) fn supports(base: Block, part: Block, offset: Cell) -> bool {
     match base.launch_id() {
         18 | 26 => false, // Foliage and mattresses
         88 => true,       // Soul sand has a full support face despite its lower walking height.
-        85 | 101 | 102 | 107 | 113 => offset == FLOOR && matches!(item, 50 | 70 | 72 | 75 | 76),
+        85 | 101 | 102 | 107 | 113 | 160 => {
+            offset == FLOOR && matches!(item, 50 | 70 | 72 | 75 | 76)
+        }
         // The basin has a continuous lip but an open center.
         118 => offset == FLOOR && matches!(item, 70 | 72 | 93 | 94),
         _ => shape::full_face(base, offset),

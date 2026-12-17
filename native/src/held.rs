@@ -44,7 +44,9 @@ fn grip(stack: Option<Stack>) -> Grip {
         }
         Some(s) => match rustcraft_voxel::Block::from_item(s.id, s.meta) {
             Some(b) if matches!(b.launch_id(), 50 | 75 | 76) => Grip::Torch,
-            Some(b) if crate::terrain::plant(b) || matches!(b.launch_id(), 65 | 101 | 102) => {
+            Some(b)
+                if crate::terrain::plant(b) || matches!(b.launch_id(), 65 | 101 | 102 | 160) =>
+            {
                 Grip::Panel
             }
             Some(_) => Grip::Block,
