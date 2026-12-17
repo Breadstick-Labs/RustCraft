@@ -29,12 +29,23 @@ impl Desktop {
         }
         #[cfg(not(target_arch = "wasm32"))]
         self.screenshots(ctx);
-        if matches!(self.menu, Menu::Play) {
-            if self.explorer.mode == Mode::Hardcore && self.explorer.vitals.health == 0 {
-                self.capture(ctx, false);
-                self.menu = Menu::Fallen;
-            }
+        if self.menu == Menu::Play
+            && self.explorer.mode == Mode::Hardcore
+            && self.explorer.vitals.health == 0
+        {
+            self.capture(ctx, false);
+            self.menu = Menu::Fallen;
+        }
+    }
 
+    pub(super) fn brief_messages(&mut self, ctx: &egui::Context) {
+        if self.menu == Menu::Play {
+            // Opening a station can itself earn an achievement. Wait until
+            // the panel closes before marking the award seen and starting
+            // its timer. Check after this frame's input and server updates.
+            if super::input::locked(&self.explorer) {
+                return;
+            }
             self.check_goals();
         }
         if let Some((start, msg)) = &self.feedback

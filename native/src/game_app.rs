@@ -335,6 +335,7 @@ impl eframe::App for Desktop {
         let home = self.menu.is_home();
         self.update_audio(home);
         let screen_before = self.screen();
+        self.brief_messages(ctx);
         self.controls(ctx, target);
         if home && self.smoke.is_none() && screen_before != self.screen() {
             self.audio.click(self.prefs.sound);
