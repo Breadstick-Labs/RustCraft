@@ -288,6 +288,41 @@ mod tests {
     }
 
     #[test]
+    fn guide_separates_loose_bricks_from_blocks_and_lists_the_exact_fence() {
+        let book = Catalog::new();
+        let entry = |id| {
+            book.items
+                .iter()
+                .find(|e| e.stack == Stack::one(id))
+                .unwrap()
+        };
+        assert_eq!(entry(67).label, "Cobblestone Stairs");
+        assert_eq!(entry(112).label, "Nether Bricks");
+        assert_eq!(entry(405).label, "Nether Brick");
+        let fire = &book.plans[entry(405).recipes[0]];
+        assert_eq!(fire.station(), "Furnace");
+        assert_eq!(fire.cells[0].unwrap().stack, Stack::one(87));
+        let fence = entry(113).recipes[0];
+        assert!(entry(405).uses.contains(&fence));
+        assert!(entry(112).uses.contains(&fence));
+        let plan = &book.plans[fence];
+        assert_eq!(
+            plan.output,
+            Stack {
+                count: 6,
+                ..Stack::one(113)
+            }
+        );
+        assert_eq!(
+            plan.cells.map(|c| c.map_or(0, |i| i.stack.id)),
+            [112, 405, 112, 112, 405, 112, 0, 0, 0]
+        );
+        for id in [128, 129, 130, 131, 132, 133, 134, 135, 405] {
+            assert_eq!(entry(id).recipes.len(), 1);
+        }
+    }
+
+    #[test]
     fn carpet_guide_matches_portable_weaving_and_each_valid_dye_input() {
         let book = Catalog::new();
         let carpets: Vec<_> = book.items.iter().filter(|e| e.stack.id == 171).collect();

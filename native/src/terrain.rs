@@ -104,6 +104,9 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
 }
 
 pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
+    if let Some(tile) = crate::textures::masonry::selector(block, face) {
+        return tile;
+    }
     if block.launch_id() == 235 {
         return crate::textures::glaze::selector(block, face);
     }
@@ -116,6 +119,9 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    if let Some(tile) = crate::textures::masonry::selector(block, face) {
+        return crate::textures::masonry::source(tile);
+    }
     match block.launch_id() {
         0 => return 0,
         159 | 172 => return VARIANT_TINT | (82 * 3 + face),
@@ -224,7 +230,10 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             14 | 41 => [0.83, 0.68, 0.23],
             15 | 42 => [0.74, 0.67, 0.57],
             56 | 57 => [0.29, 0.79, 0.76],
-            87 | 112 => [0.46, 0.23, 0.23],
+            87 | 112 | 135 => [0.46, 0.23, 0.23],
+            130..=132 => [0.86, 0.76, 0.55],
+            133 => [0.84, 0.83, 0.61],
+            134 => [0.55, 0.15, 0.17],
             6 | 31 | 59 | 106 => [0.37, 0.59, 0.18],
             51 => [1., 0.49, 0.12],
             _ => [0.55, 0.54, 0.50],

@@ -21,6 +21,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         383 => eggs::tile(s.meta),
         2256..=2266 => 192 + u32::from(s.id - 2256),
         263 if s.meta & 1 != 0 => 203,
+        405 => 207, // Unused bottle index 19, including potion aliases.
         420 => 155, // First tile after the five armor swatches.
         256..=382 => u32::from(s.id - 256),
         _ => 255,
@@ -396,7 +397,30 @@ fn draw(c: &mut Sprite, s: Stack) {
         332 | 337 | 341 => materials::ball(c, id),
         333 => fittings::boat(c),
         334 => fittings::leather(c),
-        336 | 405 => materials::brick(c),
+        336 => materials::brick(c),
+        405 => c.stamp(
+            [1, 3],
+            &[
+                b".......3444...",
+                b".....3442334..",
+                b"...3443322234.",
+                b".3442222333324",
+                b"43222333211120",
+                b"24433211110120",
+                b"12321110011120",
+                b".121110011110.",
+                b"..121111000...",
+                b"...12000......",
+                b"....0.........",
+            ],
+            &[
+                [38, 17, 29],
+                [69, 25, 38],
+                [101, 38, 51],
+                [139, 59, 66],
+                [207, 111, 91],
+            ],
+        ),
         338 => harvest::cane(c),
         339 => keepsakes::paper(c),
         340 => keepsakes::book(c),
@@ -455,6 +479,24 @@ fn draw(c: &mut Sprite, s: Stack) {
         420 => materials::lead(c),
         2256..=2266 => keepsakes::disc(c, id),
         _ => {}
+    }
+}
+
+#[test]
+fn loose_brick_has_no_bottle_or_fallback_alias() {
+    let brick = origin(Stack::one(405));
+    assert_eq!(brick, [240, 192]);
+    assert_eq!(origin(Stack::one(u16::MAX)), [240, 240]);
+    assert_eq!(
+        origin(Stack {
+            id: 383,
+            meta: 0,
+            count: 1
+        }),
+        [240, 240]
+    );
+    for meta in 0..=u16::MAX {
+        assert_ne!(bottles::tile(meta), 207, "potion {meta}");
     }
 }
 

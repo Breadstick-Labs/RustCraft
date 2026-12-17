@@ -86,8 +86,10 @@ def smelt_key(token):
 def validate_content(cases, items, recipes):
     for row in items:
         key = row["id"]
-        expect(cases["item"][key], f"item/{key}", name=row.get("reference_name") or row["name"],
-               limit=int(row["max_stack"]),
+        name = row.get("reference_name") or row["name"]
+        # Modern block names disambiguate the frozen reference's two aliases.
+        display = {"67": "Cobblestone Stairs", "112": "Nether Bricks"}.get(key, name)
+        expect(cases["item"][key], f"item/{key}", name=display, limit=int(row["max_stack"]),
                durability=int(row["max_damage_value"]), fuel=int(row["fuel_ticks"]))
         if int(row["fuel_ticks"]):
             expect(cases["fuel"][key], f"fuel/{key}", burn_ticks=int(row["fuel_ticks"]))

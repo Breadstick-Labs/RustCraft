@@ -71,7 +71,7 @@ fn xp(a: &Explorer) -> u32 {
 fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
     let rates = [2u32, 2, 20, 14, 2, 3, 4, 20, 14, 20, 7, 6, 7, 7, 7, 7]
         .into_iter()
-        .chain([2; 16]);
+        .chain([2; 21]);
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
         let (mut l, mut w, mut a, mut b) = start(
@@ -296,7 +296,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
             })
         })
         .collect();
-    assert_eq!(inputs.len(), 34);
+    assert_eq!(inputs.len(), 39);
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
         // whole-stack gesture can change an already occupied input.
@@ -381,15 +381,15 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         assert_eq!(
             (reset, kept, rejected),
             if merge_only {
-                (0, 34, 1122)
+                (0, 39, 1482)
             } else {
-                (1116, 40, 0)
+                (1476, 45, 0)
             }
         );
         record(
             "smelt_swap",
             route,
-            json!({"pairs":1156,"reset":reset,"kept":kept,"rejected":rejected,"prior_ticks":199}),
+            json!({"pairs":inputs.len().pow(2),"reset":reset,"kept":kept,"rejected":rejected,"prior_ticks":199}),
         );
     }
 }

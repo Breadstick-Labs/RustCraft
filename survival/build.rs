@@ -40,6 +40,13 @@ fn main() {
     for line in definitions {
         let cols: [&str; 7] = line.split(',').collect::<Vec<_>>().try_into().unwrap();
         let [id, name, _, _, limit, wear, fuel] = cols;
+        // Keep the historical rows intact. Journals and text clients read the
+        // base name directly, so distinguish these blocks before formatting.
+        let name = match (id, name) {
+            ("67", "Stone Stairs") => "Cobblestone Stairs",
+            ("112", "Nether Brick") => "Nether Bricks",
+            _ => name,
+        };
         writeln!(
             generated,
             "ItemDef {{ id: {id}, name: {name:?}, limit: {limit}, wear: {wear}, fuel: {fuel} }},"

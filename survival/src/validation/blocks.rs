@@ -453,7 +453,8 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 109
             | 112..=114
             | 116..=118
-            | 121 => Some(1),
+            | 121
+            | 128..=135 => Some(1),
             15 | 21 | 22 | 42 => Some(2),
             14 | 41 | 56 | 57 | 73 | 74 => Some(3),
             49 => Some(4),

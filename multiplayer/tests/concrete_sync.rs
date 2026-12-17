@@ -393,3 +393,156 @@ async fn decorative_stacks_arrive_with_color_orientation_and_remote_pick_intact(
     drop(builder);
     host.shutdown().await
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn masonry_picks_across_a_seam_and_loose_bricks_survive_restart() -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    let (config, y) = room(folder.path(), false)?;
+    let host = RunningHost::start_with_rules(config.clone(), Mode::Creative, true).await?;
+    let target = || Target::direct(host.address, String::new());
+    let owner = folder.path().join("builder");
+    let (mut builder, arrival) = Client::connect(target(), "Builder", &owner).await?;
+    let (mut peer, observer) =
+        Client::connect(target(), "Visitor", &folder.path().join("visitor")).await?;
+    let mut local = World::with_generator(arrival.seed, arrival.generator);
+    apply(&mut local, peer.exchange(Input::default()).await?);
+    let mut saved = Vec::new();
+    for (id, [x, z]) in (128..=135).zip([
+        [-2, -2],
+        [2, -2],
+        [-2, 2],
+        [2, 2],
+        [0, 2],
+        [0, -2],
+        [2, 0],
+        [-2, 0],
+    ]) {
+        let p = [x, y, z];
+        let chosen = select(&mut builder, id, 0).await?;
+        let block = Block::from_item(id, 0).unwrap();
+        let placed = builder
+            .exchange(Input {
+                edit: Some(Edit::Place(p)),
+                ..face(&arrival.player, p, 0.)
+            })
+            .await?;
+        assert_eq!(placed.placement.map(|(_, id)| id), Some(block.state_id()));
+        let view = peer
+            .exchange(Input {
+                command: Some(Command::PickBlock),
+                ..face(&observer.player, p, 0.5)
+            })
+            .await?;
+        assert_eq!(view.peers[0].held, Some(chosen));
+        assert_eq!(view.explorer.pack.items.belt[0], Some(Stack::one(id)));
+        apply(&mut local, view);
+        assert_eq!(local.get(x, y, z), block);
+        saved.push((p, block));
+    }
+    let brick = select(&mut builder, 405, 0).await?;
+    let view = peer.exchange(Input::default()).await?;
+    assert_eq!(view.peers[0].held, Some(brick));
+    drop((builder, peer));
+    host.shutdown().await?;
+    let host = RunningHost::start(config).await?;
+    let (mut builder, welcome) = Client::connect(
+        Target::direct(host.address, String::new()),
+        "Builder",
+        &owner,
+    )
+    .await?;
+    let mut restored = World::with_generator(welcome.seed, welcome.generator);
+    let view = builder.exchange(Input::default()).await?;
+    assert_eq!(view.explorer.pack.items.belt[0], Some(brick));
+    apply(&mut restored, view);
+    for ([x, y, z], block) in saved {
+        assert_eq!(restored.get(x, y, z), block);
+    }
+    drop(builder);
+    host.shutdown().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn swamp_oak_supplies_vines_to_an_observer_and_a_restarting_host() -> Result<()> {
+    let folder = tempfile::tempdir()?;
+    let (mut config, _) = room(folder.path(), false)?;
+    // The unedited current generator has swamp grass five cells from spawn.
+    config.seed = "433".into();
+    config.import = None;
+    let host = RunningHost::start_with_rules(config.clone(), Mode::Creative, true).await?;
+    let target = || Target::direct(host.address, String::new());
+    let observer = folder.path().join("observer");
+    let (mut gardener, arrival) =
+        Client::connect(target(), "Gardener", &folder.path().join("gardener")).await?;
+    let (mut peer, _) = Client::connect(target(), "Observer", &observer).await?;
+    let mut local = World::with_generator(arrival.seed, arrival.generator);
+    let root = [0, 65, -5];
+    apply(&mut local, peer.exchange(Input::default()).await?);
+    assert_eq!(
+        local.surface(0, -5).biome,
+        rustcraft_voxel::climate::Biome::Swamp
+    );
+    assert_eq!(local.get(0, 64, -5), Block::Grass);
+    select(&mut gardener, 6, 0).await?;
+    for _ in 0..20 {
+        let view = gardener
+            .exchange(Input {
+                movement: [0, 1],
+                ..Default::default()
+            })
+            .await?;
+        if view.player.feet[2] < -1.0 {
+            break;
+        }
+    }
+    let player = gardener.exchange(Input::default()).await?.player;
+    let plant = gardener
+        .exchange(Input {
+            edit: Some(Edit::Place(root)),
+            ..face(&player, root, 0.)
+        })
+        .await?;
+    assert_eq!(
+        plant.placement.map(|(_, id)| id),
+        Some(Block::Sapling.state_id()),
+        "{:?}",
+        plant.player.feet
+    );
+    apply(&mut local, peer.exchange(Input::default()).await?);
+    assert_eq!(local.get(0, 65, -5), Block::Sapling);
+    select(&mut gardener, 351, 15).await?;
+    gardener
+        .exchange(Input {
+            command: Some(Command::Use),
+            ..face(&plant.player, root, 0.4)
+        })
+        .await?;
+    apply(&mut local, peer.exchange(Input::default()).await?);
+    let check = |w: &mut World| {
+        assert_eq!(w.get(0, 65, -5), Block::Log);
+        for (x, z) in [(0, -7), (0, -3), (-2, -5), (2, -5)] {
+            assert_eq!(w.get(x, 65, z), Block::Vines);
+            let y = if w.get(x, 66, z) == Block::Vines {
+                67
+            } else {
+                66
+            };
+            assert_eq!(w.get(x, y, z), Block::Leaves);
+        }
+    };
+    check(&mut local);
+    drop((gardener, peer));
+    host.shutdown().await?;
+    let host = RunningHost::start(config).await?;
+    let (mut peer, welcome) = Client::connect(
+        Target::direct(host.address, String::new()),
+        "Observer",
+        &observer,
+    )
+    .await?;
+    let mut restored = World::with_generator(welcome.seed, welcome.generator);
+    apply(&mut restored, peer.exchange(Input::default()).await?);
+    check(&mut restored);
+    drop(peer);
+    host.shutdown().await
+}

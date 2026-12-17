@@ -301,3 +301,44 @@ fn the_top_sixteenth_of_a_dry_plot_waits_for_the_player_to_step_off() {
     env.tick_plants(&mut w, 3564, 6000, &[[16.30, 110.9375, 0.5]]);
     assert_eq!(get(&mut w, ROOT), Dirt);
 }
+
+#[test]
+fn swamp_oaks_hang_from_leaves_without_replacing_ground_cover() {
+    let site = [0, 65, -5];
+    for generator in [Generator::CURRENT, Generator::WILDERNESS] {
+        for kind in 0..3 {
+            let mut w = World::with_generator(433, generator);
+            let mut env = Environment::default();
+            assert_eq!(w.surface(0, -5).biome, Biome::Swamp);
+            assert_eq!(w.get(0, 64, -5), Grass);
+            let tree = Block::from_item(6, kind).unwrap();
+            w.set(0, 65, -5, tree);
+            w.set(2, 65, -5, Flower);
+            let t = (0..100)
+                .find(|&t| roll(w.seed(), t, site) % 2 == 1)
+                .unwrap();
+            assert!(env.grow_tree(&mut w, t, site, tree, Default::default()));
+            reload(&mut w, &mut env);
+            assert_eq!(w.get(2, 65, -5), Flower);
+            for y in 65..=66 {
+                assert_eq!(w.get(-2, y, -5) == Vines, kind == 0);
+                if kind == 0 {
+                    assert!(plant_supported(&mut w, [-2, y, -5], Vines));
+                }
+            }
+            if kind == 0 {
+                assert_eq!(w.get(-2, 67, -5), Leaves);
+                assert_eq!(w.get(2, 66, -5), Vines);
+                env.set(&mut w, t + 1, [-2, 67, -5], Air);
+                assert!(!plant_supported(&mut w, [-2, 66, -5], Vines));
+            }
+        }
+    }
+    let mut w = World::new(433);
+    assert_ne!(w.surface(0, 0).biome, Biome::Swamp);
+    w.set(0, 110, 0, Sapling);
+    w.set(0, 109, 0, Dirt);
+    let mut env = Environment::default();
+    assert!(env.grow_tree(&mut w, 0, [0, 110, 0], Sapling, Default::default()));
+    assert_eq!(w.get(2, 110, 0), Air);
+}

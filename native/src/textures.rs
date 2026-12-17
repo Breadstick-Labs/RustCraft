@@ -10,6 +10,7 @@ mod geology;
 pub(crate) mod glaze;
 mod grove;
 mod look;
+pub(crate) mod masonry;
 mod millwater;
 pub use look::{Art, Look};
 mod panels;
@@ -265,7 +266,7 @@ pub fn original() -> RgbaImage {
 pub fn texture(device: &wgpu::Device) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("RustCraft block faces"),
-        size: extent(HEIGHT + 32),
+        size: extent(HEIGHT + 48),
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -292,7 +293,11 @@ pub fn upload(queue: &wgpu::Queue, texture: &wgpu::Texture, pixels: &RgbaImage) 
         },
         extent(HEIGHT),
     );
-    for (offset, row) in [(0, variants::row(pixels)), (16, glaze::row(pixels))] {
+    for (offset, row) in [
+        (0, variants::row(pixels)),
+        (16, glaze::row(pixels)),
+        (32, masonry::row(pixels)),
+    ] {
         let mut destination = texture.as_image_copy();
         destination.origin.y = HEIGHT + offset;
         queue.write_texture(

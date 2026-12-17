@@ -7,6 +7,7 @@ def validate_furnace_credit(cases):
     batches = dict(zip("4 12 14 15 16 17 21 56 73 81 319 337 349 363 365".split(),
                        (2, 2, 20, 14, 2, 3, 4, 20, 14, 20, 7, 6, 7, 7, 7), strict=True))
     batches["82:0"] = 7
+    batches.update({f"{i}:0": 2 for i in (1, 24, 87, 98, 112)})
     batches.update({f"159:{meta}": 2 for meta in range(16)})
     require("smelt_xp", cases.get("smelt_xp", {}).keys(), batches.keys())
     require("smelting XP products", batches.keys(), cases["smelt"].keys())
@@ -25,8 +26,8 @@ def validate_furnace_credit(cases):
     require("smelt_swap", cases.get("smelt_swap", {}).keys(), "left right drag key quick spread".split())
     for key, row in cases["smelt_swap"].items():
         merge = key in ("quick", "spread", "right")
-        expect(row, f"smelt_swap/{key}", pairs=1156, prior_ticks=199, rejected=1122 if merge else 0,
-               kept=34 if merge else 40, reset=0 if merge else 1116)
+        expect(row, f"smelt_swap/{key}", pairs=1521, prior_ticks=199, rejected=1482 if merge else 0,
+               kept=39 if merge else 45, reset=0 if merge else 1476)
 
 
 def validate_brewing_visits(cases):

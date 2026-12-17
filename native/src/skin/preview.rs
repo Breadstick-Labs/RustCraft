@@ -92,7 +92,10 @@ impl Wardrobe {
         let texture = |face: &[crate::terrain::Vertex; 6]| match face[0].tile & 511 {
             400 => Some(self.texture.id()),
             480 => Some(sprites),
-            tile if tile < 400 || crate::textures::glaze::decode(tile).is_some() => {
+            tile if tile < 400
+                || crate::textures::glaze::decode(tile).is_some()
+                || crate::textures::masonry::index(tile).is_some() =>
+            {
                 block.as_ref().map(|b| b.texture)
             }
             _ => None,

@@ -590,6 +590,14 @@ materials! {
         PurpleCarpet, BlueCarpet, BrownCarpet,
         GreenCarpet, RedCarpet, BlackCarpet
     ],
+    ChiseledStoneBricks = 128 => [],
+    SmoothStone = 129 => [],
+    CutSandstone = 130 => [],
+    SmoothSandstone = 131 => [],
+    ChiseledSandstone = 132 => [],
+    EndStoneBricks = 133 => [],
+    RedNetherBricks = 134 => [],
+    CrackedNetherBricks = 135 => [],
 }
 
 mod orientation;

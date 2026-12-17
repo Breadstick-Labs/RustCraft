@@ -179,6 +179,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
     let mut visible = [false; STATES];
     let variants = crate::textures::variants::row(pixels);
     let glaze = crate::textures::glaze::row(pixels);
+    let masonry = crate::textures::masonry::row(pixels);
     for &block in Block::ALL {
         let id = block as usize;
         let mut available = true;
@@ -190,6 +191,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
             let motif = crate::textures::glaze::decode(tile);
             let (pixels, src) = if motif.is_some() {
                 (&glaze, tile)
+            } else if let Some(index) = crate::textures::masonry::index(tile) {
+                (&masonry, index)
             } else if tile >= crate::textures::variants::START {
                 (&variants, tile - crate::textures::variants::START)
             } else {

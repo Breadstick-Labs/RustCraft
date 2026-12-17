@@ -285,6 +285,10 @@ fn glazed(tile: u32) -> bool {
     return tile >= 434u && tile < 499u && tile != 480u;
 }
 
+fn masonry(tile: u32) -> bool {
+    return tile >= 499u && tile <= 508u;
+}
+
 fn block_color(
     s: Surface,
     normal: vec3<f32>,
@@ -315,6 +319,8 @@ fn block_color(
             case 3u: { pos = vec2<i32>(15 - pos.y, pos.x); }
             default: {}
         }
+    } else if masonry(tile) {
+        origin = vec2<i32>(i32(tile - 499u) * 16, 416);
     }
     let texel = textureLoad(atlas, origin + pos, 0);
     // Fill gaps with the material color in distant foliage. Subpixel
@@ -517,7 +523,7 @@ fn hand_material(s: Surface) -> @location(0) vec4<f32> {
     let tile = s.tile & TILE_MASK;
     var base = s.color;
     var alpha = 1.;
-    if tile < 400u || glazed(tile) {
+    if tile < 400u || glazed(tile) || masonry(tile) {
         let painted = block_color(s, normal, base, 0., 0., true);
         base = painted.rgb;
         alpha = painted.a;
@@ -593,7 +599,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
     }
 
     var alpha = 1.;
-    if tile < 400u || glazed(tile) {
+    if tile < 400u || glazed(tile) || masonry(tile) {
         let painted = block_color(s, normal, base, mottling, dist, (s.tile & MINIATURE) == 0u);
         base = painted.rgb;
         alpha = painted.a;
@@ -607,7 +613,7 @@ fn material(s: Surface) -> @location(0) vec4<f32> {
         base = skin_color(s, i32(tile - 400u));
     }
 
-    if (s.tile & MINIATURE) == 0u && (tile < 400u || glazed(tile) || tile == 509u)
+    if (s.tile & MINIATURE) == 0u && (tile < 400u || glazed(tile) || masonry(tile) || tile == 509u)
         && camera.realm.w > 0. && camera.selection.w > 0. && all(floor(inside) == camera.selection.xyz) {
         base = selection_color(base, inside, normal);
     }

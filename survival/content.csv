@@ -14,3 +14,12 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 253,Stained Glass,stained_glass,stained_glass,64,0,0
 160,Stained Glass Pane,stained_glass_pane,stained_glass_pane,64,0,0
 171,Carpet,carpet,carpet,64,0,67
+128,Chiseled Stone Bricks,chiseled_stone_bricks,chiseled_stone_bricks,64,0,0
+129,Smooth Stone,smooth_stone,smooth_stone,64,0,0
+130,Cut Sandstone,cut_sandstone,cut_sandstone,64,0,0
+131,Smooth Sandstone,smooth_sandstone,smooth_sandstone,64,0,0
+132,Chiseled Sandstone,chiseled_sandstone,chiseled_sandstone,64,0,0
+133,End Stone Bricks,end_stone_bricks,end_stone_bricks,64,0,0
+134,Red Nether Bricks,red_nether_bricks,red_nether_bricks,64,0,0
+135,Cracked Nether Bricks,cracked_nether_bricks,cracked_nether_bricks,64,0,0
+405,Nether Brick,,nether_brick,64,0,0

@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 322);
+    assert_eq!(RECIPES.len(), 330);
     for recipe in RECIPES {
         let mut grid = CraftGrid::default();
         let width = usize::from(recipe.width);
@@ -35,7 +35,7 @@ fn recipe_book_matches_player_actions() {
 
 #[test]
 fn fuel_produces_all_conversions_after_two_hundred_ticks() {
-    assert_eq!(SMELTING.len(), 32);
+    assert_eq!(SMELTING.len(), 37);
     for &(input, out) in SMELTING {
         let mut furnace = Furnace {
             input: Some(input.stack),

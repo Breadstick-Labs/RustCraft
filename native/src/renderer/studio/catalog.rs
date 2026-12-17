@@ -57,9 +57,12 @@ impl Tiles {
                 BTreeMap::new()
             },
             procedural: block
-                .filter(|&b| crate::machine_art::special(b) || b.launch_id() == 235)
+                .filter(|&b| {
+                    crate::machine_art::special(b) || matches!(b.launch_id(), 128..=135 | 235)
+                })
                 .map(|b| match b {
                     b if b.launch_id() == 235 => "textures::glaze",
+                    b if (128..=135).contains(&b.launch_id()) => "textures::masonry",
                     Block::StandingSign | Block::WallSign => "field_art::sign_board",
                     _ => "machine_art::device",
                 }),
@@ -427,12 +430,32 @@ mod tests {
                         .iter()
                         .all(|v| v.tile == u32::MAX)
                 );
+            } else if (128..=135).contains(&block.launch_id()) {
+                assert_eq!(tiles.procedural, Some("textures::masonry"));
+                assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
             } else if block.launch_id() == 235 {
                 assert_eq!(tiles.procedural, Some("textures::glaze"));
                 assert_eq!(tiles.terrain, Some([crate::textures::glaze::CLAY; 3]));
             } else {
                 assert!(tiles.procedural.is_none());
             }
+        }
+    }
+
+    #[test]
+    fn masonry_icons_match_the_base_names_used_by_journals_and_text_agents() {
+        let entries = items();
+        for (id, name) in [
+            (67, "Cobblestone Stairs"),
+            (112, "Nether Bricks"),
+            (405, "Nether Brick"),
+        ] {
+            let stack = Stack::one(id);
+            assert_eq!(item(id).unwrap().name, name);
+            let icon = entries.iter().find(|entry| entry.stack == stack).unwrap();
+            assert_eq!(icon.name, name);
+            assert!(creative::search(name).any(|(_, s, label)| s.id == id && label == name));
+            assert_eq!(icon.tiles.sprite, (id == 405).then_some(207));
         }
     }
 

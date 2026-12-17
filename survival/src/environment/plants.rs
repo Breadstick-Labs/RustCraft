@@ -615,6 +615,22 @@ impl Environment {
                 }
             }
         }
+        // A grown swamp oak supplies the first vines even in an existing world.
+        // Hang from the lowest leaves, stopping at obstacles below the canopy.
+        if kind == 0
+            && crate::travel::Dimension::of(w) == crate::travel::Dimension::Overworld
+            && w.surface(p[0], p[2]).biome == Biome::Swamp
+        {
+            for [dx, _, dz] in SIDES {
+                for dy in (0..=height - 4).rev() {
+                    let q = add(p, [dx * 2, dy, dz * 2]);
+                    if get(w, q) != Block::Air {
+                        break;
+                    }
+                    edits.push((q, Block::Vines));
+                }
+            }
+        }
         if occupants.blocks_plan(&edits) {
             return false;
         }
