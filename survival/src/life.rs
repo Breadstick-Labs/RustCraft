@@ -44,7 +44,7 @@ mod transfers;
 #[cfg(test)]
 mod validation;
 mod wildlife;
-pub use wildlife::villagers;
+pub use wildlife::{recovery, villagers};
 
 pub use legacy::{LegacyExplorer, LegacyLife};
 pub use transfers::Spread;
@@ -290,6 +290,8 @@ pub struct Life {
     families: wildlife::Families,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     careers: std::collections::BTreeMap<u64, villagers::Career>,
+    #[serde(default, skip_serializing_if = "recovery::Recovery::is_empty")]
+    recovery: recovery::Recovery,
     #[serde(skip)]
     defeated: Vec<(u64, Entity)>,
     furnaces: Vec<(Cell, Furnace)>,
@@ -453,6 +455,7 @@ impl Life {
         }
         if old.configured_spawner() {
             self.spawner_ticks.remove(&p);
+            self.recovery.cages.remove(&p);
         }
         if old == Block::EndPortalFrame || b == Block::EndPortalFrame {
             self.forget_frame(p);
@@ -783,12 +786,14 @@ impl Life {
         if self.rules.difficulty == Difficulty::Peaceful {
             self.entities
                 .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster()));
+            self.recovery.prune(&self.entities, self.time);
         }
-        for (owner, kind, at) in
+        for (owner, kind, victim) in
             self.alchemy
                 .tick(&self.impacts, &mut self.entities, &self.environment.owner)
         {
-            self.encounter.creature_reward(kind, at, self.time);
+            self.recovery
+                .reward(&mut self.encounter, &victim, self.time);
             if kind.monster() {
                 self.ranged_kills.entry(owner).or_default().0 += 1;
             }
@@ -1003,7 +1008,7 @@ impl Life {
                 && dist(feet, e.at) <= 2.3
                 && let Some(brain) = self.brains.get_mut(&e.id)
             {
-                brain.contact(w, e, a, feet, self.time, &self.alchemy);
+                brain.contact(w, e, a, feet, self.time, (&self.alchemy, &self.recovery));
             }
         }
     }
@@ -1075,9 +1080,8 @@ impl Life {
             damage = damage.saturating_sub(2);
         }
         match self.entities[i].body {
-            Body::Creature(Creature::Zombie | Creature::Pigman | Creature::Skeleton) => {
-                damage = damage.saturating_add(2 * spells.level(17))
-            }
+            Body::Creature(Creature::Zombie | Creature::Pigman | Creature::Skeleton)
+            | Body::Young(Creature::Zombie) => damage = damage.saturating_add(2 * spells.level(17)),
             Body::Creature(Creature::Spider) => {
                 damage = damage.saturating_add(2 * spells.level(18))
             }
@@ -1093,6 +1097,7 @@ impl Life {
         if damage == 0 {
             return false;
         }
+        damage = self.recovery.protect(self.entities[i].id, damage);
         self.alarm(self.entities[i].id, actor.owner, aim.feet);
         let e = &mut self.entities[i];
         let knock = spells.level(19);
@@ -1122,26 +1127,25 @@ impl Life {
         }
         e.health = e.health.saturating_sub(damage);
         if e.health == 0 {
-            if let Body::Creature(kind) = e.body {
-                self.encounter.creature_reward(kind, e.at, self.time);
-            }
+            self.recovery.reward(&mut self.encounter, e, self.time);
             actor.journal.kills = actor.journal.kills.saturating_add(1);
             if matches!(
                 e.body,
-                Body::Creature(
-                    Creature::Zombie
-                        | Creature::Spider
-                        | Creature::Creeper
-                        | Creature::Skeleton
-                        | Creature::CaveSpider
-                        | Creature::Enderman
-                        | Creature::Silverfish
-                        | Creature::Blaze
-                        | Creature::MagmaCube
-                        | Creature::Ghast
-                        | Creature::Slime
-                        | Creature::Pigman
-                )
+                Body::Young(Creature::Zombie)
+                    | Body::Creature(
+                        Creature::Zombie
+                            | Creature::Spider
+                            | Creature::Creeper
+                            | Creature::Skeleton
+                            | Creature::CaveSpider
+                            | Creature::Enderman
+                            | Creature::Silverfish
+                            | Creature::Blaze
+                            | Creature::MagmaCube
+                            | Creature::Ghast
+                            | Creature::Slime
+                            | Creature::Pigman
+                    )
             ) {
                 actor.journal.award(crate::progress::Goal::Enemy);
             }
@@ -1284,6 +1288,7 @@ impl Life {
             && aim.slot < a.pack.items.belt.len()
             && let Some(index) = self.animal_target(w, aim, player)
             && (self.egg_on_mob(w, a, aim.slot, index)
+                || self.try_cure(w, a, aim, index, player)
                 || self.villager_use(w, a, aim, index, player)
                 || self.pet_use(a, aim.slot, index, original.map_or(0, |s| s.id)))
         {

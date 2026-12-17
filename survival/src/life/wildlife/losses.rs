@@ -91,6 +91,7 @@ impl Life {
     pub(in crate::life) fn finish_creature(&mut self, w: &mut World, mut e: Entity, looting: u8) {
         let id = e.id;
         self.creature_loot(&e, looting);
+        self.release_gear(&e, Some(looting));
         if let Body::Creature(kind @ (Slime | MagmaCube)) = e.body {
             self.split_cube(w, kind, e.at, id);
         }

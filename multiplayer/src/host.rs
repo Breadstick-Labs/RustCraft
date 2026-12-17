@@ -56,7 +56,7 @@ impl GameHost {
         let (action, response) = self.operators.run(id, text, tick)?;
         match action {
             Action::None => {}
-            Action::Give(target, item, count) => return self.realm.give(target, item, count),
+            Action::Give(target, item) => return self.realm.give(target, item),
             Action::Teleport(from, to) => self.realm.teleport_to(from, to)?,
             Action::Time(t) => self.realm.set_time(t),
             Action::Kick(target) => {

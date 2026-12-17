@@ -82,7 +82,7 @@ fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
     ensure!(
         matches!(
             h.protocol,
-            PROTOCOL | wire::COLLECTION_PROTOCOL | wire::SCENE_PROTOCOL
+            PROTOCOL | wire::COLLECTION_PROTOCOL | wire::SCENE_PROTOCOL | wire::VILLAGE_PROTOCOL
         ) || native && h.protocol == wire::AGENT_PROTOCOL,
         "Incompatible game protocol. Use RustCraft {} on both the client and server.",
         env!("CARGO_PKG_VERSION")
@@ -231,7 +231,13 @@ async fn play(
                 frame.chat = state.operators.drained(&id);
                 frame
             };
-            if protocol == wire::SCENE_PROTOCOL {
+            if protocol == wire::VILLAGE_PROTOCOL {
+                time::timeout(
+                    WRITE_TIMEOUT,
+                    link.send(&(&frame, &frame.collections, &frame.leads, &frame.village)),
+                )
+                .await??;
+            } else if protocol == wire::SCENE_PROTOCOL {
                 time::timeout(
                     WRITE_TIMEOUT,
                     link.send(&(&frame, &frame.collections, &frame.leads)),

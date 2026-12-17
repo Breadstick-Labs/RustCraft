@@ -139,6 +139,7 @@ impl Workbench {
         }
         self.display.actor = actor;
         self.display.walk &= actor.walks();
+        self.display.curing &= actor.infected();
         self.notice = None;
     }
 
@@ -297,7 +298,7 @@ impl Workbench {
                 });
                 if *kind == Creature::Sheep {
                     wool(ui, fleece);
-                } else if *kind == Creature::Villager {
+                } else if *kind == Creature::Villager || *kind == Creature::Zombie && *fleece != 0 {
                     let mut outfit = Outfit::from_code(*fleece, *young);
                     egui::ComboBox::from_id_salt("birthplace")
                         .selected_text(outfit.origin.name())
@@ -316,6 +317,9 @@ impl Workbench {
                             });
                     }
                     *fleece = outfit.code();
+                    if *kind == Creature::Zombie {
+                        ui.checkbox(&mut self.display.curing, "Curing");
+                    }
                 }
             }
             Actor::Mob(_) => {
@@ -426,6 +430,7 @@ impl Workbench {
                 || d.night != self.display.night
                 || d.field != self.display.field
                 || d.walk != self.display.walk
+                || d.curing != self.display.curing
                 || (d.fixed_angle() && d.frame != self.display.frame)
         }) {
             for ((target, _), (_, angle)) in self.angles.iter().zip(angles(self.display.actor)) {

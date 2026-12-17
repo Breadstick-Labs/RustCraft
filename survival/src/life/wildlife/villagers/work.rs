@@ -50,6 +50,14 @@ impl Profession {
 }
 
 impl Offer {
+    pub fn quote(mut self, grateful: bool) -> Self {
+        if grateful {
+            self.price = self.price.saturating_sub(1).max(1);
+            self.buys.count = self.buys.count.saturating_sub(1).max(1);
+        }
+        self
+    }
+
     pub fn exchange(self, hand: Stack) -> Option<(Stack, Stack)> {
         if !hand.valid() || hand.meta != 0 {
             return None;
@@ -103,6 +111,22 @@ pub(in crate::life) struct Career {
 }
 
 impl Career {
+    pub(in crate::life::wildlife) fn legacy(e: &Entity) -> Self {
+        Self {
+            traded: e
+                .villager()
+                .is_some_and(|look| look.profession.offer().is_some()),
+            used: if e.sold_out() { STOCK } else { 0 },
+            ..Self::default()
+        }
+    }
+    pub(in crate::life::wildlife) fn suspend(&mut self) {
+        self.site = None;
+    }
+    pub(in crate::life::wildlife) fn exhausted(&self) -> bool {
+        self.used >= STOCK
+    }
+
     // The local market offers one pair of exchanges per profession.
     // A sale of resources awards two points, a purchase one. Promotion
     // restores health without changing prices behind the buyer's back.
@@ -182,12 +206,11 @@ impl Life {
             let mut career = self.careers.remove(&m.id).unwrap_or_else(|| {
                 // If a legacy host resaved a modern world, it retained the
                 // public identity but not career records. Keep that identity.
-                Career {
-                    traded: look.profession.offer().is_some(),
-                    used: if e.sold_out() { STOCK } else { 0 },
-                    ..Default::default()
-                }
+                Career::legacy(e)
             });
+            if !career.traded && career.site.is_none() {
+                look.profession = Profession::Unemployed;
+            }
             if let Some(p) = career.site {
                 // Do not generate distant columns to revoke an absent site.
                 if w.loaded_block(p).is_some()
@@ -274,7 +297,11 @@ impl Life {
         p: &Player,
         target: Option<Cell>,
     ) -> Option<&Entity> {
-        if !self.entities.iter().any(|e| e.villager().is_some()) {
+        if !self
+            .entities
+            .iter()
+            .any(|e| e.villager().is_some() || e.zombie_villager().is_some())
+        {
             return None;
         }
         let index = self.nearest_animal(
@@ -285,7 +312,7 @@ impl Life {
             target,
         )?;
         let e = &self.entities[index];
-        e.villager()?;
+        e.villager().or_else(|| e.zombie_villager())?;
         clear_line(
             w,
             p.eye().to_array(),
@@ -354,7 +381,11 @@ impl Life {
         if a.mode == Mode::Creative || e.sold_out() {
             return true;
         }
-        let Some((cost, goods)) = look.profession.offer().and_then(|o| o.exchange(hand)) else {
+        let Some((cost, goods)) = look
+            .profession
+            .offer()
+            .and_then(|o| o.quote(self.recovery.grateful(id, a.owner)).exchange(hand))
+        else {
             return true;
         };
         let Some(career) = self.careers.get_mut(&id) else {

@@ -219,15 +219,22 @@ impl Desktop {
     }
 
     pub(super) fn upload_actors(&self, peers: &[Peer], entities: &[Entity]) {
-        let (local, ropes);
-        let (courting, leads) = if self.online.playing {
-            (&self.remote.courting, &self.remote.leads)
+        let (local, ropes, patients);
+        let (courting, leads, village) = if self.online.playing {
+            (
+                &self.remote.courting,
+                &self.remote.leads,
+                &self.remote.village,
+            )
         } else {
             local = self.life.courting_animals(entities);
             ropes = self
                 .life
                 .lead_views(entities, &self.explorer, self.player.feet, []);
-            (&local, &ropes)
+            patients = self
+                .life
+                .village_view(self.player.feet, self.explorer.owner, entities);
+            (&local, &ropes, &patients)
         };
         self.renderer
             .renderer
@@ -243,6 +250,7 @@ impl Desktop {
                     entities,
                     courting,
                     leads,
+                    village: Some(village),
                     notes: &self.life.notes,
                     listener: self.player.feet,
                     view_yaw: self.player.yaw,

@@ -4,7 +4,14 @@
 use super::{Design::*, Face::*, *};
 use rustcraft_survival::life::villagers::{Origin, Outfit, Profession};
 
-pub(super) fn resident(m: &mut Model<'_>, code: u8, young: bool, ornate: bool) {
+pub(super) fn resident(
+    m: &mut Model<'_>,
+    code: u8,
+    young: bool,
+    ornate: bool,
+    infected: bool,
+    helmeted: bool,
+) {
     let Outfit { origin, profession } = Outfit::from_code(code, young);
     let (coat, trim) = match origin {
         Origin::Plains => (0x865139, 0xe0b251),
@@ -15,7 +22,14 @@ pub(super) fn resident(m: &mut Model<'_>, code: u8, young: bool, ornate: bool) {
         Origin::Swamp => (0x684e85, 0x8bcf9d),
         Origin::Taiga => (0x324960, 0xc94739),
     };
-    let skin = 0xd18a62;
+    let skin = if infected {
+        if ornate { 0x77954b } else { 0x769a59 }
+    } else {
+        0xd18a62
+    };
+    if infected {
+        m.seam = 0.003;
+    }
     for (leg, side) in [(0, -1), (1, 1)] {
         let x = side * 4;
         let start = m.mark();
@@ -33,12 +47,34 @@ pub(super) fn resident(m: &mut Model<'_>, code: u8, young: bool, ornate: bool) {
         .art(Back, Vest);
     m.part([0, 22, 0], [17, 3, 12], 0x5b3930).art(Front, Belt);
     m.part([0, 15, 0], [18, 4, 12], trim);
-    m.part([0, 39, 0], [9, 4, 8], 0xb97753);
+    m.part(
+        [0, 39, 0],
+        [9, 4, 8],
+        if infected { skin } else { 0xb97753 },
+    );
+    if infected {
+        // A torn hem and a mossy patch show even from behind.
+        for (x, y) in [(-7, 12), (-3, 11), (1, 13), (6, 12)] {
+            m.part([x, y, 0], [3, 4, 11], coat);
+        }
+        m.part([-4, 28, 6], [6, 6, 2], 0x414c32);
+        m.part([-2, 30, 7], [4, 3, 2], skin);
+    }
     for (arm, side) in [(0, -1), (1, 1)] {
         let x = side * 11;
         let start = m.mark();
         m.part([x, 31, 0], [6, 14, 9], coat);
-        if ornate {
+        if infected {
+            if ornate {
+                m.art(Front, Crease).art(Back, Crease);
+            }
+            m.part([x, 26, 0], [7, 4, 10], trim);
+            m.part([x, 19, 0], [6, 11, 7], skin).art(Bottom, Knuckle);
+            m.part([x - side * 3, 17, -2], [2, 4, 3], 0x4f6539);
+            m.part([x + side * 2, 22, 3], [3, 5, 2], coat);
+            m.pose(start, [x, 36, 0], [if side > 0 { 78 } else { 84 }, 0, 0]);
+            m.joint(start, REACH + 1 - arm);
+        } else if ornate {
             m.art(Front, Crease).art(Back, Crease);
             m.part([x, 26, 0], [7, 4, 10], trim).art(Front, Cuff);
             m.part([x, 19, 0], [6, 10, 7], skin).art(Bottom, Knuckle);
@@ -56,10 +92,35 @@ pub(super) fn resident(m: &mut Model<'_>, code: u8, young: bool, ornate: bool) {
             m.part([side * 4, 27, -8], [3, 7, 7], trim);
         }
     }
-    if !ornate {
+    if !ornate && !infected {
         m.part([0, 27, -9], [6, 4, 4], skin);
     }
-    if young {
+    if infected {
+        let width = if young { 20 } else { 16 };
+        m.part([0, 47, -1], [width, 16, 14], skin);
+        m.part([0, 49, -8], [width - 1, 3, 1], 0x394830);
+        for side in [-1, 1] {
+            let x = side * 4;
+            m.part([x, 47, -8], [5, 4, 2], 0x2b2927);
+            m.part(
+                [x - side, 47, -9],
+                [2, if young { 3 } else { 2 }, 1],
+                0xffaa43,
+            )
+            .glow();
+        }
+        m.part([0, 42, -8], [8, 2, 2], 0x394530);
+        m.part([0, 45, -10], [4, if young { 4 } else { 6 }, 5], 0x668341);
+        if ornate {
+            m.part([5, 51, -8], [3, 2, 3], 0xb2bf64);
+            m.part([-6, 44, -8], [2, 3, 2], 0x4c652d);
+            m.part([width / 2, 48, -3], [2, 4, 3], 0x5e783e);
+            m.part([-width / 2, 45, 0], [2, 3, 4], 0x53653e);
+            for side in [-1, 1] {
+                m.part([side * 3, 42, -9], [2, 2, 1], 0xd4d4a7);
+            }
+        }
+    } else if young {
         // A rounder head, open eyes and smooth cheeks. The brim and scarf
         // below still carry the local colors, even at a distance.
         m.part([0, 47, -1], [20, 18, 15], skin).art(Back, Hair);
@@ -128,14 +189,17 @@ pub(super) fn resident(m: &mut Model<'_>, code: u8, young: bool, ornate: bool) {
         }
     }
     if young {
+        if helmeted {
+            return;
+        }
         m.part([0, 55, 0], [22, 5, 19], coat);
         m.part([0, 58, 1], [6, 4, 6], trim);
     } else {
-        uniform(m, profession);
+        uniform(m, profession, helmeted);
     }
 }
 
-fn uniform(m: &mut Model<'_>, job: Profession) {
+fn uniform(m: &mut Model<'_>, job: Profession, helmeted: bool) {
     use Profession::*;
     const LINEN: u32 = 0xf8ebc5;
     const IRON: u32 = 0x778594;
@@ -146,30 +210,44 @@ fn uniform(m: &mut Model<'_>, job: Profession) {
         m.part([0, 22, -6], [13, 13, 3], color).art(Front, Apron);
     };
     let brim = |m: &mut Model<'_>, color| {
+        if helmeted {
+            return;
+        }
         m.part([0, 54, 0], [25, 2, 23], color);
     };
     let cap = |m: &mut Model<'_>, color| {
+        if helmeted {
+            return;
+        }
         m.part([0, 56, 0], [17, 4, 16], color).art(Front, Crease);
     };
     match job {
         Unemployed => {}
         Nitwit => {
             m.part([0, 31, 0], [17, 12, 12], 0x50993a);
-            m.part([0, 55, 0], [19, 6, 18], 0x50993a);
-            m.part([6, 58, 3], [8, 3, 9], 0x336a35);
+            if !helmeted {
+                m.part([0, 55, 0], [19, 6, 18], 0x50993a);
+                m.part([6, 58, 3], [8, 3, 9], 0x336a35);
+            }
         }
         Armorer => {
             cap(m, IRON);
-            m.part([0, 53, -9], [18, 4, 3], 0x434d60);
+            if !helmeted {
+                m.part([0, 53, -9], [18, 4, 3], 0x434d60);
+            }
             m.part([0, 32, -6], [14, 9, 3], IRON);
-            for side in [-1, 1] {
-                m.part([side * 10, 49, 0], [3, 10, 11], IRON);
+            if !helmeted {
+                for side in [-1, 1] {
+                    m.part([side * 10, 49, 0], [3, 10, 11], IRON);
+                }
             }
         }
         Butcher => {
             apron(m, LINEN);
-            m.part([0, 55, 0], [17, 4, 17], 0xb13739);
-            m.part([0, 59, 0], [20, 5, 18], LINEN);
+            if !helmeted {
+                m.part([0, 55, 0], [17, 4, 17], 0xb13739);
+                m.part([0, 59, 0], [20, 5, 18], LINEN);
+            }
         }
         Cartographer => {
             cap(m, 0x397578);
@@ -179,8 +257,10 @@ fn uniform(m: &mut Model<'_>, job: Profession) {
         }
         Cleric => {
             m.part([0, 33, 0], [20, 5, 18], 0x7138a2);
-            m.part([0, 54, 0], [19, 4, 18], 0x7138a2);
-            m.part([0, 54, -9], [5, 6, 2], BRASS).art(Front, Buckle);
+            if !helmeted {
+                m.part([0, 54, 0], [19, 4, 18], 0x7138a2);
+                m.part([0, 54, -9], [5, 6, 2], BRASS).art(Front, Buckle);
+            }
             for x in [-5, 5] {
                 m.part([x, 25, -8], [4, 19, 3], 0x7138a2);
             }
@@ -188,7 +268,9 @@ fn uniform(m: &mut Model<'_>, job: Profession) {
         Farmer => {
             brim(m, 0xd9a134);
             cap(m, 0xffda75);
-            m.part([0, 56, 0], [18, 2, 17], 0xb15c2c);
+            if !helmeted {
+                m.part([0, 56, 0], [18, 2, 17], 0xb15c2c);
+            }
         }
         Fisherman => {
             brim(m, 0x254c67);
@@ -198,10 +280,12 @@ fn uniform(m: &mut Model<'_>, job: Profession) {
         }
         Fletcher => {
             cap(m, 0x473c35);
-            let feather = m.mark();
-            m.part([-9, 57, -4], [3, 12, 2], LINEN);
-            m.part([-9, 61, -4], [5, 4, 3], 0xb52c37);
-            m.pose(feather, [-8, 53, -4], [0, 0, 28]);
+            if !helmeted {
+                let feather = m.mark();
+                m.part([-9, 57, -4], [3, 12, 2], LINEN);
+                m.part([-9, 61, -4], [5, 4, 3], 0xb52c37);
+                m.pose(feather, [-8, 53, -4], [0, 0, 28]);
+            }
         }
         Leatherworker => {
             apron(m, HIDE);
@@ -211,27 +295,35 @@ fn uniform(m: &mut Model<'_>, job: Profession) {
         }
         Librarian => {
             cap(m, 0x9d2743);
-            m.part([0, 55, 0], [18, 2, 17], LINEN);
+            if !helmeted {
+                m.part([0, 55, 0], [18, 2, 17], LINEN);
+            }
             spectacles(m, 47, INK);
             m.part([0, 22, -6], [11, 8, 5], 0x9d2743);
             m.part([0, 22, -9], [9, 5, 2], LINEN);
         }
         Mason => {
-            m.part([0, 53, 0], [21, 3, 19], LINEN);
-            m.part([9, 51, 7], [5, 8, 5], LINEN);
+            if !helmeted {
+                m.part([0, 53, 0], [21, 3, 19], LINEN);
+                m.part([9, 51, 7], [5, 8, 5], LINEN);
+            }
             apron(m, 0x797576);
             m.part([0, 20, -8], [10, 3, 1], 0xd38c64);
         }
         Shepherd => {
-            m.part([0, 55, 0], [22, 6, 19], 0x754230);
-            for x in [-6, 0, 6] {
-                m.part([x, 58, 0], [7, 5, 15], 0x925b3a);
+            if !helmeted {
+                m.part([0, 55, 0], [22, 6, 19], 0x754230);
+                for x in [-6, 0, 6] {
+                    m.part([x, 58, 0], [7, 5, 15], 0x925b3a);
+                }
             }
             m.part([0, 34, 0], [23, 6, 18], LINEN);
         }
         Toolsmith => {
             cap(m, 0x35706d);
-            spectacles(m, 53, BRASS);
+            if !helmeted {
+                spectacles(m, 53, BRASS);
+            }
             apron(m, 0x543930);
         }
         Weaponsmith => {

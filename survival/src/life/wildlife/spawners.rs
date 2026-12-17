@@ -4,6 +4,14 @@ use super::*;
 use std::collections::BTreeMap;
 
 impl Life {
+    pub fn configured_egg(&self, p: Cell, block: Block) -> Option<crate::eggs::Egg> {
+        if block == Block::ZombieSpawner && self.recovery.cages.contains(&p) {
+            crate::eggs::from_meta(27)
+        } else {
+            crate::eggs::configured(block)
+        }
+    }
+
     pub(in crate::life) fn tick_spawners(&mut self, w: &mut World, observers: &[Observer]) {
         // Two players watching the same cage still advance just one tick.
         // Gather before mutating the world, in stable cell order.
@@ -15,7 +23,7 @@ impl Life {
             );
         }
         for (p, block) in active {
-            let Some(egg) = crate::eggs::configured(block) else {
+            let Some(egg) = self.configured_egg(p, block) else {
                 continue;
             };
             if !self.may_spawn(egg.kind) {
@@ -31,7 +39,7 @@ impl Life {
                 .fold(w.seed() ^ self.time.rotate_left(29), |seed, n| {
                     mix(seed ^ (n as u64))
                 });
-            if self.spawn_batch(w, p, egg.kind, roll) {
+            if self.spawn_batch(w, p, egg, roll) {
                 self.spawner_ticks.insert(p, 200 + (roll % 600) as u16);
             }
         }
@@ -39,7 +47,14 @@ impl Life {
 
     /// A full room resets the clock. A failed search retries next tick,
     /// so removing a torch or opening the chamber takes effect immediately.
-    fn spawn_batch(&mut self, w: &mut World, p: Cell, kind: Creature, mut roll: u64) -> bool {
+    fn spawn_batch(
+        &mut self,
+        w: &mut World,
+        p: Cell,
+        egg: crate::eggs::Egg,
+        mut roll: u64,
+    ) -> bool {
+        let kind = egg.kind;
         let [x, y, z] = p;
         let c = p.map(|n| n as f32 + 0.5);
         let mut nearby = self
@@ -49,6 +64,7 @@ impl Life {
                 e.health > 0
                     && e.collision_body().is_some_and(|m| {
                         m.kind == kind
+                            && m.infected == egg.infected()
                             && (m.at[0] - c[0]).abs() < 4.5 + m.radius()
                             && (m.at[2] - c[2]).abs() < 4.5 + m.radius()
                             && m.at[1] < c[1] + 4.5
@@ -68,11 +84,16 @@ impl Life {
                 z + ((roll >> 32) % 9) as i32 - 4,
             ];
             let feet = [pos[0] as f32 + 0.5, pos[1] as f32, pos[2] as f32 + 0.5];
-            if self.spawn_room(w, Mob::unowned(kind, feet, false))
-                && self.cage_conditions(w, pos, kind)
+            if self.spawn_room(
+                w,
+                Mob {
+                    infected: egg.infected(),
+                    ..Mob::unowned(kind, feet, false)
+                },
+            ) && self.cage_conditions(w, pos, kind)
             {
                 // Cages reserve adult clearance even when rolling a small cube.
-                self.spawn_hatchling(w, hatch::hatchling(kind, feet, roll), roll);
+                self.spawn_hatchling(w, hatch::hatchling(egg, feet, roll), roll);
                 nearby += 1;
                 any = true;
             }
@@ -167,10 +188,14 @@ mod tests {
                 &mut light
             };
             w.set(P[0], P[1], P[2], egg.spawner);
+            if egg.infected() {
+                l.recovery.cages.insert(P);
+            }
             advance(&mut l, w, &[Observer::at(NEAR)], 48);
             assert!((1..=4).contains(&l.entities.len()), "{}", egg.name);
             for e in &l.entities {
                 assert!(matches!(e.body,Body::Creature(k)|Body::Young(k) if k==egg.kind));
+                assert_eq!(e.zombie_villager().is_some(), egg.infected());
                 let [x, y, z] = cell(e.at);
                 assert!((x - P[0]).abs() <= 4 && (y - P[1]).abs() <= 1 && (z - P[2]).abs() <= 4);
             }

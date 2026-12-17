@@ -121,6 +121,7 @@ impl Lake {
                 entities: &self.flock,
                 courting: &[],
                 leads: &[],
+                village: None,
                 notes: &[],
                 listener: view.eye.to_array(),
                 view_yaw: 0.,

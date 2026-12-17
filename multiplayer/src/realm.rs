@@ -41,6 +41,8 @@ mod push_tests;
 mod pvp;
 #[cfg(test)]
 mod ranch_tests;
+#[cfg(test)]
+mod recovery_tests;
 mod replication;
 #[cfg(test)]
 mod rest_tests;
@@ -155,20 +157,22 @@ impl Realm {
         }
     }
 
-    pub fn give(&mut self, id: Id, item: u16, count: u8) -> Result<String> {
+    pub fn give(&mut self, id: Id, item: rustcraft_survival::Stack) -> Result<String> {
         ensure!(self.online.contains_key(&id), "Player is offline");
         let pack = &mut self
             .explorers
             .get_mut(&id)
             .context("Unknown explorer")?
             .pack;
-        let remaining = pack.items.insert(rustcraft_survival::Stack {
-            id: item,
-            meta: 0,
-            count,
-        });
-        let given = count - remaining.map_or(0, |s| s.count);
-        Ok(format!("Gave {given} of item {item}"))
+        // Inventory::insert splits a quantity across legal stack sizes.
+        let remaining = pack.items.insert(item);
+        let given = item.count - remaining.map_or(0, |s| s.count);
+        let key = if item.id == 383 {
+            format!("383:{}", item.meta)
+        } else {
+            item.id.to_string()
+        };
+        Ok(format!("Gave {given} of item {key}"))
     }
     pub fn teleport_to(&mut self, id: Id, target: Id) -> Result<()> {
         let destination = self
@@ -588,6 +592,9 @@ impl Realm {
         let entities = layer.life.visible(p.player.feet);
         Ok(Frame {
             collections: layer.life.collections(&explorer, p.player.feet),
+            village: layer
+                .life
+                .village_view(p.player.feet, explorer.owner, &entities),
             leads: layer.life.lead_views(
                 &entities,
                 &explorer,

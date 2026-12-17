@@ -73,7 +73,7 @@ impl Life {
                 give(371, roll(371, 2) + bonus(371));
             }
             Body::Creature(Creeper) => give(289, roll(289, 3) + bonus(289)),
-            Body::Creature(Zombie) => give(367, roll(367, 3) + bonus(367)),
+            Body::Creature(Zombie) | Body::Young(Zombie) => give(367, roll(367, 3) + bonus(367)),
             Body::Creature(Blaze) => give(369, roll(369, 2) + bonus(369)),
             Body::Creature(Enderman) => give(368, roll(368, 2) + bonus(368)),
             Body::Creature(Squid) => give(351, 1 + roll(351, 3) + bonus(351)),

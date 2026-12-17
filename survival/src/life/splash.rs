@@ -51,14 +51,34 @@ impl Alchemy {
                 .max(0.1)
         })
     }
-    pub(super) fn attack(&self, id: u64, base: u8) -> u8 {
-        self.affected.get(&id).map_or(base, |effects| {
-            active_effects(effects).fold(base, |v, d| match d.effect {
-                Effect::Strength => v.saturating_add(3 * (1 + d.amplifier)),
-                Effect::Weakness => v.saturating_sub(2),
-                _ => v,
-            })
-        })
+    pub(super) fn weak(&self, id: u64) -> bool {
+        self.affected
+            .get(&id)
+            .is_some_and(|effects| active_effects(effects).any(|d| d.effect == Effect::Weakness))
+    }
+    pub(super) fn lift_weakness(&mut self, id: u64) {
+        if let Some(effects) = self.affected.get_mut(&id) {
+            effects.retain(|d| d.effect != Effect::Weakness);
+        }
+    }
+    pub(super) fn infect(&mut self, id: u64) {
+        if let Some(effects) = self.affected.get_mut(&id) {
+            effects.retain(|d| !matches!(d.effect, Effect::Poison | Effect::Regeneration));
+        }
+    }
+    pub(super) fn attack(&self, id: u64, base: u8, curing: bool) -> u8 {
+        let mut strength = u8::from(curing);
+        let mut weakness = 0;
+        if let Some(effects) = self.affected.get(&id) {
+            for d in active_effects(effects) {
+                match d.effect {
+                    Effect::Strength => strength = strength.max(1 + d.amplifier),
+                    Effect::Weakness => weakness = 2,
+                    _ => {}
+                }
+            }
+        }
+        base.saturating_add(3 * strength).saturating_sub(weakness)
     }
     pub(super) fn actor(&self, actor: &mut Explorer, feet: Point, pvp: bool) {
         for (pos, dose, owner) in &self.burst {
@@ -89,7 +109,7 @@ impl Alchemy {
         impacts: &[Impact],
         entities: &mut [Entity],
         owners: &BTreeMap<u64, u64>,
-    ) -> Vec<(u64, Creature, Point)> {
+    ) -> Vec<(u64, Creature, Entity)> {
         let mut rewards = Vec::new();
         self.burst.clear();
         for hit in impacts {
@@ -130,8 +150,11 @@ impl Alchemy {
                         if harm {
                             e.health = e.health.saturating_sub(instant);
                             if e.health == 0 {
-                                if let (Some(owner), Body::Creature(_)) = (owner, e.body) {
-                                    rewards.push((*owner, kind, e.at));
+                                if let Some(owner) = owner
+                                    && (matches!(e.body, Body::Creature(_))
+                                        || e.zombie_villager().is_some())
+                                {
+                                    rewards.push((*owner, kind, e.clone()));
                                 }
                                 continue 'creatures;
                             }

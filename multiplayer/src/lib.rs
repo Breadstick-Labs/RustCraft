@@ -22,8 +22,8 @@ pub use wire::{
     SKIN_BYTES,
 };
 pub use wire::{
-    COLLECTION_PROTOCOL, Hello, MAX_FRAME, Request, SCENE_PROTOCOL, Welcome, previous_protocol,
-    web_proof,
+    COLLECTION_PROTOCOL, Hello, MAX_FRAME, Request, SCENE_PROTOCOL, VILLAGE_PROTOCOL, Welcome,
+    previous_protocol, web_proof,
 };
 
 /// A chat message must fit the host limit before whitespace is trimmed.

@@ -26,7 +26,7 @@ fn aim() -> Aim {
 #[test]
 fn eggs_and_the_empty_cage_are_available_to_creative_players() {
     let found: Vec<_> = creative::search("spawn egg").collect();
-    assert_eq!(found.len(), 21);
+    assert_eq!(found.len(), 22);
     assert_eq!(item(383).unwrap().limit, 64);
     assert_eq!(labels::name(Some(egg(91))), "Sheep Spawn Egg");
     let index = creative::PALETTE

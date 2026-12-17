@@ -83,7 +83,9 @@ impl Mob {
         use Creature::*;
         let adult = match self.kind {
             Enderman => 2.7,
-            Villager => return if self.young { 0.98 } else { 1.95 },
+            _ if self.kind == Villager || self.infected => {
+                return if self.young { 0.98 } else { 1.95 };
+            }
             Zombie | Skeleton | SnowGolem | Pigman => 1.8,
             Ghast => 1.9,
             Creeper | Blaze => 1.6,
@@ -97,7 +99,7 @@ impl Mob {
     pub(super) fn radius(self) -> f32 {
         use Creature::*;
         match self.kind {
-            Villager => {
+            _ if self.kind == Villager || self.infected => {
                 if self.young {
                     0.245
                 } else {
@@ -215,11 +217,15 @@ impl Entity {
     }
 
     pub(super) fn collision_body(&self) -> Option<Mob> {
-        match self.body {
-            Body::Creature(kind) => Some(Mob::unowned(kind, self.at, false)),
-            Body::Young(kind) => Some(Mob::unowned(kind, self.at, true)),
-            _ => None,
-        }
+        let (kind, young) = match self.body {
+            Body::Creature(kind) => (kind, false),
+            Body::Young(kind) => (kind, true),
+            _ => return None,
+        };
+        Some(Mob {
+            infected: self.zombie_villager().is_some(),
+            ..Mob::unowned(kind, self.at, young)
+        })
     }
 
     pub(in crate::life) fn pressure_body(&self) -> rustcraft_voxel::machines::PressureBody {

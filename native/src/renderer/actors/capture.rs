@@ -127,8 +127,8 @@ impl Actors {
                 self.motion.insert(entity.id, motion);
             }
         }
-        for (_, kind) in spawners::nearby(&frame) {
-            self.herd(device, CreatureModel::Adult(kind, 0));
+        for (_, model) in spawners::nearby(&frame) {
+            self.herd(device, model);
         }
     }
 

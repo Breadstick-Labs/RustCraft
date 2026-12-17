@@ -6,7 +6,7 @@ pub(super) enum Action {
     Snow(Cell),
     Egg(Point),
     Blast(u64, Cell, u8),
-    Strike(u64, u8),
+    Strike(u64, Mob),
     Missile(Point, Point, bool),
     NetherShot(Point, Point, u16),
 }
@@ -27,7 +27,7 @@ impl Brain {
                     if dist(me.at, other.at) < 2.3
                         && clear_line(w, above(me.at, 0.65), above(other.at, 0.65))
                     {
-                        actions.push(Action::Strike(id, if me.kind == Wolf { 2 } else { 3 }));
+                        actions.push(Action::Strike(id, me));
                         self.next_attack = s.now + 20;
                     }
                     return;
@@ -169,11 +169,7 @@ impl Life {
     pub(super) fn resolve_actions(&mut self, w: &mut World, actions: Vec<Action>) {
         for action in actions {
             match action {
-                Action::Strike(id, damage) => {
-                    if let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
-                        e.health = e.health.saturating_sub(damage);
-                    }
-                }
+                Action::Strike(id, attacker) => self.creature_strike(w, id, attacker),
                 Action::Snow([x, y, z]) => {
                     if w.get(x, y, z) == Block::Air && w.get(x, y - 1, z).is_solid() {
                         self.change(w, [x, y, z], Block::SnowLayer);

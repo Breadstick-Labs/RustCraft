@@ -268,7 +268,7 @@ impl Brain {
         actor: &mut Explorer,
         feet: Point,
         now: u64,
-        alchemy: &splash::Alchemy,
+        combat: (&splash::Alchemy, &recovery::Recovery),
     ) {
         if now < self.next_attack
             || !matches!(self.plan.focus, Some(Focus::Player(owner)) if owner == actor.owner)
@@ -294,7 +294,7 @@ impl Brain {
             Creature::Enderman => 5,
             _ => return,
         };
-        actor.hurt(alchemy.attack(e.id, damage), 0, true);
+        actor.hurt(combat.1.attack(combat.0, e.id, damage), 0, true);
         self.next_attack = now + 20;
     }
 }

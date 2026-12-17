@@ -327,6 +327,7 @@ Declare each actor before its first cue. Every actor needs an initial `pose`, ev
 | `mob NAME KIND` or `young NAME KIND` | Cast an adult or young creature. Use `young` for the small slime and magma cube. |
 | `mob NAME Sheep [dye N] [shorn]` | Choose wool color 0–15 (default 0) and optionally remove the fleece. The same options work with `young`. |
 | `mob NAME Villager [biome REGION] [job ROLE]` | Set regional clothing and an adult trade, for example `mob Ellis Villager biome Taiga job Librarian`. A child takes a region only, as in `young Pip Villager biome Snowy`. |
+| `mob NAME ZombieVillager [biome REGION] [job ROLE]` | Keep the same clothing choices after infection. Use `young NAME ZombieVillager biome Taiga` for a child. |
 | `mob NAME SaddledPig` or `mob NAME ChargedCreeper` | Cast a special adult model. Each has a single form. |
 | `mob NAME Dragon` | Stage one visible dragon at a time. Its center follows the pose, starting toward +Z and turning with horizontal motion. The wings follow the shot clock. This pose leaves the terrain intact and omits encounter crystals. |
 | `projectile NAME KIND` | Stage a moving prop, such as `projectile pip Egg`. Use `pose` to draw its path. |
@@ -344,7 +345,7 @@ Declare each actor before its first cue. Every actor needs an initial `pose`, ev
 
 Player poses use feet position and radians. Yaw 0 faces −Z. Yaw `pi/2` faces +X. Positive pitch looks up. Keep pitch between `-pi/2` and `pi/2`. Use a single cue per property per actor per frame. `hold` and `meal` share the hand track.
 
-Creature kinds are `Blaze`, `CaveSpider`, `Chicken`, `Cow`, `Creeper`, `Enderman`, `Ghast`, `MagmaCube`, `Mooshroom`, `Pig`, `Pigman`, `Sheep`, `Silverfish`, `Skeleton`, `Slime`, `SnowGolem`, `Spider`, `Squid`, `Villager`, `Wolf` and `Zombie`.
+Creature kinds are `Blaze`, `CaveSpider`, `Chicken`, `Cow`, `Creeper`, `Enderman`, `Ghast`, `MagmaCube`, `Mooshroom`, `Pig`, `Pigman`, `Sheep`, `Silverfish`, `Skeleton`, `Slime`, `SnowGolem`, `Spider`, `Squid`, `Villager`, `Wolf`, `Zombie` and `ZombieVillager`.
 
 Projectile kinds are `Eye`, `Arrow`, `Snowball`, `Egg`, `Pearl`, `Splash`, `GhastFireball`, `BlazeFireball`, `SkeletonArrow` and `GolemSnowball`. The model follows its pose keys. Studio uses the direction of travel for models with a heading. Script landings and transformations explicitly, as in [First Flight](../examples/shots/flight.shot). There is no automatic gravity, collision or hatching.
 

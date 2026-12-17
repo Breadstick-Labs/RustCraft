@@ -85,11 +85,12 @@ Choose **Field** to see the animal against terrain, or **Isolated** for a plain 
 
 **Turntable** takes four seconds per revolution. **Walk** keeps the camera still and repeats a stride every 20 frames. Walk works with chickens, cows, mooshrooms, pigs, saddled pigs, sheep, wolves, zombies, skeletons, pigmen, villagers and Endermen. A view preset resets the turntable to frame 0 and keeps the current frame in Walk.
 
-The 34 rows cover **117 actor previews** across 21 ordinary species, two special forms, the dragon and ten projectiles.
+The 35 rows cover **339 actor previews** when you count every age, region, job and coat.
 
 | Actors | Previews |
 | --- | --- |
-| 20 species other than sheep | 40 across two sizes. Slime and magma cube use **Large** and **Small**. |
+| Villagers and zombie villagers | 112 each. Each of seven regions has 15 adult roles and one child. |
+| 19 other species besides sheep | 38 across two sizes. Slime and magma cube use **Large** and **Small**. |
 | Sheep | 64 across two sizes, 16 colors and two fleece states. A shorn sheep keeps its color even though you can’t see it. |
 | **Saddled Pig** and **Charged Creeper** | Two special adult forms |
 | **Ender Dragon** | One flying model. Scrub the wings independently of the game’s encounter. |
@@ -106,6 +107,7 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio preview mob:Wolf wolf.png iso
 ./rustcraft-studio preview mob:Villager librarian.png biome Taiga job Librarian walk frame 7
 ./rustcraft-studio preview mob:Villager child.png young biome Snowy
+./rustcraft-studio preview mob:ZombieVillager patient.png biome Desert job Cleric curing front frame 3
 ./rustcraft-studio --look storybook preview mob:Wolf wolf-book.png iso
 ./rustcraft-studio preview mob:Sheep lamb.png young dye 3 walk side frame 7
 ./rustcraft-studio preview mob:Sheep shorn.png young dye 3 shorn walk side frame 7
@@ -116,7 +118,7 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 
 `actors list` prints JSON with case-sensitive keys and the `young`, `fleece` and `walk` options supported by each mob. The default view is isolated in daylight at the angled preset, frame 0. Pick one of `front`, `side`, `back` or `iso` to change the starting angle. On a turntable, `frame N` rotates the camera from that angle. Use `young` for either a young or small form. Only sheep accept `dye 0` through `dye 15` and `shorn`.
 
-For a villager, choose **Appearance** in Actors to change the region and the adult job. The `biomes` and `professions` arrays in `actors list` give the accepted names. A young villager wears the regional outfit without a job. The default adult is unemployed and wears the plains outfit.
+For a villager or zombie villager, choose **Appearance** in Actors to change the region and the adult job. The `biomes` and `professions` arrays in `actors list` give the accepted names. A young villager wears the regional outfit without a job. The default adult is unemployed and wears the plains outfit. Use **Curing** to preview the shudder of a [recovering resident](villagers.md#rescue-a-zombie-villager). It holds the camera steady as you scrub. Copying a cast member into Scripts keeps the outfit and age. The recovery animation is a viewer control.
 
 ## Test a terrain pack
 

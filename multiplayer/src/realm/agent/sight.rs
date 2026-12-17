@@ -72,6 +72,12 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
                 let name = rustcraft_survival::item(s.id).map_or("item", |i| i.name);
                 (format!("Dropped {name}"), 0.22, 0.18)
             }
+            Body::Creature(_) if e.zombie_villager().is_some() => {
+                ("Zombie Villager".into(), 0.98, 0.45)
+            }
+            Body::Young(_) if e.zombie_villager().is_some() => {
+                ("Young Zombie Villager".into(), 0.49, 0.25)
+            }
             Body::Creature(k) => {
                 let height = match k {
                     Creature::Chicken | Creature::Spider | Creature::CaveSpider => 0.36,

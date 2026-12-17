@@ -14,6 +14,7 @@ mod hostile;
 mod losses;
 mod navigation;
 mod projectiles;
+pub mod recovery;
 mod spawn;
 mod spawners;
 mod terrain;
@@ -77,6 +78,7 @@ struct Mob {
     at: Point,
     kind: Creature,
     young: bool,
+    infected: bool,
     owner: Option<u64>,
     threat: bool,
 }
@@ -89,6 +91,7 @@ impl Mob {
             at,
             young,
             owner: None,
+            infected: false,
             threat: false,
         }
     }
@@ -118,6 +121,7 @@ impl Mob {
             kind,
             young,
             owner,
+            infected: e.zombie_villager().is_some(),
             threat,
         })
     }
@@ -296,6 +300,7 @@ impl Life {
         let targets = self.lead_targets(w, players);
         let mobs = self.prepare_mobs(w, players, night);
         self.assign_work(w, &mobs);
+        self.scavenge(w, &mobs);
         let partners = self.partners(w, &mobs);
         let mut actions = Vec::new();
         let mut searches = DETOURS_PER_TICK;
@@ -319,7 +324,7 @@ impl Life {
                 players,
                 now,
                 night,
-                sunny: sunny && !self.alchemy.fireproof(me.id),
+                sunny: sunny && !self.alchemy.fireproof(me.id) && !self.recovery.shaded(w, me, now),
                 sitting: self.environment.sitting.contains(&me.id),
                 work,
                 ridden: self.saddles.get(&me.id).is_some_and(|seat| {
@@ -338,6 +343,9 @@ impl Life {
                 brain.watch_gaze(w, &senses, &mut self.environment.angry);
             }
             let mut speed = self.alchemy.speed(me.id);
+            if me.infected && me.young {
+                speed *= 1.5;
+            }
             if me.kind == Creature::Creeper {
                 let fuse = self.creeper_fuses.entry(me.id).or_default();
                 if brain.prime(w, e, &senses, fuse) {
@@ -369,6 +377,7 @@ impl Life {
         }
         self.resolve_actions(w, actions);
         self.advance_pairs(w, &partners);
+        self.tend_patients(w, &mobs);
         // Defer all world-step loot until the resident is removed. Several
         // causes can reach the same ID in one step. Newly dropped items and
         // split forms take their first turn on the next tick.
@@ -388,6 +397,9 @@ impl Life {
         self.creeper_fuses.retain(|_, fuse| *fuse > 0);
         if now.is_multiple_of(20) {
             self.prune_memories();
+            self.recovery
+                .cages
+                .retain(|&p| w.loaded_block(p).is_none_or(|b| b == Block::ZombieSpawner));
         }
     }
 
@@ -408,6 +420,10 @@ impl Life {
             }
             e.age = e.age.saturating_add(1);
             if let Some(mut mob) = Mob::snapshot(e, &self.environment, night, now) {
+                // A pre-treatment host may have re-saved just the public body.
+                if mob.infected {
+                    self.recovery.admit(e.id);
+                }
                 let simulated = active(e.at, players)
                     || mob.owner.is_some_and(|id| {
                         !self.environment.sitting.contains(&mob.id)
@@ -425,6 +441,7 @@ impl Life {
                     }
                 }
                 if mob.young
+                    && !mob.infected
                     && !matches!(mob.kind, Creature::Slime | Creature::MagmaCube)
                     && e.age >= DAY as u32
                 {
@@ -479,6 +496,7 @@ impl Life {
             .collect();
         self.brains.retain(|id, _| living.contains(id));
         self.careers.retain(|id, _| living.contains(id));
+        self.recovery.prune(&self.entities, self.time);
         self.charged_creepers.retain(|id| living.contains(id));
         self.creeper_fuses.retain(|id, _| living.contains(id));
         let env = &mut self.environment;

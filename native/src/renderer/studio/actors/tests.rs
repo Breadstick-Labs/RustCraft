@@ -10,6 +10,13 @@ fn variants() -> Vec<Actor> {
             for young in [false, true] {
                 let colors = match kind {
                     Creature::Sheep => 32,
+                    Creature::Zombie if actor.infected() => {
+                        if young {
+                            7
+                        } else {
+                            105
+                        }
+                    }
                     Creature::Villager if young => 7,
                     Creature::Villager => 105,
                     _ => 1,
@@ -19,7 +26,7 @@ fn variants() -> Vec<Actor> {
                         kind,
                         young,
                         // Zero and one both mean the default Plains resident.
-                        fleece: if kind == Creature::Villager && fleece != 0 {
+                        fleece: if actor.infected() || kind == Creature::Villager && fleece != 0 {
                             fleece + 1
                         } else {
                             fleece
@@ -47,18 +54,22 @@ fn preview(key: &str, options: &str) -> Result<Display> {
 #[test]
 fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> {
     let list = listing();
-    assert_eq!(list["mobs"].as_array().unwrap().len(), 24);
+    assert_eq!(list["mobs"].as_array().unwrap().len(), 25);
     assert_eq!(list["projectiles"].as_array().unwrap().len(), 10);
     let mut keys = HashSet::new();
     for actor in Actor::all() {
         assert!(keys.insert(actor.key()));
         assert_eq!(Actor::parse(&actor.key())?, actor);
         if let Actor::Mob(Mob::Creature { kind, .. }) = actor {
-            assert_eq!(serde_json::to_value(kind)?, actor.name());
+            if actor.infected() {
+                assert_eq!(actor.name(), "ZombieVillager");
+            } else {
+                assert_eq!(serde_json::to_value(kind)?, actor.name());
+            }
         }
     }
-    assert_eq!(keys.len(), 34);
-    assert_eq!(variants().len(), 227);
+    assert_eq!(keys.len(), 35);
+    assert_eq!(variants().len(), 339);
     let mut models = HashSet::new();
     let mut projectiles = HashSet::new();
     for actor in variants() {
@@ -93,7 +104,7 @@ fn actor_keys_cover_the_live_mesh_variants_and_projectile_paths() -> Result<()> 
             "{actor:?}"
         );
     }
-    assert_eq!((models.len(), projectiles.len()), (216, 9));
+    assert_eq!((models.len(), projectiles.len()), (328, 9));
     Ok(())
 }
 
@@ -213,10 +224,18 @@ fn actor_images_are_visible_uncropped_repeatable_and_safe_to_save() -> Result<()
             };
             let visible = coverage(&canvas, "angle");
             if let Actor::Mob(Mob::Creature {
-                kind: Creature::Villager,
+                kind: Creature::Villager | Creature::Zombie,
                 young,
                 fleece,
             }) = actor
+                && (actor.infected()
+                    || matches!(
+                        actor,
+                        Actor::Mob(Mob::Creature {
+                            kind: Creature::Villager,
+                            ..
+                        })
+                    ))
                 && let Some(dir) = std::env::var_os("RUSTCRAFT_ACTOR_SCREENSHOTS")
             {
                 let outfit = Outfit::from_code(fleece, young);
@@ -225,7 +244,8 @@ fn actor_images_are_visible_uncropped_repeatable_and_safe_to_save() -> Result<()
                 } else {
                     outfit.profession.name()
                 };
-                let filename = format!("{look:?}-{variant}-{}.png", outfit.origin.name());
+                let prefix = if actor.infected() { "Zombie-" } else { "" };
+                let filename = format!("{prefix}{look:?}-{variant}-{}.png", outfit.origin.name());
                 canvas.save(Path::new(&dir).join(filename))?;
             }
             if Actor::all().any(|a| a == actor) {
@@ -546,63 +566,107 @@ fn opening_an_actor_in_scripts_respects_unsaved_edits() -> Result<()> {
 fn villager_jobs_round_trip_and_sold_out_stock_does_not_duplicate_models() -> Result<()> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let list = listing();
-    let entry = list["mobs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["name"] == "Villager")
-        .unwrap();
-    assert_eq!(entry["biomes"], serde_json::to_value(Origin::ALL)?);
-    assert_eq!(entry["professions"], serde_json::to_value(Profession::ALL)?);
-    let mut unique = HashSet::new();
-    for &origin in Origin::ALL {
-        for profession in Profession::ALL.iter().copied().map(Some).chain([None]) {
-            let mut options = format!("biome {}", origin.name());
-            if let Some(job) = profession {
-                options.push_str(&format!(" job {}", job.name()));
-            } else {
-                options.push_str(" young");
+    for (name, infected) in [("Villager", false), ("ZombieVillager", true)] {
+        let key = format!("mob:{name}");
+        let entry = list["mobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["name"] == name)
+            .unwrap();
+        assert_eq!(entry["biomes"], serde_json::to_value(Origin::ALL)?);
+        assert_eq!(entry["professions"], serde_json::to_value(Profession::ALL)?);
+        let mut unique = HashSet::new();
+        for &origin in Origin::ALL {
+            for profession in Profession::ALL.iter().copied().map(Some).chain([None]) {
+                let mut options = format!("biome {}", origin.name());
+                if let Some(job) = profession {
+                    options.push_str(&format!(" job {}", job.name()));
+                } else {
+                    options.push_str(" young");
+                }
+                let actor = preview(&key, &options)?.actor;
+                assert_eq!(
+                    preview(&key, &format!("{options} curing")).is_ok(),
+                    infected
+                );
+                let (life, _) = actor.at_origin(73, 0);
+                let mut e = life.entities[0].clone();
+                let look = Outfit {
+                    origin,
+                    profession: profession.unwrap_or(Profession::Unemployed),
+                };
+                assert_eq!(
+                    if infected {
+                        e.zombie_villager()
+                    } else {
+                        e.villager()
+                    },
+                    Some(look)
+                );
+                assert_eq!(e.fleece, look.code());
+                assert_eq!(matches!(e.body, Body::Young(_)), profession.is_none());
+                let before = CreatureModel::of(&e).unwrap();
+                e.fleece |= 128;
+                assert_eq!(CreatureModel::of(&e) == Some(before), !infected);
+                for ornate in [false, true] {
+                    let mut mesh = Vec::new();
+                    before.append_with_style(&mut mesh, [0.; 3], ornate);
+                    let mut digest = DefaultHasher::new();
+                    bytemuck::cast_slice::<_, u8>(&mesh).hash(&mut digest);
+                    assert!(unique.insert(digest.finish()), "{look:?} {ornate}");
+                }
+                let snippet = actor.snippet();
+                let text = snippet.lines().next().unwrap();
+                let (prefix, spec) = text.split_once(" fern ").unwrap();
+                assert_eq!(Actor::Mob(Mob::parse(spec, prefix == "young")?), actor);
             }
-            let actor = preview("mob:Villager", &options)?.actor;
-            let (life, _) = actor.at_origin(73, 0);
-            let mut e = life.entities[0].clone();
-            let look = Outfit {
-                origin,
-                profession: profession.unwrap_or(Profession::Unemployed),
-            };
-            assert_eq!(e.villager(), Some(look));
-            assert_eq!(e.fleece, look.code());
-            assert_eq!(matches!(e.body, Body::Young(_)), profession.is_none());
-            let before = CreatureModel::of(&e).unwrap();
-            e.fleece |= 128;
-            assert!(CreatureModel::of(&e) == Some(before));
-            for ornate in [false, true] {
-                let mut mesh = Vec::new();
-                before.append_with_style(&mut mesh, [0.; 3], ornate);
-                let mut digest = DefaultHasher::new();
-                bytemuck::cast_slice::<_, u8>(&mesh).hash(&mut digest);
-                assert!(unique.insert(digest.finish()), "{look:?} {ornate}");
-            }
-            let snippet = actor.snippet();
-            let text = snippet.lines().next().unwrap();
-            let (prefix, spec) = text.split_once(" fern ").unwrap();
-            assert_eq!(Actor::Mob(Mob::parse(spec, prefix == "young")?), actor);
+        }
+        assert_eq!(unique.len(), 224);
+        for malformed in [
+            "job",
+            "biome",
+            "biome Tundra",
+            "biome Plains biome Plains",
+            "job Scout",
+            "job Cleric job Butcher",
+            "young job Farmer",
+            "shorn",
+            "dye 5",
+        ] {
+            assert!(preview(&key, malformed).is_err(), "{malformed}");
         }
     }
-    assert_eq!(unique.len(), 224);
-    for malformed in [
-        "job",
-        "biome",
-        "biome Tundra",
-        "biome Plains biome Plains",
-        "job Scout",
-        "job Cleric job Butcher",
-        "young job Farmer",
-        "shorn",
-        "dye 5",
-    ] {
-        assert!(preview("mob:Villager", malformed).is_err(), "{malformed}");
-    }
+    assert!(preview("mob:ZombieVillager", "curing curing").is_err());
+    assert!(preview("mob:Zombie", "curing").is_err());
     assert!(preview("mob:Sheep", "job Farmer").is_err());
     Ok(())
+}
+
+#[test]
+fn worn_helmets_replace_job_hats_and_child_pompoms_in_both_looks() {
+    use rustcraft_survival::life::villagers::{Origin, Outfit, Profession};
+    for &origin in Origin::ALL {
+        for (young, profession) in std::iter::once((true, Profession::Unemployed))
+            .chain(Profession::ALL.iter().map(|&job| (false, job)))
+        {
+            let outfit = Outfit { origin, profession }.code();
+            let body = CreatureModel::Helmeted { outfit, young };
+            let scale = if young { 64. } else { 32. };
+            for ornate in [false, true] {
+                let mut mesh = Vec::new();
+                body.append_with_style(&mut mesh, [0.; 3], ornate);
+                // Highest point after removing a regional or work hat is
+                // the crown at 55 units plus subpixel cloth separation.
+                assert!(
+                    mesh.iter()
+                        .all(|v| (0.0..55.25).contains(&(v.pos[1] * scale))),
+                    "{origin:?} {profession:?}"
+                );
+                mesh.clear();
+                CreatureModel::equipment(306, young).append_with_style(&mut mesh, [0.; 3], ornate);
+                assert!(mesh.iter().any(|v| v.pos[1] * scale > 57.));
+            }
+        }
+    }
 }

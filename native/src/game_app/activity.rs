@@ -19,14 +19,39 @@ fn village_prompt(
     hand: Option<Stack>,
     mode: Mode,
     press: &str,
+    village: &rustcraft_survival::life::recovery::VillageView,
 ) -> String {
     use rustcraft_survival::{labels::name, life::Body};
+    if let Some(look) = e.zombie_villager() {
+        let name = if matches!(e.body, Body::Young(_)) {
+            "Child"
+        } else {
+            look.profession.name()
+        };
+        let title = format!("{} · {name} · Zombie Villager", look.origin.name());
+        return match village.patient(e.id) {
+            Some(p) if p.remaining > 0 => {
+                format!("{title} · Curing · {}s", p.remaining.div_ceil(20))
+            }
+            Some(p) if p.weak && hand.is_some_and(|s| s.id == 322 && s.meta == 0) => {
+                format!("{title} · {press} to cure")
+            }
+            Some(p) if p.weak => format!("{title} · Give a golden apple"),
+            Some(_) => format!("{title} · Splash Weakness, then give a golden apple"),
+            None => title,
+        };
+    }
     let look = e.villager().expect("villager target");
     let origin = look.origin.name();
     if matches!(e.body, Body::Young(_)) {
         return format!("{origin} child · Growing up");
     }
-    let title = format!("{origin} · {}", look.profession.name());
+    let grateful = village.grateful.contains(&e.id);
+    let title = format!(
+        "{origin} · {}{}",
+        look.profession.name(),
+        if grateful { " · Grateful" } else { "" }
+    );
     if hand.is_some_and(|s| s.id == 297) {
         return format!("{title} · {press} with 3 bread to feed");
     }
@@ -40,6 +65,7 @@ fn village_prompt(
         return format!("{title} · Sold out · Restocks at work");
     }
     let label = |s| name(Some(s));
+    let offer = offer.quote(grateful);
     if let Some((cost, goods)) = hand.and_then(|s| offer.exchange(s)) {
         return format!(
             "{title} · {press} to trade {} for {}",
@@ -440,7 +466,18 @@ impl Desktop {
                 .as_ref()
                 .is_some_and(|m| m.trader == Some(e.id))
         {
-            village_prompt(e, stack, self.explorer.mode, press)
+            let local;
+            let view = if self.online.playing {
+                &self.remote.village
+            } else {
+                local = self.life.village_view(
+                    self.player.feet,
+                    self.explorer.owner,
+                    std::slice::from_ref(e),
+                );
+                &local
+            };
+            village_prompt(e, stack, self.explorer.mode, press, view)
         } else if self.explorer.mount.is_none()
             && let Some(id) = held
             && let Some(kind) = {
@@ -527,6 +564,56 @@ mod tests {
     use rustcraft_survival::Stack;
 
     #[test]
+    fn rescue_prompts_follow_the_actual_patient_and_local_offer() {
+        use rustcraft_survival::life::{
+            Body, Creature, Life,
+            recovery::{Patient, VillageView},
+            villagers::{Origin, Outfit, Profession},
+        };
+        let mut life = Life::default();
+        life.entity([0.; 3], Body::Creature(Creature::Zombie), 20);
+        let e = &mut life.entities[0];
+        e.fleece = Outfit {
+            origin: Origin::Swamp,
+            profession: Profession::Armorer,
+        }
+        .code();
+        let mut village = VillageView::default();
+        let apple = Some(Stack::one(322));
+        fn hint(
+            e: &rustcraft_survival::life::Entity,
+            hand: Option<Stack>,
+            view: &VillageView,
+        ) -> String {
+            village_prompt(e, hand, Mode::Survival, "Tap Use", view)
+        }
+        assert_eq!(
+            hint(e, apple, &village),
+            "Swamp · Armorer · Zombie Villager"
+        );
+        village.patients.push(Patient {
+            id: e.id,
+            ..Default::default()
+        });
+        assert!(hint(e, apple, &village).contains("Splash Weakness"));
+        village.patients[0].weak = true;
+        assert!(hint(e, None, &village).ends_with("Give a golden apple"));
+        assert!(hint(e, apple, &village).ends_with("Tap Use to cure"));
+        village.patients[0].remaining = 2001;
+        assert!(hint(e, apple, &village).ends_with("Curing · 101s"));
+        e.body = Body::Creature(Creature::Villager);
+        village.patients.clear();
+        let hand = Some(Stack {
+            count: 4,
+            ..Stack::one(371)
+        });
+        assert!(hint(e, hand, &village).ends_with("5 gold nuggets"));
+        village.grateful.push(e.id);
+        let offer = hint(e, hand, &village);
+        assert!(offer.contains("Grateful") && offer.contains("Gold Nugget ×4"));
+    }
+
+    #[test]
     fn villager_prompt_shows_the_exchange_and_hides_offers_for_children() {
         use rustcraft_survival::life::{
             Body, Creature, Life,
@@ -541,7 +628,7 @@ mod tests {
         }
         .code();
         let coins = Some(Stack::one(371));
-        let hint = village_prompt(e, coins, Mode::Survival, "Tap Use");
+        let hint = village_prompt(e, coins, Mode::Survival, "Tap Use", &Default::default());
         assert_eq!(
             hint,
             "Desert · Farmer · Tap Use to trade Gold Nugget for Bread ×6"
@@ -551,18 +638,27 @@ mod tests {
             ..Stack::one(296)
         });
         assert_eq!(
-            village_prompt(e, wheat, Mode::Survival, "Right-click"),
+            village_prompt(e, wheat, Mode::Survival, "Right-click", &Default::default()),
             "Desert · Farmer · Right-click to trade Wheat ×20 for Gold Nugget"
         );
         assert_eq!(
-            village_prompt(e, None, Mode::Survival, "Right-click"),
+            village_prompt(e, None, Mode::Survival, "Right-click", &Default::default()),
             "Desert · Farmer · Buys Wheat ×20 for 1 gold nugget · Sells Bread ×6 for 1 gold nugget"
         );
-        assert!(village_prompt(e, coins, Mode::Creative, "Tap Use").contains("Trade in Survival"));
+        assert!(
+            village_prompt(e, coins, Mode::Creative, "Tap Use", &Default::default())
+                .contains("Trade in Survival")
+        );
         e.fleece |= 128;
-        assert!(village_prompt(e, coins, Mode::Survival, "Tap Use").contains("Sold out"));
+        assert!(
+            village_prompt(e, coins, Mode::Survival, "Tap Use", &Default::default())
+                .contains("Sold out")
+        );
         e.body = Body::Young(Creature::Villager);
-        assert!(village_prompt(e, coins, Mode::Survival, "Tap Use").contains("child"));
+        assert!(
+            village_prompt(e, coins, Mode::Survival, "Tap Use", &Default::default())
+                .contains("child")
+        );
     }
 
     #[test]

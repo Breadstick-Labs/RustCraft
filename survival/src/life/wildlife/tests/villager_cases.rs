@@ -118,7 +118,12 @@ fn villager_birthplaces_jobs_and_both_exchanges_work_in_every_climate() {
             life.set_world_time(2500);
             life.rules.spawn_animals = true;
             life.rules.spawn_monsters = false;
-            assert!(life.hatch_at(&mut w, Creature::Villager, [x, Y, z], [0, 1, 0]));
+            assert!(life.hatch_at(
+                &mut w,
+                crate::eggs::from_meta(120).unwrap(),
+                [x, Y, z],
+                [0, 1, 0]
+            ));
             if profession == Profession::Nitwit {
                 // The naturally spawned green coat cannot take a job.
                 life.entities[0].fleece = resident.fleece;

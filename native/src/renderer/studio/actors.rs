@@ -53,15 +53,24 @@ impl Mob {
     }
 
     fn all() -> impl Iterator<Item = Self> {
-        SPECIES
-            .iter()
-            .copied()
-            .map(Self::new)
-            .chain([Self::SaddledPig, Self::ChargedCreeper])
+        SPECIES.iter().copied().map(Self::new).chain([
+            Self::SaddledPig,
+            Self::ChargedCreeper,
+            Self::Creature {
+                kind: Creature::Zombie,
+                young: false,
+                fleece: 1,
+            },
+        ])
     }
 
     fn name(self) -> &'static str {
         match self {
+            Self::Creature {
+                kind: Creature::Zombie,
+                fleece: 1..,
+                ..
+            } => "ZombieVillager",
             Self::Creature { kind, .. } => species_name(kind),
             Self::SaddledPig => "SaddledPig",
             Self::ChargedCreeper => "ChargedCreeper",
@@ -81,7 +90,7 @@ impl Mob {
         } = &mut mob
         {
             *age = young;
-            if *kind == Creature::Villager {
+            if *kind == Creature::Villager || *kind == Creature::Zombie && *fleece != 0 {
                 let (mut biome, mut job) = (None, None);
                 while let Some(opt) = words.next() {
                     match opt {
@@ -314,6 +323,17 @@ impl Actor {
         (life, view)
     }
 
+    fn infected(self) -> bool {
+        matches!(
+            self,
+            Self::Mob(Mob::Creature {
+                kind: Creature::Zombie,
+                fleece: 1..,
+                ..
+            })
+        )
+    }
+
     fn walks(self) -> bool {
         matches!(
             self,
@@ -346,7 +366,7 @@ impl Actor {
                 };
                 let mut line = format!("{form} fern {}", mob.name());
                 if let Mob::Creature {
-                    kind: Creature::Villager,
+                    kind: Creature::Villager | Creature::Zombie,
                     young,
                     fleece,
                 } = mob
@@ -426,13 +446,18 @@ pub(super) fn listing() -> serde_json::Value {
                 "fleece":matches!(actor,Actor::Mob(Mob::Creature{kind:Creature::Sheep,..})),
                 "walk":actor.walks()
             });
-            if matches!(
-                actor,
-                Actor::Mob(Mob::Creature {
-                    kind: Creature::Villager,
-                    ..
-                })
-            ) {
+            if actor.infected() {
+                row["curing"] = json!(true);
+            }
+            if actor.infected()
+                || matches!(
+                    actor,
+                    Actor::Mob(Mob::Creature {
+                        kind: Creature::Villager,
+                        ..
+                    })
+                )
+            {
                 row["biomes"] = json!(Origin::ALL);
                 row["professions"] = json!(Profession::ALL);
             }

@@ -6,7 +6,9 @@ use glam::Vec3;
 // Keep the nearest cages in dense Creative play. Studio budgets all of them.
 pub(super) const LIMIT: usize = 24;
 
-pub(super) fn nearby(frame: &ActorFrame<'_>) -> impl ExactSizeIterator<Item = (Vec3, Creature)> {
+pub(super) fn nearby(
+    frame: &ActorFrame<'_>,
+) -> impl ExactSizeIterator<Item = (Vec3, CreatureModel)> {
     let mut cages = frame
         .world
         .spawners_near(frame.listener)
@@ -16,7 +18,10 @@ pub(super) fn nearby(frame: &ActorFrame<'_>) -> impl ExactSizeIterator<Item = (V
             if d >= 16. * 16. {
                 return None;
             }
-            Some((d, center, rustcraft_survival::eggs::configured(block)?.kind))
+            let kind = rustcraft_survival::eggs::configured(block)?.kind;
+            let infected = kind == Creature::Zombie
+                && frame.village.is_some_and(|view| view.cages.contains(&p));
+            Some((d, center, CreatureModel::Adult(kind, u8::from(infected))))
         })
         .collect::<Vec<_>>();
     cages.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
@@ -28,13 +33,13 @@ impl Actors {
         &mut self,
         device: &wgpu::Device,
         columns: &Columns,
-        kind: Creature,
+        model: CreatureModel,
         center: Vec3,
         tick: u64,
     ) {
         // Passing a creature through the dynamic block mesh would interpret
         // limb joints and coat coordinates as terrain texture indices.
-        let herd = self.herd(device, CreatureModel::Adult(kind, 0));
+        let herd = self.herd(device, model);
         let light = display_light(columns.sample(center.into()).unwrap_or(0));
         herd.instances.push(herd.fit.preview(center, tick, light));
     }
@@ -85,7 +90,8 @@ fn every_configured_model_spins_inside_the_cage_in_both_looks() {
     for egg in rustcraft_survival::eggs::EGGS {
         for ornate in [true, false] {
             mesh.clear();
-            CreatureModel::Adult(egg.kind, 0).append_with_style(&mut mesh, [0.; 3], ornate);
+            CreatureModel::Adult(egg.kind, u8::from(egg.infected()))
+                .append_with_style(&mut mesh, [0.; 3], ornate);
             assert!(!mesh.is_empty());
             let fit = Fit::new(&mesh);
             let first = fit.preview(center, 0, 0xea);

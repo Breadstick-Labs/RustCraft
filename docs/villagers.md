@@ -41,3 +41,20 @@ Parents need five minutes before their next family. A child plays with other chi
 Travel keeps a villager’s original clothing. Desert and sandstone bluffs have sand-colored wraps. Forests use green and gold jungle colors. Grassland along desert edges uses red savanna stripes. Cold plains, frozen rivers and high peaks have white collars. Swamps have violet coats, and taiga residents wear red scarves. Other regions use the brown and ochre plains outfit.
 
 The [Millwater miller](millwater.md#find-the-mill) keeps the Sunreed counter and its separate deliveries.
+
+## Rescue a zombie villager
+
+A zombie that kills a villager can infect them. On Hard this always happens, on Normal the chance is one in two, and on Easy the villager dies. The Millwater miller follows the delivery story separately. You can also meet infected villagers in dark caves. Look for green skin, amber eyes, torn sleeves and both arms reaching forward.
+
+1. Bring a golden apple. Craft one by surrounding an apple with eight gold blocks.
+2. Brew a water bottle with a fermented spider eye, then add gunpowder to turn the potion of Weakness into a splash potion.
+3. Shelter the zombie villager from daylight. Throw the potion near their feet. Aim at the weakened villager and use a plain golden apple. Use the normal interaction button. The Eat shortcut feeds you instead.
+4. Keep your distance and stay within 64 blocks. A shudder and a countdown show the cure is working. It takes three to five minutes of active simulation, with beds and iron bars nearby helping a little. The patient is still hostile and hits harder while recovering. Switching to Peaceful removes them.
+
+The survivor returns with their regional clothing. Children start growing again. Traded adults keep their profession and stock, while other workers can take a new post. Recovered villagers return items they picked up. Each villager remembers who fed them. That player pays one fewer nugget or one fewer unit of the resource, down to a minimum of one. Repeat rescues never stack this discount.
+
+### Try it in Creative
+
+Select **Zombie Villager Spawn Egg** to hatch one on a surface. Use it on a zombie villager to hatch a child, or on a cage to change what spawns there. A regular Zombie Spawn Egg switches the cage back. Server operators can use `/give Pat 383:27 1`, replacing Pat with the player's name. RustCraft uses `383:27` for this egg, `383:54` for a regular zombie and a pig for bare `383`.
+
+For shared rescues, update both host and players. Older clients can join but show an ordinary zombie and cage. Opening and saving a newer world in an older version can discard cure progress, equipment, cage settings and discounts. Keep a backup before going back.

@@ -81,6 +81,14 @@ pub(super) struct Instance {
 }
 
 impl Instance {
+    /// A condition changes the displayed pose, never the movement heading
+    /// saved for the following tick.
+    pub fn turn(&mut self, radians: f32) {
+        self.facing = Vec2::from_angle(radians)
+            .rotate(Vec2::from(self.facing))
+            .to_array();
+    }
+
     /// A cage has no motion history or gait. Its instance uses those
     /// attributes for the local pivot and scale in voxel.wgsl::creature.
     pub fn preview(at: Vec3, pivot: Vec3, scale: f32, yaw: f32, light: u8) -> Self {

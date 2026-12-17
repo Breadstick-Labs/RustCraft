@@ -17,9 +17,13 @@ pub const COLLECTION_PROTOCOL: u32 = PROTOCOL | (1 << 30);
 // Earlier protocol-24 clients reject unexpected trailing bytes. Only
 // exchange additional scene data when the handshake opted in to it.
 pub const SCENE_PROTOCOL: u32 = COLLECTION_PROTOCOL | (1 << 29);
+// Resident condition, visible gear and cage variants. Never append this
+// section to a frame negotiated by an earlier scene client.
+pub const VILLAGE_PROTOCOL: u32 = SCENE_PROTOCOL | (1 << 28);
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        VILLAGE_PROTOCOL => Some(SCENE_PROTOCOL),
         SCENE_PROTOCOL => Some(COLLECTION_PROTOCOL),
         COLLECTION_PROTOCOL => Some(PROTOCOL),
         _ => None,
@@ -183,6 +187,8 @@ pub struct Frame {
     pub collections: Vec<rustcraft_survival::life::Collection>,
     #[serde(skip)]
     pub leads: Vec<rustcraft_survival::life::LeadView>,
+    #[serde(skip)]
+    pub village: rustcraft_survival::life::recovery::VillageView,
     pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
     /// Most recent accepted placement by this client (simulation tick, block state).
@@ -214,6 +220,22 @@ pub struct Frame {
 }
 
 impl Frame {
+    pub fn with_village(
+        (frame, events, leads, village): (
+            Self,
+            Vec<rustcraft_survival::life::Collection>,
+            Vec<rustcraft_survival::life::LeadView>,
+            rustcraft_survival::life::recovery::VillageView,
+        ),
+    ) -> Option<Self> {
+        if !village.valid() {
+            return None;
+        }
+        let mut frame = Self::with_scene((frame, events, leads));
+        frame.village = village;
+        Some(frame)
+    }
+
     pub fn with_scene(
         (frame, events, mut leads): (
             Self,

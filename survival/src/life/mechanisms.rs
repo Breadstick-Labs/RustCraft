@@ -294,7 +294,7 @@ impl Life {
                     direction,
                 } if direction != [0; 3] => {
                     if let Some(egg) = crate::eggs::from_meta(meta) {
-                        self.hatch_at(w, egg.kind, at, direction);
+                        self.hatch_at(w, egg, at, direction);
                     } else {
                         self.drop_stack(
                             loose_outlet(w, at, direction),
@@ -354,6 +354,7 @@ impl Life {
         for (&p, &block) in &blast.broken {
             if block.configured_spawner() {
                 self.spawner_ticks.remove(&p);
+                self.recovery.cages.remove(&p);
             }
             if super::storage::has_station_data(block) {
                 self.reconcile_cell(w, p);
@@ -520,6 +521,7 @@ impl Life {
                             self.time,
                             damage,
                         );
+                        let damage = self.recovery.protect(e.id, damage);
                         e.health = e.health.saturating_sub(damage);
                         if damage > 0
                             && let Some(owner) = self.throwers.get(&id)
@@ -530,17 +532,14 @@ impl Life {
                                 self.arrow_starts.get(&id).copied().unwrap_or(start),
                             ));
                         }
-                        if damage > 0
-                            && e.health == 0
-                            && self.throwers.contains_key(&id)
-                            && let Body::Creature(kind) = e.body
-                        {
-                            self.encounter.creature_reward(kind, e.at, self.time);
+                        if damage > 0 && e.health == 0 && self.throwers.contains_key(&id) {
+                            self.recovery.reward(&mut self.encounter, e, self.time);
                         }
                         if damage > 0
                             && e.health == 0
                             && let Some(owner) = self.throwers.get(&id)
-                            && let Body::Creature(kind) = e.body
+                            && let Body::Creature(kind) | Body::Young(kind @ Creature::Zombie) =
+                                e.body
                             && kind.monster()
                         {
                             let entry = self.ranged_kills.entry(*owner).or_default();

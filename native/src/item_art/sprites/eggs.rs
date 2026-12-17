@@ -5,9 +5,10 @@ use rustcraft_survival::{eggs, life::Creature};
 // Pack tiles occupy gaps between the launch tools, quilts, armor,
 // lead and bottle variants. Keep all addresses stable.
 #[rustfmt::skip]
-fn style(kind: Creature) -> (u32, Rgb) {
+fn style(egg:eggs::Egg) -> (u32, Rgb) {
     use Creature::*;
-    match kind {
+    if egg.infected(){return (210,[104,143,65]);}
+    match egg.kind {
         Pig         => (95, [246, 161, 165]),
         Sheep       => (117, [244, 241, 231]),
         Cow         => (142, [83, 65, 57]),
@@ -33,7 +34,7 @@ fn style(kind: Creature) -> (u32, Rgb) {
 }
 
 pub(super) fn tile(meta: u64) -> u32 {
-    eggs::from_meta(meta).map_or(255, |egg| style(egg.kind).0)
+    eggs::from_meta(meta).map_or(255, |egg| style(egg).0)
 }
 
 // Half widths leave one clear texel on every side for the inked edge.
@@ -182,12 +183,24 @@ pub(super) fn draw(c: &mut Sprite, meta: u64) {
         return;
     };
     let kind = egg.kind;
-    let (_, base) = style(kind);
+    let (_, base) = style(egg);
     let (top, widths) = profile(kind);
     for (i, &w) in widths.iter().enumerate() {
         let y = i + top;
         for (x, pixel) in c.pixels[y].iter_mut().enumerate().take(8 + w).skip(8 - w) {
-            let dye = pigment(kind, base, x, y);
+            let dye = if egg.infected() {
+                match (x.min(15 - x), y) {
+                    (5.., 5) => [49, 56, 35],
+                    (5, 6) => [249, 170, 76],
+                    (7, 6..=8) => [142, 174, 86],
+                    (6, 8) | (4, 11) => [78, 67, 47],
+                    (_, 9) => [212, 153, 62],
+                    (_, 10..) => [124, 76, 49],
+                    _ => base,
+                }
+            } else {
+                pigment(kind, base, x, y)
+            };
             let speck = ((x * 5 + y * 7 + x * y) % 4) as u8 * 6;
             *pixel = Some(if i + 1 == widths.len() || x + 1 == 8 + w {
                 shade(dye, 139 + speck)
@@ -288,7 +301,7 @@ fn shell_profiles_fit_their_species_and_leave_room_for_the_rim() {
         );
         assert!(colors.len() >= 10, "{}", egg.name);
     }
-    assert_eq!(sizes, [3, 12, 6]);
+    assert_eq!(sizes, [3, 13, 6]);
 }
 
 #[test]

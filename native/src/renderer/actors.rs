@@ -29,6 +29,8 @@ use std::{
 use wgpu::util::DeviceExt;
 
 pub(super) const MAX_ACTORS: usize = 512;
+// A body can wear four separate armor layers and carry one item.
+const INSTANCE_LIMIT: usize = MAX_ACTORS * 6 + spawners::LIMIT;
 pub(super) const MAX_OFFSETS: usize = MAX_ACTORS + MAX_PEERS + 1;
 
 // Offset copies in the rotating item's local space. They share one motion
@@ -274,10 +276,10 @@ impl Actors {
             previous_motion: HashMap::new(),
             arrows: Arrows::default(),
             offsets: Vec::new(),
-            staging: Vec::with_capacity(MAX_ACTORS + spawners::LIMIT),
+            staging: Vec::with_capacity(INSTANCE_LIMIT),
             instance_buffer: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Creature transforms"),
-                size: ((MAX_ACTORS + spawners::LIMIT) * std::mem::size_of::<Instance>()) as u64,
+                size: (INSTANCE_LIMIT * std::mem::size_of::<Instance>()) as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
@@ -563,7 +565,7 @@ impl Actors {
         columns: &Columns,
         frame: &ActorFrame<'_>,
         entity: &Entity,
-        key: CreatureModel,
+        mut key: CreatureModel,
     ) -> [f32; 3] {
         let light = columns.light_at(entity.at).map_or(511, u32::from);
         let (motion, mut instance) = Motion::sample(
@@ -586,6 +588,32 @@ impl Actors {
         self.contacts
             .add(frame.world, entity.at, instance.previous, radius);
         self.motion.insert(entity.id, motion);
+        if let Some(view) = frame.village {
+            if let Some(outfit) = entity.zombie_villager()
+                && let Some(p) = view.patient(entity.id)
+            {
+                if p.remaining > 0 {
+                    instance.turn(
+                        (f32::from(p.remaining % 20) * std::f32::consts::TAU * 0.35).sin() * 0.075,
+                    );
+                }
+                let young = matches!(entity.body, Body::Young(_));
+                if p.gear[1] != 0 {
+                    key = CreatureModel::Helmeted {
+                        outfit: outfit.code(),
+                        young,
+                    };
+                }
+                for id in p.gear.into_iter().filter(|&item| item != 0) {
+                    self.herd(device, CreatureModel::equipment(id, young))
+                        .instances
+                        .push(instance);
+                }
+            } else if entity.villager().is_some() && view.dizzy.contains(&entity.id) {
+                instance
+                    .turn(((frame.tick % 40) as f32 * std::f32::consts::TAU / 40.).sin() * 0.16);
+            }
+        }
         self.herd(device, key).instances.push(instance);
         instance.previous
     }

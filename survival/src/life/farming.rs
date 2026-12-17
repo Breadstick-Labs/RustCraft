@@ -426,6 +426,7 @@ impl Life {
                     if a.owner == 0 {
                         a.owner = mix(self.time ^ id ^ 49311).max(1);
                         self.families.assign_solo_owner(a.owner);
+                        self.recovery.assign_solo_owner(a.owner);
                     }
                     self.entities[i].health = TAMED_WOLF_HEALTH;
                     self.environment.owner.insert(id, a.owner);

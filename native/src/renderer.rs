@@ -32,6 +32,7 @@ pub struct ActorFrame<'a> {
     pub entities: &'a [Entity],
     pub courting: &'a [u64],
     pub leads: &'a [rustcraft_survival::life::LeadView],
+    pub village: Option<&'a rustcraft_survival::life::recovery::VillageView>,
     pub notes: &'a [rustcraft_voxel::machines::Note],
     pub listener: [f32; 3],
     pub view_yaw: f32,

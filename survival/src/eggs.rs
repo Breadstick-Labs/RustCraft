@@ -11,6 +11,12 @@ pub struct Egg {
     pub spawner: Block,
 }
 
+impl Egg {
+    pub const fn infected(self) -> bool {
+        self.meta == 27
+    }
+}
+
 const fn egg(meta: u16, kind: Creature, name: &'static str, spawner: Block) -> Egg {
     Egg {
         meta,
@@ -71,6 +77,12 @@ pub const EGGS: &[Egg] = &[
         Creature::MagmaCube,
         "Magma Cube",
         Block::MagmaCubeSpawner,
+    ),
+    egg(
+        27,
+        Creature::Zombie,
+        "Zombie Villager",
+        Block::ZombieSpawner,
     ),
 ];
 

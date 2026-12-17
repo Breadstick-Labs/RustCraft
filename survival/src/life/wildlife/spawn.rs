@@ -55,12 +55,8 @@ impl Life {
 
     pub(super) fn room_for(&self, candidate: Mob) -> bool {
         !self.entities.iter().filter(|e| e.health > 0).any(|e| {
-            let other = match e.body {
-                Body::Creature(k) => Mob::unowned(k, e.at, false),
-                Body::Young(k) => Mob::unowned(k, e.at, true),
-                _ => return false,
-            };
-            candidate.overlaps(other)
+            e.collision_body()
+                .is_some_and(|other| candidate.overlaps(other))
         })
     }
 
@@ -124,6 +120,16 @@ impl Life {
         if let Some((kind, pos)) = choice
             && self.local_count(pos, kind, 32.) < 3
         {
+            if kind == Creature::Zombie
+                && recovery::natural(h)
+                && w.light_at(cell(pos), (self.daylight() * 15.).round() as u8) == 0
+            {
+                let mob = recovery::infected(pos, h);
+                if self.spawn_room(w, mob) {
+                    self.spawn_hatchling(w, mob, h);
+                }
+                return;
+            }
             self.spawn_with_fleece(pos, kind, h);
             if kind == Creature::Villager {
                 villagers::arrival(w, self.entities.last_mut().unwrap(), true);

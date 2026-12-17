@@ -136,4 +136,5 @@ fn ticks(life: &mut Life, w: &mut World, player: Point, count: usize) {
     }
 }
 
+mod recovery;
 mod villager_cases;

@@ -33,7 +33,7 @@ pub(crate) enum Action {
     Save,
     Stop,
     Kick(Id),
-    Give(Id, u16, u8),
+    Give(Id, rustcraft_survival::Stack),
     Teleport(Id, Id),
     Time(u64),
 }
@@ -207,11 +207,11 @@ impl Operators {
             "give" => {
                 let mut args = rest.split_whitespace();
                 let target = self.target(args.next().context("Use /give <player> <item id> [count]")?)?;
-                let item = args.next().context("Missing item ID")?.parse::<u16>()?;
-                ensure!(rustcraft_survival::item(item).is_some(), "Unknown item ID");
+                let mut item = gift(args.next().context("Missing item ID")?)?;
                 let count = args.next().unwrap_or("1").parse::<u8>()?;
                 ensure!((1..=64).contains(&count) && args.next().is_none(), "Use a count from 1 to 64");
-                Ok((Action::Give(target,item,count), String::new()))
+                item.count = count;
+                Ok((Action::Give(target, item), String::new()))
             }
             "tp" => {
                 let (from,to) = rest.split_once(' ').context("Use /tp <player> <destination player>")?;
@@ -254,6 +254,26 @@ impl Operators {
             }
             _ => bail!("Unknown command. Use /help"),
         }
+    }
+}
+
+fn gift(token: &str) -> Result<rustcraft_survival::Stack> {
+    use rustcraft_survival::{Stack, eggs, item};
+    if let Some(number) = token.strip_prefix("383:") {
+        ensure!(
+            number.bytes().all(|b| b.is_ascii_digit()),
+            "Use 383 followed by a valid spawn egg number"
+        );
+        let meta = number.parse::<u16>()?;
+        ensure!(eggs::from_meta(meta.into()).is_some(), "Unknown spawn egg");
+        Ok(Stack {
+            meta: meta.into(),
+            ..Stack::one(383)
+        })
+    } else {
+        let id = token.parse::<u16>()?;
+        ensure!(item(id).is_some(), "Unknown item ID");
+        Ok(Stack::one(id))
     }
 }
 
@@ -354,6 +374,52 @@ mod tests {
             assert_eq!(crate::valid_chat_line(&message), valid);
             assert_eq!(ops.run(Some(id), &message, 0).is_ok(), valid);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn give_validates_egg_metadata_before_creating_or_splitting_items() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut ops = Operators::open(dir.path(), Default::default())?;
+        let id = [3; 32];
+        ops.joined(id, "Pat".to_owned());
+        assert!(ops.run(Some(id), "/give Pat 383:27", 0).is_err());
+        for token in [
+            "383:0",
+            "383:44",
+            "383:65536",
+            "383:-1",
+            "383:+27",
+            "383:",
+            "383:27:2",
+            "322:27",
+            "383:27 0",
+            "383:27 65",
+            "383:27 1 random",
+        ] {
+            assert!(
+                ops.run(None, &format!("give Pat {token}"), 0).is_err(),
+                "{token}"
+            );
+        }
+        for (token, meta) in [("383", 90), ("383:27", 27), ("383:54", 54)] {
+            let (Action::Give(recipient, stack), _) =
+                ops.run(None, &format!("give Pat {token} 64"), 0)?
+            else {
+                panic!()
+            };
+            assert_eq!(id, recipient);
+            assert_eq!(
+                stack,
+                rustcraft_survival::Stack {
+                    id: 383,
+                    meta,
+                    count: 64
+                }
+            );
+        }
+        ops.left(&id);
+        assert!(ops.run(None, "give Pat 383:27", 0).is_err());
         Ok(())
     }
 }

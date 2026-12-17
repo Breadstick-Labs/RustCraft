@@ -8,14 +8,27 @@ use rustcraft_survival::life::{Body, Creature, Entity, Point};
 pub enum CreatureModel {
     Adult(Creature, u8),
     Young(Creature, u8),
+    Helmeted { outfit: u8, young: bool },
+    Equipment { id: u16, young: bool },
     SaddledPig,
     ChargedCreeper,
 }
 
 impl CreatureModel {
+    // Share wearable meshes across all origins and professions. Keep the
+    // generic parcel to one model, regardless of its inventory contents.
+    pub fn equipment(id: u16, young: bool) -> Self {
+        let id = match id {
+            256..=258 | 267..=279 | 283..=286 | 298..=317 => id,
+            _ => 0,
+        };
+        Self::Equipment { id, young }
+    }
+
     pub fn of(entity: &Entity) -> Option<Self> {
         let fleece = |kind| match kind {
             Creature::Sheep => entity.fleece & 31,
+            Creature::Zombie => entity.zombie_villager().map_or(0, |look| look.code()),
             Creature::Villager => entity.villager().expect("villager body").code(),
             _ => 0,
         };
@@ -38,6 +51,10 @@ impl CreatureModel {
         let (kind, fleece, young) = match self {
             Self::Adult(kind, fleece) => (kind, fleece, false),
             Self::Young(kind, fleece) => (kind, fleece, true),
+            Self::Helmeted { outfit, young } => (Zombie, outfit, young),
+            Self::Equipment { id, young } => {
+                return folk::equipment(vertices, at, id, young, ornate);
+            }
             Self::ChargedCreeper => (Creeper, 0, false),
             Self::SaddledPig => return animals::saddled_pig(vertices, at, ornate),
         };
@@ -47,7 +64,15 @@ impl CreatureModel {
                 animals::draw(vertices, at, kind, fleece, young, ornate);
             }
             Enderman | Pigman | Skeleton | SnowGolem | Villager | Zombie => {
-                folk::draw(vertices, at, kind, ornate, fleece, young);
+                folk::draw(
+                    vertices,
+                    at,
+                    kind,
+                    ornate,
+                    fleece,
+                    young,
+                    matches!(self, Self::Helmeted { .. }),
+                );
             }
             Blaze | CaveSpider | Creeper | Ghast | MagmaCube | Silverfish | Slime | Spider
             | Squid => {
@@ -59,6 +84,7 @@ impl CreatureModel {
             // split bodies. Scale after applying the calf/chick markings.
             let scale = match kind {
                 Slime | MagmaCube | Villager => 0.5,
+                Zombie if fleece != 0 => 0.5,
                 _ => 0.58,
             };
             for vertex in &mut vertices[start..] {

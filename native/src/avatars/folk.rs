@@ -2,6 +2,8 @@
 //! facing -Z, then anchor the feet. Storybook uses 32 units per block
 //! and Classic uses the same pixel grid as the player, except the watcher.
 mod classic;
+mod equipment;
+pub(super) use equipment::equipment;
 mod foundry;
 mod lantern;
 mod patterns;
@@ -34,16 +36,18 @@ pub(super) fn draw(
     ornate: bool,
     appearance: u8,
     young: bool,
+    helmeted: bool,
 ) {
     let start = vertices.len();
-    let mut model = Model { vertices };
-    let scale = if ornate || matches!(kind, Creature::Enderman | Creature::Villager) {
+    let mut model = Model { vertices, seam: 0. };
+    let infected = kind == Creature::Zombie && appearance != 0;
+    let scale = if infected || ornate || matches!(kind, Creature::Enderman | Creature::Villager) {
         1. / 32.
     } else {
         1.8 / 32.
     };
-    if kind == Creature::Villager {
-        village::resident(&mut model, appearance, young, ornate);
+    if kind == Creature::Villager || infected {
+        village::resident(&mut model, appearance, young, ornate, infected, helmeted);
     } else if !ornate {
         classic::draw(&mut model, kind);
     } else {
@@ -58,22 +62,32 @@ pub(super) fn draw(
     }
     for v in &mut vertices[start..] {
         v.pos = (Vec3::from(at) + Vec3::from(v.pos) * scale).to_array();
+        if infected {
+            v.pos[1] = v.pos[1].max(at[1]);
+        }
     }
 }
 
 struct Model<'a> {
     vertices: &'a mut Vec<Vertex>,
+    seam: f32,
 }
 
 impl Model<'_> {
     fn part(&mut self, center: Grid, size: Grid, color: u32) -> &mut Self {
         let [_, r, g, b] = color.to_be_bytes();
+        // Give overlapping cloth layers a small, stable separation in
+        // model space. Independent worn pieces start above the tunic.
+        let seam = self.seam;
+        if seam > 0. {
+            self.seam += 0.003;
+        }
         cuboid(
             self.vertices,
             [0.; 3],
             0.,
             center.map(f32::from),
-            size.map(|d| f32::from(d) * 0.5),
+            size.map(|d| f32::from(d) * 0.5 + seam),
             [r, g, b].map(|c| f32::from(c) / 255.),
         );
         self

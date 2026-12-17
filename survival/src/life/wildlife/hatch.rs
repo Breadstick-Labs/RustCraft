@@ -1,19 +1,25 @@
 //! Player and dispenser uses of spawn eggs. Ordinary chicken eggs keep
 //! their projectile and chance-based hatching path.
 use super::*;
-use crate::eggs::{EGGS, from_meta};
+use crate::eggs::{EGGS, Egg, from_meta};
 use rustcraft_voxel::machines::PressureBody;
 
 // Slimes and magma cubes already have two simulated sizes. Reuse their
 // split form, including its hit box, health, loot and inability to split.
-pub(super) fn hatchling(kind: Creature, feet: Point, roll: u64) -> Mob {
+pub(super) fn hatchling(egg: Egg, feet: Point, roll: u64) -> Mob {
+    if egg.infected() {
+        return recovery::infected(feet, roll);
+    }
+    let kind = egg.kind;
     let small = matches!(kind, Creature::Slime | Creature::MagmaCube) && mix(roll) & 1 == 1;
     Mob::unowned(kind, feet, small)
 }
 
 impl Life {
     pub(super) fn spawn_hatchling(&mut self, w: &World, mob: Mob, roll: u64) {
-        if mob.young {
+        if mob.infected {
+            self.infected_arrival(w, mob, roll);
+        } else if mob.young {
             self.entity(mob.at, Body::Young(mob.kind), 2);
         } else {
             self.spawn_with_fleece(mob.at, mob.kind, roll);
@@ -49,7 +55,9 @@ impl Life {
             Body::ChargedCreeper => Creature::Creeper,
             _ => return None,
         };
-        let egg = EGGS.iter().find(|egg| egg.kind == kind)?;
+        let egg = EGGS.iter().find(|egg| {
+            egg.kind == kind && egg.infected() == self.entities[index].zombie_villager().is_some()
+        })?;
         Some(Stack {
             meta: u64::from(egg.meta),
             ..Stack::one(383)
@@ -75,23 +83,33 @@ impl Life {
             Body::Creature(k) | Body::Young(k) => k,
             _ => return true,
         };
-        if matches!(
-            kind,
-            Sheep | Pig | Cow | Mooshroom | Chicken | Wolf | Villager
-        ) && held.valid()
-            && from_meta(held.meta).is_some_and(|egg| egg.kind == kind)
+        let infected = parent.zombie_villager().is_some();
+        let child = Mob {
+            infected,
+            ..Mob::unowned(kind, parent.at, true)
+        };
+        if (infected
+            || matches!(
+                kind,
+                Sheep | Pig | Cow | Mooshroom | Chicken | Wolf | Villager
+            ))
+            && held.valid()
+            && from_meta(held.meta)
+                .is_some_and(|egg| egg.kind == kind && infected == egg.infected())
             && self.may_spawn(kind)
-            && let Some(feet) =
-                self.newborn_landing(w, Mob::unowned(kind, parent.at, true), [parent.at; 2])
+            && let Some(feet) = self.newborn_landing(w, child, [parent.at; 2])
         {
-            let fleece = if kind == Villager {
+            let fleece = if kind == Villager || infected {
                 villagers::Outfit::from_code(parent.fleece, true).code()
             } else {
                 parent.fleece & 15
             };
             self.entity(feet, Body::Young(kind), kind.max_hp());
-            if matches!(kind, Sheep | Villager) {
+            if infected || matches!(kind, Sheep | Villager) {
                 self.entities.last_mut().unwrap().fleece = fleece;
+            }
+            if infected {
+                self.recovery.admit(self.entities.last().unwrap().id);
             }
             consume(&mut actor.pack.items.belt[slot]);
             actor.journal.use_item(383);
@@ -118,8 +136,18 @@ impl Life {
         }
         let block = at(w, hit);
         if block.launch_id() == 52 {
-            if !self.change(w, hit, egg.spawner) {
+            if block == egg.spawner {
+                if self.recovery.cages.contains(&hit) == egg.infected() {
+                    return;
+                }
+                self.spawner_ticks.remove(&hit);
+            } else if !self.change(w, hit, egg.spawner) {
                 return;
+            }
+            if egg.infected() {
+                self.recovery.cages.insert(hit);
+            } else {
+                self.recovery.cages.remove(&hit);
             }
             out.changed = Some(hit);
         } else {
@@ -137,7 +165,7 @@ impl Life {
             if matches!(block, Block::Water | Block::Lava) {
                 p = hit;
             }
-            if !self.hatch_at(w, egg.kind, p, face) {
+            if !self.hatch_at(w, egg, p, face) {
                 return;
             }
         }
@@ -148,10 +176,11 @@ impl Life {
     pub(in crate::life) fn hatch_at(
         &mut self,
         w: &mut World,
-        kind: Creature,
+        egg: Egg,
         [x, y, z]: Cell,
         face: Cell,
     ) -> bool {
+        let kind = egg.kind;
         let peaceful = kind.monster()
             && self.rules.spawn_monsters
             && self.rules.difficulty == Difficulty::Peaceful;
@@ -159,7 +188,7 @@ impl Life {
             return false;
         }
         let roll = w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11);
-        let mut mob = hatchling(kind, [x as f32 + 0.5, y as f32, z as f32 + 0.5], roll);
+        let mut mob = hatchling(egg, [x as f32 + 0.5, y as f32, z as f32 + 0.5], roll);
         if face[1] > 0 {
             // Let partial supports (slabs, snow and fences) set the actual height.
             if let Some(top) =

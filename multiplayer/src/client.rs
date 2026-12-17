@@ -197,7 +197,7 @@ impl Client {
         skin: Vec<u8>,
         fingerprint: &str,
     ) -> Result<(Self, wire::Arrival)> {
-        let mut protocol = wire::SCENE_PROTOCOL;
+        let mut protocol = wire::VILLAGE_PROTOCOL;
         let (client, welcome) = loop {
             let attempt = Self::open(
                 target.clone(),
@@ -325,7 +325,10 @@ impl Frames<'_> {
     /// Finish each length-prefixed read before beginning the next one.
     pub async fn receive(&mut self) -> Result<Frame> {
         tokio::time::timeout(Duration::from_secs(8), async {
-            if self.1 == wire::SCENE_PROTOCOL {
+            if self.1 == wire::VILLAGE_PROTOCOL {
+                Frame::with_village(wire::receive(self.0, wire::MAX_FRAME).await?)
+                    .context("Invalid village view")
+            } else if self.1 == wire::SCENE_PROTOCOL {
                 Ok(Frame::with_scene(
                     wire::receive(self.0, wire::MAX_FRAME).await?,
                 ))

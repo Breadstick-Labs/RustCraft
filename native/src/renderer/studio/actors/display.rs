@@ -34,6 +34,7 @@ pub(super) struct Display {
     pub parallel: bool,
     pub frame: u32,
     pub walk: bool,
+    pub curing: bool,
     pub field: bool,
     pub night: bool,
 }
@@ -49,6 +50,7 @@ impl Display {
             parallel: false,
             frame: 0,
             walk: false,
+            curing: false,
             field: false,
             night: false,
         }
@@ -96,6 +98,7 @@ impl Display {
                 "field" if !display.field => display.field = true,
                 "night" if !display.night => display.night = true,
                 "walk" if !display.walk && display.actor.walks() => display.walk = true,
+                "curing" if !display.curing && display.actor.infected() => display.curing = true,
                 "frame" if !frame => {
                     display.frame = opts
                         .next()
@@ -126,7 +129,7 @@ impl Display {
     }
 
     pub fn fixed_angle(self) -> bool {
-        self.walk || self.actor == Actor::Dragon
+        self.walk || self.curing || self.actor == Actor::Dragon
     }
 
     fn orbit(self) -> f32 {
@@ -179,7 +182,7 @@ impl Display {
         {
             let mut adult = life.entities[0].clone();
             adult.body = Body::Creature(kind);
-            adult.fleece = 0;
+            adult.fleece = u8::from(self.actor.infected());
             mesh.clear();
             crate::avatars::append_entity(&mut mesh, &adult, ornate);
             (lo, hi) = bounds(&mesh);
@@ -198,6 +201,16 @@ impl Display {
             (center, radius)
         };
         let focus = FEET + Vec3::Y * lift(lo) + center;
+        let mut village = rustcraft_survival::life::recovery::VillageView::default();
+        if self.curing {
+            village
+                .patients
+                .push(rustcraft_survival::life::recovery::Patient {
+                    id: life.entities[0].id,
+                    remaining: 3600 - self.frame as u16,
+                    ..Default::default()
+                });
+        }
         let mut update = |life: &Life, view: &encounter::View, count: usize| {
             stage.gpu.update_actors(
                 &stage.state.device,
@@ -207,6 +220,7 @@ impl Display {
                     entities: &life.entities[..count],
                     courting: &[],
                     leads: &[],
+                    village: self.curing.then_some(&village),
                     notes: &[],
                     listener: [0.; 3],
                     view_yaw: 0.,

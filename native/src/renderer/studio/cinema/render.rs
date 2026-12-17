@@ -89,6 +89,7 @@ impl Renderer {
             entities: &scene.life.entities,
             courting: &scene.courting,
             leads: &[],
+            village: None,
             notes: &[],
             listener: (Vec3::from(frame.cameras[0].eye) + scene.origin.as_vec3()).to_array(),
             view_yaw: 0.,
