@@ -2,7 +2,7 @@
 use super::{Aim, Block, Cell, Creature, Explorer, Life, Outcome, Stack, World, at, center};
 use crate::{
     contact_wear,
-    mining::{HarvestRoll, digging},
+    mining::{HarvestRoll, digging_state},
     wear_tool,
 };
 
@@ -127,7 +127,9 @@ impl Life {
         let spells = held
             .filter(|_| wear != 0)
             .map_or(Default::default(), Stack::spells);
-        let Some(rate) = digging(block, tool_id, spells.level(32), underwater, grounded) else {
+        let Some(rate) =
+            digging_state(mined_block, tool_id, spells.level(32), underwater, grounded)
+        else {
             actor.reset_mining();
             return;
         };
@@ -259,7 +261,7 @@ impl Life {
             // Displacement recovers these even when a bare hand cannot.
             30 => Some(Stack::one(287)),
             70 => Some(Stack::one(70)),
-            id => crate::mining::harvest(id, 0, false, true).and_then(|h| h.drop),
+            _ => crate::mining::harvest_state(block, 0, false, true).and_then(|h| h.drop),
         };
         if let Some(stack) =
             HarvestRoll::new(w.seed(), self.time, p).product(block, age, Default::default(), base)

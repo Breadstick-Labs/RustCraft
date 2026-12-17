@@ -72,7 +72,7 @@ impl WaterPaths {
     fn fed(&mut self, w: &mut World, p: Cell, level: u8) -> bool {
         match level {
             0 => return true,
-            8 => return get(w, add(p, [0, 1, 0])).water_material().is_water(),
+            8 => return get(w, add(p, [0, 1, 0])).downward_fluid().is_water(),
             _ => {}
         }
         if let Some(&fed) = self.supplied.get(&p) {
@@ -183,7 +183,7 @@ impl Environment {
             b if b.water_material().is_water() => Block::Water,
             Block::Lava | Block::FlowingLava => Block::Lava,
             b if b == Block::Air || washable(b) => {
-                let up = get(w, add(p, [0, 1, 0])).water_material();
+                let up = get(w, add(p, [0, 1, 0])).downward_fluid();
                 if b == Block::Air && matches!(up, Block::Lava | Block::FlowingLava) {
                     Block::Lava
                 } else if up.is_water()
@@ -251,7 +251,7 @@ impl Environment {
         paths: &mut WaterPaths,
     ) -> Option<(Block, Option<u8>)> {
         let down = add(p, [0, -1, 0]);
-        // The pane emits water through every open side. Its own cell
+        // Waterlogged blocks emit through open faces. Their own cell
         // cannot be replaced by flowing water or an incoming lava fall.
         if block.is_waterlogged() {
             return None;
@@ -274,7 +274,7 @@ impl Environment {
                 None,
             ));
         }
-        let above = get(w, add(p, [0, 1, 0])).water_material();
+        let above = get(w, add(p, [0, 1, 0])).downward_fluid();
         if block.is_water() && matches!(above, Block::Lava | Block::FlowingLava) {
             // Lava entering from overhead hardens the receiving water cell.
             return Some((Block::Stone, None));
@@ -296,9 +296,10 @@ impl Environment {
                     continue;
                 }
                 let below = get(w, add(q, [0, -1, 0]));
-                if below == Block::Air
+                if (below == Block::Air
                     || water && washable(below)
-                    || b != source && matches!(below.launch_id(), 8 | 10)
+                    || b != source && matches!(below.launch_id(), 8 | 10))
+                    && !get(w, q).is_lower_slab()
                 {
                     continue;
                 }

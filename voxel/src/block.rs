@@ -6,7 +6,10 @@ macro_rules! materials {
         $($state:ident = $base:ident),+;
         $($extra:ident = $id:literal => [$($level:ident),*]),+;
         $($new:ident = $origin:ident),+;
-        $($material:ident = $key:literal => [$($variant:ident),*]),+ $(,)?
+        $(
+            $($material:ident = $key:literal => [$($variant:ident),*]),+;
+            $($form:ident = $stack:ident => [$($part:ident),*]),*;
+        )+
     ) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
         #[repr(u16)]
@@ -16,7 +19,10 @@ macro_rules! materials {
             $($state,)+
             $($extra, $($level,)*)+
             $($new,)+
-            $($material, $($variant,)*)+
+            $(
+                $($material, $($variant,)*)+
+                $($form, $($part,)*)*
+            )+
         }
 
         impl Block {
@@ -26,7 +32,10 @@ macro_rules! materials {
                 $(Self::$state,)+
                 $(Self::$extra, $(Self::$level,)*)+
                 $(Self::$new,)+
-                $(Self::$material, $(Self::$variant,)*)+
+                $(
+                    $(Self::$material, $(Self::$variant,)*)+
+                    $(Self::$form, $(Self::$part,)*)*
+                )+
             ];
 
             pub const fn launch_id(self) -> u16 {
@@ -36,7 +45,10 @@ macro_rules! materials {
                     $(Self::$state => Self::$base.launch_id(),)+
                     $(Self::$extra $(| Self::$level)* => $id,)+
                     $(Self::$new => Self::$origin.launch_id(),)+
-                    $(Self::$material $(| Self::$variant)* => $key,)+
+                    $(
+                        $(Self::$material $(| Self::$variant)* => $key,)+
+                        $(Self::$form $(| Self::$part)* => Self::$stack.launch_id(),)*
+                    )+
                 }
             }
 
@@ -45,7 +57,7 @@ macro_rules! materials {
                     0 => Some(Self::Air),
                     $($launch => Some(Self::$name),)+
                     $($id => Some(Self::$extra),)+
-                    $($key => Some(Self::$material),)+
+                    $($($key => Some(Self::$material),)+)+
                     _ => None,
                 }
             }
@@ -53,7 +65,7 @@ macro_rules! materials {
             /// New palettes follow the original saved states, in item metadata order.
             const fn palette(id: u16) -> &'static [Self] {
                 match id {
-                    $($key => &[Self::$material, $(Self::$variant,)*],)+
+                    $($($key => &[Self::$material, $(Self::$variant,)*],)+)+
                     _ => &[],
                 }
             }
@@ -598,9 +610,37 @@ materials! {
     EndStoneBricks = 133 => [],
     RedNetherBricks = 134 => [],
     CrackedNetherBricks = 135 => [],
+    ChiseledNetherBricks = 136 => [],
+    MossyCobblestoneSlab = 137 => [
+        MossyStoneBrickSlab, SmoothSandstoneSlab, EndStoneBrickSlab, NetherBrickSlab,
+        RedNetherBrickSlab, SmoothStoneSlab, CutSandstoneSlab
+    ],
+    OakSlab = 138 => [SpruceSlab, BirchSlab];
+
+    // In-world forms follow the stack bank. The first six doubles already
+    // have saved IDs and their own historical launch item. Append later
+    // groups after this entire bank, never inside one of its palettes.
+    UpperSlab = Slab => [WetSlab, WetUpperSlab],
+    UpperSandstoneSlab = SandstoneSlab => [WetSandstoneSlab, WetUpperSandstoneSlab],
+    UpperWoodenSlab = WoodenSlab => [WetWoodenSlab, WetUpperWoodenSlab],
+    UpperCobblestoneSlab = CobblestoneSlab => [WetCobblestoneSlab, WetUpperCobblestoneSlab],
+    UpperBrickSlab = BrickSlab => [WetBrickSlab, WetUpperBrickSlab],
+    UpperStoneBrickSlab = StoneBrickSlab => [WetStoneBrickSlab, WetUpperStoneBrickSlab],
+    UpperMossyCobblestoneSlab = MossyCobblestoneSlab => [WetMossyCobblestoneSlab, WetUpperMossyCobblestoneSlab, DoubleMossyCobblestoneSlab],
+    UpperMossyStoneBrickSlab = MossyStoneBrickSlab => [WetMossyStoneBrickSlab, WetUpperMossyStoneBrickSlab, DoubleMossyStoneBrickSlab],
+    UpperSmoothSandstoneSlab = SmoothSandstoneSlab => [WetSmoothSandstoneSlab, WetUpperSmoothSandstoneSlab, DoubleSmoothSandstoneSlab],
+    UpperEndStoneBrickSlab = EndStoneBrickSlab => [WetEndStoneBrickSlab, WetUpperEndStoneBrickSlab, DoubleEndStoneBrickSlab],
+    UpperNetherBrickSlab = NetherBrickSlab => [WetNetherBrickSlab, WetUpperNetherBrickSlab, DoubleNetherBrickSlab],
+    UpperRedNetherBrickSlab = RedNetherBrickSlab => [WetRedNetherBrickSlab, WetUpperRedNetherBrickSlab, DoubleRedNetherBrickSlab],
+    UpperSmoothStoneSlab = SmoothStoneSlab => [WetSmoothStoneSlab, WetUpperSmoothStoneSlab, DoubleSmoothStoneSlab],
+    UpperCutSandstoneSlab = CutSandstoneSlab => [WetCutSandstoneSlab, WetUpperCutSandstoneSlab, DoubleCutSandstoneSlab],
+    UpperOakSlab = OakSlab => [WetOakSlab, WetUpperOakSlab, DoubleOakSlab],
+    UpperSpruceSlab = SpruceSlab => [WetSpruceSlab, WetUpperSpruceSlab, DoubleSpruceSlab],
+    UpperBirchSlab = BirchSlab => [WetBirchSlab, WetUpperBirchSlab, DoubleBirchSlab];
 }
 
 mod orientation;
+mod slabs;
 impl Block {
     /// Stable registry index for saves and network overlays. Item IDs are separate.
     pub const fn state_id(self) -> u16 {
@@ -809,6 +849,9 @@ impl Block {
         if id == 26 && metadata != 0 {
             return (metadata < 16).then(|| Self::bed_state(metadata as usize, 0, false));
         }
+        if matches!(id, 43 | 44) && metadata >= 6 {
+            return None;
+        }
         let variants = Self::variants(id);
         if variants.is_empty() {
             Self::from_launch_id(id)
@@ -819,6 +862,9 @@ impl Block {
     pub fn variant(self) -> u8 {
         if self.launch_id() == 26 {
             return (self.bed_offset() / 8) as u8;
+        }
+        if let Some(slab) = self.slab() {
+            return slab.meta;
         }
         match self {
             _ if self.is_waterlogged() => {

@@ -129,8 +129,10 @@ pub fn item(block: Block) -> Shape {
 /// Single, opaque boxes that cover the entire floor of a cell. Their
 /// top surfaces can be merged at this height (in sixteenths).
 pub const fn layer_height(block: Block) -> Option<u8> {
+    if block.is_lower_slab() {
+        return Some(8);
+    }
     match block.launch_id() {
-        44 => Some(8),
         60 => Some(15),
         78 | 171 => Some(1),
         88 => Some(14),
@@ -245,6 +247,10 @@ pub fn at(block: Block, neighbors: [Block; 4], collision: bool) -> Shape {
     let mut shape = Shape::empty();
     let id = block.launch_id();
     if !block.is_solid() && collision && !matches!(id, 64 | 71 | 78 | 96 | 111) {
+        return shape;
+    }
+    if block.is_upper_slab() {
+        shape.add([0, 8, 0], [16; 3]);
         return shape;
     }
     if let Some(h) = layer_height(block) {

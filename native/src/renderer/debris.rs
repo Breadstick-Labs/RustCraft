@@ -72,6 +72,10 @@ impl Burst {
                     .reduce(brighter)
             })
             .map_or(511, u32::from);
+        Self::lit(origin, block, tick, impact, light)
+    }
+
+    fn lit(origin: Vec3, block: Block, tick: u64, impact: Option<[f32; 3]>, light: u32) -> Self {
         let mut burst = Self {
             tick,
             shards: Vec::with_capacity(if impact.is_some() { 3 } else { 64 }),
@@ -175,14 +179,25 @@ mod tests {
     use super::*;
 
     fn burst(block: Block, hit: Option<[f32; 3]>) -> Burst {
-        let mut burst = Burst {
-            tick: 9,
-            shards: Vec::new(),
-            tint: [1.; 3],
-            material: 3,
-        };
-        burst.scatter(Vec3::ZERO, block, hit);
-        burst
+        Burst::lit(Vec3::ZERO, block, 9, hit, 0xae)
+    }
+
+    #[test]
+    fn slab_chips_keep_their_half_material_and_light() {
+        for (block, tile, count) in [
+            (Block::ChiseledNetherBricks, 512, 64),
+            (Block::UpperSmoothStoneSlab, 513, 32),
+        ] {
+            let mut chips = Vec::new();
+            burst(block, None).append(&mut chips, 9);
+            assert_eq!(chips.len(), count);
+            for chip in chips {
+                assert_eq!(crate::terrain::tile_index(chip.material), tile);
+                assert_eq!((chip.material >> 9) & 511, 0xae);
+                assert_ne!(chip.material & MINIATURE, 0);
+                assert!(chip.at[1] >= if block.is_upper_slab() { 0.5 } else { 0. });
+            }
+        }
     }
 
     #[test]

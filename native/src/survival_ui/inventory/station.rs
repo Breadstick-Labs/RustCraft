@@ -1,6 +1,6 @@
 //! Describe the current local or host snapshot. Reopening a menu isn't a completion event.
 use super::*;
-use rustcraft_survival::{alchemy::BrewingStand, item};
+use rustcraft_survival::alchemy::BrewingStand;
 
 fn brew_status(b: &BrewingStand) -> String {
     let filled = b.bottles.iter().flatten().count();
@@ -55,7 +55,7 @@ fn furnace_status(f: &Furnace) -> &'static str {
         "Take result"
     } else if f.cook_ticks > 0 && f.burn_left > 0 {
         "Smelting"
-    } else if f.burn_left > 0 || f.fuel.and_then(|s| item(s.id)).is_some_and(|d| d.fuel > 0) {
+    } else if f.burn_left > 0 || f.fuel.is_some_and(|s| s.fuel_ticks() > 0) {
         "Ready"
     } else if f.fuel.is_some() {
         "Swap fuel"

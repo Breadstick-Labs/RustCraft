@@ -118,7 +118,11 @@ pub(super) fn append(
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             for positive in [false, true] {
                 // Flat, full-width tops go through the greedy terrain pass.
-                if axis == 1 && positive && shape::layer_height(block).is_some() {
+                if axis == 1
+                    && positive
+                    && !block.is_waterlogged()
+                    && shape::layer_height(block).is_some()
+                {
                     continue;
                 }
                 let mut outside = p;

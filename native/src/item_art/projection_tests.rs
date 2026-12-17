@@ -69,15 +69,10 @@ fn faces_follow_world_xz_on_top_and_increasing_z_on_the_east_wall() {
         );
         for (face, axis) in [(left, 2), (right, 0), (top, 1)] {
             let tile = icon_tile(b, crate::terrain::face_index(b, axis, true) as usize);
+            let (x, y) = icon_texel(tile as u32, 0, 0);
             for corner in face {
-                assert_eq!(
-                    (corner.uv.x * ICON_COLUMNS as f32) as usize,
-                    tile % ICON_COLUMNS
-                );
-                assert_eq!(
-                    (corner.uv.y * (ICON_SIZE[1] / 16) as f32) as usize,
-                    tile / ICON_COLUMNS
-                );
+                assert_eq!((corner.uv.x * ICON_SIZE[0] as f32) as u32 / 16, x / 16);
+                assert_eq!((corner.uv.y * ICON_SIZE[1] as f32) as u32 / 16, y / 16);
             }
         }
     }
@@ -259,11 +254,19 @@ fn expanding_the_block_palette_preserves_complete_power_of_two_tiles() {
         assert!(w.is_power_of_two() && h.is_power_of_two());
         assert_eq!((w / 16) * (h / 16), faces.next_power_of_two());
     }
-    for tile in 0..(STATES * 3 + 16) as u32 {
+    for tile in 0..2048 {
+        assert_eq!(icon_texel(tile, 0, 0), (tile % 16 * 16, tile / 16 * 16));
+    }
+    for tile in 0..16384 {
         let (x, y) = icon_texel(tile, 15, 15);
-        assert!(x < ICON_SIZE[0] as u32 && y < ICON_SIZE[1] as u32);
+        let [w, h] = if tile < (STATES * 3 + 16) as u32 {
+            ICON_SIZE
+        } else {
+            icon_size(tile as usize + 1)
+        };
+        assert!(x < w as u32 && y < h as u32);
         assert_eq!((x % 16, y % 16), (15, 15));
-        assert_eq!(x / 16 + (y / 16) * ICON_COLUMNS as u32, tile);
+        assert_eq!(x / 256 * 2048 + y / 16 * 16 + x % 256 / 16, tile);
     }
 }
 

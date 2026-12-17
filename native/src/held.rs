@@ -252,7 +252,7 @@ impl Hand {
             pose.wrist.x = 13.5;
             pose.wrist.y = -14.75;
         }
-        if self.stack.is_some_and(|s| s.id == 44) {
+        if self.stack.is_some_and(|s| matches!(s.id, 44 | 137 | 138)) {
             // A slab sits on the same palm as a full cube. The half-height
             // model is centered around its own middle by the mesh builder.
             pose.wrist.y -= 4. * pose.size;
@@ -406,6 +406,77 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_slabs_rest_on_the_same_palm_in_first_and_third_person() {
+        let positions =
+            |vertices: Vec<Vertex>| vertices.into_iter().map(|v| v.pos).collect::<Vec<_>>();
+        let attached = |held, crouch| {
+            let peer = rustcraft_net::Peer {
+                gesture: Default::default(),
+                held,
+                feet: [0.; 3],
+                armor: [0; 4],
+                yaw: 0.,
+                pitch: 0.,
+                swing: 0,
+                weapon_pose: None,
+                sneak: crouch != 0.,
+                name: String::new(),
+                skin: None,
+            };
+            let mut mesh = vec![];
+            let arm = arm_angles(&peer, 0.).0;
+            attach(&mut mesh, &peer, Quat::IDENTITY, arm, crouch);
+            positions(mesh)
+        };
+        for (id, count) in [(137, 8), (138, 3)] {
+            for meta in 0..count {
+                let stack = Some(Stack {
+                    meta,
+                    ..Stack::one(id)
+                });
+                let original = Some(Stack::one(44));
+                for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                    for swing in [0., 0.5, 1.] {
+                        assert_eq!(
+                            positions(model(stack, swing, aspect)),
+                            positions(model(original, swing, aspect))
+                        );
+                    }
+                }
+                for crouch in [0., 2.] {
+                    assert_eq!(attached(stack, crouch), attached(original, crouch));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn held_and_dropped_masonry_keep_the_high_tile_bits() {
+        for (stack, tile) in [
+            (Stack::one(136), 512),
+            (
+                Stack {
+                    meta: 6,
+                    ..Stack::one(137)
+                },
+                513,
+            ),
+        ] {
+            for swing in [0., 0.5, 1.] {
+                let hand = model(Some(stack), swing, 1.);
+                let mut drop = Vec::new();
+                crate::avatars::miniature(&mut drop, [1., 2., 3.], swing, stack);
+                for mesh in [hand, drop] {
+                    assert!(
+                        mesh.iter()
+                            .any(|v| crate::terrain::tile_index(v.tile) == tile)
+                    );
+                }
+            }
+        }
+    }
 
     fn model(stack: Option<Stack>, swing: f32, aspect: f32) -> Vec<Vertex> {
         let mut vertices = Vec::new();

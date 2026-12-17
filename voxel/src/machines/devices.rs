@@ -137,7 +137,7 @@ impl Machines {
                 }
             }
         }
-        // A piston moves the pane, never a carried source. The gap
+        // A piston moves the solid without the trapped water. The gap
         // can fill during this same stroke, so announce the lost supply.
         if b.is_waterlogged() {
             self.effects.push(Effect::PistonDisplaced {
@@ -146,7 +146,7 @@ impl Machines {
                 direction: std::array::from_fn(|i| to[i] - from[i]),
             });
         }
-        self.write(w, to, b.with_pane_water(false));
+        self.write(w, to, b.with_waterlogged(false));
         self.write(w, from, Block::Air);
         self.remove_node(to);
         if let Some(node) = self.nodes.remove(&from) {

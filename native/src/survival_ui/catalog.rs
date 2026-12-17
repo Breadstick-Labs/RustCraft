@@ -19,9 +19,9 @@ impl Plan {
             usize::from(r.width)
         };
         let mut cells = [None; 9];
-        for (i, &(id, meta)) in r.inputs.iter().enumerate() {
+        for (i, &(id, _)) in r.inputs.iter().enumerate() {
             if id != 0 {
-                cells[i / stride * 3 + i % stride] = Some(r.ingredient((id, meta)));
+                cells[i / stride * 3 + i % stride] = Some(r.example(i));
             }
         }
         Self {
@@ -189,7 +189,21 @@ mod tests {
             for other in 0..=2 {
                 assert_eq!(entry(17, other).uses.contains(&recipe), other == tree);
             }
-            assert_eq!(planks.uses, entry(5, 0).uses);
+            let shared = |entry: &Entry| {
+                entry
+                    .uses
+                    .iter()
+                    .copied()
+                    .filter(|&i| book.plans[i].output.id != 138)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(shared(planks), shared(entry(5, 0)));
+            for other in 0..3 {
+                let slab = entry(138, other);
+                assert_eq!(slab.recipes.len(), 1);
+                assert_eq!(planks.uses.contains(&slab.recipes[0]), other == tree);
+            }
+            assert!(planks.uses.contains(&entry(44, 2).recipes[0]));
         }
         let pick = &book.plans[entry(270, 0).recipes[0]];
         assert_eq!(pick.side, 3);

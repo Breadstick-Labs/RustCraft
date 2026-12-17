@@ -140,11 +140,14 @@ const fn icon_size(tiles: usize) -> [usize; 2] {
 }
 
 const ICON_SIZE: [usize; 2] = icon_size(STATES * 3 + 16);
-const ICON_COLUMNS: usize = ICON_SIZE[0] / 16;
 
+// Append whole 256 × 2048 strips. Reflowing the existing 16-column
+// rows when the atlas widens also changes subpixel rounding on angled
+// quads. Fixed texel addresses keep every earlier face stable.
 fn icon_texel(tile: u32, x: u32, y: u32) -> (u32, u32) {
-    let columns = ICON_COLUMNS as u32;
-    (tile % columns * 16 + x, tile / columns * 16 + y)
+    let strip = tile / 2048;
+    let local = tile % 2048;
+    (strip * 256 + local % 16 * 16 + x, local / 16 * 16 + y)
 }
 
 fn icon_tile(block: rustcraft_voxel::Block, face: usize) -> usize {
@@ -744,6 +747,28 @@ fn all_concrete_and_powder_icons_retain_their_terrain_mask_and_pigment() {
         }
     }
     assert_eq!(seen.len(), 64);
+}
+
+#[test]
+fn masonry_slab_icons_read_extended_faces_in_both_looks() {
+    use rustcraft_voxel::Block;
+    for look in crate::textures::Look::ALL {
+        let pack = look.terrain();
+        let (icons, visible) = icon_pixels(&pack);
+        let row = crate::textures::masonry::row(&pack);
+        for (block, index) in [
+            (Block::ChiseledNetherBricks, 10),
+            (Block::SmoothStoneSlab, 11),
+        ] {
+            assert!(visible[block as usize]);
+            let face = icon_tile(block, 0) as u32;
+            for y in 0..16 {
+                for x in 0..16 {
+                    assert_eq!(icons[icon_texel(face, x, y)], row[(16 * index + x, y)]);
+                }
+            }
+        }
+    }
 }
 
 #[test]

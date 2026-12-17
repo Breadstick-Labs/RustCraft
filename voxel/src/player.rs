@@ -399,6 +399,15 @@ impl Player {
     pub fn target(&self, world: &mut World) -> Option<Hit> {
         self.target_with_bucket(world, false)
     }
+    /// Return the actual side-hit height, including inset faces and the
+    /// reduced eye height while sneaking. Exactly halfway counts as lower.
+    pub fn target_height(&self, world: &mut World) -> Option<(Hit, f32)> {
+        let dir = self.forward();
+        let (hit, distance) = self.trace(world, dir, 5., Ray::Pick { bucket: false })?;
+        let y = self.eye().y - hit.cell.y as f32 + dir.y * distance;
+        Some((hit, y))
+    }
+
     pub fn target_with_bucket(&self, world: &mut World, bucket: bool) -> Option<Hit> {
         self.trace(world, self.forward(), 5., Ray::Pick { bucket })
             .map(|(hit, _)| hit)
@@ -819,6 +828,44 @@ mod tests {
         assert!((2.6..2.73).contains(&p.feet[0]));
         assert!((p.feet[1] - 119.).abs() < 0.06);
     }
+    #[test]
+    fn slab_steps_cross_chunk_edges_only_with_head_clearance() {
+        use Block::*;
+        let mut w = World::new(143);
+        for x in 13..=20 {
+            for z in -1..=1 {
+                for y in 118..124 {
+                    w.set(x, y, z, Air);
+                }
+                w.set(x, 117, z, Stone);
+            }
+        }
+        w.set(15, 118, 0, BirchSlab);
+        w.set(16, 118, 0, UpperSmoothStoneSlab);
+        w.set(17, 118, 0, DoubleEndStoneBrickSlab);
+        w.set(18, 118, 0, Stone);
+        w.set(18, 119, 0, Stone);
+        for ceiling in [UpperOakSlab, Air] {
+            w.set(16, 120, 0, ceiling);
+            let mut p = Player::new(w.seed());
+            p.feet = [14.5, 118., 0.5];
+            p.yaw = std::f32::consts::FRAC_PI_2;
+            let mut on_lower = false;
+            for _ in 0..100 {
+                p.step(&mut w, Vec2::Y, false, 1. / 60.);
+                on_lower |= (p.feet[1] - 118.5).abs() < 0.06;
+            }
+            assert!(on_lower);
+            let (x, y) = if ceiling == Air {
+                (18., 119.)
+            } else {
+                (16., 118.5)
+            };
+            assert!((x - 0.4..x - 0.27).contains(&p.feet[0]), "{:?}", p.feet);
+            assert!((p.feet[1] - y).abs() < 0.06);
+        }
+    }
+
     #[test]
     fn low_ceiling_blocks_step_up_and_flowing_water_supports_swimming() {
         let mut w = World::new(11);

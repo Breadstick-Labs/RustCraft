@@ -17,17 +17,28 @@ const LEVELS: [Block; 9] = [
 
 impl Block {
     pub const fn is_waterlogged(self) -> bool {
-        self.launch_id() == 160
-            && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id()
+        (self.launch_id() == 160
+            && self.state_id() >= Self::WhiteStainedGlassPaneWaterlogged.state_id())
+            || self.wet_slab()
     }
 
     /// Only liquid consumers use this projection. Selection, support,
-    /// collision and mining still see the solid pane at this position.
+    /// collision and mining still see the solid geometry at this position.
     pub const fn water_material(self) -> Self {
         if self.is_waterlogged() {
             Self::Water
         } else {
             self
+        }
+    }
+
+    /// A bottom slab holds its source above a solid floor. Lava
+    /// contact still uses water_material even through that closed face.
+    pub const fn downward_fluid(self) -> Self {
+        if self.is_lower_slab() {
+            self
+        } else {
+            self.water_material()
         }
     }
 
@@ -62,6 +73,10 @@ pub const SOURCE_HEIGHT: f32 = 228. / 256.;
 /// Heights in upward-facing quad order, starting at the low x, low z corner.
 /// Each corner reads the same four cells regardless of which column draws it.
 pub fn corners([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) -> [f32; 4] {
+    let center = read([x, y, z]);
+    if center.is_upper_slab() && center.is_waterlogged() {
+        return [0.5; 4];
+    }
     let mut depth = [0u16; 4];
     let mut weight = [0u16; 4];
     let mut high = [0f32; 4];
@@ -73,7 +88,7 @@ pub fn corners([x, y, z]: [i32; 3], mut read: impl FnMut([i32; 3]) -> Block) -> 
                 continue;
             }
             let above =
-                level.is_some() && read([x + dx, y + 1, z + dz]).water_material().is_water();
+                level.is_some() && read([x + dx, y + 1, z + dz]).downward_fluid().is_water();
             for (i, [u, v]) in [[0, 0], [0, 1], [1, 1], [1, 0]].into_iter().enumerate() {
                 if !(u - 1..=u).contains(&dx) || !(v - 1..=v).contains(&dz) {
                     continue;
@@ -153,7 +168,17 @@ impl World {
     /// Air above a shallow stream must not cause fog, drowning or swimming.
     pub fn medium(&mut self, [x, y, z]: [f32; 3]) -> Block {
         let cell = [x, y, z].map(|f| f.floor() as i32);
-        let b = self.get(cell[0], cell[1], cell[2]).water_material();
+        let block = self.get(cell[0], cell[1], cell[2]);
+        if block.is_waterlogged()
+            && if y - y.floor() < 0.5 {
+                block.is_lower_slab()
+            } else {
+                block.is_upper_slab()
+            }
+        {
+            return block.with_waterlogged(false);
+        }
+        let b = block.water_material();
         if !b.is_water() || y - y.floor() < 1. / 64. {
             return b;
         }
@@ -172,7 +197,11 @@ impl World {
             level
         } else if feet[1] + height > (y + 1) as f32 {
             y += 1;
-            self.get(x, y, z).water_level()?
+            let above = self.get(x, y, z);
+            if above.is_lower_slab() && feet[1] + height <= y as f32 + 0.5 {
+                return None;
+            }
+            above.water_level()?
         } else {
             return None;
         };

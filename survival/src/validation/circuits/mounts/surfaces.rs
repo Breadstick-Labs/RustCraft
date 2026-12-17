@@ -29,6 +29,9 @@ fn floor_fixtures_check_the_destination_when_aiming_at_a_solid_wall() {
     for (base, full, rim, post) in [
         (Stone, true, true, true),
         (DoubleSlab, true, true, true),
+        (DoubleEndStoneBrickSlab, true, true, true),
+        (UpperSlab, true, true, true),
+        (WetUpperSpruceSlab, true, true, true),
         (Glass, true, true, true),
         (Glowstone, true, true, true),
         (Ice, true, true, true),
@@ -38,6 +41,7 @@ fn floor_fixtures_check_the_destination_when_aiming_at_a_solid_wall() {
         (Leaves, false, false, false),
         (PlacedBirchLeaves, false, false, false),
         (Slab, false, false, false),
+        (WetBirchSlab, false, false, false),
         (WoodStairs, false, false, false),
         (Cactus, false, false, false),
         (LilyPad, false, false, false),
@@ -100,6 +104,11 @@ fn wall_controls_require_the_actual_face_and_do_not_float_under_a_ceiling() {
         (Cauldron, ""),
         (Cactus, ""),
         (Slab, "d"),
+        (WetBirchSlab, "d"),
+        (UpperSlab, "u"),
+        (WetUpperSpruceSlab, "u"),
+        (DoubleSlab, "ewnsud"),
+        (DoubleEndStoneBrickSlab, "ewnsud"),
         (WoodStairsNorth, "nd"),
         (WoodStairsEast, "ed"),
         (WoodStairsWest, "wd"),
@@ -122,7 +131,11 @@ fn wall_controls_require_the_actual_face_and_do_not_float_under_a_ceiling() {
                         _ if matches!(base, GlassPane | IronBars | Fence) => false,
                         69 if face == "down" => !matches!(
                             base,
-                            Slab | WoodStairs | WoodStairsNorth | WoodStairsEast | WoodStairsWest
+                            Slab | WetBirchSlab
+                                | WoodStairs
+                                | WoodStairsNorth
+                                | WoodStairsEast
+                                | WoodStairsWest
                         ),
                         _ => true,
                     };

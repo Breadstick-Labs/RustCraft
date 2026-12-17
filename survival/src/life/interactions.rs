@@ -102,6 +102,7 @@ impl Life {
         aim: Aim,
         held: Option<Stack>,
         out: &mut Outcome,
+        player: Option<&super::Player>,
     ) -> bool {
         let item_id = held.map_or(0, |stack| stack.id);
         if let Some((target, _)) = aim.hit
@@ -146,7 +147,7 @@ impl Life {
             self.egg_on_surface(world, actor, aim, out);
             return true;
         }
-        if self.try_placement(world, actor, aim, held, out) {
+        if self.try_placement(world, actor, aim, held, out, player) {
             return true;
         }
         // Explain only a fresh press that did nothing. A ray between
@@ -179,6 +180,7 @@ impl Life {
         aim: Aim,
         held: Option<Stack>,
         out: &mut Outcome,
+        player: Option<&super::Player>,
     ) -> bool {
         let Some(stack) = held.filter(|&s| crate::placement::block(s).is_some()) else {
             return false;
@@ -187,7 +189,7 @@ impl Life {
         // while the crosshair moves onto a surface or clears the player.
         actor.placing = Some((aim.slot, stack.id, stack.meta));
         if let Some(hit) = aim.hit
-            && let Some(placed) = self.place_stack(world, aim, hit, stack)
+            && let Some(placed) = self.place_stack(world, aim, hit, stack, player)
         {
             consume(&mut actor.pack.items.belt[aim.slot]);
             actor.journal.use_item(stack.id);
@@ -210,6 +212,7 @@ impl Life {
         aim: Aim,
         (target, position): (Cell, Cell),
         held: Stack,
+        player: Option<&super::Player>,
     ) -> Option<Cell> {
         // A seed may target a wall beside the bed. Validate the soil at
         // the actual destination after giving stations first use. A saved
@@ -227,16 +230,41 @@ impl Life {
             return (aim.can_place && self.environment.plant(world, self.time, position, material))
                 .then_some(position);
         }
-        if held.id == 44
-            && aim.can_place
-            && position[1] == target[1] + 1
-            && position[0] == target[0]
-            && position[2] == target[2]
-            && at(world, target) == Block::from_item(44, held.meta).unwrap_or(Block::Slab)
-            && let Some(double) = Block::from_item(43, held.meta)
-            && self.change(world, target, double)
-        {
-            return Some(target);
+        if material.is_lower_slab() {
+            use rustcraft_voxel::{machines::PressureBody, vehicles::VehicleKind};
+            if !aim.can_place || !held.valid() {
+                return None;
+            }
+            let edit = if let Some(player) = player {
+                // Host and solo both retrace their own avatar. The network
+                // request only names a cell and cannot select the half.
+                let ray = crate::placement::target(world, player, Some(held))?;
+                if ray.hit != (target, position) {
+                    return None;
+                }
+                ray.slab?
+            } else {
+                // Scripted commands without a player have only a face.
+                crate::placement::slab_edit(world, material, (target, position), 0.)?
+            };
+            let occupants = super::farming::FarmOccupants {
+                players: &self.growth_players,
+                entities: &self.entities,
+                user: Some(player.map_or(aim.feet, |p| p.feet)),
+            };
+            if occupants.blocks(edit.at, edit.placed)
+                || self.fleet.views().any(|v| {
+                    let body = if v.kind == VehicleKind::Boat {
+                        PressureBody::Boat
+                    } else {
+                        PressureBody::Cart
+                    };
+                    body.intersects(v.at, edit.at, edit.placed)
+                })
+            {
+                return None;
+            }
+            return self.change(world, edit.at, edit.placed).then_some(edit.at);
         }
         if let Some((block, support)) =
             crate::placement::prepare(world, material, (target, position), aim.direction)

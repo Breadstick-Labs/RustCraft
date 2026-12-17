@@ -19,9 +19,36 @@ fn resistance(block: Block) -> f32 {
     if block.is_hall_fixture() {
         return 3_600_000.0;
     }
+    if let Some(slab) = block.slab()
+        && !block.is_waterlogged()
+    {
+        return match slab.source {
+            Block::EndStoneBricks => 9.,
+            Block::Planks | Block::SprucePlanks | Block::BirchPlanks => 3.,
+            _ => 6.,
+        };
+    }
     match block.water_material().launch_id() {
-        1 | 4 | 41 | 42 | 43 | 44 | 45 | 48 | 57 | 67 | 84 | 98 | 101 | 108 | 109 | 112 | 113
-        | 114 | 128 | 129 | 131 | 134 | 135 => 6.0,
+        1
+        | 4
+        | 41
+        | 42
+        | 45
+        | 48
+        | 57
+        | 67
+        | 84
+        | 98
+        | 101
+        | 108
+        | 109
+        | 112
+        | 113
+        | 114
+        | 128
+        | 129
+        | 131
+        | 134..=136 => 6.0,
         2 | 13 | 19 | 60 | 82 | 110 => 0.6,
         3 | 12 | 29 | 33 | 34 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 | 252 => 0.5,
         159 | 172 => 4.2,

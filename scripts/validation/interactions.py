@@ -314,11 +314,14 @@ def validate_dispenser_saves(cases):
 
 def validate_surfaces(cases):
     floors = cases.get("floor_mount", {})
-    full = ("Stone", "DoubleSlab", "Glass", "Glowstone", "Ice", "SoulSand", "PistonHead",
-            "PistonHeadUp")
+    upper = ("UpperSlab", "WetUpperSpruceSlab")
+    doubles = ("DoubleSlab", "DoubleEndStoneBrickSlab")
+    lower = ("Slab", "WetBirchSlab")
+    full = ("Stone", "Glass", "Glowstone", "Ice", "SoulSand", "PistonHead",
+            "PistonHeadUp") + doubles + upper
     rims = ("Cauldron", "CauldronOne", "CauldronTwo", "CauldronFull")
     posts = ("IronBars", "GlassPane", "Fence", "NetherFence", "FenceGate")
-    blocked = ("Leaves", "PlacedBirchLeaves", "Slab", "WoodStairs", "Cactus", "LilyPad",
+    blocked = lower + ("Leaves", "PlacedBirchLeaves", "WoodStairs", "Cactus", "LilyPad",
                "Farmland", "PistonHeadEast", "PistonHeadDown")
     parts = (27, 28, 66, 356, 70, 72, 331, 324, 330)
     require("floor_mount", floors.keys(),
@@ -331,23 +334,23 @@ def validate_surfaces(cases):
 
     mounts = cases.get("face_mount", {})
     directions = ("east", "west", "north", "south", "up", "down")
-    cubes = ("Stone", "Glass", "SoulSand")
+    cubes = ("Stone", "Glass", "SoulSand") + doubles
     walls = {"WoodStairs": "south", "WoodStairsEast": "east", "WoodStairsWest": "west",
              "WoodStairsNorth": "north", "PistonHeadEast": "east"}
     centers = ("GlassPane", "Fence", "IronBars")
-    bases = (cubes + tuple(walls) + centers + ("Leaves", "Cauldron", "Cactus", "Slab",
-                                              "PistonHeadUp", "PistonHeadDown"))
+    bases = (cubes + tuple(walls) + centers + lower + upper
+             + ("Leaves", "Cauldron", "Cactus", "PistonHeadUp", "PistonHeadDown"))
     require("face_mount", mounts.keys(),
             (f"{base}/{face}/{i}" for base, face, i in product(bases, directions, (50, 65, 69, 76, 77))))
     for key, row in mounts.items():
         base, face, raw = key.split("/")
         part = int(raw)
         if face == "up":
-            allowed = (part != 65 and (base in cubes or base == "PistonHeadUp")
+            allowed = (part != 65 and (base in cubes + upper or base == "PistonHeadUp")
                        or part in (50, 76) and base in centers)
         elif face == "down":
             allowed = (part in (69, 77) and (base in cubes or base == "PistonHeadDown")
-                       or part == 77 and (base == "Slab" or base.startswith("WoodStairs")))
+                       or part == 77 and (base in lower or base.startswith("WoodStairs")))
         else:
             allowed = base in cubes or walls.get(base) == face
         expect(row, f"face_mount/{key}", placed=allowed)

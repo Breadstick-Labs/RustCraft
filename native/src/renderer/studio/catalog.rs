@@ -58,11 +58,13 @@ impl Tiles {
             },
             procedural: block
                 .filter(|&b| {
-                    crate::machine_art::special(b) || matches!(b.launch_id(), 128..=135 | 235)
+                    crate::machine_art::special(b)
+                        || b.launch_id() == 235
+                        || crate::textures::masonry::selector(b, 0).is_some()
                 })
                 .map(|b| match b {
                     b if b.launch_id() == 235 => "textures::glaze",
-                    b if (128..=135).contains(&b.launch_id()) => "textures::masonry",
+                    b if crate::textures::masonry::selector(b, 0).is_some() => "textures::masonry",
                     Block::StandingSign | Block::WallSign => "field_art::sign_board",
                     _ => "machine_art::device",
                 }),
@@ -181,7 +183,9 @@ impl State {
     /// Keep the full serialized name in the export. In the compact list,
     /// the caption carries direction or water state below the item name.
     pub fn list_name<'a>(&'a self, items: &'a [Entry]) -> &'a String {
-        if (self.block.glaze_turn().is_some() || self.block.is_waterlogged())
+        if (self.block.glaze_turn().is_some()
+            || self.block.is_waterlogged()
+            || self.block.slab().is_some())
             && let Some(index) = self.item
         {
             return &items[index].name;
@@ -216,7 +220,13 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 let i = items
                     .binary_search_by_key(&key, |e| (e.stack.id, e.stack.meta))
                     .expect("each state has a material stack");
-                caption.push_str(&format!("  ·  {}", items[i].key));
+                let separator = if block.slab().is_some() {
+                    " · "
+                } else {
+                    "  ·  "
+                };
+                caption.push_str(separator);
+                caption.push_str(&items[i].key);
                 search.push(' ');
                 search.push_str(&items[i].search);
                 i
@@ -226,8 +236,23 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 caption.push_str(&format!(" · {side}"));
                 search.push(' ');
                 search.push_str(&side.to_lowercase());
-            } else if block.is_waterlogged() {
-                caption.push_str(" · Wet");
+            } else if block.slab().is_some() {
+                let kind = if block.is_double_slab() {
+                    "Double"
+                } else if block.is_upper_slab() {
+                    "Upper"
+                } else {
+                    "Lower"
+                };
+                let wet = if block.is_waterlogged() { "Wet " } else { "" };
+                caption.push_str(&format!(" · {wet}{kind}"));
+                search.push(' ');
+                search.push_str(&kind.to_lowercase());
+            }
+            if block.is_waterlogged() {
+                if block.slab().is_none() {
+                    caption.push_str(" · Wet");
+                }
                 search.push_str(" wet waterlogged");
             }
             State {
@@ -430,7 +455,7 @@ mod tests {
                         .iter()
                         .all(|v| v.tile == u32::MAX)
                 );
-            } else if (128..=135).contains(&block.launch_id()) {
+            } else if (128..=136).contains(&block.slab().map_or(block, |s| s.source).launch_id()) {
                 assert_eq!(tiles.procedural, Some("textures::masonry"));
                 assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
             } else if block.launch_id() == 235 {

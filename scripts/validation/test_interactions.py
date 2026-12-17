@@ -393,20 +393,22 @@ class Mounts(TestCase):
         floors, faces, loss = {}, {}, {}
         cases = dict(floor_mount=floors, face_mount=faces, mount_loss=loss)
         for blocks, usable in [
-            ("Stone DoubleSlab Glass Glowstone Ice SoulSand PistonHead PistonHeadUp",
+            ("Stone DoubleSlab DoubleEndStoneBrickSlab UpperSlab WetUpperSpruceSlab "
+             "Glass Glowstone Ice SoulSand PistonHead PistonHeadUp",
              {27, 28, 66, 356, 70, 72, 331, 324, 330}),
             ("Cauldron CauldronOne CauldronTwo CauldronFull", {27, 28, 66, 356, 70, 72}),
             ("IronBars GlassPane Fence NetherFence FenceGate", {70, 72}),
-            ("Leaves PlacedBirchLeaves Slab WoodStairs Cactus LilyPad Farmland "
+            ("Leaves PlacedBirchLeaves Slab WetBirchSlab WoodStairs Cactus LilyPad Farmland "
              "PistonHeadEast PistonHeadDown", set()),
         ]:
             for block, item in product(blocks.split(), [27, 28, 66, 356, 70, 72, 331, 324, 330]):
                 floors[f"{block}/{item}"] = dict(placed=item in usable)
 
         for blocks, supports in [
-            ("Stone Glass SoulSand", "ewnsud"), ("Leaves Cauldron Cactus", ""),
-            ("IronBars Fence GlassPane", "p"), ("Slab PistonHeadDown", "d"),
-            ("PistonHeadUp", "u"), ("WoodStairs", "sd"), ("WoodStairsNorth", "nd"),
+            ("Stone Glass SoulSand DoubleSlab DoubleEndStoneBrickSlab", "ewnsud"),
+            ("Leaves Cauldron Cactus", ""),
+            ("IronBars Fence GlassPane", "p"), ("Slab WetBirchSlab PistonHeadDown", "d"),
+            ("PistonHeadUp UpperSlab WetUpperSpruceSlab", "u"), ("WoodStairs", "sd"), ("WoodStairsNorth", "nd"),
             ("WoodStairsEast", "ed"), ("WoodStairsWest", "wd"), ("PistonHeadEast", "e"),
         ]:
             for block, direction in product(blocks.split(), ["east", "west", "north", "south", "up", "down"]):
@@ -417,7 +419,7 @@ class Mounts(TestCase):
                     if direction == "up":
                         valid = {50, 69, 76, 77}
                     elif direction == "down":
-                        valid = {77} if block.startswith(("Slab", "WoodStairs")) else {69, 77}
+                        valid = {77} if block.startswith(("Slab", "WetBirchSlab", "WoodStairs")) else {69, 77}
                     else:
                         valid = {50, 65, 69, 76, 77}
                 for item in [50, 65, 69, 76, 77]:
@@ -431,6 +433,10 @@ class Mounts(TestCase):
         interactions.validate_surfaces(cases)
         for rows, key, field, bad in [
             (floors, "Cauldron/27", "placed", False), (floors, "Fence/356", "placed", True),
+            (faces, "WetBirchSlab/down/69", "placed", True),
+            (faces, "DoubleEndStoneBrickSlab/down/69", "placed", False),
+            (faces, "UpperSlab/up/69", "placed", False),
+            (faces, "WetUpperSpruceSlab/down/77", "placed", True),
             (faces, "WoodStairsNorth/south/65", "placed", True),
             (faces, "WoodStairsNorth/north/65", "placed", False),
             (faces, "Glass/down/76", "placed", True), (loss, "fallback/76", "first_drops", 1),

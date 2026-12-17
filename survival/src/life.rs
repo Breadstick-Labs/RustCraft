@@ -1389,12 +1389,12 @@ impl Life {
             }
             Some(Command::RepeatUse) if matches!(a.station, Station::Closed) => {
                 if self.animal_target(w, aim, player).is_none() {
-                    self.try_placement(w, a, aim, held, &mut out);
+                    self.try_placement(w, a, aim, held, &mut out, player);
                 }
                 return out;
             }
             Some(Command::Use) if matches!(a.station, Station::Closed) => {
-                if self.use_target(w, a, aim, held, &mut out) {
+                if self.use_target(w, a, aim, held, &mut out, player) {
                     return out;
                 }
                 a.start_meal(aim.slot, self.time);

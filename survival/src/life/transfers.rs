@@ -110,7 +110,7 @@ pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
         Slot::Brew(0..=2) => crate::alchemy::bottle_meta(stack).is_some(),
         Slot::Brew(3) => crate::alchemy::ingredient(stack),
         Slot::Brew(_) => false,
-        Slot::Fuel => item(stack.id).is_some_and(|def| def.fuel > 0),
+        Slot::Fuel => stack.fuel_ticks() > 0,
         Slot::CraftResult | Slot::SmeltResult => false,
         _ => true,
     }

@@ -45,9 +45,9 @@ fn each_item_stacks_to_its_limit_and_returns_excess_without_loss() {
 
 fn exercise(recipe: &Recipe, indexes: impl Iterator<Item = usize>) -> bool {
     let mut grid = CraftGrid::default();
-    for (&(id, meta), index) in recipe.inputs.iter().zip(indexes) {
-        if id != 0 {
-            grid.slots[index] = Some(recipe.ingredient((id, meta)).stack);
+    for (i, index) in indexes.enumerate().take(recipe.inputs.len()) {
+        if recipe.inputs[i].0 != 0 {
+            grid.slots[index] = Some(recipe.example(i).stack);
         }
     }
     let out = recipe.output;

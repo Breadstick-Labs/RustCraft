@@ -1114,3 +1114,65 @@ fn a_survival_player_can_build_pulse_collect_and_replant_the_guide_row() {
     );
     assert_eq!(w.get(19, 110, 0), Block::Wheat0);
 }
+
+#[test]
+fn waterlogged_slab_sources_follow_only_open_faces_and_drain_after_reload() {
+    use Block::*;
+    for dry in [BirchSlab, UpperNetherBrickSlab] {
+        let (mut w, mut l) = channel();
+        let mut a = Explorer::default();
+        let p = [12, 110, 0];
+        let wet = dry.with_waterlogged(true);
+        w.set(12, 110, 0, dry);
+        w.set(12, 109, 0, Air);
+        w.set(12, 108, 0, Stone);
+        let feet = [12.5, 111., 1.5];
+        a.pack.items.belt[0] = Some(Stack::one(326));
+        use_at(&mut w, &mut l, &mut a, feet, [12.5, 110.5, 0.5], 0);
+        assert_eq!(w.get(12, 110, 0), wet);
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(325)));
+        let mut bytes = Vec::new();
+        w.snapshot().write_to(&mut bytes).unwrap();
+        let mut w = World::from_bytes(&bytes).unwrap();
+        let mut l: Life = serde_json::from_slice(&serde_json::to_vec(&l).unwrap()).unwrap();
+        for (height, top) in [(0.25, false), (0.75, true)] {
+            let sample = [12.5, 110. + height, 0.5];
+            let water = top == dry.is_lower_slab();
+            assert_eq!(w.medium(sample).is_water(), water, "{wet:?} {sample:?}");
+            let body =
+                rustcraft_voxel::player::body_contact(sample, 0.1, 0.1, |[x, y, z]| w.get(x, y, z));
+            assert_eq!(body.water, water);
+        }
+        advance(&mut l, &mut w, 5);
+        if dry.is_lower_slab() {
+            assert_eq!(w.get(12, 109, 0), Air);
+            assert_eq!(w.get(13, 110, 0), FlowingWater);
+        } else {
+            assert_eq!(w.get(12, 109, 0), FallingWater);
+            assert_eq!(w.get(13, 110, 0), Air);
+        }
+        use_at(&mut w, &mut l, &mut a, feet, [12.5, 110.5, 0.5], 0);
+        assert_eq!(a.pack.items.belt[0], Some(Stack::one(326)));
+        assert_eq!(w.get(p[0], p[1], p[2]), dry);
+        advance(&mut l, &mut w, 100);
+        assert_eq!(w.get(12, 109, 0), Air);
+        assert_eq!(w.get(13, 110, 0), Air);
+    }
+}
+
+#[test]
+fn falling_sand_breaks_on_lower_slabs_and_lands_on_upper_or_double_slabs() {
+    use Block::*;
+    for base in [NetherBrickSlab, UpperBirchSlab, DoubleMossyStoneBrickSlab] {
+        let (mut w, mut l) = channel();
+        l.change(&mut w, [12, 110, 0], base);
+        l.change(&mut w, [12, 113, 0], Sand);
+        advance(&mut l, &mut w, 30);
+        assert_eq!(w.get(12, 110, 0), base);
+        assert_eq!(
+            w.get(12, 111, 0),
+            if base.is_lower_slab() { Air } else { Sand }
+        );
+        assert_eq!(drops(&l, 12).len(), usize::from(base.is_lower_slab()));
+    }
+}

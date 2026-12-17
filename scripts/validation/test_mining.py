@@ -28,6 +28,19 @@ class BreakTimes(unittest.TestCase):
             })
         mining.validate_state_times(self.cases)
 
+    def test_slab_grades_use_their_own_material_clock(self):
+        for item, meta, equivalent in [(43, 2, 5), (44, 2, 5), (137, 1, 1), (137, 3, 121)]:
+            with self.subTest(item=item, meta=meta):
+                cases = copy.deepcopy(self.cases)
+                cases["state"]["1"].update(material=item, variant=meta)
+                cases["mining_state"]["1"]["material"] = item
+                cases["tools"][str(equivalent)] = cases["tools"]["1"]
+                cases["tools"][str(item)] = dict(ticks=dict(hand=99))
+                mining.validate_state_times(cases)
+                cases["tools"][str(equivalent)]["ticks"]["hand"] += 1
+                with self.assertRaises(ValueError):
+                    mining.validate_state_times(cases)
+
     def test_even_an_internally_consistent_bad_time_fails_the_independent_clock(self):
         for field, value in [
             ("ground", 22), ("swim", 115), ("air", 112), ("both", 564), ("both", 575),

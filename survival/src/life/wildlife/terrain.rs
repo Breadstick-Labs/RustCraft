@@ -227,7 +227,10 @@ impl Entity {
 /// treetops, hazards and luminous blocks can be walked on but are not
 /// spawn sites. Soul sand supports the whole footprint at its actual height.
 pub(super) fn spawn_floor(block: Block) -> bool {
+    // A top slab carries the feet at the cell boundary. Any retained
+    // water is below that face, outside the land creature's body.
     block == Block::SoulSand
+        || block.is_upper_slab()
         || (block.emission() == 0
             && rustcraft_voxel::lighting::opacity(block) == 15
             && block.launch_id() != 52
@@ -407,6 +410,29 @@ fn land_creatures_settle_on_full_and_partial_surfaces() {
         assert!(fits(&mut w, pig, pig.at));
         pig.at[1] -= 0.1;
         assert!(!fits(&mut w, pig, pig.at));
+    }
+}
+
+#[test]
+fn slab_spawn_floors_require_a_full_top_and_dry_headroom() {
+    let mut w = World::new(7);
+    for &floor in Block::ALL.iter().filter(|b| b.slab().is_some()) {
+        w.set(0, 115, 0, floor);
+        for obstruction in [
+            Block::Air,
+            Block::Water,
+            Block::UpperSlab,
+            Block::WetUpperSlab,
+        ] {
+            w.set(0, 117, 0, obstruction);
+            let spawn = spawn_point(&mut w, [0, 116, 0], Creature::Zombie);
+            let clear = obstruction == Block::Air && !floor.is_lower_slab();
+            assert_eq!(
+                spawn,
+                clear.then_some([0.5, 116., 0.5]),
+                "{floor:?} {obstruction:?}"
+            );
+        }
     }
 }
 

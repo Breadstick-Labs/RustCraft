@@ -48,7 +48,22 @@ pub struct Harvest {
 
 /// Time to harvest one block at 20 Hz under constant conditions.
 pub fn harvest(block: u16, held: u16, underwater: bool, grounded: bool) -> Option<Harvest> {
-    let rate = digging(block, held, 0, underwater, grounded)?;
+    harvest_state(
+        rustcraft_voxel::Block::from_launch_id(block)?,
+        held,
+        underwater,
+        grounded,
+    )
+}
+
+/// Variant-specific hardness and portable drops require the placed state.
+pub(crate) fn harvest_state(
+    material: rustcraft_voxel::Block,
+    held: u16,
+    underwater: bool,
+    grounded: bool,
+) -> Option<Harvest> {
+    let rate = digging_state(material, held, 0, underwater, grounded)?;
     Some(Harvest {
         ticks: rate.required.div_ceil(rate.per_tick).max(1),
         drop: rate.drop,
@@ -62,13 +77,15 @@ pub(crate) struct Digging {
     pub harvestable: bool,
 }
 
-pub(crate) fn digging(
-    block: u16,
+pub(crate) fn digging_state(
+    material: rustcraft_voxel::Block,
     held: u16,
     efficiency: u8,
     underwater: bool,
     grounded: bool,
 ) -> Option<Digging> {
+    use rustcraft_voxel::Block;
+    let block = material.launch_id();
     // Hardness in hundredths, preferred tool, required material tier and ordinary drop.
     let (hardness, preferred, tier, drop) = match block {
         0 | 7..=11 | 90 | 119 | 120 => return None,
@@ -147,7 +164,17 @@ pub(crate) fn digging(
         30 => (400, Tool::Shears, 1, if held == 359 { 30 } else { 287 }),
         41 => (300, Tool::Pick, 3, 41),
         42 | 101 => (500, Tool::Pick, if block == 42 { 2 } else { 1 }, block),
+        43 | 44 if material.variant() == 2 => (200, Tool::Axe, 0, 44),
         43 | 44 => (200, Tool::Pick, 1, 44),
+        137 => {
+            let hardness = match material.slab()?.source {
+                Block::EndStoneBricks => 300,
+                Block::MossyStoneBricks => 150,
+                _ => 200,
+            };
+            (hardness, Tool::Pick, 1, block)
+        }
+        138 => (200, Tool::Axe, 0, block),
         45 | 67 | 108 => (200, Tool::Pick, 1, block),
         109 => (150, Tool::Pick, 1, block),
         51 => (0, Tool::Hand, 0, 0),
@@ -172,7 +199,7 @@ pub(crate) fn digging(
         125 => (120, Tool::Axe, 0, 125),
         126 | 127 => (80, Tool::Hand, 0, block),
         128 => (150, Tool::Pick, 1, block),
-        129 | 131 | 134 | 135 => (200, Tool::Pick, 1, block),
+        129 | 131 | 134..=136 => (200, Tool::Pick, 1, block),
         130 | 132 => (80, Tool::Pick, 1, block),
         133 => (300, Tool::Pick, 1, block),
         159 | 172 => (125, Tool::Pick, 1, block),
@@ -206,11 +233,16 @@ pub(crate) fn digging(
     let per_tick = speed * if underwater { 1 } else { 5 } * if grounded { 5 } else { 1 };
     let drop = (can_collect && drop != 0).then_some(Stack {
         id: drop,
-        meta: if block == 21 { 4 } else { 0 },
+        meta: if block == 21 {
+            4
+        } else {
+            material.slab().map_or(0, |s| u64::from(s.meta))
+        },
         count: match block {
             21 | 73 | 74 | 80 | 82 => 4,
             47 | 103 => 3,
-            43 | 89 => 2,
+            89 => 2,
+            _ if material.is_double_slab() => 2,
             _ => 1,
         },
     });
@@ -260,8 +292,8 @@ pub fn wear_tool(slot: &mut Option<Stack>, amount: u16) {
 
 #[test]
 fn efficiency_adds_to_preferred_tool_speed_before_rounding() {
-    let rate = digging(1, 278, 3, false, true).unwrap();
+    let rate = digging_state(rustcraft_voxel::Block::Stone, 278, 3, false, true).unwrap();
     assert_eq!(rate.required.div_ceil(rate.per_tick), 3); // ceil(45 / (8 + 10))
-    let wrong_tool = digging(1, 277, 3, false, true).unwrap();
+    let wrong_tool = digging_state(rustcraft_voxel::Block::Stone, 277, 3, false, true).unwrap();
     assert_eq!(wrong_tool.required.div_ceil(wrong_tool.per_tick), 150);
 }

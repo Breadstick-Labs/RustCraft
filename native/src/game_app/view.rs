@@ -396,12 +396,12 @@ impl Desktop {
                 self.resume(ctx);
             }
         }
-        let target = (matches!(self.menu, Menu::Play)
+        let aimed = (matches!(self.menu, Menu::Play)
             && !self.explorer.interaction.resting()
             && matches!(self.explorer.station, Station::Closed))
         .then(|| self.aimed_block())
-        .flatten()
-        .map(|hit| hit.hit.0);
+        .flatten();
+        let target = aimed.map(|hit| hit.hit.0);
         if target.is_some() {
             self.input.continue_swing();
         }
@@ -455,6 +455,11 @@ impl Desktop {
             damage: self.mining_progress(target),
             view: self.view_matrix(eye, look, area.aspect_ratio()),
             target: target.filter(|_| !self.hide_hud).and_then(|cell| {
+                if !self.input.mine_held
+                    && let Some(preview) = aimed?.slab_preview(&self.player)
+                {
+                    return Some(preview);
+                }
                 rustcraft_voxel::player::selection_bounds(&mut self.world, cell)
                     .map(|bounds| (cell, bounds))
             }),

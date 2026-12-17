@@ -167,7 +167,12 @@ DC014,shapeless,,,171:13:1,Green Carpet,171:-1:1 + 351:2:1,Other Carpet + Green 
 DC015,shapeless,,,171:14:1,Red Carpet,171:-1:1 + 351:1:1,Other Carpet + Red Dye
 DC016,shapeless,,,171:15:1,Black Carpet,171:-1:1 + 351:0:1,Other Carpet + Black Dye
 C040,shaped,3,3,109:0:4,Stone Brick Stairs,98:0:1 | - | - / 98:0:1 | 98:0:1 | - / 98:0:1 | 98:0:1 | 98:0:1,Stone Bricks | _ | _ / Stone Bricks | Stone Bricks | _ / Stone Bricks | Stone Bricks | Stone Bricks
-C115,shaped,3,1,44:5:3,Stone brick slab,98:0:1 | 98:0:1 | 98:0:1,Stone Bricks | Stone Bricks | Stone Bricks
+C110,shaped,3,1,44:3:6,Cobblestone Slab,4:0:1 | 4:0:1 | 4:0:1,Cobblestone | Cobblestone | Cobblestone
+C111,shaped,3,1,44:0:6,Stone Slab,1:0:1 | 1:0:1 | 1:0:1,Stone | Stone | Stone
+C112,shaped,3,1,44:1:6,Sandstone Slab,24:0:1 | 24:0:1 | 24:0:1,Sandstone or Chiseled Sandstone | Sandstone or Chiseled Sandstone | Sandstone or Chiseled Sandstone
+C113,shaped,3,1,138:0:6,Oak Slab,5:0:1 | 5:0:1 | 5:0:1,Oak Planks | Oak Planks | Oak Planks
+C114,shaped,3,1,44:4:6,Brick Slab,45:0:1 | 45:0:1 | 45:0:1,Bricks | Bricks | Bricks
+C115,shaped,3,1,44:5:6,Stone brick Slab,98:0:1 | 98:0:1 | 98:0:1,Stone Bricks | Stone Bricks | Stone Bricks
 C073,shaped,3,2,113:0:6,Nether Brick Fence,112:0:1 | 405:0:1 | 112:0:1 / 112:0:1 | 405:0:1 | 112:0:1,Nether Bricks | Nether Brick | Nether Bricks / Nether Bricks | Nether Brick | Nether Bricks
 MS01,shaped,1,2,128:0:1,Chiseled Stone Bricks,44:5:1 / 44:5:1,Stone Brick Slab / Stone Brick Slab
 MS02,shaped,1,2,132:0:1,Chiseled Sandstone,44:1:1 / 44:1:1,Sandstone Slab / Sandstone Slab
@@ -182,3 +187,15 @@ MF02,furnace,,,129:0:1,Smooth Stone,1:0:1,Stone
 MF03,furnace,,,131:0:1,Smooth Sandstone,24:0:1,Sandstone
 MF04,furnace,,,98:2:1,Cracked Stone Bricks,98:0:1,Stone Bricks
 MF05,furnace,,,135:0:1,Cracked Nether Bricks,112:0:1,Nether Bricks
+SL01,shaped,3,1,137:0:6,Mossy Cobblestone Slab,48:0:1 | 48:0:1 | 48:0:1,Mossy Cobblestone | Mossy Cobblestone | Mossy Cobblestone
+SL02,shaped,3,1,137:1:6,Mossy Stone Brick Slab,98:1:1 | 98:1:1 | 98:1:1,Mossy Stone Bricks | Mossy Stone Bricks | Mossy Stone Bricks
+SL03,shaped,3,1,137:2:6,Smooth Sandstone Slab,131:0:1 | 131:0:1 | 131:0:1,Smooth Sandstone | Smooth Sandstone | Smooth Sandstone
+SL04,shaped,3,1,137:3:6,End Stone Brick Slab,133:0:1 | 133:0:1 | 133:0:1,End Stone Bricks | End Stone Bricks | End Stone Bricks
+SL05,shaped,3,1,137:4:6,Nether Brick Slab,112:0:1 | 112:0:1 | 112:0:1,Nether Bricks | Nether Bricks | Nether Bricks
+SL06,shaped,3,1,137:5:6,Red Nether Brick Slab,134:0:1 | 134:0:1 | 134:0:1,Red Nether Bricks | Red Nether Bricks | Red Nether Bricks
+SL07,shaped,3,1,137:6:6,Smooth Stone Slab,129:0:1 | 129:0:1 | 129:0:1,Smooth Stone | Smooth Stone | Smooth Stone
+SL08,shaped,3,1,137:7:6,Cut Sandstone Slab,130:0:1 | 130:0:1 | 130:0:1,Cut Sandstone | Cut Sandstone | Cut Sandstone
+SL09,shaped,3,1,138:1:6,Spruce Slab,5:1:1 | 5:1:1 | 5:1:1,Spruce Planks | Spruce Planks | Spruce Planks
+SL10,shaped,3,1,138:2:6,Birch Slab,5:2:1 | 5:2:1 | 5:2:1,Birch Planks | Birch Planks | Birch Planks
+SL11,shaped,3,1,44:2:6,Wood Slab,5:-1:1 | 5:-1:1 | 5:-1:1,Mixed Planks | Mixed Planks | Mixed Planks
+SL12,shaped,1,2,136:0:1,Chiseled Nether Bricks,137:4:1 / 137:4:1,Nether Brick Slab / Nether Brick Slab

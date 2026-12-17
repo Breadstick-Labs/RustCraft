@@ -40,9 +40,20 @@ impl Stack {
         self.id == other.id && self.meta == other.meta
     }
 
+    /// Historical wood shares its item ID with stone slabs.
+    pub fn fuel_ticks(self) -> u16 {
+        match (self.id, self.meta) {
+            (44, 2) => 150,
+            (138, 3..) => 0,
+            _ => item(self.id).map_or(0, |i| i.fuel),
+        }
+    }
+
     pub fn valid(self) -> bool {
         item(self.id).is_some_and(|d| self.count > 0 && self.count <= d.limit)
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
+            && (!matches!(self.id, 43 | 44 | 136..=138)
+                || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }
 }
 

@@ -525,10 +525,11 @@ impl Environment {
         let down = get(w, add(p, [0, -1, 0]));
         let r = Self::fire_roll(w, t, p);
         let fuel = |b: Block| {
-            matches!(
-                b.launch_id(),
-                5 | 17 | 18 | 31 | 35 | 46 | 47 | 53 | 85 | 106 | 107 | 171
-            )
+            !b.is_waterlogged()
+                && (matches!(
+                    b.launch_id(),
+                    5 | 17 | 18 | 31 | 35 | 46 | 47 | 53 | 85 | 106 | 107 | 138 | 171
+                ) || b.slab().is_some_and(|s| s.lower == Block::WoodenSlab))
         };
         let nearby = ADJ.map(|d| add(p, d));
         // A flame occupies one cell. Even a roof immediately above it shelters it.

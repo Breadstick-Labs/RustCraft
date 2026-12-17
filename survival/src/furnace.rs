@@ -47,7 +47,7 @@ impl Furnace {
             return;
         };
         if self.burn_left == 0 {
-            let duration = self.fuel.and_then(|f| item(f.id)).map_or(0, |i| i.fuel);
+            let duration = self.fuel.map_or(0, Stack::fuel_ticks);
             if duration == 0 {
                 self.cook_ticks = 0;
                 return;

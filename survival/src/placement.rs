@@ -1,7 +1,7 @@
 //! Inventory/world translations shared by Creative picking, repeated
 //! placement and authoritative use. Transient machine states stay in-world.
 use crate::Stack;
-use rustcraft_voxel::{Block, World, player::Player};
+use rustcraft_voxel::{Block, World, machines::PressureBody, player::Player, shape};
 
 mod support;
 pub(crate) use support::supports;
@@ -12,14 +12,84 @@ pub fn replaceable(b: Block) -> bool {
     matches!(b.launch_id(), 0 | 8..=11 | 31 | 32 | 51 | 78 | 106)
 }
 #[derive(Clone, Copy)]
+pub(crate) struct SlabEdit {
+    pub at: Cell,
+    pub placed: Block,
+    addition: Block,
+}
+
+/// The only merge on the hit cell is through its exposed half. A
+/// matching half in the neighboring cell can also accept a slab. A
+/// double displaces water. A single only retains a source, never a flow.
+pub(crate) fn slab_edit(
+    w: &mut World,
+    material: Block,
+    (hit, adjacent): (Cell, Cell),
+    height: f32,
+) -> Option<SlabEdit> {
+    let slab = material.slab()?;
+    let read = |w: &mut World, [x, y, z]: Cell| w.get(x, y, z);
+    let base = read(w, hit);
+    let side = adjacent[1] - hit[1];
+    let merge = |block: Block| {
+        !block.is_double_slab() && block.slab().is_some_and(|s| s.lower == slab.lower)
+    };
+    let at = if merge(base)
+        && ((side == 1 && base.is_lower_slab()) || (side == -1 && base.is_upper_slab()))
+    {
+        hit
+    } else {
+        adjacent
+    };
+    if !(0..rustcraft_voxel::HEIGHT as i32).contains(&at[1]) {
+        return None;
+    }
+    let old = read(w, at);
+    let (placed, addition) = if merge(old) {
+        (
+            slab.double,
+            if old.is_upper_slab() {
+                slab.lower
+            } else {
+                slab.upper
+            },
+        )
+    } else if replaceable(old) {
+        let upper = side < 0 || (side == 0 && height > 0.5);
+        let half = if upper { slab.upper } else { slab.lower };
+        (half.with_waterlogged(old == Block::Water), half)
+    } else {
+        return None;
+    };
+    Some(SlabEdit {
+        at,
+        placed,
+        addition,
+    })
+}
+
+#[derive(Clone, Copy)]
 pub struct Target {
     pub hit: (Cell, Cell),
     pub destination: Cell,
     extra: Option<Cell>,
     boat_top: Option<f32>,
+    pub(crate) slab: Option<SlabEdit>,
 }
 impl Target {
+    /// Outline only the half about to be added, including a merge.
+    pub fn slab_preview(self, player: &Player) -> Option<(Cell, shape::Bounds)> {
+        let slab = self.slab?;
+        if !self.clear_of(player) {
+            return None;
+        }
+        Some((slab.at, shape::item(slab.addition).bounds()?))
+    }
+
     pub fn clear_of(self, player: &Player) -> bool {
+        if let Some(slab) = self.slab {
+            return !PressureBody::Player.intersects(player.feet, slab.at, slab.placed);
+        }
         if self.boat_top.is_some_and(|top| player.feet[1] >= top) {
             return true;
         }
@@ -32,7 +102,13 @@ impl Target {
 pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Target> {
     // A visible current must not let a player reach a different source
     // behind it. Ordinary building and mining still see through fluids.
-    let ray = if held.is_some_and(|s| matches!(s.id, 111 | 325 | 333 | 374)) {
+    let building = held.and_then(block);
+    let mut height = 0.;
+    let ray = if building.is_some_and(Block::is_lower_slab) {
+        let (hit, local_y) = player.target_height(w)?;
+        height = local_y;
+        Some(hit)
+    } else if held.is_some_and(|s| matches!(s.id, 111 | 325 | 333 | 374)) {
         player.target_surface(w)
     } else if held.is_some_and(|s| s.id == 383) {
         // Target ordinary surfaces first. An open body of water or lava
@@ -47,18 +123,20 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
     let [x, y, z] = cell;
     let mut adjacent = ray.previous.to_array();
     let material = w.get(x, y, z);
-    let building = held.and_then(block);
     if building == Some(Block::LilyPad) && matches!(material, Block::Water | Block::Ice) {
         adjacent = [x, y + 1, z];
     } else if building.is_some() && replaceable(material) {
         adjacent = cell;
     }
-    let merge =
-        material.launch_id() == 44 && building == Some(material) && adjacent == [x, y + 1, z];
+    let slab = building
+        .filter(|b| b.is_lower_slab())
+        .and_then(|b| slab_edit(w, b, (cell, adjacent), height));
 
     let boat_top = (held.is_some_and(|s| s.id == 333) && material.is_water())
         .then(|| rustcraft_voxel::vehicles::boat_position(w, cell)[1] + 0.4);
-    let destination = if merge || boat_top.is_some() {
+    let destination = if let Some(edit) = slab {
+        edit.at
+    } else if boat_top.is_some() {
         cell
     } else {
         adjacent
@@ -80,6 +158,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
         destination,
         extra,
         boat_top,
+        slab,
     })
 }
 
@@ -99,7 +178,7 @@ pub fn block(stack: Stack) -> Option<Block> {
         379 => 117,
         380 => 118,
         338 => 83,
-        1..=135 | 159 | 160 | 171 | 172 | 235 | 251..=253 => stack.id,
+        1..=138 | 159 | 160 | 171 | 172 | 235 | 251..=253 => stack.id,
         _ => return None,
     };
     Block::from_item(id, stack.meta)
@@ -136,7 +215,7 @@ pub(crate) fn prepare(
     };
     let b = b.facing(direction).attached(offset)?.placed();
     let b = if b.launch_id() == 160 {
-        b.with_pane_water(w.get(at[0], at[1], at[2]) == Block::Water)
+        b.with_waterlogged(w.get(at[0], at[1], at[2]) == Block::Water)
     } else {
         b
     };

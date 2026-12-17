@@ -20,6 +20,12 @@ SPEED = {"wood": 2, "stone": 4, "iron": 6, "diamond": 8, "gold": 12}
 CONDITIONS = ("ground", "air", "swim", "both")
 
 
+# Tool probes use the first material of an item family. Some slabs share
+# an item ID across materials with different tools or hardness. Compare
+# those states directly against the independent full-block timing rows.
+_TIMING_BASE = {(43, 2): 5, (44, 2): 5, (137, 1): 1, (137, 3): 121}
+
+
 def validate_state_times(cases):
     states = cases["state"]
     samples = cases.get("mining_state", {})
@@ -30,6 +36,7 @@ def validate_state_times(cases):
         label = f"mining_state/{key}"
         sample = samples[key]
         material = state["material"]
+        timing = _TIMING_BASE.get((material, state.get("variant")), material)
         expect(sample, label, name=state["name"], material=material)
         # Hall fixtures share material IDs with breakable building blocks.
         # The state protects the puzzle despite its finite hardness.
@@ -38,7 +45,7 @@ def validate_state_times(cases):
         for tool, name in TOOLS.items():
             trial = sample["tools"][tool]
             ref = f"{label}/tools/{tool}"
-            dry = cases["tools"][str(material)]["ticks"][name] if material and not protected else None
+            dry = cases["tools"][str(timing)]["ticks"][name] if material and not protected else None
             harvest = cases["harvest"][key]
             if str(harvest["tool"]) == tool:
                 expect(harvest, f"harvest/{key}", ticks=dry)

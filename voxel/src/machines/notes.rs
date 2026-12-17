@@ -12,7 +12,7 @@ pub enum Instrument {
 impl Instrument {
     pub fn above(block: Block) -> Self {
         // Wooden and masonry slabs share their launch IDs.
-        if matches!(block, Block::WoodenSlab | Block::DoubleWoodenSlab) {
+        if block.launch_id() == 138 || block.slab().is_some_and(|s| s.lower == Block::WoodenSlab) {
             return Self::Bass;
         }
         match block.launch_id() {
@@ -44,7 +44,7 @@ impl Instrument {
             | 116
             | 120
             | 121
-            | 128..=135
+            | 128..=137
             | 159
             | 172
             | 235

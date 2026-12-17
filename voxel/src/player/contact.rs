@@ -92,9 +92,13 @@ pub fn body_contact(
                 let b = read([x, y, z]);
                 match b.water_material().launch_id() {
                     8 | 9 => {
+                        let floor = y as f32 + if b.is_lower_slab() { 0.5 } else { 0. };
+                        if p.y + height <= floor + EPS {
+                            continue;
+                        }
                         let top = wet_top(&mut read, p, IVec3::new(x, y, z), radius);
                         result.water |= top > p.y + EPS;
-                        result.swimming |= y as f32 <= p.y + 0.5 && top > p.y + 0.5;
+                        result.swimming |= floor <= p.y + 0.5 && top > p.y + 0.5;
                     }
                     118 => {
                         if let Some(water) = crate::shape::cauldron_water(b) {

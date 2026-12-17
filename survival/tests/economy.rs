@@ -10,16 +10,16 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 330);
+    assert_eq!(RECIPES.len(), 342);
     for recipe in RECIPES {
         let mut grid = CraftGrid::default();
         let width = usize::from(recipe.width);
-        for (i, &(id, meta)) in recipe.inputs.iter().enumerate() {
+        for (i, &(id, _)) in recipe.inputs.iter().enumerate() {
             let pos = i
                 .checked_div(width)
                 .map_or(8 - i, |row| row * 3 + width - 1 - i % width);
             if id != 0 {
-                grid.slots[pos] = Some(recipe.ingredient((id, meta)).stack);
+                grid.slots[pos] = Some(recipe.example(i).stack);
             }
         }
         let mut pack = Inventory::default();
@@ -137,7 +137,7 @@ fn each_log_makes_four_matching_planks_without_mixing_inventory_stacks() {
 }
 
 #[test]
-fn every_plank_ingredient_accepts_each_species_and_mixed_boards() {
+fn every_plank_layout_accepts_each_species_and_mixed_boards_with_the_right_output() {
     let mut uses = 0;
     for recipe in RECIPES {
         let boards = recipe.inputs.iter().filter(|&&(id, _)| id == 5).count();
@@ -155,7 +155,11 @@ fn every_plank_ingredient_accepts_each_species_and_mixed_boards() {
                 }
                 let slot = i.checked_div(width).map_or(i, |row| row * 3 + i % width);
                 let material = if id == 5 {
-                    assert_eq!(meta, -1);
+                    if recipe.output.id == 138 {
+                        assert_eq!(meta, recipe.output.meta as i16);
+                    } else {
+                        assert_eq!(meta, -1);
+                    }
                     let tree = species % 3;
                     species /= 3;
                     tree
@@ -164,12 +168,23 @@ fn every_plank_ingredient_accepts_each_species_and_mixed_boards() {
                 };
                 grid.slots[slot] = Some(stack(id, material, 1));
             }
+            let expected = if matches!(recipe.output.id, 44 | 138) {
+                assert_eq!(boards, 3);
+                let first = grid.slots[0].unwrap().meta;
+                if grid.slots.iter().flatten().all(|s| s.meta == first) {
+                    stack(138, first as u16, 6)
+                } else {
+                    stack(44, 2, 6)
+                }
+            } else {
+                recipe.output
+            };
             assert_eq!(
                 grid.collect(true, &mut Inventory::default()),
-                Some(recipe.output)
+                Some(expected)
             );
             assert_eq!(grid.slots, [None; 9]);
         }
     }
-    assert_eq!(uses, 39);
+    assert_eq!(uses, 42);
 }

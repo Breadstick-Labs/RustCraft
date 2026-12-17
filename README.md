@@ -36,7 +36,9 @@ Press **E** in Survival to see your character, equipment, backpack and crafting 
 
 Choose **Recipes** from your inventory or a crafting table. Search for an item or ID. **Make** shows the ingredients, layout, station and output. **Uses** shows recipes that accept the item. Select an ingredient to follow it, **Back** to retrace your steps or **Done** to return to your grid. The guide counts items in your bag, hotbar, crafting grid and hand. Ingredients such as **Any Log** accept all variants. Other recipes require an exact match. Equipment shows remaining durability points, including the last one.
 
-Smelt stone or sandstone for a **smooth** surface. Stack two matching stone brick slabs or sandstone slabs vertically for a **chiseled** block. A square of four sandstone blocks makes four cut sandstone blocks. A square of four End Stone blocks makes four End Stone Bricks.
+Smelt stone or sandstone for a **smooth** surface. Stack two matching stone brick, sandstone or Nether brick slabs vertically for a **chiseled** block. A square of four sandstone blocks makes four cut sandstone blocks. A square of four End Stone blocks makes four End Stone Bricks.
+
+Cut three matching blocks or planks in a row at a crafting table for six **slabs**. Mixed planks make the original wooden slab. Aim at the upper or lower half of a side to choose the height. Place a matching slab in the empty half to make a double slab.
 
 Grow an oak sapling on open ground in a swamp to get **vines**, even in an older world. Give the canopy two clear blocks on each side. Use shears to gather a vine, then combine it with cobblestone or plain stone bricks for a mossy finish.
 

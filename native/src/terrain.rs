@@ -122,10 +122,20 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
     }
 }
 
+fn slab_surface(block: Block) -> Block {
+    // The launch slab IDs keep their original user-assigned faces.
+    if matches!(block.launch_id(), 137 | 138) {
+        block.slab().unwrap().source
+    } else {
+        block
+    }
+}
+
 pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
     if let Some(tile) = crate::textures::masonry::selector(block, face) {
         return pack_tile(tile);
     }
+    let block = slab_surface(block);
     if block.launch_id() == 235 {
         return crate::textures::glaze::selector(block, face);
     }
@@ -141,6 +151,7 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
     if let Some(tile) = crate::textures::masonry::selector(block, face) {
         return crate::textures::masonry::source(tile);
     }
+    let block = slab_surface(block);
     match block.launch_id() {
         0 => return 0,
         159 | 172 => return VARIANT_TINT | (82 * 3 + face),
@@ -203,6 +214,7 @@ impl Vertex {
 }
 
 pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
+    let block = slab_surface(block);
     let mut rgb = match block {
         Block::Grass if axis == 1 && positive => [0.43, 0.61, 0.26],
         Block::Grass => [0.52, 0.34, 0.22],
@@ -256,7 +268,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             14 | 41 => [0.83, 0.68, 0.23],
             15 | 42 => [0.74, 0.67, 0.57],
             56 | 57 => [0.29, 0.79, 0.76],
-            87 | 112 | 135 => [0.46, 0.23, 0.23],
+            87 | 112 | 135 | 136 => [0.46, 0.23, 0.23],
             130..=132 => [0.86, 0.76, 0.55],
             133 => [0.84, 0.83, 0.61],
             134 => [0.55, 0.15, 0.17],
@@ -368,7 +380,8 @@ fn foliage(out: &mut Vec<ColumnVertex>, pos: ChunkPos, p: [i32; 3], block: Block
     }
 }
 pub(crate) const fn partial_block(b: Block) -> bool {
-    rustcraft_voxel::shape::layer_height(b).is_some()
+    b.is_upper_slab()
+        || rustcraft_voxel::shape::layer_height(b).is_some()
         || matches!(
             b.launch_id(),
             26 | 34 | 50 | 52 | 53 | 54 | 64 | 65 | 67 | 71 | 81 | 85 | 92 | 96 | 101 | 102 | 107
@@ -432,6 +445,8 @@ fn water_face(
         p[1],
         pos.z * WIDTH as i32 + p[2],
     ];
+    let bottom = if block.is_lower_slab() { 0.5 } else { 0. };
+    let block = block.water_material();
     let tile = face_tile(block, u32::from(axis == 1));
     let color = color(block, axis, positive);
     let indices = if positive { [0, 1, 2, 3] } else { [0, 3, 2, 1] };
@@ -444,7 +459,7 @@ fn water_face(
         let corner = if d[0] == 0 { d[2] } else { 3 - d[2] };
         let point = [
             base[0] as f32 + d[0] as f32,
-            base[1] as f32 + d[1] as f32 * heights[corner],
+            base[1] as f32 + if d[1] == 0 { bottom } else { heights[corner] },
             base[2] as f32 + d[2] as f32,
         ];
         mesh.push(ColumnVertex::new(point, color, tile, light, 0));
@@ -507,12 +522,26 @@ pub fn mesh_column(
                     // The positive X pass always includes models, even for
                     // a waterlogged cell surrounded by other fluid or rock.
                     if block.is_waterlogged() && axis == 0 && positive {
-                        models::append(&mut translucent, pos, p, block, &read, &field);
+                        let out = if block.launch_id() == 160 {
+                            &mut translucent
+                        } else {
+                            &mut mesh
+                        };
+                        models::append(out, pos, p, block, &read, &field);
                         let neighbor = read([p[0] + 1, p[1], p[2]]).water_material();
                         if neighbor.is_water() || visibility::solid(neighbor) {
                             continue;
                         }
                     }
+                    // A slab seals one horizontal face. Emit the solid
+                    // half normally, and only expose water in the void.
+                    if block.is_waterlogged()
+                        && axis == 1
+                        && (positive && block.is_upper_slab() || !positive && block.is_lower_slab())
+                    {
+                        continue;
+                    }
+                    let material = block;
                     let block = block.water_material();
                     if plant(block) {
                         if axis == 0 && positive {
@@ -596,7 +625,7 @@ pub fn mesh_column(
                                 &mut translucent,
                                 pos,
                                 p,
-                                block,
+                                material,
                                 (axis, positive),
                                 heights,
                                 field.sample(outside),
@@ -757,6 +786,62 @@ mod tests {
                 }
             }
             assert_eq!(faces, [opaque_faces, glass_faces], "{next:?}");
+        }
+    }
+
+    #[test]
+    fn high_masonry_faces_and_water_use_complementary_slab_halves() {
+        use Block::*;
+        let mut w = World::with_generator(64, Generator::End);
+        let (x, y, z) = (-517, 110, 516);
+        let pos = ChunkPos::at(x, z);
+        for block in [
+            ChiseledNetherBricks,
+            SmoothStoneSlab,
+            UpperSmoothStoneSlab,
+            WetSmoothStoneSlab,
+            WetUpperSmoothStoneSlab,
+            DoubleSmoothStoneSlab,
+        ] {
+            w.set(x, y, z, block);
+            let (mesh, _) = mesh_column(pos, w.column(pos), [None; 8]);
+            let mut high = 0;
+            let mut water = 0;
+            for quad in mesh.as_chunks::<4>().0 {
+                if quad.iter().any(|v| v.position()[1] < y as f32) {
+                    continue;
+                }
+                let word = quad[0].material;
+                let tile = (word & 511) | ((word >> 3) & 1536);
+                let liquid = tile / 3 == 9;
+                if liquid {
+                    assert!(quad.iter().all(ColumnVertex::translucent));
+                    water += 1;
+                } else if tile >= 512 {
+                    assert_eq!(
+                        tile,
+                        if block == ChiseledNetherBricks {
+                            512
+                        } else {
+                            513
+                        }
+                    );
+                    assert!(quad.iter().all(|v| !v.translucent()));
+                    high += 1;
+                }
+                if block.is_upper_slab() || block.is_lower_slab() {
+                    for v in quad {
+                        let h = v.position()[1] - y as f32;
+                        if block.is_upper_slab() != liquid {
+                            assert!((0.5..=1.).contains(&h), "{block:?} {tile} {h}");
+                        } else {
+                            assert!((0.0..=0.5).contains(&h), "{block:?} {tile} {h}");
+                        }
+                    }
+                }
+            }
+            assert_eq!(high, if block == ChiseledNetherBricks { 6 } else { 4 });
+            assert_eq!(water, if block.is_waterlogged() { 5 } else { 0 });
         }
     }
 

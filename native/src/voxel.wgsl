@@ -295,7 +295,7 @@ fn glazed(tile: u32) -> bool {
 }
 
 fn masonry(tile: u32) -> bool {
-    return tile >= 499u && tile <= 508u;
+    return (tile >= 499u && tile <= 508u) || (tile >= 512u && tile <= 513u);
 }
 
 fn block_color(
@@ -329,7 +329,8 @@ fn block_color(
             default: {}
         }
     } else if masonry(tile) {
-        origin = vec2<i32>(i32(tile - 499u) * 16, 416);
+        let index = tile - 499u - select(0u, 3u, tile >= 512u);
+        origin = vec2<i32>(i32(index) * 16, 416);
     }
     let texel = textureLoad(atlas, origin + pos, 0);
     // Fill gaps with the material color in distant foliage. Subpixel

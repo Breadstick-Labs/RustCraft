@@ -36,6 +36,7 @@ impl std::fmt::Display for Durability {
 pub(crate) fn variant_name(s: Stack) -> String {
     let base = match s.id {
         5 => "Planks",
+        137 | 138 => "Slab",
         _ => item(s.id).map_or("?", |it| it.name),
     };
     let meta = s.meta as usize & 15;
@@ -75,7 +76,20 @@ pub(crate) fn variant_name(s: Stack) -> String {
         .get(meta)
         .copied()
         .unwrap_or(""),
-        5 | 6 | 17 | 18 => ["Oak", "Spruce", "Birch"].get(meta).copied().unwrap_or(""),
+        137 => [
+            "Mossy Cobblestone",
+            "Mossy Stone Brick",
+            "Smooth Sandstone",
+            "End Stone Brick",
+            "Nether Brick",
+            "Red Nether Brick",
+            "Smooth Stone",
+            "Cut Sandstone",
+        ]
+        .get(meta)
+        .copied()
+        .unwrap_or(""),
+        5 | 6 | 17 | 18 | 138 => ["Oak", "Spruce", "Birch"].get(meta).copied().unwrap_or(""),
         98 if meta == 1 => "Mossy",
         98 if meta == 2 => "Cracked",
         263 if meta == 1 => return "Charcoal".into(),

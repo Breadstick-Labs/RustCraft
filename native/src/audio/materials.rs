@@ -35,7 +35,7 @@ enum Surface {
 impl Surface {
     fn of(block: Block) -> Self {
         // The original slab IDs also cover stone, brick and sandstone.
-        if matches!(block, Block::WoodenSlab | Block::DoubleWoodenSlab) {
+        if block.launch_id() == 138 || block.slab().is_some_and(|s| s.lower == Block::WoodenSlab) {
             return Self::Wood;
         }
         match block.launch_id() {
@@ -224,7 +224,9 @@ mod tests {
             assert!(Surface::of(block) == family, "{block:?}");
         }
         for &block in Block::ALL {
-            if !matches!(block, Block::WoodenSlab | Block::DoubleWoodenSlab) {
+            if block.slab().is_some_and(|s| s.lower == Block::WoodenSlab) {
+                assert!(Surface::of(block) == Wood, "{block:?}");
+            } else {
                 let base = Block::from_launch_id(block.launch_id()).unwrap();
                 assert!(Surface::of(block) == Surface::of(base), "{block:?}");
             }

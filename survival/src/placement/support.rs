@@ -25,7 +25,9 @@ pub(crate) fn supports(base: Block, part: Block, offset: Cell) -> bool {
         match item {
             50 | 75 | 76 => return false,
             // Levers exclude the undersides of lower slabs and upright stairs.
-            69 if matches!(base.launch_id(), 44 | 53 | 67 | 108 | 109 | 114) => return false,
+            69 if base.is_lower_slab() || matches!(base.launch_id(), 53 | 67 | 108 | 109 | 114) => {
+                return false;
+            }
             _ => (),
         }
     }

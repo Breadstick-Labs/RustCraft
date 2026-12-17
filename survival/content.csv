@@ -23,3 +23,6 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 134,Red Nether Bricks,red_nether_bricks,red_nether_bricks,64,0,0
 135,Cracked Nether Bricks,cracked_nether_bricks,cracked_nether_bricks,64,0,0
 405,Nether Brick,,nether_brick,64,0,0
+136,Chiseled Nether Bricks,chiseled_nether_bricks,chiseled_nether_bricks,64,0,0
+137,Masonry Slab,masonry_slab,masonry_slab,64,0,0
+138,Wooden Slab,wooden_slab,wooden_slab,64,0,150

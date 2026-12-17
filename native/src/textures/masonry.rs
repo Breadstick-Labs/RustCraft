@@ -1,11 +1,11 @@
 //! Runtime-only row, derived from the active pack's parent materials.
-//! The packed selectors follow glaze and stop before the three special tiles.
+//! Follow glaze, then skip the three reserved selectors at the bank boundary.
 //! Each chip is repeated on all sides except the two capped sandstone blocks.
 use super::{Rgba, RgbaImage, grain};
 use rustcraft_voxel::Block;
 
 const FIRST: u32 = 499;
-const SOURCES: [u32; 10] = [
+const SOURCES: [u32; 12] = [
     98 * 3,
     3,
     24 * 3,
@@ -16,10 +16,19 @@ const SOURCES: [u32; 10] = [
     112 * 3,
     24 * 3 + 1,
     24 * 3 + 2,
+    112 * 3,
+    3,
 ];
 
 pub(crate) fn selector(block: Block, face: u32) -> Option<u32> {
+    if let Some(slab) = block.slab() {
+        if slab.source == Block::SmoothStone && face == 0 {
+            return Some(513);
+        }
+        return selector(slab.source, face);
+    }
     match block.launch_id() {
+        136 => Some(512),
         130 | 132 if face != 0 => Some(FIRST + 7 + face),
         id @ 128..=135 => Some(FIRST + u32::from(id - 128)),
         _ => None,
@@ -27,12 +36,15 @@ pub(crate) fn selector(block: Block, face: u32) -> Option<u32> {
 }
 
 pub(crate) fn index(tile: u32) -> Option<u32> {
-    let i = tile.checked_sub(FIRST)?;
-    (i < SOURCES.len() as u32).then_some(i)
+    match tile {
+        499..=508 => Some(tile - FIRST),
+        512..=513 => Some(tile - 512 + 10),
+        _ => None,
+    }
 }
 
 pub(crate) fn source(tile: u32) -> u32 {
-    SOURCES[(tile - FIRST) as usize]
+    SOURCES[index(tile).expect("masonry selector") as usize]
 }
 
 // Blend the mean stone with a trace of its grain so reused brick and
@@ -134,6 +146,26 @@ fn carving(index: usize, x: i32, y: i32) -> i32 {
                 _ => cut + 4,
             }
         }
+        // Carve a horned mask into a recessed lozenge. Mirror the eyes
+        // across the central ridge. Keep the jaw visible at slot size.
+        10 => match (u, y) {
+            (0, _) | (_, 0 | 15) => -38,
+            (1, _) | (_, 1 | 14) if lit => 38,
+            (1, _) | (_, 1 | 14) => -18,
+            (3, 3..=5) | (4, 4..=5) | (5..=7, 4) => 31,
+            (3..=6, 7..=8) | (7, 9) | (5, 11..=12) | (7, 11..=12) => -55,
+            (3..=7, 6..=9) | (4..=7, 5 | 10..=12) => 19,
+            (4..=7, 13) => -34,
+            _ => -13,
+        },
+        // Each smooth stone half has a continuous bevel, including the
+        // joint at y=8 when two slabs share the same cell.
+        11 => match (x, y % 8) {
+            (15, _) | (_, 7) => -38,
+            (0, _) | (_, 0) => 29,
+            (_, 6) => -12,
+            _ => 5,
+        },
         // Sandstone cap and underside, following the two independent pack slots.
         _ => {
             if rim == 0 {
@@ -155,12 +187,13 @@ mod tests {
     }
 
     #[test]
-    fn selectors_are_disjoint_and_cover_the_last_ten_faces() {
+    fn masonry_and_slab_selectors_skip_the_reserved_boundary() {
         let mut used = std::collections::BTreeSet::new();
         for &block in Block::ALL {
             for face in 0..3 {
                 let tile = terrain::tile_index(terrain::face_tile(block, face));
-                if (128..=135).contains(&block.launch_id()) {
+                let source_block = block.slab().map_or(block, |s| s.source);
+                if (128..=136).contains(&source_block.launch_id()) {
                     assert!(index(tile).is_some());
                     assert_eq!(terrain::source_tile(block, face), source(tile));
                     assert!(source(tile) < 384);
@@ -170,8 +203,10 @@ mod tests {
                 }
             }
         }
-        assert_eq!(used, (499..=508).collect());
-        assert_eq!(index(509), None);
+        assert_eq!(used, (499..=508).chain(512..=513).collect());
+        for reserved in [480, 498, 509, 510, 511, 514, u32::MAX] {
+            assert_eq!(index(reserved), None);
+        }
     }
 
     #[test]
@@ -180,7 +215,7 @@ mod tests {
             let mut pack = look.terrain();
             let baseline = row(&pack);
             let mut chips = std::collections::HashSet::new();
-            for n in 0..8 {
+            for n in (0..8).chain(10..12) {
                 assert!(chips.insert(tile_pixels(&baseline, n)));
             }
             for tile in SOURCES {
@@ -191,7 +226,7 @@ mod tests {
                     }
                     let output = row(&pack);
                     assert_eq!(output.dimensions(), (256, 16));
-                    for n in 0..10 {
+                    for n in 0..SOURCES.len() as u32 {
                         let chip = tile_pixels(&output, n);
                         assert!(chip.iter().all(|p| p[3] == 255));
                         if SOURCES[n as usize] != tile {

@@ -2,9 +2,9 @@ mod mining;
 
 use super::record;
 use crate::{
-    Stack, harvest,
+    Stack,
     life::{Aim, Body, Explorer, Life},
-    mining::digging,
+    mining::{digging_state, harvest_state},
     placement,
 };
 use rustcraft_voxel::{Block, World, shape};
@@ -32,7 +32,8 @@ fn tool(id: u16) -> u16 {
         | 100
         | 103
         | 107
-        | 125 => 279,
+        | 125
+        | 138 => 279,
         _ => 278,
     }
 }
@@ -83,7 +84,7 @@ fn registry_shapes_and_light_hold_for_every_neighbor_mask() {
             "{b:?}"
         );
         assert!(pick.is_none_or(Stack::valid), "{b:?}");
-        let hardness = digging(id, 0, 0, false, true).map(|rate| {
+        let hardness = digging_state(b, 0, 0, false, true).map(|rate| {
             // Required work includes the harvest penalty and a fixed-point scale.
             rate.required as f64 / if rate.harvestable { 1500. } else { 5000. }
         });
@@ -175,7 +176,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
         if !protected {
             assert_eq!(
                 ticks.unwrap(),
-                harvest(id, held, false, true).unwrap().ticks,
+                harvest_state(b, held, false, true).unwrap().ticks,
                 "{b:?}"
             );
             let removed = if b.is_waterlogged() {
@@ -192,7 +193,8 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
             }
             if b.is_waterlogged() {
                 let hand = break_block(&mut w, b, None, 2, Block::Stone);
-                assert_eq!(hand, (Some(9), Vec::new()));
+                let bare = harvest_state(b, 0, false, true).unwrap();
+                assert_eq!(hand, (Some(bare.ticks), bare.drop.into_iter().collect()));
                 assert_eq!(w.get(15, 116, -16), Block::Water);
             }
             match id {
@@ -247,7 +249,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     assert_eq!((drops[0].id, drops[0].meta), (item, variant), "{b:?}");
                     let range = match id {
                         21 => 4..=9,
-                        43 => 2..=2,
+                        _ if b.is_double_slab() => 2..=2,
                         47 => 3..=3,
                         73 | 74 => 4..=5,
                         80 | 82 => 4..=4,
@@ -454,7 +456,7 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 112..=114
             | 116..=118
             | 121
-            | 128..=135 => Some(1),
+            | 128..=137 => Some(1),
             15 | 21 | 22 | 42 => Some(2),
             14 | 41 | 56 | 57 | 73 | 74 => Some(3),
             49 => Some(4),

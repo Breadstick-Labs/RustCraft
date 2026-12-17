@@ -1,5 +1,7 @@
 //! Hold and release probes run through the same actor path as a host tick.
-use super::{Aim, Block, Body, Explorer, Life, Stack, World, enchanted, harvest, json, record};
+use super::{
+    Aim, Block, Body, Explorer, Life, Stack, World, enchanted, harvest_state, json, record,
+};
 use crate::{life::equipment::Gear, progress::Mode};
 use rustcraft_voxel::player::Player;
 
@@ -75,8 +77,7 @@ fn every_tool_finishes_the_advertised_work_and_observes_held_cadence() {
                 let mut a = Explorer::default();
                 a.pack.items.belt[0] = (tool != 0).then(|| Stack::one(tool));
                 let aim = aim(b.is_upper_door());
-                let id = b.launch_id();
-                let query = harvest(id, tool, wet, ground).filter(|_| !b.is_hall_fixture());
+                let query = harvest_state(b, tool, wet, ground).filter(|_| !b.is_hall_fixture());
                 let sample = trials[usize::from(b.state_id())]
                     .entry(tool)
                     .or_insert(None);
@@ -124,7 +125,7 @@ fn every_tool_finishes_the_advertised_work_and_observes_held_cadence() {
                         (0, false, true) => {
                             // Normal dry progress uses 50 work units per unit of tool speed.
                             // Capture the rate separately from the elapsed actor ticks.
-                            let dry = super::digging(id, tool, 0, false, true).unwrap();
+                            let dry = super::digging_state(b, tool, 0, false, true).unwrap();
                             assert_eq!(dry.per_tick % 50, 0);
                             times.speed = dry.per_tick / 50;
                             times.harvestable = dry.harvestable;

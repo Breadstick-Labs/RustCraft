@@ -21,6 +21,8 @@ enum Match {
     Exact,
     Any,
     OtherColor(u64),
+    Sandstone,
+    MixedPlanks,
 }
 
 impl Ingredient {
@@ -41,17 +43,24 @@ impl Ingredient {
     }
 
     pub fn accepts(self, stack: Stack) -> bool {
+        if self.kind == Match::Sandstone {
+            return matches!(stack.id, 24 | 132) && stack.count > 0 && stack.meta == 0;
+        }
         self.stack.id == stack.id
             && stack.count > 0
             && match self.kind {
                 Match::Exact => stack.meta == self.stack.meta,
                 Match::Any => true,
+                Match::MixedPlanks => stack.meta < 3,
+                Match::Sandstone => unreachable!(),
                 Match::OtherColor(color) => stack.meta < 16 && stack.meta != color,
             }
     }
 
     pub fn label(self) -> String {
         match self.kind {
+            Match::Sandstone => "Sandstone or Chiseled Sandstone".into(),
+            Match::MixedPlanks => "Planks of at least two kinds".into(),
             Match::OtherColor(_) => {
                 format!("{} of another color", item(self.stack.id).unwrap().name)
             }
@@ -69,6 +78,11 @@ impl Ingredient {
 impl Recipe {
     pub fn ingredient(&self, (id, meta): (u16, i16)) -> Ingredient {
         let mut input = Ingredient::new(id, meta);
+        match (self.output.id, self.output.meta, id) {
+            (44, 1, 24) => input.kind = Match::Sandstone,
+            (44, 2, 5) => input.kind = Match::MixedPlanks,
+            _ => {}
+        }
         if meta < 0 && matches!(id, 171 | 355) && self.output.id == id {
             // Recoloring consumes a different shade. The guide needs a
             // valid example even when the result is the default color.
@@ -78,7 +92,26 @@ impl Recipe {
         input
     }
 
+    /// A valid guide layout for recipes whose inputs depend on one another.
+    pub fn example(&self, index: usize) -> Ingredient {
+        let mut input = self.ingredient(self.inputs[index]);
+        if input.kind == Match::MixedPlanks && index == 1 {
+            input.stack.meta = 1;
+        }
+        input
+    }
+
     fn fits(&self, slots: &[Option<Stack>; 9]) -> bool {
+        // Uniform boards always make a species-specific slab. Mixed
+        // boards retain the existing RustCraft wood slab and saved stacks.
+        if self.output.id == 44 && self.output.meta == 2 {
+            let mut filled = slots.iter().flatten();
+            if let Some(first) = filled.next()
+                && filled.all(|s| s.meta == first.meta)
+            {
+                return false;
+            }
+        }
         let w = self.width as usize;
         let h = self.height as usize;
         if w == 0 {

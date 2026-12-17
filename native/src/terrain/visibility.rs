@@ -7,7 +7,7 @@ use rustcraft_voxel::shape::layer_height;
 enum Shape {
     Air,
     Water,
-    WetPane,
+    Waterlogged,
     Glass,
     Cutout,
     Model,
@@ -24,7 +24,7 @@ const SHAPES: [Shape; Block::ALL.len()] = {
         table[i] = match Block::ALL[i] {
             Block::Air => Shape::Air,
             b if b.is_water() => Shape::Water,
-            b if b.is_waterlogged() => Shape::WetPane,
+            b if b.is_waterlogged() => Shape::Waterlogged,
             Block::Glass => Shape::Glass,
             b if matches!(b.launch_id(), 18 | 253) => Shape::Cutout,
             b if layer_height(b).is_some() => Shape::Layer,
@@ -56,7 +56,7 @@ impl Row {
         match shape {
             Shape::Air => return,
             Shape::Water => self.water |= bit,
-            Shape::WetPane => {
+            Shape::Waterlogged => {
                 self.water |= bit;
                 self.models |= bit;
             }
