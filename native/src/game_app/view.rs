@@ -193,6 +193,7 @@ fn both_external_views_follow_the_mattress_and_stay_inside_the_room() {
 impl Desktop {
     /// The streamer and GPU caches refer to the same world and dimension.
     pub(super) fn reset_scene(&mut self) {
+        self.lake = None;
         self.inscription.reset();
         self.chime = Default::default();
         self.audio.reset_wildlife();
@@ -335,12 +336,22 @@ impl Desktop {
 
     pub(super) fn backdrop(&mut self, ctx: &egui::Context) -> Option<[i32; 3]> {
         if self.menu.is_home() {
-            let t = self
-                .smoke
-                .as_ref()
-                .and_then(|s| s.title_seconds())
-                .unwrap_or_else(|| ctx.input(|i| i.time) as f32);
-            self.lake.paint(ctx, t);
+            // Only one terrain stream and GPU cache live at a time. Returning
+            // from play drops every column, worker ticket and actor from it.
+            if self.lake.is_none() {
+                debug_assert!(self.slot.is_none() && !self.online.playing);
+                self.reset_scene();
+                self.world = crate::lake::world();
+                self.lake = Some(Default::default());
+            }
+            self.lake.as_mut().unwrap().paint(
+                ctx,
+                &self.renderer,
+                &mut self.scene,
+                &mut self.world,
+                &self.prefs,
+                self.smoke.as_ref().and_then(|s| s.title_seconds()),
+            );
             return None;
         }
         let area = ctx.screen_rect();
@@ -371,7 +382,7 @@ impl Desktop {
         };
         if self.menu == Menu::Loading {
             if self.scene.spawn_progress() < 1. {
-                self.lake.paint(ctx, ctx.input(|i| i.time) as f32);
+                crate::lake::loading(ctx);
                 return None;
             }
             // World loading time must not become a burst of simulation steps.

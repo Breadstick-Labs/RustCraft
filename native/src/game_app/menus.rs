@@ -1,7 +1,7 @@
 //! Title, world selection and pause screens. Overlay panels take precedence.
 use super::{
     Desktop, Menu, menu_frame, menu_style, primary,
-    theme::{action, title_button},
+    theme::{action, character_button, title_button},
 };
 use crate::slots::{self, Slot};
 use eframe::egui::{self, Color32, Key};
@@ -341,10 +341,15 @@ impl Desktop {
             .clamp(155., 608.)
             .min((screen.height() * 0.94).max(245.));
         let compact = screen.height() < 480.;
+        let headroom = if compact {
+            0.
+        } else {
+            (screen.height() * 0.05).min(44.)
+        };
         egui::Area::new("home".into())
             .anchor(
                 egui::Align2::CENTER_CENTER,
-                egui::vec2(0., -screen.height() * 0.035),
+                egui::vec2(0., -screen.height() * 0.035 - headroom * 0.5),
             )
             .movable(false)
             .show(ctx, |ui| {
@@ -358,33 +363,42 @@ impl Desktop {
                         ui.add_space(if compact {
                             12.
                         } else {
-                            (screen.height() * 0.085).min(90.)
+                            (screen.height() * 0.085).min(90.) + headroom
                         });
                         ui.vertical_centered(|ui| self.home_actions(ui, width, compact));
                     });
             });
-        if !compact {
-            let p = ctx.layer_painter(egui::LayerId::background());
-            #[cfg(target_arch = "wasm32")]
-            p.text(
-                screen.left_bottom() + egui::vec2(18., -15.),
-                egui::Align2::LEFT_BOTTOM,
-                concat!("RustCraft  ", env!("CARGO_PKG_VERSION")),
-                egui::FontId::monospace(13.),
-                Color32::from_gray(203),
+        let painter = ctx.layer_painter(egui::LayerId::background());
+        let footer = |pos: egui::Pos2, align, text: &str, color| {
+            let font = egui::FontId::monospace(13.);
+            painter.text(
+                pos + egui::vec2(1., 1.),
+                align,
+                text,
+                font.clone(),
+                Color32::BLACK,
             );
-            p.text(
+            painter.text(pos, align, text, font, color);
+        };
+        #[cfg(target_arch = "wasm32")]
+        footer(
+            screen.left_bottom() + egui::vec2(18., -12.),
+            egui::Align2::LEFT_BOTTOM,
+            concat!("RustCraft  ", env!("CARGO_PKG_VERSION")),
+            Color32::WHITE,
+        );
+        if !compact {
+            footer(
                 screen.right_bottom() - egui::vec2(18., 15.),
                 egui::Align2::RIGHT_BOTTOM,
                 "Copper Lake",
-                egui::FontId::monospace(13.),
                 Color32::from_rgb(244, 205, 155),
             );
         }
     }
 
     fn home_actions(&mut self, ui: &mut egui::Ui, width: f32, compact: bool) {
-        ui.set_width(width.min(356.));
+        ui.set_width(width.min(448.));
         ui.spacing_mut().item_spacing = egui::vec2(8., if compact { 4. } else { 8. });
         if title_button(ui, "New game", true) {
             self.new_game_menu();
@@ -420,7 +434,7 @@ impl Desktop {
                 self.menu = Menu::Multiplayer;
             }
         });
-        if title_button(ui, "Character", false) {
+        if character_button(ui, self.wardrobe.texture.id()) {
             self.wardrobe.show(&self.root);
         }
         ui.add_space(if compact { 0. } else { 7. });

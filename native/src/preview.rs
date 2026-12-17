@@ -7,7 +7,9 @@ pub struct WindowSmoke {
     pub demo: bool,
     pub pickups: bool,
     frame: u32,
+    title_start: u32,
     title_frames: u32,
+    waiting: u32,
     directory: Option<PathBuf>,
     requested_world: bool,
     captured_title: bool,
@@ -23,6 +25,12 @@ impl WindowSmoke {
                 Ok("demo" | "pickups")
             ),
             pickups: env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("pickups"),
+            // First sampled frame at 30 fps, independent of the PNG numbering.
+            title_start: env::var("RUSTCRAFT_PREVIEW_TITLE_START")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0),
+            waiting: 0,
             mining: env::var("RUSTCRAFT_PREVIEW_SCENE").as_deref() == Ok("mining"),
             title_frames: env::var("RUSTCRAFT_PREVIEW_TITLE_FRAMES")
                 .ok()
@@ -38,12 +46,24 @@ impl WindowSmoke {
 
     // Advance by exactly one frame, independent of PNG compression and display
     // pacing. Leave time for the UI to finish laying out before frame zero.
-    pub fn title_seconds(&self) -> Option<f32> {
-        (self.title_frames != 0).then(|| self.frame.saturating_sub(9) as f32 / 30.)
+    pub fn title_seconds(&self) -> Option<f64> {
+        (self.title_frames != 0)
+            .then(|| (f64::from(self.title_start) + f64::from(self.frame.saturating_sub(9))) / 30.)
     }
 
     /// Return true once when the smoke test should create its disposable world.
-    pub fn frame(&mut self, ctx: &egui::Context, tick: Option<u32>, terrain_ready: bool) -> bool {
+    pub fn frame(
+        &mut self,
+        ctx: &egui::Context,
+        tick: Option<u32>,
+        title_ready: bool,
+        terrain_ready: bool,
+    ) -> bool {
+        if self.directory.is_some() && !title_ready {
+            self.waiting += 1;
+            assert!(self.waiting < 1200, "Title terrain did not finish loading");
+            return false;
+        }
         self.frame += 1;
         if let Some(dir) = &self.directory {
             let demo = self.demo && tick.is_some();

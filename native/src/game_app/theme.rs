@@ -64,40 +64,68 @@ pub(crate) fn menu_style(ui: &mut egui::Ui) {
 }
 
 pub(super) fn title_button(ui: &mut egui::Ui, label: &str, main: bool) -> bool {
+    title_control(ui, label, main, None)
+}
+
+pub(super) fn character_button(ui: &mut egui::Ui, skin: egui::TextureId) -> bool {
+    title_control(ui, "Character", false, Some(skin))
+}
+
+fn title_control(
+    ui: &mut egui::Ui,
+    label: &str,
+    main: bool,
+    skin: Option<egui::TextureId>,
+) -> bool {
+    let compact = ui.ctx().screen_rect().height() < 480.;
+    let width = ui.available_width();
+    let text = egui::RichText::new(label)
+        .strong()
+        .size(if compact || width < 154. { 17. } else { 20. })
+        .color(Color32::from_rgb(255, 245, 220));
+    let width = if skin.is_some() {
+        width.min(180.)
+    } else {
+        width
+    };
     let response = ui.add_sized(
-        [
-            ui.available_width(),
-            if ui.ctx().screen_rect().height() < 480. {
-                32.
+        [width, if compact { 32. } else { 44. }],
+        egui::Button::new(text)
+            .corner_radius(0)
+            .fill(if main {
+                Color32::from_rgb(159, 74, 42)
             } else {
-                44.
-            },
-        ],
-        egui::Button::new(
-            egui::RichText::new(label)
-                .strong()
-                .color(Color32::from_rgb(255, 245, 220)),
-        )
-        .corner_radius(0)
-        .fill(if main {
-            Color32::from_rgb(153, 71, 43)
-        } else {
-            Color32::from_rgb(42, 44, 62)
-        })
-        .stroke((2., Color32::from_rgb(23, 21, 34))),
+                Color32::from_rgb(55, 60, 78)
+            })
+            .stroke((2., Color32::from_rgb(12, 13, 23))),
     );
     let r = response.rect.shrink(2.);
     let p = ui.painter();
+    if let Some(texture) = skin {
+        // The front of the player's face plus the transparent outer layer.
+        let size = if compact { 16. } else { 24. };
+        let destination = egui::Rect::from_center_size(
+            r.left_center() + egui::vec2(size * 0.5 + 9., 0.),
+            egui::Vec2::splat(size),
+        );
+        for x in [8., 40.] {
+            let uv = egui::Rect::from_min_size(
+                egui::pos2(x / 64., 8. / 64.),
+                egui::Vec2::splat(8. / 64.),
+            );
+            p.image(texture, destination, uv, Color32::WHITE);
+        }
+    }
     let active = response.hovered() || response.has_focus();
     if active {
         p.rect_filled(
             r,
             0.,
-            Color32::from_white_alpha(if response.is_pointer_button_down_on() {
-                12
+            if response.is_pointer_button_down_on() {
+                Color32::from_black_alpha(32)
             } else {
-                32
-            }),
+                Color32::from_white_alpha(6)
+            },
         );
         p.rect_stroke(
             response.rect.expand(1.),
@@ -107,6 +135,20 @@ pub(super) fn title_button(ui: &mut egui::Ui, label: &str, main: bool) -> bool {
         );
     }
 
+    p.line_segment(
+        [
+            r.left_bottom() + egui::vec2(1., -2.),
+            r.left_top() + egui::vec2(1., 0.),
+        ],
+        (2., Color32::from_white_alpha(55)),
+    );
+    p.line_segment(
+        [
+            r.right_top() + egui::vec2(-1., 2.),
+            r.right_bottom() - egui::vec2(1., 0.),
+        ],
+        (2., Color32::from_black_alpha(55)),
+    );
     p.line_segment(
         [
             r.left_top() + egui::vec2(0., 1.),

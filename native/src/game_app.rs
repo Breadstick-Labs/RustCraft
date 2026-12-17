@@ -34,7 +34,7 @@ use crate::{
 };
 use eframe::{egui, egui_wgpu::RenderState};
 use rustcraft_survival::life::{Explorer, Life};
-use rustcraft_voxel::{World, seed_from_text};
+use rustcraft_voxel::World;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -102,7 +102,7 @@ pub struct Desktop {
 
     renderer: RenderState,
     scene: Scene,
-    lake: crate::lake::Lake,
+    lake: Option<crate::lake::Lake>,
     view_mode: view::ViewMode,
     hide_hud: bool,
     debug_overlay: bool,
@@ -146,13 +146,12 @@ impl Desktop {
         } else if smoke && let Ok(percent) = std::env::var("RUSTCRAFT_PREVIEW_SCALE") {
             prefs.world_resolution = crate::resolution::valid(percent.parse().unwrap_or(100));
         }
-        let seed = if benchmark.is_some() {
-            crate::benchmark::SEED
+        let mut world = if benchmark.is_some() {
+            World::new(crate::benchmark::SEED)
         } else {
-            seed_from_text("RustCraft Highlands")
+            crate::lake::world()
         };
-        let mut player = Player::new(seed);
-        let mut world = World::new(seed);
+        let mut player = Player::new(world.seed());
         let flight = benchmark.as_ref().is_some_and(|b| b.route.flies());
         if benchmark
             .as_ref()
@@ -222,7 +221,7 @@ impl Desktop {
 
             renderer,
             scene: Scene::default(),
-            lake: Default::default(),
+            lake: benchmark.is_none().then(crate::lake::Lake::default),
             view_mode: Default::default(),
             hide_hud: false,
             debug_overlay: false,
@@ -355,6 +354,7 @@ impl eframe::App for Desktop {
             && smoke.frame(
                 ctx,
                 self.slot.as_ref().map(|_| self.tick),
+                self.lake.as_ref().is_none_or(crate::lake::Lake::ready),
                 self.scene.metrics.meshes >= (2 * self.prefs.view_chunks + 1).pow(2) as usize,
             )
         {
