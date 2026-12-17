@@ -73,7 +73,6 @@ impl Connection {
         let url = web_sys::Url::new(addr)
             .ok()
             .context("Enter a WebSocket URL")?;
-        address::check(&url.protocol(), &url.hostname(), menu.local)?;
         ensure!(
             url.username().is_empty()
                 && url.password().is_empty()
@@ -81,6 +80,13 @@ impl Connection {
                 && url.hash().is_empty(),
             "Enter the server URL without credentials, query or fragment"
         );
+        address::check(
+            &url.protocol(),
+            &url.hostname(),
+            &url.port(),
+            menu.local,
+            menu.preset.as_deref(),
+        )?;
         let name = menu.name.trim();
         ensure!(
             !name.is_empty() && name.len() <= 48,
@@ -102,7 +108,7 @@ impl Connection {
     fn open(addr: &str, key: Box<SigningKey>, hello: Hello) -> Result<Self> {
         let socket = WebSocket::new(addr)
             .ok()
-            .context("Cannot open this WebSocket URL")?;
+            .context(address::open_failure(addr))?;
         socket.set_binary_type(web_sys::BinaryType::Arraybuffer);
         let inbox = Rc::new(RefCell::new(VecDeque::new()));
         let queue = inbox.clone();
@@ -144,23 +150,13 @@ impl Connection {
 
     fn receive(&mut self) -> Result<Option<Update>> {
         let Some(data) = self.inbox.borrow_mut().pop_front() else {
-            if self.socket.ready_state() >= WebSocket::CLOSING {
-                if matches!(self.phase, Phase::Challenge) {
-                    if self.socket.url().starts_with("wss:") {
-                        bail!(
-                            "WSS connection failed. Check the hostname, trusted TLS certificate, port and WebSocket upgrade."
-                        );
-                    }
-                    bail!(
-                        "Cannot reach the server. Check the WebSocket address, firewall and local network permission."
-                    );
-                }
-                bail!("Disconnected from the server.");
+            let closed = self.socket.ready_state() >= WebSocket::CLOSING;
+            let timed_out = self.last.elapsed() >= Duration::from_secs(15);
+            if (closed || timed_out) && matches!(self.phase, Phase::Challenge) {
+                bail!(address::open_failure(&self.socket.url()));
             }
-            ensure!(
-                self.last.elapsed() < Duration::from_secs(15),
-                "Server timed out"
-            );
+            ensure!(!closed, "Disconnected from the server.");
+            ensure!(!timed_out, "Server timed out");
             return Ok(None);
         };
         self.last = Instant::now();
@@ -264,6 +260,7 @@ pub struct Online {
     name: String,
     address: String,
     local: bool,
+    preset: Option<String>,
     code: String,
     connection: Option<Connection>,
 }
@@ -278,7 +275,8 @@ impl Online {
             skin: vec![],
             name: "Explorer".into(),
             local,
-            address: preset.unwrap_or_else(|| "ws://127.0.0.1:45211".into()),
+            address: preset.as_deref().unwrap_or("ws://127.0.0.1:45211").into(),
+            preset,
             code: String::new(),
             connection: None,
         }
@@ -331,11 +329,17 @@ impl Online {
             ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(f32::INFINITY));
             ui.label("Server WebSocket URL");
             ui.add(egui::TextEdit::singleline(&mut self.address).desired_width(f32::INFINITY));
-            ui.label(if self.local {
-                "Use ws:// with a private IPv4 address only on a trusted LAN. The invite and game traffic are unencrypted. Use wss:// elsewhere."
+            if self.local {
+                ui.label(
+                    "Use ws:// with a private IPv4 address only on a trusted LAN. The invite and game traffic are unencrypted. Use wss:// elsewhere."
+                );
             } else {
-                "Use wss:// for a remote server. To join a trusted LAN over ws://, run scripts/lan-browser.py on this computer. See the server guide."
-            });
+                ui.label("Use wss:// for remote play. For trusted LAN ws://, run scripts/lan-browser.py on this computer.");
+                ui.hyperlink_to(
+                    "Get the matching source ZIP and web engine",
+                    "https://github.com/Breadstick-Labs/RustCraft/releases",
+                );
+            }
             ui.label("Private join code (optional)");
             let code = ui.add(
                 egui::TextEdit::singleline(&mut self.code)

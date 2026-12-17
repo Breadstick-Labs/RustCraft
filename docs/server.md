@@ -119,6 +119,8 @@ Launch [RustCraft for the web](https://rustcraft.breadsticklabs.com/play/), sele
 
 **On another device**, `127.0.0.1` refers to that device. For the published site, phones and tablets, use a [secure WebSocket](https://developer.mozilla.org/en-US/docs/Web/API/WebSockets_API/Writing_WebSocket_client_applications) URL and share the invite privately. On a trusted LAN, a computer can also use the local browser launcher below.
 
+The published HTTPS game's [connection policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/connect-src) permits WSS and limits plain WS to `127.0.0.1` and `localhost`. Granting [local network access](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access) cannot add a private address to that list. Browsers also have their own rules for mixed content and local connections. RustCraft never retries a failed WSS connection over plain WS.
+
 ### Join a trusted LAN without a certificate
 
 The browser game runs on the player's computer and connects straight to the host over **unencrypted** WebSockets. Anyone able to observe or change this traffic could read the invite and game data. Use a private network you trust, restrict the TCP port to that LAN and keep port forwarding off. Use WSS on shared or public networks.
@@ -130,7 +132,7 @@ The browser game runs on the player's computer and connects straight to the host
 
 Use a numeric address in the [private IPv4 ranges](https://www.rfc-editor.org/rfc/rfc1918#section-3) starting with 10, 172.16–172.31 or 192.168. The default server port is 45211. The launcher serves only the game files on loopback and pins plain LAN connections to that server. Keep the same browser profile, local page port and server address to retain your player identity. The invite goes in the game, never in a URL.
 
-[WebGPU](https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API) requires a [secure context](https://www.w3.org/TR/secure-contexts/#is-origin-trustworthy). HTTP on loopback qualifies. A plain HTTP game page at the server's LAN IP does not. The published site keeps its existing restrictions. If your device cannot run the launcher or your browser blocks the connection, use WSS. Keep browser security settings enabled. This route was tested with Chromium on macOS.
+[WebGPU](https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API) requires a [secure context](https://www.w3.org/TR/secure-contexts/#is-origin-trustworthy). HTTP on loopback qualifies. A plain HTTP game page at the server's LAN IP does not. If your device cannot run the launcher or your browser blocks the connection, use WSS. Keep browser security settings enabled. This route was tested with Chromium on macOS.
 
 ### Use a reverse proxy
 
@@ -227,9 +229,11 @@ Use `--help` for additional settings. Type `stop` in the server console to save.
 | --- | --- |
 | Image pull denied | Try `docker pull ghcr.io/breadstick-labs/rustcraft-server:latest` and check registry connectivity. A downloaded release Compose file belongs in a separate folder from the source override. |
 | Port already in use | Change `RUSTCRAFT_PORT` (UDP) or `RUSTCRAFT_WEB_PORT` (TCP) in `.env` and restart with `docker compose up -d --wait`. |
+| Browser asks for local network access | Grant it only for a site and server you trust. If you denied it, review that site's permissions and retry. For another computer use WSS or the [local launcher](#join-a-trusted-lan-without-a-certificate). |
+| Browser cannot reach the server | Check the server log for the **Browser** listener and use its TCP port. The desktop UDP port cannot serve WebSockets. [Browser errors can hide the exact cause](https://websockets.spec.whatwg.org/#feedback-from-the-protocol). Check the console for policy or certificate errors. |
 | LAN browser join fails | Open the launcher's local link. Check the host's private IP, TCP web port and LAN firewall rule. Use the current invite. If the local page port is busy, restart the launcher with `--port 8795`. Changing the port creates a new browser identity. |
 | WSS fails | Check the browser hostname, trusted certificate chain and published TCP port. A log line saying **Browser WebSocket listening** means plain WS. Put a TLS proxy in front of it or configure both PEM files. A 403 during upgrade can mean that the game page’s origin is missing or untrusted. |
-| Join times out | Verify `docker compose ps` reports healthy. Check the published host IP, UDP port and firewall. Other machines cannot reach your loopback address. |
+| Desktop join times out | Verify `docker compose ps` reports healthy. Check the published host IP, UDP port and firewall. Other machines cannot reach your loopback address. |
 | Invite rejected | Copy the current invite exactly and use **Direct connect**. After six failed attempts from one IP, wait one minute. |
 | Already connected or incompatible | Give each player a unique profile and use the matching client release. |
 | World appears empty | Check the project folder and `docker volume ls` before creating or deleting anything. |
