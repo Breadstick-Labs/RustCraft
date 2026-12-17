@@ -39,8 +39,8 @@ impl Cast {
             .saturating_add(mesh.as_ref().map_or(size, |(b, _)| b.size().max(size)));
         ensure!(
             self.bytes <= budget,
-            "Visible actor geometry exceeds the {} MiB Studio budget. Hide distant actors or raise RUSTCRAFT_STUDIO_MEMORY_MIB if memory permits.",
-            budget >> 20
+            "Visible actor geometry exceeds the remaining Studio budget (about {} MiB). Hide distant actors or raise RUSTCRAFT_STUDIO_MEMORY_MIB if memory permits.",
+            budget.div_ceil(1 << 20)
         );
         super::super::upload_mesh(mesh, vertices, device, queue);
         vertices.clear();
@@ -86,7 +86,12 @@ impl Actors {
             );
             self.bursts.push_back(burst);
         }
-        let buffer = chips.next_power_of_two();
+        // The GPU upload path allocates nothing for an empty mesh.
+        let buffer = if chips == 0 {
+            0
+        } else {
+            chips.next_power_of_two()
+        };
         ensure!(
             buffer <= device.limits().max_buffer_size,
             "Debris exceeds the GPU buffer limit. Stagger the breaks."
@@ -135,8 +140,12 @@ impl Actors {
         let limit = device.limits().max_buffer_size;
         let instances = std::mem::size_of::<Instance>() as u64 * frame.entities.len() as u64;
         ensure!(
-            instances <= limit && instances <= budget && frame.entities.len() <= u32::MAX as usize,
+            instances <= limit && frame.entities.len() <= u32::MAX as usize,
             "Creature transforms need {instances} bytes. This GPU supports {limit} per buffer."
+        );
+        ensure!(
+            instances <= budget,
+            "Creature transforms need {instances} bytes, with {budget} available. Reduce the visible cast or raise RUSTCRAFT_STUDIO_MEMORY_MIB if memory permits."
         );
         if instances > self.instance_buffer.size() {
             self.instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {

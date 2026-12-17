@@ -158,7 +158,10 @@ impl Contacts {
     }
     #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
     pub(crate) fn buffer_size(&self) -> u64 {
-        (std::mem::size_of_val(self.patches.as_slice()) as u64).next_power_of_two()
+        match std::mem::size_of_val(self.patches.as_slice()) as u64 {
+            0 => 0,
+            bytes => bytes.next_power_of_two(),
+        }
     }
 
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
