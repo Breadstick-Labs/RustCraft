@@ -262,7 +262,7 @@ impl Preferences {
                 crate::game_app::menu_frame().show(ui, |ui| {
                     ui.set_width(width);
                     crate::game_app::menu_style(ui);
-                    ui.heading("Settings");
+                    crate::game_app::heading(ui, "Settings");
                     ui.add_space(5.);
                     let sections = [
                         (Section::Display, "Display"),
@@ -275,18 +275,26 @@ impl Preferences {
                     ui.columns(sections.len(), |columns| {
                         for (column, (section, label)) in columns.iter_mut().zip(sections) {
                             let selected = self.section == section;
+                            let text = egui::RichText::new(label).size(
+                                if column.available_width() < 86. {
+                                    14.
+                                } else {
+                                    17.
+                                },
+                            );
+                            column.spacing_mut().button_padding.x = 3.;
                             let button =
-                                egui::Button::new(label)
+                                egui::Button::new(text)
                                     .selected(selected)
                                     .fill(if selected {
                                         egui::Color32::from_rgb(139, 68, 45)
                                     } else {
                                         egui::Color32::from_rgb(48, 49, 69)
                                     });
-                            if column
-                                .add_sized([column.available_width(), 32.], button)
-                                .clicked()
-                            {
+                            let response =
+                                column.add_sized([column.available_width(), 32.], button);
+                            crate::game_app::control_edges(&response, column);
+                            if response.clicked() {
                                 self.section = section;
                                 self.waiting = None;
                             }
@@ -322,7 +330,10 @@ impl Preferences {
                                     "Default Save As folder",
                                 );
                                 ui.add_space(6.);
-                                ui.weak("Changing folders leaves existing worlds where they are.");
+                                ui.colored_label(
+                                    crate::game_app::HINT,
+                                    "Changing folders leaves existing worlds where they are.",
+                                );
                             }
                         });
                     ui.separator();
@@ -387,7 +398,10 @@ impl Preferences {
         ui.add(percentage(&mut self.music, 0.0..=1.0, "Music"));
         ui.add(percentage(&mut self.sound, 0.0..=1.0, "Sound effects"));
         ui.add_space(7.);
-        ui.weak("Music controls Copper Lake on the title screen and the music in your world.");
+        ui.colored_label(
+            crate::game_app::HINT,
+            "Music controls Copper Lake on the title screen and the music in your world.",
+        );
     }
 
     fn texture_packs(&mut self, ui: &mut egui::Ui, root: &Path) {
@@ -460,7 +474,10 @@ impl Preferences {
         });
         ui.add_space(7.);
         if self.pack_notice.is_empty() {
-            ui.weak("A PNG replaces only the terrain. Add it to texturepacks, then refresh.");
+            ui.colored_label(
+                crate::game_app::HINT,
+                "A PNG replaces only the terrain. Add it to texturepacks, then refresh.",
+            );
         } else {
             ui.label(&self.pack_notice);
         }
@@ -595,6 +612,52 @@ fn saves_looks_and_clamps_the_view_on_old_or_edited_profiles() {
     assert!(restored.vsync);
     assert!(!restored.clouds && !restored.view_bobbing);
     assert_eq!(restored.skin, "Dawn.png");
+}
+
+#[test]
+fn key_capture_swaps_conflicts_and_escape_only_exits_one_level() {
+    let ctx = egui::Context::default();
+    let root = tempfile::tempdir().unwrap();
+    let mut prefs = Preferences {
+        section: Section::Controls,
+        waiting: Some(Binding::Inventory),
+        ..Default::default()
+    };
+    let draw = |prefs: &mut Preferences, key: Key| {
+        let mut closed = false;
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(480., 340.),
+                )),
+                events: [true, false]
+                    .map(|pressed| egui::Event::Key {
+                        key,
+                        physical_key: Some(key),
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    })
+                    .into(),
+                ..Default::default()
+            },
+            |ctx| closed |= prefs.panel(ctx, root.path()),
+        );
+        closed
+    };
+    assert!(!draw(&mut prefs, Key::W));
+    assert_eq!(prefs.key(Binding::Inventory), Key::W);
+    assert_eq!(prefs.key(Binding::Forward), Key::E);
+    prefs.waiting = Some(Binding::Inventory);
+    assert!(!draw(&mut prefs, Key::Escape));
+    assert!(prefs.waiting.is_none());
+    assert_eq!(prefs.key(Binding::Inventory), Key::W);
+    assert!(draw(&mut prefs, Key::Escape));
+    prefs.save(root.path()).unwrap();
+    let saved = Preferences::load(root.path());
+    assert_eq!(saved.key(Binding::Forward), Key::E);
+    assert_eq!(saved.key(Binding::Inventory), Key::W);
 }
 
 #[test]

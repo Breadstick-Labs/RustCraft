@@ -160,6 +160,89 @@ mod tests {
     }
 
     #[test]
+    fn stations_keep_the_entire_bag_and_hotbar_in_view() {
+        let ctx = egui::Context::default();
+        crate::item_art::install(&ctx, &crate::textures::original());
+        let wardrobe = crate::skin::Wardrobe::new(&ctx, crate::skin::ranger());
+        let chest = [None; 54];
+        let furnace = Furnace::default();
+        for station in [
+            Station::Table([0; 3]),
+            Station::Brew([0; 3]),
+            Station::Furnace([0; 3]),
+            Station::Enchant([0; 3]),
+            Station::Chest([0; 3]),
+        ] {
+            let mut actor = Explorer::default();
+            actor.station = station;
+            actor.gear.stand = Some(Default::default());
+            actor.gear.offers = [1, 3, 6];
+            let chest = matches!(actor.station, Station::Chest(_)).then_some(chest.as_slice());
+            let furnace = matches!(actor.station, Station::Furnace(_)).then_some(&furnace);
+            for touch in [false, true] {
+                let mut state = Panel {
+                    touch,
+                    ..Default::default()
+                };
+                for [w, h] in [
+                    [1280., 720.],
+                    [480., 340.],
+                    [810., 304.],
+                    [320., 568.],
+                    [390., 700.],
+                    [520., 400.],
+                    [635., 520.],
+                ] {
+                    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, h));
+                    let mut frame = || {
+                        ctx.run(
+                            egui::RawInput {
+                                screen_rect: Some(screen),
+                                ..Default::default()
+                            },
+                            |ctx| {
+                                assert!(
+                                    panel(ctx, &actor, &wardrobe, 0, furnace, chest, &mut state)
+                                        .is_none()
+                                );
+                            },
+                        )
+                    };
+                    for _ in 0..3 {
+                        let _ = frame();
+                    }
+                    let out = frame();
+                    // Station controls paint first. The last 36 wells must always
+                    // be outside the collapsed or scrolled station viewport.
+                    let slots: Vec<_> = out
+                        .shapes
+                        .iter()
+                        .rev()
+                        .filter_map(|s| match &s.shape {
+                            egui::Shape::Rect(r)
+                                if r.rect.size() == egui::Vec2::splat(side(&ctx))
+                                    && r.stroke.width > 0. =>
+                            {
+                                Some((r.rect, s.clip_rect.intersect(screen)))
+                            }
+                            _ => None,
+                        })
+                        .take(36)
+                        .collect();
+                    assert_eq!(slots.len(), 36);
+                    for (i, (r, clip)) in slots.into_iter().enumerate() {
+                        assert!(
+                            clip.contains_rect(r),
+                            "{:?} {screen:?} touch {touch} cell {i} at {r:?} clipped to {clip:?}",
+                            actor.station
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn progress_and_prompts_fit_without_shifting_slots() {
         let ctx = egui::Context::default();
         crate::item_art::install(&ctx, &crate::textures::original());

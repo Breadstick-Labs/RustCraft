@@ -460,7 +460,10 @@ impl Desktop {
             }),
         };
         ctx.layer_painter(egui::LayerId::background())
-            .add(Callback::new_paint_callback(area, cb));
+            .add(Callback::new_paint_callback(
+                area,
+                cb.onscreen(self.menu == Menu::Paused),
+            ));
         target
     }
 

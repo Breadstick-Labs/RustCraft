@@ -121,6 +121,7 @@ impl Desktop {
         let id = egui::Id::new(("menu", std::mem::discriminant(&self.menu)));
         egui::Area::new(id)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .movable(false)
             .show(ctx, |ui| {
                 menu_frame().show(ui, |ui| {
                     ui.set_width((screen.width() - 52.).clamp(150., max_width));
@@ -140,7 +141,7 @@ impl Desktop {
             Menu::New => self.create_world_menu(ui, ctx),
             Menu::Load => self.load_world_menu(ui, ctx),
             Menu::Loading => {
-                ui.heading("Preparing terrain");
+                crate::game_app::heading(ui, "Preparing terrain");
                 if let Some(slot) = &self.slot {
                     ui.label(&slot.info.name);
                 }
@@ -165,7 +166,7 @@ impl Desktop {
     fn load_world_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         if let Some((index, name)) = &mut self.rename {
             let (path, summary) = &mut self.available[*index];
-            ui.heading("Rename world");
+            crate::game_app::heading(ui, "Rename world");
             let field = ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
             let submit = field.lost_focus() && ctx.input(|i| i.key_pressed(Key::Enter));
             let mut close = false;
@@ -191,13 +192,13 @@ impl Desktop {
         #[cfg(not(target_arch = "wasm32"))]
         self.open_folder_menu(ui);
         #[cfg(target_arch = "wasm32")]
-        ui.heading("Saved worlds");
+        crate::game_app::heading(ui, "Saved worlds");
         if self.available.is_empty() {
             if self.error.is_empty() {
                 ui.label("Create a world to start exploring.");
             }
         } else {
-            ui.weak("Most recently saved first");
+            ui.colored_label(crate::game_app::HINT, "Most recently saved first");
         }
         let mut selected = None;
         for (i, (path, summary)) in self.available.iter().enumerate() {
@@ -209,6 +210,7 @@ impl Desktop {
                 let label = format!("{name}\n{}", summary.details);
                 let width = (ui.available_width() - 110.).max(80.);
                 let world = ui.add_sized([width, 58.], egui::Button::new(label).wrap());
+                super::control_edges(&world, ui);
                 super::tooltip::show(&world, || summary.name.clone());
                 if world.clicked() {
                     selected = Some(path.clone());
@@ -235,7 +237,7 @@ impl Desktop {
     }
 
     fn fallen_menu(&mut self, ui: &mut egui::Ui) {
-        ui.heading("This Hardcore world has ended");
+        crate::game_app::heading(ui, "This Hardcore world has ended");
         if self.confirm_delete {
             ui.label("Permanently delete this world and its saved dimensions?");
             if action(ui, "Delete permanently")
@@ -283,10 +285,15 @@ impl Desktop {
             return;
         }
         ui.spacing_mut().item_spacing.y = 4.;
-        ui.heading(if self.online.playing {
-            "Multiplayer menu"
-        } else {
-            "Game paused"
+        ui.vertical_centered(|ui| {
+            crate::game_app::heading(
+                ui,
+                if self.online.playing {
+                    "Multiplayer menu"
+                } else {
+                    "Game paused"
+                },
+            );
         });
         if self.saves.leaving {
             ui.horizontal(|ui| {
@@ -307,10 +314,29 @@ impl Desktop {
         if primary(ui, "Resume") {
             self.resume(ctx);
         }
-        if action(ui, "Achievements and statistics") {
-            self.journal.open = true;
+        ui.columns(2, |columns| {
+            for (col, (label, stats)) in columns
+                .iter_mut()
+                .zip([("Achievements", false), ("Statistics", true)])
+            {
+                if action(col, label) {
+                    self.journal.stats_page = stats;
+                    self.journal.open = true;
+                }
+            }
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.online.playing {
+            ui.columns(2, |columns| {
+                if action(&mut columns[0], "Settings") {
+                    self.settings_open = true;
+                }
+                if action(&mut columns[1], "Save As…") {
+                    self.begin_save_as();
+                }
+            });
         }
-        if action(ui, "Settings") {
+        if (cfg!(target_arch = "wasm32") || self.online.playing) && action(ui, "Settings") {
             self.settings_open = true;
         }
         ui.separator();
@@ -321,10 +347,6 @@ impl Desktop {
                 self.menu = Menu::Title;
             }
         } else {
-            #[cfg(not(target_arch = "wasm32"))]
-            if action(ui, "Save As…") {
-                self.begin_save_as();
-            }
             if action(ui, "Save and return to title") {
                 self.saves.leaving = true;
                 self.save();
@@ -468,19 +490,21 @@ impl Desktop {
     }
 
     fn create_world_menu(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.heading("Create world");
+        crate::game_app::heading(ui, "Create world");
         ui.add_space(4.);
-        let name = ui.label("World name");
-        let name_field = ui
-            .add(
+        let compact = ctx.screen_rect().height() < 460. && ui.available_width() >= 400.;
+        let mut name = |ui: &mut egui::Ui| {
+            let label = ui.label("World name");
+            ui.add(
                 egui::TextEdit::singleline(&mut self.new_world.name)
                     .desired_width(f32::INFINITY)
                     .margin(egui::Margin::symmetric(9, 6)),
             )
-            .labelled_by(name.id);
-        let seed = ui.label("Seed (optional)");
-        let seed_field = ui
-            .add(
+            .labelled_by(label.id)
+        };
+        let mut seed = |ui: &mut egui::Ui| {
+            let label = ui.label("Seed (optional)");
+            ui.add(
                 egui::TextEdit::singleline(&mut self.new_world.seed)
                     .desired_width(f32::INFINITY)
                     .margin(egui::Margin::symmetric(9, 6))
@@ -489,10 +513,19 @@ impl Desktop {
                             .color(Color32::from_rgb(180, 193, 181)),
                     ),
             )
-            .labelled_by(seed.id);
+            .labelled_by(label.id)
+        };
+        let (name_field, seed_field) = if compact {
+            ui.spacing_mut().item_spacing.y = 3.;
+            ui.columns(2, |cols| (name(&mut cols[0]), seed(&mut cols[1])))
+        } else {
+            (name(ui), seed(ui))
+        };
         let submit = (name_field.lost_focus() || seed_field.lost_focus())
             && ctx.input(|i| i.key_pressed(Key::Enter));
-        ui.label("Game mode");
+        if !compact {
+            ui.label("Game mode");
+        }
         mode_select(
             ui,
             &mut self.new_world.mode,

@@ -25,7 +25,9 @@ mod weather;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use menus::mode_select;
-pub(crate) use theme::{menu_frame, menu_style, primary};
+pub(crate) use theme::{
+    HINT, control_edges, dialog, heading, menu_frame, menu_style, primary, slot_well,
+};
 
 use crate::{
     controller::Player,

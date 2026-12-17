@@ -71,7 +71,7 @@ impl Wardrobe {
                 crate::game_app::menu_frame().show(ui, |ui| {
                     ui.set_width(width);
                     crate::game_app::menu_style(ui);
-                    ui.heading("Character");
+                    crate::game_app::heading(ui, "Character");
                     ui.separator();
                     // The explorer stays visible as the player scrolls through a long skin list.
                     ui.horizontal_top(|ui| {

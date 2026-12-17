@@ -309,12 +309,13 @@ test('right-drag crosses slots once and crafts with the carried stack', async ({
   }
   await screen(page, 'inventory')
   await click(468, 512)
-  await spread([468, 236], [554, 236], [468, 236])
+  // Sweep the centered 3×3 crafting grid and take the output past the arrow.
+  await spread([546, 229], [632, 229], [546, 229])
   await click(718, 185) // Check the guide with a partially filled table.
   await page.keyboard.press('Escape')
   await screen(page, 'inventory')
   await click(468, 512)
-  await click(632, 279)
+  await click(734, 272)
   await click(511, 512)
   await page.keyboard.press('e')
   await screen(page, 'solo')
@@ -468,6 +469,42 @@ test('Creative drag, number keys and Shift-click assign distinct stacks before c
   ])
 })
 
+test('Creative categories reset an empty search and keep the selected palette IDs after scrolling', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(544, 404)
+  await frames(page)
+  await page.mouse.click(750, 496)
+  await screen(page, 'solo')
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  await page.mouse.move(433, 219)
+  await page.mouse.wheel(0, 840)
+  await frames(page, 10)
+  await page.mouse.click(565, 175)
+  await page.keyboard.type('nothinghere')
+  await frames(page)
+  // Switch to Food, then back to All. Both must start at their first row.
+  for (const [x, key] of [[743, '5'], [433, '8']]) {
+    await page.mouse.click(x, 135)
+    await frames(page)
+    await page.mouse.move(433, 219)
+    await frames(page)
+    await page.keyboard.press(key)
+    await frames(page)
+  }
+  await page.keyboard.press('e')
+  await screen(page, 'solo')
+  await saveAndLeave(page)
+  const { info } = await savedWorld(page)
+  const { belt } = info.explorer.pack.items
+  expect(belt[4]).toMatchObject({ id: 260, count: 64 })
+  expect(belt[7]).toMatchObject({ id: 4, count: 64 })
+  expect(info.explorer.pack.cursor).toBeNull()
+})
+
 test('Creative can use Flint and Steel on TNT and resume a single countdown', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(Element.prototype, 'requestPointerLock', { value: undefined }))
   await page.goto('/play/')
@@ -495,7 +532,7 @@ test('Creative can use Flint and Steel on TNT and resume a single countdown', as
     await page.mouse.click(x, 686)
     await frames(page)
   }
-  await page.mouse.click(640, 535)
+  await page.mouse.click(640, 494)
   await screen(page, 'solo')
   await page.mouse.move(640, 48)
   await page.keyboard.down('Alt')
@@ -748,11 +785,11 @@ test.describe('touch controls', () => {
     await screen(page, 'title')
     await tap(422, 144)
     await screen(page, 'new')
-    await tap(322, 237) // Creative
-    await tap(340, 177)
+    await tap(331, 194) // Creative in compact landscape
+    await tap(505, 172)
     await page.keyboard.insertText('64') // text supplied by the on-screen keyboard
     await frames(page)
-    await tap(530, 335)
+    await tap(530, 265)
     await screen(page, 'solo')
     await expect(page.locator('#capture')).toBeHidden()
     // The center excludes the stick, action buttons and toolbar.
@@ -1019,7 +1056,7 @@ test.describe('touch controls', () => {
     await screen(page, 'title')
     await page.touchscreen.tap(405, 107)
     await screen(page, 'new')
-    await page.touchscreen.tap(493, 263)
+    await page.touchscreen.tap(493, 220)
     await screen(page, 'solo')
     await expect(page.getByRole('button', { name: 'Pick block' })).toBeHidden()
     const session = await context.newCDPSession(page)

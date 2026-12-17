@@ -6,6 +6,7 @@ mod inventory;
 #[cfg(test)]
 mod palette_tests;
 mod sweep;
+mod tabs;
 #[cfg(test)]
 mod tooltip_tests;
 use eframe::egui::{self, Align2, Color32};
@@ -79,27 +80,12 @@ fn grid_button(
     let side = side(ui.ctx());
     let (rect, button) = ui.allocate_exact_size(egui::Vec2::splat(side), slot_sense());
     let painter = ui.painter();
-    painter.rect_filled(
+
+    crate::game_app::slot_well(
+        painter,
         rect,
-        2.,
-        if button.contains_pointer() {
-            Color32::from_rgb(112, 74, 62)
-        } else {
-            Color32::from_rgb(43, 44, 61)
-        },
-    );
-    painter.rect_stroke(
-        rect,
-        2.,
-        egui::Stroke::new(
-            if selected { 2. } else { 1_f32 },
-            if selected {
-                Color32::from_rgb(255, 211, 136)
-            } else {
-                Color32::from_rgb(91, 87, 103)
-            },
-        ),
-        egui::StrokeKind::Inside,
+        button.contains_pointer() || button.has_focus(),
+        selected || matches!(index, Slot::CraftResult | Slot::SmeltResult),
     );
     paint_slot(painter, rect, index, value);
     grid.slots
@@ -185,6 +171,7 @@ struct PalettePress {
 pub struct Palette {
     press: Option<PalettePress>,
     query: String,
+    tab: tabs::Tab,
     pub typing: bool,
     entries: Vec<(u16, Stack, String)>,
     panel: inventory::Panel,
@@ -296,42 +283,70 @@ impl Palette {
     }
 
     fn refresh(&mut self) {
-        self.entries = creative::search(&self.query).collect();
+        self.entries = creative::search(&self.query)
+            .filter(|(_, stack, _)| self.tab.accepts(*stack))
+            .collect();
     }
     fn show(&mut self, ctx: &egui::Context, active: usize, carrying: bool) -> Option<Command> {
         let mut cmd = None;
         let width = (ctx.screen_rect().width() - 62.).clamp(200., 462.);
         let height = ctx.screen_rect().height();
         let compact = height < 520.;
+        ctx.layer_painter(egui::LayerId::background()).rect_filled(
+            ctx.screen_rect(),
+            0.,
+            Color32::from_black_alpha(85),
+        );
+        let bias = if compact {
+            0.
+        } else {
+            (height - 520.).clamp(0., 100.) * 0.2
+        };
         egui::Area::new("creative".into())
             .movable(false)
-            .anchor(Align2::CENTER_CENTER, [0., -(side(ctx) + 12.) / 2.])
+            .anchor(Align2::CENTER_CENTER, [0., -(side(ctx) + 12.) / 2. - bias])
             .show(ctx, |ui| {
                 let frame =
                     crate::game_app::menu_frame().inner_margin(if compact { 10 } else { 16 });
                 frame.show(ui, |ui| {
                     ui.set_width(width);
                     crate::game_app::menu_style(ui);
-                    ui.horizontal(|ui| {
-                        ui.heading(if width < 365. {
-                            "Creative"
-                        } else {
-                            "Creative inventory"
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if inventory::recipes(ui) {
-                                self.panel.guide = Some(guide::Guide::new());
+                    let switched = self.tab.show(ui, compact);
+                    if switched {
+                        // Switching to a category should reveal its first row even
+                        // when the last search matched nothing.
+                        self.query.clear();
+                    }
+                    let input = ui
+                        .horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.;
+                            let available = ui.available_width();
+                            if available >= 332. {
+                                ui.label(egui::RichText::new(self.tab.label()).strong().size(17.));
                             }
-                        });
-                    });
-                    let input = ui.add(
-                        egui::TextEdit::singleline(&mut self.query)
-                            .hint_text("Find a block or item")
-                            .desired_width(f32::INFINITY)
-                            .margin(egui::Margin::symmetric(8, 6)),
-                    );
+                            let input = ui.add(
+                                egui::TextEdit::singleline(&mut self.query)
+                                    .hint_text(if available < 332. {
+                                        self.tab.label()
+                                    } else {
+                                        "Find a block or item"
+                                    })
+                                    .desired_width((ui.available_width() - 93.).max(50.))
+                                    .margin(egui::Margin::symmetric(6, 5)),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if inventory::recipes(ui) {
+                                        self.panel.guide = Some(guide::Guide::new());
+                                    }
+                                },
+                            );
+                            input
+                        })
+                        .inner;
                     self.typing = input.has_focus();
-                    let update = input.changed();
+                    let update = input.changed() || switched;
                     if update {
                         self.press = None;
                     }
@@ -341,8 +356,8 @@ impl Palette {
                     let cols = 9usize;
                     let side = ((width - 28.) / cols as f32).floor();
                     // End the viewport on a whole row. Reserve separate space for the belt.
-                    let available = height - if compact { 211. } else { 268. };
-                    let rows = (available / (side + 2.)).floor().clamp(1., 6.);
+                    let available = height - if compact { 206. } else { 282. + bias * 2. };
+                    let rows = (available / (side + 2.)).floor().clamp(1., 5.);
                     ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
                     let mut scroll = egui::ScrollArea::vertical()
                         .max_height(rows * (side + 2.) - 2.)
@@ -351,10 +366,12 @@ impl Palette {
                         scroll = scroll.vertical_scroll_offset(0.);
                     }
                     ui.spacing_mut().item_spacing = egui::vec2(2., 2.);
-                    if self.entries.is_empty() {
-                        ui.label("No matches");
-                    }
-                    scroll.show_rows(ui, side, self.entries.len().div_ceil(cols), |ui, rows| {
+                    let count = self.entries.len().div_ceil(cols).max(1);
+                    scroll.show_rows(ui, side, count, |ui, rows| {
+                        if self.entries.is_empty() {
+                            ui.label("No matches in this tab");
+                            return;
+                        }
                         for row in rows {
                             ui.horizontal(|ui| {
                                 for (index, stack, label) in
@@ -362,12 +379,12 @@ impl Palette {
                                 {
                                     let (r, response) = ui
                                         .allocate_exact_size(egui::Vec2::splat(side), slot_sense());
-                                    let color = if response.hovered() || response.has_focus() {
-                                        Color32::from_rgb(119, 78, 64)
-                                    } else {
-                                        Color32::from_rgb(48, 49, 69)
-                                    };
-                                    ui.painter().rect_filled(r, 0., color);
+                                    crate::game_app::slot_well(
+                                        ui.painter(),
+                                        r,
+                                        response.hovered() || response.has_focus(),
+                                        false,
+                                    );
                                     crate::item_art::icon(
                                         ui.painter(),
                                         r.shrink(side * 0.12),
@@ -488,17 +505,13 @@ pub fn hud(
     }
     if actor.vitals.health == 0 {
         let mut cmd = None;
-        egui::Window::new("You died")
-            .anchor(Align2::CENTER_CENTER, [0., 0.])
-            .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| {
-                if actor.mode != rustcraft_survival::progress::Mode::Hardcore
-                    && ui.button("Respawn").clicked()
-                {
-                    cmd = Some(Command::Respawn);
-                }
-            });
+        crate::game_app::dialog(ctx, "You died", 284., |ui| {
+            if actor.mode != rustcraft_survival::progress::Mode::Hardcore
+                && crate::game_app::primary(ui, "Respawn")
+            {
+                cmd = Some(Command::Respawn);
+            }
+        });
         return cmd;
     }
     if matches!(actor.station, Station::Closed) {

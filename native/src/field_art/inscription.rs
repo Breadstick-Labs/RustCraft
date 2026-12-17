@@ -110,104 +110,111 @@ impl Inscription {
                 self.confirm_discard = true;
             }
         }
-        egui::Window::new("Edit sign")
-            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-            .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.set_max_width(268.);
-                ui.add_enabled_ui(self.pending.is_none(), |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        for i in 0..4 {
-                            let changed = if self.draft[i] != self.original[i] {
-                                "*"
-                            } else {
-                                ""
-                            };
-                            ui.selectable_value(
-                                &mut self.row,
-                                i,
-                                format!("Line {}{changed}", i + 1),
-                            );
-                        }
-                    });
-                    let row = self.row;
-                    let field = ui.add(
-                        egui::TextEdit::singleline(&mut self.draft[row])
-                            .id(egui::Id::new(("sign_line", p, row)))
-                            .desired_width(240.),
-                    );
-                    if field.changed() {
-                        self.retry = false;
-                        self.confirm_discard = false;
-                    }
-                    let enter = field.lost_focus() && ctx.input(|i| i.key_pressed(Key::Enter));
-                    let conflict = self.original[row] != lines[row];
-                    let fits = valid(&self.draft[row]);
-                    if conflict {
-                        ui.colored_label(
-                            Color32::YELLOW,
-                            format!("Sign changed to “{}”", lines[row]),
-                        );
-                        ui.horizontal(|ui| {
-                            if ui.button("Use sign text").clicked() {
-                                self.draft[row].clone_from(&lines[row]);
-                                self.original[row].clone_from(&lines[row]);
-                            }
-                            if ui.button("Keep my edit").clicked() {
-                                self.original[row].clone_from(&lines[row]);
-                            }
-                        });
-                    } else if !fits {
-                        ui.colored_label(
-                            Color32::LIGHT_RED,
-                            "Use up to 15 characters on one line.",
-                        );
-                    } else if self.retry {
-                        ui.colored_label(
-                            Color32::YELLOW,
-                            "Save unconfirmed. Check your aim and retry.",
-                        );
-                    }
-                    ui.horizontal(|ui| {
-                        let can_save = fits && !conflict;
-                        save = ui
-                            .add_enabled(
-                                can_save && self.draft[row] != self.original[row],
-                                egui::Button::new("Save line"),
-                            )
-                            .clicked()
-                            || (enter && can_save);
-                        if ui
-                            .add_enabled(can_save, egui::Button::new("Done"))
-                            .clicked()
-                        {
-                            self.finishing = true;
-                        }
-                        if self.draft != self.original && ui.button("Cancel").clicked() {
-                            self.confirm_discard = true;
-                        }
-                    });
-                    if self.confirm_discard && self.draft != self.original {
-                        ui.label("Done saves all edits. Discard unsaved lines?");
-                        ui.horizontal(|ui| {
-                            discard = ui.button("Discard").clicked();
-                            if ui.button("Keep editing").clicked() {
-                                self.confirm_discard = false;
-                            }
-                        });
+        crate::game_app::dialog(ctx, "Edit sign", 354., |ui| {
+            ui.spacing_mut().item_spacing.x = 4.;
+            ui.add_enabled_ui(self.pending.is_none(), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for i in 0..4 {
+                        let changed = if self.draft[i] != self.original[i] {
+                            "*"
+                        } else {
+                            ""
+                        };
+                        ui.selectable_value(&mut self.row, i, format!("Line {}{changed}", i + 1));
                     }
                 });
-                if let Some((i, _)) = self.pending {
-                    ui.label(format!("Saving line {}…", i + 1));
+                let row = self.row;
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut self.draft[row])
+                        .id(egui::Id::new(("sign_line", p, row)))
+                        .desired_width(f32::INFINITY),
+                );
+                if field.changed() {
+                    self.retry = false;
+                    self.confirm_discard = false;
                 }
-                for line in &self.draft {
+                let enter = field.lost_focus() && ctx.input(|i| i.key_pressed(Key::Enter));
+                let conflict = self.original[row] != lines[row];
+                let fits = valid(&self.draft[row]);
+                if conflict {
+                    ui.colored_label(Color32::YELLOW, format!("Sign changed to “{}”", lines[row]));
+                    ui.horizontal(|ui| {
+                        if ui.button("Use sign text").clicked() {
+                            self.draft[row].clone_from(&lines[row]);
+                            self.original[row].clone_from(&lines[row]);
+                        }
+                        if ui.button("Keep my edit").clicked() {
+                            self.original[row].clone_from(&lines[row]);
+                        }
+                    });
+                } else if !fits {
+                    ui.colored_label(Color32::LIGHT_RED, "Use up to 15 characters on one line.");
+                } else if self.retry {
                     ui.colored_label(
-                        Color32::from_rgb(225, 193, 145),
-                        line.chars().take(15).collect::<String>(),
+                        Color32::YELLOW,
+                        "Save unconfirmed. Check your aim and retry.",
                     );
                 }
+                ui.horizontal_wrapped(|ui| {
+                    let can_save = fits && !conflict;
+                    save = ui
+                        .add_enabled(
+                            can_save && self.draft[row] != self.original[row],
+                            egui::Button::new("Save line"),
+                        )
+                        .clicked()
+                        || (enter && can_save);
+                    if ui
+                        .add_enabled(can_save, egui::Button::new("Done"))
+                        .clicked()
+                    {
+                        self.finishing = true;
+                    }
+                    if self.draft != self.original && ui.button("Cancel").clicked() {
+                        self.confirm_discard = true;
+                    }
+                });
+                if self.confirm_discard && self.draft != self.original {
+                    ui.label("Done saves all edits. Discard unsaved lines?");
+                    ui.horizontal(|ui| {
+                        discard = ui.button("Discard").clicked();
+                        if ui.button("Keep editing").clicked() {
+                            self.confirm_discard = false;
+                        }
+                    });
+                }
             });
+            if let Some((i, _)) = self.pending {
+                ui.label(format!("Saving line {}…", i + 1));
+            }
+            let pad = (ui.available_width() - 280.).max(0.) * 0.5;
+            ui.horizontal(|ui| {
+                ui.add_space(pad);
+                egui::Frame::new()
+                    .fill(Color32::from_rgb(133, 86, 52))
+                    .stroke(egui::Stroke::new(2_f32, Color32::from_rgb(73, 44, 35)))
+                    .inner_margin(5)
+                    .show(ui, |ui| {
+                        ui.set_width(256.);
+                        ui.vertical_centered(|ui| {
+                            ui.spacing_mut().item_spacing.y = 0.;
+                            for (i, line) in self.draft.iter().enumerate() {
+                                let color = if self.row == i {
+                                    Color32::from_rgb(255, 225, 139)
+                                } else {
+                                    Color32::WHITE
+                                };
+                                ui.colored_label(
+                                    color,
+                                    egui::RichText::new(line.chars().take(15).collect::<String>())
+                                        .monospace()
+                                        .size(16.),
+                                );
+                            }
+                        });
+                    });
+            });
+        });
         if discard {
             self.closing = true;
             return Some(Command::Close);

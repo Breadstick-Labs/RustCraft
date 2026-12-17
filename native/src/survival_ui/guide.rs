@@ -198,6 +198,7 @@ fn item_row(ui: &mut Ui, stack: Stack, label: &str, caption: &str) -> bool {
             Color32::from_rgb(49, 50, 69)
         },
     );
+    crate::game_app::control_edges(&response, ui);
     let at = rect.left_center();
     crate::item_art::icon(
         painter,
@@ -253,7 +254,7 @@ fn detail(
         }
     });
     if entry.recipes.is_empty() {
-        ui.weak("No crafting or furnace recipe.");
+        ui.colored_label(crate::game_app::HINT, "No crafting or furnace recipe.");
     }
     let options = if page.uses {
         &entry.uses
@@ -293,10 +294,10 @@ fn detail(
                 ui.colored_label(GOLD, "Fire drops no item. Chain armor is in Creative.");
             }
             if plan.shapeless {
-                ui.weak("Any arrangement");
+                ui.colored_label(crate::game_app::HINT, "Any arrangement");
             }
             if plan.side == 1 {
-                ui.weak("Add fuel such as coal.");
+                ui.colored_label(crate::game_app::HINT, "Add fuel such as coal.");
             }
             if let Some(stack) = diagram(ui, plan, page.uses) {
                 link = Some(stack);
@@ -346,29 +347,8 @@ fn diagram(ui: &mut Ui, plan: &Plan, uses: bool) -> Option<Stack> {
                 Sense::hover()
             },
         );
-        let hot = enabled && response.hovered();
-        ui.painter().rect_filled(
-            r,
-            2.,
-            if hot {
-                Color32::from_rgb(112, 74, 62)
-            } else {
-                Color32::from_rgb(43, 44, 61)
-            },
-        );
-        ui.painter().rect_stroke(
-            r,
-            2.,
-            (
-                1.,
-                if id == 9 {
-                    GOLD
-                } else {
-                    Color32::from_rgb(91, 87, 103)
-                },
-            ),
-            egui::StrokeKind::Inside,
-        );
+        let hot = enabled && (response.hovered() || response.has_focus());
+        crate::game_app::slot_well(ui.painter(), r, hot, id == 9);
         if let Some(s) = stack {
             paint_slot(ui.painter(), r, Slot::CraftResult, Some(s));
             if enabled && response.clicked() {

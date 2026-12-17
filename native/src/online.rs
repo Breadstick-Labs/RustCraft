@@ -455,18 +455,12 @@ impl Online {
 
     pub fn panels(&mut self, ctx: &egui::Context) {
         ctx.request_repaint_after(Duration::from_millis(20));
-        egui::Window::new(if self.mode == Mode::Host {
-            "Host Game"
+        let title = if self.mode == Mode::Host {
+            "Host game"
         } else {
-            "Join Game"
-        })
-        .collapsible(false)
-        .resizable(true)
-        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-        .default_width(410.)
-        .max_height((ctx.screen_rect().height() - 32.).max(120.))
-        .vscroll(true)
-        .show(ctx, |ui| {
+            "Join game"
+        };
+        crate::game_app::dialog(ctx, title, 446., |ui| {
             if self.connection.is_none() {
                 field(ui, "Player name", &mut self.name);
                 if self.mode == Mode::Host {
@@ -502,8 +496,10 @@ impl Online {
                     if crate::game_app::primary(ui, "Start hosting") {
                         match self.host() {
                             Ok(config) => self.start(Route::Host {
-                                config: Box::new(config), mode: self.game_mode,
-                                structures: self.structures, browser: self.browser,
+                                config: Box::new(config),
+                                mode: self.game_mode,
+                                structures: self.structures,
+                                browser: self.browser,
                             }),
                             Err(e) => self.notice = format!("{e:#}"),
                         };
@@ -544,13 +540,11 @@ impl Online {
                     });
                     if crate::game_app::primary(ui, "Direct connect") {
                         match self.addr.parse::<SocketAddr>() {
-                            Ok(a) => {
-                                self.start(Route::Direct {
-                                    address: a,
-                                    code: self.code.clone(),
-                                    fingerprint: self.fingerprint.clone(),
-                                })
-                            }
+                            Ok(a) => self.start(Route::Direct {
+                                address: a,
+                                code: self.code.clone(),
+                                fingerprint: self.fingerprint.clone(),
+                            }),
                             Err(_) => self.notice = "Enter an IP address and port.".into(),
                         }
                     }

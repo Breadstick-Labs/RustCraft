@@ -322,7 +322,7 @@ impl Online {
     }
     pub fn join_menu(&mut self, ui: &mut egui::Ui, error: &mut String) {
         let back = ui.ctx().input(|i| i.key_pressed(egui::Key::Escape));
-        ui.heading("Join game");
+        crate::game_app::heading(ui, "Join game");
         ui.add_space(4.);
         if self.connection.is_none() {
             ui.label("Player name");

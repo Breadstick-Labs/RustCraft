@@ -160,7 +160,21 @@ pub struct Landscape {
     pub target: Option<([i32; 3], rustcraft_voxel::shape::Bounds)>,
 }
 
-impl CallbackTrait for Landscape {
+struct WorldView {
+    scene: Landscape,
+    paused: bool,
+}
+
+impl Landscape {
+    pub(crate) fn onscreen(self, paused: bool) -> impl CallbackTrait {
+        WorldView {
+            scene: self,
+            paused,
+        }
+    }
+}
+
+impl CallbackTrait for WorldView {
     fn prepare(
         &self,
         device: &wgpu::Device,
@@ -171,11 +185,16 @@ impl CallbackTrait for Landscape {
     ) -> Vec<wgpu::CommandBuffer> {
         let gpu = resources.get_mut::<TerrainGpu>().expect("GPU initialized");
 
-        self.upload_view(gpu, device, queue, gpu.actors.interpolation());
-        gpu.world_pass
-            .resize(device, screen.size_in_pixels, self.resolution);
+        self.scene
+            .upload_view(gpu, device, queue, gpu.actors.interpolation());
+        gpu.world_pass.resize(
+            device,
+            screen.size_in_pixels,
+            self.scene.resolution,
+            self.paused,
+        );
         if let Some(mut world) = gpu.world_pass.begin(encoder) {
-            self.draw(gpu, &mut world);
+            self.scene.draw(gpu, &mut world);
         }
         Vec::new()
     }
@@ -188,7 +207,7 @@ impl CallbackTrait for Landscape {
     ) {
         let gpu = resources.get::<TerrainGpu>().expect("GPU initialized");
         if !gpu.world_pass.present(pass) {
-            self.draw(gpu, pass);
+            self.scene.draw(gpu, pass);
         }
     }
 }

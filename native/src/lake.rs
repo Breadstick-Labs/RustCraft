@@ -132,7 +132,7 @@ impl Lake {
         );
         drop(registry);
         let painter = ctx.layer_painter(egui::LayerId::background());
-        painter.add(Callback::new_paint_callback(area, view));
+        painter.add(Callback::new_paint_callback(area, view.onscreen(false)));
         let fade = if preview.is_some() {
             0.
         } else {
