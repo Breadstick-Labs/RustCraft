@@ -109,21 +109,33 @@ pub(super) fn ice(x: u32, y: u32) -> Rgb {
 }
 
 pub(super) fn wool(x: u32, y: u32) -> Rgb {
-    // Overlap short curls around the tile edges. A few dark roots
-    // between clumps keep the nap visible through strong pigments.
-    let row = y.div_ceil(2) % 8;
-    let drift = grain(35, row, 8) % 3;
-    let u = (x + drift) % 16;
-    let curl = grain(35, u / 2, row);
-    let tip = (u + (curl >> 9)) % 2;
-    let level = match (y % 2, tip, curl % 7) {
-        (0, 0, 0 | 1) => 192,
-        (0, _, 0..=3) => 215,
-        (1, 1, 2..=5) => 251,
-        (_, 0, 2 | 6) => 228,
-        _ => 240,
-    };
+    // Blend fine fibres over broader clumps. The adjacent samples wrap
+    // across the tile seam so the nap continues onto the next block.
+    let fibre = |x: u32, y: u32| grain(35, x % 16, y % 16) >> 27;
+    let tuft = grain(35, x / 2, y / 2) % 35;
+    let here = fibre(x, y) + fibre(x, y + 1);
+    let next = fibre(x + 1, y) + fibre(x + 1, y + 1);
+    let level = (177 + (2 * here + next + tuft) / 2).min(252) as u8;
     [level, level + 3, level + 2]
+}
+
+#[test]
+fn wool_keeps_tuft_contrast_without_alternating_stripes() {
+    let mut rows = [0u32; 2];
+    let mut columns = [0u32; 2];
+    let mut range = (u8::MAX, u8::MIN);
+    for y in 0..16 {
+        for x in 0..16 {
+            let level = wool(x, y)[0];
+            rows[y as usize % 2] += u32::from(level);
+            columns[x as usize % 2] += u32::from(level);
+            range = (range.0.min(level), range.1.max(level));
+        }
+    }
+    assert!(range.1 - range.0 >= 45);
+    for [even, odd] in [rows, columns] {
+        assert!(even.abs_diff(odd) < 4 * 128);
+    }
 }
 
 pub(super) fn quilt(face: u32, x: u32, y: u32) -> Rgb {
