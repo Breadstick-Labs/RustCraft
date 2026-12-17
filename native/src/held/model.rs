@@ -251,13 +251,11 @@ fn bow(out: &mut Vec<Vertex>, pose: Option<u8>) {
         let tip = Vec3::new(3.2 + draw * 1.5, sign * (9.5 - draw), 0.);
         segment(Vec3::ZERO, mid, 0.64, wood);
         segment(mid, tip, 0.5, wood);
+        segment(mid.lerp(tip, 0.82), tip, 0.55, [0.39, 0.23, 0.14]);
         segment(tip, nock, 0.1, string);
     }
     segment(-Vec3::Y * 1.7, Vec3::Y * 1.7, 0.77, [0.31, 0.19, 0.12]);
     if pose.is_some() {
-        let end = nock - Vec3::X * 15.;
-        segment(end, nock, 0.16, wood);
-        segment(end, end + Vec3::X * 1.4, 0.5, [0.69, 0.74, 0.75]);
-        segment(nock - Vec3::X * 2., nock, 0.44, string);
+        avatars::projectiles::nocked_arrow(out, nock);
     }
 }

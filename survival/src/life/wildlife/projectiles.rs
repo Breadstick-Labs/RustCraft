@@ -105,7 +105,7 @@ impl Life {
             else {
                 continue;
             };
-            if e.age > 100 {
+            if e.age > 100 || e.health == 0 {
                 e.health = 0;
                 continue;
             }
@@ -113,18 +113,31 @@ impl Life {
                 continue;
             }
             let start = e.at;
-            e.at = std::array::from_fn(|axis| start[axis] + velocity[axis]);
-            velocity[1] -= 0.008;
-            e.body = Body::Missile { velocity, arrow };
+            let wall = if arrow {
+                arrows::contact(w, start, velocity)
+            } else {
+                None
+            };
+            e.at = wall.as_ref().map_or_else(
+                || std::array::from_fn(|axis| start[axis] + velocity[axis]),
+                |hit| hit.at,
+            );
             if let Some(post) = leads::crossed_knot(&self.leads, w, start, e.at) {
                 knots.push(post);
                 e.health = 0;
                 continue;
             }
-            if !clear_line(w, start, e.at) {
+            if let Some(hit) = wall {
+                self.lodged_arrows.push(hit.lodge(e, false));
                 e.health = 0;
                 continue;
             }
+            if !arrow && !clear_line(w, start, e.at) {
+                e.health = 0;
+                continue;
+            }
+            velocity[1] -= 0.008;
+            e.body = Body::Missile { velocity, arrow };
             if let Some(target) = enemies.iter().find(|m| {
                 (!arrow || m.kind == Creature::Creeper)
                     && dist(above(m.at, 0.8), e.at) < 0.65

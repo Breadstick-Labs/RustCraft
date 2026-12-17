@@ -8,6 +8,7 @@ use rustcraft_voxel::{
 use serde::{Deserialize, Serialize};
 
 mod activity;
+mod arrows;
 mod collection;
 pub use collection::{Collected, Collection};
 mod gesture;
@@ -272,6 +273,8 @@ pub struct Life {
     #[serde(default)]
     pub rules: crate::rules::ServerRules,
     pub entities: Vec<Entity>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lodged_arrows: Vec<arrows::Lodged>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     leads: Vec<leads::Link>,
     // Only the host advances loose items. Clients see their ordinary positions.
@@ -563,6 +566,7 @@ impl Life {
         let residents = self
             .entities
             .iter()
+            .chain(self.lodged_arrows.iter().map(|shot| &shot.arrow))
             .chain(self.defeated.iter().map(|(_, e)| e))
             .filter(|e| dist(e.at, feet) < 96. * 96.)
             .cloned()
@@ -754,6 +758,7 @@ impl Life {
         }
         self.reconcile_saddles();
         self.release_detached(w);
+        self.tick_lodged(w);
         self.step_observed_machines(
             w,
             players,
@@ -1001,6 +1006,7 @@ impl Life {
     }
 
     fn collect_drops(&mut self, a: &mut Explorer, feet: Point) {
+        self.collect_arrows(a, feet);
         self.entities.retain_mut(|e| {
             if e.health == 0 {
                 return false;

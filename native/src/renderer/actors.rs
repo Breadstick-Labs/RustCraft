@@ -12,7 +12,7 @@ use super::{
     ActorFrame,
     columns::Columns,
     debris::{Burst, Chip},
-    motion::{Instance, Motion},
+    motion::{Arrows, Instance, Motion},
     pipeline::{Bindings, Pipelines},
 };
 use crate::{
@@ -240,6 +240,7 @@ pub(super) struct Actors {
     capture: capture::Cast,
     motion: HashMap<u64, Motion>,
     previous_motion: HashMap<u64, Motion>,
+    arrows: Arrows,
     offsets: Vec<[f32; 4]>,
 
     instance_buffer: wgpu::Buffer,
@@ -267,6 +268,7 @@ impl Actors {
             capture: Default::default(),
             motion: HashMap::new(),
             previous_motion: HashMap::new(),
+            arrows: Arrows::default(),
             offsets: Vec::new(),
             staging: Vec::with_capacity(MAX_ACTORS),
             instance_buffer: device.create_buffer(&wgpu::BufferDescriptor {
@@ -454,6 +456,7 @@ impl Actors {
     }
 
     fn begin_entities(&mut self) {
+        self.arrows.advance();
         std::mem::swap(&mut self.previous_motion, &mut self.motion);
         self.motion.clear();
         for herd in self.creature_models.values_mut() {
@@ -509,7 +512,19 @@ impl Actors {
             }
         } else {
             avatars::append_entity(vertices, entity, self.ornate);
-            if let Body::FallingBlock { descent, .. } = entity.body {
+            if let Some((velocity, age)) = entity.arrow_sample() {
+                // Sample the exposed shaft, outside the supporting block.
+                let velocity = glam::Vec3::from(velocity);
+                let shaft = glam::Vec3::from(entity.at) - velocity.normalize_or_zero() * 0.4;
+                columns.illuminate_at(&mut vertices[start..], shaft.to_array());
+                if blend
+                    && let Some(offset) =
+                        self.arrows
+                            .offset(entity, velocity, age, frame.tick, frame.listener)
+                {
+                    interpolate(&mut vertices[start..], &mut self.offsets, offset);
+                }
+            } else if let Body::FallingBlock { descent, .. } = entity.body {
                 columns.illuminate_at(&mut vertices[start..], entity.at);
                 if blend {
                     interpolate(
@@ -652,6 +667,7 @@ impl Actors {
         self.dynamic_mesh = None;
         self.motion.clear();
         self.previous_motion.clear();
+        self.arrows = Arrows::default();
         self.offsets.clear();
         self.actor_vertices = Vec::new();
         self.staging.clear();

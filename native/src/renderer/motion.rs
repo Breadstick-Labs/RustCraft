@@ -1,6 +1,74 @@
 //! Interpolate consecutive creature and item snapshots. Creatures share
 //! geometry across instances. Loose items only need the previous position.
 use glam::{Vec2, Vec3};
+use rustcraft_survival::life::{Body, Entity};
+use std::collections::HashMap;
+
+/// Keep arrows separate from the short-distance walk and pickup filters.
+/// A full draw travels three blocks per tick. The final step can stop
+/// anywhere along that segment when the point strikes a face.
+struct Arrow {
+    at: Vec3,
+    velocity: Vec3,
+    tick: u64,
+    age: u32,
+    skeleton: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Arrows {
+    current: HashMap<u64, Arrow>,
+    previous: HashMap<u64, Arrow>,
+}
+
+impl Arrows {
+    pub fn advance(&mut self) {
+        std::mem::swap(&mut self.previous, &mut self.current);
+        self.current.clear();
+    }
+
+    pub fn offset(
+        &mut self,
+        e: &Entity,
+        velocity: Vec3,
+        age: u32,
+        tick: u64,
+        listener: [f32; 3],
+    ) -> Option<[f32; 4]> {
+        let at = Vec3::from(e.at);
+        let skeleton = matches!(e.body, Body::Missile { .. });
+        self.current.insert(
+            e.id,
+            Arrow {
+                at,
+                velocity,
+                tick,
+                age,
+                skeleton,
+            },
+        );
+        let prior = self.previous.get(&e.id)?;
+        if prior.skeleton != skeleton
+            || prior.tick.checked_add(1) != Some(tick)
+            || prior.age.checked_add(1) != Some(age)
+        {
+            return None;
+        }
+        let step = at - prior.at;
+        // Never sweep the shaft through the camera at release. Reject
+        // stale IDs and impulses inconsistent with the previous vector.
+        let eye = Vec3::from(listener) + Vec3::Y * 1.62;
+        if prior.at.distance_squared(eye) < 1.
+            || step.dot(velocity) <= 0.
+            || step.dot(prior.velocity) <= 0.
+        {
+            return None;
+        }
+        let fraction = (step.dot(prior.velocity) / prior.velocity.length_squared()).min(1.);
+        step.abs_diff_eq(prior.velocity * fraction, 0.01)
+            .then(|| (-step).extend(0.).to_array())
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -110,4 +178,73 @@ fn motion_interpolates_walks_but_snaps_teleports_and_expires_damage() {
     assert_eq!(warp.previous, warp.at);
     assert_eq!(warp.lighting, 42);
     assert_eq!(warp.stride, 0.);
+}
+
+#[test]
+fn arrow_interpolation_only_follows_a_continuous_visible_flight() {
+    let mut shots = Arrows::default();
+    let mut life = rustcraft_survival::life::Life::default();
+    life.entity(
+        [0., 1.62, 0.],
+        Body::Thrown {
+            velocity: [3., 0., 0.],
+            item: 262,
+        },
+        1,
+    );
+    let mut e = life.entities.pop().unwrap();
+    let mut age = 0;
+    let forward = Vec3::X * 3.;
+    let camera = [4., 0., 8.];
+    assert_eq!(shots.offset(&e, forward, age, 1, camera), None);
+    shots.advance();
+    age = 1;
+    e.at[0] = 3.;
+    assert_eq!(shots.offset(&e, forward, age, 2, [0.; 3]), None);
+    assert_eq!(
+        shots.offset(&e, forward, age, 2, camera),
+        Some([-3., 0., 0., 0.])
+    );
+    shots.advance();
+    age = 2;
+    e.at[0] = 3.25;
+    assert_eq!(
+        shots.offset(&e, forward, age, 3, camera),
+        Some([-0.25, 0., 0., 0.])
+    );
+    assert_eq!(shots.offset(&e, forward, age, 4, camera), None);
+    assert_eq!(shots.offset(&e, forward, age, 2, camera), None);
+    assert_eq!(shots.offset(&e, -forward, age, 3, camera), None);
+    e.at[2] = 1.;
+    assert_eq!(shots.offset(&e, forward, age, 3, camera), None);
+    e.at[2] = 0.;
+    age = 0;
+    assert_eq!(shots.offset(&e, forward, age, 3, camera), None);
+    age = 2;
+    e.body = Body::Missile {
+        arrow: true,
+        velocity: forward.to_array(),
+    };
+    assert_eq!(shots.offset(&e, forward, age, 3, camera), None);
+    shots.advance();
+    assert_eq!(shots.offset(&e, forward, age, 4, camera), None);
+    age = 3;
+    assert_eq!(shots.offset(&e, forward, age, 4, camera), None);
+    age = 4;
+    e.at[0] = 4.;
+    shots.advance();
+    assert_eq!(
+        shots.offset(&e, forward, age, 5, camera),
+        Some([-0.75, 0., 0., 0.])
+    );
+    shots.advance();
+    shots.advance(); // absent from a snapshot
+    age = 5;
+    e.at[0] = 5.;
+    assert_eq!(shots.offset(&e, forward, age, 6, camera), None);
+    shots = Arrows::default(); // reconnect
+    shots.advance();
+    age = 6;
+    e.at[0] = 6.;
+    assert_eq!(shots.offset(&e, forward, age, 7, camera), None);
 }

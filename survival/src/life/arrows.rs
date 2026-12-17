@@ -1,0 +1,186 @@
+//! The live projectile owns damage. A lodged arrow keeps its impact vector
+//! for the renderer, outside the lists of missiles and loose, merging stacks.
+use super::*;
+use rustcraft_voxel::{player::can_collect, shape};
+
+const LIFETIME: u32 = 60 * 20;
+const SETTLE: u32 = 10;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct Lodged {
+    pub(super) arrow: Entity,
+    support: Cell,
+    recoverable: bool,
+    settled: u32,
+}
+
+pub(super) struct Contact {
+    pub(super) fraction: f32,
+    pub(super) at: Point,
+    support: Cell,
+}
+
+impl Entity {
+    /// Velocity and flight age stay fixed at the last sample after a hit.
+    /// Clients can interpolate a shot without changing the entity format.
+    pub fn arrow_sample(&self) -> Option<(Point, u32)> {
+        match self.body {
+            Body::Thrown {
+                item: 262,
+                velocity,
+            }
+            | Body::Missile {
+                arrow: true,
+                velocity,
+            } => Some((velocity, self.age)),
+            _ => None,
+        }
+    }
+}
+
+impl Contact {
+    pub(super) fn lodge(self, shot: &Entity, recoverable: bool) -> Lodged {
+        Lodged {
+            arrow: Entity {
+                at: self.at,
+                // Keep the final flight sample continuous for clients.
+                age: shot.age.saturating_add(1),
+                ..shot.clone()
+            },
+            support: self.support,
+            recoverable,
+            settled: 0,
+        }
+    }
+}
+
+fn collision(p: Cell, mut get: impl FnMut(Cell) -> Option<Block>) -> Option<shape::Shape> {
+    let block = get(p)?;
+    let [x, y, z] = p;
+    let mut neighbors = [Block::Air; 4];
+    if shape::connected(block) {
+        for (neighbor, [dx, dz]) in neighbors.iter_mut().zip([[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+            *neighbor = get([x.checked_add(dx)?, y, z.checked_add(dz)?])?;
+        }
+    }
+    Some(shape::at(block, neighbors, true))
+}
+
+/// Sweep the exact segment through the nearby collision boxes. The extra
+/// row accounts for fences extending above the cell that supports them.
+pub(super) fn contact(w: &mut World, start: Point, velocity: Point) -> Option<Contact> {
+    // Air drag bounds terminal fall at 5 blocks/tick. Avoid unbounded
+    // cell searches on invalid vectors from older or edited saves.
+    if velocity.iter().any(|v| !v.is_finite() || v.abs() > 8.)
+        || start
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() >= i32::MAX as f32)
+    {
+        return None;
+    }
+    let end = std::array::from_fn(|i| start[i] + velocity[i]);
+    let a = cell(start);
+    let b = cell(end);
+    let [xs, ys, zs] = std::array::from_fn(|i| a[i].min(b[i])..=a[i].max(b[i]));
+    let mut nearest = None;
+    for y in ys.start().saturating_sub(1)..=*ys.end() {
+        for x in xs.clone() {
+            for z in zs.clone() {
+                let p = [x, y, z];
+                let origin: Point = std::array::from_fn(|i| start[i] - p[i] as f32);
+                let Some(shape) = collision(p, |p| Some(at(w, p))) else {
+                    continue;
+                };
+                for bounds in shape.parts() {
+                    if y < *ys.start() && bounds.max[1] <= 16 {
+                        continue;
+                    }
+                    if let Some(t) = bounds.ray(origin.into(), velocity.into(), 1.)
+                        && (t > 0.
+                            || !(0..3).any(|i| {
+                                velocity[i] < 0. && origin[i] <= bounds.min[i] as f32 / 16.
+                                    || velocity[i] > 0. && origin[i] >= bounds.max[i] as f32 / 16.
+                            }))
+                        && nearest
+                            .as_ref()
+                            .is_none_or(|hit: &Contact| t < hit.fraction)
+                    {
+                        nearest = Some(Contact {
+                            fraction: t,
+                            at: std::array::from_fn(|i| start[i] + velocity[i] * t),
+                            support: p,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    nearest
+}
+
+impl Life {
+    pub(super) fn tick_lodged(&mut self, w: &World) {
+        let mut released = Vec::new();
+        self.lodged_arrows.retain_mut(|shot| {
+            let e = &shot.arrow;
+            shot.settled = shot.settled.saturating_add(1);
+            if shot.settled >= LIFETIME {
+                return false;
+            }
+            // Don't load terrain just to check a dormant shot. This
+            // includes neighboring columns for connected blocks.
+            let Some(shape) = collision(shot.support, |p| w.loaded_block(p)) else {
+                return true;
+            };
+            let local: Point = std::array::from_fn(|i| e.at[i] - shot.support[i] as f32);
+            let supported = shape.parts().iter().any(|bounds| {
+                bounds.overlaps(
+                    local.map(|n| n - 0.001).into(),
+                    local.map(|n| n + 0.001).into(),
+                )
+            });
+            if !supported && shot.recoverable {
+                released.push(e.at);
+            }
+            supported
+        });
+        for p in released {
+            self.drop_stack(p, Stack::one(262));
+        }
+    }
+
+    pub(super) fn collect_arrows(&mut self, a: &mut Explorer, feet: Point) {
+        self.lodged_arrows.retain(|shot| {
+            let e = &shot.arrow;
+            if shot.settled < SETTLE || !can_collect(feet, e.at) {
+                return true;
+            }
+            if !shot.recoverable {
+                // Only the Creative player can clear a cost-free shot.
+                // A skeleton's arrow never contributes to inventory.
+                return !matches!(e.body, Body::Thrown { .. })
+                    || a.mode != crate::progress::Mode::Creative;
+            }
+            let stack = Stack::one(262);
+            if a.pack.items.insert(stack).is_some() {
+                return true;
+            }
+            a.journal.picked_up(stack.id);
+            self.receipts.record(
+                self.time,
+                a.owner,
+                e.at,
+                feet,
+                Collected::Item {
+                    entity: e.id,
+                    stack,
+                    complete: true,
+                },
+            );
+            false
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests;

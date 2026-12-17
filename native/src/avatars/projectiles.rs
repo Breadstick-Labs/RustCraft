@@ -290,6 +290,24 @@ fn round(out: &mut Vec<Vertex>, model: Model, ornate: bool) {
     }
 }
 
+// The simulation tracks the point of contact. Bury only the end of the
+// broadhead so an impact leaves the length of the shaft outside the wall.
+const POINT: f32 = 0.04;
+const NOCK: f32 = 0.84;
+
+pub(crate) fn nocked_arrow(out: &mut Vec<Vertex>, nock: Vec3) {
+    // The held bow is measured in texels and faces -X. Keep the same
+    // silhouette from the instant it touches the string to its first hit.
+    let scale = 16. / (POINT + NOCK);
+    let turn = Mat3::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    Model::Arrow.append(
+        out,
+        (nock - Vec3::X * (NOCK * scale)).to_array(),
+        turn * scale,
+        false,
+    );
+}
+
 fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ornate: bool) {
     let (wood, tip, feather, band) = match (ornate, skeleton) {
         (false, false) => (
@@ -317,58 +335,61 @@ fn arrow(out: &mut Vec<Vertex>, skeleton: bool, ornate: bool) {
             [0.84, 0.35, 0.22],
         ),
     };
-    block(out, [0., 0., 0.041], [0.014, 0.014, 0.199], wood);
-    for z in [-0.139, 0.121, 0.214] {
-        block(out, [0., 0., z], [0.017, 0.017, 0.009], band);
+    block(out, [0., 0., 0.45], [0.022, 0.022, NOCK - 0.45], wood);
+    for z in [0.106, 0.565, 0.81] {
+        block(out, [0., 0., z], [0.028, 0.028, 0.016], band);
     }
-    // Four planes catch different shades even from directly ahead.
+    // Beveled steel broadhead and darker socket.
     let [width, height] = match (ornate, skeleton) {
-        (false, false) => [0.029, 0.043],
-        (false, true) => [0.033, 0.037],
-        (true, false) => [0.043, 0.057],
-        (true, true) => [0.037, 0.062],
+        (false, false) => [0.053, 0.082],
+        (false, true) => [0.058, 0.071],
+        (true, false) => [0.061, 0.094],
+        (true, true) => [0.052, 0.102],
     };
     let rim = [
-        Vec3::new(0., height, -0.159),
-        Vec3::new(width, 0., -0.159),
-        Vec3::new(0., -height, -0.159),
-        Vec3::new(-width, 0., -0.159),
+        Vec3::new(0., height, 0.062),
+        Vec3::new(width, 0., 0.062),
+        Vec3::new(0., -height, 0.062),
+        Vec3::new(-width, 0., 0.062),
     ];
     for i in 0..4 {
         let a = rim[i];
         let b = rim[(i + 1) % 4];
         for (points, tone) in [
-            ([a, b, Vec3::NEG_Z * 0.251], [1.11, 0.81, 0.68, 0.96][i]),
-            ([b, a, Vec3::NEG_Z * 0.135], 0.56),
+            ([a, b, Vec3::NEG_Z * POINT], [1.28, 0.89, 0.72, 1.06][i]),
+            ([b, a, Vec3::Z * 0.099], 0.56),
         ] {
             face(out, points, tip.map(|v: f32| (v * tone).min(1.)));
         }
     }
     for sign in [-1., 1.] {
-        // Split the wood grain into a short and a long run.
-        for (z, half, y, light) in [(-0.064, 0.038, 0.005, 0.97), (0.047, 0.025, -0.004, 0.68)] {
+        for (z, half, y, light) in [(0.23, 0.082, 0.008, 1.30), (0.411, 0.055, -0.009, 0.68)] {
             mark(
                 out,
-                Vec3::new(0.0145 * sign, y, z),
-                Vec3::Y * 0.003,
+                Vec3::new(0.0225 * sign, y, z),
+                Vec3::Y * 0.005,
                 Vec3::Z * (half * sign),
                 wood.map(|c| c * light),
             );
         }
-        let crest = if ornate { 0.043 } else { 0.034 };
-        let fringe = feather.map(|c| c * if skeleton { 0.73 } else { 0.86 });
+    }
+    // Four swept, stepped vanes read as a pale diagonal cross from
+    // directly behind. The narrower lower step exposes the binding.
+    let first = out.len();
+    let fringe = feather.map(|c| c * if skeleton { 0.69 } else { 0.83 });
+    let crest = if ornate { 0.103 } else { 0.094 };
+    for sign in [-1., 1.] {
         for (z, lift, length, depth, color) in [
-            (0.164, 0.021, 0.036, 0.006, feather),
-            (0.193, crest, 0.025, 0.005, fringe),
+            (0.676, 0.046, 0.093, 0.014, feather),
+            (0.73, crest, 0.062, 0.012, fringe),
         ] {
-            block(out, [0., lift * sign, z], [depth, 0.015, length], color);
-            block(
-                out,
-                [lift * sign, 0., z],
-                [0.015, depth, length],
-                color.map(|c| c * 0.82),
-            );
+            block(out, [0., lift * sign, z], [depth, 0.029, length], color);
+            block(out, [lift * sign, 0., z], [0.029, depth, length], color);
         }
+    }
+    let cant = Mat3::from_rotation_z(std::f32::consts::FRAC_PI_4);
+    for vertex in &mut out[first..] {
+        vertex.pos = (cant * Vec3::from(vertex.pos)).to_array();
     }
 }
 
@@ -745,7 +766,10 @@ mod tests {
         let at = Vec3::new(8.5, 71., -3.5);
         for dir in [
             Vec3::X,
+            Vec3::NEG_X,
             Vec3::Y,
+            Vec3::NEG_Y,
+            Vec3::Z,
             Vec3::NEG_Z,
             Vec3::new(-1., -2., 3.),
             Vec3::ZERO,
@@ -770,9 +794,42 @@ mod tests {
                     let nose = vertices
                         .iter()
                         .map(|v| Vec3::from(v.pos) - at)
-                        .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+                        .max_by(|a, b| a.dot(forward).total_cmp(&b.dot(forward)))
                         .unwrap();
-                    assert!(nose.normalize().abs_diff_eq(forward, 0.0001));
+                    assert!(nose.abs_diff_eq(forward * POINT, 0.0001));
+                    let tail = vertices
+                        .iter()
+                        .map(|v| (at - Vec3::from(v.pos)).dot(forward))
+                        .fold(0., f32::max);
+                    assert!((tail - NOCK).abs() < 0.0001);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_nock_tracks_the_draw_and_the_rear_cross_spans_four_quadrants() {
+        for x in [3.2, 6.95, 10.7] {
+            let mut out = Vec::new();
+            nocked_arrow(&mut out, Vec3::X * x);
+            let rear = out
+                .iter()
+                .map(|v| v.pos[0])
+                .fold(f32::NEG_INFINITY, f32::max);
+            assert!((rear - x).abs() < 0.0001);
+            assert!(
+                out.iter()
+                    .any(|v| Vec3::from(v.pos).abs_diff_eq(Vec3::X * (x - 16.), 0.0001))
+            );
+        }
+        for model in [Model::Arrow, Model::SkeletonArrow] {
+            for ornate in [false, true] {
+                for x in [-1., 1.] {
+                    for y in [-1., 1.] {
+                        assert!(model.mesh(ornate).iter().any(|v| v.pos[2] > 0.6
+                            && v.pos[0] * x > 0.075
+                            && v.pos[1] * y > 0.075));
+                    }
                 }
             }
         }

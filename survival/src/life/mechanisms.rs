@@ -95,17 +95,8 @@ impl Life {
                 }
             }
             if let Some((along, who)) = nearest {
-                let steps = (velocity.iter().map(|v| v.abs()).fold(0f32, f32::max) * along * 16.)
-                    .ceil()
-                    .max(1.) as usize;
-                let blocked = (0..=steps).any(|step| {
-                    let t = along * step as f32 / steps as f32;
-                    at(
-                        world,
-                        cell(std::array::from_fn(|i| e.at[i] + velocity[i] * t)),
-                    )
-                    .is_solid()
-                });
+                let blocked =
+                    arrows::contact(world, e.at, velocity).is_some_and(|hit| hit.fraction <= along);
                 if !blocked {
                     e.health = 0;
                     self.throwers.remove(&e.id);
@@ -405,16 +396,17 @@ impl Life {
             let Body::Thrown { mut velocity, item } = projectile.body else {
                 continue;
             };
-            if !players
-                .iter()
-                .any(|&p| dist(p, projectile.at) < 128. * 128.)
+            if projectile.health == 0
+                || !players
+                    .iter()
+                    .any(|&p| dist(p, projectile.at) < 128. * 128.)
             {
                 continue;
             }
             let start = projectile.at;
             let mut dest = std::array::from_fn(|i| start[i] + velocity[i]);
             let mut boss_hit = false;
-            let mut last_clear = start;
+            let mut wall = None;
             let arrow_damage = combat::arrow_damage(
                 velocity,
                 self.drawn_arrows
@@ -423,16 +415,23 @@ impl Life {
                 self.time ^ projectile.id,
             );
             if item == 262 {
-                // Sweep the path in quarter-block steps so a fast arrow cannot skip a wall or a moving target.
+                // Resolve the first solid face, including partial shapes.
+                // Keep existing creature and boss samples strictly in front of it.
+                wall = arrows::contact(w, start, velocity);
                 let distance = velocity.iter().map(|v| v.abs()).fold(0.0_f32, f32::max);
                 let steps = (distance * 4.).ceil().clamp(1., 24.) as usize;
                 for n in 1..=steps {
-                    let point =
-                        std::array::from_fn(|i| start[i] + velocity[i] * n as f32 / steps as f32);
-                    if at(w, cell(point)).is_solid()
-                        || targets.iter().any(|&p| dist(p, point) <= 0.95)
+                    let t = n as f32 / steps as f32;
+                    if let Some(hit) = &wall
+                        && t >= hit.fraction
                     {
+                        dest = hit.at;
+                        break;
+                    }
+                    let point = std::array::from_fn(|i| start[i] + velocity[i] * t);
+                    if targets.iter().any(|&p| dist(p, point) <= 0.95) {
                         dest = point;
+                        wall = None;
                         break;
                     }
                     if self
@@ -443,9 +442,9 @@ impl Life {
                     {
                         dest = point;
                         boss_hit = true;
+                        wall = None;
                         break;
                     }
-                    last_clear = point;
                 }
             }
             let player_hit = matches!(item, 51 | 377 | 373)
@@ -453,13 +452,26 @@ impl Life {
                 && players
                     .iter()
                     .any(|p| dist(dest, [p[0], p[1] + 0.9, p[2]]) < 1.1);
-            let blocked = at(w, cell(dest)).is_solid() || player_hit;
+            let blocked =
+                wall.is_some() || item != 262 && (at(w, cell(dest)).is_solid() || player_hit);
+            let lodged = wall.map(|hit| {
+                let physical = self
+                    .drawn_arrows
+                    .get(&projectile.id)
+                    .is_none_or(|arrow| arrow.1);
+                hit.lodge(projectile, physical)
+            });
             if blocked || boss_hit || projectile.age >= 120 {
                 projectile.health = 0;
             } else {
                 projectile.at = dest;
                 if item == 262 {
-                    velocity = velocity.map(|v| v * 0.99);
+                    let drag = if at(w, cell(dest)).is_water() {
+                        0.6
+                    } else {
+                        0.99
+                    };
+                    velocity = velocity.map(|v| v * drag);
                     velocity[1] -= 0.05;
                 } else if !matches!(item, 51 | 377) {
                     velocity[1] -= 0.025;
@@ -474,10 +486,10 @@ impl Life {
                 blocked,
                 boss_hit,
                 arrow_damage,
-                last_clear,
+                lodged,
             ));
         }
-        for (id, item, start, dest, blocked, boss_hit, arrow_damage, last_clear) in impacts {
+        for (id, item, start, dest, blocked, boss_hit, arrow_damage, lodged) in impacts {
             let mut alarm = None;
             let cut = leads::crossed_knot(&self.leads, w, start, dest);
             if let Some(p) = cut {
@@ -550,7 +562,7 @@ impl Life {
                 self.impacts.push(Impact {
                     projectile: id,
                     item,
-                    at: start,
+                    at: if item == 262 { dest } else { start },
                     owner,
                 });
                 if item == 368
@@ -562,8 +574,8 @@ impl Life {
             if hit && let Some(e) = self.entities.iter_mut().find(|e| e.id == id) {
                 e.health = 0;
             }
-            if blocked && item == 262 && self.drawn_arrows.get(&id).is_none_or(|arrow| arrow.1) {
-                self.drop_stack(last_clear, Stack::one(262));
+            if !hit && let Some(shot) = lodged {
+                self.lodged_arrows.push(shot);
             }
             if !hit && !blocked && self.entities.iter().any(|e| e.id == id && e.health == 0) {
                 self.throwers.remove(&id);

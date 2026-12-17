@@ -1,0 +1,246 @@
+use super::*;
+
+const FEET: Point = [0.5, 112., 0.5];
+const START: Point = [0.5, 113.75, 0.5];
+const SPEED: Point = [3., -0.5, 0.];
+
+fn range() -> (World, Life) {
+    let mut w = World::new(77);
+    for x in -3..=4 {
+        for y in 112..=116 {
+            w.set(x, y, 0, Block::Air);
+        }
+    }
+    w.set(2, 113, 0, Block::Log);
+    let life = Life {
+        time: 50,
+        ..Life::default()
+    };
+    (w, life)
+}
+
+fn shoot(w: &mut World, life: &mut Life, physical: bool) -> u64 {
+    let id = life.launch_projectile(START, SPEED, 262, Some(3));
+    life.drawn_arrows.insert(id, (true, physical));
+    life.tick(w, &[FEET]);
+    assert_eq!(life.lodged_arrows.len(), 1);
+    id
+}
+
+#[test]
+fn contact_respects_partial_blocks_and_negative_faces() {
+    let (mut w, _) = range();
+    w.set(2, 113, 0, Block::Slab);
+    assert!(contact(&mut w, START, [3., 0., 0.]).is_none());
+    let top = contact(&mut w, [2.5, 115., 0.5], [0., -3., 0.]).unwrap();
+    assert_eq!(top.at, [2.5, 113.5, 0.5]);
+    w.set(-2, 113, 0, Block::Stone);
+    let back = contact(&mut w, START, [-3., 0., 0.]).unwrap();
+    assert_eq!(back.at, [-1., 113.75, 0.5]);
+    w.set(2, 113, 0, Block::Fence);
+    let post = contact(&mut w, [0.5, 114.25, 0.5], [3., 0., 0.]).unwrap();
+    assert_eq!(post.at, [2.375, 114.25, 0.5]);
+}
+
+#[test]
+fn embedded_pose_is_persistent_inert_and_collected_once() {
+    let (mut w, mut life) = range();
+    let old = serde_json::to_value(&life).unwrap();
+    assert!(old.get("lodged_arrows").is_none());
+    life = serde_json::from_value(old).unwrap();
+    let id = shoot(&mut w, &mut life, true);
+    assert!(life.entities.iter().all(|e| e.id != id));
+    let pickup = [1.6, 112., 0.5];
+    let mut player = Explorer::default();
+    life.tick_actor(&mut w, &mut player, pickup, false);
+    assert_eq!(player.vitals.health, 20);
+    assert_eq!(life.lodged_arrows.len(), 1);
+    let saved = serde_json::to_vec(&life).unwrap();
+    life = serde_json::from_slice(&saved).unwrap();
+    for _ in 0..20 {
+        life.tick(&mut w, &[FEET]);
+        for observer in [FEET, [5., 112., -4.]] {
+            let shots = life.visible(observer);
+            let mut matching = shots.iter().filter(|e| e.id == id);
+            let shot = matching.next().unwrap();
+            assert!(matching.next().is_none());
+            assert_eq!(shot.at, [2., 113.5, 0.5]);
+            assert!(matches!(shot.body,Body::Thrown{item:262,velocity} if velocity==SPEED));
+        }
+    }
+    life.tick_actor(&mut w, &mut player, pickup, false);
+    life.tick_actor(&mut w, &mut player, pickup, false);
+    assert_eq!(player.vitals.health, 20);
+    assert!(life.lodged_arrows.is_empty());
+    assert_eq!(life.collections(&player, pickup).len(), 1);
+    assert_eq!(
+        player
+            .pack
+            .items
+            .belt
+            .iter()
+            .flatten()
+            .find(|s| s.id == 262)
+            .unwrap()
+            .count,
+        1
+    );
+}
+
+#[test]
+fn expiry_and_support_loss_never_duplicate_ammo() {
+    for physical in [true, false] {
+        let (mut w, mut life) = range();
+        shoot(&mut w, &mut life, physical);
+        let mut timed = life.clone();
+        for _ in 1..LIFETIME {
+            timed.tick_lodged(&w);
+        }
+        assert_eq!(timed.lodged_arrows.len(), 1);
+        timed.tick_lodged(&w);
+        assert!(timed.lodged_arrows.is_empty() && timed.entities.is_empty());
+        w.set(2, 113, 0, Block::Air);
+        life.tick_lodged(&w);
+        life.tick_lodged(&w);
+        assert!(life.lodged_arrows.is_empty());
+        assert_eq!(
+            life.entities
+                .iter()
+                .filter(|e| matches!(e.body,Body::Drop(s) if s.id==262))
+                .count(),
+            usize::from(physical)
+        );
+    }
+}
+
+#[test]
+fn creative_and_skeleton_hits_never_supply_survival_ammunition() {
+    for skeleton in [true, false] {
+        let (mut w, mut life) = range();
+        if skeleton {
+            life.entity(
+                START,
+                Body::Missile {
+                    arrow: true,
+                    velocity: SPEED,
+                },
+                1,
+            );
+            life.tick(&mut w, &[FEET]);
+            assert!(
+                matches!(life.lodged_arrows[0].arrow.body,Body::Missile {arrow:true, velocity} if velocity==SPEED)
+            );
+        } else {
+            shoot(&mut w, &mut life, false);
+        }
+        let pickup = [1.6, 112., 0.5];
+        let mut actor = Explorer::default();
+        for _ in 0..12 {
+            life.tick(&mut w, &[FEET]);
+            life.tick_actor(&mut w, &mut actor, pickup, false);
+        }
+        assert_eq!(actor.vitals.health, 20);
+        assert_eq!(life.lodged_arrows.len(), 1);
+        actor.mode = crate::progress::Mode::Creative;
+        life.tick_actor(&mut w, &mut actor, pickup, false);
+        assert_eq!(life.lodged_arrows.len(), usize::from(skeleton));
+        assert!(life.collections(&actor, pickup).is_empty());
+        assert!(!actor.pack.items.belt.iter().flatten().any(|s| s.id == 262));
+    }
+}
+
+#[test]
+fn only_arrows_lodge_and_slow_in_water() {
+    let (mut w, mut life) = range();
+    w.set(1, 113, 0, Block::Water);
+    life.launch_projectile(START, [1., 0., 0.], 262, None);
+    life.launch_projectile(START, [1., 0., 0.], 332, None);
+    life.tick(&mut w, &[FEET]);
+    assert!(matches!(
+        life.entities[0].body,
+        Body::Thrown {
+            velocity: [0.6, -0.05, 0.],
+            ..
+        }
+    ));
+    assert!(matches!(
+        life.entities[1].body,
+        Body::Thrown {
+            velocity: [1., -0.025, 0.],
+            ..
+        }
+    ));
+    life.tick(&mut w, &[FEET]);
+    assert_eq!(life.lodged_arrows.len(), 1);
+    assert!(life.entities.is_empty());
+}
+
+#[test]
+fn swept_faces_agree_with_pvp_and_do_not_snag_an_outgoing_arrow() {
+    for (support, blocked) in [(Block::Slab, false), (Block::Log, true)] {
+        let (mut w, mut life) = range();
+        life.rules.pvp = true;
+        w.set(2, 113, 0, support);
+        life.launch_projectile(START, [3., 0., 0.], 262, Some(3));
+        let hits = life.hit_arrows(&mut w, &[(5, [3., 112., 0.5])]);
+        assert_eq!(hits.is_empty(), blocked);
+        life.tick(&mut w, &[FEET]);
+        assert_eq!(life.lodged_arrows.len(), usize::from(blocked));
+        assert!(life.entities.is_empty());
+    }
+    let (mut w, _) = range();
+    assert!(contact(&mut w, [2., 113.5, 0.5], [-1., 0., 0.]).is_none());
+    assert!(contact(&mut w, START, [f32::INFINITY, 0., 0.]).is_none());
+}
+
+#[test]
+fn dispenser_ammo_waits_for_inventory_space() {
+    let (mut w, mut life) = range();
+    let id = life.launch_projectile(START, SPEED, 262, None);
+    for _ in 0..=SETTLE {
+        life.tick(&mut w, &[FEET]);
+    }
+    let mut actor = Explorer::default();
+    actor.pack.items.belt.fill(Some(Stack::one(261)));
+    actor.pack.items.bag.fill(Some(Stack::one(261)));
+    let pickup = [1.6, 112., 0.5];
+    life.tick_actor(&mut w, &mut actor, pickup, false);
+    assert!(life.collections(&actor, pickup).is_empty());
+    assert_eq!(life.lodged_arrows[0].arrow.id, id);
+    actor.pack.items.belt[1] = None;
+    life.tick_actor(&mut w, &mut actor, pickup, false);
+    assert_eq!(actor.pack.items.belt[1], Some(Stack::one(262)));
+    assert!(life.lodged_arrows.is_empty());
+    assert_eq!(life.collections(&actor, pickup).len(), 1);
+}
+
+#[test]
+fn dormant_support_checks_never_reload_terrain_or_reset_the_saved_expiry() {
+    let (mut w, mut life) = range();
+    let id = shoot(&mut w, &mut life, true);
+    let column = rustcraft_voxel::ChunkPos::at(2, 0);
+    w.unload(column);
+    let count = w.loaded_count();
+    for _ in 0..LIFETIME - 2 {
+        life.tick_lodged(&w);
+    }
+    assert_eq!(w.loaded_count(), count);
+    assert!(w.loaded(column).is_none());
+    let saved = serde_json::to_vec(&life).unwrap();
+    let mut restored: Life = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(restored.lodged_arrows[0].arrow.id, id);
+    assert_eq!(w.get(2, 113, 0), Block::Log);
+    restored.tick_lodged(&w);
+    assert_eq!(restored.lodged_arrows[0].settled, LIFETIME - 1);
+    restored.tick_lodged(&w);
+    assert!(restored.lodged_arrows.is_empty() && restored.entities.is_empty());
+    // A partial replacement no longer supports a point above its top.
+    let (mut w, mut life) = range();
+    life.launch_projectile(START, [3., 0., 0.], 262, None);
+    life.tick(&mut w, &[FEET]);
+    assert_eq!(life.lodged_arrows[0].arrow.at[1], 113.75);
+    w.set(2, 113, 0, Block::Slab);
+    life.tick_lodged(&w);
+    assert!(life.lodged_arrows.is_empty());
+    assert_eq!(life.entities.len(), 1);
+}

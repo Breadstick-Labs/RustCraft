@@ -112,6 +112,9 @@ fn physical_arrows_can_be_recovered_and_creative_arrows_cannot_duplicate_stacks(
         let mut life = Life::default();
         let mut world = World::new(77);
         for y in 110..=116 {
+            for x in 0..4 {
+                world.set(x, y, 0, Block::Air);
+            }
             world.set(4, y, 0, Block::Stone);
         }
         let mut archer = Explorer::default();
@@ -132,18 +135,24 @@ fn physical_arrows_can_be_recovered_and_creative_arrows_cannot_duplicate_stacks(
         for _ in 0..14 {
             life.tick(&mut world, &[FEET]);
         }
-        let drops: Vec<_> = life
-            .entities
+        let embedded = life.visible(FEET);
+        let arrows: Vec<_> = embedded
             .iter()
-            .filter(|e| matches!(e.body,Body::Drop(s) if s.id==262))
+            .filter(|e| matches!(e.body, Body::Thrown { item: 262, .. }))
             .collect();
+        assert_eq!(arrows.len(), 1);
+        let pickup = arrows[0].at;
+        assert_eq!(pickup[0], 4.);
+        assert!(
+            !embedded
+                .iter()
+                .any(|e| matches!(e.body,Body::Drop(s) if s.id==262))
+        );
+        life.tick_actor(&mut world, &mut archer, pickup, false);
+        assert!(!life.visible(FEET).iter().any(|e| e.id == arrows[0].id));
         if mode == Mode::Survival {
-            assert_eq!(drops.len(), 1);
-            let pickup = drops[0].at;
-            life.tick_actor(&mut world, &mut archer, pickup, false);
             assert!(archer.pack.items.belt.iter().flatten().any(|s| s.id == 262));
         } else {
-            assert!(drops.is_empty());
             assert_eq!(archer.pack.items.belt[2].unwrap().count, 1);
             assert_eq!(archer.pack.items.belt[0].unwrap().damage(), 0);
         }
