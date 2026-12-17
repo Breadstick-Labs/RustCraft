@@ -223,7 +223,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     .binary_search_by_key(&key, |e| (e.stack.id, e.stack.meta))
                     .expect("each state has a material stack");
                 let separator = if block.slab().is_some() || block.stair().is_some() {
-                    " · "
+                    " "
                 } else {
                     "  ·  "
                 };
@@ -243,7 +243,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                 let half = if stair.upper { "Upper" } else { "Lower" };
                 let wet = if stair.wet { "Wet " } else { "" };
                 let layer = if stair.upper { "Top" } else { "Low" };
-                caption.push_str(&format!(" · {wet}{layer} {}", &side[..1]));
+                caption.push_str(&format!("  {wet}{layer} {}", &side[..1]));
                 search.push_str(&format!(" {half} {side}").to_lowercase());
             } else if block.slab().is_some() {
                 let kind = if block.is_double_slab() {
@@ -254,7 +254,7 @@ pub(super) fn states(items: &[Entry]) -> Vec<State> {
                     "Lower"
                 };
                 let wet = if block.is_waterlogged() { "Wet " } else { "" };
-                caption.push_str(&format!(" · {wet}{kind}"));
+                caption.push_str(&format!("  {wet}{kind}"));
                 search.push(' ');
                 search.push_str(&kind.to_lowercase());
             }
@@ -387,7 +387,8 @@ mod tests {
                 16 * 8
             );
         }
-        assert_eq!(find("terrain:105").len(), 16 + 16 + 16 * 8);
+        // Full wool, carpet, paired beds, slabs and stairs share the fleece.
+        assert_eq!(find("terrain:105").len(), 16 * (1 + 1 + 8 + 5 + 16));
     }
 
     #[test]
@@ -406,7 +407,12 @@ mod tests {
         assert!(find("terrain:135").contains(&"44:4"));
         assert!(find("terrain:135").contains(&"43:4"));
         assert!(find("terrain:135").contains(&"45:0"));
-        assert_eq!(find("terrain:105").len(), 16 + 16 + 16 * 2);
+        assert_eq!(find("terrain:105").len(), 16 * 6);
+        for meta in 0..16 {
+            for id in [35, 147, 148, 171] {
+                assert!(find("terrain:105").contains(&format!("{id}:{meta}").as_str()));
+            }
+        }
         for query in [
             "terrain:15",
             "terrain:16",
@@ -547,6 +553,13 @@ mod tests {
         );
         assert_eq!(entries.iter().filter(|e| e.matches("35")).count(), 16);
         assert_eq!(entries.iter().filter(|e| e.matches("35:7")).count(), 1);
-        assert_eq!(entries.iter().filter(|e| e.matches("wool blue")).count(), 2);
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|e| e.matches("wool blue"))
+                .map(|e| (e.stack.id, e.stack.meta))
+                .collect::<Vec<_>>(),
+            [(35, 3), (35, 11), (147, 3), (147, 11), (148, 3), (148, 11)]
+        );
     }
 }

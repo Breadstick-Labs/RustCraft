@@ -457,13 +457,14 @@ fn filtered_items_keep_their_server_palette_indices() {
         ..Default::default()
     };
     palette.refresh();
-    assert_eq!(palette.entries.len(), 1);
-    let (i, stack, _) = &palette.entries[0];
-    assert_eq!((stack.id, stack.meta), (35, 14));
-    assert_eq!(
-        Some(*stack),
-        rustcraft_survival::creative::stack(*i as usize)
-    );
+    assert_eq!(palette.entries.len(), 3);
+    for ((i, stack, _), id) in palette.entries.iter().zip([35, 147, 148]) {
+        assert_eq!((stack.id, stack.meta), (id, 14));
+        assert_eq!(
+            Some(*stack),
+            rustcraft_survival::creative::stack(*i as usize)
+        );
+    }
 }
 
 pub fn hud(

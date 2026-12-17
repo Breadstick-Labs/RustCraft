@@ -579,7 +579,7 @@ async fn slab_halves_merges_and_water_are_host_authoritative_across_a_restart() 
 
     for &(id, meta) in creative::PALETTE
         .iter()
-        .filter(|&&(id, _)| matches!(id, 44 | 137 | 138))
+        .filter(|&&(id, _)| matches!(id, 44 | 137 | 138 | 145 | 147))
     {
         let slab = Block::from_item(id, u64::from(meta))
             .unwrap()
@@ -717,12 +717,13 @@ async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() 
     for &b in Block::ALL {
         if b.stair().is_some() {
             let i = vault.len() as i32;
-            let (x, z) = (5 + i % 8, i / 8 - 15);
+            // Keep all samples in the four columns visible at spawn.
+            let (x, z) = (i % 32 - 16, i / 32 - 15);
             chamber.set(x, y + 5, z, b);
             vault.push((x, z, b));
         }
     }
-    assert_eq!(vault.len(), 240);
+    assert_eq!(vault.len(), 47 * 16);
     chamber.save(path)?;
     let host = RunningHost::start_with_rules(config.clone(), Mode::Creative, true).await?;
     let target = || Target::direct(host.address, String::new());
@@ -748,7 +749,7 @@ async fn stair_turns_halves_and_water_are_host_authoritative_across_a_restart() 
 
     for &(id, meta) in creative::PALETTE
         .iter()
-        .filter(|&&(id, _)| matches!(id, 53 | 67 | 108 | 109 | 114 | 140 | 141))
+        .filter(|&&(id, _)| matches!(id, 53 | 67 | 108 | 109 | 114 | 140 | 141 | 146 | 148))
     {
         let expected = Block::from_item(id, u64::from(meta))
             .unwrap()

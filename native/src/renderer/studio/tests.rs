@@ -387,5 +387,5 @@ fn stair_views_show_the_expected_join_without_rotating_the_subject() {
             count += 1;
         }
     }
-    assert_eq!(count, 960);
+    assert_eq!(count, 47 * 16 * 4);
 }

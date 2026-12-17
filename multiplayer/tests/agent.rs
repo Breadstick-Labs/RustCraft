@@ -227,7 +227,14 @@ async fn creative_palette_uses_the_same_choices_as_the_native_client() -> Result
         AgentClient::connect(Target::direct(host.address, cfg.code), "Art", tmp.path()).await?;
     play(&mut agent, json!({"action":"inventory"})).await?;
     let found = play(&mut agent, json!({"action":"search","text":"red wool"})).await?;
-    assert_eq!(found["choices"].as_array().unwrap().len(), 1);
+    let choices = found["choices"].as_array().unwrap();
+    assert_eq!(choices.len(), 3);
+    for (choice, name) in choices
+        .iter()
+        .zip(["Red Wool", "Red Wool Slab", "Red Wool Stairs"])
+    {
+        assert_eq!(choice["name"], name);
+    }
     let chosen = play(
         &mut agent,
         json!({"action":"choose","slot":5,"index":found["choices"][0]["index"]}),
