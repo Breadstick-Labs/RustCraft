@@ -89,7 +89,9 @@ impl Slot {
         for (dim, data) in others {
             parked.insert(dim, decode(&data)?);
         }
-        Ok((Self { path, info, parked }, decode(&terrain)?))
+        let world = decode(&terrain)?;
+        Self::resume_market(&mut info, &world, &parked);
+        Ok((Self { path, info, parked }, world))
     }
 
     pub fn mark_fallen(&self) -> io::Result<()> {

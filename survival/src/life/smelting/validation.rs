@@ -71,7 +71,8 @@ fn xp(a: &Explorer) -> u32 {
 fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
     let rates = [2u32, 2, 20, 14, 2, 3, 4, 20, 14, 20, 7, 6, 7, 7, 7, 7]
         .into_iter()
-        .chain([2; 21]);
+        .chain([2; 21])
+        .chain([20; 2]);
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
         let (mut l, mut w, mut a, mut b) = start(
@@ -296,7 +297,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
             })
         })
         .collect();
-    assert_eq!(inputs.len(), 39);
+    assert_eq!(inputs.len(), 41);
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
         // whole-stack gesture can change an already occupied input.
@@ -381,9 +382,9 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         assert_eq!(
             (reset, kept, rejected),
             if merge_only {
-                (0, 39, 1482)
+                (0, 41, 1640)
             } else {
-                (1476, 45, 0)
+                (1634, 47, 0)
             }
         );
         record(

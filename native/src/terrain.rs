@@ -836,6 +836,9 @@ mod tests {
         let pos = ChunkPos::at(x, z);
         for block in [
             ChiseledNetherBricks,
+            EmeraldOre,
+            DeepslateEmeraldOre,
+            EmeraldBlock,
             SmoothStoneSlab,
             UpperSmoothStoneSlab,
             WetSmoothStoneSlab,
@@ -859,10 +862,12 @@ mod tests {
                 } else if tile >= 512 {
                     assert_eq!(
                         tile,
-                        if block == ChiseledNetherBricks {
-                            512
-                        } else {
-                            513
+                        match block {
+                            ChiseledNetherBricks => 512,
+                            EmeraldOre => 514,
+                            DeepslateEmeraldOre => 515,
+                            EmeraldBlock => 516,
+                            _ => 513,
                         }
                     );
                     assert!(quad.iter().all(|v| !v.translucent()));
@@ -879,7 +884,7 @@ mod tests {
                     }
                 }
             }
-            assert_eq!(high, if block == ChiseledNetherBricks { 6 } else { 4 });
+            assert_eq!(high, if block.slab().is_none() { 6 } else { 4 });
             assert_eq!(water, if block.is_waterlogged() { 5 } else { 0 });
         }
     }

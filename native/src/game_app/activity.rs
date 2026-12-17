@@ -20,6 +20,7 @@ fn village_prompt(
     mode: Mode,
     press: &str,
     village: &rustcraft_survival::life::recovery::VillageView,
+    emeralds: bool,
 ) -> String {
     use rustcraft_survival::{labels::name, life::Body};
     if let Some(look) = e.zombie_villager() {
@@ -66,23 +67,20 @@ fn village_prompt(
     }
     let label = |s| name(Some(s));
     let offer = offer.quote(grateful);
-    if let Some((cost, goods)) = hand.and_then(|s| offer.exchange(s)) {
+    if let Some((cost, goods)) = hand.and_then(|s| offer.exchange(s, emeralds)) {
         return format!(
             "{title} · {press} to trade {} for {}",
             label(cost),
             label(goods)
         );
     }
+    let coin = if emeralds { "emerald" } else { "gold nugget" };
     format!(
-        "{title} · Buys {} for 1 gold nugget · Sells {} for {} gold {}",
+        "{title} · Buys {} for 1 {coin} · Sells {} for {} {coin}{}",
         label(offer.buys),
         label(offer.sells),
         offer.price,
-        if offer.price == 1 {
-            "nugget"
-        } else {
-            "nuggets"
-        }
+        if offer.price == 1 { "" } else { "s" }
     )
 }
 
@@ -477,7 +475,14 @@ impl Desktop {
                 );
                 &local
             };
-            village_prompt(e, stack, self.explorer.mode, press, view)
+            village_prompt(
+                e,
+                stack,
+                self.explorer.mode,
+                press,
+                view,
+                self.explorer.journey.emerald_market(self.world.generator()),
+            )
         } else if self.explorer.mount.is_none()
             && let Some(id) = held
             && let Some(kind) = {
@@ -585,7 +590,7 @@ mod tests {
             hand: Option<Stack>,
             view: &VillageView,
         ) -> String {
-            village_prompt(e, hand, Mode::Survival, "Tap Use", view)
+            village_prompt(e, hand, Mode::Survival, "Tap Use", view, false)
         }
         assert_eq!(
             hint(e, apple, &village),
@@ -628,36 +633,101 @@ mod tests {
         }
         .code();
         let coins = Some(Stack::one(371));
-        let hint = village_prompt(e, coins, Mode::Survival, "Tap Use", &Default::default());
+        let hint = village_prompt(
+            e,
+            coins,
+            Mode::Survival,
+            "Tap Use",
+            &Default::default(),
+            false,
+        );
         assert_eq!(
             hint,
             "Desert · Farmer · Tap Use to trade Gold Nugget for Bread ×6"
+        );
+        let jewels = Some(Stack::one(388));
+        assert_eq!(
+            village_prompt(
+                e,
+                jewels,
+                Mode::Survival,
+                "Tap Use",
+                &Default::default(),
+                true
+            ),
+            "Desert · Farmer · Tap Use to trade Emerald for Bread ×6"
+        );
+        assert_eq!(
+            village_prompt(
+                e,
+                coins,
+                Mode::Survival,
+                "Tap Use",
+                &Default::default(),
+                true
+            ),
+            "Desert · Farmer · Buys Wheat ×20 for 1 emerald · Sells Bread ×6 for 1 emerald"
         );
         let wheat = Some(Stack {
             count: 20,
             ..Stack::one(296)
         });
         assert_eq!(
-            village_prompt(e, wheat, Mode::Survival, "Right-click", &Default::default()),
+            village_prompt(
+                e,
+                wheat,
+                Mode::Survival,
+                "Right-click",
+                &Default::default(),
+                false
+            ),
             "Desert · Farmer · Right-click to trade Wheat ×20 for Gold Nugget"
         );
         assert_eq!(
-            village_prompt(e, None, Mode::Survival, "Right-click", &Default::default()),
+            village_prompt(
+                e,
+                None,
+                Mode::Survival,
+                "Right-click",
+                &Default::default(),
+                false
+            ),
             "Desert · Farmer · Buys Wheat ×20 for 1 gold nugget · Sells Bread ×6 for 1 gold nugget"
         );
         assert!(
-            village_prompt(e, coins, Mode::Creative, "Tap Use", &Default::default())
-                .contains("Trade in Survival")
+            village_prompt(
+                e,
+                coins,
+                Mode::Creative,
+                "Tap Use",
+                &Default::default(),
+                false
+            )
+            .contains("Trade in Survival")
         );
         e.fleece |= 128;
         assert!(
-            village_prompt(e, coins, Mode::Survival, "Tap Use", &Default::default())
-                .contains("Sold out")
+            village_prompt(
+                e,
+                coins,
+                Mode::Survival,
+                "Tap Use",
+                &Default::default(),
+                false
+            )
+            .contains("Sold out")
         );
         e.body = Body::Young(Creature::Villager);
         assert!(
-            village_prompt(e, coins, Mode::Survival, "Tap Use", &Default::default())
-                .contains("child")
+            village_prompt(
+                e,
+                coins,
+                Mode::Survival,
+                "Tap Use",
+                &Default::default(),
+                false
+            )
+            .contains("child")
         );
     }
 

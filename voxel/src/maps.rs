@@ -53,6 +53,8 @@ pub fn ink(id: u8) -> Option<[u8; 3]> {
         0 => return None,
         128..=143 => CONCRETE[usize::from(id - 128)],
         144..=160 => TERRACOTTA[usize::from(id - 144)],
+        161 => [73, 73, 82],
+        162 => [0, 217, 58],
         8 | 9 => [57, 112, 167],
         10 | 11 => [208, 93, 37],
         12 | 24 => [217, 199, 140],
@@ -117,7 +119,9 @@ impl MapSheet {
                 self.pixels[(pz * SIZE + px) as usize] = match b.launch_id() {
                     // The low half preserves historical terrain samples.
                     id @ 0..=127 => id as u8,
-                    128 | 129 => 1,
+                    128 | 129 | 142 => 1,
+                    143 => 161,
+                    144 => 162,
                     130..=132 => 24,
                     133 => 121,
                     134..=136 => 112,

@@ -69,14 +69,23 @@ async fn browser_frame(web: &mut browser::Browser, buy: bool) -> Result<Frame> {
 
 #[tokio::test]
 async fn villager_stock_is_shared_on_both_transports_and_survives_a_host_restart() -> Result<()> {
+    market(388).await?;
+    market(371).await
+}
+
+async fn market(currency: u16) -> Result<()> {
     let dir = tempfile::tempdir()?;
+    let import = dir.path().join("uplands.rcvox");
+    if currency == 371 {
+        World::with_generator(64, rustcraft_voxel::Generator::Uplands).save(&import)?;
+    }
     let cfg = Config {
         bind: "127.0.0.1:0".parse()?,
         advertised: None,
         directory: None,
         seed: "64".into(),
         folder: dir.path().join("market"),
-        import: None,
+        import: (currency == 371).then_some(import),
         capacity: 2,
         code: String::new(),
         name: "Market".into(),
@@ -87,7 +96,7 @@ async fn villager_stock_is_shared_on_both_transports_and_survives_a_host_restart
     let coins = |count| {
         Some(Stack {
             count,
-            ..Stack::one(371)
+            ..Stack::one(currency)
         })
     };
     let goods = |count| {
@@ -162,6 +171,7 @@ async fn villager_stock_is_shared_on_both_transports_and_survives_a_host_restart
     let native = buyer.exchange(buy).await?;
     let web = browser_frame(&mut visitor, true).await?;
     for f in [native, web] {
+        assert_eq!(f.explorer.journey.home_emeralds, currency == 388);
         assert_eq!(worker(&f).id, farmer.id);
         assert_eq!(worker(&f).villager(), farmer.villager());
         assert!(worker(&f).sold_out());

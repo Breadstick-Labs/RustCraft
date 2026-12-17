@@ -11,7 +11,8 @@ class LocalWeather(TestCase):
         for kind, names in [(None, "Desert SandstoneBluffs"), ("Snow", "FrozenRiver IcePlains Taiga HighPeaks"),
                             ("Rain", "Ocean Plains ExtremeHills Forest Swamp River MushroomIsland MushroomShore BirchGrove")]:
             for name in names.split():
-                for gen in ("Uplands", "UplandsWilderness", "Launch", "LaunchWilderness"):
+                for gen in ("Uplands", "UplandsWilderness", "Launch", "LaunchWilderness",
+                            "EmeraldHighlands", "EmeraldHighlandsWilderness"):
                     if gen.startswith("Launch") and name in ("HighPeaks", "SandstoneBluffs", "BirchGrove"):
                         continue
                     sites[f"{gen}/{name}"] = dict(
@@ -19,9 +20,10 @@ class LocalWeather(TestCase):
                                                   "Clear/12002": False, "Rain/12002": True},
                         sky=dict(Clear=dict(open=None, covered=False), Rain=dict(open=kind, covered=False),
                                  Thunder=dict(open=kind, covered=False)))
-        for name in ("End", "Nether", "Uplands"):
-            clocks[name] = dict(seed=79, tick=250000, sky="Rain" if name == "Uplands" else "Clear",
-                                precipitation="Rain" if name == "Uplands" else None)
+        for name in ("End", "Nether", "Uplands", "EmeraldHighlands"):
+            rains = name in ("Uplands", "EmeraldHighlands")
+            clocks[name] = dict(seed=79, tick=250000, sky="Rain" if rains else "Clear",
+                                precipitation="Rain" if rains else None)
         for name, sky, lid in product(("desert", "bluffs", "plains", "peaks", "nether", "end"),
                                       ("Rain", "Thunder", "Clear"), ("true", "false")):
             key = f"{name}/{sky}/{lid}"

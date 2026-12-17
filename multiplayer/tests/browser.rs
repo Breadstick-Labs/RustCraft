@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::SigningKey;
 use rustcraft_net::{
-    Frame, Hello, Input, PROTOCOL, Request, Welcome,
+    EMERALD_PROTOCOL, Frame, Hello, Input, PROTOCOL, Request, Welcome,
     client::{Client, Target},
     host::{Config, RunningHost},
     web_proof,
@@ -45,6 +45,10 @@ async fn native_tosses_form_one_pile_on_both_transports() -> Result<()> {
     };
     use tokio_tungstenite::tungstenite::Message;
     let dir = tempfile::tempdir()?;
+    // Preserve the collection-only tuple on a released landscape.
+    let course = dir.path().join("uplands.rcvox");
+    rustcraft_voxel::World::with_generator(64, rustcraft_voxel::Generator::Uplands)
+        .save(&course)?;
     let host = RunningHost::start_with_web(
         Config {
             bind: "127.0.0.1:0".parse()?,
@@ -53,7 +57,7 @@ async fn native_tosses_form_one_pile_on_both_transports() -> Result<()> {
             name: "Ground items".into(),
             seed: "64".into(),
             folder: dir.path().join("save"),
-            import: None,
+            import: Some(course),
             capacity: 2,
             code: String::new(),
             lan: false,

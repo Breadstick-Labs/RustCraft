@@ -204,7 +204,7 @@ class Probes(unittest.TestCase):
                   for condition in ("ground", "air", "swim", "both")}
         signals = {str(tool): dict(runs=52, ticks=ticks) for tool, ticks in
                    zip([0, 270, 274, 257, 278, 285, 279], [24, 12, 6, 4, 3, 2, 24])}
-        names = "CoalOre IronOre GoldOre LapisOre DiamondOre RedstoneOre GlowingOre Spawner"
+        names = "CoalOre IronOre GoldOre LapisOre DiamondOre RedstoneOre GlowingOre Spawner EmeraldOre DeepslateEmeraldOre EmeraldBlock"
         rewards = {f"{name}/{mode}": {} for name in names.split()
                    for mode in ("pick", "silk", "hand", "creative")}
         pickups = {key: dict(finish=150 if i < 4 else 159, count_at_10=count)

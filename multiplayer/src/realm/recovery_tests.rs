@@ -68,13 +68,16 @@ async fn village_recovery_crosses_transports_and_restarts_without_sharing_the_di
         Some(SCENE_PROTOCOL)
     );
     let dir = tempfile::tempdir()?;
+    // This peer negotiates a historical extension on a compatible save.
+    let course = dir.path().join("uplands.rcvox");
+    World::with_generator(64, rustcraft_voxel::Generator::Uplands).save(&course)?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
         advertised: None,
         directory: None,
         seed: "64".into(),
         folder: dir.path().join("hospital"),
-        import: None,
+        import: Some(course),
         capacity: 3,
         code: String::new(),
         name: "Clinic".into(),

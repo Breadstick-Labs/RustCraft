@@ -699,6 +699,11 @@ materials! {
     WetUpperOakStairs = OakStairs => [WetUpperOakStairsNorth, WetUpperOakStairsEast, WetUpperOakStairsWest],
     WetUpperSpruceStairs = SpruceStairs => [WetUpperSpruceStairsNorth, WetUpperSpruceStairsEast, WetUpperSpruceStairsWest],
     WetUpperBirchStairs = BirchStairs => [WetUpperBirchStairsNorth, WetUpperBirchStairsEast, WetUpperBirchStairsWest];
+
+    EmeraldOre = 142 => [],
+    DeepslateEmeraldOre = 143 => [],
+    EmeraldBlock = 144 => [];
+    ;
 }
 
 mod orientation;

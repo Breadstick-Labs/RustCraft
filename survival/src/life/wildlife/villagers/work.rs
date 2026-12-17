@@ -3,10 +3,11 @@ use crate::progress::Mode;
 use std::collections::BTreeMap;
 
 const GOLD: u16 = 371;
+const EMERALD: u16 = 388;
 const BREAD: u16 = 297;
 const STOCK: u8 = 12;
 
-/// Each post buys a local resource for one gold nugget, and sells a
+/// Each post buys a local resource for one unit of local currency and sells a
 /// profession-specific stack. Both exchanges draw from the same supply.
 #[derive(Debug, Clone, Copy)]
 pub struct Offer {
@@ -58,14 +59,15 @@ impl Offer {
         self
     }
 
-    pub fn exchange(self, hand: Stack) -> Option<(Stack, Stack)> {
+    pub fn exchange(self, hand: Stack, emeralds: bool) -> Option<(Stack, Stack)> {
         if !hand.valid() || hand.meta != 0 {
             return None;
         }
-        let (cost, goods) = if hand.id == GOLD {
-            (stack(GOLD, self.price), self.sells)
+        let currency = if emeralds { EMERALD } else { GOLD };
+        let (cost, goods) = if hand.id == currency {
+            (stack(currency, self.price), self.sells)
         } else if hand.id == self.buys.id {
-            (self.buys, Stack::one(GOLD))
+            (self.buys, Stack::one(currency))
         } else {
             return None;
         };
@@ -133,7 +135,11 @@ impl Career {
     fn advance(&mut self, payment: u16) -> bool {
         let before = self.experience;
         self.experience = before
-            .saturating_add(if payment == GOLD { 1 } else { 2 })
+            .saturating_add(if matches!(payment, GOLD | EMERALD) {
+                1
+            } else {
+                2
+            })
             .min(250);
         [10, 70, 150, 250]
             .into_iter()
@@ -381,11 +387,10 @@ impl Life {
         if a.mode == Mode::Creative || e.sold_out() {
             return true;
         }
-        let Some((cost, goods)) = look
-            .profession
-            .offer()
-            .and_then(|o| o.quote(self.recovery.grateful(id, a.owner)).exchange(hand))
-        else {
+        let Some((cost, goods)) = look.profession.offer().and_then(|o| {
+            o.quote(self.recovery.grateful(id, a.owner))
+                .exchange(hand, a.journey.emerald_market(w.generator()))
+        }) else {
             return true;
         };
         let Some(career) = self.careers.get_mut(&id) else {

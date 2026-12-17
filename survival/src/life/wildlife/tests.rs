@@ -105,11 +105,15 @@ fn player(owner: u64, x: i32) -> (Explorer, Player) {
 }
 
 fn arena() -> (Life, World) {
+    arena_in(rustcraft_voxel::Generator::CURRENT)
+}
+
+fn arena_in(generator: rustcraft_voxel::Generator) -> (Life, World) {
     let mut life = Life::default();
     life.set_world_time(15_000);
     life.rules.spawn_animals = false;
     life.rules.spawn_monsters = false;
-    let mut w = World::new(7);
+    let mut w = World::with_generator(7, generator);
     for x in -24..=24 {
         for z in -10..=10 {
             w.set(x, Y - 1, z, Block::Stone);

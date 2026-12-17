@@ -88,7 +88,12 @@ fn uplands_has_connected_slopes_and_all_fifteen_biomes() {
 #[test]
 fn seed_64_landmarks_and_farm_starts_survive_reload() {
     use Block::*;
-    for generator in [Generator::Uplands, Generator::UplandsWilderness] {
+    for generator in [
+        Generator::Uplands,
+        Generator::UplandsWilderness,
+        Generator::EmeraldHighlands,
+        Generator::EmeraldHighlandsWilderness,
+    ] {
         let mut first = World::with_generator(64, generator);
         first.set(-3, 112, 7, Tideglass15);
         let mut bytes = Vec::new();

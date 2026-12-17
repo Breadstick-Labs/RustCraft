@@ -327,7 +327,12 @@ fn untracked_damage_in_an_old_world_cannot_steal_traffic_from_a_live_gate() {
 
 #[test]
 fn a_missing_bed_returns_to_safe_ground_without_emptying_a_station() {
-    for generator in [Generator::CURRENT, Generator::WILDERNESS] {
+    for generator in [
+        Generator::Uplands,
+        Generator::UplandsWilderness,
+        Generator::CURRENT,
+        Generator::WILDERNESS,
+    ] {
         let mut w = World::with_generator(77, generator);
         let mut life = Life::default();
         let [x, y, z] = generator.spawn(w.seed());

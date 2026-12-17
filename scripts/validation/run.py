@@ -152,7 +152,7 @@ def validate_mining(cases, states):
     require("mining_signal", cases.get("mining_signal", {}).keys(), times.keys())
     for key, ticks in times.items():
         expect(cases["mining_signal"][key], f"mining_signal/{key}", runs=52, ticks=ticks)
-    materials = "CoalOre IronOre GoldOre LapisOre DiamondOre RedstoneOre GlowingOre Spawner"
+    materials = "CoalOre IronOre GoldOre LapisOre DiamondOre RedstoneOre GlowingOre Spawner EmeraldOre DeepslateEmeraldOre EmeraldBlock"
     require("mining_xp", cases.get("mining_xp", {}).keys(),
             (f"{name}/{mode}" for name in materials.split()
              for mode in ("pick", "silk", "hand", "creative")))
@@ -369,7 +369,7 @@ def validate_samples(cases):
     groups = {
         "husbandry": "wolf saddle sheep/Grass sheep/Stone",
         "silk": ("Stone Grass CoalOre Glass GlassPane Ice Clay Snow Melon Glowstone Bookshelf "
-                 "RedstoneOre GlowingOre LapisOre DiamondOre Mycelium PlacedSpruceLeaves "
+                 "RedstoneOre GlowingOre LapisOre DiamondOre EmeraldOre DeepslateEmeraldOre EmeraldBlock Mycelium PlacedSpruceLeaves "
                  "SnowLayer BrownMushroomBlock RedMushroomBlock"),
         "control": "WoodDoor Trapdoor FenceGate Piston StickyPiston crossed",
         "timing": "button",
@@ -453,11 +453,11 @@ def validate_samples(cases):
              for context in ("near", "above", "dead", "builder")))
     require("sleep_space", cases["sleep_space"].keys(),
             ("orphan", "distant", "blocked", "closed_later"))
-    materials = "Bookshelf Snow Clay DoubleSlab LapisOre RedstoneOre GlowingOre Melon Glowstone"
+    materials = "Bookshelf Snow Clay DoubleSlab LapisOre RedstoneOre GlowingOre Melon Glowstone EmeraldOre DeepslateEmeraldOre EmeraldBlock"
     require("yield", cases["yield"].keys(),
             (f"{kind}/{level}" for kind in materials.split() for level in (0, 3)))
     require("ice", cases["ice"].keys(),
-            (f"{world}/{floor}" for world in ("Uplands", "Nether") for floor in ("Stone", "Water", "Air")))
+            (f"{world}/{floor}" for world in ("Uplands", "EmeraldHighlands", "Nether") for floor in ("Stone", "Water", "Air")))
 
     parts = "RedstoneWire Repeater StonePlate WoodPlate PoweredRail DetectorRail Rail WoodDoor IronDoor Torch"
     require("moving_floor", cases["moving_floor"].keys(),

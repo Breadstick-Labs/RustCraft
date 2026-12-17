@@ -809,6 +809,9 @@ fn masonry_slab_icons_read_extended_faces_in_both_looks() {
         for (block, index) in [
             (Block::ChiseledNetherBricks, 10),
             (Block::SmoothStoneSlab, 11),
+            (Block::EmeraldOre, 12),
+            (Block::DeepslateEmeraldOre, 13),
+            (Block::EmeraldBlock, 14),
         ] {
             assert!(visible[block as usize]);
             let face = icon_tile(block, 0) as u32;

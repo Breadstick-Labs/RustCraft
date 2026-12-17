@@ -28,3 +28,7 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 138,Wooden Slab,wooden_slab,wooden_slab,64,0,150
 140,Masonry Stairs,masonry_stairs,masonry_stairs,64,0,0
 141,Plank Stairs,plank_stairs,plank_stairs,64,0,300
+142,Emerald Ore,emerald_ore,emerald_ore,64,0,0
+143,Deepslate Emerald Ore,deepslate_emerald_ore,deepslate_emerald_ore,64,0,0
+144,Block of Emerald,emerald_block,emerald_block,64,0,0
+388,Emerald,,item.minecraft.emerald,64,0,0

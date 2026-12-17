@@ -43,6 +43,10 @@ pub struct Journey {
     // and the persisted ending flag only controls the first showing.
     #[serde(skip)]
     crossed_exit: bool,
+    /// Derived from the saved Overworld when resuming or entering a portal.
+    /// The host also supplies it to graphical clients away from home.
+    #[serde(skip)]
+    pub home_emeralds: bool,
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Travel {
@@ -51,6 +55,13 @@ pub struct Travel {
     pub return_home: bool,
 }
 impl Journey {
+    pub fn emerald_market(&self, here: Generator) -> bool {
+        match here {
+            Generator::Nether | Generator::End => self.home_emeralds,
+            _ => here.has_emeralds(),
+        }
+    }
+
     pub fn teleported(&mut self, dimension: Dimension) {
         self.dimension = dimension;
         self.crossed_exit = false;

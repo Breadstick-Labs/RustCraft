@@ -18,6 +18,7 @@ pub(super) enum Impact {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Surface {
     Stone,
+    Deepslate,
     Wood,
     Bark,
     Metal,
@@ -85,7 +86,8 @@ impl Surface {
             18 | 106 | 111 => Self::Leaves,
             19 | 26 | 30 | 35 | 46 | 92 | 171 => Self::Cloth,
             20 | 79 | 89 | 102 | 160 | 253 => Self::Glass,
-            27 | 28 | 41 | 42 | 52 | 57 | 66 | 71 | 101 | 117 | 118 => Self::Metal,
+            27 | 28 | 41 | 42 | 52 | 57 | 66 | 71 | 101 | 117 | 118 | 144 => Self::Metal,
+            143 => Self::Deepslate,
             78 | 80 => Self::Snow,
             _ => Self::Stone,
         }
@@ -94,6 +96,7 @@ impl Surface {
     // Pitch (Hz), resonance level and decay (s), grain filter and level.
     fn voice(self) -> (f32, f32, f32, f32, f32) {
         match self {
+            Self::Deepslate => (227., 0.39, 0.026, 0.25, 1.12),
             Self::Stone => (343., 0.35, 0.019, 0.31, 1.00),
             Self::Wood => (261., 0.55, 0.038, 0.23, 0.86),
             Self::Bark => (194., 0.57, 0.034, 0.29, 1.12),
@@ -214,6 +217,9 @@ mod tests {
         for (block, family) in [
             (Block::WoodenSlab, Wood),
             (Block::DoubleWoodenSlab, Wood),
+            (Block::EmeraldOre, Stone),
+            (Block::DeepslateEmeraldOre, Deepslate),
+            (Block::EmeraldBlock, Metal),
             (Block::Slab, Stone),
             (Block::DoubleSlab, Stone),
             (Block::Bed, Cloth),
@@ -253,7 +259,19 @@ mod tests {
         use Impact::*;
         let mut sounds = std::collections::HashSet::new();
         for block in [
-            Stone, Planks, Log, IronBlock, Glass, Dirt, Grass, Leaves, Sand, Gravel, Wool, Snow,
+            Stone,
+            DeepslateEmeraldOre,
+            Planks,
+            Log,
+            IronBlock,
+            Glass,
+            Dirt,
+            Grass,
+            Leaves,
+            Sand,
+            Gravel,
+            Wool,
+            Snow,
             Water,
         ] {
             for variant in [0, 1, 2, 3, u32::MAX] {

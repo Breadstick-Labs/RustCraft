@@ -35,6 +35,8 @@ class Workshops(unittest.TestCase):
                 xp[str(key)] = dict(output=key + 1, items=20, ticks=4000, first_items=7,
                                     second_items=13, first_xp=first, second_xp=rate - first,
                                     total_xp=rate)
+        for source in ("142:0", "143:0"):
+            xp[source] = xp["56"] | {"output": "388:0"}
         xp["82:0"] = xp["319"] | {"output": "172:0"}
         for source, product in [(1, "129:0"), (24, "131:0"), (87, "405:0"), (98, "98:2"), (112, "135:0")]:
             xp[f"{source}:0"] = xp["4"] | {"output": product}
@@ -48,8 +50,8 @@ class Workshops(unittest.TestCase):
         swaps = {}
         for op in ("left", "right", "drag", "key", "quick", "spread"):
             free = op in ("left", "drag", "key")
-            swaps[op] = dict(pairs=1521, prior_ticks=199, rejected=0 if free else 1482,
-                             kept=45 if free else 39, reset=1476 if free else 0)
+            swaps[op] = dict(pairs=1681, prior_ticks=199, rejected=0 if free else 1640,
+                             kept=47 if free else 41, reset=1634 if free else 0)
         cases = dict(smelt_xp=xp, smelt={k: dict(output=v["output"]) for k, v in xp.items()},
                      smelt_take=grabs, smelt_swap=swaps)
         workshops.validate_furnace_credit(cases)
@@ -96,7 +98,7 @@ class Workshops(unittest.TestCase):
     def test_first_open_and_removal_keep_the_original_loot_once(self):
         cases = {name: {} for name in ("site_source", "site_pair", "site_overlap", "site_removal")}
         for source, count in [("Dungeon", 3), ("Mine", 4), ("Stronghold", 4)]:
-            for gen in ["Launch", "Millwater", "Riverbanks", "Uplands"]:
+            for gen in ["Launch", "Millwater", "Riverbanks", "Uplands", "EmeraldHighlands"]:
                 cases["site_source"][f"{gen}/{source}"] = dict(floors=4, preserved=True, stacks=count)
             for side, start in [("west", 27), ("east", 0), ("north", 27), ("south", 0)]:
                 for half in ["site", "placed"]:

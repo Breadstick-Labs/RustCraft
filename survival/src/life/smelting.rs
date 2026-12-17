@@ -15,7 +15,7 @@ pub(super) fn value(product: Stack, count: u8) -> u16 {
         (336, 0) => 6,                          // brick
         (172 | 320 | 350 | 364 | 366, 0) => 7,  // terracotta, food
         (265 | 331, 0) => 14,                   // iron, redstone
-        (264 | 266, 0) | (351, 2) => POINT,     // diamond, gold, green dye
+        (264 | 266 | 388, 0) | (351, 2) => POINT, // diamond, gold, emerald, green dye
         _ => 0,
     };
     u16::from(count) * rate

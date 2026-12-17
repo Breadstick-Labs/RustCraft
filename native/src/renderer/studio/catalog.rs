@@ -464,11 +464,12 @@ mod tests {
                         .iter()
                         .all(|v| v.tile == u32::MAX)
                 );
-            } else if (128..=136).contains(
-                &block
+            } else if matches!(
+                block
                     .slab()
                     .map_or(terrain::stair_surface(block), |s| s.source)
                     .launch_id(),
+                128..=136 | 142..=144
             ) {
                 assert_eq!(tiles.procedural, Some("textures::masonry"));
                 assert!(tiles.terrain.unwrap().into_iter().all(|i| i < 384));
@@ -488,13 +489,24 @@ mod tests {
             (67, "Cobblestone Stairs"),
             (112, "Nether Bricks"),
             (405, "Nether Brick"),
+            (142, "Emerald Ore"),
+            (143, "Deepslate Emerald Ore"),
+            (144, "Block of Emerald"),
+            (388, "Emerald"),
         ] {
             let stack = Stack::one(id);
             assert_eq!(item(id).unwrap().name, name);
             let icon = entries.iter().find(|entry| entry.stack == stack).unwrap();
             assert_eq!(icon.name, name);
             assert!(creative::search(name).any(|(_, s, label)| s.id == id && label == name));
-            assert_eq!(icon.tiles.sprite, (id == 405).then_some(207));
+            assert_eq!(
+                icon.tiles.sprite,
+                match id {
+                    388 => Some(247),
+                    405 => Some(207),
+                    _ => None,
+                }
+            );
         }
     }
 

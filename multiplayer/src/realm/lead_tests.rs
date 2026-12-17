@@ -32,13 +32,16 @@ async fn observe(web: &mut browser::Browser) -> Result<Frame> {
 #[tokio::test]
 async fn cow_tether_survives_a_host_restart_and_is_visible_on_both_transports() -> Result<()> {
     let root = tempfile::tempdir()?;
+    // This peer negotiates a historical extension on a compatible save.
+    let course = root.path().join("uplands.rcvox");
+    World::with_generator(64, rustcraft_voxel::Generator::Uplands).save(&course)?;
     let config = Config {
         bind: "127.0.0.1:0".parse()?,
         advertised: None,
         directory: None,
         seed: "64".into(),
         folder: root.path().join("pasture"),
-        import: None,
+        import: Some(course),
         capacity: 2,
         code: String::new(),
         name: "Pasture".into(),

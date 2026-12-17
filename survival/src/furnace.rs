@@ -1,4 +1,4 @@
-use crate::{SMELTING, Stack, inventory::take_one, item};
+use crate::{Ingredient, SMELTING, Stack, inventory::take_one, item};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
@@ -13,16 +13,18 @@ pub struct Furnace {
 impl Furnace {
     /// Resolve the actual stack, including its color. A launch wildcard
     /// (e.g. any kind of log) still selects the same recipe for every variant.
-    pub fn result_for(stack: Stack) -> Option<Stack> {
-        SMELTING
-            .iter()
-            .find(|(input, _)| input.accepts(stack))
-            .map(|&(_, output)| output)
+    fn recipe(stack: Stack) -> Option<&'static (Ingredient, Stack)> {
+        SMELTING.iter().find(|(input, _)| input.accepts(stack))
     }
 
-    /// Progress belongs to the recipe. Fuel continues to burn across swaps.
+    pub fn result_for(stack: Stack) -> Option<Stack> {
+        Self::recipe(stack).map(|&(_, output)| output)
+    }
+
+    /// Progress belongs to the recipe. Swapping emerald ore grades
+    /// changes the recipe even though both produce the same gem.
     pub(crate) fn input_changed(&mut self, previous: Option<Stack>) {
-        if previous.and_then(Self::result_for) != self.input.and_then(Self::result_for) {
+        if previous.and_then(Self::recipe) != self.input.and_then(Self::recipe) {
             self.cook_ticks = 0;
         }
     }

@@ -51,6 +51,8 @@ fn rain_snow_shelter_and_rest_at_generated_columns() {
         (LaunchWilderness, &launch),
         (Uplands, &uplands),
         (UplandsWilderness, &uplands),
+        (EmeraldHighlands, &uplands),
+        (EmeraldHighlandsWilderness, &uplands),
     ] {
         let mut w = World::with_generator(SEED, generator);
         for &(biome, x, z, expected) in cases {
@@ -120,6 +122,7 @@ fn rain_snow_shelter_and_rest_at_generated_columns() {
 #[test]
 fn only_the_overworld_clock_starts_rain() {
     for (generator, rains) in [
+        (Generator::Uplands, true),
         (Generator::CURRENT, true),
         (Generator::Nether, false),
         (Generator::End, false),

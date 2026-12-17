@@ -231,6 +231,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                         47 => 340,
                         55 | 73 | 74 => 331,
                         56 => 264,
+                        142 | 143 => 388,
                         78 | 80 => 332,
                         82 => 337,
                         89 => 348,
@@ -295,6 +296,9 @@ fn harvest_ranges_are_reachable_replayable_and_bounded() {
         (Block::Clay, 337, 4, 4, 4),
         (Block::DoubleSlab, 44, 2, 2, 2),
         (Block::LapisOre, 351, 4, 9, 36),
+        (Block::EmeraldOre, 388, 1, 1, 4),
+        (Block::DeepslateEmeraldOre, 388, 1, 1, 4),
+        (Block::EmeraldBlock, 144, 1, 1, 1),
         (Block::RedstoneOre, 331, 4, 5, 8),
         (Block::GlowingOre, 331, 4, 5, 8),
         (Block::Melon, 360, 3, 7, 9),
@@ -351,6 +355,9 @@ fn silk_preserves_the_material_and_clears_temporary_state() {
         Block::GlowingOre,
         Block::LapisOre,
         Block::DiamondOre,
+        Block::EmeraldOre,
+        Block::DeepslateEmeraldOre,
+        Block::EmeraldBlock,
         Block::Mycelium,
         Block::PlacedSpruceLeaves,
     ]
@@ -386,7 +393,7 @@ fn silk_preserves_the_material_and_clears_temporary_state() {
 #[test]
 fn supported_ice_leaves_water_only_where_it_can_persist() {
     use rustcraft_voxel::Generator;
-    for generator in [Generator::CURRENT, Generator::Nether] {
+    for generator in [Generator::Uplands, Generator::CURRENT, Generator::Nether] {
         let mut w = World::with_generator(64, generator);
         for support in [Block::Stone, Block::Water, Block::Air] {
             let (_, drops) = break_block(&mut w, Block::Ice, Stack::one(278), 1, support);
@@ -460,7 +467,7 @@ fn tool_tiers_time_actual_breaks_without_granting_drops_to_a_weaker_tool() {
             | 128..=137
             | 140 => Some(1),
             15 | 21 | 22 | 42 => Some(2),
-            14 | 41 | 56 | 57 | 73 | 74 => Some(3),
+            14 | 41 | 56 | 57 | 73 | 74 | 142..=144 => Some(3),
             49 => Some(4),
             _ => None,
         };

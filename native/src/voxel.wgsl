@@ -295,7 +295,7 @@ fn glazed(tile: u32) -> bool {
 }
 
 fn masonry(tile: u32) -> bool {
-    return (tile >= 499u && tile <= 508u) || (tile >= 512u && tile <= 513u);
+    return (tile >= 499u && tile <= 508u) || (tile >= 512u && tile <= 516u);
 }
 
 fn block_color(

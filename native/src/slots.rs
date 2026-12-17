@@ -118,6 +118,10 @@ use desktop::world_file;
 pub use desktop::{CopyPlan, save_folder};
 
 impl Slot {
+    fn resume_market(info: &mut Info, world: &World, parked: &BTreeMap<Dimension, World>) {
+        let home = parked.get(&Dimension::Overworld).unwrap_or(world);
+        info.explorer.journey.home_emeralds = home.generator().has_emeralds();
+    }
     /// Only the display name changes. Keep the directory, terrain checkpoint,
     /// and any metadata from newer versions intact.
     #[cfg(not(target_arch = "wasm32"))]
@@ -268,6 +272,7 @@ impl Slot {
                 World::load(&path.join(extra_file(info.checkpoint, *dim)))?,
             );
         }
+        Self::resume_market(&mut info, &world, &parked);
         Ok((
             Self {
                 path,
@@ -287,6 +292,7 @@ impl Slot {
         travel: Travel,
     ) -> [f32; 3] {
         let old = Dimension::of(world);
+        actor.journey.home_emeralds = actor.journey.emerald_market(world.generator());
         let next = self
             .parked
             .remove(&travel.dest)
@@ -597,6 +603,8 @@ mod dimension_tests {
         let (mut slot, mut world) = Slot::open(path)?;
         assert_eq!(world.generator(), Generator::Nether);
         assert_eq!(world.get(1, 90, 1), Block::Bookshelf);
+        let mut actor = slot.info.explorer.clone();
+        assert!(actor.journey.emerald_market(world.generator()));
         let mut life = slot.info.life.clone();
         slot.travel(
             &mut world,
@@ -609,6 +617,7 @@ mod dimension_tests {
             },
         );
         assert_eq!(world.get(-17, 90, 11), Block::DiamondOre);
+        assert!(actor.journey.emerald_market(world.generator()));
         Ok(())
     }
 }

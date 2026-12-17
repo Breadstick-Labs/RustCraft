@@ -147,7 +147,7 @@ class DirectMeals(TestCase):
 class Returns(TestCase):
     def test_a_missing_bed_does_not_empty_the_origin_or_revive_an_old_throw(self):
         spawns = {k: dict(missing_bed=[6, 119, 0], origin=[0, 119, 0], spawn=[-0.5, 119, 0.5],
-                          station_item=264, held=388) for k in ("Uplands", "UplandsWilderness")}
+                          station_item=264, held=388) for k in ("Uplands", "UplandsWilderness", "EmeraldHighlands", "EmeraldHighlandsWilderness")}
         common = dict(other_owner=8, other_arrival=[8.5, 116, 0.5], egg_owner=7)
         throws = {"same-layer": dict(common, teleport=[8.5, 116, 0.5], health=15, pending=True),
                   "new-visit": dict(common, teleport=None, health=20, pending=False)}

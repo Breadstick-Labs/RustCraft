@@ -6,8 +6,8 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer, SigningKey};
 use eframe::egui;
 use rustcraft_net::{
-    COLLECTION_PROTOCOL, Frame, Hello, Input, MAX_FRAME, Request, SCENE_PROTOCOL, VILLAGE_PROTOCOL,
-    Welcome,
+    COLLECTION_PROTOCOL, EMERALD_PROTOCOL, Frame, Hello, Input, MAX_FRAME, Request, SCENE_PROTOCOL,
+    VILLAGE_PROTOCOL, Welcome,
 };
 use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
 use wasm_bindgen::{JsCast, closure::Closure, prelude::wasm_bindgen};
@@ -95,7 +95,7 @@ impl Connection {
         );
         let key = identity(&url.origin())?;
         let hello = Hello {
-            protocol: VILLAGE_PROTOCOL,
+            protocol: EMERALD_PROTOCOL,
             name: name.to_string(),
             key: key.verifying_key().to_bytes(),
             ticket: vec![],
@@ -203,7 +203,9 @@ impl Connection {
                 }
             },
             Phase::Play(pace) => {
-                let frame = if self.protocol == VILLAGE_PROTOCOL {
+                let frame = if rustcraft_net::supports_emeralds(self.protocol) {
+                    Frame::with_emeralds(packet(&data)?).context("Invalid emerald world view")?
+                } else if self.protocol == VILLAGE_PROTOCOL {
                     Frame::with_village(packet(&data)?).context("Invalid village view")?
                 } else if self.protocol == SCENE_PROTOCOL {
                     Frame::with_scene(packet(&data)?)

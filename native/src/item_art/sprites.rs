@@ -21,6 +21,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         383 => eggs::tile(s.meta),
         2256..=2266 => 192 + u32::from(s.id - 2256),
         263 if s.meta & 1 != 0 => 203,
+        388 => 247, // No extended duration for instant splash damage.
         405 => 207, // Unused bottle index 19, including potion aliases.
         420 => 155, // First tile after the five armor swatches.
         256..=382 => u32::from(s.id - 256),
@@ -375,6 +376,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         ),
         263 => materials::coal(c, s.meta & 1 != 0),
         264 => materials::diamond(c),
+        388 => materials::emerald(c),
         265 | 266 => materials::ingot(c, id == 266),
         280 | 352 | 369 => materials::rod(c, id),
         281 | 282 => food::bowl(c, id == 282),
@@ -483,7 +485,8 @@ fn draw(c: &mut Sprite, s: Stack) {
 }
 
 #[test]
-fn loose_brick_has_no_bottle_or_fallback_alias() {
+fn loose_brick_and_emerald_have_no_bottle_or_fallback_alias() {
+    assert_eq!(origin(Stack::one(388)), [112, 240]);
     let brick = origin(Stack::one(405));
     assert_eq!(brick, [240, 192]);
     assert_eq!(origin(Stack::one(u16::MAX)), [240, 240]);
@@ -497,6 +500,7 @@ fn loose_brick_has_no_bottle_or_fallback_alias() {
     );
     for meta in 0..=u16::MAX {
         assert_ne!(bottles::tile(meta), 207, "potion {meta}");
+        assert_ne!(bottles::tile(meta), 247, "potion {meta}");
     }
 }
 

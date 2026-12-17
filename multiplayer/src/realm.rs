@@ -21,6 +21,8 @@ mod dimension_tests;
 #[cfg(test)]
 mod effort_tests;
 #[cfg(test)]
+mod emerald_tests;
+#[cfg(test)]
 mod fishing_tests;
 #[cfg(test)]
 mod gravity_tests;
@@ -28,6 +30,7 @@ mod gravity_tests;
 mod growth_tests;
 #[cfg(test)]
 mod lead_tests;
+mod legacy;
 #[cfg(test)]
 mod millwater_tests;
 #[cfg(test)]
@@ -159,6 +162,10 @@ impl Realm {
 
     pub fn give(&mut self, id: Id, item: rustcraft_survival::Stack) -> Result<String> {
         ensure!(self.online.contains_key(&id), "Player is offline");
+        ensure!(
+            !item.is_emerald() || !self.explorers[&id].legacy_items,
+            "Player needs an emerald-capable client"
+        );
         let pack = &mut self
             .explorers
             .get_mut(&id)
@@ -228,6 +235,10 @@ impl Realm {
             actor.owner = u64::from_le_bytes(id[..8].try_into().unwrap()).max(1);
         }
         actor.mode = self.mode;
+        actor.journey.home_emeralds = self.layers[&Dimension::Overworld]
+            .world
+            .generator()
+            .has_emeralds();
         let dim = actor.journey.dimension;
         let layer = self.layers.get_mut(&dim).expect("loaded dimension");
         let mut player = self
@@ -392,6 +403,11 @@ impl Realm {
                     can_place,
                 };
                 let cmd = p.input.command.take().or(place.then_some(Command::Use));
+                let (mine, cmd) = if actor.legacy_items {
+                    legacy::action(&layer.life, actor, &layer.world, &aim, mine, cmd)
+                } else {
+                    (mine, cmd)
+                };
                 let outcome =
                     layer
                         .life

@@ -346,7 +346,13 @@ fn egg_on_a_matching_adult_produces_a_child_of_that_origin_only() {
 
 #[test]
 fn reinfection_cannot_reset_sold_stock_or_stack_discounts() {
-    let (mut l, mut w) = arena();
+    use rustcraft_voxel::Generator;
+    reinfection(Generator::Uplands, 371);
+    reinfection(Generator::EmeraldHighlands, 388);
+}
+
+fn reinfection(generator: rustcraft_voxel::Generator, currency: u16) {
+    let (mut l, mut w) = arena_in(generator);
     l.rules.difficulty = Difficulty::Hard;
     l.set_world_time(2500);
     w.set(1, Y, 0, Block::from_launch_id(42).unwrap());
@@ -355,9 +361,9 @@ fn reinfection_cannot_reset_sold_stock_or_stack_discounts() {
     l.tick(&mut w, &[point(0, 2)]);
     let stationed = mob(&l, id).villager().unwrap();
     assert_eq!(stationed.profession, Profession::Armorer);
-    let gold = |count| Stack {
+    let price = |count| Stack {
         count,
-        ..Stack::one(371)
+        ..Stack::one(currency)
     };
     let mut a = Explorer {
         owner: 70,
@@ -365,7 +371,7 @@ fn reinfection_cannot_reset_sold_stock_or_stack_discounts() {
     };
     for _ in 0..12 {
         assert_eq!(
-            press(&mut l, &mut w, &mut a, gold(5)),
+            press(&mut l, &mut w, &mut a, price(5)),
             Some(Stack::one(306))
         );
     }
@@ -387,7 +393,7 @@ fn reinfection_cannot_reset_sold_stock_or_stack_discounts() {
         }
         assert_eq!(mob(&l, id).villager(), Some(stationed));
         assert!(mob(&l, id).sold_out());
-        assert_eq!(press(&mut l, &mut w, &mut a, gold(5)), Some(gold(5)));
+        assert_eq!(press(&mut l, &mut w, &mut a, price(5)), Some(price(5)));
     }
     w.set(1, Y + 1, 0, Block::from_launch_id(61).unwrap());
     l.set_world_time(5700);
@@ -397,14 +403,14 @@ fn reinfection_cannot_reset_sold_stock_or_stack_discounts() {
         owner: 16,
         ..Default::default()
     };
-    assert_eq!(press(&mut l, &mut w, &mut other, gold(4)), Some(gold(4)));
-    assert_eq!(press(&mut l, &mut w, &mut a, gold(3)), Some(gold(3)));
+    assert_eq!(press(&mut l, &mut w, &mut other, price(4)), Some(price(4)));
+    assert_eq!(press(&mut l, &mut w, &mut a, price(3)), Some(price(3)));
     assert_eq!(
-        press(&mut l, &mut w, &mut a, gold(4)),
+        press(&mut l, &mut w, &mut a, price(4)),
         Some(Stack::one(306))
     );
     assert_eq!(
-        press(&mut l, &mut w, &mut other, gold(5)),
+        press(&mut l, &mut w, &mut other, price(5)),
         Some(Stack::one(306))
     );
 }

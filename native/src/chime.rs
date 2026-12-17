@@ -98,6 +98,12 @@ fn voice(note: Note, level: f32, samples: &mut [f32]) {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         let noise = seed as f32 / u32::MAX as f32 * 2. - 1.;
         let (tone, decay) = match note.instrument {
+            // Three odd harmonics make a rounded pulse. Even the fifth
+            // stays below Nyquist at the highest playable pitch.
+            Instrument::Bit => (
+                (phase.sin() + (3. * phase).sin() / 3. + (5. * phase).sin() / 5.) * 0.75,
+                10.,
+            ),
             Instrument::Harp => ((phase.sin() + 0.25 * (phase * 2.).sin()) * 0.8, 13.),
             Instrument::Bass => (
                 ((phase * 0.25).sin() + 0.25 * (phase * 0.5).sin()) * 0.8,
@@ -143,7 +149,7 @@ mod tests {
     fn string_samples_follow_the_full_tuning_cycle_and_percussion_is_unpitched() {
         use Instrument::*;
         let mut voices = Vec::new();
-        for instrument in [Harp, Bass, Drum, Snare, Hat] {
+        for instrument in [Harp, Bass, Drum, Snare, Hat, Bit] {
             let base = render(&[(tone(instrument, 0), 1.)], 1.);
             assert!(voices.iter().all(|v| *v != base));
             for pitch in 0..=24 {
@@ -159,8 +165,8 @@ mod tests {
                         .zip(&full)
                         .all(|(a, b)| *a == b * 0.5)
                 );
-                if matches!(instrument, Harp | Bass) {
-                    let root = if instrument == Harp {
+                if matches!(instrument, Harp | Bass | Bit) {
+                    let root = if matches!(instrument, Harp | Bit) {
                         184.9972
                     } else {
                         46.2493

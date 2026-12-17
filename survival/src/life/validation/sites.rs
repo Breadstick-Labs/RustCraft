@@ -46,6 +46,7 @@ fn first_open_uses_the_saved_generator_and_keeps_existing_inventories() {
         Generator::Millwater,
         Generator::Riverbanks,
         Generator::Uplands,
+        Generator::EmeraldHighlands,
     ] {
         for (seed, p, source) in SITES {
             let mut w = World::with_generator(seed, generator);

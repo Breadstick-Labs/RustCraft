@@ -73,7 +73,13 @@ fn climate(w: &World, origin: Origin) -> (i32, i32) {
 
 #[test]
 fn villager_birthplaces_jobs_and_both_exchanges_work_in_every_climate() {
-    let mut w = World::new(64);
+    use rustcraft_voxel::Generator;
+    every_job(Generator::Uplands, 371, 388);
+    every_job(Generator::EmeraldHighlands, 388, 371);
+}
+
+fn every_job(generator: rustcraft_voxel::Generator, tender: u16, other: u16) {
+    let mut w = World::with_generator(64, generator);
     let mut appearances = std::collections::BTreeSet::new();
     for &origin in Origin::ALL {
         let (x, z) = climate(&w, origin);
@@ -145,9 +151,14 @@ fn villager_birthplaces_jobs_and_both_exchanges_work_in_every_climate() {
             let mut actor = Explorer::default();
             if let Some(offer) = profession.offer() {
                 assert!(offer.buys.valid() && offer.sells.valid());
+                let wrong = quantity(other, offer.price);
+                assert_eq!(
+                    press(&mut life, &mut w, &mut actor, x, z, wrong),
+                    Some(wrong)
+                );
                 assert_eq!(
                     press(&mut life, &mut w, &mut actor, x, z, offer.buys),
-                    Some(Stack::one(371)),
+                    Some(Stack::one(tender)),
                     "{expected:?} sale"
                 );
                 assert_eq!(
@@ -157,14 +168,17 @@ fn villager_birthplaces_jobs_and_both_exchanges_work_in_every_climate() {
                         &mut actor,
                         x,
                         z,
-                        quantity(371, offer.price)
+                        quantity(tender, offer.price)
                     ),
                     Some(offer.sells),
                     "{expected:?} purchase"
                 );
             } else {
-                let gold = quantity(371, 12);
-                assert_eq!(press(&mut life, &mut w, &mut actor, x, z, gold), Some(gold));
+                let payment = quantity(tender, 12);
+                assert_eq!(
+                    press(&mut life, &mut w, &mut actor, x, z, payment),
+                    Some(payment)
+                );
                 assert!(life.careers.is_empty());
                 if profession == Profession::Unemployed {
                     assert_eq!(press(&mut life, &mut w, &mut actor, x, z, egg), None);
@@ -202,13 +216,14 @@ fn bakery() -> (Life, World, u64) {
 fn villager_stock_and_payments_are_shared_exact_and_atomic_across_restores() {
     let (mut l, mut w, id) = bakery();
     let mut a = Explorer::default();
-    let gold = Stack::one(371);
+    let emerald = Stack::one(388);
     let bread = quantity(297, 6);
     for rejected in [
         Stack::one(296),
+        Stack::one(371),
         quantity(296, 19),
         quantity(296, 65),
-        Stack { meta: 1, ..gold },
+        Stack { meta: 1, ..emerald },
         Stack::one(3),
     ] {
         assert_eq!(
@@ -217,25 +232,25 @@ fn villager_stock_and_payments_are_shared_exact_and_atomic_across_restores() {
         );
     }
     a.mode = Mode::Creative;
-    assert_eq!(press(&mut l, &mut w, &mut a, 0, 0, gold), Some(gold));
+    assert_eq!(press(&mut l, &mut w, &mut a, 0, 0, emerald), Some(emerald));
     a = Explorer::default();
     a.pack.items.bag.fill(Some(Stack::one(1)));
     a.pack.items.belt.fill(Some(Stack::one(1)));
     a.pack.items.belt[2] = Some(quantity(297, 63));
-    a.pack.items.belt[0] = Some(quantity(371, 2));
+    a.pack.items.belt[0] = Some(quantity(388, 2));
     let full = a.pack.items.clone();
-    press(&mut l, &mut w, &mut a, 0, 0, quantity(371, 2));
+    press(&mut l, &mut w, &mut a, 0, 0, quantity(388, 2));
     assert_eq!(a.pack.items, full);
     a = Explorer::default();
     for i in 0..12 {
         if i == 5 {
             l = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
         }
-        assert_eq!(press(&mut l, &mut w, &mut a, 0, 0, gold), Some(bread));
+        assert_eq!(press(&mut l, &mut w, &mut a, 0, 0, emerald), Some(bread));
     }
     assert!(mob(&l, id).sold_out());
     let mut b = player(77, 0).0;
-    assert_eq!(press(&mut l, &mut w, &mut b, 0, 0, gold), Some(gold));
+    assert_eq!(press(&mut l, &mut w, &mut b, 0, 0, emerald), Some(emerald));
     ticks(&mut l, &mut w, point(0, 2), 25);
     assert!(mob(&l, id).sold_out());
     w.set(1, Y + 1, 0, Block::Air);
@@ -250,7 +265,7 @@ fn villager_stock_and_payments_are_shared_exact_and_atomic_across_restores() {
     site(&mut w, 1, 0, Profession::Farmer);
     ticks(&mut l, &mut w, point(0, 2), 25);
     assert!(!mob(&l, id).sold_out());
-    assert_eq!(press(&mut l, &mut w, &mut b, 0, 0, gold), Some(bread));
+    assert_eq!(press(&mut l, &mut w, &mut b, 0, 0, emerald), Some(bread));
 }
 
 #[test]
@@ -289,8 +304,8 @@ fn villager_aim_requires_a_clear_nearest_body_of_the_right_size() {
     assert_eq!(l.villager_target(&mut w, &p, None).unwrap().id, id);
     w.set(0, Y + 1, 1, Block::Stone);
     assert!(l.villager_target(&mut w, &p, None).is_none());
-    let gold = Stack::one(371);
-    assert_eq!(press(&mut l, &mut w, &mut a, 0, 0, gold), Some(gold));
+    let emerald = Stack::one(388);
+    assert_eq!(press(&mut l, &mut w, &mut a, 0, 0, emerald), Some(emerald));
     w.set(0, Y + 1, 1, Block::Air);
     add(&mut l, Creature::Zombie, 0, 1);
     assert!(l.villager_target(&mut w, &p, None).is_none());
@@ -299,7 +314,7 @@ fn villager_aim_requires_a_clear_nearest_body_of_the_right_size() {
     assert!(l.villager_target(&mut w, &p, None).is_none());
     p.pitch = -0.5;
     assert_eq!(l.villager_target(&mut w, &p, None).unwrap().id, id);
-    a.pack.items.belt[0] = Some(gold);
+    a.pack.items.belt[0] = Some(emerald);
     l.act(
         &mut w,
         &mut a,
@@ -311,7 +326,7 @@ fn villager_aim_requires_a_clear_nearest_body_of_the_right_size() {
         false,
         Some(Command::Use),
     );
-    assert_eq!(a.pack.items.belt[0], Some(gold));
+    assert_eq!(a.pack.items.belt[0], Some(emerald));
 }
 
 #[test]
@@ -375,7 +390,7 @@ fn villager_progress_and_regeneration_survive_reloads_without_a_second_promotion
     let mut a = Explorer::default();
     for _ in 0..9 {
         assert_eq!(
-            press(&mut l, &mut w, &mut a, 0, 0, Stack::one(371)),
+            press(&mut l, &mut w, &mut a, 0, 0, Stack::one(388)),
             Some(quantity(297, 6))
         );
     }
@@ -383,12 +398,12 @@ fn villager_progress_and_regeneration_survive_reloads_without_a_second_promotion
     assert_eq!(mob(&l, id).health, 12);
     l = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
     assert_eq!(
-        press(&mut l, &mut w, &mut a, 0, 0, Stack::one(371)),
+        press(&mut l, &mut w, &mut a, 0, 0, Stack::one(388)),
         Some(quantity(297, 6))
     );
     assert_eq!(press(&mut l, &mut w, &mut a, 0, 0, quantity(297, 3)), None);
     assert_eq!(
-        press(&mut l, &mut w, &mut a, 0, 0, Stack::one(371)),
+        press(&mut l, &mut w, &mut a, 0, 0, Stack::one(388)),
         Some(quantity(297, 6))
     );
     let serialized = serde_json::to_value(&l.encounter).unwrap();

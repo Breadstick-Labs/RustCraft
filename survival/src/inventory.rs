@@ -49,10 +49,15 @@ impl Stack {
         }
     }
 
+    pub fn is_emerald(self) -> bool {
+        matches!(self.id, 142..=144 | 388)
+    }
+
     pub fn valid(self) -> bool {
         item(self.id).is_some_and(|d| self.count > 0 && self.count <= d.limit)
             && (self.id != 383 || crate::eggs::from_meta(self.meta).is_some())
-            && (!matches!(self.id, 43 | 44 | 136..=138 | 140 | 141)
+            && (self.id != 388 || self.meta == 0)
+            && (!matches!(self.id, 43 | 44 | 136..=138 | 140..=144)
                 || rustcraft_voxel::Block::from_item(self.id, self.meta).is_some())
     }
 }

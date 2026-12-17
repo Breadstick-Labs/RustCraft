@@ -20,9 +20,17 @@ pub const SCENE_PROTOCOL: u32 = COLLECTION_PROTOCOL | (1 << 29);
 // Resident condition, visible gear and cage variants. Never append this
 // section to a frame negotiated by an earlier scene client.
 pub const VILLAGE_PROTOCOL: u32 = SCENE_PROTOCOL | (1 << 28);
+/// Acknowledges both new terrain generators, emerald states and Bit notes.
+/// The extension appends the home market even when playing in another realm.
+pub const EMERALD_PROTOCOL: u32 = VILLAGE_PROTOCOL | (1 << 27);
+
+pub fn supports_emeralds(protocol: u32) -> bool {
+    protocol == EMERALD_PROTOCOL
+}
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        EMERALD_PROTOCOL => Some(VILLAGE_PROTOCOL),
         VILLAGE_PROTOCOL => Some(SCENE_PROTOCOL),
         SCENE_PROTOCOL => Some(COLLECTION_PROTOCOL),
         COLLECTION_PROTOCOL => Some(PROTOCOL),
@@ -219,15 +227,21 @@ pub struct Frame {
     pub lightning: Option<rustcraft_survival::environment::Lightning>,
 }
 
+type VillageSnapshot = (
+    Frame,
+    Vec<rustcraft_survival::life::Collection>,
+    Vec<rustcraft_survival::life::LeadView>,
+    rustcraft_survival::life::recovery::VillageView,
+);
+
 impl Frame {
-    pub fn with_village(
-        (frame, events, leads, village): (
-            Self,
-            Vec<rustcraft_survival::life::Collection>,
-            Vec<rustcraft_survival::life::LeadView>,
-            rustcraft_survival::life::recovery::VillageView,
-        ),
-    ) -> Option<Self> {
+    pub fn with_emeralds((snapshot, home): (VillageSnapshot, bool)) -> Option<Self> {
+        let mut frame = Self::with_village(snapshot)?;
+        frame.explorer.journey.home_emeralds = home;
+        (frame.explorer.journey.emerald_market(frame.generator) == home).then_some(frame)
+    }
+
+    pub fn with_village((frame, events, leads, village): VillageSnapshot) -> Option<Self> {
         if !village.valid() {
             return None;
         }

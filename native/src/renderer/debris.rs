@@ -232,6 +232,9 @@ mod tests {
         for (block, tile, count) in [
             (Block::ChiseledNetherBricks, 512, 64),
             (Block::UpperSmoothStoneSlab, 513, 32),
+            (Block::EmeraldOre, 514, 64),
+            (Block::DeepslateEmeraldOre, 515, 64),
+            (Block::EmeraldBlock, 516, 64),
         ] {
             let mut chips = Vec::new();
             burst(block, None).append(&mut chips, 9);

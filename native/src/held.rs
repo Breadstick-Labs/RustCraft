@@ -465,6 +465,9 @@ mod tests {
     fn held_and_dropped_masonry_keep_the_high_tile_bits() {
         for (stack, tile) in [
             (Stack::one(136), 512),
+            (Stack::one(142), 514),
+            (Stack::one(143), 515),
+            (Stack::one(144), 516),
             (
                 Stack {
                     meta: 6,

@@ -2,6 +2,12 @@
 
 Start a **new world with seed 64** in RustCraft 1.4. Press **F3** to see your X, Y and Z coordinates. The trails below work with structures on or off. If you open a world you made in an older version, even its unexplored regions will keep the landscape you started with.
 
+## Mining emeralds
+
+New worlds in RustCraft 1.5 have small deposits of **emerald ore** under extreme hills and high peaks. Look for bright green crystals in gray stone. Near bedrock, a rare, darker variety appears between Y 1 and 8. Older worlds keep their original rock and [market currency](villagers.md).
+
+Take an iron or diamond pickaxe. Fortune can yield extra gems. Silk Touch lets you take either ore home intact and smelt it in a furnace. Fill a crafting table with nine gems to store them as a block. Put the block alone in a crafting grid to get all nine gems back. Try placing a note block on top of an emerald block to hear the Bit instrument.
+
 ## From the river to the snow line
 
 Walk southwest from spawn toward **−111, 80, 111**. Look for white trunks and small openings in the birch canopy. The two views below look into the same hillside from **−99, 85, 130**.

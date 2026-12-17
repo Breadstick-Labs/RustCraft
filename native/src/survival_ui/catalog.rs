@@ -347,6 +347,39 @@ mod tests {
     }
 
     #[test]
+    fn guide_keeps_both_emerald_ores_and_the_portable_reverse_recipe() {
+        let book = Catalog::new();
+        let entry = |id| {
+            book.items
+                .iter()
+                .find(|e| e.stack == Stack::one(id))
+                .unwrap()
+        };
+        let gem = entry(388);
+        assert_eq!(gem.recipes.len(), 3);
+        for (input, station, count) in [
+            (142, "Furnace", 1),
+            (143, "Furnace", 1),
+            (144, "Inventory · 2×2", 9),
+        ] {
+            let uses = &entry(input).uses;
+            assert_eq!(uses.len(), 1);
+            assert!(gem.recipes.contains(&uses[0]));
+            let recipe = &book.plans[uses[0]];
+            assert_eq!(recipe.station(), station);
+            assert_eq!(recipe.cells[0].unwrap().stack, Stack::one(input));
+            assert_eq!(recipe.output, Stack { count, ..gem.stack });
+        }
+        assert_eq!(entry(144).recipes, gem.uses);
+        let compact = &book.plans[gem.uses[0]];
+        assert_eq!(compact.station(), "Crafting table · 3×3");
+        assert_eq!(compact.output, Stack::one(144));
+        let ingredients = compact.ingredients();
+        assert_eq!(ingredients.len(), 1);
+        assert_eq!((ingredients[0].0.stack, ingredients[0].1), (gem.stack, 9));
+    }
+
+    #[test]
     fn guide_separates_loose_bricks_from_blocks_and_lists_the_exact_fence() {
         let book = Catalog::new();
         let entry = |id| {

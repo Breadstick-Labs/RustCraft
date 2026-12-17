@@ -29,7 +29,7 @@ impl HarvestRoll {
             _ if silk => 0,
             16 => (roll % 3) as u32,
             21 => 2 + (roll % 4) as u32,
-            56 => 3 + (roll % 5) as u32,
+            56 | 142 | 143 => 3 + (roll % 5) as u32,
             73 | 74 => 1 + (roll % 5) as u32,
             _ => 0,
         }
@@ -63,6 +63,8 @@ impl HarvestRoll {
                 | 21
                 | 47
                 | 56
+                | 142
+                | 143
                 | 73
                 | 74
                 | 78..=80
@@ -91,7 +93,7 @@ impl HarvestRoll {
         };
         match block {
             13 if !silk && roll.is_multiple_of(10 - 3 * fortune) => return Some(Stack::one(318)),
-            16 | 21 | 56 => {
+            16 | 21 | 56 | 142 | 143 => {
                 if block == 21 {
                     stack.count += (roll % 6) as u8;
                 }

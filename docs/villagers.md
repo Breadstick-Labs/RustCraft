@@ -4,13 +4,15 @@ Villagers settle near gravel paths with wooden buildings. Look for them in a wor
 
 ## Start a market
 
-Place a **pumpkin** on the ground with a **crafting table** on top. Give an unemployed adult room to stand beside it during daylight. When you see a straw hat, aim at the farmer with an empty hand to read both offers. In Survival or Hardcore, select **20 wheat** and right-click the farmer or tap **Use**. Select the gold nugget you earned and repeat to buy **six loaves**.
+Place a **pumpkin** on the ground with a **crafting table** on top. Give an unemployed adult room to stand beside it during daylight. When you see a straw hat, aim at the farmer with an empty hand to read both offers. In Survival or Hardcore, select **20 wheat** and right-click the farmer or tap **Use**. Select the emerald you earned and repeat to buy **six loaves**.
+
+**Existing worlds keep their original currency.** If the farmer offers a gold nugget, use nuggets for the prices below. New worlds use emeralds even when you switch off structures. The market follows the world you started in, including trips through portals. Importing or reopening an older world preserves its prices, stock and terrain.
 
 One press makes one trade. Use plain goods in a single hotbar stack and leave room for the result. Colored wool, charcoal and decorated items count as different goods. In Creative you can build a market and feed villagers, but trades require Survival or Hardcore.
 
 Each worksite supports one adult. Place the two blocks in the order shown, with the worker next to the lower block. A brewing stand or cauldron works on any stable base. A resident can switch jobs if you dismantle the post before the first successful trade. After that, rebuild the same type nearby to resume deliveries. Green caps identify residents who do not take jobs.
 
-| Job | Top block on base | Sell for 1 gold nugget | Buy | Cost in nuggets |
+| Job | Top block on base | Sell for 1 emerald | Buy | Cost in emeralds |
 | --- | --- | --- | --- | --- |
 | Armorer | Furnace on iron block | 15 coal | Iron helmet | 5 |
 | Butcher | Furnace on log | 7 raw porkchops | 5 cooked porkchops | 1 |
@@ -51,10 +53,10 @@ A zombie that kills a villager can infect them. On Hard this always happens, on 
 3. Shelter the zombie villager from daylight. Throw the potion near their feet. Aim at the weakened villager and use a plain golden apple. Use the normal interaction button. The Eat shortcut feeds you instead.
 4. Keep your distance and stay within 64 blocks. A shudder and a countdown show the cure is working. It takes three to five minutes of active simulation, with beds and iron bars nearby helping a little. The patient is still hostile and hits harder while recovering. Switching to Peaceful removes them.
 
-The survivor returns with their regional clothing. Children start growing again. Traded adults keep their profession and stock, while other workers can take a new post. Recovered villagers return items they picked up. Each villager remembers who fed them. That player pays one fewer nugget or one fewer unit of the resource, down to a minimum of one. Repeat rescues never stack this discount.
+The survivor returns with their regional clothing. Children start growing again. Traded adults keep their profession and stock, while other workers can take a new post. Recovered villagers return items they picked up. Each villager remembers who fed them. That player pays one fewer emerald, nugget or unit of the resource, down to a minimum of one. Repeat rescues never stack this discount.
 
 ### Try it in Creative
 
 Select **Zombie Villager Spawn Egg** to hatch one on a surface. Use it on a zombie villager to hatch a child, or on a cage to change what spawns there. A regular Zombie Spawn Egg switches the cage back. Server operators can use `/give Pat 383:27 1`, replacing Pat with the player's name. RustCraft uses `383:27` for this egg, `383:54` for a regular zombie and a pig for bare `383`.
 
-For shared rescues, update both host and players. Older clients can join but show an ordinary zombie and cage. Opening and saving a newer world in an older version can discard cure progress, equipment, cage settings and discounts. Keep a backup before going back.
+For shared rescues, update both host and players. Older clients that can join a pre-emerald world may show an ordinary zombie and cage. Opening and saving a newer world in an older version can discard cure progress, equipment, cage settings and discounts. Keep a backup before going back.

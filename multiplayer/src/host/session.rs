@@ -83,7 +83,8 @@ fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
         matches!(
             h.protocol,
             PROTOCOL | wire::COLLECTION_PROTOCOL | wire::SCENE_PROTOCOL | wire::VILLAGE_PROTOCOL
-        ) || native && h.protocol == wire::AGENT_PROTOCOL,
+        ) || wire::supports_emeralds(h.protocol)
+            || native && h.protocol == wire::AGENT_PROTOCOL,
         "Incompatible game protocol. Use RustCraft {} on both the client and server.",
         env!("CARGO_PKG_VERSION")
     );
@@ -103,11 +104,17 @@ impl GameHost {
         session: &watch::Sender<()>,
         h: Hello,
     ) -> Result<(Arrival, Baseline)> {
+        let legacy = h.protocol != wire::AGENT_PROTOCOL && !wire::supports_emeralds(h.protocol);
+        // Reject unsupported terrain before consuming a one-time ticket.
+        if legacy {
+            self.realm.check_legacy(&h.key)?;
+        }
         self.admissions.authorize(addr, &h)?;
         self.operators.admit(&h.key)?;
         let joined = self
             .realm
             .join(h.key, h.name.clone(), self.admissions.capacity)?;
+        self.realm.set_legacy(h.key, legacy);
         self.realm.set_skin(h.key, h.skin);
         self.operators.joined(h.key, h.name);
         self.connections.insert(h.key, session.clone());
@@ -211,6 +218,7 @@ async fn play(
             return agent::serve(conn, &session, &state, id, &mut tick, tx, rx).await;
         }
         time::timeout(WRITE_TIMEOUT, link.send(&Welcome::Ready(snapshot))).await??;
+        let mut warned = false;
         loop {
             let packet: wire::Request =
                 time::timeout(Duration::from_secs(10), link.read(1024)).await??;
@@ -224,14 +232,24 @@ async fn play(
                 state.realm.input(&id, packet.input)?;
             }
             tick.changed().await.context("World stopped")?;
-            let frame = {
+            let mut frame = {
                 let mut state = state.lock().await;
                 ensure!(state.active(&id, &session), "Session ended");
                 let mut frame = state.realm.frame(&id, &mut baseline)?;
                 frame.chat = state.operators.drained(&id);
                 frame
             };
-            if protocol == wire::VILLAGE_PROTOCOL {
+            if !wire::supports_emeralds(protocol) {
+                frame.legacy_view(&mut warned);
+            }
+            if wire::supports_emeralds(protocol) {
+                let snapshot = (&frame, &frame.collections, &frame.leads, &frame.village);
+                time::timeout(
+                    WRITE_TIMEOUT,
+                    link.send(&(snapshot, frame.explorer.journey.home_emeralds)),
+                )
+                .await??;
+            } else if protocol == wire::VILLAGE_PROTOCOL {
                 time::timeout(
                     WRITE_TIMEOUT,
                     link.send(&(&frame, &frame.collections, &frame.leads, &frame.village)),

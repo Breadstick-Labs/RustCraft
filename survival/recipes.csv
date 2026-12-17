@@ -210,3 +210,7 @@ C036,shaped,3,3,141:0:4,Oak Stairs,5:0:1 | - | - / 5:0:1 | 5:0:1 | - / 5:0:1 | 5
 ST08,shaped,3,3,141:1:4,Spruce Stairs,5:1:1 | - | - / 5:1:1 | 5:1:1 | - / 5:1:1 | 5:1:1 | 5:1:1,Spruce Planks | _ | _ / Spruce Planks | Spruce Planks | _ / Spruce Planks | Spruce Planks | Spruce Planks
 ST09,shaped,3,3,141:2:4,Birch Stairs,5:2:1 | - | - / 5:2:1 | 5:2:1 | - / 5:2:1 | 5:2:1 | 5:2:1,Birch Planks | _ | _ / Birch Planks | Birch Planks | _ / Birch Planks | Birch Planks | Birch Planks
 ST10,shaped,3,3,53:0:4,Wooden Stairs,5:-1:1 | - | - / 5:-1:1 | 5:-1:1 | - / 5:-1:1 | 5:-1:1 | 5:-1:1,Mixed Planks | _ | _ / Mixed Planks | Mixed Planks | _ / Mixed Planks | Mixed Planks | Mixed Planks
+EM01,shaped,3,3,144:0:1,Block of Emerald,388:0:1 | 388:0:1 | 388:0:1 / 388:0:1 | 388:0:1 | 388:0:1 / 388:0:1 | 388:0:1 | 388:0:1,Emerald | Emerald | Emerald / Emerald | Emerald | Emerald / Emerald | Emerald | Emerald
+EM02,shapeless,,,388:0:9,Emerald,144:0:1,Block of Emerald
+EM03,furnace,,,388:0:1,Emerald,142:0:1,Emerald Ore
+EM04,furnace,,,388:0:1,Emerald,143:0:1,Deepslate Emerald Ore

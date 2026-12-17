@@ -7,6 +7,7 @@ pub enum Instrument {
     Drum,
     Snare,
     Hat,
+    Bit,
 }
 
 impl Instrument {
@@ -21,6 +22,7 @@ impl Instrument {
             5 | 17 | 25 | 47 | 53 | 54 | 58 | 63..=65 | 68 | 72 | 84..=86 | 96 | 99 | 100 | 107 => {
                 Self::Bass
             }
+            144 => Self::Bit,
             12 | 13 | 88 | 252 => Self::Snare,
             20 | 89 | 102 | 160 | 253 => Self::Hat,
             1
@@ -48,6 +50,8 @@ impl Instrument {
             | 121
             | 128..=137
             | 140
+            | 142
+            | 143
             | 159
             | 172
             | 235

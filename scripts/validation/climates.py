@@ -9,6 +9,7 @@ def validate(cases):
     launch = ("Ocean", "Plains", "Desert", "ExtremeHills", "Forest", "Taiga", "Swamp",
               "River", "FrozenRiver", "IcePlains", "MushroomIsland", "MushroomShore")
     maps = {"Launch": launch, "Uplands": launch + ("HighPeaks", "BirchGrove", "SandstoneBluffs")}
+    maps["EmeraldHighlands"] = maps["Uplands"]
     require("climate", rows.keys(), (f"{gen}{suffix}/{name}" for gen, names in maps.items()
                                      for suffix in ("", "Wilderness") for name in names))
     for key, row in rows.items():
@@ -26,9 +27,9 @@ def validate(cases):
             other = rows[f"{generator.removesuffix('Wilderness')}/{name}"]
             expect(row, f"climate/{key}", x=other["x"], z=other["z"])
     clocks = cases.get("climate_clock", {})
-    require("climate_clock", clocks.keys(), ("Nether", "End", "Uplands"))
+    require("climate_clock", clocks.keys(), ("Nether", "End", "Uplands", "EmeraldHighlands"))
     for name, row in clocks.items():
-        rains = name == "Uplands"
+        rains = name in ("Uplands", "EmeraldHighlands")
         expect(row, f"climate_clock/{name}", seed=79, tick=250000,
                sky="Rain" if rains else "Clear", precipitation="Rain" if rains else None)
     fires = cases.get("climate_fire", {})

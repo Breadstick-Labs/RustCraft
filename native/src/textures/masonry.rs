@@ -5,7 +5,7 @@ use super::{Rgba, RgbaImage, grain};
 use rustcraft_voxel::Block;
 
 const FIRST: u32 = 499;
-const SOURCES: [u32; 12] = [
+const SOURCES: [u32; 15] = [
     98 * 3,
     3,
     24 * 3,
@@ -18,6 +18,9 @@ const SOURCES: [u32; 12] = [
     24 * 3 + 2,
     112 * 3,
     3,
+    3,
+    3,
+    57 * 3,
 ];
 
 pub(crate) fn selector(block: Block, face: u32) -> Option<u32> {
@@ -29,6 +32,7 @@ pub(crate) fn selector(block: Block, face: u32) -> Option<u32> {
     }
     match block.launch_id() {
         136 => Some(512),
+        id @ 142..=144 => Some(514 + u32::from(id - 142)),
         130 | 132 if face != 0 => Some(FIRST + 7 + face),
         id @ 128..=135 => Some(FIRST + u32::from(id - 128)),
         _ => None,
@@ -38,7 +42,7 @@ pub(crate) fn selector(block: Block, face: u32) -> Option<u32> {
 pub(crate) fn index(tile: u32) -> Option<u32> {
     match tile {
         499..=508 => Some(tile - FIRST),
-        512..=513 => Some(tile - 512 + 10),
+        512..=516 => Some(tile - 512 + 10),
         _ => None,
     }
 }
@@ -75,6 +79,11 @@ pub(crate) fn row(pack: &RgbaImage) -> RgbaImage {
             for x in 0..16 {
                 let texel = chip(pack, tile, x, y);
                 let grain = (grain(i as u32, x, y) % 9) as i32 - 4;
+                if i >= 12 {
+                    let [r, g, b] = emerald(i, x as i32, y as i32, texel, grain);
+                    out[(i as u32 * 16 + x, y)] = Rgba([r, g, b, 255]);
+                    continue;
+                }
                 let shade = carving(i, x as i32, y as i32) + grain;
                 let [r, g, b]: [u8; 3] = std::array::from_fn(|c| {
                     let value = (7 * mean[c] + texel[c]) / 8;
@@ -86,6 +95,70 @@ pub(crate) fn row(pack: &RgbaImage) -> RgbaImage {
         }
     }
     out
+}
+
+// Use the pack's stone as the host for both grades. A dark banded
+// grain separates deep deposits even in bright or near-black packs.
+// The storage cube borrows only the local brightness of polished diamond.
+fn emerald(index: usize, x: i32, y: i32, texel: [i32; 3], grain: i32) -> [u8; 3] {
+    let green = [
+        [4, 75, 40],
+        [4, 124, 54],
+        [8, 158, 70],
+        [15, 191, 77],
+        [31, 211, 94],
+        [81, 237, 127],
+        [154, 255, 175],
+        [224, 255, 234],
+    ];
+    let luma = (texel[0] + 2 * texel[1] + texel[2]) / 4;
+    if index == 14 {
+        let rim = x.min(y).min(15 - x).min(15 - y);
+        let bevel = if x + y < 15 {
+            [2, 5, 4, 2, 3, 6, 4, 5]
+        } else {
+            [1, 2, 3, 4, 1, 2, 3, 4]
+        };
+        let facet = if x == y && matches!(x, 1 | 5) {
+            7
+        } else {
+            bevel[rim as usize]
+        };
+        return green[facet].map(|v| (v + (luma - 160) / 6 + grain).clamp(0, 255) as u8);
+    }
+    let deep = index == 13;
+    let (u, v) = if deep { (15 - y, x) } else { (x, y) };
+    for (left, top, size) in [
+        (2, 1, 2),
+        (10, 2, 3),
+        (6, 5, 2),
+        (1, 8, 3),
+        (12, 9, 2),
+        (7, 11, 3),
+    ] {
+        let (a, b) = (u - left, v - top);
+        if (0..size).contains(&a) && (0..size).contains(&b) {
+            let facet = if size == 2 {
+                [6, 3, 2, 0][(b * 2 + a) as usize]
+            } else {
+                [3, 7, 2, 5, 4, 1, 1, 2, 0][(b * 3 + a) as usize]
+            };
+            return green[facet].map(|v| v as u8);
+        }
+    }
+    let shade = if deep {
+        let course = (x + (y / 4) * 3) % 8;
+        let edge = match (course, y % 4) {
+            (0, _) | (_, 3) => -19,
+            (1, _) | (_, 0) => 12,
+            _ => -2,
+        };
+        24 + luma / 3 + edge
+    } else {
+        53 + 3 * luma / 5
+    } + grain;
+    let cast = if deep { [0, 1, 7] } else { [1, 0, -1] };
+    cast.map(|c| (shade + c).clamp(0, 255) as u8)
 }
 
 fn carving(index: usize, x: i32, y: i32) -> i32 {
@@ -208,7 +281,7 @@ mod tests {
                 let source_block = block
                     .slab()
                     .map_or(terrain::stair_surface(block), |s| s.source);
-                if (128..=136).contains(&source_block.launch_id()) {
+                if matches!(source_block.launch_id(), 128..=136 | 142..=144) {
                     assert!(index(tile).is_some());
                     assert_eq!(terrain::source_tile(block, face), source(tile));
                     assert!(source(tile) < 384);
@@ -218,8 +291,8 @@ mod tests {
                 }
             }
         }
-        assert_eq!(used, (499..=508).chain(512..=513).collect());
-        for reserved in [480, 498, 509, 510, 511, 514, u32::MAX] {
+        assert_eq!(used, (499..=508).chain(512..=516).collect());
+        for reserved in [480, 498, 509, 510, 511, 517, u32::MAX] {
             assert_eq!(index(reserved), None);
         }
     }
@@ -230,7 +303,7 @@ mod tests {
             let mut pack = look.terrain();
             let baseline = row(&pack);
             let mut chips = std::collections::HashSet::new();
-            for n in (0..8).chain(10..12) {
+            for n in (0..8).chain(10..15) {
                 assert!(chips.insert(tile_pixels(&baseline, n)));
             }
             for tile in SOURCES {
