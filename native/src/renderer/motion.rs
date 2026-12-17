@@ -80,6 +80,28 @@ pub(super) struct Instance {
     facing: [f32; 2],
 }
 
+impl Instance {
+    /// A cage has no motion history or gait. Its instance uses those
+    /// attributes for the local pivot and scale in voxel.wgsl::creature.
+    pub fn preview(at: Vec3, pivot: Vec3, scale: f32, yaw: f32, light: u8) -> Self {
+        let (s, c) = yaw.sin_cos();
+        Self {
+            at: at.into(),
+            lighting: u32::from(light) | (1 << 11),
+            previous: pivot.into(),
+            stride: scale,
+            facing: [-s, c],
+        }
+    }
+
+    #[cfg(test)]
+    pub fn preview_point(self, point: [f32; 3]) -> Vec3 {
+        let [s, c] = self.facing;
+        let v = (Vec3::from(point) - Vec3::from(self.previous)) * self.stride;
+        Vec3::from(self.at) + Vec3::new(v.x * c - v.z * s, v.y, v.x * s + v.z * c)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Motion {
     at: [f32; 3],

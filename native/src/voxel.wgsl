@@ -77,7 +77,13 @@ fn creature(
     let joint = part & 255u;
     let size = select(1., 0.58, (lighting & 1024u) != 0u);
     var local = pos;
-    if joint < 28u {
+    var center = mix(previous, at, camera.range_data.y);
+    if (lighting & 2048u) != 0u {
+        // Cages rotate the live model around its local center. Reuse
+        // previous and stride for pivot and scale, retaining the coat UVs.
+        center = at;
+        local = (pos - previous) * stride;
+    } else if joint < 28u {
         // Opposite diagonals of a quadruped pivot at the front/rear hips.
         // The biped pivots are on the center line at the hip or shoulder.
         var pivot = vec2(0.47, sign(pos.z) * (0.47 * 0.68));
@@ -124,7 +130,6 @@ fn creature(
         local.y,
         local.x * facing.x + local.z * facing.y,
     );
-    let center = mix(previous, at, camera.range_data.y);
     var out = surface(vertex, rotated + center, color, (lighting & 511u) << 9u);
     // Creature meshes consist of cuboids. Their surface is locked to the
     // model through rotations, even during a stride or an interpolated move.

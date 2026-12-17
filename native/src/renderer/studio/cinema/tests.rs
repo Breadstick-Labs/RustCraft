@@ -930,6 +930,40 @@ fn staged_breaks_keep_the_first_visible_burst_and_seek_reproduces_it() -> Result
 
 #[test]
 #[ignore = "needs a WGPU adapter"]
+fn cage_creature_paint_is_independent_of_terrain_masks() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let film = Script::parse(
+        "film 1\nsize 320 180\nshot Cage 1\nworld 73 8 95 8 1\n\
+         stage meadow 12 12\nfill -5 0 -5 5 3 5 Air\nplace 0 0 0 PigSpawner\n\
+         camera 0,0.4,5 | 0,0.4,0 | 16\n",
+    )?;
+    let view = |level| -> Result<_> {
+        let mut art = Art::builtin(Look::Storybook);
+        // Joint indices 0 and 1 must never select the air or concrete masks.
+        for x in 16..48 {
+            for y in 0..16 {
+                if x % 16 != 0 || y != 0 {
+                    art.terrain[(x, y)] = image::Rgba([level, level, level, 255]);
+                }
+            }
+        }
+        let mut reader = worker::Reader::new(state.clone(), film.size, &art)?;
+        Ok(reader.seek_checked(&film, 0, &mut || Ok(()))?.image)
+    };
+    let dark = view(0)?;
+    let bright = view(255)?;
+    assert_eq!(
+        dark.pixels()
+            .zip(bright.pixels())
+            .filter(|(a, b)| a != b)
+            .count(),
+        0
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
 fn studio_does_not_lose_a_cage_to_nearer_models_outside_the_view() -> Result<()> {
     let state = export::headless(&WgpuConfiguration::default())?;
     let view = |cage| -> Result<_> {

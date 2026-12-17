@@ -127,6 +127,9 @@ impl Actors {
                 self.motion.insert(entity.id, motion);
             }
         }
+        for (_, kind) in spawners::nearby(&frame) {
+            self.herd(device, CreatureModel::Adult(kind, 0));
+        }
     }
 
     // Sample movement exactly once. A pack wipe can draw this pose twice.
@@ -163,9 +166,11 @@ impl Actors {
         frame: ActorFrame<'_>,
     ) -> Result<()> {
         let limit = device.limits().max_buffer_size;
-        let instances = std::mem::size_of::<Instance>() as u64 * frame.entities.len() as u64;
+        let cages = spawners::nearby(&frame);
+        let count = frame.entities.len().saturating_add(cages.len());
+        let instances = (count as u64).saturating_mul(std::mem::size_of::<Instance>() as u64);
         ensure!(
-            instances <= limit && frame.entities.len() <= u32::MAX as usize,
+            instances <= limit && count <= u32::MAX as usize,
             "Creature transforms need {instances} bytes. This GPU supports {limit} per buffer."
         );
         ensure!(
@@ -209,18 +214,8 @@ impl Actors {
                 self.capture.flush(&mut vertices, device, queue, budget)?;
             }
         }
-        for (center, kind) in spawners::nearby(&frame) {
-            spawners::model(
-                &mut vertices,
-                columns,
-                kind,
-                center,
-                frame.tick,
-                self.ornate,
-            );
-            if vertices.len() >= chunk {
-                self.capture.flush(&mut vertices, device, queue, budget)?;
-            }
+        for (center, kind) in cages {
+            self.preview(device, columns, kind, center, frame.tick);
         }
         crate::ending::mesh_with_style(
             &mut vertices,

@@ -201,6 +201,7 @@ impl Gait {
 
 struct Herd {
     model: wgpu::Buffer,
+    fit: spawners::Fit,
     count: u32,
     instances: Vec<Instance>,
     range: Range<u32>,
@@ -212,6 +213,7 @@ impl Herd {
         key.append_with_style(&mut mesh, [0.; 3], ornate);
         Self {
             count: mesh.len() as u32,
+            fit: spawners::Fit::new(&mesh),
             model: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Creature model"),
                 contents: bytemuck::cast_slice(&mesh),
@@ -270,10 +272,10 @@ impl Actors {
             previous_motion: HashMap::new(),
             arrows: Arrows::default(),
             offsets: Vec::new(),
-            staging: Vec::with_capacity(MAX_ACTORS),
+            staging: Vec::with_capacity(MAX_ACTORS + spawners::LIMIT),
             instance_buffer: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("Creature transforms"),
-                size: (MAX_ACTORS * std::mem::size_of::<Instance>()) as u64,
+                size: ((MAX_ACTORS + spawners::LIMIT) * std::mem::size_of::<Instance>()) as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
@@ -327,7 +329,9 @@ impl Actors {
         self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.append_entities(&mut vertices, device, columns, &frame);
         leads::append(&mut vertices, columns, &frame);
-        spawners::append(&mut vertices, columns, &frame, self.ornate);
+        for (center, kind) in spawners::nearby(&frame).take(spawners::LIMIT) {
+            self.preview(device, columns, kind, center, frame.tick);
+        }
         self.pulls.append(
             &mut vertices,
             &mut self.offsets,
@@ -539,6 +543,18 @@ impl Actors {
         }
     }
 
+    fn herd(&mut self, device: &wgpu::Device, key: CreatureModel) -> &mut Herd {
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        if let Some(order) = &mut self.capture_order
+            && !self.creature_models.contains_key(&key)
+        {
+            order.push(key);
+        }
+        self.creature_models
+            .entry(key)
+            .or_insert_with(|| Herd::new(device, key, self.ornate))
+    }
+
     fn instance_creature(
         &mut self,
         device: &wgpu::Device,
@@ -548,16 +564,6 @@ impl Actors {
         key: CreatureModel,
     ) -> [f32; 3] {
         let light = columns.light_at(entity.at).map_or(511, u32::from);
-        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
-        if let Some(order) = &mut self.capture_order
-            && !self.creature_models.contains_key(&key)
-        {
-            order.push(key);
-        }
-        let herd = self
-            .creature_models
-            .entry(key)
-            .or_insert_with(|| Herd::new(device, key, self.ornate));
         let (motion, mut instance) = Motion::sample(
             self.previous_motion.get(&entity.id).copied(),
             entity.at,
@@ -578,7 +584,7 @@ impl Actors {
         self.contacts
             .add(frame.world, entity.at, instance.previous, radius);
         self.motion.insert(entity.id, motion);
-        herd.instances.push(instance);
+        self.herd(device, key).instances.push(instance);
         instance.previous
     }
 
