@@ -1,6 +1,8 @@
 use crate::{avatars::cuboid, terrain::Vertex};
 use rustcraft_voxel::{Block, vehicles::VehicleKind as Kind};
 
+pub(crate) mod dust;
+
 pub const fn special(b: Block) -> bool {
     matches!(
         b.launch_id(),
@@ -19,6 +21,8 @@ pub fn portable(b: Block) -> &'static [Vertex] {
         let mut mesh = Vec::new();
         if matches!(b, Block::StandingSign | Block::WallSign) {
             crate::field_art::sign_board(&mut mesh, Vec3::ZERO, 0., b == Block::WallSign);
+        } else if b.launch_id() == 55 {
+            dust::portable(&mut mesh, b == Block::LitWire);
         } else {
             device(&mut mesh, [0.; 3], b, |_| Block::Air);
         }
@@ -157,40 +161,7 @@ pub fn device(
                 part([0.5, 0.107, 0.5], [0.135, 0.008, 0.135], red);
             }
         }
-        55 => {
-            for (axis, y) in [(0, 0.022), (2, 0.025)] {
-                // Meet adjacent dust exactly at the seam. Keep the small
-                // inset at free ends and in the portable model.
-                let mut dir = [0; 3];
-                dir[axis] = -1;
-                let low = if read(dir).launch_id() == 55 {
-                    0.
-                } else {
-                    0.02
-                };
-                dir[axis] = 1;
-                let high = if read(dir).launch_id() == 55 {
-                    1.
-                } else {
-                    0.98
-                };
-                let mut center = [0.5, y, 0.5];
-                let mut half = [0.055, 0.018, 0.055];
-                center[axis] = (low + high) * 0.5;
-                half[axis] = (high - low) * 0.5;
-                part(center, half, red);
-            }
-            for face in rustcraft_voxel::shape::wire_faces([0; 3], read) {
-                let low = glam::Vec3::from(face.min.map(f32::from)) / 16.;
-                let high = glam::Vec3::from(face.max.map(f32::from)) / 16.;
-                let center = (low + high) * 0.5;
-                let half = (high - low) * 0.5;
-                part(center.to_array(), half.to_array(), red);
-                // Fold the tip over the rim to meet the next dust tile.
-                let edge = glam::Vec3::new(center.x, 1.019, center.z);
-                part(edge.to_array(), [0.06, 0.019, 0.06], red);
-            }
-        }
+        55 => dust::placed(mesh, p, powered, read),
         69 => {
             part([0.5, 0.052, 0.5], [0.28, 0.052, 0.22], [0.31, 0.34, 0.37]);
             part([0.5, 0.12, 0.5], [0.25, 0.024, 0.19], [0.63, 0.65, 0.64]);

@@ -43,14 +43,7 @@ pub(super) fn rail(id: u32, x: u32, y: u32) -> Option<Rgb> {
 }
 
 pub(super) fn wire(x: u32, y: u32) -> Option<Rgb> {
-    let u = x.min(15 - x);
-    let v = y.min(15 - y);
-    Some(match (u, v) {
-        (7, 7) => [215, 80, 42],
-        (6, 6) => [107, 37, 31],
-        (7, _) | (_, 7) => RED,
-        _ => return None,
-    })
+    crate::machine_art::dust::pixel(x, y)
 }
 
 pub(super) fn face(id: u32, face: u32, x: u32, y: u32) -> Rgb {
