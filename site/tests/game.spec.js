@@ -1480,7 +1480,15 @@ test('a short tap cancels eating and a held food shortcut finishes one serving',
 })
 
 async function drinkAtFullFood(page, image, id, meta) {
-  await page.addInitScript(() => {
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id, count: 1, meta }
+    info.explorer.vitals.food = 20
+    info.explorer.vitals.health = 20
+    info.player.pitch = 0.9
+  })
+  // Start listening only when the world is ready. The title and load
+  // screens play button clicks of the same length as a sip.
+  await page.evaluate(() => {
     const start = AudioBufferSourceNode.prototype.start
     window.drinkCues = []
     AudioBufferSourceNode.prototype.start = function (...args) {
@@ -1496,15 +1504,10 @@ async function drinkAtFullFood(page, image, id, meta) {
       return start.apply(this, args)
     }
   })
-  await survivalFixture(page, info => {
-    info.explorer.pack.items.belt[0] = { id, count: 1, meta }
-    info.explorer.vitals.food = 20
-    info.explorer.vitals.health = 20
-    info.player.pitch = 0.9
-  })
   const canvas = page.locator('#world')
   await page.mouse.click(640, 360, { button: 'right' })
   await expect(canvas).toHaveAttribute('aria-description', 'Hold to finish')
+  expect(await page.evaluate(() => window.drinkCues)).toEqual([])
   await page.mouse.down({ button: 'right' })
   await expect(canvas).toHaveAttribute('aria-description', id === 335 ? 'Drinking milk' : 'Drinking')
   await frames(page, 6)
