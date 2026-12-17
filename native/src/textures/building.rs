@@ -109,17 +109,21 @@ pub(super) fn ice(x: u32, y: u32) -> Rgb {
 }
 
 pub(super) fn wool(x: u32, y: u32) -> Rgb {
-    // Tufts share a short, shaded base. A luminance range is important
-    // here as the same fleece supplies all sixteen dyed variants.
-    let curl = (x + 2 * (y / 4)) % 4;
-    let roll = grain(35, (x + 2 * (y / 4)) / 4, y / 4);
-    match (curl, y % 4) {
-        (0, 1) | (1, 0) if roll % 3 != 1 => [247, 243, 228],
-        (1 | 2, 3) | (3, 2) if roll % 5 < 3 => [197, 194, 182],
-        (3, _) | (_, 3) => [214, 211, 198],
-        _ if roll.is_multiple_of(5) => [222, 216, 201],
-        _ => [235, 231, 216],
-    }
+    // Overlap short curls around the tile edges. A few dark roots
+    // between clumps keep the nap visible through strong pigments.
+    let row = y.div_ceil(2) % 8;
+    let drift = grain(35, row, 8) % 3;
+    let u = (x + drift) % 16;
+    let curl = grain(35, u / 2, row);
+    let tip = (u + (curl >> 9)) % 2;
+    let level = match (y % 2, tip, curl % 7) {
+        (0, 0, 0 | 1) => 192,
+        (0, _, 0..=3) => 215,
+        (1, 1, 2..=5) => 251,
+        (_, 0, 2 | 6) => 228,
+        _ => 240,
+    };
+    [level, level + 3, level + 2]
 }
 
 pub(super) fn quilt(face: u32, x: u32, y: u32) -> Rgb {

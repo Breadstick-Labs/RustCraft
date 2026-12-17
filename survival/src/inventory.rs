@@ -64,7 +64,7 @@ impl Stack {
     pub fn fuel_ticks(self) -> u16 {
         match (self.id, self.meta) {
             (44, 2) => 150,
-            (138 | 141, 3..) | (147 | 148, 16..) => 0,
+            (138 | 141, 3..) | (35 | 147 | 148 | 171, 16..) => 0,
             _ => item(self.id).map_or(0, |i| i.fuel),
         }
     }

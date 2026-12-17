@@ -225,6 +225,28 @@ impl Vertex {
     }
 }
 
+// Pigment for the pale wool tile. Dyed surfaces pick up the tile's
+// luminance in the same way in the inventory and in the world. Keep
+// these separate from the dyes used to decorate glass and bedding.
+pub(crate) const FLEECE: [[u8; 3]; 16] = [
+    [234, 237, 235],
+    [188, 88, 16],
+    [146, 51, 141],
+    [42, 132, 169],
+    [196, 153, 26],
+    [85, 142, 20],
+    [187, 106, 132],
+    [47, 52, 56],
+    [108, 109, 102],
+    [16, 103, 110],
+    [92, 32, 132],
+    [39, 43, 119],
+    [88, 55, 30],
+    [64, 84, 21],
+    [128, 30, 25],
+    [23, 25, 30],
+];
+
 pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let block = slab_surface(stair_surface(block));
     let mut rgb = match block {
@@ -261,7 +283,7 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             50 | 89 | 91 => [1.0, 0.82, 0.39],
             61 | 62 => [0.32, 0.34, 0.34],
             26 => [0.7, 0.18, 0.16],
-            35 | 171 => [0.86, 0.87, 0.81],
+            35 | 171 => FLEECE[usize::from(block.variant())].map(|v| f32::from(v) / 255.),
             160 | 253 => {
                 crate::item_art::DYES[usize::from(block.variant())].map(|v| f32::from(v) / 255.)
             }
@@ -296,7 +318,6 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             5 if variant == 2 => [0.86, 0.76, 0.51],
             26 => crate::item_art::DYES[Block::bed_wool(variant as u8) as usize]
                 .map(|v| f32::from(v) / 255.),
-            35 | 171 => crate::item_art::DYES[variant].map(|v| f32::from(v) / 255.),
             17 if variant == 2 => [0.84, 0.81, 0.69],
             17 => [0.38, 0.28, 0.17],
             18 if variant == 2 => [0.50, 0.66, 0.26],
@@ -935,6 +956,35 @@ mod tests {
                 if neighbor == Air { 6 } else { 0 },
                 "{neighbor:?}"
             );
+        }
+    }
+
+    #[test]
+    fn all_fleece_shapes_share_the_installed_weave_and_distinct_pigments() {
+        use crate::textures::variants;
+        use image::Rgba;
+
+        let mut colors = std::collections::HashSet::new();
+        for meta in 0..16 {
+            let wool = Block::from_item(35, meta).unwrap();
+            let target = color(wool, 1, true);
+            assert!(colors.insert(target.map(f32::to_bits)));
+            for id in [35, 171, 147, 148] {
+                let block = Block::from_item(id, meta).unwrap();
+                for face in 0..3 {
+                    let tile = face_tile(block, face);
+                    assert_eq!(tile, face_tile(wool, face));
+                    assert_eq!(tile & VARIANT_TINT != 0, meta != 0);
+                }
+                assert_eq!(color(block, 1, true), target);
+                if meta != 0 {
+                    let dark = variants::tint(Rgba([20, 20, 20, 117]), block);
+                    let bright = variants::tint(Rgba([220, 220, 220, 117]), block);
+                    assert_eq!((dark[3], bright[3]), (117, 117));
+                    assert!((0..3).all(|i| dark[i] < bright[i]));
+                    assert_eq!(bright, variants::tint(Rgba([220, 220, 220, 117]), wool));
+                }
+            }
         }
     }
 

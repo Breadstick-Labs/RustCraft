@@ -252,19 +252,15 @@ impl Hand {
             pose.wrist.x = 13.5;
             pose.wrist.y = -14.75;
         }
-        if let Some(block) = self
+        if self
             .stack
             .and_then(|s| rustcraft_voxel::Block::from_item(s.id, s.meta))
+            .is_some_and(|block| block.stair().is_some())
         {
-            if block.is_lower_slab() {
-                // Center a half-height slab on the same palm as a cube.
-                pose.wrist.y -= 4. * pose.size;
-            } else if block.stair().is_some() {
-                // Show the near tread above the bottom edge and turn its
-                // left corner into view, even on wide screens.
-                pose.wrist.y += 5. * pose.size;
-                pose.rotation *= Quat::from_rotation_y(-0.17);
-            }
+            // Show the near tread above the bottom edge and turn its
+            // left corner into view, even on wide screens.
+            pose.wrist.y += 5. * pose.size;
+            pose.rotation *= Quat::from_rotation_y(-0.17);
         }
         let reach = if let Some(t) = self.meal {
             pose.eat(t)
@@ -616,6 +612,26 @@ mod tests {
     }
 
     #[test]
+    fn the_slab_shows_its_top_and_front_above_the_hand() {
+        let mut count = 0;
+        for (_, stack, name) in rustcraft_survival::creative::search("") {
+            if !rustcraft_voxel::Block::from_item(stack.id, stack.meta)
+                .is_some_and(|b| b.is_lower_slab())
+            {
+                continue;
+            }
+            count += 1;
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let mesh = model(Some(stack), 0., aspect);
+                let (top, bottom) = projected_extents(&mesh, aspect);
+                assert!(bottom.y >= 1., "{name} at {aspect} floats at {bottom:?}");
+                assert!(top.y < 0.865, "{name} at {aspect} too low at {top:?}");
+            }
+        }
+        assert_eq!(count, 49);
+    }
+
+    #[test]
     fn both_stair_treads_are_visible_and_the_base_stays_in_the_hand() {
         for (_, stack, name) in rustcraft_survival::creative::search("") {
             let Some(block) = rustcraft_voxel::Block::from_item(stack.id, stack.meta) else {
@@ -775,7 +791,7 @@ mod tests {
             (0, 0.70, 0.71),
             (1, 0.65, 0.73),
             (17, 0.65, 0.73),
-            (44, 0.66, 0.87),
+            (44, 0.66, 0.77),
             (50, 0.82, 0.75),
             (38, 0.80, 0.70),
             (260, 0.76, 0.53),

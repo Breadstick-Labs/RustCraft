@@ -40,6 +40,9 @@ fn main() {
     for line in definitions {
         let cols: [&str; 7] = line.split(',').collect::<Vec<_>>().try_into().unwrap();
         let [id, name, _, _, limit, wear, fuel] = cols;
+        // Two full wool blocks fire one furnace operation. The launch
+        // manifest predates wool fuel and remains a save reference.
+        let fuel = if id == "35" { "100" } else { fuel };
         // Keep the historical rows intact. Journals and text clients read the
         // base name directly, so distinguish these blocks before formatting.
         let name = match (id, name) {

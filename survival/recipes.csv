@@ -310,3 +310,19 @@ CS314,shaped,3,3,148:14:4,Red Wool Stairs,35:14:1 | - | - / 35:14:1 | 35:14:1 | 
 WD114,shapeless,,,148:14:1,Red Wool Stairs,148:-1:1 + 351:1:1,Other Wool Stairs + Red Dye
 CS315,shaped,3,3,148:15:4,Black Wool Stairs,35:15:1 | - | - / 35:15:1 | 35:15:1 | - / 35:15:1 | 35:15:1 | 35:15:1,Black Wool | _ | _ / Black Wool | Black Wool | _ / Black Wool | Black Wool | Black Wool
 WD115,shapeless,,,148:15:1,Black Wool Stairs,148:-1:1 + 351:0:1,Other Wool Stairs + Black Dye
+C145,shapeless,,,35:15:1,Black Wool,351:0:1 + 35:-1:1,Black Dye + Other Wool
+C146,shapeless,,,35:14:1,Red Wool,351:1:1 + 35:-1:1,Red Dye + Other Wool
+C147,shapeless,,,35:13:1,Green Wool,351:2:1 + 35:-1:1,Green Dye + Other Wool
+C148,shapeless,,,35:12:1,Brown Wool,351:3:1 + 35:-1:1,Brown Dye + Other Wool
+C149,shapeless,,,35:11:1,Blue Wool,351:4:1 + 35:-1:1,Blue Dye + Other Wool
+C150,shapeless,,,35:10:1,Purple Wool,351:5:1 + 35:-1:1,Purple Dye + Other Wool
+C151,shapeless,,,35:9:1,Cyan Wool,351:6:1 + 35:-1:1,Cyan Dye + Other Wool
+C152,shapeless,,,35:8:1,Light Gray Wool,351:7:1 + 35:-1:1,Light Gray Dye + Other Wool
+C153,shapeless,,,35:7:1,Gray Wool,351:8:1 + 35:-1:1,Gray Dye + Other Wool
+C154,shapeless,,,35:6:1,Pink Wool,351:9:1 + 35:-1:1,Pink Dye + Other Wool
+C155,shapeless,,,35:5:1,Lime Wool,351:10:1 + 35:-1:1,Lime Dye + Other Wool
+C156,shapeless,,,35:4:1,Yellow Wool,351:11:1 + 35:-1:1,Yellow Dye + Other Wool
+C157,shapeless,,,35:3:1,Light Blue Wool,351:12:1 + 35:-1:1,Light Blue Dye + Other Wool
+C158,shapeless,,,35:2:1,Magenta Wool,351:13:1 + 35:-1:1,Magenta Dye + Other Wool
+C159,shapeless,,,35:1:1,Orange Wool,351:14:1 + 35:-1:1,Orange Dye + Other Wool
+C160,shapeless,,,35:0:1,White Wool,351:15:1 + 35:-1:1,White Dye + Other Wool

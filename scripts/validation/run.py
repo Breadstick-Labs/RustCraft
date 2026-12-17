@@ -586,6 +586,10 @@ def validate(cases):
                 raise ValueError(f"{group}/{key} is for a different material")
 
     items = [*rows(CATALOG / "content.csv"), *rows(ROOT / "survival/content.csv")]
+    # Full wool is a half-smelt fuel in the current ruleset.
+    for row in items:
+        if row["id"] == "35":
+            row["fuel_ticks"] = "100"
     require("items", cases["item"].keys(), (row["id"] for row in items))
     require("fuel", cases["fuel"].keys(), (row["id"] for row in items if int(row["fuel_ticks"])))
     damaged = [r for r in items if int(r["max_damage_value"]) > 0]

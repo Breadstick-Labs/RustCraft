@@ -290,26 +290,28 @@ mod tests {
             );
         }
         let bed = input(355, 35);
-        let dye = book
-            .plans
-            .iter()
-            .find(|p| p.output.id == 35 && p.output.meta == 15)
-            .unwrap();
-        let white = dye
-            .cells
-            .iter()
-            .flatten()
-            .find(|i| i.stack.id == 35)
-            .unwrap();
+        let fleece: Vec<_> = book.items.iter().filter(|e| e.stack.id == 35).collect();
+        assert_eq!(fleece.len(), 16);
         assert_eq!(bed.label(), "Red Wool");
-        assert_eq!(white.label(), "White Wool");
-        for meta in 0..16 {
-            let wool = Stack {
-                meta,
-                ..Stack::one(35)
-            };
-            assert_eq!(bed.accepts(wool), meta == 14);
-            assert_eq!(white.accepts(wool), meta == 0);
+        for entry in &fleece {
+            let target = entry.stack.meta;
+            assert_eq!(bed.accepts(entry.stack), target == 14);
+            let &recipe = entry
+                .recipes
+                .iter()
+                .find(|&&i| book.plans[i].shapeless)
+                .unwrap();
+            let plan = &book.plans[recipe];
+            let input = plan.cells[1].unwrap();
+            assert_eq!(plan.side, 2);
+            assert_eq!(plan.cells[0].unwrap().stack.meta, 15 - target);
+            assert_eq!(input.label(), "Wool of another color");
+            assert!(input.accepts(input.stack));
+            for other in &fleece {
+                let valid = other.stack.meta != target;
+                assert_eq!(input.accepts(other.stack), valid);
+                assert_eq!(other.uses.contains(&recipe), valid);
+            }
         }
     }
 

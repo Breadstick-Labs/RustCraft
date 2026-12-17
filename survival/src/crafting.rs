@@ -114,7 +114,7 @@ impl Recipe {
             (44, 2, 5) | (53, 0, 5) => input.kind = Match::MixedPlanks,
             _ => {}
         }
-        if meta < 0 && matches!(id, 147 | 148 | 171 | 355) && self.output.id == id {
+        if meta < 0 && matches!(id, 35 | 147 | 148 | 171 | 355) && self.output.id == id {
             // Recoloring consumes a different shade. The guide needs a
             // valid example even when the result is the default color.
             input.kind = Match::OtherColor(self.output.meta);

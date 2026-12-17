@@ -115,7 +115,8 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         20 | 79 | 102 => [149, 202, 211],
         21 | 22 => [69, 102, 168],
         26 => DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
-        35 | 160 | 253 => DYES[(meta as usize) & 15],
+        35 | 147 | 148 | 171 => crate::terrain::FLEECE[meta as usize & 15],
+        160 | 253 => DYES[(meta as usize) & 15],
         159 => rustcraft_voxel::maps::TERRACOTTA[meta as usize & 15],
         172 => rustcraft_voxel::maps::TERRACOTTA[16],
         235 | 251 | 252 => crate::textures::concrete::pigment(id, meta as u8),
@@ -194,6 +195,8 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
             flat_icon_face(block)
         };
         let glazed = block.launch_id() == 235;
+        let fleece = matches!(block.launch_id(), 35 | 147 | 148 | 171)
+            .then(|| block_color(block.launch_id(), block.variant().into()));
         for face in 0..if glazed { 4 } else { 3 } {
             let packed = crate::terrain::face_tile(block, face);
             let tile = crate::terrain::tile_index(packed);
@@ -220,6 +223,18 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
                     painted |= pixel[3] != 0;
                     if packed & crate::terrain::VARIANT_TINT != 0 {
                         pixel = crate::textures::variants::tint(pixel, block);
+                    }
+                    // Wool is solid. As in the terrain shader, a missing
+                    // texel reveals the pigment, never an empty stair.
+                    if let Some(base) = fleece
+                        && pixel[3] != 255
+                    {
+                        let a = u32::from(pixel[3]);
+                        for c in 0..3 {
+                            let sum = u32::from(pixel[c]) * a + u32::from(base[c]) * (255 - a);
+                            pixel[c] = ((sum + 127) / 255) as u8;
+                        }
+                        pixel[3] = 255;
                     }
                     out[icon_texel(dest, x, y)] = pixel;
                 }
@@ -294,12 +309,16 @@ impl BlockIcon {
 }
 
 pub(crate) fn block_icon(ctx: &egui::Context, block: rustcraft_voxel::Block) -> Option<BlockIcon> {
-    let icons = ctx.data(|d| d.get_temp::<std::sync::Arc<Icons>>(egui::Id::new("item-atlas")))?;
+    let icons = installed_icons(ctx)?;
     let id = block as usize;
-    icons.visible[id].then_some(BlockIcon {
+    (icons.visible[id] || matches!(block.launch_id(), 35 | 147 | 148 | 171)).then_some(BlockIcon {
         texture: icons.atlas.id(),
         block,
     })
+}
+
+fn installed_icons(ctx: &egui::Context) -> Option<std::sync::Arc<Icons>> {
+    ctx.data(|d| d.get_temp(egui::Id::new("item-atlas")))
 }
 
 // A 45° turn and about 28° of elevation. A unit cube fills 14 × 15¼
@@ -457,7 +476,12 @@ fn project_part(
 // A portable bed represents both cells. Keep the head at the far end
 // and draw the low supports before the quilt that covers their tops.
 fn bed(c: &Canvas<'_>, meta: u64) -> Option<()> {
-    use rustcraft_voxel::shape;
+    use rustcraft_voxel::{Block, shape};
+    // The pillow belongs to a composite sprite. Preserve the whole-bed
+    // fallback when the pack omits its wool, even with solid wool icons.
+    if !installed_icons(c.p.ctx())?.visible[Block::Wool as usize] {
+        return None;
+    }
     let mut mesh = egui::Mesh::default();
     for (block, offset) in crate::terrain::bed_halves(meta)? {
         let shape = shape::item(block);
@@ -759,6 +783,53 @@ fn equipped_faces_resolve_variant_tiles_in_inventory() {
             );
             let uv = icon.uv(index, 0., 0., 16., 16.);
             assert!(uv.min.x >= 0. && uv.min.y >= 0. && uv.max.x <= 1. && uv.max.y <= 1.);
+        }
+    }
+}
+
+#[test]
+fn missing_or_faded_wool_faces_preserve_pigment_and_shape_in_inventory() {
+    use crate::textures::variants;
+    use image::Rgba;
+    use rustcraft_voxel::Block;
+
+    let mut pack = crate::textures::original();
+    let faces = [
+        Rgba([255, 0, 95, 0]),
+        Rgba([36, 64, 75, 128]),
+        Rgba([198, 202, 240, 255]),
+    ];
+    for (face, paint) in faces.iter().enumerate() {
+        let tile = 35 * 3 + face as u32;
+        for i in 0..256 {
+            pack[icon_texel(tile, i % 16, i / 16)] = *paint;
+        }
+    }
+    let (pixels, visible) = icon_pixels(&pack);
+    let ctx = egui::Context::default();
+    install(&ctx, &pack);
+    for meta in 0..16 {
+        for id in [35, 171, 147, 148] {
+            let block = Block::from_item(id, meta).unwrap();
+            let base = block_color(id, meta);
+            assert!(!visible[block as usize]);
+            assert!(block_icon(&ctx, block).is_some(), "{id}:{meta}");
+            for (face, paint) in faces.iter().copied().enumerate() {
+                let tile = icon_tile(block, face) as u32;
+                let texel = pixels[icon_texel(tile, 4, 11)];
+                let lit = if meta == 0 {
+                    paint
+                } else {
+                    variants::tint(paint, block)
+                };
+                assert_eq!(texel[3], 255);
+                for c in 0..3 {
+                    let coverage = f32::from(paint[3]) / 255.;
+                    let expected =
+                        f32::from(base[c]) * (1. - coverage) + f32::from(lit[c]) * coverage;
+                    assert_eq!(texel[c], expected.round() as u8);
+                }
+            }
         }
     }
 }
