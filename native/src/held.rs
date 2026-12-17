@@ -21,6 +21,20 @@ enum Grip {
     Item,
 }
 
+fn is_axe(stack: Stack) -> bool {
+    matches!(stack.id, 258 | 271 | 275 | 279 | 286)
+}
+
+// The upright axe sprite carries its blade on -X. Both grips swing +X
+// toward the target, so turn the axe around its shaft in the hand.
+fn grip_rotation(stack: Option<Stack>, rotation: Quat) -> Quat {
+    if stack.is_some_and(is_axe) {
+        rotation * Quat::from_rotation_y(PI)
+    } else {
+        rotation
+    }
+}
+
 fn grip(stack: Option<Stack>) -> Grip {
     match stack {
         None => Grip::Arm,
@@ -225,6 +239,12 @@ impl Hand {
     fn transform(self) -> Pose {
         let grip = grip(self.stack);
         let mut pose = Pose::rest(grip, self.pose);
+        if self.stack.is_some_and(is_axe) {
+            // Leave room for the outward bevel at rest. The swing still
+            // converges on the usual point of contact.
+            pose.wrist.x = 13.5;
+            pose.wrist.y = -14.75;
+        }
         if self.stack.is_some_and(|s| s.id == 44) {
             // A slab sits on the same palm as a full cube. The half-height
             // model is centered around its own middle by the mesh builder.
@@ -266,6 +286,7 @@ impl Hand {
         pose.wrist.y = pose.wrist.y * compact - depth * edge * (1. - compact) * bottom;
         pose.size *= compact;
         pose.wrist.y -= self.lower * depth;
+        pose.rotation = grip_rotation(self.stack, pose.rotation);
         pose
     }
 
@@ -363,7 +384,7 @@ pub fn attach(out: &mut Vec<Vertex>, p: &rustcraft_net::Peer, body: Quat, arm: f
     }
     let scale = 1.8 / 32.;
     let center = Vec3::from(p.feet) + body * wrist * scale;
-    let orientation = body * orientation;
+    let orientation = body * grip_rotation(Some(stack), orientation);
     model::append(
         out,
         Some(stack),
@@ -385,6 +406,60 @@ mod tests {
             .view(stack, None, swing, Vec2::ZERO, aspect, None)
             .vertices(&mut vertices);
         vertices
+    }
+
+    #[test]
+    fn axe_cutting_edge_leads_in_both_grips() {
+        for id in [271, 275, 258, 286, 279] {
+            let held = Some(Stack::one(id));
+            // Track two points at equal height on the authored axe. The
+            // bright bevel and the short poll are on opposite sides of the shaft.
+            let mut raw = Vec::new();
+            model::append(&mut raw, held, None, false, Vec3::ZERO, Quat::IDENTITY, 1.);
+            let corner = |x: f32, y: f32| {
+                let point = Quat::from_rotation_z(PI / 4.) * Vec3::new(x - 4.5, 11.5 - y, 0.32);
+                raw.iter()
+                    .position(|v| Vec3::from(v.pos).abs_diff_eq(point, 1e-4))
+                    .unwrap()
+            };
+            let (blade, poll) = (corner(7., 1.), corner(12., 6.));
+            let edge = |vertices: &[Vertex]| {
+                (Vec3::from(vertices[blade].pos) - Vec3::from(vertices[poll].pos)).normalize()
+            };
+            for aspect in [9. / 16., 4. / 3., 16. / 9., 21. / 9.] {
+                let rest = model(held, 0., aspect);
+                let (lo, hi) = projected_extents(&rest, aspect);
+                assert!(edge(&rest).z < 0., "{id} at rest");
+                assert!(
+                    lo.x > 0.6 && hi.x < 1. && hi.y > 1.,
+                    "{id} {aspect}: {lo:?}..{hi:?}"
+                );
+                assert!(edge(&model(held, 0.27, aspect)).z < -0.9, "{id} at contact");
+            }
+
+            for swing in [0, 4] {
+                let peer = rustcraft_net::Peer {
+                    gesture: Default::default(),
+                    held,
+                    feet: [0.; 3],
+                    armor: [0; 4],
+                    yaw: 0.8,
+                    pitch: 0.,
+                    swing,
+                    weapon_pose: None,
+                    sneak: false,
+                    name: String::new(),
+                    skin: None,
+                };
+                let body = Quat::from_rotation_y(-peer.yaw);
+                let arm = arm_angles(&peer, 0.).0;
+                let mut vertices = vec![];
+                attach(&mut vertices, &peer, body, arm, 0.);
+                // Down and forward at rest, forward at the top of the arc.
+                let direction = body.inverse() * edge(&vertices);
+                assert!(direction.z < -0.35, "{id} swing={swing}: {direction:?}");
+            }
+        }
     }
 
     #[test]
