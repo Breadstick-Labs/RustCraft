@@ -60,7 +60,7 @@ fn render(t: Tone) -> Vec<f32> {
     }
     let (pitch, noise, decay) = match t.cue {
         Cue::Contact(hit, block) => return materials::render(hit, block, t.gain, t.variant),
-        Cue::Till => return materials::render(Impact::Place, Block::Dirt, t.gain, t.variant),
+        Cue::Till => return materials::render(Impact::Till, Block::Dirt, t.gain, t.variant),
         Cue::Grow => (372., 0.32, 0.049),
         Cue::Ignite => (673., 0.88, 0.13),
         Cue::Blast => (58., 0.54, 0.22),

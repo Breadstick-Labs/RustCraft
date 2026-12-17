@@ -10,6 +10,7 @@ const RATE: f32 = 24_000.;
 pub(super) enum Impact {
     Step,
     Tap,
+    Till,
     Place,
     Break,
 }
@@ -120,12 +121,14 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
     let surface = Surface::of(block);
     let (pitch, ring, decay, color, grit) = surface.voice();
     let mut rng = Noise(variant.wrapping_mul(0x9e37_79b9));
-    // Gain, body pitch, damping, texture spread, and number of contacts.
-    let (level, weight, duration, spread, count) = match hit {
-        Impact::Step => (0.061, 97., 0.031, 0.066, 4),
-        Impact::Tap => (0.086, 158., 0.018, 0.017, 3),
-        Impact::Place => (0.156, 112., 0.033, 0.033, 4),
-        Impact::Break => (0.194, 118., 0.038, 0.110, 8),
+    // Gain, body pitch, damping, texture spread, contacts, total length in ms.
+    let (level, weight, duration, spread, count, ms) = match hit {
+        Impact::Step => (0.061, 97., 0.031, 0.066, 4, 220),
+        Impact::Tap => (0.086, 158., 0.018, 0.017, 3, 140),
+        // Drag the hoe through the soil after the initial impact.
+        Impact::Till => (0.155, 131., 0.027, 0.136, 9, 270),
+        Impact::Place => (0.156, 112., 0.033, 0.033, 4, 220),
+        Impact::Break => (0.194, 118., 0.038, 0.110, 8, 350),
     };
     let step = hit == Impact::Step;
     let fracture = hit == Impact::Break;
@@ -134,17 +137,7 @@ pub(super) fn render(hit: Impact, block: Block, gain: f32, variant: u32) -> Vec<
     let speed = 1. + 0.091 * rng.next();
     let pitch = pitch * speed * if step { 0.77 } else { 1. };
     let weight = weight * (1. + 0.09 * rng.next());
-    let mut out = vec![
-        0.;
-        (RATE
-            * if fracture {
-                0.35
-            } else if hit == Impact::Tap {
-                0.14
-            } else {
-                0.22
-            }) as usize
-    ];
+    let mut out = vec![0.; RATE as usize * ms / 1000];
     let decay = decay * if step || hit == Impact::Tap { 0.72 } else { 1. };
     let ring = ring * if step { 0.55 } else { 1. };
     let mass = if matches!(
@@ -235,6 +228,18 @@ mod tests {
                 let base = Block::from_launch_id(block.launch_id()).unwrap();
                 assert!(Surface::of(block) == Surface::of(base), "{block:?}");
             }
+        }
+    }
+
+    #[test]
+    fn hoe_scrapes_past_the_initial_knock_without_sounding_like_placement() {
+        for variant in 0..8 {
+            let hoe = render(Impact::Till, Block::Dirt, 0.8, variant);
+            let dirt = render(Impact::Place, Block::Dirt, 0.8, variant);
+            assert_eq!(hoe.len(), 6480);
+            assert_ne!(hoe[..2400], dirt[..2400]);
+            assert!(hoe[2400..].iter().any(|x| x.abs() > 0.005));
+            assert_eq!(hoe.last(), Some(&0.));
         }
     }
 
