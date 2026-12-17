@@ -206,6 +206,41 @@ test('browser wheel notches step the hotbar once and ignore inventory scrolling'
   await expect.poll(async () => (await savedWorld(page)).info.player.slot).toBe(1)
 })
 
+test('inventory tooltips clear on blank slots and grow when a slot changes', async ({ page }) => {
+  await survivalFixture(page, info => {
+    info.explorer.pack.items.belt[0] = { id: 1, count: 1, meta: 0 }
+    info.explorer.pack.items.belt[2] = { id: 278, count: 1, meta: 0 }
+  })
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  // The opaque help strip immediately below the belt is static. The short
+  // name covers only the start, while the durability line reaches farther.
+  const strip = (x = 448, width = 185) => page.screenshot({ clip: { x, y: 559, width, height: 30 } })
+  await page.mouse.move(1100, 525)
+  await frames(page)
+  const clear = await strip()
+  const far = await strip(555, 50)
+  await page.mouse.move(468, 528)
+  await expect.poll(async () => (await strip()).equals(clear)).toBe(false)
+  expect((await strip(555, 50)).equals(far)).toBe(true)
+  await page.mouse.move(511, 528)
+  await page.waitForTimeout(650) // Dwell past the tooltip delay on an empty slot.
+  await frames(page)
+  expect((await strip()).equals(clear)).toBe(true)
+  await page.mouse.move(468, 528)
+  await frames(page)
+  await page.keyboard.press('3')
+  await expect.poll(async () => (await strip(555, 50)).equals(far)).toBe(false)
+  await page.mouse.down()
+  await page.mouse.move(511, 528)
+  await frames(page)
+  expect((await strip()).equals(clear)).toBe(true)
+  await page.mouse.move(1100, 525)
+  await page.mouse.up()
+  await frames(page)
+  expect((await strip()).equals(clear)).toBe(true)
+})
+
 test('right-drag crosses slots once and crafts with the carried stack', async ({ page }) => {
   // This covers both crafting grids, two guide visits and an IndexedDB
   // reload. Software WebGPU on Linux may take more than two minutes.

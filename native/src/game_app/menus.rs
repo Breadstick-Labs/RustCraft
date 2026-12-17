@@ -208,11 +208,9 @@ impl Desktop {
                 }
                 let label = format!("{name}\n{}", summary.details);
                 let width = (ui.available_width() - 110.).max(80.);
-                if ui
-                    .add_sized([width, 58.], egui::Button::new(label).wrap())
-                    .on_hover_text(&summary.name)
-                    .clicked()
-                {
+                let world = ui.add_sized([width, 58.], egui::Button::new(label).wrap());
+                super::tooltip::show(&world, || summary.name.clone());
+                if world.clicked() {
                     selected = Some(path.clone());
                 }
                 if ui.button("Rename").clicked() {

@@ -374,13 +374,13 @@ fn diagram(ui: &mut Ui, plan: &Plan, uses: bool) -> Option<Stack> {
             if enabled && response.clicked() {
                 link = Some(Stack { count: 1, ..s });
             }
-            response.on_hover_text(
+            super::tooltip::show(&response, || {
                 plan.cells
                     .get(id)
                     .copied()
                     .flatten()
-                    .map_or_else(|| name(Some(s)), |ingredient| ingredient.label()),
-            );
+                    .map_or_else(|| name(Some(s)), |ingredient| ingredient.label())
+            });
         }
     };
     for y in 0..plan.side {

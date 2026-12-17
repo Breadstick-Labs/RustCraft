@@ -1,4 +1,4 @@
-use crate::item_art::paint_slot;
+use crate::{game_app::tooltip, item_art::paint_slot};
 mod belt;
 mod catalog;
 mod guide;
@@ -6,6 +6,8 @@ mod inventory;
 #[cfg(test)]
 mod palette_tests;
 mod sweep;
+#[cfg(test)]
+mod tooltip_tests;
 use eframe::egui::{self, Align2, Color32};
 use rustcraft_survival::{
     Furnace, Slot, Stack, creative,
@@ -105,7 +107,12 @@ fn grid_button(
     interact(button, value, index, &mut grid.cmd);
 }
 
-fn interact(button: egui::Response, value: Option<Stack>, index: Slot, cmd: &mut Option<Command>) {
+fn interact(
+    response: egui::Response,
+    value: Option<Stack>,
+    index: Slot,
+    cmd: &mut Option<Command>,
+) {
     let label = match (value, index) {
         (None, Slot::Armor(i)) => {
             ["Helmet", "Chestplate", "Leggings", "Boots"][i as usize].to_owned()
@@ -113,7 +120,7 @@ fn interact(button: egui::Response, value: Option<Stack>, index: Slot, cmd: &mut
         (None, Slot::CraftResult) => "Crafted item".to_owned(),
         _ => name(value),
     };
-    button.widget_info(|| {
+    response.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::WidgetType::Button,
             true,
@@ -124,28 +131,26 @@ fn interact(button: egui::Response, value: Option<Stack>, index: Slot, cmd: &mut
             },
         )
     });
-    let response = button.on_hover_ui(|ui| {
-        if !label.is_empty() {
-            ui.label(label);
-        }
-        if let Some(s) = value
-            && s.id != 373
-        {
-            if let Some(points) = durability(s) {
-                ui.label(points.to_string());
+    if let Some(stack) = value {
+        tooltip::show(&response, || {
+            use std::fmt::Write;
+            let mut text = label;
+            if stack.id != 373 {
+                if let Some(points) = durability(stack) {
+                    write!(text, "\n{points}").unwrap();
+                }
+                for (name, level) in stack.spells().names() {
+                    write!(text, "\n{name} {level}").unwrap();
+                }
             }
-            for (name, level) in s.spells().names() {
-                ui.label(format!("{name} {level}"));
-            }
-        }
-    });
-    if let Some(stack) = value
-        && response.drag_started_by(egui::PointerButton::Primary)
-    {
-        response.dnd_set_drag_payload(DragStack {
-            stack,
-            source: DragSource::Slot(index),
+            text
         });
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            response.dnd_set_drag_payload(DragStack {
+                stack,
+                source: DragSource::Slot(index),
+            });
+        }
     }
     if let Some(payload) = response.dnd_release_payload::<DragStack>() {
         *cmd = match (payload.source, index) {
@@ -370,7 +375,7 @@ impl Palette {
                                             label,
                                         )
                                     });
-                                    let response = response.on_hover_text(label);
+                                    tooltip::show(&response, || label.clone());
                                     if response.drag_started_by(egui::PointerButton::Primary) {
                                         response.dnd_set_drag_payload(DragStack {
                                             stack: *stack,

@@ -80,9 +80,12 @@ impl Desktop {
                             } else {
                                 Color32::GRAY
                             };
-                            ui.colored_label(color, label).on_hover_text(
-                                g.parent().map_or("Starting achievement", Goal::title),
-                            );
+                            let achievement = ui.colored_label(color, label);
+                            super::tooltip::show(&achievement, || {
+                                g.parent()
+                                    .map_or("Starting achievement", Goal::title)
+                                    .to_owned()
+                            });
                         }
                     }
                 });

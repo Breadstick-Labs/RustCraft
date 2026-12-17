@@ -19,6 +19,7 @@ mod previews;
 mod session;
 mod shortcuts;
 mod theme;
+pub(crate) mod tooltip;
 mod view;
 mod weather;
 
