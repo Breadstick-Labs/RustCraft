@@ -404,7 +404,7 @@ pub(super) fn panel(
                 }
             });
         });
-    let preview = actions.update(ctx, actor.pack.cursor, &mut panel.drag);
+    let preview = actions.update(ctx, actor, &mut panel.drag);
     if !panel.touch {
         actions.check_press(ctx, actor, &mut panel.press);
         if panel.press.is_none() {

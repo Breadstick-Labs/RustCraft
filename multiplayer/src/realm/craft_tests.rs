@@ -184,3 +184,53 @@ fn two_private_grids_survive_a_checkpoint_and_a_disconnect_mid_recipe() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn only_creative_players_can_spread_a_single_item_without_spending_it() -> Result<()> {
+    for mode in [Mode::Creative, Mode::Survival, Mode::Hardcore] {
+        let dir = tempfile::tempdir()?;
+        let mut r = Realm::open(dir.path(), "77", None)?;
+        r.mode = mode;
+        r.join(A, "Maker".into(), 2)?;
+        send(&mut r, A, Command::Inventory)?;
+        r.step();
+        let held = Stack::one(1);
+        for (mut targets, quantity) in [
+            (Spread::CREATIVE_ONE, 1),
+            (Spread::CREATIVE_EVEN, 1),
+            (Spread::CREATIVE_FILL, 64),
+        ] {
+            let pack = &mut r.explorers.get_mut(&A).unwrap().pack;
+            pack.items.belt.fill(None);
+            pack.cursor = Some(held);
+            for slot in 0..9 {
+                assert!(targets.visit(Belt(slot), held, None));
+            }
+            send(&mut r, A, Command::Spread(targets))?;
+            r.step();
+            let actor = view(&r, A)?;
+            assert_eq!(actor.mode, mode);
+            assert_eq!(actor.pack.cursor, Some(held));
+            let expected = (mode == Mode::Creative).then_some(Stack {
+                count: quantity,
+                ..held
+            });
+            assert_eq!(actor.pack.items.belt, [expected; 9], "{mode:?}");
+        }
+        if mode != Mode::Creative {
+            // A client can mark many destinations, but a finite cursor
+            // authorizes no more than the one item actually in the hand.
+            let mut targets = Spread::default();
+            for i in 0..9 {
+                assert!(targets.visit(Belt(i), Stack { count: 9, ..held }, None));
+            }
+            send(&mut r, A, Command::Spread(targets))?;
+            r.step();
+            let pack = view(&r, A)?.pack;
+            assert_eq!(pack.cursor, None);
+            assert_eq!(pack.items.belt[0], Some(held));
+            assert!(pack.items.belt[1..].iter().all(Option::is_none));
+        }
+    }
+    Ok(())
+}

@@ -369,6 +369,59 @@ test('Creative can look and mine when pointer lock is unavailable', async ({ pag
   expect(saved.terrain.length).toBeGreaterThan(initial.terrain.length)
 })
 
+test('Creative spreads one carried item across the belt and cancels an outside release', async ({ page }) => {
+  await page.goto('/play/')
+  await screen(page, 'title')
+  await page.mouse.click(640, 306)
+  await screen(page, 'new')
+  await page.mouse.click(544, 404)
+  await frames(page)
+  await page.mouse.click(750, 496)
+  await screen(page, 'solo')
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+
+  const drag = async (button, start, ...slots) => {
+    const move = async index => {
+      await page.mouse.move(416 + 56 * index, 686)
+      await frames(page)
+    }
+    await move(start)
+    await page.mouse.down({ button })
+    await frames(page)
+    for (const index of slots) await move(index)
+    await page.mouse.up({ button })
+    await frames(page)
+  }
+  // Protect a different item while dragging through its slot.
+  await page.mouse.move(433, 209)
+  await frames(page)
+  await page.keyboard.press('5')
+  await frames(page)
+  await page.mouse.click(483, 209) // Pick one Stone.
+  await frames(page)
+  await drag('right', 0, 2, 0)
+  await drag('left', 3, 5, 3)
+  await drag('middle', 6, 8, 6)
+  // Revisit the first cells, crossing incompatible and full stacks.
+  await drag('right', 0, 8, 0)
+  await page.keyboard.down('Shift')
+  await drag('right', 0, 3)
+  await page.keyboard.up('Shift')
+  await drag('left', 0, 3, 10) // Releasing outside cancels the sweep.
+  await page.mouse.click(483, 209, { button: 'right' }) // Return the same Stone.
+  await frames(page)
+  await page.keyboard.press('e')
+  await screen(page, 'solo')
+  await saveAndLeave(page)
+  const { items, cursor } = (await savedWorld(page)).info.explorer.pack
+  expect(cursor).toBeNull()
+  expect(items.bag.filter(Boolean)).toEqual([])
+  expect(items.belt.map(stack => stack && [stack.id, stack.count])).toEqual([
+    [1, 2], [1, 2], [1, 2], [1, 2], [4, 64], [1, 2], [1, 64], [1, 64], [1, 64],
+  ])
+})
+
 test('Creative drag, number keys and Shift-click assign distinct stacks before closing', async ({ page }) => {
   await page.goto('/play/')
   await screen(page, 'title')

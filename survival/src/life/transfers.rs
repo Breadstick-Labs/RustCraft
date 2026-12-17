@@ -9,6 +9,17 @@ use crate::{SMELTING, item, progress::Mode};
 pub struct Spread(u128);
 
 impl Spread {
+    // Protocol 24 uses bits 0..=108 for slots. Keep those positions and
+    // the original zero-flag finite sweep, including on older clients.
+    const STYLE: u128 = 3 << 126;
+    pub const CREATIVE_ONE: Self = Self(1 << 126);
+    pub const CREATIVE_EVEN: Self = Self(2 << 126);
+    pub const CREATIVE_FILL: Self = Self(Self::STYLE);
+
+    pub fn is_creative(self) -> bool {
+        self.0 & Self::STYLE != 0
+    }
+
     fn addresses() -> impl Iterator<Item = (u128, Slot)> {
         (0..9)
             .map(Slot::Belt)
@@ -23,19 +34,39 @@ impl Spread {
     }
 
     pub fn count(self) -> u8 {
-        self.0.count_ones() as u8
+        (self.0 & !Self::STYLE).count_ones() as u8
     }
 
     fn fits(slot: Slot, held: Stack, dest: Option<Stack>) -> bool {
-        accepts(slot, held)
+        held.valid()
+            && accepts(slot, held)
             && dest.is_none_or(|s| {
                 s.matches(held) && item(s.id).is_some_and(|def| s.count < def.limit)
             })
     }
 
-    /// Cap the preview in pointer order, before sending the set to the host.
+    /// Use the same limit and portion for the drag preview and the host.
+    /// With a Creative template even a single item can paint every target.
+    pub fn placement(self, slot: Slot, held: Stack, dest: Option<Stack>) -> Option<Stack> {
+        if !Self::fits(slot, held, dest) {
+            return None;
+        }
+        let limit = item(held.id)?.limit;
+        let amount = match Self(self.0 & Self::STYLE) {
+            Self::CREATIVE_EVEN => (held.count / self.count().max(1)).max(1),
+            Self::CREATIVE_FILL => limit,
+            _ => 1,
+        };
+        let count = dest
+            .map_or(0, |s| s.count)
+            .saturating_add(amount)
+            .min(limit);
+        Some(Stack { count, ..held })
+    }
+
+    /// Cap finite previews in pointer order, before sending the set to the host.
     pub fn visit(&mut self, slot: Slot, held: Stack, dest: Option<Stack>) -> bool {
-        if self.count() < held.count
+        if (self.is_creative() || self.count() < held.count)
             && Self::fits(slot, held, dest)
             && let Some((bit, _)) = Self::addresses().find(|&(_, s)| s == slot)
             && self.0 & bit == 0
@@ -64,7 +95,11 @@ pub(super) fn on_palette(cmd: Command) -> bool {
             matches!(s, Slot::Belt(_))
         }
         Command::MoveStack(from, to) => matches!((from, to), (Slot::Belt(_), Slot::Belt(_))),
-        Command::TakeOutput(_) | Command::Spread(_) => false,
+        Command::TakeOutput(_) => false,
+        // The first nine addresses are the only writable palette cells.
+        Command::Spread(targets) => {
+            targets.is_creative() && targets.0 & !(Spread::STYLE | 0x1ff) == 0
+        }
         _ => true,
     }
 }
@@ -84,6 +119,10 @@ pub(super) fn accepts(slot: Slot, stack: Stack) -> bool {
 impl Life {
     pub(super) fn transfer_action(&mut self, actor: &mut Explorer, cmd: Command) -> bool {
         let cmd = match cmd {
+            // The sender can request a Creative gesture, never grant it.
+            Command::Spread(targets) if targets.is_creative() && actor.mode != Mode::Creative => {
+                return true;
+            }
             Command::CatalogSlot {
                 slot,
                 expected,
@@ -160,9 +199,15 @@ impl Life {
                     let Some(held) = cursor else { break };
                     if targets.0 & bit != 0
                         && let Some(dest) = self.slot(actor, slot)
-                        && Spread::fits(slot, held, *dest)
+                        && let Some(next) = targets.placement(slot, held, *dest)
                     {
-                        Pack::transfer(&mut cursor, dest, true);
+                        *dest = Some(next);
+                        if !targets.is_creative() {
+                            cursor = (held.count > 1).then_some(Stack {
+                                count: held.count - 1,
+                                ..held
+                            });
+                        }
                     }
                 }
                 actor.pack.cursor = cursor;

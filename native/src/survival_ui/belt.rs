@@ -1,6 +1,6 @@
 //! The in-world belt scales independently from inventory grids. The same
 //! hit rectangles remain clickable while the Creative palette is open.
-use super::{Align2, Color32, Command, Explorer, Slot, Station, egui, interact, paint_slot};
+use super::{Align2, Color32, Explorer, Slot, Station, egui, interact, paint_slot, sweep};
 use rustcraft_survival::{progress::Mode, travel::Dimension};
 
 fn slot_size(screen: egui::Vec2) -> f32 {
@@ -15,7 +15,7 @@ pub(super) fn draw(
     ctx: &egui::Context,
     actor: &Explorer,
     active: usize,
-    cmd: &mut Option<Command>,
+    actions: &mut sweep::Grid,
 ) {
     let side = slot_size(ctx.screen_rect().size());
     // Give short, wide touch displays finger-sized slots. The palette has
@@ -81,7 +81,10 @@ pub(super) fn draw(
                 }
                 paint_slot(p, rect, index, *stack);
                 if interactive {
-                    interact(button, *stack, index, cmd);
+                    actions
+                        .slots
+                        .push((index, rect.intersect(ui.clip_rect()), *stack));
+                    interact(button, *stack, index, &mut actions.cmd);
                 }
             }
             // Draw the raised edge last so adjacent slots never occlude it.

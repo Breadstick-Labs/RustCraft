@@ -237,7 +237,12 @@ impl Palette {
                             continue;
                         }
                         if self.press.take().is_none()
-                            && matches!(button, PointerButton::Primary | PointerButton::Secondary)
+                            && matches!(
+                                button,
+                                PointerButton::Primary
+                                    | PointerButton::Secondary
+                                    | PointerButton::Middle
+                            )
                         {
                             self.press = Some(PalettePress {
                                 button,
@@ -293,7 +298,7 @@ impl Palette {
     fn refresh(&mut self) {
         self.entries = creative::search(&self.query).collect();
     }
-    fn show(&mut self, ctx: &egui::Context, active: usize) -> Option<Command> {
+    fn show(&mut self, ctx: &egui::Context, active: usize, carrying: bool) -> Option<Command> {
         let mut cmd = None;
         let width = (ctx.screen_rect().width() - 62.).clamp(200., 462.);
         let height = ctx.screen_rect().height();
@@ -410,6 +415,8 @@ impl Palette {
                     ui.add_space(8.);
                     if touch() {
                         ui.label(format!("Tap a stack for slot {}", active + 1));
+                    } else if carrying {
+                        ui.label("Drag • Left shares • Right adds 1 • Middle fills");
                     } else if compact {
                         ui.label("Click or drag to the hotbar • 1–9 for a stack");
                     } else {
@@ -451,7 +458,7 @@ pub fn hud(
     furnace: Option<&Furnace>,
     chest: Option<&[Option<Stack>]>,
 ) -> Option<Command> {
-    let mut cmd = None;
+    let mut belt = sweep::Grid::default();
     let catalog_open = matches!(actor.station, Station::Pack)
         && actor.mode == rustcraft_survival::progress::Mode::Creative;
     if matches!(actor.station, Station::Closed)
@@ -477,9 +484,10 @@ pub fn hud(
         return None;
     }
     if matches!(actor.station, Station::Closed) || catalog_open {
-        belt::draw(ctx, actor, *active, &mut cmd);
+        belt::draw(ctx, actor, *active, &mut belt);
     }
     if actor.vitals.health == 0 {
+        let mut cmd = None;
         egui::Window::new("You died")
             .anchor(Align2::CENTER_CENTER, [0., 0.])
             .collapsible(false)
@@ -497,11 +505,17 @@ pub fn hud(
         return None;
     }
     if catalog_open {
-        let mut action = palette.show(ctx, *active).or(cmd);
+        let preview = belt.update(ctx, actor, &mut palette.panel.drag);
+        let mut action = palette
+            .show(ctx, *active, actor.pack.cursor.is_some())
+            .or(belt.cmd);
         if !palette.valid_gesture(ctx, actor) && !matches!(action, Some(Command::Close)) {
             action = None;
         }
-        inventory::carried(ctx, actor.pack.cursor);
+        if palette.press.is_none() {
+            palette.panel.drag = None;
+        }
+        inventory::carried(ctx, preview);
         match action {
             Some(Command::Click(Slot::Belt(index), _)) if touch() => {
                 *active = index as usize;

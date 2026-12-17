@@ -417,3 +417,85 @@ fn secondary_splits_rounding_up_and_places_at_most_one() {
     assert_eq!(g.actor.pack.items.bag[1], stack(5, 64));
     assert_eq!(g.actor.pack.items.belt[0], stack(5, 5));
 }
+
+#[test]
+fn creative_sweeps_keep_the_template_and_respect_stack_limits_and_variants() {
+    use rustcraft_survival::life::Spread;
+    for (mut targets, count, portion) in [
+        (Spread::CREATIVE_EVEN, 1, 1),
+        (Spread::CREATIVE_EVEN, 13, 4),
+        (Spread::CREATIVE_EVEN, 64, 21),
+        (Spread::CREATIVE_ONE, 64, 1),
+        (Spread::CREATIVE_FILL, 1, 64),
+    ] {
+        let mut game = Session::open(Some(Block::CraftingTable));
+        game.actor.mode = Mode::Creative;
+        let wool = |count| Stack {
+            id: 35,
+            meta: 14,
+            count,
+        };
+        let held = wool(count);
+        game.actor.pack.cursor = Some(held);
+        game.actor.pack.items.bag[0] = Some(wool(63));
+        game.actor.pack.items.bag[1] = Some(wool(64));
+        game.actor.pack.items.bag[2] = Some(Stack::one(35));
+        for (slot, value) in [(Grid(0), None), (Belt(2), None), (Bag(0), Some(wool(63)))] {
+            assert!(targets.visit(slot, held, value));
+            assert!(!targets.visit(slot, held, value));
+        }
+        for (slot, value) in [
+            (Bag(1), Some(wool(64))),
+            (Bag(2), Some(Stack::one(35))),
+            (Grid(1), stack(1, 1)),
+            (CraftResult, None),
+            (SmeltResult, None),
+            (Armor(0), None),
+            (Fuel, None),
+            (Brew(1), None),
+        ] {
+            assert!(!targets.visit(slot, held, value));
+        }
+        assert_eq!(targets.count(), 3);
+        let preview = targets.placement(Grid(0), held, None);
+        game.run(Command::Spread(targets));
+        let pack = &game.actor.pack;
+        assert_eq!(pack.cursor, Some(held));
+        assert_eq!(pack.grid.slots[0], Some(wool(portion)));
+        assert_eq!(pack.items.belt[2], preview);
+        assert_eq!(pack.items.bag[0], Some(wool(64)));
+        assert_eq!(pack.items.bag[1], Some(wool(64)));
+        assert_eq!(pack.items.bag[2], Some(Stack::one(35)));
+    }
+}
+
+#[test]
+fn creative_sweeps_recheck_the_station_and_live_destinations() {
+    use rustcraft_survival::life::Spread;
+    for (id, limit) in [(1, 64), (332, 16), (278, 1)] {
+        let mut game = Session::open(Some(Block::Chest));
+        game.actor.mode = Mode::Creative;
+        let held = Stack::one(id);
+        game.actor.pack.cursor = Some(held);
+        let mut targets = Spread::CREATIVE_FILL;
+        for slot in [Chest(0), Chest(1), Bag(0), Belt(0)] {
+            assert!(targets.visit(slot, held, None));
+        }
+        // The bag cell changed since the client rendered the preview.
+        game.actor.pack.items.bag[0] = stack(35, 8);
+        game.run(Command::Spread(targets));
+        assert_eq!(game.actor.pack.cursor, Some(held));
+        assert_eq!(game.actor.pack.items.bag[0], stack(35, 8));
+        assert_eq!(game.actor.pack.items.belt[0], stack(id, limit));
+        let chest = game.life.chest_view([0, 110, 0]).unwrap();
+        assert_eq!(chest[..2], [stack(id, limit); 2]);
+        game.run(Command::Close);
+        game.actor.pack.items.belt[0] = None;
+        game.run(Command::Inventory);
+        game.actor.pack.cursor = Some(held);
+        // A delayed mixed target set cannot touch the hidden bag from the palette.
+        game.run(Command::Spread(targets));
+        assert_eq!(game.actor.pack.items.belt[0], None);
+        assert_eq!(game.actor.pack.cursor, Some(held));
+    }
+}

@@ -1,8 +1,8 @@
-//! A right-button sweep previews a single atomic transfer. Hit-test the
+//! A carried stack sweep previews a single atomic transfer. Hit-test the
 //! original event path, including cells crossed between rendered frames.
 use super::*;
 use egui::{Event, PointerButton, Pos2, Rect};
-use rustcraft_survival::life::Spread;
+use rustcraft_survival::{life::Spread, progress::Mode};
 
 type Cell = (Slot, Rect, Option<Stack>);
 
@@ -17,6 +17,7 @@ pub(super) struct Grid {
 pub(super) struct Press {
     button: PointerButton,
     station: Station,
+    mode: Mode,
     slot: Slot,
     original: Option<Stack>,
     cursor: Option<Stack>,
@@ -25,7 +26,8 @@ pub(super) struct Press {
 
 impl Press {
     fn current(&self, actor: &Explorer, slots: &[Cell]) -> bool {
-        self.station == actor.station
+        self.mode == actor.mode
+            && self.station == actor.station
             && self.cursor == actor.pack.cursor
             && slots.iter().any(|&(s, rect, item)| {
                 s == self.slot && rect.is_positive() && item == self.original
@@ -38,6 +40,9 @@ impl Press {
 
 pub(super) struct Drag {
     last: Pos2,
+    button: PointerButton,
+    origin: Slot,
+    crossed: bool,
     held: Stack,
     targets: Spread,
     preview: Vec<Slot>,
@@ -74,6 +79,7 @@ impl Drag {
             .collect();
         hits.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         for (_, slot, value) in hits {
+            self.crossed |= slot != self.origin;
             if self.targets.visit(slot, self.held, value) {
                 self.preview.push(slot);
             }
@@ -120,6 +126,7 @@ impl Grid {
                                 slot,
                                 original,
                                 station: actor.station.clone(),
+                                mode: actor.mode,
                                 cursor: actor.pack.cursor,
                                 ingredients: (slot == Slot::CraftResult)
                                     .then_some(actor.pack.grid.slots),
@@ -143,7 +150,9 @@ impl Grid {
         });
         let valid = match self.cmd {
             Some(Command::MoveStack(from, _)) => release == Some((PointerButton::Primary, from)),
-            Some(Command::Spread(_)) => matches!(release, Some((PointerButton::Secondary, _))),
+            Some(Command::Spread(targets)) => release.is_some_and(|(button, _)| {
+                targets.is_creative() || button == PointerButton::Secondary
+            }),
             Some(
                 Command::Click(slot, _) | Command::TakeOutput(slot) | Command::QuickMove(slot),
             ) => {
@@ -164,13 +173,17 @@ impl Grid {
     pub fn update(
         &mut self,
         ctx: &egui::Context,
-        cursor: Option<Stack>,
+        actor: &Explorer,
         drag: &mut Option<Drag>,
     ) -> Option<Stack> {
+        let cursor = actor.pack.cursor;
+        let creative = actor.mode == Mode::Creative;
         if cursor.is_none()
             || touch()
             || !ctx.input(|i| i.focused)
-            || drag.as_ref().is_some_and(|d| Some(d.held) != cursor)
+            || drag
+                .as_ref()
+                .is_some_and(|d| Some(d.held) != cursor || d.targets.is_creative() != creative)
         {
             *drag = None;
             return cursor;
@@ -179,15 +192,41 @@ impl Grid {
             for event in &input.events {
                 match *event {
                     Event::PointerButton {
-                        button: PointerButton::Secondary,
+                        button,
                         pos,
                         pressed: true,
                         modifiers,
-                    } if !modifiers.shift && self.slots.iter().any(|(_, r, _)| r.contains(pos)) => {
+                    } => {
+                        if drag.take().is_some() {
+                            continue;
+                        }
+                        let Some(&(origin, _, _)) =
+                            self.slots.iter().find(|(_, r, _)| r.contains(pos))
+                        else {
+                            continue;
+                        };
+                        let targets = match (creative, button) {
+                            (false, PointerButton::Secondary) if !modifiers.shift => {
+                                Spread::default()
+                            }
+                            (true, PointerButton::Primary) if modifiers.is_none() => {
+                                Spread::CREATIVE_EVEN
+                            }
+                            (true, PointerButton::Secondary) if modifiers.is_none() => {
+                                Spread::CREATIVE_ONE
+                            }
+                            (true, PointerButton::Middle) if modifiers.is_none() => {
+                                Spread::CREATIVE_FILL
+                            }
+                            _ => continue,
+                        };
                         let mut d = Drag {
                             last: pos,
+                            origin,
+                            button,
+                            crossed: false,
                             held: cursor.unwrap(),
-                            targets: Spread::default(),
+                            targets,
                             preview: Vec::new(),
                         };
                         d.cross(pos, &self.slots);
@@ -199,34 +238,55 @@ impl Grid {
                         }
                     }
                     Event::PointerButton {
-                        button: PointerButton::Secondary,
+                        button,
                         pos,
                         pressed: false,
-                        ..
+                        modifiers,
                     } => {
                         if let Some(mut d) = drag.take() {
                             d.cross(pos, &self.slots);
-                            if d.targets.count() > 0 {
-                                self.cmd = Some(Command::Spread(d.targets));
+                            // A single-cell click retains normal move, split and swap
+                            // behavior. Only a sweep copies the Creative template.
+                            if button != d.button
+                                || creative
+                                    && (!modifiers.is_none()
+                                        || !self.slots.iter().any(|(_, r, _)| r.contains(pos)))
+                            {
+                                self.cmd = None;
+                            } else if creative && d.crossed || !creative && d.targets.count() > 0 {
+                                self.cmd =
+                                    (d.targets.count() > 0).then_some(Command::Spread(d.targets));
                             }
                         }
                     }
-                    Event::PointerGone
-                    | Event::WindowFocused(false)
-                    | Event::PointerButton { pressed: true, .. } => *drag = None,
+                    Event::PointerGone | Event::WindowFocused(false) => *drag = None,
                     _ => {}
                 }
             }
         });
         let Some(d) = drag else { return cursor };
+        if creative {
+            // A carried item takes precedence over picking up the stack under it.
+            if egui::DragAndDrop::has_payload_of_type::<DragStack>(ctx) {
+                egui::DragAndDrop::clear_payload(ctx);
+            }
+            if !d.crossed {
+                return cursor;
+            }
+        }
         let painter =
             ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, "spread".into()));
         for &(slot, rect, value) in &self.slots {
-            if rect.is_positive() && d.preview.contains(&slot) {
-                let count = value.map_or(1, |s| s.count.saturating_add(1));
+            if rect.is_positive()
+                && d.preview.contains(&slot)
+                && let Some(next) = d.targets.placement(slot, d.held, value)
+            {
                 painter.rect_filled(rect.shrink(1.), 2., Color32::from_rgb(112, 74, 62));
-                paint_slot(&painter, rect, slot, Some(Stack { count, ..d.held }));
+                paint_slot(&painter, rect, slot, Some(next));
             }
+        }
+        if creative {
+            return cursor;
         }
         let count = d.held.count - d.targets.count();
         (count > 0).then_some(Stack { count, ..d.held })
@@ -246,6 +306,9 @@ fn fast_sweep_uses_crossing_order_deduplicates_and_stops_at_empty() {
         .collect();
     let mut d = Drag {
         last: egui::pos2(65., 5.),
+        button: PointerButton::Secondary,
+        origin: Slot::Bag(5),
+        crossed: false,
         held: Stack {
             count: 3,
             ..Stack::one(5)
@@ -271,6 +334,8 @@ fn leaving_the_window_or_losing_focus_discards_the_preview() {
         modifiers: egui::Modifiers::NONE,
     };
     let cursor = Some(Stack::one(5));
+    let mut actor = Explorer::default();
+    actor.pack.cursor = cursor;
     let mut grid = Grid {
         slots: vec![(
             Slot::Bag(2),
@@ -290,7 +355,7 @@ fn leaving_the_window_or_losing_focus_discards_the_preview() {
                 events,
                 ..Default::default()
             });
-            assert_eq!(grid.update(&ctx, cursor, &mut drag), expected);
+            assert_eq!(grid.update(&ctx, &actor, &mut drag), expected);
             let _ = ctx.end_pass();
             assert!(grid.cmd.is_none());
         }

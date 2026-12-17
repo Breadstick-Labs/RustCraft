@@ -220,3 +220,108 @@ fn a_cancelled_secondary_press_does_not_turn_into_a_click_on_release() {
     }
     assert!(stale.is_empty(), "{stale:?}");
 }
+
+#[test]
+fn creative_table_sweeps_cross_all_cells_with_a_single_carried_item() {
+    for mouse in [Secondary, Primary, PointerButton::Middle] {
+        let mut s = Screen::table();
+        s.actor.mode = rustcraft_survival::progress::Mode::Creative;
+        s.actor.pack.cursor = Some(Stack::one(5));
+        let (first, last) = (s.centers[3], s.centers[5]);
+        s.press(first, mouse);
+        assert!(s.frame(vec![Event::PointerMoved(last)]).is_none());
+        let command = s.frame(vec![
+            Event::PointerMoved(first),
+            button(first, mouse, false),
+        ]);
+        assert!(
+            matches!(command, Some(Command::Spread(targets)) if targets.count() == 3),
+            "{mouse:?} {command:?}"
+        );
+    }
+}
+
+#[test]
+fn creative_carried_sweeps_cancel_on_interrupt_or_mode_change() {
+    use rustcraft_survival::progress::Mode;
+    for mouse in [Primary, Secondary, PointerButton::Middle] {
+        for cancel in [
+            "focus", "outside", "cursor", "station", "mode", "other", "gone",
+        ] {
+            let mut s = Screen::table();
+            s.actor.mode = Mode::Creative;
+            s.actor.pack.cursor = Some(Stack::one(5));
+            let (start, end) = (s.centers[3], s.centers[5]);
+            s.press(start, mouse);
+            assert!(s.frame(vec![Event::PointerMoved(end)]).is_none());
+            let mut release = end;
+            match cancel {
+                "focus" => {
+                    s.frame(vec![Event::WindowFocused(false)]);
+                }
+                "outside" => release = Pos2::ZERO,
+                "cursor" => s.actor.pack.cursor = Some(Stack::one(1)),
+                "station" => s.actor.station = Station::Table([1, 110, 0]),
+                "mode" => s.actor.mode = Mode::Survival,
+                "other" => {
+                    let other = if mouse == Secondary {
+                        Primary
+                    } else {
+                        Secondary
+                    };
+                    s.press(end, other);
+                    assert!(s.frame(vec![button(end, other, false)]).is_none());
+                }
+                "gone" => {
+                    s.frame(vec![Event::PointerGone]);
+                }
+                _ => unreachable!(),
+            }
+            let command = s.frame(vec![
+                Event::PointerMoved(release),
+                button(release, mouse, false),
+            ]);
+            assert!(command.is_none(), "{mouse:?} {cancel} {command:?}");
+            assert!(s.state.drag.is_none());
+        }
+    }
+}
+
+#[test]
+fn creative_single_clicks_stay_finite_and_modified_drags_do_not_copy() {
+    let mut s = Screen::table();
+    s.actor.mode = rustcraft_survival::progress::Mode::Creative;
+    s.actor.pack.cursor = Some(Stack::one(5));
+    let (first, last) = (s.centers[3], s.centers[5]);
+    for mouse in [Primary, Secondary, PointerButton::Middle] {
+        if mouse != PointerButton::Middle {
+            s.press(first, mouse);
+            let click = s.frame(vec![button(first, mouse, false)]);
+            assert!(
+                matches!(click, Some(Command::Click(Slot::Grid(3), right)) if right == (mouse == Secondary)),
+                "{click:?}"
+            );
+        }
+        for modifier in [
+            Modifiers::SHIFT,
+            Modifiers::ALT,
+            Modifiers::CTRL,
+            Modifiers::COMMAND,
+        ] {
+            let modified = |pos, pressed| Event::PointerButton {
+                pos,
+                button: mouse,
+                pressed,
+                modifiers: modifier,
+            };
+            assert!(
+                s.frame(vec![Event::PointerMoved(first), modified(first, true)])
+                    .is_none()
+            );
+            assert!(
+                s.frame(vec![Event::PointerMoved(last), modified(last, false)])
+                    .is_none()
+            );
+        }
+    }
+}
