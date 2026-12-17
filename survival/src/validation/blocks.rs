@@ -220,7 +220,7 @@ fn every_state_mines_to_the_right_inventory_form_or_stays_protected() {
                     };
                     let variant = if id == 21 {
                         4
-                    } else if item == id || id == 43 {
+                    } else if item == id || matches!(id, 26 | 43) {
                         u64::from(b.variant())
                     } else {
                         0

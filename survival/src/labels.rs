@@ -61,6 +61,7 @@ pub(crate) fn variant_name(s: Stack) -> String {
         31 if meta == 1 => return "Grass tuft".into(),
         31 if meta == 2 => return "Fern".into(),
         35 => dyes[meta],
+        26 | 355 => dyes[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
         351 => dyes[15 - meta],
         44 | 43 => [
             "Stone",

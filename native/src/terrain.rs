@@ -112,7 +112,9 @@ pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
         return material * 3 + face;
     }
     (u32::from(block.launch_id()) * 3 + face)
-        | if block.variant() != 0 || block.launch_id() == 123 {
+        | if (block.variant() != 0 && !(block.launch_id() == 26 && face == 2))
+            || block.launch_id() == 123
+        {
             VARIANT_TINT
         } else {
             0
@@ -193,6 +195,8 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
         rgb = match block.launch_id() {
             5 if variant == 1 => [0.45, 0.29, 0.18],
             5 if variant == 2 => [0.86, 0.76, 0.51],
+            26 => crate::item_art::DYES[Block::bed_wool(variant as u8) as usize]
+                .map(|v| f32::from(v) / 255.),
             35 => crate::item_art::DYES[variant].map(|v| f32::from(v) / 255.),
             17 if variant == 2 => [0.84, 0.81, 0.69],
             17 => [0.38, 0.28, 0.17],

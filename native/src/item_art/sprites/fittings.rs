@@ -2,7 +2,13 @@
 //! features of their placed models.
 use super::*;
 
-pub(super) fn bed(c: &mut Sprite) {
+pub(super) fn bed(c: &mut Sprite, meta: u64) {
+    let [shadow, fabric, fold] = if meta & 15 == 0 {
+        [[141, 39, 44], [193, 51, 55], [241, 95, 71]]
+    } else {
+        let wool = DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize];
+        [shade(wool, 177), wool, light(wool, 63)]
+    };
     c.stamp(
         [1, 3],
         &[
@@ -24,9 +30,9 @@ pub(super) fn bed(c: &mut Sprite) {
             [193, 135, 72],
             [205, 202, 184],
             [254, 250, 224],
-            [141, 39, 44],
-            [193, 51, 55],
-            [241, 95, 71],
+            shadow,
+            fabric,
+            fold,
         ],
     );
 }

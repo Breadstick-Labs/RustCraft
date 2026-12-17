@@ -19,7 +19,7 @@ mod vitals;
 pub use interaction::{Pack, Slot};
 pub use vitals::{Difficulty, Vitals};
 
-pub use crafting::{CraftGrid, Recipe};
+pub use crafting::{CraftGrid, Ingredient, Recipe};
 pub use furnace::Furnace;
 pub use inventory::{Inventory, Stack};
 

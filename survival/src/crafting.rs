@@ -8,18 +8,68 @@ pub struct Recipe {
     pub output: Stack,
 }
 
-fn accepts(ingredient: (u16, i16), slot: Option<Stack>) -> bool {
-    match slot {
-        Some(s) => {
-            s.count > 0
-                && s.id == ingredient.0
-                && (ingredient.1 < 0 || s.meta == ingredient.1 as u64)
+/// The guide shows a valid example of the very same ingredient that the
+/// crafting grid matches, including recipes that need a different color.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ingredient {
+    pub stack: Stack,
+    kind: Match,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Match {
+    Exact,
+    Any,
+    OtherBed(u64),
+}
+
+impl Ingredient {
+    pub fn any(id: u16) -> Self {
+        Self {
+            stack: Stack::one(id),
+            kind: Match::Any,
         }
-        None => ingredient.0 == 0,
+    }
+
+    pub fn accepts(self, stack: Stack) -> bool {
+        self.stack.id == stack.id
+            && stack.count > 0
+            && match self.kind {
+                Match::Exact => stack.meta == self.stack.meta,
+                Match::Any => true,
+                Match::OtherBed(color) => stack.meta < 16 && stack.meta != color,
+            }
+    }
+
+    pub fn label(self) -> String {
+        match self.kind {
+            Match::OtherBed(_) => "Bed of another color".into(),
+            Match::Any if matches!(self.stack.id, 5 | 6 | 17 | 18 | 35 | 44 | 98 | 263 | 351) => {
+                format!("Any {}", item(self.stack.id).unwrap().name)
+            }
+            Match::Exact if self.stack.id == 261 && self.stack.meta == 0 => {
+                "Bow (undamaged, unenchanted)".into()
+            }
+            _ => crate::labels::name(Some(self.stack)),
+        }
     }
 }
 
 impl Recipe {
+    pub fn ingredient(&self, (id, meta): (u16, i16)) -> Ingredient {
+        let mut input = Ingredient::any(id);
+        if meta >= 0 {
+            input.stack.meta = meta as u64;
+            input.kind = Match::Exact;
+        } else if id == 355 && self.output.id == 355 {
+            // Dye can change any other bed. Avoid consuming a matching dye
+            // for no change, and show a usable input even for the red bed.
+            input.kind = Match::OtherBed(self.output.meta);
+            input.stack.meta = if self.output.meta == 0 { 14 } else { 0 };
+        }
+        input
+    }
+
     fn fits(&self, slots: &[Option<Stack>; 9]) -> bool {
         let w = self.width as usize;
         let h = self.height as usize;
@@ -30,7 +80,7 @@ impl Recipe {
                     .inputs
                     .iter()
                     .enumerate()
-                    .position(|(i, &v)| !used[i] && accepts(v, Some(*s)))
+                    .position(|(i, &v)| !used[i] && self.ingredient(v).accepts(*s))
                 else {
                     return false;
                 };
@@ -49,7 +99,7 @@ impl Recipe {
                         } else {
                             (0, 0)
                         };
-                        accepts(ing, s)
+                        s.map_or(ing.0 == 0, |stack| self.ingredient(ing).accepts(stack))
                     }) {
                         return true;
                     }

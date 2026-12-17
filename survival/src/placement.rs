@@ -63,7 +63,7 @@ pub fn target(w: &mut World, player: &Player, held: Option<Stack>) -> Option<Tar
             let [x, y, z] = destination;
             Some([x, y + 1, z])
         }
-        Some(Block::Bed) => Block::Bed
+        Some(bed) if bed.launch_id() == 26 => bed
             .facing(player.forward().into())
             .bed_partner(destination)
             .map(|(cell, _)| cell),

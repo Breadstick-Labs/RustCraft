@@ -1,27 +1,5 @@
 //! Read-only views of the shared crafting and furnace registries.
-use rustcraft_survival::{RECIPES, Recipe, SMELTING, Stack, creative, item, labels};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Ingredient {
-    pub stack: Stack,
-    any: bool,
-}
-
-impl Ingredient {
-    pub fn label(self) -> String {
-        if self.any && matches!(self.stack.id, 5 | 6 | 17 | 18 | 35 | 44 | 98 | 263 | 351) {
-            format!("Any {}", item(self.stack.id).unwrap().name)
-        } else if !self.any && self.stack.id == 261 && self.stack.meta == 0 {
-            "Bow (undamaged, unenchanted)".into()
-        } else {
-            labels::name(Some(self.stack))
-        }
-    }
-
-    pub fn accepts(self, stack: Stack) -> bool {
-        self.stack.id == stack.id && (self.any || self.stack.meta == stack.meta)
-    }
-}
+use rustcraft_survival::{Ingredient, RECIPES, Recipe, SMELTING, Stack, creative, labels};
 
 pub(super) struct Plan {
     pub output: Stack,
@@ -43,14 +21,7 @@ impl Plan {
         let mut cells = [None; 9];
         for (i, &(id, meta)) in r.inputs.iter().enumerate() {
             if id != 0 {
-                cells[i / stride * 3 + i % stride] = Some(Ingredient {
-                    stack: Stack {
-                        id,
-                        count: 1,
-                        meta: meta.max(0) as u64,
-                    },
-                    any: meta < 0,
-                });
+                cells[i / stride * 3 + i % stride] = Some(r.ingredient((id, meta)));
             }
         }
         Self {
@@ -63,10 +34,7 @@ impl Plan {
 
     fn smelt(&(id, output): &(u16, Stack)) -> Self {
         let mut cells = [None; 9];
-        cells[0] = Some(Ingredient {
-            stack: Stack::one(id),
-            any: true,
-        });
+        cells[0] = Some(Ingredient::any(id));
         Self {
             output,
             cells,
@@ -274,15 +242,48 @@ mod tests {
             .flatten()
             .find(|i| i.stack.id == 35)
             .unwrap();
-        assert_eq!(bed.label(), "Any Wool");
+        assert_eq!(bed.label(), "Red Wool");
         assert_eq!(white.label(), "White Wool");
         for meta in 0..16 {
             let wool = Stack {
                 meta,
                 ..Stack::one(35)
             };
-            assert!(bed.accepts(wool));
+            assert_eq!(bed.accepts(wool), meta == 14);
             assert_eq!(white.accepts(wool), meta == 0);
+        }
+    }
+
+    #[test]
+    fn bed_guide_distinguishes_weaving_from_dyeing_and_lists_only_valid_uses() {
+        let book = Catalog::new();
+        let beds: Vec<_> = book.items.iter().filter(|e| e.stack.id == 355).collect();
+        assert_eq!(beds.len(), 16);
+        for bed in &beds {
+            assert_eq!(bed.recipes.len(), 2);
+            assert_eq!(bed.uses.len(), 15);
+            let [weave, dye] = [0, 1].map(|i| &book.plans[bed.recipes[i]]);
+            assert_eq!((weave.side, dye.side), (3, 2));
+            assert_eq!(
+                weave.cells[0].unwrap().label(),
+                bed.label.replace("Bed", "Wool")
+            );
+            assert_eq!(
+                dye.cells[1].unwrap().label(),
+                bed.label.replace("Bed", "Dye")
+            );
+            let input = dye.cells[0].unwrap();
+            assert_eq!(input.label(), "Bed of another color");
+            for candidate in &beds {
+                let valid = candidate.stack != bed.stack;
+                assert_eq!(input.accepts(candidate.stack), valid);
+                assert_eq!(candidate.uses.contains(&bed.recipes[1]), valid);
+                let mut grid = CraftGrid {
+                    slots: dye.cells.map(|slot| slot.map(|i| i.stack)),
+                };
+                grid.slots[0] = Some(candidate.stack);
+                assert_eq!(grid.result(false), valid.then_some(bed.stack));
+            }
         }
     }
 

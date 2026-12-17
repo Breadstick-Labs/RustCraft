@@ -78,7 +78,7 @@ impl HarvestRoll {
             }
         }
         let mut stack = base?;
-        if stack.id == block || (block == 43 && stack.id == 44) {
+        if stack.id == block || matches!((block, stack.id), (43, 44) | (26, 355)) {
             stack.meta = u64::from(material.variant());
         }
         let rank = if silk { 0 } else { spells.level(35).min(3) };

@@ -15,7 +15,7 @@ pub(crate) fn sprite_origin(s: Stack) -> [u32; 2] {
     sprites::origin(s)
 }
 
-// Sprites for IDs through 405 end at 149. The dyes start at 160.
+// The launch items and beds end at 141. The dyes start at 160.
 pub(crate) fn armor_tile(id: u16) -> Option<u32> {
     (298..=317)
         .contains(&id)
@@ -112,6 +112,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         15 | 42 => STEEL,
         20 | 79 | 102 => [149, 202, 211],
         21 | 22 => [69, 102, 168],
+        26 => DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
         35 => DYES[(meta as usize) & 15],
         37 => GOLD,
         38 | 46 | 55 | 73 | 74 | 76 | 93 | 94 => [188, 67, 53],
@@ -462,6 +463,47 @@ fn inventory_pixels_follow_pack_edits_and_differentiate_variants() {
     assert_ne!(face(Block::BrickSlab), face(Block::WoodenSlab));
     assert_ne!(face(Block::BlueWool), face(Block::RedWool));
     assert!(visible[Block::Rose as usize]);
+}
+
+#[test]
+fn bed_quilts_keep_their_color_in_both_looks_and_have_dedicated_item_sprites() {
+    use rustcraft_voxel::Block;
+    use std::collections::HashSet;
+    let mut origins: HashSet<_> = rustcraft_survival::ITEMS
+        .iter()
+        .filter(|d| d.id >= 256 && d.id != 355)
+        .map(|d| sprite_origin(Stack::one(d.id)))
+        .collect();
+    let mut items = HashSet::new();
+    for meta in 0..16 {
+        let [x, y] = sprite_origin(Stack {
+            meta,
+            ..Stack::one(355)
+        });
+        assert!(origins.insert([x, y]));
+        let pixels = (0..256)
+            .map(|i| sprite_sheet()[(x + i % 16, y + i / 16)].0)
+            .collect::<Vec<_>>();
+        assert!(items.insert(pixels));
+    }
+    for look in crate::textures::Look::ALL {
+        let (pixels, visible) = icon_pixels(&look.terrain());
+        let mut quilts = HashSet::new();
+        for meta in 0..16 {
+            let foot = Block::from_item(26, meta).unwrap().facing([0., 0., -1.]);
+            let head = foot.bed_partner([0; 3]).unwrap().1;
+            let face = |block: Block, side| {
+                assert!(visible[block as usize]);
+                let tile = block as u32 * 3 + side;
+                (0..256)
+                    .map(|i| pixels[(tile % 16 * 16 + i % 16, tile / 16 * 16 + i / 16)].0)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(face(foot, 1), face(head, 1));
+            assert_eq!(face(foot, 2), face(Block::Bed, 2));
+            assert!(quilts.insert(face(head, 1)), "{look:?} {head:?}");
+        }
+    }
 }
 
 #[test]

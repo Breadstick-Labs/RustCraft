@@ -13,11 +13,14 @@ mod powders;
 pub(super) fn origin(s: Stack) -> [u32; 2] {
     let tile = match s.id {
         351 => 160 + (s.meta as u32 & 15),
+        // Keep the original red bed at 99. The other quilts occupy
+        // 127..=141, after the last launch item (382).
+        355 if s.meta & 15 != 0 => 126 + (s.meta as u32 & 15),
         373 => bottles::tile(s.meta as u16),
         2256..=2266 => 192 + u32::from(s.id - 2256),
         263 if s.meta & 1 != 0 => 203,
         420 => 155, // First tile after the five armor swatches.
-        256..=405 => u32::from(s.id - 256),
+        256..=382 => u32::from(s.id - 256),
         _ => 255,
     };
     [(tile % 16) * 16, (tile / 16) * 16]
@@ -38,7 +41,7 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
                 )
             };
             match def.id {
-                351 => (0..16).for_each(paint),
+                351 | 355 => (0..16).for_each(paint),
                 373 => bottles::variants().map(u64::from).for_each(paint),
                 263 => (0..2).for_each(paint),
                 _ => paint(0),
@@ -409,7 +412,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         351 => materials::dye(c, s.meta),
         353 => powders::sugar(c),
         354 => food::cake(c),
-        355 => fittings::bed(c),
+        355 => fittings::bed(c, s.meta),
         356 => fittings::repeater(c),
         357 => food::cookie(c),
         358 => keepsakes::map(c),

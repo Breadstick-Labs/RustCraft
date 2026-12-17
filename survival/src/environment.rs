@@ -582,7 +582,8 @@ impl Environment {
                 self.set(w, t, p, Block::Air);
             } else if !get(w, down).is_solid() && self.set(w, t, p, Block::Air) {
                 self.set(w, t, other, Block::Air);
-                self.detached.push((p, Stack::one(355)));
+                self.detached
+                    .push((p, crate::placement::pick(block).unwrap()));
             }
             return;
         }

@@ -47,10 +47,7 @@ fn exercise(recipe: &Recipe, indexes: impl Iterator<Item = usize>) -> bool {
     let mut grid = CraftGrid::default();
     for (&(id, meta), index) in recipe.inputs.iter().zip(indexes) {
         if id != 0 {
-            grid.slots[index] = Some(Stack {
-                meta: meta.max(0) as u64,
-                ..Stack::one(id)
-            });
+            grid.slots[index] = Some(recipe.ingredient((id, meta)).stack);
         }
     }
     let out = recipe.output;

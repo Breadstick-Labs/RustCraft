@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 179);
+    assert_eq!(RECIPES.len(), 210);
     for recipe in RECIPES {
         let mut grid = CraftGrid::default();
         let width = usize::from(recipe.width);
@@ -19,7 +19,7 @@ fn recipe_book_matches_player_actions() {
                 .checked_div(width)
                 .map_or(8 - i, |row| row * 3 + width - 1 - i % width);
             if id != 0 {
-                grid.slots[pos] = Some(stack(id, meta.max(0) as u16, 1));
+                grid.slots[pos] = Some(recipe.ingredient((id, meta)).stack);
             }
         }
         let mut pack = Inventory::default();
@@ -171,5 +171,5 @@ fn every_plank_ingredient_accepts_each_species_and_mixed_boards() {
             assert_eq!(grid.slots, [None; 9]);
         }
     }
-    assert_eq!(uses, 24);
+    assert_eq!(uses, 39);
 }

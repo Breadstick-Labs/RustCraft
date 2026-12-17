@@ -5,3 +5,35 @@ C137,shaped,1,1,5:0:4,Oak Planks,17:0:1,Oak Log
 M003,shaped,1,1,5:1:4,Spruce Planks,17:1:1,Spruce Log
 M004,shaped,1,1,5:2:4,Birch Planks,17:2:1,Birch Log
 M005,shaped,3,3,420:0:2,Lead,287:0:1 | 287:0:1 | - / 287:0:1 | 287:0:1 | - / - | - | 287:0:1,String | String | - / String | String | - / - | - | String
+C085,shaped,3,2,355:0:1,Red Bed,35:14:1 | 35:14:1 | 35:14:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Red Wool | Red Wool | Red Wool / Planks | Planks | Planks
+B001,shaped,3,2,355:14:1,White Bed,35:0:1 | 35:0:1 | 35:0:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,White Wool | White Wool | White Wool / Planks | Planks | Planks
+B002,shaped,3,2,355:1:1,Orange Bed,35:1:1 | 35:1:1 | 35:1:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Orange Wool | Orange Wool | Orange Wool / Planks | Planks | Planks
+B003,shaped,3,2,355:2:1,Magenta Bed,35:2:1 | 35:2:1 | 35:2:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Magenta Wool | Magenta Wool | Magenta Wool / Planks | Planks | Planks
+B004,shaped,3,2,355:3:1,Light Blue Bed,35:3:1 | 35:3:1 | 35:3:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Light Blue Wool | Light Blue Wool | Light Blue Wool / Planks | Planks | Planks
+B005,shaped,3,2,355:4:1,Yellow Bed,35:4:1 | 35:4:1 | 35:4:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Yellow Wool | Yellow Wool | Yellow Wool / Planks | Planks | Planks
+B006,shaped,3,2,355:5:1,Lime Bed,35:5:1 | 35:5:1 | 35:5:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Lime Wool | Lime Wool | Lime Wool / Planks | Planks | Planks
+B007,shaped,3,2,355:6:1,Pink Bed,35:6:1 | 35:6:1 | 35:6:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Pink Wool | Pink Wool | Pink Wool / Planks | Planks | Planks
+B008,shaped,3,2,355:7:1,Gray Bed,35:7:1 | 35:7:1 | 35:7:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Gray Wool | Gray Wool | Gray Wool / Planks | Planks | Planks
+B009,shaped,3,2,355:8:1,Light Gray Bed,35:8:1 | 35:8:1 | 35:8:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Light Gray Wool | Light Gray Wool | Light Gray Wool / Planks | Planks | Planks
+B010,shaped,3,2,355:9:1,Cyan Bed,35:9:1 | 35:9:1 | 35:9:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Cyan Wool | Cyan Wool | Cyan Wool / Planks | Planks | Planks
+B011,shaped,3,2,355:10:1,Purple Bed,35:10:1 | 35:10:1 | 35:10:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Purple Wool | Purple Wool | Purple Wool / Planks | Planks | Planks
+B012,shaped,3,2,355:11:1,Blue Bed,35:11:1 | 35:11:1 | 35:11:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Blue Wool | Blue Wool | Blue Wool / Planks | Planks | Planks
+B013,shaped,3,2,355:12:1,Brown Bed,35:12:1 | 35:12:1 | 35:12:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Brown Wool | Brown Wool | Brown Wool / Planks | Planks | Planks
+B014,shaped,3,2,355:13:1,Green Bed,35:13:1 | 35:13:1 | 35:13:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Green Wool | Green Wool | Green Wool / Planks | Planks | Planks
+B016,shaped,3,2,355:15:1,Black Bed,35:15:1 | 35:15:1 | 35:15:1 / 5:-1:1 | 5:-1:1 | 5:-1:1,Black Wool | Black Wool | Black Wool / Planks | Planks | Planks
+B017,shapeless,,,355:14:1,White Bed,355:-1:1 + 351:15:1,Other Bed + White Dye
+B018,shapeless,,,355:1:1,Orange Bed,355:-1:1 + 351:14:1,Other Bed + Orange Dye
+B019,shapeless,,,355:2:1,Magenta Bed,355:-1:1 + 351:13:1,Other Bed + Magenta Dye
+B020,shapeless,,,355:3:1,Light Blue Bed,355:-1:1 + 351:12:1,Other Bed + Light Blue Dye
+B021,shapeless,,,355:4:1,Yellow Bed,355:-1:1 + 351:11:1,Other Bed + Yellow Dye
+B022,shapeless,,,355:5:1,Lime Bed,355:-1:1 + 351:10:1,Other Bed + Lime Dye
+B023,shapeless,,,355:6:1,Pink Bed,355:-1:1 + 351:9:1,Other Bed + Pink Dye
+B024,shapeless,,,355:7:1,Gray Bed,355:-1:1 + 351:8:1,Other Bed + Gray Dye
+B025,shapeless,,,355:8:1,Light Gray Bed,355:-1:1 + 351:7:1,Other Bed + Light Gray Dye
+B026,shapeless,,,355:9:1,Cyan Bed,355:-1:1 + 351:6:1,Other Bed + Cyan Dye
+B027,shapeless,,,355:10:1,Purple Bed,355:-1:1 + 351:5:1,Other Bed + Purple Dye
+B028,shapeless,,,355:11:1,Blue Bed,355:-1:1 + 351:4:1,Other Bed + Blue Dye
+B029,shapeless,,,355:12:1,Brown Bed,355:-1:1 + 351:3:1,Other Bed + Brown Dye
+B030,shapeless,,,355:13:1,Green Bed,355:-1:1 + 351:2:1,Other Bed + Green Dye
+B031,shapeless,,,355:0:1,Red Bed,355:-1:1 + 351:1:1,Other Bed + Red Dye
+B032,shapeless,,,355:15:1,Black Bed,355:-1:1 + 351:0:1,Other Bed + Black Dye

@@ -89,6 +89,40 @@ fn button(pos: Pos2, pressed: bool) -> Event {
 }
 
 #[test]
+fn a_stationary_pointer_follows_every_change_of_bed_color() {
+    let pos = pos2(680., 325.);
+    let mut cell = Cell::new(vec2(720., 360.), pos);
+    assert_eq!(cell.hover(pos), Some(("Stone".into(), 1)));
+    for (meta, color) in [
+        "Red",
+        "Orange",
+        "Magenta",
+        "Light blue",
+        "Yellow",
+        "Lime",
+        "Pink",
+        "Gray",
+        "Light gray",
+        "Cyan",
+        "Purple",
+        "Blue",
+        "Brown",
+        "Green",
+        "White",
+        "Black",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        cell.value = Some(Stack {
+            meta: meta as u64,
+            ..Stack::one(355)
+        });
+        assert_eq!(cell.frame(vec![]), Some((format!("{color} Bed"), 1)));
+    }
+}
+
+#[test]
 fn slot_tooltips_remeasure_on_the_first_frame_after_a_swap() {
     for scale in [0.75, 1., 1.75] {
         let screen = vec2(840., 595.) / scale;

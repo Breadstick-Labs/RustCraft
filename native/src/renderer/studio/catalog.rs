@@ -319,9 +319,12 @@ mod tests {
         for tile in ["terrain:15", "terrain:105"] {
             let matches = find(tile);
             assert!(!matches.contains(&Block::Bed));
-            assert_eq!(matches.iter().filter(|b| b.launch_id() == 26).count(), 8);
+            assert_eq!(
+                matches.iter().filter(|b| b.launch_id() == 26).count(),
+                16 * 8
+            );
         }
-        assert_eq!(find("terrain:105").len(), 16 + 8);
+        assert_eq!(find("terrain:105").len(), 16 + 16 * 8);
     }
 
     #[test]
@@ -340,7 +343,7 @@ mod tests {
         assert!(find("terrain:135").contains(&"44:4"));
         assert!(find("terrain:135").contains(&"43:4"));
         assert!(find("terrain:135").contains(&"45:0"));
-        assert_eq!(find("terrain:105").len(), 16 + 2);
+        assert_eq!(find("terrain:105").len(), 16 + 16 * 2);
         for query in [
             "terrain:15",
             "terrain:16",
@@ -351,7 +354,11 @@ mod tests {
             "terrain:107",
         ] {
             let related = find(query);
-            assert!(related.contains(&"26:0") && related.contains(&"355:0"));
+            for meta in 0..16 {
+                for id in [26, 355] {
+                    assert!(related.contains(&format!("{id}:{meta}").as_str()));
+                }
+            }
         }
         for (tile, key) in [("terrain:162", "342:0"), ("terrain:183", "343:0")] {
             assert!(find(tile).contains(&key));

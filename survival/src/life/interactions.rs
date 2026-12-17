@@ -150,7 +150,10 @@ impl Life {
         let Some(([x, y, z], adjacent)) = aim.hit else {
             return false;
         };
-        if held.and_then(crate::placement::block) == Some(Block::Bed) {
+        if held
+            .and_then(crate::placement::block)
+            .is_some_and(|b| b.launch_id() == 26)
+        {
             actor.interaction.tell(Feedback::BedSite, self.time);
             return true;
         }
