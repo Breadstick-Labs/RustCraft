@@ -327,6 +327,58 @@ fn side_height_selects_the_same_preview_and_edit_for_all_families_and_modes() {
 }
 
 #[test]
+fn placing_between_water_sources_fills_only_the_missing_half() {
+    use Block::{Air, FallingWater, FlowingWater, Water, WhiteStainedGlassPaneWaterlogged as Pane};
+    let mut w = World::new(65);
+    let mut player = Player::in_world(&w);
+    let mut life = Life::default();
+    let mut actor = Explorer::default();
+    w.set(16, 116, -1, Block::Stone);
+    for s in slabs() {
+        let slab = placement::block(s).unwrap().slab().unwrap();
+        for (height, half) in [(0.25, slab.lower), (0.75, slab.upper)] {
+            let wet = half.with_waterlogged(true);
+            player.relocate([16.5, 115., 2.5]);
+            point(&mut player, [16.5, 116. + height, 0.]);
+            for (old, west, east, south, expected) in [
+                (Air, Water, Water, Air, wet),
+                (Air, Pane, wet, Air, wet),
+                (FlowingWater, Pane, Air, Water, wet),
+                (Air, Water, FlowingWater, FallingWater, half),
+                (FallingWater, Pane, Air, Air, half),
+                (Air, half, Water, Air, half),
+            ] {
+                w.set(16, 116, 0, old);
+                w.set(15, 116, 0, west);
+                w.set(17, 116, 0, east);
+                w.set(16, 116, 1, south);
+                actor.pack.items.belt[0] = Some(s);
+                let target = placement::target(&mut w, &player, Some(s)).unwrap();
+                assert_eq!(target.hit, (WALL, PLACE));
+                let result = life.act_from(
+                    &mut w,
+                    &mut actor,
+                    aim(&player, target),
+                    false,
+                    Some(Command::Use),
+                    Some(&player),
+                );
+                assert_eq!(result.changed, Some(PLACE));
+                assert_eq!(
+                    w.get(16, 116, 0),
+                    expected,
+                    "{s:?} {west:?} {east:?} {south:?}"
+                );
+                assert_eq!(w.get(15, 116, 0), west);
+                assert_eq!(w.get(17, 116, 0), east);
+                assert_eq!(w.get(16, 116, 1), south);
+                assert!(actor.pack.items.belt[0].is_none());
+            }
+        }
+    }
+}
+
+#[test]
 fn adjacent_target_merge_checks_material_and_rejects_body_overlap() {
     let mut w = World::new(53);
     let mut p = Player::in_world(&w);

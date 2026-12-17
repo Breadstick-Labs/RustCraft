@@ -20,7 +20,8 @@ pub(crate) struct SlabEdit {
 
 /// The only merge on the hit cell is through its exposed half. A
 /// matching half in the neighboring cell can also accept a slab. A
-/// double displaces water. A single only retains a source, never a flow.
+/// double displaces water. A single retains a source and can fill from
+/// two horizontal sources, including the water inside adjacent blocks.
 pub(crate) fn slab_edit(
     w: &mut World,
     material: Block,
@@ -57,7 +58,15 @@ pub(crate) fn slab_edit(
     } else if replaceable(old) {
         let upper = side < 0 || (side == 0 && height > 0.5);
         let half = if upper { slab.upper } else { slab.lower };
-        (half.with_waterlogged(old == Block::Water), half)
+        let [x, y, z] = at;
+        let wet = old == Block::Water
+            || ((old == Block::Air || old.is_water())
+                && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .into_iter()
+                    .filter(|&(dx, dz)| w.get(x + dx, y, z + dz).water_material() == Block::Water)
+                    .nth(1)
+                    .is_some());
+        (half.with_waterlogged(wet), half)
     } else {
         return None;
     };
