@@ -176,7 +176,12 @@ impl Life {
     }
     fn follow_ride(&mut self, ride: Ride, a: &Explorer, aim: Aim) -> Option<Point> {
         match ride {
-            Ride::Craft(ticket) => self.fleet.steer(ticket, aim.direction, a.moving, self.time),
+            Ride::Craft(ticket) => {
+                // Cart controls were sampled before the fleet tick. Boats
+                // still use the rider's look direction here.
+                let row = a.moving && self.fleet.rider_kind(ticket) == Some(VehicleKind::Boat);
+                self.fleet.steer(ticket, aim.direction, row, self.time)
+            }
             Ride::Pig(id) => {
                 let seat = self.saddles.get_mut(&id)?.as_mut()?;
                 if seat.0 != a.owner {

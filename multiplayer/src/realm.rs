@@ -336,6 +336,9 @@ impl Realm {
                         step.apply(actor);
                     }
                 }
+                layer
+                    .life
+                    .control_carts(actor, &p.player, p.input.movement.map(f32::from));
             }
             if layer.life.rules.pvp {
                 crate::realm::pvp::melee(&mut self.online, &mut self.explorers, &ids, layer);

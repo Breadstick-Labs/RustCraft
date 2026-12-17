@@ -1,6 +1,6 @@
 //! Use one fixed controller step for solo, host, agents and prediction.
 //! Only authoritative callers spend the resulting effort.
-use super::{Explorer, Player, Station, World};
+use super::{Explorer, Life, Player, Ride, Station, World};
 use crate::progress::Mode;
 use rustcraft_voxel::player::Stride;
 
@@ -10,6 +10,39 @@ pub const PHYSICS_HZ: f32 = 60.;
 pub struct Effort {
     pub sprint: bool,
     stride: Stride,
+}
+
+impl Life {
+    /// Solo can queue a short tap between world ticks. The host supplies
+    /// one sample per tick. Prediction never advances the fleet.
+    pub fn control_carts(&mut self, actor: &Explorer, player: &Player, [side, forward]: [f32; 2]) {
+        if self.fleet.views().next().is_none()
+            || actor.station != Station::Closed
+            || actor.vitals.health == 0
+            || actor.interaction.resting()
+            || actor.journey.ending == crate::encounter::Ending::Reading
+            || [side, forward] == [0.; 2]
+        {
+            return;
+        }
+        match actor.mount {
+            Some(Ride::Craft(ticket))
+                if self.fleet.rider_kind(ticket)
+                    == Some(rustcraft_voxel::vehicles::VehicleKind::Cart) =>
+            {
+                let (sin, cos) = player.yaw.sin_cos();
+                let direction = [sin * forward + cos * side, 0., -cos * forward + sin * side];
+                self.fleet.steer(ticket, direction, true, self.time);
+            }
+            None if !actor.flying
+                && player.grounded()
+                && let Some(from) = actor.last_position =>
+            {
+                self.fleet.push_carts(from, player.feet);
+            }
+            _ => {}
+        }
+    }
 }
 
 impl Explorer {

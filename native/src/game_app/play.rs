@@ -193,6 +193,10 @@ impl Desktop {
                 self.player.feet,
                 self.player.grounded() && !self.explorer.flying && self.explorer.mount.is_none(),
             );
+            // Capture a tap in any physics substep. The fleet consumes
+            // the request once, at the next world tick.
+            self.life
+                .control_carts(&self.explorer, &self.player, walk.to_array());
             self.tick = self.tick.wrapping_add(1);
             if self.tick.is_multiple_of(STEPS_PER_TICK) {
                 self.advance_survival(

@@ -172,6 +172,9 @@ struct Vehicle {
     view: VehicleView,
     dir: [f32; 2],
     speed: f32,
+    // Sample once per simulation tick. Only momentum persists across saves.
+    #[serde(skip)]
+    push: [f32; 2],
     fuel: u16,
     cargo: Vec<(u16, u64, u8)>,
     rider: Option<u64>,
@@ -231,6 +234,7 @@ impl Fleet {
             },
             dir,
             speed: 0.,
+            push: [0.; 2],
             fuel: 0,
             cargo: vec![],
             rider: None,
@@ -261,9 +265,7 @@ impl Fleet {
         self.next = self.next.checked_add(1)?;
         v.rider = Some(self.next);
         v.last_ridden = time;
-        if v.view.kind == VehicleKind::Cart {
-            v.speed = v.speed.max(0.065);
-        }
+        v.push = [0.; 2];
         v.rider
     }
     pub fn rider_kind(&self, ticket: u64) -> Option<VehicleKind> {
@@ -275,17 +277,40 @@ impl Fleet {
     pub fn dismount(&mut self, ticket: u64) {
         if let Some(v) = self.crafts.iter_mut().find(|v| v.rider == Some(ticket)) {
             v.rider = None;
+            v.push = [0.; 2];
         }
     }
     pub fn steer(&mut self, ticket: u64, look: Point, forward: bool, time: u64) -> Option<Point> {
         let v = self.crafts.iter_mut().find(|v| v.rider == Some(ticket))?;
         v.last_ridden = time;
-        if v.view.kind == VehicleKind::Boat && forward {
+        if v.view.kind == VehicleKind::Cart {
+            v.push = if forward { [look[0], look[2]] } else { [0.; 2] };
+        } else if forward {
             let len = look[0].hypot(look[2]).max(0.001);
             v.dir = [look[0] / len, look[2] / len];
             v.speed = (v.speed + 0.018).min(0.34);
         }
         Some([v.view.at[0], v.view.at[1] + 0.45, v.view.at[2]])
+    }
+    /// Transfer actual walking displacement only while closing on a cart.
+    /// Reject teleports and stationary overlap, including a recent dismount.
+    pub fn push_carts(&mut self, from: Point, feet: Point) {
+        let dx = feet[0] - from[0];
+        let dz = feet[2] - from[2];
+        if !(0.001..=0.4).contains(&dx.hypot(dz)) || (feet[1] - from[1]).abs() > 1. {
+            return;
+        }
+        for v in &mut self.crafts {
+            let at = v.view.at;
+            if v.view.kind != VehicleKind::Boat
+                && v.rider.is_none()
+                && v.fuel == 0
+                && PressureBody::Player.overlaps(feet, PressureBody::Cart, at)
+                && dx * (at[0] - feet[0]) + dz * (at[2] - feet[2]) > 0.
+            {
+                v.push = [dx, dz];
+            }
+        }
     }
     pub fn fuel(&mut self, id: u64, look: Point) -> bool {
         let Some(v) = self
@@ -371,6 +396,7 @@ impl Fleet {
         // Only occupied chunks are simulated. Coordinates and motion persist on eviction.
         let mut pushers = vec![];
         for v in &mut self.crafts {
+            let push = std::mem::take(&mut v.push);
             if !players.iter().any(|&p| d2(p, v.view.at) < 128. * 128.) {
                 continue;
             }
@@ -389,20 +415,29 @@ impl Fleet {
                     continue;
                 };
                 let track = w.get(p[0], y, p[2]);
+                let here = [p[0], y, p[2]];
+                let path = RailPath::at(here, track, |[x, y, z]| w.get(x, y, z));
                 let driven = v.fuel > 0;
                 if driven {
                     v.fuel -= 1;
                     v.speed = FURNACE_SPEED;
                     pushers.push((v.view.id, v.view.at, v.dir));
+                } else if track == Block::PoweredRail {
+                    v.speed = if v.speed < 0.03 { 0. } else { v.speed * 0.5 };
                 } else {
-                    match track {
-                        Block::ActiveRail => v.speed = (v.speed + 0.06).min(0.4),
-                        Block::PoweredRail => v.speed *= 0.5,
-                        _ => v.speed *= if v.rider.is_some() { 0.997 } else { 0.995 },
-                    }
+                    path.propel(v, push);
+                    v.speed = match track {
+                        Block::ActiveRail => (v.speed + 0.06).min(0.4),
+                        _ if v.rider.is_some() => v.speed * 0.997,
+                        _ => v.speed * 0.995,
+                    };
                 }
-                let here = [p[0], y, p[2]];
-                let path = RailPath::at(here, track, |[x, y, z]| w.get(x, y, z));
+                if v.speed == 0. && path.rise().is_none() {
+                    // Keep the parked cart at the floor after a rail edit.
+                    // Projecting it onto a bend would slide it sideways.
+                    path.align(w, here, &mut v.view.at);
+                    continue;
+                }
                 if let Some(bend) = path.bend {
                     bend.advance(v, here);
                     path.align(w, here, &mut v.view.at);
@@ -428,7 +463,10 @@ impl Fleet {
                     path.align(w, here, &mut v.view.at);
                     continue;
                 };
-                if !driven && let Some(up) = path.rise() {
+                if !driven
+                    && track != Block::PoweredRail
+                    && let Some(up) = path.rise()
+                {
                     if up == [dx, dz] {
                         v.speed = (v.speed - 0.006).max(0.);
                     } else {

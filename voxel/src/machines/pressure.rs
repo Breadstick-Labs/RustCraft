@@ -193,9 +193,10 @@ mod tests {
             let id = fleet
                 .launch(&mut world, VehicleKind::Cart, [14, 116, 0], [1., 0., 0.])
                 .unwrap();
-            fleet.board(id, 0).unwrap();
+            let ticket = fleet.board(id, 0).unwrap();
             let mut touched = false;
-            for tick in 1..=25 {
+            for tick in 1..=40 {
+                fleet.steer(ticket, [1., 0., 1.], true, tick);
                 fleet.tick(&mut world, &mut machines, &[[14., 116., 0.]], tick);
                 machines.tick(&mut world, tick);
                 if !touched && machines.signal([14, 116, 1]) > 0 {
