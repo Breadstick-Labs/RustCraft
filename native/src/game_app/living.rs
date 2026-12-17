@@ -12,6 +12,10 @@ impl Desktop {
         }
         let now = self.life.time;
         let feet = self.player.feet;
+        if self.gameplay_audio() {
+            self.audio
+                .collections(events, previous, now, feet, self.prefs.sound);
+        }
         let mut renderer = self.renderer.renderer.write();
         let terrain = renderer
             .callback_resources

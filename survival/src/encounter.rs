@@ -338,6 +338,31 @@ mod tests {
     use crate::{CraftGrid, Inventory, progress::Mode, travel::Dimension};
     use rustcraft_voxel::{portals, strongholds};
 
+    #[test]
+    fn only_an_orb_transfer_emits_a_collection_even_across_a_level_boundary() {
+        let (mut life, mut actor) = (Life::default(), Explorer::default());
+        let feet = [0., 100., 0.];
+        life.time = 24;
+        actor.gear.gain(7);
+        assert_eq!(actor.gear.levels, 1);
+        assert!(life.collections(&actor, feet).is_empty());
+        for xp in [1, 2, 7] {
+            life.encounter.drop_experience(xp, feet, life.time);
+        }
+        life.encounter_actor(&mut actor, [3., 100., 0.]);
+        assert!(life.collections(&actor, feet).is_empty());
+        life.encounter_actor(&mut actor, feet);
+        life.encounter_actor(&mut actor, feet);
+        assert_eq!(actor.gear.levels, 2);
+        assert_eq!(
+            life.collections(&actor, feet)
+                .iter()
+                .map(|e| e.kind)
+                .collect::<Vec<_>>(),
+            [1, 2, 7].map(Collected::Experience)
+        );
+    }
+
     fn aim(p: Point, hit: Option<(Cell, Cell)>) -> Aim {
         Aim {
             feet: p,

@@ -2,6 +2,7 @@
 //! run off the render thread. A missing output device leaves the game playable.
 #[cfg(not(target_arch = "wasm32"))]
 use rodio::{OutputStreamBuilder, Source, buffer::SamplesBuffer};
+mod collections;
 mod devices;
 mod footsteps;
 mod interaction;
@@ -30,6 +31,7 @@ enum Cue {
     Music,
     Title,
     Action(ActionSound),
+    Collections(Vec<collections::Voice>),
     Notes(Vec<(Note, f32)>),
     Devices(Vec<(rustcraft_voxel::machines::DeviceEvent, f32)>),
     Wildlife(wildlife::Voice),
@@ -72,6 +74,7 @@ fn render(t: Tone) -> Vec<f32> {
         Cue::Hurt => (78., 0.19, 0.12),
         Cue::Water => (420., 0.77, 0.09),
         Cue::Action(sound) => return interaction::render(t, sound),
+        Cue::Collections(events) => return collections::render(&events, t.gain, t.variant),
         Cue::Devices(events) => return devices::render(&events, t.gain, t.variant),
         Cue::Notes(notes) => return crate::chime::render(&notes, t.gain),
         Cue::Wildlife(voice) => return wildlife::render(voice, t.gain),
