@@ -3,7 +3,7 @@ use super::*;
 use Block::*;
 
 impl Scene {
-    fn set(&mut self, x: i32, y: i32, z: i32, material: Block) {
+    pub(super) fn set(&mut self, x: i32, y: i32, z: i32, material: Block) {
         let p = self.origin + IVec3::new(x, y, z);
         self.world.set(p.x, p.y, p.z, material);
     }
@@ -60,6 +60,7 @@ impl Scene {
     }
     pub(super) fn build(&mut self, set: Set, check: &mut dyn FnMut() -> Result<()>) -> Result<()> {
         match set {
+            Set::Breakwater | Set::Loom => self.build_circuit(set, check)?,
             Set::Meadow(x, z) => self.meadow(x, z, check)?,
             Set::Tree(x, z, h) => self.tree(x, z, h),
             Set::Ridge => {

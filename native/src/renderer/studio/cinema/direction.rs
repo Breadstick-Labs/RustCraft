@@ -19,6 +19,7 @@ pub(super) struct Scene {
     pub layers: Vec<u32>,
     // Only visible consecutive poses contribute to the model's facing.
     motion: Vec<Option<(Vec3, Vec3)>>,
+    live: bool,
     dirty: BTreeSet<ChunkPos>,
     trace: Sha256,
     next: u32,
@@ -66,6 +67,7 @@ impl Scene {
             skins: vec![],
             layers: vec![],
             motion: vec![None; shot.cast.len()],
+            live: shot.live_circuit(),
             dirty: BTreeSet::new(),
             trace: Sha256::new(),
             next: 0,
@@ -132,7 +134,7 @@ impl Scene {
         Ok(scene)
     }
 
-    fn changed(&mut self, p: IVec3, b: Block) {
+    pub(super) fn changed(&mut self, p: IVec3, b: Block) {
         self.trace.update(bytemuck::bytes_of(&p.to_array()));
         self.trace.update(b.state_id().to_le_bytes());
         let pos = ChunkPos::at(p.x, p.z);
@@ -142,6 +144,7 @@ impl Scene {
     fn edit(
         &mut self,
         cue: &Cue,
+        input_tick: u64,
         frame: &mut Frame,
         check: &mut dyn FnMut() -> Result<()>,
     ) -> Result<()> {
@@ -153,6 +156,9 @@ impl Scene {
                         for z in lo.z..=hi.z {
                             let p = self.origin + IVec3::new(x, y, z);
                             if self.world.set(p.x, p.y, p.z, b) {
+                                if self.live {
+                                    self.wire_device(p, b);
+                                }
                                 self.changed(p, b);
                             }
                         }
@@ -168,6 +174,9 @@ impl Scene {
                 ensure!(found == b, "expected {b:?} at {local:?}, found {found:?}");
                 if matches!(cue, Cue::Break(..)) {
                     self.world.set(p.x, p.y, p.z, Block::Air);
+                    if self.live {
+                        self.wire_device(p, Block::Air);
+                    }
                     self.changed(p, Block::Air);
                     frame.effects.push((p.to_array(), b));
                 }
@@ -178,12 +187,21 @@ impl Scene {
                     .world
                     .loaded_block(p.to_array())
                     .context("unloaded interaction")?;
+                if self.live && matches!(b.launch_id(), 69 | 77 | 93 | 94) {
+                    ensure!(
+                        self.life
+                            .machines
+                            .interact(&mut self.world, p.to_array(), input_tick),
+                        "cannot use {b:?} at {local:?}"
+                    );
+                    return Ok(());
+                }
                 ensure!(
                     matches!(b.launch_id(), 64 | 96 | 107)
                         && self
                             .life
                             .machines
-                            .interact(&mut self.world, p.to_array(), frame.tick),
+                            .interact(&mut self.world, p.to_array(), input_tick),
                     "use needs a wooden door, trapdoor or gate at {local:?}, found {b:?}"
                 );
                 self.changed(p, self.world.loaded_block(p.to_array()).unwrap());
@@ -221,10 +239,37 @@ impl Scene {
             refresh: BTreeSet::new(),
             digest: String::new(),
         };
-        if let Some(cues) = shot.events.get(&f) {
-            for (line, cue) in cues {
-                self.edit(cue, &mut frame, check)
+        // Step past any unfilmed ticks before applying this frame's inputs.
+        // Fast frame rates and extra shutter samples never repeat a tick.
+        let next_tick = if f == 0 { 0 } else { tick(f - 1, film.fps) + 1 };
+        if self.live {
+            for t in next_tick..frame.tick {
+                check()?;
+                self.tick_circuit(t)?;
+            }
+        }
+        let input_tick = if self.live {
+            next_tick.max(frame.tick)
+        } else {
+            frame.tick
+        };
+        let cues = shot.events.get(&f).map_or(&[][..], Vec::as_slice);
+        for (line, cue) in cues {
+            if !(self.live && matches!(cue, Cue::Expect(..))) {
+                self.edit(cue, input_tick, &mut frame, check)
                     .with_context(|| format!("line {line}"))?;
+            }
+        }
+        if self.live {
+            if next_tick <= frame.tick {
+                self.tick_circuit(frame.tick)?;
+            }
+            // Observations in a live circuit read the settled terrain.
+            for (line, cue) in cues {
+                if matches!(cue, Cue::Expect(..)) {
+                    self.edit(cue, input_tick, &mut frame, check)
+                        .with_context(|| format!("line {line}"))?;
+                }
             }
         }
         if f.is_multiple_of(shot.remesh()) || f + 1 == shot.length {

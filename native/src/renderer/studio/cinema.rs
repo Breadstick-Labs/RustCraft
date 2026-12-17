@@ -1,5 +1,6 @@
 //! Offline shot scripting for the native Studio app. No save, network or game loop.
 mod capacity;
+mod circuits;
 mod direction;
 mod editor;
 mod expr;
@@ -47,6 +48,8 @@ const HERO: &str = include_str!("../../../../examples/shots/before-nightfall.sho
 const GALLERY: &str = include_str!("../../../../examples/shots/gallery.shot");
 const DOORWAY: &str = include_str!("../../../../examples/shots/doorway.shot");
 const WORKSHOP: &str = include_str!("../../../../examples/shots/workshop.shot");
+const BREAKWATER: &str = include_str!("../../../../examples/shots/breakwater.shot");
+const LOOM: &str = include_str!("../../../../examples/shots/lantern-loom.shot");
 const FLIGHT: &str = include_str!("../../../../examples/shots/flight.shot");
 // The editor, smoke tests and agent server expose the same editable examples.
 const EXAMPLES: &[(&str, &str, &str)] = &[
@@ -55,6 +58,8 @@ const EXAMPLES: &[(&str, &str, &str)] = &[
     ("example:flight", "First Flight", FLIGHT),
     ("example:before-nightfall", "Before Nightfall", HERO),
     ("example:gallery", "Gallery", GALLERY),
+    ("example:breakwater", "Breakwater", BREAKWATER),
+    ("example:lantern-loom", "Lantern Loom", LOOM),
     (
         "example:swatches",
         "Pack changes",

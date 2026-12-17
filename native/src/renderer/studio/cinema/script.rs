@@ -46,6 +46,8 @@ pub(super) struct Shot {
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Set {
+    Breakwater,
+    Loom,
     Ridge,
     Grove,
     Lot,
@@ -486,9 +488,27 @@ impl Shot {
         Ok(())
     }
 
+    pub fn live_circuit(&self) -> bool {
+        matches!(self.sets.last(), Some(Set::Breakwater | Set::Loom))
+    }
+
     fn stage(&mut self, args: &str) -> Result<()> {
+        ensure!(
+            !self.live_circuit(),
+            "build the live circuit after other stages"
+        );
         let (name, params) = word(args);
         let set = match name {
+            "breakwater" | "loom" => {
+                ensure!(params.is_empty(), "unexpected circuit stage arguments");
+                self.check(IVec3::new(31, -10, 18))?;
+                self.check(IVec3::new(0, 20, 0))?;
+                if name == "breakwater" {
+                    Set::Breakwater
+                } else {
+                    Set::Loom
+                }
+            }
             "meadow" => {
                 let [x, z] = fields(params)?;
                 let (x, z): (i32, i32) = (x.parse()?, z.parse()?);

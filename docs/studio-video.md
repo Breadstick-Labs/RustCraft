@@ -18,6 +18,55 @@ See [Export Gallery at 1440p](shot-scripting.md#export-gallery-at-1440p) for a w
 
 Run `ffmpeg -hide_banner -encoders` to check your installation. See [Make a video](shot-scripting.md#make-a-video) for export steps.
 
+## Reproduce the redstone films
+
+Open **Scripts → Examples** and choose **Breakwater** or **Lantern Loom**. **Check all** tests the timing before you record. Both films start with the circuit at rest. A fresh replay rebuilds it. The examples use 30 frames per second and the circuit runs at 20 game ticks per second. All times below are local to the shot, starting at zero.
+
+To record the same takes from the project root with Studio and FFmpeg on your path, choose unused output names and run
+
+```sh
+rustcraft-studio check examples/shots/breakwater.shot
+rustcraft-studio movie examples/shots/breakwater.shot breakwater.mp4
+rustcraft-studio check examples/shots/lantern-loom.shot
+rustcraft-studio movie examples/shots/lantern-loom.shot lantern-loom.mp4
+```
+
+For a closer look, pause at frame 54 of Breakwater to see the piston heads and at frame 216 of Lantern Loom to see both diamonds. See [Film a live circuit](shot-scripting.md#film-a-live-circuit) to edit the timing.
+
+### Breakwater
+
+One switch sends a pulse through 16 banks of 18 upward-facing sticky pistons. A second switch locks the entry repeater from the side. Watch the drive lever stay on while the first bank waits for the lock to release.
+
+- Place the drive at `(-26,0,0)`, pointing into an eastward repeater at `(-25,0,0)`. The lock lever at `(-25,0,-2)` feeds a southward repeater at `(-25,0,-1)`. Both repeaters use setting 1. Put dust at `(-24,0,0)`.
+- Number the banks from 0 through 15. For each bank set `x = 3 × bank − 22`. Place an eastward repeater at `(x−1,0,0)` on setting 1 in the first bank and setting 2 thereafter. Run dust from `(x,0,−9)` through `(x,0,9)`. The tap at `(x+1,0,0)` continues the signal to the next bank.
+- At each nonzero Z along the line, put Tideglass one block west and a sticky piston one block east. Put a movable cap on each piston. The first bank takes four game ticks to lift or return. Each further bank adds four. Meter strength falls from 14 beside the center to 6 at the ends.
+
+| Input | First bank | Last bank |
+| --- | --- | --- |
+| Drive high at tick 10, low at 34 | Up at 14, down at 38 | Up at 74, down at 98 |
+| Lock high at 80, drive high at 90 | Stays down | Stays down |
+| Unlock at 108, drive low at 190 | Up at 114, down at 194 | Up at 174, down at 254 |
+
+### Lantern Loom
+
+Eight parallel lanes carry one byte at a time. Each row of lights is a bit, with bit 0 at the north edge. At `z = 3 × bit − 10`, set a lever at `(-24,0,z)`. For each of 16 columns use `x = 3 × column − 22`. Place an eastward repeater on setting 4 at `(x−1,0,z)` and dust at X positions `x` and `x+1` on the same row. Each piece of dust rests on Tideglass and has a Tideglass block directly north and south. The two strips light at strengths 15 and 14.
+
+Start at zero. Beginning at tick 8, flip only the levers whose bits changed, every eight game ticks. These hexadecimal values form a hollow diamond followed by a solid one.
+
+```text
+18 24 42 81 42 24 18 00  18 3C 7E FF 7E 3C 18 00
+```
+
+Column 0 repeats the input eight game ticks later. Column 15 trails the input by 128 ticks. The first lit pair arrives at tick 16 in column 0 and at 136 in column 15. Returning the inputs to zero at tick 128 clears the last column at 256.
+
+### Check every output
+
+The [stage plans](../native/src/renderer/studio/cinema/circuits.rs) place the components. The [timing tests](../native/src/renderer/studio/cinema/circuits/tests.rs) compare their actual states against delayed input histories on every frame. A separate test fills all 288 pistons and all 768 display lamps, then drains each circuit three times. To see the output masks, run
+
+```sh
+cargo test --locked --profile desktop -p rustcraft-native --features item-studio --bin rustcraft-native -- renderer::studio::cinema::circuits:: --nocapture --test-threads=1
+```
+
 ## Before sharing
 
 - **Artwork and footage.** The [RustCraft Noncommercial License](../LICENSE) covers the project’s original assets. When sharing covered work or adaptations, credit [RustCraft by Breadstick Labs](https://github.com/Breadstick-Labs/RustCraft) and follow the license’s redistribution terms. Commercial use of covered work requires separate written permission. Check permissions before monetizing a video and clear any music, skins or textures you add.

@@ -262,10 +262,11 @@ Stage presets build in the order written, before any timed commands. `stage mead
 | `stage meadow RX RZ` | Positive half-width and half-depth in blocks, within the stage. |
 | `stage tree X Z HEIGHT` | Local trunk position and height, at least 3 blocks. Leave room for the canopy. |
 | `stage NAME` | Choose `ridge`, `grove`, `lot`, `cottage`, `interior`, `bridge`, `gate`, `farm` or `portal`. Use radius 3 or more for the bridge and 2 or more for the other named sets. |
+| `stage breakwater` or `stage loom` | Install a [live circuit](#film-a-live-circuit) and start its game clock. |
 | `place X Y Z BLOCK` | Set an exact cell. Use `Air` to clear it silently. |
 | `fill X Y Z X2 Y2 Z2 BLOCK` | Fill a box including both corners. Give minimum coordinates first. |
 | `break X Y Z BLOCK` | Check the expected non-air state, remove the block and create debris. |
-| `expect X Y Z BLOCK` | Check the exact state at that point in the script. A mismatch stops the take. |
+| `expect X Y Z BLOCK` | Check the exact state at that point in the script. Live circuits check after the frame’s inputs and simulation. A mismatch stops the take. |
 | `use X Y Z` | Toggle a wooden door, trapdoor or gate using the game’s interaction logic. |
 | `build cottage FRAMES` | Assemble the cottage over the given span. Start on `stage lot` and leave enough frames in the shot. |
 | `remesh N` | Set the shot’s geometry refresh interval in whole frames, at least 1. Default 1. Edits still run on time. Geometry refreshes on multiples of N and on the last frame. |
@@ -273,6 +274,29 @@ Stage presets build in the order written, before any timed commands. `stage mead
 Use integer offsets for cells. For `BLOCK`, use an engine name like `Log` or a state number like `#7`. The **Items → Placed states** catalog lets you copy a state number. A stack is an inventory item with an ID and optional metadata, like `17` or `35:9`. Omitting metadata means zero. Use stacks with `hold`, `drop` and `meal`.
 
 Cell commands for the same frame run in source order before the camera samples. A hand motion and its effect are separate. For example, `swing` moves an arm, while `break` changes a cell. Scripted poses and actions are for directing a scene. The actors follow their tracks. Studio does not simulate player input, mob decisions, inventory rules or a live multiplayer session.
+
+### Film a live circuit
+
+**Examples → Breakwater** runs a bank of sticky pistons. **Examples → Lantern Loom** shifts a pattern across eight rows of Tideglass. Both use the same machine simulation as the game. The camera, clock and lever presses are scripted. You can change the input timing and see the output change.
+
+Use `stage breakwater` or `stage loom` as the last stage in a shot. Leave at least 31 blocks on X, 18 on Z, 10 below and 20 above the origin. A radius of 6 keeps the deck clear of fog in a wide shot. This pulse raises the first bank after four game ticks and releases it four ticks after the switch goes off.
+
+```text
+film 1
+fps 20
+shot Pulse 60
+world 16427 805 76 -660 6
+stage breakwater
+camera -28,5,5 | -22,0,0 | 46
+at 10 use -26 0 0
+at 14 expect -21 1 1 PistonHeadUp
+at 30 use -26 0 0
+at 34 expect -21 1 1 GoldBlock
+```
+
+On these stages, `use` also operates levers, stone buttons and repeaters. A newly placed repeater points east. Place a wire, break one or insert a repeater to change the circuit. For each frame Studio advances any intervening game ticks, applies the edits and runs the current tick if due. An input on another frame within the same tick takes effect on the next tick. `expect` reads the resulting terrain after all edits on that frame. Additional shutter samples affect the camera and light only. The sky clock is independent of the 20 Hz simulation. A fresh shot starts the circuit again.
+
+See the [wiring plans and timing checks](studio-video.md#reproduce-the-redstone-films) for both examples.
 
 ### Camera, lighting and movement
 
