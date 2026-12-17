@@ -156,7 +156,11 @@ pub(super) fn placed(
     mut read: impl FnMut([i32; 3]) -> Block,
 ) {
     let palette = colors(powered);
-    let height = bed(read([0, -1, 0]));
+    let support = read([0, -1, 0]);
+    let height = bed(support);
+    // The lower face shows through clear blocks and when Studio lifts the
+    // wire for inspection. Opaque supports only need the upper face.
+    let exposed = rustcraft_voxel::lighting::opacity(support) < 15;
     let mut rise = [0.; 4];
     let mut links = 0;
     for face in shape::wire_faces([0; 3], &mut read) {
@@ -192,13 +196,13 @@ pub(super) fn placed(
         let z = edge(span.low[1], 2);
         let width = edge(span.high[0], 0) - x;
         let length = edge(span.high[1], 2) - z;
-        patch(
-            out,
-            origin + Vec3::new(x, 0., z),
-            Vec3::Z * length,
-            Vec3::X * width,
-            palette[span.shade],
-        );
+        let p = origin + Vec3::new(x, 0., z);
+        let u = Vec3::Z * length;
+        let v = Vec3::X * width;
+        patch(out, p, u, v, palette[span.shade]);
+        if exposed {
+            patch(out, p, v, u, palette[span.shade]);
+        }
     }
     for (side, h) in SIDES.into_iter().zip(rise) {
         if h <= 0. {

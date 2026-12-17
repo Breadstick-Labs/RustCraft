@@ -60,6 +60,37 @@ fn packed_trail_mesh_meets_each_step_at_the_column_seam() {
 }
 
 #[test]
+fn exposed_dust_has_a_matching_underside_without_extra_faces_on_stone() {
+    for wire in [RedstoneWire, LitWire] {
+        let mesh = |support| {
+            let mut vertices = Vec::new();
+            crate::machine_art::device(&mut vertices, [0.; 3], wire, |p| {
+                if p == [0, -1, 0] { support } else { Air }
+            });
+            vertices
+        };
+        let solid = mesh(Stone);
+        assert!(!solid.is_empty());
+        for support in [Air, Glass] {
+            let exposed = mesh(support);
+            assert_eq!(exposed.len(), solid.len() * 2, "{wire:?} on {support:?}");
+            for (top, pair) in solid
+                .as_chunks::<6>()
+                .0
+                .iter()
+                .zip(exposed.as_chunks::<12>().0)
+            {
+                for (i, j) in [0, 5, 2, 0, 2, 1].into_iter().enumerate() {
+                    assert_eq!(pair[i].pos, top[i].pos);
+                    assert_eq!(pair[i + 6].pos, top[j].pos);
+                    assert_eq!(pair[i + 6].color, top[j].color);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn dust_edges_follow_flat_links_in_all_sixteen_layouts() {
     let dirs = [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]];
     let atlas = crate::textures::original();
