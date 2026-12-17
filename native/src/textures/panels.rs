@@ -14,13 +14,17 @@ const PIN: Rgb = [245, 184, 73];
 // viewed against grass. A lighter inner edge survives small slot sizes.
 pub(super) fn spawner(x: u32, y: u32) -> Option<Rgb> {
     let (a, b) = (x.min(15 - x), y.min(15 - y));
+    let scale = ((x * 7 + y * 11 + x * y) % 5) as u8 * 3;
+    let blue = |v: u8| Some([v + scale, v + 11 + scale, v + 23 + scale]);
     match (a, b) {
-        (1, 1) | (5, 5) => Some(PIN),
-        (1, 2) | (2, 1) => Some([185, 96, 43]),
-        (0, _) | (_, 0) => Some([38, 49, 62]),
-        (1, _) | (_, 1) if x == 1 || y == 1 => Some([124, 150, 158]),
-        (1, _) | (_, 1) => Some(STEEL),
-        (5, _) | (_, 5) => Some([65, 83, 97]),
+        (5, 5) => Some(PIN),
+        (1, 1) => Some([130, 80, 49]),
+        (1, 2) | (2, 1) => Some([78, 55, 50]),
+        (0, _) | (_, 0) => blue(18),
+        (1, _) | (_, 1) if x == 1 || y == 1 => blue(62),
+        (1, _) | (_, 1) => blue(34),
+        (5, _) if b < 4 => blue(28),
+        (5, _) | (_, 5) => blue(44),
         _ => None,
     }
 }
