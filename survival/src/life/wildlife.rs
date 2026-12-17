@@ -32,7 +32,7 @@ const DETOURS_PER_TICK: u8 = 12;
 #[derive(Clone, Copy)]
 pub(super) struct Observer {
     pub(super) feet: Point,
-    owner: u64,
+    pub(super) owner: u64,
     eye: Point,
     gaze: Point,
     held: u16,
@@ -178,6 +178,7 @@ pub(super) fn piston_contacts(
 }
 
 struct Senses<'a> {
+    lead: Option<Point>,
     me: Mob,
     others: &'a [(usize, Mob)],
     moved_pets: &'a [Point],
@@ -289,6 +290,7 @@ impl Life {
         }
         self.pigman_anger = 0;
 
+        let targets = self.lead_targets(w, players);
         let mobs = self.prepare_mobs(w, players, night);
         let partners = self.partners(w, &mobs);
         let mut actions = Vec::new();
@@ -300,6 +302,7 @@ impl Life {
             let mate = partners.get(&me.id).map(|&(_, mate)| mate.at);
             let e = &mut self.entities[index];
             let senses = Senses {
+                lead: targets.get(&me.id).copied(),
                 me,
                 others: &mobs,
                 moved_pets: &moved_pets,

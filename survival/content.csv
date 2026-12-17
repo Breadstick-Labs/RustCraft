@@ -4,3 +4,4 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 125,Mill Counter,mill_counter,mill_counter,64,0,0
 126,Waylamp,waylamp,waylamp,64,0,0
 127,Dayglass,dayglass,dayglass,64,0,0
+420,Lead,,item.lead,64,0,0

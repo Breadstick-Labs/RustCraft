@@ -80,8 +80,10 @@ fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
         "Invalid skin size"
     );
     ensure!(
-        matches!(h.protocol, PROTOCOL | wire::COLLECTION_PROTOCOL)
-            || native && h.protocol == wire::AGENT_PROTOCOL,
+        matches!(
+            h.protocol,
+            PROTOCOL | wire::COLLECTION_PROTOCOL | wire::SCENE_PROTOCOL
+        ) || native && h.protocol == wire::AGENT_PROTOCOL,
         "Incompatible game protocol. Use RustCraft {} on both the client and server.",
         env!("CARGO_PKG_VERSION")
     );
@@ -181,7 +183,7 @@ async fn play(
     let (session, mut kicked) = watch::channel(());
     let id = h.key;
     let text_only = h.protocol == wire::AGENT_PROTOCOL;
-    let collections = h.protocol == wire::COLLECTION_PROTOCOL;
+    let protocol = h.protocol;
     let admit = match verify_identity(proof, &h, matches!(link, Link::Native(..))) {
         Err(error) => Err(error),
         Ok(()) => {
@@ -229,7 +231,13 @@ async fn play(
                 frame.chat = state.operators.drained(&id);
                 frame
             };
-            if collections {
+            if protocol == wire::SCENE_PROTOCOL {
+                time::timeout(
+                    WRITE_TIMEOUT,
+                    link.send(&(&frame, &frame.collections, &frame.leads)),
+                )
+                .await??;
+            } else if protocol == wire::COLLECTION_PROTOCOL {
                 time::timeout(WRITE_TIMEOUT, link.send(&(&frame, &frame.collections))).await??;
             } else {
                 time::timeout(WRITE_TIMEOUT, link.send(&frame)).await??;

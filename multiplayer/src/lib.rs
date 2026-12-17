@@ -21,7 +21,10 @@ pub use wire::{
     Arrival, Dimension, Edit, Frame, Input, InputBuffer, MAX_PEERS, PROTOCOL, Patch, Peer,
     SKIN_BYTES,
 };
-pub use wire::{COLLECTION_PROTOCOL, Hello, MAX_FRAME, Request, Welcome, web_proof};
+pub use wire::{
+    COLLECTION_PROTOCOL, Hello, MAX_FRAME, Request, SCENE_PROTOCOL, Welcome, previous_protocol,
+    web_proof,
+};
 
 /// A chat message must fit the host limit before whitespace is trimmed.
 pub const MAX_CHAT_BYTES: usize = 256;

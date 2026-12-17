@@ -14,6 +14,17 @@ pub const PROTOCOL: u32 = 24;
 // An optional graphical handshake. Discovery, unextended players and text
 // sessions keep their protocol-24 packets byte for byte.
 pub const COLLECTION_PROTOCOL: u32 = PROTOCOL | (1 << 30);
+// Earlier protocol-24 clients reject unexpected trailing bytes. Only
+// exchange additional scene data when the handshake opted in to it.
+pub const SCENE_PROTOCOL: u32 = COLLECTION_PROTOCOL | (1 << 29);
+
+pub fn previous_protocol(current: u32) -> Option<u32> {
+    match current {
+        SCENE_PROTOCOL => Some(COLLECTION_PROTOCOL),
+        COLLECTION_PROTOCOL => Some(PROTOCOL),
+        _ => None,
+    }
+}
 // A distinct handshake prevents an older host from sending a full world to a text client.
 #[cfg(not(target_arch = "wasm32"))]
 pub const AGENT_PROTOCOL: u32 = PROTOCOL | (1 << 31);
@@ -170,6 +181,8 @@ pub struct Frame {
     /// Sent alongside the base frame only after both ends opt in.
     #[serde(skip)]
     pub collections: Vec<rustcraft_survival::life::Collection>,
+    #[serde(skip)]
+    pub leads: Vec<rustcraft_survival::life::LeadView>,
     pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
     /// Most recent accepted placement by this client (simulation tick, block state).
@@ -201,6 +214,19 @@ pub struct Frame {
 }
 
 impl Frame {
+    pub fn with_scene(
+        (frame, events, mut leads): (
+            Self,
+            Vec<rustcraft_survival::life::Collection>,
+            Vec<rustcraft_survival::life::LeadView>,
+        ),
+    ) -> Self {
+        let mut frame = Self::with_collections((frame, events));
+        leads.truncate(rustcraft_survival::life::Life::VIEW_LIMIT);
+        frame.leads = leads;
+        frame
+    }
+
     pub fn with_collections(
         (mut frame, mut events): (Self, Vec<rustcraft_survival::life::Collection>),
     ) -> Self {

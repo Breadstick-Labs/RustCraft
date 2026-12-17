@@ -23,6 +23,8 @@ pub(crate) use farming::FarmOccupants;
 mod fieldcraft;
 mod food;
 mod interactions;
+mod leads;
+pub use leads::LeadView;
 mod legacy;
 mod loot;
 mod maps;
@@ -270,6 +272,8 @@ pub struct Life {
     #[serde(default)]
     pub rules: crate::rules::ServerRules,
     pub entities: Vec<Entity>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    leads: Vec<leads::Link>,
     // Only the host advances loose items. Clients see their ordinary positions.
     #[serde(default)]
     pickups: pickups::Motions,
@@ -510,7 +514,7 @@ impl Life {
     pub fn drop_stack(&mut self, at: Point, s: Stack) {
         self.entity(at, Body::Drop(s), 1)
     }
-    const VIEW_LIMIT: usize = 512;
+    pub const VIEW_LIMIT: usize = 512;
 
     pub fn visible(&self, feet: Point) -> Vec<Entity> {
         // A removed block must not vanish mid-fall or mid-countdown when
@@ -1220,6 +1224,15 @@ impl Life {
                 teleport: self.follow_boat(a, aim),
                 ..Default::default()
             };
+        }
+        if active
+            && matches!(cmd, Some(Command::Use | Command::Attack))
+            && a.mount.is_none()
+            && !self.arrivals.contains_key(&a.owner)
+            && self.handle_lead(w, a, aim, player, pressed)
+        {
+            a.reset_mining();
+            return Outcome::default();
         }
         // An animal in front of an interactive block gets the first
         // opportunity to handle a fresh press, including a failed feed.

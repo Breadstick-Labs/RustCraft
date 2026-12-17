@@ -63,4 +63,10 @@ Natural leaves stay green if they can reach any log in six face-to-face steps th
 
 Shear leaves to take them home. Leaves you place stay in place, including hedges saved as edits in older worlds. Plant oak, birch or spruce saplings in a clear, well-lit patch. Give spruce extra headroom. Bone meal can grow a sapling immediately if the trunk and crown have room.
 
+## Bring animals home
+
+Make two leads from five strings at a crafting table. Fill the top-left square of four slots and the bottom-right corner. Use a lead on a cow, sheep, pig, chicken, mooshroom, calm wolf, snow golem or squid. You can tow an empty boat too. Walk steadily and keep the path clear. A gap over 12 blocks snaps the lead.
+
+Use a fence post to tie all the leads you hold. Use its knot with no animals in tow to take them back. To make one animal lead the others, sneak and use a different animal. Use an empty hand on a tethered animal to release it, or use shears on a knot to free the whole group. Look by the animals for the dropped leads in Survival.
+
 [Back to the controls](../README.md#play) · [Back up a world](server.md)

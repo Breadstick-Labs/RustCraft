@@ -32,7 +32,19 @@ impl Navigation {
             return;
         }
         let cube = matches!(me.kind, Creature::Slime | Creature::MagmaCube);
-        let ground = floor_here(w, me);
+        let mut ground = floor_here(w, me);
+        // A taut vertical rope suspends a mob. Clamp both the upward
+        // motion and the downward step so it cannot clip into a ceiling.
+        if plan.goal == Goal::Tether {
+            let floor = plan.destination[1] - 7.;
+            let step = (floor - e.at[1]).clamp(0., 0.24);
+            if step > 0. && fits(w, me, above(e.at, step)) {
+                e.at[1] += step;
+            }
+            if e.at[1] - floor < 0.24 {
+                ground = Some(ground.unwrap_or(f32::NEG_INFINITY).max(floor.min(e.at[1])));
+            }
+        }
         if cube && ground.is_some() && self.vertical <= 0. && s.now >= self.jump_at && stride > 0. {
             let fiery = me.kind == Creature::MagmaCube;
             self.vertical = if fiery { 0.32 } else { 0.24 };
@@ -111,7 +123,7 @@ impl Navigation {
         }
         // A flooded pen offers no dry landing. During a bob the feet
         // can briefly rise above the water by up to one buoyancy step.
-        if plan.goal == Goal::Follow && (afloat || ground.is_none()) {
+        if matches!(plan.goal, Goal::Follow | Goal::Tether) && (afloat || ground.is_none()) {
             let level = if afloat { feet } else { above(feet, -0.32) };
             let wet_step = [next[0], level[1], next[2]];
             if (afloat || water(at(w, cell(level))))

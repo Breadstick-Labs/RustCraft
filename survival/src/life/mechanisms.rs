@@ -453,7 +453,12 @@ impl Life {
         }
         for (id, item, start, dest, blocked, boss_hit, arrow_damage, last_clear) in impacts {
             let mut alarm = None;
+            let cut = leads::crossed_knot(&self.leads, w, start, dest);
+            if let Some(p) = cut {
+                self.cut_knot(p);
+            }
             let hit = boss_hit
+                || cut.is_some()
                 || !blocked
                     && self.entities.iter_mut().any(|e| {
                         if !matches!(e.body, Body::Creature(_) | Body::Young(_)) || e.health == 0 {
@@ -760,7 +765,7 @@ impl Life {
     }
 }
 
-fn craft_ray(
+pub(super) fn craft_ray(
     w: &mut World,
     aim: Aim,
     player: Option<&rustcraft_voxel::player::Player>,

@@ -70,6 +70,27 @@ pub(super) fn room(w: &mut World, at: Point, moving: bool) -> Option<Vec<Cell>> 
 }
 
 impl Fleet {
+    /// Aim an unoccupied boat toward its lead. The ordinary sail step
+    /// still accounts for the current, collisions and the water surface.
+    pub fn tow(&mut self, id: u64, to: Point) {
+        let Some(boat) = self
+            .crafts
+            .iter_mut()
+            .find(|b| b.view.id == id && b.view.kind == VehicleKind::Boat && b.rider.is_none())
+        else {
+            return;
+        };
+        let [x, _, z] = boat.view.at;
+        let (dx, dz) = (to[0] - x, to[2] - z);
+        let distance = dx.hypot(dz);
+        if distance > 2.5 {
+            boat.dir = [dx / distance, dz / distance];
+            boat.speed = ((distance - 2.5) * 0.10).min(0.3);
+        } else {
+            boat.speed *= 0.75;
+        }
+    }
+
     pub fn boat_over(&self, [x, y, z]: Cell) -> bool {
         self.views().any(|v| {
             v.kind == VehicleKind::Boat

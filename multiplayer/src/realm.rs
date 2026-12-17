@@ -27,6 +27,8 @@ mod gravity_tests;
 #[cfg(test)]
 mod growth_tests;
 #[cfg(test)]
+mod lead_tests;
+#[cfg(test)]
 mod millwater_tests;
 #[cfg(test)]
 mod note_tests;
@@ -581,6 +583,16 @@ impl Realm {
         let entities = layer.life.visible(p.player.feet);
         Ok(Frame {
             collections: layer.life.collections(&explorer, p.player.feet),
+            leads: layer.life.lead_views(
+                &entities,
+                &explorer,
+                p.player.feet,
+                self.online.iter().filter_map(|(key, peer)| {
+                    let other = &self.explorers[key];
+                    (key != id && other.journey.dimension == dim && nearby(center(&peer.player), c))
+                        .then_some((other.owner, peer.player.feet))
+                }),
+            ),
             courting: layer.life.courting_animals(&entities),
             interaction: explorer.interaction,
             mining_cell: explorer.mining_cell(),

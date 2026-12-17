@@ -31,6 +31,7 @@ pub struct ActorFrame<'a> {
     pub peers: &'a [Peer],
     pub entities: &'a [Entity],
     pub courting: &'a [u64],
+    pub leads: &'a [rustcraft_survival::life::LeadView],
     pub notes: &'a [rustcraft_voxel::machines::Note],
     pub listener: [f32; 3],
     pub view_yaw: f32,

@@ -6,7 +6,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer, SigningKey};
 use eframe::egui;
 use rustcraft_net::{
-    COLLECTION_PROTOCOL, Frame, Hello, Input, MAX_FRAME, PROTOCOL, Request, Welcome,
+    COLLECTION_PROTOCOL, Frame, Hello, Input, MAX_FRAME, Request, SCENE_PROTOCOL, Welcome,
 };
 use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
 use wasm_bindgen::{JsCast, closure::Closure};
@@ -21,7 +21,7 @@ enum Phase {
 
 struct Connection {
     login: Option<(Box<SigningKey>, Hello)>,
-    collections: bool,
+    protocol: u32,
     socket: WebSocket,
     _callback: Closure<dyn FnMut(MessageEvent)>,
     inbox: Rc<RefCell<VecDeque<Vec<u8>>>>,
@@ -78,7 +78,7 @@ impl Connection {
         );
         let key = identity(&url.origin())?;
         let hello = Hello {
-            protocol: COLLECTION_PROTOCOL,
+            protocol: SCENE_PROTOCOL,
             name: name.to_string(),
             key: key.verifying_key().to_bytes(),
             ticket: vec![],
@@ -123,7 +123,7 @@ impl Connection {
             socket,
             _callback: callback,
             inbox,
-            collections: hello.protocol == COLLECTION_PROTOCOL,
+            protocol: hello.protocol,
             login: Some((key, hello)),
             phase: Phase::Challenge,
             input: Default::default(),
@@ -171,9 +171,12 @@ impl Connection {
                 return Ok(None);
             }
             Phase::Welcome => match packet::<Welcome>(&data)? {
-                response if self.collections && response.protocol_rejected() => {
+                response
+                    if response.protocol_rejected()
+                        && let Some(previous) = rustcraft_net::previous_protocol(self.protocol) =>
+                {
                     let (key, mut hello) = self.login.take().context("Missing login")?;
-                    hello.protocol = PROTOCOL;
+                    hello.protocol = previous;
                     *self = Self::open(&self.socket.url(), key, hello)?;
                     return Ok(None);
                 }
@@ -193,7 +196,9 @@ impl Connection {
                 }
             },
             Phase::Play(pace) => {
-                let frame = if self.collections {
+                let frame = if self.protocol == SCENE_PROTOCOL {
+                    Frame::with_scene(packet(&data)?)
+                } else if self.protocol == COLLECTION_PROTOCOL {
                     Frame::with_collections(packet(&data)?)
                 } else {
                     packet(&data)?

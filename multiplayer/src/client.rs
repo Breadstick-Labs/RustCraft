@@ -165,7 +165,7 @@ pub async fn check_local(mut addr: SocketAddr, world: &Path) -> Result<()> {
 }
 
 pub struct Client {
-    collections: bool,
+    protocol: u32,
     _endpoint: quinn::Endpoint,
     connection: quinn::Connection,
     send: quinn::SendStream,
@@ -197,19 +197,25 @@ impl Client {
         skin: Vec<u8>,
         fingerprint: &str,
     ) -> Result<(Self, wire::Arrival)> {
-        let (mut client, mut welcome) = Self::open(
-            target.clone(),
-            name,
-            identity_dir,
-            skin.clone(),
-            fingerprint,
-            wire::COLLECTION_PROTOCOL,
-        )
-        .await?;
-        if welcome.protocol_rejected() {
-            (client, welcome) =
-                Self::open(target, name, identity_dir, skin, fingerprint, PROTOCOL).await?;
-        }
+        let mut protocol = wire::SCENE_PROTOCOL;
+        let (client, welcome) = loop {
+            let attempt = Self::open(
+                target.clone(),
+                name,
+                identity_dir,
+                skin.clone(),
+                fingerprint,
+                protocol,
+            )
+            .await?;
+            if attempt.1.protocol_rejected()
+                && let Some(previous) = wire::previous_protocol(protocol)
+            {
+                protocol = previous;
+                continue;
+            }
+            break attempt;
+        };
         match welcome {
             Welcome::Ready(snapshot) => Ok((client, snapshot)),
             Welcome::Rejected(reason) => bail!("{reason}"),
@@ -276,7 +282,7 @@ impl Client {
         .await??;
         Ok((
             Self {
-                collections: protocol == wire::COLLECTION_PROTOCOL,
+                protocol,
                 _endpoint: endpoint,
                 connection: conn,
                 send,
@@ -297,7 +303,7 @@ impl Client {
     pub fn split(&mut self) -> (Requests<'_>, Frames<'_>) {
         (
             Requests(&mut self.send, &self.connection),
-            Frames(&mut self.recv, self.collections),
+            Frames(&mut self.recv, self.protocol),
         )
     }
 }
@@ -314,12 +320,16 @@ impl Requests<'_> {
     }
 }
 
-pub struct Frames<'a>(&'a mut quinn::RecvStream, bool);
+pub struct Frames<'a>(&'a mut quinn::RecvStream, u32);
 impl Frames<'_> {
     /// Finish each length-prefixed read before beginning the next one.
     pub async fn receive(&mut self) -> Result<Frame> {
         tokio::time::timeout(Duration::from_secs(8), async {
-            if self.1 {
+            if self.1 == wire::SCENE_PROTOCOL {
+                Ok(Frame::with_scene(
+                    wire::receive(self.0, wire::MAX_FRAME).await?,
+                ))
+            } else if self.1 == wire::COLLECTION_PROTOCOL {
                 Ok(Frame::with_collections(
                     wire::receive(self.0, wire::MAX_FRAME).await?,
                 ))

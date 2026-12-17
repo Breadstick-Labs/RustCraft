@@ -219,12 +219,15 @@ impl Desktop {
     }
 
     pub(super) fn upload_actors(&self, peers: &[Peer], entities: &[Entity]) {
-        let local;
-        let courting = if self.online.playing {
-            &self.remote.courting
+        let (local, ropes);
+        let (courting, leads) = if self.online.playing {
+            (&self.remote.courting, &self.remote.leads)
         } else {
             local = self.life.courting_animals(entities);
-            &local
+            ropes = self
+                .life
+                .lead_views(entities, &self.explorer, self.player.feet, []);
+            (&local, &ropes)
         };
         self.renderer
             .renderer
@@ -239,6 +242,7 @@ impl Desktop {
                     peers,
                     entities,
                     courting,
+                    leads,
                     notes: &self.life.notes,
                     listener: self.player.feet,
                     view_yaw: self.player.yaw,

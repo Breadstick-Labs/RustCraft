@@ -16,6 +16,7 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         373 => bottles::tile(s.meta as u16),
         2256..=2266 => 192 + u32::from(s.id - 2256),
         263 if s.meta & 1 != 0 => 203,
+        420 => 155, // First tile after the five armor swatches.
         256..=405 => u32::from(s.id - 256),
         _ => 255,
     };
@@ -429,6 +430,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         379 => fittings::stand(c),
         380 => fittings::cauldron(c),
         381 => materials::eye(c),
+        420 => materials::lead(c),
         2256..=2266 => keepsakes::disc(c, id),
         _ => {}
     }

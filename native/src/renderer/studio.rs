@@ -587,6 +587,7 @@ impl Stage {
                 peers: peer.as_slice(),
                 entities: &life.entities,
                 courting: &[],
+                leads: &[],
                 notes: &[],
                 listener: [0.; 3],
                 view_yaw: 0.,

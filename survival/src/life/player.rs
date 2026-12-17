@@ -176,6 +176,7 @@ impl Life {
     // Draining the actual slots also makes this safe on old death-screen
     // saves with unclaimed items, without guessing at past journal counts.
     fn release_life(&mut self, actor: &mut Explorer, feet: Point) {
+        self.release_leads(actor.owner);
         for s in actor.pack.death_drops() {
             self.drop_stack(feet, s)
         }

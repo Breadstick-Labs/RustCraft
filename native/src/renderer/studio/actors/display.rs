@@ -199,6 +199,7 @@ impl Display {
                     peers: &[],
                     entities: &life.entities[..count],
                     courting: &[],
+                    leads: &[],
                     notes: &[],
                     listener: [0.; 3],
                     view_yaw: 0.,

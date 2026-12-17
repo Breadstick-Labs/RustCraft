@@ -24,6 +24,7 @@ pub(super) struct RemoteView {
     pub chest: Option<Vec<Option<Stack>>>,
     pub mining_cell: Option<[i32; 3]>,
     pub courting: Vec<u64>,
+    pub leads: Vec<rustcraft_survival::life::LeadView>,
     pub light: Option<[i32; 3]>,
 }
 
@@ -432,6 +433,7 @@ impl Desktop {
             let mut peers = frame.peers;
             peers.extend(self.self_avatar());
             self.remote.courting = frame.courting;
+            self.remote.leads = frame.leads;
             self.life.entities = frame.entities;
             self.upload_actors(&peers, &self.life.entities);
         }

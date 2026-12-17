@@ -96,6 +96,7 @@ impl Life {
             .filter(|me| me.threat)
             .collect();
         let mut hits = Vec::new();
+        let mut knots = Vec::new();
         for e in &mut self.entities {
             let Body::Missile {
                 mut velocity,
@@ -115,6 +116,11 @@ impl Life {
             e.at = std::array::from_fn(|axis| start[axis] + velocity[axis]);
             velocity[1] -= 0.008;
             e.body = Body::Missile { velocity, arrow };
+            if let Some(post) = leads::crossed_knot(&self.leads, w, start, e.at) {
+                knots.push(post);
+                e.health = 0;
+                continue;
+            }
             if !clear_line(w, start, e.at) {
                 e.health = 0;
                 continue;
@@ -127,6 +133,9 @@ impl Life {
                 hits.push((target.id, arrow));
                 e.health = 0;
             }
+        }
+        for post in knots {
+            self.cut_knot(post);
         }
         for (id, arrow) in hits {
             if let Some(e) = self

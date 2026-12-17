@@ -120,6 +120,7 @@ impl Lake {
                 peers: &[],
                 entities: &self.flock,
                 courting: &[],
+                leads: &[],
                 notes: &[],
                 listener: view.eye.to_array(),
                 view_yaw: 0.,

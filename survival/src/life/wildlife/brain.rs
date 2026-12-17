@@ -17,6 +17,7 @@ pub(super) enum Goal {
     Skirmish,
     Swim,
     Court,
+    Tether,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -211,7 +212,22 @@ impl Brain {
             }
         }
 
-        if let Some(place) = self.relocate(w, s) {
+        // Never let a pet teleport away from its knot. Keep the usual
+        // collision, path search and species-specific movement rules.
+        if let Some(end) = s.lead {
+            let distance = dist(end, e.at).sqrt();
+            if distance > 3.5 || self.plan.goal == Goal::Tether && distance > 2.5 {
+                if self.plan.goal != Goal::Tether || dist(end, self.plan.destination) > 4. {
+                    self.navigation.clear_route();
+                }
+                let stride = (0.13 + (distance - 3.5) * 0.04).clamp(0.12, 0.25);
+                self.plan = Plan::go(Goal::Tether, end, stride)
+                    .within(2.4)
+                    .until(s.now + 2);
+                self.navigation.advance(w, e, s, self.plan, speed, searches);
+                return;
+            }
+        } else if let Some(place) = self.relocate(w, s) {
             e.at = place;
             self.navigation = Navigation::default();
             self.next_thought = s.now + 1;
