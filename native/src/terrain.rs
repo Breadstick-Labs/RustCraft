@@ -191,6 +191,8 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
     let variant = block.variant() as usize;
     if variant != 0 {
         rgb = match block.launch_id() {
+            5 if variant == 1 => [0.45, 0.29, 0.18],
+            5 if variant == 2 => [0.86, 0.76, 0.51],
             35 => crate::item_art::DYES[variant].map(|v| f32::from(v) / 255.),
             17 if variant == 2 => [0.84, 0.81, 0.69],
             17 => [0.38, 0.28, 0.17],

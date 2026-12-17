@@ -142,6 +142,7 @@ fn changing_the_result_or_table_during_a_drag_cannot_collect_a_new_recipe() {
     let mut stale = Vec::new();
     for change in [
         "recipe",
+        "species",
         "ingredient",
         "table",
         "cursor",
@@ -150,18 +151,22 @@ fn changing_the_result_or_table_during_a_drag_cannot_collect_a_new_recipe() {
         "other_button",
     ] {
         let mut s = Screen::table();
+        if change == "ingredient" {
+            // A mixed pair of boards still makes sticks.
+            for slot in [0, 3] {
+                s.actor.pack.grid.slots[slot] = Some(Stack::one(5));
+            }
+        }
         let result = s.centers[9];
         let bag = s.centers[10];
         s.begin_drag(result, bag);
         match change {
             "recipe" => s.actor.pack.grid.slots[0] = Some(Stack::one(42)),
-            "ingredient" => {
-                let result = s.actor.pack.grid.result(true);
-                s.actor.pack.grid.slots[0] = Some(Stack {
-                    meta: 1,
-                    ..Stack::one(17)
-                });
-                assert_eq!(s.actor.pack.grid.result(true), result);
+            "species" | "ingredient" => {
+                let before = s.actor.pack.grid.result(true).unwrap();
+                s.actor.pack.grid.slots[0].as_mut().unwrap().meta = 1;
+                let after = s.actor.pack.grid.result(true).unwrap();
+                assert_eq!(before == after, change == "ingredient");
             }
             "table" => s.actor.station = Station::Table([1, 110, 0]),
             "cursor" => s.actor.pack.cursor = Some(Stack::one(5)),

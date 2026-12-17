@@ -593,7 +593,17 @@ def validate(cases):
     validate_mining(cases, registry["states"])
     mining.validate_state_times(cases)
     require("craft", cases["craft"].keys(), map(str, range(registry["recipes"])))
-    recipes = [*rows(CATALOG / "recipes.csv"), *rows(ROOT / "survival/recipes.csv")]
+    # Workshop rows with an existing key refine the pinned recipe in place.
+    recipes_by_key = {}
+    for path in (CATALOG / "recipes.csv", ROOT / "survival/recipes.csv"):
+        seen = set()
+        for row in rows(path):
+            key = row["reference_row"]
+            if not key or key in seen:
+                raise ValueError(f"missing or duplicate recipe key {key!r} in {path}")
+            seen.add(key)
+            recipes_by_key[key] = row
+    recipes = list(recipes_by_key.values())
     require("smelt", cases["smelt"].keys(),
             (r["input_id_meta_count"].split(":")[0] for r in recipes if r["type"] == "furnace"))
     if len(recipes) != registry["recipes"] + registry["smelting"] or len(items) != registry["items"]:

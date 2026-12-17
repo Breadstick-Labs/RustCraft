@@ -334,6 +334,9 @@ mod tests {
                 .map(|e| e.key.as_str())
                 .collect::<Vec<_>>()
         };
+        for key in ["5:0", "5:1", "5:2"] {
+            assert!(find("terrain:15").contains(&key));
+        }
         assert!(find("terrain:135").contains(&"44:4"));
         assert!(find("terrain:135").contains(&"43:4"));
         assert!(find("terrain:135").contains(&"45:0"));

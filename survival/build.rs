@@ -48,13 +48,23 @@ fn main() {
     }
     generated.push_str("];\npub static RECIPES: &[Recipe] = &[\n");
     let mut furnace = String::from("pub static SMELTING: &[(u16, Stack)] = &[\n");
+    // Reuse a reference row to refine a launch recipe in place. For example,
+    // C137 now requires oak. Keep the historical CSV and recipe order intact.
+    let launch = fs::read_to_string(recipes).unwrap();
     let extra = fs::read_to_string(workshop).unwrap();
-    for line in fs::read_to_string(recipes)
-        .unwrap()
-        .lines()
-        .skip(1)
-        .chain(extra.lines().skip(1))
-    {
+    let mut rows: Vec<_> = launch.lines().skip(1).collect();
+    for line in extra.lines().skip(1) {
+        let key = line.split_once(',').unwrap().0;
+        if let Some(row) = rows
+            .iter_mut()
+            .find(|row| row.split_once(',').unwrap().0 == key)
+        {
+            *row = line;
+        } else {
+            rows.push(line);
+        }
+    }
+    for line in rows {
         let [_, kind, width, height, raw_output, _, raw_inputs, _]: [&str; 8] =
             line.split(',').collect::<Vec<_>>().try_into().unwrap();
         let (id, meta, count) = token(raw_output);

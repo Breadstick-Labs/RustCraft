@@ -9,7 +9,7 @@ pub(super) struct Ingredient {
 
 impl Ingredient {
     pub fn label(self) -> String {
-        if self.any && matches!(self.stack.id, 6 | 17 | 18 | 35 | 44 | 98 | 263 | 351) {
+        if self.any && matches!(self.stack.id, 5 | 6 | 17 | 18 | 35 | 44 | 98 | 263 | 351) {
             format!("Any {}", item(self.stack.id).unwrap().name)
         } else if !self.any && self.stack.id == 261 && self.stack.meta == 0 {
             "Bow (undamaged, unenchanted)".into()
@@ -211,13 +211,21 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(entry(50, 0).recipes.len(), 2);
-        let planks = entry(5, 0).recipes[0];
-        for tree in 0..=2 {
-            assert!(entry(17, tree).uses.contains(&planks));
+        for (tree, species) in [(0, "Oak"), (1, "Spruce"), (2, "Birch")] {
+            let planks = entry(5, tree);
+            assert_eq!(planks.label, format!("{species} Planks"));
+            assert_eq!(planks.recipes.len(), 1);
+            let recipe = planks.recipes[0];
+            let log = book.plans[recipe].cells[0].unwrap();
+            assert_eq!(log.label(), format!("{species} Log"));
+            for other in 0..=2 {
+                assert_eq!(entry(17, other).uses.contains(&recipe), other == tree);
+            }
+            assert_eq!(planks.uses, entry(5, 0).uses);
         }
-        assert_eq!(book.plans[planks].cells[0].unwrap().label(), "Any Log");
         let pick = &book.plans[entry(270, 0).recipes[0]];
         assert_eq!(pick.side, 3);
+        assert_eq!(pick.cells[0].unwrap().label(), "Any Wooden Planks");
         assert_eq!(
             pick.ingredients()
                 .iter()

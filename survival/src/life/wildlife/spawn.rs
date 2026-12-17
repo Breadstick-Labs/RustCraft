@@ -206,12 +206,7 @@ impl Life {
             Mooshroom
         } else if support == Block::Gravel
             && (-6..=6).any(|dx| {
-                (1..=4).any(|dy| {
-                    matches!(
-                        w.get(x + dx, floor + dy, z),
-                        Block::Planks | Block::GlassPane
-                    )
-                })
+                (1..=4).any(|dy| matches!(w.get(x + dx, floor + dy, z).launch_id(), 5 | 102))
             })
         {
             Villager

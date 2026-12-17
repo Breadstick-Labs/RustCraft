@@ -99,6 +99,10 @@ fn block_color(id: u16, meta: u64) -> Rgb {
     match id {
         2 | 6 | 18 | 31 | 59 | 81 | 83 | 103..=106 | 111 => [89, 145, 69],
         3 | 17 | 25 | 54 | 58 | 60 | 64 | 72 | 84 | 85 | 96 | 107 => WOOD,
+        5 if matches!(meta, 1 | 2) => {
+            let block = rustcraft_voxel::Block::from_item(id, meta).unwrap();
+            crate::terrain::color(block, 1, true).map(|v| (255. * v) as u8)
+        }
         5 | 47 | 53 | 65 | 86 | 91 => [189, 143, 85],
         7 | 49 | 119 | 122 => [68, 58, 78],
         8 | 9 => [65, 140, 186],
@@ -458,6 +462,35 @@ fn inventory_pixels_follow_pack_edits_and_differentiate_variants() {
     assert_ne!(face(Block::BrickSlab), face(Block::WoodenSlab));
     assert_ne!(face(Block::BlueWool), face(Block::RedWool));
     assert!(visible[Block::Rose as usize]);
+}
+
+#[test]
+fn plank_icons_retain_the_pack_grain_in_both_looks() {
+    use rustcraft_voxel::Block::{BirchPlanks, Planks, SprucePlanks};
+    for look in crate::textures::Look::ALL {
+        let (pixels, visible) = icon_pixels(&look.terrain());
+        for face in 0..3 {
+            let [dark, oak, light] = [SprucePlanks, Planks, BirchPlanks].map(|block| {
+                assert!(visible[block as usize]);
+                assert_eq!(crate::terrain::face_tile(block, face) & 511, 15 + face);
+                let tile = block as u32 * 3 + face;
+                let mut range = (255, 0);
+                let mut total = 0;
+                for i in 0..256 {
+                    let pixel = pixels[(tile % 16 * 16 + i % 16, tile / 16 * 16 + i / 16)];
+                    range.0 = range.0.min(pixel[1]);
+                    range.1 = range.1.max(pixel[1]);
+                    total += u32::from(pixel[1]);
+                }
+                assert!(range.1 - range.0 > 12, "{look:?} {block:?} face {face}");
+                total / 256
+            });
+            assert!(
+                dark + 20 < oak && oak + 20 < light,
+                "{look:?} {dark} {oak} {light}"
+            );
+        }
+    }
 }
 
 #[test]

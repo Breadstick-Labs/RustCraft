@@ -10,7 +10,7 @@ fn stack(id: u16, meta: u16, count: u8) -> Stack {
 
 #[test]
 fn recipe_book_matches_player_actions() {
-    assert_eq!(RECIPES.len(), 176);
+    assert_eq!(RECIPES.len(), 178);
     for recipe in RECIPES {
         let mut grid = CraftGrid::default();
         let width = usize::from(recipe.width);
@@ -104,4 +104,72 @@ fn stack_overflow_is_retained() {
     pack.belt[5] = Some(stack(4, 0, 63));
     assert_eq!(pack.insert(stack(4, 0, 3)), Some(stack(4, 0, 2)));
     assert_eq!(pack.belt[5], Some(stack(4, 0, 64)));
+}
+
+#[test]
+fn each_log_makes_four_matching_planks_without_mixing_inventory_stacks() {
+    let mut pack = Inventory::default();
+    for meta in 0..3 {
+        let mut grid = CraftGrid::default();
+        grid.slots[4] = Some(stack(17, meta, 2));
+        for table in [false, true] {
+            assert_eq!(grid.collect(table, &mut pack), Some(stack(5, meta, 4)));
+        }
+        assert!(grid.slots[4].is_none());
+        assert_eq!(pack.belt[usize::from(meta)], Some(stack(5, meta, 8)));
+
+        let mut furnace = Furnace {
+            input: Some(stack(17, meta, 1)),
+            fuel: Some(stack(5, meta, 1)),
+            ..Default::default()
+        };
+        for _ in 0..200 {
+            furnace.tick();
+        }
+        assert_eq!(furnace.output, Some(stack(263, 1, 1)));
+        assert!(furnace.fuel.is_none());
+    }
+    let saved = serde_json::to_vec(&pack).unwrap();
+    assert_eq!(serde_json::from_slice::<Inventory>(&saved).unwrap(), pack);
+    let mut grid = CraftGrid::default();
+    grid.slots[0] = Some(stack(17, 3, 1));
+    assert_eq!(grid.result(true), None);
+}
+
+#[test]
+fn every_plank_ingredient_accepts_each_species_and_mixed_boards() {
+    let mut uses = 0;
+    for recipe in RECIPES {
+        let boards = recipe.inputs.iter().filter(|&&(id, _)| id == 5).count();
+        if boards == 0 {
+            continue;
+        }
+        uses += 1;
+        // Each base-three digit selects the species of one occupied plank cell.
+        for mut species in 0..3u16.pow(boards as u32) {
+            let mut grid = CraftGrid::default();
+            let width = usize::from(recipe.width);
+            for (i, &(id, meta)) in recipe.inputs.iter().enumerate() {
+                if id == 0 {
+                    continue;
+                }
+                let slot = i.checked_div(width).map_or(i, |row| row * 3 + i % width);
+                let material = if id == 5 {
+                    assert_eq!(meta, -1);
+                    let tree = species % 3;
+                    species /= 3;
+                    tree
+                } else {
+                    meta.max(0) as u16
+                };
+                grid.slots[slot] = Some(stack(id, material, 1));
+            }
+            assert_eq!(
+                grid.collect(true, &mut Inventory::default()),
+                Some(recipe.output)
+            );
+            assert_eq!(grid.slots, [None; 9]);
+        }
+    }
+    assert_eq!(uses, 24);
 }

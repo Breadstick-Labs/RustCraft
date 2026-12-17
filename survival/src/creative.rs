@@ -290,4 +290,7 @@ pub const PALETTE: &[(u16, u16)] = &[
     (125, 0),
     (126, 0),
     (127, 0),
+    // Append new stacks to keep CreativeSlot indices stable across updates.
+    (5, 1),
+    (5, 2),
 ];

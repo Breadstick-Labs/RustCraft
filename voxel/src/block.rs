@@ -327,6 +327,8 @@ materials! {
     CauldronOne = Cauldron,
     CauldronTwo = Cauldron,
     CauldronFull = Cauldron,
+    SprucePlanks = Planks,
+    BirchPlanks = Planks,
 }
 
 mod orientation;
@@ -476,6 +478,7 @@ impl Block {
                 Self::RedWool,
                 Self::BlackWool,
             ],
+            5 => &[Self::Planks, Self::SprucePlanks, Self::BirchPlanks],
             17 => &[Self::Log, Self::SpruceLog, Self::BirchLog],
             18 => &[Self::Leaves, Self::SpruceLeaves, Self::BirchLeaves],
             6 => &[Self::Sapling, Self::SpruceSapling, Self::BirchSapling],
