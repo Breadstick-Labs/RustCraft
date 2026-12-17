@@ -8,8 +8,9 @@ impl Scene {
         self.world.set(p.x, p.y, p.z, material);
     }
 
-    fn meadow(&mut self, rx: i32, rz: i32) {
+    fn meadow(&mut self, rx: i32, rz: i32, check: &mut dyn FnMut() -> Result<()>) -> Result<()> {
         for x in -rx..=rx {
+            check()?;
             for z in -rz..=rz {
                 for y in -10..=20 {
                     self.set(
@@ -23,7 +24,9 @@ impl Scene {
                         },
                     );
                 }
-                let noise = (x * 527 + z * 359 + x * z * 41).rem_euclid(117);
+                let noise =
+                    (i64::from(x) * 527 + i64::from(z) * 359 + i64::from(x) * i64::from(z) * 41)
+                        .rem_euclid(117);
                 if z.abs() > 1 && noise < 18 {
                     self.set(
                         x,
@@ -38,6 +41,7 @@ impl Scene {
                 }
             }
         }
+        Ok(())
     }
     fn tree(&mut self, x: i32, z: i32, h: i32) {
         for y in h - 2..=h + 1 {
@@ -54,12 +58,12 @@ impl Scene {
             self.set(x, y, z, Log);
         }
     }
-    pub(super) fn build(&mut self, set: Set) {
+    pub(super) fn build(&mut self, set: Set, check: &mut dyn FnMut() -> Result<()>) -> Result<()> {
         match set {
-            Set::Meadow(x, z) => self.meadow(x, z),
+            Set::Meadow(x, z) => self.meadow(x, z, check)?,
             Set::Tree(x, z, h) => self.tree(x, z, h),
             Set::Ridge => {
-                self.meadow(15, 8);
+                self.meadow(15, 8, check)?;
                 for x in 16..22 {
                     for z in -8..=8 {
                         let top = -2 - (x - 16) / 2;
@@ -86,7 +90,7 @@ impl Scene {
                 }
             }
             Set::Grove => {
-                self.meadow(13, 11);
+                self.meadow(13, 11, check)?;
                 for x in -2..=3 {
                     for z in 0..=4 {
                         self.set(x, 0, z, Air);
@@ -107,9 +111,9 @@ impl Scene {
                 }
             }
             Set::Bridge => self.bridge(),
-            Set::Gate => self.gate(),
+            Set::Gate => self.gate(check)?,
             Set::Farm => {
-                self.meadow(13, 14);
+                self.meadow(13, 14, check)?;
                 for (x, z, h) in [(-6, -3, 6), (7, -8, 6), (-10, 6, 6)] {
                     self.tree(x, z, h);
                 }
@@ -151,7 +155,7 @@ impl Scene {
                 }
             }
             Set::Portal => {
-                self.meadow(11, 12);
+                self.meadow(11, 12, check)?;
                 for x in -1..=2 {
                     for y in -1..=3 {
                         self.set(
@@ -194,7 +198,7 @@ impl Scene {
                 }
             }
             Set::Lot | Set::Cottage | Set::Interior => {
-                self.meadow(13, 14);
+                self.meadow(13, 14, check)?;
                 for x in -4..=10 {
                     for z in -5..=5 {
                         self.set(x, 0, z, Air);
@@ -239,6 +243,7 @@ impl Scene {
                 }
             }
         }
+        Ok(())
     }
 
     fn bridge(&mut self) {
@@ -291,8 +296,8 @@ impl Scene {
         }
     }
 
-    fn gate(&mut self) {
-        self.meadow(15, 18);
+    fn gate(&mut self, check: &mut dyn FnMut() -> Result<()>) -> Result<()> {
+        self.meadow(15, 18, check)?;
         for z in -18..=18 {
             for x in -3..=3_i32 {
                 self.set(x, 0, z, Air);
@@ -363,6 +368,7 @@ impl Scene {
         for y in 0..=7 {
             self.set(3, y, 9, Log);
         }
+        Ok(())
     }
 }
 

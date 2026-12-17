@@ -50,6 +50,7 @@ impl Playback {
 pub(in crate::renderer::studio) struct Editor {
     pub(in crate::renderer::studio) terrain: Option<pack::Action>,
     doc: Document,
+    pages: source::Pages,
     movie_dir: Option<PathBuf>,
     saved: String,
     replace: Option<Document>,
@@ -75,6 +76,7 @@ impl Editor {
                 text: WORKSHOP.into(),
                 path: None,
             },
+            pages: source::Pages::new(WORKSHOP),
             saved: WORKSHOP.into(),
             replace: None,
             playback: None,
@@ -193,6 +195,7 @@ impl Editor {
     fn load(&mut self, doc: Document) {
         self.number = 0;
         self.saved = doc.text.clone();
+        self.pages = source::Pages::new(&doc.text);
         self.doc = doc;
         self.reload();
     }
@@ -234,10 +237,7 @@ impl Editor {
                 .is_some_and(|e| e.eq_ignore_ascii_case("shot")),
             "Choose a .shot file"
         );
-        ensure!(
-            self.doc.text.len() <= script::MAX_SOURCE,
-            "Script exceeds 512 KiB"
-        );
+        capacity::source_size(self.doc.text.len())?;
         let mut file = tempfile::NamedTempFile::new_in(path.parent().context("Select a folder")?)?;
         file.write_all(self.doc.text.as_bytes())?;
         file.flush()?;

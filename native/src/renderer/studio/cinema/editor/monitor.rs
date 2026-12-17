@@ -246,7 +246,7 @@ fn movie_progress(ui: &mut Ui, name: &str, n: u32, total: u32, cancelling: bool)
         } else {
             ui.colored_label(SOFT, format!("{n} of {total} frames"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.colored_label(MINT, format!("{}%", 100 * n / total));
+                ui.colored_label(MINT, format!("{}%", 100 * u64::from(n) / u64::from(total)));
             });
         }
     });
@@ -263,11 +263,8 @@ fn timeline(ui: &mut Ui, film: &Script, number: &mut u32) -> bool {
     let (current, _) = film.locate(*number);
     for (i, shot) in film.shots.iter().enumerate() {
         let start = film.number(shot, 0);
-        let end = start + shot.length;
-        for (lo, hi) in [
-            (start, end.min(film.length)),
-            (0, end.saturating_sub(film.length)),
-        ] {
+        let tail = shot.length.min(film.length - start);
+        for (lo, hi) in [(start, start + tail), (0, shot.length - tail)] {
             if hi == lo {
                 continue;
             }
@@ -325,6 +322,12 @@ fn timeline(ui: &mut Ui, film: &Script, number: &mut u32) -> bool {
 
 #[test]
 fn compact_export_keeps_the_frame_count_and_percentage_in_view() {
+    check_progress(73, 219, "33%");
+    check_progress(u32::MAX - 1, u32::MAX, "99%");
+}
+
+#[cfg(test)]
+fn check_progress(n: u32, total: u32, percent: &str) {
     let ctx = egui::Context::default();
     let size = vec2(375., 142.);
     let output = ctx.run(
@@ -337,12 +340,12 @@ fn compact_export_keeps_the_frame_count_and_percentage_in_view() {
                 ui.spacing_mut().button_padding = vec2(9., 6.);
                 ui.spacing_mut().item_spacing = vec2(7., 6.);
                 let name = format!("{}.webm", "Gallery".repeat(20));
-                assert!(!movie_progress(ui, &name, 73, 219, false));
+                assert!(!movie_progress(ui, &name, n, total, false));
                 assert!(ui.min_rect().bottom() <= size.y);
             });
         },
     );
-    for label in ["Cancel", "73 of 219 frames", "33%"] {
+    for label in ["Cancel", &format!("{n} of {total} frames"), percent] {
         assert!(
             output
                 .shapes

@@ -4,7 +4,7 @@ use actors::{Mob, Projectile};
 use expr::Expr;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) const MAX_SOURCE: usize = 512 * 1024;
+use expr::Names;
 
 pub(super) struct Script {
     pub fps: u32,
@@ -37,6 +37,7 @@ pub(super) struct Shot {
     pub clock: Track<1>,
     pub daylight: Track<1>,
     pub cast: Vec<Role>,
+    roles: Names,
     pub events: BTreeMap<u32, Vec<(usize, Cue)>>,
     remesh: Option<u32>,
 }
@@ -119,7 +120,7 @@ enum Curve {
 pub(super) struct Track<const N: usize>(Vec<(u32, Curve, [Expr; N])>);
 
 impl<const N: usize> Track<N> {
-    fn add(&mut self, frame: u32, line: usize, args: &str, vars: &[String]) -> Result<()> {
+    fn add(&mut self, frame: u32, line: usize, args: &str, vars: &Names) -> Result<()> {
         let (first, rest) = word(args);
         let (curve, args) = match first {
             "linear" => (Curve::Linear, rest),
@@ -135,16 +136,23 @@ impl<const N: usize> Track<N> {
         Ok(())
     }
 
-    pub fn sample(&self, vars: &[f32]) -> Result<[f32; N]> {
+    pub fn sample(&self, frame: u32, vars: &[f32]) -> Result<[f32; N]> {
         let t = vars[0];
-        let i = self.0.partition_point(|(at, ..)| *at as f32 <= t);
+        // Compare integer keys before conversion. Adjacent frames need to
+        // select distinct cuts even after f32 loses unit precision.
+        let i = self.0.partition_point(|(at, ..)| *at <= frame);
         let (at, _, value) = &self.0[i - 1];
         let mut out = [0.; N];
         for (x, e) in out.iter_mut().zip(value) {
             *x = e.eval(vars)?;
         }
         if let Some((end, curve, next)) = self.0.get(i) {
-            let u = (t - *at as f32) / (end - at) as f32;
+            let elapsed = if frame < (1 << 24) {
+                t - *at as f32
+            } else {
+                (frame - *at) as f32
+            };
+            let u = elapsed / (end - at) as f32;
             let a = match curve {
                 Curve::Cut => return Ok(out),
                 Curve::Linear => u,
@@ -245,18 +253,12 @@ fn point(x: &str, y: &str, z: &str) -> Result<IVec3> {
 
 impl Script {
     pub fn read(path: &Path) -> Result<String> {
-        use std::io::Read;
-        let mut text = String::new();
-        fs::File::open(path)
-            .with_context(|| format!("open {}", path.display()))?
-            .take(MAX_SOURCE as u64 + 1)
-            .read_to_string(&mut text)?;
-        ensure!(text.len() <= MAX_SOURCE, "script exceeds 512 KiB");
-        Ok(text)
+        let file = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+        capacity::read(&file)
     }
 
     pub fn parse(text: &str) -> Result<Self> {
-        ensure!(text.len() <= MAX_SOURCE, "script exceeds 512 KiB");
+        let mut budget = capacity::ParserBudget::new(text.len())?;
         let mut film = Self {
             fps: 30,
             size: [1280, 720],
@@ -267,8 +269,8 @@ impl Script {
             shots: vec![],
         };
         let mut headers = BTreeSet::new();
-        let mut vars = Vec::new();
-        let mut volume = 0;
+        let mut vars = Names::new();
+        let mut shots = BTreeSet::new();
         for (i, raw) in text.lines().enumerate() {
             let line = i + 1;
             let text = raw.split("//").next().unwrap().trim();
@@ -277,22 +279,23 @@ impl Script {
             }
             let (cmd, args) = word(text);
             let result = (|| -> Result<()> {
-                ensure!(text.len() <= 2048, "line exceeds 2048 bytes");
+                budget.charge(cmd, text.len())?;
                 if cmd == "shot" {
                     ensure!(headers.contains("film"), "start with 'film 1'");
                     let [name, len] = fields(args)?;
                     identifier(name)?;
-                    ensure!(film.shots.len() < 128, "at most 128 shots");
-                    ensure!(
-                        !film.shots.iter().any(|s| s.name == name),
-                        "duplicate shot '{name}'"
-                    );
+                    ensure!(shots.insert(name), "duplicate shot '{name}'");
                     let length: u32 = len.parse()?;
-                    ensure!(
-                        (1..=36000 - film.length).contains(&length),
-                        "use positive durations, at most 36000 frames total"
-                    );
-                    vars = expr::BUILTINS.map(String::from).to_vec();
+                    ensure!(length > 0, "use a positive shot duration");
+                    let end = film
+                        .length
+                        .checked_add(length)
+                        .context("film exceeds the 32-bit frame index (4,294,967,295 frames)")?;
+                    vars = expr::BUILTINS
+                        .iter()
+                        .enumerate()
+                        .map(|(i, name)| (name.to_string(), i))
+                        .collect();
                     film.shots.push(Shot {
                         line,
                         markers: BTreeMap::new(),
@@ -309,12 +312,13 @@ impl Script {
                         clock: Track(vec![]),
                         daylight: Track(vec![]),
                         cast: vec![],
+                        roles: Names::new(),
                         events: BTreeMap::new(),
                         remesh: None,
                     });
-                    film.length += length;
+                    film.length = end;
                 } else if let Some(shot) = film.shots.last_mut() {
-                    shot.parse_line(line, cmd, args, &mut vars, &mut volume)?;
+                    shot.parse_line(line, cmd, args, &mut vars)?;
                 } else {
                     ensure!(!headers.is_empty() || cmd == "film", "start with 'film 1'");
                     ensure!(headers.insert(cmd), "duplicate header '{cmd}'");
@@ -323,24 +327,21 @@ impl Script {
                         "size" => {
                             let [w, h] = fields(args)?;
                             film.size = [w.parse()?, h.parse()?];
-                            ensure!(
-                                film.size.iter().all(|n| (16..=4096).contains(n))
-                                    && film.size[0] * film.size[1] <= 8_847_360,
-                                "size must be 16–4096 per side and at most 4096 × 2160 pixels"
-                            );
                         }
                         "fps" => {
                             film.fps = args.parse()?;
-                            ensure!((1..=120).contains(&film.fps), "fps must be 1–120");
+                            ensure!(
+                                (1..=i32::MAX as u32).contains(&film.fps),
+                                "fps must fit a positive encoder time base"
+                            );
                         }
                         "shutter" => {
                             let [count, fraction] = fields(args)?;
                             film.samples = count.parse()?;
                             film.shutter = fraction.parse()?;
                             ensure!(
-                                (1..=8).contains(&film.samples)
-                                    && (0.0..=1.).contains(&film.shutter),
-                                "shutter needs 1–8 samples and a fraction between 0 and 1"
+                                film.samples > 0 && (0.0..=1.).contains(&film.shutter),
+                                "use a positive shutter sample count and a fraction between 0 and 1"
                             );
                         }
                         "start" => film.start = args.parse()?,
@@ -351,6 +352,7 @@ impl Script {
             })();
             result.map_err(|e| anyhow::anyhow!("line {line} ({cmd}): {e:#}"))?;
         }
+        capacity::image(film.size, film.samples)?;
         ensure!(!film.shots.is_empty(), "add at least one shot");
         ensure!(film.start < film.length, "start must be within the film");
         for s in &film.shots {
@@ -373,11 +375,16 @@ impl Script {
     }
 
     pub fn number(&self, shot: &Shot, frame: u32) -> u32 {
-        (shot.begin + frame + self.length - self.start) % self.length
+        let pos = shot.begin + frame;
+        if pos >= self.start {
+            pos - self.start
+        } else {
+            self.length - (self.start - pos)
+        }
     }
 
     pub fn locate(&self, number: u32) -> (usize, u32) {
-        let pos = (number + self.start) % self.length;
+        let pos = ((u64::from(number) + u64::from(self.start)) % u64::from(self.length)) as u32;
         let i = self.shots.partition_point(|s| s.begin <= pos) - 1;
         (i, pos - self.shots[i].begin)
     }
@@ -385,9 +392,9 @@ impl Script {
 
 impl Shot {
     fn role(&self, name: &str) -> Result<usize> {
-        self.cast
-            .iter()
-            .position(|p| p.name == name)
+        self.roles
+            .get(name)
+            .copied()
             .with_context(|| format!("unknown actor '{name}'"))
     }
 
@@ -401,14 +408,7 @@ impl Shot {
         Ok(())
     }
 
-    fn parse_line(
-        &mut self,
-        line: usize,
-        cmd: &str,
-        args: &str,
-        vars: &mut Vec<String>,
-        volume: &mut u32,
-    ) -> Result<()> {
+    fn parse_line(&mut self, line: usize, cmd: &str, args: &str, vars: &mut Names) -> Result<()> {
         if cmd == "world" {
             return self.world(args);
         }
@@ -422,16 +422,13 @@ impl Shot {
             "remesh" => {
                 ensure!(self.remesh.is_none(), "duplicate remesh");
                 let interval = args.parse()?;
-                ensure!(
-                    (1..=60).contains(&interval),
-                    "remesh interval must be 1–60 frames"
-                );
+                ensure!(interval > 0, "remesh needs a positive frame interval");
                 self.remesh = Some(interval);
                 Ok(())
             }
             "player" | "mob" | "young" | "drop" | "projectile" => self.add_actor(cmd, args),
             "pov" => self.attach_camera(args),
-            _ => self.cue(line, cmd, args, vars, volume),
+            _ => self.cue(line, cmd, args, vars),
         }
     }
 
@@ -455,14 +452,10 @@ impl Shot {
             "world origin out of bounds"
         );
         self.radius = args.get(4).unwrap_or(&"6").parse()?;
-        ensure!(
-            (1..=8).contains(&self.radius),
-            "world radius must be 1–8 chunks"
-        );
-        Ok(())
+        capacity::stage(self.radius)
     }
 
-    fn bind(&mut self, args: &str, line: usize, vars: &mut Vec<String>) -> Result<()> {
+    fn bind(&mut self, args: &str, line: usize, vars: &mut Names) -> Result<()> {
         let (name, rhs) = args.split_once('=').context("let NAME = expression")?;
         let (names, binding) = if let Some(angle) = rhs
             .trim()
@@ -481,26 +474,21 @@ impl Shot {
         for name in names {
             identifier(name)?;
             ensure!(
-                !vars.iter().any(|v| v == name) && vars.len() < 128,
-                "name already in use or too many variables"
+                vars.insert(name.into(), vars.len()).is_none(),
+                "name already in use: {name}"
             );
-            vars.push(name.into());
         }
         self.vars.push(binding);
         Ok(())
     }
 
     fn stage(&mut self, args: &str) -> Result<()> {
-        ensure!(self.sets.len() < 64, "too many stage commands");
         let (name, params) = word(args);
         let set = match name {
             "meadow" => {
                 let [x, z] = fields(params)?;
                 let (x, z): (i32, i32) = (x.parse()?, z.parse()?);
-                ensure!(
-                    (1..=40).contains(&x) && (1..=40).contains(&z),
-                    "meadow half-sizes must be 1–40"
-                );
+                ensure!(x > 0 && z > 0, "use positive meadow half-sizes");
                 self.check(IVec3::new(x, -10, z))?;
                 self.check(IVec3::new(x, 20, z))?;
                 Set::Meadow(x, z)
@@ -508,7 +496,10 @@ impl Shot {
             "tree" => {
                 let [x, z, h] = fields(params)?;
                 let (x, z, h): (i32, i32, i32) = (x.parse()?, z.parse()?, h.parse()?);
-                ensure!((3..=24).contains(&h), "tree height must be 3–24");
+                ensure!(
+                    (3..HEIGHT as i32).contains(&h),
+                    "tree must be at least 3 blocks tall and fit the world"
+                );
                 self.check(IVec3::new(x, h + 1, z))?;
                 self.check(IVec3::new(x.abs() + 2, h + 1, z.abs() + 2))?;
                 Set::Tree(x, z, h)
@@ -538,14 +529,11 @@ impl Shot {
     fn add_actor(&mut self, cmd: &str, args: &str) -> Result<()> {
         let (name, kind) = word(args);
         identifier(name)?;
-        ensure!(self.role(name).is_err(), "duplicate actor '{name}'");
-        let players = self
-            .cast
-            .iter()
-            .filter(|p| matches!(p.part, Part::Player(_)))
-            .count();
+        ensure!(
+            self.roles.insert(name.into(), self.cast.len()).is_none(),
+            "duplicate actor '{name}'"
+        );
         let part = if cmd == "player" {
-            ensure!(players < rustcraft_net::MAX_PEERS, "too many players");
             Part::Player(match kind {
                 "coast" => "coast",
                 "keeper" => "",
@@ -553,10 +541,6 @@ impl Shot {
                 _ => bail!("choose coast, keeper or grove"),
             })
         } else {
-            ensure!(
-                self.cast.len() - players < crate::renderer::actors::MAX_ACTORS,
-                "too many entities"
-            );
             Part::Entity(Steps(BTreeMap::from([(0, model(cmd, kind)?)])))
         };
         self.cast.push(Role {
@@ -590,14 +574,7 @@ impl Shot {
         Ok(())
     }
 
-    fn cue(
-        &mut self,
-        line: usize,
-        cmd: &str,
-        args: &str,
-        vars: &[String],
-        volume: &mut u32,
-    ) -> Result<()> {
+    fn cue(&mut self, line: usize, cmd: &str, args: &str, vars: &Names) -> Result<()> {
         let timed = cmd == "at";
         let (frame, cmd, args) = if timed {
             let (n, rest) = word(args);
@@ -641,17 +618,10 @@ impl Shot {
             }
             "pose" | "show" | "hearts" | "hold" | "meal" | "crouch" | "swing" | "sleep"
             | "wake" => self.actor_cue(line, frame, cmd, args, vars)?,
-            "build" => self.build(line, frame, args, volume)?,
-            "place" | "break" | "expect" | "use" | "fill" => {
-                self.edit(line, frame, cmd, args, volume)?
-            }
+            "build" => self.build(line, frame, args)?,
+            "place" | "break" | "expect" | "use" | "fill" => self.edit(line, frame, cmd, args)?,
             _ => bail!("unknown command '{cmd}'"),
         }
-        ensure!(
-            *volume <= 2_000_000,
-            "script exceeds two million cell edits"
-        );
-
         Ok(())
     }
 
@@ -661,7 +631,7 @@ impl Shot {
         frame: u32,
         cmd: &str,
         args: &str,
-        vars: &[String],
+        vars: &Names,
     ) -> Result<()> {
         let (name, params) = word(args);
         let i = self.role(name)?;
@@ -731,7 +701,7 @@ impl Shot {
         Ok(())
     }
 
-    fn build(&mut self, line: usize, frame: u32, args: &str, volume: &mut u32) -> Result<()> {
+    fn build(&mut self, line: usize, frame: u32, args: &str) -> Result<()> {
         let [name, span] = fields(args)?;
         let span: u32 = span.parse()?;
         ensure!(
@@ -742,24 +712,16 @@ impl Shot {
         self.check(IVec3::new(0, 9, 0))?;
         sets::cottage(|at, x, y, z, b| {
             let p = IVec3::new(x, y, z);
-            let n = frame + (at as u32 * span / 180);
+            let n = frame + (at as u64 * u64::from(span) / 180) as u32;
             self.events
                 .entry(n)
                 .or_default()
                 .push((line, Cue::Paint(p, p, b)));
-            *volume += 1;
         });
         Ok(())
     }
 
-    fn edit(
-        &mut self,
-        line: usize,
-        frame: u32,
-        cmd: &str,
-        args: &str,
-        volume: &mut u32,
-    ) -> Result<()> {
+    fn edit(&mut self, line: usize, frame: u32, cmd: &str, args: &str) -> Result<()> {
         let cue = match cmd {
             "fill" => {
                 let [x, y, z, a, b, c, kind] = fields(args)?;
@@ -771,8 +733,6 @@ impl Shot {
                     lo.cmple(hi).all(),
                     "fill needs minimum then maximum coordinates"
                 );
-                let extent = hi - lo + IVec3::ONE;
-                *volume += (extent.x * extent.y * extent.z) as u32;
                 Cue::Paint(lo, hi, block(kind)?)
             }
             "use" => {
@@ -786,7 +746,6 @@ impl Shot {
                 let p = point(x, y, z)?;
                 self.check(p)?;
                 let b = block(kind)?;
-                *volume += 1;
                 match cmd {
                     "break" => {
                         ensure!(b != Block::Air, "cannot break Air");

@@ -340,8 +340,8 @@ fn reject_invalid_scripts_without_touching_a_gpu() {
         let error = Script::parse(&format!("{BASIC}{cue}")).err().expect(cue);
         assert!(error.to_string().contains("line "), "{cue}: {error}");
     }
-    assert!(Script::parse(&"z".repeat(script::MAX_SOURCE + 1)).is_err());
-    assert!(Script::parse(&format!("{BASIC}let x = 1{}", "+1".repeat(65))).is_err());
+    assert!(capacity::source_size(usize::MAX).is_err());
+    assert!(Script::parse(&format!("{BASIC}let x = 1{}", "+1".repeat(2048))).is_ok());
 }
 
 #[test]
@@ -594,12 +594,249 @@ at 8 camera smooth 0.4, 1.4, 2.8 | 0, 0.5, 0 | 43
     legacy.as_object_mut().unwrap().remove("platform");
     fs::write(&path, serde_json::to_vec(&legacy)?)?;
     manifest::compare(&first, &again, false)?;
-    let mut incomplete: Manifest = serde_json::from_slice(&original)?;
-    incomplete.frames.pop();
+    let mut incomplete: serde_json::Value = serde_json::from_slice(&original)?;
+    incomplete["frames"].as_array_mut().unwrap().pop();
     fs::write(&path, serde_json::to_vec(&incomplete)?)?;
     assert!(manifest::compare(&first, &again, false).is_err());
     fs::write(path, original)?;
     fs::write(again.join("source.shot"), "film 1")?;
     assert!(manifest::compare(&first, &again, false).is_err());
+    Ok(())
+}
+
+#[test]
+fn stage_cast_and_script_scale_independently_of_server_limits() -> Result<()> {
+    let mut text = format!("//{}\n{BASIC}", "x".repeat(600_000));
+    for n in 0..160 {
+        text += &format!("let v{n} = {n}\n");
+    }
+    text += "clock v159\n";
+    text += &"stage tree -3 0 4\n".repeat(65);
+    text += &"fill -12 -2 -12 12 8 12 Air\n".repeat(300);
+    for n in 0..64 {
+        text += &format!("player p{n} coast\npose p{n} 0,0,-3|0,0\n");
+    }
+    for n in 0..1024 {
+        text += &format!("mob m{n} Cow\npose m{n} 0,0,2\n");
+    }
+    text += "at 1 show p63 off\nat 1 show m1023 off\n";
+    for n in 0..128 {
+        text += &format!("shot s{n} 300\nworld 1 8 95 8 1\ncamera 0,2,5|0,1,0|48\n");
+    }
+    let film = Script::parse(&text)?;
+    assert_eq!(film.shots.len(), 129);
+    assert!(film.length > 36000);
+    let shot = &film.shots[0];
+    let mut scene = Scene::new(shot)?;
+    for n in 0..2 {
+        let frame = step(&film, shot, &mut scene, n)?;
+        assert_eq!(frame.cameras[0].clock, 159);
+        assert_eq!(scene.peers.len(), 64 - n as usize);
+        assert_eq!(scene.life.entities.len(), 1024 - n as usize);
+        assert_eq!(scene.skins.len(), 1);
+        assert_eq!(scene.layers, vec![2; scene.peers.len()]);
+    }
+    assert!(Script::parse(&format!("{text}shot s127 1")).is_err());
+    Ok(())
+}
+
+#[test]
+fn sparse_output_numbers_match_a_scan_across_every_rotation() -> Result<()> {
+    let mut film = Script::parse(&format!(
+        "{BASIC}shot Two 5\nworld 1 8 95 8 1\ncamera 0,2,5|0,1,0|48"
+    ))?;
+    for rotation in 0..film.length {
+        film.start = rotation;
+        for first in 0..film.length {
+            for last in first..film.length {
+                for stride in [1, 3, 9, u32::MAX] {
+                    let selection = Selection {
+                        range: Some((first, last)),
+                        stride: Some(stride),
+                        ..Default::default()
+                    };
+                    let selected = selection.frames(&film)?;
+                    let numbers = (0..film.length)
+                        .filter(|&n| selected(n))
+                        .collect::<Vec<_>>();
+                    assert_eq!(numbers.len(), selection.count(&film) as usize);
+                    for (i, &n) in numbers.iter().enumerate() {
+                        let (shot, f) = film.locate(n);
+                        assert_eq!(n, film.number(&film.shots[shot], f));
+                        assert_eq!(i as u32, selection.ordinal(n));
+                    }
+                    for shot in &film.shots {
+                        assert_eq!(
+                            selection.last(&film, shot),
+                            (0..shot.length).rfind(|&f| selected(film.number(shot, f)))
+                        );
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn max_timeline_is_checked_and_cancellation_interrupts_large_edits() -> Result<()> {
+    let huge = BASIC.replace("shot Test 12", "start 4294967294\nshot Test 4294967295");
+    let film = Script::parse(&format!(
+        "{huge}build cottage 4294967295\nat 4294967294 camera 0,3,5|0,1,0|48\n"
+    ))?;
+    let shot = &film.shots[0];
+    assert_eq!(film.locate(0), (0, u32::MAX - 1));
+    assert_eq!(film.locate(1), (0, 0));
+    assert_eq!(film.number(shot, 0), 1);
+    assert_eq!(Selection::default().count(&film), u32::MAX);
+    assert!(Script::parse(&format!("{huge}shot Overflow 1")).is_err());
+    let film = Script::parse(&format!("{BASIC}fill -12 -2 -12 12 8 12 Air"))?;
+    let shot = &film.shots[0];
+    let mut checks = 0;
+    let cancelled = Scene::load(shot, &mut || {
+        checks += 1;
+        // 25 columns followed by one stage instruction and its rows.
+        ensure!(checks < 30, "stopped during meadow construction");
+        Ok(())
+    });
+    assert!(
+        cancelled
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("stopped during meadow construction")
+    );
+    let mut scene = Scene::new(shot)?;
+    let mut calls = 0;
+    let err = advance(&film, shot, &mut scene, 0, &mut || {
+        calls += 1;
+        ensure!(calls < 4, "test interruption");
+        Ok(())
+    })
+    .err()
+    .unwrap();
+    assert!(err.to_string().contains("test interruption"));
+    check(&film, |_, _| Ok(()))?;
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn actors_outside_live_packet_slots_reach_the_image() -> Result<()> {
+    let mut source = BASIC.replace("film 1", "film 1\nsize 320 180");
+    for n in 0..32 {
+        source += &format!("player p{n} keeper\npose p{n} -15,0,12|0,0\n");
+    }
+    for n in 0..512 {
+        source += &format!("mob m{n} Cow\npose m{n} 15,0,12\n");
+    }
+    source += "player last grove\npose last -1,0,0|pi,0\nmob final Sheep\npose final 1,0,0\nshow last off\nshow final off\nat 1 show last on\nat 2 show final on\n";
+    let film = Script::parse(&source)?;
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let mut reader = worker::Reader::new(state, film.size, &Art::default())?;
+    let mut read = |n| {
+        reader
+            .seek_checked(&film, n, &mut || Ok(()))
+            .map(|s| s.image)
+    };
+    let empty = read(0)?;
+    let player = read(1)?;
+    let both = read(2)?;
+    let changes = |a: &image::RgbaImage, b: &image::RgbaImage, start| {
+        (start..start + 160)
+            .flat_map(|x| (0..180).map(move |y| (x, y)))
+            .filter(|p| a[*p] != b[*p])
+            .count()
+    };
+    assert!(changes(&empty, &player, 0) > 500);
+    assert!(changes(&player, &both, 160) > 500);
+    assert_eq!(both, read(2)?);
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn long_exposures_match_the_same_view_at_both_accumulator_widths() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let capture = |samples| -> Result<_> {
+        let source = BASIC.replace(
+            "film 1",
+            &format!("film 1\nsize 96 64\nshutter {samples} 0"),
+        );
+        let film = Script::parse(&source)?;
+        let mut reader = worker::Reader::new(state.clone(), film.size, &Art::default())?;
+        Ok(reader.seek_checked(&film, 0, &mut || Ok(()))?.image)
+    };
+    let one = capture(1)?;
+    assert_eq!(one, capture(64)?);
+    assert_eq!(one, capture(65)?);
+    assert_eq!(one, capture(129)?);
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn staged_breaks_keep_the_first_visible_burst_and_seek_reproduces_it() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let view = |first| -> Result<_> {
+        let mut source = BASIC
+            .replace("film 1", "film 1\nsize 320 180")
+            .replace("meadow 6 6", "meadow 12 12");
+        for x in [0, 7, 8, 9, 10, 11, 12].into_iter().skip(first) {
+            source += &format!("place {x} 0 0 Stone\nbreak {x} 0 0 Stone\n");
+        }
+        let film = Script::parse(&source)?;
+        let mut reader = worker::Reader::new(state.clone(), film.size, &Art::default())?;
+        let mut seek = |n| {
+            reader
+                .seek_checked(&film, n, &mut || Ok(()))
+                .map(|s| s.image)
+        };
+        let sparse = seek(3)?;
+        for n in 0..3 {
+            seek(n)?;
+        }
+        assert_eq!(sparse, seek(3)?);
+        Ok(sparse)
+    };
+    let visible = view(0)?;
+    let offscreen = view(1)?;
+    assert!(
+        visible
+            .pixels()
+            .zip(offscreen.pixels())
+            .filter(|(a, b)| a != b)
+            .count()
+            > 100
+    );
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn studio_does_not_lose_a_cage_to_nearer_models_outside_the_view() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let view = |cage| -> Result<_> {
+        // 32 closer cages lie outside the narrow view of the central one.
+        let source = format!(
+            "film 1\nsize 320 180\nshot Hatch 1\nworld 73 8 95 8 1\n\
+            stage meadow 12 12\nfill -6 0 -6 6 3 6 Air\n\
+            fill -3 0 3 -2 3 4 PigSpawner\nfill 2 0 3 3 3 4 PigSpawner\n\
+            place 0 0 0 {cage}\ncamera 0,1.2,6 | 0,0.5,0 | 19\n"
+        );
+        let film = Script::parse(&source)?;
+        let mut reader = worker::Reader::new(state.clone(), film.size, &Art::default())?;
+        Ok(reader.seek_checked(&film, 0, &mut || Ok(()))?.image)
+    };
+    let tuned = view("PigSpawner")?;
+    let empty = view("EmptySpawner")?;
+    assert!(
+        tuned
+            .pixels()
+            .zip(empty.pixels())
+            .filter(|(a, b)| a != b)
+            .count()
+            > 100
+    );
     Ok(())
 }

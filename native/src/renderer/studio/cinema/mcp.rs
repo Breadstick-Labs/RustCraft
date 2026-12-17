@@ -12,7 +12,7 @@ use workspace::Folder;
 pub(super) use workspace::valid_name;
 
 const CURRENT: &str = "2025-11-25";
-// A full 512 KiB source escaped as JSON, plus the envelope and edits.
+// Bound one transport envelope. Larger scripts stay in the shared folder.
 const MAX_LINE: usize = 4 * 1024 * 1024;
 
 #[derive(Default, PartialEq, Eq)]

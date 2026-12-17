@@ -32,7 +32,7 @@ pub(super) struct Manifest {
     pub shutter: f32,
     pub length: u32,
     pub start: u32,
-    pub frames: Vec<Exposure>,
+    pub frames: Rows,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -46,27 +46,43 @@ pub(super) struct Exposure {
     pub rgba_sha256: String,
 }
 
-impl Manifest {
-    pub fn write(&self, dir: &Path) -> Result<()> {
-        // Mark completion only after every PNG and the entire manifest are flushed.
-        let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-        let mut out = std::io::BufWriter::new(&mut temp);
-        serde_json::to_writer_pretty(&mut out, self)?;
+// Poll once per buffer, not once per JSON token. A long sequence can
+// spend seconds copying the disk index even after its last PNG is saved.
+struct Checked<'a, F>(&'a mut fs::File, F);
+
+impl<F: FnMut() -> Result<()>> Write for Checked<'_, F> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        (self.1)().map_err(std::io::Error::other)?;
+        self.0.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.0.flush()
+    }
+}
+
+fn finish(dir: &Path, rows: &impl Serialize, mut check: impl FnMut() -> Result<()>) -> Result<()> {
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    {
+        let mut out = std::io::BufWriter::new(Checked(temp.as_file_mut(), &mut check));
+        serde_json::to_writer_pretty(&mut out, rows)?;
         out.flush()?;
-        drop(out);
-        temp.persist_noclobber(dir.join("film.json"))?;
-        Ok(())
+    }
+    check()?;
+    temp.persist_noclobber(dir.join("film.json"))?;
+    Ok(())
+}
+
+impl Manifest {
+    pub fn write(&self, dir: &Path, check: impl FnMut() -> Result<()>) -> Result<()> {
+        finish(dir, self, check)
     }
 
     fn read(dir: &Path) -> Result<Self> {
-        use std::io::Read;
         let path = dir.join("film.json");
-        let mut bytes = Vec::new();
-        fs::File::open(&path)
-            .with_context(|| format!("open completed take {}", path.display()))?
-            .take(64 * 1024 * 1024)
-            .read_to_end(&mut bytes)?;
-        let take: Self = serde_json::from_slice(&bytes)?;
+        let file = fs::File::open(&path)
+            .with_context(|| format!("open completed take {}", path.display()))?;
+        let take: Self = serde_json::from_reader(std::io::BufReader::new(file))?;
         let source = Script::read(&dir.join("source.shot"))?;
         ensure!(
             hash(source.as_bytes()) == take.script_sha256,
@@ -83,14 +99,17 @@ impl Manifest {
                 && take.samples == film.samples
                 && take.shutter == film.shutter
                 && take.size == take.selection.size(&film)
-                && !take.frames.is_empty(),
+                && take.frames.count == take.selection.count(&film),
             "invalid capture settings in {}",
             path.display()
         );
-        let mut numbers = (0..film.length).filter(|&n| selected(n));
-        for row in &take.frames {
+        for ordinal in 0..take.frames.count {
+            let (row, _) = take.frames.get(ordinal)?;
             let n = row.number;
-            ensure!(numbers.next() == Some(n), "invalid output frame {n}");
+            ensure!(
+                selected(n) && take.selection.ordinal(n) == ordinal,
+                "invalid output frame {n}"
+            );
             let (i, local) = film.locate(n);
             ensure!(
                 film.shots[i].name == row.shot
@@ -99,7 +118,6 @@ impl Manifest {
                 "invalid shot timing for frame {n}"
             );
         }
-        ensure!(numbers.next().is_none(), "incomplete frame selection");
         Ok(take)
     }
 
@@ -168,13 +186,17 @@ pub(super) fn compare(base: &Path, take: &Path, art: bool) -> Result<()> {
     }
     let mut changed = 0;
     let mut first = None;
-    for frame in &b.frames {
+    for i in 0..b.frames.count {
+        let (frame, _) = b.frames.get(i)?;
         let n = frame.number;
-        let i = a
-            .frames
-            .binary_search_by_key(&n, |f| f.number)
-            .map_err(|_| anyhow::anyhow!("missing reference for frame {n}"))?;
-        let original = &a.frames[i];
+        ensure!(
+            n >= a.selection.range.map_or(0, |r| r.0),
+            "missing reference for frame {n}"
+        );
+        let j = a.selection.ordinal(n);
+        ensure!(j < a.frames.count, "missing reference for frame {n}");
+        let (original, _) = a.frames.get(j)?;
+        ensure!(original.number == n, "missing reference for frame {n}");
         ensure!(
             original.shot == frame.shot
                 && original.local == frame.local
@@ -184,8 +206,8 @@ pub(super) fn compare(base: &Path, take: &Path, art: bool) -> Result<()> {
             frame.shot,
             frame.local
         );
-        a.verify(base, original)?;
-        b.verify(take, frame)?;
+        a.verify(base, &original)?;
+        b.verify(take, &frame)?;
         if original.rgba_sha256 != frame.rgba_sha256 {
             changed += 1;
             first.get_or_insert(n);
@@ -193,7 +215,7 @@ pub(super) fn compare(base: &Path, take: &Path, art: bool) -> Result<()> {
     }
     println!(
         "{} matched scene and timing · {changed} changed {} · terrain atlas {}",
-        frame_count(b.frames.len() as u32),
+        frame_count(b.frames.count),
         if changed == 1 { "image" } else { "images" },
         if a.terrain_sha256 == b.terrain_sha256 {
             "unchanged"
@@ -207,5 +229,26 @@ pub(super) fn compare(base: &Path, take: &Path, art: bool) -> Result<()> {
             "pixel changes begin at frame {n}. Use --art to allow artwork changes"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_cancelled_index_copy_never_marks_a_take_complete() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    let mut count = 0;
+    let rows = vec![13u32; 60000];
+    let error = finish(dir, &rows, || {
+        count += 1;
+        ensure!(count < 3, "stopped while indexing");
+        Ok(())
+    })
+    .unwrap_err();
+    assert!(error.to_string().contains("stopped while indexing"));
+    assert!(dir.read_dir()?.next().is_none());
+    finish(dir, &rows, || Ok(()))?;
+    let saved: Vec<u32> = serde_json::from_reader(fs::File::open(dir.join("film.json"))?)?;
+    assert_eq!(saved, rows);
+    assert!(finish(dir, &vec![1], || Ok(())).is_err());
     Ok(())
 }

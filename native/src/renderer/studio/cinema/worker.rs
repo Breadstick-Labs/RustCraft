@@ -37,13 +37,8 @@ struct Cursor {
     shot: usize,
 }
 
-/// One unnamed, compressed temporary file keeps long previews out of RAM
-/// and guarantees OS cleanup even when the application exits mid-render.
-struct Prepared {
-    file: fs::File,
-    offsets: Vec<(u64, u64)>,
-    rows: Vec<Exposure>,
-}
+/// Compressed PNGs and their index live in unnamed temporary files.
+struct Prepared(Rows);
 
 impl Prepared {
     fn new(
@@ -52,10 +47,6 @@ impl Prepared {
         script: &Script,
         progress: impl FnMut(u32, u32) -> Result<()>,
     ) -> Result<Self> {
-        let mut file = tempfile::tempfile()?;
-        let mut offsets = vec![(0, 0); script.length as usize];
-        let mut next = 0;
-        let mut png = std::io::Cursor::new(Vec::new());
         let rows = shoot(
             state,
             art,
@@ -65,38 +56,24 @@ impl Prepared {
                 ..Default::default()
             },
             progress,
-            |number, rgb| {
-                png.set_position(0);
-                png.get_mut().clear();
+            |_, rgb| {
+                let mut png = std::io::Cursor::new(Vec::new());
                 rgb.write_to(&mut png, image::ImageFormat::Png)?;
-                file.write_all(png.get_ref())?;
-                let len = png.get_ref().len() as u64;
-                offsets[number as usize] = (next, len);
-                next += len;
-                Ok(())
+                Ok(png.into_inner())
             },
         )?;
-        Ok(Self {
-            file,
-            offsets,
-            rows,
-        })
+        Ok(Self(rows))
     }
 
     fn frame(&mut self, number: u32) -> Result<Still> {
-        use std::io::{Read, Seek, SeekFrom};
-        let row = &self.rows[number as usize];
-        let (start, size) = self.offsets[number as usize];
-        self.file.seek(SeekFrom::Start(start))?;
-        let mut bytes = vec![0; size as usize];
-        self.file.read_exact(&mut bytes)?;
+        let (row, bytes) = self.0.get(number)?;
         let image =
             image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)?.into_rgba8();
         Ok(Still {
             number,
             image,
             camera: row.camera,
-            digest: row.scene_sha256.clone(),
+            digest: row.scene_sha256,
         })
     }
 }
@@ -151,15 +128,24 @@ impl Reader {
     }
 
     pub fn seek(&mut self, script: &Script, number: u32, stop: &AtomicBool) -> Result<Still> {
-        let check = || -> Result<()> {
+        self.seek_checked(script, number, &mut || -> Result<()> {
             if stop.load(Ordering::Relaxed) {
                 return Err(
                     std::io::Error::new(std::io::ErrorKind::Interrupted, "Cancelled").into(),
                 );
             }
             Ok(())
-        };
+        })
+    }
+
+    pub fn seek_checked(
+        &mut self,
+        script: &Script,
+        number: u32,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<Still> {
         check()?;
+        ensure!(number < script.length, "preview frame outside film");
         let renderer = &mut self.renderer;
         let (index, local) = script.locate(number);
         let shot = &script.shots[index];
@@ -168,8 +154,8 @@ impl Reader {
             .as_ref()
             .is_none_or(|c| c.shot != index || c.next > local)
         {
-            let scene = Scene::new(shot)?;
-            renderer.stage(&scene);
+            let scene = Scene::load(shot, check)?;
+            renderer.stage(&scene, check)?;
             self.cursor = Some(Cursor {
                 scene,
                 next: 0,
@@ -180,13 +166,13 @@ impl Reader {
         loop {
             check()?;
             let f = c.next;
-            let frame = step(script, shot, &mut c.scene, f)?;
-            renderer.step(&c.scene, &frame);
+            let frame = advance(script, shot, &mut c.scene, f, check)?;
+            renderer.step(&c.scene, &frame, f == local, check)?;
             c.next += 1;
             if f == local {
                 return Ok(Still {
                     number,
-                    image: renderer.image(&c.scene, shot, &frame)?,
+                    image: renderer.image(&c.scene, shot, &frame, check)?,
                     camera: frame.cameras[0],
                     digest: frame.digest,
                 });
@@ -222,11 +208,18 @@ impl Worker {
         std::thread::spawn(move || {
             let mut preview = Preview::default();
             for request in requests {
-                let streaming = matches!(request, Request::Movie(_));
+                // Long CPU checks can advance hundreds of thousands of
+                // frames per second. Bound UI traffic independently of work.
+                let mut sent = std::time::Instant::now();
                 let mut last = None;
-                let progress = |n, total| -> Result<()> {
+                let progress = |n, total: u32| -> Result<()> {
                     ensure!(!stop.load(Ordering::Relaxed), "Cancelled");
-                    if last != Some(n) && (n % 4 == 0 || n + 1 >= total || streaming) {
+                    if last != Some(n)
+                        && (last.is_none()
+                            || n >= total.saturating_sub(1)
+                            || sent.elapsed() >= std::time::Duration::from_millis(40))
+                    {
+                        sent = std::time::Instant::now();
                         last = Some(n);
                         results
                             .send(Reply::Progress(n, total))

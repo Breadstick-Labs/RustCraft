@@ -205,12 +205,12 @@ Write UTF-8 text, one command per line. Blank lines are fine. `//` starts a comm
 | Command | Meaning |
 | --- | --- |
 | `film 1` | Required first line, apart from comments and blank lines. |
-| `fps RATE` | Integer frames per second, 1–120. Default 30. |
+| `fps RATE` | Positive integer frames per second. Default 30. Use a rate your encoder and player support. |
 | `size WIDTH HEIGHT` | Output dimensions in pixels. Default 1280 × 720. |
-| `shutter SAMPLES FRACTION` | 1–8 camera samples over a fraction of a frame, from 0 to 1. Default `1 0`. Try `3 0.55` for a moving camera. |
+| `shutter SAMPLES FRACTION` | A positive number of camera samples over a fraction of a frame, from 0 to 1. Default `1 0`. Try `3 0.55` for a moving camera. |
 | `start OFFSET` | Rotate the output so this frame in production order becomes output frame 0. Default 0. |
 | `shot NAME FRAMES` | Begin a uniquely named shot with a positive duration in frames. It ends at the next `shot` or end of file. |
-| `world SEED X Y Z [RADIUS]` | Required first command in each shot. Choose a nonnegative integer seed, a world cell as origin and a draw radius of 1–8 chunks. Default radius 6. |
+| `world SEED X Y Z [RADIUS]` | Required first command in each shot. Choose a nonnegative integer seed, a world cell as origin and a positive draw radius in chunks. Default radius 6. |
 
 Put film settings before the first shot. Each shot starts a fresh Uplands wilderness world. Actors, variables, effects and edits start over. To cut between views of the same action without resetting the world, use a `camera cut` key inside one shot.
 
@@ -224,8 +224,8 @@ Stage presets build in the order written, before any timed commands. `stage mead
 
 | Command | Meaning |
 | --- | --- |
-| `stage meadow RX RZ` | Half-width and half-depth in blocks, 1–40 each. |
-| `stage tree X Z HEIGHT` | Local trunk position and height, 3–24. Leave room for the canopy. |
+| `stage meadow RX RZ` | Positive half-width and half-depth in blocks, within the stage. |
+| `stage tree X Z HEIGHT` | Local trunk position and height, at least 3 blocks. Leave room for the canopy. |
 | `stage NAME` | Choose `ridge`, `grove`, `lot`, `cottage`, `interior`, `bridge`, `gate`, `farm` or `portal`. Use radius 3 or more for the bridge and 2 or more for the other named sets. |
 | `place X Y Z BLOCK` | Set an exact cell. Use `Air` to clear it silently. |
 | `fill X Y Z X2 Y2 Z2 BLOCK` | Fill a box including both corners. Give minimum coordinates first. |
@@ -233,7 +233,7 @@ Stage presets build in the order written, before any timed commands. `stage mead
 | `expect X Y Z BLOCK` | Check the exact state at that point in the script. A mismatch stops the take. |
 | `use X Y Z` | Toggle a wooden door, trapdoor or gate using the game’s interaction logic. |
 | `build cottage FRAMES` | Assemble the cottage over the given span. Start on `stage lot` and leave enough frames in the shot. |
-| `remesh N` | Set the shot’s geometry refresh interval, 1–60 frames. Default 1. Edits still run on time. Geometry refreshes on multiples of N and on the last frame. |
+| `remesh N` | Set the shot’s geometry refresh interval in whole frames, at least 1. Default 1. Edits still run on time. Geometry refreshes on multiples of N and on the last frame. |
 
 Use integer offsets for cells. For `BLOCK`, use an engine name like `Log` or a state number like `#7`. The **Items → Placed states** catalog lets you copy a state number. A stack is an inventory item with an ID and optional metadata, like `17` or `35:9`. Omitting metadata means zero. Use stacks with `hold`, `drop` and `meal`.
 
@@ -310,10 +310,17 @@ Use decimal numbers, parentheses, unary minus, `+`, `-`, `*`, `/` and remainder 
 
 For shutter sample `i` starting at 0, Studio evaluates `t = frame + (i + 0.5) * fraction / samples`. It evaluates camera and light at every sample and advances the cast once using the first sample. It renders each exposure at twice the output width and height and averages the samples before rounding. A seek replays earlier changes in that shot, including the actor history behind motion and debris.
 
-### Limits and fixes
+### Large scenes and long takes
 
-- Keep scripts within 512 KiB, a command within 2048 bytes, a film within 128 shots and 36,000 frames. A shot can have up to 32 players, 512 other actors and 64 stage commands. Keep the total number of cell edits across the film within two million.
-- Use 16–4096 pixels per side and at most 8,847,360 pixels per frame. A graphics adapter with lower texture or readback limits may require a smaller size.
+Start with a few frames of your busiest shot. For example, use `film crowd.shot sample --preview --range 0 11`. Inspect the front and back of the formation and time a second pass at full size. A crowd of players with equipment can need much more memory than the same number of identical creatures.
+
+Studio batches player and prop geometry and shares creature models. Costumes use one layer per style. The live server's player and entity counts do not apply to a film. You can keep adding shots, actors, stage commands, bindings and cell edits while the compiled scene and its working data fit. Each actor still needs its own name and pose. The staged encounter has a single dragon.
+
+- **Long scripts** open in editable pages. Use the page number or **Show line** to navigate. Apply, Check all and Save include every page. Split very long calculations with `let` before reaching 24 nested levels.
+- **Long takes** use 32-bit frame indices, up to 4,294,967,295 frames across the film. Timing expressions use single precision. For fine motion or shutter sampling, use shorter shots to reset `t` before its fractional precision drops. A range skips unrelated shots but still replays the history of its first selected frame.
+- **Disk space** matters for Prepare, PNG export and Compare. Studio keeps frame records and prepared images in temporary files, then removes them when the job or preview closes. Use ordinary Play or a streamed movie to avoid preparing a complete PNG sequence.
+- **Memory estimates** use a default budget of 1024 MiB per operation for source copies, compiled instructions, stage columns, image buffers and visible actor geometry. Actual process and driver memory can exceed the estimate. The stage grows with the square of its radius. To change the budget on a machine with room, set `RUSTCRAFT_STUDIO_MEMORY_MIB` to a positive whole number before starting Studio. For example, `RUSTCRAFT_STUDIO_MEMORY_MIB=2048 ./rustcraft-studio check crowd.shot` in a POSIX shell. Allow headroom for the OS, GPU and encoder.
+- **Resolution** starts at 16 pixels on each side. The GPU needs textures twice as wide and high and a buffer for aligned readback. Lower the dimensions on an adapter error. Above 64 shutter samples Studio uses a wider color buffer. More samples take more time, and very close shutter times can coincide at single precision.
 - World origins allow X and Z within ±1,000,000 and Y from 0 through 127. Keep edits inside the world height and within `16 × radius` blocks of the origin on X and Z. Leave vertical room for the whole stage.
 - For a camera error, inspect the reported local frame and the keys on either side. Move the eye, add an intermediate key or make a cut through an obstacle. For an unknown block or stack, copy the correct key from **Items**.
 - If a movie fails to save, check that FFmpeg supports the [encoder for your format](studio-video.md#choose-an-export). Choose a writable folder and check free space on both the system drive and the destination drive. You can save a movie alongside other files.

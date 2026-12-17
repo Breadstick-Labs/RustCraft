@@ -131,6 +131,15 @@ impl Burst {
         }
     }
 
+    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    pub(super) fn capture_bytes(&self) -> (u64, u64) {
+        // All live fragments can be visible together immediately after a break.
+        let retained =
+            std::mem::size_of::<Self>() + self.shards.capacity() * std::mem::size_of::<Shard>();
+        let upload = self.shards.len() * std::mem::size_of::<Chip>();
+        (retained as u64, upload as u64)
+    }
+
     pub fn active(&self, tick: u64) -> bool {
         (self.tick..self.tick.saturating_add(LIFETIME)).contains(&tick)
     }

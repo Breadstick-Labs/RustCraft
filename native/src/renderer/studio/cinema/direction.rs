@@ -15,7 +15,8 @@ pub(super) struct Scene {
     pub encounter: rustcraft_survival::encounter::View,
     pub courting: Vec<u64>,
     pub viewer: Option<Peer>,
-    skins: Vec<Option<Vec<u8>>>,
+    pub skins: Vec<(&'static str, Vec<u8>)>,
+    pub layers: Vec<u32>,
     // Only visible consecutive poses contribute to the model's facing.
     motion: Vec<Option<(Vec3, Vec3)>>,
     dirty: BTreeSet<ChunkPos>,
@@ -45,7 +46,12 @@ fn tick(frame: u32, fps: u32) -> u64 {
 }
 
 impl Scene {
+    #[cfg(test)]
     pub fn new(shot: &Shot) -> Result<Self> {
+        Self::load(shot, &mut || Ok(()))
+    }
+
+    pub fn load(shot: &Shot, check: &mut dyn FnMut() -> Result<()>) -> Result<Self> {
         let origin = shot.origin;
         let mut scene = Self {
             world: World::with_generator(shot.seed, Generator::WILDERNESS),
@@ -57,6 +63,7 @@ impl Scene {
             courting: vec![],
             viewer: None,
             skins: vec![],
+            layers: vec![],
             motion: vec![None; shot.cast.len()],
             dirty: BTreeSet::new(),
             trace: Sha256::new(),
@@ -70,6 +77,7 @@ impl Scene {
                     x: center.x + x,
                     z: center.z + z,
                 };
+                check()?;
                 scene.world.column(pos);
                 if x.abs() <= radius && z.abs() <= radius {
                     scene.order.push(pos);
@@ -78,9 +86,10 @@ impl Scene {
         }
         scene
             .order
-            .sort_by_key(|p| (p.x - center.x).pow(2) + (p.z - center.z).pow(2));
+            .sort_by_key(|p| i64::from(p.x - center.x).pow(2) + i64::from(p.z - center.z).pow(2));
         for &set in &shot.sets {
-            scene.build(set);
+            check()?;
+            scene.build(set, check)?;
         }
 
         // Fingerprint actual voxels (including the lighting border), not their
@@ -95,6 +104,7 @@ impl Scene {
         let mut row = Vec::with_capacity(WIDTH * HEIGHT * WIDTH * 2);
         for x in center.x - radius - 1..=center.x + radius + 1 {
             for z in center.z - radius - 1..=center.z + radius + 1 {
+                check()?;
                 let col = scene.world.loaded(ChunkPos { x, z }).unwrap();
                 row.clear();
                 for y in 0..HEIGHT {
@@ -106,14 +116,17 @@ impl Scene {
             }
         }
         for role in &shot.cast {
-            scene.skins.push(if let Part::Player(style) = role.part {
+            check()?;
+            if let Part::Player(style) = role.part {
                 scene
                     .trace
                     .update(serde_json::to_vec(&(&role.name, style))?);
-                Some(skin::load(Path::new(""), style)?.into_raw())
-            } else {
-                None
-            });
+                if !scene.skins.iter().any(|(name, _)| *name == style) {
+                    scene
+                        .skins
+                        .push((style, skin::load(Path::new(""), style)?.into_raw()));
+                }
+            }
         }
         Ok(scene)
     }
@@ -125,10 +138,16 @@ impl Scene {
         self.dirty.insert(pos);
     }
 
-    fn edit(&mut self, cue: &Cue, frame: &mut Frame) -> Result<()> {
+    fn edit(
+        &mut self,
+        cue: &Cue,
+        frame: &mut Frame,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<()> {
         match *cue {
             Cue::Paint(lo, hi, b) => {
                 for x in lo.x..=hi.x {
+                    check()?;
                     for y in lo.y..=hi.y {
                         for z in lo.z..=hi.z {
                             let p = self.origin + IVec3::new(x, y, z);
@@ -180,7 +199,13 @@ impl Scene {
         Ok(())
     }
 
-    pub fn advance(&mut self, film: &Script, shot: &Shot, f: u32) -> Result<Frame> {
+    pub fn advance(
+        &mut self,
+        film: &Script,
+        shot: &Shot,
+        f: u32,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<Frame> {
         ensure!(
             f == self.next && f < shot.length,
             "expected next local frame {}",
@@ -196,7 +221,7 @@ impl Scene {
         };
         if let Some(cues) = shot.events.get(&f) {
             for (line, cue) in cues {
-                self.edit(cue, &mut frame)
+                self.edit(cue, &mut frame, check)
                     .with_context(|| format!("line {line}"))?;
             }
         }
@@ -213,8 +238,9 @@ impl Scene {
         }
 
         let mut vars = Vec::with_capacity(shot.vars.len() + expr::BUILTINS.len());
-        let mut costumes = vec![];
+        self.layers.clear();
         for sample in 0..film.samples {
+            check()?;
             let t = f as f32 + (sample as f32 + 0.5) * film.shutter / film.samples as f32;
             vars.clear();
             vars.extend([
@@ -224,7 +250,10 @@ impl Scene {
                 frame.tick as f32,
                 std::f32::consts::PI,
             ]);
-            for binding in &shot.vars {
+            for (i, binding) in shot.vars.iter().enumerate() {
+                if i.is_multiple_of(1024) {
+                    check()?;
+                }
                 match binding {
                     script::Binding::Scalar(e) => vars.push(e.eval(&vars)?),
                     script::Binding::SinCos(e) => {
@@ -236,21 +265,24 @@ impl Scene {
                 }
             }
             if sample == 0 {
-                self.actors(shot, f, film.fps, &vars, &mut costumes)?;
+                self.actors(shot, f, film.fps, &vars, check)?;
             }
-            frame.cameras.push(self.camera(shot, &vars)?);
+            frame.cameras.push(self.camera(shot, f, &vars)?);
         }
         // A cumulative digest retains past movement, debris and delayed remesh
         // history even when an export writes just one frame.
-        self.trace.update(serde_json::to_vec(&(
-            f,
-            frame.tick,
-            &frame.cameras,
-            &self.peers,
-            &self.viewer,
-            &self.life.entities,
-            &self.courting,
-        ))?);
+        serde_json::to_writer(
+            &mut self.trace,
+            &(
+                f,
+                frame.tick,
+                &frame.cameras,
+                &self.peers,
+                &self.viewer,
+                &self.life.entities,
+                &self.courting,
+            ),
+        )?;
         // Keep existing film fingerprints unchanged when no encounter is staged.
         if self.encounter.dragon.is_some() || !self.encounter.eyes.is_empty() {
             self.trace.update(b"\0encounter\0");
@@ -261,9 +293,6 @@ impl Scene {
             self.trace.update(b.state_id().to_le_bytes());
         }
         frame.digest = hex::encode(self.trace.clone().finalize());
-        for (peer, i) in self.peers.iter_mut().zip(costumes) {
-            peer.skin.clone_from(&self.skins[i]);
-        }
         Ok(frame)
     }
 
@@ -273,7 +302,7 @@ impl Scene {
         frame: u32,
         fps: u32,
         vars: &[f32],
-        costumes: &mut Vec<usize>,
+        check: &mut dyn FnMut() -> Result<()>,
     ) -> Result<()> {
         self.peers.clear();
         self.viewer = None;
@@ -283,6 +312,9 @@ impl Scene {
         self.courting.clear();
         let mut id = 0;
         for (i, role) in shot.cast.iter().enumerate() {
+            if i.is_multiple_of(1024) {
+                check()?;
+            }
             let pov = shot.pov.is_some_and(|(index, _)| index == i);
             if matches!(role.part, Part::Entity(_)) {
                 id += 1;
@@ -292,7 +324,7 @@ impl Scene {
                 ensure!(!pov, "cannot hide the pov player");
                 continue;
             }
-            let [x, y, z, yaw, pitch] = role.pose.sample(vars)?;
+            let [x, y, z, yaw, pitch] = role.pose.sample(frame, vars)?;
             let local = vec3(x, y, z);
             ensure!(
                 local.is_finite()
@@ -304,7 +336,7 @@ impl Scene {
                 role.name
             );
             match role.part {
-                Part::Player(_) => {
+                Part::Player(style) => {
                     let mut peer = role.player(self.origin, frame, fps, vars)?;
                     peer.feet = (self.origin.as_vec3() + CENTER + local).to_array();
                     peer.yaw = yaw;
@@ -326,7 +358,12 @@ impl Scene {
                         );
                         self.viewer = Some(peer);
                     } else {
-                        costumes.push(i);
+                        let layer = self
+                            .skins
+                            .iter()
+                            .position(|(name, _)| *name == style)
+                            .context("missing stage costume")?;
+                        self.layers.push(layer as u32 + 2);
                         self.peers.push(peer);
                     }
                 }
@@ -398,9 +435,9 @@ impl Scene {
         Ok(())
     }
 
-    fn camera(&self, shot: &Shot, vars: &[f32]) -> Result<Camera> {
+    fn camera(&self, shot: &Shot, frame: u32, vars: &[f32]) -> Result<Camera> {
         let (eye, aim, fov) = if let Some((index, fov)) = shot.pov {
-            let [x, y, z, yaw, pitch] = shot.cast[index].pose.sample(vars)?;
+            let [x, y, z, yaw, pitch] = shot.cast[index].pose.sample(frame, vars)?;
             let mut player = rustcraft_voxel::player::Player::new(shot.seed);
             player.feet = (CENTER + vec3(x, y, z)).to_array();
             player.yaw = yaw;
@@ -408,20 +445,21 @@ impl Scene {
             player.sneaking = self.viewer.as_ref().unwrap().sneak;
             (player.eye(), player.eye() + player.forward(), fov)
         } else {
-            let [x, y, z, a, b, c, fov] = shot.camera.sample(vars)?;
+            let [x, y, z, a, b, c, fov] = shot.camera.sample(frame, vars)?;
             (vec3(x, y, z) + CENTER, vec3(a, b, c) + CENTER, fov)
         };
         let clock = if shot.clock.is_empty() {
             6000.
         } else {
-            shot.clock.sample(vars)?[0]
+            shot.clock.sample(frame, vars)?[0]
         };
         ensure!((0.0..=16_777_216.).contains(&clock), "clock out of range");
         check_fov(fov)?;
         ensure!(
             eye.is_finite()
                 && aim.is_finite()
-                && eye.abs().max_element() <= 512.
+                && eye.abs().max_element()
+                    <= ((shot.radius + 1) * WIDTH as i32).max(HEIGHT as i32) as f32
                 && aim.abs().max_element() <= 1_000_000.
                 && (aim - eye).length_squared() > 1e-10,
             "invalid camera direction (use different eye and aim points)"
@@ -443,7 +481,7 @@ impl Scene {
         let daylight = if shot.daylight.is_empty() {
             rustcraft_survival::environment::Weather::Clear.daylight(clock as u64)
         } else {
-            shot.daylight.sample(vars)?[0]
+            shot.daylight.sample(frame, vars)?[0]
         };
         ensure!(
             (0.0..=1.).contains(&daylight),

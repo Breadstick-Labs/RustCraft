@@ -126,7 +126,6 @@ fn examples_are_read_only_and_bad_edits_are_recoverable() -> Result<()> {
         json!({"name":"example:unknown"}),
         json!({"name":"thing.shot"}),
         json!({"source":"bad syntax"}),
-        json!({"source":"a".repeat(script::MAX_SOURCE+1)}),
         json!({"name":"example:flight","edits":[{"find":"at ","replace":""}]}),
         json!({"name":"example:flight","edits":[{"find":"absent","replace":"a"}]}),
         json!({"source":"aaa","edits":[{"find":"aa","replace":"a"}]}),
@@ -320,11 +319,62 @@ fn mcp_preview_matches_the_film_at_the_hatch() -> Result<()> {
             ..Default::default()
         },
         |_, _| Ok(()),
-        |_, _| Ok(()),
+        |_, _| Ok(vec![]),
     )?;
-    for (i, row) in rows.iter().enumerate() {
-        assert_eq!(previews[i].0, row.scene_sha256);
-        assert_eq!(previews[i].1, row.rgba_sha256);
+    assert_eq!(rows.count, 2);
+    for (i, preview) in previews[..2].iter().enumerate() {
+        let (row, _) = rows.get(i as u32)?;
+        assert_eq!(preview.0, row.scene_sha256);
+        assert_eq!(preview.1, row.rgba_sha256);
     }
+    Ok(())
+}
+
+#[test]
+fn read_and_edit_a_shared_script_larger_than_the_transport() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let art = Art::default();
+    let mut server = Server::new(Default::default(), &art, Some(tmp.path()))?;
+    connect(&mut server);
+    let name = "Crowd.shot";
+    let original = format!(
+        "//{}🦊{}\n{STARTER}",
+        "a".repeat(512 * 1024 - 3),
+        "ø".repeat(MAX_LINE / 2)
+    );
+    fs::write(tmp.path().join(name), &original)?;
+    let mut source = String::new();
+    let hash = hash(original.as_bytes());
+    loop {
+        let reply = call(
+            &mut server,
+            "read_script",
+            json!({"name":name,"offset":source.len()}),
+        )?;
+        assert_eq!(reply["sha256"], hash);
+        source.push_str(reply["source"].as_str().unwrap());
+        if reply["next_offset"].is_null() {
+            break;
+        }
+        assert_eq!(reply["next_offset"], source.len());
+    }
+    assert_eq!(source, original);
+    let reply = invoke(
+        &mut server,
+        "read_script",
+        json!({"name":name,"offset":512*1024}),
+    );
+    assert_eq!(reply["result"]["isError"], true);
+    let saved = call(
+        &mut server,
+        "save_script",
+        json!({"name":name,"destination":name,
+        "expected_sha256":hash,"edits":[{"find":"shot Bench","replace":"shot Cast"}]}),
+    )?;
+    assert_eq!(saved["saved"], name);
+    assert_eq!(
+        fs::read_to_string(tmp.path().join(name))?,
+        original.replace("shot Bench", "shot Cast")
+    );
     Ok(())
 }

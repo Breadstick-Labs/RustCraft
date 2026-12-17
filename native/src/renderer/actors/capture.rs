@@ -1,0 +1,217 @@
+//! A fixed-rate shot has no local peer and no between-packet translation.
+//! Draw it in order without consuming network skin slots or offset uniforms.
+use super::*;
+use anyhow::{Result, ensure};
+
+type Mesh = Option<(wgpu::Buffer, u32)>;
+
+#[derive(Default)]
+pub(super) struct Cast {
+    gait: Vec<Gait>,
+    meshes: Vec<Mesh>,
+    written: usize,
+    bytes: u64,
+}
+
+impl Cast {
+    fn flush(
+        &mut self,
+        vertices: &mut Vec<Vertex>,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        budget: u64,
+    ) -> Result<()> {
+        if vertices.is_empty() {
+            return Ok(());
+        }
+        let bytes = std::mem::size_of_val(vertices.as_slice()) as u64;
+        let size = bytes.next_power_of_two();
+        ensure!(
+            size <= device.limits().max_buffer_size,
+            "Actor batch needs {size} bytes, above this GPU's buffer limit"
+        );
+        if self.meshes.len() == self.written {
+            self.meshes.push(None);
+        }
+        let mesh = &mut self.meshes[self.written];
+        self.bytes = self
+            .bytes
+            .saturating_add(mesh.as_ref().map_or(size, |(b, _)| b.size().max(size)));
+        ensure!(
+            self.bytes <= budget,
+            "Visible actor geometry exceeds the {} MiB Studio budget. Hide distant actors or raise RUSTCRAFT_STUDIO_MEMORY_MIB if memory permits.",
+            budget >> 20
+        );
+        super::super::upload_mesh(mesh, vertices, device, queue);
+        vertices.clear();
+        self.written += 1;
+        Ok(())
+    }
+
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, pipelines: &Pipelines) {
+        pass.set_pipeline(&pipelines.actors);
+        for (buffer, count) in self.meshes.iter().flatten() {
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..*count, 0..1);
+        }
+    }
+}
+
+impl Actors {
+    // Record all simultaneous breaks without evicting an earlier one from
+    // the interactive effects queue. Use the light before the terrain edit.
+    pub(in crate::renderer) fn capture_effects(
+        &mut self,
+        device: &wgpu::Device,
+        columns: &Columns,
+        effects: &[([i32; 3], rustcraft_voxel::Block)],
+        tick: u64,
+        budget: u64,
+    ) -> Result<u64> {
+        self.bursts.retain(|b| b.active(tick));
+        let (mut heap, mut chips) = (0u64, 0u64);
+        for burst in &self.bursts {
+            let (retained, upload) = burst.capture_bytes();
+            heap += retained;
+            chips += upload;
+        }
+        for &(cell, block) in effects {
+            let burst = Burst::new(cell, block, tick, None, columns);
+            let (retained, upload) = burst.capture_bytes();
+            heap += retained;
+            chips += upload;
+            ensure!(
+                heap + chips <= budget,
+                "Debris exceeds the Studio memory budget. Stagger the breaks or raise RUSTCRAFT_STUDIO_MEMORY_MIB."
+            );
+            self.bursts.push_back(burst);
+        }
+        let buffer = chips.next_power_of_two();
+        ensure!(
+            buffer <= device.limits().max_buffer_size,
+            "Debris exceeds the GPU buffer limit. Stagger the breaks."
+        );
+        budget.checked_sub(heap + chips + buffer)
+            .ok_or_else(|| anyhow::anyhow!("Debris exceeds the Studio memory budget. Stagger the breaks or raise RUSTCRAFT_STUDIO_MEMORY_MIB."))
+    }
+
+    // A seek needs the same gait, heading and first-seen model order, but
+    // none of the large avatar, shadow or item meshes for unexposed frames.
+    pub(in crate::renderer) fn skip_frame(
+        &mut self,
+        device: &wgpu::Device,
+        columns: &Columns,
+        frame: ActorFrame<'_>,
+    ) {
+        self.capture
+            .gait
+            .resize_with(frame.peers.len(), Gait::default);
+        for (gait, peer) in self.capture.gait.iter_mut().zip(frame.peers) {
+            gait.sample(&peer.name, peer.feet, 1.);
+        }
+        self.contacts.clear();
+        self.begin_entities();
+        for entity in frame.entities {
+            if let Some(key) = CreatureModel::of(entity) {
+                self.instance_creature(device, columns, &frame, entity, key);
+            } else if matches!(entity.body, Body::Drop(_)) {
+                let (pos, _) = collections::pose(entity.at, entity.id, frame.tick);
+                let (motion, _) =
+                    Motion::pickup(self.previous_motion.get(&entity.id).copied(), pos);
+                self.motion.insert(entity.id, motion);
+            }
+        }
+    }
+
+    pub(in crate::renderer) fn capture_frame(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        columns: &Columns,
+        layers: &[u32],
+        budget: u64,
+        frame: ActorFrame<'_>,
+    ) -> Result<()> {
+        let limit = device.limits().max_buffer_size;
+        let instances = std::mem::size_of::<Instance>() as u64 * frame.entities.len() as u64;
+        ensure!(
+            instances <= limit && instances <= budget && frame.entities.len() <= u32::MAX as usize,
+            "Creature transforms need {instances} bytes. This GPU supports {limit} per buffer."
+        );
+        if instances > self.instance_buffer.size() {
+            self.instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Studio creature transforms"),
+                size: instances,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        self.contacts.clear();
+        let mut vertices = std::mem::take(&mut self.actor_vertices);
+        vertices.clear();
+        self.capture.written = 0;
+        self.capture.bytes = instances;
+        self.capture
+            .gait
+            .resize_with(frame.peers.len(), Gait::default);
+        // Flush only between whole models, keeping CPU staging small and
+        // every vertex_index-based quad aligned at the start of a draw.
+        let chunk = (4 << 20) / std::mem::size_of::<Vertex>();
+        ensure!(frame.peers.len() == layers.len(), "missing player costume");
+        for (i, (peer, &layer)) in frame.peers.iter().zip(layers).enumerate() {
+            let (last, stride) = self.capture.gait[i].sample(&peer.name, peer.feet, 1.);
+            let start = vertices.len();
+            avatars::append_peer(&mut vertices, peer, layer, stride);
+            if let Some((head, _)) = peer.gesture.bed {
+                columns.illuminate(&mut vertices[start..], head.map(|v| v as f32 + 0.5));
+            } else {
+                columns.illuminate(&mut vertices[start..], peer.feet);
+                self.contacts.add(frame.world, peer.feet, last, 0.44);
+            }
+            if vertices.len() >= chunk {
+                self.capture.flush(&mut vertices, device, queue, budget)?;
+            }
+        }
+        self.begin_entities();
+        for entity in frame.entities {
+            self.append_entity(&mut vertices, device, columns, &frame, entity, false);
+            if vertices.len() >= chunk {
+                self.capture.flush(&mut vertices, device, queue, budget)?;
+            }
+        }
+        for (center, kind) in spawners::nearby(&frame) {
+            spawners::model(
+                &mut vertices,
+                columns,
+                kind,
+                center,
+                frame.tick,
+                self.ornate,
+            );
+            if vertices.len() >= chunk {
+                self.capture.flush(&mut vertices, device, queue, budget)?;
+            }
+        }
+        crate::ending::mesh_with_style(
+            &mut vertices,
+            frame.encounter,
+            frame.world.seed(),
+            self.ornate,
+        );
+        crate::field_art::mesh(&mut vertices, frame.furnishings, frame.tick, |out, p| {
+            columns.illuminate(out, p)
+        });
+        self.capture.flush(&mut vertices, device, queue, budget)?;
+        self.capture.meshes.truncate(self.capture.written);
+        self.actor_vertices = vertices;
+        let contacts = self.contacts.buffer_size();
+        ensure!(
+            contacts <= limit && self.capture.bytes.saturating_add(contacts) <= budget,
+            "Actor contact shadows need {contacts} more bytes. Reduce the visible cast or check the GPU and Studio budgets."
+        );
+        self.contacts.upload(device, queue);
+        self.upload_instances(queue);
+        self.upload_chips(device, queue, frame.tick);
+        Ok(())
+    }
+}

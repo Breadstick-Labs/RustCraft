@@ -2,6 +2,8 @@
 //! files, host functions, wall time or random state.
 use anyhow::{Context, Result, bail, ensure};
 
+pub(super) type Names = std::collections::BTreeMap<String, usize>;
+
 pub(super) const BUILTINS: [&str; 5] = ["t", "u", "frame", "tick", "pi"];
 
 pub(super) struct Expr {
@@ -23,8 +25,8 @@ pub(super) fn ease(x: f32) -> f32 {
 
 impl Expr {
     pub(super) fn eval(&self, vars: &[f32]) -> Result<f32> {
-        // The compiler emits postfix instructions and limits expression size.
-        let mut stack = [0_f32; 128];
+        // Only nesting consumes evaluation stack. A flat sum can be arbitrarily long.
+        let mut stack = [0_f32; 24];
         let mut n = 0;
         for op in &self.code {
             let value = match *op {
@@ -44,6 +46,11 @@ impl Expr {
                 "line {}: non-finite expression (check division by zero)",
                 self.line
             );
+            ensure!(
+                n < stack.len(),
+                "line {}: expression stack overflow",
+                self.line
+            );
             stack[n] = value;
             n += 1;
         }
@@ -53,7 +60,7 @@ impl Expr {
 
 struct Parser<'a> {
     text: &'a str,
-    vars: &'a [String],
+    vars: &'a Names,
     code: Vec<Op>,
 }
 
@@ -120,8 +127,8 @@ impl Parser<'_> {
             } else {
                 let slot = self
                     .vars
-                    .iter()
-                    .position(|v| v == name)
+                    .get(name)
+                    .copied()
                     .with_context(|| format!("unknown name '{name}'"))?;
                 self.code.push(Op::Read(slot));
             }
@@ -148,7 +155,7 @@ impl Parser<'_> {
 }
 
 /// Commas separate components. A bar can group coordinates for readability.
-pub(super) fn parse<const N: usize>(line: usize, text: &str, vars: &[String]) -> Result<[Expr; N]> {
+pub(super) fn parse<const N: usize>(line: usize, text: &str, vars: &Names) -> Result<[Expr; N]> {
     let mut p = Parser {
         text,
         vars,
@@ -163,10 +170,6 @@ pub(super) fn parse<const N: usize>(line: usize, text: &str, vars: &[String]) ->
             );
         }
         p.expression(0, 0)?;
-        ensure!(
-            p.code.len() <= 128,
-            "expression too long, split it with 'let'"
-        );
         values.push(Expr {
             line,
             code: std::mem::take(&mut p.code),

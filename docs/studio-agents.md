@@ -64,7 +64,9 @@ Check, preview and save take either a `name` or a complete `source` string. For 
 
 Repeat the same arguments with `"frame": 54` for `preview_frame`, then with `"destination": "First Flight red.shot"` for `save_script`. To replace an existing file, first read the **destination** and include its current `expected_sha256` using the returned `sha256`. If it changed, read it again and review the difference. A failed rehearsal leaves the destination intact.
 
-Use plain filenames such as `Take 2.shot` in one existing local folder. Subfolders, hidden files, symlinks and other extensions are excluded. Use letters, numbers, spaces, underscores, hyphens, parentheses and single dots. The source limit is 512 KiB. The server processes one UTF-8 JSON-RPC message per line, up to 4 MiB. Tools cannot run shell commands, start a movie encoder, delete a file or control an open Studio window.
+Use plain filenames such as `Take 2.shot` in one existing local folder. Subfolders, hidden files, symlinks and other extensions are excluded. Use letters, numbers, spaces, underscores, hyphens, parentheses and single dots. The server processes one UTF-8 JSON-RPC message per line, up to 4 MiB. For a larger film, place the file in that folder, reference it by `name` and send small `edits`. Each `read_script` response contains up to 512 KiB. Use its `next_offset` as the next request's `offset` in UTF-8 bytes until it is null. If the whole-file SHA-256 changes during the read, start again.
+
+The host controls the [Studio memory budget](shot-scripting.md#large-scenes-and-long-takes). A rehearsal or preview checks for timeout during staging and replay, with a default of 120 seconds. For a longer check set `RUSTCRAFT_STUDIO_MCP_SECONDS` to a positive whole number in the server environment. A timeout leaves the destination untouched. Retry with a shorter shot or a longer host timeout. Tools cannot run shell commands, start a movie encoder, delete a file or control an open Studio window.
 
 ## Without MCP
 

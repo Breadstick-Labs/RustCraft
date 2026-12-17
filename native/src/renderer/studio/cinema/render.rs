@@ -24,55 +24,110 @@ impl Renderer {
             .upload(&self.state.device, pos, &mesh, light);
     }
 
-    pub fn stage(&mut self, scene: &Scene) {
+    pub fn stage(&mut self, scene: &Scene, check: &mut dyn FnMut() -> Result<()>) -> Result<()> {
         self.gpu.clear();
+        for (i, (_, skin)) in scene.skins.iter().enumerate() {
+            self.gpu
+                .bindings
+                .upload_skin(&self.state.queue, i as u32 + 2, skin);
+        }
         for &pos in &scene.order {
+            check()?;
             self.upload(&scene.world, pos);
         }
         self.gpu.columns.set_order(scene.order[0], &scene.order);
+        Ok(())
     }
 
     // Skipped PNGs must still advance the gait, entity history and bursts.
-    pub fn step(&mut self, scene: &Scene, frame: &Frame) {
-        for &(p, b) in &frame.effects {
-            self.gpu.block_effect(p, b, frame.tick, None);
-        }
+    pub fn step(
+        &mut self,
+        scene: &Scene,
+        frame: &Frame,
+        expose: bool,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<()> {
+        let budget = self.gpu.actors.capture_effects(
+            &self.state.device,
+            &self.gpu.columns,
+            &frame.effects,
+            frame.tick,
+            capacity::limit()?,
+        )?;
         for &pos in &frame.refresh {
+            check()?;
             self.upload(&scene.world, pos);
         }
         let (device, queue) = (&self.state.device, &self.state.queue);
-        self.gpu.update_actors(
-            device,
-            queue,
-            ActorFrame {
-                peers: &scene.peers,
-                entities: &scene.life.entities,
-                courting: &scene.courting,
-                leads: &[],
-                notes: &[],
-                listener: (Vec3::from(frame.cameras[0].eye) + scene.origin.as_vec3()).to_array(),
-                view_yaw: 0.,
-                encounter: &scene.encounter,
-                furnishings: &scene.life.furnishings,
-                tick: frame.tick,
-                world: &scene.world,
-            },
-        );
-        queue.submit([]);
+        let actors = ActorFrame {
+            peers: &scene.peers,
+            entities: &scene.life.entities,
+            courting: &scene.courting,
+            leads: &[],
+            notes: &[],
+            listener: (Vec3::from(frame.cameras[0].eye) + scene.origin.as_vec3()).to_array(),
+            view_yaw: 0.,
+            encounter: &scene.encounter,
+            furnishings: &scene.life.furnishings,
+            tick: frame.tick,
+            world: &scene.world,
+        };
+        if expose {
+            self.gpu.actors.capture_frame(
+                device,
+                queue,
+                &self.gpu.columns,
+                &scene.layers,
+                budget,
+                actors,
+            )?;
+            queue.submit([]);
+        } else {
+            self.gpu
+                .actors
+                .skip_frame(device, &self.gpu.columns, actors);
+        }
+        Ok(())
     }
 
-    pub fn image(&mut self, scene: &Scene, shot: &Shot, frame: &Frame) -> Result<image::RgbaImage> {
+    pub fn image(
+        &mut self,
+        scene: &Scene,
+        shot: &Shot,
+        frame: &Frame,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<image::RgbaImage> {
+        // Each sample contributes at most 4 × 255. Keep the common case
+        // small, then widen before the sum (including rounding) can overflow.
+        if frame.cameras.len() <= 64 {
+            self.resolve::<u16>(scene, shot, frame, check)
+        } else {
+            self.resolve::<u64>(scene, shot, frame, check)
+        }
+    }
+
+    fn resolve<T>(
+        &mut self,
+        scene: &Scene,
+        shot: &Shot,
+        frame: &Frame,
+        check: &mut dyn FnMut() -> Result<()>,
+    ) -> Result<image::RgbaImage>
+    where
+        T: Copy + From<u16> + Into<u64> + std::ops::AddAssign,
+    {
         let w = self.film.color.width() / 2;
         let h = self.film.color.height() / 2;
-        let mut sum = vec![0_u16; (w * h * 4) as usize];
+        let mut sum = vec![T::from(0); (w * h * 4) as usize];
         for &camera in &frame.cameras {
+            check()?;
             self.draw(scene, shot, camera)?;
             self.film.expose(&mut sum);
         }
-        let samples = frame.cameras.len() as u16;
+        let samples = frame.cameras.len() as u64;
         let bytes = sum
             .into_iter()
-            .map(|n| ((n + 2 * samples) / (4 * samples)) as u8)
+            .map(|n| ((n.into() + 2 * samples) / (4 * samples)) as u8)
             .collect();
         image::RgbaImage::from_raw(w, h, bytes).context("invalid readback size")
     }
@@ -118,8 +173,12 @@ impl Renderer {
             }
         });
         let scene = Landscape {
-            view: Mat4::perspective_rh(fov.to_radians(), aspect, 0.045, 200.)
-                * view
+            view: Mat4::perspective_rh(
+                fov.to_radians(),
+                aspect,
+                0.045,
+                (shot.radius as f32 * 24.).max(200.),
+            ) * view
                 * Mat4::from_translation(-take.origin.as_vec3()),
             eye: eye + take.origin.as_vec3(),
             clock,
@@ -222,7 +281,7 @@ impl Film {
 
     // Four spatial samples per exposure. Sum before rounding so all
     // shutter times contribute equally to the resolved pixel.
-    fn expose(&self, sum: &mut [u16]) {
+    fn expose<T: From<u16> + std::ops::AddAssign>(&self, sum: &mut [T]) {
         let pitch = self.pitch as usize;
         let width = self.color.width() as usize * 4;
         {
@@ -240,10 +299,12 @@ impl Film {
                 {
                     let bottom = &rows[pitch + pair * 8..];
                     for c in 0..4 {
-                        out[c] += u16::from(top[c])
-                            + u16::from(top[c + 4])
-                            + u16::from(bottom[c])
-                            + u16::from(bottom[c + 4]);
+                        out[c] += T::from(
+                            u16::from(top[c])
+                                + u16::from(top[c + 4])
+                                + u16::from(bottom[c])
+                                + u16::from(bottom[c + 4]),
+                        );
                     }
                 }
             }

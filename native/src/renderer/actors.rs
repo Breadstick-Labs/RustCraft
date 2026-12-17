@@ -1,5 +1,7 @@
 //! Batch shared creature models separately from dynamic geometry such as
 //! players, world items and block particles.
+#[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+mod capture;
 mod collections;
 mod leads;
 mod signals;
@@ -232,6 +234,8 @@ pub(super) struct Actors {
     // submission in first-appearance order for coincident surfaces.
     #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
     capture_order: Option<Vec<CreatureModel>>,
+    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    capture: capture::Cast,
     motion: HashMap<u64, Motion>,
     previous_motion: HashMap<u64, Motion>,
     offsets: Vec<[f32; 4]>,
@@ -257,6 +261,8 @@ impl Actors {
             sampled: Instant::now(),
             #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
             capture_order: None,
+            #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+            capture: Default::default(),
             motion: HashMap::new(),
             previous_motion: HashMap::new(),
             offsets: Vec::new(),
@@ -337,12 +343,7 @@ impl Actors {
         }
         self.sampled = Instant::now();
         self.upload_instances(queue);
-        self.chips.clear();
-        self.bursts.retain(|b| b.active(frame.tick));
-        for burst in &self.bursts {
-            burst.append(&mut self.chips, frame.tick);
-        }
-        super::upload_mesh(&mut self.chip_buffer, &self.chips, device, queue);
+        self.upload_chips(device, queue, frame.tick);
         self.contacts.upload(device, queue);
         crate::ending::mesh_with_style(
             &mut vertices,
@@ -355,6 +356,15 @@ impl Actors {
         });
         self.actor_vertices = vertices;
         super::upload_mesh(&mut self.dynamic_mesh, &self.actor_vertices, device, queue);
+    }
+
+    fn upload_chips(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, tick: u64) {
+        self.chips.clear();
+        self.bursts.retain(|b| b.active(tick));
+        for burst in &self.bursts {
+            burst.append(&mut self.chips, tick);
+        }
+        super::upload_mesh(&mut self.chip_buffer, &self.chips, device, queue);
     }
 
     fn append_peers(
@@ -420,19 +430,36 @@ impl Actors {
         columns: &Columns,
         frame: &ActorFrame<'_>,
     ) {
+        self.begin_entities();
+        for entity in frame.entities.iter().take(MAX_ACTORS) {
+            self.append_entity(vertices, device, columns, frame, entity, true);
+        }
+    }
+
+    fn begin_entities(&mut self) {
         std::mem::swap(&mut self.previous_motion, &mut self.motion);
         self.motion.clear();
         for herd in self.creature_models.values_mut() {
             herd.instances.clear();
         }
+    }
 
-        for entity in frame.entities.iter().take(MAX_ACTORS) {
-            if let Some(key) = CreatureModel::of(entity) {
-                let previous = self.instance_creature(device, columns, frame, entity, key);
-                if frame.courting.binary_search(&entity.id).is_ok() && entity.health > 0 {
-                    let start = vertices.len();
-                    courtship_marker(vertices, entity, frame.tick, frame.view_yaw);
-                    columns.illuminate(&mut vertices[start..], entity.at);
+    fn append_entity(
+        &mut self,
+        vertices: &mut Vec<Vertex>,
+        device: &wgpu::Device,
+        columns: &Columns,
+        frame: &ActorFrame<'_>,
+        entity: &Entity,
+        blend: bool,
+    ) {
+        if let Some(key) = CreatureModel::of(entity) {
+            let previous = self.instance_creature(device, columns, frame, entity, key);
+            if frame.courting.binary_search(&entity.id).is_ok() && entity.health > 0 {
+                let start = vertices.len();
+                courtship_marker(vertices, entity, frame.tick, frame.view_yaw);
+                columns.illuminate(&mut vertices[start..], entity.at);
+                if blend {
                     interpolate(
                         &mut vertices[start..],
                         &mut self.offsets,
@@ -441,18 +468,20 @@ impl Actors {
                             .to_array(),
                     );
                 }
-                continue;
             }
-            let start = vertices.len();
-            if let Body::Drop(stack) = entity.body {
-                let (pos, phase) = collections::pose(entity.at, entity.id, frame.tick);
-                let (motion, prior) =
-                    Motion::pickup(self.previous_motion.get(&entity.id).copied(), pos);
-                self.motion.insert(entity.id, motion);
-                self.contacts.add(frame.world, entity.at, prior, 0.19);
-                pile(vertices, pos, phase, stack);
-                // Actor-height sampling can hit the solid log above a pickup.
-                columns.illuminate_at(&mut vertices[start..], pos);
+            return;
+        }
+        let start = vertices.len();
+        if let Body::Drop(stack) = entity.body {
+            let (pos, phase) = collections::pose(entity.at, entity.id, frame.tick);
+            let (motion, prior) =
+                Motion::pickup(self.previous_motion.get(&entity.id).copied(), pos);
+            self.motion.insert(entity.id, motion);
+            self.contacts.add(frame.world, entity.at, prior, 0.19);
+            pile(vertices, pos, phase, stack);
+            // Actor-height sampling can hit the solid log above a pickup.
+            columns.illuminate_at(&mut vertices[start..], pos);
+            if blend {
                 interpolate(
                     &mut vertices[start..],
                     &mut self.offsets,
@@ -460,18 +489,20 @@ impl Actors {
                         .extend(0.)
                         .to_array(),
                 );
-            } else {
-                avatars::append_entity(vertices, entity, self.ornate);
-                if let Body::FallingBlock { descent, .. } = entity.body {
-                    columns.illuminate_at(&mut vertices[start..], entity.at);
+            }
+        } else {
+            avatars::append_entity(vertices, entity, self.ornate);
+            if let Body::FallingBlock { descent, .. } = entity.body {
+                columns.illuminate_at(&mut vertices[start..], entity.at);
+                if blend {
                     interpolate(
                         &mut vertices[start..],
                         &mut self.offsets,
                         [0., f32::from(descent.min(2048)) / 1024., 0., 0.],
                     );
-                } else {
-                    columns.illuminate(&mut vertices[start..], entity.at);
                 }
+            } else {
+                columns.illuminate(&mut vertices[start..], entity.at);
             }
         }
     }
@@ -539,6 +570,10 @@ impl Actors {
         pass.set_pipeline(&pipelines.creatures);
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
         self.draw_herds(pass);
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        if self.capture_order.is_some() {
+            self.capture.draw(pass, pipelines);
+        }
         if let Some((buffer, count)) = &self.dynamic_mesh {
             pass.set_pipeline(&pipelines.actors);
             pass.set_vertex_buffer(0, buffer.slice(..));
@@ -588,6 +623,7 @@ impl Actors {
         #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
         if let Some(order) = &mut self.capture_order {
             order.clear();
+            self.capture = Default::default();
         }
         self.contacts.clear();
         self.creature_models.clear();

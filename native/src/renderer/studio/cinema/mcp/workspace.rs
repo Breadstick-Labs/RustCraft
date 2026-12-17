@@ -1,6 +1,5 @@
 //! One directory selected by the operator, never by the model.
 use super::*;
-use std::io::Read;
 
 pub(in crate::renderer::studio::cinema) fn valid_name(name: &str) -> bool {
     let Some((stem, ext)) = name.rsplit_once('.') else {
@@ -72,11 +71,7 @@ fn open(path: &Path) -> Result<fs::File> {
 }
 
 fn read(file: &fs::File) -> Result<String> {
-    let mut source = String::new();
-    file.take(script::MAX_SOURCE as u64 + 1)
-        .read_to_string(&mut source)?;
-    ensure!(source.len() <= script::MAX_SOURCE, "Script exceeds 512 KiB");
-    Ok(source)
+    capacity::read(file)
 }
 
 pub(super) struct Folder {

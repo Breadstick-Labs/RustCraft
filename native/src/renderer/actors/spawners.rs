@@ -1,5 +1,6 @@
 //! A cage preview shares the creature model but has no simulated actor,
-//! shadow or network identity. Bound geometry in dense Creative builds.
+//! shadow or network identity. Bound geometry in dense Creative play.
+//! Studio streams in-range models through its own mesh batches.
 use super::{ActorFrame, Columns, Creature, CreatureModel, Vertex};
 use glam::{Quat, Vec3};
 
@@ -9,6 +10,12 @@ pub(super) fn append(
     frame: &ActorFrame<'_>,
     ornate: bool,
 ) {
+    for (center, kind) in nearby(frame).take(24) {
+        model(vertices, columns, kind, center, frame.tick, ornate);
+    }
+}
+
+pub(super) fn nearby(frame: &ActorFrame<'_>) -> impl Iterator<Item = (Vec3, Creature)> {
     let mut cages = frame
         .world
         .spawners_near(frame.listener)
@@ -22,15 +29,24 @@ pub(super) fn append(
         })
         .collect::<Vec<_>>();
     cages.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-    for (_, center, kind) in cages.into_iter().take(24) {
-        let start = vertices.len();
-        miniature(vertices, kind, center, frame.tick, ornate);
-        // The little model glows in the dark without emitting actual
-        // block light, which would inhibit the very mobs in this cage.
-        let light = display_light(columns.sample(center.into()).unwrap_or(0));
-        for v in &mut vertices[start..] {
-            v.light(light);
-        }
+    cages.into_iter().map(|(_, center, kind)| (center, kind))
+}
+
+pub(super) fn model(
+    vertices: &mut Vec<Vertex>,
+    columns: &Columns,
+    kind: Creature,
+    center: Vec3,
+    tick: u64,
+    ornate: bool,
+) {
+    let start = vertices.len();
+    miniature(vertices, kind, center, tick, ornate);
+    // The little model glows in the dark without emitting actual
+    // block light, which would inhibit the very mobs in this cage.
+    let light = display_light(columns.sample(center.into()).unwrap_or(0));
+    for v in &mut vertices[start..] {
+        v.light(light);
     }
 }
 

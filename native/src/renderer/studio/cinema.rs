@@ -1,7 +1,9 @@
 //! Offline shot scripting for the native Studio app. No save, network or game loop.
+mod capacity;
 mod direction;
 mod editor;
 mod expr;
+mod frames;
 mod manifest;
 pub(super) mod mcp;
 mod movie;
@@ -19,6 +21,7 @@ pub(super) use movie::recover as recover_movies;
 use super::*;
 use anyhow::{Context, Result, bail, ensure};
 use direction::{Camera, Frame, Scene};
+use frames::Rows;
 use glam::{IVec3, vec3};
 use manifest::{Exposure, Manifest};
 use render::Renderer;
@@ -69,8 +72,19 @@ fn hash(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
+#[cfg(test)]
 fn step(script: &Script, shot: &Shot, scene: &mut Scene, local: u32) -> Result<Frame> {
-    scene.advance(script, shot, local).map_err(|e| {
+    advance(script, shot, scene, local, &mut || Ok(()))
+}
+
+fn advance(
+    script: &Script,
+    shot: &Shot,
+    scene: &mut Scene,
+    local: u32,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<Frame> {
+    scene.advance(script, shot, local, check).map_err(|e| {
         anyhow::anyhow!(
             "{} frame {local} (output {}): {e:#}",
             shot.name,
@@ -89,11 +103,14 @@ fn rehearse(
 ) -> Result<Vec<String>> {
     let mut digests = Vec::with_capacity(film.shots.len());
     for shot in &film.shots {
-        let mut scene = Scene::new(shot)?;
+        let mut scene = Scene::load(shot, &mut || progress(shot.begin, film.length))?;
         let mut last = String::new();
         for local in 0..shot.length {
             progress(shot.begin + local, film.length)?;
-            last = step(film, shot, &mut scene, local)?.digest;
+            last = advance(film, shot, &mut scene, local, &mut || {
+                progress(shot.begin + local, film.length)
+            })?
+            .digest;
         }
         digests.push(last);
     }
@@ -205,10 +222,42 @@ impl Selection {
         Ok(move |n| (first..=last).contains(&n) && (n - first).is_multiple_of(step))
     }
 
+    // All callers validate the selection first. No scan of a long timeline,
+    // even for a single still in a rotated film.
+    fn ordinal(self, number: u32) -> u32 {
+        (number - self.range.map_or(0, |r| r.0)) / self.stride.unwrap_or(1)
+    }
+
+    fn count(self, film: &Script) -> u32 {
+        self.ordinal(self.range.map_or(film.length - 1, |r| r.1)) + 1
+    }
+
+    fn last(self, film: &Script, shot: &Shot) -> Option<u32> {
+        let (first, last) = self.range.unwrap_or((0, film.length - 1));
+        let step = self.stride.unwrap_or(1);
+        let end_in = |lo: u32, len: u32| {
+            if len == 0 {
+                return None;
+            }
+            let hi = last.min(lo + (len - 1));
+            if hi < first {
+                return None;
+            }
+            let n = hi - (hi - first) % step;
+            n.checked_sub(lo)
+        };
+        let origin = film.number(shot, 0);
+        let head = shot.length.min(film.length - origin);
+        end_in(0, shot.length - head)
+            .map(|n| head + n)
+            .or_else(|| end_in(origin, head))
+    }
+
     fn size(self, film: &Script) -> [u32; 2] {
         let d = film.size[0].max(film.size[1]);
         if self.preview && d > 640 {
-            film.size.map(|n| (n * 640 + d / 2) / d)
+            film.size
+                .map(|n| ((u64::from(n) * 640 + u64::from(d / 2)) / u64::from(d)).max(1) as u32)
         } else {
             film.size
         }
@@ -272,14 +321,14 @@ fn shoot(
     film: &Script,
     selection: Selection,
     mut progress: impl FnMut(u32, u32) -> Result<()>,
-    mut save: impl FnMut(u32, &image::RgbaImage) -> Result<()>,
-) -> Result<Vec<Exposure>> {
+    mut save: impl FnMut(u32, &image::RgbaImage) -> Result<Vec<u8>>,
+) -> Result<Rows> {
     let selected = selection.frames(film)?;
     let size = selection.size(film);
     let info = state.adapter.get_info();
     let mut renderer = Renderer::new(state, size, art)?;
-    let count = (0..film.length).filter(|&n| selected(n)).count() as u32;
-    let mut frames = Vec::with_capacity(count as usize);
+    let count = selection.count(film);
+    let mut frames = Rows::new()?;
     println!(
         "Recording {} on {} ({:?})",
         frame_count(count),
@@ -287,35 +336,40 @@ fn shoot(
         info.backend
     );
     for shot in &film.shots {
-        let Some(last) = (0..shot.length).rfind(|&f| selected(film.number(shot, f))) else {
+        let Some(last) = selection.last(film, shot) else {
             continue;
         };
         println!("{} · through local frame {last}", shot.name);
-        let mut scene = Scene::new(shot)?;
-        renderer.stage(&scene);
+        let mut scene = Scene::load(shot, &mut || progress(frames.count, count))?;
+        renderer.stage(&scene, &mut || progress(frames.count, count))?;
         for f in 0..=last {
-            progress(frames.len() as u32, count)?;
-            let frame = step(film, shot, &mut scene, f)?;
-            renderer.step(&scene, &frame);
+            progress(frames.count, count)?;
+            let mut stop = || progress(frames.count, count);
+            let frame = advance(film, shot, &mut scene, f, &mut stop)?;
             let number = film.number(shot, f);
-            if !selected(number) {
+            let expose = selected(number);
+            renderer.step(&scene, &frame, expose, &mut stop)?;
+            if !expose {
                 continue;
             }
-            let rgb = renderer.image(&scene, shot, &frame)?;
-            save(number, &rgb)?;
-            frames.push(Exposure {
-                number,
-                shot: shot.name.clone(),
-                local: f,
-                tick: frame.tick,
-                camera: frame.cameras[0],
-                scene_sha256: frame.digest,
-                rgba_sha256: hash(rgb.as_raw()),
-            });
+            let rgb = renderer.image(&scene, shot, &frame, &mut stop)?;
+            let png = save(number, &rgb)?;
+            frames.push(
+                selection.ordinal(number),
+                &Exposure {
+                    number,
+                    shot: shot.name.clone(),
+                    local: f,
+                    tick: frame.tick,
+                    camera: frame.cameras[0],
+                    scene_sha256: frame.digest,
+                    rgba_sha256: hash(rgb.as_raw()),
+                },
+                &png,
+            )?;
         }
     }
-    ensure!(frames.len() == count as usize, "incomplete capture");
-    frames.sort_by_key(|row| row.number);
+    ensure!(frames.count == count, "incomplete capture");
     Ok(frames)
 }
 
@@ -342,9 +396,9 @@ fn record(
         let mut out = std::io::BufWriter::new(fs::File::create_new(&path)?);
         rgb.write_to(&mut out, image::ImageFormat::Png)?;
         out.flush()?;
-        Ok(())
+        Ok(vec![])
     })?;
-    let count = frames.len() as u32;
+    let count = frames.count;
     Manifest {
         format: 1,
         version: env!("CARGO_PKG_VERSION").into(),
@@ -369,7 +423,7 @@ fn record(
         start: film.start,
         frames,
     }
-    .write(dir)?;
+    .write(dir, || progress(count, count))?;
     println!("Saved {} to {}", frame_count(count), dir.display());
     if let Some(encoder) = encoder {
         encoder.encode(dir, film, progress).with_context(|| {

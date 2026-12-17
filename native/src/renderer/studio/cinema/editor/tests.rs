@@ -290,3 +290,59 @@ fn movie_progress_and_cancel_leave_playback_ready_to_retry() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "needs a WGPU adapter"]
+fn a_generated_script_can_be_edited_previewed_and_saved_across_pages() -> Result<()> {
+    let state = export::headless(&WgpuConfiguration::default())?;
+    let ctx = egui::Context::default();
+    let art = Art::default();
+    let _studio = ui::Studio::new(&ctx, state.clone(), &art, None);
+    let mut editor = Editor::new();
+    let note = "// Row of generated camera notes\n";
+    let rows = (64 * 1024 / note.len()) * 10 + 1;
+    let text = format!("{}{STARTER}", note.repeat(rows));
+    let temp = tempfile::tempdir()?;
+    let dest = temp.path().join("Large.shot");
+    editor.load(Document {
+        title: "Large.shot".into(),
+        path: None,
+        text: text.clone(),
+    });
+    editor.pages.show(rows + 3);
+    let draw = |e: &mut Editor| {
+        export::Readback::new(&state, [1024, 640]).paint(&ctx, &state, |ctx| {
+            e.show(ctx, &state, &art, None, None);
+        })
+    };
+    draw(&mut editor)?;
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        editor.poll(&ctx);
+        if let Err(err) = &editor.note {
+            bail!("{err}")
+        }
+        if editor.playback.as_ref().is_some_and(|p| p.shown.is_some()) {
+            break;
+        }
+        ensure!(
+            std::time::Instant::now() < until,
+            "large script preview timed out"
+        );
+        editor.advance(&ctx);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let screen = draw(&mut editor)?;
+    if let Some(path) = std::env::var_os("RUSTCRAFT_SCRIPT_SCREENSHOTS") {
+        screen.write_to(
+            &mut fs::File::create_new(PathBuf::from(path).join("paged.png"))?,
+            image::ImageFormat::Png,
+        )?;
+    }
+    editor.save(&dest)?;
+    assert_eq!(fs::read_to_string(&dest)?, text);
+    editor.doc.text += "\n// Revised ending\n";
+    editor.save(&dest)?;
+    assert_eq!(fs::read_to_string(&dest)?, text + "\n// Revised ending\n");
+    Ok(())
+}
