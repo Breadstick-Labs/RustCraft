@@ -19,7 +19,7 @@ impl Instrument {
             5 | 17 | 25 | 47 | 53 | 54 | 58 | 63..=65 | 68 | 72 | 84..=86 | 96 | 99 | 100 | 107 => {
                 Self::Bass
             }
-            12 | 13 | 88 => Self::Snare,
+            12 | 13 | 88 | 252 => Self::Snare,
             20 | 89 | 102 => Self::Hat,
             1
             | 4
@@ -43,7 +43,8 @@ impl Instrument {
             | 112..=114
             | 116
             | 120
-            | 121 => Self::Drum,
+            | 121
+            | 251 => Self::Drum,
             _ => Self::Harp,
         }
     }

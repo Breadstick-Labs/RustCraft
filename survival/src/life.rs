@@ -433,6 +433,7 @@ impl Life {
     }
     pub fn change(&mut self, w: &mut World, p: Cell, b: Block) -> bool {
         let old = at(w, p);
+        let b = crate::environment::Environment::beside_water(w, p, b).unwrap_or(b);
         if old == b {
             return false;
         }
@@ -533,16 +534,26 @@ impl Life {
         let moving = self
             .machines
             .primed(self.time)
-            .map(|(p, ticks)| (p.map(|v| v as f32 + 0.5), Body::PrimedTnt(ticks)))
+            .map(|(p, ticks)| (p.map(|v| v as f32 + 0.5), Body::PrimedTnt(ticks), 0))
             .chain(
                 self.environment
                     .falling_blocks()
-                    .map(|(at, id, descent)| (at, Body::FallingBlock { id, descent })),
+                    .map(|(at, stack, descent)| {
+                        (
+                            at,
+                            Body::FallingBlock {
+                                id: stack.id,
+                                descent,
+                            },
+                            stack.meta as u8,
+                        )
+                    }),
             )
-            .filter(|(at, _)| dist(*at, feet) < 96. * 96.)
+            .filter(|(at, _, _)| dist(*at, feet) < 96. * 96.)
             .enumerate()
-            .map(|(index, (at, body))| Entity {
-                fleece: 0,
+            .map(|(index, (at, body, variant))| Entity {
+                // The existing appearance byte carries the pigment in flight.
+                fleece: variant,
                 id: u64::MAX - index as u64,
                 at,
                 body,

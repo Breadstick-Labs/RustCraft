@@ -36,7 +36,9 @@ Press **E** in Survival to see your character, equipment, backpack and crafting 
 
 Choose **Recipes** from your inventory or a crafting table. Search for an item or ID. **Make** shows the ingredients, layout, station and output. **Uses** shows recipes that accept the item. Select an ingredient to follow it, **Back** to retrace your steps or **Done** to return to your grid. The guide counts items in your bag, hotbar, crafting grid and hand. Ingredients such as **Any Log** accept all variants. Other recipes require an exact match. Equipment shows remaining durability points, including the last one.
 
-In Creative, press **E** to browse 270 stacks. Search by name or numeric item ID. Click an item and then a hotbar slot, drag a stack to the hotbar, or hover and press **1–9**. Shift-click a catalog item to assign a stack to the selected slot. Shift-click a hotbar slot or drag it back to the catalog to clear it. On a touch screen, select a slot and tap an item. Choose **Done** to return.
+For **concrete powder**, fill a crafting table with four sand, four gravel and one dye. Put one ingredient in each square in any order to make eight blocks. The dye sets the color. Use a shovel to gather dry powder quickly. Place it beside water or let it fall into water to make **concrete**. Mine the hardened block with a pickaxe to keep it. Loose items stay dry, even in water.
+
+In Creative, press **E** to browse the catalog. Search by name or numeric item ID. Click an item and then a hotbar slot, drag a stack to the hotbar, or hover and press **1–9**. Shift-click a catalog item to assign a stack to the selected slot. Shift-click a hotbar slot or drag it back to the catalog to clear it. On a touch screen, select a slot and tap an item. Choose **Done** to return.
 
 With a Creative stack on the cursor, click an empty slot to move it there. To keep the original stack, drag across multiple slots. Left-drag shares the stack evenly (at least one per slot), right-drag adds one per slot and middle-drag fills each slot to its limit.
 

@@ -37,3 +37,19 @@ B029,shapeless,,,355:12:1,Brown Bed,355:-1:1 + 351:3:1,Other Bed + Brown Dye
 B030,shapeless,,,355:13:1,Green Bed,355:-1:1 + 351:2:1,Other Bed + Green Dye
 B031,shapeless,,,355:0:1,Red Bed,355:-1:1 + 351:1:1,Other Bed + Red Dye
 B032,shapeless,,,355:15:1,Black Bed,355:-1:1 + 351:0:1,Other Bed + Black Dye
+CP001,shapeless,,,252:0:8,White Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:15:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + White Dye
+CP002,shapeless,,,252:1:8,Orange Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:14:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Orange Dye
+CP003,shapeless,,,252:2:8,Magenta Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:13:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Magenta Dye
+CP004,shapeless,,,252:3:8,Light Blue Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:12:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Light Blue Dye
+CP005,shapeless,,,252:4:8,Yellow Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:11:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Yellow Dye
+CP006,shapeless,,,252:5:8,Lime Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:10:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Lime Dye
+CP007,shapeless,,,252:6:8,Pink Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:9:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Pink Dye
+CP008,shapeless,,,252:7:8,Gray Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:8:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Gray Dye
+CP009,shapeless,,,252:8:8,Light Gray Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:7:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Light Gray Dye
+CP010,shapeless,,,252:9:8,Cyan Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:6:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Cyan Dye
+CP011,shapeless,,,252:10:8,Purple Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:5:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Purple Dye
+CP012,shapeless,,,252:11:8,Blue Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:4:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Blue Dye
+CP013,shapeless,,,252:12:8,Brown Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:3:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Brown Dye
+CP014,shapeless,,,252:13:8,Green Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:2:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Green Dye
+CP015,shapeless,,,252:14:8,Red Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:1:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Red Dye
+CP016,shapeless,,,252:15:8,Black Concrete Powder,12:0:1 + 12:0:1 + 12:0:1 + 12:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 13:0:1 + 351:0:1,Sand + Sand + Sand + Sand + Gravel + Gravel + Gravel + Gravel + Black Dye

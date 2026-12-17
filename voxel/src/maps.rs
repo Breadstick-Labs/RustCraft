@@ -6,10 +6,31 @@ pub const SIZE: i32 = 128;
 const SCALE: i32 = 8;
 pub const WINDOW: i32 = 31;
 
+/// Shared pigment swatches for both concrete families, in wool order.
+pub const CONCRETE: [[u8; 3]; 16] = [
+    [228, 232, 230],
+    [227, 110, 31],
+    [183, 62, 171],
+    [66, 163, 212],
+    [236, 190, 39],
+    [101, 171, 45],
+    [224, 126, 157],
+    [65, 72, 77],
+    [150, 151, 146],
+    [28, 129, 144],
+    [117, 53, 161],
+    [53, 66, 155],
+    [111, 72, 47],
+    [72, 110, 52],
+    [169, 46, 37],
+    [29, 30, 39],
+];
+
 /// Only these colors, never the underlying block ID, are visible on a held map.
 pub fn ink(id: u8) -> Option<[u8; 3]> {
     Some(match id {
         0 => return None,
+        128..=143 => CONCRETE[usize::from(id - 128)],
         8 | 9 => [57, 112, 167],
         10 | 11 => [208, 93, 37],
         12 | 24 => [217, 199, 140],
@@ -69,7 +90,12 @@ impl MapSheet {
                     .map(|y| col.get(lx, y, lz))
                     .find(|&b| b != Block::Air)
                     .unwrap_or_default();
-                self.pixels[(pz * SIZE + px) as usize] = b.launch_id() as u8;
+                self.pixels[(pz * SIZE + px) as usize] = match b.launch_id() {
+                    // The low half preserves historical terrain samples.
+                    id @ 0..=127 => id as u8,
+                    251 | 252 => 128 + b.variant(),
+                    _ => 2,
+                };
             }
         }
     }

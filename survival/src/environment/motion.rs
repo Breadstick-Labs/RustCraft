@@ -7,16 +7,33 @@ use rustcraft_voxel::{machines::Machines, player};
 pub(super) struct Falling {
     origin: Cell,
     id: u16,
+    #[serde(default)]
+    variant: u8,
     bottom: f32,
     speed: f32,
 }
 
-pub(super) fn loose(b: Block) -> bool {
-    matches!(b, Block::Sand | Block::Gravel | Block::DragonEgg)
+impl Falling {
+    fn stack(&self) -> Stack {
+        Stack {
+            meta: u64::from(self.variant),
+            ..Stack::one(self.id)
+        }
+    }
 }
 
-pub(super) fn unsupported(b: Block) -> bool {
+pub(super) fn loose(b: Block) -> bool {
+    matches!(b, Block::Sand | Block::Gravel | Block::DragonEgg) || b.launch_id() == 252
+}
+
+fn unsupported(b: Block) -> bool {
     b.is_fluid() || matches!(b.launch_id(), 0 | 50 | 51 | 75 | 76)
+}
+
+// Powder can also settle in soft, replaceable cells such as a grass tuft.
+// Keep the older launch materials' existing support rules.
+pub(super) fn falls_through(id: u16, b: Block) -> bool {
+    unsupported(b) || (id == 252 && crate::placement::replaceable(b))
 }
 
 pub(super) fn nearby(players: &[Point], p: Cell) -> bool {
@@ -26,6 +43,17 @@ pub(super) fn nearby(players: &[Point], p: Cell) -> bool {
 }
 
 impl Environment {
+    /// Powder above water must fall into it. Only sides and the top can
+    /// wet a stationary block without displacing the water itself.
+    pub(crate) fn beside_water(w: &mut World, p: Cell, b: Block) -> Option<Block> {
+        let hardened = b.hardened()?;
+        SIDES
+            .into_iter()
+            .chain([[0, 1, 0]])
+            .any(|d| get(w, add(p, d)).is_water())
+            .then_some(hardened)
+    }
+
     /// A stroke can shift a block over air or retract the head beneath it.
     /// Save that support check even if the frame changes haven't been drained.
     pub(crate) fn wake_shifted(&mut self, w: &mut World, t: u64, machines: &Machines) {
@@ -35,7 +63,7 @@ impl Environment {
             };
             if loose(block) {
                 self.pending.schedule(t + 1, p);
-            } else if unsupported(block) {
+            } else if unsupported(block) || crate::placement::replaceable(block) {
                 let above = add(p, [0, 1, 0]);
                 if loose(get(w, above)) {
                     self.pending.schedule(t + 1, above);
@@ -48,12 +76,13 @@ impl Environment {
     /// solid footing nearby. Only climb a continuous loose column or grown tree.
     pub(crate) fn clear_landing(w: &mut World, avatar: &mut player::Player) -> bool {
         use rustcraft_voxel::machines::PressureBody;
+        let can_bury = |b: Block| loose(b) || b.launch_id() == 251;
         let tree = |b: Block| b.launch_id() == 17 || b.natural_leaves();
         let Some((hit, block)) = player::occupied_cells(avatar.feet).find_map(|p| {
             let b = w.edited_block(p)?;
             let dry_plot =
                 b == Block::Dirt && (avatar.feet[1] - p[1] as f32 - 15. / 16.).abs() < 0.0001;
-            (loose(b)
+            (can_bury(b)
                 || (dry_plot
                     || tree(b)
                     || matches!(b, Block::Melon | Block::Pumpkin | Block::Cactus))
@@ -82,8 +111,8 @@ impl Environment {
             let Some(material) = w.edited_block(p) else {
                 break;
             };
-            if loose(block) {
-                if !loose(material) {
+            if can_bury(block) {
+                if !can_bury(material) {
                     break;
                 }
             } else if !tree(block) || !tree(material) || level - hit[1] > 7 {
@@ -99,13 +128,13 @@ impl Environment {
         false
     }
 
-    pub(crate) fn falling_blocks(&self) -> impl Iterator<Item = (Point, u16, u16)> + '_ {
+    pub(crate) fn falling_blocks(&self) -> impl Iterator<Item = (Point, Stack, u16)> + '_ {
         self.falling.iter().map(|f| {
             let [x, _, z] = f.origin;
             let descent = (f.speed / 0.98 * 1024.).round() as u16;
             (
                 [x as f32 + 0.5, f.bottom + 0.5, z as f32 + 0.5],
-                f.id,
+                f.stack(),
                 descent,
             )
         })
@@ -119,9 +148,13 @@ impl Environment {
                 continue;
             }
             let b = get(w, p);
+            if let Some(solid) = Self::beside_water(w, p, b) {
+                self.set(w, t, p, solid);
+                continue;
+            }
             if loose(b)
                 && p[1] > 0
-                && unsupported(get(w, add(p, [0, -1, 0])))
+                && falls_through(b.launch_id(), get(w, add(p, [0, -1, 0])))
                 && self.set(w, t, p, Block::Air)
             {
                 // Removing the bottom block wakes the next *supported* layer.
@@ -129,6 +162,7 @@ impl Environment {
                 self.falling.push(Falling {
                     origin: p,
                     id: b.launch_id(),
+                    variant: b.variant(),
                     bottom: p[1] as f32,
                     speed: 0.,
                 });
@@ -149,12 +183,15 @@ impl Environment {
             for y in (next.floor() as i32..=f.bottom.floor() as i32).rev() {
                 let material = w.get(x, y, z);
                 if matches!(material.launch_id(), 50 | 75 | 76) {
-                    self.detached.push(([x, y, z], Stack::one(f.id)));
+                    self.detached.push(([x, y, z], f.stack()));
                     return false;
                 }
-                if !unsupported(material) || (y == 0 && next == 0.) {
-                    let p = [x, y + i32::from(!unsupported(material)), z];
-                    let block = Block::from_launch_id(f.id).filter(|&b| loose(b));
+                // Only entering water stops a falling powder block. It
+                // can pass entirely dry beside a waterfall.
+                let supported = !falls_through(f.id, material);
+                if supported || (f.id == 252 && material.is_water()) || (y == 0 && next == 0.) {
+                    let p = [x, y + i32::from(supported), z];
+                    let block = Block::from_item(f.id, f.variant.into()).filter(|&b| loose(b));
                     let landing = get(w, p);
                     // Only the final write occupies terrain. A visitor can
                     // still get out of the way during the descent.
@@ -172,7 +209,7 @@ impl Environment {
                         } else {
                             p
                         };
-                        self.detached.push((outlet, Stack::one(f.id)));
+                        self.detached.push((outlet, f.stack()));
                     }
                     return false;
                 }

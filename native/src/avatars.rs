@@ -507,7 +507,11 @@ pub fn append_entity(
                 _ => unreachable!(),
             };
             let start = vertices.len();
-            miniature(vertices, [0.; 3], 0., rustcraft_survival::Stack::one(id));
+            let mut stack = rustcraft_survival::Stack::one(id);
+            if id == 252 {
+                stack.meta = u64::from(e.fleece);
+            }
+            miniature(vertices, [0.; 3], 0., stack);
             for vertex in &mut vertices[start..] {
                 vertex.pos = (Vec3::from(e.at) + Vec3::from(vertex.pos) * (0.98 / 0.28)).to_array();
                 if flash {

@@ -114,6 +114,7 @@ fn block_color(id: u16, meta: u64) -> Rgb {
         21 | 22 => [69, 102, 168],
         26 => DYES[rustcraft_voxel::Block::bed_wool(meta as u8) as usize],
         35 => DYES[(meta as usize) & 15],
+        251 | 252 => crate::textures::concrete::pigment(id, meta as u8),
         37 => GOLD,
         38 | 46 | 55 | 73 | 74 | 76 | 93 | 94 => [188, 67, 53],
         45 | 108 => [177, 95, 72],
@@ -575,4 +576,40 @@ fn equipped_faces_resolve_variant_tiles_in_inventory() {
             assert!(uv.min.x >= 0. && uv.min.y >= 0. && uv.max.x <= 1. && uv.max.y <= 1.);
         }
     }
+}
+
+#[test]
+fn all_concrete_and_powder_icons_retain_their_terrain_mask_and_pigment() {
+    use crate::textures::{Look, variants};
+    use rustcraft_voxel::Block;
+    let mut seen = std::collections::HashSet::new();
+    for look in [Look::Classic, Look::Storybook] {
+        let pack = look.terrain();
+        let (baked, visible) = icon_pixels(&pack);
+        for (id, source) in [(251, 1), (252, 2)] {
+            for meta in 0..16 {
+                let block = Block::from_item(id, meta).unwrap();
+                assert!(visible[block as usize]);
+                let base = crate::terrain::color(block, 1, true);
+                assert_eq!(
+                    block_color(id, meta),
+                    base.map(|c| (c * 255.).round() as u8)
+                );
+                for face in 0..3 {
+                    let tile = block as u32 * 3 + face;
+                    let mut colors = Vec::new();
+                    for i in 0..256 {
+                        let px = baked[(tile % 16 * 16 + i % 16, tile / 16 * 16 + i / 16)];
+                        let expected = variants::tint(pack[(source * 16 + i % 16, i / 16)], block);
+                        assert_eq!(px, expected);
+                        colors.push(px.0);
+                    }
+                    if face == 0 {
+                        assert!(seen.insert(colors));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(seen.len(), 64);
 }

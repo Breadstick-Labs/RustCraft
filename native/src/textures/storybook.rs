@@ -14,6 +14,9 @@ pub(super) fn pixel(block: u32, face: u32, x: u32, y: u32, [r, g, b, a]: [u8; 4]
     if a == 0 {
         return [0; 4];
     }
+    if block == 0 && face != 0 {
+        return super::concrete::pixel(face, x, y, true);
+    }
     let hue = grade(block, [r, g, b]);
     let [r, g, b] = ornament(super::material(block), face, x, y, hue);
     [r, g, b, a]

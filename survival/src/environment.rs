@@ -283,6 +283,11 @@ impl Environment {
     }
     pub fn set(&mut self, w: &mut World, t: u64, p: Cell, b: Block) -> bool {
         let old = get(w, p);
+        let b = if old.is_water() {
+            b.hardened().unwrap_or(b)
+        } else {
+            b
+        };
         if w.set(p[0], p[1], p[2], b) {
             self.changed.insert(p);
             self.wake(t, p);
@@ -564,7 +569,9 @@ impl Environment {
             self.burn(w, t, p);
         }
         if motion::loose(block) {
-            if p[1] > 0 && motion::unsupported(get(w, down)) {
+            if let Some(solid) = Self::beside_water(w, p, block) {
+                self.set(w, t, p, solid);
+            } else if p[1] > 0 && motion::falls_through(block.launch_id(), get(w, down)) {
                 self.gravity.schedule(t + 1, p);
             }
             return;

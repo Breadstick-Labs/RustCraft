@@ -13,7 +13,8 @@ pub struct Blast {
     pub site_chests: BTreeMap<Cell, crate::ChestSource>,
 }
 
-/// Read from yy.k[id].a((ia)null) in the verified Java 1.0 client.
+/// Launch materials use yy.k[id].a((ia)null) from the Java 1.0 client.
+/// Later concrete and powder use their own resistance values.
 fn resistance(block: Block) -> f32 {
     if block.is_hall_fixture() {
         return 3_600_000.0;
@@ -22,7 +23,8 @@ fn resistance(block: Block) -> f32 {
         1 | 4 | 41 | 42 | 43 | 44 | 45 | 48 | 57 | 67 | 84 | 98 | 101 | 108 | 109 | 112 | 113
         | 114 => 6.0,
         2 | 13 | 19 | 60 | 82 | 110 => 0.6,
-        3 | 12 | 29 | 33 | 34 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 => 0.5,
+        3 | 12 | 29 | 33 | 34 | 69 | 70 | 72 | 77 | 79 | 88 | 92 | 117 | 252 => 0.5,
+        251 => 1.8,
         5 | 14 | 15 | 16 | 21 | 22 | 53 | 56 | 64 | 73 | 74 | 85 | 96 | 107 => 3.0,
         7 | 119 | 120 => 3600000.0,
         8 | 9 | 11 => 100.0,

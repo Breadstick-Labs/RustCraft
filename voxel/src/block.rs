@@ -1,18 +1,61 @@
 //! Material IDs in the on-disk voxel format are append-only. Launch IDs are also
 //! carried here so item stacks, crafting recipes and drops share one vocabulary.
 macro_rules! materials {
-    (Air = 0, $($name:ident = $launch:literal),+; $($state:ident = $base:ident),+; $($extra:ident = $id:literal => [$($level:ident),*]),+; $($new:ident = $origin:ident),+ $(,)?) => {
+    (
+        Air = 0, $($name:ident = $launch:literal),+;
+        $($state:ident = $base:ident),+;
+        $($extra:ident = $id:literal => [$($level:ident),*]),+;
+        $($new:ident = $origin:ident),+;
+        $($material:ident = $key:literal => [$($variant:ident),*]),+ $(,)?
+    ) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
         #[repr(u16)]
-        pub enum Block { #[default] Air, $($name),+, $($state),+, $($extra, $($level,)* )+ $($new),+ }
+        pub enum Block {
+            #[default] Air,
+            $($name,)+
+            $($state,)+
+            $($extra, $($level,)*)+
+            $($new,)+
+            $($material, $($variant,)*)+
+        }
 
         impl Block {
-            pub const ALL: &'static [Self] = &[Self::Air, $(Self::$name),+, $(Self::$state),+, $(Self::$extra, $(Self::$level,)* )+ $(Self::$new),+];
+            pub const ALL: &'static [Self] = &[
+                Self::Air,
+                $(Self::$name,)+
+                $(Self::$state,)+
+                $(Self::$extra, $(Self::$level,)*)+
+                $(Self::$new,)+
+                $(Self::$material, $(Self::$variant,)*)+
+            ];
+
             pub const fn launch_id(self) -> u16 {
-                match self { Self::Air => 0, $(Self::$name => $launch),+, $(Self::$state => Self::$base.launch_id()),+, $(Self::$extra $(| Self::$level)* => $id,)+ $(Self::$new => Self::$origin.launch_id()),+ }
+                match self {
+                    Self::Air => 0,
+                    $(Self::$name => $launch,)+
+                    $(Self::$state => Self::$base.launch_id(),)+
+                    $(Self::$extra $(| Self::$level)* => $id,)+
+                    $(Self::$new => Self::$origin.launch_id(),)+
+                    $(Self::$material $(| Self::$variant)* => $key,)+
+                }
             }
+
             pub const fn from_launch_id(id: u16) -> Option<Self> {
-                match id { 0 => Some(Self::Air), $($launch => Some(Self::$name),)+ $($id => Some(Self::$extra),)+ _ => None }
+                match id {
+                    0 => Some(Self::Air),
+                    $($launch => Some(Self::$name),)+
+                    $($id => Some(Self::$extra),)+
+                    $($key => Some(Self::$material),)+
+                    _ => None,
+                }
+            }
+
+            /// New palettes follow the original saved states, in item metadata order.
+            const fn palette(id: u16) -> &'static [Self] {
+                match id {
+                    $($key => &[Self::$material, $(Self::$variant,)*],)+
+                    _ => &[],
+                }
             }
         }
     };
@@ -474,7 +517,21 @@ materials! {
     BlazeSpawner = Spawner,
     GhastSpawner = Spawner,
     PigmanSpawner = Spawner,
-    MagmaCubeSpawner = Spawner,
+    MagmaCubeSpawner = Spawner;
+    WhiteConcrete = 251 => [
+        OrangeConcrete, MagentaConcrete, LightBlueConcrete,
+        YellowConcrete, LimeConcrete, PinkConcrete,
+        GrayConcrete, LightGrayConcrete, CyanConcrete,
+        PurpleConcrete, BlueConcrete, BrownConcrete,
+        GreenConcrete, RedConcrete, BlackConcrete
+    ],
+    WhiteConcretePowder = 252 => [
+        OrangeConcretePowder, MagentaConcretePowder, LightBlueConcretePowder,
+        YellowConcretePowder, LimeConcretePowder, PinkConcretePowder,
+        GrayConcretePowder, LightGrayConcretePowder, CyanConcretePowder,
+        PurpleConcretePowder, BlueConcretePowder, BrownConcretePowder,
+        GreenConcretePowder, RedConcretePowder, BlackConcretePowder
+    ],
 }
 
 mod orientation;
@@ -650,10 +707,20 @@ impl Block {
                 Self::DoubleBrickSlab,
                 Self::DoubleStoneBrickSlab,
             ],
-            _ => &[],
+            _ => Self::palette(id),
         }
     }
+    pub fn hardened(self) -> Option<Self> {
+        if self.launch_id() != 252 {
+            return None;
+        }
+        Self::from_item(251, u64::from(self.variant()))
+    }
     pub fn from_item(id: u16, metadata: u64) -> Option<Self> {
+        let palette = Self::palette(id);
+        if !palette.is_empty() {
+            return palette.get(usize::try_from(metadata).ok()?).copied();
+        }
         if id == 26 && metadata != 0 {
             return (metadata < 16).then(|| Self::bed_state(metadata as usize, 0, false));
         }

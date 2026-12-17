@@ -104,6 +104,12 @@ pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
 // A pack assigns faces to the base material. Some variants use an
 // additional row of pixels prepared when the pack is selected.
 pub(crate) fn source_tile(block: Block, face: u32) -> u32 {
+    match block.launch_id() {
+        0 => return 0,
+        251 => return VARIANT_TINT | 1,
+        252 => return VARIANT_TINT | 2,
+        _ => {}
+    }
     if block.is_upper_door() && face == 0 {
         return u32::from(block.launch_id()) * 3 + 1;
     }
@@ -178,6 +184,9 @@ pub(crate) fn color(block: Block, axis: usize, positive: bool) -> [f32; 3] {
             61 | 62 => [0.32, 0.34, 0.34],
             26 => [0.7, 0.18, 0.16],
             35 => [0.86, 0.87, 0.81],
+            id @ (251 | 252) => {
+                crate::textures::concrete::pigment(id, block.variant()).map(|v| f32::from(v) / 255.)
+            }
             10 | 11 => [0.97, 0.38, 0.07],
             8 => [0.22, 0.52, 0.64],
             20 | 79 | 102 => [0.61, 0.82, 0.91],

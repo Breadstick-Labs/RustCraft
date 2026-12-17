@@ -77,7 +77,7 @@ impl Surface {
             | 96
             | 107 => Self::Wood,
             8..=11 => Self::Water,
-            12 => Self::Sand,
+            12 | 252 => Self::Sand,
             13 => Self::Gravel,
             17 => Self::Bark,
             18 | 106 | 111 => Self::Leaves,

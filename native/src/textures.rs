@@ -1,7 +1,9 @@
 //! A pack is a 256 × 384 RGBA PNG in the player's texturepacks directory.
 //! Tiles are 16 × 16 pixels. Launch block n owns tiles 3n (side), 3n+1
 //! (top) and 3n+2 (underside), from left to right in rows of sixteen.
+//! Air needs no artwork. Its spare slots 1 and 2 hold the shared concrete masks.
 mod building;
+pub(crate) mod concrete;
 mod currents;
 mod devices;
 mod geology;
@@ -62,6 +64,7 @@ pub(crate) fn load_png(path: &Path) -> io::Result<RgbaImage> {
         ));
     }
     let mut atlas = reader()?.decode().map_err(io::Error::other)?.to_rgba8();
+    concrete::restore_masks(&mut atlas);
     // Old packs end with unused transparent tiles. Fill only missing faces.
     for tile in (123 * 3)..384 {
         let (x, y) = (tile % 16 * 16, tile / 16 * 16);
@@ -121,6 +124,9 @@ fn material(id: u32) -> u32 {
 }
 
 fn pixel(id: u32, face: u32, x: u32, y: u32) -> [u8; 4] {
+    if id == 0 && face != 0 {
+        return concrete::pixel(face, x, y, false);
+    }
     let n = grain(material(id), x, y);
     let rgb = match id {
         1
@@ -414,7 +420,7 @@ fn original_atlas_covers_every_registered_block_face() {
     for block in &rustcraft_voxel::Block::ALL[1..] {
         let id = u32::from(block.launch_id());
         for face in 0..3 {
-            let tile = id * 3 + face;
+            let tile = crate::terrain::source_tile(*block, face) & 511;
             let (x, y) = (tile % 16 * 16, tile / 16 * 16);
             assert!(
                 (0..256).any(|i| art[(x + i % 16, y + i / 16)][3] > 0),

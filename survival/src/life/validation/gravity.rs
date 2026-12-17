@@ -45,7 +45,7 @@ fn check_unit(w: &mut World, l: &Life, y: i32, b: Block) -> bool {
     let moving = l
         .environment
         .falling_blocks()
-        .filter(|(_, id, _)| *id == b.launch_id())
+        .filter(|(_, stack, _)| stack.id == b.launch_id())
         .count();
     assert_eq!(count + moving, 1, "{b:?} on tick {}", l.time);
     moving == 1

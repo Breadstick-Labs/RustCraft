@@ -6,3 +6,5 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 127,Dayglass,dayglass,dayglass,64,0,0
 420,Lead,,item.lead,64,0,0
 383,Spawn Egg,,item.monsterPlacer,64,0,0
+251,Concrete,concrete,concrete,64,0,0
+252,Concrete Powder,concrete_powder,concrete_powder,64,0,0
