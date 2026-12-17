@@ -580,6 +580,7 @@ impl Realm {
         };
         let entities = layer.life.visible(p.player.feet);
         Ok(Frame {
+            collections: layer.life.collections(&explorer, p.player.feet),
             courting: layer.life.courting_animals(&entities),
             interaction: explorer.interaction,
             mining_cell: explorer.mining_cell(),

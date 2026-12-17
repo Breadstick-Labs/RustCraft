@@ -1,5 +1,6 @@
 //! Batch shared creature models separately from dynamic geometry such as
 //! players, world items and block particles.
+mod collections;
 mod signals;
 use web_time::Instant;
 
@@ -16,7 +17,7 @@ use crate::{
     terrain::Vertex,
 };
 use rustcraft_net::MAX_PEERS;
-use rustcraft_survival::life::{Body, Creature, Entity};
+use rustcraft_survival::life::{Body, Collection, Creature, Entity};
 use std::{
     collections::{HashMap, VecDeque},
     ops::Range,
@@ -220,6 +221,7 @@ pub(super) struct Actors {
     pub contacts: Contacts,
     pub(super) ornate: bool,
     bursts: VecDeque<Burst>,
+    pulls: collections::Pulls,
     chips: Vec<Chip>,
     chip_buffer: Option<(wgpu::Buffer, u32)>,
     gait: [Gait; MAX_PEERS + 1],
@@ -246,6 +248,7 @@ impl Actors {
             contacts,
             ornate,
             bursts: VecDeque::new(),
+            pulls: Default::default(),
             chips: Vec::new(),
             chip_buffer: None,
             gait: std::array::from_fn(|_| Gait::default()),
@@ -286,6 +289,10 @@ impl Actors {
         (self.sampled.elapsed().as_secs_f32() * 20.).min(1.)
     }
 
+    pub fn collect(&mut self, now: u64, event: Collection) {
+        self.pulls.push(now, event);
+    }
+
     pub fn block_effect(&mut self, burst: Burst) {
         if self.bursts.len() == 6 {
             self.bursts.pop_front();
@@ -307,6 +314,13 @@ impl Actors {
         self.offsets.clear();
         self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.append_entities(&mut vertices, device, columns, &frame);
+        self.pulls.append(
+            &mut vertices,
+            &mut self.offsets,
+            columns,
+            frame.tick,
+            frame.listener,
+        );
         signals::append(
             &mut vertices,
             frame.notes,
@@ -427,10 +441,7 @@ impl Actors {
             }
             let start = vertices.len();
             if let Body::Drop(stack) = entity.body {
-                let mut pos = entity.at;
-                let phase = (frame.tick % 200) as f32 * std::f32::consts::TAU / 100.
-                    + (entity.id % 31) as f32;
-                pos[1] += 0.27 + 0.055 * (phase * 2.).sin();
+                let (pos, phase) = collections::pose(entity.at, entity.id, frame.tick);
                 let (motion, prior) =
                     Motion::pickup(self.previous_motion.get(&entity.id).copied(), pos);
                 self.motion.insert(entity.id, motion);
@@ -577,6 +588,7 @@ impl Actors {
         self.contacts.clear();
         self.creature_models.clear();
         self.bursts.clear();
+        self.pulls = Default::default();
         self.chips.clear();
         self.chip_buffer = None;
         self.gait.fill_with(Gait::default);

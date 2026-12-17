@@ -79,5 +79,11 @@ pub(crate) async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     web.send(Message::Binary(postcard::to_allocvec(&req)?.into()))
         .await?;
     let msg = web.next().await.context("missing frame")??;
-    Ok(postcard::from_bytes(&msg.into_data())?)
+    let data = msg.into_data();
+    let (frame, rest) = postcard::take_from_bytes(&data)?;
+    anyhow::ensure!(
+        rest.is_empty(),
+        "unexpected extension for a base-protocol client"
+    );
+    Ok(frame)
 }

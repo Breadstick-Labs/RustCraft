@@ -11,6 +11,9 @@ use tokio::io::AsyncReadExt;
 
 // Protocol 24 includes interaction state, public gestures and partially served cakes.
 pub const PROTOCOL: u32 = 24;
+// An optional graphical handshake. Discovery, unextended players and text
+// sessions keep their protocol-24 packets byte for byte.
+pub const COLLECTION_PROTOCOL: u32 = PROTOCOL | (1 << 30);
 // A distinct handshake prevents an older host from sending a full world to a text client.
 #[cfg(not(target_arch = "wasm32"))]
 pub const AGENT_PROTOCOL: u32 = PROTOCOL | (1 << 31);
@@ -131,6 +134,14 @@ pub enum Welcome {
     Agent,
 }
 
+impl Welcome {
+    /// Pre-extension hosts reject the handshake before consuming a ticket.
+    /// Never retry a failed admission, a timeout or an authentication error.
+    pub fn protocol_rejected(&self) -> bool {
+        matches!(self, Self::Rejected(reason) if reason.starts_with("Incompatible game protocol."))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Peer {
     pub gesture: rustcraft_survival::life::Gesture,
@@ -156,6 +167,9 @@ pub struct Patch {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Frame {
+    /// Sent alongside the base frame only after both ends opt in.
+    #[serde(skip)]
+    pub collections: Vec<rustcraft_survival::life::Collection>,
     pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
     /// Most recent accepted placement by this client (simulation tick, block state).
@@ -184,6 +198,16 @@ pub struct Frame {
     pub chest: Option<Vec<Option<rustcraft_survival::Stack>>>,
     pub weather: rustcraft_survival::environment::Weather,
     pub lightning: Option<rustcraft_survival::environment::Lightning>,
+}
+
+impl Frame {
+    pub fn with_collections(
+        (mut frame, mut events): (Self, Vec<rustcraft_survival::life::Collection>),
+    ) -> Self {
+        events.truncate(rustcraft_survival::life::Collection::LIMIT);
+        frame.collections = events;
+        frame
+    }
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn send<T: Serialize>(s: &mut SendStream, v: &T) -> Result<()> {

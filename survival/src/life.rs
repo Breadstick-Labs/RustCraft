@@ -8,6 +8,8 @@ use rustcraft_voxel::{
 use serde::{Deserialize, Serialize};
 
 mod activity;
+mod collection;
+pub use collection::{Collected, Collection};
 mod gesture;
 mod rest;
 pub use activity::{
@@ -271,6 +273,8 @@ pub struct Life {
     // Only the host advances loose items. Clients see their ordinary positions.
     #[serde(default)]
     pickups: pickups::Motions,
+    #[serde(skip)]
+    pub(crate) receipts: collection::Receipts,
     // Private, authoritative state. Only Entity snapshots travel on the wire.
     #[serde(default)]
     brains: std::collections::BTreeMap<u64, wildlife::Brain>,
@@ -683,6 +687,7 @@ impl Life {
         // A hand-operated door may have opened after the last machine step.
         self.release_mounts(w);
         self.time = self.time.wrapping_add(1);
+        self.receipts.expire(self.time);
         if !self.rules.advance_time {
             self.day_offset = self.day_offset.wrapping_sub(1);
         }
@@ -982,6 +987,20 @@ impl Life {
             let left = a.pack.items.insert(stack);
             if left != Some(stack) {
                 a.journal.picked_up(stack.id);
+                self.receipts.record(
+                    self.time,
+                    a.owner,
+                    e.at,
+                    feet,
+                    Collected::Item {
+                        entity: e.id,
+                        stack: Stack {
+                            count: stack.count - left.map_or(0, |s| s.count),
+                            ..stack
+                        },
+                        complete: left.is_none(),
+                    },
+                );
             }
             if let Some(left) = left {
                 e.body = Body::Drop(left);

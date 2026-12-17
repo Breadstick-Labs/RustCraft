@@ -1,6 +1,6 @@
 use rustcraft_survival::{
     Stack,
-    life::{Aim, Body, Command, Explorer, Life, Point},
+    life::{Aim, Body, Collected, Command, Explorer, Life, Point},
     progress::{Goal, Mode},
 };
 use rustcraft_voxel::{Block, World};
@@ -195,19 +195,78 @@ fn check_partial_pickup(mode: Mode) {
     advance(&mut world, &mut life, &mut actor, FEET, 10);
     assert_eq!(log(&life), FEET);
     assert!(!actor.journal.has(Goal::Wood));
+    assert!(life.collections(&actor, FEET).is_empty());
     actor.pack.items.belt[2] = logs(62);
     advance(&mut world, &mut life, &mut actor, FEET, 1);
     assert_eq!(actor.pack.items.belt[2], logs(64), "{mode:?}");
     assert!(actor.journal.has(Goal::Wood));
     let mut other = Explorer::default();
+    other.owner = actor.owner.wrapping_add(1);
     life.tick_actor(&mut world, &mut other, FEET, false);
     assert_eq!(other.pack.items.belt[0], logs(3));
+    let events = life.collections(&actor, FEET);
+    assert_eq!(events.len(), 2);
+    let mut total = 0;
+    for (i, receipt) in events.iter().enumerate() {
+        let Collected::Item {
+            entity,
+            stack,
+            complete,
+        } = receipt.kind
+        else {
+            panic!("expected an item");
+        };
+        assert_eq!(entity, 1);
+        assert_eq!(Some(stack), logs([2, 3][i]));
+        assert_eq!(complete, i == 1);
+        assert_eq!(receipt.local, i == 0);
+        total += stack.count;
+    }
+    assert_eq!(total, 5);
+    assert!(life.collections(&actor, [21., 110., 0.]).is_empty());
+    let restored: Life = serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+    assert!(restored.collections(&actor, FEET).is_empty());
     assert!(
         !life
             .entities
             .iter()
             .any(|e| matches!(e.body, Body::Drop(_)))
     );
+}
+
+#[test]
+fn approaching_a_pile_uses_the_current_body_and_does_not_move_the_item() {
+    for sneak in [false, true] {
+        let (mut world, mut life, mut actor) = field();
+        let mut player = rustcraft_voxel::player::Player::in_world(&world);
+        let at = [0.5, 110., -1.];
+        life.drop_stack(
+            at,
+            Stack {
+                count: 5,
+                ..Stack::one(17)
+            },
+        );
+        player.relocate(FEET);
+        player.sneaking = sneak;
+        for _ in 0..15 {
+            life.tick_players(&mut world, [(&actor, &player)]);
+            life.tick_avatar(&mut world, &mut actor, &mut player, false);
+            assert_eq!(log(&life), at);
+            assert!(life.collections(&actor, player.feet).is_empty());
+        }
+        player.feet[2] -= 0.1;
+        life.tick_players(&mut world, [(&actor, &player)]);
+        life.tick_avatar(&mut world, &mut actor, &mut player, true);
+        assert_eq!(actor.pack.items.belt[0].unwrap().count, 5);
+        let receipts = life.collections(&actor, player.feet);
+        assert_eq!(receipts.len(), 1);
+        let e = receipts[0];
+        assert_eq!((e.at, e.feet, e.tick, e.local), (at, player.feet, 16, true));
+        assert!(matches!(e.kind, Collected::Item {stack, complete: true, ..} if stack.count == 5));
+        advance(&mut world, &mut life, &mut actor, FEET, 8);
+        assert!(life.collections(&actor, player.feet).is_empty());
+    }
 }
 
 #[test]

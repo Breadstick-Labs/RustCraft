@@ -2,10 +2,28 @@
 use super::{Desktop, Menu, input};
 use crate::{controller::Player, renderer::TerrainGpu};
 use eframe::egui;
-use rustcraft_survival::life::{Aim, Command, FieldAction};
+use rustcraft_survival::life::{Aim, Collection, Command, FieldAction};
 use rustcraft_voxel::Block;
 
 impl Desktop {
+    pub(super) fn collections(&mut self, previous: u64, events: &[Collection]) {
+        if events.is_empty() {
+            return;
+        }
+        let now = self.life.time;
+        let feet = self.player.feet;
+        let mut renderer = self.renderer.renderer.write();
+        let terrain = renderer
+            .callback_resources
+            .get_mut::<TerrainGpu>()
+            .expect("GPU initialized");
+        for event in events.iter().take(Collection::LIMIT) {
+            if event.confirmed(previous, now, feet) {
+                terrain.collect(now, *event);
+            }
+        }
+    }
+
     pub(super) fn action_sounds(
         &mut self,
         previous: u64,
@@ -274,6 +292,10 @@ impl Desktop {
         self.encounter = self.life.encounter.view(self.player.feet);
         self.furnishings = self.life.furnishings.view(p);
         let previous = self.life.time.saturating_sub(1);
+        self.collections(
+            previous,
+            &self.life.collections(&self.explorer, self.player.feet),
+        );
         self.action_sounds(previous, &[], true);
         if self.gameplay_audio() {
             self.audio.devices(

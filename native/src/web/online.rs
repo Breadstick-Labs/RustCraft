@@ -5,19 +5,23 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signer, SigningKey};
 use eframe::egui;
-use rustcraft_net::{Hello, Input, MAX_FRAME, PROTOCOL, Request, Welcome};
+use rustcraft_net::{
+    COLLECTION_PROTOCOL, Frame, Hello, Input, MAX_FRAME, PROTOCOL, Request, Welcome,
+};
 use std::{cell::RefCell, collections::VecDeque, path::Path, rc::Rc};
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{MessageEvent, WebSocket};
 use web_time::{Duration, Instant};
 
 enum Phase {
-    Challenge(Box<SigningKey>, Hello),
+    Challenge,
     Welcome,
     Play(Pace),
 }
 
 struct Connection {
+    login: Option<(Box<SigningKey>, Hello)>,
+    collections: bool,
     socket: WebSocket,
     _callback: Closure<dyn FnMut(MessageEvent)>,
     inbox: Rc<RefCell<VecDeque<Vec<u8>>>>,
@@ -74,7 +78,7 @@ impl Connection {
         );
         let key = identity(&url.origin())?;
         let hello = Hello {
-            protocol: PROTOCOL,
+            protocol: COLLECTION_PROTOCOL,
             name: name.to_string(),
             key: key.verifying_key().to_bytes(),
             ticket: vec![],
@@ -82,6 +86,10 @@ impl Connection {
             signature: vec![],
             skin: menu.skin.clone(),
         };
+        Self::open(addr, Box::new(key), hello)
+    }
+
+    fn open(addr: &str, key: Box<SigningKey>, hello: Hello) -> Result<Self> {
         let socket = WebSocket::new(addr)
             .ok()
             .context("Cannot open this WebSocket URL")?;
@@ -115,7 +123,9 @@ impl Connection {
             socket,
             _callback: callback,
             inbox,
-            phase: Phase::Challenge(Box::new(key), hello),
+            collections: hello.protocol == COLLECTION_PROTOCOL,
+            login: Some((key, hello)),
+            phase: Phase::Challenge,
             input: Default::default(),
             chat: Default::default(),
             last: Instant::now(),
@@ -125,7 +135,7 @@ impl Connection {
     fn receive(&mut self) -> Result<Option<Update>> {
         let Some(data) = self.inbox.borrow_mut().pop_front() else {
             if self.socket.ready_state() >= WebSocket::CLOSING {
-                if matches!(self.phase, Phase::Challenge(..)) {
+                if matches!(self.phase, Phase::Challenge) {
                     if self.socket.url().starts_with("wss:") {
                         bail!(
                             "WSS connection failed. Check the hostname, trusted TLS certificate, port and WebSocket upgrade."
@@ -145,7 +155,8 @@ impl Connection {
         };
         self.last = Instant::now();
         let update = match &mut self.phase {
-            Phase::Challenge(key, hello) => {
+            Phase::Challenge => {
+                let (key, hello) = self.login.as_mut().context("Missing login")?;
                 let nonce = data
                     .as_slice()
                     .try_into()
@@ -159,10 +170,17 @@ impl Connection {
                 self.send(&bytes)?;
                 return Ok(None);
             }
-            Phase::Welcome => match packet(&data)? {
+            Phase::Welcome => match packet::<Welcome>(&data)? {
+                response if self.collections && response.protocol_rejected() => {
+                    let (key, mut hello) = self.login.take().context("Missing login")?;
+                    hello.protocol = PROTOCOL;
+                    *self = Self::open(&self.socket.url(), key, hello)?;
+                    return Ok(None);
+                }
                 Welcome::Rejected(reason) => bail!("{reason}"),
                 Welcome::Agent => bail!("Expected a graphical game session"),
                 Welcome::Ready(arrival) => {
+                    self.login = None;
                     ensure!(arrival.player.valid(), "Invalid spawn");
                     self.input.push(Input {
                         yaw: arrival.player.yaw,
@@ -175,7 +193,12 @@ impl Connection {
                 }
             },
             Phase::Play(pace) => {
-                Update::Frame(Box::new(packet(&data)?), pace.acknowledge(self.last, None)?)
+                let frame = if self.collections {
+                    Frame::with_collections(packet(&data)?)
+                } else {
+                    packet(&data)?
+                };
+                Update::Frame(Box::new(frame), pace.acknowledge(self.last, None)?)
             }
         };
         Ok(Some(update))

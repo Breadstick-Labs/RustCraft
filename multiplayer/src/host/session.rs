@@ -80,7 +80,8 @@ fn verify_identity(proof: &[u8], h: &Hello, native: bool) -> Result<()> {
         "Invalid skin size"
     );
     ensure!(
-        h.protocol == PROTOCOL || native && h.protocol == wire::AGENT_PROTOCOL,
+        matches!(h.protocol, PROTOCOL | wire::COLLECTION_PROTOCOL)
+            || native && h.protocol == wire::AGENT_PROTOCOL,
         "Incompatible game protocol. Use RustCraft {} on both the client and server.",
         env!("CARGO_PKG_VERSION")
     );
@@ -180,6 +181,7 @@ async fn play(
     let (session, mut kicked) = watch::channel(());
     let id = h.key;
     let text_only = h.protocol == wire::AGENT_PROTOCOL;
+    let collections = h.protocol == wire::COLLECTION_PROTOCOL;
     let admit = match verify_identity(proof, &h, matches!(link, Link::Native(..))) {
         Err(error) => Err(error),
         Ok(()) => {
@@ -227,7 +229,11 @@ async fn play(
                 frame.chat = state.operators.drained(&id);
                 frame
             };
-            time::timeout(WRITE_TIMEOUT, link.send(&frame)).await??;
+            if collections {
+                time::timeout(WRITE_TIMEOUT, link.send(&(&frame, &frame.collections))).await??;
+            } else {
+                time::timeout(WRITE_TIMEOUT, link.send(&frame)).await??;
+            }
         }
     };
     let result = tokio::select! {

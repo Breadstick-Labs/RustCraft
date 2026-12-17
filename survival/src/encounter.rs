@@ -3,7 +3,7 @@ use crate::{
     Stack,
     dragon::{Dragon, Phase},
     eyes::{FlyingEye, InsertResult, PortalEyes},
-    life::{Aim, Body, Cell, Command, Creature, Explorer, Life, Point},
+    life::{Aim, Body, Cell, Collected, Command, Creature, Explorer, Life, Point},
 };
 use rustcraft_voxel::{Block, Generator, World};
 use serde::{Deserialize, Serialize};
@@ -221,6 +221,13 @@ impl Life {
         self.encounter.rewards.retain(|reward| {
             if distance(feet, reward.at) < 9. {
                 actor.gear.gain(reward.xp);
+                self.receipts.record(
+                    self.time,
+                    actor.owner,
+                    reward.at,
+                    feet,
+                    Collected::Experience(reward.xp),
+                );
                 false
             } else {
                 true

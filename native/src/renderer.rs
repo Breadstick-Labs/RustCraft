@@ -79,6 +79,10 @@ impl TerrainGpu {
             .update(device, queue, &self.bindings, &self.columns, frame);
     }
 
+    pub fn collect(&mut self, now: u64, event: rustcraft_survival::life::Collection) {
+        self.actors.collect(now, event);
+    }
+
     pub fn block_effect(
         &mut self,
         cell: [i32; 3],

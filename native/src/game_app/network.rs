@@ -351,6 +351,7 @@ impl Desktop {
             self.chime.begin_scene(self.life.time);
         }
         let since = self.remote.previous_action_tick(self.life.time);
+        self.collections(since, &frame.collections);
         self.action_sounds(since, &frame.peers, newest);
         if self.gameplay_audio() {
             self.audio.devices(
@@ -572,6 +573,41 @@ fn resting_pose_points_along_the_bed_without_a_held_item_or_standing_armor() {
         }
         assert!(furthest > 1.49);
     }
+}
+
+#[test]
+fn collection_feedback_ignores_history_duplicates_and_invalid_positions() {
+    use rustcraft_survival::life::{Collected, Collection};
+    let event = Collection {
+        tick: 112,
+        at: [0.; 3],
+        feet: [0.; 3],
+        local: true,
+        kind: Collected::Item {
+            entity: 42,
+            stack: Stack::one(45),
+            complete: true,
+        },
+    };
+    let receive = |remote: &mut RemoteView, now| {
+        event.confirmed(remote.previous_action_tick(now), now, [0.; 3])
+    };
+    let mut remote = RemoteView::default();
+    assert!(!receive(&mut remote, 110));
+    assert!(receive(&mut remote, 116));
+    for now in [116, 113, 117, 119] {
+        assert!(!receive(&mut remote, now));
+    }
+    assert!(!receive(&mut RemoteView::default(), 113));
+    assert!(!event.confirmed(110, 120, [0.; 3]));
+    assert!(!event.confirmed(110, 112, [16., 0., 0.]));
+    assert!(
+        !Collection {
+            feet: [f32::NAN; 3],
+            ..event
+        }
+        .confirmed(110, 112, [0.; 3])
+    );
 }
 
 #[test]

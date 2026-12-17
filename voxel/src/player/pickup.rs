@@ -17,6 +17,29 @@ pub fn can_collect(feet: [f32; 3], item: [f32; 3]) -> bool {
         && offset.y < HEIGHT + 0.5
 }
 
+#[test]
+fn pickup_reach_includes_side_contact_but_excludes_top_and_bottom_contact() {
+    let side = HALF + 1. + RADIUS;
+    for sign in [-1., 1.] {
+        for axis in [0, 2] {
+            let mut item = [sign * side, 0., -sign * side];
+            assert!(can_collect([0.; 3], item));
+            item[axis] = sign * side.next_up();
+            assert!(!can_collect([0.; 3], item));
+        }
+    }
+    let bottom = -0.5 - HIGH.y;
+    let top = HEIGHT + 0.5;
+    for (y, reachable) in [
+        (bottom, false),
+        (bottom.next_up(), true),
+        (top.next_down(), true),
+        (top, false),
+    ] {
+        assert_eq!(can_collect([0.; 3], [0., y, 0.]), reachable);
+    }
+}
+
 /// Move by one simulation step. Clip each axis at the first blocking face
 /// and cancel only that component of velocity so a toss can slide down a wall.
 pub fn move_pickup(world: &mut World, at: &mut [f32; 3], velocity: &mut [f32; 3]) {
