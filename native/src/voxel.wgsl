@@ -21,7 +21,7 @@ struct View {
 @group(0) @binding(5) var coats: texture_2d<f32>;
 
 // Vertex packing in terrain.rs. Bits 9..17 between the tile and flags hold light.
-const TILE_MASK = 511u;
+const TILE_MASK = 2047u;
 const VARIANT_TINT = 1u << 18u;
 const MINIATURE = 1u << 19u;
 
@@ -57,7 +57,10 @@ fn surface(vertex: u32, pos: vec3<f32>, color: vec3<f32>, tile: u32) -> Surface 
     out.ambient = 1.;
     out.pos = pos;
     out.color = color;
-    out.tile = tile & (TILE_MASK | VARIANT_TINT | MINIATURE);
+    // Reassemble the split selector above the motion and lighting fields.
+    // All ones remains a flat color even after a motion index is attached.
+    let selector = (tile & 511u) | ((tile >> 30u) << 9u);
+    out.tile = select(selector, 511u, selector == TILE_MASK) | (tile & (VARIANT_TINT | MINIATURE));
     out.light = (tile >> 9u) & 511u;
     return out;
 }
@@ -153,7 +156,7 @@ fn creature(
 }
 
 // ColumnVertex in terrain.rs. RGB and sunlight/torchlight use one byte each.
-// The height is fixed point, and only the variant bit needs remapping.
+// The height is fixed point. Reposition the tint bit and selector bank.
 @vertex
 fn column(
     @builtin(vertex_index) vertex: u32,
@@ -162,7 +165,8 @@ fn column(
     @location(2) packed: vec2<u32>,
 ) -> Surface {
     let pos = vec3(xz.x, f32(packed.x) / 256. - 1., xz.y);
-    let tile = (packed.y & TILE_MASK) | ((packed.y & 512u) << 9u) | (rgba.a << 9u);
+    let tile = (packed.y & 511u) | ((packed.y & 512u) << 9u)
+        | ((packed.y & 0x3000u) << 18u) | (rgba.a << 9u);
     var out = surface(vertex, pos, vec3<f32>(rgba.rgb) / 255., tile);
     out.ambient = 1. - 0.115 * f32((packed.y >> 10u) & 3u);
     return out;
@@ -188,7 +192,7 @@ fn actor(
 ) -> Surface {
     var at = pos;
     // Indices start at one. A solid-color vertex may have all bits set.
-    let index = tile >> 20u;
+    let index = (tile >> 20u) & 1023u;
     if index > 0u && index <= 545u {
         let offset = offsets[index - 1u];
         // Only the local standing avatar carries this flag. Keep other
@@ -201,7 +205,7 @@ fn actor(
         at += offset.xyz * (1. - camera.range_data.y) + camera.player_offset.xyz * offset.w;
     }
     var out = moving_surface(vertex, at, color, tile);
-    if (tile & TILE_MASK) == 510u {
+    if (out.tile & TILE_MASK) == 510u {
         out.light = 512u;
     }
     return out;

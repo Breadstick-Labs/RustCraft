@@ -89,17 +89,18 @@ impl Wardrobe {
             .and_then(|s| rustcraft_voxel::Block::from_item(s.id, s.meta))
             .and_then(|b| crate::item_art::block_icon(ui.ctx(), b));
         let sprites = crate::item_art::sprite_texture(ui.ctx()).id();
-        let texture = |face: &[crate::terrain::Vertex; 6]| match face[0].tile & 511 {
-            400 => Some(self.texture.id()),
-            480 => Some(sprites),
-            tile if tile < 400
-                || crate::textures::glaze::decode(tile).is_some()
-                || crate::textures::masonry::index(tile).is_some() =>
-            {
-                block.as_ref().map(|b| b.texture)
-            }
-            _ => None,
-        };
+        let texture =
+            |face: &[crate::terrain::Vertex; 6]| match crate::terrain::tile_index(face[0].tile) {
+                400 => Some(self.texture.id()),
+                480 => Some(sprites),
+                tile if tile < 400
+                    || crate::textures::glaze::decode(tile).is_some()
+                    || crate::textures::masonry::index(tile).is_some() =>
+                {
+                    block.as_ref().map(|b| b.texture)
+                }
+                _ => None,
+            };
         for run in faces.chunk_by(|a, b| texture(a) == texture(b)) {
             let material = texture(run[0]);
             let mut mesh = material.map(egui::Mesh::with_texture).unwrap_or_default();

@@ -187,7 +187,7 @@ fn icon_pixels(pixels: &image::RgbaImage) -> (image::RgbaImage, [bool; STATES]) 
         let glazed = block.launch_id() == 235;
         for face in 0..if glazed { 4 } else { 3 } {
             let packed = crate::terrain::face_tile(block, face);
-            let tile = packed & 511;
+            let tile = crate::terrain::tile_index(packed);
             let motif = crate::textures::glaze::decode(tile);
             let (pixels, src) = if motif.is_some() {
                 (&glaze, tile)
@@ -262,11 +262,12 @@ impl BlockIcon {
     // Variant tiles may start on any column, including a single shared
     // plant tile. Resolve from the same assignments as the game mesh.
     pub fn face(&self, tile: u32) -> usize {
-        if let Some((_, turn)) = crate::textures::glaze::decode(tile & 511) {
+        let tile = crate::terrain::tile_index(tile);
+        if let Some((_, turn)) = crate::textures::glaze::decode(tile) {
             return turn as usize;
         }
         (0..3)
-            .find(|&i| crate::terrain::face_tile(self.block, i) & 511 == tile & 511)
+            .find(|&i| crate::terrain::tile_index(crate::terrain::face_tile(self.block, i)) == tile)
             .unwrap_or(0) as usize
     }
 

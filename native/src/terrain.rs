@@ -42,7 +42,8 @@ impl ColumnVertex {
     /// The glass tint flag shares the water pass, packed just above
     /// the nine atlas bits. Clear glass still cuts out its opaque rim.
     pub(crate) fn translucent(&self) -> bool {
-        match (self.material & 511) / 3 {
+        let index = (self.material & 511) | ((self.material >> 3) & 1536);
+        match index / 3 {
             8 | 9 => true,
             20 | 102 => self.material & 512 != 0,
             _ => false,
@@ -54,11 +55,13 @@ impl ColumnVertex {
         debug_assert!((-1.0..255.0).contains(&y));
         let [r, g, b] = color.map(|v| (v * 255. + 0.5) as u8);
         let variant = (tile & VARIANT_TINT) >> 9;
+        // Material bits 9, 10..11, 12..13 hold tint, occlusion, selector bank.
+        let bank = (tile & TILE_BANK) >> 18;
         Self {
             xz: [x, z],
             color_light: [r, g, b, light],
             height: ((y + 1.) * 256. + 0.5) as u16,
-            material: ((tile & 511) | variant | (u32::from(occlusion) << 10)) as u16,
+            material: ((tile & 511) | variant | (u32::from(occlusion) << 10) | bank) as u16,
         }
     }
 
@@ -68,8 +71,24 @@ impl ColumnVertex {
     }
 }
 
-// Bits 0–8 select the atlas face (511 selects procedural actor colors).
-// Bits 9–17 hold light, and bit 18 retains a variant tint in the same vertex stride.
+// Moving vertices keep the old low nine selector bits. Light occupies
+// 9..17, tint 18, miniature 19, and the actor motion index 20..29.
+// The selector bank lives at 30..31. See surface() in voxel.wgsl.
+const TILE_BANK: u32 = 3 << 30;
+pub(crate) const MOTION: u32 = 1023 << 20;
+pub(crate) const fn pack_tile(index: u32) -> u32 {
+    assert!(index < 2047);
+    (index & 511) | ((index >> 9) << 30)
+}
+
+pub(crate) const fn tile_index(tile: u32) -> u32 {
+    match (tile & 511) | ((tile >> 30) << 9) {
+        // Preserve the procedural-color sentinel through interpolation.
+        2047 => 511,
+        index => index,
+    }
+}
+
 // Miniature blocks need object-space UVs even as they move and turn.
 pub(crate) const MINIATURE: u32 = 1 << 19;
 pub(crate) const VARIANT_TINT: u32 = 1 << 18;
@@ -105,7 +124,7 @@ pub(crate) fn face_index(block: Block, axis: usize, positive: bool) -> u32 {
 
 pub(crate) fn face_tile(block: Block, face: u32) -> u32 {
     if let Some(tile) = crate::textures::masonry::selector(block, face) {
-        return tile;
+        return pack_tile(tile);
     }
     if block.launch_id() == 235 {
         return crate::textures::glaze::selector(block, face);
@@ -172,7 +191,14 @@ impl Vertex {
     }
 
     pub fn light(&mut self, packed: u8) {
-        self.tile = (self.tile & (511 | VARIANT_TINT | MINIATURE)) | (u32::from(packed) << 9);
+        // Plain geometry starts with all bits set. Canonicalize its
+        // procedural selector before a motion slot is assigned.
+        let base = if self.tile == u32::MAX {
+            511 | VARIANT_TINT | MINIATURE
+        } else {
+            self.tile & !(511 << 9)
+        };
+        self.tile = base | (u32::from(packed) << 9);
     }
 }
 
@@ -877,6 +903,56 @@ mod tests {
                 assert!(tag < 0.);
                 assert_eq!(&((-tag - 1.) as u32).to_le_bytes()[..3], &rgb);
                 assert_eq!(vertex.tile, MINIATURE | 12 | (0xae << 9));
+            }
+        }
+    }
+
+    #[test]
+    fn selector_banks_survive_column_and_moving_vertex_packing() {
+        assert_eq!(tile_index(u32::MAX), 511);
+        let mut solid = Vertex {
+            pos: [0.; 3],
+            color: [1.; 3],
+            tile: u32::MAX,
+        };
+        solid.light(55);
+        assert_eq!(solid.tile, 511 | VARIANT_TINT | MINIATURE | (55 << 9));
+        for i in 0..2047 {
+            let packed = pack_tile(i);
+            assert_eq!(packed & (MOTION | VARIANT_TINT | MINIATURE | (511 << 9)), 0);
+            if i <= 511 {
+                assert_eq!(packed, i);
+            }
+            for tint in [0, VARIANT_TINT] {
+                let mut face = Vertex {
+                    pos: [0.; 3],
+                    color: [1.; 3],
+                    tile: packed | MINIATURE | tint | (545 << 20) | (511 << 9),
+                };
+                face.light(0xba);
+                assert_eq!(
+                    face.tile & (MOTION | VARIANT_TINT | MINIATURE),
+                    (545 << 20) | tint | MINIATURE
+                );
+                assert_eq!((face.tile >> 9) & 511, 0xba);
+                assert_eq!(tile_index(face.tile), i);
+                for ao in 0..=3 {
+                    let v = ColumnVertex::new(face.pos, face.color, packed | tint, 0xba, ao);
+                    let word = u32::from(v.material);
+                    // Recreate the column entry point, including upper bits.
+                    let tile = (word & 511)
+                        | ((word & 512) << 9)
+                        | ((word & 0x3000) << 18)
+                        | (u32::from(v.color_light[3]) << 9);
+                    assert_eq!(tile_index(tile), i);
+                    assert_eq!((word >> 10) & 3, u32::from(ao));
+                    assert_eq!(tile & VARIANT_TINT, tint);
+                    assert_eq!((tile >> 9) & 511, 0xba);
+                    assert_eq!(
+                        v.translucent(),
+                        matches!(i / 3, 8 | 9) || tint != 0 && matches!(i / 3, 20 | 102)
+                    );
+                }
             }
         }
     }

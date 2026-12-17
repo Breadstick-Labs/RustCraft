@@ -97,13 +97,15 @@ fn pile_copy_counts_are_stable_for_both_blocks_and_sprites() {
     }
 }
 
-/// The upper 12 bits are free after lighting. Store a one-based index so a
-/// whole item can move between snapshots without growing every vertex.
+/// Bits 20..29 hold a one-based index so an entire item can move
+/// between snapshots without increasing the vertex stride.
 fn interpolate(vertices: &mut [Vertex], offsets: &mut Vec<[f32; 4]>, offset: [f32; 4]) {
+    const { assert!(MAX_OFFSETS < 1023) }
     offsets.push(offset);
+    debug_assert!(offsets.len() <= MAX_OFFSETS);
     let index = (offsets.len() as u32) << 20;
     for v in vertices {
-        v.tile = (v.tile & 0xfffff) | index;
+        v.tile = (v.tile & !crate::terrain::MOTION) | index;
     }
 }
 
@@ -684,12 +686,12 @@ impl Actors {
 fn motion_indices_preserve_sprite_and_block_lighting_in_a_full_snapshot() {
     let mut offsets = Vec::new();
     for i in 1..=MAX_OFFSETS {
-        let material = if i % 2 == 0 {
-            480
-        } else {
-            crate::terrain::MINIATURE | 12
+        let tile = match i % 4 {
+            0 => 480 | (185 << 9),
+            1 => crate::terrain::MINIATURE | 12 | (185 << 9),
+            2 => crate::terrain::MINIATURE | crate::terrain::pack_tile(512 + i as u32) | (185 << 9),
+            _ => u32::MAX,
         };
-        let tile = material | (185 << 9);
         let mut vertices = [Vertex {
             pos: [0.; 3],
             color: [1.; 3],
@@ -697,8 +699,13 @@ fn motion_indices_preserve_sprite_and_block_lighting_in_a_full_snapshot() {
         }; 6];
         interpolate(&mut vertices, &mut offsets, [0.125, -0.06, 0.25, 0.]);
         for v in vertices {
-            assert_eq!(v.tile & 0xfffff, tile);
-            assert_eq!((v.tile >> 20) as usize, i);
+            let mask = crate::terrain::MOTION;
+            assert_eq!(v.tile & !mask, tile & !mask);
+            assert_eq!(
+                crate::terrain::tile_index(v.tile),
+                crate::terrain::tile_index(tile)
+            );
+            assert_eq!(((v.tile & mask) >> 20) as usize, i);
         }
         assert_eq!(offsets[i - 1], [0.125, -0.06, 0.25, 0.]);
     }

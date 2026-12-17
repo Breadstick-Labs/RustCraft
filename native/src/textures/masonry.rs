@@ -159,7 +159,7 @@ mod tests {
         let mut used = std::collections::BTreeSet::new();
         for &block in Block::ALL {
             for face in 0..3 {
-                let tile = terrain::face_tile(block, face) & 511;
+                let tile = terrain::tile_index(terrain::face_tile(block, face));
                 if (128..=135).contains(&block.launch_id()) {
                     assert!(index(tile).is_some());
                     assert_eq!(terrain::source_tile(block, face), source(tile));
