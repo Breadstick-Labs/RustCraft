@@ -129,6 +129,10 @@ impl Life {
                     })
                     && match m.kind {
                         Sheep | Cow | Chicken | Mooshroom | Pig => true,
+                        Horse => self
+                            .horses
+                            .get(&m.id)
+                            .is_some_and(|h| h.tamer.is_some() && h.rider().is_none()),
                         Villager => self.may_court(m),
                         Wolf => {
                             m.owner.is_some()
@@ -225,6 +229,12 @@ impl Life {
             .then_some(at)
         };
 
+        if young.kind == Creature::Horse {
+            return horses::FOAL_SITES
+                .into_iter()
+                .find_map(|[dx, dz]| beside(w, dx, dz));
+        }
+
         // The parents' models extend beyond their feet. Give larger
         // youngsters room beside both adults, perpendicular to their
         // approach. Stay within one block of the midpoint.
@@ -307,6 +317,23 @@ impl Life {
                 self.families.pairs.insert(id, (other, ticks));
                 continue;
             };
+            let foal = if kind == Creature::Horse {
+                let (Some(first), Some(second), Some(left), Some(right)) = (
+                    self.horses.get(&id),
+                    self.horses.get(&other),
+                    horses::Coat::from_code(a.fleece),
+                    horses::Coat::from_code(b.fleece),
+                ) else {
+                    continue;
+                };
+                let roll = mix(w.seed() ^ id.rotate_left(31) ^ other.rotate_left(17) ^ self.time);
+                Some((
+                    left.foal(right, roll),
+                    first.traits.foal(second.traits, roll),
+                ))
+            } else {
+                None
+            };
             let fleece = if kind == Creature::Villager {
                 // Recheck capacity on a one-second cadence in a full village.
                 if !self.time.is_multiple_of(20) || !self.spare_bed(w, at) {
@@ -333,13 +360,17 @@ impl Life {
                     self.families.births.insert(owner);
                 }
             }
-            let health = if kind == Creature::Wolf {
-                TAMED_WOLF_HEALTH
+            if let Some((coat, traits)) = foal {
+                self.horse_arrival(at, true, coat, traits);
             } else {
-                kind.max_hp()
-            };
-            self.entity(at, Body::Young(kind), health);
-            self.entities.last_mut().unwrap().fleece = fleece;
+                let health = if kind == Creature::Wolf {
+                    TAMED_WOLF_HEALTH
+                } else {
+                    kind.max_hp()
+                };
+                self.entity(at, Body::Young(kind), health);
+                self.entities.last_mut().unwrap().fleece = fleece;
+            }
             // Keep one shared pickup per birth, even if two players fed the
             // parents. A saved pair rolls the same amount after a restart.
             let roll = mix(w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11));

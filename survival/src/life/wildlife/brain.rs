@@ -166,7 +166,7 @@ impl Brain {
             || s.now >= self.plan.until
         {
             let plan = match self.kind {
-                Sheep | Cow | Mooshroom | Pig | Chicken => self.farm_animal(w, s),
+                Sheep | Cow | Mooshroom | Pig | Chicken | Horse => self.farm_animal(w, s),
                 Villager => self.villager(w, s),
                 Wolf => self.wolf(w, s),
                 Squid => self.squid(w, s),
@@ -324,6 +324,7 @@ impl Life {
             | Creature::Cow
             | Creature::Mooshroom
             | Creature::Chicken
+            | Creature::Horse
             | Creature::Villager => (8., 65),
             _ => return,
         };

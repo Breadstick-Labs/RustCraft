@@ -154,6 +154,16 @@ impl Desktop {
     }
 
     fn inventory_hud(&mut self, ctx: &egui::Context) {
+        self.palette
+            .horse(if let Station::Horse(id) = self.explorer.station {
+                if self.online.playing {
+                    self.remote.horses.animal(id).map(|h| h.tack)
+                } else {
+                    self.life.horse_tack(id)
+                }
+            } else {
+                None
+            });
         let furnace = if self.online.playing {
             self.remote.furnace.as_ref()
         } else if let Station::Furnace(p) = self.explorer.station {

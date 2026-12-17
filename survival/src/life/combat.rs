@@ -147,13 +147,26 @@ pub fn contact(eye: Point, dir: Point, feet: Point, radius: f32, height: f32) ->
 
 impl Life {
     pub fn creature_target(&self, eye: Point, dir: Point, limit: f32) -> Option<(usize, f32)> {
+        self.creature_target_except(eye, dir, limit, None)
+    }
+    pub(in crate::life) fn creature_target_except(
+        &self,
+        eye: Point,
+        dir: Point,
+        limit: f32,
+        ignore: Option<u64>,
+    ) -> Option<(usize, f32)> {
         use Creature::*;
         self.entities
             .iter()
             .enumerate()
             .filter_map(|(index, e)| {
+                if Some(e.id) == ignore {
+                    return None;
+                }
                 let (radius, height) = match e.body {
                     Body::Creature(kind) => match kind {
+                        Horse => (horses::radius(false), horses::height(false)),
                         Chicken | Silverfish => (0.25, 0.7),
                         Spider => (0.7, 0.9),
                         CaveSpider | Wolf => (0.4, 0.8),
@@ -167,6 +180,7 @@ impl Life {
                         _ => (0.3, 1.9),
                     },
                     Body::Young(Slime | MagmaCube) => (0.3, 0.55),
+                    Body::Young(Horse) => (horses::radius(true), horses::height(true)),
                     Body::Young(Villager) => (0.245, 0.98),
                     Body::Young(Zombie) if e.zombie_villager().is_some() => (0.245, 0.98),
                     _ => return None,

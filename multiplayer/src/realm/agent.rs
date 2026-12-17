@@ -46,6 +46,22 @@ fn command(a: &Action, actor: &Explorer, life: &Life) -> Result<Option<Command>>
         Chat | Journal if playing(actor) && !a.moving() && a.slot.is_none() => None,
         Inventory if playing(actor) => Some(Command::Inventory),
         Close if !playing(actor) => Some(Command::Close),
+        Click
+            if matches!(actor.station, Station::Horse(_))
+                && matches!(a.target.as_str(), "saddle" | "barding") =>
+        {
+            use rustcraft_survival::life::horses::TackSlot;
+            let Station::Horse(id) = actor.station else {
+                unreachable!()
+            };
+            let slot = if a.target == "saddle" {
+                TackSlot::Saddle
+            } else {
+                TackSlot::Armor
+            };
+            let expected = life.horse_tack(id).and_then(|t| t.get(slot));
+            Some(Command::HorseSlot { id, slot, expected })
+        }
         Click => Some(Command::Click(
             menu::click(actor, life, &a.target)?,
             a.secondary,

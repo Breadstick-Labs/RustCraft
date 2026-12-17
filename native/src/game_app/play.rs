@@ -84,7 +84,8 @@ impl Desktop {
                 self.online.playing,
             )
         });
-        self.player.sneaking = self.input.descend && !self.explorer.flying;
+        self.player.sneaking =
+            self.input.descend && !self.explorer.flying && self.explorer.mount.is_none();
         if self.smoke.as_ref().is_some_and(|smoke| smoke.mining) {
             self.input.mine_held = true;
         }
@@ -142,6 +143,7 @@ impl Desktop {
     }
 
     pub(super) fn pause(&mut self, ctx: &egui::Context) {
+        self.life.control_horse(&self.explorer, &self.player, None);
         self.menu = Menu::Paused;
         self.previous_feet = None;
         self.palette.cancel_drag();
@@ -197,6 +199,12 @@ impl Desktop {
             // the request once, at the next world tick.
             self.life
                 .control_carts(&self.explorer, &self.player, walk.to_array());
+            let steering = !(input_locked || self.input.opening_inventory() || self.input.descend);
+            self.life.control_horse(
+                &self.explorer,
+                &self.player,
+                steering.then_some((walk.to_array(), jump)),
+            );
             self.tick = self.tick.wrapping_add(1);
             if self.tick.is_multiple_of(STEPS_PER_TICK) {
                 self.advance_survival(

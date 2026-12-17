@@ -26,6 +26,7 @@ fn approaching_partners_share_the_last_step_even_with_swiftness() {
                     }],
                     &mut life.entities,
                     &life.environment.owner,
+                    &life.horses,
                 );
                 life.alchemy.finish_step(&life.entities, life.time);
                 for id in [a, b] {

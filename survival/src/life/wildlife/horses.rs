@@ -1,0 +1,183 @@
+//! Horse traits and tack belong to the animal. The ordinary creature body
+//! carries age, current health and coat. Only the host handles the rider.
+use crate::{Stack, environment::mix};
+use serde::{Deserialize, Serialize};
+
+mod care;
+mod collision;
+mod mounted;
+pub(in crate::life) use care::load;
+mod gear;
+mod genetics;
+mod herds;
+mod riding;
+mod view;
+pub use view::{Appearance, HorseView};
+#[cfg(test)]
+mod tests;
+
+pub use collision::SEAT;
+pub(in crate::life) use collision::{exit, room_for_rider};
+pub use gear::{Armor, Tack, TackSlot};
+pub use genetics::{Coat, Color, Marking};
+pub(in crate::life) use genetics::{Herd, Traits};
+use riding::Controls;
+pub(in crate::life) use riding::RideStep;
+
+pub const fn radius(young: bool) -> f32 {
+    if young { 0.48875 } else { 0.69825 }
+}
+
+pub const fn height(young: bool) -> f32 {
+    if young { 1.12 } else { 1.6 }
+}
+
+// The existing birth offsets end at one block. Parent and foal
+// footprints need 1.187 blocks of separation along at least one axis.
+pub(in crate::life) const FOAL_SITES: [[f32; 2]; 8] = [
+    [0., 1.25],
+    [0., -1.25],
+    [1.25, 0.],
+    [-1.25, 0.],
+    [1.25, 1.25],
+    [1.25, -1.25],
+    [-1.25, 1.25],
+    [-1.25, -1.25],
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(in crate::life) struct Horse {
+    pub(in crate::life) traits: Traits,
+    pub(in crate::life) tack: Tack,
+    pub(in crate::life) tamer: Option<u64>,
+    temper: u8,
+    threshold: Option<u8>,
+    // Preserve fractional wounds between physical hits. Entity health is
+    // still the single source of whole HP for death, healing and the HUD.
+    wound: f32,
+    seat: Option<riding::Seat>,
+    motion: riding::Motion,
+    #[serde(skip)]
+    controls: Controls,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::life) enum Feed {
+    Refused,
+    Ate,
+    Court,
+}
+
+pub(in crate::life) fn food(item: u16) -> bool {
+    matches!(item, 353 | 296 | 260 | 322)
+}
+
+impl Horse {
+    pub(in crate::life) fn new(traits: Traits) -> Self {
+        Self {
+            traits,
+            tamer: None,
+            temper: 0,
+            threshold: None,
+            wound: 0.,
+            tack: Tack::default(),
+            seat: None,
+            motion: Default::default(),
+            controls: Controls::default(),
+        }
+    }
+
+    pub(in crate::life) fn valid(&self, young: bool) -> bool {
+        self.traits.valid()
+            && self.tack.valid()
+            && self.temper <= 100
+            && self.threshold.is_none_or(|t| t < 100)
+            && (self.seat.is_none() || self.tamer.is_some() || self.threshold.is_some())
+            && (0.0..1.0).contains(&self.wound)
+            && self.motion.valid()
+            && (self.tamer.is_some() || self.tack == Tack::default())
+            && (!young || (self.tamer.is_none() && self.seat.is_none()))
+    }
+
+    pub(in crate::life) fn feed(
+        &mut self,
+        item: u16,
+        health: &mut u8,
+        age: &mut u32,
+        young: bool,
+        ready: bool,
+    ) -> Feed {
+        let (heal, growth, gain) = match item {
+            353 => (1, 600, 3),
+            296 => (2, 400, 3),
+            260 => (3, 1_200, 3),
+            322 => (10, 4_800, 10),
+            _ => return Feed::Refused,
+        };
+        if *health == 0 {
+            return Feed::Refused;
+        }
+        let court = item == 322 && !young && self.tamer.is_some() && ready && self.seat.is_none();
+        let grow = young && *age < crate::life::DAY as u32;
+        let train = self.tamer.is_none() && self.temper < 100;
+        if !(court || grow || train || *health < self.traits.health || self.wound > 0.) {
+            return Feed::Refused;
+        }
+        self.heal(health, heal);
+        if grow {
+            *age = (*age + growth).min(crate::life::DAY as u32);
+        }
+        if train {
+            self.temper = (self.temper + gain).min(100);
+        }
+        if court { Feed::Court } else { Feed::Ate }
+    }
+
+    fn heal(&mut self, health: &mut u8, amount: u8) {
+        if *health != 0 {
+            if health.saturating_add(amount) > self.traits.health {
+                self.wound = 0.;
+            }
+            *health = health.saturating_add(amount).min(self.traits.health);
+        }
+    }
+
+    pub(in crate::life) fn regenerate(&mut self, health: &mut u8, roll: u64) {
+        if mix(roll ^ 0x972e_3c17).is_multiple_of(900) {
+            self.heal(health, 1);
+        }
+    }
+
+    pub(in crate::life) fn physical_damage(&mut self, amount: u8) -> u8 {
+        let hit = self
+            .tack
+            .material()
+            .map_or(f32::from(amount), |armor| armor.damage(amount));
+        let total = self.wound + hit;
+        self.wound = total.fract();
+        total as u8
+    }
+
+    pub(in crate::life) fn can_equip(&self, young: bool, actor: Option<u64>) -> bool {
+        !young && self.tamer.is_some() && self.seat.is_none_or(|seat| Some(seat.owner) == actor)
+    }
+
+    /// The same operation serves hand use and dispensers. The caller
+    /// consumes the source only after the complete move succeeds.
+    pub(in crate::life) fn equip(&mut self, stack: Stack, young: bool) -> bool {
+        if !self.can_equip(young, None) {
+            return false;
+        }
+        let Some(slot) = TackSlot::accepts(stack) else {
+            return false;
+        };
+        self.tack.exchange(slot, None, &mut Some(stack))
+    }
+
+    pub(in crate::life) fn shear(&mut self) -> Option<Stack> {
+        if self.seat.is_some() {
+            return None;
+        }
+        self.tack.armor.take().or_else(|| self.tack.saddle.take())
+    }
+}

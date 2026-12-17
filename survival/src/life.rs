@@ -44,7 +44,7 @@ mod transfers;
 #[cfg(test)]
 mod validation;
 mod wildlife;
-pub use wildlife::{recovery, villagers};
+pub use wildlife::{horses, recovery, villagers};
 
 pub use legacy::{LegacyExplorer, LegacyLife};
 pub use transfers::Spread;
@@ -64,6 +64,7 @@ pub enum Station {
     Brew(Cell),
     Enchant(Cell),
     Sign(Cell),
+    Horse(u64),
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Command {
@@ -115,6 +116,12 @@ pub enum Command {
         slot: u8,
         expected: Option<Stack>,
         index: Option<u16>,
+    },
+    Dismount,
+    HorseSlot {
+        id: u64,
+        slot: horses::TackSlot,
+        expected: Option<Stack>,
     },
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize)]
@@ -216,6 +223,7 @@ pub enum Creature {
     Ghast,
     Pigman,
     MagmaCube,
+    Horse,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Body {
@@ -358,12 +366,21 @@ pub struct Life {
         with = "crate::environment::entries",
         skip_serializing_if = "std::collections::BTreeMap::is_empty"
     )]
-    spawner_ticks: std::collections::BTreeMap<Cell, u16>,
+    spawner_ticks: std::collections::BTreeMap<Cell, wildlife::Countdown>,
+    #[serde(
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty",
+        deserialize_with = "horses::load"
+    )]
+    horses: std::collections::BTreeMap<u64, horses::Horse>,
+    #[serde(skip)]
+    horse_steps: std::collections::BTreeMap<u64, (u64, horses::RideStep)>,
 }
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub enum Ride {
     Craft(u64),
     Pig(u64),
+    Horse(u64),
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Impact {
@@ -526,6 +543,28 @@ impl Life {
         self.environment.weather.daylight(self.world_time())
     }
     pub fn entity(&mut self, at: Point, body: Body, health: u8) {
+        if matches!(
+            body,
+            Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
+        ) {
+            // Scripted creatures need the same stable birth record as wild
+            // ones. A requested health value never raises the species cap.
+            let roll = self.next_id.rotate_left(31) ^ self.time;
+            let mut traits = horses::Traits::wild(roll);
+            traits.health = traits.health.max(health.min(30));
+            self.horse_arrival(
+                at,
+                matches!(body, Body::Young(_)),
+                horses::Coat::wild(roll),
+                traits,
+            );
+            self.entities.last_mut().unwrap().health = health.min(traits.health);
+            return;
+        }
+        self.append_entity(at, body, health)
+    }
+
+    fn append_entity(&mut self, at: Point, body: Body, health: u8) {
         self.next_id = self.next_id.wrapping_add(1);
         self.entities.push(Entity {
             id: self.next_id,
@@ -617,10 +656,18 @@ impl Life {
         let priority = |e: &Entity| {
             let d = dist(e.at, feet);
             let class = match e.body {
-                Body::PrimedTnt(_) | Body::FallingBlock { .. } => 0,
-                Body::Drop(_) => 2,
-                _ if d <= 6. * 6. && e.health > 0 => 1,
-                _ => 2,
+                // A mount and its rider travel in the same snapshot.
+                // A busy farm must never evict the seat beneath the viewer.
+                Body::Creature(Creature::Horse)
+                    if e.health > 0
+                        && self.horses.get(&e.id).is_some_and(|h| h.rider().is_some()) =>
+                {
+                    0
+                }
+                Body::PrimedTnt(_) | Body::FallingBlock { .. } => 1,
+                Body::Drop(_) => 3,
+                _ if d <= 6. * 6. && e.health > 0 => 2,
+                _ => 3,
             };
             (
                 class,
@@ -792,10 +839,12 @@ impl Life {
                 .retain(|e| !matches!(e.body,Body::Creature(k)|Body::Young(k) if k.monster()));
             self.recovery.prune(&self.entities, self.time);
         }
-        for (owner, kind, victim) in
-            self.alchemy
-                .tick(&self.impacts, &mut self.entities, &self.environment.owner)
-        {
+        for (owner, kind, victim) in self.alchemy.tick(
+            &self.impacts,
+            &mut self.entities,
+            &self.environment.owner,
+            &self.horses,
+        ) {
             self.recovery
                 .reward(&mut self.encounter, &victim, self.time);
             if kind.monster() {
@@ -913,6 +962,7 @@ impl Life {
         motion: Descent,
     ) {
         self.validate_station(w, a, feet);
+        self.rider_landing(a);
         self.validate_ride(a);
         if let Some(line) = self.furnishings.lines.get_mut(&a.owner) {
             line.hand = [feet[0], feet[1] + 1.25, feet[2]];
@@ -1106,9 +1156,14 @@ impl Life {
         damage = self.recovery.protect(self.entities[i].id, damage);
         self.alarm(self.entities[i].id, actor.owner, aim.feet);
         let e = &mut self.entities[i];
+        let mut push = 1.;
+        if let Some(h) = self.horses.get_mut(&e.id) {
+            damage = h.physical_damage(damage);
+            push = h.tack.material().map_or(1., horses::Armor::knockback_scale);
+        }
         let knock = spells.level(19);
         {
-            let distance = 0.4 + f32::from(knock);
+            let distance = (0.4 + f32::from(knock)) * push;
             let target = [
                 e.at[0] + aim.direction[0] * distance,
                 e.at[1],
@@ -1188,6 +1243,27 @@ impl Life {
         cmd: Option<Command>,
         player: Option<&rustcraft_voxel::player::Player>,
     ) -> Outcome {
+        let mut result = self.resolve_action(w, a, aim, mining, cmd, player);
+        // A slot transfer or a rejected use may have returned early. A
+        // horse can still be falling or under tension from a lead.
+        if result.teleport.is_none()
+            && a.vitals.health > 0
+            && let Some(Ride::Horse(id)) = a.mount
+        {
+            result.teleport = self.follow_horse(id, a.owner);
+        }
+        result
+    }
+
+    fn resolve_action(
+        &mut self,
+        w: &mut World,
+        a: &mut Explorer,
+        aim: Aim,
+        mining: bool,
+        cmd: Option<Command>,
+        player: Option<&rustcraft_voxel::player::Player>,
+    ) -> Outcome {
         if a.vitals.health == 0 {
             return self.dead_action(w, a, aim.feet, cmd);
         }
@@ -1204,9 +1280,28 @@ impl Life {
             a.reset_mining();
             return Outcome::default();
         }
+        if let Some(out) = self.horse_action(w, a, aim, player, cmd) {
+            return out;
+        }
         let pressed = matches!(cmd, Some(Command::Attack));
         let active = matches!(a.station, Station::Closed)
             && a.journey.ending != crate::encounter::Ending::Reading;
+        if active
+            && !a.item_set.supports_horses()
+            && (mining
+                || matches!(
+                    cmd,
+                    Some(Command::Use | Command::PickBlock | Command::Attack)
+                ))
+            && let Some(i) = self.animal_target(w, aim, player)
+            && matches!(
+                self.entities[i].body,
+                Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
+            )
+        {
+            a.reset_mining();
+            return Outcome::default();
+        }
         // Bind before Creative snapshots the hand for Use or Attack.
         if active {
             self.survey_map(w, a, aim.slot, aim.feet);
@@ -1285,6 +1380,15 @@ impl Life {
             a.pack.items.belt[aim.slot] = Some(egg);
             return Outcome::default();
         }
+        if active
+            && matches!(cmd, Some(Command::Use))
+            && a.mount.is_none()
+            && !self.arrivals.contains_key(&a.owner)
+            && let Some(index) = self.animal_target(w, aim, player)
+            && let Some(out) = self.horse_use(w, a, aim, index, player)
+        {
+            return out;
+        }
         // An animal in front of an interactive block gets the first
         // opportunity to handle a fresh press, including a failed feed.
         if active
@@ -1334,7 +1438,10 @@ impl Life {
                     }
                     return Outcome::default();
                 }
-                Some(Command::ToggleFlight) if matches!(a.station, Station::Closed) => {
+                Some(Command::ToggleFlight)
+                    if matches!(a.station, Station::Closed)
+                        && !matches!(a.mount, Some(Ride::Horse(_))) =>
+                {
                     a.flying = !a.flying;
                     return Outcome::default();
                 }
@@ -1356,6 +1463,9 @@ impl Life {
                 Some(Command::Use | Command::RepeatUse | Command::Attack)
             )
             && let Some(s) = original
+            // Washing modifies the selected item itself. Replacing it with
+            // the snapshot would restore the dye after spending water.
+            && !(s.id == 512 && s.meta != 0 && a.pack.items.belt[aim.slot] == Some(Stack::one(512)))
         {
             a.pack.items.belt[aim.slot] = Some(s);
         }
@@ -1428,7 +1538,13 @@ impl Life {
                     rustcraft_voxel::player::surface_distance(w, cell, eye, aim.direction)
                 })
                 .unwrap_or(4.);
-            if let Some((target, _)) = self.creature_target(eye, aim.direction, limit) {
+            let mount = if let Some(Ride::Horse(id)) = a.mount {
+                Some(id)
+            } else {
+                None
+            };
+            if let Some((target, _)) = self.creature_target_except(eye, aim.direction, limit, mount)
+            {
                 a.reset_mining();
                 if attack
                     && self.attack(w, aim, id, a, target)

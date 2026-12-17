@@ -29,6 +29,8 @@ mod gravity_tests;
 #[cfg(test)]
 mod growth_tests;
 #[cfg(test)]
+mod horse_tests;
+#[cfg(test)]
 mod lead_tests;
 mod legacy;
 #[cfg(test)]
@@ -250,6 +252,14 @@ impl Realm {
             .offline
             .remove(&id)
             .unwrap_or_else(|| Player::at_spawn(&mut layer.world));
+        // A saved hot checkpoint may still show the previous connection's
+        // passenger. Never let the replacement session inherit controls.
+        if matches!(actor.mount, Some(rustcraft_survival::life::Ride::Horse(_)))
+            || matches!(actor.station, Station::Horse(_))
+        {
+            layer.life.depart(actor, player.feet);
+            actor.reset_fall();
+        }
         if layer.life.recover_player(&mut layer.world, &mut player) {
             actor.reset_fall();
         }
@@ -300,7 +310,12 @@ impl Realm {
                 life.fleet.dismount(ticket);
                 actor.mount = None;
             }
-            life.close(actor, p.player.feet);
+            if matches!(actor.mount, Some(rustcraft_survival::life::Ride::Horse(_))) {
+                life.depart(actor, p.player.feet);
+                actor.reset_fall();
+            } else {
+                life.close(actor, p.player.feet);
+            }
             self.offline.insert(*id, p.player);
         }
     }
@@ -357,6 +372,21 @@ impl Realm {
                     for step in steps {
                         step.apply(actor);
                     }
+                }
+                if matches!(actor.mount, Some(rustcraft_survival::life::Ride::Horse(_))) {
+                    if p.input.descend && actor.station == Station::Closed {
+                        p.input.command = Some(Command::Dismount);
+                    }
+                    let live = self.tick.saturating_sub(p.input_at) <= 5
+                        && !matches!(
+                            p.input.command,
+                            Some(Command::Dismount | Command::Inventory | Command::CancelWeapon)
+                        );
+                    layer.life.control_horse(
+                        actor,
+                        &p.player,
+                        live.then_some((p.input.movement.map(f32::from), p.input.jump)),
+                    );
                 }
                 layer
                     .life
@@ -567,7 +597,7 @@ impl Realm {
         let c = center(&p.player);
         let patches = baseline.patches(layer, dim, c);
         let skins = &mut baseline.skins;
-        let peers = self
+        let observers = self
             .online
             .iter()
             .filter(|(k, v)| {
@@ -575,7 +605,9 @@ impl Realm {
                     && self.explorers[*k].journey.dimension == dim
                     && nearby(center(&v.player), c)
             })
-            .take(crate::MAX_PEERS)
+            .take(crate::MAX_PEERS);
+        let peers = observers
+            .clone()
             .enumerate()
             .map(|(i, (key, v))| Peer {
                 gesture: self.explorers[key].interaction.gesture(layer.life.time),
@@ -612,6 +644,12 @@ impl Realm {
         };
         let entities = layer.life.visible(p.player.feet);
         Ok(Frame {
+            horses: layer.life.horse_view(
+                p.player.feet,
+                &entities,
+                &explorer,
+                observers.map(|(key, _)| &self.explorers[key]),
+            ),
             collections: layer.life.collections(&explorer, p.player.feet),
             village: layer
                 .life

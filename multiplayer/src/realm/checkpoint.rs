@@ -157,6 +157,10 @@ fn load_or_create(
             state.version == VERSION && state.players.values().all(Player::valid),
             "Invalid 3D checkpoint"
         );
+        ensure!(
+            state.life.valid_horses() && state.other_life.values().all(Life::valid_horses),
+            "Invalid saved horse or equipment"
+        );
         let path = world_file(folder, state.generation, Dimension::Overworld);
         return Ok((World::load(&path)?, state));
     }

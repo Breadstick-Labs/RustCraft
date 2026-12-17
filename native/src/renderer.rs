@@ -32,6 +32,7 @@ pub struct ActorFrame<'a> {
     pub entities: &'a [Entity],
     pub courting: &'a [u64],
     pub leads: &'a [rustcraft_survival::life::LeadView],
+    pub horses: Option<&'a rustcraft_survival::life::horses::HorseView>,
     pub village: Option<&'a rustcraft_survival::life::recovery::VillageView>,
     pub notes: &'a [rustcraft_voxel::machines::Note],
     pub listener: [f32; 3],
@@ -69,6 +70,10 @@ impl TerrainGpu {
 
     pub fn viewer_feet(&self) -> [f32; 3] {
         self.actors.viewer_feet()
+    }
+
+    pub fn horse_sample(&self, id: u64, feet: [f32; 3]) -> (glam::Vec3, f32) {
+        self.actors.horse_sample(id, feet)
     }
 
     pub fn update_actors(
@@ -200,13 +205,21 @@ impl Selection {
 struct WorldView {
     scene: Landscape,
     paused: bool,
+    // The camera and the mounted avatar have already sampled this gait.
+    // A slow UI frame must not move the horse ahead of the saddle.
+    rider_blend: Option<f32>,
 }
 
 impl Landscape {
     pub(crate) fn onscreen(self, paused: bool) -> impl CallbackTrait {
+        self.onscreen_at(paused, None)
+    }
+
+    pub(crate) fn onscreen_at(self, paused: bool, rider_blend: Option<f32>) -> impl CallbackTrait {
         WorldView {
             scene: self,
             paused,
+            rider_blend,
         }
     }
 }
@@ -222,8 +235,10 @@ impl CallbackTrait for WorldView {
     ) -> Vec<wgpu::CommandBuffer> {
         let gpu = resources.get_mut::<TerrainGpu>().expect("GPU initialized");
 
-        self.scene
-            .upload_view(gpu, device, queue, gpu.actors.interpolation());
+        let blend = self
+            .rider_blend
+            .unwrap_or_else(|| gpu.actors.interpolation());
+        self.scene.upload_view(gpu, device, queue, blend);
         gpu.world_pass.resize(
             device,
             screen.size_in_pixels,

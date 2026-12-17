@@ -11,6 +11,7 @@ fn style(egg:eggs::Egg) -> (u32, Rgb) {
     match egg.kind {
         Pig         => (95, [246, 161, 165]),
         Sheep       => (117, [244, 241, 231]),
+        Horse       => (220, [169, 91, 51]),
         Cow         => (142, [83, 65, 57]),
         Chicken     => (143, [237, 235, 225]),
         Mooshroom   => (144, [193, 48, 45]),
@@ -42,7 +43,7 @@ fn profile(kind: Creature) -> (usize, &'static [usize]) {
     use Creature::*;
     match kind {
         Chicken | CaveSpider | Silverfish => (4, &[1, 2, 3, 3, 4, 4, 4, 3, 2]),
-        Cow | Mooshroom | Enderman | Ghast | Slime | MagmaCube => {
+        Horse | Cow | Mooshroom | Enderman | Ghast | Slime | MagmaCube => {
             (1, &[1, 2, 3, 4, 4, 5, 5, 6, 6, 6, 6, 5, 4, 2])
         }
         _ => (2, &[1, 2, 3, 4, 4, 5, 5, 5, 5, 4, 3, 2]),
@@ -56,6 +57,14 @@ fn pigment(kind: Creature, base: Rgb, x: usize, y: usize) -> Rgb {
     let side = x.min(15 - x);
     let band = y + usize::from(side <= 4);
     match kind {
+        // Chestnut shell with a pale forehead blaze, flank dapples and a dark nose.
+        Horse => match (side, y) {
+            (6.., 2..=5) | (7, 6..=9) | (3, 8..=9) | (4, 9) => [247, 218, 174],
+            (5, 6) | (6, 11) => [54, 27, 24],
+            (5.., 10..=12) => [109, 69, 59],
+            (3..=4, 4..=6) | (4, 13) => [85, 40, 32],
+            _ => base,
+        },
         Cow | Mooshroom => match (x, y) {
             (6..=8, 2..=4)
             | (6..=7, 5..=6)
@@ -267,7 +276,7 @@ fn shell_profiles_fit_their_species_and_leave_room_for_the_rim() {
         draw(&mut c, egg.meta.into());
         let i = match egg.kind {
             Chicken | CaveSpider | Silverfish => 0,
-            Cow | Mooshroom | Enderman | Ghast | Slime | MagmaCube => 2,
+            Horse | Cow | Mooshroom | Enderman | Ghast | Slime | MagmaCube => 2,
             _ => 1,
         };
         sizes[i] += 1;
@@ -301,7 +310,7 @@ fn shell_profiles_fit_their_species_and_leave_room_for_the_rim() {
         );
         assert!(colors.len() >= 10, "{}", egg.name);
     }
-    assert_eq!(sizes, [3, 13, 6]);
+    assert_eq!(sizes, [3, 13, 7]);
 }
 
 #[test]

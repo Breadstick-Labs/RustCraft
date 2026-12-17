@@ -197,7 +197,7 @@ impl Client {
         skin: Vec<u8>,
         fingerprint: &str,
     ) -> Result<(Self, wire::Arrival)> {
-        let mut protocol = wire::SHAPE_PROTOCOL;
+        let mut protocol = wire::EQUESTRIAN_PROTOCOL;
         let (client, welcome) = loop {
             let attempt = Self::open(
                 target.clone(),
@@ -325,7 +325,10 @@ impl Frames<'_> {
     /// Finish each length-prefixed read before beginning the next one.
     pub async fn receive(&mut self) -> Result<Frame> {
         tokio::time::timeout(Duration::from_secs(8), async {
-            if wire::supports_emeralds(self.1) {
+            if self.1 == wire::EQUESTRIAN_PROTOCOL {
+                Frame::with_horses(wire::receive(self.0, wire::MAX_FRAME).await?)
+                    .context("Invalid horse world view")
+            } else if wire::supports_emeralds(self.1) {
                 Frame::with_emeralds(wire::receive(self.0, wire::MAX_FRAME).await?)
                     .context("Invalid emerald world view")
             } else if self.1 == wire::VILLAGE_PROTOCOL {

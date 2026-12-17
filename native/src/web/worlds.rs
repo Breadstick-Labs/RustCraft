@@ -33,7 +33,9 @@ impl Record {
     fn read(path: &Path) -> io::Result<Self> {
         let data = read_world(&path.to_string_lossy())
             .ok_or_else(|| io::Error::other("World no longer exists"))?;
-        Ok(serde_json::from_str(&data)?)
+        let record: Self = serde_json::from_str(&data)?;
+        record.info.check_horses()?;
+        Ok(record)
     }
 
     fn write(&self, path: &Path) -> io::Result<()> {

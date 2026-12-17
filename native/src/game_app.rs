@@ -8,6 +8,7 @@ mod benchmark;
 mod chat;
 #[cfg(not(target_arch = "wasm32"))]
 mod files;
+mod horses;
 mod hud;
 mod input;
 mod journal;

@@ -24,6 +24,17 @@ impl Life {
             }
         };
         match e.body {
+            Body::Young(Horse) => {
+                self.horses.remove(&e.id);
+            }
+            Body::Creature(Horse) => {
+                give(334, roll(334, 3) + bonus(334));
+                if let Some(horse) = self.horses.remove(&e.id) {
+                    for stack in [horse.tack.saddle, horse.tack.armor].into_iter().flatten() {
+                        self.drop_stack(e.at, stack);
+                    }
+                }
+            }
             Body::Creature(Skeleton) => {
                 for id in [262, 352] {
                     give(id, roll(id.into(), 3) + bonus(id));

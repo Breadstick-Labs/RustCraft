@@ -83,14 +83,15 @@ Choose **Field** to see the animal against terrain, or **Isolated** for a plain 
 
 **Iso** uses parallel projection. The far side stays at the same scale as the near side, making it easier to compare the proportions of the head, shoulders and legs. The readout below the preview gives width, height and depth in blocks. Studio fits each species to its own frame. To compare sizes across species, place them together in a script.
 
-**Turntable** takes four seconds per revolution. **Walk** keeps the camera still and repeats a stride every 20 frames. Walk works with chickens, cows, mooshrooms, pigs, saddled pigs, sheep, wolves, zombies, skeletons, pigmen, villagers and Endermen. A view preset resets the turntable to frame 0 and keeps the current frame in Walk.
+**Turntable** takes four seconds per revolution. **Walk** keeps the camera still and repeats a stride every 20 frames. Walk works with chickens, cows, horses, mooshrooms, pigs, saddled pigs, sheep, wolves, zombies, skeletons, pigmen, villagers and Endermen. A view preset resets the turntable to frame 0 and keeps the current frame in Walk.
 
-The 35 rows cover **339 actor previews** when you count every age, region, job and coat.
+The 36 rows cover **409 actor previews** when you count every age, region, job and coat.
 
 | Actors | Previews |
 | --- | --- |
 | Villagers and zombie villagers | 112 each. Each of seven regions has 15 adult roles and one child. |
-| 19 other species besides sheep | 38 across two sizes. Slime and magma cube use **Large** and **Small**. |
+| Horses | 70 across two ages, seven coats and five markings. Adult equipment is optional. |
+| 19 other species | 38 across two sizes. Slime and magma cube use **Large** and **Small**. |
 | Sheep | 64 across two sizes, 16 colors and two fleece states. A shorn sheep keeps its color even though you can’t see it. |
 | **Saddled Pig** and **Charged Creeper** | Two special adult forms |
 | **Ender Dragon** | One flying model. Scrub the wings independently of the game’s encounter. |
@@ -112,11 +113,15 @@ Use `./rustcraft-studio actors` to open this tab directly. The following command
 ./rustcraft-studio preview mob:Sheep lamb.png young dye 3 walk side frame 7
 ./rustcraft-studio preview mob:Sheep shorn.png young dye 3 shorn walk side frame 7
 ./rustcraft-studio preview mob:SaddledPig saddle.png walk field front frame 10
+./rustcraft-studio preview mob:Horse foal.png young coat Creamy marking Dots side
+./rustcraft-studio preview mob:Horse riderless.png coat Brown marking Stockings saddle armor Leather tint 2A65BD walk frame 7
 ./rustcraft-studio preview mob:ChargedCreeper charged.png night field
 ./rustcraft-studio preview projectile:Egg egg.png side
 ```
 
 `actors list` prints JSON with case-sensitive keys and the `young`, `fleece` and `walk` options supported by each mob. The default view is isolated in daylight at the angled preset, frame 0. Pick one of `front`, `side`, `back` or `iso` to change the starting angle. On a turntable, `frame N` rotates the camera from that angle. Use `young` for either a young or small form. Only sheep accept `dye 0` through `dye 15` and `shorn`.
+
+For a [horse](horse-care.md), choose **Coat** and **Marks**. An adult can wear a saddle and any of six armor materials. Choose **Leather** to pick a tint or **Clear dye** to restore the hide. On the command line, use the case-sensitive names from the horse’s `coats`, `markings` and `armor` lists. Give `tint` six hexadecimal digits. Scripts keep the age, coat and markings. Equipment is a preview control.
 
 For a villager or zombie villager, choose **Appearance** in Actors to change the region and the adult job. The `biomes` and `professions` arrays in `actors list` give the accepted names. A young villager wears the regional outfit without a job. The default adult is unemployed and wears the plains outfit. Use **Curing** to preview the shudder of a [recovering resident](villagers.md#rescue-a-zombie-villager). It holds the camera steady as you scrub. Copying a cast member into Scripts keeps the outfit and age. The recovery animation is a viewer control.
 

@@ -180,6 +180,7 @@ fn equipment(
 #[derive(Default)]
 pub(super) struct Panel {
     pub touch: bool,
+    pub tack: Option<rustcraft_survival::life::horses::Tack>,
     pub guide: Option<guide::Guide>,
     pub drag: Option<sweep::Drag>,
     pub press: Option<sweep::Press>,
@@ -203,6 +204,7 @@ pub(super) fn panel(
         Station::Enchant(_) => "Enchanting table",
         Station::Chest(_) => "Chest",
         Station::Pack => "Inventory",
+        Station::Horse(_) => "Horse gear",
         Station::Table(_) => "Crafting table",
         Station::Furnace(_) => "Furnace",
         _ => unreachable!(),
@@ -258,7 +260,9 @@ pub(super) fn panel(
                     ui.horizontal(|ui| mode.controls(ui, actor.pack.cursor.is_some()));
                 }
                 let station_contents = |ui: &mut egui::Ui| {
-                    if matches!(actor.station, Station::Brew(_)) {
+                    if let Station::Horse(id) = actor.station {
+                        station::horse(ui, id, panel.tack, &mut actions.cmd);
+                    } else if matches!(actor.station, Station::Brew(_)) {
                         if let Some(b) = &actor.gear.stand {
                             ui.horizontal(|ui| {
                                 ui.vertical(|ui| {
@@ -408,6 +412,8 @@ pub(super) fn panel(
                     ui.add_space(5.);
                     if actor.pack.cursor.is_some() {
                         ui.label(name(actor.pack.cursor));
+                    } else if matches!(actor.station, Station::Horse(_)) {
+                        ui.colored_label(crate::game_app::HINT, "Select a piece, then its slot");
                     } else if let Some(mode) = tap.as_deref() {
                         ui.colored_label(
                             crate::game_app::HINT,

@@ -20,6 +20,40 @@ fn loose_outlet(w: &mut World, target: Cell, direction: Cell) -> Point {
     }
 }
 
+// Keep both the swept arrow test and the final hit on the same bounds.
+// The rider's projectile starts close enough to hit its own mount.
+#[derive(Clone, Copy)]
+struct ProjectileTarget {
+    feet: Point,
+    horse: Option<(bool, Option<u64>)>,
+}
+
+impl ProjectileTarget {
+    fn new(e: &Entity, horses: &std::collections::BTreeMap<u64, horses::Horse>) -> Self {
+        let horse = matches!(
+            e.body,
+            Body::Creature(Creature::Horse) | Body::Young(Creature::Horse)
+        )
+        .then(|| {
+            (
+                matches!(e.body, Body::Young(_)),
+                horses.get(&e.id).and_then(horses::Horse::rider),
+            )
+        });
+        Self { feet: e.at, horse }
+    }
+    fn touches(self, point: Point, shooter: Option<&u64>) -> bool {
+        if let Some((young, rider)) = self.horse {
+            return (rider.is_none() || rider.as_ref() != shooter)
+                && (self.feet[1]..=self.feet[1] + horses::height(young)).contains(&point[1])
+                && [0, 2]
+                    .into_iter()
+                    .all(|axis| (self.feet[axis] - point[axis]).abs() <= horses::radius(young));
+        }
+        dist([self.feet[0], self.feet[1] + 0.6, self.feet[2]], point) <= 0.95
+    }
+}
+
 impl Life {
     pub fn throw_item(
         &mut self,
@@ -155,6 +189,11 @@ impl Life {
 
     pub(super) fn release_ride(&mut self, ride: Ride, owner: u64) {
         match ride {
+            Ride::Horse(id) => {
+                if let Some(h) = self.horses.get_mut(&id) {
+                    h.dismount(owner);
+                }
+            }
             Ride::Craft(ticket) => self.fleet.dismount(ticket),
             Ride::Pig(id) => {
                 if let Some(seat) = self.saddles.get_mut(&id)
@@ -167,6 +206,7 @@ impl Life {
     }
     fn follow_ride(&mut self, ride: Ride, a: &Explorer, aim: Aim) -> Option<Point> {
         match ride {
+            Ride::Horse(id) => self.follow_horse(id, a.owner),
             Ride::Craft(ticket) => {
                 // Cart controls were sampled before the fleet tick. Boats
                 // still use the rider's look direction here.
@@ -294,7 +334,15 @@ impl Life {
                     direction,
                 } if direction != [0; 3] => {
                     if let Some(egg) = crate::eggs::from_meta(meta) {
-                        self.hatch_at(w, egg, at, direction);
+                        if !self.hatch_at(w, egg, at, direction) && egg.kind == Creature::Horse {
+                            self.drop_stack(
+                                loose_outlet(w, at, direction),
+                                Stack {
+                                    meta,
+                                    ..Stack::one(383)
+                                },
+                            );
+                        }
                     } else {
                         self.drop_stack(
                             loose_outlet(w, at, direction),
@@ -326,14 +374,16 @@ impl Life {
                     item,
                     meta,
                     direction,
-                } => self.drop_stack(
-                    loose_outlet(w, at, direction),
-                    Stack {
+                } => {
+                    let stack = Stack {
                         id: item,
                         meta,
                         count: 1,
-                    },
-                ),
+                    };
+                    if direction == [0; 3] || !self.dispense_tack(at, stack) {
+                        self.drop_stack(loose_outlet(w, at, direction), stack);
+                    }
+                }
                 Effect::Note { at, pitch } => self.play_note(w, at, pitch),
                 Effect::Blast(blast) => self.apply_blast(w, blast),
             }
@@ -344,7 +394,12 @@ impl Life {
 
     pub(super) fn apply_blast(&mut self, w: &mut World, blast: rustcraft_voxel::machines::Blast) {
         for entity in &mut self.entities {
-            entity.health = entity.health.saturating_sub(blast.damage(w, entity.at));
+            let damage = blast.damage(w, entity.at);
+            let damage = self
+                .horses
+                .get_mut(&entity.id)
+                .map_or(damage, |h| h.physical_damage(damage));
+            entity.health = entity.health.saturating_sub(damage);
         }
         // A removed generated chest can have contents before its first
         // open. The world already contains the removal edit at this point.
@@ -380,7 +435,7 @@ impl Life {
         self.throwers
             .retain(|id, _| self.entities.iter().any(|e| &e.id == id && e.health > 0));
         let mut impacts = Vec::new();
-        let targets: Vec<Point> = if self
+        let targets: Vec<_> = if self
             .entities
             .iter()
             .any(|e| matches!(e.body, Body::Thrown { item: 262, .. }))
@@ -388,7 +443,7 @@ impl Life {
             self.entities
                 .iter()
                 .filter(|e| e.health > 0 && matches!(e.body, Body::Creature(_) | Body::Young(_)))
-                .map(|e| [e.at[0], e.at[1] + 0.6, e.at[2]])
+                .map(|e| ProjectileTarget::new(e, &self.horses))
                 .collect()
         } else {
             Vec::new()
@@ -430,7 +485,10 @@ impl Life {
                         break;
                     }
                     let point = std::array::from_fn(|i| start[i] + velocity[i] * t);
-                    if targets.iter().any(|&p| dist(p, point) <= 0.95) {
+                    if targets
+                        .iter()
+                        .any(|p| p.touches(point, self.throwers.get(&projectile.id)))
+                    {
                         dest = point;
                         wall = None;
                         break;
@@ -503,7 +561,9 @@ impl Life {
                         if !matches!(e.body, Body::Creature(_) | Body::Young(_)) || e.health == 0 {
                             return false;
                         }
-                        if dist([e.at[0], e.at[1] + 0.6, e.at[2]], dest) > 0.95 {
+                        if !ProjectileTarget::new(e, &self.horses)
+                            .touches(dest, self.throwers.get(&id))
+                        {
                             return false;
                         }
                         let damage = match item {
@@ -522,6 +582,10 @@ impl Life {
                             damage,
                         );
                         let damage = self.recovery.protect(e.id, damage);
+                        let damage = self
+                            .horses
+                            .get_mut(&e.id)
+                            .map_or(damage, |h| h.physical_damage(damage));
                         e.health = e.health.saturating_sub(damage);
                         if damage > 0
                             && let Some(owner) = self.throwers.get(&id)
@@ -587,6 +651,12 @@ impl Life {
 
     /// A peer may remove the vehicle after this passenger's own tick.
     pub fn validate_ride(&self, a: &mut Explorer) {
+        if let Some(Ride::Horse(id)) = a.mount
+            && (!a.item_set.supports_horses() || self.mounted_at(id, a.owner).is_none())
+        {
+            a.mount = None;
+            a.last_height = None;
+        }
         if let Some(Ride::Craft(ticket)) = a.mount
             && self.fleet.rider_kind(ticket).is_none()
         {
@@ -597,7 +667,9 @@ impl Life {
     // A sustained action like eating owns the command for longer than
     // the ticket timeout. Keep the seat and the rider in sync meanwhile.
     pub(super) fn follow_boat(&mut self, a: &Explorer, aim: Aim) -> Option<Point> {
-        if let Some(Ride::Craft(ticket)) = a.mount
+        if let Some(Ride::Horse(id)) = a.mount {
+            self.follow_horse(id, a.owner)
+        } else if let Some(Ride::Craft(ticket)) = a.mount
             && self.fleet.rider_kind(ticket) == Some(VehicleKind::Boat)
         {
             self.fleet.steer(ticket, aim.direction, a.moving, self.time)
@@ -700,6 +772,14 @@ impl Life {
             return true;
         }
         self.check_pig_ride(a);
+        if let Some(Ride::Horse(id)) = a.mount {
+            out.teleport = self.follow_horse(id, a.owner);
+            if out.teleport.is_none() {
+                a.mount = None;
+            }
+            // A rider can still swing, fire, and use a held item.
+            return false;
+        }
         if let Some(id) = a.mount {
             if matches!(cmd, Some(Command::Use)) || a.vitals.health == 0 {
                 self.release_ride(id, a.owner);

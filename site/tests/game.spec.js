@@ -1718,6 +1718,64 @@ test('a tuned note sounds once per press and a tap plays the saved pitch', async
   expect(info.life.machines.nodes.filter(([, n]) => n.id === 25).map(([, n]) => n.setting)).toEqual([2])
 })
 
+test('horse gear, seat and steering survive an IndexedDB restart', async ({ page }) => {
+  const saddle = { id: 329, count: 1, meta: 0 }
+  const armor = { id: 512, count: 1, meta: { horse_item: 0x246fd7 } }
+  let id
+  await survivalFixture(page, ({ player, life, explorer }) => {
+    const [x, y, z] = player.feet
+    Object.assign(life.rules, { spawn_animals: false, spawn_monsters: false })
+    id = ++life.next_id
+    life.entities.push({
+      id, at: [x, y, z], fleece: 8, body: { Creature: 'Horse' }, age: 0, health: 28,
+    })
+    life.horses ??= {}
+    life.horses[id] = {
+      traits: { health: 28, speed: 0.22, jump: 0.65 },
+      tack: { saddle: null, armor: null }, tamer: explorer.owner, temper: 60,
+      threshold: null, wound: 0, seat: { owner: explorer.owner, last: life.time },
+      motion: { vertical: 0, peak: null },
+    }
+    explorer.mount = { Horse: id }
+    Object.assign(player, { feet: [x, y + 0.95, z], yaw: 0, pitch: -0.28, slot: 2, grounded: false })
+    explorer.pack.items.belt[0] = saddle
+    explorer.pack.items.belt[1] = armor
+  })
+  await page.keyboard.press('e')
+  await screen(page, 'inventory')
+  for (const [belt, slot] of [[467, 467], [510, 555]]) {
+    await page.mouse.click(belt, 465)
+    await frames(page)
+    await page.mouse.click(slot, 276)
+    await frames(page)
+  }
+  await page.screenshot({ path: test.info().outputPath('horse-gear.png') })
+  await page.mouse.click(795, 226)
+  await screen(page, 'solo')
+  await saveAndLeave(page)
+  const before = (await savedWorld(page)).info
+  expect(before.explorer.mount).toEqual({ Horse: id })
+  expect(before.life.horses[id].tack).toEqual({ saddle, armor })
+  expect(before.explorer.pack.items.belt.slice(0, 2)).toEqual([null, null])
+
+  await reopenWorld(page)
+  await page.keyboard.press('F5')
+  await page.keyboard.down('w')
+  await frames(page, 10)
+  await page.keyboard.up('w')
+  await page.screenshot({ path: test.info().outputPath('horse-ride.png') })
+  await page.keyboard.down('Shift')
+  await frames(page, 4)
+  await page.keyboard.up('Shift')
+  await saveAndLeave(page)
+  const after = (await savedWorld(page)).info
+  expect(after.explorer.mount).toBeNull()
+  expect(after.life.horses[id].seat).toBeNull()
+  expect(after.life.horses[id].tack).toEqual({ saddle, armor })
+  const position = info => info.life.entities.find(e => e.id === id).at
+  expect(position(after)[2]).toBeLessThan(position(before)[2] - 0.1)
+})
+
 test('feed both chickens with seeds and save a new chick', async ({ page }) => {
   await survivalFixture(page, info => {
     const [x, y, z] = info.player.feet

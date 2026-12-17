@@ -63,7 +63,13 @@ impl Brain {
             return Plan::go(Goal::Follow, parent.at, 0.095).within(1.25);
         }
         if !s.ridden
-            && let Some(player) = s.visible_player(w, 9., |p| me.kind.accepts_food(p.held))
+            && let Some(player) = s.visible_player(w, 9., |p| {
+                if me.kind == Horse {
+                    p.held == 322
+                } else {
+                    me.kind.accepts_food(p.held)
+                }
+            })
         {
             return Plan::go(Goal::Follow, player.feet, 0.085).within(1.6);
         }
@@ -75,6 +81,7 @@ impl Brain {
             return plan;
         }
         let stride = match me.kind {
+            Horse => 0.08,
             Chicken => 0.071,
             Sheep => 0.043,
             Cow | Mooshroom => 0.037,
@@ -86,7 +93,7 @@ impl Brain {
                 let below = w.get(x, y - 1, z);
                 let here = w.get(x, y, z);
                 match me.kind {
-                    Sheep => below == Block::Grass,
+                    Sheep | Horse => below == Block::Grass,
                     Cow => {
                         !here.is_fluid()
                             && [[1, 0], [-1, 0], [0, 1], [0, -1]]
@@ -132,7 +139,11 @@ impl Brain {
         let d = dist(other.at, s.me.at);
         if d > spacing * spacing {
             Some(Plan::go(Goal::Gather, other.at, 0.065).within(spacing * 0.7))
-        } else if d < 0.8 {
+        } else if d < if s.me.kind == Creature::Horse {
+            2.
+        } else {
+            0.8
+        } {
             Some(Plan::escape(s.me, other.at, 0.05))
         } else {
             None

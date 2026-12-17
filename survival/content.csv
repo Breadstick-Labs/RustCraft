@@ -36,3 +36,9 @@ id,name,block_key,item_key,max_stack,max_damage_value,fuel_ticks
 146,Concrete Stairs,concrete_stairs,concrete_stairs,64,0,0
 147,Wool Slab,wool_slab,wool_slab,64,0,50
 148,Wool Stairs,wool_stairs,wool_stairs,64,0,100
+512,Leather Horse Armor,,leather_horse_armor,1,0,0
+513,Copper Horse Armor,,copper_horse_armor,1,0,0
+417,Iron Horse Armor,,iron_horse_armor,1,0,0
+418,Golden Horse Armor,,golden_horse_armor,1,0,0
+419,Diamond Horse Armor,,diamond_horse_armor,1,0,0
+514,Netherite Horse Armor,,netherite_horse_armor,1,0,0

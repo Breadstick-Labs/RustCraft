@@ -64,15 +64,16 @@ def validate_bed_placement(cases):
 
 def validate_body_paths(cases):
     rows = cases.get("body_path", {})
-    young = {"Chicken", "Sheep", "Pig", "Mooshroom", "Cow", "Wolf", "Slime", "MagmaCube"}
+    young = {"Chicken", "Sheep", "Pig", "Mooshroom", "Cow", "Wolf", "Slime", "MagmaCube", "Horse"}
     adults = set(cases["health"])
     require("body_path", rows.keys(),
             [name + "/adult" for name in adults] + [name + "/young" for name in young])
     short = {"Chicken", "Wolf", "Squid", "Slime", "MagmaCube", "Spider", "CaveSpider", "Silverfish"}
-    wide = {"Ghast", "Spider", "Slime", "MagmaCube"}
+    wide = {"Ghast", "Spider", "Slime", "MagmaCube", "Horse"}
     for key, row in rows.items():
         kind, form = key.split("/")
-        small = form == "young"
+        # A foal still needs more than one full block of headroom and shoulder clearance.
+        small = form == "young" and kind != "Horse"
         expect(row, f"body_path/{key}", open=[True, True], water=[True, True],
                wall=[False, False], fence=[False, False], one_high=[small or kind in short]*2,
                two_high=[kind != "Enderman"]*2, side=[small or kind not in wide]*2)

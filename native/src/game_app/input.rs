@@ -330,7 +330,12 @@ impl PlayInput {
             if !online {
                 self.jump_pending = true;
             }
-            if self.double_jump() && explorer.mode == Mode::Creative {
+            if matches!(
+                explorer.mount,
+                Some(rustcraft_survival::life::Ride::Horse(_))
+            ) {
+                self.last_jump = None;
+            } else if self.double_jump() && explorer.mode == Mode::Creative {
                 self.command = Some(Command::ToggleFlight);
             }
         }
@@ -668,6 +673,36 @@ mod tests {
         input.last_jump = Some(Instant::now() - Duration::from_secs(1));
         assert!(!input.double_jump());
         assert!(input.double_jump());
+    }
+
+    #[test]
+    fn mounted_jump_is_never_the_first_or_second_tap_of_creative_flight() {
+        let mut input = PlayInput::default();
+        let mut explorer = Explorer::default();
+        explorer.mode = Mode::Creative;
+        explorer.mount = Some(rustcraft_survival::life::Ride::Horse(3));
+        let ctx = egui::Context::default();
+        input.last_jump = Some(Instant::now());
+        for _ in 0..2 {
+            let events = [true, false]
+                .map(|pressed| egui::Event::Key {
+                    key: Key::Space,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                })
+                .into();
+            ctx.begin_pass(egui::RawInput {
+                events,
+                ..Default::default()
+            });
+            ctx.input(|i| input.sample(i, &Preferences::default(), &mut explorer, 0, false));
+            let _ = ctx.end_pass();
+            assert!(input.physics_input(Vec2::ZERO, false).1);
+            assert!(input.next_command().is_none());
+            assert!(input.last_jump.is_none());
+        }
     }
 
     #[test]

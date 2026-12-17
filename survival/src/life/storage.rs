@@ -51,6 +51,7 @@ fn initial_contents(seed: u64, [x, y, z]: Cell, source: ChestSource) -> Chest {
     };
     let mut r =
         mix(seed ^ mix(x as u64) ^ mix(y as u64).rotate_left(17) ^ mix(z as u64).rotate_left(33));
+    let site = r;
     for _ in 0..(2 + r % 4) {
         r = mix(r.wrapping_add(1));
         let (id, max) = loot[(r % loot.len() as u64) as usize];
@@ -63,6 +64,23 @@ fn initial_contents(seed: u64, [x, y, z]: Cell, source: ChestSource) -> Chest {
             meta: if id == 351 { 4 } else { 0 },
             count: 1 + ((r >> 32) % u64::from(max)) as u8,
         });
+    }
+    // Roll armor independently, after the existing loot has claimed its slots.
+    // Neither a new prize nor the order of the material list can reroll a site.
+    let rates = match source {
+        ChestSource::Dungeon => [194, 194, 133, 68],
+        ChestSource::Stronghold => [25; 4],
+        ChestSource::Mine => return chest,
+    };
+    for (id, per_thousand) in [513, 417, 418, 419].into_iter().zip(rates) {
+        let roll = mix(site ^ 0x68_6f72_7365 ^ u64::from(id));
+        if roll % 1000 < per_thousand {
+            let mut slot = ((roll >> 32) % 27) as usize;
+            while chest[slot].is_some() {
+                slot = (slot + 1) % 27;
+            }
+            chest[slot] = Some(Stack::one(id));
+        }
     }
     chest
 }
@@ -210,6 +228,7 @@ impl Life {
         let near = |p| dist(feet, center(p)) <= super::interactions::STATION_REACH_SQUARED;
         let valid = match actor.station {
             Station::Closed | Station::Pack => true,
+            Station::Horse(id) => self.can_access_tack(w, actor, feet, id),
             Station::Table(p) => {
                 near(p) && at(w, p).launch_id() == 58 && self.valid_window(actor, [Some(p), None])
             }
@@ -298,3 +317,48 @@ impl Life {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn horse_armor_rolls_preserve_existing_chest_slots_and_never_refill() {
+    let pos = [34, 46, -72];
+    let trials = 32_768;
+    for (site, rates) in [
+        (ChestSource::Dungeon, [194, 194, 133, 68]),
+        (ChestSource::Stronghold, [25; 4]),
+        (ChestSource::Mine, [0; 4]),
+    ] {
+        let mut seen = [0; 4];
+        let mut first = None;
+        for seed in 0..trials {
+            let loot = initial_contents(seed, pos, site);
+            let mut original = 0;
+            for item in loot.into_iter().flatten() {
+                if let Some(index) = [513, 417, 418, 419].iter().position(|&id| id == item.id) {
+                    assert_eq!(item, Stack::one(item.id));
+                    seen[index] += 1;
+                    first.get_or_insert(seed);
+                } else {
+                    original += 1;
+                }
+            }
+            assert!((2..=5).contains(&original));
+        }
+        for (count, rate) in seen.into_iter().zip(rates) {
+            let expected = trials * rate / 1000;
+            assert!(
+                u64::abs_diff(count, expected) <= expected / 12,
+                "{site:?} {seen:?}"
+            );
+        }
+        if let Some(seed) = first {
+            let mut life = Life::default();
+            life.prepare_chest(seed, pos, Some(site));
+            assert_eq!(life.chest(pos).unwrap(), &initial_contents(seed, pos, site));
+            life.environment.chests.insert(pos, [None; 27]);
+            let mut restored: Life =
+                serde_json::from_slice(&serde_json::to_vec(&life).unwrap()).unwrap();
+            restored.prepare_chest(seed, pos, Some(site));
+            assert_eq!(restored.chest(pos).unwrap(), &[None; 27]);
+        }
+    }
+}

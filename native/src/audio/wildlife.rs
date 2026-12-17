@@ -81,7 +81,8 @@ impl Track {
         // No support bit travels on the wire. Count short level strides,
         // swimming strokes and the start of an upward hop, never a warp.
         let distance = delta.x.hypot(delta.z);
-        if distance > 0.27 * ticks as f32 {
+        let limit = if self.kind == Horse { 0.8 } else { 0.27 };
+        if distance > limit * ticks as f32 {
             self.stride = 0.;
             return None;
         }
@@ -93,6 +94,7 @@ impl Track {
             }
             Squid => 1.7,
             Chicken | Silverfish | CaveSpider => 0.78,
+            Horse => 1.81,
             Cow | Mooshroom => 1.42,
             _ => 1.16,
         };

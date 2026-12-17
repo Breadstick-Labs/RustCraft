@@ -276,6 +276,7 @@ fn hostile_neighborhood_distinguishes_living_threats_from_neutral_animals() {
         (Wolf, false),
         (Squid, false),
         (Villager, false),
+        (Horse, false),
         (SnowGolem, false),
         (Pigman, false),
         (Ghast, false),

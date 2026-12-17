@@ -35,6 +35,7 @@ pub(super) struct Display {
     pub frame: u32,
     pub walk: bool,
     pub curing: bool,
+    pub gear: rustcraft_survival::life::horses::Tack,
     pub field: bool,
     pub night: bool,
 }
@@ -51,6 +52,7 @@ impl Display {
             frame: 0,
             walk: false,
             curing: false,
+            gear: Default::default(),
             field: false,
             night: false,
         }
@@ -59,6 +61,7 @@ impl Display {
     pub fn parse(key: &str, options: &[OsString]) -> Result<Self> {
         let mut display = Self::new(Actor::parse(key)?);
         let mut young = false;
+        let mut tint = None;
         let mut appearance = String::new();
         let mut angle = false;
         let mut frame = false;
@@ -67,6 +70,28 @@ impl Display {
             match opt {
                 "young" if !young => young = true,
                 "shorn" => appearance.push_str(" shorn"),
+                "saddle" if display.actor.name() == "Horse" && display.gear.saddle.is_none() => {
+                    display.gear.saddle = Some(rustcraft_survival::Stack::one(329));
+                }
+                "armor" if display.actor.name() == "Horse" && display.gear.armor.is_none() => {
+                    display.gear.armor = Some(horse::plate(
+                        opts.next().context("choose a horse armor material")?,
+                    )?);
+                }
+                "tint" if display.actor.name() == "Horse" && tint.is_none() => {
+                    let value = opts
+                        .next()
+                        .filter(|s| s.len() == 6 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+                        .context("use six RGB hex digits")?;
+                    tint = Some(u64::from_str_radix(value, 16)? + 1);
+                }
+                "coat" | "marking" if display.actor.name() == "Horse" => {
+                    let value = opts
+                        .next()
+                        .filter(|s| s.split_whitespace().count() == 1)
+                        .context("choose a horse coat or marking from actors list")?;
+                    appearance.push_str(&format!(" {opt} {value}"));
+                }
                 "biome" | "job" => {
                     let value = opts
                         .next()
@@ -116,6 +141,19 @@ impl Display {
             };
             display.actor = Actor::Mob(Mob::parse(&format!("{}{appearance}", mob.name()), young)?);
         }
+        if let Some(meta) = tint {
+            display
+                .gear
+                .armor
+                .as_mut()
+                .filter(|s| s.id == 512)
+                .context("tint requires leather horse armor")?
+                .meta = meta;
+        }
+        ensure!(
+            !young || display.gear == Default::default(),
+            "Foals cannot wear a saddle or armor"
+        );
         Ok(display)
     }
 
@@ -149,8 +187,25 @@ impl Display {
         life.time = if self.night { 18000 } else { 6000 };
         let mut mesh = vec![];
         let ornate = stage.gpu.actors.ornate;
+        let mut horses = rustcraft_survival::life::horses::HorseView::default();
         if let Some(entity) = life.entities.first() {
             crate::avatars::append_entity(&mut mesh, entity, ornate);
+            if self.actor.name() == "Horse" {
+                let look = rustcraft_survival::life::horses::Appearance {
+                    id: entity.id,
+                    tame: self.gear != Default::default(),
+                    tack: self.gear,
+                    max_health: 30,
+                    charge: 0,
+                    grazing: false,
+                    airborne: false,
+                    rider: None,
+                };
+                for layer in crate::avatars::CreatureModel::tack(&look) {
+                    layer.append_with_style(&mut mesh, entity.at, ornate);
+                }
+                horses.animals.push(look);
+            }
         } else {
             crate::ending::mesh_with_style(&mut mesh, &view, seed, ornate);
         }
@@ -221,6 +276,7 @@ impl Display {
                     courting: &[],
                     leads: &[],
                     village: self.curing.then_some(&village),
+                    horses: Some(&horses),
                     notes: &[],
                     listener: [0.; 3],
                     view_yaw: 0.,
@@ -238,10 +294,24 @@ impl Display {
             dragon.position = origin.to_array();
         }
         view.eyes.fill(origin.to_array());
-        let steps = if self.walk { self.frame % 20 } else { 0 };
+        // Horses use a distance-dependent gait. Prime a cycle so that
+        // frame zero has the same speed and tail angle as frame nineteen.
+        let horse_walk = self.walk && self.actor.name() == "Horse";
+        let steps = if horse_walk {
+            20 + self.frame % 20
+        } else if self.walk {
+            self.frame % 20
+        } else {
+            0
+        };
         for n in (0..=steps).rev() {
             if let Some(entity) = life.entities.first_mut() {
-                entity.at = (origin + Vec3::Z * (n as f32 * TAU / 120.)).to_array();
+                let distance = if horse_walk {
+                    n as f32 * crate::renderer::motion::Motion::horse_walk_step()
+                } else {
+                    n as f32 * TAU / 120.
+                };
+                entity.at = (origin + Vec3::Z * distance).to_array();
             }
             update(&life, &view, life.entities.len());
         }

@@ -38,6 +38,7 @@ class Workshops(unittest.TestCase):
         for source in ("142:0", "143:0"):
             xp[source] = xp["56"] | {"output": "388:0"}
         xp["82:0"] = xp["319"] | {"output": "172:0"}
+        xp["418:0"] = xp["4"] | {"output": "371:0"}
         for source, product in [(1, "129:0"), (24, "131:0"), (87, "405:0"), (98, "98:2"), (112, "135:0")]:
             xp[f"{source}:0"] = xp["4"] | {"output": product}
         for color in range(16):
@@ -50,15 +51,15 @@ class Workshops(unittest.TestCase):
         swaps = {}
         for op in ("left", "right", "drag", "key", "quick", "spread"):
             free = op in ("left", "drag", "key")
-            swaps[op] = dict(pairs=1681, prior_ticks=199, rejected=0 if free else 1640,
-                             kept=47 if free else 41, reset=1634 if free else 0)
+            swaps[op] = dict(pairs=1764, prior_ticks=199, rejected=0 if free else 1723,
+                             kept=48 if free else 41, reset=1716 if free else 0)
         cases = dict(smelt_xp=xp, smelt={k: dict(output=v["output"]) for k, v in xp.items()},
                      smelt_take=grabs, smelt_swap=swaps)
         workshops.validate_furnace_credit(cases)
         for row, field in [(xp["365"], "second_xp"), (xp["82:0"], "first_xp"),
                            (xp["159:12"], "total_xp"), (grabs["quick/0"], "taken_xp"),
                            (grabs["drag/1"], "break_xp"), (swaps["key"], "reset"),
-                           (swaps["right"], "rejected")]:
+                           (swaps["right"], "rejected"), (xp["418:0"], "second_xp")]:
             with patch.dict(row, {field: row[field] + 1}), self.assertRaisesRegex(ValueError, field):
                 workshops.validate_furnace_credit(cases)
         del grabs["right/64"]
@@ -97,7 +98,7 @@ class Workshops(unittest.TestCase):
 
     def test_first_open_and_removal_keep_the_original_loot_once(self):
         cases = {name: {} for name in ("site_source", "site_pair", "site_overlap", "site_removal")}
-        for source, count in [("Dungeon", 3), ("Mine", 4), ("Stronghold", 4)]:
+        for source, count in [("Dungeon", 4), ("Mine", 4), ("Stronghold", 4)]:
             for gen in ["Launch", "Millwater", "Riverbanks", "Uplands", "EmeraldHighlands"]:
                 cases["site_source"][f"{gen}/{source}"] = dict(floors=4, preserved=True, stacks=count)
             for side, start in [("west", 27), ("east", 0), ("north", 27), ("south", 0)]:
@@ -113,6 +114,7 @@ class Workshops(unittest.TestCase):
         workshops.validate_generated_chests(cases)
         for group, key, field, bad in [
             ("site_source", "Uplands/Dungeon", "preserved", False),
+            ("site_source", "Launch/Dungeon", "stacks", 3),
             ("site_pair", "Mine/south/site", "offset", 27),
             ("site_removal", "Dungeon/world/sealed", "spilled", 0),
             ("site_removal", "Mine/mine/partial", "drops", 5),

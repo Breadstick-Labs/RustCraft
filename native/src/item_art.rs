@@ -8,7 +8,7 @@ mod projection_tests;
 mod slot;
 pub(crate) use slot::paint_slot;
 mod sprites;
-pub(crate) use sprites::open_bottle;
+pub(crate) use sprites::{dyed_tack, open_bottle};
 
 pub(crate) fn sprite_sheet() -> &'static image::RgbaImage {
     sprites::sheet()
@@ -604,6 +604,32 @@ pub fn icon(p: &Painter, r: Rect, s: Stack) {
         return;
     }
     if s.id == 355 && bed(&Canvas { p, r }, s.meta).is_some() {
+        return;
+    }
+    if let Some(image) = dyed_tack(s) {
+        // At most one piece per slot. Painting runs directly avoids a new
+        // texture allocation for every one of the possible leather colors.
+        let cell = r.size() / 16.;
+        for y in 0..16 {
+            let mut x = 0;
+            while x < 16 {
+                let [red, green, blue, alpha] = image[(x, y)].0;
+                let start = x;
+                x += 1;
+                while x < 16 && image[(x, y)] == image[(start, y)] {
+                    x += 1;
+                }
+                if alpha != 0 {
+                    let a = r.min + cell * egui::vec2(start as f32, y as f32);
+                    let b = r.min + cell * egui::vec2(x as f32, (y + 1) as f32);
+                    p.rect_filled(
+                        Rect::from_min_max(a, b),
+                        0.,
+                        Color32::from_rgb(red, green, blue),
+                    );
+                }
+            }
+        }
         return;
     }
     let [x, y] = sprite_origin(s).map(|v| v as f32);

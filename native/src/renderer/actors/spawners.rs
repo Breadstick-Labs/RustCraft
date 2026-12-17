@@ -18,7 +18,14 @@ pub(super) fn nearby(
             if d >= 16. * 16. {
                 return None;
             }
-            let kind = rustcraft_survival::eggs::configured(block)?.kind;
+            let mut kind = rustcraft_survival::eggs::configured(block)?.kind;
+            if kind == Creature::Cow
+                && frame
+                    .horses
+                    .is_some_and(|h| h.cages.binary_search(&p).is_ok())
+            {
+                kind = Creature::Horse;
+            }
             let infected = kind == Creature::Zombie
                 && frame.village.is_some_and(|view| view.cages.contains(&p));
             Some((d, center, CreatureModel::Adult(kind, u8::from(infected))))

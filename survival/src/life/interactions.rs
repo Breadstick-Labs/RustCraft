@@ -36,6 +36,11 @@ impl Life {
     ) {
         match actor.station {
             Station::Closed => {}
+            Station::Horse(_) => {
+                if matches!(slot, Slot::Belt(_) | Slot::Bag(_)) {
+                    actor.pack.click(slot, right, false, None);
+                }
+            }
             Station::Chest(position) => {
                 if let Slot::Chest(index) = slot {
                     if let Some(dest) = self.storage_slot(position, index) {

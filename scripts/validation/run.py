@@ -97,7 +97,10 @@ def validate_content(cases, items, recipes):
     index = 0
     for row in recipes:
         item, meta, count = map(int, row["output_id_meta_count"].split(":"))
-        output = dict(id=item, meta=meta, count=count)
+        # The save format tags horse gear and eggs to stop older readers
+        # from silently discarding them on the next save.
+        horse = item in (417, 418, 419, 512, 513, 514) or (item, meta) == (383, 100)
+        output = dict(id=item, meta={"horse_item": meta} if horse else meta, count=count)
         recipe = row["input_id_meta_count"]
         if row["type"] == "furnace":
             key = smelt_key(recipe)
@@ -512,7 +515,8 @@ def validate_species(cases, world):
     # of valid IDs would otherwise attach the wrong article to each case.
     aliases = {"PigZombie": "Pigman", "LavaSlime": "MagmaCube", "EnderDragon": "Dragon",
                "MushroomCow": "Mooshroom", "SnowMan": "SnowGolem"}
-    roster = {}
+    # Preserve the frozen launch records. Horses use their own spawn egg metadata.
+    roster = {"Horse": 100}
     for row in world:
         if row["registry"] == "entity" and row["launch_role"] == "reachable mob type":
             name = row["reference_name"]

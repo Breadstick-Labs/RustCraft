@@ -205,7 +205,17 @@ impl Desktop {
             can_place: hit.is_some_and(|h| h.clear_of(&self.player)),
             hit: hit.map(|h| h.hit),
         };
-        let cmd = self.input.next_command();
+        let cmd = if self.input.descend
+            && self.explorer.station == rustcraft_survival::life::Station::Closed
+            && matches!(
+                self.explorer.mount,
+                Some(rustcraft_survival::life::Ride::Horse(_))
+            ) {
+            self.input.cancel_use();
+            Some(Command::Dismount)
+        } else {
+            self.input.next_command()
+        };
         let before_hit = aim
             .hit
             .map(|([x, y, z], _)| self.world.get(x, y, z))

@@ -1,6 +1,8 @@
 use crate::{Inventory, RECIPES, Stack, inventory::take_one, item};
 use serde::{Deserialize, Serialize};
 
+pub(crate) mod horse_dye;
+
 pub struct Recipe {
     pub width: u8,
     pub height: u8,
@@ -192,6 +194,14 @@ impl CraftGrid {
     pub fn result(&self, table: bool) -> Option<Stack> {
         if !table && [2, 5, 6, 7, 8].iter().any(|&i| self.slots[i].is_some()) {
             return None;
+        }
+        if self
+            .slots
+            .iter()
+            .flatten()
+            .any(|s| s.id == crate::life::horses::Armor::Leather as u16)
+        {
+            return horse_dye::mix(&self.slots);
         }
         let mut it = self.slots.iter().flatten();
         if let (Some(a), Some(b), None) = (it.next(), it.next(), it.next())

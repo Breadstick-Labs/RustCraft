@@ -90,6 +90,7 @@ impl Renderer {
             courting: &scene.courting,
             leads: &[],
             village: None,
+            horses: None,
             notes: &[],
             listener: (Vec3::from(frame.cameras[0].eye) + scene.origin.as_vec3()).to_array(),
             view_yaw: 0.,

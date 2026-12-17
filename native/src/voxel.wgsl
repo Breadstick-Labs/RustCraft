@@ -86,6 +86,49 @@ fn creature(
         // previous and stride for pivot and scale, retaining the coat UVs.
         center = at;
         local = (pos - previous) * stride;
+    } else if (lighting & 4096u) != 0u {
+        // Horse armor and tack use the same pivots as the body mesh.
+        let foal = (lighting & 1024u) != 0u;
+        let scale = select(1., 0.70, foal) / 32.;
+        let pace = f32((lighting >> 13u) & 63u) / 63.;
+        let graze = f32((lighting >> 19u) & 63u) / 63.;
+        let lift = f32((lighting >> 25u) & 63u) / 63.;
+        let gallop = smoothstep(0.34, 0.84, pace);
+        var p = pos.yz / scale;
+        if joint >= 26u && joint <= 29u {
+            let front = pos.z < 0.;
+            let side = sign(pos.x);
+            let diagonal = select(-1., 1., (joint & 1u) != 0u);
+            let trot = 0.31 * diagonal * sin(stride) * min(1., pace * 5.);
+            let theta = stride + select(2.68159, 0., front) + side * 0.4;
+            let running = select(0.425 * sin(theta) - 0.125, 0.4 * sin(theta) + 0.145, front);
+            let jump = select(-0.58 + side * 0.09, 0.36 + side * 0.065, front);
+            let thigh = mix(mix(trot, running, gallop), jump, lift);
+            if joint >= 28u {
+                let bend = select(0.08, -0.34 * (0.6 + 0.4 * sin(theta)), front);
+                let leg = mix(gallop * max(0., cos(theta)) * bend, select(0.18, -1.13, front), lift);
+                let knee = vec2(select(12., 14., foal), sign(pos.z) * select(11., 9., foal));
+                p = knee + mat2x2f(cos(leg), sin(leg), -sin(leg), cos(leg)) * (p-knee);
+            }
+            let hip = vec2(20., sign(pos.z) * 10.);
+            p = hip + mat2x2f(cos(thigh), sin(thigh), -sin(thigh), cos(thigh)) * (p-hip);
+        } else if joint == 30u || joint == 31u {
+            let root = vec2(29., -12.);
+            let poll = vec2(46., -21.);
+            let neck = graze * select(-1.831, -2.025, foal);
+            let turn = mat2x2f(cos(neck), sin(neck), -sin(neck), cos(neck));
+            if joint == 30u {
+                let head = -0.71 * graze;
+                p = root + turn * (poll-root) + mat2x2f(cos(head), sin(head), -sin(head), cos(head)) * (p-poll);
+            } else {
+                p = root + turn * (p-root);
+            }
+        } else if joint == 32u {
+            let tail = vec2(34., select(18., 15.5, foal));
+            let angle = -0.42 * max(lift, sqrt(pace));
+            p = tail + mat2x2f(cos(angle), sin(angle), -sin(angle), cos(angle)) * (p-tail);
+        }
+        local = vec3(pos.x, p * scale);
     } else if joint < 28u {
         // Opposite diagonals of a quadruped pivot at the front/rear hips.
         // The biped pivots are on the center line at the hip or shoulder.

@@ -138,6 +138,7 @@ impl Workbench {
             [self.display.yaw, self.display.pitch] = angles(actor)[0].1;
         }
         self.display.actor = actor;
+        self.display.gear = Default::default();
         self.display.walk &= actor.walks();
         self.display.curing &= actor.infected();
         self.notice = None;
@@ -296,7 +297,9 @@ impl Workbench {
                     ui.selectable_value(young, false, forms[0]);
                     ui.selectable_value(young, true, forms[1]);
                 });
-                if *kind == Creature::Sheep {
+                if *kind == Creature::Horse {
+                    horse::controls(ui, fleece, *young, &mut self.display.gear);
+                } else if *kind == Creature::Sheep {
                     wool(ui, fleece);
                 } else if *kind == Creature::Villager || *kind == Creature::Zombie && *fleece != 0 {
                     let mut outfit = Outfit::from_code(*fleece, *young);
@@ -431,6 +434,7 @@ impl Workbench {
                 || d.field != self.display.field
                 || d.walk != self.display.walk
                 || d.curing != self.display.curing
+                || d.gear != self.display.gear
                 || (d.fixed_angle() && d.frame != self.display.frame)
         }) {
             for ((target, _), (_, angle)) in self.angles.iter().zip(angles(self.display.actor)) {

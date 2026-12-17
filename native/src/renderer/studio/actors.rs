@@ -3,6 +3,7 @@
 //! Inventory art can look different from the in-world model.
 mod bench;
 mod display;
+mod horse;
 use super::*;
 use anyhow::{Context, Result, bail, ensure};
 pub(super) use bench::Workbench;
@@ -39,8 +40,8 @@ macro_rules! species {
 }
 
 species!(
-    Blaze, CaveSpider, Chicken, Cow, Creeper, Enderman, Ghast, MagmaCube, Mooshroom, Pig, Pigman,
-    Sheep, Silverfish, Skeleton, Slime, SnowGolem, Spider, Squid, Villager, Wolf, Zombie,
+    Blaze, CaveSpider, Chicken, Cow, Creeper, Enderman, Ghast, Horse, MagmaCube, Mooshroom, Pig,
+    Pigman, Sheep, Silverfish, Skeleton, Slime, SnowGolem, Spider, Squid, Villager, Wolf, Zombie,
 );
 
 impl Mob {
@@ -90,6 +91,10 @@ impl Mob {
         } = &mut mob
         {
             *age = young;
+            if *kind == Creature::Horse {
+                *fleece = horse::parse_coat(words)?;
+                return Ok(mob);
+            }
             if *kind == Creature::Villager || *kind == Creature::Zombie && *fleece != 0 {
                 let (mut biome, mut job) = (None, None);
                 while let Some(opt) = words.next() {
@@ -346,6 +351,7 @@ impl Actor {
                         | Creature::Pigman
                         | Creature::Enderman
                         | Creature::Cow
+                        | Creature::Horse
                         | Creature::Mooshroom
                         | Creature::Sheep
                         | Creature::Pig
@@ -377,6 +383,15 @@ impl Actor {
                     if !young {
                         line.push_str(&format!(" job {}", outfit.profession.name()));
                     }
+                } else if matches!(
+                    mob,
+                    Mob::Creature {
+                        kind: Creature::Horse,
+                        ..
+                    }
+                ) {
+                    let [coat, marks] = horse::names(mob.fleece());
+                    line.push_str(&format!(" coat {coat} marking {marks}"));
                 } else {
                     if mob.fleece() & 15 != 0 {
                         line.push_str(&format!(" dye {}", mob.fleece() & 15));
@@ -446,6 +461,12 @@ pub(super) fn listing() -> serde_json::Value {
                 "fleece":matches!(actor,Actor::Mob(Mob::Creature{kind:Creature::Sheep,..})),
                 "walk":actor.walks()
             });
+            if actor.name() == "Horse" {
+                row["coats"] = json!(horse::COATS);
+                row["markings"] = json!(horse::MARKINGS);
+                row["armor"] = json!(horse::PLATES);
+                row["saddle"] = json!(true);
+            }
             if actor.infected() {
                 row["curing"] = json!(true);
             }

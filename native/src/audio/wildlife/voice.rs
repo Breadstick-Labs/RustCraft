@@ -61,6 +61,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
 
     // Duration, pitch contour, cavities and breath component.
     let (ms, [start, top, end], [chest, nose], air) = match kind {
+        Horse => (908., [183., 692., 181.], [631., 1640.], 0.125),
         Cow => (915., [78., 132., 89.], [365., 853.], 0.07),
         Mooshroom => (735., [107., 148., 75.], [425., 685.], 0.17),
         Sheep => (690., [244., 278., 192.], [869., 1650.], 0.085),
@@ -104,6 +105,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
     let mut peak = 0.001_f32;
     let mut energy = 0.;
     let wobble = match kind {
+        Horse => 0.062,
         Sheep => 0.049,
         Enderman | Pigman => 0.081,
         _ => 0.022,
@@ -126,6 +128,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
                 }
             }
             Skeleton | Squid => ((t * 3.).fract(), 1. - 0.5 * t),
+            Horse => (t, 1. - 0.33 * t * (1. - vibrato)),
             Sheep => (t, 0.8 + 0.2 * vibrato),
             Spider | CaveSpider | Silverfish | Blaze => (t, 0.72 + 0.28 * (172. * t).sin()),
             _ => (t, 1.),
@@ -133,6 +136,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
         let u = u.clamp(0., 1.);
         let crest = match kind {
             Skeleton => 0.12,
+            Horse => 0.26,
             Wolf => 0.30,
             Pig => 0.47,
             Chicken if !young => 0.25,
@@ -164,6 +168,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
             Chicken if young => (3.2, 0.72, 0.),
             Chicken => (5.4, 0.09, 0.37),
             Pig | Pigman => (10.5, 0.072, 0.35),
+            Horse => (4.7, 0.28, 0.13),
             Sheep => (6.3, 0.13, 0.07),
             Cow | Mooshroom => (4.9, 0.21, 0.),
             Wolf | Zombie => (5.2, 0.11, 0.58),
@@ -206,6 +211,7 @@ pub(in crate::audio) fn render(voice: Voice, gain: f32) -> Vec<f32> {
 fn stride(voice: Voice, gain: f32, pitch: f32) -> Vec<f32> {
     let mut seed = voice.seed;
     let (base, grit, gap) = match voice.kind {
+        Horse => (243., 0.13, 0.047),
         Cow | Mooshroom => (117., 0.24, 0.041),
         Pig | Sheep => (186., 0.33, 0.029),
         Chicken | Spider | CaveSpider | Silverfish => (492., 0.76, 0.020),

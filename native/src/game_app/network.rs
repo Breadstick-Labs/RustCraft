@@ -25,6 +25,7 @@ pub(super) struct RemoteView {
     pub mining_cell: Option<[i32; 3]>,
     pub courting: Vec<u64>,
     pub leads: Vec<rustcraft_survival::life::LeadView>,
+    pub horses: rustcraft_survival::life::horses::HorseView,
     pub village: rustcraft_survival::life::recovery::VillageView,
     pub light: Option<[i32; 3]>,
 }
@@ -167,7 +168,15 @@ impl Desktop {
     // displayed view. The host still repeats the raycast to validate edits.
     pub(super) fn aimed_block(&mut self) -> Option<rustcraft_survival::placement::Target> {
         let mut player = self.player;
-        player.feet = (Vec3::from(player.feet) + self.remote.offset).to_array();
+        let offset = if matches!(
+            self.explorer.mount,
+            Some(rustcraft_survival::life::Ride::Horse(_))
+        ) {
+            self.viewer_offset()
+        } else {
+            self.remote.offset
+        };
+        player.feet = (Vec3::from(player.feet) + offset).to_array();
         rustcraft_survival::placement::target(
             &mut self.world,
             &player,
@@ -433,6 +442,7 @@ impl Desktop {
             self.remote.courting = frame.courting;
             self.remote.leads = frame.leads;
             self.remote.village = frame.village;
+            self.remote.horses = frame.horses;
             if newest {
                 self.wildlife_sounds(&frame.entities);
             }

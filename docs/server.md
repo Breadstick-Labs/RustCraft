@@ -4,6 +4,8 @@ Use the game, server and any agents from the same release. RustCraft 1.5 uses gr
 
 New emerald terrain requires a client with emerald support, including when returning from another dimension. A player whose inventory holds newer items must update before joining. On a compatible world, older clients see unfamiliar ores and construction blocks as stone or stone shapes. They hear unfamiliar instruments as harp. Unknown stacks may display a question mark. These players can recover materials from the crafting grid, but cannot take an unsupported result, pick up new items or move items in containers that hold them. The server preserves the original items and blocks.
 
+Update all riders before introducing [horses](horse-care.md). Compatible older clients can still join with supported inventories, but cannot see or mount horses. The host keeps each horse and its gear when its rider disconnects. A current operator can use `/give Pat 383:100` for a spawn egg or `/give Pat 514` for netherite horse armor. Replace `Pat` with the player’s name. [Back up the world](#keep-and-manage-your-world) before an upgrade. Earlier servers cannot open saves containing horses, horse eggs, horse spawners or horse armor.
+
 [Run Docker directly](#pull-and-run-directly) · [Use Compose](#start-with-docker) · [Change settings](#server-settings) · [Join from a browser](#join-from-the-browser) · [Back up a world](#keep-and-manage-your-world)
 
 ## Start with Docker

@@ -44,7 +44,7 @@ fn bottle(l: &mut Life, at: Point, meta: u16) {
     };
     assert!(
         l.alchemy
-            .tick(&[impact], &mut l.entities, &l.environment.owner)
+            .tick(&[impact], &mut l.entities, &l.environment.owner, &l.horses)
             .is_empty()
     );
 }
@@ -283,7 +283,7 @@ fn cage_reconfiguration_between_equal_block_ids_survives_reload_and_clears_on_re
     };
     for meta in [27, 27, 54, 27] {
         let old = l.configured_egg(p, Block::ZombieSpawner).unwrap();
-        l.spawner_ticks.insert(p, 13);
+        l.spawner_ticks.insert(p, Countdown::Ordinary(13));
         let hand = Stack {
             meta,
             ..Stack::one(383)

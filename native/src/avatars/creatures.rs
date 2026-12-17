@@ -1,6 +1,12 @@
 //! Everything needed to build a shared model is part of its cache key.
 use super::{Vertex, animals, folk, wild};
-use rustcraft_survival::life::{Body, Creature, Entity, Point};
+use rustcraft_survival::{
+    Stack,
+    life::{
+        Body, Creature, Entity, Point,
+        horses::{Appearance, Armor, Coat, Tack},
+    },
+};
 
 /// Creature shape and base colors are shared across positions, light levels,
 /// and damage flashes. Vehicles and projectiles have per-instance orientations.
@@ -10,6 +16,8 @@ pub enum CreatureModel {
     Young(Creature, u8),
     Helmeted { outfit: u8, young: bool },
     Equipment { id: u16, young: bool },
+    HorseSaddle { ridden: bool },
+    HorseArmor { kind: Armor, dye: Option<[u8; 3]> },
     SaddledPig,
     ChargedCreeper,
 }
@@ -25,8 +33,27 @@ impl CreatureModel {
         Self::Equipment { id, young }
     }
 
+    pub fn tack(view: &Appearance) -> impl Iterator<Item = Self> {
+        let gear = view.tack;
+        let armor = gear.material().map(|kind| Self::HorseArmor {
+            kind,
+            dye: gear.armor.and_then(Armor::tint),
+        });
+        let saddle = gear.saddle.map(|_| Self::HorseSaddle {
+            ridden: view.rider.is_some(),
+        });
+        armor.into_iter().chain(saddle)
+    }
+
+    // Release these after a frame of disuse. The leather colors are
+    // player-generated, so retaining every historical dye is unbounded.
+    pub fn custom_dye(self) -> bool {
+        matches!(self, Self::HorseArmor { dye: Some(_), .. })
+    }
+
     pub fn of(entity: &Entity) -> Option<Self> {
         let fleece = |kind| match kind {
+            Creature::Horse if Coat::from_code(entity.fleece).is_some() => entity.fleece,
             Creature::Sheep => entity.fleece & 31,
             Creature::Zombie => entity.zombie_villager().map_or(0, |look| look.code()),
             Creature::Villager => entity.villager().expect("villager body").code(),
@@ -55,11 +82,33 @@ impl CreatureModel {
             Self::Equipment { id, young } => {
                 return folk::equipment(vertices, at, id, young, ornate);
             }
+            Self::HorseArmor { kind, dye } => {
+                let plain = Stack::one(kind as u16);
+                let armor = dye
+                    .and_then(|rgb| Armor::dye(plain, &[rgb]))
+                    .unwrap_or(plain);
+                let gear = Tack {
+                    armor: Some(armor),
+                    saddle: None,
+                };
+                return super::horse::equipment(vertices, at, gear, false, ornate);
+            }
+            Self::HorseSaddle { ridden } => {
+                let gear = Tack {
+                    saddle: Some(Stack::one(329)),
+                    armor: None,
+                };
+                return super::horse::equipment(vertices, at, gear, ridden, ornate);
+            }
             Self::ChargedCreeper => (Creeper, 0, false),
             Self::SaddledPig => return animals::saddled_pig(vertices, at, ornate),
         };
         let start = vertices.len();
         match kind {
+            Horse => {
+                let coat = Coat::from_code(fleece).unwrap_or_else(|| Coat::from_code(0).unwrap());
+                return super::horse::draw(vertices, at, coat, young, ornate);
+            }
             Chicken | Cow | Mooshroom | Pig | Sheep | Wolf => {
                 animals::draw(vertices, at, kind, fleece, young, ornate);
             }

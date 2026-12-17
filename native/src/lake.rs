@@ -122,6 +122,7 @@ impl Lake {
                 courting: &[],
                 leads: &[],
                 village: None,
+                horses: None,
                 notes: &[],
                 listener: view.eye.to_array(),
                 view_yaw: 0.,

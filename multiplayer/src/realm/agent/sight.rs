@@ -78,6 +78,8 @@ fn figures(layer: &Layer, player: &Player, peers: impl Iterator<Item = [f32; 3]>
             Body::Young(_) if e.zombie_villager().is_some() => {
                 ("Young Zombie Villager".into(), 0.49, 0.25)
             }
+            Body::Creature(Creature::Horse) => ("Horse".into(), 0.8, 0.69825),
+            Body::Young(Creature::Horse) => ("Foal".into(), 0.56, 0.48875),
             Body::Creature(k) => {
                 let height = match k {
                     Creature::Chicken | Creature::Spider | Creature::CaveSpider => 0.36,

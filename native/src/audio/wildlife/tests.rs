@@ -4,9 +4,9 @@ use rustcraft_survival::life::{Explorer, Life};
 use rustcraft_voxel::{Block, World, player::Player};
 use std::sync::mpsc;
 
-const ALL: [Creature; 21] = [
-    Cow, Sheep, Pig, Chicken, Mooshroom, Wolf, Squid, Villager, SnowGolem, Zombie, Spider, Creeper,
-    Skeleton, CaveSpider, Silverfish, Slime, Enderman, Blaze, Ghast, Pigman, MagmaCube,
+const ALL: [Creature; 22] = [
+    Horse, Cow, Sheep, Pig, Chicken, Mooshroom, Wolf, Squid, Villager, SnowGolem, Zombie, Spider,
+    Creeper, Skeleton, CaveSpider, Silverfish, Slime, Enderman, Blaze, Ghast, Pigman, MagmaCube,
 ];
 
 fn resident(body: Body) -> Entity {

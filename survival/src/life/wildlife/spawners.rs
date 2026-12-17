@@ -3,9 +3,38 @@
 use super::*;
 use std::collections::BTreeMap;
 
+// Ordinary cages keep their integer timer. A horse cage uses the existing
+// cattle cage voxel and a typed timer so older readers reject, rather than
+// silently re-saving, a horse assignment as ordinary cattle.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(in crate::life) enum Countdown {
+    Ordinary(u16),
+    Horse { horse: u16 },
+}
+
+impl Countdown {
+    fn set(kind: Creature, delay: u16) -> Self {
+        if kind == Creature::Horse {
+            Self::Horse { horse: delay }
+        } else {
+            Self::Ordinary(delay)
+        }
+    }
+    fn ticks(self) -> u16 {
+        match self {
+            Self::Ordinary(t) | Self::Horse { horse: t } => t,
+        }
+    }
+}
+
 impl Life {
     pub fn configured_egg(&self, p: Cell, block: Block) -> Option<crate::eggs::Egg> {
-        if block == Block::ZombieSpawner && self.recovery.cages.contains(&p) {
+        if block == Block::CowSpawner
+            && matches!(self.spawner_ticks.get(&p), Some(Countdown::Horse { .. }))
+        {
+            crate::eggs::from_meta(100)
+        } else if block == Block::ZombieSpawner && self.recovery.cages.contains(&p) {
             crate::eggs::from_meta(27)
         } else {
             crate::eggs::configured(block)
@@ -29,9 +58,12 @@ impl Life {
             if !self.may_spawn(egg.kind) {
                 continue;
             }
-            let left = self.spawner_ticks.entry(p).or_insert(20);
-            *left = left.saturating_sub(1);
-            if *left != 0 {
+            let left = self
+                .spawner_ticks
+                .entry(p)
+                .or_insert(Countdown::Ordinary(20));
+            *left = Countdown::set(egg.kind, left.ticks().saturating_sub(1));
+            if left.ticks() != 0 {
                 continue;
             }
             let roll = p
@@ -40,7 +72,8 @@ impl Life {
                     mix(seed ^ (n as u64))
                 });
             if self.spawn_batch(w, p, egg, roll) {
-                self.spawner_ticks.insert(p, 200 + (roll % 600) as u16);
+                self.spawner_ticks
+                    .insert(p, Countdown::set(egg.kind, 200 + (roll % 600) as u16));
             }
         }
     }
@@ -116,7 +149,7 @@ impl Life {
             (self.daylight() * 15.).round() as u8
         };
         match kind {
-            Pig | Cow | Chicken | Sheep | Wolf | Mooshroom => {
+            Pig | Cow | Chicken | Sheep | Wolf | Mooshroom | Horse => {
                 let support = if kind == Mooshroom {
                     Block::Mycelium
                 } else {
@@ -188,6 +221,9 @@ mod tests {
                 &mut light
             };
             w.set(P[0], P[1], P[2], egg.spawner);
+            if egg.kind == Creature::Horse {
+                l.spawner_ticks.insert(P, Countdown::Horse { horse: 20 });
+            }
             if egg.infected() {
                 l.recovery.cages.insert(P);
             }
@@ -215,7 +251,7 @@ mod tests {
         assert!(l.entities.is_empty() && l.spawner_ticks.is_empty());
         l.change(&mut w, P, Block::PigSpawner);
         advance(&mut l, &mut w, &both, 19);
-        assert_eq!(l.spawner_ticks[&P], 1);
+        assert_eq!(l.spawner_ticks[&P].ticks(), 1);
         advance(
             &mut l,
             &mut w,
@@ -226,7 +262,7 @@ mod tests {
             ],
             40,
         );
-        assert_eq!(l.spawner_ticks[&P], 1);
+        assert_eq!(l.spawner_ticks[&P].ticks(), 1);
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("cages.rcvox");
         w.save(&path).unwrap();
@@ -238,7 +274,7 @@ mod tests {
         );
         advance(&mut l, &mut w, &both, 30);
         assert!(l.entities.is_empty());
-        assert_eq!(l.spawner_ticks[&P], 0);
+        assert_eq!(l.spawner_ticks[&P].ticks(), 0);
         room(&mut w, Block::Grass);
         w.set(P[0], P[1], P[2], Block::PigSpawner);
         for _ in 0..40 {
@@ -247,13 +283,13 @@ mod tests {
                 break;
             }
         }
-        let delay = l.spawner_ticks[&P];
+        let delay = l.spawner_ticks[&P].ticks();
         assert!((200..800).contains(&delay));
         let n = l.entities.len();
         assert!((1..=4).contains(&n));
         advance(&mut l, &mut w, &both, delay - 1);
         assert_eq!(l.entities.len(), n);
-        assert_eq!(l.spawner_ticks[&P], 1);
+        assert_eq!(l.spawner_ticks[&P].ticks(), 1);
         l.change(&mut w, P, Block::ZombieSpawner);
         assert!(l.spawner_ticks.is_empty());
         advance(&mut l, &mut w, &both, 35);
@@ -269,7 +305,7 @@ mod tests {
         let players = [Observer::at(NEAR)];
         l.change(&mut w, P, Block::SheepSpawner);
         advance(&mut l, &mut w, &players, 19);
-        assert_eq!(l.spawner_ticks[&P], 1);
+        assert_eq!(l.spawner_ticks[&P].ticks(), 1);
         let blast = l.machines.detonate(&mut w, P, 4, l.time);
         assert_eq!(blast.broken.get(&P), Some(&Block::SheepSpawner));
         l.apply_blast(&mut w, blast);
@@ -278,7 +314,7 @@ mod tests {
         l.change(&mut w, P, Block::EmptySpawner);
         l.change(&mut w, P, Block::CowSpawner);
         advance(&mut l, &mut w, &players, 1);
-        assert_eq!(l.spawner_ticks[&P], 19);
+        assert_eq!(l.spawner_ticks[&P].ticks(), 19);
     }
 
     #[test]
@@ -297,7 +333,7 @@ mod tests {
         }
         advance(&mut l, &mut w, &players, 20);
         assert_eq!(l.entities.len(), 6);
-        assert!((200..800).contains(&l.spawner_ticks[&P]));
+        assert!((200..800).contains(&l.spawner_ticks[&P].ticks()));
         l.entities.clear();
         l.change(&mut w, P, Block::MagmaCubeSpawner);
         l.rules.difficulty = crate::Difficulty::Peaceful;

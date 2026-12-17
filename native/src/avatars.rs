@@ -2,9 +2,11 @@
 mod animals;
 mod creatures;
 mod folk;
+mod horse;
 pub(crate) mod look;
 pub(crate) mod paint;
 pub(crate) mod projectiles;
+pub(crate) mod rider;
 mod wild;
 mod worn;
 
@@ -60,6 +62,19 @@ pub(crate) fn append_standing(
     stride: f32,
     body_yaw: f32,
 ) {
+    append_explorer(vertices, p, layer, stride, body_yaw, false);
+}
+
+// Reuse the same skin, active arms, gestures and equipment while riding.
+// The seated rig supplies the folded legs and each hand left on the reins.
+fn append_explorer(
+    vertices: &mut Vec<Vertex>,
+    p: &Peer,
+    layer: u32,
+    stride: f32,
+    body_yaw: f32,
+    seated: bool,
+) {
     let head = glam::Quat::from_rotation_y(-p.yaw);
     let body = glam::Quat::from_rotation_y(-body_yaw);
     let scale = 1.8 / 32.;
@@ -77,6 +92,9 @@ pub(crate) fn append_standing(
         ([2., 6., 0.], [4., 12., 4.], [0, 16], [0, 32], 12., -stride),
         ([-2., 6., 0.], [4., 12., 4.], [16, 48], [0, 48], 12., stride),
     ] {
+        if seated && (pivot == 12. || pivot == 23. && rider::free_hand(p, center[0])) {
+            continue;
+        }
         let joint = Vec3::Y * pivot;
         let offset = if pivot > 12. {
             -Vec3::Y * crouch
@@ -118,6 +136,9 @@ pub(crate) fn append_standing(
                      pivot: f32,
                      angle: f32,
                      finish: worn::Finish| {
+        if seated && (slot >= 2 || slot == 1 && pivot == 23. && rider::free_hand(p, center[0])) {
+            return;
+        }
         let start = vertices.len();
         worn::plate(vertices, p.armor[slot], center, half, finish);
         if start == vertices.len() {

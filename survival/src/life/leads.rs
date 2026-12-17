@@ -102,6 +102,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
     use Creature::*;
     let (kind, scale) = match e.body {
         Body::Creature(k) => (k, 1.),
+        Body::Young(Horse) => (Horse, 0.7),
         Body::Young(k) => (k, 0.58),
         Body::SaddledPig => (Pig, 1.),
         Body::Vehicle(VehicleKind::Boat, _) => {
@@ -113,6 +114,7 @@ fn neck(e: &Entity) -> Option<(Subject, Point)> {
         Chicken => 0.48,
         Wolf | Pig | Squid => 0.74,
         Cow | Sheep | Mooshroom => 1.12,
+        Horse => 1.32,
         SnowGolem => 1.45,
         _ => return None,
     };

@@ -1,6 +1,7 @@
 //! One immutable 16-pixel sheet shared by inventory, hand and world sprites.
 //! Each icon is rasterized only once. Silhouettes get one pixel of dark edging.
 use super::*;
+mod barding;
 mod bottles;
 mod eggs;
 mod fittings;
@@ -23,6 +24,12 @@ pub(super) fn origin(s: Stack) -> [u32; 2] {
         263 if s.meta & 1 != 0 => 203,
         388 => 247, // No extended duration for instant splash damage.
         405 => 207, // Unused bottle index 19, including potion aliases.
+        512 => 223,
+        513 => 225,
+        417 => 228,
+        418 => 237,
+        419 => 240,
+        514 => 244,
         420 => 155, // First tile after the five armor swatches.
         256..=382 => u32::from(s.id - 256),
         _ => 255,
@@ -56,6 +63,15 @@ pub(super) fn sheet() -> &'static image::RgbaImage {
         }
         sheet
     })
+}
+
+pub(crate) fn dyed_tack(stack: Stack) -> Option<image::RgbaImage> {
+    rustcraft_survival::life::horses::Armor::tint(stack)?;
+    let mut sprite = Sprite::default();
+    barding::draw(&mut sprite, stack);
+    let mut image = image::RgbaImage::new(16, 16);
+    paint(&mut image, [0, 0], &sprite, false);
+    Some(image)
 }
 
 fn rasterize(sheet: &mut image::RgbaImage, s: Stack) {
@@ -395,6 +411,7 @@ fn draw(c: &mut Sprite, s: Stack) {
         325..=327 | 335 => fittings::bucket(c, id),
         328 | 342 | 343 => fittings::cart(c, id),
         329 => fittings::saddle(c),
+        417..=419 | 512..=514 => barding::draw(c, s),
         331 => powders::redstone(c),
         332 | 337 | 341 => materials::ball(c, id),
         333 => fittings::boat(c),
@@ -499,6 +516,10 @@ fn loose_brick_and_emerald_have_no_bottle_or_fallback_alias() {
         [240, 240]
     );
     for meta in 0..=u16::MAX {
+        assert!(
+            !matches!(bottles::tile(meta), 220 | 223 | 225 | 228 | 237 | 240 | 244),
+            "potion {meta}"
+        );
         assert_ne!(bottles::tile(meta), 207, "potion {meta}");
         assert_ne!(bottles::tile(meta), 247, "potion {meta}");
     }

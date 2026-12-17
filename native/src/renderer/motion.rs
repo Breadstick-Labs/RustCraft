@@ -117,6 +117,15 @@ pub(super) struct Motion {
     flash_until: u64,
     heading: Vec2,
     phase: f32,
+    horse: HorseGait,
+}
+
+#[derive(Clone, Copy, Default)]
+struct HorseGait {
+    start: Option<Vec3>,
+    graze: f32,
+    lift: f32,
+    pace: f32,
 }
 
 impl Motion {
@@ -127,7 +136,72 @@ impl Motion {
             flash_until: 0,
             heading: Vec2::Y,
             phase: 0.,
+            horse: HorseGait::default(),
         }
+    }
+
+    fn displayed_horse(&self, blend: f32) -> Option<Vec3> {
+        Some(self.horse.start?.lerp(self.at.into(), blend))
+    }
+
+    /// Riders, including the first-person eye, follow exactly the displayed
+    /// animal. A replacement peer or teleport cannot carry a stale offset.
+    pub fn seat_offset(&self, feet: [f32; 3], blend: f32) -> Option<Vec3> {
+        let offset = self.displayed_horse(blend)?
+            + Vec3::Y * rustcraft_survival::life::horses::SEAT
+            - Vec3::from(feet);
+        (offset.length_squared() <= 4.).then_some(offset)
+    }
+
+    const HORSE_PHASE: f32 = 4.8;
+
+    #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+    pub fn horse_walk_step() -> f32 {
+        let phase = std::f32::consts::TAU / 20.;
+        phase / (Self::HORSE_PHASE * (1. - phase))
+    }
+
+    /// A full gallop can advance nearly three quarters of a block per
+    /// tick. Bound the phase step below a radian to keep the legs moving
+    /// forward at the fastest pace, even in a sparse snapshot.
+    pub fn horse(
+        &mut self,
+        instance: &mut Instance,
+        previous: Option<&Self>,
+        appearance: Option<&rustcraft_survival::life::horses::Appearance>,
+        rider_yaw: Option<f32>,
+        blend: f32,
+    ) {
+        let prior = previous.filter(|p| p.at == instance.previous && p.horse.start.is_some());
+        let d = Vec3::from(self.at) - Vec3::from(instance.previous);
+        let distance = d.x.hypot(d.z);
+        let phase = distance * Self::HORSE_PHASE;
+        self.phase = (prior.map_or(0., |p| p.phase) + phase / (1. + phase)) % std::f32::consts::TAU;
+        if let Some(yaw) = rider_yaw {
+            let (s, c) = yaw.sin_cos();
+            self.heading = Vec2::new(s, c);
+            instance.facing = self.heading.to_array();
+        }
+        let grazing = appearance.is_some_and(|h| h.grazing && h.rider.is_none());
+        let airborne = appearance.is_some_and(|h| h.airborne);
+        let mut pose = prior.map_or_else(HorseGait::default, |p| p.horse);
+        pose.graze = (pose.graze + if grazing { 0.10 } else { -0.16 }).clamp(0., 1.);
+        pose.lift = (pose.lift + if airborne { 0.35 } else { -0.45 }).clamp(0., 1.);
+        let pace = (distance * 3.).min(1.);
+        pose.pace += (pace - pose.pace).clamp(-0.35, 0.5);
+        let start = prior
+            .and_then(|m| m.displayed_horse(blend))
+            .filter(|&p| p.distance_squared(self.at.into()) <= 4.)
+            .unwrap_or_else(|| self.at.into());
+        instance.previous = start.to_array();
+        pose.start = Some(start);
+        self.horse = pose;
+        // Light, hurt, age and preview occupy bits 0..11. Horse layers
+        // share one snapshot of the gait and a single facing direction.
+        let encode = |v: f32| (v * 63.).round() as u32;
+        instance.lighting |=
+            1 << 12 | encode(pose.pace) << 13 | encode(pose.graze) << 19 | encode(pose.lift) << 25;
+        instance.stride = self.phase;
     }
 
     pub fn pickup(previous: Option<Self>, at: [f32; 3]) -> (Self, [f32; 3]) {
@@ -169,6 +243,7 @@ impl Motion {
             flash_until,
             heading,
             phase,
+            horse: HorseGait::default(),
         };
         let instance = Instance {
             at,
@@ -277,4 +352,99 @@ fn arrow_interpolation_only_follows_a_continuous_visible_flight() {
     age = 6;
     e.at[0] = 6.;
     assert_eq!(shots.offset(&e, forward, age, 7, camera), None);
+}
+
+#[test]
+fn gallop_shares_the_seat_at_late_and_early_replies_without_stealing_light_bits() {
+    use rustcraft_survival::life::horses::{Appearance, SEAT};
+    let mut look = Appearance {
+        id: 8,
+        tame: true,
+        tack: Default::default(),
+        max_health: 27,
+        charge: 0,
+        grazing: true,
+        airborne: false,
+        rider: None,
+    };
+    let mut prior = None;
+    for i in 0..28 {
+        let rise = if (15..20).contains(&i) {
+            [0.72, 1.1, 1.24, 1.1, 0.72][i as usize - 15]
+        } else {
+            0.
+        };
+        let at = [i as f32 * 0.72, 68. + rise, 0.];
+        let feet = [at[0], at[1] + SEAT, 0.];
+        let (mut m, mut inst) = Motion::sample(prior, at, if i == 15 { 25 } else { 26 }, i, 0x1bd);
+        let light = inst.lighting;
+        assert!(light == 0x1bd || light == 0x3bd);
+        let blend = if i % 2 == 0 { 0.63 } else { 1. };
+        let painted = prior.and_then(|p| p.seat_offset(feet, blend));
+        if i == 10 {
+            look.grazing = false;
+            look.rider = Some(0);
+        }
+        look.airborne = (15..20).contains(&i);
+        m.horse(
+            &mut inst,
+            prior.as_ref(),
+            Some(&look),
+            Some(std::f32::consts::FRAC_PI_2),
+            blend,
+        );
+        assert_eq!(inst.lighting & 0xfff, light);
+        assert_eq!(inst.lighting & (1 << 12), 1 << 12);
+        assert!(Vec2::from(inst.facing).abs_diff_eq(Vec2::X, 1e-6));
+        assert!(
+            m.seat_offset(feet, 0.)
+                .unwrap()
+                .abs_diff_eq(painted.unwrap_or_default(), 1e-5)
+        );
+        for j in 0..=10 {
+            let alpha = j as f32 / 10.;
+            let rider = Vec3::from(feet) + m.seat_offset(feet, alpha).unwrap();
+            let body = Vec3::from(inst.previous).lerp(inst.at.into(), alpha);
+            assert!(rider.abs_diff_eq(body + Vec3::Y * SEAT, 1e-5));
+        }
+        if i == 9 {
+            assert_eq!((inst.lighting >> 19) & 63, 63);
+        }
+        if i == 19 {
+            assert_eq!(inst.lighting >> 25, 63);
+        }
+        if i == 27 {
+            assert_eq!(inst.lighting >> 19, 0);
+        }
+        prior = Some(m);
+    }
+    let at = [0., 5., 40.];
+    let (mut warp, mut inst) = Motion::sample(prior, at, 24, 29, 7);
+    warp.horse(&mut inst, prior.as_ref(), None, None, 0.5);
+    assert_eq!(inst.previous, at);
+    assert_eq!(inst.stride, 0.);
+    assert!(warp.seat_offset([0.; 3], 0.).is_none());
+    assert_eq!(
+        Instance::preview(Vec3::ZERO, Vec3::X, 0.2, 1., 188).lighting,
+        2048 | 188
+    );
+}
+
+#[cfg(all(test, feature = "item-studio", not(target_arch = "wasm32")))]
+#[test]
+fn horse_walk_loops_on_a_twenty_frame_turn_without_a_stop() {
+    let step = Motion::horse_walk_step();
+    let mut prior = None;
+    for i in 0..41 {
+        let (mut m, mut instance) =
+            Motion::sample(prior, [0., 12., -(i as f32) * step], 20, i, 511);
+        m.horse(&mut instance, prior.as_ref(), None, None, 1.);
+        if i >= 20 {
+            let phase = std::f32::consts::TAU * ((i % 20) as f32) / 20.;
+            assert!((instance.stride.sin() - phase.sin()).abs() < 1e-5);
+            assert!((instance.stride.cos() - phase.cos()).abs() < 1e-5);
+            assert_eq!((instance.lighting >> 13) & 63, 18);
+        }
+        prior = Some(m);
+    }
 }

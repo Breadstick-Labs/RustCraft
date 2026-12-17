@@ -239,12 +239,13 @@ impl Desktop {
     }
 
     pub(super) fn upload_actors(&self, peers: &[Peer], entities: &[Entity]) {
-        let (local, ropes, patients);
-        let (courting, leads, village) = if self.online.playing {
+        let (local, ropes, patients, mounts);
+        let (courting, leads, village, horses) = if self.online.playing {
             (
                 &self.remote.courting,
                 &self.remote.leads,
                 &self.remote.village,
+                &self.remote.horses,
             )
         } else {
             local = self.life.courting_animals(entities);
@@ -254,7 +255,10 @@ impl Desktop {
             patients = self
                 .life
                 .village_view(self.player.feet, self.explorer.owner, entities);
-            (&local, &ropes, &patients)
+            mounts = self
+                .life
+                .horse_view(self.player.feet, entities, &self.explorer, []);
+            (&local, &ropes, &patients, &mounts)
         };
         self.renderer
             .renderer
@@ -271,6 +275,7 @@ impl Desktop {
                     courting,
                     leads,
                     village: Some(village),
+                    horses: Some(horses),
                     notes: &self.life.notes,
                     listener: self.player.feet,
                     view_yaw: self.player.yaw,
@@ -302,8 +307,23 @@ impl Desktop {
         })
     }
 
-    fn viewer_offset(&self) -> glam::Vec3 {
-        if self.online.playing {
+    pub(super) fn viewer_offset(&self) -> glam::Vec3 {
+        self.viewer_sample().0
+    }
+
+    fn viewer_sample(&self) -> (glam::Vec3, Option<f32>) {
+        if let Some(rustcraft_survival::life::Ride::Horse(id)) = self.explorer.mount {
+            let (offset, blend) = self
+                .renderer
+                .renderer
+                .read()
+                .callback_resources
+                .get::<TerrainGpu>()
+                .expect("GPU initialized")
+                .horse_sample(id, self.player.feet);
+            return (offset, Some(blend));
+        }
+        let offset = if self.online.playing {
             self.remote.offset
         } else if matches!(self.menu, Menu::Play)
             && let Some(previous) = self.previous_feet
@@ -311,11 +331,16 @@ impl Desktop {
             camera_offset(previous, self.player.feet, self.elapsed)
         } else {
             glam::Vec3::ZERO
-        }
+        };
+        (offset, None)
     }
 
     pub(super) fn camera_pose(&mut self) -> (glam::Vec3, glam::Vec3) {
-        let mut eye = self.player.eye() + self.viewer_offset();
+        self.camera_at(self.viewer_offset())
+    }
+
+    fn camera_at(&mut self, offset: glam::Vec3) -> (glam::Vec3, glam::Vec3) {
+        let mut eye = self.player.eye() + offset;
         let mut view = self.player;
         let settle = self.recline();
         if self.view_mode == ViewMode::FirstPerson && settle > 0. {
@@ -393,7 +418,8 @@ impl Desktop {
             self.prefs.view_chunks
         };
         self.scene.set_radius(radius);
-        let (eye, look) = self.camera_pose();
+        let (sample, rider_blend) = self.viewer_sample();
+        let (eye, look) = self.camera_at(sample);
         if let Some(benchmark) = &mut self.benchmark {
             benchmark.observe_camera(eye);
         }
@@ -407,7 +433,6 @@ impl Desktop {
                 .expect("GPU initialized");
             self.scene
                 .prepare(&mut self.world, center, gpu, &self.renderer.device);
-            let sample = self.viewer_offset();
             let visible = self.view_mode != ViewMode::FirstPerson
                 && standing::clear_of_body(eye, self.player.eye() + sample);
             visible.then(|| offset_from_mesh(gpu.viewer_feet(), self.player.feet, sample))
@@ -506,7 +531,7 @@ impl Desktop {
         ctx.layer_painter(egui::LayerId::background())
             .add(Callback::new_paint_callback(
                 area,
-                cb.onscreen(self.menu == Menu::Paused),
+                cb.onscreen_at(self.menu == Menu::Paused, rider_blend),
             ));
         target
     }

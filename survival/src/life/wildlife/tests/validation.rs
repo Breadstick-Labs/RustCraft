@@ -14,7 +14,7 @@ mod yields;
 
 const SPECIES: &[Creature] = &[
     Zombie, Sheep, Cow, Pig, Chicken, Mooshroom, Spider, Creeper, Wolf, Squid, Villager, SnowGolem,
-    Skeleton, CaveSpider, Silverfish, Slime, Enderman, Blaze, Ghast, Pigman, MagmaCube,
+    Skeleton, CaveSpider, Silverfish, Slime, Enderman, Blaze, Ghast, Pigman, MagmaCube, Horse,
 ];
 
 // World ID, starting health and the bounds for an ordinary adult's drops.
@@ -43,6 +43,7 @@ fn expected(kind: Creature) -> (u16, u8, &'static [DropRange]) {
         Ghast => (56, 10, &[(289, 0, 2), (370, 0, 1)]),
         Pigman => (57, 20, &[(367, 0, 1), (371, 0, 1)]),
         MagmaCube => (62, 16, &[]),
+        Horse => (100, 30, &[(334, 0, 2)]),
     }
 }
 
@@ -60,7 +61,18 @@ fn starting_health_is_consistent_for_every_species() {
         let heal = if undead { 16396 } else { 16389 };
         let mut state = Life::default();
         for starting in [health, health - 2, 0] {
-            state.entity(point(0, 0), Body::Creature(kind), starting);
+            if kind == Horse {
+                // The species cap is attainable. Other horses heal only up
+                // to their own inherited maximum.
+                let traits = (0..10000)
+                    .map(horses::Traits::wild)
+                    .find(|t| t.health == health)
+                    .unwrap();
+                state.horse_arrival(point(0, 0), false, horses::Coat::wild(1), traits);
+                state.entities.last_mut().unwrap().health = starting;
+            } else {
+                state.entity(point(0, 0), Body::Creature(kind), starting);
+            }
         }
         for meta in [heal, 16385] {
             state.alchemy.bottles.insert(50, meta);
@@ -70,16 +82,22 @@ fn starting_health_is_consistent_for_every_species() {
                 at: point(0, 0),
                 owner: Some(1),
             };
-            let rewards = state
-                .alchemy
-                .tick(&[hit], &mut state.entities, &state.environment.owner);
+            let rewards = state.alchemy.tick(
+                &[hit],
+                &mut state.entities,
+                &state.environment.owner,
+                &state.horses,
+            );
             state.alchemy.finish_step(&state.entities, 0);
             assert!(rewards.is_empty());
             state = reload(&state);
             for tick in 1..=50 {
-                state
-                    .alchemy
-                    .tick(&[], &mut state.entities, &state.environment.owner);
+                state.alchemy.tick(
+                    &[],
+                    &mut state.entities,
+                    &state.environment.owner,
+                    &state.horses,
+                );
                 state.alchemy.finish_step(&state.entities, tick);
             }
             assert_eq!(state.entities[0].health, health);
@@ -234,7 +252,16 @@ fn attention_changes_with_the_player_and_survives_a_checkpoint() {
             present,
             matches!(
                 kind,
-                Sheep | Cow | Pig | Chicken | Mooshroom | Wolf | Squid | Villager | SnowGolem
+                Sheep
+                    | Cow
+                    | Pig
+                    | Chicken
+                    | Mooshroom
+                    | Wolf
+                    | Squid
+                    | Villager
+                    | SnowGolem
+                    | Horse
             ),
             "{kind:?} peaceful"
         );

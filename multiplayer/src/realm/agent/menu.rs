@@ -178,6 +178,7 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
     let screen = match actor.station {
         Station::Closed => unreachable!(),
         Station::Sign(p) => return json!({"screen":"sign","lines":life.furnishings.signs.get(&p)}),
+        Station::Horse(_) => "horse",
         Station::Pack => "inventory",
         Station::Table(_) => "table",
         Station::Chest(_) => "chest",
@@ -204,6 +205,12 @@ pub(super) fn panel(actor: &Explorer, life: &Life, action: &Action) -> Value {
     let mut items = serde_json::Map::new();
     for (name, _, item) in slots(actor, life) {
         items.insert(name, json!(label(item)));
+    }
+    if let Station::Horse(id) = actor.station
+        && let Some(tack) = life.horse_tack(id)
+    {
+        items.insert("saddle".into(), json!(label(tack.saddle)));
+        items.insert("barding".into(), json!(label(tack.armor)));
     }
     result["slots"] = Value::Object(items);
     result

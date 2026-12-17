@@ -40,6 +40,9 @@ pub(crate) fn variant_name(s: Stack) -> String {
         140 | 141 => "Stairs",
         _ => item(s.id).map_or("?", |it| it.name),
     };
+    if let Some([r, g, b]) = crate::life::horses::Armor::tint(s) {
+        return format!("{base} #{r:02X}{g:02X}{b:02X}");
+    }
     let meta = s.meta as usize & 15;
     let dyes = [
         "White",

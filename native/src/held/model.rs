@@ -39,7 +39,13 @@ pub(crate) fn append(
                 }
             }
             Grip::Bow => bow(out, pose),
-            _ => out.extend_from_slice(sprite(stack, raised)),
+            _ => {
+                if let Some(image) = item_art::dyed_tack(stack) {
+                    out.extend(extrude(stack, &image, 0, 0));
+                } else {
+                    out.extend_from_slice(sprite(stack, raised));
+                }
+            }
         }
     } else {
         // Same skin layout and second clothing layer as the explorer.
@@ -66,61 +72,65 @@ fn sprite(stack: Stack, raised: bool) -> &'static [Vertex] {
         } else {
             (item_art::sprite_sheet(), ox, oy)
         };
-        let sample = |x: i32, y: i32| -> Option<[u8; 3]> {
-            if !(0..16).contains(&x) || !(0..16).contains(&y) {
-                return None;
-            }
-            let [r, g, b, a] = sheet[(ox + x as u32, oy + y as u32)].0;
-            (a > 127).then_some([r, g, b])
-        };
-        let mut out = Vec::new();
-        let tool = grip(Some(stack)) == Grip::Tool;
-        let (cx, cy) = if tool { (4.5, 11.5) } else { (8., 8.) };
-        let upright = if tool {
-            Quat::from_rotation_z(std::f32::consts::FRAC_PI_4)
-        } else {
-            Quat::IDENTITY
-        };
-        // Adjacent rows need the same edge vertices even across runs of
-        // identical color. A long edge meeting two shorter ones can leave
-        // a pixel of sky between them after perspective projection.
-        let mut face = |mid: Vec3, u: Vec3, v: Vec3, rgb: [u8; 3], shade: f32| {
-            let color = rgb.map(|c| f32::from(c) * shade / 255.);
-            for point in [
-                mid - u - v,
-                mid + u - v,
-                mid + u + v,
-                mid - u - v,
-                mid + u + v,
-                mid - u + v,
-            ] {
-                out.push(Vertex {
-                    pos: (upright * point).to_array(),
-                    tile: u32::MAX,
-                    color,
-                });
-            }
-        };
-        // A thick extrusion at the edge of the frustum hides the painted
-        // face behind its own bevel. Keep a visible rim during the swing.
-        let half = Vec3::Z * if tool { 0.32 } else { 0.38 };
-        for y in 0..16 {
-            for x in 0..16 {
-                let Some(rgb) = sample(x, y) else { continue };
-                let pixel = Vec3::new(x as f32 + 0.5 - cx, cy - y as f32 - 0.5, 0.);
-                face(pixel + half, Vec3::X * 0.5, Vec3::Y * 0.5, rgb, 1.);
-                face(pixel - half, -Vec3::X * 0.5, Vec3::Y * 0.5, rgb, 0.94);
-                // Only the exposed perimeter needs walls, including internal holes.
-                for (dx, dy) in [(0, -1), (-1, 0), (1, 0), (0, 1)] {
-                    if sample(x + dx, y + dy).is_none() {
-                        let n = Vec3::new(dx as f32, -dy as f32, 0.);
-                        face(pixel + n * 0.5, Vec3::Z.cross(n) * 0.5, half, rgb, 0.68);
-                    }
+        extrude(stack, sheet, ox, oy)
+    })
+}
+
+fn extrude(stack: Stack, sheet: &image::RgbaImage, ox: u32, oy: u32) -> Vec<Vertex> {
+    let sample = |x: i32, y: i32| -> Option<[u8; 3]> {
+        if !(0..16).contains(&x) || !(0..16).contains(&y) {
+            return None;
+        }
+        let [r, g, b, a] = sheet[(ox + x as u32, oy + y as u32)].0;
+        (a > 127).then_some([r, g, b])
+    };
+    let mut out = Vec::new();
+    let tool = grip(Some(stack)) == Grip::Tool;
+    let (cx, cy) = if tool { (4.5, 11.5) } else { (8., 8.) };
+    let upright = if tool {
+        Quat::from_rotation_z(std::f32::consts::FRAC_PI_4)
+    } else {
+        Quat::IDENTITY
+    };
+    // Adjacent rows need the same edge vertices even across runs of
+    // identical color. A long edge meeting two shorter ones can leave
+    // a pixel of sky between them after perspective projection.
+    let mut face = |mid: Vec3, u: Vec3, v: Vec3, rgb: [u8; 3], shade: f32| {
+        let color = rgb.map(|c| f32::from(c) * shade / 255.);
+        for point in [
+            mid - u - v,
+            mid + u - v,
+            mid + u + v,
+            mid - u - v,
+            mid + u + v,
+            mid - u + v,
+        ] {
+            out.push(Vertex {
+                pos: (upright * point).to_array(),
+                tile: u32::MAX,
+                color,
+            });
+        }
+    };
+    // A thick extrusion at the edge of the frustum hides the painted
+    // face behind its own bevel. Keep a visible rim during the swing.
+    let half = Vec3::Z * if tool { 0.32 } else { 0.38 };
+    for y in 0..16 {
+        for x in 0..16 {
+            let Some(rgb) = sample(x, y) else { continue };
+            let pixel = Vec3::new(x as f32 + 0.5 - cx, cy - y as f32 - 0.5, 0.);
+            face(pixel + half, Vec3::X * 0.5, Vec3::Y * 0.5, rgb, 1.);
+            face(pixel - half, -Vec3::X * 0.5, Vec3::Y * 0.5, rgb, 0.94);
+            // Only the exposed perimeter needs walls, including internal holes.
+            for (dx, dy) in [(0, -1), (-1, 0), (1, 0), (0, 1)] {
+                if sample(x + dx, y + dy).is_none() {
+                    let n = Vec3::new(dx as f32, -dy as f32, 0.);
+                    face(pixel + n * 0.5, Vec3::Z.cross(n) * 0.5, half, rgb, 0.68);
                 }
             }
         }
-        out
-    })
+    }
+    out
 }
 
 #[test]

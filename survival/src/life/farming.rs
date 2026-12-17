@@ -52,6 +52,7 @@ impl Creature {
     pub fn accepts_food(self, id: u16) -> bool {
         use Creature::*;
         match self {
+            Horse => horses::food(id),
             Sheep => matches!(id, 296 | 124),
             Chicken => matches!(id, 296 | 295 | 361 | 362),
             Pig | Cow | Mooshroom => id == 296,
@@ -192,7 +193,7 @@ impl Life {
         held: u16,
     ) -> Option<Creature> {
         use Creature::*;
-        if ![Chicken, Cow, Sheep, Pig, Mooshroom, Wolf]
+        if ![Chicken, Cow, Sheep, Pig, Mooshroom, Wolf, Horse]
             .into_iter()
             .any(|k| k.accepts_food(held))
         {
@@ -361,6 +362,10 @@ impl Life {
             Body::Young(k) => (k, true),
             _ => return false,
         };
+        // Handled by horse_use, which also needs the rider's head clearance.
+        if kind == Creature::Horse {
+            return true;
+        }
         if kind.accepts_food(held) {
             self.feed(a, slot, i, kind, held);
             return true;

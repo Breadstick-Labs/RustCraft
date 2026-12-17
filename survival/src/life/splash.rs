@@ -109,6 +109,7 @@ impl Alchemy {
         impacts: &[Impact],
         entities: &mut [Entity],
         owners: &BTreeMap<u64, u64>,
+        mounts: &BTreeMap<u64, horses::Horse>,
     ) -> Vec<(u64, Creature, Entity)> {
         let mut rewards = Vec::new();
         self.burst.clear();
@@ -133,6 +134,9 @@ impl Alchemy {
                 Body::Young(Creature::Slime | Creature::MagmaCube) => 2,
                 _ if kind == Creature::Wolf && owners.contains_key(&e.id) => {
                     farming::TAMED_WOLF_HEALTH
+                }
+                _ if kind == Creature::Horse => {
+                    mounts.get(&e.id).map_or(e.health, |h| h.traits.health)
                 }
                 _ => kind.max_hp(),
             };

@@ -76,6 +76,64 @@ pub(super) fn smelting(ui: &mut egui::Ui, f: &Furnace) {
     });
 }
 
+pub(super) fn horse(
+    ui: &mut egui::Ui,
+    id: u64,
+    tack: Option<rustcraft_survival::life::horses::Tack>,
+    cmd: &mut Option<Command>,
+) {
+    use rustcraft_survival::life::horses::TackSlot;
+    let Some(tack) = tack else {
+        ui.label("Waiting for the horse…");
+        return;
+    };
+    ui.horizontal(|ui| {
+        for (slot, caption, ghost) in [
+            (TackSlot::Saddle, "Saddle", 329),
+            (TackSlot::Armor, "Armor", 417),
+        ] {
+            let stack = tack.get(slot);
+            let label = if stack.is_some() {
+                name(stack)
+            } else {
+                caption.to_owned()
+            };
+            ui.push_id((id, ghost), |ui| {
+                let size = side(ui.ctx());
+                let (rect, response) =
+                    ui.allocate_exact_size(egui::Vec2::splat(size), egui::Sense::click());
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label)
+                });
+                let p = ui.painter();
+                crate::game_app::slot_well(
+                    p,
+                    rect,
+                    response.contains_pointer() || response.has_focus(),
+                    false,
+                );
+                crate::item_art::icon(
+                    p,
+                    rect.shrink(size * 0.1),
+                    stack.unwrap_or(Stack::one(ghost)),
+                );
+                if stack.is_none() {
+                    p.rect_filled(rect.shrink(2.), 0., Color32::from_black_alpha(152));
+                }
+                tooltip::show(&response, || label);
+                if response.clicked() || response.secondary_clicked() {
+                    *cmd = Some(Command::HorseSlot {
+                        id,
+                        slot,
+                        expected: stack,
+                    });
+                }
+            });
+            ui.label(egui::RichText::new(caption).size(14.));
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

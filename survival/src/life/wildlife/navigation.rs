@@ -78,7 +78,8 @@ impl Navigation {
             && !me.young
             && matches!(
                 me.kind,
-                Creature::Cow
+                Creature::Horse
+                    | Creature::Cow
                     | Creature::Sheep
                     | Creature::Mooshroom
                     | Creature::Pig
@@ -158,10 +159,10 @@ fn follow_spacing(w: &mut World, s: &Senses, plan: Plan, stride: f32) -> Option<
     if horizontal(p, plan.destination) > 3.5 {
         return None;
     }
-    let gap = if me.kind == Creature::Chicken {
-        0.75
-    } else {
-        1.15
+    let gap = match me.kind {
+        Creature::Chicken => 0.75,
+        Creature::Horse => 2.,
+        _ => 1.15,
     };
     let nearby = |m: &Mob| !m.young && m.kind == me.kind && m.at[1] == p[1];
     let other = s.closest(gap + stride, nearby)?;

@@ -56,7 +56,7 @@ fn first_open_uses_the_saved_generator_and_keeps_existing_inventories() {
             // Fixed slots from these unedited seeds guard the original
             // pools, quantities and coordinate-dependent roll sequence.
             let baseline: &[(usize, u16, u8)] = match source {
-                ChestSource::Dungeon => &[(8, 287, 2), (15, 331, 3), (25, 329, 1)],
+                ChestSource::Dungeon => &[(8, 287, 2), (15, 331, 3), (21, 513, 1), (25, 329, 1)],
                 ChestSource::Mine => &[(1, 265, 5), (6, 66, 8), (15, 266, 2), (18, 265, 4)],
                 ChestSource::Stronghold => &[(2, 265, 1), (16, 260, 2), (20, 266, 1), (26, 297, 1)],
             };

@@ -25,6 +25,7 @@ impl Creature {
     pub(crate) fn max_hp(self) -> u8 {
         match self {
             Self::Enderman => 40,
+            Self::Horse => 30, // The individual birth trait sets the actual cap.
             Self::Skeleton
             | Self::Zombie
             | Self::Creeper
@@ -41,7 +42,12 @@ impl Creature {
 }
 impl Life {
     pub(crate) fn spawn_creature(&mut self, at: Point, kind: Creature) {
-        self.entity(at, Body::Creature(kind), kind.max_hp());
+        if kind == Creature::Horse {
+            let draw = mix(self.time.rotate_left(29) ^ self.next_id);
+            self.wild_horse(at, false, draw);
+        } else {
+            self.entity(at, Body::Creature(kind), kind.max_hp());
+        }
     }
 
     pub(crate) fn spawn_position(&self, w: &mut World, p: Cell, kind: Creature) -> Option<Point> {
@@ -102,6 +108,10 @@ impl Life {
             if self.entities.len() > resident_count {
                 break;
             }
+        }
+        // A separate draw keeps the farm, cave and dungeon sequences stable.
+        if attempts == 3 && self.entities.len() <= 254 && mix(h ^ 0xb6b0_02eb) % 46 < 5 {
+            self.horse_herd(w, feet, h);
         }
         // Cadence is per round of explorers. A global every-third check
         // would always select the first member of a party of three.

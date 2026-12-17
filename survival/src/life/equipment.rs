@@ -25,6 +25,10 @@ fn cauldron_use(block: Block, hand: Stack) -> Option<CauldronUse> {
         373 if hand.meta == 0 => ("Cauldron full", None),
         374 if level > 0 => ("fill bottle", Some((level - 1, 373))),
         374 => ("Cauldron empty", None),
+        512 if hand.valid() && hand.meta != 0 && level > 0 => {
+            ("wash horse armor", Some((level - 1, 512)))
+        }
+        512 if hand.valid() && hand.meta != 0 => ("Cauldron empty", None),
         _ => return None,
     };
     Some(CauldronUse { hint, exchange })
@@ -443,6 +447,11 @@ impl Life {
                 {
                     a.journal.use_item(hand.id);
                     out.changed = Some(h);
+                    // Washing removes color from the same piece in any mode.
+                    if item == 512 {
+                        a.pack.items.belt[slot] = Some(Stack::one(item));
+                        return true;
+                    }
                     a.interaction.tell(
                         if matches!(item, 326 | 373) {
                             Feedback::DrewWater

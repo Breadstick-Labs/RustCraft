@@ -268,6 +268,9 @@ impl Palette {
         valid
     }
 
+    pub fn horse(&mut self, tack: Option<rustcraft_survival::life::horses::Tack>) {
+        self.panel.tack = tack;
+    }
     pub fn cancel_drag(&mut self) {
         self.press = None;
         self.panel.drag = None;

@@ -32,7 +32,7 @@ const TABS: [(Tab, &str, u16); 9] = [
 fn category(id: u16) -> Tab {
     match id {
         35 | 159 | 160 | 171 | 235 | 251..=253 | 351 | 355 => Colors,
-        52 | 329 | 383 | 420 => Creatures,
+        52 | 329 | 383 | 417..=420 | 512..=514 => Creatures,
         6
         | 18
         | 19

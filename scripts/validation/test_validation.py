@@ -42,15 +42,18 @@ class Probes(unittest.TestCase):
     def test_species_identity_is_independent_of_observed_ids(self):
         world = [dict(registry="entity", launch_role="reachable mob type", id=str(n),
                       reference_name=k) for n, k in [(63, "EnderDragon"), (90, "Pig"), (95, "Wolf")]]
-        cases = {group: {"Pig": dict(entity=90), "Wolf": dict(entity=95)}
+        cases = {group: {"Pig": dict(entity=90), "Wolf": dict(entity=95), "Horse": dict(entity=100)}
                  for group in ("mob", "health", "sight", "loot")}
         for row in cases["loot"].values():
             row.update(samples=256, offspring=[0, 0])
         cases["health"]["Pig"]["form"] = "adult"
+        cases["health"]["Horse"]["form"] = "adult"
         cases["health"]["Wolf"]["form"] = "wild"
         cases.update(encounter={"Dragon": dict(entity=63)}, family={"Pig/296": dict(entity=90)},
                      cooked={"Pig": dict(entity=90)}, husbandry={"wolf": dict(entity=95)})
         run.validate_species(cases, world)
+        with patch.dict(cases["loot"]["Horse"], entity=90), self.assertRaisesRegex(ValueError, "entity"):
+            run.validate_species(cases, world)
         for group in ("family", "cooked", "husbandry"):
             row = next(iter(cases[group].values()))
             with patch.dict(row, entity=63), self.assertRaisesRegex(ValueError, group):
@@ -246,6 +249,16 @@ class Probes(unittest.TestCase):
                              (cases["item"]["7"], "limit"), (cases["fuel"]["7"], "burn_ticks")]:
             with patch.dict(facts, {field: None}), self.assertRaisesRegex(ValueError, field):
                 run.validate_content(cases, items, rows)
+
+    def test_horse_recipe_output_requires_its_save_tag_and_exact_value(self):
+        rows = [dict(type="shaped", width="1", height="1", input_id_meta_count="334:0:1",
+                     output_id_meta_count="512:0:1")]
+        armor = dict(id=512, meta={"horse_item": 0}, count=1)
+        cases = {"craft": {"0": dict(inputs=[[334, 0]], width=1, height=1, output=armor)}}
+        run.validate_content(cases, [], rows)
+        for incorrect in (0, {"horse_item": 1}):
+            with patch.dict(armor, meta=incorrect), self.assertRaisesRegex(ValueError, "output"):
+                run.validate_content(cases, [], rows)
 
     def test_layout_count_distinguishes_mirrors_and_repeated_ingredients(self):
         a, b = [8, 0], [1, -1]

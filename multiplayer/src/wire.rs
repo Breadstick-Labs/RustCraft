@@ -27,12 +27,19 @@ pub const EMERALD_PROTOCOL: u32 = VILLAGE_PROTOCOL | (1 << 27);
 /// Same frame layout, with concrete and wool shapes and guitar notes.
 pub const SHAPE_PROTOCOL: u32 = EMERALD_PROTOCOL | (1 << 25);
 
+/// Genuine horse bodies and rider links require agreement on both ends.
+pub const EQUESTRIAN_PROTOCOL: u32 = SHAPE_PROTOCOL | (1 << 26);
+
 pub fn supports_emeralds(protocol: u32) -> bool {
-    matches!(protocol, EMERALD_PROTOCOL | SHAPE_PROTOCOL)
+    matches!(
+        protocol,
+        EMERALD_PROTOCOL | SHAPE_PROTOCOL | EQUESTRIAN_PROTOCOL
+    )
 }
 
 pub fn previous_protocol(current: u32) -> Option<u32> {
     match current {
+        EQUESTRIAN_PROTOCOL => Some(SHAPE_PROTOCOL),
         SHAPE_PROTOCOL => Some(EMERALD_PROTOCOL),
         EMERALD_PROTOCOL => Some(VILLAGE_PROTOCOL),
         VILLAGE_PROTOCOL => Some(SCENE_PROTOCOL),
@@ -201,6 +208,8 @@ pub struct Frame {
     pub leads: Vec<rustcraft_survival::life::LeadView>,
     #[serde(skip)]
     pub village: rustcraft_survival::life::recovery::VillageView,
+    #[serde(skip)]
+    pub horses: rustcraft_survival::life::horses::HorseView,
     pub interaction: rustcraft_survival::life::Interaction,
     pub mining_cell: Option<[i32; 3]>,
     /// Most recent accepted placement by this client (simulation tick, block state).
@@ -239,6 +248,20 @@ type VillageSnapshot = (
 );
 
 impl Frame {
+    pub fn with_horses(
+        (snapshot, horses): (
+            (VillageSnapshot, bool),
+            rustcraft_survival::life::horses::HorseView,
+        ),
+    ) -> Option<Self> {
+        let mut frame = Self::with_emeralds(snapshot)?;
+        if !horses.valid(&frame.entities, &frame.explorer, frame.peers.len()) {
+            return None;
+        }
+        frame.horses = horses;
+        Some(frame)
+    }
+
     pub fn with_emeralds((snapshot, home): (VillageSnapshot, bool)) -> Option<Self> {
         let mut frame = Self::with_village(snapshot)?;
         frame.explorer.journey.home_emeralds = home;

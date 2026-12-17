@@ -378,6 +378,20 @@ mod tests {
     }
 
     #[test]
+    fn horse_armor_grants_are_separate_pieces_and_do_not_accept_forged_tints() -> Result<()> {
+        use rustcraft_survival::{Inventory, Stack};
+        for id in [512, 513, 417, 418, 419, 514] {
+            let piece = gift(&id.to_string())?;
+            assert_eq!(piece, Stack::one(id));
+            assert!(gift(&format!("{id}:64")).is_err());
+            let mut bag = Inventory::default();
+            assert!(bag.insert(Stack { count: 3, ..piece }).is_none());
+            assert_eq!(bag.belt.iter().filter(|v| **v == Some(piece)).count(), 3);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn give_validates_egg_metadata_before_creating_or_splitting_items() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let mut ops = Operators::open(dir.path(), Default::default())?;
@@ -402,7 +416,12 @@ mod tests {
                 "{token}"
             );
         }
-        for (token, meta) in [("383", 90), ("383:27", 27), ("383:54", 54)] {
+        for (token, meta) in [
+            ("383", 90),
+            ("383:27", 27),
+            ("383:54", 54),
+            ("383:100", 100),
+        ] {
             let (Action::Give(recipient, stack), _) =
                 ops.run(None, &format!("give Pat {token} 64"), 0)?
             else {

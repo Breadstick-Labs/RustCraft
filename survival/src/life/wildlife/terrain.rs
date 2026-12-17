@@ -82,6 +82,7 @@ impl Mob {
     pub(super) fn height(self) -> f32 {
         use Creature::*;
         let adult = match self.kind {
+            Horse => return horses::height(self.young),
             Enderman => 2.7,
             _ if self.kind == Villager || self.infected => {
                 return if self.young { 0.98 } else { 1.95 };
@@ -106,6 +107,7 @@ impl Mob {
                     0.3
                 }
             }
+            Horse => horses::radius(self.young),
             _ if self.young => 0.18,
             Chicken | CaveSpider | Silverfish => 0.2,
             Ghast => 0.95,

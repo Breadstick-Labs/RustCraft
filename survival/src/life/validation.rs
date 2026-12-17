@@ -62,8 +62,12 @@ fn splash(life: &mut Life, metadata: &[u16]) {
             }
         })
         .collect::<Vec<_>>();
-    life.alchemy
-        .tick(&impacts, &mut life.entities, &life.environment.owner);
+    life.alchemy.tick(
+        &impacts,
+        &mut life.entities,
+        &life.environment.owner,
+        &life.horses,
+    );
     life.alchemy.finish_step(&life.entities, life.time);
 }
 
@@ -484,4 +488,34 @@ fn resistance_covers_the_last_tick_and_clears_existing_burns() {
     assert!(a.gear.effects.is_empty());
     life.tick_actor(&mut w, &mut a, AIM.feet, false);
     assert_eq!((a.vitals.health, a.vitals.fire_ticks), (16, 80));
+}
+
+#[test]
+fn horse_snapshot_cannot_evict_an_occupied_seat_when_the_farm_is_full() {
+    let mut life = Life::default();
+    let mut viewer = Explorer::default();
+    let anchor = [0.5, 116., 0.5];
+    life.horse_arrival(
+        anchor,
+        false,
+        horses::Coat::wild(5),
+        horses::Traits::wild(7),
+    );
+    let id = life.entities[0].id;
+    assert!(
+        life.horses
+            .get_mut(&id)
+            .unwrap()
+            .board(viewer.owner, life.time, false, 0)
+    );
+    viewer.mount = Some(Ride::Horse(id));
+    let feet = [anchor[0], anchor[1] + horses::SEAT, anchor[2]];
+    for _ in 0..Life::VIEW_LIMIT {
+        life.entity(feet, Body::Creature(Creature::Chicken), 4);
+    }
+    let entities = life.visible(feet);
+    assert_eq!(entities.len(), Life::VIEW_LIMIT);
+    let view = life.horse_view(feet, &entities, &viewer, []);
+    assert!(view.valid(&entities, &viewer, 0));
+    assert_eq!(view.animal(id).unwrap().rider, Some(0));
 }

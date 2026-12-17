@@ -35,6 +35,15 @@ pub struct Info {
     pub name: String,
     pub player: Player,
 }
+impl Info {
+    fn check_horses(&self) -> io::Result<()> {
+        if self.life.valid_horses() && self.other_life.values().all(|life| life.valid_horses()) {
+            Ok(())
+        } else {
+            Err(io::Error::other("Invalid saved horse or equipment"))
+        }
+    }
+}
 pub struct Slot {
     path: PathBuf,
     #[cfg(not(target_arch = "wasm32"))]
@@ -261,6 +270,7 @@ impl Slot {
         {
             info.explorer.vitals.health = 0;
         }
+        info.check_horses()?;
         if !info.player.valid() {
             return Err(io::Error::other("Invalid saved player"));
         }
@@ -337,6 +347,41 @@ fn terrain_file(slot: Option<bool>) -> &'static str {
 mod modes {
     use super::*;
     use rustcraft_survival::progress::{Goal, Mode};
+    #[test]
+    fn horse_body_traits_and_tinted_items_survive_reopening_and_refuse_incomplete_saves()
+    -> io::Result<()> {
+        use rustcraft_survival::{
+            Stack,
+            life::{Body, Creature},
+        };
+        let root = tempfile::tempdir()?;
+        let (mut slot, world) = Slot::create(root.path(), "Pasture".into(), 529)?;
+        let path = slot.path.clone();
+        let info = &mut slot.info;
+        info.life
+            .entity(info.player.feet, Body::Creature(Creature::Horse), 28);
+        let plate = Stack {
+            meta: 0x67_12_06,
+            ..Stack::one(512)
+        };
+        info.explorer.pack.items.belt[3] = Some(plate);
+        let expected = serde_json::to_value(&info.life)?;
+        slot.save(&world)?;
+        drop(slot);
+        let (restored, _) = Slot::open(path.clone())?;
+        assert_eq!(serde_json::to_value(&restored.info.life)?, expected);
+        assert_eq!(restored.info.explorer.pack.items.belt[3], Some(plate));
+        drop(restored);
+        let player = path.join("player.json");
+        let mut incomplete: serde_json::Value = serde_json::from_slice(&fs::read(&player)?)?;
+        incomplete["life"].as_object_mut().unwrap().remove("horses");
+        let raw = serde_json::to_vec(&incomplete)?;
+        fs::write(&player, &raw)?;
+        assert!(Slot::open(path).is_err());
+        assert_eq!(fs::read(player)?, raw);
+        Ok(())
+    }
+
     #[test]
     fn immediate_save_of_removed_storage_keeps_every_stack_on_disk() -> io::Result<()> {
         use rustcraft_survival::{

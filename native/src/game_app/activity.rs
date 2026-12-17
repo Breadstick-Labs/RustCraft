@@ -14,6 +14,48 @@ use rustcraft_survival::{
     progress::Mode,
 };
 
+fn feedback_position(area: Rect, riding: bool) -> Pos2 {
+    // Guard the rider silhouette and the landing area in external cameras.
+    let y = if riding {
+        area.top() + (area.height() * 0.24).clamp(66., 130.)
+    } else {
+        area.center().y + (area.height() * 0.16).clamp(40., 94.)
+    };
+    Pos2::new(area.center().x, y)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn capture_hint(zoom: f32) -> Option<(f32, f32)> {
+    use wasm_bindgen::JsCast;
+    let hint = web_sys::window()?
+        .document()?
+        .get_element_by_id("capture")?
+        .dyn_into::<web_sys::HtmlElement>()
+        .ok()?;
+    if hint.hidden() {
+        return None;
+    }
+    let top = hint.offset_top() as f32 / zoom;
+    Some((top, top + hint.offset_height() as f32 / zoom))
+}
+
+// Leave room for the browser's unlocked-look instructions, including
+// wrapped text and page zoom. On short screens use the gap above them.
+#[cfg(any(target_arch = "wasm32", test))]
+fn clear_hint(area: Rect, panel: Rect, (top, bottom): (f32, f32)) -> f32 {
+    let top = top + area.top();
+    let bottom = bottom + area.top();
+    if panel.top() >= bottom + 4. || panel.bottom() <= top - 2. {
+        return panel.center().y;
+    }
+    let below = bottom + panel.height() + 4.;
+    if below < area.center().y - 12. || top < area.top() + 42. + panel.height() {
+        bottom + panel.height() * 0.5 + 4.
+    } else {
+        top - panel.height() * 0.5 - 2.
+    }
+}
+
 fn village_prompt(
     e: &rustcraft_survival::life::Entity,
     hand: Option<Stack>,
@@ -452,6 +494,9 @@ impl Desktop {
                 Waiting(ready, required) => format!("Waiting for sleepers · {ready}/{required}"),
                 other => notice_text(other).to_owned(),
             }
+        } else if let Some((text, charge)) = self.horse_hint(target, stack, touch) {
+            meter = charge;
+            text
         } else if self.explorer.mount.is_none()
             && let Some(e) = {
                 let mut p = self.player;
@@ -498,6 +543,7 @@ impl Desktop {
                 Cow => "cow",
                 Mooshroom => "mooshroom",
                 Pig => "pig",
+                Horse => "horse",
                 Wolf => "wolf",
                 _ => "animal",
             };
@@ -534,10 +580,11 @@ impl Desktop {
         } else {
             return;
         };
-        let center = Pos2::new(
-            area.center().x,
-            area.center().y + (area.height() * 0.16).clamp(40., 94.),
+        let mounted = matches!(
+            self.explorer.mount,
+            Some(rustcraft_survival::life::Ride::Horse(_))
         );
+        let center = feedback_position(area, mounted);
         let font = FontId::proportional(if area.width() < 420. { 12. } else { 14. });
         let text = paint.layout(
             label,
@@ -545,7 +592,15 @@ impl Desktop {
             Color32::from_rgb(251, 242, 221),
             (area.width() - 48.).max(120.),
         );
-        let rect = Rect::from_center_size(center, text.size() + egui::vec2(20., 14.));
+        let size = text.size() + egui::vec2(20., 14.);
+        #[cfg(target_arch = "wasm32")]
+        let center = if mounted && let Some(hint) = capture_hint(paint.ctx().zoom_factor()) {
+            let y = clear_hint(area, Rect::from_center_size(center, size), hint);
+            Pos2::new(center.x, y)
+        } else {
+            center
+        };
+        let rect = Rect::from_center_size(center, size);
         paint.rect_filled(rect, 4., Color32::from_black_alpha(205));
         paint.galley(center - text.size() * 0.5, text, Color32::WHITE);
         if let Some(value) = meter {
@@ -567,6 +622,30 @@ impl Desktop {
 mod tests {
     use super::*;
     use rustcraft_survival::Stack;
+
+    #[test]
+    fn horse_jump_feedback_stays_above_the_rider_and_below_the_target() {
+        for (w, h) in [
+            (600., 280.),
+            (480., 340.),
+            (320., 560.),
+            (1280., 720.),
+            (2560., 1440.),
+        ] {
+            let area = Rect::from_min_size(egui::pos2(40., 30.), egui::vec2(w, h));
+            let center = feedback_position(area, true);
+            assert!(center.y - 16. >= area.top() + 46.);
+            assert!(center.y + 24. < area.center().y);
+            assert!(feedback_position(area, false).y > area.center().y);
+            let height = if w < 420. { 49. } else { 31. };
+            let panel = Rect::from_center_size(center, egui::vec2(360., height));
+            let top = (h * 0.12).max(76.);
+            let bottom = top + if w < 480. { 64. } else { 41. };
+            let y = clear_hint(area, panel, (top, bottom)) - area.top();
+            assert!(y - height / 2. >= bottom || y + height / 2. <= top);
+            assert!(y + height / 2. < h / 2.);
+        }
+    }
 
     #[test]
     fn rescue_prompts_follow_the_actual_patient_and_local_offer() {

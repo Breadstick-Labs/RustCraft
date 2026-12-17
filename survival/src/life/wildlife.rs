@@ -10,6 +10,7 @@ mod brain;
 mod family;
 mod hatch;
 mod herd;
+pub mod horses;
 mod hostile;
 mod losses;
 mod navigation;
@@ -26,6 +27,7 @@ pub(super) use brain::Brain;
 use brain::{Goal, Plan};
 pub(super) use family::Families;
 use projectiles::Action;
+pub(super) use spawners::Countdown;
 use terrain::{above, clear_line};
 
 const ACTIVE_RADIUS: f32 = 64.;
@@ -278,6 +280,7 @@ fn active(at: Point, players: &[Observer]) -> bool {
 
 impl Life {
     pub(super) fn wildlife_step(&mut self, w: &mut World, players: &[Observer]) {
+        self.horse_steps.clear();
         self.step_missiles(w, players);
         let now = self.time;
         let night = self.night();
@@ -327,9 +330,10 @@ impl Life {
                 sunny: sunny && !self.alchemy.fireproof(me.id) && !self.recovery.shaded(w, me, now),
                 sitting: self.environment.sitting.contains(&me.id),
                 work,
-                ridden: self.saddles.get(&me.id).is_some_and(|seat| {
-                    seat.is_some_and(|(_, last)| now.saturating_sub(last) <= 5)
-                }),
+                ridden: self.horses.get(&me.id).is_some_and(|h| h.rider().is_some())
+                    || self.saddles.get(&me.id).is_some_and(|seat| {
+                        seat.is_some_and(|(_, last)| now.saturating_sub(last) <= 5)
+                    }),
             };
             let brain = self
                 .brains
@@ -362,7 +366,35 @@ impl Life {
                     speed = 0.;
                 }
             }
+            if me.kind == Creature::Horse
+                && let Some(h) = self.horses.get_mut(&me.id)
+            {
+                let roll = senses.draw(w);
+                h.regenerate(&mut e.health, roll);
+                let rider = h.rider();
+                let step = h.drive(w, &mut e.at, now, roll, speed);
+                if let Some(owner) = rider
+                    && !matches!(step, horses::RideStep::Autonomous)
+                {
+                    self.horse_steps.insert(me.id, (owner, step));
+                }
+                if let horses::RideStep::Moving { fall, .. } = step {
+                    if let Some(anchor) = senses.lead
+                        && h.rider().is_some()
+                    {
+                        h.tow(w, &mut e.at, anchor);
+                    }
+                    e.health = e.health.saturating_sub(fall / 2);
+                    if e.at[1] < -64. {
+                        e.health = 0;
+                    }
+                    continue;
+                }
+            }
             brain.step(w, e, &senses, speed, &mut actions, &mut searches);
+            if me.kind == Creature::Horse && senses.ridden && !horses::room_for_rider(w, e.at) {
+                e.at = me.at;
+            }
             if me.kind == Creature::Sheep && brain.graze(w, e, &senses) {
                 // A completed graze clears both records even in a checkpoint
                 // that only has the appearance bit.
@@ -383,6 +415,9 @@ impl Life {
         // split forms take their first turn on the next tick.
         let mut fallen = Vec::new();
         self.entities.retain(|e| {
+            if e.health == 0 && e.at[1] < -64. {
+                self.horses.remove(&e.id);
+            }
             if e.health == 0
                 && e.at[1] >= -64.
                 && matches!(e.body, Body::Creature(_) | Body::Young(_))
@@ -397,6 +432,10 @@ impl Life {
         self.creeper_fuses.retain(|_, fuse| *fuse > 0);
         if now.is_multiple_of(20) {
             self.prune_memories();
+            self.spawner_ticks.retain(|&p, timer| {
+                !matches!(timer, Countdown::Horse { .. })
+                    || w.loaded_block(p).is_none_or(|b| b == Block::CowSpawner)
+            });
             self.recovery
                 .cages
                 .retain(|&p| w.loaded_block(p).is_none_or(|b| b == Block::ZombieSpawner));
@@ -411,6 +450,7 @@ impl Life {
     ) -> Vec<(usize, Mob)> {
         let now = self.time;
         let mut mobs = Vec::new();
+        let growing = self.horse_growth(w, players);
         let mut drops = Vec::new();
         let mut regroup = now.is_multiple_of(40);
         let sky = (self.daylight() * 15.).round() as u8;
@@ -453,6 +493,7 @@ impl Life {
                         ..mob
                     };
                     if (simulated || w.loaded(rustcraft_voxel::ChunkPos::at(x, z)).is_some())
+                        && (mob.kind != Creature::Horse || growing.contains(&mob.id))
                         && terrain::fits(w, adult, adult.at)
                     {
                         e.body = Body::Creature(mob.kind);
@@ -494,6 +535,7 @@ impl Life {
             .filter(|e| matches!(e.body, Body::Creature(_) | Body::Young(_)))
             .map(|e| e.id)
             .collect();
+        self.horses.retain(|id, _| living.contains(id));
         self.brains.retain(|id, _| living.contains(id));
         self.careers.retain(|id, _| living.contains(id));
         self.recovery.prune(&self.entities, self.time);

@@ -238,6 +238,7 @@ pub(super) struct Actors {
     chip_buffer: Option<(wgpu::Buffer, u32)>,
     gait: [Gait; MAX_PEERS + 1],
     sampled: Instant,
+    horse_blend: f32,
     // A staged shoot advances exactly once per output frame. Keep model
     // submission in first-appearance order for coincident surfaces.
     #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
@@ -258,6 +259,16 @@ pub(super) struct Actors {
 }
 
 impl Actors {
+    pub fn horse_sample(&self, id: u64, feet: [f32; 3]) -> (glam::Vec3, f32) {
+        let blend = self.interpolation();
+        let offset = self
+            .motion
+            .get(&id)
+            .and_then(|m| m.seat_offset(feet, blend))
+            .unwrap_or_default();
+        (offset, blend)
+    }
+
     pub fn new(device: &wgpu::Device, contacts: Contacts, ornate: bool) -> Self {
         Self {
             contacts,
@@ -268,6 +279,7 @@ impl Actors {
             chip_buffer: None,
             gait: std::array::from_fn(|_| Gait::default()),
             sampled: Instant::now(),
+            horse_blend: 1.,
             #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
             capture_order: None,
             #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
@@ -330,6 +342,7 @@ impl Actors {
         let mut vertices = std::mem::take(&mut self.actor_vertices);
         vertices.clear();
         self.offsets.clear();
+        self.horse_blend = self.interpolation();
         self.append_peers(&mut vertices, queue, bindings, columns, &frame);
         self.append_entities(&mut vertices, device, columns, &frame);
         leads::append(&mut vertices, columns, &frame);
@@ -409,7 +422,14 @@ impl Actors {
             let moving = (peer.feet[0] - gait.feet[0]).hypot(peer.feet[2] - gait.feet[2]) > 0.001;
             let (last, stride) = gait.sample(&peer.name, peer.feet, blend);
             let start = vertices.len();
-            if staged || peer.gesture.bed.is_some() {
+            let passenger = if local { 0 } else { (i + 1) as u8 };
+            let horse = frame
+                .horses
+                .and_then(|h| h.animals.iter().find(|m| m.rider == Some(passenger)));
+            if let Some(view) = horse {
+                gait.look = Default::default();
+                avatars::rider::append(vertices, peer, layer, view, self.ornate, moving);
+            } else if staged || peer.gesture.bed.is_some() {
                 gait.look = Default::default();
                 avatars::append_peer(vertices, peer, layer, stride);
             } else {
@@ -425,8 +445,17 @@ impl Actors {
             columns.illuminate(&mut vertices[start..], peer.feet);
             let offset = if local {
                 // Use the same per-draw translation as the camera, exactly once.
-                self.contacts.add_viewer(frame.world, peer.feet);
+                if horse.is_none() {
+                    self.contacts.add_viewer(frame.world, peer.feet);
+                }
                 [0., 0., 0., 1.]
+            } else if let Some(view) = horse {
+                self.motion
+                    .get(&view.id)
+                    .and_then(|m| m.seat_offset(peer.feet, self.horse_blend))
+                    .unwrap_or_default()
+                    .extend(0.)
+                    .to_array()
             } else {
                 self.contacts.add(frame.world, peer.feet, last, 0.44);
                 (glam::Vec3::from(last) - glam::Vec3::from(peer.feet))
@@ -568,7 +597,7 @@ impl Actors {
         mut key: CreatureModel,
     ) -> [f32; 3] {
         let light = columns.light_at(entity.at).map_or(511, u32::from);
-        let (motion, mut instance) = Motion::sample(
+        let (mut motion, mut instance) = Motion::sample(
             self.previous_motion.get(&entity.id).copied(),
             entity.at,
             entity.health,
@@ -576,7 +605,34 @@ impl Actors {
             light,
         );
 
+        if matches!(
+            key,
+            CreatureModel::Adult(Creature::Horse, _) | CreatureModel::Young(Creature::Horse, _)
+        ) {
+            let look = frame.horses.and_then(|h| h.animal(entity.id));
+            let rider_yaw = look.and_then(|h| h.rider).and_then(|index| match index {
+                0 => Some(frame.view_yaw),
+                n => frame.peers.get(usize::from(n - 1)).map(|p| p.yaw),
+            });
+            motion.horse(
+                &mut instance,
+                self.previous_motion.get(&entity.id),
+                look,
+                rider_yaw,
+                self.horse_blend,
+            );
+            if let Some(appearance) = look {
+                for gear in CreatureModel::tack(appearance) {
+                    self.herd(device, gear).instances.push(instance);
+                }
+            }
+        }
         let radius = match key {
+            CreatureModel::Young(Creature::Horse, _) => {
+                instance.lighting |= 1 << 10;
+                0.42
+            }
+            CreatureModel::Adult(Creature::Horse, _) => 0.64,
             CreatureModel::Young(..) => {
                 // The shader uses a lower hip pivot on young models.
                 instance.lighting |= 1 << 10;
@@ -619,6 +675,14 @@ impl Actors {
     }
 
     fn upload_instances(&mut self, queue: &wgpu::Queue) {
+        // A color can be any RGB value. Keep only currently visible dyed
+        // layers, including when the same animal is recolored repeatedly.
+        self.creature_models
+            .retain(|key, herd| !key.custom_dye() || !herd.instances.is_empty());
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        if let Some(order) = &mut self.capture_order {
+            order.retain(|key| self.creature_models.contains_key(key));
+        }
         self.staging.clear();
         for herd in self.creature_models.values_mut() {
             let first = self.staging.len() as u32;
@@ -662,15 +726,47 @@ impl Actors {
                 pass.draw(0..herd.count, herd.range.clone());
             }
         };
-        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
-        if let Some(order) = &self.capture_order {
-            for key in order {
-                draw(&self.creature_models[key]);
+        // A bridle and a knee guard can share a depth sample with the
+        // underlying coat. Submit clothing in wearing order on every
+        // process, even if cache entries were created in a different order.
+        let mut layered = false;
+        let mut body = |key: &CreatureModel, herd: &Herd| {
+            if matches!(
+                key,
+                CreatureModel::HorseArmor { .. } | CreatureModel::HorseSaddle { .. }
+            ) {
+                layered |= !herd.range.is_empty();
+            } else {
+                draw(herd);
             }
-            return;
+        };
+        #[cfg(all(feature = "item-studio", not(target_arch = "wasm32")))]
+        let order = self.capture_order.as_deref();
+        #[cfg(not(all(feature = "item-studio", not(target_arch = "wasm32"))))]
+        let order: Option<&[CreatureModel]> = None;
+        if let Some(keys) = order {
+            for key in keys {
+                body(key, &self.creature_models[key]);
+            }
+        } else {
+            for (key, herd) in &self.creature_models {
+                body(key, herd);
+            }
         }
-        for herd in self.creature_models.values() {
-            draw(herd);
+        if layered {
+            for (key, herd) in &self.creature_models {
+                if matches!(key, CreatureModel::HorseArmor { .. }) {
+                    draw(herd);
+                }
+            }
+            for ridden in [false, true] {
+                if let Some(herd) = self
+                    .creature_models
+                    .get(&CreatureModel::HorseSaddle { ridden })
+                {
+                    draw(herd);
+                }
+            }
         }
     }
 

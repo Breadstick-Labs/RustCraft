@@ -241,6 +241,16 @@ impl Hand {
     fn transform(self) -> Pose {
         let grip = grip(self.stack);
         let mut pose = Pose::rest(grip, self.pose);
+        let tack = self
+            .stack
+            .is_some_and(|s| matches!(s.id,417..=419|512..=514) || (s.id == 383 && s.meta == 100));
+        if tack {
+            // Keep the egg's blaze and the full width of the breastplate visible.
+            // Anchor the lower edge in the palm, even on portrait screens.
+            pose.wrist.x = 17.;
+            pose.wrist.y = -8.45;
+            pose.size = 0.95;
+        }
         if self.stack.is_some_and(|s| s.id == 26) {
             // The paired exhibit fits two mattresses across a single grip.
             // Raise the thinner silhouette enough to show the quilt.
@@ -291,7 +301,7 @@ impl Hand {
                 || rustcraft_voxel::Block::from_item(s.id, s.meta)
                     .is_some_and(crate::machine_art::special)
         });
-        let edge = if fixture { 1. / 1.6 } else { 0.5 };
+        let edge = if fixture || tack { 1. / 1.6 } else { 0.5 };
         // A bite slides inward but keeps contact with the lower edge. If
         // its Y anchor also slides to zero, the food floats in portrait.
         let bottom = if self.meal.is_some() { 1. } else { anchor };
@@ -606,6 +616,24 @@ mod tests {
                 assert!(
                     lo.x > 0.55 && lo.x < 0.99 && lo.y < 0.99 && hi.y > 0.1,
                     "{name} at {aspect}: {lo:?}..{hi:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn horse_egg_and_armor_show_their_whole_width_and_keep_contact_at_the_base() {
+        for id in [383, 512, 513, 417, 418, 419, 514] {
+            let stack = Stack {
+                meta: if id == 383 { 100 } else { 0 },
+                ..Stack::one(id)
+            };
+            for aspect in [9. / 16., 4. / 3., 512. / 320., 16. / 9., 21. / 9.] {
+                let mesh = model(Some(stack), 0., aspect);
+                let (lo, hi) = projected_extents(&mesh, aspect);
+                assert!(
+                    lo.x > 0.6 && hi.x < 0.99 && lo.y < 0.88 && (1.0..1.09).contains(&hi.y),
+                    "{id} at {aspect}: {lo:?}..{hi:?}"
                 );
             }
         }

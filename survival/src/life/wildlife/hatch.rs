@@ -17,7 +17,9 @@ pub(super) fn hatchling(egg: Egg, feet: Point, roll: u64) -> Mob {
 
 impl Life {
     pub(super) fn spawn_hatchling(&mut self, w: &World, mob: Mob, roll: u64) {
-        if mob.infected {
+        if mob.kind == Creature::Horse {
+            self.wild_horse(mob.at, mob.young, roll);
+        } else if mob.infected {
             self.infected_arrival(w, mob, roll);
         } else if mob.young {
             self.entity(mob.at, Body::Young(mob.kind), 2);
@@ -91,7 +93,7 @@ impl Life {
         if (infected
             || matches!(
                 kind,
-                Sheep | Pig | Cow | Mooshroom | Chicken | Wolf | Villager
+                Sheep | Pig | Cow | Mooshroom | Chicken | Wolf | Villager | Horse
             ))
             && held.valid()
             && from_meta(held.meta)
@@ -104,7 +106,12 @@ impl Life {
             } else {
                 parent.fleece & 15
             };
-            self.entity(feet, Body::Young(kind), kind.max_hp());
+            if kind == Horse {
+                let roll = w.seed() ^ self.time.rotate_left(29) ^ self.next_id.rotate_left(11);
+                self.wild_horse(feet, true, roll);
+            } else {
+                self.entity(feet, Body::Young(kind), kind.max_hp());
+            }
             if infected || matches!(kind, Sheep | Villager) {
                 self.entities.last_mut().unwrap().fleece = fleece;
             }
@@ -137,12 +144,19 @@ impl Life {
         let block = at(w, hit);
         if block.launch_id() == 52 {
             if block == egg.spawner {
-                if self.recovery.cages.contains(&hit) == egg.infected() {
+                if self
+                    .configured_egg(hit, block)
+                    .is_some_and(|current| current.meta == egg.meta)
+                {
                     return;
                 }
                 self.spawner_ticks.remove(&hit);
             } else if !self.change(w, hit, egg.spawner) {
                 return;
+            }
+            if egg.kind == Creature::Horse {
+                self.spawner_ticks
+                    .insert(hit, Countdown::Horse { horse: 20 });
             }
             if egg.infected() {
                 self.recovery.cages.insert(hit);

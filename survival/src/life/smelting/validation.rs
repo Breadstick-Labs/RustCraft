@@ -72,21 +72,41 @@ fn full_batches_accrue_only_at_completion_and_split_between_collectors() {
     let rates = [2u32, 2, 20, 14, 2, 3, 4, 20, 14, 20, 7, 6, 7, 7, 7, 7]
         .into_iter()
         .chain([2; 21])
-        .chain([20; 2]);
+        .chain([20; 2])
+        .chain([2]);
     assert_eq!(SMELTING.len(), rates.clone().count());
     for (&(input, output), rate) in SMELTING.iter().zip(rates) {
-        let (mut l, mut w, mut a, mut b) = start(
-            Stack {
-                count: 20,
-                ..input.stack
-            },
-            stack(263, 3),
-        );
+        // Horse armor cannot stack. Feed each piece as the prior one
+        // completes, without idling the furnace between inputs.
+        let single = input.stack.id == 418;
+        let batch = Stack {
+            count: if single { 1 } else { 20 },
+            ..input.stack
+        };
+        assert!(batch.valid());
+        let (mut l, mut w, mut a, mut b) = start(batch, stack(263, 3));
         advance(&mut l, &mut w, 199);
         assert!(l.furnace_xp.is_empty());
         assert!(l.forge(SITE).output.is_none());
         l = reload(&l);
-        advance(&mut l, &mut w, 3801);
+        if single {
+            assert_eq!(output, Stack::one(371));
+            advance(&mut l, &mut w, 1);
+            for _ in 1..20 {
+                assert!(l.forge(SITE).input.is_none());
+                a.pack.cursor = Some(batch);
+                click(
+                    &mut l,
+                    &mut w,
+                    &mut a,
+                    Command::Click(Slot::SmeltInput, false),
+                );
+                assert!(a.pack.cursor.is_none());
+                advance(&mut l, &mut w, 200);
+            }
+        } else {
+            advance(&mut l, &mut w, 3801);
+        }
         assert_eq!(
             l.forge(SITE).output,
             Some(Stack {
@@ -297,7 +317,7 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
             })
         })
         .collect();
-    assert_eq!(inputs.len(), 41);
+    assert_eq!(inputs.len(), 42);
     for route in ["left", "right", "drag", "key", "quick", "spread"] {
         // A secondary click is a single deposit. Only an explicit
         // whole-stack gesture can change an already occupied input.
@@ -330,8 +350,9 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
                     }
                 };
                 click(&mut l, &mut w, &mut b, cmd);
-                let ignored = old != new && merge_only;
-                let topped = old == new && route != "key";
+                let mergeable = old == new && old.id != 418;
+                let ignored = !mergeable && merge_only;
+                let topped = mergeable && route != "key";
                 let carried = if cursor {
                     b.pack.cursor
                 } else {
@@ -382,9 +403,9 @@ fn every_pair_of_hot_inputs_distinguishes_replacement_top_up_and_stale_drag() {
         assert_eq!(
             (reset, kept, rejected),
             if merge_only {
-                (0, 41, 1640)
+                (0, 41, 1723)
             } else {
-                (1634, 47, 0)
+                (1716, 48, 0)
             }
         );
         record(

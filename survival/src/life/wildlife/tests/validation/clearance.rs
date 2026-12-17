@@ -11,7 +11,7 @@ fn every_body_checks_the_path_and_the_available_clearance() {
             if young
                 && !matches!(
                     kind,
-                    Chicken | Sheep | Pig | Mooshroom | Cow | Wolf | Slime | MagmaCube
+                    Chicken | Sheep | Pig | Mooshroom | Cow | Wolf | Slime | MagmaCube | Horse
                 )
             {
                 continue;
@@ -21,13 +21,14 @@ fn every_body_checks_the_path_and_the_available_clearance() {
             } else {
                 Body::Creature(kind)
             };
-            let low = young
+            let low = (young && kind != Horse)
                 || matches!(
                     kind,
                     Chicken | Wolf | Squid | Slime | MagmaCube | Spider | CaveSpider | Silverfish
                 );
             let tall = !young && kind == Enderman;
-            let wide = !young && matches!(kind, Ghast | Spider | Slime | MagmaCube);
+            let wide =
+                kind == Horse || (!young && matches!(kind, Ghast | Spider | Slime | MagmaCube));
             let mut results = serde_json::Map::new();
             for (name, dx, dy, block, clear) in [
                 ("open", 0, 0, Block::Air, true),
