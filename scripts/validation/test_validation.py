@@ -346,7 +346,7 @@ class Evidence(unittest.TestCase):
             CREATE TABLE edge(src INTEGER, rel TEXT, dst INTEGER);
             CREATE TABLE alias(name TEXT, node INTEGER);
             INSERT INTO node VALUES (1,'item:9','item','Tile',NULL,'{}'),
-                (2,'wiki:Tile','wiki','Tile','https://minecraft.wiki/w/Tile?oldid=7','{"revision":7}');
+                (2,'wiki:Tile','wiki','Tile','https://example.org/wiki/Tile?oldid=7','{"revision":7}');
             INSERT INTO section VALUES (2,'Making','Fixture');
             INSERT INTO edge VALUES (1,'related_page',2);
             INSERT INTO property VALUES (2,'Hardness','1.25');
@@ -422,7 +422,7 @@ class Evidence(unittest.TestCase):
                 self.db.execute("INSERT INTO section VALUES (2, '', ?)", (body,))
             check, = reference.reviewed(self.db, self.case, [rule])
             self.assertEqual(check["status"], status)
-            url = "https://minecraft.wiki/w/Tile?oldid=7" if status == "match" else None
+            url = "https://example.org/wiki/Tile?oldid=7" if status == "match" else None
             self.assertEqual(check["url"], url)
         stale, = reference.reviewed(self.db, self.case, [rule | {"revision": 8}])
         self.assertEqual(stale["status"], "stale")
@@ -487,7 +487,7 @@ class Evidence(unittest.TestCase):
     def test_wear_counts_the_breaking_point_and_ranks_need_a_specific_level(self):
         self.db.executescript("""
             INSERT INTO node VALUES (3,'enchantment:2','enchantment','Shine',NULL,'{}'),
-                (4,'wiki:Shine','wiki','Shine','https://minecraft.wiki/w/Shine?oldid=1','{}');
+                (4,'wiki:Shine','wiki','Shine','https://example.org/wiki/Shine?oldid=1','{}');
             INSERT INTO edge VALUES (3,'related_page',4);
             INSERT INTO property VALUES (4,'Maximum level','III'),(2,'Durability','JE : 30 BE : 31');
         """)
@@ -567,7 +567,7 @@ class Evidence(unittest.TestCase):
     def test_linked_subtype_does_not_replace_the_wildcard(self):
         self.db.executescript("""
             INSERT INTO node VALUES (3,'variant:9:1','variant','Red Tile',NULL,'{}'),
-                (4,'wiki:Red_Tile','wiki','Red Tile','https://minecraft.wiki/w/Red_Tile?oldid=8','{}');
+                (4,'wiki:Red_Tile','wiki','Red Tile','https://example.org/wiki/Red_Tile?oldid=8','{}');
             INSERT INTO edge VALUES (3,'related_page',4);
         """)
         links = reference.linked_pages(self.db)

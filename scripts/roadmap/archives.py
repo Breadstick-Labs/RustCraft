@@ -1,4 +1,4 @@
-"""Read public Minecraft release metadata. Only the local, ignored cache stores prose."""
+"""Read public release metadata. Only the local, ignored cache stores prose."""
 
 import json
 import re
@@ -6,10 +6,11 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+import citations
 import early
 
 CACHE = Path(__file__).resolve().parent / ".cache"
-FEEDBACK_API = "https://feedback.minecraft.net/api/v2/help_center/"
+FEEDBACK_API = citations.FEEDBACK + "api/v2/help_center/"
 SECTIONS = {
     "releases": 360001186971,
     "snapshots": 360002267532,
@@ -28,7 +29,7 @@ SOURCES = {
     "legacy-bedrock": LAUNCHER + "bedrockPatchNotes.json",
     "locales": FEEDBACK_API + "locales.json",
     "directory": FEEDBACK_API + "en-us/sections.json?per_page=100",
-    "education": "https://edusupport.minecraft.net/api/v2/help_center/en-us/articles/360047556451.json",
+    "education": citations.EDUCATION + "api/v2/help_center/en-us/articles/360047556451.json",
     "dungeons": LAUNCHER + "v2/dungeonsPatchNotes.json",
     "dungeons-old": LAUNCHER + "dungeonsPatchNotes.json",
     "dungeons2-launcher": LAUNCHER + "v2/dungeons2PatchNotes.json",
@@ -36,28 +37,28 @@ SOURCES = {
     "legends-old": LAUNCHER + "legendsPatchNotes.json",
 }
 ARTICLES = {
-    "minecraft-1112-released": ["1.11.1", "1.11.2"],
+    citations.SLUG + "1112-released": ["1.11.1", "1.11.2"],
     "world-color-released": ["1.12"],
-    "minecraft-1121-released": ["1.12.1"],
-    "minecraft-1122-released": ["1.12.2"],
-    "minecraft-1131-released": ["1.13.1"],
-    "minecraft-java-edition-1132": ["1.13.2"],
-    "minecraft-java-edition-26-1-2": ["26.1.2"],
+    citations.SLUG + "1121-released": ["1.12.1"],
+    citations.SLUG + "1122-released": ["1.12.2"],
+    citations.SLUG + "1131-released": ["1.13.1"],
+    citations.SLUG + "java-edition-1132": ["1.13.2"],
+    citations.SLUG + "java-edition-26-1-2": ["26.1.2"],
 }
-NEWS = "https://www.minecraft.net/en-us/article/"
-SITEMAP = "https://www.minecraft.net/en-us/sitemap.xml"
+NEWS = citations.NEWS + "article/"
+SITEMAP = citations.NEWS + "sitemap.xml"
 LEGACY_NEWS = "https://mcupdate.tumblr.com/"
-WAYBACK = "https://web.archive.org/web/"
+WAYBACK = citations.WAYBACK
 # Some posts were updated in place. Pin the captures that cover each hotfix.
 PRESERVED = {
     "mojang": {
-        "20120302113924/http://www.mojang.com/2012/03/minecraft-1-2-is-out//": ["1.2.2"],
-        "20140413185151/https://mojang.com/2014/04/minecraft-1-7-6/": ["1.7.6","1.7.7","1.7.8"],
-        "20150219205751/https://mojang.com/2015/02/minecraft-1-8-2-is-now-available/": ["1.8.2"],
-        "20150523180752/https://mojang.com/2015/05/minecraft-1-8-5-security-release/": ["1.8.5"],
-        "20160330191727/https://mojang.com/2016/03/minecraft-191/": ["1.9.1","1.9.2"],
-        "20160516005559/http://www.mojang.com/2016/05/minecraft-193/": ["1.9.3","1.9.4"],
-        "20160623134608/http://www.mojang.com/2016/06/minecraft-1101/": ["1.10.1","1.10.2"],
+        citations.ARCHIVE["20120302113924"].removeprefix(WAYBACK): ["1.2.2"],
+        citations.ARCHIVE["20140413185151"].removeprefix(WAYBACK): ["1.7.6","1.7.7","1.7.8"],
+        citations.ARCHIVE["20150219205751"].removeprefix(WAYBACK): ["1.8.2"],
+        citations.ARCHIVE["20150523180752"].removeprefix(WAYBACK): ["1.8.5"],
+        citations.ARCHIVE["20160330191727"].removeprefix(WAYBACK): ["1.9.1","1.9.2"],
+        citations.ARCHIVE["20160516005559"].removeprefix(WAYBACK): ["1.9.3","1.9.4"],
+        citations.ARCHIVE["20160623134608"].removeprefix(WAYBACK): ["1.10.1","1.10.2"],
     },
     "developer": {
         "20130731192133/https://twitter.com/jeb_/status/139688276922613761": ["1.0.1"],
@@ -67,45 +68,46 @@ PRESERVED = {
 
 # These articles fill launcher build gaps. Slugs often retain the first build
 # even after the publisher adds notes for more builds to the same article.
+SNAPSHOT = citations.SLUG + "snapshot-"
 DEVELOPMENT = {
     "snapshot-16w50a": ["16w50a"],
-    "minecraft-snapshot-17w06a": ["17w06a"],
-    "minecraft-snapshot-17w13a": ["17w13a","17w13b"],
-    "minecraft-snapshot-17w14a": ["17w14a"],
-    "minecraft-snapshot-17w15a": ["17w15a"],
-    "minecraft-snapshot-17w16b": ["17w16a","17w16b"],
-    "minecraft-snapshot-17w17a": ["17w17a","17w17b"],
-    "minecraft-snapshot-17w18a": ["17w18a","17w18b"],
-    "minecraft-snapshot-17w31a": ["17w31a","1.12.1-pre1"],
-    "minecraft-snapshot-17w43a": ["17w43a","17w43b"],
-    "minecraft-snapshot-17w45a": ["17w45a","17w45b"],
-    "minecraft-snapshot-17w46a": ["17w46a"],
-    "minecraft-snapshot-17w47a": ["17w47a","17w47b"],
-    "minecraft-snapshot-17w48a": ["17w48a"],
-    "minecraft-snapshot-17w49a": ["17w49a","17w49b"],
-    "minecraft-snapshot-17w50a": ["17w50a"],
-    "minecraft-snapshot-18w01a": ["18w01a"],
-    "minecraft-snapshot-18w03a": ["18w03a","18w03b"],
-    "minecraft-snapshot-18w05a": ["18w05a"],
-    "minecraft-snapshot-18w06a": ["18w06a"],
-    "minecraft-snapshot-18w07a": ["18w07a","18w07b","18w07c"],
-    "minecraft-snapshot-18w08a": ["18w08a","18w08b"],
-    "minecraft-snapshot-18w09a": ["18w09a"],
-    "minecraft-snapshot-18w30a": ["18w30a","18w30b"],
-    "minecraft-snapshot-18w31a": ["18w31a"],
-    "minecraft-snapshot-18w32a": ["18w32a"],
-    "minecraft-snapshot-18w33a": ["18w33a","1.13.1-pre1","1.13.1-pre2"],
-    "minecraft-snapshot-18w44a": ["18w44a"],
-    "minecraft-snapshot-19w11": ["19w11b"],
-    "minecraft-snapshot-19w45a": ["19w45b"],
-    "minecraft-snapshot-19w46a": ["19w46b"],
-    "minecraft-112-pre-release-2": ["1.12-pre2"],
-    "minecraft-112-pre-release-3": ["1.12-pre3","1.12-pre4","1.12-pre5"],
-    "minecraft-112-pre-release-6": ["1.12-pre6","1.12-pre7"],
-    "minecraft-java-edition-1122-pre-release": ["1.12.2-pre2"],
-    "minecraft-1-14-3-pre-release-1": ["1.14.3-pre3","1.14.3-pre4"],
-    "minecraft-3d-rediscovered": ["3D Shareware v1.34"],
-    "every-update-imaginable-coming-minecraft": ["20w14infinite"],
+    SNAPSHOT + "17w06a": ["17w06a"],
+    SNAPSHOT + "17w13a": ["17w13a","17w13b"],
+    SNAPSHOT + "17w14a": ["17w14a"],
+    SNAPSHOT + "17w15a": ["17w15a"],
+    SNAPSHOT + "17w16b": ["17w16a","17w16b"],
+    SNAPSHOT + "17w17a": ["17w17a","17w17b"],
+    SNAPSHOT + "17w18a": ["17w18a","17w18b"],
+    SNAPSHOT + "17w31a": ["17w31a","1.12.1-pre1"],
+    SNAPSHOT + "17w43a": ["17w43a","17w43b"],
+    SNAPSHOT + "17w45a": ["17w45a","17w45b"],
+    SNAPSHOT + "17w46a": ["17w46a"],
+    SNAPSHOT + "17w47a": ["17w47a","17w47b"],
+    SNAPSHOT + "17w48a": ["17w48a"],
+    SNAPSHOT + "17w49a": ["17w49a","17w49b"],
+    SNAPSHOT + "17w50a": ["17w50a"],
+    SNAPSHOT + "18w01a": ["18w01a"],
+    SNAPSHOT + "18w03a": ["18w03a","18w03b"],
+    SNAPSHOT + "18w05a": ["18w05a"],
+    SNAPSHOT + "18w06a": ["18w06a"],
+    SNAPSHOT + "18w07a": ["18w07a","18w07b","18w07c"],
+    SNAPSHOT + "18w08a": ["18w08a","18w08b"],
+    SNAPSHOT + "18w09a": ["18w09a"],
+    SNAPSHOT + "18w30a": ["18w30a","18w30b"],
+    SNAPSHOT + "18w31a": ["18w31a"],
+    SNAPSHOT + "18w32a": ["18w32a"],
+    SNAPSHOT + "18w33a": ["18w33a","1.13.1-pre1","1.13.1-pre2"],
+    SNAPSHOT + "18w44a": ["18w44a"],
+    SNAPSHOT + "19w11": ["19w11b"],
+    SNAPSHOT + "19w45a": ["19w45b"],
+    SNAPSHOT + "19w46a": ["19w46b"],
+    citations.SLUG + "112-pre-release-2": ["1.12-pre2"],
+    citations.SLUG + "112-pre-release-3": ["1.12-pre3","1.12-pre4","1.12-pre5"],
+    citations.SLUG + "112-pre-release-6": ["1.12-pre6","1.12-pre7"],
+    citations.SLUG + "java-edition-1122-pre-release": ["1.12.2-pre2"],
+    citations.SLUG + "1-14-3-pre-release-1": ["1.14.3-pre3","1.14.3-pre4"],
+    citations.SLUG + "3d-rediscovered": ["3D Shareware v1.34"],
+    citations.DIRECT["snapshot:20w14infinite"].removeprefix(NEWS): ["20w14infinite"],
     "mojang-studios-release-new-astonishing-update": ["22w13oneblockatatime"],
     "vote-update": ["23w13a_or_b"],
     "poisonous-potato-update": ["24w14potato"],
@@ -170,7 +172,7 @@ def launcher_blog():
             if link in seen:
                 raise ValueError(f"Repeated launcher post {link}")
             seen.add(link)
-            if re.match(r"Minecraft (?:Beta )?\d+\.", title):
+            if re.match(rf"{citations.TITLE} (?:Beta )?\d+\.", title):
                 records.append({"html_url": link, "title": title, "body": body})
         if 'id="older"' not in page:
             return records

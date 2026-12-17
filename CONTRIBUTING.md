@@ -33,4 +33,4 @@ For item art and rendering changes, use [RustCraft Studio](docs/item-studio.md) 
 
 RustCraft by [Breadstick Labs](https://github.com/Breadstick-Labs/RustCraft) is source-available for noncommercial use. Read the [RustCraft Noncommercial License](LICENSE) before submitting a patch. By submitting a contribution, you agree to license it under those terms and confirm you have permission to do so.
 
-Use original work. Leave Minecraft game files, wiki extracts, research catalogs and private reference material out of commits. Identify any third-party work and its license in your pull request.
+Use original work. Leave third-party game files, wiki extracts, research catalogs and private reference material out of commits. Identify any third-party work and its license in your pull request.

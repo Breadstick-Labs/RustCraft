@@ -1,17 +1,95 @@
 """Offline regression tests for version aliases, archive coverage and release searches."""
 
 import contextlib
+import html
 import io
 import json
 import re
 import sys
+import tempfile
 import unittest
 from collections import Counter
+from pathlib import Path
 from unittest.mock import patch
 
 import archives
 import catalog
+import citations
 import early
+
+
+class Citations(unittest.TestCase):
+    def test_legacy_csv_exports_and_compact_tables_round_trip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder)
+            catalog.export_sources(target)
+            for filename in ("catalog.csv", "console.csv"):
+                source = catalog.DOCS / filename
+                rows = catalog.read_csv(source)
+                self.assertTrue(all(r["source"].startswith("https://") for r in rows))
+                self.assertEqual((target / filename).read_text(encoding="utf-8"),
+                                 catalog.csv_text(rows[0].keys(), rows))
+                legacy = catalog.read_csv(target / filename)
+                self.assertEqual(rows, legacy)
+                self.assertEqual(source.read_text(encoding="utf-8"), catalog.compact_csv(legacy))
+
+    def test_every_markdown_citation_leads_to_its_original_url(self):
+        seen = set()
+        urls = []
+        for folder in (catalog.DOCS, catalog.DOCS.parent / "v1"):
+            for path in folder.rglob("*.md"):
+                expanded = citations.read(path)
+                for label, key, guide in citations.LINK.findall(path.read_text(encoding="utf-8")):
+                    link, _, anchor = guide.partition("#")
+                    self.assertEqual((path.parent / link).resolve(), catalog.DOCS / "citations.md")
+                    self.assertEqual(anchor, "direct-links" if key in citations.DIRECT else "")
+                    url = citations.resolve(key)
+                    self.assertEqual(citations.key(url), key)
+                    self.assertIn(f"[{label}]({url})", expanded)
+                    seen.add(key)
+                    urls.append(url)
+        self.assertTrue(set(citations.DIRECT) <= seen | {"snapshot:20w14infinite"})
+        self.assertEqual({f"archive:{t}" for t in citations.ARCHIVE},
+                         {key for key in seen if key.startswith("archive:")})
+        links = re.findall(r'<a href="([^"]+)">', citations.index())
+        self.assertCountEqual(urls, map(html.unescape, links))
+
+    def test_captures_keep_original_protocol_port_and_slashes(self):
+        for stamp, original in [
+            ("20120302113924", f"http://www.mojang.com/2012/03/{citations.SLUG}1-2-is-out//"),
+            ("20161011092417", f"http://mojang.com:80/2016/09/{citations.SLUG}snapshot-16w39a-the-exploration-update/"),
+        ]:
+            self.assertEqual(citations.resolve("archive:" + stamp), citations.WAYBACK + stamp + "/" + original)
+        self.assertEqual(citations.resolve("feedback:360004167871"), catalog.FEEDBACK + "360004167871")
+        self.assertEqual(citations.resolve("archive:20170511104218"),
+                         early.ARCHIVE + "20170511104218" + early.PUBLISHER_FEED)
+
+    def test_command_prints_links_in_order_or_reports_the_bad_key(self):
+        output = io.StringIO()
+        args = ["catalog", "resolve", "feedback:360004167871", "archive:20120302113924"]
+        with patch.object(sys, "argv", args), contextlib.redirect_stdout(output):
+            catalog.main()
+        self.assertEqual(output.getvalue().splitlines(),
+                         [catalog.FEEDBACK + "360004167871", citations.ARCHIVE["20120302113924"]])
+        error = io.StringIO()
+        with patch.object(sys, "argv", args + ["missing:42"]), contextlib.redirect_stderr(error):
+            with self.assertRaises(SystemExit) as result:
+                catalog.main()
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn("missing:42", error.getvalue())
+
+    def test_rejects_malformed_keys_and_duplicate_captures(self):
+        for source in ("missing", "wiki:", "feedback:123x", "archive:0", "log:invalid", "log:ps3#:~:text=",
+                       "launcher:1", "news:../topic", "news:title with spaces", "javascript:bad"):
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                citations.resolve(source)
+        with tempfile.TemporaryDirectory() as folder:
+            table = Path(folder) / "captures.csv"
+            for rows in ("123,android,\n", "20120302113924,bad,slug\n", "20120302113924,mojang,2011/04\n",
+                         "20120302113924,original,javascript:bad\n", "20120302113924,feed,\n" * 2):
+                table.write_text("capture,origin,article\n" + rows, encoding="utf-8")
+                with self.subTest(rows=rows), self.assertRaises(ValueError):
+                    citations.captures(table)
 
 
 class Archives(unittest.TestCase):
@@ -34,9 +112,9 @@ class Archives(unittest.TestCase):
     def test_combined_releases(self):
         cases = {
             "Bedrock 26.41/42/43 Hotfix": {"26.41", "26.42", "26.43"},
-            "Minecraft - 1.20.70/71 (Bedrock)": {"1.20.70", "1.20.71"},
-            "Minecraft - 1.2.13.60 / 1.2.16 iOS": {"1.2.13.60", "1.2.16"},
-            "Minecraft Java 1.14.0": {"1.14"},
+            f"{citations.TITLE} - 1.20.70/71 (Bedrock)": {"1.20.70", "1.20.71"},
+            f"{citations.TITLE} - 1.2.13.60 / 1.2.16 iOS": {"1.2.13.60", "1.2.16"},
+            f"{citations.TITLE} Java 1.14.0": {"1.14"},
         }
         for title, versions in cases.items():
             self.assertEqual(catalog.release_versions({"title": title, "id": 1}), versions)
@@ -72,8 +150,8 @@ class Archives(unittest.TestCase):
             return (f'<div class="post text"><h3><a href="{archives.LEGACY_NEWS}post/{number}/post">'
                     f'{title}</a></h3>{body}<div class="meta"></div></div>')
 
-        first = page(1, "Minecraft 1.7.3 &amp; 1.7.4", "Fixes") + '<a href="/page/2" id="older">Older</a>'
-        last = page(2, "Minecraft Beta 1.6.3", "1.6.2:<br />1.6.1:") + page(3, "Survey", "")
+        first = page(1, f"{citations.TITLE} 1.7.3 &amp; 1.7.4", "Fixes") + '<a href="/page/2" id="older">Older</a>'
+        last = page(2, f"{citations.TITLE} Beta 1.6.3", "1.6.2:<br />1.6.1:") + page(3, "Survey", "")
         with patch.object(archives, "fetch", side_effect=[first, last]):
             entries = archives.launcher_blog()
         self.assertEqual(len(entries), 2)
@@ -112,7 +190,7 @@ class Archives(unittest.TestCase):
 
 class HistoricalNotices(unittest.TestCase):
     def test_original_blog_excludes_replies_and_other_updates(self):
-        url = early.ARCHIVE + "20160912193531/http://notch.tumblr.com/post/2389820531/minecraft-beta"
+        url = early.ARCHIVE + f"20160912193531/http://notch.tumblr.com/post/2389820531/{citations.SLUG}beta"
         post = ('<article data-post-id="2389820531"><section><div class="post-content">'
                 '<h2>Beta 1.0</h2><p>Test detail</p></div></section>'
                 '<footer>Not a change</footer></article>')
@@ -127,7 +205,7 @@ class HistoricalNotices(unittest.TestCase):
         self.assertFalse(early.identifies_build("a1.2.3", "Patch 1.2.30"))
 
     def test_publisher_byline_and_text(self):
-        url = early.ARCHIVE + "20140131052758/https://mojang.com/2014/01/minecraft-snapshot-14w04a/"
+        url = early.ARCHIVE + f"20140131052758/https://mojang.com/2014/01/{citations.SLUG}snapshot-14w04a/"
         header = "<title>Weekly notice</title><h1>Test</h1>By <b>Author</b> on Friday"
         for tag in ('div class="format_text entry-content"', 'article class="single-post post-content"'):
             page = f'{header}<{tag}><p>One &amp; two</p><li>MC-7</li></{tag.split()[0]}>Outside'
@@ -152,7 +230,7 @@ class HistoricalNotices(unittest.TestCase):
                 early.parse(url, invalid)
 
     def test_publisher_feed_uses_only_the_identified_item(self):
-        url = early.ARCHIVE + "20170511104218" + early.MINECRAFT
+        url = early.ARCHIVE + "20170511104218" + early.PUBLISHER_FEED
         link, title = early.FEEDS[url]
         other = "<item><link>other</link><title>Older</title><description>MC-7</description></item>"
         item = f"<item><link>{link}</link><title>{title}</title><description>A notice</description></item>"
@@ -222,10 +300,10 @@ class Catalog(unittest.TestCase):
 
     def test_separate_product_tables(self):
         def count(filename, prefix):
-            text = (catalog.DOCS / filename).read_text(encoding="utf-8")
+            text = citations.read(catalog.DOCS / filename)
             return sum(line.startswith("| ") and prefix in line for line in text.splitlines())
 
-        self.assertEqual(count("education.md", "edusupport.minecraft.net/"), 54)
+        self.assertEqual(count("education.md", citations.EDUCATION), 54)
         self.assertEqual(count("dungeons.md", "v2/dungeonsPatchNotes/"), 24)
         self.assertEqual(count("dungeons.md", "v2/dungeons2PatchNotes/"), 5)
         self.assertEqual(count("dungeons.md", "v2/legendsPatchNotes/"), 9)

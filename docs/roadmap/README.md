@@ -23,13 +23,13 @@ The row counts show how many source examples point to each stage. A whole update
 
 ### R1
 
-**Build and manage a pack.** Use seed `64` on desktop, iPhone and iPad. Harvest wood, build a shelter, cancel a held action, switch slots mid-use and move an odd stack through a full pack. Record an empty hand, a tool, a flat item, a plant and a block in motion. A rejected use must preserve the item. [Held-item scenes](../v1/creative-visuals.md) · [Pocket inventory transfers](https://feedback.minecraft.net/hc/en-us/articles/360004167871) · [Touch cancellation](https://feedback.minecraft.net/hc/en-us/articles/34397126341389)
+**Build and manage a pack.** Use seed `64` on desktop, iPhone and iPad. Harvest wood, build a shelter, cancel a held action, switch slots mid-use and move an odd stack through a full pack. Record an empty hand, a tool, a flat item, a plant and a block in motion. A rejected use must preserve the item. [Held-item scenes](../v1/creative-visuals.md) · [Pocket inventory transfers · `feedback:360004167871`](citations.md) · [Touch cancellation · `feedback:34397126341389`](citations.md)
 
 [Milestone 1](https://github.com/Breadstick-Labs/RustCraft/milestone/1) · [Tracking issue #47](https://github.com/Breadstick-Labs/RustCraft/issues/47)
 
 ### R2
 
-**Host and recover a world.** Repeat R1 in a fresh private world created from the public instructions. Join with native and browser clients, including a trusted WSS endpoint. Carry settings, identities, inventories and edits through a backup and restore. Keep an interrupted restore from overwriting the good world. [Server guide](../server.md) · [Backup precedent](https://feedback.minecraft.net/hc/en-us/articles/360004167331)
+**Host and recover a world.** Repeat R1 in a fresh private world created from the public instructions. Join with native and browser clients, including a trusted WSS endpoint. Carry settings, identities, inventories and edits through a backup and restore. Keep an interrupted restore from overwriting the good world. [Server guide](../server.md) · [Backup precedent · `feedback:360004167331`](citations.md)
 
 [Milestone 2](https://github.com/Breadstick-Labs/RustCraft/milestone/2) · [Tracking issue #48](https://github.com/Breadstick-Labs/RustCraft/issues/48)
 
@@ -41,25 +41,25 @@ The row counts show how many source examples point to each stage. A whole update
 
 ### R4
 
-**Explore changing terrain.** Use R3’s storage and update rules to introduce a watershed and a cave route behind a generator version. Visit the same signed chunk coordinates in reverse order. Reopen an old world, compare edits and repeat the route on a small screen. Include memory and frame-time measurements. [Performance checks](../v1/performance.md) · [Underground generation](https://feedback.minecraft.net/hc/en-us/articles/4415128577293)
+**Explore changing terrain.** Use R3’s storage and update rules to introduce a watershed and a cave route behind a generator version. Visit the same signed chunk coordinates in reverse order. Reopen an old world, compare edits and repeat the route on a small screen. Include memory and frame-time measurements. [Performance checks](../v1/performance.md) · [Underground generation · `feedback:4415128577293`](citations.md)
 
 [Milestone 4](https://github.com/Breadstick-Labs/RustCraft/milestone/4) · [Tracking issue #50](https://github.com/Breadstick-Labs/RustCraft/issues/50)
 
 ### R5
 
-**Sustain a settlement.** Use R4’s route for one local resource and a settlement exchange. Simultaneous requests for the last available trade must produce one valid result. Obstruct and reopen the path, move a work site, then compare the residents and stock after a checkpoint. [Creature behavior](../v1/mob-behavior.md) · [Work and restocking](https://feedback.minecraft.net/hc/en-us/articles/360030780172)
+**Sustain a settlement.** Use R4’s route for one local resource and a settlement exchange. Simultaneous requests for the last available trade must produce one valid result. Obstruct and reopen the path, move a work site, then compare the residents and stock after a checkpoint. [Creature behavior](../v1/mob-behavior.md) · [Work and restocking · `feedback:360030780172`](citations.md)
 
 [Milestone 5](https://github.com/Breadstick-Labs/RustCraft/milestone/5) · [Tracking issue #51](https://github.com/Breadstick-Labs/RustCraft/issues/51)
 
 ### R6
 
-**Return from a shared expedition.** Follow a clue supplied at R5’s settlement to a new cooperative destination. Offer two outcomes, a way home and a useful reward. Test solo travel, a late arrival, a full pack, disconnects during reward collection and muted audio. Preserve eligibility without paying twice. [Expedition tests](../../survival/tests/expedition.rs) · [Individual rewards](https://feedback.minecraft.net/hc/en-us/articles/27547857163917)
+**Return from a shared expedition.** Follow a clue supplied at R5’s settlement to a new cooperative destination. Offer two outcomes, a way home and a useful reward. Test solo travel, a late arrival, a full pack, disconnects during reward collection and muted audio. Preserve eligibility without paying twice. [Expedition tests](../../survival/tests/expedition.rs) · [Individual rewards · `feedback:27547857163917`](citations.md)
 
 [Milestone 6](https://github.com/Breadstick-Labs/RustCraft/milestone/6) · [Tracking issue #52](https://github.com/Breadstick-Labs/RustCraft/issues/52)
 
 ## Catalog
 
-The December 13, 2026 inventory contains **763 release and platform rows** across 2,084 searchable records. Each row links to a source, summarizes a change and proposes a RustCraft check. Follow the source link for the full list of changes, fixes, known issues and experiments. A platform hotfix can share a build number or publication with another release.
+The December 13, 2026 inventory contains **763 release and platform rows** across 2,084 searchable records. Each row cites a source, summarizes a change and proposes a RustCraft check. Open the source in the [release explorer](#search) for the full list of changes, fixes, known issues and experiments. A platform hotfix can share a build number or publication with another release.
 
 | Edition | Rows | Coverage |
 | --- | ---: | --- |
@@ -70,7 +70,7 @@ The December 13, 2026 inventory contains **763 release and platform rows** acros
 | [New Nintendo 3DS](bedrock.md#new-nintendo-3ds) | 9 | The release archive’s 1.1 through 1.9 notices |
 | [Legacy consoles](console.md) | 367 | All numbered headings in seven developer logs covering Xbox 360, Xbox One, PS3, PS4, Vita, Wii U and Switch |
 
-The [catalog CSV](catalog.csv) covers all 1,149 articles in the four [Feedback archives](https://feedback.minecraft.net/api/v2/help_center/en-us/sections.json?per_page=100), plus 262 supplementary publisher sources and 27 archived developer announcements. The [Java inventory](java-builds.csv) lists all 932 [launcher entries](https://piston-meta.mojang.com/mc/game/version_manifest_v2.json). Read individual summaries and bylines for [23 early Java builds](alpha-beta.md) and [210 snapshots and pre-releases](development.md). Development builds can share a notice. They carry no stage assignment.
+The [catalog CSV](catalog.csv) covers all 1,149 articles in the four [Feedback archives · `directory:en-us/sections.json?per_page=100`](citations.md), plus 262 supplementary publisher sources and 27 archived developer announcements. The [Java inventory](java-builds.csv) lists all 932 [launcher entries](https://piston-meta.mojang.com/mc/game/version_manifest_v2.json). Use [source keys and direct links](citations.md) to look up any article or export the full URLs. Read individual summaries and bylines for [23 early Java builds](alpha-beta.md) and [210 snapshots and pre-releases](development.md). Development builds can share a notice. They carry no stage assignment.
 
 **Gaps.** The index has no matching notes for 26 Java builds, including 13w38b and 13w47b. Retired platforms and early Pocket releases have incomplete archives. Some announcements record only a few changes. The [source audit](sources.md) explains the gaps and language checks.
 

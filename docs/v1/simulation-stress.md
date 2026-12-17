@@ -1,5 +1,7 @@
 # Stress testing simulation and multiplayer
 
+[Source keys and direct links](../roadmap/citations.md)
+
 See the [measured results](simulation-stress-results.md) for the 32-player release run, the comparison with the original server and the behavior of large saves.
 
 From a source checkout, run the full suite with PowerShell 7. It uses temporary worlds, fresh player identities and loopback ports for QUIC and optional WebSockets. It does not accept a remote target or open an existing save.
@@ -75,16 +77,16 @@ The other variables are `RUSTCRAFT_STRESS_WEB_CLIENTS` for the count using WebSo
 
 ## What runs
 
-The [Meterstick benchmark](https://atlarge-research.com/pdfs/2023-jeickhoff-Meterstick-ICPE2023.pdf#page=5) used a 16 × 16 × 14 TNT stack, automated resource farms and complex machines to study Minecraft performance. RustCraft uses its own circuits, crops and creature behavior. The suite separates a synchronized burst from a chain reaction to show how much work lands on a single tick. Seed 9472, Creative observers and disabled structure generation keep runs comparable.
+The [Meterstick benchmark](https://atlarge-research.com/pdfs/2023-jeickhoff-Meterstick-ICPE2023.pdf#page=5) used a 16 × 16 × 14 TNT stack, automated resource farms and complex machines to study voxel game performance. RustCraft uses its own circuits, crops and creature behavior. The suite separates a synchronized burst from a chain reaction to show how much work lands on a single tick. Seed 9472, Creative observers and disabled structure generation keep runs comparable.
 
 | Scenario | Scale 1 / 2 / 3 / 4 | Work and correctness checks |
 | --- | --- | --- |
 | Control | One observation platform | Same connections, jumping and aim changes without a machine. |
 | Burst | 1,024 / 4,096 / 9,216 / 16,384 TNT | Prime a square over two layers of dirt with all fuses due on tick 80. Count every explosion and confirm terrain damage. |
 | Chain | 1,024 / 4,096 / 9,216 / 16,384 TNT | Ignite one block inside four layers of TNT. The remaining explosions must come from chained fuses. |
-| Clock | 384 / 1,536 / 3,456 / 6,144 sticky pistons | Each button starts a loop of four delayed repeaters driving twelve pistons through dust. Every piston must push stone repeatedly and pull it back after the loop is cut. Some pushes cross column boundaries. [Redstone update costs](https://minecraft.wiki/w/Tutorial%3ARedstone_tips) |
-| Harvest | 384 / 1,536 / 3,456 / 6,144 mature stems and upward pistons | Preload one melon per four pistons, record the occupied positions and deliver a delayed pulse. This keeps the load fixed while stem growth follows the field conditions. Each fruit must leave one stack of three to seven slices above its piston. There is no hopper or automatic item collection in this fixture. [Piston harvesting designs](https://minecraft.wiki/w/Tutorial%3APumpkin_and_Melon_farming) |
-| Spawners | 192 cages and 512 / 1,024 / 1,536 / 2,048 additional zombies | Three enclosed underground floors. Verify one natural cage activation before adding a dense crowd above the natural cap. Clients must see moving creatures and reach the 512-entity view limit. [Stacked mob farms](https://minecraft.wiki/w/Tutorial%3AMob_farm) |
+| Clock | 384 / 1,536 / 3,456 / 6,144 sticky pistons | Each button starts a loop of four delayed repeaters driving twelve pistons through dust. Every piston must push stone repeatedly and pull it back after the loop is cut. Some pushes cross column boundaries. [Redstone update costs · `wiki:Tutorial%3ARedstone_tips`](../roadmap/citations.md) |
+| Harvest | 384 / 1,536 / 3,456 / 6,144 mature stems and upward pistons | Preload one melon per four pistons, record the occupied positions and deliver a delayed pulse. This keeps the load fixed while stem growth follows the field conditions. Each fruit must leave one stack of three to seven slices above its piston. There is no hopper or automatic item collection in this fixture. [Piston harvesting designs · `wiki:Tutorial%3APumpkin_and_Melon_farming`](../roadmap/citations.md) |
+| Spawners | 192 cages and 512 / 1,024 / 1,536 / 2,048 additional zombies | Three enclosed underground floors. Verify one natural cage activation before adding a dense crowd above the natural cap. Clients must see moving creatures and reach the 512-entity view limit. [Stacked mob farms · `wiki:Tutorial%3AMob_farm`](../roadmap/citations.md) |
 | Mixed | Same TNT, sticky pistons and crowd together | Stagger fuse deadlines in waves of 100 every four ticks, inspired by [MC-276136](https://mojira.dev/MC-276136). Separate heights keep the explosions from destroying the clocks and crowd. |
 
 ## Reading the measurements
